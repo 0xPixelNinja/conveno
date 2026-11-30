@@ -1,0 +1,234 @@
+{
+  "sources": [
+    {
+      "id": "codex",
+      "name": "OpenAI Codex CLI",
+      "repo": "https://github.com/openai/codex",
+      "ref": "rust-v0.172.0"
+    },
+    {
+      "id": "opencode",
+      "name": "OpenCode",
+      "repo": "https://github.com/anomalyco/opencode",
+      "ref": "v1.19.6",
+      "note": "sst/opencode now redirects to anomalyco/opencode"
+    },
+    {
+      "id": "gemini-cli",
+      "name": "Google Gemini CLI",
+      "repo": "https://github.com/google-gemini/gemini-cli",
+      "ref": "v0.71.1"
+    },
+    {
+      "id": "qwen-code",
+      "name": "Qwen Code",
+      "repo": "https://github.com/QwenLM/qwen-code",
+      "ref": "v0.29.1"
+    },
+    {
+      "id": "grok-build",
+      "name": "Grok Build (official, xAI)",
+      "repo": "https://github.com/xai-org/grok-build",
+      "ref": "2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8",
+      "note": "Official xAI CLI; no tags published, pinned to a commit"
+    },
+    {
+      "id": "grok-cli-community",
+      "name": "Grok CLI (community, superagent-ai)",
+      "repo": "https://github.com/superagent-ai/grok-cli",
+      "ref": "grok-dev@1.1.7",
+      "note": "Unofficial, not from xAI"
+    },
+    {
+      "id": "crush",
+      "name": "Charm Crush",
+      "repo": "https://github.com/charmbracelet/crush",
+      "ref": "v0.104.0"
+    },
+    {
+      "id": "goose",
+      "name": "Goose",
+      "repo": "https://github.com/aaif-goose/goose",
+      "ref": "v1.61.1",
+      "note": "block/goose now redirects to aaif-goose/goose"
+    },
+    { "id": "cline", "name": "Cline", "repo": "https://github.com/cline/cline", "ref": "v4.1.28" },
+    {
+      "id": "kilocode",
+      "name": "Kilo Code",
+      "repo": "https://github.com/Kilo-Org/kilocode",
+      "ref": "v7.8.40"
+    },
+    {
+      "id": "acp",
+      "name": "Agent Client Protocol",
+      "repo": "https://github.com/agentclientprotocol/agent-client-protocol",
+      "ref": "schema-v1.35.0"
+    },
+    {
+      "id": "a2a",
+      "name": "Agent2Agent (A2A) protocol",
+      "repo": "https://github.com/a2aproject/A2A",
+      "ref": "v1.0.1"
+    },
+    {
+      "id": "mcp-spec",
+      "name": "Model Context Protocol spec",
+      "repo": "https://github.com/modelcontextprotocol/modelcontextprotocol",
+      "ref": "2026-07-28"
+    },
+    {
+      "id": "claude-code-public",
+      "name": "Claude Code public repo (plugins, examples, changelog; not the source)",
+      "repo": "https://github.com/anthropics/claude-code",
+      "ref": "v2.1.332"
+    },
+    {
+      "id": "claude-agent-sdk-ts",
+      "name": "Claude Agent SDK (TypeScript)",
+      "repo": "https://github.com/anthropics/claude-agent-sdk-typescript",
+      "ref": "v0.3.332"
+    }
+  ],
+  "bundles": [
+    {
+      "id": "claude-code",
+      "name": "Claude Code",
+      "packages": [
+        { "name": "@anthropic-ai/claude-code", "version": "2.1.332" },
+        { "name": "@anthropic-ai/claude-code-linux-x64", "version": "2.1.332" }
+      ]
+    },
+    {
+      "id": "copilot-cli",
+      "name": "GitHub Copilot CLI",
+      "packages": [
+        { "name": "@github/copilot", "version": "1.0.117" },
+        { "name": "@github/copilot-linux-x64", "version": "1.0.117" }
+      ]
+    },
+    {
+      "id": "amp",
+      "name": "Sourcegraph Amp",
+      "note": "@sourcegraph/amp only forwards to @ampcode/cli",
+      "packages": [
+        { "name": "@ampcode/cli", "version": "0.0.1796040048-g9c8218" },
+        { "name": "@ampcode/cli-linux-x64", "version": "0.0.1796040048-g9c8218" }
+      ]
+    }
+  ],
+  "skipped": [
+    {
+      "id": "cursor-cli",
+      "name": "Cursor CLI",
+      "reason": "Not on npm (cursor-agent on npm is an unrelated 1.0.3 placeholder). Distributed through the cursor.com install script; not fetched."
+    },
+    {
+      "id": "antigravity-cli",
+      "name": "Google Antigravity CLI",
+      "reason": "No official npm package (the name 'antigravity' is an unrelated 0.0.0 placeholder). Distributed from antigravity.google downloads; not fetched."
+    },
+    {
+      "id": "grok-npm",
+      "name": "@xai-official/grok",
+      "reason": "Thin npm wrapper over per-platform binaries; the official source is already cloned as grok-build."
+    }
+  ],
+  "docs": [
+    {
+      "id": "claude-code",
+      "name": "Claude Code docs",
+      "urls": [
+        "https://code.claude.com/docs/llms.txt",
+        "https://code.claude.com/docs/llms-full.txt"
+      ]
+    },
+    {
+      "id": "opencode",
+      "name": "OpenCode docs",
+      "urls": ["https://opencode.ai/docs/llms.txt", "https://opencode.ai/docs/llms-full.txt"]
+    },
+    {
+      "id": "cursor",
+      "name": "Cursor docs",
+      "urls": ["https://cursor.com/llms.txt", "https://cursor.com/llms-full.txt"]
+    },
+    {
+      "id": "copilot-cli",
+      "name": "GitHub docs",
+      "urls": ["https://docs.github.com/llms.txt", "https://docs.github.com/llms-full.txt"]
+    },
+    {
+      "id": "amp",
+      "name": "Amp docs",
+      "urls": ["https://ampcode.com/llms.txt", "https://ampcode.com/llms-full.txt"]
+    },
+    {
+      "id": "codex",
+      "name": "Codex docs",
+      "urls": [
+        "https://developers.openai.com/codex/llms.txt",
+        "https://developers.openai.com/codex/llms-full.txt"
+      ]
+    },
+    {
+      "id": "gemini-cli",
+      "name": "Gemini CLI docs",
+      "urls": ["https://geminicli.com/llms.txt", "https://geminicli.com/llms-full.txt"]
+    },
+    {
+      "id": "qwen-code",
+      "name": "Qwen Code docs",
+      "urls": [
+        "https://qwenlm.github.io/qwen-code-docs/llms.txt",
+        "https://qwenlm.github.io/qwen-code-docs/llms-full.txt"
+      ]
+    },
+    {
+      "id": "goose",
+      "name": "Goose docs",
+      "urls": ["https://goose-docs.ai/llms.txt", "https://goose-docs.ai/llms-full.txt"]
+    },
+    {
+      "id": "cline",
+      "name": "Cline docs",
+      "urls": ["https://docs.cline.bot/llms.txt", "https://docs.cline.bot/llms-full.txt"]
+    },
+    {
+      "id": "kilocode",
+      "name": "Kilo Code docs",
+      "urls": ["https://kilo.ai/docs/llms.txt", "https://kilo.ai/docs/llms-full.txt"]
+    },
+    {
+      "id": "grok",
+      "name": "xAI docs",
+      "urls": ["https://docs.x.ai/llms.txt", "https://docs.x.ai/llms-full.txt"]
+    },
+    {
+      "id": "antigravity",
+      "name": "Antigravity docs",
+      "urls": ["https://antigravity.google/llms.txt", "https://antigravity.google/llms-full.txt"]
+    },
+    {
+      "id": "acp",
+      "name": "Agent Client Protocol docs",
+      "urls": [
+        "https://agentclientprotocol.com/llms.txt",
+        "https://agentclientprotocol.com/llms-full.txt"
+      ]
+    },
+    {
+      "id": "a2a",
+      "name": "A2A docs",
+      "urls": ["https://a2a-protocol.org/llms.txt", "https://a2a-protocol.org/llms-full.txt"]
+    },
+    {
+      "id": "mcp-spec",
+      "name": "MCP docs",
+      "urls": [
+        "https://modelcontextprotocol.io/llms.txt",
+        "https://modelcontextprotocol.io/llms-full.txt"
+      ]
+    }
+  ]
+}
