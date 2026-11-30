@@ -214,8 +214,9 @@ release is made.
 These packages are placeholders. They are not implemented, not published and not used by the CLI:
 [`relay`](./packages/relay), [`crypto`](./packages/crypto), [`redact`](./packages/redact),
 [`account-web`](./packages/account-web), and the
-[Antigravity](./packages/adapters/antigravity), [Cursor](./packages/adapters/cursor) and
-[Copilot](./packages/adapters/copilot) adapters.
+[Antigravity](./packages/adapters/antigravity), [Cursor](./packages/adapters/cursor),
+[Copilot](./packages/adapters/copilot), [Gemini CLI](./packages/adapters/gemini),
+[Qwen Code](./packages/adapters/qwen) and [Grok CLI](./packages/adapters/grok) adapters.
 
 ## License
 

@@ -12,6 +12,9 @@ const CLI_SHORT: Record<string, string> = {
   antigravity: "ag",
   cursor: "cu",
   copilot: "cp",
+  gemini: "gm",
+  qwen: "qw",
+  grok: "gk",
 };
 
 const pad2 = (n: number): string => String(n).padStart(2, "0");

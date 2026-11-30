@@ -1,0 +1,33 @@
+{
+  "name": "@conveno/adapter-grok",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Conveno adapter for grok",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/0xPixelNinja/conveno.git",
+    "directory": "packages/adapters/grok"
+  },
+  "homepage": "https://github.com/0xPixelNinja/conveno#readme",
+  "bugs": {
+    "url": "https://github.com/0xPixelNinja/conveno/issues"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  }
+}
