@@ -21,7 +21,9 @@ import { APP_JS } from "./client-js.ts";
 import {
   bindDevice,
   deletePasskeyAndSignIns,
+  deviceCodeEpoch,
   forgetDevices,
+  keepLoginSession,
   recordRelayReset,
   relayEpoch,
   sessionSignIn,
@@ -151,6 +153,10 @@ const NOTICES: Record<string, Notice> = {
     retry: SIGN_IN_AGAIN,
   },
   "error=reset": { kind: "err", text: "Nothing was reset. Try again soon." },
+  "error=reset-record": {
+    kind: "err",
+    text: "Every other sign-in ended and the relay was reset, but the reset was not fully recorded here. Reset again to finish.",
+  },
   "error=reset-relay": {
     kind: "err",
     text: "Every other sign-in ended, and the passkeys you ticked were deleted, but the relay could not be reset: it still has the device list. Reset again to finish.",
@@ -262,6 +268,34 @@ export function createApp(deps: Deps) {
     return (await sessionSignIn(env.DB, session.session.id))?.method === "github";
   }
 
+  /**
+   * `conveno login` exchanging its device code for a session (RFC 8628 section 3.4), guarded
+   * against a reset landing during the exchange (keepLoginSession in src/devices.ts).
+   */
+  async function deviceToken(auth: Auth, env: Env, request: Request): Promise<Response> {
+    let code: unknown;
+    try {
+      const copy = request.clone();
+      code = (request.headers.get("content-type") ?? "").includes("application/json")
+        ? ((await copy.json()) as { device_code?: unknown }).device_code
+        : (await copy.formData()).get("device_code");
+    } catch {
+      code = undefined;
+    }
+    const before = typeof code === "string" ? await deviceCodeEpoch(env.DB, code) : null;
+    const res = await auth.handler(request);
+    if (res.status !== 200) return res;
+    const token = ((await res.clone().json()) as { access_token?: unknown }).access_token;
+    if (typeof token === "string" && (await keepLoginSession(env.DB, token, before))) return res;
+    return json(
+      {
+        error: "access_denied",
+        error_description: "The login was ended by a reset on the account page. Sign in again.",
+      },
+      400,
+    );
+  }
+
   async function fetchHandler(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
@@ -285,6 +319,7 @@ export function createApp(deps: Deps) {
           );
         }
       }
+      if (route === "/device/token") return deviceToken(auth, env, request);
       return auth.handler(request);
     }
 
@@ -511,8 +546,14 @@ export function createApp(deps: Deps) {
         return redirect("/account?error=reset");
       }
       // Then the relay. If it fails, the next reset repeats both steps with a higher epoch.
+      let resetAt: number;
       try {
-        const resetAt = await env.RELAY.resetAccount(user.id, epoch);
+        resetAt = await env.RELAY.resetAccount(user.id, epoch);
+      } catch (e) {
+        console.error("relay reset failed", e instanceof Error ? e.name : "error");
+        return redirect("/account?error=reset-relay");
+      }
+      try {
         // A reset lifts the relay's deletion marker. If the account was deleted while this reset
         // ran, put the marker back (the deletion also wipes the relay again, auth.ts).
         if (!(await userExists(env.DB, user.id))) {
@@ -521,8 +562,8 @@ export function createApp(deps: Deps) {
         }
         await recordRelayReset(env.DB, user.id, resetAt);
       } catch (e) {
-        console.error("relay reset failed", e instanceof Error ? e.name : "error");
-        return redirect("/account?error=reset-relay");
+        console.error("reset not recorded", e instanceof Error ? e.name : "error");
+        return redirect("/account?error=reset-record");
       }
       return redirect("/account?reset=1");
     }

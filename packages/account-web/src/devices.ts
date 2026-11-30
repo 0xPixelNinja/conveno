@@ -236,6 +236,53 @@ export async function deletePasskeyAndSignIns(
   return epochOf(results);
 }
 
+/**
+ * The user of a device code and their relay epoch, read before `conveno login` exchanges the code
+ * for a session (keepLoginSession). Null if there is no such code.
+ */
+export async function deviceCodeEpoch(
+  db: D1Database,
+  deviceCode: string,
+): Promise<{ userId: string; epoch: number } | null> {
+  const row = await db
+    .prepare(
+      `SELECT d."userId" AS user_id, COALESCE(r.epoch, 0) AS epoch
+       FROM "deviceCode" d LEFT JOIN relay_reset r ON r.user_id = d."userId"
+       WHERE d."deviceCode" = ? AND d."userId" IS NOT NULL`,
+    )
+    .bind(deviceCode)
+    .first<{ user_id: string; epoch: number }>();
+  return row ? { userId: row.user_id, epoch: row.epoch } : null;
+}
+
+/**
+ * Keep the session `conveno login` just got for a device code only if it still exists and the
+ * user's relay epoch is still the one read before the exchange (`before`, from deviceCodeEpoch).
+ * Better Auth consumes the code before it creates the session, so a reset or passkey deletion
+ * (one batch that deletes the codes and sessions and raises the epoch) landing in between would
+ * otherwise leave a live session. A batch before the read deleted the code, so there is no
+ * session; one after the session was created deleted it. Otherwise the session is deleted here
+ * and the answer is false.
+ */
+export async function keepLoginSession(
+  db: D1Database,
+  token: string,
+  before: { userId: string; epoch: number } | null,
+): Promise<boolean> {
+  if (before) {
+    const ok = await db
+      .prepare(
+        `SELECT 1 AS x FROM session WHERE token = ? AND "userId" = ?
+         AND COALESCE((SELECT epoch FROM relay_reset WHERE user_id = ?), 0) = ?`,
+      )
+      .bind(token, before.userId, before.userId, before.epoch)
+      .first();
+    if (ok) return true;
+  }
+  await db.prepare("DELETE FROM session WHERE token = ?").bind(token).run();
+  return false;
+}
+
 /** Whether the user row still exists (an account deletion may have run meanwhile). */
 export async function userExists(db: D1Database, userId: string): Promise<boolean> {
   return (await db.prepare('SELECT 1 AS x FROM "user" WHERE id = ?').bind(userId).first()) !== null;

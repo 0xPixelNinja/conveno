@@ -18,7 +18,7 @@ description: What Conveno collects. Nothing on your machine. For Pro, what the a
 
 <h3>Account server (api.conveno.dev)</h3>
 <ul>
-<li><strong>Sign-in:</strong> a user id, the name and email GitHub returns, the GitHub account id and the avatar URL. The GitHub access token is stored by the sign-in library with the account row. Passkeys keep the public key, credential id, counter and device type, never a private key.</li>
+<li><strong>Sign-in:</strong> a user id, the name and email GitHub returns, the GitHub account id and the avatar URL. The GitHub access and refresh tokens are not stored: they are blanked before the account row is written. Passkeys keep the public key, credential id, counter and device type, never a private key.</li>
 <li><strong>Sessions:</strong> one row per sign-in, with the session token, expiry, IP address and user agent, and for a browser sign-in whether it used GitHub or a passkey, and which one. The CLI's refresh token is such a session token. <code>conveno logout</code> ends it at once.</li>
 <li><strong>Token signing keys:</strong> an Ed25519 key pair, with the private key encrypted. Access tokens carry only your user id, your plan and, for the relay, the device id your login is bound to.</li>
 <li><strong>Billing:</strong> the Stripe customer id, subscription id, status, trial end, period end, price and the time of the last failed payment. No card data reaches Conveno. It stays with Stripe, which also gets your email address so receipts reach you.</li>

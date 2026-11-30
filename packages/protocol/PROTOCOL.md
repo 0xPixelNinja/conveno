@@ -881,7 +881,10 @@ marker an account deletion that stopped part way left behind (below). The reset 
 account's passkeys; the ones the owner ticks (`passkey` fields) are deleted in the same batch,
 before the epoch is incremented. When a passkey sign-in creates a session, one statement records
 it only if the passkey and the session both still exist; otherwise the session is deleted and the
-sign-in refused, so a sign-in verified while such a batch ran cannot survive it. The account service records the reset's time and deletes any revoked id
+sign-in refused, so a sign-in verified while such a batch ran cannot survive it. Likewise for
+`/api/auth/device/token`: the account service reads the code's user and relay epoch before the
+exchange and keeps the new session only if it still exists and the epoch is unchanged; otherwise
+it deletes the session and answers 400 `access_denied`. The account service records the reset's time and deletes any revoked id
 reported for a list stored before it (a report can be on its way while the reset runs), and
 ignores such reports from then on. Every device sees that the relay holds no list for it and
 raises a `not_prefix` conflict (7.4); the owner signs each one in again, runs `devices.reset` on

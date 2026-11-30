@@ -338,6 +338,122 @@ describe("reset devices", () => {
       .first<{ n: number }>();
     expect(n?.n).toBe(0);
   });
+
+  it("says the relay was reset when only recording the reset fails", async () => {
+    const { app, user, cookie } = await setup();
+    const trigger = `norecord_${user.id.replace(/[^A-Za-z0-9]/g, "")}`;
+    await testEnv.DB.prepare(
+      `CREATE TRIGGER ${trigger} BEFORE UPDATE OF reset_at ON relay_reset WHEN new.user_id = '${user.id}' BEGIN SELECT RAISE(ABORT, 'no'); END`,
+    ).run();
+    try {
+      const r = await app.fetch(
+        formPost("/account/reset-devices", { confirm: "reset" }, { cookie }),
+        testEnv,
+      );
+      expect(r.headers.get("location")).toBe("/account?error=reset-record");
+      expect(await relay().resets()).toContain(user.id);
+      const page = await (
+        await app.fetch(request("/account?error=reset-record", { headers: { cookie } }), testEnv)
+      ).text();
+      expect(page).toContain("the relay was reset");
+      expect(page).toContain("Reset again to finish");
+      expect(page).not.toContain("could not be reset");
+    } finally {
+      await testEnv.DB.prepare(`DROP TRIGGER ${trigger}`).run();
+    }
+  });
+});
+
+describe("conveno login during a reset", () => {
+  /** A device code approved by a session of `userId`, ready to be exchanged. */
+  async function approvedCode(app: App, userId: string) {
+    const codeRes = await app.fetch(
+      request("/api/auth/device/code", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ client_id: CLI_CLIENT_ID }),
+      }),
+      testEnv,
+    );
+    const code = (await codeRes.json()) as { device_code: string; user_code: string };
+    const approver = await secondSession(makeTestApp().deps, userId);
+    await app.fetch(
+      request(`/device?user_code=${code.user_code}`, {
+        headers: { authorization: `Bearer ${approver}` },
+      }),
+      testEnv,
+    );
+    await app.fetch(
+      formPost(
+        "/device/approve",
+        { user_code: code.user_code },
+        { authorization: `Bearer ${approver}` },
+      ),
+      testEnv,
+    );
+    await testEnv.DB.prepare('UPDATE "deviceCode" SET "lastPolledAt" = NULL WHERE "deviceCode" = ?')
+      .bind(code.device_code)
+      .run();
+    return code.device_code;
+  }
+
+  const exchange = (app: App, deviceCode: string) =>
+    app.fetch(
+      request("/api/auth/device/token", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+          device_code: deviceCode,
+          client_id: CLI_CLIENT_ID,
+        }),
+      }),
+      testEnv,
+    );
+
+  const sessionCount = async (userId: string) =>
+    (
+      await testEnv.DB.prepare('SELECT COUNT(*) AS n FROM session WHERE "userId" = ?')
+        .bind(userId)
+        .first<{ n: number }>()
+    )?.n;
+
+  it("gives a session when nothing happens in between", async () => {
+    const { app, deps } = makeTestApp();
+    const { user } = await signedInUser(deps);
+    const r = await exchange(app, await approvedCode(app, user.id));
+    expect(r.status).toBe(200);
+    const { access_token } = (await r.json()) as { access_token: string };
+    expect((await claims(app, access_token)).status).toBe(200);
+  });
+
+  for (const [what, sql] of [
+    [
+      "a reset raised the epoch",
+      `INSERT INTO relay_reset (user_id, epoch) VALUES (new."userId", 1)
+       ON CONFLICT (user_id) DO UPDATE SET epoch = epoch + 1`,
+    ],
+    ["a reset ended the session", "DELETE FROM session WHERE id = new.id"],
+  ] as const) {
+    it(`leaves no session when ${what} between the code's claim and the session`, async () => {
+      const { app, deps } = makeTestApp();
+      const { user } = await signedInUser(deps);
+      const deviceCode = await approvedCode(app, user.id);
+      const before = await sessionCount(user.id);
+      const trigger = `login_${user.id.replace(/[^A-Za-z0-9]/g, "")}`;
+      await testEnv.DB.prepare(
+        `CREATE TRIGGER ${trigger} AFTER INSERT ON session WHEN new."userId" = '${user.id}' BEGIN ${sql}; END`,
+      ).run();
+      try {
+        const r = await exchange(app, deviceCode);
+        expect(r.status).toBe(400);
+        expect(((await r.json()) as { error: string }).error).toBe("access_denied");
+      } finally {
+        await testEnv.DB.prepare(`DROP TRIGGER ${trigger}`).run();
+      }
+      expect(await sessionCount(user.id)).toBe(before);
+    });
+  }
 });
 
 async function withPasskey(userId: string, id: string, name: string) {

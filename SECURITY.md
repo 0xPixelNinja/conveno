@@ -184,7 +184,8 @@ database. The tables are in `packages/account-web/migrations`.
 Stored per user:
 
 - **Sign-in.** The user id, the name and email GitHub returns, the GitHub account id, and the avatar
-  URL. The GitHub access token is stored by Better Auth with the account row. Passkeys keep the
+  URL. The GitHub access and refresh tokens are not stored: a Better Auth hook blanks them before
+  the account row is written (migration `0003` cleared older ones). Passkeys keep the
   public key, credential id, counter and device type, never a private key. For each browser
   session, whether it signed in with GitHub or with a passkey, and which one.
 - **Sessions.** One row per sign-in, with the session token, expiry, IP address and user agent. The
@@ -354,7 +355,10 @@ none can open a session the reset misses. A passkey sign-in that Better Auth was
 the batch ran fails closed: when the sign-in creates its session, one statement records it only
 if both the passkey and the new session still exist (the batch deletes every session created
 before it, and the passkey for any after it); otherwise the session is deleted and the sign-in
-refused. Deleting a passkey later, from the passkey list, is a smaller reset: with a fresh GitHub
+refused. A `conveno login` exchanging its code while the batch ran is held to the same rule:
+Better Auth consumes the code before it creates the session, so the account service reads the
+code's account and relay epoch first, and keeps the new session only if it still exists and the
+epoch has not moved; otherwise it deletes it and refuses the login. Deleting a passkey later, from the passkey list, is a smaller reset: with a fresh GitHub
 sign-in, one batch deletes the passkey, every other session and every login code and adds one to
 the relay epoch; then the account service tells the relay (`AccountAdmin.raiseEpoch`; the relay
 closes the connections opened with an older token and refuses those tokens from then on). If the
