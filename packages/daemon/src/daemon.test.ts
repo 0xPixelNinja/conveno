@@ -166,13 +166,11 @@ describe("protocol errors", () => {
     expect((await c.rpc("nope", {})).error?.code).toBe(RpcErrorCode.MethodNotFound);
   });
 
-  it("returns MethodNotFound for ticket, spawn and peek methods", async () => {
+  it("returns MethodNotFound for spawn and peek methods", async () => {
     const c = await h.authed();
     const { session } = await register(c);
     const sid = session.id;
     const calls: [string, Record<string, unknown>][] = [
-      ["ticket.create", { sessionId: sid, question: "ok?" }],
-      ["ticket.answer", { sessionId: sid, ticketId: "01J0000000000000000000000A", response: "y" }],
       ["spawn.request", { sessionId: sid, cli: "claude", prompt: "go" }],
       ["peek.request", { sessionId: sid, session: "claude@proj-1", mode: "recent" }],
     ];

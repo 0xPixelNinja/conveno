@@ -164,6 +164,13 @@ export async function runStatus(ctx: Ctx, argv: string[] = []): Promise<number> 
         ),
       );
     }
+    // An older daemon has no tickets; then there is nothing to add.
+    const open = await client["ticket.list"]({ status: "open", limit: 1 }).catch(() => undefined);
+    if (open && open.openCount > 0) {
+      ctx.out(
+        `${t.paint("entry", plural(open.openCount, "open ticket"))} waiting for an answer ${t.status("bullet")} ${cmd(t, "conveno tickets --open")}\n`,
+      );
+    }
     return 0;
   } finally {
     await client.close().catch(() => undefined);

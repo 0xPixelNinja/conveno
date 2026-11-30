@@ -308,6 +308,21 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
     rows.filter((r) => r.detection.installed).map((r) => r.adapter.cli),
   );
   if (acpLines.length > 0) ctx.out(`${acpLines.join("\n")}\n`);
+  // Optional, so never a warning: the experimental permission relay hook.
+  const relayRows: string[][] = [];
+  for (const r of rows) {
+    if (!r.detection.installed || !r.adapter.permissionHookInstalled || r.planError) continue;
+    const installed = await r.adapter.permissionHookInstalled(adapterEnv(ctx)).catch(() => false);
+    relayRows.push([
+      `  ${r.adapter.cli}`,
+      q(
+        installed
+          ? "permission relay: hook installed (off until turned on per session)"
+          : "permission relay: not installed (optional)",
+      ),
+    ]);
+  }
+  if (relayRows.length > 0) ctx.out(`\n${columns(relayRows).join("\n")}\n`);
   if (!rows.some((r) => r.detection.installed)) {
     notes.push(
       warnBlock(

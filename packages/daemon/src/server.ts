@@ -83,6 +83,7 @@ import {
 import { createDaemonLog, type DaemonLog } from "./log.js";
 import { preparePeek } from "./peek.js";
 import { type SessionRow, Store, toSession } from "./store.js";
+import { TicketService } from "./tickets.js";
 
 export const DAEMON_VERSION = "0.1.1";
 export const DEFAULT_IDLE_EXIT_MS = 10 * 60_000;
@@ -163,6 +164,8 @@ interface Conn {
   /** Set once `hello` has succeeded: the challenge the client must sign in `auth`. */
   challenge?: string;
   authed: boolean;
+  /** What the client said it is in `hello`. Ticket answers by a person need `cli`. */
+  client?: ClientKind;
   sub?: Subscription;
   /** What the client said it is in `hello`. */
   kind?: ClientKind;
@@ -191,6 +194,7 @@ class Daemon {
   private readonly listeners = new Map<string, { current: string; retired: string[] }>();
   private idleSince: number;
   private readonly startedMs: number;
+  private readonly tickets: TicketService;
 
   constructor(
     readonly store: Store,
@@ -214,6 +218,16 @@ class Daemon {
     this.deviceId = store.deviceId();
     this.startedMs = now().getTime();
     this.idleSince = this.startedMs;
+    this.tickets = new TicketService({
+      store,
+      iso: () => this.iso(),
+      requireSession: (id) => this.requireSession(id),
+      resolve: (to) => this.resolveOnline(to),
+      holder: () => effectiveHolder(store.holder(), this.named(store.allSessions()))?.id ?? null,
+      queue: (message, row, limit) => this.queueMessage(message, row, limit),
+      emit: (payload, onlyTo) => this.emit(payload, onlyTo),
+      daemonSender: DAEMON_SENDER_ID,
+    });
   }
 
   private iso = () => this.now().toISOString();
@@ -382,6 +396,18 @@ class Daemon {
         return this.ack(req.params);
       case "events.subscribe":
         return this.subscribe(conn, req.params);
+      case "ticket.create":
+        return this.tickets.create(req.params);
+      case "ticket.answer":
+        return this.tickets.answer(req.params, conn.client);
+      case "ticket.list":
+        return this.tickets.list(req.params, conn.client);
+      case "ticket.cancel":
+        return this.tickets.cancel(req.params, conn.client);
+      case "permission.relay":
+        return this.tickets.relay(req.params, conn.client);
+      case "permission.request":
+        return this.tickets.request(req.params);
       default:
         throw new ConvenoError(
           RpcErrorCode.MethodNotFound,
@@ -405,6 +431,7 @@ class Daemon {
     }
     conn.kind = p.client;
     conn.challenge = newAuthNonce();
+    conn.client = p.client;
     return {
       protocolVersion: PROTOCOL_VERSION,
       daemonVersion: DAEMON_VERSION,
@@ -463,6 +490,25 @@ class Daemon {
   /** The orchestrator as routing sees it: the holder, if it is online. */
   private orchestratorNow(): SessionId | null {
     return effectiveHolder(this.store.holder(), this.named(this.store.allSessions()))?.id ?? null;
+  }
+
+  /** The online session a recipient names (`orchestrator`, a name or an id). */
+  private resolveOnline(to: string): SessionRow {
+    const rows = this.store.allSessions();
+    const found = resolveRecipient(to, this.named(rows), this.store.holder());
+    return rows.find((r) => r.id === found.id) as SessionRow;
+  }
+
+  /** Queue a message for a session and tell its subscriber. `limit` applies the unread cap. */
+  private queueMessage(message: Message, row: SessionRow, limit: boolean): void {
+    if (limit && this.store.unreadCount(row.id) >= MAX_UNREAD_PER_SESSION) {
+      throw new ConvenoError(
+        RpcErrorCode.LimitExceeded,
+        tooManyUnreadMessage(row.name, MAX_UNREAD_PER_SESSION),
+      );
+    }
+    this.store.insertMessage(message, row.id, message.createdAt);
+    this.emitMessage(message, row.id);
   }
 
   /* ---- events ---- */
@@ -1193,6 +1239,7 @@ class Daemon {
   }
 
   sweep(): void {
+    this.tickets.sweep();
     const nowMs = this.now().getTime();
     let online = 0;
     const rows = this.store.allSessions();

@@ -18,6 +18,9 @@ The initialize result carries an `instructions` string (`SERVER_INSTRUCTIONS`). 
 - `rename`: change this session's name
 - `set_status`: a short status line that other sessions see in `list_sessions`
 - `orchestrate`: take the orchestrator role from the current holder
+- `ask`: put a question to the orchestrator (or the session in `to`) instead of guessing, with optional `choices`. With `wait_seconds` (up to 120) it waits for the answer; otherwise, or when the time runs out, it returns a ticket id and the answer arrives later as an `Answer (ticket ...)` message. A wait that returns the answer marks its message handled, so it is not shown twice. Codex ends a tool call after 60 seconds by default (`tool_timeout_sec`), so keep `wait_seconds` at 50 or less there.
+- `answer`: answer an open ticket addressed to you. The description tells the orchestrator to answer open tickets before assigning new work. A permission request (experimental, see SECURITY.md) takes exactly `allow` or `deny`; an orchestrator that is unsure should not answer, so the worker's own prompt takes over.
+- `tickets`: list tickets you asked or that were sent to you (the orchestrator also sees those sent to the role), open by default
 
 ## Exports
 

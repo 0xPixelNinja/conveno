@@ -26,7 +26,7 @@ const YES: FlagSpec = { type: "boolean", short: "y", help: "Apply without asking
 export const COMMANDS: CommandSpec[] = [
   {
     name: "init",
-    usage: "conveno init [--yes] [--dry-run] [--cli <list>]",
+    usage: "conveno init [--yes] [--dry-run] [--cli <list>] [--with-permission-relay]",
     summary: "Set up Claude Code, Codex and OpenCode",
     flags: {
       yes: YES,
@@ -35,6 +35,10 @@ export const COMMANDS: CommandSpec[] = [
         type: "string",
         value: "<list>",
         help: "Only these CLIs, comma separated, such as claude,codex",
+      },
+      "with-permission-relay": {
+        type: "boolean",
+        help: "Also add the hook for the experimental permission relay (Claude Code, Codex)",
       },
     },
     notes: [
@@ -57,6 +61,39 @@ export const COMMANDS: CommandSpec[] = [
     usage: "conveno status [--all]",
     summary: "List online sessions by repo",
     flags: { all: { type: "boolean", help: "Also list offline sessions" } },
+  },
+  {
+    name: "tickets",
+    usage: "conveno tickets [--open]",
+    summary: "List questions workers asked the orchestrator",
+    flags: { open: { type: "boolean", help: "Only tickets that still wait for an answer" } },
+    notes: ["Workers raise tickets with the ask tool. Answer one with conveno answer."],
+  },
+  {
+    name: "answer",
+    usage: "conveno answer <ticket> <text>",
+    summary: "Answer a worker's ticket yourself",
+    flags: {},
+    notes: [
+      "The ticket is a full id, or the end or start of one (at least 6 characters).",
+      "The worker gets the answer as a message. For a permission request, answer allow or deny.",
+    ],
+    positionals: true,
+  },
+  {
+    name: "permissions",
+    usage: "conveno permissions [relay on|off [session]]",
+    summary: "Experimental: let the orchestrator answer a worker's permission prompts",
+    flags: { yes: { type: "boolean", short: "y", help: "Add the CLI hook without asking" } },
+    notes: [
+      "EXPERIMENTAL and off by default. It lets one agent approve another agent's tool calls.",
+      "Only for sessions started with conveno spawn or spawn_session, never for one you drive.",
+      "Calls outside the worker's repo, network and credential access always stay with you.",
+      "The CLI's own prompt takes over when nobody answers in time. SECURITY.md has the threat model.",
+      "Without arguments it lists the sessions with the relay on.",
+      "The first time, it adds the CLI's PermissionRequest hook (diff, backup, undo with conveno uninstall).",
+    ],
+    positionals: true,
   },
   {
     name: "forget",

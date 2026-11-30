@@ -77,7 +77,10 @@ SIGINT or SIGTERM after closing cleanly.
   text). `session.setPeekable` is the owner's switch (stored per session, default on) and
   `session.setCliInfo` stores the CLI session id and transcript path a hook reports, matched by
   host pid like `session.byHost`. Migration `005_peek_metadata` adds the three columns.
-- `ticket.*`, `spawn.*` and `peek.request` return `-32601` because they are not implemented yet. Starting sessions (`conveno spawn`) does not go through the daemon; see `packages/protocol/PROTOCOL.md` section 6.6.
+- `spawn.*` and `peek.request` return `-32601` because they are not implemented yet. Starting sessions (`conveno spawn`) does not go through the daemon; see `packages/protocol/PROTOCOL.md` section 6.6.
+
+- Tickets: `ticket.create`, `ticket.answer`, `ticket.list` and `ticket.cancel` route a worker's question to the orchestrator (or a named session) and the answer back. They live in the `tickets` table (migration `006_tickets`) and survive a restart. A question expires after 24 hours and tells the asker; the sweep does it. Forgetting a session deletes the tickets it asked and closes those addressed to it. `permission.relay` and `permission.request` are the experimental permission relay; its state is the `permission_relay` table. Both are in `packages/protocol/PROTOCOL.md` sections 5, 6.4.1 and 6.7.
+- `spawn.*` and `peek.*` return `-32601` because they are not implemented yet. Starting sessions (`conveno spawn`) does not go through the daemon; see `packages/protocol/PROTOCOL.md` section 6.6.
 
 Known gap, planned: there is no socket backpressure. A client that stops reading can make the
 daemon buffer its pending writes in memory.

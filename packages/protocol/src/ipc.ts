@@ -6,6 +6,7 @@ import {
   Message,
   messageEnvelopeShape,
   QuestionContent,
+  Recipient,
   SystemContent,
   TextContent,
 } from "./message.js";
@@ -29,7 +30,7 @@ import {
   Session,
   STATUS_TEXT_MAX,
 } from "./session.js";
-import { Ticket } from "./ticket.js";
+import { Ticket, TicketStatus } from "./ticket.js";
 import { PROTOCOL_VERSION } from "./version.js";
 
 /* ---------- handshake ---------- */
@@ -185,6 +186,8 @@ export const INBOX_DEFAULT_LIMIT = 50;
 export const INBOX_MAX_LIMIT = 200;
 export const DELIVER_DEFAULT_LIMIT = 20;
 export const ACK_MAX_IDS = 100;
+export const TICKET_DEFAULT_LIMIT = 50;
+export const TICKET_MAX_LIMIT = 200;
 
 /* ---------- peek ---------- */
 
@@ -406,12 +409,66 @@ export const ipcMethods = {
       ...sid,
       question: z.string().min(1).max(8_000),
       options: z.array(z.string().min(1).max(500)).min(1).max(20).optional(),
+      /** Who should answer: a session name or id, or `orchestrator` (the default). */
+      to: Recipient.optional(),
     }),
     result: z.object({ ticket: Ticket }),
   },
   "ticket.answer": {
-    params: z.object({ ...sid, ticketId: TicketId, response: z.string().min(1).max(65_536) }),
+    params: z.object({
+      /** The answering session. Absent: the person at the terminal, over a `cli` connection. */
+      sessionId: SessionId.optional(),
+      ticketId: TicketId,
+      response: z.string().min(1).max(65_536),
+    }),
     result: z.object({ ticket: Ticket }),
+  },
+  "ticket.list": {
+    params: z.object({
+      /** Tickets addressed to this session or asked by it. Absent: every ticket, `cli` connections only. */
+      sessionId: SessionId.optional(),
+      status: TicketStatus.optional(),
+      ticketId: TicketId.optional(),
+      limit: z.number().int().min(1).max(TICKET_MAX_LIMIT).default(TICKET_DEFAULT_LIMIT),
+    }),
+    // `openCount` counts every open ticket in the same scope, whatever `status` and `limit` say.
+    result: z.object({ tickets: z.array(Ticket), openCount: z.number().int().min(0) }),
+  },
+  "ticket.cancel": {
+    params: z.object({ sessionId: SessionId.optional(), ticketId: TicketId }),
+    result: z.object({ ticket: Ticket }),
+  },
+  "permission.relay": {
+    // `cli` connections only. With `enabled` the relay of `target` is switched; without it the
+    // call only lists. Turning it on binds the relay to the session that holds the orchestrator
+    // role at that moment (`approver`): only that session can answer the worker's permission
+    // tickets, even if the role moves later. `relays` is every session with the relay on.
+    params: z.object({ target: SessionId.optional(), enabled: z.boolean().optional() }),
+    result: z.object({
+      relays: z.array(z.object({ session: SessionId, approver: SessionId })),
+    }),
+  },
+  "permission.request": {
+    params: z.object({
+      ...sid,
+      /** The tool the CLI wants to run, as the CLI names it (`Bash`, `apply_patch`, `Edit`). */
+      tool: z.string().min(1).max(200),
+      /** The shell command, for shell tools. */
+      command: z.string().max(8_000).optional(),
+      /** Files the call touches, when the CLI says which. */
+      paths: z.array(z.string().min(1).max(1_024)).max(50).optional(),
+      /** The CLI's own reason for asking. Shown as plain text. */
+      description: z.string().max(1_000).optional(),
+      /** Working folder of the call. */
+      cwd: z.string().min(1).max(1_024).optional(),
+    }),
+    // `relay: false` says why the request stays with the CLI's own prompt. With `relay: true` the
+    // ticket is open and the hook polls `ticket.list` for it.
+    result: z.object({
+      relay: z.boolean(),
+      reason: z.string().optional(),
+      ticket: Ticket.optional(),
+    }),
   },
   "spawn.request": {
     params: z.object({

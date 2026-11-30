@@ -248,8 +248,14 @@ describe("conveno spawn against the real daemon", () => {
   });
 
   it("refuses a CLI that is not installed and one it does not know", async () => {
+    // Only the fake bin dir is on PATH (node runs by absolute path), so grok is not installed whatever
+    // this machine has. Windows keeps System32 for its own tools.
+    const onlyBin =
+      process.platform === "win32"
+        ? `${bin}${delimiter}${join(process.env.SystemRoot ?? "C:\\Windows", "System32")}`
+        : bin;
     const missing = await conveno(
-      {},
+      { PATH: onlyBin },
       "spawn",
       "grok",
       "--headless",

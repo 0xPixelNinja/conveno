@@ -13,6 +13,7 @@ import {
   type SessionId,
   type SessionStatus,
 } from "@conveno/protocol";
+import { TICKET_MIGRATION, TicketStore } from "./tickets-store.js";
 
 /** One row of the `sessions` table, in the shape the daemon works with. */
 export interface SessionRow {
@@ -146,6 +147,7 @@ export const MIGRATIONS: { name: string; sql: string }[] = [
       ALTER TABLE sessions ADD COLUMN peekable INTEGER NOT NULL DEFAULT 1;
     `,
   },
+  TICKET_MIGRATION,
 ];
 
 type Row = Record<string, unknown>;
@@ -282,7 +284,8 @@ function toEntry(r: Row): MailboxEntry {
 
 /** SQLite persistence. All methods are synchronous; callers group writes with `tx`. */
 export class Store {
-  private readonly db: DatabaseSync;
+  readonly db: DatabaseSync;
+  readonly tickets: TicketStore;
 
   constructor(path: string) {
     this.db = new DatabaseSync(path);
@@ -290,6 +293,7 @@ export class Store {
     this.db.exec("PRAGMA synchronous = NORMAL");
     this.db.exec("PRAGMA busy_timeout = 5000");
     this.migrate();
+    this.tickets = new TicketStore(this.db);
   }
 
   private all(sql: string, ...params: SQLInputValue[]): Row[] {
@@ -527,6 +531,7 @@ export class Store {
 
   /** Remove a session, its mailbox, and any message no mailbox refers to any more. */
   deleteSession(id: string): void {
+    this.tickets.forgetSession(id as SessionId);
     this.run("DELETE FROM mailbox WHERE session_id = ?", id);
     this.run("DELETE FROM messages WHERE id NOT IN (SELECT message_id FROM mailbox)");
     this.run("DELETE FROM sessions WHERE id = ?", id);

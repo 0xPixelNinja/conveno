@@ -52,6 +52,10 @@ describe("method table", () => {
         "message.ack",
         "ticket.create",
         "ticket.answer",
+        "ticket.list",
+        "ticket.cancel",
+        "permission.relay",
+        "permission.request",
         "spawn.request",
         "peek.request",
         "events.subscribe",
@@ -426,14 +430,38 @@ describe("ticket.*", () => {
     expect(req("ticket.create", { sessionId: sid, question: "ok?", options: ["y", "n"] }).ok).toBe(
       true,
     );
+    expect(req("ticket.create", { sessionId: sid, question: "ok?", to: "orchestrator" }).ok).toBe(
+      true,
+    );
     expect(req("ticket.create", { sessionId: sid, question: "" }).ok).toBe(false);
     expect(
       req("ticket.answer", { sessionId: sid, ticketId: newTicketId(), response: "y" }).ok,
     ).toBe(true);
+    // The person at the terminal answers without a session.
+    expect(req("ticket.answer", { ticketId: newTicketId(), response: "y" }).ok).toBe(true);
     expect(req("ticket.answer", { sessionId: sid, ticketId: "bad", response: "y" }).ok).toBe(false);
     expect(req("ticket.answer", { sessionId: sid, ticketId: newTicketId(), response: "" }).ok).toBe(
       false,
     );
+  });
+
+  it("list and cancel", () => {
+    expect(req("ticket.list", {}).ok).toBe(true);
+    expect(req("ticket.list", { sessionId: sid, status: "open", limit: 10 }).ok).toBe(true);
+    expect(req("ticket.list", { status: "nope" }).ok).toBe(false);
+    expect(req("ticket.list", { limit: 0 }).ok).toBe(false);
+    expect(req("ticket.cancel", { sessionId: sid, ticketId: newTicketId() }).ok).toBe(true);
+    expect(req("ticket.cancel", { sessionId: sid }).ok).toBe(false);
+  });
+
+  it("permission relay and request", () => {
+    expect(req("permission.relay", {}).ok).toBe(true);
+    expect(req("permission.relay", { target: sid, enabled: true }).ok).toBe(true);
+    expect(req("permission.relay", { target: "x" }).ok).toBe(false);
+    expect(req("permission.request", { sessionId: sid, tool: "Bash", command: "ls" }).ok).toBe(
+      true,
+    );
+    expect(req("permission.request", { sessionId: sid, tool: "" }).ok).toBe(false);
   });
 });
 
@@ -509,6 +537,7 @@ describe("events", () => {
     const ticket = {
       id: newTicketId(),
       fromSession: sid,
+      toSession: sid,
       question: "q",
       status: "open",
       createdAt: NOW,

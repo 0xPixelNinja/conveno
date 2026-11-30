@@ -52,6 +52,7 @@ export function renderBody(message: Message): string {
     case "question": {
       const lines = [`Question (ticket ${message.body.ticketId}): ${message.body.question}`];
       if (message.body.options) lines.push(`Options: ${message.body.options.join(" | ")}`);
+      lines.push(`To answer, call the answer tool with ticket_id ${message.body.ticketId}.`);
       return lines.join("\n");
     }
     case "answer":

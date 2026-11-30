@@ -12,8 +12,10 @@ import { runForget } from "./forget.js";
 import { runHook } from "./hook.js";
 import { runInit } from "./init.js";
 import { runPeek } from "./peek.js";
+import { runPermissions } from "./permissions.js";
 import { runSpawn, runSpawnRun } from "./spawn.js";
 import { runStatus } from "./status.js";
+import { runAnswer, runTickets } from "./tickets.js";
 import { runUninstall } from "./uninstall.js";
 import { VERSION } from "./version.js";
 
@@ -88,6 +90,12 @@ async function dispatch(command: string, rest: string[], ctx: Ctx): Promise<numb
       return runUninstall(ctx, rest);
     case "status":
       return runStatus(ctx, rest);
+    case "tickets":
+      return runTickets(ctx, rest);
+    case "answer":
+      return runAnswer(ctx, rest);
+    case "permissions":
+      return runPermissions(ctx, rest);
     case "forget":
       return runForget(ctx, rest);
     case "spawn":

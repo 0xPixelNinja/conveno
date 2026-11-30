@@ -62,8 +62,8 @@ Shows the exact diff before it edits any CLI config. One command reverts it.
 Checks each CLI and the daemon, and says how to fix what is wrong.
 </td>
 <td width="33%" valign="top">
-<picture><source media="(prefers-color-scheme: dark)" srcset="brand/icons/svg-ink/dark/ticket-open.svg"><source media="(prefers-color-scheme: light)" srcset="brand/icons/svg-ink/light/ticket-open.svg"><img alt="" src="brand/icons/svg-ink/light/ticket-open.svg" width="20" height="20" align="top"></picture>&nbsp;<b>Tickets</b> <code>planned</code><br>
-Questions from any session routed to the orchestrator.
+<picture><source media="(prefers-color-scheme: dark)" srcset="brand/icons/svg-ink/dark/ticket-open.svg"><source media="(prefers-color-scheme: light)" srcset="brand/icons/svg-ink/light/ticket-open.svg"><img alt="" src="brand/icons/svg-ink/light/ticket-open.svg" width="20" height="20" align="top"></picture>&nbsp;<b>Tickets</b><br>
+A worker asks the orchestrator instead of guessing, and the answer comes back without you relaying it.
 </td>
 <td width="33%" valign="top">
 <picture><source media="(prefers-color-scheme: dark)" srcset="brand/icons/svg-ink/dark/handoff.svg"><source media="(prefers-color-scheme: light)" srcset="brand/icons/svg-ink/light/handoff.svg"><img alt="" src="brand/icons/svg-ink/light/handoff.svg" width="20" height="20" align="top"></picture>&nbsp;<b>Handoff</b> <code>planned</code><br>
@@ -116,10 +116,13 @@ To build from source instead, see [CONTRIBUTING](CONTRIBUTING.md).
 
 | Command | What it does |
 |---|---|
-| `conveno init` | Add the Conveno MCP server and hooks to each detected CLI, after showing the diff. |
+| `conveno init [--with-permission-relay]` | Add the Conveno MCP server and hooks to each detected CLI, after showing the diff. `--with-permission-relay` also adds the hook for the experimental permission relay (otherwise the first `conveno permissions relay on` adds it). |
 | `conveno uninstall` | Undo what `init` changed. |
 | `conveno status [--all]` | List online sessions by repo. `--all` includes offline ones. |
 | `conveno forget [<name\|pattern>...] [--offline] [--older-than 7d] [--dry-run] [--yes]` | Remove offline sessions from the list, such as the leftovers of deleted test repos. Never touches a running session. |
+| `conveno tickets [--open]` | List the questions workers asked the orchestrator, with their state. `conveno status` shows how many are open. Workers raise them with the `ask` tool and the orchestrator answers with the `answer` tool. |
+| `conveno answer <ticket> <text>` | Answer a ticket yourself. The ticket is a full id or the start or end of one (6 characters or more). The worker gets the answer as a message. |
+| `conveno permissions [relay on\|off [session]]` | **Experimental, off by default.** Let the orchestrator allow or deny the permission prompts of one worker you started with `conveno spawn`. Never for a session you drive, and calls outside the repo, network use and credential access always stay with you. Lists the sessions with the relay on when run without arguments. Read the threat model in [SECURITY.md](SECURITY.md) first. |
 | `conveno spawn <cli> [--cwd <dir>] [--name <name>] [--task <text> \| --task-file <path>] [--headless \| --acp] [--allow <kinds>] [--yes]` | Start a worker session of Claude Code, Codex, OpenCode, Cursor, Copilot, Antigravity or Grok with a first task. It opens the real CLI in a new terminal so you can watch and take over. `--acp` drives the CLI through its Agent Client Protocol server in the background instead: the worker keeps running, and every message sent to it becomes its next prompt, right away when it is idle (Codex included). Tool calls that need approval are denied unless `--allow` covers them. `--headless` uses ACP when the CLI's ACP server is installed, else the CLI's one-shot mode. Waits until the session registers and prints its name. Agents do the same with the `spawn_session` tool. |
 | `conveno attach <worker>` | Follow an ACP worker's prompts, answers and tool calls in your terminal. Read-only. |
 | `conveno stop <worker>` | Stop a background worker. An ACP worker cancels its turn, ends its CLI and tells the session that spawned it. |

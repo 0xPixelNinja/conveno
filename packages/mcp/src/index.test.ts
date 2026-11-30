@@ -112,6 +112,8 @@ describe("tools", () => {
     expect(tools.map((t) => t.name).sort()).toEqual(
       [
         "ack",
+        "ask",
+        "answer",
         "inbox",
         "list_sessions",
         "orchestrate",
@@ -121,6 +123,7 @@ describe("tools", () => {
         "send",
         "set_status",
         "spawn_session",
+        "tickets",
         "whoami",
       ].sort(),
     );

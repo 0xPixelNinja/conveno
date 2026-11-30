@@ -15,12 +15,19 @@ import {
   waitForWork,
 } from "@conveno/core";
 import { editJson, isObject, type JsonEdit, type JsonObject, loadJson } from "./json-file.js";
+import { PERMISSION_EVENT, PERMISSION_TIMEOUT_SECONDS, permissionHook } from "./permissions.js";
 import { claudeTranscript } from "./transcript.js";
 
 export const SERVER_NAME = "conveno";
 /** Claude Code events Conveno installs hooks for. */
 export const HOOK_EVENTS = ["SessionStart", "UserPromptSubmit", "Stop"] as const;
-type HookEvent = (typeof HOOK_EVENTS)[number];
+/**
+ * PermissionRequest is the experimental permission relay. It is planned only when asked for
+ * (`conveno init --with-permission-relay`, or the first `conveno permissions relay on`), and does
+ * nothing until a session turns the relay on. Uninstall always knows it.
+ */
+const ALL_HOOK_EVENTS = [...HOOK_EVENTS, PERMISSION_EVENT] as const;
+type HookEvent = (typeof ALL_HOOK_EVENTS)[number];
 /** Seconds. Hooks run before the model turn, so keep this short. */
 export const HOOK_TIMEOUT_SECONDS = 5;
 /** The background listener's `conveno hook claude <arg>`. It is armed on SessionStart and Stop. */
@@ -39,6 +46,7 @@ const HANDLERS: Record<HookEvent, readonly string[]> = {
   SessionStart: ["SessionStart", LISTEN_EVENT],
   UserPromptSubmit: ["UserPromptSubmit"],
   Stop: ["Stop", LISTEN_EVENT],
+  [PERMISSION_EVENT]: [PERMISSION_EVENT],
 };
 
 const EMPTY: HookOutput = { stdout: "", exitCode: 0 };
@@ -75,7 +83,12 @@ function handlerFor(env: AdapterEnv, arg: string): JsonObject {
   const command = hookCommand(env, arg);
   return arg === LISTEN_EVENT
     ? { type: "command", command, asyncRewake: true, timeout: LISTEN_TIMEOUT_SECONDS }
-    : { type: "command", command, timeout: HOOK_TIMEOUT_SECONDS };
+    : {
+        type: "command",
+        command,
+        // The permission hook may wait for the orchestrator, so it gets longer.
+        timeout: arg === PERMISSION_EVENT ? PERMISSION_TIMEOUT_SECONDS : HOOK_TIMEOUT_SECONDS,
+      };
 }
 
 const mcpArgs = (env: AdapterEnv): string[] => [...env.conveno.command, "mcp", "--cli", "claude"];
@@ -88,7 +101,7 @@ const desiredServer = (env: AdapterEnv): JsonObject => {
 /** Recognizes our hook command even if the conveno path changed since install. */
 const isOurHookCommand = (cmd: unknown): boolean =>
   typeof cmd === "string" &&
-  /(^|\s)hook claude (SessionStart|UserPromptSubmit|Stop|Listen)$/.test(cmd.trim());
+  /(^|\s)hook claude (SessionStart|UserPromptSubmit|Stop|Listen|PermissionRequest)$/.test(cmd.trim());
 
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
@@ -183,7 +196,8 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
 
   const setFile = await loadJson(p.settings);
   const hooks = hooksObject(setFile.value, p.settings);
-  const missing = HOOK_EVENTS.filter((e) => !eventComplete(env, hooks, e));
+  const wanted = env.permissionRelay ? ALL_HOOK_EVENTS : HOOK_EVENTS;
+  const missing = wanted.filter((e) => !eventComplete(env, hooks, e));
   if (missing.length > 0) {
     const next: JsonObject = { ...hooks };
     for (const e of missing) {
@@ -192,7 +206,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
         ...HANDLERS[e].map((arg) => ({ hooks: [handlerFor(env, arg)] })),
       ];
     }
-    const installed = HOOK_EVENTS.some((e) =>
+    const installed = ALL_HOOK_EVENTS.some((e) =>
       groupsOf(hooks, e).some(
         (g) =>
           isObject(g) &&
@@ -209,7 +223,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
         setFile,
         missing.map((e) => ({ path: ["hooks", e], value: next[e] })),
       ),
-      description: `Add Conveno's ${listed(missing)} hooks to Claude Code. They deliver messages at the next prompt and, in auto mode, at the end of a turn or by waking an idle session through a background listener.`,
+      description: `Add Conveno's ${listed(missing)} hooks to Claude Code. They deliver messages at the next prompt and, in auto mode, at the end of a turn or by waking an idle session through a background listener.${missing.includes(PERMISSION_EVENT) ? " PermissionRequest is the experimental permission relay and does nothing until you turn it on for a session." : ""}`,
     });
   }
   return changes;
@@ -237,7 +251,7 @@ async function uninstallPlan(env: AdapterEnv): Promise<ConfigChange[]> {
   const hooks = hooksObject(setFile.value, p.settings);
   const next: JsonObject = { ...hooks };
   const edits: JsonEdit[] = [];
-  for (const e of HOOK_EVENTS) {
+  for (const e of ALL_HOOK_EVENTS) {
     const groups = groupsOf(hooks, e);
     const stripped = stripOurHooks(groups);
     if (sameJson(groups, stripped)) continue;
@@ -255,7 +269,7 @@ async function uninstallPlan(env: AdapterEnv): Promise<ConfigChange[]> {
       before: setFile.raw,
       after: editJson(setFile, edits),
       description:
-        "Remove the Conveno SessionStart, UserPromptSubmit and Stop hooks and the listener.",
+        "Remove the Conveno SessionStart, UserPromptSubmit, Stop and PermissionRequest hooks and the listener.",
     });
   }
   return changes;
@@ -298,6 +312,8 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
       if (reason === null) return EMPTY;
       return { stdout: JSON.stringify({ decision: "block", reason }), exitCode: 0 };
     }
+    case PERMISSION_EVENT:
+      return permissionHook(input, ctx);
     case LISTEN_EVENT: {
       const text = await waitForWork(ctx, { maxMs: LISTEN_MAX_MS });
       return text === null ? EMPTY : { stdout: "", stderr: text, exitCode: 2 };
@@ -305,6 +321,18 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
     default:
       return EMPTY;
   }
+}
+
+/** Is our PermissionRequest hook in settings.json. */
+async function permissionHookInstalled(env: AdapterEnv): Promise<boolean> {
+  const file = await loadJson(paths(env).settings);
+  const hooks = isObject(file.value.hooks) ? file.value.hooks : {};
+  return groupsOf(hooks, PERMISSION_EVENT).some(
+    (g) =>
+      isObject(g) &&
+      Array.isArray(g.hooks) &&
+      g.hooks.some((h) => isObject(h) && isOurHookCommand(h.command)),
+  );
 }
 
 const delivery = (): DeliveryCapabilities => ({ nextTurn: true, endOfTurn: true, idleWake: true });
@@ -317,6 +345,7 @@ export const claudeAdapter: Adapter = {
   plan,
   uninstallPlan,
   hook,
+  permissionHookInstalled,
   listenEvents: [LISTEN_EVENT],
   delivery,
   transcript: claudeTranscript,
