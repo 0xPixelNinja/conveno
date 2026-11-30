@@ -121,6 +121,9 @@ To build from source instead, see [CONTRIBUTING](CONTRIBUTING.md).
 | `conveno status [--all]` | List online sessions by repo. `--all` includes offline ones. |
 | `conveno forget [<name\|pattern>...] [--offline] [--older-than 7d] [--dry-run] [--yes]` | Remove offline sessions from the list, such as the leftovers of deleted test repos. Never touches a running session. |
 | `conveno doctor` | Check each CLI and the daemon, and say how to fix what is wrong. |
+| `conveno login [--no-browser]` | Sign in to your Conveno account for Pro. Shows a code and a link, opens the browser, and waits for you to approve the code. The tokens go to `account.json` in the data dir, readable by you only. The local mesh does not need an account. |
+| `conveno logout` | Sign out on the server and delete the saved tokens. |
+| `conveno account` | Show your plan and trial. |
 | `conveno daemon start\|stop\|status` | Control the local daemon. |
 
 `conveno <command> --help` shows the options of one command.
@@ -212,11 +215,13 @@ release is made.
 ### Planned
 
 These packages are placeholders. They are not implemented, not published and not used by the CLI:
-[`relay`](./packages/relay), [`crypto`](./packages/crypto), [`redact`](./packages/redact),
-[`account-web`](./packages/account-web), and the
+[`relay`](./packages/relay), [`crypto`](./packages/crypto), [`redact`](./packages/redact), and the
 [Antigravity](./packages/adapters/antigravity), [Cursor](./packages/adapters/cursor),
 [Copilot](./packages/adapters/copilot), [Gemini CLI](./packages/adapters/gemini),
 [Qwen Code](./packages/adapters/qwen) and [Grok CLI](./packages/adapters/grok) adapters.
+
+[`account-web`](./packages/account-web) is the account server for Conveno Pro (sign-in, billing, the
+account page). It is written and tested, private, not deployed yet, and not part of the npm package.
 
 ## License
 

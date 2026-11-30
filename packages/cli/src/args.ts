@@ -88,6 +88,29 @@ export const COMMANDS: CommandSpec[] = [
     flags: {},
   },
   {
+    name: "login",
+    usage: "conveno login [--no-browser]",
+    summary: "Sign in to your Conveno account",
+    flags: { "no-browser": { type: "boolean", help: "Print the sign-in link, do not open it" } },
+    notes: [
+      "login shows a code and a link. Approve the code in your browser and the terminal signs in.",
+      "The account is only for Conveno Pro. Everything on this machine works without one.",
+      "The tokens are kept in the data dir, in account.json, readable by you only.",
+    ],
+  },
+  {
+    name: "logout",
+    usage: "conveno logout",
+    summary: "Sign out and delete the saved tokens",
+    flags: {},
+  },
+  {
+    name: "account",
+    usage: "conveno account",
+    summary: "Show your plan and trial",
+    flags: {},
+  },
+  {
     name: "daemon",
     usage: "conveno daemon start|stop|status",
     summary: "Manage the background daemon",
