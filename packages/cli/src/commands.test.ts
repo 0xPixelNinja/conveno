@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import claudeAdapter from "@conveno/adapter-claude";
 import codexAdapter from "@conveno/adapter-codex";
 import { connect } from "@conveno/client";
-import { dataPaths } from "@conveno/core";
+import { type ConvenoClient, dataPaths } from "@conveno/core";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { main } from "./main.js";
 import { convenoCommand, resolveDaemonEntry } from "./runtime.js";
@@ -752,8 +752,8 @@ describe("hook", () => {
   /** A daemon with two sessions, the other messaging the one registered with `mine`. */
   async function withPair(
     c: TestCtx,
-    mine: { hostPid?: number | undefined; hostPids?: number[] },
-    run: () => Promise<void>,
+    mine: { hostPid?: number | undefined; hostPids?: number[]; cli?: string },
+    run: (client: ConvenoClient, me: { id: string }) => Promise<void>,
     other: { hostPid?: number; hostPids?: number[] } = {},
   ) {
     const d = await startTestDaemon(c);
@@ -774,7 +774,7 @@ describe("hook", () => {
         kind: "text",
         body: { text: "rename the migration" },
       } as never);
-      await run();
+      await run(client, me.session);
     } finally {
       await client.close();
       await d.stop();
@@ -821,6 +821,26 @@ describe("hook", () => {
       expect(await main(["hook", "claude", "UserPromptSubmit"], c)).toBe(0);
       expect(c.outText()).toContain("rename the migration");
       expect(c.errText()).toBe("");
+    });
+  });
+
+  it("leaves the messages of another CLI's session queued (Grok runs Claude's hooks)", async () => {
+    const c = await make({
+      ancestry: async () => ({
+        entries: [{ pid: process.pid }],
+        pids: [process.pid],
+        hostPid: process.pid,
+        complete: true,
+      }),
+      readStdin: async () => '{"hook_event_name":"UserPromptSubmit"}',
+    });
+    await withPair(c, { cli: "grok", hostPid: process.pid }, async (client, me) => {
+      expect(await main(["hook", "claude", "UserPromptSubmit"], c)).toBe(0);
+      expect(c.outText()).toBe("");
+      const { messages } = await client["message.deliver"]({ sessionId: me.id } as never);
+      expect(messages.map((m) => (m.body as { text: string }).text)).toEqual([
+        "rename the migration",
+      ]);
     });
   });
 

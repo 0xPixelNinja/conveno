@@ -54,6 +54,13 @@ export interface HookContext {
   client: ConvenoClient;
   /** The CLI process above the hook, passed to `session.byHost`. */
   hostPid: number;
+  /**
+   * The CLI whose hook this is (`conveno hook <cli> ...`). A CLI can load another CLI's hook file:
+   * Grok reads `~/.claude/settings.json`, so Claude's hooks run inside Grok sessions. When the
+   * session that owns `hostPid` is of another CLI, the hook delivers nothing and leaves its
+   * messages queued for that CLI's own hooks.
+   */
+  cli?: CliKind;
   /** Is a process running. Listeners use it to stop when their CLI has exited. */
   isAlive?: (pid: number) => boolean;
 }

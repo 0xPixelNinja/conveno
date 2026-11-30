@@ -41,7 +41,7 @@ export async function runHook(ctx: Ctx, argv: string[]): Promise<number> {
     client = await ctx.connect(connectOpts(ctx, false));
     const { hostPid } = await ancestry;
     if (hostPid === undefined) return NOTHING;
-    return adapter.hook(event, input, { client, hostPid, isAlive: ctx.isAlive });
+    return adapter.hook(event, input, { client, hostPid, cli: adapter.cli, isAlive: ctx.isAlive });
   })();
   const timeout = listener
     ? new Promise<HookOutput>(() => undefined)

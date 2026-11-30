@@ -33,6 +33,29 @@ describe("pendingHookContext", () => {
     expect(text).toContain("hi there");
   });
 
+  it("takes nothing when the host's session belongs to another CLI", async () => {
+    // Grok loads ~/.claude/settings.json, so `conveno hook claude ...` runs inside a Grok session.
+    const deliver = vi.fn(async () => ({ messages: [textMessage("for grok")], remaining: 0 }));
+    const turnStart = vi.fn(async () => ({}));
+    const turnEnd = vi.fn();
+    const client = {
+      "session.byHost": async () => ({ session: { id: newSessionId(), cli: "grok" } }) as never,
+      "message.deliver": deliver,
+      "turn.start": turnStart,
+      "turn.end": turnEnd,
+    } as unknown as ConvenoClient;
+    const ctx: HookContext = { client, hostPid: 4242, cli: "claude" };
+    expect(await pendingHookContext(ctx)).toBeNull();
+    expect(await startTurnContext(ctx)).toBeNull();
+    expect(await endTurnContinuation(ctx)).toBeNull();
+    expect(await waitForWork(ctx, { listenerId: "listener-1" })).toBeNull();
+    expect(deliver).not.toHaveBeenCalled();
+    expect(turnStart).not.toHaveBeenCalled();
+    expect(turnEnd).not.toHaveBeenCalled();
+    // The same session is served when the hook is its own CLI's.
+    expect(await pendingHookContext({ ...ctx, cli: "grok" })).toContain("for grok");
+  });
+
   it("is null when no session owns the process", async () => {
     const text = await pendingHookContext(
       ctxWith({ "session.byHost": async () => ({ session: null }) as never }),
