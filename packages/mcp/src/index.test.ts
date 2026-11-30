@@ -350,7 +350,7 @@ describe("peek_session", () => {
     const a = await startPeer(root);
     await a.text("whoami");
     daemon.peek = (p) => ({
-      session: { id: p.sessionId, name: "codex@api-1" as never, cli: "codex" },
+      session: { id: p.sessionId as never, name: "codex@api-1" as never, cli: "codex" },
       turns: [
         { role: "user", text: "fix the build" },
         { role: "assistant", text: "Looking at it.", at: "2026-11-30T10:00:00.000Z" },
