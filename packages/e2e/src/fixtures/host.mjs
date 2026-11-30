@@ -8,7 +8,9 @@
 // once the file is recreated.
 import { spawn } from "node:child_process";
 import { existsSync, openSync, rmSync, writeFileSync } from "node:fs";
+import { endWithTestRun } from "./lifetime.mjs";
 
+endWithTestRun();
 const child = spawn(process.execPath, [process.argv[2]], { stdio: "inherit" });
 if (process.env.FAKE_PIDFILE) writeFileSync(process.env.FAKE_PIDFILE, String(child.pid));
 child.on("exit", (code) => process.exit(code ?? 0));
