@@ -6,10 +6,10 @@ import {
   ConvenoError,
   HEARTBEAT_INTERVAL_MS,
   NOT_FROM_USER_NOTICE,
+  PEEK_NOTICE,
   type SpawnDeps,
   spawnRecordPath,
   writeSpawnRecord,
-  PEEK_NOTICE,
 } from "@conveno/core";
 import { RpcErrorCode } from "@conveno/protocol";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
