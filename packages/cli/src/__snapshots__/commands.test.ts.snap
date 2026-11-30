@@ -62,6 +62,8 @@ Usage: conveno <command> [options]
   attach <worker> [options]                                                                               Follow an ACP worker's turns (read-only)
   auto [on|off|resume] [<session>]                                                                        Turn auto mode on or off for a session
   peek <session> [-n <turns>] [--raw-json]                                                                Read what another session did lately
+  devices [pair|join|revoke|rename|accept|reset]                                                          Pair your machines over the relay (Pro)
+  relay status                                                                                            Show the relay connection
   doctor                                                                                                  Check each CLI and the daemon
   login [--no-browser]                                                                                    Sign in to your Conveno account
   logout                                                                                                  Sign out and delete the saved tokens
@@ -78,7 +80,7 @@ conveno 0.1.1
 
 exports[`help, version, unknown > rejects an unknown command with exit 2 and a fix 1`] = `
 "x Unknown command "frobnicate"
-  conveno 0.1.1 has: init, uninstall, status, tickets, answer, permissions, forget, spawn, stop, attach, auto, peek, doctor, login, logout, account, daemon, mcp, hook.
+  conveno 0.1.1 has: init, uninstall, status, tickets, answer, permissions, forget, spawn, stop, attach, auto, peek, devices, relay, doctor, login, logout, account, daemon, mcp, hook.
   fix  Run conveno --help to see usage.
 
 exit 2 · ref e_usage

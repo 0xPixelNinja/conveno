@@ -47,6 +47,7 @@ import {
 } from "@conveno/core";
 import {
   type AutoPauseReason,
+  type BounceReason,
   type ClientKind,
   type CliKind,
   createLineDecoder,
@@ -87,6 +88,7 @@ import {
 } from "./lifecycle.js";
 import { createDaemonLog, type DaemonLog } from "./log.js";
 import { preparePeek } from "./peek.js";
+import { RelayHub, type RelayHubOptions } from "./relay/hub.js";
 import { type SessionRow, Store, toSession } from "./store.js";
 import { TicketService } from "./tickets.js";
 
@@ -158,6 +160,8 @@ export interface DaemonOptions {
    * on Windows.
    */
   processIo?: ProcessIo;
+  /** Relay client options (tests replace the connection and the login). `false` disables it. */
+  relay?: false | Omit<RelayHubOptions, "dataDir" | "host">;
 }
 
 export interface DaemonHandle {
@@ -202,6 +206,8 @@ const RETIRED_LISTENERS_MAX = 64;
 
 class Daemon {
   readonly conns = new Set<Conn>();
+  /** Reaches the owner's other devices; set by startDaemon unless disabled. */
+  relay?: RelayHub;
   private readonly deviceId;
   /** The newest idle-wake listener of each session, and the ids it replaced. In memory only. */
   private readonly listeners = new Map<string, { current: string; retired: string[] }>();
@@ -424,6 +430,16 @@ class Daemon {
         return this.tickets.relay(req.params, conn.client);
       case "permission.request":
         return this.tickets.request(req.params);
+      case "relay.status":
+      case "devices.list":
+      case "devices.pair":
+      case "devices.pairStatus":
+      case "devices.pairConfirm":
+      case "devices.revoke":
+      case "devices.rename":
+      case "devices.accept":
+      case "devices.reset":
+        return this.relayCall(req);
       default:
         throw new ConvenoError(
           RpcErrorCode.MethodNotFound,
@@ -541,6 +557,7 @@ class Daemon {
   private emitSession(id: string, change: "registered" | "updated" | "unregistered" | "offline") {
     const row = this.store.getSession(id);
     if (row) this.emit({ event: "session.updated", data: { session: this.view(row), change } });
+    this.relay?.sessionsChanged();
   }
 
   private emitMessage(m: Message, recipient: SessionId): void {
@@ -691,7 +708,8 @@ class Daemon {
       if (p.repo && r.repoRoot !== p.repo && baseName(r.repoRoot ?? r.cwd) !== p.repo) return false;
       return true;
     });
-    return { sessions: rows.map((r) => this.view(r)) };
+    const remote = this.relay?.remoteSessions({ cli: p.cli, repo: p.repo }) ?? [];
+    return { sessions: [...rows.map((r) => this.view(r)), ...remote] };
   }
 
   /**
@@ -958,7 +976,18 @@ class Daemon {
       );
     }
     const rows = this.store.allSessions();
-    const target = resolveRecipient(p.to, this.named(rows), this.store.holder());
+    let target: NamedSession;
+    try {
+      target = resolveRecipient(p.to, this.named(rows), this.store.holder());
+    } catch (e) {
+      // No local session by that name or id: try the owner's other devices.
+      const remote =
+        e instanceof ConvenoError && e.code === RpcErrorCode.NotFound
+          ? this.relay?.resolveRemote(p.to)
+          : undefined;
+      if (!remote) throw e;
+      return this.sendToRemote(sender, remote, p);
+    }
     const targetRow = rows.find((r) => r.id === target.id) as SessionRow;
     if (this.store.unreadCount(targetRow.id) >= MAX_UNREAD_PER_SESSION) {
       throw new ConvenoError(
@@ -1265,6 +1294,95 @@ class Daemon {
     return { subscribed: topics };
   }
 
+  /* ---- relay (other devices) ---- */
+
+  private relayCall(req: ParsedIpcRequest): unknown {
+    const relay = this.relay;
+    if (!relay) {
+      throw new ConvenoError(RpcErrorCode.MethodNotFound, "The relay is disabled in this daemon.");
+    }
+    switch (req.method) {
+      case "relay.status":
+        return relay.status();
+      case "devices.list":
+        return relay.devices();
+      case "devices.pair":
+        return relay.pairStart(req.params);
+      case "devices.pairStatus":
+        return relay.pairStatus(req.params);
+      case "devices.pairConfirm":
+        return relay.pairConfirm(req.params);
+      case "devices.revoke":
+        return relay.revoke(req.params);
+      case "devices.rename":
+        return relay.rename(req.params);
+      case "devices.accept":
+        return relay.accept(req.params);
+      case "devices.reset":
+        return relay.reset();
+      default:
+        throw new ConvenoError(RpcErrorCode.MethodNotFound, `Method not found: ${req.method}`);
+    }
+  }
+
+  private sendToRemote(sender: SessionRow, target: Session, p: IpcParams<"message.send">) {
+    const message = {
+      id: newMessageId(),
+      from: sender.id,
+      to: p.to,
+      kind: p.kind,
+      body: p.body,
+      urgent: p.urgent,
+      createdAt: this.iso(),
+      fromName: sender.name,
+      fromCli: sender.cli,
+      ...(p.replyTo !== undefined ? { replyTo: p.replyTo } : {}),
+    } as Message;
+    (this.relay as RelayHub).sendRemote(target, message);
+    return {
+      message,
+      delivery: target.deliveryTier,
+      deliveredTo: { id: target.id, name: target.name },
+    };
+  }
+
+  /** The daemon side of the relay: local sessions out, remote messages in. */
+  relayHost() {
+    return {
+      log: this.log,
+      localSessions: (): Session[] =>
+        this.store
+          .allSessions()
+          .filter((r) => r.status !== "offline")
+          .map((r) => this.view(r)),
+      deliverLocal: (m: Message, to: SessionId): BounceReason | undefined => {
+        if (m.kind === "system") return "not_allowed";
+        const row = this.store.getSession(to);
+        if (!row) return "session_gone";
+        if (row.status === "offline") return "session_offline";
+        if (this.store.hasMessage(m.id)) return undefined;
+        if (this.store.unreadCount(row.id) >= MAX_UNREAD_PER_SESSION) return "mailbox_full";
+        this.store.insertMessage(m, row.id, this.iso());
+        this.emitMessage(m, row.id);
+        return undefined;
+      },
+      notify: (to: SessionId, event: string, detail: string): void => {
+        if (!this.store.getSession(to)) return;
+        const m: Message = {
+          id: newMessageId(),
+          from: DAEMON_SENDER_ID,
+          to,
+          kind: "system",
+          body: { event, detail: detail.slice(0, 2_000) },
+          urgent: false,
+          createdAt: this.iso(),
+        };
+        this.store.insertMessage(m, to, this.iso());
+        this.emitMessage(m, to);
+      },
+    };
+  }
+
   /* ---- liveness and idle ---- */
 
   /**
@@ -1319,6 +1437,21 @@ class Daemon {
 
 const unauthorizedMessage =
   "Finish the handshake first: call hello, then auth. Both use the token in daemon.token in the Conveno data directory.";
+
+/** Start the relay client. A broken relay state is logged and leaves the daemon local-only. */
+function startRelay(
+  daemon: Daemon,
+  opts: DaemonOptions,
+  relayOpts: Omit<RelayHubOptions, "dataDir" | "host">,
+): void {
+  try {
+    const hub = new RelayHub({ ...relayOpts, dataDir: opts.dataDir, host: daemon.relayHost() });
+    hub.start();
+    daemon.relay = hub;
+  } catch (e) {
+    daemon.relayHost().log.error("relay: could not start; the daemon runs local-only", e);
+  }
+}
 
 /** Start convenod: take the lock, open the database, listen on the socket. */
 export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
@@ -1381,6 +1514,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     });
     if (platform !== "win32" && !socketPath.startsWith("\\\\")) chmodSync(socketPath, 0o600);
 
+    if (opts.relay !== false) startRelay(daemon, opts, opts.relay ?? {});
+
     timer = setInterval(() => daemon.sweep(), opts.sweepIntervalMs ?? SWEEP_INTERVAL_MS);
     timer.unref();
 
@@ -1389,6 +1524,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       closing ??= (async () => {
         if (timer) clearInterval(timer);
         walker?.close();
+        daemon.relay?.stop();
         // Stop accepting first, then drop the open connections, then let go of the files.
         const stopped = new Promise<void>((resolve) => srv.close(() => resolve()));
         for (const c of daemon.conns) c.socket.destroy();

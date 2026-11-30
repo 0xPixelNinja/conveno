@@ -20,6 +20,7 @@ import {
   SessionStatus,
   Sha256Hex,
 } from "./primitives.js";
+import { relayIpcMethods } from "./relay-ipc.js";
 import type { RpcErrorObject } from "./rpc.js";
 import { makeError, RpcErrorCode, RpcId, RpcRequestEnvelope } from "./rpc.js";
 import {
@@ -527,6 +528,8 @@ export const ipcMethods = {
     params: z.object({ ...sid, topics: z.array(EventName).min(1).optional() }),
     result: z.object({ subscribed: z.array(EventName) }),
   },
+  // relay.status and devices.*: see relay-ipc.ts.
+  ...relayIpcMethods,
 } as const;
 
 export type IpcMethodName = keyof typeof ipcMethods;

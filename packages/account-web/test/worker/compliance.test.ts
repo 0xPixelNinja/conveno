@@ -115,6 +115,18 @@ describe("scheduled cleanup", () => {
       db
         .prepare(`INSERT INTO rateLimit (id, key, count, lastRequest) VALUES ('r-new', 'k2', 1, ?)`)
         .bind(now - 1000),
+      ...["s-old", "s-live"].map((s, i) =>
+        db
+          .prepare(
+            "INSERT INTO device_session (session_id, user_id, device_id, created_at) VALUES (?, ?, ?, 1)",
+          )
+          .bind(s, user.id, `01KB000000000000000000000${i + 1}`),
+      ),
+      db
+        .prepare(
+          "INSERT INTO revoked_device (user_id, device_id, revoked_at) VALUES (?, '01KB0000000000000000000009', 1)",
+        )
+        .bind(user.id),
     ]);
 
     // Through the Worker's `scheduled` handler, as the cron trigger calls it.
@@ -127,6 +139,11 @@ describe("scheduled cleanup", () => {
     expect(await ids("SELECT id FROM verification")).toEqual(["v-new"]);
     expect(await ids("SELECT id FROM deviceCode")).toEqual(["d-new"]);
     expect(await ids("SELECT id FROM rateLimit WHERE id LIKE 'r-%'")).toEqual(["r-new"]);
+    // A device binding goes with its session; a revoked device id stays with the account.
+    expect(await ids("SELECT session_id AS id FROM device_session")).toEqual(["s-live"]);
+    expect(await ids("SELECT device_id AS id FROM revoked_device")).toEqual([
+      "01KB0000000000000000000009",
+    ]);
   });
 
   it("reports counts and is safe to run twice", async () => {

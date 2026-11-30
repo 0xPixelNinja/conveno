@@ -6,6 +6,7 @@ export * from "./parse.js";
 export * from "./paths.js";
 export * from "./primitives.js";
 export * from "./relay.js";
+export * from "./relay-ipc.js";
 export * from "./rpc.js";
 export * from "./session.js";
 export * from "./ticket.js";

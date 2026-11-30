@@ -107,14 +107,21 @@ ${opts.script ? '<script src="/account/webauthn.js"></script>\n<script src="/acc
 `;
 }
 
-export type Notice = { kind: "ok" | "warn" | "err"; text: string };
-
-const noticeHtml = (n: Notice | undefined): string =>
-  n ? `<p class="note ${n.kind === "ok" ? "" : n.kind}" role="status">${esc(n.text)}</p>` : "";
+/** `retry`: a button under the notice that posts to `action`. */
+export type Notice = {
+  kind: "ok" | "warn" | "err";
+  text: string;
+  retry?: { action: string; label: string };
+};
 
 /** A POST form with one button. Same-origin posts only; the Worker checks Origin. */
 const postButton = (action: string, label: string, cls = "", fields = ""): string =>
   `<form method="post" action="${esc(action)}">${fields}<button class="btn ${cls}" type="submit">${esc(label)}</button></form>`;
+
+const noticeHtml = (n: Notice | undefined): string =>
+  n
+    ? `<p class="note ${n.kind === "ok" ? "" : n.kind}" role="status">${esc(n.text)}</p>${n.retry ? postButton(n.retry.action, n.retry.label, "ghost") : ""}`
+    : "";
 
 export function signInPage(opts: { next: string; notice?: Notice; heading?: string }): string {
   const next = `<input type="hidden" name="next" value="${esc(opts.next)}">`;
@@ -148,7 +155,14 @@ export interface AccountView {
   /** True when the user has no subscription yet, so the first one gets the trial. */
   trialAvailable: boolean;
   hasCustomer: boolean;
-  passkeys: number;
+  passkeys: {
+    id: string;
+    name: string | null;
+    kind: string;
+    added: string | null;
+    /** The passkey this browser signed in with. */
+    current: boolean;
+  }[];
   devices: { id: string; name: string; platform: string | null; lastSeen: string | null }[];
   notice?: Notice;
 }
@@ -212,13 +226,42 @@ export function accountPage(v: AccountView): string {
   </section>
   <section>
     <h2>Passkeys</h2>
-    <p class="quiet">${v.passkeys === 0 ? "No passkeys yet." : `${v.passkeys} registered.`} A passkey signs you in without GitHub.</p>
+    <p class="quiet">${v.passkeys.length === 0 ? "No passkeys yet." : `${v.passkeys.length} registered.`} A passkey signs you in without GitHub, but GitHub stays the key to the account: adding or deleting a passkey, resetting devices and deleting the account need a GitHub sign-in from the last 5 minutes. Delete any passkey you did not add yourself: whoever added it can sign in with it. Deleting one also signs out every other browser and device, in case it was used; your devices then sign in again and keep their device list.</p>
+    ${
+      v.passkeys.length === 0
+        ? ""
+        : `<div class="scroll"><table><thead><tr><th>Name</th><th>Kind</th><th>Added</th><th></th></tr></thead><tbody>${v.passkeys
+            .map(
+              (p) =>
+                `<tr><td>${esc(p.name ?? "unnamed")}${p.current ? ' <span class="quiet">(you signed in with this one)</span>' : ""}</td><td>${esc(p.kind)}</td><td>${esc(p.added ?? "")}</td><td>${postButton("/account/passkey/delete", "Delete", "ghost", `<input type="hidden" name="id" value="${esc(p.id)}">`)}</td></tr>`,
+            )
+            .join("")}</tbody></table></div>`
+    }
     <button class="btn ghost" type="button" data-passkey-add>Add a passkey</button>
     <p id="msg" class="quiet" role="status"></p>
   </section>
   <section>
     <h2>Devices</h2>
     ${devices}
+    <details>
+      <summary>Reset relay devices</summary>
+      <p class="quiet">Use this if a device was lost or stolen and you no longer trust the device list. Every other sign-in ends, on other browsers and on every device, and the relay forgets the list, so each device has to sign in again and be paired again. Needs a sign-in from the last 5 minutes.</p>
+      <form method="post" action="/account/reset-devices" class="row" style="margin-top:12px">
+        ${
+          v.passkeys.length === 0
+            ? ""
+            : `<fieldset><legend class="quiet">Delete these passkeys in the same step. Tick every one you did not add yourself: a passkey left in place signs its holder in again.</legend>${v.passkeys
+                .map(
+                  (p) =>
+                    `<label><input type="checkbox" name="passkey" value="${esc(p.id)}"> ${esc(p.name ?? "unnamed")} <span class="quiet">${esc(p.kind)}${p.added ? `, added ${esc(p.added)}` : ""}${p.current ? ", you signed in with this one" : ""}</span></label>`,
+                )
+                .join("<br>")}</fieldset>`
+        }
+        <label for="confirm-reset" class="quiet">Type <code>reset</code> to confirm</label>
+        <input id="confirm-reset" name="confirm" type="text" autocomplete="off" required pattern="reset">
+        <button class="btn danger" type="submit">Reset devices</button>
+      </form>
+    </details>
   </section>
   <section>
     <h2>Session</h2>

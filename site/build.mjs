@@ -129,6 +129,7 @@ ${flags}${hidden}
 }
 
 function renderSoonCommands() {
+  if (SOON_COMMANDS.length === 0) return "<p>None right now.</p>";
   return `<dl class="flags">${SOON_COMMANDS.map(
     (c) =>
       `<dt><code>${escapeHtml(c.usage)}</code> <span class="tag soon">coming soon</span></dt><dd>${c.body}</dd>`,

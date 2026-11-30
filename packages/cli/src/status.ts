@@ -1,6 +1,6 @@
 import type { Theme } from "@conveno/brand";
 import { pauseLabel } from "@conveno/core";
-import type { DeliveryTier, Session } from "@conveno/protocol";
+import type { DeliveryTier, IpcResult, Session } from "@conveno/protocol";
 import { COMMANDS, parseFlags } from "./args.js";
 import { type Ctx, connectOpts } from "./ctx.js";
 import { daemonProblem } from "./daemonError.js";
@@ -63,8 +63,11 @@ export function renderSessions(ctx: Ctx, sessions: Session[]): string {
   const t = ctx.theme;
   const now = ctx.now();
   const groups = new Map<string, Session[]>();
+  // Sessions on other devices group by device and path; their paths are on that machine.
+  const keyOf = (s: Session) =>
+    s.remote ? `${s.repo?.root ?? s.cwd}\u0000${s.deviceName ?? ""}` : (s.repo?.root ?? s.cwd);
   for (const s of sessions) {
-    const key = s.repo?.root ?? s.cwd;
+    const key = keyOf(s);
     groups.set(key, [...(groups.get(key) ?? []), s]);
   }
   const blocks: string[] = [];
@@ -96,13 +99,35 @@ export function renderSessions(ctx: Ctx, sessions: Session[]): string {
     });
     const lines = columns([head, ...rows]);
     const [headLine, ...rowLines] = lines;
-    blocks.push(
-      [`  ${t.bold(tilde(key, ctx.home))}`, `  ${headLine}`, ...rowLines.map((l) => `  ${l}`)].join(
-        "\n",
-      ),
-    );
+    const [path, device] = key.split("\u0000");
+    const title =
+      device === undefined
+        ? t.bold(tilde(key, ctx.home))
+        : `${t.bold(path ?? "")} ${t.paint("quiet", `on ${device || "another device"}`)}`;
+    blocks.push([`  ${title}`, `  ${headLine}`, ...rowLines.map((l) => `  ${l}`)].join("\n"));
   }
   return blocks.join("\n\n");
+}
+
+/** The relay part of the status header line. */
+export function relaySummary(r: IpcResult<"relay.status"> | undefined): string {
+  if (!r) return "off (local only)";
+  switch (r.state) {
+    case "connected": {
+      const online = r.peers.filter((p) => p.online).length;
+      return `connected (${plural(online, "other device")} online)`;
+    }
+    case "connecting":
+      return "connecting";
+    case "disconnected":
+      return "disconnected, retrying";
+    case "revoked":
+      return "off (this device was revoked)";
+    case "unpaired":
+      return "off (no paired devices)";
+    default:
+      return "off (local only)";
+  }
 }
 
 export async function runStatus(ctx: Ctx, argv: string[] = []): Promise<number> {
@@ -138,8 +163,10 @@ export async function runStatus(ctx: Ctx, argv: string[] = []): Promise<number> 
     const repos = new Set(sessions.map((s) => s.repo?.root ?? s.cwd)).size;
     const hint =
       hidden > 0 ? `${hidden} offline hidden, ${cmd(t, "conveno status --all")} shows them` : "";
+    // An older daemon (or a test double) may not know relay.status: then the relay is off.
+    const relay = await (async () => client["relay.status"]({}))().catch(() => undefined);
     ctx.out(
-      `daemon up ${t.status("bullet")} relay: off (local only) ${t.status("bullet")} ${plural(sessions.length, "session")}\n`,
+      `daemon up ${t.status("bullet")} relay: ${relaySummary(relay)} ${t.status("bullet")} ${plural(sessions.length, "session")}\n`,
     );
     if (sessions.length === 0) {
       ctx.out(

@@ -1,4 +1,5 @@
 import { env } from "cloudflare:workers";
+import { makeSignature } from "better-auth/crypto";
 import Stripe from "stripe";
 import { vi } from "vitest";
 import { createApp } from "../../src/app.ts";
@@ -70,6 +71,31 @@ export async function signedInUser(deps: Deps, name = "Test User") {
   return { user, token: session.token, headers: { authorization: `Bearer ${session.token}` } };
 }
 
+/** The browser cookie for a session token, as Better Auth sets it. */
+export async function browserCookie(deps: Deps, token: string) {
+  const ctx = await createAuth(testEnv, deps).$context;
+  return `${ctx.authCookies.sessionToken.name}=${token}.${await makeSignature(token, ctx.secret)}`;
+}
+
+/**
+ * Mark the session as signed in with `method`, as the sign-in hook does, and return its browser
+ * cookie. Only a GitHub sign-in counts for the sensitive actions.
+ */
+export async function signedInWith(
+  deps: Deps,
+  token: string,
+  method: "github" | "passkey" = "github",
+  passkeyId: string | null = null,
+) {
+  await testEnv.DB.prepare(
+    `INSERT INTO session_signin (session_id, method, passkey_id)
+     SELECT id, ?, ? FROM session WHERE token = ?`,
+  )
+    .bind(method, passkeyId, token)
+    .run();
+  return browserCookie(deps, token);
+}
+
 export const request = (
   path: string,
   init: RequestInit & { headers?: Record<string, string> } = {},
@@ -77,12 +103,16 @@ export const request = (
 
 export function formPost(
   path: string,
-  fields: Record<string, string>,
+  fields: Record<string, string | string[]>,
   headers: Record<string, string> = {},
 ) {
+  const body = new URLSearchParams();
+  for (const [k, v] of Object.entries(fields)) {
+    for (const one of Array.isArray(v) ? v : [v]) body.append(k, one);
+  }
   return request(path, {
     method: "POST",
     headers: { origin: BASE, ...headers },
-    body: new URLSearchParams(fields),
+    body,
   });
 }

@@ -27,6 +27,10 @@
       "migrations_dir": "migrations"
     }
   ],
+  // The relay's internal entrypoint, for "reset devices". Named entrypoints are reachable only
+  // through a binding, never over the internet.
+  // https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/rpc/
+  "services": [{ "binding": "RELAY", "service": "conveno-relay", "entrypoint": "AccountAdmin" }],
   // The WebAuthn browser bundle is served as text from /account/webauthn.js.
   "rules": [{ "type": "Text", "globs": ["**/*.umd.min.js"], "fallthrough": true }],
   // Our own console lines stay. The per-request invocation log (URL, status, request metadata) is off.

@@ -83,6 +83,15 @@ const CLIENT_METHODS = [
   "ticket.cancel",
   "permission.relay",
   "permission.request",
+  "relay.status",
+  "devices.list",
+  "devices.pair",
+  "devices.pairStatus",
+  "devices.pairConfirm",
+  "devices.revoke",
+  "devices.rename",
+  "devices.accept",
+  "devices.reset",
 ] as const satisfies readonly ClientMethodName[];
 
 /**
@@ -98,6 +107,11 @@ const NOT_REPLAYABLE = new Set<string>([
   "turn.wake",
   "ticket.create",
   "permission.request",
+  "devices.pair",
+  "devices.pairConfirm",
+  "devices.revoke",
+  "devices.accept",
+  "devices.reset",
 ]);
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));

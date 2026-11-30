@@ -5,6 +5,7 @@ import { runAuto } from "./auto.js";
 import type { Ctx } from "./ctx.js";
 import { runDaemon } from "./daemon.js";
 import { daemonProblem } from "./daemonError.js";
+import { runDevices, runRelay } from "./devices.js";
 import { runDoctor } from "./doctor.js";
 import { rawMessage, writeErrorLog } from "./errorLog.js";
 import { closest, cmd, fail, tilde } from "./fmt.js";
@@ -113,6 +114,10 @@ async function dispatch(command: string, rest: string[], ctx: Ctx): Promise<numb
       return runAuto(ctx, rest);
     case "peek":
       return runPeek(ctx, rest);
+    case "devices":
+      return runDevices(ctx, rest);
+    case "relay":
+      return runRelay(ctx, rest);
     case "doctor":
       return runDoctor(ctx, rest);
     case "login":

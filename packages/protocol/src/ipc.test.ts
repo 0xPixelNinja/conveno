@@ -60,6 +60,15 @@ describe("method table", () => {
         "spawn.request",
         "peek.request",
         "events.subscribe",
+        "relay.status",
+        "devices.list",
+        "devices.pair",
+        "devices.pairStatus",
+        "devices.pairConfirm",
+        "devices.revoke",
+        "devices.rename",
+        "devices.accept",
+        "devices.reset",
       ].sort(),
     );
   });

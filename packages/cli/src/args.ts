@@ -232,6 +232,31 @@ export const COMMANDS: CommandSpec[] = [
     positionals: true,
   },
   {
+    name: "devices",
+    usage: "conveno devices [pair|join|revoke|rename|accept|reset]",
+    summary: "Pair your machines over the relay (Pro)",
+    flags: {
+      yes: { type: "boolean", short: "y", help: "Revoke, accept or reset without asking" },
+    },
+    notes: [
+      "conveno devices lists your devices. revoke takes a device name or id, rename a new name.",
+      "pair runs on a device you already use, join on the new one, at the same time.",
+      "Each device shows an 8-digit code. Type the code from the other screen on each device.",
+      "revoke removes a device for good: it can no longer read or send for your sessions.",
+      "accept <head> ends a device list conflict by taking the relay's list with that head.",
+      "reset forgets this device's list after you reset your devices on the account page.",
+      "Needs a Conveno Pro login on both devices.",
+    ],
+    positionals: true,
+  },
+  {
+    name: "relay",
+    usage: "conveno relay status",
+    summary: "Show the relay connection",
+    flags: {},
+    positionals: true,
+  },
+  {
     name: "doctor",
     usage: "conveno doctor",
     summary: "Check each CLI and the daemon",

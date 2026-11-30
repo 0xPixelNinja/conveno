@@ -2,7 +2,7 @@
   "name": "@conveno/relay",
   "version": "0.0.0",
   "private": true,
-  "description": "Cloudflare Worker + Durable Object relay (AGPL-3.0)",
+  "description": "Cloudflare Worker + Durable Object relay for end-to-end encrypted messages between one account's devices (AGPL-3.0)",
   "license": "AGPL-3.0-only",
   "repository": {
     "type": "git",
@@ -14,20 +14,25 @@
     "url": "https://github.com/0xPixelNinja/conveno/issues"
   },
   "type": "module",
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
-    }
-  },
   "engines": {
     "node": ">=24"
   },
   "scripts": {
     "build": "tsdown",
-    "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
+    "test": "vitest run",
+    "deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "@conveno/crypto": "workspace:*",
+    "@conveno/protocol": "workspace:*",
+    "jose": "6.2.17",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261116.1",
+    "@conveno/daemon": "workspace:*",
+    "miniflare": "4.20260730.0",
+    "wrangler": "4.169.1"
   }
 }
