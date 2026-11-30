@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.1.1 (unreleased)
+## 0.1.1 (2026-11-30)
 
-Fixes from the first run of 0.1.0 against the real Claude Code, OpenCode and Codex on Windows, and a command to remove stale sessions. It goes out first as a release candidate (`0.1.1-rc.1` to `0.1.1-rc.3`) on the npm dist-tag `next` (`npm i -g @conveno/cli@next`), and becomes `0.1.1` on `latest` once the real-CLI check passes on it.
+Fixes from the first run of 0.1.0 against the real Claude Code, OpenCode and Codex on Windows, and a command to remove stale sessions. It went out first as release candidates `0.1.1-rc.1` to `0.1.1-rc.3` on the npm dist-tag `next`.
 
 - New `conveno forget` removes offline sessions from the list. Give it names or `*` patterns (`conveno forget 'conveno-real-*'`), or `--offline` for every offline session, optionally with `--older-than 30m`, `24h` or `7d`. It shows what it will remove and asks, `--yes` skips the question, and without a terminal it exits 2 unless `--yes` is given. `--dry-run` changes nothing. A running session is never removed and is listed as skipped. Removing a session deletes the messages queued for it; messages it sent stay with the receivers. Before, the only way to clear stale sessions was to edit `conveno.db` by hand. It is the daemon method `session.forget` (see `packages/protocol/PROTOCOL.md`); there is no MCP tool for it, because one agent should not remove other sessions.
 - The daemon now also forgets an offline session whose working directory or repository root has been missing for 5 minutes, such as one in a deleted temporary repo. A session with unread messages, or whose host process still runs, is kept. The rules are in `packages/daemon/README.md`.
