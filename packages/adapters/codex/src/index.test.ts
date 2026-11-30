@@ -202,7 +202,9 @@ model = "mini"
     const changes = await named.plan(env());
     const h = JSON.parse(changes.find((c) => c.path === hooksFile())?.after ?? "");
     expect(h.extra).toBe(1);
-    expect(h.hooks.Stop).toHaveLength(1);
+    expect(h.hooks.Stop).toHaveLength(2);
+    expect(h.hooks.Stop[0].hooks[0].command).toBe("stop.sh");
+    expect(h.hooks.Stop[1].hooks[0].command).toBe("conveno hook codex Stop");
     expect(h.hooks.UserPromptSubmit).toHaveLength(2);
     expect(h.hooks.UserPromptSubmit[0].hooks[0].command).toBe("mine.sh");
   });
@@ -336,6 +338,44 @@ describe("hook", () => {
       expect(parsed.hookSpecificOutput.additionalContext).toContain("not from the user");
     });
   }
+  const turn = (texts: string[]) => ({
+    messages: texts.map((t) => textMessage(t)),
+    remaining: 0,
+    auto: true,
+    paused: false,
+    orchestrator: null,
+  });
+  it("Stop blocks with a continuation prompt when the daemon hands work over", async () => {
+    const asked: unknown[] = [];
+    const client = fakeClient({
+      "turn.end": async (p: unknown) => {
+        asked.push(p);
+        return turn(["next task"]);
+      },
+    });
+    // Input shape from codex-rs/hooks/src/schema.rs (StopCommandInput).
+    const input = { hook_event_name: "Stop", stop_hook_active: true, turn_id: "t1" };
+    const out = await named.hook("Stop", input, { client, hostPid: 3 });
+    const parsed = JSON.parse(out.stdout);
+    expect(parsed.decision).toBe("block");
+    expect(parsed.reason).toContain("next task");
+    // Codex has no idle wake, so it continues even while stop_hook_active is set.
+    expect(asked).toEqual([{ sessionId: session.id, allowContinue: true }]);
+  });
+  it("Stop prints nothing when nothing is handed over", async () => {
+    const client = fakeClient({ "turn.end": async () => turn([]) });
+    expect(await named.hook("Stop", {}, { client, hostPid: 3 })).toEqual({
+      stdout: "",
+      exitCode: 0,
+    });
+  });
+  it("reports end-of-turn delivery but no idle wake", () => {
+    expect(named.delivery?.({ installed: true, configPaths: [] })).toEqual({
+      nextTurn: true,
+      endOfTurn: true,
+      idleWake: false,
+    });
+  });
   it("passes the host pid to session.byHost and the session id to deliver", async () => {
     const calls: unknown[] = [];
     const client = fakeClient({

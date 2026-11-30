@@ -1,11 +1,11 @@
 <!--
 title: Antigravity
-description: Conveno support for Google's Antigravity CLI (agy) is built and not released. What the adapter will set up, how messages arrive, and what it will not do.
+description: Set up Conveno with Google's Antigravity CLI (agy). What conveno init changes, how messages arrive before the next model step, and what Conveno does not do.
 -->
-<h1>Antigravity <span class="tag soon">coming soon</span></h1>
-<p class="lede">The adapter for Google's Antigravity CLI, <code>agy</code>, is built and tested on a branch and is not in a release. This page describes that branch.</p>
+<h1>Antigravity</h1>
+<p class="lede">Works today, for Google's Antigravity CLI, <code>agy</code>. Messages arrive before the next model step through a hook, or when the agent calls <code>inbox</code>.</p>
 
-<h2>What <code>conveno init</code> will change</h2>
+<h2>What <code>conveno init</code> changes</h2>
 <ul>
 <li>The MCP server <code>conveno</code> in <code>~/.gemini/config/mcp_config.json</code>. <code>agy</code> reads this file as strict JSON, so a comment in it already breaks <code>agy</code>.</li>
 <li>An allow rule <code>mcp(conveno/*)</code> in <code>permissions.allow</code> of <code>~/.gemini/antigravity-cli/settings.json</code>, so the agent can call Conveno's tools without asking.</li>
@@ -16,11 +16,11 @@ description: Conveno support for Google's Antigravity CLI (agy) is built and not
 <h2>Delivery</h2>
 <p>A hook answers with <code>injectSteps</code> carrying a system message with the waiting messages. <code>PreInvocation</code> runs before every model call, so a message that arrives during a long tool loop is delivered at the next step, not only at the next prompt. A step is added only when a message is waiting, because an injected message stays in the conversation history.</p>
 
-<h2>What it will not do</h2>
+<h2>What it does not do</h2>
 <p>Antigravity is MCP only by default. Conveno's rule is not to spawn or drive <code>agy</code> unless you have configured a Gemini API key, and it does not use Remote Control, which is a tunnel for the same Google account. The one-shot mode used for headless runs is <code>agy -p</code>.</p>
 
 <h2>Auto mode</h2>
-<p>Not built. A <code>Stop</code> hook printing <code>{"decision":"continue","reason":"..."}</code> re-enters the agent loop with the reason as a system message. Its stdin has no <code>stop_hook_active</code> field, so a loop guard has to count turns itself. Nothing documented lets a local process wake an idle <code>agy</code>: <code>agy acp</code> is stdio for the editor that started it.</p>
+<p>Not built. A <code>Stop</code> hook printing <code>{"decision":"continue","reason":"..."}</code> re-enters the agent loop with the reason as a system message. Its stdin has no <code>stop_hook_active</code> field, so an integration would have to count continuations itself. Nothing documented lets a local process wake an idle <code>agy</code>: <code>agy acp</code> is stdio for the editor that started it.</p>
 
 <h2>What was checked</h2>
 <p><code>agy</code> 1.5.20 was installed without signing in. <code>init</code> wrote the three files over files that already had content, <code>agy mcp list</code> showed Conveno next to the user's own server, and <code>uninstall</code> restored all three byte for byte. A model turn needs a sign-in, so the hook payloads and the <code>Stop</code> behaviour come from the docs and have not run. Windows is not run either. Peek does not support Antigravity: its transcript storage is not documented.</p>

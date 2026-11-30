@@ -1,6 +1,6 @@
 <!--
 title: GitHub Copilot CLI
-description: Set up Conveno with GitHub Copilot CLI. What conveno init writes, why Copilot asks before the first Conveno tool call, and what auto mode could use.
+description: Set up Conveno with GitHub Copilot CLI. What conveno init writes, why Copilot asks before the first Conveno tool call, and how auto mode continues a turn.
 -->
 <h1>GitHub Copilot CLI</h1>
 <p class="lede">Works today, for <code>copilot</code> (npm package <code>@github/copilot</code>). Messages arrive at the start of the next turn through hooks, or when the agent calls <code>inbox</code>.</p>
@@ -8,7 +8,7 @@ description: Set up Conveno with GitHub Copilot CLI. What conveno init writes, w
 <h2>What <code>conveno init</code> changes</h2>
 <ul>
 <li>The MCP server <code>conveno</code> in <code>~/.copilot/mcp-config.json</code>, in the shape <code>copilot mcp add</code> writes.</li>
-<li>Its own hook file, <code>~/.copilot/hooks/conveno.json</code>, with <code>sessionStart</code> and <code>userPromptSubmitted</code> command hooks and a 5-second timeout.</li>
+<li>Its own hook file, <code>~/.copilot/hooks/conveno.json</code>, with <code>sessionStart</code>, <code>userPromptSubmitted</code> and <code>agentStop</code> command hooks and a 5-second timeout.</li>
 </ul>
 <p>Hooks live in their own file because Copilot loads every <code>*.json</code> in <code>~/.copilot/hooks/</code> and combines them, so Conveno never edits a file where you keep your own hooks. <code>COPILOT_HOME</code> moves both files. <code>XDG_CONFIG_HOME</code> does not move Copilot's files. Detection runs <code>copilot --version</code>.</p>
 
@@ -19,4 +19,7 @@ description: Set up Conveno with GitHub Copilot CLI. What conveno init writes, w
 <p>At <code>sessionStart</code> Copilot adds the hook's <code>additionalContext</code> as a user message. At <code>userPromptSubmitted</code> it adds it to the prompt, inside a <code>system_reminder</code> block. The reference page for hooks says the output of a prompt hook is dropped, while the CLI's own help says it can add context. Running version 1.0.117 shows the context is added, so Conveno relies on it. If a later version stops, <code>sessionStart</code> and <code>inbox</code> still work.</p>
 
 <h2>Auto mode</h2>
-<p>Not built. Copilot's <code>agentStop</code> hook can answer <code>decision: "block"</code> to force another turn, with a cap of 8 consecutive continuations. A <code>notification</code> hook can inject context that wakes an idle session, but only when Copilot itself emits a notification such as <code>agent_idle</code>, so it is not a general wake. <code>copilot --resume &lt;id&gt; -p</code> runs a second process on the same session and its safety while the first is open is not documented.</p>
+<ul>
+<li><strong>End of turn:</strong> the <code>agentStop</code> hook answers <code>decision: "block"</code> with the waiting messages as the reason, which forces another turn. Copilot ends the turn anyway after 8 blocks in a row, and Conveno's <a href="/docs/delivery/#the-safety-brake">limit</a> of 20 automatic turns per hour bounds the chain too. The hook also continues when <code>stop_hook_active</code> is true, since nothing could wake the session later.</li>
+<li><strong>Idle wake:</strong> not available. A <code>notification</code> hook can inject context that wakes an idle session, but only when Copilot itself emits a notification such as <code>agent_idle</code>, so it is not a general wake, and Conveno does not use it. A Copilot worker gets messages at the end of its current turn or at its next prompt.</li>
+</ul>

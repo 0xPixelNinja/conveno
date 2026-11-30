@@ -121,6 +121,23 @@ export class FakeDaemon {
         return { session: holders.length === 1 ? (holders[0] ?? null) : null };
       }),
       "daemon.shutdown": rec("daemon.shutdown", () => ({ ok: true as const })),
+      "session.setAuto": rec(
+        "session.setAuto",
+        (p: { session: string; resume?: true; sessionId?: SessionId }) => {
+          const s = this.all().find((x) => x.id === p.session || x.name === p.session);
+          if (!s) throw new ConvenoError(RpcErrorCode.NotFound, `No session named "${p.session}".`);
+          if (p.sessionId !== undefined && this.holder !== p.sessionId) {
+            throw new ConvenoError(
+              RpcErrorCode.PermissionRequired,
+              "Only the orchestrator can resume auto mode for another session.",
+            );
+          }
+          const { autoPausedAt: _a, autoPausedBy: _b, ...rest } = s;
+          const next: Session = { ...rest, auto: true };
+          this.sessions.set(next.id, next);
+          return { session: this.withOrch(next) };
+        },
+      ),
       "session.list": rec(
         "session.list",
         (p: {

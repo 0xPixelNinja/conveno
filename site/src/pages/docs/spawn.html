@@ -9,7 +9,7 @@ description: Start a worker session of Claude Code, Codex, OpenCode, Cursor, Cop
 <pre><code>conveno spawn codex --cwd ~/code/api --task "Write tests for the users migration"
 conveno spawn claude --task-file tasks/schema.md
 conveno spawn opencode --headless --task "Summarise the open TODOs"</code></pre>
-<p>The CLI argument is one of <code>claude</code>, <code>codex</code>, <code>opencode</code>, <code>cursor</code>, <code>copilot</code>, <code>antigravity</code> or <code>grok</code>, and the CLI must be installed. Antigravity and Grok adapters are <span class="tag soon">coming soon</span>. It asks before starting unless you pass <code>--yes</code>.</p>
+<p>The CLI argument is one of <code>claude</code>, <code>codex</code>, <code>opencode</code>, <code>cursor</code>, <code>copilot</code>, <code>antigravity</code> or <code>grok</code>, and the CLI must be installed. It asks before starting unless you pass <code>--yes</code>.</p>
 <p>The new session registers like any other, shows in <code>conveno status</code> marked <code>spawned</code>, and takes messages by name. Pass <code>--name</code> to choose the name, otherwise the usual <code>&lt;cli&gt;@&lt;repo&gt;-&lt;n&gt;</code> is used.</p>
 
 <h2>Terminal or background</h2>

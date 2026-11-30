@@ -4,8 +4,9 @@ Conveno adapter for OpenCode. Exports `opencodeAdapter` (named and default).
 
 - Detect: runs `opencode --version`.
 - Install: adds a local MCP server named `conveno` that runs `<conveno command> mcp --cli opencode` to the global config.
-- Uninstall: removes only our `conveno` entry, from `mcp.servers` and from `mcp`.
-- Delivery tier: `inbox`. `hook()` returns empty output.
+- Install on OpenCode 1.x: also writes the Conveno plugin, `<config dir>/plugins/conveno.js`.
+- Uninstall: removes only our `conveno` entry, from `mcp.servers` and from `mcp`, and deletes the plugin file if it starts with Conveno's marker line.
+- Delivery tier: `inbox`. With the plugin, sessions in auto mode also get end of turn and idle wake.
 
 The config file is `~/.config/opencode/opencode.jsonc` if present, else `opencode.json`, else a new `opencode.json`. Edits are made with `jsonc-parser`, so comments and trailing commas in existing files are kept. A file that does not parse is left untouched and the error says where.
 
@@ -60,6 +61,26 @@ The docs list no Windows-specific global path, so `~/.config/opencode` is used o
 
 Source for the default location: https://opencode.ai/docs/config/ (global config at `~/.config/opencode/opencode.json(c)`). That page does not describe `OPENCODE_CONFIG` or `XDG_CONFIG_HOME`; honouring them follows the XDG convention and the variable OpenCode's own tooling uses for a custom config file. Check them against the docs when they list them.
 
-## Planned: plugin delivery
+## Plugin (OpenCode 1.x): end of turn and idle wake
 
-The config docs say OpenCode loads plugins from the `plugins` config array (a package name, or an object with `package` and `options`) and from `plugins/` directories, including the global config directory. They do not describe the plugin event API; the plugins guide (https://opencode.ai/docs/plugins/) has to be read first. A later release should ship a Conveno plugin there that fetches pending messages from the daemon and injects them at the start of a turn, which would move this adapter to the `next_turn` tier.
+OpenCode 1.x loads every `.js` and `.ts` file in the global plugin folder at startup (https://opencode.ai/docs/plugins/, "From local files": `~/.config/opencode/plugins/`; `packages/opencode/src/config/plugin.ts`, `load`, globs `{plugin,plugins}/*.{ts,js}` in each config directory, the global one included, at tag v1.19.6). Each exported function is called with a context that holds an SDK `client` and returns hooks (`packages/opencode/src/plugin/index.ts`, `getLegacyPlugins`: every export must be a function).
+
+`conveno init` writes `conveno.js` there. It has one export, `ConvenoPlugin`, no imports beyond `node:child_process`, and the conveno command baked in. The first line is the marker `// conveno-plugin: 1`; a different file at that path makes `plan` fail with an error rather than overwrite it. What the plugin does:
+
+1. On `session.idle` of a top-level session (no `parentID`, checked with `client.session.get`), it runs `conveno hook opencode Idle` with the session id on stdin. That calls `turn.end`; in auto mode with messages waiting it prints the continuation prompt, and the plugin sends it with `client.session.promptAsync({ path: { id }, body: { parts: [{ type: "text", text }] } })` (`POST /session/{id}/prompt_async`, `packages/sdk/js/src/gen/sdk.gen.ts`).
+2. Otherwise it starts `conveno hook opencode Listen`, the same listener as Claude Code's (`waitForWork`), which prints the prompt when work arrives while the session is idle. The plugin sends it the same way.
+3. It stops the listener when that session turns busy (`session.status` with `type: "busy"`), when another session goes idle, and in `dispose`. The listener also stops by itself when OpenCode exits, its session goes offline, or a newer listener replaces it.
+
+The hook finds its session by its host process like every other hook: the plugin runs inside the OpenCode process, which is also the process that started the MCP server. On Windows a bare `conveno` command is a `.cmd` shim, so the plugin starts it through the shell there; every argument is a fixed word.
+
+| Tier | OpenCode 1.x | OpenCode 2.x |
+| --- | --- | --- |
+| Next turn | no | no |
+| End of turn | plugin (auto mode) | no |
+| Idle wake | plugin (auto mode) | no |
+
+OpenCode 2.x has a different plugin API (`Plugin.define` with `setup(ctx)`, `ctx.event.subscribe`, `ctx.session.prompt`) and "V1 plugin implementations do not run in V2" (https://opencode.ai/docs/build/plugins/migrate-v1/, https://opencode.ai/docs/build/plugins/server/). The 2.x docs read do not say which global folder it loads plugins from, so no plugin is installed for 2.x or for a version `opencode --version` does not report; those sessions read messages through the inbox tool.
+
+Next-turn delivery would need the plugin to add text to the user's message (`chat.message`), which means building OpenCode part objects with their own ids; it is not done.
+
+Not verified against a running OpenCode: the plugin source is loaded as an ES module in the tests and the hooks run against the real daemon, but OpenCode itself was not available here.

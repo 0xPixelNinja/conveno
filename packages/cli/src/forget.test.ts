@@ -119,12 +119,12 @@ describe("conveno forget", () => {
       "Would forget 2 sessions
 
         /work/old-1
-          SESSION         CLI  TIER       STATE    LAST SEEN
-        - claude@old-1-1  cl   next turn  offline  14:02:11
+          SESSION         CLI  TIER       STATE    AUTO  UNREAD  LAST SEEN
+        - claude@old-1-1  cl   next turn  offline  off   0       14:02:11
 
         /work/old-2
-          SESSION         CLI  TIER       STATE    LAST SEEN
-        - claude@old-2-1  cl   next turn  offline  19:02:11
+          SESSION         CLI  TIER       STATE    AUTO  UNREAD  LAST SEEN
+        - claude@old-2-1  cl   next turn  offline  off   0       19:02:11
 
         Their queued messages are deleted too. Messages they sent stay with the receivers.
 

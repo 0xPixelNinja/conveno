@@ -3,9 +3,11 @@ import {
   type Adapter,
   type AdapterEnv,
   type ConfigChange,
+  type DeliveryCapabilities,
   type Detection,
   dropFromList,
   editJson,
+  endTurnContinuation,
   type HookContext,
   type HookOutput,
   isObject,
@@ -22,9 +24,9 @@ export const SERVER_NAME = "conveno";
 /**
  * Hooks that can add context to the conversation: `sessionStart` for a new chat and `postToolUse`
  * after each tool call. `beforeSubmitPrompt` is not here because it can only allow or block a
- * prompt, never add to it.
+ * prompt, never add to it. `stop` ends a turn and, in auto mode, continues with waiting messages.
  */
-export const HOOK_EVENTS = ["sessionStart", "postToolUse"] as const;
+export const HOOK_EVENTS = ["sessionStart", "postToolUse", "stop"] as const;
 type HookEvent = (typeof HOOK_EVENTS)[number];
 /** Seconds. Hooks run inside the agent loop, so keep this short. */
 export const HOOK_TIMEOUT_SECONDS = 5;
@@ -79,6 +81,16 @@ function hookCommand(env: AdapterEnv, event: HookEvent): string {
   return call + words.join(" ");
 }
 
+/**
+ * `stop` sets `loop_limit: null`: Cursor's own cap (5 follow-ups by default) would end auto mode
+ * for the conversation, and Conveno's own auto-mode limit already bounds it.
+ */
+const hookEntry = (env: AdapterEnv, event: HookEvent): JsonObject => ({
+  command: hookCommand(env, event),
+  timeout: HOOK_TIMEOUT_SECONDS,
+  ...(event === "stop" ? { loop_limit: null } : {}),
+});
+
 const mcpArgs = (env: AdapterEnv): string[] => [...env.conveno.command, "mcp", "--cli", "cursor"];
 
 const desiredServer = (env: AdapterEnv): JsonObject => {
@@ -88,7 +100,7 @@ const desiredServer = (env: AdapterEnv): JsonObject => {
 
 /** Recognizes our hook command even if the conveno path changed since install. */
 const isOurHookCommand = (cmd: unknown): boolean =>
-  typeof cmd === "string" && /(^|\s)hook cursor (sessionStart|postToolUse)$/.test(cmd.trim());
+  typeof cmd === "string" && /(^|\s)hook cursor (sessionStart|postToolUse|stop)$/.test(cmd.trim());
 
 const isOurEntry = (e: unknown): boolean => isObject(e) && isOurHookCommand(e.command);
 
@@ -97,8 +109,8 @@ function entriesOf(hooks: JsonObject, event: string): unknown[] {
   return Array.isArray(g) ? g : [];
 }
 
-const hasExactHook = (hooks: JsonObject, event: string, command: string): boolean =>
-  entriesOf(hooks, event).some((e) => isObject(e) && e.command === command);
+const hasExactHook = (hooks: JsonObject, event: string, want: JsonObject): boolean =>
+  entriesOf(hooks, event).some((e) => sameJson(e, want));
 
 function hooksObject(file: JsonObject, path: string): JsonObject {
   const h = file.hooks;
@@ -212,13 +224,12 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
 
   const hookFile = await loadJson(p.hooks);
   const hooks = hooksObject(hookFile.value, p.hooks);
-  const missing = HOOK_EVENTS.filter((e) => !hasExactHook(hooks, e, hookCommand(env, e)));
+  const missing = HOOK_EVENTS.filter((e) => !hasExactHook(hooks, e, hookEntry(env, e)));
   if (missing.length > 0) {
     const edits: JsonEdit[] = [];
     if (hookFile.value.version === undefined) edits.push({ path: ["version"], value: 1 });
     for (const e of missing) {
-      const entry = { command: hookCommand(env, e), timeout: HOOK_TIMEOUT_SECONDS };
-      edits.push(...putInList(hooks[e], ["hooks", e], entry, isOurEntry));
+      edits.push(...putInList(hooks[e], ["hooks", e], hookEntry(env, e), isOurEntry));
     }
     const installed = HOOK_EVENTS.some((e) => entriesOf(hooks, e).some(isOurEntry));
     changes.push({
@@ -227,7 +238,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
       path: p.hooks,
       before: hookFile.raw,
       after: editJson(hookFile, edits),
-      description: `Add ${missing.join(" and ")} hooks that deliver Conveno messages to the Cursor CLI.`,
+      description: `Add ${missing.join(", ")} hooks that deliver Conveno messages to the Cursor CLI on the next turn and, in auto mode, at the end of a turn.`,
     });
   }
   return changes;
@@ -288,7 +299,7 @@ async function uninstallPlan(env: AdapterEnv): Promise<ConfigChange[]> {
       path: p.hooks,
       before: hookFile.raw,
       after: editJson(hookFile, edits),
-      description: "Remove the Conveno sessionStart and postToolUse hooks.",
+      description: "Remove the Conveno sessionStart, postToolUse and stop hooks.",
     });
   }
   return changes;
@@ -297,12 +308,23 @@ async function uninstallPlan(env: AdapterEnv): Promise<ConfigChange[]> {
 const isHookEvent = (e: string): e is HookEvent => (HOOK_EVENTS as readonly string[]).includes(e);
 
 /**
- * Both hooks answer with `{ "additional_context": "<text>" }`: for `sessionStart`, added to the
- * chat's initial context; for `postToolUse`, added to the conversation after the tool result.
+ * - sessionStart, postToolUse: `{ "additional_context": "<text>" }`, added to the chat's initial
+ *   context or to the conversation after the tool result.
+ * - stop: records the turn end. In auto mode with messages waiting, after a turn that `completed`,
+ *   `{ "followup_message": "<text>" }`, which Cursor submits as the next user message. An aborted
+ *   or failed turn never continues. Like Codex, Cursor has no idle wake, so this also runs on a
+ *   turn that was itself a follow-up; Conveno's auto-mode limit bounds the chain.
  * Never throws and never writes to stderr: any failure means "deliver nothing this time".
  */
-async function hook(event: string, _input: unknown, ctx: HookContext): Promise<HookOutput> {
+async function hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput> {
   if (!isHookEvent(event)) return EMPTY;
+  if (event === "stop") {
+    const status = isObject(input) ? input.status : undefined;
+    const allowContinue = status === undefined || status === "completed";
+    const followup = await endTurnContinuation(ctx, { allowContinue });
+    if (followup === null) return EMPTY;
+    return { stdout: JSON.stringify({ followup_message: followup }), exitCode: 0 };
+  }
   const additionalContext = await pendingHookContext(ctx);
   if (additionalContext === null) return EMPTY;
   return { stdout: JSON.stringify({ additional_context: additionalContext }), exitCode: 0 };
@@ -312,6 +334,7 @@ export const cursorAdapter: Adapter = {
   cli: "cursor",
   displayName: "Cursor CLI",
   deliveryTier: "next_turn",
+  delivery: (): DeliveryCapabilities => ({ nextTurn: true, endOfTurn: true, idleWake: false }),
   detect,
   plan,
   uninstallPlan,

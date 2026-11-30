@@ -9,6 +9,7 @@ Each test file starts the real `convenod` (`packages/daemon/dist/bin.js`) in a t
 | `scenarios.test.ts` | Three sessions: names, list, send by name and `orchestrator`, framing, urgent order, ack, rename and conflict, set_status, orchestrate handover, no-holder error |
 | `hooks.test.ts` | `claudeAdapter.hook` and `codexAdapter.hook` with real host pids: JSON shape, delivered once, history kept |
 | `liveness.test.ts` | Crashes a host and its MCP server; the 15 s sweep marks it offline, vacates the orchestrator, and sends fail |
+| `auto.test.ts` | Auto mode: an orchestrator's task ends a Claude and a Codex turn with `decision: "block"`; a peer's message does not; the real `conveno hook claude Listen` under `sh -c` wakes an idle worker with exit 2, is replaced by a newer listener, and exits when its host dies (POSIX only) |
 | `persistence.test.ts` | Sessions, orchestrator and queued messages survive a daemon restart |
 | `hook-shell.test.ts` | The installed hook command under `/bin/sh -c`, where the hook's parent is the shell and not the CLI: it still finds the session further up the process tree (POSIX only) |
 | `shutdown.test.ts` | The real ancestor chain a session registers, and `daemon.shutdown`: the daemon replies, exits 0 and leaves no lock or socket behind |

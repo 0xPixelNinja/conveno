@@ -7,8 +7,9 @@ const isHook = argv[0] === "hook";
 
 try {
   const code = await main(argv, createRuntimeCtx());
-  // Hooks must never linger on an open socket; others exit once they have flushed.
-  if (isHook) process.exit(0);
+  // Hooks must never linger on an open socket; others exit once they have flushed. A hook exits 0
+  // except a listener that wakes its CLI with exit code 2.
+  if (isHook) process.exit(code);
   process.exitCode = code;
 } catch {
   // `main` reports its own failures. This only catches a failure before it could (for example

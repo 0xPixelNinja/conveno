@@ -11,6 +11,11 @@ export interface MailboxEntry {
   deliveredAt?: string;
   readAt?: string;
   ackedAt?: string;
+  /**
+   * Automatic turns behind this message with no person in between, counted by the auto-mode
+   * limit. 0 or absent for a message sent in a turn a person started.
+   */
+  hops?: number;
 }
 
 const rank = (s: MailboxState): number => MAILBOX_STATES.indexOf(s);

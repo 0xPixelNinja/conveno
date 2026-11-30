@@ -1,15 +1,23 @@
 # @conveno/adapter-claude
 
-Conveno adapter for Claude Code. Exports `claudeAdapter` (named and default), an `Adapter` from `@conveno/core`. Delivery tier: `next_turn`.
+Conveno adapter for Claude Code. Exports `claudeAdapter` (named and default), an `Adapter` from `@conveno/core`. Delivery tier: `next_turn`; in auto mode also end of turn and idle wake.
 
 ## What it installs
 
 1. MCP server `conveno` at user scope, in `~/.claude.json` under `mcpServers`:
    `{ "type": "stdio", "command": "<conveno>", "args": [..., "mcp", "--cli", "claude"], "env": {} }`.
    The plan's `viaCommand` is `claude mcp add --scope user conveno -- <conveno command> mcp --cli claude`; the file change is the equivalent before/after.
-2. Hooks in `~/.claude/settings.json` for `SessionStart` and `UserPromptSubmit`, each a command hook running `<conveno command> hook claude <Event>` with `timeout: 5` (seconds).
+2. Hooks in `~/.claude/settings.json`:
 
-Existing keys, servers and hooks are left alone. Indentation and trailing newline of the existing file are kept. Planning again after an install returns no changes. A stale conveno path from an earlier install is replaced, not duplicated. Uninstall removes only the `conveno` server and hook handlers whose command ends in `hook claude SessionStart` or `hook claude UserPromptSubmit`.
+   | Event | Handlers |
+   | --- | --- |
+   | `SessionStart` | `<conveno> hook claude SessionStart` (`timeout: 5`), then the listener |
+   | `UserPromptSubmit` | `<conveno> hook claude UserPromptSubmit` (`timeout: 5`) |
+   | `Stop` | `<conveno> hook claude Stop` (`timeout: 5`), then the listener |
+
+   The listener is `{ "type": "command", "command": "<conveno> hook claude Listen", "asyncRewake": true, "timeout": 86400 }`. Each handler sits in its own matcher group without a matcher.
+
+Existing keys, servers and hooks are left alone. Indentation and trailing newline of the existing file are kept. Planning again after an install returns no changes. A stale conveno path from an earlier install is replaced, not duplicated. Uninstall removes only the `conveno` server and hook handlers whose command ends in `hook claude SessionStart`, `UserPromptSubmit`, `Stop` or `Listen`. An install from 0.1.x (no `Stop` hook, no listener) shows as `needs update` in `conveno doctor` until `conveno init` runs again.
 
 Invalid JSON, a non-object top level, or a non-object `hooks` or `mcpServers` makes `plan` throw an error that names the file and changes nothing.
 
@@ -17,13 +25,27 @@ If `CLAUDE_CONFIG_DIR` is set, both files live in that directory (`.claude.json`
 
 ## Hook output
 
-`hook(event, input, ctx)` looks up the session with `session.byHost({ pid })`, where `pid` is the CLI process above the hook, calls `message.deliver`, and when messages exist prints:
+`hook(event, input, ctx)` looks up the session with `session.byHost({ pid })`, where `pid` is the CLI process above the hook.
 
-```json
-{ "hookSpecificOutput": { "hookEventName": "SessionStart", "additionalContext": "<formatHookContext(messages)>" } }
-```
+- `SessionStart`: calls `message.deliver` and, when messages exist, prints
+  `{ "hookSpecificOutput": { "hookEventName": "SessionStart", "additionalContext": "<formatHookContext(messages)>" } }`.
+- `UserPromptSubmit`: calls `turn.start` (the session is busy, and what it sends starts a new chain), then the same as `SessionStart` with `hookEventName: "UserPromptSubmit"`.
+- `Stop`: calls `turn.end`. In auto mode with messages waiting it prints `{ "decision": "block", "reason": "<formatContinuation(...)>" }`, which keeps Claude going with them. When the input has `stop_hook_active: true` (Claude is already continuing because of a Stop hook) it calls `turn.end` with `allowContinue: false` and never blocks; anything waiting is then picked up by the listener armed on the same Stop, as a new turn that counts against Conveno's auto-mode limit.
+- `Listen` (background, `asyncRewake`): `waitForWork` from `@conveno/core`. When the daemon hands it messages (auto mode on, not paused, session idle) it writes the framed prompt to stderr and exits 2, which wakes Claude even when idle. It exits 0 and prints nothing when a newer listener replaces it, the session goes offline, Claude Code exits (it checks the host pid every 2 s), the daemon connection breaks, or after 23 h 55 min, five minutes before Claude Code's `timeout` would kill it.
 
-Otherwise it prints nothing. Any error, unknown event or missing session gives empty output and exit code 0.
+Any error, unknown event or missing session gives empty output and exit code 0. Only `Listen` ever exits 2, and only with a framed prompt: `conveno hook` exits 0 on every failure (no daemon, bad input, an exception), and a missing `conveno` makes the shell exit 127, not 2, so a broken install cannot wake Claude over and over (the failure the 2.1.287 changelog entry about `asyncRewake` describes).
+
+## Auto mode on Claude Code
+
+| Tier | How | Needs |
+| --- | --- | --- |
+| Next turn | `SessionStart` and `UserPromptSubmit` add `additionalContext` | nothing |
+| End of turn | `Stop` returns `decision: "block"` with the messages as `reason` | auto mode |
+| Idle wake | the `Listen` hook (`asyncRewake`) exits 2 with the messages on stderr | auto mode |
+
+The listener is armed on `SessionStart` and on every `Stop`, so each turn re-arms it and the newest replaces the one before (`turn.wake` with a fresh listener id). One listener runs per open session: a Node process that waits on the daemon's event subscription. After Esc interrupts a turn Claude Code runs no `Stop` hook, so the session counts as busy until the next prompt and is not woken in the meantime.
+
+Not verified against a running Claude Code: the listener and the `Stop` block were tested with the real daemon, the real `conveno hook` binary under `sh -c` and fake host processes, not inside Claude Code itself.
 
 ## Sources
 
@@ -31,6 +53,9 @@ Checked 2026-11-27.
 
 - MCP, `claude mcp add --scope user`, `~/.claude.json`: https://code.claude.com/docs/en/mcp
 - Hooks format, SessionStart and UserPromptSubmit input and `additionalContext` output, timeout in seconds: https://code.claude.com/docs/en/hooks
+- Stop input (`stop_hook_active`), `decision: "block"` with `reason`, the 8-continuation cap: https://code.claude.com/docs/en/hooks ("Stop input", "Stop decision control"); `reference/docs/claude-code/code.claude.com__llms-full.txt` around line 129903
+- `asyncRewake`: "runs in the background and wakes Claude on exit code 2", stderr shown as a system reminder; "an `asyncRewake` hook that exits with code 2 wakes Claude immediately even when the session is idle"; "Claude Code still enforces `timeout` on a hook you run with `asyncRewake`": https://code.claude.com/docs/en/hooks ("Command hook fields", "Run hooks in the background"); `reference/docs/claude-code/code.claude.com__llms-full.txt` lines 127418, 131250, 131327
+- Default command hook timeout 600 s and no documented maximum: same page, "Common fields"
 - Settings file locations, `CLAUDE_CONFIG_DIR`: https://code.claude.com/docs/en/settings
 
 Dependency: `jsonc-parser` (already used by the OpenCode adapter). The file fallback edits the existing text with `modify` and `applyEdits`, so only our keys change; duplicate keys, string escapes, key order and line endings elsewhere stay byte for byte. Claude Code rewrites `~/.claude.json` constantly, so a whole-file rewrite would lose or reformat its data.

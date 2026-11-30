@@ -1,4 +1,5 @@
 import type { Theme } from "@conveno/brand";
+import { pauseLabel } from "@conveno/core";
 import type { DeliveryTier, Session } from "@conveno/protocol";
 import { COMMANDS, parseFlags } from "./args.js";
 import { type Ctx, connectOpts } from "./ctx.js";
@@ -49,6 +50,14 @@ function stateCell(theme: Theme, s: Session): { glyph: string; word: string } {
   return { glyph: theme.status("idle"), word: "idle" };
 }
 
+/** `on`, `off` or `paused by limit`. */
+export function autoText(theme: Theme, s: Session): string {
+  if (s.auto === true && s.autoPausedBy !== undefined) {
+    return theme.paint("warn", pauseLabel(s.autoPausedBy));
+  }
+  return s.auto === true ? "on" : theme.paint("quiet", "off");
+}
+
 /** Sessions grouped by repository, the way brand/components/terminal.md lays them out. */
 export function renderSessions(ctx: Ctx, sessions: Session[]): string {
   const t = ctx.theme;
@@ -62,7 +71,15 @@ export function renderSessions(ctx: Ctx, sessions: Session[]): string {
   for (const key of [...groups.keys()].sort()) {
     const list = (groups.get(key) ?? []).sort((a, b) => a.name.localeCompare(b.name));
     const q = (w: string) => t.paint("quiet", w);
-    const head = [`  ${q("SESSION")}`, q("CLI"), q("TIER"), q("STATE"), q("LAST SEEN")];
+    const head = [
+      `  ${q("SESSION")}`,
+      q("CLI"),
+      q("TIER"),
+      q("STATE"),
+      q("AUTO"),
+      q("UNREAD"),
+      q("LAST SEEN"),
+    ];
     const rows = list.map((s) => {
       const st = stateCell(t, s);
       return [
@@ -70,6 +87,8 @@ export function renderSessions(ctx: Ctx, sessions: Session[]): string {
         CLI_SHORT[s.cli] ?? s.cli,
         tierText(t, s.deliveryTier),
         st.word,
+        autoText(t, s),
+        s.unreadCount ? String(s.unreadCount) : q("0"),
         t.paint("quiet", stamp(s.lastSeenAt, now)),
         ...(s.isOrchestrator ? [t.paint("entry", "orchestrator")] : []),
         ...(s.spawned || s.spawnedBy ? [t.paint("quiet", "spawned")] : []),
@@ -134,6 +153,17 @@ export async function runStatus(ctx: Ctx, argv: string[] = []): Promise<number> 
     ctx.out(
       `${plural(sessions.length, "session")} in ${plural(repos, "repo")}${hint ? ` ${t.status("bullet")} ${hint}` : ""}\n`,
     );
+    const paused = sessions.filter((s) => s.auto === true && s.autoPausedBy !== undefined);
+    for (const s of paused) {
+      ctx.err(
+        warnBlock(
+          t,
+          `Auto mode for ${s.name} is paused by limit.`,
+          `Run ${cmd(t, `conveno auto resume ${s.name}`)}, or let the orchestrator resume it (once per hour).`,
+          "It took as many automatic turns as its limit allows in the window, or a message reached it after that many automatic turns with no person in between (sessions answering each other). Its messages still arrive at the next prompt.",
+        ),
+      );
+    }
     return 0;
   } finally {
     await client.close().catch(() => undefined);

@@ -155,6 +155,7 @@ describe("plan", () => {
       hooks: {
         sessionStart: [entry("sessionStart")],
         userPromptSubmitted: [entry("userPromptSubmitted")],
+        agentStop: [entry("agentStop")],
       },
     });
   });
@@ -501,10 +502,64 @@ describe("hook", () => {
     });
     expect(empty).toEqual({ stdout: "", exitCode: 0 });
 
-    for (const other of ["agentStop", "postToolUse", "UserPromptSubmit", "SessionStart"]) {
+    for (const other of ["subagentStop", "postToolUse", "UserPromptSubmit", "SessionStart"]) {
       const out = await copilotAdapter.hook(other, {}, { client: clientWith({}), hostPid: 1 });
       expect(out).toEqual({ stdout: "", exitCode: 0 });
     }
+  });
+
+  it("userPromptSubmitted marks the turn started; sessionStart does not", async () => {
+    const me = sess("copilot@web");
+    const turnStart = vi.fn(async () => ({}));
+    const client = clientWith({
+      "session.byHost": async () => ({ session: me }),
+      "turn.start": turnStart,
+    });
+    await copilotAdapter.hook("sessionStart", sessionStartInput, { client, hostPid: 1 });
+    expect(turnStart).not.toHaveBeenCalled();
+    await copilotAdapter.hook("userPromptSubmitted", promptInput, { client, hostPid: 1 });
+    expect(turnStart).toHaveBeenCalledWith({ sessionId: me.id });
+  });
+
+  it("agentStop: blocks with the waiting messages in auto mode, also after a block", async () => {
+    const me = sess("copilot@web");
+    const turnEnd = vi.fn(async () => ({
+      messages: [textMessage("next task")],
+      remaining: 0,
+      auto: true,
+      paused: false,
+      orchestrator: null,
+    }));
+    const client = clientWith({
+      "session.byHost": async () => ({ session: me }),
+      "turn.end": turnEnd,
+    });
+    for (const active of [false, true]) {
+      const out = await copilotAdapter.hook(
+        "agentStop",
+        { sessionId: "s", stopReason: "end_turn", stop_hook_active: active },
+        { client, hostPid: 1 },
+      );
+      const parsed = JSON.parse(out.stdout) as { decision: string; reason: string };
+      expect(parsed.decision).toBe("block");
+      expect(parsed.reason).toContain("next task");
+    }
+    expect(turnEnd).toHaveBeenCalledWith({ sessionId: me.id, allowContinue: true });
+
+    const nothing = await copilotAdapter.hook(
+      "agentStop",
+      {},
+      { client: clientWith({}), hostPid: 1 },
+    );
+    expect(nothing).toEqual({ stdout: "", exitCode: 0 });
+  });
+
+  it("reports end-of-turn delivery but no idle wake", () => {
+    expect(copilotAdapter.delivery?.({ installed: true, configPaths: [] })).toEqual({
+      nextTurn: true,
+      endOfTurn: true,
+      idleWake: false,
+    });
   });
 
   it("swallows client errors", async () => {

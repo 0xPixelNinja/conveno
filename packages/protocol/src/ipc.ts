@@ -21,7 +21,14 @@ import {
 } from "./primitives.js";
 import type { RpcErrorObject } from "./rpc.js";
 import { makeError, RpcErrorCode, RpcId, RpcRequestEnvelope } from "./rpc.js";
-import { HostPids, RepoInfo, Session, STATUS_TEXT_MAX } from "./session.js";
+import {
+  AUTO_LIMIT_MAX,
+  AutoPauseReason,
+  HostPids,
+  RepoInfo,
+  Session,
+  STATUS_TEXT_MAX,
+} from "./session.js";
 import { Ticket } from "./ticket.js";
 import { PROTOCOL_VERSION } from "./version.js";
 
@@ -73,6 +80,11 @@ const RegisterParams = z.object({
   spawnedBy: SessionId.optional(),
   /** The session's MCP server matched a spawn record: a worker, whoever asked for it. */
   spawned: z.boolean().default(false),
+  /**
+   * Start in auto mode. A session Conveno spawned (`spawned` or `spawnedBy`) starts in auto mode
+   * anyway; `false` turns that off. Omitted: off, until the orchestrator sends the session work.
+   */
+  auto: z.boolean().optional(),
 });
 
 const SetStatusParams = z
@@ -110,6 +122,43 @@ const ForgetParams = z
   });
 
 const ForgottenSession = z.object({ id: SessionId, name: SessionName });
+
+const SetAutoParams = z
+  .object({
+    /** The session to change, by id or name. */
+    session: z.union([SessionId, SessionName]),
+    /** Turn auto mode on or off. On also lifts a pause. */
+    auto: z.boolean().optional(),
+    /** Lift a pause: a fresh window, and the queued messages start a new chain. */
+    resume: z.literal(true).optional(),
+    /** This session's limit (automatic turns per window and per chain); `null`: the daemon's. */
+    limit: z.number().int().min(1).max(AUTO_LIMIT_MAX).nullable().optional(),
+    /**
+     * The calling session, when a session (not the owner's `conveno` command) asks. Only the
+     * orchestrator may ask, only to resume a paused session, and once per window per session.
+     */
+    sessionId: SessionId.optional(),
+  })
+  .refine((p) => p.auto !== undefined || p.resume !== undefined || p.limit !== undefined, {
+    message: "provide auto, resume and/or limit",
+  });
+
+/* ---------- turns ---------- */
+
+/** What a turn hook gets back: messages to continue with, if any, and the auto-mode state behind the answer. */
+export const TurnDelivery = z.object({
+  /** Messages to put in front of the agent now, marked delivered. Empty means: let the turn end. */
+  messages: z.array(Message),
+  /** Messages still queued after this answer. */
+  remaining: z.number().int().min(0),
+  auto: z.boolean(),
+  /** True while auto mode is paused by its limit. */
+  paused: z.boolean(),
+  pausedBy: AutoPauseReason.optional(),
+  /** The current orchestrator, so the framing can tell its tasks apart from other messages. */
+  orchestrator: SessionId.nullable(),
+});
+export type TurnDelivery = z.infer<typeof TurnDelivery>;
 
 /* ---------- messages ---------- */
 
@@ -225,6 +274,24 @@ export const ipcMethods = {
       forgotten: z.array(ForgottenSession),
       skippedOnline: z.array(ForgottenSession),
     }),
+  },
+  "session.setAuto": { params: SetAutoParams, result: SessionResult },
+  "turn.start": { params: z.object(sid), result: SessionResult },
+  "turn.end": {
+    params: z.object({
+      ...sid,
+      /** False: never continue now, only record that the turn ended (the session is idle). */
+      allowContinue: z.boolean().default(true),
+    }),
+    result: TurnDelivery,
+  },
+  "turn.wake": {
+    params: z.object({
+      ...sid,
+      /** Chosen by the listener. The newest listener of a session wins; older ones are told to stop. */
+      listenerId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/, "invalid listener id"),
+    }),
+    result: TurnDelivery.extend({ superseded: z.boolean() }),
   },
   "daemon.shutdown": { params: z.object({}), result: z.object({ ok: z.literal(true) }) },
   "session.list": { params: ListParams, result: z.object({ sessions: z.array(Session) }) },

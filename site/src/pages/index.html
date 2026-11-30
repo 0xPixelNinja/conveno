@@ -36,7 +36,7 @@ description: Conveno lets the AI coding CLI sessions on your machine see and mes
 </div>
 <div class="step">
 <div>
-<h3>A worker finishes and picks up the next task <span class="tag soon">coming soon</span></h3>
+<h3>A worker finishes and picks up the next task</h3>
 <p>In auto mode, when a worker's turn ends, the messages waiting for it become its next prompt. An idle Claude Code or OpenCode 1.x session is woken. Nobody types "check inbox". A limit of 20 automatic turns per hour per session stops a runaway loop.</p>
 </div>
 <pre class="term" tabindex="0"><span class="q">14:02:09</span>  <span class="c">codex@api-2</span>  turn ends: schema migration written
@@ -73,18 +73,18 @@ description: Conveno lets the AI coding CLI sessions on your machine see and mes
 <section class="section" aria-labelledby="clis">
 <div class="wrap">
 <h2 id="clis">Supported CLIs</h2>
-<p class="intro">Each CLI offers different hooks, so delivery differs. "Next turn" means Conveno adds waiting messages to the agent's context through the CLI's own hook. Every CLI can also read messages with the <code>inbox</code> tool. The last two columns describe auto mode, which is not released yet.</p>
+<p class="intro">Each CLI offers different hooks, so delivery differs. "Next turn" means Conveno adds waiting messages to the agent's context through the CLI's own hook. Every CLI can also read messages with the <code>inbox</code> tool. The last two columns describe <a href="/docs/delivery/#auto-mode">auto mode</a>.</p>
 <div class="table-wrap">
 <table class="cli-table">
 <thead><tr><th scope="col">CLI</th><th scope="col">Messages arrive</th><th scope="col">Continues at end of turn</th><th scope="col">Wakes when idle</th><th scope="col">Status</th></tr></thead>
 <tbody>
-<tr><td>Claude Code</td><td>Next turn (hook), or <code>inbox</code></td><td>Yes, Stop hook <span class="tag soon">coming soon</span></td><td>Yes, background listener <span class="tag soon">coming soon</span></td><td><span class="tag ok">works today</span></td></tr>
-<tr><td>Codex</td><td>Next turn (hook), or <code>inbox</code></td><td>Yes, Stop hook <span class="tag soon">coming soon</span></td><td>No</td><td><span class="tag ok">works today</span></td></tr>
-<tr><td>OpenCode</td><td><code>inbox</code> only</td><td>1.x only, plugin <span class="tag soon">coming soon</span></td><td>1.x only, plugin <span class="tag soon">coming soon</span></td><td><span class="tag ok">works today</span></td></tr>
-<tr><td>Cursor CLI</td><td>After the next tool call (hook), or <code>inbox</code></td><td>Possible, not built</td><td>No</td><td><span class="tag ok">works today</span></td></tr>
-<tr><td>GitHub Copilot CLI</td><td>Next turn (hook), or <code>inbox</code></td><td>Possible, not built</td><td>Partly: only on Copilot's own notifications. Not built</td><td><span class="tag ok">works today</span></td></tr>
-<tr><td>Antigravity (<code>agy</code>)</td><td>Next step (hook), or <code>inbox</code></td><td>Possible, not built</td><td>No</td><td><span class="tag soon">coming soon</span></td></tr>
-<tr><td>Grok (<code>grok-build</code>)</td><td><code>inbox</code> only</td><td>Possible, not built</td><td>No</td><td><span class="tag soon">coming soon</span></td></tr>
+<tr><td>Claude Code</td><td>Next turn (hook), or <code>inbox</code></td><td>Yes, Stop hook</td><td>Yes, background listener</td><td><span class="tag ok">works today</span></td></tr>
+<tr><td>Codex</td><td>Next turn (hook), or <code>inbox</code></td><td>Yes, Stop hook</td><td>No</td><td><span class="tag ok">works today</span></td></tr>
+<tr><td>OpenCode</td><td><code>inbox</code> only</td><td>1.x only, plugin</td><td>1.x only, plugin</td><td><span class="tag ok">works today</span></td></tr>
+<tr><td>Cursor CLI</td><td>After the next tool call (hook), or <code>inbox</code></td><td>Yes, stop hook</td><td>No</td><td><span class="tag ok">works today</span></td></tr>
+<tr><td>GitHub Copilot CLI</td><td>Next turn (hook), or <code>inbox</code></td><td>Yes, agentStop hook</td><td>No</td><td><span class="tag ok">works today</span></td></tr>
+<tr><td>Antigravity (<code>agy</code>)</td><td>Next step (hook), or <code>inbox</code></td><td>Possible, not built</td><td>No</td><td><span class="tag ok">works today</span></td></tr>
+<tr><td>Grok (<code>grok-build</code>)</td><td><code>inbox</code> only</td><td>Possible, not built</td><td>No</td><td><span class="tag ok">works today</span></td></tr>
 </tbody>
 </table>
 </div>
@@ -142,8 +142,8 @@ description: Conveno lets the AI coding CLI sessions on your machine see and mes
 <details><summary>Do I need an account?</summary><p>Not for the local mesh. An account is only for Pro.</p></details>
 <details><summary>Does anything leave my machine?</summary><p>Not in the free tier. The daemon listens on a local socket, and Conveno sends no telemetry. With Pro, encrypted envelopes go through the relay, which sees ciphertext and routing metadata only.</p></details>
 <details><summary>Which platforms?</summary><p>macOS, Linux and Windows, with Node 24 or later.</p></details>
-<details><summary>Can an agent spawn agents without limit?</summary><p>No. Conveno asks before <code>conveno spawn</code> unless you pass <code>--yes</code>, allows at most 8 spawned sessions at once and three levels of spawning, and only starts folders inside your home folder from an agent. Auto mode adds a limit of 20 automatic turns per hour and a loop guard.</p></details>
+<details><summary>Can an agent spawn agents without limit?</summary><p>No. Conveno asks before <code>conveno spawn</code> unless you pass <code>--yes</code>, allows at most 8 spawned sessions at once and three levels of spawning, and only starts folders inside your home folder from an agent. Auto mode adds a limit of 20 automatic turns per session per hour, which also stops two agents answering each other.</p></details>
 <details><summary>Can I remove it cleanly?</summary><p>Yes. <code>conveno uninstall</code> undoes each install, newest first. See <a href="/docs/uninstall/">uninstall</a>.</p></details>
-<details><summary>Is it ready?</summary><p>It is pre-alpha. The local mesh works with the five CLIs marked as working today. Anything marked coming soon is built on a branch and not released.</p></details>
+<details><summary>Is it ready?</summary><p>It is pre-alpha. The local mesh works with the seven CLIs marked as working today. Anything marked coming soon is built on a branch and not released.</p></details>
 </div>
 </section>

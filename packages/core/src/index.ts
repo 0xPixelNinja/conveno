@@ -1,6 +1,7 @@
 export * from "./account.js";
 export * from "./adapter.js";
 export * from "./auth.js";
+export * from "./auto.js";
 export * from "./cli-version.js";
 export * from "./client.js";
 export * from "./errors.js";

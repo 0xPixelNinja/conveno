@@ -4,11 +4,16 @@ import {
   type Adapter,
   type AdapterEnv,
   type ConfigChange,
+  type DeliveryCapabilities,
   type Detection,
+  endTurnContinuation,
+  type HookContext,
   type HookOutput,
   parseCliVersion,
+  waitForWork,
 } from "@conveno/core";
 import { applyEdits, modify, type ParseError, parse, printParseErrorCode } from "jsonc-parser";
+import { PLUGIN_MARKER, pluginSource } from "./plugin.js";
 
 const SERVER_NAME = "conveno";
 const FORMAT = { insertSpaces: true, tabSize: 2, eol: "\n" } as const;
@@ -102,14 +107,19 @@ function isV2OrLater(v: [number, number, number]): boolean {
   return true;
 }
 
-async function chooseShape(env: AdapterEnv, config: Record<string, unknown>): Promise<Shape> {
-  let version: [number, number, number] | undefined;
+async function installedVersion(env: AdapterEnv): Promise<[number, number, number] | undefined> {
   try {
     const res = await env.exec("opencode", ["--version"]);
-    if (res.code === 0) version = parseVersion(res.stdout);
+    return res.code === 0 ? parseVersion(res.stdout) : undefined;
   } catch {
-    version = undefined;
+    return undefined;
   }
+}
+
+async function chooseShape(
+  config: Record<string, unknown>,
+  version: [number, number, number] | undefined,
+): Promise<Shape> {
   if (version) return isV2OrLater(version) ? "v2" : "v1";
   // Unknown version: keep V2 only when the config already has the `mcp.servers` envelope.
   // Otherwise V1, which every 1.x release reads (1.19.x also reads V2).
@@ -162,10 +172,88 @@ async function detect(env: AdapterEnv): Promise<Detection> {
   }
 }
 
+/* ---------- plugin ---------- */
+
+/** `<config dir>/plugins/conveno.js`, the global plugin folder OpenCode 1.x loads at startup. */
+const pluginPath = (env: AdapterEnv): string => join(configDir(env), "plugins", "conveno.js");
+
+async function readText(path: string): Promise<string | null> {
+  try {
+    return await readFile(path, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw err;
+  }
+}
+
+/**
+ * The plugin is for OpenCode 1.x only. OpenCode 2.x runs a different plugin API and does not run 1.x
+ * plugins (https://opencode.ai/docs/build/plugins/migrate-v1/), and an unknown version gets nothing
+ * rather than a file that might not load.
+ */
+const pluginSupported = (version: [number, number, number] | undefined): boolean =>
+  version !== undefined && !isV2OrLater(version);
+
+async function planPlugin(
+  env: AdapterEnv,
+  version: [number, number, number] | undefined,
+): Promise<ConfigChange[]> {
+  if (!pluginSupported(version)) return [];
+  const path = pluginPath(env);
+  const before = await readText(path);
+  const want = pluginSource(env.conveno.command);
+  if (before === want) return [];
+  if (before !== null && !before.startsWith(PLUGIN_MARKER)) {
+    throw new Error(
+      `${path} exists and was not written by Conveno. Move or rename it, then run conveno again. The file was not changed.`,
+    );
+  }
+  return [
+    {
+      component: "hooks",
+      kind: before === null ? "add" : "update",
+      path,
+      before,
+      after: want,
+      description:
+        "Add the Conveno plugin for OpenCode. In auto mode it hands waiting messages to a session when its turn ends or while it is idle.",
+    },
+  ];
+}
+
+async function uninstallPlugin(env: AdapterEnv): Promise<ConfigChange[]> {
+  const path = pluginPath(env);
+  const before = await readText(path);
+  if (before === null || !before.startsWith(PLUGIN_MARKER)) return [];
+  return [
+    {
+      component: "hooks",
+      kind: "remove",
+      path,
+      before,
+      after: "",
+      deleteFile: true,
+      description: "Remove the Conveno plugin for OpenCode.",
+    },
+  ];
+}
+
 async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
+  const version = await installedVersion(env);
+  return [...(await planMcp(env, version)), ...(await planPlugin(env, version))];
+}
+
+async function uninstallPlan(env: AdapterEnv): Promise<ConfigChange[]> {
+  return [...(await uninstallMcp(env)), ...(await uninstallPlugin(env))];
+}
+
+async function planMcp(
+  env: AdapterEnv,
+  version: [number, number, number] | undefined,
+): Promise<ConfigChange[]> {
   const file = await locateConfig(env);
   const config = parseConfig(file);
-  const shape = await chooseShape(env, config);
+  const shape = await chooseShape(config, version);
   const want = serverEntry(env, shape);
   const current = shape === "v1" ? v1Entry(config) : servers(config)?.[SERVER_NAME];
   if (sameEntry(current, want)) return [];
@@ -194,7 +282,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
   ];
 }
 
-async function uninstallPlan(env: AdapterEnv): Promise<ConfigChange[]> {
+async function uninstallMcp(env: AdapterEnv): Promise<ConfigChange[]> {
   const file = await locateConfig(env);
   if (file.text === null) return [];
   const config = parseConfig(file);
@@ -221,9 +309,27 @@ async function uninstallPlan(env: AdapterEnv): Promise<ConfigChange[]> {
   ];
 }
 
-async function hook(): Promise<HookOutput> {
-  // OpenCode has no hook injection yet; delivery is through the inbox tool.
-  return { stdout: "", exitCode: 0 };
+const EMPTY: HookOutput = { stdout: "", exitCode: 0 };
+
+/**
+ * Run by the plugin, never by OpenCode itself. Both print the continuation prompt as plain text,
+ * which the plugin sends with `client.session.promptAsync`.
+ * - Idle: the session's turn ended. In auto mode with messages waiting, the prompt to continue with.
+ * - Listen: the background listener. Waits for work while the session is idle.
+ */
+async function hook(event: string, _input: unknown, ctx: HookContext): Promise<HookOutput> {
+  let text: string | null = null;
+  if (event === "Idle") text = await endTurnContinuation(ctx);
+  else if (event === "Listen") text = await waitForWork(ctx);
+  return text === null ? EMPTY : { stdout: text, exitCode: 0 };
+}
+
+/** Only the plugin delivers, and only on 1.x; it adds nothing to a prompt the user types. */
+function delivery(detection: Detection): DeliveryCapabilities {
+  const supported = pluginSupported(
+    detection.version ? parseVersion(detection.version) : undefined,
+  );
+  return { nextTurn: false, endOfTurn: supported, idleWake: supported };
 }
 
 export const opencodeAdapter: Adapter = {
@@ -234,6 +340,8 @@ export const opencodeAdapter: Adapter = {
   plan,
   uninstallPlan,
   hook,
+  listenEvents: ["Listen"],
+  delivery,
 };
 
 export default opencodeAdapter;

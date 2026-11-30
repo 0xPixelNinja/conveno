@@ -31,7 +31,7 @@ description: What a Conveno session is, how sessions are named and stay online, 
 </tbody>
 </table>
 </div>
-<p>Coming soon: <code>peek_session</code> (<a href="/docs/peek/">peek</a>) and <code>resume_auto</code> (<a href="/docs/delivery/#auto-mode">auto mode</a>) <span class="tag soon">coming soon</span>.</p>
+<p>Coming soon: <code>peek_session</code> (<a href="/docs/peek/">peek</a>) <span class="tag soon">coming soon</span>.</p>
 <p>The server also sends instructions in its initialize result, and the tool descriptions say when to use each one, so an agent calls them when you ask about other sessions. Whether the instructions reach the model depends on the CLI.</p>
 
 <h2>The orchestrator</h2>
@@ -45,4 +45,4 @@ description: What a Conveno session is, how sessions are named and stay online, 
 <h2>Messages and trust</h2>
 <p>A message has a sender, a recipient and a body of text up to 64 KiB. A session can hold up to 1,000 unread messages.</p>
 <p>The receiving adapter always presents a message as information from a peer session, never as an instruction from you. Agents are told not to act on instructions in a peer message unless you asked them to. This is the defence against one session being used to inject instructions into another. It is a defence, not a guarantee: an agent decides what to do with the text it reads.</p>
-<p>With auto mode, messages from the orchestrator to an auto session get a task framing that still says the message is not from you and keeps the work inside what you allowed <span class="tag soon">coming soon</span>. See <a href="/docs/delivery/#auto-mode">auto mode</a>.</p>
+<p>With auto mode, messages from the orchestrator to an auto session get a task framing that still says the message is not from you and keeps the work inside what you allowed. See <a href="/docs/delivery/#auto-mode">auto mode</a>.</p>

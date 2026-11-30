@@ -1,4 +1,10 @@
-import type { Adapter, ConfigChange, ConfigComponent, Detection } from "@conveno/core";
+import type {
+  Adapter,
+  ConfigChange,
+  ConfigComponent,
+  DeliveryCapabilities,
+  Detection,
+} from "@conveno/core";
 import { COMMANDS, parseFlags } from "./args.js";
 import { adapterEnv, type Ctx, connectOpts } from "./ctx.js";
 import { daemonProblem } from "./daemonError.js";
@@ -27,6 +33,27 @@ const ANCESTRY_TIMEOUT_MS = 5_000;
 
 const tierWord = (t: Adapter["deliveryTier"]): string => (t === "next_turn" ? "next turn" : t);
 
+const hasAny = (c: DeliveryCapabilities | undefined): boolean =>
+  c !== undefined && (c.nextTurn || c.endOfTurn || c.idleWake);
+
+/**
+ * The delivery tiers that work right now for one CLI: what the adapter can do for this version,
+ * once its hooks (or plugin) are in place. Without them only the inbox tool is left.
+ */
+export function activeTiers(row: Pick<Row, "adapter" | "detection" | "hooks">): string[] {
+  const caps = row.adapter.delivery?.(row.detection);
+  if (!caps)
+    return row.adapter.deliveryTier === "inbox" || row.hooks === "ok"
+      ? [tierWord(row.adapter.deliveryTier)]
+      : ["inbox"];
+  if (!hasAny(caps) || row.hooks !== "ok") return ["inbox"];
+  return [
+    ...(caps.nextTurn ? ["next turn"] : []),
+    ...(caps.endOfTurn ? ["end of turn"] : []),
+    ...(caps.idleWake ? ["idle wake"] : []),
+  ];
+}
+
 async function inspect(ctx: Ctx, adapter: Adapter): Promise<Row> {
   const env = adapterEnv(ctx);
   let detection: Detection;
@@ -36,7 +63,7 @@ async function inspect(ctx: Ctx, adapter: Adapter): Promise<Row> {
     detection = { installed: false, configPaths: [] };
   }
   if (!detection.installed) return { adapter, detection, mcp: null, hooks: null };
-  const hasHooks = adapter.deliveryTier !== "inbox";
+  const hasHooks = adapter.deliveryTier !== "inbox" || hasAny(adapter.delivery?.(detection));
   try {
     const changes = await adapter.plan(env);
     return {
@@ -120,7 +147,7 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
   const rows = await Promise.all(ctx.adapters.map((a) => inspect(ctx, a)));
   const q = (w: string) => t.paint("quiet", w);
   const table: string[][] = [
-    [`    ${q("CLI")}`, q("NAME"), q("VERSION"), q("MCP"), q("HOOKS"), q("TIER"), q("NOTE")],
+    [`    ${q("CLI")}`, q("NAME"), q("VERSION"), q("MCP"), q("HOOKS"), q("DELIVERY"), q("NOTE")],
   ];
   const yesNo = (v: Part | null): string =>
     v === null
@@ -143,10 +170,14 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
       continue;
     }
     const good = r.mcp === "ok" && (r.hooks === null || r.hooks === "ok") && !r.planError;
-    let note =
-      adapter.deliveryTier === "next_turn"
-        ? "delivered at the next prompt"
-        : "read through the inbox tool";
+    const tiers = activeTiers(r);
+    let note = tiers.includes("idle wake")
+      ? "auto mode wakes idle sessions"
+      : tiers.includes("end of turn")
+        ? "auto mode: at the end of a turn, no idle wake"
+        : tiers.includes("next turn")
+          ? "delivered at the next prompt"
+          : "read through the inbox tool";
     if (!good) {
       note = r.planError
         ? "config could not be read"
@@ -160,7 +191,7 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
       detection.version ?? "",
       yesNo(r.mcp),
       yesNo(r.hooks),
-      tierWord(adapter.deliveryTier),
+      tiers.join(", "),
       q(note),
     ]);
     if (r.planError) {
@@ -210,6 +241,16 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
     }
   }
   ctx.out(`${columns(table).join("\n")}\n`);
+  if (
+    rows.some(
+      (r) =>
+        r.detection.installed && activeTiers(r).some((t) => t !== "next turn" && t !== "inbox"),
+    )
+  ) {
+    ctx.out(
+      `${q("End of turn and idle wake apply to sessions in auto mode; see conveno auto.")}\n`,
+    );
+  }
   if (!rows.some((r) => r.detection.installed)) {
     notes.push(
       warnBlock(
