@@ -144,6 +144,31 @@ function appendItem(
   return text.slice(0, at) + sep + itemText(multiline, indent) + text.slice(at);
 }
 
+/**
+ * Put the first item into an empty `[]` or `{}` that sits inside another container, laid out like
+ * the file around it: on its own lines when the container that holds it spans lines, inline when
+ * that one is on a single line. Null when the container is not that simple (it holds whitespace or
+ * a comment, or it is the top level), and the caller lets jsonc-parser format it.
+ */
+function fillEmpty(
+  text: string,
+  container: Node,
+  s: Style,
+  itemText: (multiline: boolean, indent: string) => string,
+): string | null {
+  const open = container.offset + 1;
+  if (text.slice(open, container.offset + container.length - 1) !== "") return null;
+  let outer = container.parent;
+  if (outer?.type === "property") outer = outer.parent;
+  if (!outer) return null;
+  const multiline = text.slice(outer.offset, outer.offset + outer.length).includes("\n");
+  const indent = lineIndent(text, container.offset);
+  const body = multiline
+    ? s.eol + indent + s.unit + itemText(true, indent + s.unit) + s.eol + indent
+    : itemText(false, indent);
+  return text.slice(0, open) + body + text.slice(open);
+}
+
 /** What `value` becomes when it sits under the keys of `rest`, the ones that do not exist yet. */
 function nest(rest: (string | number)[], value: unknown): unknown {
   return rest.reduceRight<unknown>((acc, key) => ({ [String(key)]: acc }), value);
@@ -164,6 +189,9 @@ function applyOne(text: string, e: JsonEdit, s: Style, formattingOptions: object
   if (e.insert) {
     const arr = findNodeAtLocation(root, e.path.slice(0, -1));
     const items = arr?.type === "array" ? (arr.children ?? []) : [];
+    if (arr && arr.type === "array" && items.length === 0) {
+      return fillEmpty(text, arr, s, (m, ind) => render(e.value, m, ind, s)) ?? fallback();
+    }
     if (!arr || items.length === 0) return fallback();
     return appendItem(text, arr, items, (m, ind) => render(e.value, m, ind, s));
   }
@@ -196,9 +224,22 @@ function applyOne(text: string, e: JsonEdit, s: Style, formattingOptions: object
     const parent = findNodeAtLocation(root, e.path.slice(0, k));
     if (!parent) continue;
     const items = parent.children ?? [];
-    if (parent.type !== "object" || items.length === 0) return fallback();
+    if (parent.type !== "object") return fallback();
     const name = String(e.path[k]);
     const value = nest(e.path.slice(k + 1), e.value);
+    if (items.length === 0) {
+      // No sibling to copy the colon from: take the file's first one.
+      const first = root.children?.[0];
+      const [k0, v0] = [first?.children?.[0], first?.children?.[1]];
+      const colon = k0 && v0 ? text.slice(k0.offset + k0.length, v0.offset) : ": ";
+      const filled = fillEmpty(
+        text,
+        parent,
+        s,
+        (m, ind) => `${JSON.stringify(name)}${colon}${render(value, m, ind, s)}`,
+      );
+      return filled ?? fallback();
+    }
     const lastProp = items[items.length - 1] as Node;
     const keyNode = lastProp.children?.[0];
     const valNode = lastProp.children?.[1];
@@ -271,18 +312,46 @@ export function putInList(
   ];
 }
 
+export interface DropOptions {
+  /**
+   * The list was there before Conveno touched the file, so it stays, empty, when its last item
+   * goes. Without it the key goes too: the list is taken to be Conveno's own.
+   */
+  keepEmpty?: boolean;
+}
+
 /**
  * Edits that drop the items `ours` matches from the array under `path`. When nothing else is in
- * the array, the key goes too. Empty when there is nothing to drop.
+ * the array, the key goes too, unless `keepEmpty` says the list existed before Conveno. Empty
+ * when there is nothing to drop.
  */
 export function dropFromList(
   list: unknown,
   path: string[],
   ours: (item: unknown) => boolean,
+  opts: DropOptions = {},
 ): JsonEdit[] {
   if (!Array.isArray(list)) return [];
   const old = list.flatMap((x, i) => (ours(x) ? [i] : []));
   if (old.length === 0) return [];
-  if (old.length === list.length) return [{ path, value: undefined }];
+  if (old.length === list.length && opts.keepEmpty !== true) return [{ path, value: undefined }];
   return old.reverse().map((i) => ({ path: [...path, i], value: undefined }));
+}
+
+/**
+ * Did the file in `baseline` (its text before Conveno's install; null when it did not exist) have
+ * a value at `path`, such as an empty `"stop": []`? False when there is no baseline (undefined),
+ * so a caller without one treats what it finds as Conveno's own.
+ */
+export function existedBefore(
+  baseline: string | null | undefined,
+  path: (string | number)[],
+): boolean {
+  if (baseline === null || baseline === undefined) return false;
+  const root = parseTree(
+    baseline.charCodeAt(0) === 0xfeff ? baseline.slice(1) : baseline,
+    [],
+    PARSE_OPTIONS,
+  );
+  return root !== undefined && findNodeAtLocation(root, path) !== undefined;
 }

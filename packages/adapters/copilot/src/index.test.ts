@@ -347,6 +347,15 @@ describe("byte-exact edits", () => {
       mcp: '{\n  "mcpServers": {}\n}\n',
       hooks: '{\n  "version": 1\n}\n',
     },
+    "an empty hooks object": {
+      mcp: '{\n  "mcpServers": {}\n}\n',
+      hooks: '{\n  "version": 1,\n  "hooks": {}\n}\n',
+    },
+    "empty lists of ours next to the user's own events": {
+      mcp: '{\n  "mcpServers": {}\n}\n',
+      hooks:
+        '{\n  "version": 1,\n  "hooks": {\n    "sessionStart": [],\n    "userPromptSubmitted": [],\n    "agentStop": [],\n    "preToolUse": [{ "type": "command", "bash": "./c.sh" }]\n  }\n}\n',
+    },
   };
 
   for (const [name, f] of Object.entries(fixtures)) {
@@ -356,7 +365,12 @@ describe("byte-exact edits", () => {
       await apply(await copilotAdapter.plan(env()));
       expect(await readFile(mcpPath(), "utf8")).not.toBe(f.mcp);
       expect(await readFile(hooksPath(), "utf8")).not.toBe(f.hooks);
-      await apply(await copilotAdapter.uninstallPlan(env()));
+      // The backup `conveno uninstall` keeps tells the adapter which lists were already there.
+      const baseline = new Map([
+        [mcpPath(), f.mcp],
+        [hooksPath(), f.hooks],
+      ]);
+      await apply(await copilotAdapter.uninstallPlan(env(), baseline));
       expect(await readFile(mcpPath(), "utf8")).toBe(f.mcp);
       expect(await readFile(hooksPath(), "utf8")).toBe(f.hooks);
       expect(await copilotAdapter.uninstallPlan(env())).toEqual([]);

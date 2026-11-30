@@ -419,12 +419,23 @@ describe("byte-exact edits", () => {
     "everything on one line": {
       mcp: '{"mcpServers":{"other":{"command":"x"}},"k":[1,2]}',
       cfg: '{"version":1,"permissions":{"allow":["Shell(ls)"],"deny":[]}}',
-      hooks: '{"version":1,"hooks":{"sessionStart":[{"command":"./i.sh"}],"afterFileEdit":[]}}',
+      hooks: '{"version":1,"hooks":{"sessionStart":[{"command":"./i.sh"}],"stop":[]}}',
     },
     "empty containers and no hooks key": {
       mcp: '{\n  "mcpServers": {}\n}\n',
       cfg: '{\n  "version": 1,\n  "permissions": {\n    "allow": [],\n    "deny": []\n  }\n}\n',
       hooks: '{\n  "version": 1\n}\n',
+    },
+    "an empty hooks object": {
+      mcp: '{\n  "mcpServers": {}\n}\n',
+      cfg: '{\n  "version": 1,\n  "permissions": {\n    "allow": [],\n    "deny": []\n  }\n}\n',
+      hooks: '{\n  "version": 1,\n  "hooks": {}\n}\n',
+    },
+    "empty lists of ours next to the user's own events": {
+      mcp: '{\n  "mcpServers": {}\n}\n',
+      cfg: '{\n  "version": 1,\n  "permissions": {\n    "allow": [],\n    "deny": []\n  }\n}\n',
+      hooks:
+        '{\n  "version": 1,\n  "hooks": {\n    "sessionStart": [],\n    "postToolUse": [],\n    "stop": [],\n    "afterFileEdit": [{ "command": "./f.sh" }]\n  }\n}\n',
     },
     "CRLF with comments": {
       mcp: '{\r\n  // keep me\r\n  "mcpServers": {\r\n    "other": {\r\n      "command": "x"\r\n    }\r\n  }\r\n}\r\n',
@@ -441,13 +452,44 @@ describe("byte-exact edits", () => {
       await put(hooksPath(), f.hooks);
       await apply(await cursorAdapter.plan(env()));
       expect(await readFile(mcpPath(), "utf8")).not.toBe(f.mcp);
-      await apply(await cursorAdapter.uninstallPlan(env()));
+      // The backup `conveno uninstall` keeps tells the adapter which lists were already there.
+      const baseline = new Map([
+        [mcpPath(), f.mcp],
+        [cfgPath(), f.cfg],
+        [hooksPath(), f.hooks],
+      ]);
+      await apply(await cursorAdapter.uninstallPlan(env(), baseline));
       expect(await readFile(mcpPath(), "utf8")).toBe(f.mcp);
       expect(await readFile(cfgPath(), "utf8")).toBe(f.cfg);
       expect(await readFile(hooksPath(), "utf8")).toBe(f.hooks);
       expect(await cursorAdapter.uninstallPlan(env())).toEqual([]);
     });
   }
+});
+
+describe("uninstallPlan with a list that was there before", () => {
+  const hooksText = '{\n  "version": 1,\n  "hooks": {\n    "stop": []\n  }\n}\n';
+
+  it("keeps the empty list when the baseline had it, and drops the lists Conveno made", async () => {
+    await put(hooksPath(), hooksText);
+    await apply(await cursorAdapter.plan(env()));
+    const base = new Map([[hooksPath(), hooksText]]);
+    await apply(await cursorAdapter.uninstallPlan(env(), base));
+    expect(await readFile(hooksPath(), "utf8")).toBe(hooksText);
+  });
+
+  it("takes an emptied list for Conveno's own without a baseline", async () => {
+    await put(hooksPath(), hooksText);
+    await apply(await cursorAdapter.plan(env()));
+    await apply(await cursorAdapter.uninstallPlan(env()));
+    expect(await readJson(hooksPath())).toEqual({ version: 1 });
+  });
+
+  it("treats a baseline that says the file did not exist as no list", async () => {
+    await apply(await cursorAdapter.plan(env()));
+    await apply(await cursorAdapter.uninstallPlan(env(), new Map([[hooksPath(), null]])));
+    expect(await readJson(hooksPath())).toEqual({ version: 1 });
+  });
 });
 
 describe("uninstallPlan", () => {

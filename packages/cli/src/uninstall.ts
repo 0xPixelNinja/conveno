@@ -1,3 +1,6 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { Baseline } from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
 import {
   applyChanges,
@@ -25,15 +28,41 @@ const NOTE: Record<EntryAction, string> = {
 
 type Found = { dir: string; manifest: Manifest };
 
+/**
+ * The files as init found them, from the backups: their text, or null when they did not exist. A
+ * backup that cannot be read leaves its file out, and the adapter then treats what it finds as
+ * Conveno's own.
+ */
+async function baselineOf(dir: string, entries: ManifestEntry[]): Promise<Baseline> {
+  const out = new Map<string, string | null>();
+  for (const e of entries) {
+    if (e.backup === null) out.set(e.path, null);
+    else {
+      try {
+        out.set(e.path, await readFile(join(dir, e.backup), "utf8"));
+      } catch {
+        // an unreadable backup: no baseline for this file
+      }
+    }
+  }
+  return out;
+}
+
 /** Remove Conveno's own entries from files that changed since init, through each adapter. */
 async function removeOwnEntries(
   ctx: Ctx,
+  dir: string,
   entries: ManifestEntry[],
 ): Promise<{ edited: string[]; failures: { cli: CliKind; message: string }[] }> {
   if (entries.length === 0) return { edited: [], failures: [] };
   const clis = new Set(entries.map((e) => e.cli));
   const found = (await detectAll(ctx)).filter((f) => clis.has(f.adapter.cli));
-  const { items, failures } = await collectPlans(ctx, found, "uninstallPlan");
+  const { items, failures } = await collectPlans(
+    ctx,
+    found,
+    "uninstallPlan",
+    await baselineOf(dir, entries),
+  );
   const wanted = new Set(entries.map((e) => e.path));
   const mine: PlannedChange[] = items.filter((i) => wanted.has(i.change.path));
   if (mine.length > 0) await applyChanges(ctx, mine, { markRestored: true });
@@ -55,7 +84,7 @@ async function restoreAll(
       else if (action === "gone") untouched.push(entry.path);
       else restored.push(entry.path);
     }
-    const r = await removeOwnEntries(ctx, needEdit);
+    const r = await removeOwnEntries(ctx, found.dir, needEdit);
     if (r.failures.length > 0) {
       reportFailures(ctx, r.failures, "conveno uninstall");
       throw new Error("A config file could not be read, so it was left as it is.");
