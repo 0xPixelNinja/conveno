@@ -129,9 +129,8 @@ export interface DaemonOptions {
   /** Does a path exist on disk. Default `existsSync`. The sweep uses it to forget sessions whose folder is gone. */
   pathExists?: (path: string) => boolean;
   /**
-   * Auto-mode brake and loop guard. Default: `CONVENO_AUTO_LIMIT`, `CONVENO_AUTO_WINDOW_MINUTES`
-   * and `CONVENO_AUTO_MAX_HOPS` from the daemon's environment, else 20 automatic turns per hour
-   * and 10 hops.
+   * The auto-mode limit. Default: `CONVENO_AUTO_LIMIT` and `CONVENO_AUTO_WINDOW_MINUTES` from the
+   * daemon's environment, else 20 automatic turns per hour and per chain.
    */
   autoLimits?: AutoLimits;
 }
@@ -756,7 +755,7 @@ class Daemon {
       sender.id !== targetRow.id &&
       effectiveHolder(this.store.holder(), this.named(rows))?.id === sender.id;
     const enableAuto = fromOrchestrator && !targetRow.auto && !targetRow.autoExplicit;
-    // A message sent during a turn Conveno started carries that turn's hops (loop guard).
+    // A message sent during a turn Conveno started carries that turn's hops (the limit counts them).
     const hops = sender.status === "busy" ? sender.turnHops : 0;
     this.store.tx(() => {
       this.store.insertMessage(message, targetRow.id, at, hops);
@@ -783,8 +782,9 @@ class Daemon {
   /* ---- auto mode and turns ---- */
 
   /**
-   * Change auto mode. The owner (no `sessionId`) may do anything. A session may only resume a
-   * session the brake paused, and only while it is the orchestrator.
+   * Change auto mode. The owner (no `sessionId`) may do anything. A session may only resume a paused
+   * session, only while it is the orchestrator, and only once per window for that session, so two
+   * agents cannot keep each other going without the owner.
    */
   private setAuto(p: IpcParams<"session.setAuto">) {
     const row = this.store.allSessions().find((r) => r.id === p.session || r.name === p.session);
@@ -794,6 +794,8 @@ class Daemon {
         `No session named "${p.session}". Run conveno status to see the sessions.`,
       );
     }
+    const at = this.iso();
+    const byOrchestrator = p.sessionId !== undefined;
     if (p.sessionId !== undefined) {
       const caller = this.requireOnline(p.sessionId);
       if (this.orchestratorNow() !== caller.id) {
@@ -808,48 +810,53 @@ class Daemon {
           "A session can only resume auto mode. Turning it on or off and changing the limit is up to the owner: conveno auto",
         );
       }
-      if (row.autoPausedBy !== "limit") {
+      if (row.autoPausedBy === undefined) {
         throw new ConvenoError(
           RpcErrorCode.PermissionRequired,
-          row.autoPausedBy === "loop"
-            ? `Auto mode for "${row.name}" was paused by the loop guard. Only the owner can resume it: conveno auto resume ${row.name}`
-            : `Auto mode for "${row.name}" is not paused.`,
+          `Auto mode for "${row.name}" is not paused.`,
+        );
+      }
+      const last = row.autoOrchResumedAt ? Date.parse(row.autoOrchResumedAt) : Number.NaN;
+      if (this.now().getTime() - last < this.autoLimits.windowMs) {
+        const minutes = Math.round(this.autoLimits.windowMs / 60_000);
+        throw new ConvenoError(
+          RpcErrorCode.PermissionRequired,
+          `The orchestrator already resumed auto mode for "${row.name}" within the last ${minutes} minutes. Only the owner can resume it now: conveno auto resume ${row.name}`,
         );
       }
     }
-    // Turning auto mode on, or resuming it, lifts a pause and starts a fresh brake window.
+    // Turning auto mode on, or resuming it, lifts a pause: a fresh window, and the queued messages
+    // start a new chain, or the same message would pause the session again at once.
     const lift = p.resume === true || p.auto === true;
-    this.store.updateSession(row.id, {
-      ...(p.auto !== undefined ? { auto: p.auto, autoExplicit: true } : {}),
-      ...(p.limit !== undefined ? { autoLimit: p.limit } : {}),
-      ...(lift ? { autoPausedAt: null, autoPausedBy: null, autoRuns: [] } : {}),
+    this.store.tx(() => {
+      this.store.updateSession(row.id, {
+        ...(p.auto !== undefined ? { auto: p.auto, autoExplicit: true } : {}),
+        ...(p.limit !== undefined ? { autoLimit: p.limit } : {}),
+        ...(lift ? { autoPausedAt: null, autoPausedBy: null, autoRuns: [] } : {}),
+        ...(byOrchestrator ? { autoOrchResumedAt: at } : {}),
+      });
+      if (lift) this.store.resetQueuedHops(row.id);
     });
     this.emitSession(row.id, "updated");
     return { session: this.view(this.requireSession(row.id)) };
   }
 
   /**
-   * The user typed a prompt: the session is busy and the turn has no hops. A loop-guard pause ends,
-   * because a person is there. A pause by the brake stays until someone resumes it.
+   * The user typed a prompt: the session is busy, and messages it sends start a new chain (0 hops).
+   * A pause stays until the owner or the orchestrator resumes it.
    */
   private turnStart(sessionId: SessionId) {
-    const row = this.requireOnline(sessionId);
-    this.store.updateSession(sessionId, {
-      status: "busy",
-      turnHops: 0,
-      ...(row.autoPausedBy === "loop" ? { autoPausedAt: null, autoPausedBy: null } : {}),
-    });
+    this.requireOnline(sessionId);
+    this.store.updateSession(sessionId, { status: "busy", turnHops: 0 });
     this.emitSession(sessionId, "updated");
     return { session: this.view(this.requireSession(sessionId)) };
   }
 
   /** The notice a session gets when its auto mode pauses. It waits for the next prompt. */
   private pauseNotice(row: SessionRow, reason: AutoPauseReason, at: string): Message {
-    const minutes = Math.round(this.autoLimits.brakeWindowMs / 60_000);
-    const detail =
-      reason === "limit"
-        ? `Conveno paused auto mode for this session (${pauseLabel(reason)}): ${row.autoLimit ?? this.autoLimits.brakeLimit} automatic turns within ${minutes} minutes. Messages still arrive at the next prompt. The owner can resume it with: conveno auto resume ${row.name}, or the orchestrator can.`
-        : `Conveno paused auto mode for this session (${pauseLabel(reason)}): a message arrived after ${this.autoLimits.maxHops} automatic turns with no person in between, which is what sessions answering each other look like. Messages still arrive at the next prompt. It resumes when someone types a prompt here, or with: conveno auto resume ${row.name}`;
+    const minutes = Math.round(this.autoLimits.windowMs / 60_000);
+    const limit = row.autoLimit ?? this.autoLimits.limit;
+    const detail = `Conveno paused auto mode for this session (${pauseLabel(reason)}): ${limit} automatic turns within ${minutes} minutes, or a message that ${limit} automatic turns led to with no person in between (sessions answering each other). Messages still arrive at the next prompt. The owner can resume it with: conveno auto resume ${row.name}; the orchestrator can once per ${minutes} minutes.`;
     return {
       id: newMessageId(),
       from: DAEMON_SENDER_ID,
@@ -862,9 +869,9 @@ class Daemon {
   }
 
   /**
-   * Hand the session its waiting messages to continue with, if auto mode, the brake and the loop
-   * guard allow it. On a hand-over the session is busy and its turn carries the hops. With
-   * `endOfTurn`, nothing handed over means the session is now idle. One transaction.
+   * Hand the session its waiting messages to continue with, if auto mode and its limit allow it.
+   * On a hand-over the session is busy and its turn carries the hops. With `endOfTurn`, nothing
+   * handed over means the session is now idle. One transaction.
    */
   private continueWith(row: SessionRow, allow: boolean, endOfTurn: boolean): TurnDelivery {
     const nowMs = this.now().getTime();

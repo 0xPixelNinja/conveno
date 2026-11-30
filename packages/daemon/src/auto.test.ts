@@ -5,7 +5,7 @@ import { bodyOf, type Harness, type RawClient, register, startHarness } from "./
 let h: Harness;
 let c: RawClient;
 beforeEach(async () => {
-  h = await startHarness({ autoLimits: { brakeLimit: 3, brakeWindowMs: 60_000, maxHops: 4 } });
+  h = await startHarness({ autoLimits: { limit: 3, windowMs: 60_000 } });
   c = await h.authed();
 });
 afterEach(async () => {
@@ -121,7 +121,7 @@ describe("turn.end", () => {
     expect(r.remaining).toBe(2);
   });
 
-  it("brakes after the limit, says so, and resumes only when asked", async () => {
+  it("pauses at the limit, says so, and resumes only when asked", async () => {
     const a = (await register(c, { name: "a", auto: true })).session;
     const b = (await register(c, { name: "b" })).session;
     for (let i = 0; i < 3; i++) {
@@ -141,7 +141,7 @@ describe("turn.end", () => {
     expect(bodyOf(notice).event).toBe("auto.paused");
     expect(String(bodyOf(notice).detail)).toContain("paused by limit");
     expect(String(bodyOf(notice).detail)).toContain("conveno auto resume a");
-    // A typed prompt does not lift the brake.
+    // A typed prompt does not lift the pause.
     await c.call("turn.start", { sessionId: a.id });
     await send(b.id, "a", "task 4");
     expect((await c.call("turn.end", { sessionId: a.id })).pausedBy).toBe("limit");
@@ -166,34 +166,39 @@ describe("turn.end", () => {
     ).toBeUndefined();
   });
 
-  it("stops two auto sessions answering each other with the loop guard", async () => {
+  it("counts a chain of automatic turns across sessions against the same limit", async () => {
     const a = (await register(c, { name: "a", auto: true })).session;
     const b = (await register(c, { name: "b", auto: true })).session;
-    // A person starts it in a.
+    const d = (await register(c, { name: "d", auto: true })).session;
+    // A person starts it in a; then b, d and a answer each other in a circle.
     await c.call("turn.start", { sessionId: a.id });
     await send(a.id, "b", "ping");
     await c.call("turn.end", { sessionId: a.id });
-    let from = a;
-    let to = b;
-    let hops = 0;
-    for (;;) {
-      const r = await c.call("turn.end", { sessionId: to.id });
+    const ring = [b, d, a];
+    let turns = 0;
+    for (let i = 0; ; i++) {
+      const me = ring[i % 3] as typeof a;
+      const next = ring[(i + 1) % 3] as typeof a;
+      const r = await c.call("turn.end", { sessionId: me.id });
       if (r.messages.length === 0) {
-        expect(r.pausedBy).toBe("loop");
+        expect(r.pausedBy).toBe("limit");
+        // Each session took only one automatic turn: the chain, not the window, stopped it.
+        expect((await sessionOf(me.id))?.autoPausedBy).toBe("limit");
+        expect(me.id).toBe(b.id);
         break;
       }
-      hops++;
-      // The automatic turn answers.
-      await send(to.id, from.name, `pong ${hops}`);
-      [from, to] = [to, from];
-      expect(hops).toBeLessThan(10);
+      turns++;
+      await send(me.id, next.name, `pong ${turns}`);
+      expect(turns).toBeLessThan(10);
     }
-    expect(hops).toBe(4);
-    const paused = await sessionOf(to.id);
-    expect(paused?.autoPausedBy).toBe("loop");
-    // A person typing in the paused session lifts the loop guard.
-    await c.call("turn.start", { sessionId: to.id });
-    expect((await sessionOf(to.id))?.autoPausedBy).toBeUndefined();
+    expect(turns).toBe(3);
+    // A typed prompt does not lift it; resume does, and the waiting message starts a new chain.
+    await c.call("turn.start", { sessionId: b.id });
+    await c.call("turn.end", { sessionId: b.id, allowContinue: false });
+    expect((await sessionOf(b.id))?.autoPausedBy).toBe("limit");
+    await c.call("session.setAuto", { session: "b", resume: true });
+    const resumed = await c.call("turn.end", { sessionId: b.id });
+    expect(resumed.messages.map((m) => bodyOf(m).text)).toEqual(["pong 3"]);
   });
 
   it("lets the window slide: continuations older than the window do not count", async () => {
@@ -246,16 +251,27 @@ describe("turn.wake", () => {
 });
 
 describe("orchestrator resume", () => {
-  it("lets the orchestrator resume a session the brake paused, and nothing else", async () => {
+  /** Pause `w` by its limit of 1 with two tasks from the orchestrator. */
+  async function pauseWorker(orch: { id: string }, w: { id: string }) {
+    await send(orch.id, "w", "one");
+    await c.call("turn.end", { sessionId: w.id });
+    await send(orch.id, "w", "two");
+    expect((await c.call("turn.end", { sessionId: w.id })).pausedBy).toBe("limit");
+  }
+
+  it("lets only the orchestrator resume a paused session, and change nothing else", async () => {
     const orch = (await register(c, { name: "orch" })).session;
     const w = (await register(c, { name: "w", auto: true })).session;
     const peer = (await register(c, { name: "peer" })).session;
     await c.call("orchestrator.claim", { sessionId: orch.id });
     await c.call("session.setAuto", { session: "w", limit: 1 });
-    await send(orch.id, "w", "one");
-    await c.call("turn.end", { sessionId: w.id });
-    await send(orch.id, "w", "two");
-    expect((await c.call("turn.end", { sessionId: w.id })).pausedBy).toBe("limit");
+    const early = await c.rpc("session.setAuto", {
+      session: "w",
+      resume: true,
+      sessionId: orch.id,
+    });
+    expect(early.error?.message).toContain("is not paused");
+    await pauseWorker(orch, w);
 
     const byPeer = await c.rpc("session.setAuto", {
       session: "w",
@@ -273,26 +289,37 @@ describe("orchestrator resume", () => {
     expect(ok.session.autoPausedBy).toBeUndefined();
   });
 
-  it("refuses an orchestrator resume of a loop-guard pause", async () => {
-    const orch = (await register(c, { name: "orch", auto: true })).session;
+  it("lets the orchestrator resume a session once per window; the owner any time", async () => {
+    const orch = (await register(c, { name: "orch" })).session;
     const w = (await register(c, { name: "w", auto: true })).session;
     await c.call("orchestrator.claim", { sessionId: orch.id });
-    await c.call("turn.start", { sessionId: orch.id });
-    await send(orch.id, "w", "go");
-    await c.call("turn.end", { sessionId: orch.id });
-    let from = orch;
-    let to = w;
-    for (let i = 0; i < 10; i++) {
-      const r = await c.call("turn.end", { sessionId: to.id });
-      if (r.messages.length === 0) break;
-      await send(to.id, from.name, "again");
-      [from, to] = [to, from];
-    }
-    expect((await sessionOf(w.id))?.autoPausedBy).toBe("loop");
-    const r = await c.rpc("session.setAuto", { session: "w", resume: true, sessionId: orch.id });
-    expect(r.error?.code).toBe(RpcErrorCode.PermissionRequired);
-    expect(r.error?.message).toContain("loop guard");
-    // The owner can.
+    await c.call("session.setAuto", { session: "w", limit: 1 });
+    await pauseWorker(orch, w);
+    await c.call("session.setAuto", { session: "w", resume: true, sessionId: orch.id });
+    // "two" runs now, then the next task pauses it again.
+    expect((await c.call("turn.end", { sessionId: w.id })).messages).toHaveLength(1);
+    await send(orch.id, "w", "three");
+    expect((await c.call("turn.end", { sessionId: w.id })).pausedBy).toBe("limit");
+
+    const again = await c.rpc("session.setAuto", {
+      session: "w",
+      resume: true,
+      sessionId: orch.id,
+    });
+    expect(again.error?.code).toBe(RpcErrorCode.PermissionRequired);
+    expect(again.error?.message).toContain("conveno auto resume w");
+    h.clock.ms += 60_000;
+    const later = await c.call("session.setAuto", {
+      session: "w",
+      resume: true,
+      sessionId: orch.id,
+    });
+    expect(later.session.autoPausedBy).toBeUndefined();
+
+    await send(orch.id, "w", "four");
+    await c.call("turn.end", { sessionId: w.id });
+    await send(orch.id, "w", "five");
+    expect((await c.call("turn.end", { sessionId: w.id })).pausedBy).toBe("limit");
     await c.call("session.setAuto", { session: "w", resume: true });
     expect((await sessionOf(w.id))?.autoPausedBy).toBeUndefined();
   });

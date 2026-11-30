@@ -41,9 +41,11 @@ export interface SessionRow {
   /** Set while auto mode is paused, with the reason. */
   autoPausedAt?: string;
   autoPausedBy?: AutoPauseReason;
-  /** This session's own brake limit. */
+  /** This session's own auto-mode limit. */
   autoLimit?: number;
-  /** ISO times of recent automatic turns, oldest first (the brake's window). */
+  /** When the orchestrator last resumed this session's auto mode (it may once per window). */
+  autoOrchResumedAt?: string;
+  /** ISO times of recent automatic turns, oldest first (the limit's window). */
   autoRuns: string[];
   /** Hops of the turn in progress when Conveno started it; 0 for a turn a person started. */
   turnHops: number;
@@ -114,7 +116,7 @@ export const MIGRATIONS: { name: string; sql: string }[] = [
     `,
   },
   {
-    // Auto mode, its brake and loop guard. `auto_runs` is a JSON array of ISO times; `hops` counts
+    // Auto mode and its limit. `auto_runs` is a JSON array of ISO times; `hops` counts
     // the automatic turns behind a queued message.
     name: "004_auto_mode",
     sql: `
@@ -123,6 +125,7 @@ export const MIGRATIONS: { name: string; sql: string }[] = [
       ALTER TABLE sessions ADD COLUMN auto_paused_at TEXT;
       ALTER TABLE sessions ADD COLUMN auto_paused_by TEXT;
       ALTER TABLE sessions ADD COLUMN auto_limit INTEGER;
+      ALTER TABLE sessions ADD COLUMN auto_orch_resumed_at TEXT;
       ALTER TABLE sessions ADD COLUMN auto_runs TEXT NOT NULL DEFAULT '[]';
       ALTER TABLE sessions ADD COLUMN turn_hops INTEGER NOT NULL DEFAULT 0;
       ALTER TABLE mailbox ADD COLUMN hops INTEGER NOT NULL DEFAULT 0;
@@ -193,9 +196,11 @@ function toSessionRow(r: Row): SessionRow {
   const pausedAt = str(r.auto_paused_at);
   if (pausedAt !== undefined) row.autoPausedAt = pausedAt;
   const pausedBy = str(r.auto_paused_by);
-  if (pausedBy === "limit" || pausedBy === "loop") row.autoPausedBy = pausedBy;
+  if (pausedBy === "limit") row.autoPausedBy = pausedBy;
   const limit = num(r.auto_limit);
   if (limit !== undefined) row.autoLimit = limit;
+  const orchResumedAt = str(r.auto_orch_resumed_at);
+  if (orchResumedAt !== undefined) row.autoOrchResumedAt = orchResumedAt;
   return row;
 }
 
@@ -381,6 +386,7 @@ export class Store {
       autoPausedAt?: string | null;
       autoPausedBy?: AutoPauseReason | null;
       autoLimit?: number | null;
+      autoOrchResumedAt?: string;
       autoRuns?: string[];
       turnHops?: number;
     },
@@ -406,6 +412,10 @@ export class Store {
     if (fields.autoLimit !== undefined) {
       sets.push("auto_limit = ?");
       vals.push(fields.autoLimit);
+    }
+    if (fields.autoOrchResumedAt !== undefined) {
+      sets.push("auto_orch_resumed_at = ?");
+      vals.push(fields.autoOrchResumedAt);
     }
     if (fields.turnHops !== undefined) {
       sets.push("turn_hops = ?");
@@ -448,7 +458,7 @@ export class Store {
 
   /* ---- messages and mailbox ---- */
 
-  /** `hops`: automatic turns behind the message (auto-mode loop guard). */
+  /** `hops`: automatic turns behind the message (the auto-mode limit counts them). */
   insertMessage(message: Message, recipient: SessionId, at: string, hops = 0): void {
     this.run("INSERT INTO messages (id, json) VALUES (?, ?)", message.id, JSON.stringify(message));
     this.run(
@@ -458,6 +468,11 @@ export class Store {
       at,
       hops,
     );
+  }
+
+  /** Start a new chain for the messages queued for a session: their hops go back to 0. */
+  resetQueuedHops(sessionId: SessionId): void {
+    this.run("UPDATE mailbox SET hops = 0 WHERE session_id = ? AND state = 'queued'", sessionId);
   }
 
   /** Messages queued for a session that no one has been shown yet. */

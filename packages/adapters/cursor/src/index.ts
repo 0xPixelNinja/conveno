@@ -83,7 +83,7 @@ function hookCommand(env: AdapterEnv, event: HookEvent): string {
 
 /**
  * `stop` sets `loop_limit: null`: Cursor's own cap (5 follow-ups by default) would end auto mode
- * for the conversation, and Conveno's brake and loop guard already bound it.
+ * for the conversation, and Conveno's own auto-mode limit already bounds it.
  */
 const hookEntry = (env: AdapterEnv, event: HookEvent): JsonObject => ({
   command: hookCommand(env, event),
@@ -313,7 +313,7 @@ const isHookEvent = (e: string): e is HookEvent => (HOOK_EVENTS as readonly stri
  * - stop: records the turn end. In auto mode with messages waiting, after a turn that `completed`,
  *   `{ "followup_message": "<text>" }`, which Cursor submits as the next user message. An aborted
  *   or failed turn never continues. Like Codex, Cursor has no idle wake, so this also runs on a
- *   turn that was itself a follow-up; Conveno's brake and loop guard bound the chain.
+ *   turn that was itself a follow-up; Conveno's auto-mode limit bounds the chain.
  * Never throws and never writes to stderr: any failure means "deliver nothing this time".
  */
 async function hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput> {

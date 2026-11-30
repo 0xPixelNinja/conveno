@@ -113,9 +113,9 @@ export const COMMANDS: CommandSpec[] = [
     notes: [
       "In auto mode, waiting messages become the session's next prompt when a turn ends, and an",
       "idle Claude Code or OpenCode session is woken. Off: they arrive at the next prompt you type.",
-      "resume lifts a pause by the safety brake or the loop guard. on also lifts it.",
-      "conveno auto limit <n|default> [<session>] sets how many automatic turns per window it may take",
-      "(default 20 per hour).",
+      "Limit: 20 automatic turns per hour, and chains of sessions answering each other stop after 20.",
+      "resume lifts a pause by the limit; on also lifts it. The orchestrator may resume once per hour.",
+      "conveno auto limit <n|default> [<session>] changes the limit for one session.",
       "Without a session name it changes the session it runs in, such as `! conveno auto on` in Claude Code.",
       "Without arguments it lists the sessions with their auto state.",
     ],

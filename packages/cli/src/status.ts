@@ -50,7 +50,7 @@ function stateCell(theme: Theme, s: Session): { glyph: string; word: string } {
   return { glyph: theme.status("idle"), word: "idle" };
 }
 
-/** `on`, `off`, `paused by limit` (the brake) or `paused by loop guard`. */
+/** `on`, `off` or `paused by limit`. */
 export function autoText(theme: Theme, s: Session): string {
   if (s.auto === true && s.autoPausedBy !== undefined) {
     return theme.paint("warn", pauseLabel(s.autoPausedBy));
@@ -156,19 +156,12 @@ export async function runStatus(ctx: Ctx, argv: string[] = []): Promise<number> 
     const paused = sessions.filter((s) => s.auto === true && s.autoPausedBy !== undefined);
     for (const s of paused) {
       ctx.err(
-        s.autoPausedBy === "limit"
-          ? warnBlock(
-              t,
-              `Auto mode for ${s.name} is paused by limit.`,
-              `Run ${cmd(t, `conveno auto resume ${s.name}`)}, or let the orchestrator resume it.`,
-              "It took the most automatic turns its safety brake allows in the window. Its messages still arrive at the next prompt.",
-            )
-          : warnBlock(
-              t,
-              `Auto mode for ${s.name} is paused by the loop guard.`,
-              `Run ${cmd(t, `conveno auto resume ${s.name}`)}, or type a prompt in that session.`,
-              "A message reached it after too many automatic turns with no person in between, which is what sessions answering each other look like. Its messages still arrive at the next prompt.",
-            ),
+        warnBlock(
+          t,
+          `Auto mode for ${s.name} is paused by limit.`,
+          `Run ${cmd(t, `conveno auto resume ${s.name}`)}, or let the orchestrator resume it (once per hour).`,
+          "It took as many automatic turns as its limit allows in the window, or a message reached it after that many automatic turns with no person in between (sessions answering each other). Its messages still arrive at the next prompt.",
+        ),
       );
     }
     return 0;

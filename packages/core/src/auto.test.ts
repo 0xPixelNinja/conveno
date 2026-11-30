@@ -14,7 +14,7 @@ import { textMessage } from "./test-utils.js";
 
 const T0 = Date.parse("2026-11-27T09:00:00.000Z");
 const iso = (ms: number) => new Date(ms).toISOString();
-const limits = { brakeLimit: 3, brakeWindowMs: 60_000, maxHops: 4 };
+const limits = { limit: 3, windowMs: 60_000 };
 const one = [{ hops: 0 }];
 
 describe("decideAutoContinue", () => {
@@ -35,7 +35,7 @@ describe("decideAutoContinue", () => {
       reason: "nothing",
     });
   });
-  it("applies the brake within the window and forgets runs outside it", () => {
+  it("pauses at the limit within the window and forgets runs outside it", () => {
     const runs = [iso(T0 - 50_000), iso(T0 - 40_000), iso(T0 - 30_000)];
     expect(decideAutoContinue({ auto: true, runs }, one, T0, limits)).toEqual({
       continue: false,
@@ -46,7 +46,7 @@ describe("decideAutoContinue", () => {
     expect(later.continue).toBe(true);
     if (later.continue) expect(later.runs).toHaveLength(3);
   });
-  it("uses a session's own brake limit over the default", () => {
+  it("uses a session's own limit over the default, for runs and for hops", () => {
     const runs = [iso(T0 - 1_000)];
     expect(decideAutoContinue({ auto: true, runs, limit: 1 }, one, T0, limits)).toMatchObject({
       pause: "limit",
@@ -54,13 +54,16 @@ describe("decideAutoContinue", () => {
     expect(decideAutoContinue({ auto: true, runs, limit: 50 }, one, T0, limits).continue).toBe(
       true,
     );
-  });
-  it("trips the loop guard on a message with too many hops, before the brake", () => {
-    const runs = [iso(T0 - 3_000), iso(T0 - 2_000), iso(T0 - 1_000)];
     expect(
-      decideAutoContinue({ auto: true, runs }, [{ hops: 1 }, { hops: 4 }], T0, limits),
-    ).toEqual({ continue: false, reason: "pause", pause: "loop" });
-    expect(decideAutoContinue({ auto: true, runs: [] }, [{ hops: 3 }], T0, limits).continue).toBe(
+      decideAutoContinue({ auto: true, runs: [], limit: 5 }, [{ hops: 4 }], T0, limits).continue,
+    ).toBe(true);
+  });
+  it("counts a chain of automatic turns against the same limit", () => {
+    // A fresh session (no runs of its own) still stops a message 3 automatic turns deep.
+    expect(
+      decideAutoContinue({ auto: true, runs: [] }, [{ hops: 1 }, { hops: 3 }], T0, limits),
+    ).toEqual({ continue: false, reason: "pause", pause: "limit" });
+    expect(decideAutoContinue({ auto: true, runs: [] }, [{ hops: 2 }], T0, limits).continue).toBe(
       true,
     );
   });
@@ -69,14 +72,10 @@ describe("decideAutoContinue", () => {
 describe("autoLimitsFromEnv", () => {
   it("reads positive integers and ignores the rest", () => {
     expect(autoLimitsFromEnv({})).toEqual(DEFAULT_AUTO_LIMITS);
-    expect(DEFAULT_AUTO_LIMITS).toEqual({ brakeLimit: 20, brakeWindowMs: 3_600_000, maxHops: 10 });
+    expect(DEFAULT_AUTO_LIMITS).toEqual({ limit: 20, windowMs: 3_600_000 });
     expect(
-      autoLimitsFromEnv({
-        CONVENO_AUTO_LIMIT: "4",
-        CONVENO_AUTO_WINDOW_MINUTES: "2",
-        CONVENO_AUTO_MAX_HOPS: "3",
-      }),
-    ).toEqual({ brakeLimit: 4, brakeWindowMs: 120_000, maxHops: 3 });
+      autoLimitsFromEnv({ CONVENO_AUTO_LIMIT: "4", CONVENO_AUTO_WINDOW_MINUTES: "2" }),
+    ).toEqual({ limit: 4, windowMs: 120_000 });
     expect(
       autoLimitsFromEnv({ CONVENO_AUTO_LIMIT: "0", CONVENO_AUTO_WINDOW_MINUTES: "x" }),
     ).toEqual(DEFAULT_AUTO_LIMITS);
@@ -114,8 +113,7 @@ describe("isOrchestratorTask and pauseLabel", () => {
     expect(isOrchestratorTask(textMessage("x"), orch)).toBe(false);
     expect(isOrchestratorTask(textMessage("x", { from: orch }), null)).toBe(false);
   });
-  it("names the two pauses", () => {
+  it("names the pause", () => {
     expect(pauseLabel("limit")).toBe("paused by limit");
-    expect(pauseLabel("loop")).toBe("paused by loop guard");
   });
 });

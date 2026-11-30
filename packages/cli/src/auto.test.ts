@@ -62,7 +62,7 @@ describe("conveno auto", () => {
     });
   });
 
-  it("resumes a session the brake paused, and status shows the pause", async () => {
+  it("resumes a session its limit paused, and status shows the pause", async () => {
     await withDaemon(async (c, client) => {
       const w = (await register(client, "worker", { auto: true })).session;
       const peer = (await register(client, "peer")).session;

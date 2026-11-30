@@ -91,7 +91,7 @@ export function formatAge(iso: string, nowMs: number): string {
 
 const repoName = (s: Session): string => (s.repo ? baseName(s.repo.root) : "-");
 
-/** Auto mode as list_sessions and whoami show it: on, off, paused by limit, paused by loop guard. */
+/** Auto mode as list_sessions and whoami show it: on, off or paused by limit. */
 export const autoWord = (s: Session): string =>
   s.auto === true ? (s.autoPausedBy ? pauseLabel(s.autoPausedBy) : "on") : "off";
 
@@ -463,7 +463,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
     "resume_auto",
     {
       description:
-        "Resume auto mode for a session whose safety brake paused it (list_sessions shows `paused by limit`). Only the orchestrator can do this. Use it when that session should keep taking tasks; a pause by the loop guard needs the user.",
+        "Resume auto mode for a session its limit paused (list_sessions shows `paused by limit`). Only the orchestrator can do this, once per hour for each session; after that the user has to. Use it when that session should keep taking tasks, not to keep two sessions answering each other.",
       inputSchema: {
         session: z.string().min(1).describe("Session name or id."),
       },

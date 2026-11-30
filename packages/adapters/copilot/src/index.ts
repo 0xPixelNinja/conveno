@@ -236,7 +236,7 @@ const isHookEvent = (e: string): e is HookEvent => (HOOK_EVENTS as readonly stri
  * - agentStop: records the turn end. In auto mode with messages waiting, `decision: "block"` with
  *   the framed messages as `reason`, which Copilot runs as another turn. Like Codex, Copilot has no
  *   idle wake, so this also happens when `stop_hook_active` is set; Copilot ends the chain after 8
- *   blocks in a row, and Conveno's brake and loop guard bound it before that.
+ *   blocks in a row, and Conveno's auto-mode limit bounds it before that.
  * Never throws and never writes to stderr: any failure means "deliver nothing this time".
  */
 async function hook(event: string, _input: unknown, ctx: HookContext): Promise<HookOutput> {

@@ -242,7 +242,7 @@ const EMPTY: HookOutput = { stdout: "", exitCode: 0 };
  * - Stop: in auto mode with messages waiting, `decision: "block"` with the framed messages as
  *   `reason`, which Codex turns into a continuation prompt in the same turn. This also happens when
  *   `stop_hook_active` is set: Codex has no idle wake, so a message that arrives during a
- *   continuation would otherwise wait for the user. Conveno's loop guard bounds the chain.
+ *   continuation would otherwise wait for the user. Conveno's auto-mode limit bounds the chain.
  */
 async function hook(event: string, _input: unknown, ctx: HookContext): Promise<HookOutput> {
   if (event === "Stop") {

@@ -395,7 +395,6 @@ describe("formatting", () => {
       [
         { ...base, name: "on-one", auto: true, unreadCount: 2 },
         { ...base, name: "braked", auto: true, autoPausedBy: "limit" },
-        { ...base, name: "looped", auto: true, autoPausedBy: "loop" },
         { ...base, name: "plain" },
       ] as never,
       Date.parse("2026-11-27T09:00:00.000Z"),
@@ -403,7 +402,6 @@ describe("formatting", () => {
     expect(table).toMatch(/AUTO\s+UNREAD/);
     expect(table).toMatch(/on-one .* on\s+2/);
     expect(table).toContain("paused by limit");
-    expect(table).toContain("paused by loop guard");
     expect(table).toMatch(/plain .* off\s+0/);
   });
 

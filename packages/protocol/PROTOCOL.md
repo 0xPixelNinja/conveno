@@ -44,8 +44,8 @@ Session {
   isOrchestrator: bool     deliveryTier: DeliveryTier
   spawnedBy?: SessionId    spawned: bool (default false)   spawnDepth: int >= 0   (see 6.6)
   auto?: bool              (auto mode, section 6.7; absent means off)
-  autoPausedAt?: IsoTimestamp   autoPausedBy?: "limit" | "loop"
-  autoLimit?: int 1..1000  (this session's own brake limit)
+  autoPausedAt?: IsoTimestamp   autoPausedBy?: "limit"
+  autoLimit?: int 1..1000  (this session's own auto-mode limit)
   unreadCount?: int >= 0   (messages queued for it and not yet shown)
   startedAt: IsoTimestamp  lastSeenAt: IsoTimestamp
 }
@@ -177,8 +177,8 @@ Session-scoped methods carry the caller's `sessionId` explicitly. The last colum
 | `session.setStatus` | `{ sessionId, status?, statusText? }` (at least one; `statusText: null` clears) | `{ session }` |
 | `session.byHost` | `{ pid }` | `{ session: Session \| null }`. The one online session whose `hostPid` equals `pid`. Exact equality only. No match, or two sessions with the same `hostPid`, gives `null`: the daemon never guesses and never looks at `hostPids`. Hooks use it to find their session. |
 | `session.forget` | `{ ids?, names?, olderThanMs?, dryRun = false }` (at least one of `ids`, `names`, `olderThanMs`) | `{ forgotten: { id, name }[], skippedOnline: { id, name }[] }`. Removes offline sessions on the owner's request. See below. |
-| `session.setAuto` | `{ session, auto?, resume?: true, limit?: int 1..1000 \| null, sessionId? }` (at least one of `auto`, `resume`, `limit`; `session` is an id or name) | `{ session }`. Section 6.7. Without `sessionId` it is the owner's command and may do anything. With `sessionId` the caller must be the current orchestrator and may only `resume` a session paused by the brake (`limit`); anything else is -32003. |
-| `turn.start` | `{ sessionId }` | `{ session }`. A person typed a prompt: status `busy`, the turn has 0 hops, and a pause by the loop guard ends. Hooks on the prompt event call it. |
+| `session.setAuto` | `{ session, auto?, resume?: true, limit?: int 1..1000 \| null, sessionId? }` (at least one of `auto`, `resume`, `limit`; `session` is an id or name) | `{ session }`. Section 6.7. Without `sessionId` it is the owner's command and may do anything. With `sessionId` the caller must be the current orchestrator and may only `resume` a paused session, at most once per window for each session; anything else is -32003. Resuming starts a fresh window and resets the hops of the session's queued messages to 0. |
+| `turn.start` | `{ sessionId }` | `{ session }`. A person typed a prompt: status `busy`, and the turn has 0 hops. It does not lift a pause. Hooks on the prompt event call it. |
 | `turn.end` | `{ sessionId, allowContinue = true }` | `TurnDelivery`. A turn ended. If auto mode allows it, the waiting messages are handed over (marked delivered) to continue with, and the session stays `busy`. Otherwise the session becomes `idle` and `messages` is empty. `allowContinue: false` only records the end. A session in `waiting_on_question` is left as it is. |
 | `turn.wake` | `{ sessionId, listenerId }` (`listenerId`: 8 to 64 of `[A-Za-z0-9_-]`) | `TurnDelivery & { superseded }`. An idle-wake listener asks for work. Same hand-over as `turn.end`, but only while the session is `idle`, and an idle session stays idle when nothing is handed over. The newest `listenerId` of a session wins: an older one gets `superseded: true` and must stop. |
 | `daemon.shutdown` | `{}` | `{ ok: true }`. The daemon sends the reply, stops accepting connections, closes its store, removes its socket (POSIX) and its lock file, and exits with code 0. Needs the completed handshake like every other method. `conveno daemon stop` uses it instead of signals. |
@@ -196,7 +196,7 @@ Session-scoped methods carry the caller's `sessionId` explicitly. The last colum
 
 `Turn = { role: "user"|"assistant"|"tool"|"system", text, ts? }`.
 
-`TurnDelivery = { messages: Message[], remaining, auto: bool, paused: bool, pausedBy?: "limit"|"loop", orchestrator: SessionId|null }`.
+`TurnDelivery = { messages: Message[], remaining, auto: bool, paused: bool, pausedBy?: "limit", orchestrator: SessionId|null }`.
 `orchestrator` is the current holder, so the hook can frame its messages as tasks (section 8).
 
 `session.setStatus` strips control characters (newlines included) from `statusText` and collapses
@@ -336,26 +336,28 @@ to 20 and about 900 KB per turn, urgent first. The rest stay queued.
 `message.send` reports `delivery: "live"` for a recipient in auto mode, not paused, whose CLI can
 be woken (Claude Code, OpenCode); otherwise the CLI's own tier.
 
-Two limits keep auto mode from running away. Both pause it (`autoPausedAt`, `autoPausedBy`) and
-leave a `system` message (`event: "auto.paused"`) for the session's next prompt. While paused,
-messages arrive as if auto mode were off.
+One limit keeps auto mode from running away: at most 20 automatic turns, counted two ways.
 
-- The safety brake (`limit`): at most 20 automatic turns per session in any rolling hour. One more
-  pauses auto mode, "paused by limit". It ends with `session.setAuto` `resume` or `auto: true`,
-  from the owner or from the current orchestrator; a prompt the user types does not end it. The
-  limit can be set per session (`limit`, 1 to 1000; `null` returns to the daemon's).
-- The loop guard (`loop`): every queued message carries its hops, the number of automatic turns
-  behind it with no person in between. A message sent during a turn a person started has 0 hops; a
-  turn Conveno started has one more hop than the most behind the messages that started it, and the
-  messages it sends carry that number. A session never continues with a message of 10 or more hops:
-  auto mode pauses, "paused by loop guard". Two sessions answering each other stop after 10 rounds.
-  It ends with `turn.start` (a person typed a prompt in that session) or the owner's `resume` or
-  `auto: true`. The orchestrator cannot lift it.
+- Per session: at most 20 automatic turns in any rolling hour.
+- Per chain: every queued message carries its hops, the number of automatic turns behind it with no
+  person in between. A message sent during a turn a person started has 0 hops; a turn Conveno
+  started has one more hop than the most behind the messages that started it, and the messages it
+  sends carry that number. A session never continues with a message of 20 or more hops, so sessions
+  answering each other stop after 20 rounds, however many take part.
 
-The daemon reads its defaults from its environment: `CONVENO_AUTO_LIMIT` (automatic turns per
-window, default 20), `CONVENO_AUTO_WINDOW_MINUTES` (default 60) and `CONVENO_AUTO_MAX_HOPS`
-(default 10). The daemon is started by the first client that needs it, so set them where the CLIs
-run, or start it with `conveno daemon start` from a shell that has them.
+Reaching it pauses auto mode, "paused by limit" (`autoPausedAt`, `autoPausedBy: "limit"`), and
+leaves a `system` message (`event: "auto.paused"`) for the session's next prompt. While paused,
+messages arrive as if auto mode were off. A prompt the user types does not end the pause.
+`session.setAuto` `resume` (or `auto: true`) does: from the owner at any time, or from the current
+orchestrator at most once per window for each session, so two agents cannot keep each other
+going. Resuming starts a fresh window and resets the hops of the session's queued messages to 0,
+so the message that tripped the limit starts a new chain. `limit` sets the number for one session
+(1 to 1000; `null` returns to the daemon's), for both counts.
+
+The daemon reads its defaults from its environment: `CONVENO_AUTO_LIMIT` (default 20) and
+`CONVENO_AUTO_WINDOW_MINUTES` (default 60). The daemon is started by the first client that needs
+it, so set them where the CLIs run, or start it with `conveno daemon start` from a shell that has
+them.
 
 ## 7. Relay wire (planned; schemas only for now)
 
@@ -415,9 +417,10 @@ that:
   message is handed over, not when it was sent. A message the old holder sent before a handover is
   framed as a peer message.
 - Who can change auto mode: only the owner's `conveno auto` command turns it on or off or changes
-  the brake limit. There is no MCP tool for that. The orchestrator can only resume a session the
-  brake paused (`resume_auto`); a pause by the loop guard needs the owner or a prompt typed in that
-  session.
+  the limit. There is no MCP tool for that. The orchestrator can only resume a paused session
+  (`resume_auto`), once per window for each session; after that it needs the owner. An orchestrator
+  and a worker answering each other therefore stop at the limit at least once an hour until the
+  owner looks.
 - Hooks print framed text only after the daemon handed messages over. Every failure in a hook
   (no daemon, no session, bad input, a timeout) prints nothing and exits 0, so a broken install
   cannot start a turn. The Claude Code listener exits 2 only with a framed prompt on stderr.

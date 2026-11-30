@@ -129,13 +129,13 @@ const SetAutoParams = z
     session: z.union([SessionId, SessionName]),
     /** Turn auto mode on or off. On also lifts a pause. */
     auto: z.boolean().optional(),
-    /** Lift a pause and start a fresh brake window. */
+    /** Lift a pause: a fresh window, and the queued messages start a new chain. */
     resume: z.literal(true).optional(),
-    /** This session's brake limit (automatic turns per window); `null` returns to the daemon's. */
+    /** This session's limit (automatic turns per window and per chain); `null`: the daemon's. */
     limit: z.number().int().min(1).max(AUTO_LIMIT_MAX).nullable().optional(),
     /**
      * The calling session, when a session (not the owner's `conveno` command) asks. Only the
-     * orchestrator may ask, and only to resume a session the brake paused.
+     * orchestrator may ask, only to resume a paused session, and once per window per session.
      */
     sessionId: SessionId.optional(),
   })
@@ -152,7 +152,7 @@ export const TurnDelivery = z.object({
   /** Messages still queued after this answer. */
   remaining: z.number().int().min(0),
   auto: z.boolean(),
-  /** True while auto mode is paused, by the brake or the loop guard. */
+  /** True while auto mode is paused by its limit. */
   paused: z.boolean(),
   pausedBy: AutoPauseReason.optional(),
   /** The current orchestrator, so the framing can tell its tasks apart from other messages. */

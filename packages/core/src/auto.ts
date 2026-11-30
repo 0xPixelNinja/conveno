@@ -3,32 +3,30 @@ import type { MailboxEntry } from "./mailbox.js";
 import { pendingForInjection } from "./mailbox.js";
 
 /**
- * The two limits on auto mode.
+ * The one limit on auto mode: at most `limit` automatic turns, counted two ways.
  *
- * - The safety brake: at most `brakeLimit` automatic turns per session in any `brakeWindowMs`.
- *   One more pauses auto mode ("paused by limit") until the owner or the orchestrator resumes it.
- *   A session can carry its own limit.
- * - The loop guard: every message carries the number of automatic turns behind it with no person
- *   in between (its hops). A session never continues with a message of `maxHops` or more; auto
- *   mode pauses ("paused by loop guard") until the owner resumes it or a person types a prompt in
- *   that session. Two sessions answering each other add one hop per answer and stop there.
+ * - Per session: no more than `limit` automatic turns in any rolling `windowMs`.
+ * - Per chain: every queued message carries its hops, the number of automatic turns behind it with
+ *   no person in between. A session never continues with a message of `limit` hops or more, so
+ *   sessions answering each other stop after `limit` rounds, however many of them take part.
+ *
+ * Either one pauses auto mode ("paused by limit") until the owner resumes it, or the orchestrator
+ * does (once per window per session). A session can carry its own limit.
  */
 export interface AutoLimits {
-  brakeLimit: number;
-  brakeWindowMs: number;
-  maxHops: number;
+  limit: number;
+  windowMs: number;
 }
 
-/** 20 automatic turns per rolling hour; a chain of 10 automatic turns with no person in between. */
+/** 20 automatic turns per rolling hour, and chains of at most 20 automatic turns. */
 export const DEFAULT_AUTO_LIMITS: AutoLimits = {
-  brakeLimit: 20,
-  brakeWindowMs: 60 * 60_000,
-  maxHops: 10,
+  limit: 20,
+  windowMs: 60 * 60_000,
 };
 
 /**
- * Read `CONVENO_AUTO_LIMIT` (turns per window), `CONVENO_AUTO_WINDOW_MINUTES` and
- * `CONVENO_AUTO_MAX_HOPS`. Anything missing or not a positive integer keeps the default.
+ * Read `CONVENO_AUTO_LIMIT` (automatic turns) and `CONVENO_AUTO_WINDOW_MINUTES`. Anything missing or
+ * not a positive integer keeps the default.
  */
 export function autoLimitsFromEnv(env: Readonly<Record<string, string | undefined>>): AutoLimits {
   const int = (v: string | undefined): number | undefined => {
@@ -38,9 +36,8 @@ export function autoLimitsFromEnv(env: Readonly<Record<string, string | undefine
   };
   const minutes = int(env.CONVENO_AUTO_WINDOW_MINUTES);
   return {
-    brakeLimit: int(env.CONVENO_AUTO_LIMIT) ?? DEFAULT_AUTO_LIMITS.brakeLimit,
-    brakeWindowMs: minutes !== undefined ? minutes * 60_000 : DEFAULT_AUTO_LIMITS.brakeWindowMs,
-    maxHops: int(env.CONVENO_AUTO_MAX_HOPS) ?? DEFAULT_AUTO_LIMITS.maxHops,
+    limit: int(env.CONVENO_AUTO_LIMIT) ?? DEFAULT_AUTO_LIMITS.limit,
+    windowMs: minutes !== undefined ? minutes * 60_000 : DEFAULT_AUTO_LIMITS.windowMs,
   };
 }
 
@@ -50,20 +47,19 @@ export interface AutoState {
   pausedBy?: AutoPauseReason;
   /** ISO times of recent automatic turns, oldest first. */
   runs: string[];
-  /** The session's own brake limit, if it has one. */
+  /** The session's own limit, if it has one. */
   limit?: number;
 }
 
 export type AutoDecision =
   | { continue: true; runs: string[] }
   | { continue: false; reason: "off" | "paused" | "nothing"; pause?: undefined }
-  /** This call tripped the brake or the loop guard: pause auto mode for this reason. */
+  /** This call reached the limit: pause auto mode. */
   | { continue: false; reason: "pause"; pause: AutoPauseReason };
 
 /**
  * Should a session continue automatically with `candidates` waiting? Pure: the caller stores the
- * new `runs` or the pause. The loop guard is checked first, so a ping-pong is named as such even
- * when it also runs into the brake.
+ * new `runs` or the pause.
  */
 export function decideAutoContinue(
   state: AutoState,
@@ -74,11 +70,9 @@ export function decideAutoContinue(
   if (!state.auto) return { continue: false, reason: "off" };
   if (state.pausedBy !== undefined) return { continue: false, reason: "paused" };
   if (candidates.length === 0) return { continue: false, reason: "nothing" };
-  if (candidates.some((c) => (c.hops ?? 0) >= limits.maxHops)) {
-    return { continue: false, reason: "pause", pause: "loop" };
-  }
-  const recent = state.runs.filter((t) => nowMs - Date.parse(t) < limits.brakeWindowMs);
-  if (recent.length >= (state.limit ?? limits.brakeLimit)) {
+  const limit = state.limit ?? limits.limit;
+  const recent = state.runs.filter((t) => nowMs - Date.parse(t) < limits.windowMs);
+  if (recent.length >= limit || candidates.some((c) => (c.hops ?? 0) >= limit)) {
     return { continue: false, reason: "pause", pause: "limit" };
   }
   return { continue: true, runs: [...recent, new Date(nowMs).toISOString()] };
@@ -104,5 +98,4 @@ export const isOrchestratorTask = (m: Message, orchestrator: SessionId | null): 
   orchestrator !== null && m.from === orchestrator && m.kind !== "system";
 
 /** How a pause reads for people: in `conveno status`, list_sessions and the notice to the session. */
-export const pauseLabel = (reason: AutoPauseReason): string =>
-  reason === "limit" ? "paused by limit" : "paused by loop guard";
+export const pauseLabel = (_reason: AutoPauseReason): string => "paused by limit";

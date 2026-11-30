@@ -3,8 +3,14 @@ import type { Session } from "@conveno/protocol";
 import type { HookContext } from "./adapter.js";
 import { formatContinuation, formatHookContext } from "./message-format.js";
 
+/**
+ * The session that owns the hook's host process, when it is a session of the hook's own CLI. Every
+ * helper below goes through here before taking messages, so a hook running inside another CLI
+ * (which would print a format that CLI discards) never marks anything delivered.
+ */
 async function ownSession(ctx: HookContext): Promise<Session | null> {
   const { session } = await ctx.client["session.byHost"]({ pid: ctx.hostPid });
+  if (session && ctx.cli !== undefined && session.cli !== ctx.cli) return null;
   return session;
 }
 
@@ -26,8 +32,8 @@ export async function pendingHookContext(ctx: HookContext): Promise<string | nul
 }
 
 /**
- * A prompt the user typed starts a turn: the session is busy, and a loop-guard pause ends because
- * someone is at the keyboard. Then the waiting messages go into the turn as in `pendingHookContext`.
+ * A prompt the user typed starts a turn: the session is busy, and messages it sends start a new
+ * chain (0 hops). Then the waiting messages go into the turn as in `pendingHookContext`.
  * Never throws.
  */
 export async function startTurnContext(ctx: HookContext): Promise<string | null> {
@@ -48,7 +54,7 @@ export async function startTurnContext(ctx: HookContext): Promise<string | null>
 }
 
 /**
- * A turn ended. In auto mode with messages waiting (and the loop guard not tripped), returns the
+ * A turn ended. In auto mode with messages waiting (and the limit not reached), returns the
  * prompt the CLI should continue with. Otherwise records that the session is idle and returns null.
  * `allowContinue: false` only records the end. Never throws.
  */
