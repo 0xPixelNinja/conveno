@@ -113,26 +113,52 @@ describe("createWmiWalker", () => {
       walker.close();
       rmSync(dir, { recursive: true, force: true });
     };
-    return { walker, children, done };
-  };
-  /** Wait until `ready()` holds (the helper starts after an async file write). */
-  const until = async (ready: () => boolean) => {
-    for (let i = 0; i < 200 && !ready(); i++) await new Promise((r) => setTimeout(r, 5));
+    /** Wait until `ready()` holds (the helper starts after an async file write). */
+    const until = async (ready: () => boolean) => {
+      for (let i = 0; i < 400 && !ready(); i++) await new Promise((r) => setTimeout(r, 5));
+    };
+    const lines = (n: number, k = 0) => (children[n]?.written.length ?? 0) > k;
+    /** Start the helper and answer its warm-up request, as a running cscript would. */
+    const heat = async (n = 0) => {
+      expect(await walker.walk(410, 8, 1_000)).toBeNull();
+      await until(() => lines(n));
+      children[n]?.out.write("1 0 warm-up\n--\n");
+      // The helper counts as running once the warm-up answer has been handled.
+      await new Promise((r) => setTimeout(r, 30));
+    };
+    return { walker, children, done, until, lines, heat };
   };
 
-  it("sends one request line and returns the rows up to the `--` line", async () => {
-    const { walker, children, done } = make();
+  it("answers null at once and starts the helper in the background the first time", async () => {
+    const { walker, children, done, until, lines } = make();
     try {
+      const t0 = Date.now();
+      expect(await walker.walk(410, 8, 1_000)).toBeNull();
+      expect(Date.now() - t0).toBeLessThan(500);
+      await until(() => lines(0));
+      expect(children).toHaveLength(1);
+      // A second call while it starts neither waits nor starts another.
+      expect(await walker.walk(410, 8, 1_000)).toBeNull();
+      expect(children).toHaveLength(1);
+    } finally {
+      done();
+    }
+  });
+
+  it("sends one request line and returns the rows up to the `--` line once it runs", async () => {
+    const { walker, children, done, until, lines, heat } = make();
+    try {
+      await heat();
       const p = walker.walk(410, 8, 1_000);
-      await until(() => (children[0]?.written.length ?? 0) > 0);
-      expect(children[0]?.written).toEqual(["410 8\n"]);
+      await until(() => lines(0, 1));
+      expect(children[0]?.written.at(-1)).toBe("410 8\n");
       children[0]?.out.write("410 405 cmd.exe\r\n405 300 bash\r\n--\r\n");
       expect(await p).toBe("410 405 cmd.exe\n405 300 bash");
       // The same helper answers the next request.
       const q = walker.walk(300, 3, 1_000);
-      await until(() => (children[0]?.written.length ?? 0) > 1);
+      await until(() => lines(0, 2));
       expect(children).toHaveLength(1);
-      expect(children[0]?.written[1]).toBe("300 3\n");
+      expect(children[0]?.written.at(-1)).toBe("300 3\n");
       children[0]?.out.write("300 200 claude.exe\n--\n");
       expect(await q).toBe("300 200 claude.exe");
     } finally {
@@ -140,26 +166,27 @@ describe("createWmiWalker", () => {
     }
   });
 
-  it("answers null on a timeout and starts a fresh helper for the next request", async () => {
-    const { walker, children, done } = make();
+  it("answers null on a timeout and starts a fresh helper", async () => {
+    const { walker, children, done, until, lines, heat } = make();
     try {
+      await heat();
       expect(await walker.walk(410, 8, 40)).toBeNull();
       expect(children[0]?.child.kill).toHaveBeenCalled();
-      const p = walker.walk(410, 8, 1_000);
-      await until(() => (children[1]?.written.length ?? 0) > 0);
+      // Cold again: the next call answers null and starts the second helper.
+      expect(await walker.walk(410, 8, 1_000)).toBeNull();
+      await until(() => lines(1));
       expect(children).toHaveLength(2);
-      children[1]?.out.write("410 405 cmd.exe\n--\n");
-      expect(await p).toBe("410 405 cmd.exe");
     } finally {
       done();
     }
   });
 
   it("answers null when the helper dies mid-request", async () => {
-    const { walker, children, done } = make();
+    const { walker, children, done, until, lines, heat } = make();
     try {
+      await heat();
       const p = walker.walk(410, 8, 1_000);
-      await until(() => (children[0]?.written.length ?? 0) > 0);
+      await until(() => lines(0, 1));
       children[0]?.child.emit("exit", 1);
       expect(await p).toBeNull();
     } finally {

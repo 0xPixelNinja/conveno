@@ -101,7 +101,14 @@ try {
   console.log(`  min    ${fmt(times[0])}   max ${fmt(times[times.length - 1])}`);
   console.log(`  over 1 s: ${times.filter((t) => t > 1000).length}`);
 } finally {
-  mcp?.kill();
+  if (mcp) {
+    // Close its stdin so the MCP server ends and unregisters. Killing only the cmd.exe shim would
+    // leave the server running, and it would start a daemon again after the one below stops.
+    const exited = new Promise((r) => mcp.once("close", r));
+    mcp.stdin.end();
+    await Promise.race([exited, new Promise((r) => setTimeout(r, 3_000))]);
+    mcp.kill();
+  }
   await once(["daemon", "stop"], "").catch(() => undefined);
   if (!args.includes("--keep")) rmSync(dir, { recursive: true, force: true });
 }

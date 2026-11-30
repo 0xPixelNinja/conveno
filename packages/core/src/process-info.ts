@@ -414,7 +414,10 @@ export async function readCommandLine(
 
 /** A long-lived Windows query helper: see `WINDOWS_WALK_JSCRIPT`. */
 export interface WmiWalker {
-  /** The rows of `startPid` and its ancestors, or null when the helper did not answer in time. */
+  /**
+   * The rows of `startPid` and its ancestors, or null when the helper did not answer in time.
+   * Null at once, and the helper starting in the background, when it is not running yet.
+   */
   walk(startPid: number, max: number, timeoutMs: number): Promise<string | null>;
   /** Start the helper now, so the first `walk` does not pay for it. */
   warm(): void;
@@ -429,10 +432,16 @@ export interface WmiWalkerOptions {
   spawnFn?: (file: string, args: string[]) => ChildProcessWithoutNullStreams;
 }
 
+/** Time the helper gets to start and connect to WMI before it counts as stuck. */
+const WALKER_COLD_START_MS = 15_000;
+
 /**
  * Runs `WINDOWS_WALK_JSCRIPT` under cscript and keeps it for later requests. One request is in
- * flight at a time. A request that times out, or a helper that dies, answers null and the next
- * request starts a fresh helper, so a wedged query never blocks the callers behind it for long.
+ * flight at a time. The helper takes a moment to start (a process and the WMI connection, seconds
+ * on a busy machine), so the first `walk` only starts it and answers null at once; the caller reads
+ * the process table itself that time, as it would without a helper. Once the helper has answered
+ * its first request, `walk` goes through it. A request that times out, or a helper that dies,
+ * answers null and starts the cycle again, so a wedged query never blocks the callers behind it.
  */
 export function createWmiWalker(opts: WmiWalkerOptions): WmiWalker {
   const spawnFn =
@@ -444,8 +453,12 @@ export function createWmiWalker(opts: WmiWalkerOptions): WmiWalker {
   // The waiting request: the rows read so far, and how to finish it.
   let pending: { rows: string[]; finish: (out: string | null) => void } | undefined;
   let tail: Promise<unknown> = Promise.resolve();
+  // True once the helper has answered a request, false while it starts or after it stopped.
+  let hot = false;
+  let warming = false;
 
   const stop = (): void => {
+    hot = false;
     const c = child;
     child = undefined;
     buffer = "";
@@ -513,18 +526,34 @@ export function createWmiWalker(opts: WmiWalkerOptions): WmiWalker {
     }
   };
 
+  /** Start the helper and send it one request, so it has connected to WMI when it answers. */
+  const warm = (): void => {
+    if (warming || hot) return;
+    warming = true;
+    tail = tail
+      .then(async () => {
+        hot = (await request(process.pid, 1, WALKER_COLD_START_MS)) !== null;
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        warming = false;
+      });
+  };
+
   return {
     walk(pid, max, timeoutMs) {
       if (!Number.isInteger(pid) || pid <= 0) return Promise.resolve(null);
+      if (!hot) {
+        warm();
+        return Promise.resolve(null);
+      }
       const run = tail.then(() =>
         request(pid, Math.max(1, Math.min(max, MAX_ANCESTORS)), timeoutMs),
       );
       tail = run.catch(() => undefined);
       return run;
     },
-    warm() {
-      tail = tail.then(() => start()).catch(() => undefined);
-    },
+    warm,
     close: stop,
   };
 }

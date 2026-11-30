@@ -1383,7 +1383,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
 
     timer = setInterval(() => daemon.sweep(), opts.sweepIntervalMs ?? SWEEP_INTERVAL_MS);
     timer.unref();
-    walker?.warm();
 
     const liveStore = store;
     function close(): Promise<void> {
