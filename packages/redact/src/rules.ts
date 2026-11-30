@@ -224,6 +224,7 @@ export const ENTROPY_RULE: Rule = {
 
 const BEGIN = /-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----/g;
 const FOOTER = /-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----/g;
+const BASE64_START = /[A-Za-z0-9+/=]/;
 const BASE64_LINE = /^[A-Za-z0-9+/=]{1,100}\r?$/;
 export const PRIVATE_KEY_SOURCE =
   "RFC 7468 PEM labels ending in PRIVATE KEY; OpenSSH and PGP blocks; gitleaks private-key";
@@ -237,8 +238,12 @@ function bodyEnd(text: string, from: number): number {
   if (text[pos] === "\r") pos++;
   if (text[pos] === "\n") pos++;
   for (;;) {
-    let eol = text.indexOf("\n", pos);
-    if (eol === -1 || eol > limit) eol = Math.min(text.length, limit);
+    // Not a base64 line: nothing to take. Checked first, so a flood of header lines costs nothing.
+    if (!BASE64_START.test(text[pos] ?? "")) return pos;
+    // Look for the end of the line inside the window only, never to the end of the text.
+    const window = text.slice(pos, limit);
+    const nl = window.indexOf("\n");
+    const eol = nl === -1 ? limit : pos + nl;
     if (eol <= pos || !BASE64_LINE.test(text.slice(pos, eol))) return pos;
     pos = eol < text.length ? eol + 1 : eol;
     if (pos >= limit) return pos;

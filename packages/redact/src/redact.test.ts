@@ -260,6 +260,7 @@ describe("adversarial input", () => {
       "BEGIN then END of a certificate",
       "-----BEGIN PRIVATE KEY----- -----END CERTIFICATE-----".repeat(20_000),
     ],
+    ["BEGIN with a short body each", "-----BEGIN PRIVATE KEY-----\nQUJDRA==\n".repeat(30_000)],
     ["one long key-like run", `-----BEGIN RSA PRIVATE KEY-----${"A".repeat(MB)}`],
     ["long identifier", "a".repeat(MB)],
     ["repeated keywords", "token".repeat(200_000)],
