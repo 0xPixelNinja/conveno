@@ -1,0 +1,28 @@
+<!--
+title: Commands
+description: Reference for every conveno command and option, checked against the CLI's own help.
+-->
+<h1>Commands</h1>
+<p class="lede">Every <code>conveno</code> command. <code>conveno --help</code> lists them and <code>conveno &lt;command&gt; --help</code> shows the options of one.</p>
+<p>This page is checked against the CLI in CI, so a command or usage line that drifts fails the build. Exit code 2 means a usage error, such as a missing <code>--yes</code> when there is no terminal.</p>
+
+<h2>Released</h2>
+<!-- generate:commands -->
+
+<h2>Coming soon</h2>
+<p>These commands exist on branches and are not in a release. The usage lines may change before they ship.</p>
+<!-- generate:soon-commands -->
+
+<h2>Environment variables</h2>
+<div class="table-wrap">
+<table>
+<thead><tr><th scope="col">Variable</th><th scope="col">Effect</th></tr></thead>
+<tbody>
+<tr><td><code>CONVENO_SPAWN_MAX</code></td><td>How many spawned sessions may run at once. Default 8.</td></tr>
+<tr><td><code>CONVENO_AUTO_LIMIT</code>, <code>CONVENO_AUTO_WINDOW_MINUTES</code>, <code>CONVENO_AUTO_MAX_HOPS</code></td><td>The auto mode safety brake and loop guard. <span class="tag soon">coming soon</span></td></tr>
+<tr><td><code>CONVENO_ASCII</code></td><td><code>1</code> forces ASCII glyphs in output, <code>0</code> forces Unicode.</td></tr>
+<tr><td><code>NO_COLOR</code>, <code>FORCE_COLOR</code></td><td>Turn colour off or on, as in other tools.</td></tr>
+<tr><td><code>XDG_RUNTIME_DIR</code></td><td>Where the daemon socket goes on Linux when it is an absolute path. Set it to a shorter folder if the socket path is too long.</td></tr>
+</tbody>
+</table>
+</div>

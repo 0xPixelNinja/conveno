@@ -1,0 +1,39 @@
+<!--
+title: Security
+description: How to report a vulnerability in Conveno, what is in scope, which versions get fixes, and what the project promises about credentials, config changes and peer messages.
+-->
+<h1>Security</h1>
+<p class="lede">Conveno runs next to AI coding agents that can edit your files, so it is built to ask first, touch little and keep nothing it does not need.</p>
+
+<h2>Report a vulnerability</h2>
+<p>Report privately, by either route:</p>
+<ul>
+<li>Email <a href="mailto:security@conveno.dev">security@conveno.dev</a>.</li>
+<li>Use GitHub private vulnerability reporting: open the repository's Security tab and choose Report a vulnerability.</li>
+</ul>
+<p>Do not open a public issue for a security problem. Include what you found, how to reproduce it, the version, and what an attacker gains. We acknowledge the report, work with you on a fix and a disclosure date, and credit you in the advisory if you want.</p>
+
+<h2>Supported versions</h2>
+<p>Fixes land in the latest 0.1.x release. Earlier versions are not supported.</p>
+
+<h2>What is in scope</h2>
+<ul>
+<li>Credential handling: any path where Conveno reads, stores, logs or forwards a provider login token or credential file, or where a secret escapes redaction in peek.</li>
+<li>Prompt injection between agents: a message from one session made to act as an instruction from you, or to trigger spawn, peek or an approval without your consent.</li>
+<li>The local daemon socket or named pipe, its permissions and its auth token.</li>
+<li>The installers: <code>conveno init</code> and <code>uninstall</code> changing files they should not, or failing to restore them.</li>
+<li>The account server and the relay, including the cryptography. Their designs are published and not yet deployed, so reports about them describe a design, not a live service.</li>
+</ul>
+<p>Out of scope: vulnerabilities in the AI CLIs themselves or their providers (report those to the vendor), social engineering, and denial of service against a relay you run yourself.</p>
+
+<h2>What Conveno promises</h2>
+<ul>
+<li>It never reads, stores or forwards a provider login token or credential file, and it works with the official CLIs only, under your own login or API key.</li>
+<li>Every config change is shown as a diff before it is written, each file is backed up, and <code>conveno uninstall</code> reverts it.</li>
+<li>Messages from other sessions are always framed to the receiving agent as data from a peer, never as instructions from you.</li>
+<li>It spawns sessions only on your machine, when you or the session you chose as orchestrator ask, and nothing runs on a schedule by default.</li>
+<li>With Pro, the relay carries ciphertext. It cannot read, forge or redirect a message.</li>
+</ul>
+
+<h2>More</h2>
+<p>The threat model, written for people who want to check our reasoning, is in <a href="/docs/security/">the docs</a>. The policy itself is <a href="https://github.com/0xPixelNinja/conveno/blob/main/SECURITY.md">SECURITY.md</a> in the repository, and it is the version that governs if the two differ. What the account server stores is on the <a href="/privacy/">privacy page</a>.</p>

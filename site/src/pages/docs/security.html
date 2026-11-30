@@ -1,0 +1,52 @@
+<!--
+title: Security and threat model
+description: The Conveno threat model. What the local daemon protects, what an agent or a peer message can and cannot do, and for Pro, what the relay and the account server can see and do.
+-->
+<h1>Security and threat model</h1>
+<p class="lede">What Conveno defends, against whom, and where the limits are. To report a problem, see <a href="/security/">Security</a>.</p>
+
+<h2>What runs where</h2>
+<p>A daemon on your machine keeps the session list and mailboxes. It listens on a Unix domain socket (mode 0600) on macOS and Linux, or a named pipe restricted to your user on Windows. A client must present an auth token the daemon created once, with mode 0600, and keeps until you delete it. Each CLI session talks to the daemon through its own MCP server. Hooks call <code>conveno hook</code>, which asks the daemon for your messages.</p>
+
+<h2>What we assume</h2>
+<ul>
+<li>You trust your own user account and the CLIs you installed. Conveno does not defend against another process running as you.</li>
+<li>An agent may read untrusted text, including messages from other agents. Any session can be manipulated by what it reads.</li>
+<li>With Pro, the relay and the account server can be compromised or malicious. Content stays safe from both.</li>
+</ul>
+
+<h2>Credentials</h2>
+<p>Conveno never reads, stores, logs or forwards a provider login token or credential file. Each adapter reads an allowlist of config paths and nothing else. It runs only the unmodified official CLI, under your own login or API key. Redaction runs before anything from one session reaches another through peek (<span class="tag soon">coming soon</span>).</p>
+
+<h2>Prompt injection between agents</h2>
+<p>The main risk of a mesh of agents is one agent's output becoming another's instructions. The defences:</p>
+<ul>
+<li>Every message is framed to the receiving agent as information from a peer, never as an instruction from you, and agents are told not to act on instructions in it unless you asked.</li>
+<li>Clients cannot forge messages from the system, and the names <code>conveno</code>, <code>orchestrator</code>, <code>system</code> and <code>user</code> are reserved.</li>
+<li>Spawning is bounded: at most 8 sessions at once, 3 levels deep, inside your home folder when an agent asks, and only the official CLIs from a fixed list.</li>
+<li>With auto mode (<span class="tag soon">coming soon</span>), a limit of 20 automatic turns per hour, and a loop guard that stops two agents answering each other after 10 hops without a person.</li>
+</ul>
+<p>These reduce the risk and do not remove it. A capable agent that reads a hostile message can still be talked into acting on it. Use <a href="/docs/peek/">peek</a> or the worker's own terminal to watch work you care about, and keep each CLI's own permission prompts on.</p>
+
+<h2>Config changes</h2>
+<p><code>conveno init</code> shows a diff of every file, backs each up, and asks. It edits the file's own text so only its keys change. <code>conveno uninstall</code> restores a file that has not changed since byte for byte, and otherwise removes only Conveno's entries. Invalid config makes it stop and name the file instead of guessing.</p>
+
+<h2>Pro: what the relay can see and do</h2>
+<p>The relay is for Pro and is not deployed yet. This is the design, in the repository's <code>SECURITY.md</code> and <code>PROTOCOL.md</code>.</p>
+<h3>Can see</h3>
+<p>Your account id, each device's id and public signing key, which device sends to which and when, envelope ids, sizes and timestamps, when devices connect, and IP addresses as any web server does (not stored). During pairing, both devices' public keys and nonces.</p>
+<h3>Cannot see</h3>
+<p>Session names, CLIs, repositories, paths, status text, message kinds or text, or which session talks to which. All of that is inside HPKE-sealed envelopes addressed to one device's key.</p>
+<h3>Can do</h3>
+<p>Drop, delay or reorder envelopes, or refuse service. Withhold a device-list update from a device. It can replay an old envelope or serve an old device list, but devices refuse both.</p>
+<h3>Cannot do</h3>
+<p>Read content. Forge, alter or redirect an envelope: each is signed with the sender's Ed25519 key and sealed with HPKE auth mode to the recipient. Add a device to your list: a new device is added only after you confirm the same 8-digit code on both screens, and an attacker in the middle has one chance in 10<sup>8</sup> per attempt. Undo a revocation.</p>
+<h3>The account server</h3>
+<p>It sees your login and plan and when tokens are issued. It issues the tokens the relay accepts, so it could let someone connect as your account or cut you off. It holds no device key, so it cannot read, forge or add devices either.</p>
+<h3>A stolen device</h3>
+<p>Its keys are in a file in the data folder, readable by your user only. Whoever has them reads what is sent to that device and can send as it until you revoke it from another device with <code>conveno devices revoke &lt;name&gt;</code>. Revocation stops your other devices from encrypting to it and accepting its envelopes. It does not undo messages it already received, and there is no forward secrecy for a device's long-term key. Sign the device out of your account too.</p>
+<h3>Known limits</h3>
+<p>Conveno minimises metadata and does not hide it. There is no post-compromise security beyond revocation. A device-list conflict, when two devices change the list at once, stops updates and is shown by <code>conveno relay status</code> rather than resolved automatically. The plan is checked when a device connects, not during a connection.</p>
+<h3>Cryptography</h3>
+<p>HPKE (RFC 9180) auth mode with DHKEM(X25519, HKDF-SHA256), HKDF-SHA256 and ChaCha20Poly1305, checked against the RFC test vectors. Ed25519 (RFC 8032) with strict encodings. X25519 (RFC 7748). The pairing code exchange follows ZRTP (RFC 6189). Access tokens are JWTs checked against a JWKS with only asymmetric algorithms. All primitives come from the audited noble libraries.</p>
+<p class="note">The relay and the cryptography have not had an outside audit and have not run against real Cloudflare or two real machines. Treat them as unreleased.</p>

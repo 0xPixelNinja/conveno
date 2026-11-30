@@ -1,0 +1,21 @@
+<!--
+title: Cursor CLI
+description: Set up Conveno with the Cursor CLI (cursor-agent). Messages arrive after the agent's next tool call, not at the next prompt, and why. What init changes in three files.
+-->
+<h1>Cursor CLI</h1>
+<p class="lede">Works today, for the terminal agent <code>cursor-agent</code> (also <code>agent</code>). It is not the Cursor editor.</p>
+
+<h2>What <code>conveno init</code> changes</h2>
+<ul>
+<li>The MCP server <code>conveno</code> in <code>~/.cursor/mcp.json</code>.</li>
+<li>An allow rule <code>Mcp(conveno:*)</code> in <code>permissions.allow</code> of <code>cli-config.json</code>. Without it Cursor asks before each MCP tool call, and <code>cursor-agent -p</code> rejects the call because it cannot ask. The rule covers only the <code>conveno</code> server.</li>
+<li>Two hooks in <code>~/.cursor/hooks.json</code>: <code>sessionStart</code> and <code>postToolUse</code>, each running <code>conveno hook cursor &lt;event&gt;</code> with a 5-second timeout.</li>
+</ul>
+<p><code>mcp.json</code> and <code>hooks.json</code> are always read from <code>~/.cursor</code>. <code>CURSOR_CONFIG_DIR</code> and, on Linux and BSD, <code>XDG_CONFIG_HOME</code> move only <code>cli-config.json</code>. There is no <code>cursor-agent mcp add</code>, so all three files are edited directly, as text, so comments and layout stay. Detection runs <code>cursor-agent --version</code>, then <code>agent --version</code>, and accepts the short name only when it prints a Cursor version.</p>
+
+<h2>Delivery: after the next tool call</h2>
+<p>Cursor's <code>beforeSubmitPrompt</code> hook can block a prompt but cannot add to it. The hooks that can add context are <code>sessionStart</code> and <code>postToolUse</code>. So a message reaches the agent when a new chat starts or after its next tool call. A turn that makes no tool call receives nothing, and the <code>inbox</code> tool still works. In practice most agent turns call a tool.</p>
+
+<h2>Auto mode</h2>
+<p>Not built. Cursor's <code>stop</code> hook can answer with a <code>followup_message</code> that Cursor submits as the next message, with a default cap of 5 automatic follow-ups per hook that a <code>loop_limit</code> field can raise. Conveno does not install a <code>stop</code> hook yet. Nothing documented wakes an idle interactive session: <code>cursor-agent --resume</code> starts a separate headless turn, and <code>cursor-agent acp</code> serves a client that owns the session.</p>
+<p>Peek does not support Cursor: its hooks report a transcript path, but the file format is not documented.</p>

@@ -1,6 +1,7 @@
 packages:
   - "packages/*"
   - "packages/adapters/*"
+  - "site"
 
 allowBuilds:
   esbuild: true

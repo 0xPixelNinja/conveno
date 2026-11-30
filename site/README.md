@@ -1,5 +1,46 @@
 # conveno.dev
 
-The one-page site at https://conveno.dev. Plain HTML and the brand assets, served as static files by Cloudflare Workers.
+The launch site and docs at https://conveno.dev. Plain HTML and one CSS file, built by a small dependency-free script into `dist/` and served as static files by a Cloudflare Worker (`wrangler.jsonc`). The only script on the page adds a Copy button; every page works with JavaScript off. No tracking, no third-party requests, fonts self-hosted.
 
-Deploy from this folder with `npx wrangler deploy`. It needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the environment. The images in `public/assets` are copies of files in `brand/assets`; copy them again when the brand changes.
+## Layout
+
+| Path | What |
+|---|---|
+| `src/pages/**/*.html` | One fragment per page, with a header comment (`title`, `description`). `build.mjs` wraps it in the header, footer and docs sidebar. |
+| `src/nav.mjs` | Site and docs navigation |
+| `src/commands.mjs` | The command reference, rendered into `/docs/commands/` |
+| `src/static/` | `site.css`, `site.js`, `_headers` (strict CSP), fonts (IBM Plex, Schibsted Grotesk, SIL OFL) |
+| `build.mjs` | Builds `dist/`, copies the needed files from `brand/assets`, writes `sitemap.xml` and `robots.txt` |
+| `check-docs.mjs` | Fails when `src/commands.mjs` drifts from `packages/cli/src/args.ts` |
+| `check-links.mjs` | Fails on broken links or anchors, cross-origin loads, anything the CSP would block |
+| `preview.mjs` | Local server with clean URLs and the CSP headers |
+
+## Commands
+
+```sh
+pnpm --filter @conveno/site build       # writes site/dist
+pnpm --filter @conveno/site preview     # builds, then serves http://127.0.0.1:4173
+pnpm --filter @conveno/site docs:check  # command list vs the CLI
+pnpm --filter @conveno/site check       # docs:check, build and the link check (CI runs this)
+```
+
+## Deploy
+
+From this folder, `npx wrangler deploy` runs the build and uploads `dist/`. It needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Brand files are copied from `brand/assets` at build time, so they cannot go stale.
+
+## Honesty rule
+
+The site claims only what is on `main`, or marks it with `<span class="tag soon">coming soon</span>`. When a feature merges, flip its marks and update `src/commands.mjs`. `docs:check` fails when a command listed in `SOON_COMMANDS` appears in the CLI, as a reminder.
+
+## TODO: claims to flip at launch
+
+Each item is built on a branch and written up from its pull request. Search the pages for `coming soon`.
+
+- [ ] Auto mode (PR #11): `docs/delivery.html`, landing step 2 and CLI table, `docs/clis/*` auto mode sections, `docs/commands.html` (`auto`, `CONVENO_AUTO_*`), `docs/concepts.html` (`resume_auto`). Re-check the per-CLI end-of-turn and idle-wake claims against what merged.
+- [ ] Peek and redaction (PR #14): `docs/peek.html`, landing step 3 and local-first card, `docs/security.html`, `docs/commands.html` (`peek`), `privacy.html`. Re-check the supported-CLI list for peek.
+- [ ] Tickets: no pull request yet. `docs/tickets.html`, landing step 4. Write the commands and tool names once they exist; today only the protocol format is documented.
+- [ ] Relay and Pro (PR #12 and the account server): `pricing.html`, `docs/pro.html`, `docs/security.html` relay section, `privacy.html`, landing pricing card, `docs/commands.html` (`devices`, `relay`). Flip only when api.conveno.dev and relay.conveno.dev are deployed and Stripe is live.
+- [ ] Antigravity and Grok adapters (PR #13): `docs/clis/antigravity.html`, `docs/clis/grok.html`, tables on the landing page and `docs/clis/index.html`, the `init` summary text in `docs/getting-started.html`. Note the Grok hook-compat risk described on its page.
+- [ ] `terms.html`: replace the draft. `privacy.html`: owner review (controller name, retention, region wording). Remove the "draft" notes.
+- [ ] Version and status wording: "Pre-alpha" in the footer, hero and `docs/index.html`.
+- [ ] Mail aliases `security@conveno.dev` and `conduct@conveno.dev` must exist before launch.

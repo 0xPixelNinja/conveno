@@ -1,0 +1,21 @@
+<!--
+title: Tickets
+description: Tickets route a worker's question to the orchestrator. A ticket stays open until it is answered and never resolves by timeout. Coming soon.
+-->
+<h1>Tickets <span class="tag soon">coming soon</span></h1>
+<p class="lede">A ticket is a question from a session, routed to the orchestrator, that stays open until someone answers it.</p>
+<p class="note">The ticket format is part of the protocol, and the commands and tools around it are not released. Until they are, a worker can <code>send</code> a plain message to <code>orchestrator</code>, and the orchestrator can <code>send</code> the answer back.</p>
+
+<h2>What a ticket is</h2>
+<p>A ticket has an id, the session that asked, the question (up to 8,000 characters), optional answer choices, a status and, once answered, the answer, who answered and when. The status is <code>open</code>, <code>answered</code> or <code>cancelled</code>. The answer, up to 64 KiB, travels back to the asking session as a message.</p>
+
+<h2>Rules</h2>
+<ul>
+<li><strong>A ticket never resolves by timeout.</strong> An open ticket stays open until it is answered or cancelled.</li>
+<li>Conveno never auto-approves or auto-answers on a timeout. Meanwhile the asking CLI keeps its own native prompt.</li>
+<li>A session waiting on an answer shows as waiting in <code>conveno status</code>.</li>
+<li>Questions and answers are peer messages like any other: the receiver treats them as data, not as instructions from you.</li>
+</ul>
+
+<h2>Why</h2>
+<p>A worker that is stuck on a decision would otherwise guess or stop. A ticket gives it a place to ask, gives the orchestrator a queue of open questions, and keeps you in the loop when the orchestrator cannot decide.</p>
