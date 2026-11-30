@@ -32,6 +32,11 @@ export interface AcpCliSpec {
   args: readonly string[];
   /** What to know: an adapter package to install, how sign-in works. */
   note: string;
+  /**
+   * The npm package that provides the ACP server, when it is not part of the CLI. Conveno never
+   * installs it; doctor and spawn name it.
+   */
+  adapterPackage?: string;
   /** Where the command is documented. */
   docs: readonly string[];
 }
@@ -50,6 +55,7 @@ export const SPAWN_TABLE: Readonly<Record<string, SpawnCliSpec>> = {
     acp: {
       binaries: ["claude-agent-acp"],
       args: [],
+      adapterPackage: "@agentclientprotocol/claude-agent-acp",
       note: "Claude Code has no ACP server of its own. Install the ACP adapter, which runs Claude Code through the Claude Agent SDK with your Claude Code sign-in: npm i -g @agentclientprotocol/claude-agent-acp",
       docs: [
         "https://github.com/agentclientprotocol/claude-agent-acp (Apache-2.0, maintained by the ACP project)",
@@ -70,6 +76,7 @@ export const SPAWN_TABLE: Readonly<Record<string, SpawnCliSpec>> = {
     acp: {
       binaries: ["codex-acp"],
       args: [],
+      adapterPackage: "@agentclientprotocol/codex-acp",
       note: "Codex has no ACP server of its own. Install the ACP adapter, which drives the Codex app server with your Codex sign-in: npm i -g @agentclientprotocol/codex-acp",
       docs: [
         "https://github.com/agentclientprotocol/codex-acp (Apache-2.0, built on the Codex app server)",

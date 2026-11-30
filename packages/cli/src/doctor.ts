@@ -7,6 +7,7 @@ import {
   type DeliveryCapabilities,
   type Detection,
 } from "@conveno/core";
+import { acpDoctorLines } from "./acp-doctor.js";
 import { COMMANDS, parseFlags } from "./args.js";
 import { adapterEnv, type Ctx, connectOpts } from "./ctx.js";
 import { daemonProblem } from "./daemonError.js";
@@ -302,6 +303,11 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
       `${q("End of turn and idle wake apply to sessions in auto mode; see conveno auto.")}\n`,
     );
   }
+  const acpLines = acpDoctorLines(
+    ctx,
+    rows.filter((r) => r.detection.installed).map((r) => r.adapter.cli),
+  );
+  if (acpLines.length > 0) ctx.out(`${acpLines.join("\n")}\n`);
   if (!rows.some((r) => r.detection.installed)) {
     notes.push(
       warnBlock(
