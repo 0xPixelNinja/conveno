@@ -1,0 +1,191 @@
+import { parse, patch } from "@decimalturn/toml-patch";
+
+type Table = Record<string, unknown>;
+
+export const SERVER_NAME = "conveno";
+/** The pattern of the allow rule: every tool of our server, in Grok's `server__tool` spelling. */
+export const RULE_PATTERN = `${SERVER_NAME}__*`;
+
+export class ConfigParseError extends Error {}
+
+export function parseToml(path: string, text: string): Table {
+  try {
+    return parse(text) as Table;
+  } catch (err) {
+    throw new ConfigParseError(
+      `Cannot parse ${path} as TOML (${err instanceof Error ? err.message : String(err)}). Fix or move the file, then run conveno again. Conveno did not change it.`,
+    );
+  }
+}
+
+export interface ServerSpec {
+  command: string;
+  args: string[];
+}
+
+const isTable = (v: unknown): v is Table =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+export function serverOf(doc: Table): Table | undefined {
+  const ours = isTable(doc.mcp_servers) ? doc.mcp_servers[SERVER_NAME] : undefined;
+  return isTable(ours) ? ours : undefined;
+}
+
+export const matchesSpec = (server: Table | undefined, spec: ServerSpec): boolean =>
+  server !== undefined &&
+  server.command === spec.command &&
+  JSON.stringify(server.args) === JSON.stringify(spec.args);
+
+/** True for the allow rule Conveno writes. Extra keys on the rule make it someone else's. */
+export const isOurRule = (r: unknown): boolean =>
+  isTable(r) &&
+  r.action === "allow" &&
+  r.tool === "mcp" &&
+  r.pattern === RULE_PATTERN &&
+  Object.keys(r).length === 3;
+
+export function rulesOf(doc: Table): unknown[] | undefined {
+  const rules = isTable(doc.permission) ? doc.permission.rules : undefined;
+  return Array.isArray(rules) ? rules : undefined;
+}
+
+export const hasRule = (doc: Table): boolean => rulesOf(doc)?.some(isOurRule) ?? false;
+
+const eolOf = (text: string): string => (text.includes("\r\n") ? "\r\n" : "\n");
+
+/** TOML basic strings use the same escapes as JSON for everything we write. */
+const q = (s: string): string => JSON.stringify(s);
+
+function serverText(spec: ServerSpec, eol: string): string {
+  return [
+    `[mcp_servers.${SERVER_NAME}]`,
+    `command = ${q(spec.command)}`,
+    `args = [${spec.args.map(q).join(", ")}]`,
+    "",
+  ].join(eol);
+}
+
+function ruleText(eol: string): string {
+  return [
+    "[[permission.rules]]",
+    'action = "allow"',
+    'tool = "mcp"',
+    `pattern = ${q(RULE_PATTERN)}`,
+    "",
+  ].join(eol);
+}
+
+const EMPTYABLE = new Set(["mcp_servers", "permission", "rules"]);
+
+/** A copy of `v` in which an emptied `mcp_servers`, `permission` or `rules` is gone, children first. */
+function prune(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(prune);
+  if (!isTable(v)) return v;
+  const out: Table = {};
+  for (const [k, child] of Object.entries(v)) {
+    const p = prune(child);
+    const empty =
+      (Array.isArray(p) && p.length === 0) || (isTable(p) && Object.keys(p).length === 0);
+    if (!(empty && EMPTYABLE.has(k))) out[k] = p;
+  }
+  return out;
+}
+
+/** Compare parsed data, treating an emptied `mcp_servers`, `permission` or `rules` as missing. */
+const sameData = (a: Table, b: Table): boolean =>
+  JSON.stringify(prune(a)) === JSON.stringify(prune(b));
+
+/** `text` with a header line as the start of each section. The first one has no header. */
+function sections(text: string): { key: string | null; text: string }[] {
+  const out: { key: string | null; text: string }[] = [{ key: null, text: "" }];
+  for (const line of text.split(/(?<=\n)/)) {
+    const m = /^\s*\[\[?\s*([^\]]+?)\s*\]\]?\s*(?:#.*)?$/.exec(line.replace(/\r?\n$/, ""));
+    if (m) out.push({ key: (m[1] as string).replace(/["'\s]/g, ""), text: line });
+    else (out.at(-1) as { text: string }).text += line;
+  }
+  return out;
+}
+
+/**
+ * Drop the sections whose header is `key` (or a subtable of it) and for which `drop` returns true.
+ * The blank line that separated a dropped last section from the rest goes with it.
+ */
+function dropSections(text: string, keys: string[], drop: (section: string) => boolean): string {
+  const all = sections(text);
+  let lastDropped = false;
+  const kept = all.filter((s, i) => {
+    const hit =
+      s.key !== null && keys.some((k) => s.key === k || s.key?.startsWith(`${k}.`)) && drop(s.text);
+    if (i === all.length - 1) lastDropped = hit;
+    return !hit;
+  });
+  let out = kept.map((s) => s.text).join("");
+  if (lastDropped) out = out.replace(/(\r?\n)+$/, "") + (out.trim() === "" ? "" : eolOf(text));
+  return out;
+}
+
+const parsesTo = (text: string, expected: Table): boolean => {
+  try {
+    return sameData(parse(text) as Table, expected);
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Add our server table and our allow rule where they are missing, by appending text to the file. If
+ * the result does not parse to the expected data (for example the user already defines the rules as
+ * an inline `rules = [...]`), fall back to a comment-preserving patch.
+ */
+export function addConfig(path: string, before: string, spec: ServerSpec): string {
+  const doc = parseToml(path, before);
+  const expected = structuredClone(doc);
+  const servers = isTable(expected.mcp_servers) ? expected.mcp_servers : {};
+  servers[SERVER_NAME] = { command: spec.command, args: spec.args };
+  expected.mcp_servers = servers;
+  const permission = isTable(expected.permission) ? expected.permission : {};
+  const rules = Array.isArray(permission.rules) ? permission.rules : [];
+  if (!rules.some(isOurRule)) {
+    rules.push({ action: "allow", tool: "mcp", pattern: RULE_PATTERN });
+  }
+  permission.rules = rules;
+  expected.permission = permission;
+
+  const eol = eolOf(before);
+  const needServer = !matchesSpec(serverOf(doc), spec);
+  let text = needServer && serverOf(doc) ? removeServerText(before) : before;
+  const append = (block: string) => {
+    const sep = text === "" ? "" : text.endsWith("\n") ? eol : eol + eol;
+    text = text + sep + block;
+  };
+  if (needServer) append(serverText(spec, eol));
+  if (!hasRule(doc)) append(ruleText(eol));
+  if (parsesTo(text, expected)) return text;
+  return patch(before, expected as never);
+}
+
+function removeServerText(text: string): string {
+  return dropSections(text, [`mcp_servers.${SERVER_NAME}`], () => true);
+}
+
+/** Remove our server table (and its subtables) and our allow rule. Everything else stays byte for byte. */
+export function removeConfig(path: string, before: string): string {
+  const doc = parseToml(path, before);
+  const expected = structuredClone(doc);
+  if (isTable(expected.mcp_servers)) delete expected.mcp_servers[SERVER_NAME];
+  const rules = rulesOf(expected);
+  if (rules && isTable(expected.permission)) {
+    expected.permission.rules = rules.filter((r) => !isOurRule(r));
+  }
+
+  const text = dropSections(removeServerText(before), ["permission.rules"], (section) => {
+    try {
+      const rule = (parse(section) as { permission?: { rules?: unknown[] } }).permission?.rules;
+      return rule?.length === 1 && isOurRule(rule[0]);
+    } catch {
+      return false;
+    }
+  });
+  if (parsesTo(text, expected)) return text;
+  return patch(before, expected as never);
+}
