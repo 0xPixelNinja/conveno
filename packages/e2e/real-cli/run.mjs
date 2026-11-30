@@ -16,13 +16,17 @@ import { planSpawn } from "../../core/src/win-spawn.ts";
 import {
   ABORT_ON,
   BIN,
+  blockedReason,
   CLI_IDS,
-  DOCTOR_WORDS,
   LABEL,
   oneShot,
   parseCliList,
   replyText,
   signedOutReason,
+  splitList,
+  stepMatches,
+  traceText,
+  unknownStepEntries,
 } from "./clis.ts";
 import {
   cleanupStale,
@@ -40,6 +44,10 @@ const USAGE = `Usage: node run.mjs [options]
   --conveno <cmd>      How to run conveno (default: conveno)
   --clis <list>        Comma list from claude,opencode,codex,copilot,antigravity (or agy),grok
                        (default: every installed one that is signed in)
+  --steps <list>       Run only these pair, auto and ACP steps (setup, init, doctor and the cleanup
+                       always run). An entry is a step id (pair-copilot-claude), a group (pair, auto,
+                       acp) or a CLI name (copilot: its pair and auto steps).
+  --skip <list>        Leave these steps out. Same entries as --steps.
   --no-auto            Skip the auto-delivery steps
   --no-acp             Skip the ACP worker steps (and do not ask init for the ACP adapters)
   --approve-init       Approve "conveno init --yes" for the CLIs above. Without a terminal,
@@ -64,6 +72,13 @@ if (flag("--help")) {
   console.log(USAGE);
   process.exit(0);
 }
+
+const STEPS_ONLY = splitList(opt("--steps"));
+const STEPS_SKIP = splitList(opt("--skip"));
+/** Is this pair, auto or ACP step wanted? Setup and cleanup steps always run. */
+const selected = (id) =>
+  (STEPS_ONLY.length === 0 || STEPS_ONLY.some((e) => stepMatches(e, id))) &&
+  !STEPS_SKIP.some((e) => stepMatches(e, id));
 
 const CONVENO = opt("--conveno", "conveno");
 const REPORT = opt("--report", join(process.cwd(), "real-cli-report.json"));
@@ -143,8 +158,30 @@ function save() {
 /** Agent processes started by `runAsync` that have not exited. A step that times out ends them. */
 const liveChildren = new Set();
 
+/**
+ * End a process and everything it started. A plain kill on Windows ends only the root: the
+ * `conveno mcp` servers and `sleep` calls under a CLI stay alive, and a few of those on a small
+ * machine can run it out of memory. `taskkill /T` ends the whole tree; elsewhere the child was
+ * started as its own process group, so one signal to the group does it.
+ */
+function killTree(child) {
+  if (child.pid === undefined) return;
+  if (process.platform === "win32") {
+    spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
+      windowsHide: true,
+      timeout: 15_000,
+    });
+    return;
+  }
+  try {
+    process.kill(-child.pid, "SIGKILL");
+  } catch {
+    child.kill("SIGKILL");
+  }
+}
+
 function stopLive() {
-  for (const c of liveChildren) c.kill("SIGKILL");
+  for (const c of liveChildren) killTree(c);
   liveChildren.clear();
 }
 
@@ -187,6 +224,8 @@ async function step(id, title, fn, { timeoutMs = STEP_TIMEOUT_MS } = {}) {
     }
   } finally {
     clearTimeout(timer);
+    // Nothing a step started may outlive it, whatever its result.
+    stopLive();
   }
   rec.ms = Date.now() - t0;
   console.log(
@@ -226,6 +265,7 @@ function runAsync(cmd, cmdArgs, o) {
     cwd: o.cwd,
     windowsVerbatimArguments: plan.windowsVerbatimArguments,
     windowsHide: true,
+    detached: process.platform !== "win32",
     stdio: ["ignore", "pipe", "pipe"],
   });
   liveChildren.add(child);
@@ -236,7 +276,7 @@ function runAsync(cmd, cmdArgs, o) {
   const watch = () => {
     if (!aborted && o.abortOn && (o.abortOn.test(err) || o.abortOn.test(out))) {
       aborted = true;
-      child.kill("SIGKILL");
+      killTree(child);
     }
   };
   child.stdout.on("data", (d) => {
@@ -248,21 +288,34 @@ function runAsync(cmd, cmdArgs, o) {
     watch();
   });
   const done = new Promise((resolve) => {
+    let finished = false;
+    let grace;
+    const finish = (r) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      clearTimeout(grace);
+      exited = true;
+      liveChildren.delete(child);
+      resolve({ out, err, aborted, ...r });
+    };
     const timer = setTimeout(() => {
-      child.kill("SIGKILL");
-      resolve({ code: null, out, err, timedOut: true, aborted });
+      killTree(child);
+      finish({ code: null, timedOut: true });
     }, o.timeoutMs ?? TIMEOUT_MS);
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      exited = true;
-      liveChildren.delete(child);
-      resolve({ code, out, err, timedOut: false, aborted });
+    // "close" waits for the output pipes, and a server the CLI started (conveno mcp, a shell) can
+    // keep them open after the CLI itself is gone. So the run ends shortly after "exit".
+    child.on("exit", (code) => {
+      grace = setTimeout(() => {
+        child.stdout.destroy();
+        child.stderr.destroy();
+        finish({ code, timedOut: false });
+      }, 3000);
     });
+    child.on("close", (code) => finish({ code, timedOut: false }));
     child.on("error", (e) => {
-      clearTimeout(timer);
-      exited = true;
-      liveChildren.delete(child);
-      resolve({ code: 127, out, err: `${err}${e.message}`, timedOut: false, aborted });
+      err += e.message;
+      finish({ code: 127, timedOut: false });
     });
   });
   return { child, done, exited: () => exited };
@@ -337,6 +390,24 @@ const markSignedOut = (cli, reason) =>
 /** A step that stops on purpose, with the reason. Thrown from helpers; `step` records a skip. */
 class SkipStep extends Error {}
 
+/**
+ * Skip the step when a finished (or stopped) run shows the CLI cannot be tested here: it is not
+ * signed in, or its organization blocks MCP servers. The CLI is left out of the later steps too.
+ */
+function skipIfUnusable(cli, res) {
+  const blocked = blockedReason(cli, res);
+  if (blocked) {
+    const reason = `${LABEL[cli]} cannot use the Conveno MCP server here (${blocked})`;
+    unavailable.set(cli, reason);
+    throw new SkipStep(reason);
+  }
+  const why = signedOutReason(cli, res);
+  if (why) {
+    markSignedOut(cli, why);
+    throw new SkipStep(unavailable.get(cli));
+  }
+}
+
 /** The first line of some output, short enough for a report. */
 const firstLine = (text) =>
   (
@@ -346,6 +417,9 @@ const firstLine = (text) =>
   )
     .trim()
     .slice(0, 160);
+
+/** The end of some output, for a failed step's data. */
+const tail = (text, n = 1500) => String(text).trim().slice(-n);
 
 /** Status line of one session in `conveno status`, or "". */
 const statusLine = (name) =>
@@ -418,13 +492,9 @@ async function pair(senderCli, receiverCli, tag) {
 
   const up = await waitForStatus(rName, 120_000, () => recv.exited());
   if (!up) {
-    recv.child.kill("SIGKILL");
+    killTree(recv.child);
     const r = await recv.done;
-    const why = signedOutReason(receiverCli, r);
-    if (why) {
-      markSignedOut(receiverCli, why);
-      throw new SkipStep(unavailable.get(receiverCli));
-    }
+    skipIfUnusable(receiverCli, r);
     throw new Error(
       `Receiver ${rName} never appeared in "conveno status". stderr: ${r.err.slice(0, 400)}`,
     );
@@ -435,12 +505,12 @@ async function pair(senderCli, receiverCli, tag) {
     `3) call send with to="${rName}" and text="${text}". Then reply with the id the send tool returned.`;
   const [sBin, sArgs] = oneShot(senderCli, sendPrompt, { cwd: sRepo });
   const sender = await runAsync(sBin, sArgs, { cwd: sRepo, abortOn: ABORT_ON[senderCli] }).done;
-  const signedOut = signedOutReason(senderCli, sender);
-  if (signedOut) {
-    markSignedOut(senderCli, signedOut);
-    recv.child.kill("SIGKILL");
+  try {
+    skipIfUnusable(senderCli, sender);
+  } catch (e) {
+    killTree(recv.child);
     await recv.done;
-    throw new SkipStep(unavailable.get(senderCli));
+    throw e;
   }
   const receiver = await recv.done;
 
@@ -454,9 +524,15 @@ async function pair(senderCli, receiverCli, tag) {
     receiverExit: receiver.code,
     senderReply: senderText.slice(0, 300),
     receiverReply: receiverText.slice(0, 300),
+    senderTimedOut: sender.timedOut === true,
+    receiverTimedOut: receiver.timedOut === true,
+    senderTrace: traceText(senderCli, sender),
+    receiverTrace: traceText(receiverCli, receiver),
     dbRows: rows,
   };
   const problems = [];
+  if (receiver.timedOut)
+    problems.push(`receiver ${rName} timed out after ${Math.round(TIMEOUT_MS / 1000)} s`);
   if (sender.code !== 0)
     problems.push(
       `sender exited ${sender.code}${sender.timedOut ? " (timed out)" : ""}: ${sender.err.slice(0, 300)}`,
@@ -484,6 +560,8 @@ async function pair(senderCli, receiverCli, tag) {
  * A one-shot mode that never runs Conveno's hooks is a skip, not a failure: the receiver's status
  * never changes to busy, because that change is made by a hook.
  */
+const WAKE_CLIS = new Set(["claude", "opencode"]);
+
 async function autoDelivery(cli, tag) {
   const repo = makeRepo(`${tag}r`);
   const name = sessionName(cli, repo);
@@ -493,17 +571,17 @@ async function autoDelivery(cli, tag) {
     "Then reply with the single word DONE. If a message from another session shows up in the conversation while you work or afterwards, " +
     "reply with exactly: GOT <the message text> instead of DONE.";
   const [bin, args] = oneShot(cli, prompt, { cwd: repo });
+  // The probe session takes a few seconds to start on a slow machine. Start it now, so the message
+  // is not sent after the receiver's short turn has already ended.
+  await getProbe();
+  const t0 = Date.now();
   const recv = runAsync(bin, args, { cwd: repo, abortOn: ABORT_ON[cli] });
   try {
     const up = await waitForStatus(name, 120_000, () => recv.exited());
     if (!up) {
-      recv.child.kill("SIGKILL");
+      killTree(recv.child);
       const r = await recv.done;
-      const why = signedOutReason(cli, r);
-      if (why) {
-        markSignedOut(cli, why);
-        throw new SkipStep(unavailable.get(cli));
-      }
+      skipIfUnusable(cli, r);
       throw new Error(`${name} never appeared in "conveno status". stderr: ${r.err.slice(0, 400)}`);
     }
     const on = conveno("auto", "on", name);
@@ -512,30 +590,45 @@ async function autoDelivery(cli, tag) {
         `conveno auto on ${name} failed (${on.code}): ${(on.err || on.out).slice(0, 300)}`,
       );
 
-    const busy = await poll(() => /\bbusy\b/.test(statusLine(name)), 120_000, {
-      every: 500,
-      giveUp: () => recv.exited(),
-    });
+    // The status line of the receiver each time it changes, with the time since it started.
+    const timeline = [];
+    const busy = await poll(
+      () => {
+        const line = statusLine(name).replace(/\s+/g, " ").trim();
+        if (timeline.at(-1)?.[1] !== line) timeline.push([Date.now() - t0, line]);
+        return /\bbusy\b/.test(line);
+      },
+      120_000,
+      { every: 500, giveUp: () => recv.exited() },
+    );
     if (!busy) {
-      recv.child.kill("SIGKILL");
+      killTree(recv.child);
       const r = await recv.done;
-      const why = signedOutReason(cli, r);
-      if (why) {
-        markSignedOut(cli, why);
-        throw new SkipStep(unavailable.get(cli));
-      }
+      skipIfUnusable(cli, r);
       if (cli !== "claude") {
         throw new SkipStep(
           `${LABEL[cli]}'s one-shot mode does not run Conveno's hooks (the session never showed busy), so there is no end-of-turn delivery to check`,
         );
       }
-      throw new Error(
-        `${name} never showed busy, so its hooks did not run: ${r.err.slice(0, 300)}`,
+      throw Object.assign(
+        new Error(
+          `${name} never showed busy, so its hooks did not run: ${tail(r.err, 300)}${r.timedOut ? " (timed out)" : ""}`,
+        ),
+        {
+          data: {
+            receiverTrace: traceText(cli, r),
+            statusTimeline: timeline,
+            exitedAtMs: Date.now() - t0,
+          },
+        },
       );
     }
 
+    const busyAt = Date.now() - t0;
     const sent = await probeSend(name, text);
+    const sentAt = Date.now() - t0;
     const receiver = await recv.done;
+    const endedAt = Date.now() - t0;
     const reply = replyText(cli, receiver);
     const rows = dbRows(text);
     const data = {
@@ -543,10 +636,19 @@ async function autoDelivery(cli, tag) {
       sendAnswer: sent.slice(0, 300),
       receiverExit: receiver.code,
       receiverReply: reply.slice(0, 300),
+      receiverTrace: traceText(cli, receiver),
+      // Milliseconds since the receiver started: when it showed busy, when the message was sent,
+      // when the receiver exited. A message sent after the end cannot be delivered at the end.
+      timingMs: { busyAt, sentAt, endedAt },
       dbRows: rows,
     };
     const problems = [];
-    if (!/auto mode is on/i.test(sent))
+    if (sentAt >= endedAt)
+      problems.push("the message was sent after the receiver's turn had already ended");
+    // Only Claude Code and OpenCode can be woken when idle, and only their send answer says "auto
+    // mode is on" (the daemon's `live` tier). The others get the message at the end of the turn,
+    // and their answer names their usual tier.
+    if (WAKE_CLIS.has(cli) && !/auto mode is on/i.test(sent))
       problems.push(
         `the send answer does not say auto mode is on for the receiver: ${sent.slice(0, 200)}`,
       );
@@ -564,7 +666,7 @@ async function autoDelivery(cli, tag) {
     if (problems.length) throw Object.assign(new Error(problems.join("; ")), { data });
     return { detail: `${name}: ${rows.map((r) => r.state).join(",")} at end of turn`, data };
   } finally {
-    recv.child.kill("SIGKILL");
+    killTree(recv.child);
   }
 }
 
@@ -642,22 +744,38 @@ async function acpWorker(cli, tag, [a1, b1, a2, b2]) {
     if (!idle) throw new Error(`${name} did not become idle after its first task`);
 
     const sent = await probeSend(name, wake);
-    const answered = await poll(() => turns().includes(pong), 240_000, { every: 2000 });
+    // Waking is Conveno's part: the wake prompt must reach the worker and start a turn. Following
+    // it is the model's part: a weak model may answer its first task again instead of the sum.
+    // So a turn after the wake prompt is the pass, and the exact answer is reported next to it.
+    const replied = () => {
+      const t = turns();
+      const at = t.indexOf(`${NONCE} ${tag} wake`);
+      return at >= 0 && /\n\d{4}-\d\d-\d\d \d\d:\d\d:\d\d agent\n/.test(t.slice(at));
+    };
+    const woke = await poll(replied, 240_000, { every: 2000 });
+    const answered = woke
+      ? await poll(() => turns().includes(pong), 45_000, { every: 2000 })
+      : null;
     const rows = dbRows(`${NONCE} ${tag} wake`);
     const data = {
       worker: name,
       sendAnswer: sent.slice(0, 300),
       dbRows: rows,
       attach: turns().slice(-1500),
+      answeredAsked: answered !== null,
     };
     const problems = [];
-    if (!answered)
-      problems.push(`the idle worker never answered the message: "${pong}" not in attach`);
+    if (!woke) problems.push("the idle worker never started a turn for the message");
     if (rows.length === 0) problems.push("message not found in the daemon database");
     else if (rows.every((r) => r.state === "queued"))
       problems.push("message is still queued: the worker was not woken");
     if (problems.length) throw Object.assign(new Error(problems.join("; ")), { data });
-    return { detail: `${name} woke from idle and answered`, data };
+    return {
+      detail: answered
+        ? `${name} woke from idle and answered`
+        : `${name} woke from idle and replied, but not with "${pong}" (the model did not follow the message)`,
+      data,
+    };
   } finally {
     if (started) conveno("stop", name);
   }
@@ -701,10 +819,25 @@ const allStepIds = () => [
   ]),
 ];
 
-let targets = [];
-let features = { acpAdapters: false, spawnAcp: false, auto: false };
+{
+  const unknown = unknownStepEntries(
+    [...STEPS_ONLY, ...STEPS_SKIP],
+    allStepIds().map(([id]) => id),
+  );
+  if (unknown.length) {
+    console.error(
+      `Unknown entry in --steps/--skip: ${unknown.join(", ")}. Steps: ${allStepIds()
+        .map(([id]) => id)
+        .join(", ")}. Groups: pair, auto, acp. A CLI name picks its pair and auto steps.`,
+    );
+    process.exit(1);
+  }
+}
 
-/** `claude auth status` and `codex login status` say whether they are signed in, with no model call. */
+let targets = [];
+let features = { acpAdapters: false, spawnAcp: false, auto: false, doctorCli: false };
+
+/** `claude auth status` says whether it is signed in, with no model call. */
 function signInPreflight(cli) {
   if (cli === "claude") {
     const r = run("claude", ["auth", "status"]);
@@ -716,10 +849,9 @@ function signInPreflight(cli) {
     }
     return /not logged in/i.test(`${r.out}\n${r.err}`) ? firstLine(r.out || r.err) : null;
   }
-  if (cli === "codex") {
-    const r = run("codex", ["login", "status"]);
-    return /not logged in/i.test(`${r.out}\n${r.err}`) ? firstLine(r.out || r.err) : null;
-  }
+  // Not Codex: with a custom `model_provider` and an `env_key` (a gateway), `codex login status`
+  // says "Not logged in" although `codex exec` works. The first run decides, like for the CLIs with
+  // no status command (a real 401 stops the run at once and becomes a skip).
   return null;
 }
 
@@ -763,6 +895,7 @@ const pre = await step("prereq", "Check Node, conveno and the installed CLIs", (
     acpAdapters: helpOf("init").out.includes("--acp-adapters"),
     spawnAcp: helpOf("spawn").out.includes("--acp"),
     auto: helpOf("auto").code === 0,
+    doctorCli: helpOf("doctor").out.includes("--cli"),
   };
   const left = CLI_IDS.filter((c) => unavailable.has(c)).map((c) => `${c}: ${unavailable.get(c)}`);
   return {
@@ -787,7 +920,9 @@ if (pre.status === "fail") {
 // Claude Code receives in every pair. Without it nothing can be tested, and nothing is changed.
 if (!targets.includes("claude")) {
   const why = `Claude Code is the receiver in every check, and it is not usable: ${unavailable.get("claude")}`;
-  for (const [id, title] of allStepIds()) await step(id, title, () => ({ skip: why }));
+  for (const [id, title] of allStepIds()) {
+    if (selected(id)) await step(id, title, () => ({ skip: why }));
+  }
   save();
   console.log(`\nNothing was tested and nothing was changed. ${why}`);
   console.log(
@@ -927,11 +1062,30 @@ try {
   });
 
   await step("doctor", "conveno doctor reports each CLI as configured", () => {
-    const r = conveno("doctor");
-    if (r.code !== 0) throw new Error(`doctor exited ${r.code}: ${(r.err || r.out).slice(0, 400)}`);
-    const text = r.out.toLowerCase();
-    const missing = targets.filter((c) => !DOCTOR_WORDS[c].some((w) => text.includes(w)));
-    if (missing.length) throw new Error(`doctor output does not mention ${missing.join(", ")}`);
+    // Only the CLIs under test count: another CLI on the machine may be outdated or broken, and
+    // that is not what this run checks. Newer builds scope the check themselves with --cli.
+    const r = conveno("doctor", ...(features.doctorCli ? ["--cli", targets.join(",")] : []));
+    const rows = new Map();
+    for (const line of r.out.split("\n")) {
+      const m = /^\s+\S+\s+(\S+)\s{2,}\S/.exec(line);
+      if (m && CLI_IDS.includes(m[1])) rows.set(m[1], line);
+    }
+    const missing = targets.filter((c) => !rows.has(c));
+    if (missing.length) throw new Error(`doctor output has no row for ${missing.join(", ")}`);
+    if (r.code !== 0) {
+      // An older build cannot scope the check: judge the rows of the CLIs under test only.
+      const bad = targets.filter((c) =>
+        /older than the minimum|config could not be read/i.test(rows.get(c)),
+      );
+      if (features.doctorCli || bad.length)
+        throw new Error(
+          `doctor exited ${r.code}${bad.length ? ` (${bad.join(", ")})` : ""}: ${(r.err || r.out).slice(0, 400)}`,
+        );
+      return {
+        detail: `exit ${r.code} comes from CLIs outside --clis; the rows of ${targets.join(", ")} are fine`,
+        data: { output: r.out.slice(0, 3000) },
+      };
+    }
     return { data: { output: r.out.slice(0, 3000) } };
   });
 
@@ -958,12 +1112,14 @@ try {
   );
 
   for (const [cli, tag, title] of PAIR_SENDERS) {
+    if (!selected(`pair-${cli}-claude`)) continue;
     await step(`pair-${cli}-claude`, title, () =>
       unavailable.has(cli) ? { skip: unavailable.get(cli) } : pair(cli, "claude", tag),
     );
   }
 
   for (const [cli, tag] of AUTO_RECEIVERS) {
+    if (!selected(`auto-${cli}`)) continue;
     await step(
       `auto-${cli}`,
       `${LABEL[cli]} receives a message mid-turn and gets it at the end of the turn (auto on)`,
@@ -977,6 +1133,7 @@ try {
   }
 
   for (const [cli, tag, sums] of ACP_WORKERS) {
+    if (!selected(`acp-${cli}`)) continue;
     await step(
       `acp-${cli}`,
       `conveno spawn ${cli} --acp: tiny task, idle wake by a message, answer arrives`,
@@ -993,13 +1150,18 @@ try {
   // The probe session is a test session too: it must be gone before the liveness check.
   await closeProbe();
 
-  await step("liveness", "finished sessions are not listed as online", () => {
-    const r = conveno("status");
-    const stale = r.out
-      .split("\n")
-      .filter((l) => l.includes("conveno-real-") && /idle|busy|waiting/i.test(l));
-    if (stale.length)
-      throw new Error(`sessions still shown online after their CLI exited:\n${stale.join("\n")}`);
+  await step("liveness", "finished sessions are not listed as online", async () => {
+    const stale = () =>
+      conveno("status")
+        .out.split("\n")
+        .filter((l) => l.includes("conveno-real-") && /idle|busy|waiting/i.test(l));
+    // The daemon checks liveness on a timer, so a session whose CLI exited a moment ago can still
+    // show for a short while. It must be gone within the window.
+    const gone = await poll(() => stale().length === 0, 90_000, { every: 3000 });
+    if (!gone)
+      throw new Error(
+        `sessions still shown online 90 s after their CLI exited:\n${stale().join("\n")}`,
+      );
   });
 
   if (flag("--manual")) {

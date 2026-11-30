@@ -2,11 +2,16 @@ import { describe, expect, it } from "vitest";
 import {
   ABORT_ON,
   BIN,
+  blockedReason,
   CLI_IDS,
   oneShot,
   parseCliList,
   replyText,
   signedOutReason,
+  splitList,
+  stepMatches,
+  traceText,
+  unknownStepEntries,
 } from "../real-cli/clis.js";
 
 const fail = { code: 1, out: "", err: "" };
@@ -53,7 +58,11 @@ describe("parseCliList", () => {
 
 describe("replyText", () => {
   it("reads the result of Claude Code's JSON output and the plain output of the others", () => {
-    expect(replyText("claude", { out: JSON.stringify({ result: "GOT x" }) })).toBe("GOT x");
+    const stream = [
+      JSON.stringify({ type: "system", subtype: "init" }),
+      JSON.stringify({ type: "result", subtype: "success", result: "GOT x" }),
+    ].join("\n");
+    expect(replyText("claude", { out: stream })).toBe("GOT x");
     expect(replyText("claude", { out: "not json" })).toBe("not json");
     expect(replyText("grok", { out: "plain" })).toBe("plain");
   });
@@ -114,5 +123,64 @@ describe("ABORT_ON", () => {
     expect(ABORT_ON.antigravity?.test("Authentication required. Please visit")).toBe(true);
     expect(ABORT_ON.codex?.test("unexpected status 401 Unauthorized")).toBe(true);
     expect(ABORT_ON.codex?.test("everything is fine")).toBe(false);
+  });
+});
+
+describe("blockedReason", () => {
+  const policy = "Third-party MCP servers are disabled by your organization's Copilot policy";
+  it("finds the Copilot policy message in either stream, whatever the exit code", () => {
+    expect(blockedReason("copilot", { out: "", err: `warn\n${policy}` })).toBe(policy);
+    expect(blockedReason("copilot", { out: policy, err: "" })).toBe(policy);
+  });
+  it("is null for other output and for CLIs without such a message", () => {
+    expect(blockedReason("copilot", { out: "ok", err: "" })).toBeNull();
+    expect(blockedReason("claude", { out: policy, err: "" })).toBeNull();
+  });
+});
+
+describe("--steps and --skip entries", () => {
+  const ids = ["pair-claude-claude", "pair-copilot-claude", "auto-copilot", "acp-codex"];
+  it("matches an id, a group or a CLI", () => {
+    expect(stepMatches("pair-copilot-claude", "pair-copilot-claude")).toBe(true);
+    expect(stepMatches("pair", "pair-copilot-claude")).toBe(true);
+    expect(stepMatches("pair", "auto-copilot")).toBe(false);
+    expect(stepMatches("copilot", "auto-copilot")).toBe(true);
+    expect(stepMatches("copilot", "pair-claude-claude")).toBe(false);
+    expect(stepMatches("agy", "pair-antigravity-claude")).toBe(true);
+  });
+  it("reports entries that name no step", () => {
+    expect(unknownStepEntries(["copilot", "pair", "bogus"], ids)).toEqual(["bogus"]);
+  });
+  it("splits a list", () => {
+    expect(splitList(" a, ,b ")).toEqual(["a", "b"]);
+    expect(splitList(undefined)).toEqual([]);
+  });
+});
+
+describe("Claude Code stream-json output", () => {
+  const ev = (o: unknown) => JSON.stringify(o);
+  const out = [
+    ev({ type: "system", subtype: "init" }),
+    ev({
+      type: "assistant",
+      message: { content: [{ type: "tool_use", name: "mcp__conveno__inbox", input: {} }] },
+    }),
+    ev({
+      type: "user",
+      message: { content: [{ type: "tool_result", content: [{ type: "text", text: "no mail" }] }] },
+    }),
+    '{"type":"assistant","mess',
+  ].join("\n");
+  it("has no reply for a run that was killed before its result", () => {
+    expect(replyText("claude", { out })).toBe("");
+  });
+  it("lists the tool calls and results in order, and survives a half-written last line", () => {
+    const t = traceText("claude", { out, err: "warn" });
+    expect(t.indexOf("call mcp__conveno__inbox")).toBeGreaterThanOrEqual(0);
+    expect(t.indexOf("no mail")).toBeGreaterThan(t.indexOf("call mcp__conveno__inbox"));
+    expect(t).toContain("stderr: warn");
+  });
+  it("shows the end of the output for the other CLIs", () => {
+    expect(traceText("grok", { out: "a".repeat(5000), err: "" }, 100)).toHaveLength(100);
   });
 });

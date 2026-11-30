@@ -28,16 +28,6 @@ export const LABEL: Record<CliId, string> = {
   grok: "Grok Build",
 };
 
-/** Words `conveno doctor` may use for a CLI. Any one of them counts. */
-export const DOCTOR_WORDS: Record<CliId, string[]> = {
-  claude: ["claude"],
-  opencode: ["opencode"],
-  codex: ["codex"],
-  copilot: ["copilot"],
-  antigravity: ["antigravity", "agy"],
-  grok: ["grok"],
-};
-
 /** Accepts the conveno ids and the program name `agy`. Unknown names are returned apart. */
 export function parseCliList(list: string): { ids: CliId[]; unknown: string[] } {
   const ids: CliId[] = [];
@@ -62,7 +52,8 @@ export interface OneShotOptions {
 
 /**
  * The command that runs one prompt and exits, with just enough approval for the Conveno tools.
- * - claude: -p, --output-format, --allowedTools (Claude Code CLI reference).
+ * - claude: -p, --output-format stream-json (needs --verbose; events arrive as they happen, so a run
+ *   that times out still leaves its tool calls to read), --allowedTools (Claude Code CLI reference).
  * - opencode: `opencode run <message>`.
  * - codex: `codex exec`; `conveno init` writes default_tools_approval_mode for its Conveno server.
  * - copilot: -p runs one prompt; -s prints only the answer; `--allow-tool=conveno` approves every
@@ -76,7 +67,10 @@ export function oneShot(cli: CliId, prompt: string, o: OneShotOptions = {}): [st
   switch (cli) {
     case "claude": {
       const allowed = ["mcp__conveno", ...(o.canSleep ? ["Bash(sleep *)"] : [])].join(",");
-      return ["claude", ["-p", prompt, "--output-format", "json", "--allowedTools", allowed]];
+      return [
+        "claude",
+        ["-p", prompt, "--output-format", "stream-json", "--verbose", "--allowedTools", allowed],
+      ];
     }
     case "opencode":
       return ["opencode", ["run", prompt]];
@@ -118,6 +112,17 @@ const SIGNED_OUT: Record<CliId, RegExp> = {
     /not (logged|signed) in|authentication required|opencode auth login|\/connect|no (api key|credentials)|no providers? (configured|connected)|unauthori[sz]ed/i,
 };
 
+/**
+ * Output that says the CLI cannot be tested here for a reason that is not Conveno's: its
+ * organization turns the Conveno MCP server off. Unlike a sign-in failure, this can show up in a
+ * run that still exits 0, so it is checked whatever the exit code.
+ */
+const BLOCKED: Partial<Record<CliId, RegExp>> = {
+  // "Third-party MCP servers are disabled by your organization's Copilot policy"
+  copilot:
+    /third-party mcp servers are disabled|mcp servers? (is|are) (disabled|blocked) by your organi[sz]ation/i,
+};
+
 /** Output that settles the question at once, so a CLI that waits for a browser login is stopped early. */
 export const ABORT_ON: Partial<Record<CliId, RegExp>> = {
   antigravity: SIGNED_OUT.antigravity,
@@ -132,14 +137,57 @@ export interface RunResult {
   aborted?: boolean;
 }
 
-/** The agent's reply. Claude Code with --output-format json carries it in `result`. */
+/** The JSON objects among the lines of Claude Code's stream-json output. */
+function claudeEvents(out: string): Record<string, unknown>[] {
+  const events: Record<string, unknown>[] = [];
+  for (const line of out.split(/\r?\n/)) {
+    if (!line.trim().startsWith("{")) continue;
+    try {
+      const v: unknown = JSON.parse(line);
+      if (v && typeof v === "object") events.push(v as Record<string, unknown>);
+    } catch {
+      // A half-written last line of a killed run.
+    }
+  }
+  return events;
+}
+
+/**
+ * The agent's reply. Claude Code's stream-json output ends with a `result` event; without one
+ * (a killed run) there is no reply.
+ */
 export function replyText(cli: CliId, res: Pick<RunResult, "out">): string {
   if (cli !== "claude") return res.out;
-  try {
-    return String((JSON.parse(res.out) as { result?: unknown }).result ?? res.out);
-  } catch {
-    return res.out;
+  const events = claudeEvents(res.out);
+  const last = events.filter((e) => e.type === "result").pop();
+  if (last) return String(last.result ?? "");
+  return events.length > 0 ? "" : res.out;
+}
+
+/**
+ * What a run did, short enough for a report: for Claude Code its tool calls and their results in
+ * order, for the others the end of the output.
+ */
+export function traceText(cli: CliId, res: Pick<RunResult, "out" | "err">, max = 3000): string {
+  if (cli !== "claude") return `${res.out}\n${res.err}`.trim().slice(-max);
+  const lines: string[] = [];
+  const cut = (t: unknown, n: number) => String(t).replace(/\s+/g, " ").slice(0, n);
+  for (const e of claudeEvents(res.out)) {
+    const content = (e.message as { content?: unknown } | undefined)?.content;
+    if (!Array.isArray(content)) {
+      if (e.type === "result") lines.push(`result ${String(e.subtype)}: ${cut(e.result, 200)}`);
+      continue;
+    }
+    for (const c of content as Record<string, unknown>[]) {
+      if (c.type === "tool_use")
+        lines.push(`call ${String(c.name)} ${cut(JSON.stringify(c.input), 120)}`);
+      else if (c.type === "tool_result") lines.push(`  -> ${cut(JSON.stringify(c.content), 160)}`);
+      else if (c.type === "text" && e.type === "assistant") lines.push(`say ${cut(c.text, 200)}`);
+    }
   }
+  const body = lines.join("\n");
+  const err = res.err.trim();
+  return `${body}${err ? `\nstderr: ${err.slice(-300)}` : ""}`.trim().slice(-max);
 }
 
 /**
@@ -153,3 +201,34 @@ export function signedOutReason(cli: CliId, res: RunResult): string | null {
   const line = hay.split(/\r?\n/).find((l) => SIGNED_OUT[cli].test(l));
   return line ? line.trim().slice(0, 160) : null;
 }
+
+/** Why the CLI's organization blocks Conveno's MCP server, or null. The first matching line of the output. */
+export function blockedReason(cli: CliId, res: Pick<RunResult, "out" | "err">): string | null {
+  const re = BLOCKED[cli];
+  if (!re) return null;
+  const line = `${res.err}\n${res.out}`.split(/\r?\n/).find((l) => re.test(l));
+  return line ? line.trim().slice(0, 160) : null;
+}
+
+/**
+ * Does a `--steps` / `--skip` entry name this step? An entry is the whole id (`pair-copilot-claude`),
+ * its group (`pair`, `auto`, `acp`) or its CLI (`copilot`, the sender of a pair step).
+ */
+export function stepMatches(entry: string, id: string): boolean {
+  const [group, cli] = id.split("-");
+  const lower = entry.trim().toLowerCase();
+  const e = lower === "agy" ? "antigravity" : lower;
+  return e === id || e === group || e === cli;
+}
+
+/** Entries of a `--steps` / `--skip` list that name no step in `ids`. */
+export function unknownStepEntries(list: string[], ids: string[]): string[] {
+  return list.filter((e) => !ids.some((id) => stepMatches(e, id)));
+}
+
+/** Split a comma list and drop the empty entries. */
+export const splitList = (raw: string | undefined): string[] =>
+  (raw ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
