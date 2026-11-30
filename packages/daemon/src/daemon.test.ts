@@ -247,6 +247,7 @@ describe("sessions", () => {
       status: "idle",
       isOrchestrator: false,
       deliveryTier: "inbox",
+      spawned: false,
       spawnDepth: 0,
       pid: 4001,
       hostPid: 4000,
@@ -256,6 +257,18 @@ describe("sessions", () => {
     });
     expect(session.deviceId).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
     expect((await register(c)).session.deliveryTier).toBe("next_turn");
+  });
+
+  it("stores spawned and shows it in the list, with spawnedBy left unset for a person's spawn", async () => {
+    const c = await h.authed();
+    const { session } = await register(c, { name: "worker-a", spawned: true });
+    expect(session).toMatchObject({ spawned: true, spawnDepth: 0 });
+    expect(session.spawnedBy).toBeUndefined();
+    const listed = (await c.call("session.list", {})) as {
+      sessions: { name: string; spawned: boolean }[];
+    };
+    expect(listed.sessions.find((s) => s.name === "worker-a")?.spawned).toBe(true);
+    expect((await register(c)).session.spawned).toBe(false);
   });
 
   it("gives the CLIs whose hooks add context a next_turn tier, and the others inbox", async () => {

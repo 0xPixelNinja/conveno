@@ -17,6 +17,7 @@ const session = (name: string, over: Partial<Session> = {}): Session => ({
   cwd: "/home/u/p",
   status: "idle",
   isOrchestrator: false,
+  spawned: false,
   deliveryTier: "inbox",
   spawnDepth: 0,
   startedAt: at,

@@ -376,7 +376,7 @@ describe("spawned sessions", () => {
     const p = await startPeer(root);
     expect((await p.text("whoami")).text).toContain("Name: worker-1");
     const me = [...daemon.sessions.values()].find((s) => s.name === "worker-1");
-    expect(me).toMatchObject({ spawnedBy: parent.id, spawnDepth: 1 });
+    expect(me).toMatchObject({ spawnedBy: parent.id, spawnDepth: 1, spawned: true });
   });
 
   it("ignores a record for another CLI or another process", async () => {
@@ -384,6 +384,16 @@ describe("spawned sessions", () => {
     record("other-pid", { pid: 1 });
     const p = await startPeer(root);
     expect((await p.text("whoami")).text).toMatch(/Name: claude@/);
+    expect([...daemon.sessions.values()][0]?.spawned).toBe(false);
+  });
+
+  it("marks a spawn by a person as spawned, with no spawnedBy", async () => {
+    record("by-hand");
+    const p = await startPeer(root);
+    await p.text("whoami");
+    const me = [...daemon.sessions.values()].find((s) => s.name === "by-hand");
+    expect(me?.spawned).toBe(true);
+    expect(me?.spawnedBy).toBeUndefined();
   });
 
   it("falls back to the usual name when the chosen one is taken", async () => {

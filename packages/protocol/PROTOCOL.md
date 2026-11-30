@@ -42,7 +42,7 @@ Session {
   hostPids?: int > 0 [1..8]  (the MCP server's raw ancestor chain, nearest first)
   status: SessionStatus    statusText?: string (<= 200 chars)
   isOrchestrator: bool     deliveryTier: DeliveryTier
-  spawnedBy?: SessionId    spawnDepth: int >= 0   (see 6.6)
+  spawnedBy?: SessionId    spawned: bool (default false)   spawnDepth: int >= 0   (see 6.6)
   startedAt: IsoTimestamp  lastSeenAt: IsoTimestamp
 }
 ```
@@ -166,7 +166,7 @@ Session-scoped methods carry the caller's `sessionId` explicitly. The last colum
 |---|---|---|
 | `hello` | `{ protocolVersion, client: "mcp"\|"cli"\|"adapter", nonce }` | `{ protocolVersion, daemonVersion, proof, challenge }`. MUST be the first call. `nonce` and `challenge` are 32 random bytes as lowercase hex. |
 | `auth` | `{ proof }` | `{ ok: true }`. MUST follow `hello`; everything else returns -32001 until it succeeds. |
-| `session.register` | `{ name?, cli, cliVersion?, cwd, repo?, pid?, hostPid?, hostPids?, spawnedBy? }` (no name: daemon assigns, e.g. `claude@repo-1`) | `{ session }` |
+| `session.register` | `{ name?, cli, cliVersion?, cwd, repo?, pid?, hostPid?, hostPids?, spawnedBy?, spawned? }` (no name: daemon assigns, e.g. `claude@repo-1`) | `{ session }` |
 | `session.heartbeat` | `{ sessionId }` | `{ lastSeenAt }` |
 | `session.unregister` | `{ sessionId }` | `{ ok: true }` |
 | `session.rename` | `{ sessionId, name }` | `{ session }` |
@@ -270,6 +270,10 @@ so there is no `spawn.*` IPC method. They rely on two existing fields:
   sets `spawnDepth` to the named session's `spawnDepth` plus one (0 when it is not known).
   `Session.spawnedBy` and `Session.spawnDepth` show it in every session view. A session started by
   a person with no agent involved has no `spawnedBy`.
+- `session.register` `spawned` (default false) is true when the session's MCP server matched a
+  spawn record, whoever asked for it: a person running `conveno spawn` or an agent. It is stored and
+  shown as `Session.spawned`. A worker is `spawned || spawnedBy`; `spawnedBy` alone only covers the
+  agent case. Storing it needs the daemon migration `003_spawned`.
 - `session.register` `name` is how a spawned session gets the name chosen for it. A name that is
   taken is a `Conflict`, and the MCP server then registers again without a name.
 

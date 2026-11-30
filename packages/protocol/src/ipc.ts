@@ -71,6 +71,8 @@ const RegisterParams = z.object({
   hostPids: HostPids.optional(),
   /** Set by the daemon when it spawned this session itself. */
   spawnedBy: SessionId.optional(),
+  /** The session's MCP server matched a spawn record: a worker, whoever asked for it. */
+  spawned: z.boolean().default(false),
 });
 
 const SetStatusParams = z

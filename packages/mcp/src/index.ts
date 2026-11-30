@@ -185,8 +185,8 @@ export function createServer(opts: CreateServerOptions): McpServer {
     const { hostPid, hostPids } = await host;
     // A session started by `conveno spawn` or the spawn_session tool registers under the name
     // chosen for it and records who spawned it. A taken name falls back to the usual naming.
-    const spawned = claimSpawnRecord(spawnDataDir, cli, hostPids);
-    const spawnedBy = SessionId.safeParse(spawned?.spawnedBy);
+    const record = claimSpawnRecord(spawnDataDir, cli, hostPids);
+    const spawnedBy = SessionId.safeParse(record?.spawnedBy);
     const params = {
       cli,
       cwd,
@@ -196,9 +196,10 @@ export function createServer(opts: CreateServerOptions): McpServer {
       ...(cliVersion ? { cliVersion } : {}),
       ...(repo.root ? { repo: { root: repo.root } } : {}),
       ...(spawnedBy.success ? { spawnedBy: spawnedBy.data } : {}),
+      ...(record ? { spawned: true } : {}),
     };
-    const res = await (spawned
-      ? client["session.register"]({ ...params, name: spawned.name }).catch((err) => {
+    const res = await (record
+      ? client["session.register"]({ ...params, name: record.name }).catch((err) => {
           if (err instanceof ConvenoError && err.code === RpcErrorCode.Conflict) {
             return client["session.register"](params);
           }

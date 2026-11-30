@@ -76,6 +76,7 @@ export class FakeDaemon {
             isOrchestrator: false,
             deliveryTier: "inbox",
             ...(p.spawnedBy ? { spawnedBy: p.spawnedBy as SessionId } : {}),
+            spawned: p.spawned ?? false,
             spawnDepth: p.spawnedBy
               ? (this.sessions.get(p.spawnedBy as SessionId)?.spawnDepth ?? 0) + 1
               : 0,
