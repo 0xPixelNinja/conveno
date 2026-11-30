@@ -4,6 +4,7 @@ export * from "./auth.js";
 export * from "./auto.js";
 export * from "./cli-version.js";
 export * from "./client.js";
+export * from "./compat.js";
 export * from "./errors.js";
 export * from "./hook-delivery.js";
 export * from "./json-file.js";
