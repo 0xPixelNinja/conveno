@@ -7,8 +7,6 @@ export const CLI_KINDS = [
   "cursor",
   "copilot",
   "opencode",
-  "gemini",
-  "qwen",
   "grok",
 ] as const;
 export const CliKind = z.enum(CLI_KINDS);
