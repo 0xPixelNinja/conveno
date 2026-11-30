@@ -78,6 +78,13 @@ export interface DeliveryCapabilities {
   idleWake: boolean;
 }
 
+/**
+ * What a file looked like before Conveno's install, by path: its text, or null when it did not
+ * exist. `conveno uninstall` passes it when a file changed since init, so the edit-in-place
+ * fallback can keep a list or object the user already had, even when it is now empty.
+ */
+export type Baseline = ReadonlyMap<string, string | null>;
+
 export interface Adapter {
   cli: CliKind;
   displayName: string;
@@ -85,7 +92,11 @@ export interface Adapter {
   detect(env: AdapterEnv): Promise<Detection>;
   /** Idempotent: empty when already installed. */
   plan(env: AdapterEnv): Promise<ConfigChange[]>;
-  uninstallPlan(env: AdapterEnv): Promise<ConfigChange[]>;
+  /**
+   * `baseline` is the files as they were before the install, when `conveno uninstall` still has
+   * the backup. Without it an emptied list or object is taken to be Conveno's and goes.
+   */
+  uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<ConfigChange[]>;
   hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput>;
   /**
    * Hook events that are long-lived listeners, run by `conveno hook` without the 2 s budget

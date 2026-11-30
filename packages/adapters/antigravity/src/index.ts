@@ -2,10 +2,14 @@ import { join } from "node:path";
 import {
   type Adapter,
   type AdapterEnv,
+  type Baseline,
   type ConfigChange,
+  type DeliveryCapabilities,
   type Detection,
   dropFromList,
   editJson,
+  endTurnContinuation,
+  existedBefore,
   type HookContext,
   type HookOutput,
   isObject,
@@ -20,8 +24,11 @@ import {
 export const SERVER_NAME = "conveno";
 /** The name of our entry in hooks.json. Antigravity keys hooks by an arbitrary name. */
 export const HOOK_NAME = "conveno";
-/** SessionStart fires when a conversation starts; PreInvocation before every model call. */
-export const HOOK_EVENTS = ["SessionStart", "PreInvocation"] as const;
+/**
+ * SessionStart fires when a conversation starts; PreInvocation before every model call; Stop when
+ * the agent loop is about to stop, where in auto mode a waiting message continues it.
+ */
+export const HOOK_EVENTS = ["SessionStart", "PreInvocation", "Stop"] as const;
 type HookEvent = (typeof HOOK_EVENTS)[number];
 /** Seconds. Antigravity's own default is 30; hooks run in front of the model call, so keep ours short. */
 export const HOOK_TIMEOUT_SECONDS = 5;
@@ -75,7 +82,10 @@ const desiredHandlers = (env: AdapterEnv, event: string): unknown[] => [
 /** Recognizes our hook command even if the conveno path changed since install. */
 const isOurHookCommand = (cmd: unknown): boolean =>
   typeof cmd === "string" &&
-  /(^|\s)hook antigravity (SessionStart|PreInvocation)$/.test(cmd.trim());
+  /(^|\s)hook antigravity (SessionStart|PreInvocation|Stop)$/.test(cmd.trim());
+
+const listOf = (names: readonly string[]): string =>
+  `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 
 const handlersOf = (entry: JsonObject, event: string): unknown[] => {
   const h = entry[event];
@@ -195,13 +205,13 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
       path: p.hooks,
       before: hooksFile.raw,
       after: editJson(hooksFile, edits),
-      description: `Add ${HOOK_EVENTS.join(" and ")} hooks that deliver Conveno messages to Antigravity.`,
+      description: `Add ${listOf(HOOK_EVENTS)} hooks that deliver Conveno messages to Antigravity on the next prompt and, in auto mode, at the end of a turn.`,
     });
   }
   return changes;
 }
 
-async function uninstallPlan(env: AdapterEnv): Promise<ConfigChange[]> {
+async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<ConfigChange[]> {
   const p = paths(env);
   const changes: ConfigChange[] = [];
 
@@ -222,11 +232,14 @@ async function uninstallPlan(env: AdapterEnv): Promise<ConfigChange[]> {
     allowList(setFile.value, p.settings),
     ["permissions", "allow"],
     (r) => r === PERMISSION_RULE,
+    { keepEmpty: existedBefore(baseline?.get(p.settings), ["permissions", "allow"]) },
   );
   if (drops.length > 0) {
     // Our rule was the only thing in the list: take the list out, and `permissions` with it when it held nothing else.
     const alone = drops.length === 1 && drops[0]?.path.length === 2;
-    const only = Object.keys(setFile.value.permissions as JsonObject).length === 1;
+    const only =
+      Object.keys(setFile.value.permissions as JsonObject).length === 1 &&
+      !existedBefore(baseline?.get(p.settings), ["permissions"]);
     changes.push({
       component: "mcp",
       kind: "remove",
@@ -248,7 +261,7 @@ async function uninstallPlan(env: AdapterEnv): Promise<ConfigChange[]> {
       path: p.hooks,
       before: hooksFile.raw,
       after: editJson(hooksFile, [{ path: [HOOK_NAME], value: undefined }]),
-      description: `Remove the Conveno ${HOOK_EVENTS.join(" and ")} hooks.`,
+      description: `Remove the Conveno ${listOf(HOOK_EVENTS)} hooks.`,
     });
   }
   return changes;
@@ -257,12 +270,29 @@ async function uninstallPlan(env: AdapterEnv): Promise<ConfigChange[]> {
 const isHookEvent = (e: string): e is HookEvent => (HOOK_EVENTS as readonly string[]).includes(e);
 
 /**
- * Never throws and never writes to stderr: any failure means "deliver nothing this time". Both
- * events accept `injectSteps`. An injected system message stays in the conversation, so a step is
- * added only when a message is waiting.
+ * - SessionStart, PreInvocation: both accept `injectSteps`. An injected system message stays in the
+ *   conversation, so a step is added only when a message is waiting.
+ * - Stop: records the turn end. In auto mode with messages waiting, after a turn that ended on its
+ *   own (`terminationReason` `model_stop`, no `error`), `{"decision":"continue","reason":"<text>"}`
+ *   re-enters the loop and `reason` becomes a system message. The input has no loop-guard flag and
+ *   Antigravity has no idle wake, so a message that arrives during a continued turn is delivered
+ *   at its end; Conveno's auto-mode limit bounds the chain. While background tasks still run
+ *   (`fullyIdle` false) the agent is not done, so nothing is recorded or delivered yet: another
+ *   Stop follows when they finish.
+ * Never throws and never writes to stderr: any failure means "deliver nothing this time".
  */
-async function hook(event: string, _input: unknown, ctx: HookContext): Promise<HookOutput> {
+async function hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput> {
   if (!isHookEvent(event)) return EMPTY;
+  if (event === "Stop") {
+    const stop = isObject(input) ? input : {};
+    if (stop.fullyIdle === false) return EMPTY;
+    const completed =
+      (stop.terminationReason === undefined || stop.terminationReason === "model_stop") &&
+      (stop.error === undefined || stop.error === "");
+    const reason = await endTurnContinuation(ctx, { allowContinue: completed });
+    if (reason === null) return EMPTY;
+    return { stdout: JSON.stringify({ decision: "continue", reason }), exitCode: 0 };
+  }
   const text = await pendingHookContext(ctx);
   if (text === null) return EMPTY;
   return {
@@ -275,6 +305,7 @@ export const antigravityAdapter: Adapter = {
   cli: "antigravity",
   displayName: "Antigravity CLI",
   deliveryTier: "next_turn",
+  delivery: (): DeliveryCapabilities => ({ nextTurn: true, endOfTurn: true, idleWake: false }),
   detect,
   plan,
   uninstallPlan,

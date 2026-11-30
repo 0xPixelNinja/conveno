@@ -173,6 +173,7 @@ const CLI_TIER: Record<string, DeliveryTier> = {
   codex: "next_turn",
   cursor: "next_turn",
   copilot: "next_turn",
+  antigravity: "next_turn",
 };
 /**
  * CLIs whose adapter can wake an idle session in auto mode (Claude Code's asyncRewake listener,

@@ -1,7 +1,7 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { AdapterEnv, ConfigChange } from "@conveno/core";
+import type { AdapterEnv, ConfigChange, ConvenoClient } from "@conveno/core";
 import { parse } from "@decimalturn/toml-patch";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import grokDefault, { grokAdapter as grok } from "./index.js";
@@ -24,6 +24,17 @@ const env = (over: Partial<AdapterEnv> = {}): AdapterEnv => ({
 });
 
 const cfg = () => join(home, ".grok", "config.toml");
+const hooksFile = () => join(home, ".grok", "hooks", "conveno.json");
+const stopGroup = (command = "conveno hook grok Stop") => ({
+  hooks: [{ type: "command", command, timeout: 5 }],
+});
+const at = (changes: ConfigChange[], path: string) =>
+  changes.find((c) => c.path === path) as ConfigChange;
+const exists = (p: string) =>
+  stat(p).then(
+    () => true,
+    () => false,
+  );
 
 async function put(path: string, text: string) {
   await mkdir(dirname(path), { recursive: true });
@@ -32,6 +43,10 @@ async function put(path: string, text: string) {
 
 async function apply(changes: ConfigChange[]) {
   for (const c of changes) {
+    if (c.deleteFile) {
+      await rm(c.path);
+      continue;
+    }
     await mkdir(dirname(c.path), { recursive: true });
     await writeFile(c.path, c.after);
   }
@@ -39,6 +54,7 @@ async function apply(changes: ConfigChange[]) {
 
 const read = (p: string) => readFile(p, "utf8");
 const toml = async (p = cfg()) => parse(await read(p)) as Doc;
+const readJson = async (p: string) => JSON.parse(await read(p));
 
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), "conveno-grok-"));
@@ -48,13 +64,20 @@ afterEach(async () => {
 });
 
 describe("metadata", () => {
-  it("is exported by name and as default; delivery is through the inbox", async () => {
+  it("is exported by name and as default; the next turn is reached through the inbox", async () => {
     expect(grokDefault).toBe(grok);
     expect(grok.cli).toBe("grok");
     expect(grok.deliveryTier).toBe("inbox");
-    expect(await grok.hook("UserPromptSubmit", {}, {} as never)).toEqual({
-      stdout: "",
-      exitCode: 0,
+    for (const event of ["UserPromptSubmit", "SessionStart", "PostToolUse"]) {
+      expect(await grok.hook(event, {}, {} as never)).toEqual({ stdout: "", exitCode: 0 });
+    }
+  });
+
+  it("reports end-of-turn delivery only: no next-turn hook, no idle wake", () => {
+    expect(grok.delivery?.({ installed: true, configPaths: [] })).toEqual({
+      nextTurn: false,
+      endOfTurn: true,
+      idleWake: false,
     });
   });
 });
@@ -66,6 +89,10 @@ describe("detect", () => {
     expect(exec).toHaveBeenCalledWith("grok", ["--version"]);
     expect(d).toMatchObject({ installed: true, version: "1.0.92", binary: "grok" });
     expect(d.configPaths).toEqual([cfg()]);
+  });
+
+  it("looks at nothing else: the hook file is one Conveno writes", async () => {
+    expect((await grok.detect(env())).configPaths).not.toContain(hooksFile());
   });
 
   it("reports not installed when exec fails or exits non-zero", async () => {
@@ -85,13 +112,19 @@ describe("detect", () => {
   it("honors GROK_HOME", async () => {
     const d = await grok.detect(env({ env: { GROK_HOME: join(home, "alt") } }));
     expect(d.configPaths).toEqual([join(home, "alt", "config.toml")]);
+    const changes = await grok.plan(env({ env: { GROK_HOME: join(home, "alt") } }));
+    expect(changes.map((c) => c.path)).toEqual([
+      join(home, "alt", "config.toml"),
+      join(home, "alt", "hooks", "conveno.json"),
+    ]);
   });
 });
 
 describe("plan", () => {
-  it("creates the file from nothing", async () => {
-    const [c, ...rest] = await grok.plan(env());
-    expect(rest).toEqual([]);
+  it("creates the config and the hook file from nothing", async () => {
+    const changes = await grok.plan(env());
+    expect(changes.map((c) => c.path)).toEqual([cfg(), hooksFile()]);
+    const c = at(changes, cfg());
     expect(c).toMatchObject({ component: "mcp", kind: "add", path: cfg(), before: null });
     expect(c?.after).toBe(
       [
@@ -106,13 +139,19 @@ describe("plan", () => {
         "",
       ].join("\n"),
     );
+    const h = at(changes, hooksFile());
+    expect(h).toMatchObject({ component: "hooks", kind: "add", before: null });
+    expect(h.deleteFile).toBeUndefined();
+    expect(h.after).toBe(
+      '{\n  "hooks": {\n    "Stop": [\n      {\n        "hooks": [\n          {\n            "type": "command",\n            "command": "conveno hook grok Stop",\n            "timeout": 5\n          }\n        ]\n      }\n    ]\n  }\n}\n',
+    );
   });
 
   it("appends to an existing file without touching a byte of it", async () => {
     const original =
       '# my grok\nmodel = "x"\n\n[mcp_servers.other]\ncommand = "o"\n\n[[permission.rules]]\naction = "deny"\ntool = "bash"\npattern = "rm *"\n';
     await put(cfg(), original);
-    const [c] = await grok.plan(env());
+    const c = at(await grok.plan(env()), cfg());
     expect(c?.after.startsWith(original)).toBe(true);
     const t = parse(c?.after ?? "") as Doc;
     expect(t.mcp_servers.other?.command).toBe("o");
@@ -130,7 +169,8 @@ describe("plan", () => {
       cfg(),
       '[mcp_servers.conveno]\ncommand = "conveno"\nargs = ["mcp", "--cli", "grok"]\n',
     );
-    const [c] = await grok.plan(env());
+    const changes = await grok.plan(env());
+    const c = at(changes, cfg());
     expect(c?.kind).toBe("update");
     const t = parse(c?.after ?? "") as Doc;
     expect(t.permission.rules).toEqual([{ action: "allow", tool: "mcp", pattern: "conveno__*" }]);
@@ -164,18 +204,18 @@ describe("plan", () => {
       conveno: { command: ["C:\\Program Files\\nodejs\\node.exe", "C:\\Users\\Dev User\\bin.js"] },
     });
     await put(cfg(), 'model = "x"\r\n');
-    const [c] = await grok.plan(e);
+    const c = at(await grok.plan(e), cfg());
     expect(c?.after.startsWith('model = "x"\r\n\r\n[mcp_servers.conveno]\r\n')).toBe(true);
     expect(c?.after).not.toMatch(/[^\r]\n/);
     expect(c?.after).toContain('command = "C:\\\\Program Files\\\\nodejs\\\\node.exe"');
-    await apply([c as ConfigChange]);
+    await apply(await grok.plan(e));
     expect((await toml()).mcp_servers.conveno?.args[0]).toBe("C:\\Users\\Dev User\\bin.js");
     expect(await grok.plan(e)).toEqual([]);
   });
 
   it("falls back to a patch when permission rules are written inline", async () => {
     await put(cfg(), '[permission]\nrules = [\n  { action = "ask", tool = "edit" },\n]\n');
-    const [c] = await grok.plan(env());
+    const c = at(await grok.plan(env()), cfg());
     const t = parse(c?.after ?? "") as Doc;
     expect(t.permission.rules).toEqual([
       { action: "ask", tool: "edit" },
@@ -217,6 +257,7 @@ describe("uninstallPlan", () => {
     await apply(await grok.plan(env()));
     await apply(await grok.uninstallPlan(env()));
     expect(await read(cfg())).toBe("");
+    expect(await exists(hooksFile())).toBe(false);
     expect(await grok.uninstallPlan(env())).toEqual([]);
   });
 
@@ -225,8 +266,7 @@ describe("uninstallPlan", () => {
       cfg(),
       '[[permission.rules]]\naction = "allow"\ntool = "mcp"\npattern = "conveno__*"\nnote = "mine"\n',
     );
-    const [c] = await grok.plan(env());
-    await apply([c as ConfigChange]);
+    await apply([at(await grok.plan(env()), cfg())]);
     await apply(await grok.uninstallPlan(env()));
     expect((await toml()).permission.rules).toEqual([
       { action: "allow", tool: "mcp", pattern: "conveno__*", note: "mine" },
@@ -245,13 +285,258 @@ describe("uninstallPlan", () => {
 
 describe("change component and kind", () => {
   it("marks install, move and uninstall", async () => {
-    expect((await grok.plan(env())).map((c) => [c.component, c.kind])).toEqual([["mcp", "add"]]);
+    expect((await grok.plan(env())).map((c) => [c.component, c.kind])).toEqual([
+      ["mcp", "add"],
+      ["hooks", "add"],
+    ]);
     await apply(await grok.plan(env()));
     expect(
       (await grok.plan(env({ conveno: { command: ["/new"] } }))).map((c) => [c.component, c.kind]),
-    ).toEqual([["mcp", "update"]]);
+    ).toEqual([
+      ["mcp", "update"],
+      ["hooks", "update"],
+    ]);
     expect((await grok.uninstallPlan(env())).map((c) => [c.component, c.kind])).toEqual([
       ["mcp", "remove"],
+      ["hooks", "remove"],
     ]);
+  });
+});
+
+describe("the Stop hook file", () => {
+  it("is installed once, in the file Grok loads from $GROK_HOME/hooks", async () => {
+    await apply(await grok.plan(env()));
+    expect(await readJson(hooksFile())).toEqual({ hooks: { Stop: [stopGroup()] } });
+    expect(await grok.plan(env())).toEqual([]);
+  });
+
+  it("has no matcher, because Grok ignores one on Stop", async () => {
+    await apply(await grok.plan(env()));
+    expect((await readJson(hooksFile())).hooks.Stop[0].matcher).toBeUndefined();
+  });
+
+  it("installs the hook alone when the config is already done, and the reverse", async () => {
+    await apply(await grok.plan(env()));
+    await rm(hooksFile());
+    expect((await grok.plan(env())).map((c) => c.path)).toEqual([hooksFile()]);
+    await apply(await grok.plan(env()));
+    await put(cfg(), "");
+    expect((await grok.plan(env())).map((c) => c.path)).toEqual([cfg()]);
+  });
+
+  it("replaces a stale conveno path instead of adding a second group", async () => {
+    await apply(await grok.plan(env({ conveno: { command: ["/old/conveno"] } })));
+    await apply(await grok.plan(env({ conveno: { command: ["/new/conveno"] } })));
+    expect(await readJson(hooksFile())).toEqual({
+      hooks: { Stop: [stopGroup("/new/conveno hook grok Stop")] },
+    });
+  });
+
+  it("quotes a command with spaces, and writes Windows paths with forward slashes", async () => {
+    const e = env({
+      platform: "win32",
+      conveno: { command: ["C:\\Program Files\\nodejs\\node.exe", "C:\\Users\\dev\\bin.js"] },
+    });
+    await apply(await grok.plan(e));
+    expect((await readJson(hooksFile())).hooks.Stop[0].hooks[0].command).toBe(
+      '"C:/Program Files/nodejs/node.exe" C:/Users/dev/bin.js hook grok Stop',
+    );
+    expect(await grok.plan(e)).toEqual([]);
+  });
+
+  it("keeps the user's other hooks in the same file", async () => {
+    const mine =
+      '{\n  "hooks": {\n    "PreToolUse": [{ "hooks": [{ "type": "command", "command": "x.sh" }] }],\n    "Stop": [{ "hooks": [{ "type": "command", "command": "mine.sh" }] }]\n  }\n}\n';
+    await put(hooksFile(), mine);
+    await apply(await grok.plan(env()));
+    const j = await readJson(hooksFile());
+    expect(j.hooks.PreToolUse).toHaveLength(1);
+    expect(j.hooks.Stop).toHaveLength(2);
+    expect(j.hooks.Stop[0].hooks[0].command).toBe("mine.sh");
+    await apply(await grok.uninstallPlan(env(), new Map([[hooksFile(), mine]])));
+    expect(await read(hooksFile())).toBe(mine);
+  });
+
+  it("refuses a file of the wrong shape and leaves it alone", async () => {
+    await put(hooksFile(), '{"hooks": []}');
+    await expect(grok.plan(env())).rejects.toThrow(/"hooks" in .*conveno\.json must be an object/);
+    await put(hooksFile(), '{"hooks": {"Stop": {}}}');
+    await expect(grok.plan(env())).rejects.toThrow(/"hooks.Stop" .* must be a list/);
+    await put(hooksFile(), "{oops");
+    await expect(grok.plan(env())).rejects.toThrow(/not valid JSON/);
+    expect(await read(hooksFile())).toBe("{oops");
+  });
+
+  it("is deleted on uninstall when it only held our hook and did not exist before", async () => {
+    await apply(await grok.plan(env()));
+    const un = at(await grok.uninstallPlan(env()), hooksFile());
+    expect(un).toMatchObject({ component: "hooks", kind: "remove", deleteFile: true, after: "" });
+    await apply(await grok.uninstallPlan(env()));
+    expect(await exists(hooksFile())).toBe(false);
+    expect(await grok.uninstallPlan(env())).toEqual([]);
+    // A baseline that says it did not exist gives the same.
+    await apply(await grok.plan(env()));
+    expect(
+      at(await grok.uninstallPlan(env(), new Map([[hooksFile(), null]])), hooksFile()).deleteFile,
+    ).toBe(true);
+  });
+
+  it("is kept when it existed before: our group goes, an empty list that was there stays", async () => {
+    const before = '{\n  "hooks": {\n    "Stop": []\n  }\n}\n';
+    await put(hooksFile(), before);
+    await apply(await grok.plan(env()));
+    expect((await readJson(hooksFile())).hooks.Stop).toHaveLength(1);
+    await apply(await grok.uninstallPlan(env(), new Map([[hooksFile(), before]])));
+    expect(await read(hooksFile())).toBe(before);
+  });
+
+  it("without a baseline an emptied list in a file with more in it is taken as ours", async () => {
+    await put(hooksFile(), '{\n  "hooks": {\n    "Stop": []\n  },\n  "note": 1\n}\n');
+    await apply(await grok.plan(env()));
+    await apply(await grok.uninstallPlan(env()));
+    expect(await readJson(hooksFile())).toEqual({ hooks: {}, note: 1 });
+  });
+
+  it("leaves the user's own group in the list alone on uninstall", async () => {
+    await put(
+      hooksFile(),
+      '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"mine.sh"}]}]}}',
+    );
+    await apply(await grok.plan(env()));
+    await apply(await grok.uninstallPlan(env()));
+    expect(await read(hooksFile())).toBe(
+      '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"mine.sh"}]}]}}',
+    );
+  });
+
+  it("gives every file back byte for byte, with and without a hook file before", async () => {
+    const original = 'model = "x"\r\n';
+    await put(cfg(), original);
+    await apply(await grok.plan(env()));
+    await apply(await grok.uninstallPlan(env()));
+    expect(await read(cfg())).toBe(original);
+    expect(await exists(hooksFile())).toBe(false);
+  });
+});
+
+describe("Stop hook", () => {
+  const sessionId = "ses_grok1";
+  const me = { id: sessionId, name: "grok@web", cli: "grok" };
+  const message = (text: string) => ({
+    kind: "text",
+    body: { text },
+    id: "msg_1",
+    from: "ses_other",
+    to: sessionId,
+    urgent: false,
+    createdAt: "2026-11-27T14:02:11.000Z",
+    fromName: "codex@api-2",
+    fromCli: "codex",
+  });
+  const stopInput = {
+    hookEventName: "stop",
+    hook_event_name: "Stop",
+    sessionId: "g1",
+    stopHookActive: false,
+    lastAssistantMessage: "done",
+    reason: "end_turn",
+  };
+  const setup = (session: unknown = me) => {
+    const turnEnd = vi.fn(async (p: { allowContinue: boolean }) => ({
+      messages: p.allowContinue ? [message("next task")] : [],
+      remaining: 0,
+      auto: true,
+      paused: false,
+      orchestrator: null,
+    }));
+    const client = {
+      "session.byHost": vi.fn(async () => ({ session })),
+      "turn.end": turnEnd,
+    } as unknown as ConvenoClient;
+    return { client, turnEnd };
+  };
+
+  it("blocks the stop with the waiting messages after a genuine turn end", async () => {
+    const { client, turnEnd } = setup();
+    const out = await grok.hook("Stop", stopInput, { client, hostPid: 7, cli: "grok" });
+    expect(out.exitCode).toBe(0);
+    const printed = JSON.parse(out.stdout);
+    expect(Object.keys(printed).sort()).toEqual(["decision", "reason"]);
+    expect(printed.decision).toBe("block");
+    expect(printed.reason).toContain("next task");
+    expect(client["session.byHost"]).toHaveBeenCalledWith({ pid: 7 });
+    expect(turnEnd).toHaveBeenLastCalledWith({ sessionId, allowContinue: true });
+  });
+
+  it("continues while stopHookActive is set: Grok has no idle wake, and caps the chain at 8", async () => {
+    const { client } = setup();
+    const out = await grok.hook(
+      "Stop",
+      { ...stopInput, stopHookActive: true },
+      { client, hostPid: 7, cli: "grok" },
+    );
+    expect(JSON.parse(out.stdout).decision).toBe("block");
+  });
+
+  it("only records the session-end fire, whose answer Grok ignores", async () => {
+    for (const reason of ["channel_closed", "shutdown"]) {
+      const { client, turnEnd } = setup();
+      const out = await grok.hook(
+        "Stop",
+        { ...stopInput, reason },
+        { client, hostPid: 7, cli: "grok" },
+      );
+      expect(out).toEqual({ stdout: "", exitCode: 0 });
+      expect(turnEnd).toHaveBeenLastCalledWith({ sessionId, allowContinue: false });
+    }
+  });
+
+  it("works without the optional payload fields", async () => {
+    const { client } = setup();
+    const out = await grok.hook("Stop", {}, { client, hostPid: 7, cli: "grok" });
+    expect(JSON.parse(out.stdout).decision).toBe("block");
+  });
+
+  it("prints nothing when nothing is handed over, there is no session, or the daemon is down", async () => {
+    const idle = {
+      "session.byHost": async () => ({ session: me }),
+      "turn.end": async () => ({
+        messages: [],
+        remaining: 3,
+        auto: false,
+        paused: false,
+        orchestrator: null,
+      }),
+    } as unknown as ConvenoClient;
+    const down = {
+      "session.byHost": async () => {
+        throw new Error("daemon down");
+      },
+    } as unknown as ConvenoClient;
+    const none = { "session.byHost": async () => ({ session: null }) } as unknown as ConvenoClient;
+    for (const client of [idle, down, none]) {
+      expect(await grok.hook("Stop", stopInput, { client, hostPid: 7, cli: "grok" })).toEqual({
+        stdout: "",
+        exitCode: 0,
+      });
+    }
+  });
+
+  it("leaves a session of another CLI alone: Claude's hooks also run inside Grok", async () => {
+    const { client, turnEnd } = setup({ ...me, cli: "claude" });
+    const out = await grok.hook("Stop", stopInput, { client, hostPid: 7, cli: "grok" });
+    expect(out).toEqual({ stdout: "", exitCode: 0 });
+    expect(turnEnd).not.toHaveBeenCalled();
+  });
+
+  it("ignores other events", async () => {
+    const { client, turnEnd } = setup();
+    for (const event of ["StopFailure", "StopCancelled", "SubagentStop", "stop"]) {
+      expect(await grok.hook(event, stopInput, { client, hostPid: 7, cli: "grok" })).toEqual({
+        stdout: "",
+        exitCode: 0,
+      });
+    }
+    expect(turnEnd).not.toHaveBeenCalled();
   });
 });

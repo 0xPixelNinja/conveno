@@ -2,12 +2,14 @@ import { join } from "node:path";
 import {
   type Adapter,
   type AdapterEnv,
+  type Baseline,
   type ConfigChange,
   type DeliveryCapabilities,
   type Detection,
   dropFromList,
   editJson,
   endTurnContinuation,
+  existedBefore,
   type HookContext,
   type HookOutput,
   isObject,
@@ -244,7 +246,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
   return changes;
 }
 
-async function uninstallPlan(env: AdapterEnv): Promise<ConfigChange[]> {
+async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<ConfigChange[]> {
   const p = paths(env);
   const changes: ConfigChange[] = [];
 
@@ -284,15 +286,20 @@ async function uninstallPlan(env: AdapterEnv): Promise<ConfigChange[]> {
   const next: JsonObject = { ...hooks };
   const edits: JsonEdit[] = [];
   for (const e of HOOK_EVENTS) {
-    const drops = dropFromList(hooks[e], ["hooks", e], isOurEntry);
+    // A list the user already had, even an empty one, stays when our entry goes.
+    const drops = dropFromList(hooks[e], ["hooks", e], isOurEntry, {
+      keepEmpty: existedBefore(baseline?.get(p.hooks), ["hooks", e]),
+    });
     if (drops.length === 0) continue;
     // A single drop at the event's own path means nothing else was under that event.
     if (drops.length === 1 && drops[0]?.path.length === 2) delete next[e];
     edits.push(...drops);
   }
   if (edits.length > 0) {
-    // Dropping the last event takes the empty `hooks` object with it.
-    if (Object.keys(next).length === 0) edits.push({ path: ["hooks"], value: undefined });
+    // Dropping the last event takes the empty `hooks` object with it, unless it was already there.
+    if (Object.keys(next).length === 0 && !existedBefore(baseline?.get(p.hooks), ["hooks"])) {
+      edits.push({ path: ["hooks"], value: undefined });
+    }
     changes.push({
       component: "hooks",
       kind: "remove",

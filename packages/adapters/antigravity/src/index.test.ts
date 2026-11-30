@@ -116,6 +116,7 @@ describe("plan", () => {
         PreInvocation: [
           { type: "command", command: "conveno hook antigravity PreInvocation", timeout: 5 },
         ],
+        Stop: [{ type: "command", command: "conveno hook antigravity Stop", timeout: 5 }],
       },
     });
   });
@@ -287,6 +288,29 @@ describe("byte-exact edits", () => {
   });
 });
 
+describe("uninstall keeps what was there before", () => {
+  const cases: [string, string][] = [
+    ["an empty allow list", '{\n  "permissions": {\n    "allow": []\n  }\n}\n'],
+    ["an empty permissions object", '{\n  "permissions": {}\n}\n'],
+    ["an empty allow list next to a deny list", '{"permissions":{"allow":[],"deny":["x"]}}'],
+  ];
+  for (const [name, text] of cases) {
+    it(`gives back ${name} with the backup, and takes it for Conveno's without one`, async () => {
+      await put(settingsPath(), text);
+      await apply(await agy.plan(env()));
+      const base = new Map([[settingsPath(), text]]);
+      await apply(await agy.uninstallPlan(env(), base));
+      expect(await read(settingsPath())).toBe(text);
+      // No backup: the emptied list is taken to be Conveno's own, and goes.
+      await put(settingsPath(), text);
+      await apply(await agy.plan(env()));
+      await apply(await agy.uninstallPlan(env()));
+      expect(await read(settingsPath())).not.toBe(text);
+      expect(await agy.uninstallPlan(env())).toEqual([]);
+    });
+  }
+});
+
 describe("uninstallPlan", () => {
   it("is empty when nothing is installed", async () => {
     expect(await agy.uninstallPlan(env())).toEqual([]);
@@ -359,8 +383,125 @@ describe("hook", () => {
       hostPid: 1,
     });
     expect(empty).toEqual({ stdout: "", exitCode: 0 });
-    const other = await agy.hook("Stop", input, { client: clientWith({}), hostPid: 1 });
+    const other = await agy.hook("PostInvocation", input, { client: clientWith({}), hostPid: 1 });
     expect(other).toEqual({ stdout: "", exitCode: 0 });
+  });
+
+  describe("Stop", () => {
+    const me = { id: newSessionId(), name: "agy@web" };
+    const stopInput = {
+      ...input,
+      executionNum: 1,
+      terminationReason: "model_stop",
+      error: "",
+      fullyIdle: true,
+    };
+    const setup = () => {
+      const turnEnd = vi.fn(async (p: { allowContinue: boolean }) => ({
+        messages: p.allowContinue ? [textMessage("next task")] : [],
+        remaining: 0,
+        auto: true,
+        paused: false,
+        orchestrator: null,
+      }));
+      const client = clientWith({
+        "session.byHost": vi.fn(async () => ({ session: me })),
+        "turn.end": turnEnd,
+      });
+      return { client, turnEnd };
+    };
+
+    it("continues with the waiting messages after a completed turn", async () => {
+      const { client, turnEnd } = setup();
+      const out = await agy.hook("Stop", stopInput, { client, hostPid: 1 });
+      expect(out.exitCode).toBe(0);
+      const printed = JSON.parse(out.stdout);
+      expect(Object.keys(printed).sort()).toEqual(["decision", "reason"]);
+      expect(printed.decision).toBe("continue");
+      expect(printed.reason).toContain("next task");
+      expect(turnEnd).toHaveBeenLastCalledWith({ sessionId: me.id, allowContinue: true });
+    });
+
+    it("continues without a payload field it does not know, as Antigravity may add or drop them", async () => {
+      const out = await agy.hook("Stop", {}, { client: setup().client, hostPid: 1 });
+      expect(JSON.parse(out.stdout).decision).toBe("continue");
+    });
+
+    it("only records the end of a turn that stopped for another reason", async () => {
+      const { client, turnEnd } = setup();
+      for (const over of [
+        { terminationReason: "max_steps_exceeded" },
+        { terminationReason: "error", error: "model unavailable" },
+        { error: "boom" },
+      ]) {
+        const out = await agy.hook("Stop", { ...stopInput, ...over }, { client, hostPid: 1 });
+        expect(out).toEqual({ stdout: "", exitCode: 0 });
+        expect(turnEnd).toHaveBeenLastCalledWith({ sessionId: me.id, allowContinue: false });
+      }
+    });
+
+    it("does nothing while background tasks still run", async () => {
+      const { client, turnEnd } = setup();
+      const out = await agy.hook(
+        "Stop",
+        { ...stopInput, fullyIdle: false },
+        { client, hostPid: 1 },
+      );
+      expect(out).toEqual({ stdout: "", exitCode: 0 });
+      expect(turnEnd).not.toHaveBeenCalled();
+    });
+
+    it("continues again on the next Stop: only Conveno's own limit ends the chain", async () => {
+      const { client } = setup();
+      for (const executionNum of [1, 2, 9]) {
+        const out = await agy.hook("Stop", { ...stopInput, executionNum }, { client, hostPid: 1 });
+        expect(JSON.parse(out.stdout).decision).toBe("continue");
+      }
+    });
+
+    it("prints nothing when nothing is handed over, there is no session, or the daemon is down", async () => {
+      const idle = clientWith({
+        "session.byHost": async () => ({ session: me }),
+        "turn.end": async () => ({
+          messages: [],
+          remaining: 2,
+          auto: false,
+          paused: false,
+          orchestrator: null,
+        }),
+      });
+      expect(await agy.hook("Stop", stopInput, { client: idle, hostPid: 1 })).toEqual({
+        stdout: "",
+        exitCode: 0,
+      });
+      expect(await agy.hook("Stop", stopInput, { client: clientWith({}), hostPid: 1 })).toEqual({
+        stdout: "",
+        exitCode: 0,
+      });
+    });
+
+    it("leaves a session of another CLI alone", async () => {
+      const { turnEnd } = setup();
+      const other = clientWith({
+        "session.byHost": async () => ({ session: { ...me, cli: "claude" } }),
+        "turn.end": turnEnd,
+      });
+      const out = await agy.hook("Stop", stopInput, {
+        client: other,
+        hostPid: 1,
+        cli: "antigravity",
+      });
+      expect(out).toEqual({ stdout: "", exitCode: 0 });
+      expect(turnEnd).not.toHaveBeenCalled();
+    });
+  });
+
+  it("reports end-of-turn delivery with next-turn delivery, and no idle wake", () => {
+    expect(agy.delivery?.({ installed: true, configPaths: [] })).toEqual({
+      nextTurn: true,
+      endOfTurn: true,
+      idleWake: false,
+    });
   });
 
   it("swallows client errors without writing to stderr", async () => {

@@ -87,7 +87,7 @@ Adapters live in `packages/adapters/<cli>` and implement the `Adapter` interface
 1. `detect(env)` reports whether the CLI is installed, its version and the config paths it uses.
 2. `plan(env)` returns the `ConfigChange` list that adds the Conveno MCP server entry and hooks to the
    CLI's config. It is idempotent: empty when already installed. `conveno init` applies it and backs up
-   every file it changes. `uninstallPlan(env)` returns the reverse, for `conveno uninstall`.
+   every file it changes. `uninstallPlan(env, baseline?)` returns the reverse, for `conveno uninstall`; `baseline` holds the files as they were before the install when a backup exists, for `existedBefore` and `dropFromList`.
 3. `hook(event, input, ctx)` handles a hook call from the CLI and returns its output. An adapter with
    `deliveryTier: "next_turn"` injects pending messages into the next turn. One with
    `deliveryTier: "inbox"` returns empty output, and the agent reads messages with the `inbox` tool.

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   dropFromList,
   editJson,
+  existedBefore,
   type JsonEdit,
   loadJson,
   putInList,
@@ -91,6 +92,77 @@ describe("list helpers", () => {
       { path: ["h", "e", 1], value: undefined },
       { path: ["h", "e", 2], value: "n", insert: true },
     ]);
+  });
+
+  it("dropFromList keeps a list that existed before, empty, when keepEmpty is set", async () => {
+    expect(dropFromList(["ours"], ["l"], ours, { keepEmpty: true })).toEqual([
+      { path: ["l", 0], value: undefined },
+    ]);
+    expect(dropFromList(["ours", "ours"], ["l"], ours, { keepEmpty: true })).toEqual([
+      { path: ["l", 1], value: undefined },
+      { path: ["l", 0], value: undefined },
+    ]);
+    // Nothing of ours in it: nothing to drop, kept or not.
+    expect(dropFromList([], ["l"], ours, { keepEmpty: true })).toEqual([]);
+    expect(dropFromList(["a"], ["l"], ours, { keepEmpty: true })).toEqual([]);
+    // The edits leave the list empty, in the file's own layout.
+    expect(
+      await edit('{"l": ["ours"]}', dropFromList(["ours"], ["l"], ours, { keepEmpty: true })),
+    ).toBe('{"l": []}');
+    for (const text of [
+      '{"a":1,"l":["ours"]}',
+      '{\n  "a": 1,\n  "l": [\n    "ours"\n  ]\n}\n',
+      '{\n  "a": 1,\n  "l": ["ours", "ours"]\n}\n',
+    ]) {
+      const list = (JSON.parse(text) as { l: unknown[] }).l;
+      const out = await edit(text, dropFromList(list, ["l"], ours, { keepEmpty: true }));
+      expect(JSON.parse(out)).toEqual({ a: 1, l: [] });
+    }
+  });
+
+  it("fills an empty list or object in the layout of the file, without reflowing the rest", async () => {
+    const add = (path: (string | number)[], value: unknown, insert = false): JsonEdit[] => [
+      { path, value, insert },
+    ];
+    // One line stays on one line.
+    expect(await edit('{"a":1,"l":[]}', add(["l", 0], { x: 1 }, true))).toBe(
+      '{"a":1,"l":[{"x":1}]}',
+    );
+    expect(await edit('{"h":{},"k":[1,2]}', add(["h", "e"], [{ x: 1 }]))).toBe(
+      '{"h":{"e":[{"x":1}]},"k":[1,2]}',
+    );
+    // Lines, with the file's indent and line ending.
+    expect(await edit('{\n  "a": 1,\n  "l": []\n}\n', add(["l", 0], { x: 1 }, true))).toBe(
+      '{\n  "a": 1,\n  "l": [\n    {\n      "x": 1\n    }\n  ]\n}\n',
+    );
+    expect(await edit('{\r\n\t"a": 1,\r\n\t"l": []\r\n}', add(["l", 0], "s", true))).toBe(
+      '{\r\n\t"a": 1,\r\n\t"l": [\r\n\t\t"s"\r\n\t]\r\n}',
+    );
+    expect(await edit('{\n  "a": 1,\n  "h": {}\n}\n', add(["h", "e"], 2))).toBe(
+      '{\n  "a": 1,\n  "h": {\n    "e": 2\n  }\n}\n',
+    );
+    // Removing what was added gives the bytes back.
+    for (const text of ['{"a":1,"l":[]}', '{\n  "a": 1,\n  "l": []\n}\n']) {
+      const added = await edit(text, add(["l", 0], { x: 1 }, true));
+      const file = join(dir, "r.json");
+      await writeFile(file, added);
+      const back = editJson(await loadJson(file), [{ path: ["l", 0], value: undefined }]);
+      expect(back).toBe(text);
+    }
+  });
+
+  it("existedBefore says whether the baseline had a value at the path", () => {
+    const base = '{"hooks": {"stop": [], "other": [1]}, "n": null}';
+    expect(existedBefore(base, ["hooks", "stop"])).toBe(true);
+    expect(existedBefore(base, ["hooks"])).toBe(true);
+    expect(existedBefore(base, ["n"])).toBe(true);
+    expect(existedBefore(base, ["hooks", "missing"])).toBe(false);
+    expect(existedBefore(base, ["hooks", "other", 0])).toBe(true);
+    // No file, no baseline, or blank text: nothing existed.
+    expect(existedBefore(null, ["hooks"])).toBe(false);
+    expect(existedBefore(undefined, ["hooks"])).toBe(false);
+    expect(existedBefore("", ["hooks"])).toBe(false);
+    expect(existedBefore(`\uFEFF// c\n{"hooks": {}}`, ["hooks"])).toBe(true);
   });
 
   it("dropFromList removes items, or the whole key when nothing else is left", () => {

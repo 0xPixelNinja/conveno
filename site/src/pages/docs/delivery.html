@@ -26,10 +26,12 @@ description: When a Conveno message reaches an agent. The delivery tiers per CLI
 <tr><td>OpenCode 2.x</td><td>None</td><td>None</td><td>None</td></tr>
 <tr><td>Cursor CLI</td><td>After a tool call</td><td><code>stop</code> hook answers with <code>followup_message</code></td><td>None</td></tr>
 <tr><td>GitHub Copilot CLI</td><td>Hook</td><td><code>agentStop</code> hook blocks the stop and continues</td><td>None</td></tr>
+<tr><td>Antigravity</td><td>Hook, before each model step</td><td><code>Stop</code> hook answers with <code>decision: "continue"</code></td><td>None</td></tr>
+<tr><td>Grok</td><td>None (<code>inbox</code>)</td><td><code>Stop</code> hook blocks the stop and continues</td><td>None</td></tr>
 </tbody>
 </table>
 </div>
-<p>Codex, Cursor and Copilot have no way to be woken while idle. In auto mode their workers get messages at the end of the current turn or at the next prompt, and the unread count shows in <code>conveno status</code>. Antigravity and Grok document a way to continue at end of turn and Conveno does not use it yet: possible, not built. No CLI besides Claude Code and OpenCode 1.x offers a documented idle wake.</p>
+<p>Codex, Cursor, Copilot, Antigravity and Grok have no way to be woken while idle. In auto mode their workers get messages at the end of the current turn or at the next prompt (for Grok, the next <code>inbox</code> call), and the unread count shows in <code>conveno status</code>. No CLI besides Claude Code and OpenCode 1.x offers a documented idle wake.</p>
 
 <h3>Who is in auto mode</h3>
 <ul>

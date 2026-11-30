@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import claudeAdapter from "@conveno/adapter-claude";
 import codexAdapter from "@conveno/adapter-codex";
+import cursorAdapter from "@conveno/adapter-cursor";
 import { connect } from "@conveno/client";
 import { type ConvenoClient, dataPaths } from "@conveno/core";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -232,6 +233,33 @@ describe("uninstall", () => {
     expect(await readFile(claudeJson(c), "utf8")).toBe(original);
     expect(existsSync(claudeSettings(c))).toBe(false);
     expect(existsSync(join(c.home, ".codex", "config.toml"))).toBe(false);
+  });
+
+  it("keeps an empty list the user had when a file changed since init, using the backup", async () => {
+    const c = await make({
+      adapters: [cursorAdapter],
+      exec: execFor({ "cursor-agent": "2026.11.22-e9042b2" }),
+    });
+    const hooks = join(c.home, ".cursor", "hooks.json");
+    await seed(hooks, '{"version":1,"hooks":{"stop":[],"afterFileEdit":[]}}');
+    expect(await main(["init", "--yes"], c)).toBe(0);
+    expect(JSON.parse(await readFile(hooks, "utf8")).hooks.stop).toHaveLength(1);
+
+    // The user edits the file after init, so it can no longer be restored from the backup.
+    const edited = (await readFile(hooks, "utf8")).replace(
+      '"version":1',
+      '"version":1,"mine":true',
+    );
+    await writeFile(hooks, edited);
+    c.stdout.length = 0;
+    expect(await main(["uninstall", "--yes"], c)).toBe(0);
+    expect(c.outText()).toContain("Only Conveno's entries were removed");
+    const after = JSON.parse(await readFile(hooks, "utf8"));
+    expect(after.mine).toBe(true);
+    expect(after.hooks.stop).toEqual([]);
+    expect(after.hooks.afterFileEdit).toEqual([]);
+    expect(after.hooks.sessionStart).toBeUndefined();
+    expect(after.hooks.postToolUse).toBeUndefined();
   });
 
   it("falls back to each adapter's uninstallPlan when there is no manifest", async () => {

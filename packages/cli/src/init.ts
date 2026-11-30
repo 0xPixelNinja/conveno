@@ -1,4 +1,4 @@
-import { type Adapter, type Detection, dataPaths } from "@conveno/core";
+import { type Adapter, type Baseline, type Detection, dataPaths } from "@conveno/core";
 import { CLI_KINDS, type CliKind } from "@conveno/protocol";
 import {
   type Applied,
@@ -86,13 +86,16 @@ export async function collectPlans(
   ctx: Ctx,
   found: Found[],
   which: "plan" | "uninstallPlan",
+  baseline?: Baseline,
 ): Promise<{ items: PlannedChange[]; failures: { cli: CliKind; message: string }[] }> {
   const env = adapterEnv(ctx);
   const items: PlannedChange[] = [];
   const failures: { cli: CliKind; message: string }[] = [];
   for (const { adapter, detection } of found) {
     try {
-      for (const change of await adapter[which](env)) {
+      for (const change of await (which === "plan"
+        ? adapter.plan(env)
+        : adapter.uninstallPlan(env, baseline))) {
         items.push({ cli: adapter.cli, installed: detection.installed, change });
       }
     } catch (e) {
