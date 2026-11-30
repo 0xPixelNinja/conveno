@@ -1,7 +1,8 @@
 # Legal pages: open questions and audit log
 
-`src/pages/terms.html` and `src/pages/privacy.html` are drafts written from the code for the owner
-and a lawyer to review. They are not legal advice. Remove this file once the pages are final.
+`src/pages/terms.html` and `src/pages/privacy.html` were written from the code. The owner decided to
+publish them without a lawyer's review; they are not legal advice. Remove this file once the open
+items below are closed.
 
 ## Decided by the owner
 
@@ -22,8 +23,6 @@ and a lawyer to review. They are not legal advice. Remove this file once the pag
 
 | Placeholder | Question | Recommended default |
 |---|---|---|
-| `[DATE]` | Last updated date | The publication date |
-| `[EU REPRESENTATIVE ...]` | Does a UK company offering Pro to EU users need an EU GDPR art. 27 representative? | Ask the lawyer; delete the line if the art. 27(2) exemption applies |
 | `[the EU-US Data Privacy Framework ...]` | Transfer mechanism | Check Cloudflare's and Stripe's current DPAs and DPF certifications and keep the matching wording |
 | `[3 OR 7]`, `[3 or 7]` | Workers Logs retention for the account server's own log lines | Match the Cloudflare plan: 3 days free, 7 paid |
 | `[30]` (backups) | D1 Time Travel history | 30 days on paid, 7 on free |
@@ -34,19 +33,24 @@ and a lawyer to review. They are not legal advice. Remove this file once the pag
 
 Each needs building before Pro opens, or its sentence must go.
 
-1. **Contract confirmation on a durable medium** (CRD art. 8(7), UK CCR reg. 16): after
-   subscribing, an email with the terms (or a PDF of them) and the withdrawal information,
-   including the model form. Stripe's receipt alone does not carry them.
-2. **Stripe emails**: receipts, trial ending (7 days), upcoming yearly renewal (30 days), failed
-   payments, and Smart Retries for 2 weeks then cancel. Dashboard settings, not code.
-3. **A way to email users** about price or terms changes (the account server sends no email; a
-   provider would become a new processor).
-4. **Inactive-account deletion** after 24 months with an email warning (no job yet).
-5. **Relay data on account deletion**: wipe the account's Durable Object (the relay branch does
+1. **Stripe dashboard settings**: receipts, trial ending (7 days), upcoming renewal set to 30
+   days, failed payments, Smart Retries for 2 weeks then cancel, and `invoice.upcoming` added to
+   the webhook endpoint (account-web README).
+2. **Resend**: API key and From address set, domain verified, open and click tracking left off.
+   The page lists Resend in the United States; if the domain is created in Resend's EU region,
+   change the location in the processor table.
+3. **Relay data on account deletion**: wipe the account's Durable Object (the relay branch does
    not do this).
-6. **Mail aliases** `support@` and `privacy@` live before launch.
+4. **Mail aliases** `support@` and `privacy@` live before launch.
 
-Built in #28, so dropped from this list: invocation logs off, GitHub tokens no longer stored (with
+Built in #32 (Resend, `src/email.ts`): the contract confirmation quoting `TERMS_VERSION`
+(2026-11-30, the date on both pages), the yearly renewal reminder from `invoice.upcoming`, the
+change-notice script (30+ days ahead), and inactive accounts (warning at 23 months, deletion at
+24 months and 30+ days after the warning, never with an active or trialing subscription). Outbox
+rows hold the user id and payload, never the address; sent and failed rows go after 90 days,
+daily counts after 7.
+
+Built in #28: invocation logs off, GitHub tokens no longer stored (with
 a migration clearing old ones), the daily cleanup cron (`src/cleanup.ts`: sessions 7 days after
 expiry, Stripe events 90 days, expired verification and device-code rows, rate-limit rows after a
 day), terms consent and renewal text at Checkout and beside the account page buttons
@@ -89,4 +93,5 @@ day), terms consent and renewal text at Checkout and beside the account page but
 | ODR | EU ODR platform closed 20 July 2025 | No link |
 | CCPA/CPRA | Likely below thresholds | Kept as good practice |
 | Reverse engineering | Would contradict the open-source license | Ban on attacking the hosted service instead |
-| DSA | Relay may be a hosting service (arts. 11-12 contact point) | Question for the lawyer |
+| DSA | Relay may be a hosting service (arts. 11-12 contact point) | Open; the terms' contact list serves as the point of contact |
+| EU representative | UK seller, occasional low-risk processing of EU residents' data | Art. 27(2) exemption stated on the privacy page |
