@@ -26,7 +26,8 @@ const YES: FlagSpec = { type: "boolean", short: "y", help: "Apply without asking
 export const COMMANDS: CommandSpec[] = [
   {
     name: "init",
-    usage: "conveno init [--yes] [--dry-run] [--cli <list>] [--with-permission-relay] [--acp-adapters | --no-acp-adapters]",
+    usage:
+      "conveno init [--yes] [--dry-run] [--cli <list>] [--with-permission-relay] [--acp-adapters | --no-acp-adapters]",
     summary: "Set up every supported CLI that is installed",
     flags: {
       yes: YES,
