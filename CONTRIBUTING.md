@@ -32,7 +32,7 @@ node packages/cli/dist/bin.js init
 | `pnpm typecheck` | `tsc` in every package, through turbo |
 | `pnpm smoke:pack` | Pack `@conveno/cli`, install the tarball with npm in a temp project and run the installed `conveno` |
 | `pnpm build` | `tsdown` in every package, through turbo |
-| `pnpm test` | `vitest run` in every package, through turbo |
+| `pnpm test` | `vitest run` in every package, through turbo, two packages at a time (more starves the daemon, relay and workerd tests of CPU and they time out) |
 | `pnpm check:release` | Check that the published package and the workspace versions agree |
 
 Run the scripts through pnpm, not `pnpm -r`: turbo runs the `generate` step that `build`,

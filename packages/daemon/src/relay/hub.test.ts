@@ -215,7 +215,7 @@ async function hub(
   };
   cleanup.push(() => {
     stop();
-    if (!o.dir) rmSync(dir, { recursive: true, force: true });
+    if (!o.dir) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
   if (!o.noWait) await until(() => relay.links.has(self.deviceId), "hub connected");
   await settle();
@@ -291,7 +291,9 @@ describe("messages from another device", () => {
     let a: DevicePublic | undefined;
     const B = raw(relay, "desktop", () => (a ? [a] : []));
     const dir = mkdtempSync(join(tmpdir(), "conveno-hub-"));
-    cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+    cleanup.push(() =>
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }),
+    );
     const mk = (self: DeviceIdentity, pub: DevicePublic) =>
       appendAdd(createChain(self, pub, TS), self, B.pub, TS);
     const first = (await hub(relay, mk, { dir })) as Hub & { stopHub: () => void };
@@ -487,7 +489,9 @@ describe("the relay's list", () => {
     const relay = new FakeRelay();
     const B = raw(relay, "desktop", () => []);
     const dir = mkdtempSync(join(tmpdir(), "conveno-hub-"));
-    cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+    cleanup.push(() =>
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }),
+    );
     const A = (await hub(
       relay,
       (self, pub) => {
@@ -604,7 +608,9 @@ describe("attacks on the device list", () => {
     let a: DevicePublic | undefined;
     const C = raw(relay, "tablet", () => (a ? [a] : []));
     const dir = mkdtempSync(join(tmpdir(), "conveno-hub-"));
-    cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+    cleanup.push(() =>
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }),
+    );
     let base: ChainEntry[] = [];
     const A = (await hub(
       relay,
