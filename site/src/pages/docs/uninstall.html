@@ -19,16 +19,18 @@ npm rm -g @conveno/cli</code></pre>
 <p>If you had a Pro subscription, cancel it on your account page. Removing the software does not cancel billing.</p>
 
 <h2>If the <code>conveno</code> command is already gone</h2>
-<p>Install it again, run <code>conveno uninstall</code>, then remove it. If you cannot, undo the changes by hand. Each CLI page lists the files. In short, remove the <code>conveno</code> entry and the two Conveno hooks from the files below. The backups in <code>backups/</code> in the data folder hold the originals.</p>
+<p>Install it again, run <code>conveno uninstall</code>, then remove it. If you cannot, undo the changes by hand. Each CLI page lists the files. In short, remove the <code>conveno</code> entry and the Conveno hooks from the files below. The backups in <code>backups/</code> in the data folder hold the originals.</p>
 <div class="table-wrap">
 <table>
 <thead><tr><th scope="col">CLI</th><th scope="col">Files</th></tr></thead>
 <tbody>
 <tr><td>Claude Code</td><td><code>~/.claude.json</code>, <code>~/.claude/settings.json</code></td></tr>
 <tr><td>Codex</td><td><code>~/.codex/config.toml</code>, <code>~/.codex/hooks.json</code></td></tr>
-<tr><td>OpenCode</td><td><code>~/.config/opencode/opencode.json</code> or <code>.jsonc</code></td></tr>
+<tr><td>OpenCode</td><td><code>~/.config/opencode/opencode.json</code> or <code>.jsonc</code>, and the plugin <code>~/.config/opencode/plugins/conveno.js</code></td></tr>
 <tr><td>Cursor CLI</td><td><code>~/.cursor/mcp.json</code>, <code>~/.cursor/hooks.json</code>, <code>cli-config.json</code></td></tr>
 <tr><td>GitHub Copilot CLI</td><td><code>~/.copilot/mcp-config.json</code>, <code>~/.copilot/hooks/conveno.json</code></td></tr>
+<tr><td>Antigravity</td><td><code>~/.gemini/config/mcp_config.json</code>, <code>~/.gemini/config/hooks.json</code>, <code>~/.gemini/antigravity-cli/settings.json</code></td></tr>
+<tr><td>Grok</td><td><code>$GROK_HOME/config.toml</code> (default <code>~/.grok/config.toml</code>), <code>$GROK_HOME/hooks/conveno.json</code></td></tr>
 </tbody>
 </table>
 </div>

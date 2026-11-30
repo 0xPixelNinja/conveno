@@ -25,5 +25,8 @@ description: Set up Conveno with the OpenAI Codex CLI. What conveno init changes
 <li><strong>Idle wake:</strong> not available. The only way would be a <code>Stop</code> hook that waits for a message, which leaves the turn "running" and stops you typing. A Codex worker gets messages at the end of its current turn or at its next prompt.</li>
 </ul>
 
+<h2>Background workers and the permission relay</h2>
+<p>Codex has no ACP server. <code>conveno spawn codex --acp</code> needs the third-party <code>codex-acp</code> adapter, which <code>conveno init</code> can offer to fetch with <code>npx</code>. An ACP worker is woken the moment a message arrives, which the hooks cannot do for Codex. See <a href="/docs/spawn/#over-acp">spawn</a>. <code>conveno init --with-permission-relay</code> adds a <code>PermissionRequest</code> hook for the experimental <a href="/docs/tickets/#permission-relay">permission relay</a>, which does nothing until you turn it on for a spawned session.</p>
+
 <h2>Windows</h2>
 <p>Codex runs hook commands through <code>%COMSPEC% /C</code>. When <code>conveno</code> on your PATH is this install the command is plain. Otherwise it is written for cmd.exe with forward slashes and quotes around words with spaces. Read from the docs and source, not run on Windows.</p>

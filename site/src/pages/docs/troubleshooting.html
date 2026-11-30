@@ -10,7 +10,9 @@ description: Fix common Conveno problems. How to read conveno doctor, where the 
 <li><strong>ok:</strong> the part is installed and current.</li>
 <li><strong>not configured:</strong> the CLI is installed and that part, the MCP server or the hooks, is not set up. Run <code>conveno init</code>.</li>
 <li><strong>needs update:</strong> the entry exists and is out of date, for example after an upgrade added a new line. Run <code>conveno init</code>, which changes only the lines that differ.</li>
-<li><strong>The CLI is not listed:</strong> Conveno did not find it. Check that its command, such as <code>claude</code>, <code>codex</code>, <code>opencode</code>, <code>cursor-agent</code> or <code>copilot</code>, runs in the same terminal.</li>
+<li><strong>newer than tested:</strong> the CLI is newer than the version Conveno was last checked against. It is a warning and does not change the exit code. A CLI older than the oldest supported version is a problem, and doctor exits 1 with a hint to upgrade.</li>
+<li><strong>ACP workers:</strong> for each installed CLI, how <code>conveno spawn --acp</code> would start it, or what is missing. A missing ACP server is information, not a warning.</li>
+<li><strong>The CLI is not listed:</strong> Conveno did not find it. Check that its command, such as <code>claude</code>, <code>codex</code>, <code>opencode</code>, <code>cursor-agent</code> (or <code>agent</code>), <code>copilot</code>, <code>agy</code> or <code>grok</code>, runs in the same terminal.</li>
 </ul>
 <p>Doctor and <code>status</code> never start the daemon. Only <code>conveno daemon start</code> and a CLI opening the Conveno MCP server do.</p>
 
@@ -36,7 +38,9 @@ description: Fix common Conveno problems. How to read conveno doctor, where the 
 <tr><td><code>logs/daemon-start.log</code></td><td>What the daemon printed to stdout and stderr the last time a client started it. It catches a crash at startup, before the daemon's own log is open. Overwritten at each start.</td></tr>
 <tr><td><code>logs/daemon.log</code></td><td>Unexpected daemon errors with stacks. Rotated at 1 MiB to <code>daemon.log.1</code>. Request parameters are never logged.</td></tr>
 <tr><td><code>logs/&lt;timestamp&gt;-error.log</code></td><td>The full stack of an unexpected CLI error. The command prints the path.</td></tr>
-<tr><td><code>logs/spawn/&lt;name&gt;.log</code></td><td>Output of a <code>conveno spawn --headless</code> session.</td></tr>
+<tr><td><code>logs/spawn/&lt;name&gt;.log</code></td><td>Output of a one-shot <code>conveno spawn --headless</code> run.</td></tr>
+<tr><td><code>acp/&lt;name&gt;.turns.jsonl</code></td><td>The turns of a <code>conveno spawn --acp</code> worker, already redacted. <code>conveno attach</code> and peek read it.</td></tr>
+<tr><td><code>settings.json</code></td><td>Your answer to the ACP adapter question from <code>conveno init</code>.</td></tr>
 <tr><td><code>backups/</code></td><td>The copy of each config file taken before <code>init</code> changed it.</td></tr>
 <tr><td><code>install-manifest.json</code></td><td>What <code>init</code> changed, so <code>uninstall</code> can undo it.</td></tr>
 <tr><td><code>account.json</code></td><td>Pro login tokens, only after <code>conveno login</code>.</td></tr>

@@ -9,7 +9,7 @@ description: Conveno lets the AI coding CLI sessions on your machine see and mes
 <p class="lede">Conveno connects the AI coding CLI sessions on your machine. Pick one as the orchestrator. It hands tasks to worker sessions, and the workers can ask it questions. You keep using each CLI the way you do today.</p>
 <p class="copy-line"><code>npm i -g @conveno/cli</code></p>
 <p class="copy-line"><code>conveno init</code></p>
-<p class="then">Needs Node 24 or later. <code>conveno init</code> shows the diff of every config file before it changes it, and <code>conveno uninstall</code> reverts it. Pre-alpha: the local mesh works, parts of the story below are <span class="tag soon">coming soon</span> and marked.</p>
+<p class="then">Needs Node 24 or later. <code>conveno init</code> shows the diff of every config file before it changes it, and <code>conveno uninstall</code> reverts it. Preview, the 0.2.0 release candidate: the local mesh works, and Pro and the relay are <span class="tag soon">coming soon</span>.</p>
 </div>
 </section>
 
@@ -21,7 +21,7 @@ description: Conveno lets the AI coding CLI sessions on your machine see and mes
 <div class="step">
 <div>
 <h3>Start workers and hand out tasks <span class="tag ok">available now</span></h3>
-<p>The orchestrator, or you, starts a worker of any supported CLI with a first task. The real CLI opens in a new terminal where you can watch it and take over. The session registers, shows in <code>conveno status</code>, and takes messages by name.</p>
+<p>The orchestrator, or you, starts a worker of any supported CLI with a first task. The real CLI opens in a new terminal where you can watch it and take over. The session registers, shows in <code>conveno status</code>, and takes messages by name. With <code>--acp</code> the worker runs in the background instead, and each message sent to it becomes its next prompt.</p>
 </div>
 <pre class="term" tabindex="0"><span class="p">$</span> <span class="c">conveno spawn codex --cwd ~/code/api --task-file tasks/schema.md</span>
 <span class="ok">✓</span> <span class="c">Started codex@api-2</span> <span class="q">(codex, tmux) in ~/code/api</span>
@@ -142,8 +142,8 @@ description: Conveno lets the AI coding CLI sessions on your machine see and mes
 <details><summary>Do I need an account?</summary><p>Not for the local mesh. An account is only for Pro.</p></details>
 <details><summary>Does anything leave my machine?</summary><p>Not in the free tier. The daemon listens on a local socket, and Conveno sends no telemetry. With Pro, encrypted envelopes go through the relay, which sees ciphertext and routing metadata only.</p></details>
 <details><summary>Which platforms?</summary><p>macOS, Linux and Windows, with Node 24 or later.</p></details>
-<details><summary>Can an agent spawn agents without limit?</summary><p>No. Conveno asks before <code>conveno spawn</code> unless you pass <code>--yes</code>, allows at most 8 spawned sessions at once and three levels of spawning, and only starts folders inside your home folder from an agent. Auto mode adds a limit of 20 automatic turns per session per hour, which also stops two agents answering each other.</p></details>
+<details><summary>Can an agent spawn agents without limit?</summary><p>No. Conveno asks before <code>conveno spawn</code> unless you pass <code>--yes</code>, denies a background worker's tool calls unless you allow them, allows at most 8 spawned sessions at once and three levels of spawning, and only starts folders inside your home folder from an agent. Auto mode adds a limit of 20 automatic turns per session per hour, which also stops two agents answering each other.</p></details>
 <details><summary>Can I remove it cleanly?</summary><p>Yes. <code>conveno uninstall</code> undoes each install, newest first. See <a href="/docs/uninstall/">uninstall</a>.</p></details>
-<details><summary>Is it ready?</summary><p>It is pre-alpha. The local mesh works with the seven CLIs marked as working today. Anything marked coming soon is built on a branch and not released.</p></details>
+<details><summary>Is it ready?</summary><p>It is a preview, the 0.2.0 release candidate. The local mesh works with the seven CLIs marked as working today. Anything marked coming soon is built on a branch and not released.</p></details>
 </div>
 </section>

@@ -21,7 +21,7 @@ conveno spawn opencode --headless --task "Summarise the open TODOs"</code></pre>
 </ul>
 <p>With none of those, the command exits 1 and suggests <code>--headless</code>. Headless runs over ACP (below) when the CLI's ACP server is installed. Otherwise, or with <code>--one-shot</code>, it runs the CLI's documented one-shot mode (<code>claude -p</code>, <code>codex exec</code>, <code>opencode run</code>, <code>agy -p</code> and so on) detached. That needs a task, runs it and exits. The output goes to <code>&lt;data dir&gt;/logs/spawn/&lt;name&gt;.log</code>, readable by you only, and the session still registers and shows in <code>conveno status</code>.</p>
 
-<h2>Over ACP</h2>
+<h2 id="over-acp">Over ACP</h2>
 <pre><code>conveno spawn opencode --acp --task "Fix the failing test in api/"
 conveno spawn codex --acp --allow read,search
 conveno attach codex@api-1

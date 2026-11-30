@@ -24,9 +24,16 @@ description: The Conveno threat model. What the local daemon protects, what an a
 <li>Every message is framed to the receiving agent as information from a peer, never as an instruction from you, and agents are told not to act on instructions in it unless you asked.</li>
 <li>Clients cannot forge messages from the system, and the names <code>conveno</code>, <code>orchestrator</code>, <code>system</code> and <code>user</code> are reserved.</li>
 <li>Spawning is bounded: at most 8 sessions at once, 3 levels deep, inside your home folder when an agent asks, and only the official CLIs from a fixed list.</li>
+<li>A background worker started with <code>--acp</code> denies every tool call that needs approval unless you passed <code>--allow</code>, and allowed calls are approved once, never always. An agent calling <code>spawn_session</code> may only allow <code>read</code>, <code>search</code> and <code>think</code>.</li>
 <li>With auto mode, a limit of 20 automatic turns per session per hour, also counted per chain of messages, which stops two agents answering each other. Only you can turn auto mode on or off. The orchestrator can only resume a paused session, once per hour for each.</li>
 </ul>
 <p>These reduce the risk and do not remove it. A capable agent that reads a hostile message can still be talked into acting on it. Use <a href="/docs/peek/">peek</a> or the worker's own terminal to watch work you care about, and keep each CLI's own permission prompts on.</p>
+
+<h2>ACP adapters</h2>
+<p>Claude Code and Codex have no ACP server of their own. The adapters are third-party npm packages, <code>@agentclientprotocol/claude-agent-acp</code> and <code>@agentclientprotocol/codex-acp</code>. Conveno never bundles or installs them. <code>conveno init</code> asks once whether it may run a pinned version with <code>npx -y</code> on first use, and keeps the answer in <code>settings.json</code>. Without a yes it fetches nothing. The adapters use the CLI's own sign-in, which Conveno does not read. Setting <code>CONVENO_ACP_&lt;CLI&gt;_CMD</code> runs whatever command you name instead.</p>
+
+<h2>Permission relay</h2>
+<p>The <a href="/docs/tickets/#permission-relay">permission relay</a> is experimental and off by default. It lets the orchestrator answer a spawned worker's permission prompts for Claude Code and Codex, never for a session you drive. The daemon keeps calls outside the worker's repo, with network use or touching credentials for you, and the CLI's own prompt takes over when nobody answers in time. Turning it on means one agent can approve another agent's tool calls, so read <a href="https://github.com/0xPixelNinja/conveno/blob/main/SECURITY.md">SECURITY.md</a> first.</p>
 
 <h2>Config changes</h2>
 <p><code>conveno init</code> shows a diff of every file, backs each up, and asks. It edits the file's own text so only its keys change. <code>conveno uninstall</code> restores a file that has not changed since byte for byte, and otherwise removes only Conveno's entries. Invalid config makes it stop and name the file instead of guessing.</p>
