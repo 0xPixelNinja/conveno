@@ -42,6 +42,7 @@ Session {
   hostPids?: int > 0 [1..8]  (the MCP server's raw ancestor chain, nearest first)
   status: SessionStatus    statusText?: string (<= 200 chars)
   isOrchestrator: bool     deliveryTier: DeliveryTier
+  peekable?: false       (present only when the owner turned peek off)
   spawnedBy?: SessionId    spawned: bool (default false)   spawnDepth: int >= 0   (see 6.6)
   auto?: bool              (auto mode, section 6.7; absent means off)
   autoPausedAt?: IsoTimestamp   autoPausedBy?: "limit"
@@ -181,6 +182,9 @@ Session-scoped methods carry the caller's `sessionId` explicitly. The last colum
 | `turn.start` | `{ sessionId }` | `{ session }`. A person typed a prompt: status `busy`, and the turn has 0 hops. It does not lift a pause. Hooks on the prompt event call it. |
 | `turn.end` | `{ sessionId, allowContinue = true }` | `TurnDelivery`. A turn ended. If auto mode allows it, the waiting messages are handed over (marked delivered) to continue with, and the session stays `busy`. Otherwise the session becomes `idle` and `messages` is empty. `allowContinue: false` only records the end. A session in `waiting_on_question` is left as it is. |
 | `turn.wake` | `{ sessionId, listenerId }` (`listenerId`: 8 to 64 of `[A-Za-z0-9_-]`) | `TurnDelivery & { superseded }`. An idle-wake listener asks for work. Same hand-over as `turn.end`, but only while the session is `idle`, and an idle session stays idle when nothing is handed over. The newest `listenerId` of a session wins: an older one gets `superseded: true` and must stop. |
+| `session.setCliInfo` | `{ pid, cliSessionId?, transcriptPath? }` (at least one of the two; `cliSessionId` <= 200 chars, `transcriptPath` <= 4096) | `{ updated }`. A hook reports the CLI's own session id and transcript file. The session is found like `session.byHost`: the one online session whose `hostPid` equals `pid`; no unique match gives `updated: false` and changes nothing. A new `cliSessionId` with no `transcriptPath` clears the stored path. |
+| `session.setPeekable` | `{ session?, peekable }` (`session` is an id or a name) | `{ sessions: { id, name, peekable }[] }`. The owner's switch. Without `session` it covers every online session on this device. An unknown or offline name is -32002. |
+| `session.peek` | `{ sessionId?, target, lastTurns = 10, maxChars = 20000 }` (`target` is an id, a name or `orchestrator`; `lastTurns` 1..50; `maxChars` 200..100000) | `{ session: { id, name, cli }, turns: PeekTurn[], truncated, redacted: true, redactions }`. See below. |
 | `daemon.shutdown` | `{}` | `{ ok: true }`. The daemon sends the reply, stops accepting connections, closes its store, removes its socket (POSIX) and its lock file, and exits with code 0. Needs the completed handshake like every other method. `conveno daemon stop` uses it instead of signals. |
 | `session.list` | `{ repo?, cli?, includeOffline = false }` | `{ sessions }` |
 | `orchestrator.claim` | `{ sessionId }` | `{ orchestrator, previous }` (`previous` is `null` if none) |
@@ -191,10 +195,30 @@ Session-scoped methods carry the caller's `sessionId` explicitly. The last colum
 | `ticket.create` | `{ sessionId, question, options? }` | `{ ticket }` |
 | `ticket.answer` | `{ sessionId, ticketId, response }` | `{ ticket }` |
 | `spawn.request` | `{ sessionId, cli, prompt, cwd?, mode = "visible", name? }` (`mode`: `visible`\|`headless`) | `{ requestId, mode, sessionId? }`; `sessionId` is present only once the new session has registered. Owner approval missing: error -32003. |
-| `peek.request` | `{ sessionId, session, mode, n? }` (`mode`: `recent`\|`full`\|`summary`; `session` is id or name) | `{ session, mode, turns: Turn[], summary?, truncated, redacted: true }`. Redaction is mandatory. |
+| `peek.request` (planned, not implemented; `session.peek` is the shipped form) | `{ sessionId, session, mode, n? }` (`mode`: `recent`\|`full`\|`summary`; `session` is id or name) | `{ session, mode, turns: Turn[], summary?, truncated, redacted: true }`. Redaction is mandatory. |
 | `events.subscribe` | `{ sessionId, topics? }` (default: all) | `{ subscribed }` |
 
-`Turn = { role: "user"|"assistant"|"tool"|"system", text, ts? }`.
+`Turn = { role: "user"|"assistant"|"tool"|"system", text, ts? }` (the planned `peek.request`).
+`PeekTurn = { role: "user"|"assistant"|"tool", text, at?: IsoTimestamp }` (`session.peek`).
+
+`session.peek` reads the recent turns of another session's transcript on the machine where the daemon
+runs, through the adapter's `transcript` reader (Claude Code, Codex, OpenCode, Copilot, Grok;
+Cursor and Antigravity are not supported). Rules:
+
+- `sessionId` is the asking session. Only a client that said `client: "cli"` in `hello` (the
+  `conveno` command, a person) may leave it out; any other client without it gets -32602.
+- Every turn is redacted by the daemon before it is placed in the response; `redacted` is always
+  `true` and no parameter changes that. Each turn is cut to 4000 characters and the newest turns that
+  fit in `maxChars` are kept, oldest first. `truncated` is true when earlier turns exist or any
+  text was cut. `redactions` counts the replacements.
+- The target must be online (an offline name or id is -32002, as for `message.send`). If the owner
+  turned peek off with `session.setPeekable` the answer is -32003 PermissionRequired. A CLI with no
+  reader, or one the daemon does not know, is -32602 with `peek not supported for <cli> yet.`. A
+  session whose transcript cannot be found is -32002.
+- The daemon writes one line to `daemon.log` for each peek, refusal and miss: asker, target, and
+  turn and redaction counts, never content.
+- Which transcript: the file a hook reported with `session.setCliInfo` (Claude Code and Codex), else
+  the CLI's own folder matched by the session's `cwd` and a write time after `startedAt`.
 
 `TurnDelivery = { messages: Message[], remaining, auto: bool, paused: bool, pausedBy?: "limit", orchestrator: SessionId|null }`.
 `orchestrator` is the current holder, so the hook can frame its messages as tasks (section 8).

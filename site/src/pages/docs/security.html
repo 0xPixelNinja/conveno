@@ -16,7 +16,7 @@ description: The Conveno threat model. What the local daemon protects, what an a
 </ul>
 
 <h2>Credentials</h2>
-<p>Conveno never reads, stores, logs or forwards a provider login token or credential file. Each adapter reads an allowlist of config paths and nothing else. It runs only the unmodified official CLI, under your own login or API key. Redaction runs before anything from one session reaches another through peek (<span class="tag soon">coming soon</span>).</p>
+<p>Conveno never reads, stores, logs or forwards a provider login token or credential file. Each adapter reads an allowlist of config paths and nothing else. It runs only the unmodified official CLI, under your own login or API key. Redaction runs before anything from one session reaches another through <a href="/docs/peek/">peek</a>.</p>
 
 <h2>Prompt injection between agents</h2>
 <p>The main risk of a mesh of agents is one agent's output becoming another's instructions. The defences:</p>

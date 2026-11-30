@@ -1,5 +1,6 @@
 import type { CliKind } from "@conveno/protocol";
 import type { ConvenoClient } from "./client.js";
+import type { TranscriptReader } from "./transcript.js";
 
 /** The part of a CLI's setup a change belongs to. */
 export type ConfigComponent = "mcp" | "hooks";
@@ -96,4 +97,6 @@ export interface Adapter {
    * what `deliveryTier` says.
    */
   delivery?(detection: Detection): DeliveryCapabilities;
+  /** Reads the CLI's own transcript for `conveno peek`. Absent when peek is not supported for this CLI yet. */
+  transcript?: TranscriptReader;
 }

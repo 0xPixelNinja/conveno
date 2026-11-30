@@ -59,6 +59,8 @@ export const Session = z.object({
   status: SessionStatus,
   statusText: z.string().max(STATUS_TEXT_MAX).optional(),
   isOrchestrator: z.boolean(),
+  /** Whether other sessions may `session.peek` this one. Absent from an older daemon, which means yes. */
+  peekable: z.boolean().optional(),
   deliveryTier: DeliveryTier,
   spawnedBy: SessionId.optional(),
   /** Started by `conveno spawn` or `spawn_session`, by a person or an agent. `spawnedBy` names the agent, if any. */

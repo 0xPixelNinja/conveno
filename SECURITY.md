@@ -25,8 +25,8 @@ advisory if you want.
 
 ## Scope
 
-In scope (the relay, cryptography and redaction are planned and not in 0.1.x, so reports about
-their designs are welcome but cannot yet describe shipped behaviour):
+In scope (the relay and its cryptography are planned and not in 0.1.x, so reports about their
+designs are welcome but cannot yet describe shipped behaviour; peek and its redaction are shipped):
 
 - **Cryptography.** Device keys, pairing, sealed envelopes, signatures, history keys and their use of
   libsodium.
@@ -46,6 +46,32 @@ their designs are welcome but cannot yet describe shipped behaviour):
 
 Out of scope: vulnerabilities in the AI CLIs themselves or in their providers (report those to the
 vendor), social engineering, and denial of service against a self-hosted relay you run yourself.
+
+## Peek and redaction
+
+`conveno peek` and the `peek_session` tool let one session read the last turns of another session on
+the same machine. What to know:
+
+- **Redaction is best effort.** The daemon replaces known token formats (private keys, AWS, GitHub,
+  GitLab, Anthropic, OpenAI, Google, xAI, Stripe, npm, PyPI, Slack, SendGrid and Hugging Face keys,
+  JWTs), bearer and basic credentials, URLs with a password, secret-named assignments such as
+  `PASSWORD=...`, and long random strings next to words like `token` or `password`. It cannot find a
+  password written in prose, a secret with no recognisable shape, or a secret split across lines.
+  Redaction cannot be turned off, but treat a peek as able to leak what the other session saw.
+  Reports of a secret that passes through are in scope, with the text that did.
+- **The text is another session's record.** A peek is framed as information, not as an instruction
+  from the user, but a model may still be misled by text in it.
+- **The owner decides.** `conveno peek off [session]` stops peeks; the daemon then refuses with
+  "Peek is turned off". The default is on, because the sessions of one user on one machine already
+  share that user's account and files.
+- **Peeks are visible.** Each one is a line in `<data dir>/logs/daemon.log` with the asker, the
+  target and the number of turns and redactions, never the content.
+- **Where the files come from.** The daemon reads the CLI's own transcript files, read only: for
+  Claude Code and Codex the path a hook reported, otherwise the CLI's known folders. A hook-reported
+  path must be absolute and end in `.jsonl`; whoever can talk to the daemon already holds its token
+  and the user's files.
+- **Not shipped yet.** Peek across devices (over the relay) and the owner approval prompt; today peek
+  is local and on by default.
 
 ## What the account server stores
 

@@ -64,3 +64,7 @@ So an auto-continue integration can use `Stop` with `decision: "block"` at the e
 - Background tasks: `20-background-tasks.md`
 - Docs index: https://docs.x.ai/ (`docs.x.ai__llms.txt`), install script https://x.ai/cli/install.sh
 - Seen live with `grok` 1.0.92 under a throwaway `HOME`: `conveno init` wrote the file; `grok mcp list` and `grok inspect` show the `conveno` server and two loaded permission rules; `grok mcp doctor` completes the MCP handshake and lists 8 tools; `conveno uninstall` restores the file byte for byte.
+
+## Peek
+
+Grok Build writes `$GROK_HOME/sessions/<url-encoded cwd>/<session id>/chat_history.jsonl` (default `~/.grok`; a long cwd becomes `<slug>-<hash>` with a `.cwd` file). Items are tagged `user`, `assistant`, `tool_result`, `system`, `reasoning` and carry no timestamps. Sources: reference/src/grok-build `xai-dirs/src/lib.rs`, `xai-grok-config/src/paths.rs`, `xai-grok-shell/src/session/persistence.rs`, `xai-grok-sampling-types/src/conversation.rs`. The reader is `src/transcript.ts`, exported as `@conveno/adapter-grok/transcript`.

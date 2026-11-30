@@ -36,6 +36,9 @@ describe("method table", () => {
         "session.setStatus",
         "session.list",
         "session.byHost",
+        "session.setCliInfo",
+        "session.setPeekable",
+        "session.peek",
         "session.forget",
         "session.setAuto",
         "turn.start",
@@ -545,5 +548,50 @@ describe("events", () => {
         params: { event: "x", data: {} },
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("session.peek and its helpers", () => {
+  it("defaults the window and accepts an id or a name as the target", () => {
+    expect(okParams("session.peek", { sessionId: sid, target: "codex@api-2" })).toMatchObject({
+      target: "codex@api-2",
+      lastTurns: 10,
+      maxChars: 20_000,
+    });
+    expect(req("session.peek", { sessionId: sid, target: newSessionId() }).ok).toBe(true);
+  });
+
+  it("bounds lastTurns and maxChars", () => {
+    const ok = (extra: Record<string, unknown>) =>
+      req("session.peek", { sessionId: sid, target: "a", ...extra }).ok;
+    expect(ok({ lastTurns: 0 })).toBe(false);
+    expect(ok({ lastTurns: 51 })).toBe(false);
+    expect(ok({ lastTurns: 50 })).toBe(true);
+    expect(ok({ maxChars: 100 })).toBe(false);
+    expect(ok({ maxChars: 100_001 })).toBe(false);
+  });
+
+  it("session.setCliInfo needs a pid and one of the two fields", () => {
+    expect(req("session.setCliInfo", { pid: 5 }).ok).toBe(false);
+    expect(req("session.setCliInfo", { pid: 5, cliSessionId: "abc" }).ok).toBe(true);
+    expect(req("session.setCliInfo", { cliSessionId: "abc" }).ok).toBe(false);
+  });
+
+  it("session.setPeekable takes an optional session", () => {
+    expect(req("session.setPeekable", { peekable: false }).ok).toBe(true);
+    expect(req("session.setPeekable", { peekable: true, session: "claude@repo-1" }).ok).toBe(true);
+    expect(req("session.setPeekable", {}).ok).toBe(false);
+  });
+
+  it("the peek result marks redaction as always on", () => {
+    const shape = ipcMethods["session.peek"].result;
+    const base = {
+      session: { id: sid, name: "a", cli: "claude" },
+      turns: [{ role: "user", text: "hi" }],
+      truncated: false,
+      redactions: 0,
+    };
+    expect(shape.safeParse({ ...base, redacted: true }).success).toBe(true);
+    expect(shape.safeParse({ ...base, redacted: false }).success).toBe(false);
   });
 });

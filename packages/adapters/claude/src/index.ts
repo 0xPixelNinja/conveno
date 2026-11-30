@@ -10,10 +10,12 @@ import {
   type HookOutput,
   parseCliVersion,
   pendingHookContext,
+  recordCliInfo,
   startTurnContext,
   waitForWork,
 } from "@conveno/core";
 import { editJson, isObject, type JsonEdit, type JsonObject, loadJson } from "./json-file.js";
+import { claudeTranscript } from "./transcript.js";
 
 export const SERVER_NAME = "conveno";
 /** Claude Code events Conveno installs hooks for. */
@@ -280,8 +282,11 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
   switch (event) {
     case "SessionStart":
     case "UserPromptSubmit": {
-      const additionalContext =
-        event === "SessionStart" ? await pendingHookContext(ctx) : await startTurnContext(ctx);
+      // Recording the CLI session id runs beside the delivery, so it adds no round trip.
+      const [additionalContext] = await Promise.all([
+        event === "SessionStart" ? pendingHookContext(ctx) : startTurnContext(ctx),
+        recordCliInfo(ctx, input),
+      ]);
       if (additionalContext === null) return EMPTY;
       const stdout = JSON.stringify({
         hookSpecificOutput: { hookEventName: event, additionalContext },
@@ -314,6 +319,9 @@ export const claudeAdapter: Adapter = {
   hook,
   listenEvents: [LISTEN_EVENT],
   delivery,
+  transcript: claudeTranscript,
 };
 
 export default claudeAdapter;
+
+export { claudeTranscript } from "./transcript.js";

@@ -32,6 +32,8 @@ import {
   readInbox,
   resolveRecipient,
   statusAfterLiveness,
+  type TranscriptEnv,
+  type TranscriptReader,
   takeWithinBytes,
   tooManyUnreadMessage,
   turnHops,
@@ -39,6 +41,8 @@ import {
 } from "@conveno/core";
 import {
   type AutoPauseReason,
+  type ClientKind,
+  type CliKind,
   createLineDecoder,
   DELIVER_DEFAULT_LIMIT,
   type DeliveryTier,
@@ -56,6 +60,7 @@ import {
   newMessageId,
   newSessionId,
   type ParsedIpcRequest,
+  type PeekTurn,
   PROTOCOL_VERSION,
   parseIpcRequest,
   RpcErrorCode,
@@ -75,6 +80,7 @@ import {
   loadOrCreateToken,
 } from "./lifecycle.js";
 import { createDaemonLog, type DaemonLog } from "./log.js";
+import { preparePeek } from "./peek.js";
 import { type SessionRow, Store, toSession } from "./store.js";
 
 export const DAEMON_VERSION = "0.1.1";
@@ -133,6 +139,10 @@ export interface DaemonOptions {
    * daemon's environment, else 20 automatic turns per hour and per chain.
    */
   autoLimits?: AutoLimits;
+  /** Where each CLI's transcript is read for `session.peek`. Default: none, so peek answers "not supported". */
+  transcripts?: Partial<Record<CliKind, TranscriptReader>>;
+  /** Home directory, platform and environment the transcript readers use. Default: this process's. */
+  transcriptEnv?: TranscriptEnv;
 }
 
 export interface DaemonHandle {
@@ -153,6 +163,8 @@ interface Conn {
   challenge?: string;
   authed: boolean;
   sub?: Subscription;
+  /** What the client said it is in `hello`. */
+  kind?: ClientKind;
   queue: Promise<void>;
 }
 
@@ -190,6 +202,12 @@ class Daemon {
     private readonly authTimeoutMs: number = AUTH_TIMEOUT_MS,
     private readonly pathExists: (path: string) => boolean = existsSync,
     private readonly autoLimits: AutoLimits = autoLimitsFromEnv({}),
+    private readonly transcripts: Partial<Record<CliKind, TranscriptReader>> = {},
+    private readonly transcriptEnv: TranscriptEnv = {
+      home: homedir(),
+      platform: process.platform,
+      env: process.env,
+    },
   ) {
     this.deviceId = store.deviceId();
     this.startedMs = now().getTime();
@@ -342,6 +360,12 @@ class Daemon {
         return this.turnEnd(req.params);
       case "turn.wake":
         return this.turnWake(req.params);
+      case "session.setCliInfo":
+        return this.setCliInfo(req.params);
+      case "session.setPeekable":
+        return this.setPeekable(req.params);
+      case "session.peek":
+        return this.peek(conn, req.params);
       case "daemon.shutdown":
         return { ok: true as const };
       case "orchestrator.claim":
@@ -377,6 +401,7 @@ class Daemon {
         `Protocol version "${p.protocolVersion}" is not supported. This daemon speaks "${PROTOCOL_VERSION}". Update the client or the daemon so the versions match.`,
       );
     }
+    conn.kind = p.client;
     conn.challenge = newAuthNonce();
     return {
       protocolVersion: PROTOCOL_VERSION,
@@ -643,6 +668,115 @@ class Daemon {
     const skippedOnline = explicit ? matched.filter((r) => r.status !== "offline") : [];
     if (!p.dryRun) this.forgetRows(offline);
     return { forgotten: offline.map(brief), skippedOnline: skippedOnline.map(brief) };
+  }
+
+  /* ---- peek ---- */
+
+  /**
+   * A hook reports the CLI's own session id and transcript file. The session is the one online
+   * session whose `hostPid` equals `pid`, as in `byHost`; no unique match changes nothing. A new
+   * CLI session id with no path drops the old path, which belonged to the previous conversation.
+   */
+  private setCliInfo(p: IpcParams<"session.setCliInfo">) {
+    const holders = this.store
+      .allSessions()
+      .filter((r) => r.status !== "offline" && r.hostPid === p.pid);
+    const row = holders.length === 1 ? holders[0] : undefined;
+    if (!row) return { updated: false };
+    const fields: { cliSessionId?: string; transcriptPath?: string | null } = {};
+    if (p.cliSessionId !== undefined) fields.cliSessionId = p.cliSessionId;
+    if (p.transcriptPath !== undefined) fields.transcriptPath = p.transcriptPath;
+    else if (p.cliSessionId !== undefined && p.cliSessionId !== row.cliSessionId) {
+      fields.transcriptPath = null;
+    }
+    this.store.updateSession(row.id, fields);
+    return { updated: true };
+  }
+
+  /** The owner's switch. With no `session`, every online session on this device. */
+  private setPeekable(p: IpcParams<"session.setPeekable">) {
+    const rows = this.store.allSessions();
+    const targets =
+      p.session === undefined
+        ? rows.filter((r) => r.status !== "offline")
+        : rows.filter(
+            (r) => r.id === p.session || (r.name === p.session && r.status !== "offline"),
+          );
+    if (p.session !== undefined && targets.length === 0) {
+      throw new ConvenoError(
+        RpcErrorCode.NotFound,
+        `No online session "${p.session}". Run "conveno status" to see the names.`,
+      );
+    }
+    for (const r of targets) this.store.updateSession(r.id, { peekable: p.peekable });
+    return {
+      sessions: targets.map((r) => ({
+        id: r.id,
+        name: r.name as Session["name"],
+        peekable: p.peekable,
+      })),
+    };
+  }
+
+  /**
+   * Read the recent turns of another session's transcript on this device. Redaction is always on.
+   * The target's owner can see every peek in the daemon log (who looked at whom and how many
+   * turns, never the content), and can turn peek off for a session.
+   */
+  private async peek(conn: Conn, p: IpcParams<"session.peek">) {
+    if (p.sessionId === undefined && conn.kind !== "cli") {
+      throw new ConvenoError(
+        RpcErrorCode.InvalidParams,
+        "A session must give its own sessionId to peek. Only the conveno command may peek without one.",
+      );
+    }
+    const caller = p.sessionId !== undefined ? this.requireSession(p.sessionId) : undefined;
+    const target = this.store.getSession(
+      resolveRecipient(p.target, this.named(this.store.allSessions()), this.store.holder()).id,
+    ) as SessionRow;
+    const by = caller ? `${caller.name} (${caller.id})` : "the conveno command";
+    const who = `${by} -> ${target.name} (${target.id}, ${target.cli})`;
+    if (target.peekable === false) {
+      this.log.note(`peek refused, peek is off: ${who}`);
+      throw new ConvenoError(
+        RpcErrorCode.PermissionRequired,
+        `Peek is turned off for ${target.name}. Its owner can run "conveno peek on ${target.name}" to allow it.`,
+      );
+    }
+    const reader = this.transcripts[target.cli];
+    if (!reader) {
+      throw new ConvenoError(
+        RpcErrorCode.InvalidParams,
+        `peek not supported for ${target.cli} yet.`,
+      );
+    }
+    const res = await reader.read(
+      {
+        cwd: target.cwd,
+        startedAt: target.startedAt,
+        lastTurns: p.lastTurns,
+        ...(target.cliSessionId !== undefined ? { cliSessionId: target.cliSessionId } : {}),
+        ...(target.transcriptPath !== undefined ? { transcriptPath: target.transcriptPath } : {}),
+        ...(target.hostPid !== undefined ? { hostPid: target.hostPid } : {}),
+      },
+      this.transcriptEnv,
+    );
+    if (!res.ok) {
+      this.log.note(`peek found nothing (${res.reason}): ${who}`);
+      throw new ConvenoError(
+        res.reason === "unsupported" ? RpcErrorCode.InvalidParams : RpcErrorCode.NotFound,
+        res.message,
+      );
+    }
+    const out = preparePeek(res.entries, res.more, p.maxChars);
+    this.log.note(`peek: ${who}, ${out.turns.length} turns, ${out.redactions} redactions`);
+    return {
+      session: { id: target.id, name: target.name as Session["name"], cli: target.cli },
+      turns: out.turns as PeekTurn[],
+      truncated: out.truncated,
+      redacted: true as const,
+      redactions: out.redactions,
+    };
   }
 
   private forgetRows(rows: SessionRow[]): void {
@@ -1119,6 +1253,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       opts.authTimeoutMs ?? AUTH_TIMEOUT_MS,
       opts.pathExists ?? existsSync,
       opts.autoLimits ?? autoLimitsFromEnv(process.env),
+      opts.transcripts,
+      opts.transcriptEnv,
     );
 
     const srv = createServer((socket) => daemon.attach(socket));

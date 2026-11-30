@@ -11,6 +11,7 @@ import { closest, cmd, fail, tilde } from "./fmt.js";
 import { runForget } from "./forget.js";
 import { runHook } from "./hook.js";
 import { runInit } from "./init.js";
+import { runPeek } from "./peek.js";
 import { runSpawn, runSpawnRun } from "./spawn.js";
 import { runStatus } from "./status.js";
 import { runUninstall } from "./uninstall.js";
@@ -95,6 +96,8 @@ async function dispatch(command: string, rest: string[], ctx: Ctx): Promise<numb
       return runSpawnRun(ctx, rest);
     case "auto":
       return runAuto(ctx, rest);
+    case "peek":
+      return runPeek(ctx, rest);
     case "doctor":
       return runDoctor(ctx, rest);
     case "login":

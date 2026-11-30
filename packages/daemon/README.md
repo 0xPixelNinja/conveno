@@ -69,7 +69,15 @@ SIGINT or SIGTERM after closing cleanly.
 - Idle exit: after `idleExitMs` with no online sessions.
 - `session.unregister` marks the session offline (the row stays so old messages keep their sender).
 - `session.list` `repo` matches the repo root path or its basename.
-- `ticket.*`, `spawn.*` and `peek.*` return `-32601` because they are not implemented yet. Starting sessions (`conveno spawn`) does not go through the daemon; see `packages/protocol/PROTOCOL.md` section 6.6.
+- Peek: `session.peek` reads the last turns of another session's transcript on this machine through
+  the adapter's `transcript` reader (`transcripts` option; `convenod` wires Claude Code, Codex,
+  OpenCode, Copilot and Grok, and Cursor and Antigravity answer "not supported"). The daemon redacts
+  every turn with `@conveno/redact`, cuts each to 4000 characters, fits the newest turns in
+  `maxChars`, and writes a line to `logs/daemon.log` for each peek, refusal and miss (never the
+  text). `session.setPeekable` is the owner's switch (stored per session, default on) and
+  `session.setCliInfo` stores the CLI session id and transcript path a hook reports, matched by
+  host pid like `session.byHost`. Migration `005_peek_metadata` adds the three columns.
+- `ticket.*`, `spawn.*` and `peek.request` return `-32601` because they are not implemented yet. Starting sessions (`conveno spawn`) does not go through the daemon; see `packages/protocol/PROTOCOL.md` section 6.6.
 
 Known gap, planned: there is no socket backpressure. A client that stops reading can make the
 daemon buffer its pending writes in memory.

@@ -75,8 +75,8 @@ Pass work to another session with the goal, state and next steps.
 <table>
 <tr>
 <td width="33%" valign="top">
-<picture><source media="(prefers-color-scheme: dark)" srcset="brand/icons/svg-ink/dark/peek-recent.svg"><source media="(prefers-color-scheme: light)" srcset="brand/icons/svg-ink/light/peek-recent.svg"><img alt="" src="brand/icons/svg-ink/light/peek-recent.svg" width="20" height="20" align="top"></picture>&nbsp;<b>Peek</b> <code>planned</code><br>
-Read another session's recent turns, with secrets redacted first.
+<picture><source media="(prefers-color-scheme: dark)" srcset="brand/icons/svg-ink/dark/peek-recent.svg"><source media="(prefers-color-scheme: light)" srcset="brand/icons/svg-ink/light/peek-recent.svg"><img alt="" src="brand/icons/svg-ink/light/peek-recent.svg" width="20" height="20" align="top"></picture>&nbsp;<b>Peek</b><br>
+Read another session's recent turns, with secrets redacted first. Owners can turn it off.
 </td>
 <td width="33%" valign="top">
 <picture><source media="(prefers-color-scheme: dark)" srcset="brand/icons/svg-ink/dark/spawn.svg"><source media="(prefers-color-scheme: light)" srcset="brand/icons/svg-ink/light/spawn.svg"><img alt="" src="brand/icons/svg-ink/light/spawn.svg" width="20" height="20" align="top"></picture>&nbsp;<b>Spawn</b> <code>new</code><br>
@@ -122,6 +122,8 @@ To build from source instead, see [CONTRIBUTING](CONTRIBUTING.md).
 | `conveno forget [<name\|pattern>...] [--offline] [--older-than 7d] [--dry-run] [--yes]` | Remove offline sessions from the list, such as the leftovers of deleted test repos. Never touches a running session. |
 | `conveno spawn <cli> [--cwd <dir>] [--name <name>] [--task <text> \| --task-file <path>] [--headless] [--yes]` | Start a worker session of Claude Code, Codex, OpenCode, Cursor, Copilot, Antigravity or Grok with a first task. It opens the real CLI in a new terminal so you can watch and take over, or with `--headless` runs the CLI's one-shot mode in the background. Waits until the session registers and prints its name. Agents do the same with the `spawn_session` tool. |
 | `conveno auto on\|off\|resume [<session>]` | Auto mode: waiting messages become the session's next prompt when its turn ends, and idle Claude Code and OpenCode sessions are woken. On by default for sessions the orchestrator gives work. |
+| `conveno peek <session> [-n 10] [--raw-json]` | Read the last turns of another session on this machine (Claude Code, Codex, OpenCode, Copilot, Grok). Secrets are redacted on a best-effort basis. |
+| `conveno peek on\|off [session]` | Let other sessions read yours, or stop them. Without a session it covers every session online now. |
 | `conveno doctor` | Check each CLI and the daemon, and say how to fix what is wrong. |
 | `conveno login [--no-browser]` | Sign in to your Conveno account for Pro. Shows a code and a link, opens the browser, and waits for you to approve the code. The tokens go to `account.json` in the data dir, readable by you only. The local mesh does not need an account. |
 | `conveno logout` | Sign out on the server and delete the saved tokens. |

@@ -69,6 +69,16 @@ export const COMMANDS = [
 <p>Without a session name it changes the session it runs in, such as <code>! conveno auto on</code> in Claude Code. Without arguments it lists the sessions with their auto state. <code>resume</code> lifts a pause by the limit, and <code>on</code> also lifts it. <code>conveno auto limit &lt;n|default&gt; [&lt;session&gt;]</code> changes the limit for one session.</p>`,
   },
   {
+    name: "peek",
+    usage: "conveno peek <session> [-n <turns>] [--raw-json]",
+    body: `<p>Reads the last prompts, replies and tool calls of another session on this machine, with secrets redacted. Redaction cannot be turned off and is best effort. See <a href="/docs/peek/">peek</a>.</p>
+<p><code>conveno peek on|off [session]</code> allows or stops other sessions reading yours. Without a session it covers every session online now.</p>`,
+    flags: [
+      ["-n &lt;turns&gt;", "How many recent turns, 1 to 50 (default 10)."],
+      ["--raw-json", "Print the daemon's answer as JSON."],
+    ],
+  },
+  {
     name: "doctor",
     usage: "conveno doctor",
     body: `<p>Checks each CLI and the daemon, and says how to fix what is wrong. A part that exists but is out of date shows as <code>needs update</code>; run <code>conveno init</code> to change only the lines that differ.</p>`,
@@ -112,11 +122,6 @@ export const COMMANDS = [
 // Commands that exist on a branch and not on main yet. docs:check fails when one of these shows
 // up in packages/cli/src/args.ts, which is the reminder to move it into COMMANDS.
 export const SOON_COMMANDS = [
-  {
-    name: "peek",
-    usage: "conveno peek <session> [-n 10] [--raw-json]",
-    body: "Read the last turns of another session on this machine, with secrets redacted. <code>conveno peek on|off [session]</code> allows or blocks it per session.",
-  },
   {
     name: "devices",
     usage: "conveno devices list|pair|join|revoke|rename",

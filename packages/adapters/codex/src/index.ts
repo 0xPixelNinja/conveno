@@ -11,6 +11,7 @@ import {
   type HookOutput,
   parseCliVersion,
   pendingHookContext,
+  recordCliInfo,
   startTurnContext,
 } from "@conveno/core";
 import {
@@ -23,6 +24,7 @@ import {
   SERVER_NAME,
   serverOf,
 } from "./toml.js";
+import { codexTranscript } from "./transcript.js";
 
 const HOOK_EVENTS = ["SessionStart", "UserPromptSubmit", "Stop"] as const;
 type HookEvent = (typeof HOOK_EVENTS)[number];
@@ -244,15 +246,18 @@ const EMPTY: HookOutput = { stdout: "", exitCode: 0 };
  *   `stop_hook_active` is set: Codex has no idle wake, so a message that arrives during a
  *   continuation would otherwise wait for the user. Conveno's auto-mode limit bounds the chain.
  */
-async function hook(event: string, _input: unknown, ctx: HookContext): Promise<HookOutput> {
+async function hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput> {
   if (event === "Stop") {
     const reason = await endTurnContinuation(ctx);
     if (reason === null) return EMPTY;
     return { stdout: `${JSON.stringify({ decision: "block", reason })}\n`, exitCode: 0 };
   }
   if (event !== "SessionStart" && event !== "UserPromptSubmit") return EMPTY;
-  const additionalContext =
-    event === "SessionStart" ? await pendingHookContext(ctx) : await startTurnContext(ctx);
+  // Recording the CLI session id runs beside the delivery, so it adds no round trip.
+  const [additionalContext] = await Promise.all([
+    event === "SessionStart" ? pendingHookContext(ctx) : startTurnContext(ctx),
+    recordCliInfo(ctx, input),
+  ]);
   if (additionalContext === null) return EMPTY;
   return {
     stdout: `${JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext } })}\n`,
@@ -276,6 +281,9 @@ export const codexAdapter: Adapter = {
   },
   hook,
   delivery,
+  transcript: codexTranscript,
 };
 
 export default codexAdapter;
+
+export { codexTranscript } from "./transcript.js";

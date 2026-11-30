@@ -84,3 +84,7 @@ OpenCode 2.x has a different plugin API (`Plugin.define` with `setup(ctx)`, `ctx
 Next-turn delivery would need the plugin to add text to the user's message (`chat.message`), which means building OpenCode part objects with their own ids; it is not done.
 
 Not verified against a running OpenCode: the plugin source is loaded as an ES module in the tests and the hooks run against the real daemon, but OpenCode itself was not available here.
+
+## Peek
+
+OpenCode keeps sessions in SQLite, `opencode.db` in `$XDG_DATA_HOME/opencode` (default `~/.local/share/opencode`, also on Windows and macOS; `opencode-<channel>.db` for other channels; `OPENCODE_DB` overrides). The reader opens it read-only with `node:sqlite` and matches the top-level session whose `directory` is the session's cwd and that was updated since it started. It reads the `message` and `part` tables (the v1 session store); the newer `session_message` table is not read. Sources: reference/src/opencode `packages/core/src/database/database.ts`, `packages/core/src/global.ts`, `packages/core/src/session/sql.ts`, `packages/schema/src/v1/session.ts`.

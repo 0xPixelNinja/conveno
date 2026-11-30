@@ -72,6 +72,9 @@ const CLIENT_METHODS = [
   "message.inbox",
   "message.deliver",
   "message.ack",
+  "session.setCliInfo",
+  "session.setPeekable",
+  "session.peek",
   "events.subscribe",
 ] as const satisfies readonly ClientMethodName[];
 
