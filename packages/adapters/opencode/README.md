@@ -4,8 +4,8 @@ Conveno adapter for OpenCode. Exports `opencodeAdapter` (named and default).
 
 - Detect: runs `opencode --version`.
 - Install: adds a local MCP server named `conveno` that runs `<conveno command> mcp --cli opencode` to the global config.
-- Install on OpenCode 1.x: also writes the Conveno plugin, `<config dir>/plugins/conveno.js`.
-- Uninstall: removes only our `conveno` entry, from `mcp.servers` and from `mcp`, and deletes the plugin file if it starts with Conveno's marker line.
+- Install on a known OpenCode version (1.x or 2.x): also writes the Conveno plugin, `<config dir>/plugins/conveno.js`, in the form that version loads (see Plugin).
+- Uninstall: removes only our `conveno` entry, from `mcp.servers` and from `mcp`, and deletes the plugin file if it starts with Conveno's marker line (`// conveno-plugin:`, any version).
 - Delivery tier: `inbox`. With the plugin, sessions in auto mode also get end of turn and idle wake.
 
 The config file is `~/.config/opencode/opencode.jsonc` if present, else `opencode.json`, else a new `opencode.json`. Edits are made with `jsonc-parser`, so comments and trailing commas in existing files are kept. A file that does not parse is left untouched and the error says where.
@@ -40,11 +40,11 @@ Yes, and a config with entries directly under `mcp` still works next to it. A re
 - Schema, https://opencode.ai/config.json: `mcp.properties.servers` is the V2 map (`Mcp.LocalConfigEncoded`, with `disabled`). `mcp.additionalProperties` still accepts the legacy `mcp.<name>` entry (`McpLocalConfig`, with `enabled`) and marks it `"deprecated": true`.
 - Source, tag v2.3.2 (https://github.com/sst/opencode), `packages/core/src/config/normalize.ts`: for each key under `mcp`, a key named `servers` whose value is not itself a server (`type` is not `local` or `remote`) is read as the native map. Every other key is migrated as a legacy server (`packages/core/src/v1/config/migrate.ts`, `migrateMcp`, `enabled` becomes `!disabled`), and both sets are merged.
 
-So the adapter keeps writing `mcp.servers.conveno` for 2.2.0 and later and leaves existing `mcp.<name>` entries alone. The legacy layout is deprecated, so writing it for 2.x would only add to what has to be migrated later. V1 is still written for versions below 2.2.0 and for an unknown version with no `mcp.servers`. Not run against a live OpenCode 2.3.2 on Windows.
+So the adapter keeps writing `mcp.servers.conveno` for 2.2.0 and later and leaves existing `mcp.<name>` entries alone. The legacy layout is deprecated, so writing it for 2.x would only add to what has to be migrated later. V1 is still written for versions below 2.2.0 and for an unknown version with no `mcp.servers`. Run live against OpenCode 2.4.3 on Linux on 2026-11-30: `opencode debug config` shows the entry, the server's `GET /api/mcp` reports `conveno` as `connected`, and the model called `conveno.whoami` through it. Not run on Windows or macOS.
 
 ## Where 2.x is published
 
-`npm view opencode-ai dist-tags.latest` is 1.19.6, so the `opencode-ai` package is still the 1.x line. The V2 docs install 2.x as `@opencode/cli` on npm (`latest` is 2.4.2), `brew install anomalyco/tap/opencode-v2`, or `curl -fsSL https://opencode.ai/v2/install | bash`. `opencode --version` reports the installed line either way, which is what the adapter reads.
+`npm view opencode-ai dist-tags.latest` is 1.19.6, so the `opencode-ai` package is still the 1.x line. The V2 docs install 2.x as `@opencode/cli` on npm (`latest` is 2.4.3), `brew install anomalyco/tap/opencode-v2`, or `curl -fsSL https://opencode.ai/v2/install | bash`. `opencode --version` reports the installed line either way, which is what the adapter reads.
 
 ## Sources
 
@@ -61,33 +61,52 @@ The docs list no Windows-specific global path, so `~/.config/opencode` is used o
 
 Source for the default location: https://opencode.ai/docs/config/ (global config at `~/.config/opencode/opencode.json(c)`). That page does not describe `OPENCODE_CONFIG` or `XDG_CONFIG_HOME`; honouring them follows the XDG convention and the variable OpenCode's own tooling uses for a custom config file. Check them against the docs when they list them.
 
-## Plugin (OpenCode 1.x): end of turn and idle wake
+## `opencode mcp list` shows nothing on 2.x
 
-OpenCode 1.x loads every `.js` and `.ts` file in the global plugin folder at startup (https://opencode.ai/docs/plugins/, "From local files": `~/.config/opencode/plugins/`; `packages/opencode/src/config/plugin.ts`, `load`, globs `{plugin,plugins}/*.{ts,js}` in each config directory, the global one included, at tag v1.19.6). Each exported function is called with a context that holds an SDK `client` and returns hooks (`packages/opencode/src/plugin/index.ts`, `getLegacyPlugins`: every export must be a function).
+The nightly check saw `No MCP servers configured` from `opencode mcp list` on 2.4.3 while `opencode debug config` showed `mcp.servers.conveno`. The config is fine. It is a race in OpenCode: `mcp list` asks the background server for `GET /api/mcp` (`packages/cli/src/commands/handlers/mcp/list.ts` at tag v2.4.3), and the first request to a folder boots that folder's services and answers before the configured servers register (`packages/core/src/mcp/index.ts`, `reconcile`: "Initial connections stay asynchronous so one slow server does not block Location startup"). Live on 2.4.3: the first `opencode mcp list` after the server started printed `No MCP servers configured`, the second and third printed `✓ conveno  connected`; `curl /api/mcp` did the same (`"data":[]`, then `{"name":"conveno","status":{"status":"connected"}}`). A compat check should ask twice or wait before it judges.
 
-`conveno init` writes `conveno.js` there. It has one export, `ConvenoPlugin`, no imports beyond `node:child_process`, and the conveno command baked in. The first line is the marker `// conveno-plugin: 1`; a different file at that path makes `plan` fail with an error rather than overwrite it. What the plugin does:
+## Plugin: end of turn and idle wake
 
-1. On `session.idle` of a top-level session (no `parentID`, checked with `client.session.get`), it runs `conveno hook opencode Idle` with the session id on stdin. That calls `turn.end`; in auto mode with messages waiting it prints the continuation prompt, and the plugin sends it with `client.session.promptAsync({ path: { id }, body: { parts: [{ type: "text", text }] } })` (`POST /session/{id}/prompt_async`, `packages/sdk/js/src/gen/sdk.gen.ts`).
+Both lines load a file from the global plugin folder, `~/.config/opencode/plugins/` (`$XDG_CONFIG_HOME/opencode/plugins/` when set; `packages/util/src/global-roots.ts` at v2.4.3 uses `XDG_CONFIG_HOME` or `~/.config` on every OS). The two plugin APIs differ, so `conveno init` writes the one for the version `opencode --version` reports, to the same path, and replaces ours when the version changes line. An unknown version gets no plugin. A file at the path that does not start with `// conveno-plugin:` makes `plan` fail rather than being overwritten.
+
+### 1.x (`// conveno-plugin: 1`)
+
+OpenCode 1.x loads every `.js` and `.ts` file in the global plugin folder at startup (https://opencode.ai/docs/plugins/, "From local files"; `packages/opencode/src/config/plugin.ts`, `load`, in the `opencode-v1` reference at v1.19.6). Each exported function is called with a context that holds an SDK `client` and returns hooks (`packages/opencode/src/plugin/index.ts`, `getLegacyPlugins`: every export must be a function). `ConvenoPlugin`:
+
+1. On `session.idle` of a top-level session (no `parentID`, checked with `client.session.get`), it runs `conveno hook opencode Idle` with the session id on stdin. That calls `turn.end`; in auto mode with messages waiting it prints the continuation prompt, and the plugin sends it with `client.session.promptAsync` (`POST /session/{id}/prompt_async`).
 2. Otherwise it starts `conveno hook opencode Listen`, the same listener as Claude Code's (`waitForWork`), which prints the prompt when work arrives while the session is idle. The plugin sends it the same way.
-3. It stops the listener when that session turns busy (`session.status` with `type: "busy"`), when another session goes idle, and in `dispose`. The listener also stops by itself when OpenCode exits, its session goes offline, or a newer listener replaces it.
+3. It stops the listener when that session turns busy (`session.status` with `type: "busy"`), when another session goes idle, and in `dispose`.
 
-The hook finds its session by its host process like every other hook: the plugin runs inside the OpenCode process, which is also the process that started the MCP server. On Windows a bare `conveno` command is a `.cmd` shim, so the plugin starts it through the shell there; every argument is a fixed word.
+### 2.x (`// conveno-plugin: 2`)
+
+Facts, from https://opencode.ai/docs/plugins/ , https://opencode.ai/docs/build/plugins/, https://opencode.ai/docs/build/plugins/server/ and https://opencode.ai/docs/build/plugins/migrate-v1/, and the v2.4.3 source:
+
+- Loading: global `plugins/` holds direct `.ts` and `.js` files and plugin directories (docs, "Discover"); a standalone file is admitted as a server source (`packages/core/src/plugin/module.ts`, `load`: "Legacy auto-discovery still admits standalone server sources"). Changes reload without a restart. The plugin shows in `GET /api/plugin` with `source.path` set to our file.
+- Shape: the default export is `{ id, setup(ctx) }`, the object `Plugin.define` returns (`module.ts`, `Module` schema), so our file imports nothing from `@opencode/plugin`. `setup` may return a cleanup function. V1 plugins (named function exports) are not loaded: "V1 plugin implementations do not run in V2".
+- Process: the plugin runs inside the OpenCode server process (checked: `process.pid` in `setup` is the pid of `opencode serve`), which is also the parent of the MCP server it starts, so hooks it spawns find the session by host process.
+- Events: `ctx.event.subscribe({ types, signal })`. The ephemeral `session.status` and the deprecated `session.idle` (`packages/schema/src/session-status-event.ts`) are **not** delivered to plugins on 2.4.3: a plugin that subscribed to everything saw `session.execution.started`, `session.text.*`, `session.step.*`, `session.execution.succeeded` and no `session.status` or `session.idle`. The plugin uses the durable `session.execution.started`, `succeeded`, `failed` and `interrupted` (`packages/schema/src/session-event.ts`; `interrupted` has `reason` of `user`, `shutdown`, `superseded` or `inactivity`).
+- Sending a prompt: `ctx.session.prompt({ sessionID, text })`, the same call as `POST /api/session/{sessionID}/prompt`. It returns once the message is queued and starts the agent when the session is idle (`delivery` defaults to `steer`).
+- Events of every location reach every plugin instance, so the plugin checks `ctx.session.get({ sessionID })` for `parentID` (top-level only) and `location.directory === ctx.location.directory`.
+
+What it does: `succeeded` runs `Idle` (continuation in auto mode with messages waiting); `failed`, or `interrupted` by the user or for inactivity, runs `Stopped` (records the end with `allowContinue: false`, never continues); `interrupted` as superseded or shutdown does nothing. If `Idle` or `Stopped` printed nothing it starts `Listen` for idle wake. `started` of the listener's session, a newer end, and unloading the plugin stop the listener. The prompt goes through `hook-delivery.ts` like every other adapter, so `ownSession` and the single auto limit apply.
+
+Verified live on OpenCode 2.4.3 (Linux, free built-in model, no sign-in): with the session idle and auto on, a message from another session woke it (the prompt began "[conveno] Auto mode: 1 message arrived ..."); a message sent while a turn ran became the next prompt right after it ended.
+
+Limit of 2.x (tracked in https://github.com/0xPixelNinja/conveno/issues/25, with a proposed daemon change): all terminals share one background server (`opencode` connects to it; `packages/cli/src/services/server-connection.ts`), and it is the host process of every Conveno MCP server it starts. `session.byHost` returns a session only when exactly one online session has that host pid, so with Conveno sessions in more than one folder the hooks match none and nothing is delivered automatically (messages stay in the inbox). It never delivers to the wrong session. Fixing it needs the daemon to tell sessions of one host apart, for example by working directory.
 
 | Tier | OpenCode 1.x | OpenCode 2.x |
 | --- | --- | --- |
 | Next turn | no | no |
-| End of turn | plugin (auto mode) | no |
-| Idle wake | plugin (auto mode) | no |
+| End of turn | plugin (auto mode) | plugin (auto mode) |
+| Idle wake | plugin (auto mode) | plugin (auto mode) |
 
-OpenCode 2.x has a different plugin API (`Plugin.define` with `setup(ctx)`, `ctx.event.subscribe`, `ctx.session.prompt`) and "V1 plugin implementations do not run in V2" (https://opencode.ai/docs/build/plugins/migrate-v1/, https://opencode.ai/docs/build/plugins/server/). The 2.x docs read do not say which global folder it loads plugins from, so no plugin is installed for 2.x or for a version `opencode --version` does not report; those sessions read messages through the inbox tool.
+Next-turn delivery would need the plugin to add text to the user's message (1.x `chat.message`, 2.x `ctx.session.hook("prompt", ...)`); it is not done.
 
-Next-turn delivery would need the plugin to add text to the user's message (`chat.message`), which means building OpenCode part objects with their own ids; it is not done.
-
-Not verified against a running OpenCode: the plugin source is loaded as an ES module in the tests and the hooks run against the real daemon, but OpenCode itself was not available here.
+Not verified: the 1.x plugin against a running OpenCode 1.x (it is loaded as an ES module in the tests and the hooks run against the real daemon); Windows and macOS for either line; `Stopped` after a real failure or user interrupt (unit-tested only); several folders on one 2.x server.
 
 ## Peek
 
-OpenCode keeps sessions in SQLite, `opencode.db` in `$XDG_DATA_HOME/opencode` (default `~/.local/share/opencode`, also on Windows and macOS; `opencode-<channel>.db` for other channels; `OPENCODE_DB` overrides). The reader opens it read-only with `node:sqlite` and matches the top-level session whose `directory` is the session's cwd and that was updated since it started. It reads the `message` and `part` tables (the v1 session store); the newer `session_message` table is not read. Sources: reference/src/opencode `packages/core/src/database/database.ts`, `packages/core/src/global.ts`, `packages/core/src/session/sql.ts`, `packages/schema/src/v1/session.ts`.
+OpenCode keeps sessions in SQLite, `opencode.db` in `$XDG_DATA_HOME/opencode` (default `~/.local/share/opencode`, also on Windows and macOS; `opencode-<channel>.db` for other channels; `OPENCODE_DB` overrides). The reader opens it read-only with `node:sqlite` and matches the top-level session whose `directory` is the session's cwd and that was updated since it started. It reads two stores from the same file. OpenCode 2.x writes `session_v2`, `session_message` (rows of type `user` and `assistant`; `synthetic`, `idle` and the like are skipped) and `session_part` (assistant `text` and `tool` parts, `reasoning` skipped); the reader tries these first. OpenCode 1.x wrote `session`, `message` and `part`, and a file carried over from 1.x can hold both, so the reader falls back to them when the 2.x tables have no matching session. The location is the same on Linux, macOS and Windows (`$XDG_DATA_HOME` or `~/.local/share`, under the user's home folder), because OpenCode uses xdg-basedir paths on every OS (`packages/util/src/global-roots.ts` at v2.4.3). Tests use synthetic databases only; the 2.x layout was also checked against a database written by a live 2.4.3 in a throwaway home. Sources: reference/src/opencode `packages/core/src/database/database.ts`, `packages/core/src/global.ts`, `packages/core/src/session/sql.ts`, `packages/schema/src/v1/session.ts`.
 
 ## ACP worker
 

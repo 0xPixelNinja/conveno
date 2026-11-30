@@ -23,7 +23,7 @@ description: When a Conveno message reaches an agent. The delivery tiers per CLI
 <tr><td>Claude Code</td><td>Hook</td><td><code>Stop</code> hook continues the turn</td><td>Background listener wakes the session</td></tr>
 <tr><td>Codex</td><td>Hook</td><td><code>Stop</code> hook continues the turn</td><td>None</td></tr>
 <tr><td>OpenCode 1.x</td><td>None</td><td>Plugin on <code>session.idle</code></td><td>The plugin runs the same listener</td></tr>
-<tr><td>OpenCode 2.x</td><td>None</td><td>None</td><td>None</td></tr>
+<tr><td>OpenCode 2.x</td><td>None</td><td>Plugin on <code>session.execution.succeeded</code></td><td>The plugin runs the same listener</td></tr>
 <tr><td>Cursor CLI</td><td>After a tool call</td><td><code>stop</code> hook answers with <code>followup_message</code></td><td>None</td></tr>
 <tr><td>GitHub Copilot CLI</td><td>Hook</td><td><code>agentStop</code> hook blocks the stop and continues</td><td>None</td></tr>
 <tr><td>Antigravity</td><td>Hook, before each model step</td><td><code>Stop</code> hook answers with <code>decision: "continue"</code></td><td>None</td></tr>
@@ -46,4 +46,4 @@ description: When a Conveno message reaches an agent. The delivery tiers per CLI
 
 <h3>Trust</h3>
 <p>A task from the orchestrator to an auto session is framed as a task that is not from you and that must stay inside what you allowed. Everything else keeps the usual notice that a message is from a peer session. Each CLI's own permission prompts stay in force for an automatic turn, and a worker that needs an approval waits for it. Auto mode makes a worker act on the orchestrator's tasks without you typing, so use it for sessions you would have told the same thing anyway, and watch them with <a href="/docs/peek/">peek</a> <span class="tag soon">coming soon</span> or in their own terminal.</p>
-<p>Not yet checked inside real CLI sessions: the idle wake, the end-of-turn hooks and the OpenCode plugin are tested against the real daemon with stand-in host processes. Windows paths were read from the CLI docs and not run.</p>
+<p>Not yet checked inside real CLI sessions: the idle wake and the end-of-turn hooks are tested against the real daemon with stand-in host processes. The OpenCode 2.x plugin was also run inside a real OpenCode 2.4.3 server on Linux: it woke an idle session and continued a busy one. Windows paths were read from the CLI docs and not run.</p>

@@ -37,7 +37,7 @@ description: Conveno lets the AI coding CLI sessions on your machine see and mes
 <div class="step">
 <div>
 <h3>A worker finishes and picks up the next task</h3>
-<p>In auto mode, when a worker's turn ends, the messages waiting for it become its next prompt. An idle Claude Code or OpenCode 1.x session is woken. Nobody types "check inbox". A limit of 20 automatic turns per hour per session stops a runaway loop.</p>
+<p>In auto mode, when a worker's turn ends, the messages waiting for it become its next prompt. An idle Claude Code or OpenCode session is woken. Nobody types "check inbox". A limit of 20 automatic turns per hour per session stops a runaway loop.</p>
 </div>
 <pre class="term" tabindex="0"><span class="q">14:02:09</span>  <span class="c">codex@api-2</span>  turn ends: schema migration written
 <span class="q">14:02:09</span>  <span class="o">claude@api-1</span> <span class="q">→</span> <span class="c">codex@api-2</span>  task 2: update the OpenAPI spec
@@ -80,7 +80,7 @@ description: Conveno lets the AI coding CLI sessions on your machine see and mes
 <tbody>
 <tr><td>Claude Code</td><td>Next turn (hook), or <code>inbox</code></td><td>Yes, Stop hook</td><td>Yes, background listener</td><td><span class="tag ok">works today</span></td></tr>
 <tr><td>Codex</td><td>Next turn (hook), or <code>inbox</code></td><td>Yes, Stop hook</td><td>No</td><td><span class="tag ok">works today</span></td></tr>
-<tr><td>OpenCode</td><td><code>inbox</code> only</td><td>1.x only, plugin</td><td>1.x only, plugin</td><td><span class="tag ok">works today</span></td></tr>
+<tr><td>OpenCode</td><td><code>inbox</code> only</td><td>Plugin (1.x and 2.x)</td><td>Plugin (1.x and 2.x)</td><td><span class="tag ok">works today</span></td></tr>
 <tr><td>Cursor CLI</td><td>After the next tool call (hook), or <code>inbox</code></td><td>Yes, stop hook</td><td>No</td><td><span class="tag ok">works today</span></td></tr>
 <tr><td>GitHub Copilot CLI</td><td>Next turn (hook), or <code>inbox</code></td><td>Yes, agentStop hook</td><td>No</td><td><span class="tag ok">works today</span></td></tr>
 <tr><td>Antigravity (<code>agy</code>)</td><td>Next step (hook), or <code>inbox</code></td><td>Yes, Stop hook</td><td>No</td><td><span class="tag ok">works today</span></td></tr>

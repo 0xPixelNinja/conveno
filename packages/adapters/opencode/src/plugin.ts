@@ -1,5 +1,5 @@
 /**
- * The OpenCode plugin Conveno installs as `<config dir>/plugins/conveno.js`. OpenCode 1.x loads
+ * The OpenCode 1.x plugin Conveno installs as `<config dir>/plugins/conveno.js`. OpenCode 1.x loads
  * every `.js` file in the global `plugins/` folder at startup (https://opencode.ai/docs/plugins/,
  * "From local files") and calls each exported function with a context that holds an SDK `client`.
  *
@@ -14,15 +14,18 @@
  *   is stopped. It also stops by itself when OpenCode exits.
  */
 
-/** First lines of the file. Uninstall and re-install recognise the plugin by the marker. */
-export const PLUGIN_MARKER = "// conveno-plugin: 1";
+/** Start of the first line of every Conveno plugin file, whatever the OpenCode line it is for. */
+export const PLUGIN_MARKER_PREFIX = "// conveno-plugin:";
 
-/** The plugin source with the conveno command baked in. Plain JavaScript, no imports beyond Node built-ins. */
-export function pluginSource(command: readonly string[]): string {
-  return `${PLUGIN_MARKER}
-// Conveno plugin for OpenCode. Written by \`conveno init\`; \`conveno uninstall\` removes it.
-// It hands Conveno messages to an idle session in auto mode. See https://conveno.dev.
-import { spawn } from "node:child_process";
+/** First line of the 1.x plugin. Uninstall and re-install recognise a plugin by the marker prefix. */
+export const PLUGIN_MARKER = `${PLUGIN_MARKER_PREFIX} 1`;
+
+/**
+ * The part both plugins share: the import, the baked-in command, and `run`, which starts
+ * `conveno hook opencode <event>` and resolves with what it prints. Plain JavaScript source text.
+ */
+export function runHelper(command: readonly string[]): string {
+  return `import { spawn } from "node:child_process";
 
 const COMMAND = ${JSON.stringify(command)};
 // A bare \`conveno\` on Windows is a .cmd shim, which only a shell can start. Every argument is a plain word.
@@ -47,7 +50,15 @@ function run(event, sessionID) {
   child.stdin.on("error", () => {});
   child.stdin.end(JSON.stringify({ hook_event_name: event, sessionID }));
   return { child, done };
+}`;
 }
+
+/** The plugin source with the conveno command baked in. Plain JavaScript, no imports beyond Node built-ins. */
+export function pluginSource(command: readonly string[]): string {
+  return `${PLUGIN_MARKER}
+// Conveno plugin for OpenCode. Written by \`conveno init\`; \`conveno uninstall\` removes it.
+// It hands Conveno messages to an idle session in auto mode. See https://conveno.dev.
+${runHelper(command)}
 
 export const ConvenoPlugin = async ({ client }) => {
   let listener;

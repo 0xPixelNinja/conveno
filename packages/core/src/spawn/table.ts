@@ -93,8 +93,7 @@ export const SPAWN_TABLE: Readonly<Record<string, SpawnCliSpec>> = {
     note: "",
     docs: [
       "https://opencode.ai/docs/cli/ (opencode run, the TUI --prompt flag)",
-      "reference/src/opencode/packages/opencode/src/cli/cmd/tui.ts (--prompt)",
-      "reference/src/opencode/packages/opencode/src/cli/cmd/run.ts (run [message..])",
+      "reference/src/opencode/packages/cli/src/commands/commands.ts at v2.4.3 (--prompt, run [message...])",
     ],
     acp: {
       binaries: ["opencode"],
