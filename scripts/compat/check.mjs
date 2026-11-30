@@ -282,7 +282,9 @@ const VENDOR = {
   },
   opencode: {
     async mcp() {
-      // `opencode mcp list` does not show servers under `mcp.servers` in 2.4.3, so the check reads
+      // The first `opencode mcp list` after the background server starts prints "No MCP servers
+      // configured" in 2.4.3 even for a loaded `mcp.servers` entry: the server answers before the
+      // configured servers register, and the second run shows them connected. So the check reads
       // the configuration OpenCode loads.
       const r = vendor(["debug", "config", "--standalone"]);
       return { ok: r.code === 0 && /"conveno"\s*:/.test(r.out), detail: r.out };
