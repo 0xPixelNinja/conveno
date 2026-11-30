@@ -20,6 +20,13 @@ import { ACP_CLIS, buildCliArgs, isSpawnCli, SPAWN_CLIS, SPAWN_TABLE } from "./t
 import { planTerminal, type TerminalPlan } from "./terminal.js";
 
 export const DEFAULT_REGISTER_TIMEOUT_MS = 60_000;
+/**
+ * A first `npx` start downloads the adapter (the Codex one pulls @openai/codex) and can take
+ * minutes. The host gets this long for `initialize` and `session/new`, and the spawner this long
+ * (a little more) to see the session register.
+ */
+export const NPX_SETUP_TIMEOUT_MS = 300_000;
+export const NPX_REGISTER_TIMEOUT_MS = 360_000;
 
 /** A headless CLI that was started: its pid, and a promise of its exit code. */
 export interface HeadlessRun {
@@ -276,6 +283,7 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
         from: req.requester?.name ?? "the user",
         allow: allow.rules.map(formatAllowRule),
         mcp: { command: node, args: [...script, "mcp", "--cli", cli] },
+        ...(acpRun?.source.startsWith("npx:") ? { setupTimeoutMs: NPX_SETUP_TIMEOUT_MS } : {}),
         turnsPath: files.turnsPath(name),
       };
       writeAcpLaunchFile(launchPath, launch);
@@ -323,7 +331,18 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
         ? `Started ${cli} in the background (pid ${run?.pid}). Waiting for it to register.`
         : `Opened ${terminal}. Waiting for ${cli} to register.`,
   );
-  const session = await waitForRegistration(deps, { name, cli, run, timeoutMs: req.timeoutMs });
+  const viaNpx = mode === "acp" && acpRun?.source.startsWith("npx:") === true;
+  if (viaNpx) {
+    req.onProgress?.(
+      `Fetching the ${cli} adapter with npx (first run downloads it and can take a few minutes).`,
+    );
+  }
+  const session = await waitForRegistration(deps, {
+    name,
+    cli,
+    run,
+    timeoutMs: viaNpx ? Math.max(req.timeoutMs ?? 0, NPX_REGISTER_TIMEOUT_MS) : req.timeoutMs,
+  });
   if (typeof session === "string") {
     if (run) deps.killProcess(run.pid);
     cleanup(recordPath);

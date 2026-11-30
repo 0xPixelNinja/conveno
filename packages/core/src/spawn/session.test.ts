@@ -381,6 +381,7 @@ describe("spawnSession over ACP", () => {
 
   it("runs the pinned adapter with npx when the user allowed it, and records it", async () => {
     let plan: { file: string; args: string[] } | undefined;
+    const progress: string[] = [];
     const res = await spawnSession(
       deps({
         which: (n) => (n === "claude" || n === "npx" ? `/bin/${n}` : undefined),
@@ -392,14 +393,33 @@ describe("spawnSession over ACP", () => {
           return { pid: 5, exit: new Promise(() => undefined) };
         },
       }),
-      req({ name: "n1", acp: "require" }),
+      req({ name: "n1", acp: "require", onProgress: (l) => progress.push(l) }),
     );
+    expect(progress.join("\n")).toMatch(/Fetching the claude adapter with npx/);
     expect(plan).toMatchObject({
+      setupTimeoutMs: 300_000,
       file: "/bin/npx",
       args: ["-y", expect.stringMatching(/^@agentclientprotocol\/claude-agent-acp@\d+\.\d+\.\d+$/)],
     });
     expect(res.adapter).toMatch(/^npx:@agentclientprotocol\/claude-agent-acp@/);
     expect(readSpawnRecord(spawnRecordPath(join(root, "data"), "n1"))?.adapter).toBe(res.adapter);
+  });
+
+  it("gives a cold npx start a longer setup window than a local adapter", async () => {
+    let spec: Record<string, unknown> | undefined;
+    await spawnSession(
+      deps({
+        which: withAcp,
+        launchHeadless: async (plan, o) => {
+          headless.push({ plan, ...o });
+          spec = JSON.parse(readFileSync(plan.args[2] as string, "utf8"));
+          registerAs("t1");
+          return { pid: 6, exit: new Promise(() => undefined) };
+        },
+      }),
+      req({ name: "t1", acp: "require" }),
+    );
+    expect(spec?.setupTimeoutMs).toBeUndefined();
   });
 
   it("records an adapter found on PATH", async () => {

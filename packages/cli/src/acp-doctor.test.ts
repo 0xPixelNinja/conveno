@@ -85,7 +85,7 @@ describe("doctor: ACP workers", () => {
       writeSettings(join(dataDir(), "settings.json"), { acpAdapterNpx: true });
       const ready = acpDoctorLines(c, ["codex"]).join("\n");
       expect(ready).toContain("ready: npx -y @agentclientprotocol/codex-acp@");
-      expect(ready).toContain("(on demand)");
+      expect(ready).toContain("(on demand; the first start downloads the package");
     } finally {
       await c.cleanup();
     }

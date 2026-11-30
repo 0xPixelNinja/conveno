@@ -27,6 +27,8 @@ export interface AcpLaunchSpec {
    * can use send, inbox and the other tools even when the CLI's own config does not load it.
    */
   mcp?: { command: string; args: string[] };
+  /** How long the agent gets to answer `initialize` and `session/new`. Longer for a cold npx fetch. */
+  setupTimeoutMs?: number;
   /** Where the host keeps the worker's recent turns (`conveno attach`, peek). */
   turnsPath: string;
 }
@@ -62,6 +64,9 @@ export function decodeAcpLaunchSpec(text: string): AcpLaunchSpec {
     allow: o.allow,
     ...(mcp && typeof mcp.command === "string" && strings(mcp.args)
       ? { mcp: { command: mcp.command, args: mcp.args } }
+      : {}),
+    ...(typeof o.setupTimeoutMs === "number" && o.setupTimeoutMs > 0
+      ? { setupTimeoutMs: o.setupTimeoutMs }
       : {}),
     turnsPath: str("turnsPath"),
   };

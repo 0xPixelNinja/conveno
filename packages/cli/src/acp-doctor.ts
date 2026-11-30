@@ -78,7 +78,7 @@ export function acpDoctorLines(ctx: Ctx, clis: readonly string[]): string[] {
     `  ${r.command ? t.status("ok") : t.glyph("offline")} ${r.cli}`,
     r.command
       ? r.onDemand
-        ? `ready: ${r.command} (on demand)`
+        ? `ready: ${r.command} (on demand; the first start downloads the package, which can take minutes)`
         : r.adapter?.startsWith("override:")
           ? `ready: ${r.command} (${acpOverrideVar(r.cli)})`
           : `ready: ${r.command}`
