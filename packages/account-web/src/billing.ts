@@ -1,4 +1,5 @@
 import Stripe from "stripe";
+import { enqueue } from "./email.ts";
 import type { Env } from "./env.ts";
 import { getSubscription, type SubscriptionRow } from "./plan.ts";
 import { checkoutRenewalText } from "./terms.ts";
@@ -222,14 +223,15 @@ function periodEnd(sub: Stripe.Subscription): number | null {
   return typeof item?.current_period_end === "number" ? item.current_period_end : null;
 }
 
+/** Returns the user the event belongs to, or null when it was ignored. */
 async function applySubscription(
   db: D1Database,
   event: Stripe.Event,
   sub: Stripe.Subscription,
-): Promise<void> {
+): Promise<string | null> {
   const customerId = idOf(sub.customer);
   const userId = sub.metadata?.conveno_user_id || (await userForCustomer(db, customerId));
-  if (!userId || !(await userExists(db, userId))) return;
+  if (!userId || !(await userExists(db, userId))) return null;
 
   const current = await getSubscription(db, userId);
   // An event about an older subscription must not undo the one the user has now.
@@ -240,7 +242,7 @@ async function applySubscription(
     PRO_STATUSES.has(current.status) &&
     !PRO_STATUSES.has(sub.status)
   ) {
-    return;
+    return null;
   }
   const lookupKey = sub.items?.data?.[0]?.price?.lookup_key ?? null;
   await db
@@ -274,6 +276,80 @@ async function applySubscription(
       event.created,
     )
     .run();
+  return userId;
+}
+
+/**
+ * Queue the contract confirmation when a trial or paid subscription starts: on
+ * customer.subscription.created, or, for a paid Checkout that begins `incomplete`, on the update
+ * that makes it active. The key is the subscription id, so a replayed event queues nothing new.
+ */
+async function queueContractEmail(
+  db: D1Database,
+  event: Stripe.Event,
+  sub: Stripe.Subscription,
+  userId: string,
+  nowSeconds: number,
+): Promise<void> {
+  const started =
+    event.type === "customer.subscription.created" ||
+    (event.type === "customer.subscription.updated" &&
+      (event.data.previous_attributes as Loose | undefined)?.status === "incomplete");
+  if (!started || !PRO_STATUSES.has(sub.status)) return;
+  const lookupKey = sub.items?.data?.[0]?.price?.lookup_key;
+  const interval: Interval | null =
+    lookupKey === PRICE_LOOKUP_KEYS.yearly
+      ? "yearly"
+      : lookupKey === PRICE_LOOKUP_KEYS.monthly
+        ? "monthly"
+        : null;
+  if (!interval) return;
+  const trialing = sub.status === "trialing" && typeof sub.trial_end === "number";
+  await enqueue(
+    db,
+    userId,
+    "contract",
+    { interval, trialEnd: trialing ? (sub.trial_end as number) : null },
+    `conveno-contract-${sub.id}`,
+    nowSeconds,
+  );
+}
+
+/**
+ * invoice.upcoming: queue the yearly renewal reminder. Stripe sends it as many days before the
+ * renewal as the dashboard says (README: 30). Monthly plans, trials, cancelled-at-period-end
+ * subscriptions and people we do not know get nothing.
+ */
+async function queueRenewalEmail(
+  db: D1Database,
+  invoice: Stripe.Invoice,
+  nowSeconds: number,
+): Promise<void> {
+  const userId = await userForCustomer(db, idOf(invoice.customer));
+  if (!userId) return;
+  const row = await getSubscription(db, userId);
+  if (
+    row?.price_lookup_key !== PRICE_LOOKUP_KEYS.yearly ||
+    row.status !== "active" ||
+    row.cancel_at_period_end === 1
+  ) {
+    return;
+  }
+  const renewsOn = invoice.next_payment_attempt ?? row.current_period_end;
+  if (!renewsOn) return;
+  const date = new Date(renewsOn * 1000).toISOString().slice(0, 10);
+  await enqueue(
+    db,
+    userId,
+    "renewal",
+    {
+      renewsOn,
+      amount: typeof invoice.amount_due === "number" ? invoice.amount_due : null,
+      currency: invoice.currency ?? null,
+    },
+    `conveno-renewal-${userId}-${date}`,
+    nowSeconds,
+  );
 }
 
 async function applyInvoice(
@@ -310,10 +386,15 @@ export const WEBHOOK_EVENTS = [
   ...SUBSCRIPTION_EVENTS,
   "invoice.payment_failed",
   "invoice.paid",
+  "invoice.upcoming",
 ] as const;
 
 /** Apply one verified event to D1. Returns false when the event was already handled. */
-export async function handleStripeEvent(db: D1Database, event: Stripe.Event): Promise<boolean> {
+export async function handleStripeEvent(
+  db: D1Database,
+  event: Stripe.Event,
+  nowSeconds: number = Math.floor(Date.now() / 1000),
+): Promise<boolean> {
   const seen = await db
     .prepare("SELECT 1 AS x FROM stripe_event WHERE id = ?")
     .bind(event.id)
@@ -321,7 +402,11 @@ export async function handleStripeEvent(db: D1Database, event: Stripe.Event): Pr
   if (seen) return false;
 
   if (SUBSCRIPTION_EVENTS.has(event.type)) {
-    await applySubscription(db, event, event.data.object as Stripe.Subscription);
+    const sub = event.data.object as Stripe.Subscription;
+    const userId = await applySubscription(db, event, sub);
+    if (userId) await queueContractEmail(db, event, sub, userId, nowSeconds);
+  } else if (event.type === "invoice.upcoming") {
+    await queueRenewalEmail(db, event.data.object as Stripe.Invoice, nowSeconds);
   } else if (event.type === "invoice.payment_failed" || event.type === "invoice.paid") {
     await applyInvoice(
       db,

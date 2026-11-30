@@ -19,4 +19,8 @@ export interface Env {
   GITHUB_CLIENT_SECRET: string;
   STRIPE_SECRET_KEY: string;
   STRIPE_WEBHOOK_SECRET: string;
+  /** Resend API key. Unset: no email is sent and the outbox keeps its rows (src/email.ts). */
+  RESEND_API_KEY?: string;
+  /** The From address, for example `Conveno <noreply@conveno.dev>`. A domain verified in Resend. */
+  RESEND_FROM?: string;
 }

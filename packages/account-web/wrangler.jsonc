@@ -9,8 +9,10 @@
   // https://www.better-auth.com/docs/guides/cloudflare
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
-  // Daily cleanup of old rows (src/cleanup.ts).
-  "triggers": { "crons": ["17 3 * * *"] },
+  // 03:17 UTC: cleanup, inactive accounts and email (the second string must equal SEND_ONLY_CRON in src/index.ts).
+  // The second entry only sends queued email. Each run is limited to 50 subrequests on the Free
+  // plan, so four runs a day are what it takes to reach the daily cap of 90 (src/email.ts).
+  "triggers": { "crons": ["17 3 * * *", "17 9,15,21 * * *"] },
   "routes": [{ "pattern": "api.conveno.dev", "custom_domain": true }],
   "vars": {
     "BASE_URL": "https://api.conveno.dev",

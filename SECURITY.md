@@ -197,10 +197,17 @@ Stored per user:
 - **Devices.** The name, platform and last-seen time of each paired device. The relay agent owns
   this table; message content and device keys are not stored here.
 - **Webhook ledger.** Stripe event ids and types, to ignore a repeated delivery.
+- **Email queue and last sign-in.** Emails the account server sends (the subscription
+  confirmation, the yearly renewal reminder, notices of price or terms changes, the warning before
+  an inactive account is deleted) go through Resend. The queue holds the user id, the kind, a few
+  dates and, for a change notice, its text; never the address, which is read from the user row when
+  the email is sent. Sent and failed rows are deleted after 90 days. A separate row keeps the time
+  of the last sign-in, so an account with no sign-in for 24 months can be warned at 23 months and
+  deleted. Resend receives the address and the email text.
 
 The Worker's logs hold event ids and error names. They never hold a token, an email address, or a
 request or webhook body.
 
-Deleting the account on `/account` deletes the sign-in, sessions, passkeys, devices and billing
-rows, and deletes the user's Stripe customer, which ends the subscription. Stripe keeps the
+Deleting the account on `/account` deletes the sign-in, sessions, passkeys, devices, queued
+emails, the last-sign-in row and billing rows, and deletes the user's Stripe customer, which ends the subscription. Stripe keeps the
 invoice records it must keep by law.

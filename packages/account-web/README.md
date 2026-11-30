@@ -66,11 +66,14 @@ Cookies are `conveno.*` on `.conveno.dev` (`advanced.crossSubDomainCookies`), `S
   the Worker and the schema generator agree.
 - `src/billing.ts`: Checkout, portal, webhook verification and the plan sync.
 - `src/plan.ts`: plan from a subscription row.
+- `src/email.ts`: Resend transport, templates, the D1 outbox, the inactive-account job and the
+  change-notice SQL. `scripts/change-notice.ts` is the admin script around it.
 - `src/stripe-catalog.ts`, `scripts/stripe-setup.ts`: Stripe product, prices and portal.
 - `src/pages.ts`, `src/client-js.ts`: the HTML and the passkey script.
 - `migrations/0001_better_auth.sql` is generated (`pnpm --filter @conveno/account-web schema:generate`),
   and a test fails when it is out of date. `0002_billing.sql` is ours: `subscription`,
-  `stripe_event`, `device`.
+  `stripe_event`, `device`. `0004_account_emails.sql`: `email_outbox`, `email_daily`,
+  `account_activity` (see [Email](#email)).
 
 ## Configuration
 
@@ -90,6 +93,8 @@ Secrets (`wrangler secret put <NAME>`, or `.dev.vars` for `wrangler dev`; never 
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | The GitHub OAuth App below |
 | `STRIPE_SECRET_KEY` | A restricted Stripe key, below |
 | `STRIPE_WEBHOOK_SECRET` | The signing secret (`whsec_...`) of the webhook endpoint below |
+| `RESEND_API_KEY` | A Resend API key with "Sending access" for the one domain. Unset: no email is sent, the queue waits |
+| `RESEND_FROM` | The From address, for example `Conveno <noreply@conveno.dev>`, on a domain verified in Resend. Unset: same as above |
 
 ## What the owner creates
 
@@ -147,11 +152,25 @@ checkout.session.completed
 customer.subscription.created   customer.subscription.updated   customer.subscription.deleted
 customer.subscription.paused    customer.subscription.resumed    customer.subscription.trial_will_end
 customer.subscription.pending_update_applied   customer.subscription.pending_update_expired
-invoice.payment_failed          invoice.paid
+invoice.payment_failed          invoice.paid                     invoice.upcoming
 ```
 
-Copy its signing secret into `STRIPE_WEBHOOK_SECRET`. Optionally turn on Billing, Subscriptions and
-emails, "Send a reminder when a trial is about to end" so people can add a card in time.
+Copy its signing secret into `STRIPE_WEBHOOK_SECRET`.
+
+Dashboard settings the emails depend on (Settings, Billing, [Subscriptions and
+emails](https://dashboard.stripe.com/settings/billing/automatic)). Check the labels against the
+dashboard, Stripe renames them; they are per mode and apply to the whole Stripe account:
+
+- **Trial ending reminder (7 days):** turn on "Send emails about trials ending" (the trial-ending
+  email, sent 7 days before). Stripe sends it; Conveno sends nothing for the trial, so this is the
+  reminder the terms promise. Without a card on file the trial just ends, so keep the email on.
+- **Upcoming renewal events: 30 days.** Set the number of days before renewal to 30. Stripe then
+  sends `invoice.upcoming` 30 days ahead and Conveno emails yearly subscribers (California
+  Business and Professions Code 17602 asks for 15 to 45 days). Monthly plans get the event too and
+  are ignored. Leave Stripe's own "upcoming renewal" customer email off so nobody gets two. The
+  setting is account-wide, and the account is shared with another brand: its subscriptions also
+  get the event, and the Worker ignores customers it does not know.
+- Receipts and failed-payment emails (Stripe's own) stay on.
 
 ### Cloudflare
 
@@ -193,12 +212,73 @@ Stripe, GitHub or Cloudflare.
 
 A daily Cron Trigger (`triggers.crons` in `wrangler.jsonc`, `scheduled` in `src/index.ts`) runs
 `src/cleanup.ts`: sessions 7 days after they expired, `stripe_event` rows after 90 days, expired
-verification and device-code rows, and rate-limit rows older than a day. The retention values are
-the `RETENTION` constants in that file. Inactive-account deletion is not done yet; it needs email.
+verification and device-code rows, rate-limit rows older than a day, and sent or failed email rows
+after 90 days. The retention values are the `RETENTION` constants in that file. The same run
+handles inactive accounts and sends email (below).
+
+## Email
+
+Sent through [Resend](https://resend.com/docs/api-reference/emails/send-email) with `fetch`
+(`POST https://api.resend.com/emails`, `Authorization: Bearer`, an `Idempotency-Key` per email).
+Plain text plus simple HTML, no images. Set up: add the domain in Resend, publish its DNS records
+(SPF, DKIM), create a sending-only API key, then `wrangler secret put RESEND_API_KEY` and
+`RESEND_FROM`. **Leave open and click tracking off** for the domain (Resend's default). Resend has
+no per-request switch for them, so the Worker cannot turn them off per email; the links are plain
+URLs either way. Replies go to `support@conveno.dev` (`reply_to`).
+
+| Email | When | Code |
+|---|---|---|
+| Contract confirmation (EU CRD art. 8(7)) | `customer.subscription.created` with a trial or a paid start; also the update that turns an `incomplete` paid subscription active. A no-card trial starts through Checkout, so that event is the trial start | `queueContractEmail` in `src/billing.ts` |
+| Yearly renewal reminder | `invoice.upcoming`, for yearly plans that are active and not set to cancel | `queueRenewalEmail` |
+| Inactive-account warning | 23 months without a sign-in | `runInactiveAccounts` in `src/email.ts` |
+| Price or terms change notice | You run the script below | `scripts/change-notice.ts` |
+
+The contract email quotes `TERMS_VERSION` in `src/terms.ts`: set it to the date at the top of the
+published terms whenever they change.
+
+**Outbox.** Every email is first a row in `email_outbox` (user id, kind, a small JSON payload, a
+unique idempotency key; never the address). The webhook sends its own rows at once (at most 3) and
+the cron sends the rest. A failure is logged as a kind and an HTTP status, never an address, and
+retried with a delay that doubles from an hour up to a day, 8 tries, then the row is `failed`.
+Without `RESEND_API_KEY` or `RESEND_FROM` the transport is a no-op and rows stay pending, so
+nothing is lost if mail is turned on later. Tests use the same no-op transport or a mocked `fetch`.
+
+**Limits.** Resend's free plan allows 100 emails a day and 2 requests a second. The Worker sends
+at most 90 a day (`DAILY_CAP`, counted in `email_daily` by UTC day, shared by the webhook and all
+cron runs) with 600 ms between sends, contract and renewal mail first. A Free-plan Worker run may
+make 50 subrequests, D1 calls included, so one cron run sends at most 16 (the maintenance run) or
+40 (the send-only run); `wrangler.jsonc` has two cron entries, 03:17 UTC for everything and
+09:17, 15:17 and 21:17 for sending only, and the second string must equal `SEND_ONLY_CRON` in
+`src/index.ts`. The counts are estimates from reading the code, not measured on Cloudflare. A
+notice to a few thousand users therefore takes days.
+
+**Change notice.** Admin only; there is no endpoint. From this folder, with `wrangler` logged in:
+
+```sh
+printf 'The monthly price changes from $6 to $8. Yearly stays $60.\n' > notice.txt
+pnpm email:change-notice --topic price --effective 2027-02-01 --summary-file notice.txt          # dry run
+pnpm email:change-notice --topic price --effective 2027-02-01 --summary-file notice.txt --yes    # queue it
+```
+
+`--topic` is `price`, `terms` or `price-and-terms`. The date must be at least 30 days out, plus a
+day for every 90 users, because the last email goes out later than the first. A notice that would
+still go out with under 30 days left is dropped, not sent. Running it twice queues nothing twice.
+Publish the new terms first: the email links to them.
+
+**Inactive accounts.** `account_activity.last_sign_in_at` is written by a Better Auth session hook
+when a session is created or slides forward (the CLI refreshing its token counts as use). Better
+Auth deletes sessions a week after they expire, so the sessions table cannot answer a 24-month
+question; migration `0004` fills the column for existing users from their newest session, else
+their sign-up date. The cron warns an account at 23 months, and deletes it at 24 months if the
+warning was sent at least 30 days ago and there was no sign-in since (a sign-in clears the
+warning). Deletion is `deleteAccount` in `src/auth.ts`: the Stripe customer and billing rows
+(`deleteBilling`), then Better Auth's `deleteUser`, which cascades to sessions, passkeys, accounts,
+the queued emails and the activity row. At most 2 deletions per run. An account with an active or
+trialing subscription is never warned or deleted, matching the privacy policy.
 
 ## Privacy
 
-No token or email is logged, and the per-request invocation log is off (`observability.logs.invocation_logs`).
+No token or email address is logged (email failures log the kind and an HTTP status), and the per-request invocation log is off (`observability.logs.invocation_logs`).
 The GitHub access and refresh tokens are not stored: a Better Auth database hook blanks them
 (migration `0003` cleared the old ones). The Worker logs Stripe event ids and types, and error names. The data
 it stores is listed in [`SECURITY.md`](../../SECURITY.md).

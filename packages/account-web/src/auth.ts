@@ -2,6 +2,7 @@ import { betterAuth } from "better-auth";
 import type Stripe from "stripe";
 import { authOptions } from "./auth-options.ts";
 import { deleteBilling } from "./billing.ts";
+import { type EmailTransport, touchActivity } from "./email.ts";
 import type { Env } from "./env.ts";
 import { planForUser } from "./plan.ts";
 
@@ -9,6 +10,10 @@ export interface Deps {
   stripe(env: Env): Stripe;
   /** Milliseconds since the epoch. Tests pin it. */
   now(): number;
+  /** The email transport. Default: Resend when RESEND_API_KEY and RESEND_FROM are set, else none. */
+  email?(env: Env): EmailTransport;
+  /** Waits between emails. Tests pass a no-op. */
+  sleep?(ms: number): Promise<void>;
 }
 
 /** The Better Auth instance for one set of bindings. */
@@ -26,8 +31,27 @@ export function createAuth(env: Env, deps: Deps) {
         plan: await planForUser(env.DB, userId, Math.floor(deps.now() / 1000)),
       }),
       beforeDeleteUser: (userId) => deleteBilling(env.DB, deps.stripe(env), userId),
+      onSessionActive: async (userId) => {
+        // A failed write must never stop a sign-in. The next session records it.
+        try {
+          await touchActivity(env.DB, userId, Math.floor(deps.now() / 1000));
+        } catch (e) {
+          console.error("activity not recorded", e instanceof Error ? e.name : "error");
+        }
+      },
     }),
   );
+}
+
+/**
+ * Delete an account without a session: the same steps as the account page's Delete. Stripe and
+ * the billing rows go first (a Stripe failure stops it), then Better Auth removes the user and,
+ * by cascade, sessions, passkeys, accounts, the email queue and the activity row.
+ */
+export async function deleteAccount(env: Env, deps: Deps, userId: string): Promise<void> {
+  await deleteBilling(env.DB, deps.stripe(env), userId);
+  const ctx = await createAuth(env, deps).$context;
+  await ctx.internalAdapter.deleteUser(userId);
 }
 
 export type Auth = ReturnType<typeof createAuth>;
