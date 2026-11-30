@@ -44,7 +44,7 @@ Each item is built on a branch and written up from its pull request. Search the 
 - [ ] Relay and Pro (PR #12 and the account server). Remove the preview and test-mode wording only when the final 0.2.0 ships with Stripe live.
   - [x] Text matches the merged code: `privacy.html` (tables, tokens, reset devices, deletion order), `pricing.html` (price, trial, renewal, refunds).
   - [x] Checked against `main` while api.conveno.dev and relay.conveno.dev run with Stripe in test mode: `docs/pro.html`, `docs/security.html` relay section, `security.html`, landing pricing card and FAQ, `docs/commands.html` (`login`, `logout`, `account`, `devices`, `relay`), `docs/getting-started.html`, `docs/index.html`.
-  - [ ] `pricing.html` still says Pro is `coming soon` and not deployed; change it to the preview wording now.
+  - [x] `pricing.html`: preview wording and the test-mode note; price, trial, renewal and refund lines kept.
   - [ ] Flip at live payments (the final 0.2.0, not the rc): remove the "preview" tag and the "payments are in test mode" wording from `docs/pro.html`, `docs/getting-started.html`, `docs/index.html`, `index.html` (hero, pricing card, FAQ), `docs/commands.html` (`account`) and `pricing.html`; re-check the trial wording ("14-day trial, no card") against real Stripe.
 - [x] Antigravity and Grok adapters (PR #13): `docs/clis/antigravity.html`, `docs/clis/grok.html`, tables on the landing page and `docs/clis/index.html`, the `init` summary text in `docs/getting-started.html`. Note the Grok hook-compat risk described on its page.
 - [ ] `terms.html` and `privacy.html`: final text, no placeholders left; the owner publishes them without a lawyer's review. Work through the open setup items in [`legal-review.md`](./legal-review.md) before Pro opens.
