@@ -1,0 +1,26 @@
+<!--
+title: Grok
+description: Conveno support for xAI's grok-build CLI is built and not released. Messages arrive through the inbox tool because Grok hooks cannot add context to a prompt. What init sets up.
+-->
+<h1>Grok <span class="tag soon">coming soon</span></h1>
+<p class="lede">The adapter for xAI's official <code>grok-build</code> CLI (binary <code>grok</code>) is built and tested on a branch and is not in a release. It is not the community <code>grok-cli</code>. This page describes that branch.</p>
+
+<h2>What <code>conveno init</code> will change</h2>
+<p>One file, <code>$GROK_HOME/config.toml</code> (default <code>~/.grok/config.toml</code>, <code>%USERPROFILE%\.grok\config.toml</code> on Windows):</p>
+<ul>
+<li>A table <code>[mcp_servers.conveno]</code> running <code>conveno mcp --cli grok</code>.</li>
+<li>A permission rule <code>{ action = "allow", tool = "mcp", pattern = "conveno__*" }</code>, so the agent can call Conveno's tools without asking. A rule with more keys than those three is yours and stays.</li>
+</ul>
+<p>No hooks are installed. Both tables are appended as text and the rest of the file stays byte for byte.</p>
+
+<h2>Delivery: inbox</h2>
+<p>Messages reach a Grok session through the <code>inbox</code> tool. Grok's <code>UserPromptSubmit</code> discards the hook's output, so it cannot add context. <code>SessionStart</code> ignores stdout. <code>PreToolUse</code> and <code>PostToolUse</code> accept <code>additionalContext</code> but only after a tool has run, which is not a prompt-time hook, so Conveno does not use them.</p>
+
+<h2>A risk we know about</h2>
+<p>Grok also loads hooks from <code>~/.claude/settings.json</code> by default. With the Claude Code adapter installed, Grok would run <code>conveno hook claude</code>, which could take the Grok session's messages and discard the output. This was read from the docs and source, not run, because a Grok turn needs a sign-in. If it is confirmed, the fix belongs in Conveno's shared hook code, and it is not in this release.</p>
+
+<h2>Auto mode</h2>
+<p>Not built. A <code>Stop</code> hook printing <code>{"decision":"block","reason":"..."}</code> continues the turn, guarded by <code>stopHookActive</code> and capped at 8 continuations per turn. There is no supported idle wake: <code>--leader</code> mode lets a second client drive a shared session but is opt in and has no documented protocol.</p>
+
+<h2>What was checked</h2>
+<p><code>grok</code> 1.0.92 was installed without signing in. <code>init</code>, <code>doctor</code>, a second <code>init</code> (no change) and <code>uninstall</code> ran over a file with existing content, and <code>uninstall</code> restored it byte for byte. <code>grok mcp doctor</code> completed the handshake and listed 8 tools. Hook payloads and Windows behaviour are from the docs and source and have not run.</p>

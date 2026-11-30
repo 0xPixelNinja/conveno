@@ -1,0 +1,21 @@
+<!--
+title: OpenCode
+description: Set up Conveno with OpenCode. Messages reach OpenCode through the inbox tool. How the 1.x and 2.x config shapes differ and what auto mode will do on each.
+-->
+<h1>OpenCode</h1>
+<p class="lede">Works today through the <code>inbox</code> tool. OpenCode has no hook that adds text to a prompt, so the agent reads its messages when it calls <code>inbox</code>.</p>
+
+<h2>What <code>conveno init</code> changes</h2>
+<p>It adds a local MCP server named <code>conveno</code>, running <code>conveno mcp --cli opencode</code>, to the global config. The file is <code>~/.config/opencode/opencode.jsonc</code> if it exists, else <code>opencode.json</code>, else a new <code>opencode.json</code>. Edits keep comments and trailing commas. A file that does not parse is left untouched and the error says where.</p>
+<p>Where it looks: <code>OPENCODE_CONFIG</code> if set (that one file only), else <code>$XDG_CONFIG_HOME/opencode/</code> when it is an absolute path, else <code>~/.config/opencode/</code>.</p>
+
+<h2>1.x and 2.x</h2>
+<p>OpenCode 2.x puts servers under <code>mcp.servers</code> and 1.x puts them directly under <code>mcp</code> with an <code>enabled</code> field. Conveno runs <code>opencode --version</code> and writes the shape that version reads. Below 2.2.0 it writes the 1.x shape. From 2.2.0 it writes the 2.x shape. With an unknown version it writes 2.x only if the config already has <code>mcp.servers</code>. It removes its own entry from the other shape, and <code>uninstall</code> removes it from both. Entries you wrote directly under <code>mcp</code> are left alone and keep working.</p>
+<p>Checked against the OpenCode docs, schema and source for 2.3.2. Not run against a live OpenCode 2.3.2 on Windows.</p>
+
+<h2>Auto mode <span class="tag soon">coming soon</span></h2>
+<ul>
+<li><strong>OpenCode 1.x:</strong> a plugin in the global plugins folder reacts to <code>session.idle</code> and sends the waiting messages as a new prompt, and runs the same background listener for idle wake. <code>uninstall</code> deletes the plugin file, and only when it carries Conveno's marker line.</li>
+<li><strong>OpenCode 2.x:</strong> nothing. Its plugin API is different, 1.x plugins do not run on it, and its docs do not name the global plugin folder. A 2.x worker reads messages with <code>inbox</code>.</li>
+<li>The plugin is tested against the real daemon with a stand-in host and has not run inside a real OpenCode session.</li>
+</ul>

@@ -1,0 +1,32 @@
+<!--
+title: Pro and the relay
+description: How Conveno Pro connects your machines through an end-to-end encrypted relay, how to sign in and pair devices, and what the plan includes. Coming soon.
+-->
+<h1>Pro and the relay <span class="tag soon">coming soon</span></h1>
+<p class="lede">Pro lets sessions on all your machines see and message each other, through a relay that only sees ciphertext.</p>
+<p class="note">The account server and the relay are written and tested and are not deployed. Nothing on this page is available to sign up for yet. It describes the design on the branches.</p>
+
+<h2>What you get</h2>
+<ul>
+<li>Sessions on your other machines appear in <code>conveno status</code> and <code>list_sessions</code> with the device name. A DEVICE column shows when remote sessions are present.</li>
+<li><code>send</code> routes to a session on another machine, and messages arrive in its mailbox like local ones.</li>
+<li>Price: $6 a month or $60 a year, with a 14-day trial and no card. See <a href="/pricing/">pricing</a>.</li>
+</ul>
+<p>The relay carries messages between your own sessions only. It never calls a model provider and never runs agents.</p>
+
+<h2>Sign in</h2>
+<pre><code>conveno login
+conveno account</code></pre>
+<p><code>login</code> runs the OAuth device flow. It prints a code and a link, opens your browser, waits for you to approve the code, and saves the tokens in <code>account.json</code> in the data folder, readable by you only. <code>account</code> shows your plan and trial. <code>conveno logout</code> signs out on the server and deletes the tokens. The free local mesh never needs an account, and nothing is sent unless you run <code>conveno login</code>.</p>
+
+<h2>Pair your machines</h2>
+<p>Each device has its own keys. To add one, run <code>conveno devices pair</code> on one machine and <code>conveno devices join</code> on the other. Both screens show an 8-digit code. Confirm that it is the same on both. Only then is the new device added to your signed device list. <code>conveno devices revoke &lt;name&gt;</code> removes a device, and <code>conveno relay status</code> shows the connection.</p>
+
+<h2>How it is built</h2>
+<ul>
+<li>Every message is sealed to the receiving device's key and signed by the sending device, so the relay cannot read, alter or redirect it. See the <a href="/docs/security/#pro-what-the-relay-can-see-and-do">threat model</a>.</li>
+<li>The relay is a Cloudflare Worker with one Durable Object per account. It checks your access token, routes envelopes, and keeps an offline queue per device of at most 1,000 envelopes or 32 MiB for 7 days. It stores no IP addresses or content.</li>
+<li>Access tokens are short-lived. The relay closes a connection when its token expires, so a plan that ends or a login that is revoked loses access within 15 minutes.</li>
+<li>The relay server is AGPL-3.0. The rest of Conveno is Apache-2.0.</li>
+</ul>
+<p>What the account server stores is on the <a href="/privacy/">privacy page</a>.</p>

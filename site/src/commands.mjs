@@ -1,0 +1,129 @@
+// The command reference. `usage` must equal the `usage` string of the same command in
+// packages/cli/src/args.ts: `pnpm --filter @conveno/site docs:check` fails when it does not,
+// when a command is missing here, or when one documented here no longer exists.
+
+export const COMMANDS = [
+  {
+    name: "init",
+    usage: "conveno init [--yes] [--dry-run] [--cli <list>]",
+    body: `<p>Finds the supported CLIs on this machine and shows a diff of every config file it would change. It asks before it writes and backs each file up first. Without a terminal it needs <code>--yes</code> and exits 2 without it.</p>`,
+    flags: [
+      ["--yes, -y", "Apply without asking."],
+      ["--dry-run", "Show the changes and write nothing."],
+      [
+        "--cli &lt;list&gt;",
+        "Only these CLIs, comma separated, such as <code>claude,codex</code>.",
+      ],
+    ],
+  },
+  {
+    name: "uninstall",
+    usage: "conveno uninstall [--yes]",
+    body: `<p>Undoes every install that has not been undone, newest first. A file that still matches what <code>init</code> wrote is restored byte for byte. If the CLI or you edited it since, only Conveno's own entries are removed.</p>`,
+    flags: [["--yes, -y", "Restore without asking."]],
+  },
+  {
+    name: "status",
+    usage: "conveno status [--all]",
+    body: `<p>Online sessions grouped by repo, with the orchestrator marked. A footer says how many offline sessions are hidden.</p>`,
+    flags: [["--all", "Also list offline sessions."]],
+  },
+  {
+    name: "forget",
+    usage: "conveno forget [<name|pattern>...] [options]",
+    body: `<p>Removes offline sessions from the list, for example the leftovers of deleted test repos. A name is exact, or a pattern where <code>*</code> matches any run of characters. Quote a pattern so the shell leaves it alone: <code>conveno forget 'conveno-real-*'</code>.</p>
+<p>It lists what it will remove and asks. A running session that matches is listed as skipped and never removed. Forgetting deletes the queued messages of the session; messages it sent stay with the receivers. Without a terminal it exits 2 unless you pass <code>--yes</code>. The daemon also forgets offline sessions whose folder has been missing for 5 minutes and that have no unread messages.</p>`,
+    flags: [
+      ["--offline", "Every offline session, when no name is given."],
+      [
+        "--older-than &lt;duration&gt;",
+        "Only sessions last seen this long ago, such as <code>30m</code>, <code>24h</code> or <code>7d</code>.",
+      ],
+      ["--dry-run", "List the sessions and change nothing."],
+      ["--yes, -y", "Forget without asking."],
+    ],
+  },
+  {
+    name: "spawn",
+    usage: "conveno spawn <cli> [options]",
+    body: `<p>Starts a worker session of <code>claude</code>, <code>codex</code>, <code>opencode</code>, <code>cursor</code>, <code>copilot</code>, <code>antigravity</code> or <code>grok</code> and prints its name once it registers. The CLI must be installed. See <a href="/docs/spawn/">Spawn</a> for terminals, limits and the agent-side tool.</p>`,
+    flags: [
+      [
+        "--cwd &lt;dir&gt;",
+        "Folder to work in. Default: the current one, which must be inside your home folder.",
+      ],
+      ["--name &lt;name&gt;", "Session name. A taken or reserved name is refused."],
+      ["--task &lt;text&gt;", "The first task, at most 16000 characters."],
+      ["--task-file &lt;path&gt;", "Read the first task from a file."],
+      [
+        "--headless",
+        "Run the CLI's one-shot mode in the background. Needs a task, runs it and exits.",
+      ],
+      ["--yes, -y", "Start without asking."],
+    ],
+  },
+  {
+    name: "doctor",
+    usage: "conveno doctor",
+    body: `<p>Checks each CLI and the daemon, and says how to fix what is wrong. A part that exists but is out of date shows as <code>needs update</code>; run <code>conveno init</code> to change only the lines that differ.</p>`,
+  },
+  {
+    name: "login",
+    usage: "conveno login [--no-browser]",
+    body: `<p>Signs in to your Conveno account, which is only for Pro. It shows a code and a link, opens your browser and waits for you to approve the code. The tokens go to <code>account.json</code> in the data dir, readable by you only. The local mesh does not need an account.</p>`,
+    flags: [["--no-browser", "Print the sign-in link and do not open it."]],
+  },
+  {
+    name: "logout",
+    usage: "conveno logout",
+    body: `<p>Signs out on the server and deletes the saved tokens.</p>`,
+  },
+  {
+    name: "account",
+    usage: "conveno account",
+    body: `<p>Shows your plan and trial.</p>`,
+  },
+  {
+    name: "daemon",
+    usage: "conveno daemon start|stop|status",
+    body: `<p>Controls the local daemon. It also starts when a CLI opens the Conveno MCP server, and exits when no session has been online for a while. Only <code>daemon start</code> and the MCP server start it; <code>status</code>, <code>doctor</code>, <code>init</code> and the other commands never do.</p>`,
+  },
+  {
+    name: "mcp",
+    usage: "conveno mcp --cli <cli>",
+    body: `<p>The MCP server on stdio.</p>`,
+    hidden: "The CLIs launch this. You do not run it yourself.",
+  },
+  {
+    name: "hook",
+    usage: "conveno hook <cli> <event>",
+    body: `<p>The hook entry the CLIs call to deliver waiting messages.</p>`,
+    hidden:
+      "The CLIs launch this. You do not run it yourself. The same goes for <code>spawn-run</code>, which a spawned terminal runs.",
+  },
+];
+
+// Commands that exist on a branch and not on main yet. docs:check fails when one of these shows
+// up in packages/cli/src/args.ts, which is the reminder to move it into COMMANDS.
+export const SOON_COMMANDS = [
+  {
+    name: "auto",
+    usage: "conveno auto [on|off|resume] [<session>]",
+    body: "Turn auto mode on or off for a session, or resume one the safety brake paused. <code>conveno auto limit &lt;n|default&gt;</code> sets the per-session limit.",
+  },
+  {
+    name: "peek",
+    usage: "conveno peek <session> [-n 10] [--raw-json]",
+    body: "Read the last turns of another session on this machine, with secrets redacted. <code>conveno peek on|off [session]</code> allows or blocks it per session.",
+  },
+  {
+    name: "devices",
+    usage: "conveno devices list|pair|join|revoke|rename",
+    body: "Pair your machines for the relay, confirm the same code on both screens, and revoke a device. Pro.",
+  },
+  {
+    name: "relay",
+    usage: "conveno relay status",
+    body: "Show the relay connection and any device list conflict. Pro.",
+  },
+];

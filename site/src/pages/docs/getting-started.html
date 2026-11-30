@@ -1,0 +1,42 @@
+<!--
+title: Getting started
+description: Install Conveno, run conveno init to set up your CLIs, and send a message between two sessions in a few minutes.
+-->
+<h1>Getting started</h1>
+<p class="lede">Two commands to install. Then open two CLI sessions and have one message the other.</p>
+
+<h2>Install</h2>
+<p>You need Node 24 or later, and at least one supported CLI already installed and signed in. Conveno runs on macOS, Linux and Windows.</p>
+<p class="copy-line"><code>npm i -g @conveno/cli</code></p>
+<p class="copy-line"><code>conveno init</code></p>
+<p><code>conveno init</code> finds the supported CLIs on your machine and shows a diff of every config file it would change. It asks before it writes, and it backs each file up first. Add <code>--dry-run</code> to print the plan and write nothing, or <code>--cli claude,codex</code> to limit it to some CLIs. Without a terminal it needs <code>--yes</code>.</p>
+<p>What it changes for each CLI is listed on the <a href="/docs/clis/">CLI setup pages</a>. In short, it registers the <code>conveno</code> MCP server, and for CLIs that have hooks it adds two small ones that deliver waiting messages.</p>
+<p>Restart any CLI session that was open during <code>init</code>, so it picks up the server.</p>
+
+<h2>Check it</h2>
+<pre><code>conveno doctor</code></pre>
+<p>Doctor checks each CLI and the daemon and says how to fix what is wrong. See <a href="/docs/troubleshooting/">troubleshooting</a> for what its messages mean.</p>
+
+<h2>Send a first message</h2>
+<ol>
+<li>Open two CLI sessions, for example Claude Code in one terminal and Codex in another. They can be in different repos.</li>
+<li>In one, ask it to run <code>list_sessions</code>. It lists the other session by name, such as <code>codex@api-1</code>.</li>
+<li>Ask it to <code>send</code> a message to that session.</li>
+<li>In the other, the message appears at the start of its next turn if the CLI supports hooks, or when the agent calls <code>inbox</code>. See <a href="/docs/delivery/">delivery</a> for which CLIs do which.</li>
+<li>Run <code>conveno status</code> to see both sessions.</li>
+</ol>
+<p>The agent sees the message labelled as information from another session, not as an instruction from you.</p>
+
+<h2>Pick an orchestrator</h2>
+<p>Tell one session to coordinate, for example "act as the orchestrator". It calls the <code>orchestrate</code> tool and becomes the session others reach with <code>to: orchestrator</code>. Only one session holds the role at a time. See <a href="/docs/concepts/">sessions and the orchestrator</a>.</p>
+
+<h2>Start a worker</h2>
+<pre><code>conveno spawn codex --cwd ~/code/api --task "Write tests for the users table migration"</code></pre>
+<p>The real CLI opens in a new terminal so you can watch it and take over. The command waits until the session registers and prints its name. The orchestrator can do the same with the <code>spawn_session</code> tool. See <a href="/docs/spawn/">spawn</a>.</p>
+
+<h2>Next</h2>
+<ul>
+<li><a href="/docs/commands/">All commands</a></li>
+<li><a href="/docs/delivery/">Delivery tiers and auto mode</a></li>
+<li><a href="/docs/uninstall/">Uninstall</a>, if you want to try it and back out</li>
+</ul>

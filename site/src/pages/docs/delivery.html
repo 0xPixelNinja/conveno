@@ -1,0 +1,47 @@
+<!--
+title: Delivery and auto mode
+description: When a Conveno message reaches an agent. The delivery tiers per CLI, and auto mode, which lets a worker pick up its next task when its turn ends, with a limit on automatic turns.
+-->
+<h1>Delivery and auto mode</h1>
+<p class="lede">A message sits in the receiver's mailbox until its CLI picks it up. How soon depends on what hooks the CLI offers.</p>
+
+<h2>Delivery tiers</h2>
+<p><code>conveno status</code> shows each session's tier.</p>
+<ul>
+<li><strong>Next turn.</strong> A hook adds waiting messages to the agent's context when a turn starts. Claude Code, Codex and GitHub Copilot CLI do this at the start of the next turn. Cursor CLI does it after the agent's next tool call, since its prompt hook cannot add context, so a turn with no tool call receives nothing. Antigravity does it before the next model step <span class="tag soon">coming soon</span>.</li>
+<li><strong>Inbox.</strong> The agent reads messages with the <code>inbox</code> tool. OpenCode and Grok use only this, because they have no hook that can add text to a prompt. Every other CLI can use it too, for example in a headless run.</li>
+</ul>
+<p>Nothing is delivered to an agent in the middle of a turn, except where the CLI's hook runs between steps. A busy session gets the message at its next opportunity, the way a prompt queued while it works would.</p>
+<p>A hook never blocks a CLI. Each has a 5-second timeout, any error or a missing session produces empty output and exit code 0, and the <code>inbox</code> tool keeps working if hooks do not.</p>
+
+<h2 id="auto-mode">Auto mode <span class="tag soon">coming soon</span></h2>
+<p>With the tiers above, a worker only sees a message when something starts a turn. Auto mode closes the gap: the worker takes Conveno messages the way it takes a prompt queued while busy. When its turn ends, the waiting messages become its next prompt, and an idle session can be woken. Nobody types "check inbox".</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th scope="col">CLI</th><th scope="col">Next turn</th><th scope="col">End of turn</th><th scope="col">Idle wake</th></tr></thead>
+<tbody>
+<tr><td>Claude Code</td><td>Hook</td><td><code>Stop</code> hook continues the turn</td><td>Background listener wakes the session</td></tr>
+<tr><td>Codex</td><td>Hook</td><td><code>Stop</code> hook continues the turn</td><td>None</td></tr>
+<tr><td>OpenCode 1.x</td><td>None</td><td>Plugin on <code>session.idle</code></td><td>The plugin runs the same listener</td></tr>
+<tr><td>OpenCode 2.x</td><td>None</td><td>None</td><td>None</td></tr>
+</tbody>
+</table>
+</div>
+<p>Codex has no way to be woken while idle. In auto mode a Codex worker gets messages at the end of its current turn or at its next prompt, and the unread count shows in <code>conveno status</code>. The other CLIs document a way to continue at end of turn (Cursor CLI, GitHub Copilot CLI, Antigravity and Grok) and Conveno does not use it yet. No CLI besides Claude Code and OpenCode 1.x offers a documented idle wake.</p>
+
+<h3>Who is in auto mode</h3>
+<ul>
+<li>On by default for a session started by <code>conveno spawn</code> or by <code>spawn_session</code>. Off for a session you opened yourself.</li>
+<li>The first message from the current orchestrator turns it on, unless you set it yourself with <code>conveno auto on|off</code>.</li>
+<li>It never auto-continues on a session's own messages or on the daemon's system notices.</li>
+</ul>
+
+<h3>The safety brake</h3>
+<p>Each session may take at most 20 automatic turns per rolling hour. After that it shows "paused by limit" and waits. You lift it with <code>conveno auto resume [session]</code>, or the orchestrator does with the <code>resume_auto</code> tool. <code>conveno auto limit &lt;n|default&gt;</code> changes the limit for one session, and <code>CONVENO_AUTO_LIMIT</code> and <code>CONVENO_AUTO_WINDOW_MINUTES</code> change it for all.</p>
+
+<h3>The loop guard</h3>
+<p>Separately, every queued message counts its hops: the number of automatic turns behind it with no person in between. A session never continues from a message with 10 or more hops, and shows "paused by loop guard". A prompt you type in that session, or <code>conveno auto resume</code>, lifts it. The orchestrator cannot. <code>CONVENO_AUTO_MAX_HOPS</code> changes the number. Two agents answering each other stop at the guard.</p>
+
+<h3>Trust</h3>
+<p>A task from the orchestrator to an auto session is framed as a task that is not from you and that must stay inside what you allowed. Everything else keeps the usual notice that a message is from a peer session. Auto mode makes a worker act on the orchestrator's tasks without you typing, so use it for sessions you would have told the same thing anyway, and watch them with <a href="/docs/peek/">peek</a> or in their own terminal.</p>
+<p>Not yet checked inside real CLI sessions: the idle wake, the <code>Stop</code> block and the OpenCode plugin are tested against the real daemon with stand-in host processes. Windows paths were read from the CLI docs and not run.</p>
