@@ -355,10 +355,15 @@ describe("outbox", () => {
 
   it("stops at the daily cap and carries the rest to the next day", async () => {
     await clearEmail();
-    await queue(DAILY_CAP + 5);
+    // Start the day 3 short of the cap rather than sending DAILY_CAP emails, which is slow on Windows.
+    await db
+      .prepare("INSERT INTO email_daily (day, sent) VALUES (?, ?)")
+      .bind(new Date(opts.nowMs).toISOString().slice(0, 10), DAILY_CAP - 3)
+      .run();
+    await queue(8);
     const { transport } = mockResend();
     const a = await drainOutbox(env, transport, opts);
-    expect(a.sent).toBe(DAILY_CAP);
+    expect(a.sent).toBe(3);
     const b = await drainOutbox(env, transport, opts);
     expect(b).toMatchObject({ sent: 0, idle: true });
     const c = await drainOutbox(env, transport, { ...opts, nowMs: opts.nowMs + DAY * 1000 });
