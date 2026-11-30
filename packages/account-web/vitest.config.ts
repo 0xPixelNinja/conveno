@@ -46,6 +46,10 @@ export class AccountAdmin extends WorkerEntrypoint {
     epochs[accountId] = epoch;
     return Date.now();
   }
+  async raiseEpoch(accountId, epoch) {
+    if (fail) { fail = false; throw new Error("relay down"); }
+    epochs[accountId] = Math.max(epochs[accountId] ?? 0, epoch);
+  }
   epochOf(accountId) { return epochs[accountId]; }
   async deleteAccount(accountId) {
     if (fail) { fail = false; throw new Error("relay down"); }

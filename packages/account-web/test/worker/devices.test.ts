@@ -3,7 +3,12 @@ import { createLocalJWKSet, jwtVerify } from "jose";
 import { describe, expect, it } from "vitest";
 import { createAuth } from "../../src/auth.ts";
 import { CLI_CLIENT_ID, TOKEN_AUDIENCE } from "../../src/auth-options.ts";
-import { forgetDevices, recordRelayReset, revokeDevices } from "../../src/devices.ts";
+import {
+  forgetDevices,
+  recordPasskeySignIn,
+  recordRelayReset,
+  revokeDevices,
+} from "../../src/devices.ts";
 import { RelayHooks } from "../../src/index.ts";
 import { BASE, formPost, makeTestApp, request, signedInUser, testEnv } from "./helpers.ts";
 
@@ -130,6 +135,7 @@ type Relay = {
   resets(): Promise<string[]>;
   epochOf(id: string): Promise<number | undefined>;
   failNext(): Promise<void>;
+  raiseEpoch(id: string, epoch: number): Promise<void>;
 };
 const relay = () => (testEnv as unknown as { RELAY: Relay }).RELAY;
 
@@ -302,16 +308,70 @@ describe("reset devices", () => {
   });
 });
 
-describe("passkeys after a reset", () => {
-  async function withPasskey(userId: string, id: string, name: string) {
-    await testEnv.DB.prepare(
-      `INSERT INTO passkey (id, name, "publicKey", "userId", "credentialID", counter, "deviceType", "backedUp", "createdAt")
-       VALUES (?, ?, 'pk', ?, ?, 0, 'multiDevice', 0, '2026-11-01T00:00:00.000Z')`,
-    )
-      .bind(id, name, userId, `cred-${id}`)
-      .run();
-  }
+async function withPasskey(userId: string, id: string, name: string) {
+  await testEnv.DB.prepare(
+    `INSERT INTO passkey (id, name, "publicKey", "userId", "credentialID", counter, "deviceType", "backedUp", "createdAt")
+     VALUES (?, ?, 'pk', ?, ?, 0, 'multiDevice', 0, '2026-11-01T00:00:00.000Z')`,
+  )
+    .bind(id, name, userId, `cred-${id}`)
+    .run();
+}
 
+const passkeyCount = async (id: string) =>
+  (
+    await testEnv.DB.prepare("SELECT COUNT(*) AS n FROM passkey WHERE id = ?")
+      .bind(id)
+      .first<{ n: number }>()
+  )?.n;
+
+const sessionIdOf = async (token: string) =>
+  (
+    await testEnv.DB.prepare("SELECT id FROM session WHERE token = ?")
+      .bind(token)
+      .first<{ id: string }>()
+  )?.id ?? "";
+
+describe("passkeys in the reset", () => {
+  it("lists the passkeys to tick, marks the one this browser signed in with, deletes the ticked ones", async () => {
+    const { app, deps } = makeTestApp();
+    const { user, token } = await signedInUser(deps);
+    await withPasskey(user.id, `own-${user.id}`, "my laptop");
+    await withPasskey(user.id, `thief-${user.id}`, "added by a thief");
+    await recordPasskeySignIn(testEnv.DB, await sessionIdOf(token), `cred-own-${user.id}`);
+    const cookie = await browserCookie(deps, token);
+    const page = await (
+      await app.fetch(request("/account", { headers: { cookie } }), testEnv)
+    ).text();
+    expect(page).toContain(`name="passkey" value="thief-${user.id}"`);
+    expect(page).toContain(
+      'my laptop <span class="quiet">multiDevice, added 2026-11-01, you signed in with this one',
+    );
+    expect(page).toContain("(you signed in with this one)");
+
+    const r = await app.fetch(
+      formPost(
+        "/account/reset-devices",
+        { confirm: "reset", passkey: [`thief-${user.id}`] },
+        { cookie },
+      ),
+      testEnv,
+    );
+    expect(r.headers.get("location")).toBe("/account?reset=1");
+    expect(await passkeyCount(`thief-${user.id}`)).toBe(0);
+    expect(await passkeyCount(`own-${user.id}`)).toBe(1);
+  });
+
+  it("deletes ticked passkeys only of the user who resets", async () => {
+    const { deps } = makeTestApp();
+    const { user, token } = await signedInUser(deps);
+    const other = await signedInUser(deps);
+    await withPasskey(other.user.id, `pk-${other.user.id}`, "theirs");
+    await forgetDevices(testEnv.DB, user.id, await sessionIdOf(token), [`pk-${other.user.id}`]);
+    expect(await passkeyCount(`pk-${other.user.id}`)).toBe(1);
+  });
+});
+
+describe("passkeys after a reset", () => {
   it("lists the passkeys with a delete button, and the reset notice says to check them", async () => {
     const { app, deps } = makeTestApp();
     const { user, token } = await signedInUser(deps);
@@ -332,12 +392,7 @@ describe("passkeys after a reset", () => {
     await withPasskey(user.id, `pk-${user.id}`, "mine");
     await withPasskey(other.user.id, `pk-${other.user.id}`, "theirs");
     const cookie = await browserCookie(fresh.deps, token);
-    const count = async (id: string) =>
-      (
-        await testEnv.DB.prepare("SELECT COUNT(*) AS n FROM passkey WHERE id = ?")
-          .bind(id)
-          .first<{ n: number }>()
-      )?.n;
+    const count = passkeyCount;
 
     // An old session may not.
     const stale = makeTestApp({ now: Date.now() + 6 * 60_000 });
@@ -359,5 +414,61 @@ describe("passkeys after a reset", () => {
     );
     expect(r.headers.get("location")).toBe("/account?passkey=deleted");
     expect(await count(`pk-${user.id}`)).toBe(0);
+  });
+});
+
+describe("deleting a passkey later", () => {
+  it("ends every other sign-in and login code and raises the relay epoch, keeping the device list", async () => {
+    const { app, deps } = makeTestApp();
+    const { user, token } = await signedInUser(deps);
+    await withPasskey(user.id, `pk-${user.id}`, "used by a thief");
+    // A session the passkey may have opened, already bound to a relay device.
+    const thief = await secondSession(deps, user.id);
+    expect((await post(app, "/api/device/bind", thief, { deviceId: ID_B })).status).toBe(200);
+    await testEnv.DB.prepare(
+      `INSERT INTO "deviceCode" (id, "deviceCode", "userCode", "userId", "expiresAt", status) VALUES (?, ?, ?, ?, 0, 'approved')`,
+    )
+      .bind(`dc-${user.id}`, `dev-${user.id}`, `U-${user.id}`, user.id)
+      .run();
+    const cookie = await browserCookie(deps, token);
+    expect((await claims(app, token)).payload?.rep).toBe(0);
+
+    const r = await app.fetch(
+      formPost("/account/passkey/delete", { id: `pk-${user.id}` }, { cookie }),
+      testEnv,
+    );
+    expect(r.headers.get("location")).toBe("/account?passkey=deleted");
+    expect(await passkeyCount(`pk-${user.id}`)).toBe(0);
+    expect((await claims(app, thief)).status).toBe(401);
+    const codes = await testEnv.DB.prepare(
+      'SELECT COUNT(*) AS n FROM "deviceCode" WHERE "userId" = ?',
+    )
+      .bind(user.id)
+      .first<{ n: number }>();
+    expect(codes?.n).toBe(0);
+    // The relay refuses tokens below the new epoch; new tokens carry it.
+    expect(await relay().epochOf(user.id)).toBe(1);
+    expect((await claims(app, token)).payload?.rep).toBe(1);
+    // The relay's device list and the revoked ids stay: devices sign in again and reconnect.
+    const relogin = await secondSession(deps, user.id);
+    expect((await post(app, "/api/device/bind", relogin, { deviceId: ID_A })).status).toBe(200);
+    expect(await relay().resets()).not.toContain(user.id);
+  });
+
+  it("changes nothing when the relay cannot be told", async () => {
+    const { app, deps } = makeTestApp();
+    const { user, token } = await signedInUser(deps);
+    await withPasskey(user.id, `pk-${user.id}`, "kept");
+    const other = await secondSession(deps, user.id);
+    const cookie = await browserCookie(deps, token);
+    await relay().failNext();
+    const r = await app.fetch(
+      formPost("/account/passkey/delete", { id: `pk-${user.id}` }, { cookie }),
+      testEnv,
+    );
+    expect(r.headers.get("location")).toBe("/account?error=passkey");
+    expect(await passkeyCount(`pk-${user.id}`)).toBe(1);
+    expect((await claims(app, other)).status).toBe(200);
+    expect((await claims(app, token)).payload?.rep).toBe(0);
   });
 });

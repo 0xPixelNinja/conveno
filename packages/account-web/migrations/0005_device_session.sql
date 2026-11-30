@@ -23,6 +23,13 @@ create table "revoked_device" (
   primary key ("user_id", "device_id")
 );
 
+-- Which passkey a session signed in with, so the account page can tell the owner which passkey is
+-- their own when they delete the others. Deleting the session deletes the row.
+create table "session_passkey" (
+  "session_id" text not null primary key references "session" ("id") on delete cascade,
+  "passkey_id" text not null
+);
+
 -- The owner's "reset devices". `epoch` counts the resets: every access token carries it (claim
 -- `rep`), and the relay refuses a token with an older one. `reset_at` is the last reset as the
 -- relay timed it (Unix milliseconds); revocation reports for lists stored before it are ignored.

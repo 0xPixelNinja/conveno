@@ -872,21 +872,34 @@ carries as `rep`. Then it calls the relay's named entrypoint `AccountAdmin` over
 `resetAccount(accountId, epoch)`, which answers the reset's time by the relay's clock (Unix ms). The
 relay deletes the stored list, the queues and the key bindings, disconnects every device, and from
 then on refuses access tokens with a lower `rep`, and those whose `iat` is not later than the
-reset's second (7.1); a new sign-in takes at least a second. A reset leaves passkeys alone: the
-account page lists them for the owner to delete any they did not add (`POST
-/account/passkey/delete`, also with a sign-in from the last 5 minutes). The account service records the reset's time and deletes any revoked id
+reset's second (7.1); a new sign-in takes at least a second. A reset also deletes the `deleted`
+marker an account deletion that stopped part way left behind (below). The reset form lists the
+account's passkeys, marking the one the requesting session signed in with; the ones the owner
+ticks (`passkey` fields) are deleted in the same batch, before the epoch is incremented. The account service records the reset's time and deletes any revoked id
 reported for a list stored before it (a report can be on its way while the reset runs), and
 ignores such reports from then on. Every device sees that the relay holds no list for it and
 raises a `not_prefix` conflict (7.4); the owner signs each one in again, runs `devices.reset` on
 it and pairs it again.
 
+**Deleting a passkey.** `POST /account/passkey/delete` (a sign-in from the last 5 minutes) is a
+smaller reset, since the passkey may already have signed someone in. The account service calls
+`AccountAdmin.raiseEpoch(accountId, epoch)` with the stored epoch plus one: the relay stores the
+larger of the two epochs, closes the connections opened with a lower `rep` and refuses such tokens
+from then on. Then, in one batch, it deletes the passkey, every other session and every device
+authorization code of the user, and stores the new epoch. The device list, the queues and the
+revoked ids stay. Both calls can be repeated; if the relay cannot be reached, nothing changes.
+
 **Account deletion.** Deleting the account (on `/account`, or by the account service's
-inactive-account rule) calls `AccountAdmin.deleteAccount(accountId)` first, then deletes the
-Stripe customer and the account's rows, then the user. The relay closes every connection of the
-account and deletes its list, queues, key bindings and pending revocation reports, keeping only a
-marker that refuses every later connection for that account id (tokens issued before the
-deletion last up to 15 minutes). Every step can
-be repeated. Without the relay binding, or if the relay cannot be reached, nothing is deleted.
+inactive-account rule) runs these steps in order, stopping at the first failure: delete the
+Stripe customer (a customer Stripe no longer has counts as deleted), so a surviving account is
+not billed; `AccountAdmin.deleteAccount(accountId)`; delete the account's rows; delete the user.
+The relay closes every connection of the account and deletes its list, queues, key bindings and
+pending revocation reports, keeping only a `deleted` marker that refuses every later connection
+for that account id (tokens issued before the deletion last up to 15 minutes). Every step can be
+repeated, so a retry finishes the deletion; the account page names the steps that were done
+(`error=delete`, `delete-stripe`, `delete-relay`, `delete-rows`). Without the relay binding
+nothing is done. If a deletion stops after the relay step, the account can still reset its
+devices, which lifts the marker.
 
 Service bindings and named entrypoints:
 https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/ and

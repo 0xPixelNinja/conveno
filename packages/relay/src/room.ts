@@ -35,6 +35,8 @@ export const EPOCH_HEADER = "X-Conveno-Relay-Epoch";
 export const RESET_PATH = "/reset";
 /** Marks the account service's "the account was deleted", sent only by AccountAdmin. */
 export const DELETE_PATH = "/delete";
+/** Marks the account service's "refuse tokens below this epoch" (a passkey was deleted). */
+export const EPOCH_PATH = "/epoch";
 
 /**
  * The account service's internal entrypoint, reached through a service binding (never over the
@@ -54,9 +56,10 @@ export interface RoomEnv {
 }
 
 /** `exp` is when the connection's access token expires; the connection is closed then. */
+/** `epoch`: the relay epoch of the access token the connection was opened with. */
 type Attachment =
-  | { state: "pending"; nonce: string; since: number; exp: number; did: string }
-  | { state: "ready"; deviceId: DeviceId; since: number; exp: number };
+  | { state: "pending"; nonce: string; since: number; exp: number; did: string; epoch: number }
+  | { state: "ready"; deviceId: DeviceId; since: number; exp: number; epoch: number };
 
 /** What the room keeps of the stored device list besides the list itself. */
 interface ListState {
@@ -128,6 +131,14 @@ export class AccountRoom implements DurableObject {
         return new Response("Bad epoch", { status: 400 });
       return Response.json({ resetAt: this.reset(epoch) });
     }
+    if (new URL(req.url).pathname === EPOCH_PATH && req.method === "POST") {
+      const epoch = Number(req.headers.get(EPOCH_HEADER));
+      if (!Number.isSafeInteger(epoch) || epoch < 1) {
+        return new Response("Bad epoch", { status: 400 });
+      }
+      this.raiseEpoch(epoch);
+      return new Response(null, { status: 204 });
+    }
     if (new URL(req.url).pathname === DELETE_PATH && req.method === "POST") {
       await this.wipe();
       return new Response(null, { status: 204 });
@@ -184,6 +195,7 @@ export class AccountRoom implements DurableObject {
       since: Date.now(),
       exp,
       did,
+      epoch,
     } satisfies Attachment);
     send(server, { t: "challenge", v: RELAY_FRAME_VERSION, nonce });
     await this.scheduleAlarm(Math.min(Date.now() + LIMITS.helloTimeoutMs, exp + 1_000));
@@ -443,14 +455,33 @@ export class AccountRoom implements DurableObject {
     await this.ctx.storage.deleteAlarm();
   }
 
-  private reset(epoch: number): number {
-    const resetAt = Date.now();
+  /**
+   * Refuse tokens below `epoch` from now on, and close the connections opened with one. Called
+   * on a reset and when the owner deletes a passkey. Never lowers the epoch, so safe to repeat.
+   */
+  private raiseEpoch(epoch: number): void {
+    this.storeEpoch(epoch);
+    for (const ws of this.ctx.getWebSockets()) {
+      const a = attachment(ws);
+      if (a && (a.epoch ?? 0) < epoch) ws.close(1008, "signed out");
+    }
+  }
+
+  private storeEpoch(epoch: number): void {
     this.sql.exec(
       `INSERT INTO kv (key, value) VALUES ('epoch', ?)
        ON CONFLICT (key) DO UPDATE SET value = max(CAST(value AS INTEGER), CAST(excluded.value AS INTEGER))`,
       String(epoch),
     );
-    this.sql.exec("DELETE FROM kv WHERE key IN ('list', 'list_state')");
+  }
+
+  private reset(epoch: number): number {
+    const resetAt = Date.now();
+    // Every socket is closed below, after it is sent the empty list.
+    this.storeEpoch(epoch);
+    // A reset on an account that still exists also lifts a marker left by a deletion that
+    // failed part way, so the owner can always recover.
+    this.sql.exec("DELETE FROM kv WHERE key IN ('list', 'list_state', 'deleted')");
     this.sql.exec("DELETE FROM queue");
     this.sql.exec("DELETE FROM devices");
     this.sql.exec("DELETE FROM account_revoke");
@@ -577,6 +608,7 @@ export class AccountRoom implements DurableObject {
       deviceId: hello.deviceId,
       since: now,
       exp: att.exp,
+      epoch: att.epoch ?? 0,
     } satisfies Attachment);
     // Which devices are online is the members' business: a device outside the list learns none.
     const online = this.seesAccount(hello.deviceId)

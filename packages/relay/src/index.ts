@@ -13,6 +13,7 @@ import {
   DELETE_PATH,
   DEVICE_HEADER,
   EPOCH_HEADER,
+  EPOCH_PATH,
   EXPIRY_HEADER,
   ISSUED_HEADER,
   RESET_PATH,
@@ -53,6 +54,23 @@ export class AccountAdmin extends WorkerEntrypoint<Env> {
     // The room's time of the reset (Unix ms): the account service ignores revocation reports for
     // lists stored before it.
     return ((await res.json()) as { resetAt: number }).resetAt;
+  }
+
+  /**
+   * The owner deleted a passkey, which may have signed someone in: refuse tokens with a relay
+   * epoch below `epoch` and close the connections opened with one. Never lowers the epoch.
+   */
+  async raiseEpoch(accountId: string, epoch: number): Promise<void> {
+    if (typeof accountId !== "string" || !accountId) throw new TypeError("accountId is required");
+    if (!Number.isSafeInteger(epoch) || epoch < 1) throw new TypeError("epoch is required");
+    const stub = this.env.ACCOUNT_ROOM.get(this.env.ACCOUNT_ROOM.idFromName(accountId));
+    const res = await stub.fetch(
+      new Request(`https://room${EPOCH_PATH}`, {
+        method: "POST",
+        headers: { [EPOCH_HEADER]: String(epoch) },
+      }),
+    );
+    if (!res.ok) throw new Error(`the account room answered ${res.status}`);
   }
 
   /**

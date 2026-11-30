@@ -1,8 +1,9 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { betterAuth } from "better-auth";
 import type Stripe from "stripe";
 import { authOptions } from "./auth-options.ts";
-import { deleteBilling } from "./billing.ts";
-import { relayEpoch, sessionDevice } from "./devices.ts";
+import { cancelBilling, deleteBillingRows } from "./billing.ts";
+import { recordPasskeySignIn, relayEpoch, sessionDevice } from "./devices.ts";
 import { type EmailTransport, touchActivity } from "./email.ts";
 import type { Env } from "./env.ts";
 import { planForUser } from "./plan.ts";
@@ -38,6 +39,13 @@ export function createAuth(env: Env, deps: Deps) {
         return { plan, rep, ...(did ? { did } : {}) };
       },
       beforeDeleteUser: (userId) => deleteAccountData(env, deps, userId),
+      onPasskeySignIn: async (sessionId, credentialId) => {
+        try {
+          await recordPasskeySignIn(env.DB, sessionId, credentialId);
+        } catch (e) {
+          console.error("passkey sign-in not recorded", e instanceof Error ? e.name : "error");
+        }
+      },
       onSessionActive: async (userId) => {
         // A failed write must never stop a sign-in. The next session records it.
         try {
@@ -50,21 +58,55 @@ export function createAuth(env: Env, deps: Deps) {
   );
 }
 
-/**
- * What every account deletion removes before the user row, in an order that can be repeated:
- * first everything the relay holds for the account, then the Stripe customer, then our own rows
- * (billing, devices, relay device bindings and revoked ids). A failure stops the deletion where
- * it is, and running it again continues. Without the relay binding nothing is deleted.
- */
-export async function deleteAccountData(env: Env, deps: Deps, userId: string): Promise<void> {
-  if (!env.RELAY) throw new Error("The RELAY service binding is missing.");
-  await env.RELAY.deleteAccount(userId);
-  await deleteBilling(env.DB, deps.stripe(env), userId);
+/** Which steps of a deletion finished before one failed. */
+export type DeletionDone = "nothing" | "stripe" | "relay" | "rows";
+
+/** A deletion stopped part way. `done` says how far it got; running it again finishes it. */
+export class DeletionIncomplete extends Error {
+  constructor(
+    readonly done: DeletionDone,
+    cause: unknown,
+  ) {
+    super(`account deletion stopped after: ${done}`, { cause });
+  }
 }
 
 /**
- * Delete an account without a session: the same steps as the account page's Delete. The relay's
- * data, Stripe and our rows go first (a failure stops it), then Better Auth removes the user and,
+ * How far the deletion running in this request got. The account page runs Better Auth's delete
+ * inside it, so a failure after these steps (the user row itself) is reported exactly too.
+ */
+export const deletionProgress = new AsyncLocalStorage<{ done: DeletionDone }>();
+
+/**
+ * What every account deletion removes before the user row, in this order, each step safe to repeat:
+ * 1. cancel billing at Stripe (delete the customer, which ends the subscription), so an account
+ *    that survives a later failure is not billed;
+ * 2. the relay deletes what it holds and keeps a marker that refuses later connections;
+ * 3. our own rows (billing, devices, relay device bindings, revoked ids).
+ * A failure stops it and says how far it got. Without the relay binding nothing is done.
+ */
+export async function deleteAccountData(env: Env, deps: Deps, userId: string): Promise<void> {
+  const relay = env.RELAY;
+  if (!relay) {
+    throw new DeletionIncomplete("nothing", new Error("The RELAY service binding is missing."));
+  }
+  const progress = deletionProgress.getStore();
+  const step = async (before: DeletionDone, after: DeletionDone, f: () => Promise<unknown>) => {
+    try {
+      await f();
+    } catch (e) {
+      throw new DeletionIncomplete(before, e);
+    }
+    if (progress) progress.done = after;
+  };
+  await step("nothing", "stripe", () => cancelBilling(env.DB, deps.stripe(env), userId));
+  await step("stripe", "relay", () => relay.deleteAccount(userId));
+  await step("relay", "rows", () => deleteBillingRows(env.DB, userId));
+}
+
+/**
+ * Delete an account without a session: the same steps as the account page's Delete. Stripe, the
+ * relay's data and our rows go first (a failure stops it), then Better Auth removes the user and,
  * by cascade, sessions, passkeys, accounts, the email queue and the activity row.
  */
 export async function deleteAccount(env: Env, deps: Deps, userId: string): Promise<void> {

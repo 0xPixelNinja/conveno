@@ -109,26 +109,68 @@ export async function relayEpoch(db: D1Database, userId: string): Promise<number
   return row?.epoch ?? 0;
 }
 
+/** Record which passkey a new session signed in with (the Better Auth hook in auth-options.ts). */
+export async function recordPasskeySignIn(
+  db: D1Database,
+  sessionId: string,
+  credentialId: string,
+): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO session_passkey (session_id, passkey_id)
+       SELECT ?, id FROM passkey WHERE "credentialID" = ?
+       ON CONFLICT (session_id) DO NOTHING`,
+    )
+    .bind(sessionId, credentialId)
+    .run();
+}
+
+/** The passkey this session signed in with, if it signed in with one. */
+export async function sessionPasskey(db: D1Database, sessionId: string): Promise<string | null> {
+  const row = await db
+    .prepare("SELECT passkey_id FROM session_passkey WHERE session_id = ?")
+    .bind(sessionId)
+    .first<{ passkey_id: string }>();
+  return row?.passkey_id ?? null;
+}
+
+/**
+ * Statements that end every way into the account except the session `keepSessionId`: every other
+ * session (a stolen laptop's browser or CLI login, bound to a device or not), every pending or
+ * approved `conveno login` code (it would still become a session), and the passkeys named, which
+ * would sign someone in again. Passkeys go before the sessions, so none can be used in between.
+ */
+function endOtherSignIns(
+  db: D1Database,
+  userId: string,
+  keepSessionId: string,
+  passkeyIds: readonly string[],
+): D1PreparedStatement[] {
+  return [
+    db
+      .prepare('DELETE FROM passkey WHERE "userId" = ? AND id IN (SELECT value FROM json_each(?))')
+      .bind(userId, JSON.stringify(passkeyIds)),
+    db.prepare('DELETE FROM session WHERE "userId" = ? AND id != ?').bind(userId, keepSessionId),
+    db.prepare('DELETE FROM "deviceCode" WHERE "userId" = ?').bind(userId),
+  ];
+}
+
 /**
  * The owner's "reset devices", account side, before the relay forgets its list, in one batch:
- * - end every other session of the user (a stolen laptop's browser or CLI login, bound to a
- *   device or not), and every pending or approved `conveno login` code, which would otherwise
- *   still turn into a session;
- * - unbind the session doing the reset from any device (it has to bind a new one before it gets
- *   a relay token again);
- * - forget the revoked ids, which a thief's revocations may have filled;
- * - count the reset in the relay epoch. Tokens minted from now on carry the new epoch, and the
- *   relay refuses older ones, whenever they were issued.
- * Returns the new epoch.
+ * end every other sign-in and delete the passkeys the owner ticked (see endOtherSignIns); unbind
+ * the session doing the reset from any device (it has to bind a new one before it gets a relay
+ * token again); forget the revoked ids, which a thief's revocations may have filled; and, last,
+ * count the reset in the relay epoch. Tokens minted from now on carry the new epoch, and the
+ * relay refuses older ones, whenever they were issued. Returns the new epoch.
  */
 export async function forgetDevices(
   db: D1Database,
   userId: string,
   keepSessionId: string,
+  passkeyIds: readonly string[] = [],
 ): Promise<number> {
   const results = await db.batch([
-    db.prepare('DELETE FROM session WHERE "userId" = ? AND id != ?').bind(userId, keepSessionId),
-    db.prepare('DELETE FROM "deviceCode" WHERE "userId" = ?').bind(userId),
+    ...endOtherSignIns(db, userId, keepSessionId, passkeyIds),
     db.prepare("DELETE FROM device_session WHERE user_id = ?").bind(userId),
     db.prepare("DELETE FROM revoked_device WHERE user_id = ?").bind(userId),
     db
@@ -139,9 +181,33 @@ export async function forgetDevices(
       )
       .bind(userId),
   ]);
-  const epoch = (results[4]?.results[0] as { epoch: number } | undefined)?.epoch;
+  const epoch = (results.at(-1)?.results[0] as { epoch: number } | undefined)?.epoch;
   if (typeof epoch !== "number") throw new Error("the relay epoch was not recorded");
   return epoch;
+}
+
+/**
+ * Deleting a passkey later: a smaller reset. The passkey may have signed someone in already, so
+ * every other sign-in ends too, and the relay epoch goes up to `epoch` (which the relay was told
+ * first), so tokens of the ended sessions stop working at the relay at once. The device list and
+ * the bindings of the session that deletes stay. Safe to repeat.
+ */
+export async function deletePasskeyAndSignIns(
+  db: D1Database,
+  userId: string,
+  keepSessionId: string,
+  passkeyId: string,
+  epoch: number,
+): Promise<void> {
+  await db.batch([
+    ...endOtherSignIns(db, userId, keepSessionId, [passkeyId]),
+    db
+      .prepare(
+        `INSERT INTO relay_reset (user_id, epoch) VALUES (?, ?)
+         ON CONFLICT (user_id) DO UPDATE SET epoch = max(epoch, excluded.epoch)`,
+      )
+      .bind(userId, epoch),
+  ]);
 }
 
 /**

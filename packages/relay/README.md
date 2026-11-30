@@ -78,9 +78,12 @@ Per account (in the Durable Object's SQLite storage):
 The Worker also exports the `AccountAdmin` entrypoint, which only the account service reaches
 (through a service binding, never the internet): `resetAccount(accountId, epoch)` is the owner's
 "reset devices". The room then forgets the list, the queues and the key bindings, disconnects every
-device and refuses tokens with an older epoch or from the reset's second or before.
-`deleteAccount(accountId)` runs when the account is deleted: the room closes every connection,
-deletes all its rows and keeps a marker that refuses every later connection.
+device and refuses tokens with an older epoch or from the reset's second or before. A reset also
+lifts the `deleted` marker of a deletion that stopped part way. `raiseEpoch(accountId, epoch)`
+runs when the owner deletes a passkey: the room refuses tokens with an older epoch and closes the
+connections opened with one, keeping the list. `deleteAccount(accountId)` runs when the account
+is deleted: the room closes every connection, deletes all its rows and keeps a marker that
+refuses every later connection.
 
 A device that has not connected for 30 days stops counting against the limit and loses its queue,
 when a new device binds or on the next alarm. Its id stays bound to its key, so nobody else can

@@ -273,8 +273,8 @@ Auth deletes sessions a week after they expire, so the sessions table cannot ans
 question; migration `0004` fills the column for existing users from their newest session, else
 their sign-up date. The cron warns an account at 23 months, and deletes it at 24 months if the
 warning was sent at least 30 days ago and there was no sign-in since (a sign-in clears the
-warning). Deletion is `deleteAccount` in `src/auth.ts`: the Stripe customer and billing rows
-(`deleteBilling`), then Better Auth's `deleteUser`, which cascades to sessions, passkeys, accounts,
+warning). Deletion is `deleteAccount` in `src/auth.ts`: the Stripe customer (`cancelBilling`),
+the relay's data, our rows (`deleteBillingRows`), then Better Auth's `deleteUser`, which cascades to sessions, passkeys, accounts,
 the queued emails and the activity row. At most 2 deletions per run. An account with an active or
 trialing subscription is never warned or deleted, matching the privacy policy.
 
@@ -300,10 +300,14 @@ it stores is listed in [`SECURITY.md`](../../SECURITY.md).
   unbinds its own session, forgets the revoked ids, adds one to the relay epoch (`relay_reset.epoch`,
   the `rep` claim of every access token) and has the relay forget the device list (through the
   `RELAY` service binding to its `AccountAdmin` entrypoint). It needs a browser sign-in from the
-  last 5 minutes. It leaves passkeys; the page lists them, and `POST /account/passkey/delete`
-  (also with a fresh sign-in) removes one the owner did not add. Every account deletion (the page
-  and the inactive-account rule, both through `deleteAccountData` in `src/auth.ts`) also has the
-  relay delete the account's data (`AccountAdmin.deleteAccount`). Both bindings are in
+  last 5 minutes. The passkeys the owner ticks on the form are deleted in the same batch
+  (`session_passkey` records which passkey a session signed in with, so the page marks the
+  owner's own). `POST /account/passkey/delete` (also with a fresh sign-in) is a smaller reset:
+  it raises the relay epoch (`AccountAdmin.raiseEpoch`) and ends every other session and login
+  code, keeping the device list. Every account deletion (the page and the inactive-account rule,
+  both through `deleteAccountData` in `src/auth.ts`) cancels the Stripe customer, then has the
+  relay delete the account's data (`AccountAdmin.deleteAccount`), then deletes our rows, each
+  step safe to repeat; a failure names the steps that were done. Both bindings are in
   `wrangler.jsonc`; deploy the account Worker and the relay to the same Cloudflare account.
 - A GitHub-only user needs a sign-in from the last day to delete the account, since there is no
   password to check. The page says so.

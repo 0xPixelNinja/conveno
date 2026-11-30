@@ -258,24 +258,54 @@ describe("account deletion", () => {
     expect(await relay().deleted()).toContain(user.id);
   });
 
-  it("keeps the account, and Stripe untouched, when the relay cannot delete its data", async () => {
+  it("cancels Stripe first, says so when the relay then fails, and a retry finishes", async () => {
     const { app, deps, calls } = makeTestApp();
     const { user, headers } = await signedInUser(deps);
     await testEnv.DB.prepare(
-      "INSERT INTO subscription (user_id, stripe_customer_id, status, updated_at) VALUES (?, 'cus_relay', 'canceled', 0)",
+      "INSERT INTO subscription (user_id, stripe_customer_id, status, updated_at) VALUES (?, 'cus_relay', 'active', 0)",
     )
       .bind(user.id)
       .run();
     await relay().failNext();
-    const r = await app.fetch(formPost("/account/delete", { confirm: "delete" }, headers), testEnv);
-    expect(r.headers.get("location")).toBe("/account?error=delete");
-    const n = await testEnv.DB.prepare('SELECT COUNT(*) AS n FROM "user" WHERE id = ?')
-      .bind(user.id)
-      .first<{ n: number }>();
-    expect(n?.n).toBe(1);
+    let r = await app.fetch(formPost("/account/delete", { confirm: "delete" }, headers), testEnv);
+    // The account survives, but is no longer billed, and the relay still lets its devices in.
+    expect(r.headers.get("location")).toBe("/account?error=delete-stripe");
+    expect(calls.customersDel).toHaveBeenCalledWith("cus_relay");
     expect(await relay().deleted()).not.toContain(user.id);
-    // The relay goes first, so Stripe was not touched.
-    expect(calls.customersDel).not.toHaveBeenCalled();
+    expect(await userCount(user.id)).toBe(1);
+    const page = await (
+      await app.fetch(request("/account?error=delete-stripe", { headers }), testEnv)
+    ).text();
+    expect(page).toContain("Done: the subscription was cancelled");
+
+    // Stripe no longer has the customer; that counts as done, and the rest goes through.
+    calls.customersDel.mockRejectedValueOnce(
+      Object.assign(new Error("gone"), { code: "resource_missing" }),
+    );
+    r = await app.fetch(formPost("/account/delete", { confirm: "delete" }, headers), testEnv);
+    expect(r.headers.get("location")).toBe("/account?deleted=1");
+    expect(await relay().deleted()).toContain(user.id);
+    expect(await userCount(user.id)).toBe(0);
+  });
+
+  it("says every step but the user row was done when only that fails", async () => {
+    const { app, deps } = makeTestApp();
+    const { user, headers } = await signedInUser(deps);
+    const trigger = `keep_${user.id.replace(/[^A-Za-z0-9]/g, "")}`;
+    await testEnv.DB.prepare(
+      `CREATE TRIGGER ${trigger} BEFORE DELETE ON "user" WHEN old.id = '${user.id}' BEGIN SELECT RAISE(ABORT, 'kept'); END`,
+    ).run();
+    try {
+      const r = await app.fetch(
+        formPost("/account/delete", { confirm: "delete" }, headers),
+        testEnv,
+      );
+      expect(r.headers.get("location")).toBe("/account?error=delete-rows");
+      expect(await relay().deleted()).toContain(user.id);
+      expect(await userCount(user.id)).toBe(1);
+    } finally {
+      await testEnv.DB.prepare(`DROP TRIGGER ${trigger}`).run();
+    }
   });
 
   it("refuses to delete without the relay binding, instead of leaving the relay's data", async () => {
@@ -303,11 +333,10 @@ describe("account deletion", () => {
       Object.assign(new Error("boom"), { code: "api_error" }),
     );
     const r = await app.fetch(formPost("/account/delete", { confirm: "delete" }, headers), testEnv);
+    // Stripe goes first: nothing else was touched.
     expect(r.headers.get("location")).toBe("/account?error=delete");
-    const row = await testEnv.DB.prepare('SELECT COUNT(*) AS n FROM "user" WHERE id = ?')
-      .bind(user.id)
-      .first<{ n: number }>();
-    expect(row?.n).toBe(1);
+    expect(await userCount(user.id)).toBe(1);
+    expect(await relay().deleted()).not.toContain(user.id);
   });
 
   it("treats a customer Stripe no longer has as deleted", async () => {
@@ -335,6 +364,13 @@ describe("account deletion", () => {
     expect(r.headers.get("location")).toBe("/account?error=reauth");
   });
 });
+
+const userCount = async (id: string) =>
+  (
+    await testEnv.DB.prepare('SELECT COUNT(*) AS n FROM "user" WHERE id = ?')
+      .bind(id)
+      .first<{ n: number }>()
+  )?.n;
 
 /** The stand-in for the relay's AccountAdmin entrypoint (vitest.config.ts). */
 function relay() {

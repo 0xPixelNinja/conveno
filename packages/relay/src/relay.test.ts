@@ -81,6 +81,10 @@ export default {
       );
       return Response.json({ resetAt });
     }
+    if (url.pathname === "/epoch" && req.method === "POST") {
+      await env.RELAY.raiseEpoch(url.searchParams.get("account"), Number(url.searchParams.get("epoch")));
+      return new Response("raised");
+    }
     if (url.pathname === "/delete" && req.method === "POST") {
       await env.RELAY.deleteAccount(url.searchParams.get("account"));
       return new Response("deleted");
@@ -132,7 +136,7 @@ async function reportedRevoked(): Promise<Report[]> {
 
 /** The account service's "reset devices" or account deletion, through AccountAdmin. */
 async function accountCall(
-  op: "reset" | "delete",
+  op: "reset" | "delete" | "epoch",
   accountId: string,
   epoch = 1,
 ): Promise<Response> {
@@ -894,6 +898,42 @@ describe("account room", () => {
       status: 401,
       code: "unauthorized",
     });
+  });
+
+  it("a reset lifts the marker of a deletion that failed part way", async () => {
+    const a = device();
+    await accountCall("delete", "user-half-deleted");
+    expect(await connectError(await token({ sub: "user-half-deleted", did: a.deviceId }))).toEqual({
+      status: 401,
+      code: "unauthorized",
+    });
+    // The account still exists (its rows were not deleted), so its owner resets the devices.
+    const resetAt = await resetDevices("user-half-deleted", 1);
+    const back = await connect(a, "user-half-deleted", Math.floor(resetAt / 1000) + 1, 1);
+    expect(back.list).toEqual({ t: "list", v: 1, chain: [] });
+    await back.c.close();
+  });
+
+  it("raising the epoch (a deleted passkey) closes older connections and keeps the list", async () => {
+    const a = device();
+    const b = device();
+    const { conns, chain } = await account("user-epoch", a, b);
+    const [ca, cb] = conns as { c: Client }[];
+    if (!ca || !cb) throw new Error("not connected");
+    await accountCall("epoch", "user-epoch", 1);
+    await ca.c.waitClosed();
+    await cb.c.waitClosed();
+    expect(await connectError(await token({ sub: "user-epoch", did: a.deviceId }))).toEqual({
+      status: 401,
+      code: "unauthorized",
+    });
+    // Signed in again, with the new epoch: the device list is still there.
+    const back = await connect(a, "user-epoch", undefined, 1);
+    expect(back.list.chain).toEqual(chain);
+    // Never lowered: a later, smaller epoch changes nothing.
+    await accountCall("epoch", "user-epoch", 1);
+    expect(back.c.closed).toBeUndefined();
+    await back.c.close();
   });
 
   it("broadcasts pairing frames live within the account only", async () => {

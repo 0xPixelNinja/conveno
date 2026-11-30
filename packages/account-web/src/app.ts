@@ -1,5 +1,12 @@
 import webauthnBundle from "../node_modules/@simplewebauthn/browser/dist/bundle/index.umd.min.js";
-import { type Auth, createAuth, type Deps } from "./auth.ts";
+import {
+  type Auth,
+  createAuth,
+  type DeletionDone,
+  DeletionIncomplete,
+  type Deps,
+  deletionProgress,
+} from "./auth.ts";
 import {
   createCheckout,
   createPortal,
@@ -10,7 +17,14 @@ import {
   WebhookError,
 } from "./billing.ts";
 import { APP_JS } from "./client-js.ts";
-import { bindDevice, forgetDevices, recordRelayReset } from "./devices.ts";
+import {
+  bindDevice,
+  deletePasskeyAndSignIns,
+  forgetDevices,
+  recordRelayReset,
+  relayEpoch,
+  sessionPasskey,
+} from "./devices.ts";
 import { drainOutbox, makeTransport, TRANSACTIONAL_KINDS } from "./email.ts";
 import type { Env } from "./env.ts";
 import {
@@ -62,7 +76,19 @@ const NOTICES: Record<string, Notice> = {
   "error=billing": { kind: "err", text: "Billing is not available right now. Try again soon." },
   "error=delete": {
     kind: "err",
-    text: "The account was not deleted and you can still sign in. Your devices may already be gone from the relay. Try again to finish.",
+    text: "The account was not deleted. Nothing was removed. Try again.",
+  },
+  "error=delete-stripe": {
+    kind: "err",
+    text: "The account was not deleted. Done: the subscription was cancelled and the Stripe customer deleted. Not done: the relay data and the account. Try again to finish.",
+  },
+  "error=delete-relay": {
+    kind: "err",
+    text: "The account was not deleted. Done: the subscription was cancelled and the relay data deleted. Not done: the account and its rows here. Try again to finish.",
+  },
+  "error=delete-rows": {
+    kind: "err",
+    text: "The account was not deleted. Done: the subscription was cancelled, the relay data and the billing and device rows deleted. Not done: the sign-in itself. Try again to finish.",
   },
   "error=confirm": { kind: "warn", text: 'Type "delete" to confirm.' },
   "deleted=1": { kind: "ok", text: "Your account was deleted." },
@@ -70,7 +96,14 @@ const NOTICES: Record<string, Notice> = {
     kind: "warn",
     text: "Devices reset. Now check the passkeys below and delete any you did not add yourself: a passkey someone else added lets them sign in again. Then sign each device in with conveno login, run conveno devices reset on it, and pair it.",
   },
-  "passkey=deleted": { kind: "ok", text: "Passkey deleted." },
+  "passkey=deleted": {
+    kind: "ok",
+    text: "Passkey deleted. Every other sign-in ended too, in case it was used: sign your devices in again with conveno login. Their device list stays.",
+  },
+  "error=passkey": {
+    kind: "err",
+    text: "The passkey was not deleted and nothing changed. Try again.",
+  },
   "error=passkey-reauth": {
     kind: "warn",
     text: "Sign in again first, then delete. Deleting a passkey needs a sign-in from the last 5 minutes.",
@@ -112,6 +145,7 @@ export function createApp(deps: Deps) {
   ): Promise<AccountView> {
     const userId = session.user.id;
     const nowSeconds = Math.floor(deps.now() / 1000);
+    const current = await sessionPasskey(env.DB, session.session.id);
     const [sub, devices, passkeys] = await Promise.all([
       getSubscription(env.DB, userId),
       env.DB.prepare(
@@ -157,6 +191,7 @@ export function createApp(deps: Deps) {
         name: p.name,
         kind: p.deviceType,
         added: p.createdAt ? p.createdAt.slice(0, 10) : null,
+        current: p.id === current,
       })),
       devices: devices.results.map((d) => ({
         id: d.id,
@@ -392,7 +427,9 @@ export function createApp(deps: Deps) {
       try {
         // Logins and the epoch first: from then on no other session or login code can get a new
         // token, and every token minted earlier has an epoch the relay will refuse.
-        const epoch = await forgetDevices(env.DB, user.id, session.session.id);
+        // The passkeys the owner ticked go in the same batch, before the epoch is counted.
+        const ticked = form.getAll("passkey").filter((v): v is string => typeof v === "string");
+        const epoch = await forgetDevices(env.DB, user.id, session.session.id, ticked);
         await recordRelayReset(env.DB, user.id, await env.RELAY.resetAccount(user.id, epoch));
       } catch (e) {
         console.error("device reset failed", e instanceof Error ? e.name : "error");
@@ -408,9 +445,18 @@ export function createApp(deps: Deps) {
       if (request.headers.has("authorization") || !(age >= -60_000 && age <= RESET_FRESH_MS)) {
         return redirect("/account?error=passkey-reauth");
       }
-      await env.DB.prepare('DELETE FROM passkey WHERE id = ? AND "userId" = ?')
-        .bind(field("id"), user.id)
-        .run();
+      // The passkey may have signed someone in already: deleting it is a smaller reset. Every
+      // other sign-in ends and the relay epoch goes up, so their tokens stop working at the relay.
+      // The relay is told the new epoch first; repeating it is harmless.
+      if (!env.RELAY) return redirect("/account?error=passkey");
+      try {
+        const epoch = (await relayEpoch(env.DB, user.id)) + 1;
+        await env.RELAY.raiseEpoch(user.id, epoch);
+        await deletePasskeyAndSignIns(env.DB, user.id, session.session.id, field("id"), epoch);
+      } catch (e) {
+        console.error("passkey deletion failed", e instanceof Error ? e.name : "error");
+        return redirect("/account?error=passkey");
+      }
       return redirect("/account?passkey=deleted");
     }
 
@@ -419,18 +465,25 @@ export function createApp(deps: Deps) {
         return redirect("/account?error=confirm");
       }
       // Better Auth wants a recent sign-in, since there may be no password to check.
+      // deleteAccountData runs before the user row goes: Stripe, then the relay, then our rows.
+      // A failure leaves the account in place and says how far it got; a retry finishes.
+      const progress: { done: DeletionDone } = { done: "nothing" };
+      const failed = (done: DeletionDone) =>
+        redirect(done === "nothing" ? "/account?error=delete" : `/account?error=delete-${done}`);
       let res: Response;
       try {
-        res = await auth.api.deleteUser({ body: {}, headers: request.headers, asResponse: true });
+        res = await deletionProgress.run(progress, () =>
+          auth.api.deleteUser({ body: {}, headers: request.headers, asResponse: true }),
+        );
       } catch (e) {
-        // deleteAccountData runs before the user row goes: the relay, then Stripe, then our rows.
-        // A failure in any of them leaves the account in place; a retry continues.
         console.error("account deletion failed", e instanceof Error ? e.name : "error");
-        return redirect("/account?error=delete");
+        return failed(e instanceof DeletionIncomplete ? e.done : progress.done);
       }
       if (res.ok) return redirect("/account?deleted=1", res);
       console.error("account deletion refused", res.status);
-      return redirect(res.status === 400 ? "/account?error=reauth" : "/account?error=delete");
+      if (res.status === 400 && progress.done === "nothing")
+        return redirect("/account?error=reauth");
+      return failed(progress.done);
     }
 
     return html("Not found", 404);

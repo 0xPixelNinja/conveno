@@ -1,5 +1,6 @@
 import { passkey } from "@better-auth/passkey";
 import type { BetterAuthOptions } from "better-auth";
+import { createAuthMiddleware } from "better-auth/api";
 import { bearer, deviceAuthorization, jwt } from "better-auth/plugins";
 
 /** The only OAuth client id the device flow accepts: the `conveno` command. */
@@ -23,6 +24,8 @@ export interface AuthSettings {
   beforeDeleteUser(userId: string): Promise<void>;
   /** Runs when a session is created (sign-in) or used again. Records the last sign-in. */
   onSessionActive?(userId: string): Promise<void>;
+  /** A session was created by a passkey sign-in, with the credential named. */
+  onPasskeySignIn?(sessionId: string, credentialId: string): Promise<void>;
 }
 
 /** `databaseHooks.account.*.before`: blank every OAuth credential, keep the rest of the row. */
@@ -83,6 +86,19 @@ export function authOptions(s: AuthSettings) {
           },
         },
       },
+    },
+    hooks: {
+      // Remember which passkey a session signed in with: the account page marks it as the
+      // owner's own when they delete the others after a reset.
+      after: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== "/passkey/verify-authentication") return;
+        const sessionId = ctx.context.newSession?.session.id;
+        const credentialId = (ctx.body as { response?: { id?: unknown } } | undefined)?.response
+          ?.id;
+        if (sessionId && typeof credentialId === "string") {
+          await s.onPasskeySignIn?.(sessionId, credentialId);
+        }
+      }),
     },
     rateLimit: { enabled: true, storage: "database" as const },
     advanced: {

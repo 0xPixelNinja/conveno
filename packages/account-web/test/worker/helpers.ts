@@ -77,12 +77,16 @@ export const request = (
 
 export function formPost(
   path: string,
-  fields: Record<string, string>,
+  fields: Record<string, string | string[]>,
   headers: Record<string, string> = {},
 ) {
+  const body = new URLSearchParams();
+  for (const [k, v] of Object.entries(fields)) {
+    for (const one of Array.isArray(v) ? v : [v]) body.append(k, one);
+  }
   return request(path, {
     method: "POST",
     headers: { origin: BASE, ...headers },
-    body: new URLSearchParams(fields),
+    body,
   });
 }

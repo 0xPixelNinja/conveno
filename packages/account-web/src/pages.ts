@@ -148,7 +148,14 @@ export interface AccountView {
   /** True when the user has no subscription yet, so the first one gets the trial. */
   trialAvailable: boolean;
   hasCustomer: boolean;
-  passkeys: { id: string; name: string | null; kind: string; added: string | null }[];
+  passkeys: {
+    id: string;
+    name: string | null;
+    kind: string;
+    added: string | null;
+    /** The passkey this browser signed in with. */
+    current: boolean;
+  }[];
   devices: { id: string; name: string; platform: string | null; lastSeen: string | null }[];
   notice?: Notice;
 }
@@ -212,14 +219,14 @@ export function accountPage(v: AccountView): string {
   </section>
   <section>
     <h2>Passkeys</h2>
-    <p class="quiet">${v.passkeys.length === 0 ? "No passkeys yet." : `${v.passkeys.length} registered.`} A passkey signs you in without GitHub. Delete any you did not add yourself: whoever added it can sign in with it.</p>
+    <p class="quiet">${v.passkeys.length === 0 ? "No passkeys yet." : `${v.passkeys.length} registered.`} A passkey signs you in without GitHub. Delete any you did not add yourself: whoever added it can sign in with it. Deleting one also signs out every other browser and device, in case it was used; your devices then sign in again and keep their device list.</p>
     ${
       v.passkeys.length === 0
         ? ""
         : `<div class="scroll"><table><thead><tr><th>Name</th><th>Kind</th><th>Added</th><th></th></tr></thead><tbody>${v.passkeys
             .map(
               (p) =>
-                `<tr><td>${esc(p.name ?? "unnamed")}</td><td>${esc(p.kind)}</td><td>${esc(p.added ?? "")}</td><td>${postButton("/account/passkey/delete", "Delete", "ghost", `<input type="hidden" name="id" value="${esc(p.id)}">`)}</td></tr>`,
+                `<tr><td>${esc(p.name ?? "unnamed")}${p.current ? ' <span class="quiet">(you signed in with this one)</span>' : ""}</td><td>${esc(p.kind)}</td><td>${esc(p.added ?? "")}</td><td>${postButton("/account/passkey/delete", "Delete", "ghost", `<input type="hidden" name="id" value="${esc(p.id)}">`)}</td></tr>`,
             )
             .join("")}</tbody></table></div>`
     }
@@ -233,6 +240,16 @@ export function accountPage(v: AccountView): string {
       <summary>Reset relay devices</summary>
       <p class="quiet">Use this if a device was lost or stolen and you no longer trust the device list. Every other sign-in ends, on other browsers and on every device, and the relay forgets the list, so each device has to sign in again and be paired again. Needs a sign-in from the last 5 minutes.</p>
       <form method="post" action="/account/reset-devices" class="row" style="margin-top:12px">
+        ${
+          v.passkeys.length === 0
+            ? ""
+            : `<fieldset><legend class="quiet">Delete these passkeys in the same step. Tick every one you did not add yourself: a passkey left in place signs its holder in again.</legend>${v.passkeys
+                .map(
+                  (p) =>
+                    `<label><input type="checkbox" name="passkey" value="${esc(p.id)}"> ${esc(p.name ?? "unnamed")} <span class="quiet">${esc(p.kind)}${p.added ? `, added ${esc(p.added)}` : ""}${p.current ? ", you signed in with this one" : ""}</span></label>`,
+                )
+                .join("<br>")}</fieldset>`
+        }
         <label for="confirm-reset" class="quiet">Type <code>reset</code> to confirm</label>
         <input id="confirm-reset" name="confirm" type="text" autocomplete="off" required pattern="reset">
         <button class="btn danger" type="submit">Reset devices</button>

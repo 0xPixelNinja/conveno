@@ -215,13 +215,16 @@ request or webhook body.
 
 Deleting the account on `/account` deletes the sign-in, sessions, passkeys, devices, relay device
 bindings and revoked ids, queued emails, the last-sign-in row and billing rows, and deletes the user's Stripe customer, which ends the subscription. Stripe keeps the
-invoice records it must keep by law. It has the relay delete everything it holds for the account
-(device list, queued envelopes, key bindings) first, over the same service binding as reset
-devices; without the binding, or if the relay fails, nothing is deleted. The relay then keeps
-only a marker for the account id that refuses every later connection, since an access token
-issued before the deletion stays valid for up to 15 minutes. Each step can be run again, so a
-deletion that stops part way finishes on the next try. The inactive-account rule deletes an
-account with the same code.
+invoice records it must keep by law. The steps run in this order, each safe to repeat: delete the
+Stripe customer (one Stripe no longer has counts as deleted), so an account that survives a later
+failure is not billed; have the relay delete everything it holds for the account (device list,
+queued envelopes, key bindings), over the same service binding as reset devices; delete our rows;
+delete the user. A failure stops it, and the page says exactly which steps were done; the next
+try finishes it. Without the relay binding nothing is done. The relay keeps only a marker for the
+account id that refuses every later connection, since an access token issued before the deletion
+stays valid for up to 15 minutes. If a deletion stops after the relay step, the account still
+exists and its devices are refused; a reset devices (below) lifts the marker, so the owner can
+always recover. The inactive-account rule deletes an account with the same code.
 
 ## Relay threat model
 
@@ -321,10 +324,17 @@ clock; the account service records it and ignores any revocation report for a li
 stored before it, including one already on its way while the reset ran, so a thief's revocation
 cannot keep the owner's device ids refused afterwards.
 
-A reset does not remove passkeys. A thief who used a stolen session to add a passkey could sign
-in with it after the reset, so the account page lists every passkey with a Delete button, and the
-message after a reset tells the owner to delete any they did not add. Deleting a passkey also
-needs a sign-in from the last 5 minutes. Every device then sees that the relay's list no longer holds it and
+A thief who used a stolen session to add a passkey could sign in with it right after the reset,
+before the owner deletes it, so the reset form lists every passkey to tick, marking the one the
+owner's browser signed in with (recorded when a passkey sign-in creates a session). The ticked
+passkeys are deleted in the same batch as the sessions and login codes, before the epoch is
+counted, so none can open a session the reset misses. Deleting a passkey later, from the passkey
+list, is a smaller reset: it needs a sign-in from the last 5 minutes, tells the relay to raise the
+epoch first (`AccountAdmin.raiseEpoch`; the relay closes the connections opened with an older
+token and refuses those tokens from then on), then in one batch deletes the passkey, every other
+session and every login code and records the new epoch. A session the passkey opened ends, and so
+do its relay connections; the device list stays, so the owner's devices sign in again and
+reconnect without pairing. The page says so before and after. Every device then sees that the relay's list no longer holds it and
 raises the conflict; the owner signs each device in again (`conveno login`, approved in the
 browser), runs `conveno devices reset` on it, and pairs it again with the 8-digit codes. Someone
 who takes over the account can do the same, so a stolen account becomes a loud outage of every

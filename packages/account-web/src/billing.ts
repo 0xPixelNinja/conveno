@@ -155,9 +155,9 @@ export async function createPortal(
 
 /**
  * Remove the user's Stripe customer, which also ends any subscription at once. Only the customer
- * id saved in our own table is touched.
+ * id saved in our own table is touched. Safe to repeat: a customer already gone counts as done.
  */
-export async function deleteBilling(db: D1Database, stripe: Stripe, userId: string): Promise<void> {
+export async function cancelBilling(db: D1Database, stripe: Stripe, userId: string): Promise<void> {
   const row = await getSubscription(db, userId);
   if (row?.stripe_customer_id) {
     try {
@@ -167,6 +167,10 @@ export async function deleteBilling(db: D1Database, stripe: Stripe, userId: stri
       if ((e as { code?: string }).code !== "resource_missing") throw e;
     }
   }
+}
+
+/** Our own rows of a user that is being deleted. Safe to repeat. */
+export async function deleteBillingRows(db: D1Database, userId: string): Promise<void> {
   await db.batch([
     db.prepare("DELETE FROM subscription WHERE user_id = ?").bind(userId),
     db.prepare("DELETE FROM device WHERE user_id = ?").bind(userId),

@@ -12,6 +12,8 @@ export interface Env {
      */
     resetAccount(accountId: string, epoch: number): Promise<number>;
     deleteAccount(accountId: string): Promise<void>;
+    /** Refuse tokens with a relay epoch below `epoch`, and close connections that have one. */
+    raiseEpoch(accountId: string, epoch: number): Promise<void>;
   };
 
   // Variables (wrangler.jsonc `vars`).
