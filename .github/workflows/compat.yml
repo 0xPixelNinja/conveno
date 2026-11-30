@@ -1,0 +1,123 @@
+name: Compat
+
+# AI coding CLIs change their config and hook formats without notice. Every night this installs the
+# latest release of each CLI, sets Conveno up for it in a throwaway home folder, and asks the CLI
+# itself whether it accepts the result. No sign-in, no model call, no secrets.
+#
+# The check jobs only read the repository. The report job is the only one that can write: it opens
+# a pull request that raises the verified version in packages/core/src/compat.json when everything
+# passed, and opens or updates an issue when a check failed. Opening the pull request needs
+# "Allow GitHub Actions to create and approve pull requests" under Settings, Actions, General; and a
+# pull request opened with the workflow token does not start CI, so close and reopen it to run CI.
+#
+# A run on a branch other than the default one only prints what the report job would do. Start one
+# with `gh workflow run compat.yml --ref <branch>`, optionally with `-f cli=codex -f os=ubuntu-latest`.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      cli:
+        description: CLI to check
+        type: choice
+        default: all
+        options: [all, claude, codex, opencode, cursor, copilot, antigravity, grok]
+      os:
+        description: Runner to check on
+        type: choice
+        default: all
+        options: [all, ubuntu-latest, windows-latest, macos-latest]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compat-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-latest
+    outputs:
+      clis: ${{ steps.matrix.outputs.clis }}
+      oses: ${{ steps.matrix.outputs.oses }}
+    steps:
+      - id: matrix
+        env:
+          CLI: ${{ inputs.cli }}
+          RUNNER_OS_CHOICE: ${{ inputs.os }}
+        run: |
+          clis='["claude","codex","opencode","cursor","copilot","antigravity","grok"]'
+          oses='["ubuntu-latest","windows-latest","macos-latest"]'
+          # The inputs are choices, so they hold one of the listed names or `all`.
+          if [ -n "$CLI" ] && [ "$CLI" != all ]; then clis="[\"$CLI\"]"; fi
+          if [ -n "$RUNNER_OS_CHOICE" ] && [ "$RUNNER_OS_CHOICE" != all ]; then oses="[\"$RUNNER_OS_CHOICE\"]"; fi
+          echo "clis=$clis" >> "$GITHUB_OUTPUT"
+          echo "oses=$oses" >> "$GITHUB_OUTPUT"
+
+  check:
+    name: ${{ matrix.cli }} / ${{ matrix.os }}
+    needs: plan
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        cli: ${{ fromJSON(needs.plan.outputs.clis) }}
+        os: ${{ fromJSON(needs.plan.outputs.oses) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # Installs the latest release, then runs the checks in scripts/compat/check.mjs. A failed
+      # install is a result too: the file is written either way.
+      - name: Install ${{ matrix.cli }} and check it
+        run: node scripts/compat/check.mjs ${{ matrix.cli }} "$RUNNER_TEMP/result.json" --install
+      - name: Keep the result
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/result.json" ]; then cp "$RUNNER_TEMP/result.json" result.json; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: compat-${{ matrix.cli }}-${{ matrix.os }}
+          path: result.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  report:
+    name: report
+    needs: check
+    # Also after failed checks: that is when it files issues.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      # Only the default branch opens pull requests and issues. A run on another branch, such as
+      # one started to test this workflow, prints what it would have done.
+      COMPAT_DRY_RUN: ${{ github.ref_name == github.event.repository.default_branch && 'apply' || 'dry' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: compat-*
+          path: results
+      - run: node scripts/compat/report.mjs results
