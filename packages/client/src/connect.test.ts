@@ -324,16 +324,19 @@ describe("auto-start", { timeout: 30_000 }, () => {
   it("gives up with a clear error when a running daemon never listens", async () => {
     const dir = await tempDataDir();
     const entry = join(dir, "silent.mjs");
-    await writeFile(entry, 'console.log("starting");\nsetTimeout(() => {}, 3000);\n');
+    // It prints at once and then stays up without listening. The start budget must outlast a
+    // cold Node start on a slow Windows runner, or the child has printed nothing yet when the
+    // client gives up; the child must outlast the budget, or it exits and the start fails early.
+    await writeFile(entry, 'console.log("starting");\nsetTimeout(() => {}, 15000);\n');
     const err = await connect({
       kind: "cli",
       dataDir: dir,
       socketPath: tempSocketPath(dir, "never"),
       daemonEntry: entry,
-      startTimeoutMs: 400,
+      startTimeoutMs: 5000,
     }).catch((e: unknown) => e);
     expect((err as ClientError).kind).toBe("start_timeout");
-    expect((err as Error).message).toMatch(/did not start within 400 ms/);
+    expect((err as Error).message).toMatch(/did not start within 5000 ms/);
     expect((err as Error).message).toContain("starting");
   });
 });
