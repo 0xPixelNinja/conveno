@@ -1,4 +1,4 @@
-import { rmSync } from "node:fs";
+import { readFileSync, rmSync, statSync } from "node:fs";
 import { CliKind, newSessionId, type Session, type SessionId } from "@conveno/protocol";
 import type { ConvenoClient } from "../client.js";
 import { generateSessionName, validateRename } from "../naming.js";
@@ -12,6 +12,7 @@ import { MAX_SPAWN_DEPTH, MAX_TASK_CHARS, maxSpawned, resolveSpawnCwd } from "./
 import { type LaunchSpec, writeLaunchFile } from "./launch.js";
 import {
   activeSpawnRecords,
+  readSpawnRecord,
   spawnRecordPath,
   updateSpawnRecord,
   writeSpawnRecord,
@@ -185,7 +186,7 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
       "Pass --task or --task-file, or drop --headless to open the interactive CLI.",
     );
   }
-  if (req.headless && !useAcp && !spec.headless("x")) {
+  if (req.headless && !useAcp && !spec.headless("x", { outsideGit: false })) {
     throw new SpawnError(`${cli} has no documented non-interactive mode.`, "Drop --headless.");
   }
   if (req.requester && req.requester.spawnDepth >= MAX_SPAWN_DEPTH) {
@@ -246,7 +247,9 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
   const cliArgs =
     mode === "acp"
       ? [...(acpRun?.args ?? []), ...(spec.acp?.args ?? [])]
-      : buildCliArgs(cli, mode === "headless" ? "headless" : "interactive", task);
+      : buildCliArgs(cli, mode === "headless" ? "headless" : "interactive", task, {
+          outsideGit: repo.root === null,
+        });
   const plan = planProgram(program, cliArgs, { platform: deps.platform, env: deps.env });
 
   const files = deps.prepareFiles(deps.dataDir);
@@ -263,10 +266,13 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
 
   let run: HeadlessRun | undefined;
   let logPath: string | undefined;
+  /** Where this run's output starts in the log: a name that is used again appends to the old one. */
+  let logStart = 0;
   let terminal: string | undefined;
   try {
     if (mode === "acp") {
       logPath = files.logPath(name);
+      logStart = sizeOf(logPath);
       const launchPath = files.launchPath(name);
       const [node, ...script] = deps.runner;
       if (node === undefined) throw new SpawnError("No runner to start conveno acp-host with.");
@@ -294,6 +300,7 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
       updateSpawnRecord(recordPath, { pid: run.pid });
     } else if (req.headless) {
       logPath = files.logPath(name);
+      logStart = sizeOf(logPath);
       run = await deps.launchHeadless(plan, { cwd, logPath });
       updateSpawnRecord(recordPath, { pid: run.pid });
     } else {
@@ -344,9 +351,21 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
     timeoutMs: viaNpx ? Math.max(req.timeoutMs ?? 0, NPX_REGISTER_TIMEOUT_MS) : req.timeoutMs,
   });
   if (typeof session === "string") {
-    if (run) deps.killProcess(run.pid);
+    // End what this spawn started: the process it launched, and for a terminal the runner the
+    // window stamped into the record, so a timeout leaves no CLI running in a window nobody
+    // answers. A terminal that has not opened yet has no pid, and there is nothing to end.
+    const rec = readSpawnRecord(recordPath);
+    const pids = new Set([run?.pid, rec?.pid, rec?.agentPid]);
+    for (const pid of pids) if (pid !== undefined) deps.killProcess(pid);
     cleanup(recordPath);
-    throw new SpawnError(session, logPath ? `The output is in ${logPath}.` : undefined);
+    const reason = logPath ? failureReason(logPath, logStart) : undefined;
+    const where = logPath ? `The output is in ${logPath}.` : undefined;
+    throw new SpawnError(
+      reason ? `${session} ${reason}` : session,
+      reason && /authentication required|sign.?in|log.?in|credential/i.test(reason)
+        ? `Sign in to ${cli} on its own first (run ${cli} and sign in), then spawn again.${where ? ` ${where}` : ""}`
+        : where,
+    );
   }
 
   if (viaMessage && task !== undefined && req.requester) {
@@ -370,6 +389,34 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
     ...(terminal ? { terminal } : {}),
     ...(mode === "acp" && acpRun ? { adapter: acpRun.source } : {}),
   };
+}
+
+const sizeOf = (path: string): number => {
+  try {
+    return statSync(path).size;
+  } catch {
+    return 0;
+  }
+};
+
+/**
+ * Why a worker stopped, from what this run wrote to its log: the last "failed: <reason>" an ACP
+ * worker reports, else the last line of output. Undefined when it wrote nothing.
+ */
+function failureReason(logPath: string, from: number): string | undefined {
+  try {
+    const text = readFileSync(logPath, "utf8").slice(from).slice(-4_000);
+    const failed = [...text.matchAll(/\bfailed: (.+)$/gm)].at(-1)?.[1]?.trim().replace(/\.+$/, "");
+    if (failed) return `It failed: ${failed}.`;
+    const last = text
+      .split(/\r?\n/)
+      .filter((l) => l.trim() !== "")
+      .at(-1)
+      ?.trim();
+    return last ? `Its last output: ${last.slice(0, 300)}` : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Drop the record of a spawn that failed. A launch file deletes itself when it runs. */
@@ -398,7 +445,7 @@ async function waitForRegistration(
       return `${w.cli} did not register within ${Math.round(timeout / 1000)} s.${
         w.run
           ? ""
-          : " It may be waiting for you in the new terminal, for example to sign in or trust the folder."
+          : " It may have been waiting for you in the new terminal, for example to sign in or trust the folder. Conveno closed it."
       }`;
     }
     await deps.sleep(250);

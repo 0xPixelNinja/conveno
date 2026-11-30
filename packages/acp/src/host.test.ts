@@ -300,6 +300,34 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(existsSync(s.spec.record)).toBe(false);
   });
 
+  it("stops a worker whose first prompt needs a sign-in, and tells the spawner why", async () => {
+    const s = await start({ task: "AUTHFAIL" });
+    expect(await s.exit).toBe(1);
+    const w = await s.worker();
+    expect(w.status).toBe("offline");
+    expect(w.statusText).toMatch(/Failed: Authentication required\. Sign in to opencode/);
+    const notes = (await inboxOf(s)).filter((m) => m.kind === "text");
+    expect(notes).toHaveLength(1);
+    const text = notes[0]?.kind === "text" ? notes[0].body.text : "";
+    expect(text).toMatch(/stopped: it failed: Authentication required\. Sign in to opencode/);
+    expect(existsSync(s.spec.record)).toBe(false);
+  });
+
+  it("keeps a worker running after another failed prompt and tells the spawner once", async () => {
+    const s = await start({ task: "FAIL: try later" });
+    const w = await waitFor("the failure on the status line", async () => {
+      const x = await s.worker().catch(() => undefined);
+      return x?.statusText?.startsWith("Last prompt failed") ? x : undefined;
+    });
+    expect(w.statusText).toContain("Rate limited try later");
+    expect(w.status).toBe("idle");
+    const notes = (await inboxOf(s)).filter(
+      (m) => m.kind === "text" && m.body.text.includes("could not run a prompt"),
+    );
+    expect(notes).toHaveLength(1);
+    expect(await stop(s)).toBe(0);
+  });
+
   it("reports a crash to the spawner and takes the session offline", async () => {
     const s = await start({ task: "CRASH" });
     expect(await s.exit).toBe(1);

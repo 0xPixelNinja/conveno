@@ -14,6 +14,7 @@ import { dataPaths } from "../paths.js";
 import { readSettings } from "../settings.js";
 import type { Env } from "../win-spawn.js";
 import { findOnPath, SpawnError } from "./command.js";
+import { killProcessTree as killSpawnedTree } from "./kill-tree.js";
 import { acpTurnsDir, acpTurnsPath, spawnDir } from "./registry.js";
 import type { SpawnDeps } from "./session.js";
 
@@ -67,13 +68,7 @@ export function realSpawnDeps(opts: {
     acpNpxConsent: () =>
       readSettings(dataPaths(platform, opts.dataDir).settings).acpAdapterNpx === true,
     repoExists: existsSync,
-    killProcess: (pid) => {
-      try {
-        process.kill(pid);
-      } catch {
-        // Already gone.
-      }
-    },
+    killProcess: (pid) => killSpawnedTree(pid, platform),
     prepareFiles: (dataDir) => {
       const launch = join(spawnDir(dataDir), "launch");
       const logs = join(dataDir, "logs", "spawn");

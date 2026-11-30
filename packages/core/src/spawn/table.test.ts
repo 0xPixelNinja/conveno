@@ -16,6 +16,16 @@ describe("buildCliArgs", () => {
     expect(buildCliArgs(cli, "headless", task)).toEqual(headless);
   });
 
+  it("codex skips its repository check only outside a repository", () => {
+    expect(buildCliArgs("codex", "headless", task, { outsideGit: true })).toEqual([
+      "exec",
+      "--skip-git-repo-check",
+      task,
+    ]);
+    expect(buildCliArgs("codex", "headless", task, { outsideGit: false })).toEqual(["exec", task]);
+    expect(buildCliArgs("claude", "headless", task, { outsideGit: true })).toEqual(["-p", task]);
+  });
+
   it("antigravity has no interactive prompt, so none is passed", () => {
     expect(buildCliArgs("antigravity", "interactive", task)).toEqual([]);
     expect(buildCliArgs("antigravity", "headless", task)).toEqual(["-p", task]);

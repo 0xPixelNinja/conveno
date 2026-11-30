@@ -7,7 +7,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { endWithTestRun } from "./lifetime.mjs";
 
+endWithTestRun();
 const args = process.argv.slice(2);
 if (args.includes("--version")) {
   process.stdout.write("1.0.0 (Fake Code)\n");

@@ -138,6 +138,15 @@ describe("init", () => {
     );
   });
 
+  it("tells a Cursor user the one command that approves the MCP server", async () => {
+    const c = await make({
+      adapters: [cursorAdapter],
+      exec: execFor({ "cursor-agent": "2026.11.22-e9042b2" }),
+    });
+    await main(["init", "--yes"], c);
+    expect(c.outText()).toContain("cursor-agent mcp enable conveno");
+  });
+
   it("is idempotent: a second run has nothing to change", async () => {
     const c = await make({ exec: execFor({ claude: "2.1.4" }) });
     await main(["init", "--yes"], c);

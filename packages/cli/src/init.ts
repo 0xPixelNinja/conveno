@@ -14,6 +14,8 @@ import { adapterEnv, type Ctx } from "./ctx.js";
 import { closest, cmd, columns, fail, plainError, plural, seconds, tilde } from "./fmt.js";
 
 export const CODEX_NOTE = "Codex asks you to trust new hooks once: run /hooks inside Codex.";
+export const CURSOR_NOTE =
+  "Cursor CLI can ask to approve the Conveno MCP server when you start it in your home folder. Approve it once there with: cursor-agent mcp enable conveno";
 
 export interface Found {
   adapter: Adapter;
@@ -320,6 +322,7 @@ async function initSetup(ctx: Ctx, argv: string[], outcome: InitOutcome): Promis
   ctx.out(`  Backups are in ${tilde(result.applied.backupDir, ctx.home)}.\n`);
   ctx.out("  Restart open sessions so they pick up Conveno.\n");
   if (byCli.has("codex")) ctx.out(`${t.status("info")} ${CODEX_NOTE}\n`);
+  if (byCli.has("cursor")) ctx.out(`${t.status("info")} ${CURSOR_NOTE}\n`);
   ctx.out(`  Next: ${cmd(t, "conveno status")} lists your sessions.\n`);
   outcome.offer = installed.map((f) => f.adapter);
   return 0;
