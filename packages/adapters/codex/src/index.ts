@@ -14,6 +14,7 @@ import {
   recordCliInfo,
   startTurnContext,
 } from "@conveno/core";
+import { PERMISSION_EVENT, PERMISSION_TIMEOUT_SECONDS, permissionHook } from "./permissions.js";
 import {
   APPROVAL_MODE,
   addServer,
@@ -24,7 +25,6 @@ import {
   SERVER_NAME,
   serverOf,
 } from "./toml.js";
-import { PERMISSION_EVENT, PERMISSION_TIMEOUT_SECONDS, permissionHook } from "./permissions.js";
 import { codexTranscript } from "./transcript.js";
 
 const HOOK_EVENTS = ["SessionStart", "UserPromptSubmit", "Stop"] as const;
@@ -156,8 +156,7 @@ async function planHooks(env: AdapterEnv): Promise<ConfigChange[]> {
       path,
       before,
       after: json({ ...doc, hooks: next }),
-      description:
-        `Add ${env.permissionRelay ? "a PermissionRequest hook for the experimental permission relay (it does nothing until you turn the relay on for a session) and, if missing, " : ""}SessionStart, UserPromptSubmit and Stop hooks that deliver Conveno messages on the next turn and, in auto mode, at the end of a turn. Codex asks you to trust new hooks: review them with /hooks.`,
+      description: `Add ${env.permissionRelay ? "a PermissionRequest hook for the experimental permission relay (it does nothing until you turn the relay on for a session) and, if missing, " : ""}SessionStart, UserPromptSubmit and Stop hooks that deliver Conveno messages on the next turn and, in auto mode, at the end of a turn. Codex asks you to trust new hooks: review them with /hooks.`,
     },
   ];
 }

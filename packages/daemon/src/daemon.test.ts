@@ -1361,7 +1361,10 @@ describe("store migrations", () => {
         "003_spawned",
         "004_auto_mode",
         "005_peek_metadata",
+        "006_tickets",
       ]);
+      // The ticket tables exist and are empty.
+      expect(store.tickets.relays()).toEqual([]);
       expect(store.getSession("S1")).toMatchObject({
         hostPids: [4321],
         auto: false,

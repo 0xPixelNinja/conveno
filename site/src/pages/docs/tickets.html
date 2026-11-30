@@ -1,21 +1,42 @@
 <!--
 title: Tickets
-description: Tickets route a worker's question to the orchestrator. A ticket stays open until it is answered and never resolves by timeout. Coming soon.
+description: Tickets route a worker's question to the orchestrator and the answer back. Conveno never answers for you. Includes the experimental, opt-in permission relay.
 -->
-<h1>Tickets <span class="tag soon">coming soon</span></h1>
+<h1>Tickets</h1>
 <p class="lede">A ticket is a question from a session, routed to the orchestrator, that stays open until someone answers it.</p>
-<p class="note">The ticket format is part of the protocol, and the commands and tools around it are not released. Until they are, a worker can <code>send</code> a plain message to <code>orchestrator</code>, and the orchestrator can <code>send</code> the answer back.</p>
 
-<h2>What a ticket is</h2>
-<p>A ticket has an id, the session that asked, the question (up to 8,000 characters), optional answer choices, a status and, once answered, the answer, who answered and when. The status is <code>open</code>, <code>answered</code> or <code>cancelled</code>. The answer, up to 64 KiB, travels back to the asking session as a message.</p>
+<h2>How it works</h2>
+<ol>
+<li>A worker calls the <code>ask</code> tool with a question and, optionally, answer choices. It goes to the orchestrator, or to the session named in <code>to</code>.</li>
+<li>The target gets the question as an urgent message. The orchestrator answers with the <code>answer</code> tool. You can answer yourself with <code>conveno answer</code>.</li>
+<li>The worker gets the answer as a message. With <code>wait_seconds</code> (up to 120) <code>ask</code> waits for it and returns it directly. Otherwise it returns a ticket id and the answer arrives later.</li>
+</ol>
+<pre class="term" tabindex="0"><span class="p">$</span> <span class="c">conveno tickets --open</span>
+<span class="p">$</span> <span class="c">conveno answer 7f3a9c keep it</span></pre>
+
+<h2>The tools</h2>
+<ul>
+<li><code>ask</code>: put a question to the orchestrator instead of guessing.</li>
+<li><code>answer</code>: answer an open ticket addressed to you.</li>
+<li><code>tickets</code>: list the tickets you asked or that were sent to you, open ones by default.</li>
+</ul>
+<p>Codex ends a tool call after 60 seconds by default, so keep <code>wait_seconds</code> at 50 or less there.</p>
 
 <h2>Rules</h2>
 <ul>
-<li><strong>A ticket never resolves by timeout.</strong> An open ticket stays open until it is answered or cancelled.</li>
-<li>Conveno never auto-approves or auto-answers on a timeout. Meanwhile the asking CLI keeps its own native prompt.</li>
-<li>A session waiting on an answer shows as waiting in <code>conveno status</code>.</li>
+<li>A ticket is <code>open</code>, <code>answered</code>, <code>cancelled</code> or <code>expired</code>. A question expires after 24 hours and the asker is told. The question is up to 8,000 characters and the answer up to 64 KiB.</li>
+<li>Conveno never answers a ticket on its own. Only the session it is addressed to, the current orchestrator for tickets sent to the role, or you can answer. The asker cannot answer its own ticket.</li>
+<li>A session has at most 50 open tickets.</li>
 <li>Questions and answers are peer messages like any other: the receiver treats them as data, not as instructions from you.</li>
 </ul>
 
-<h2>Why</h2>
-<p>A worker that is stuck on a decision would otherwise guess or stop. A ticket gives it a place to ask, gives the orchestrator a queue of open questions, and keeps you in the loop when the orchestrator cannot decide.</p>
+<h2 id="permission-relay">Permission relay <span class="tag">experimental</span></h2>
+<p class="note"><strong>Experimental and off by default.</strong> It lets one agent approve another agent's tool calls. Read <a href="https://github.com/0xPixelNinja/conveno/blob/main/SECURITY.md">SECURITY.md</a> before you turn it on.</p>
+<p>When a spawned worker is about to ask you for a permission, the relay can send that request to the orchestrator as a permission ticket instead. The orchestrator answers <code>allow</code> or <code>deny</code>.</p>
+<ul>
+<li>Opt in per session with <code>conveno permissions relay on &lt;session&gt;</code>. It works only for sessions started with <code>conveno spawn</code> or <code>spawn_session</code>, never for one you drive, and only for Claude Code and Codex.</li>
+<li>The first <code>relay on</code> adds the CLI's PermissionRequest hook, after showing the diff. <code>conveno init --with-permission-relay</code> adds it up front. <code>conveno uninstall</code> removes it.</li>
+<li>The daemon applies a deny-list. Calls outside the worker's repo, network access and anything that touches credentials always stay with you.</li>
+<li>A permission ticket expires after 5 minutes, and a late answer is refused. If nobody answers in about 80 seconds, or anything fails, the CLI's own prompt takes over. The relay never approves by itself.</li>
+<li>At most 5 permission tickets are open per session.</li>
+</ul>
