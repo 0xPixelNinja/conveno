@@ -14,7 +14,11 @@
       "outputs": []
     },
     "test": {
-      "dependsOn": ["generate"],
+      "dependsOn": ["generate", "^build"],
+      "outputs": []
+    },
+    "@conveno/relay#test": {
+      "dependsOn": ["build"],
       "outputs": []
     },
     "@conveno/e2e#build": {

@@ -25,11 +25,11 @@ advisory if you want.
 
 ## Scope
 
-In scope (the relay and its cryptography are planned and not in 0.1.x, so reports about their
-designs are welcome but cannot yet describe shipped behaviour; peek and its redaction are shipped):
+In scope (the relay and its cryptography are unreleased, so reports about them describe the code
+on `main`, not a shipped version; peek and its redaction are shipped):
 
-- **Cryptography.** Device keys, pairing, sealed envelopes, signatures, history keys and their use of
-  libsodium.
+- **Cryptography.** Device keys, pairing, sealed envelopes, signatures and the device list
+  (`packages/crypto`).
 - **The relay.** Anything that lets the relay, or someone who reaches it, read, forge, replay or reorder
   message content, or learn more than account ids, device ids, timestamps and message sizes.
 - **Credential handling.** Any path where Conveno reads, stores, logs or forwards a provider login
@@ -190,12 +190,16 @@ Stored per user:
   CLI's refresh token is such a session token. Deleting a session (`conveno logout`, sign out)
   ends it at once.
 - **Access-token signing keys.** An Ed25519 key pair. The private key is encrypted with
-  `BETTER_AUTH_SECRET`. Access tokens carry only the user id and the plan.
+  `BETTER_AUTH_SECRET`. Access tokens carry only the user id, the plan and, once the CLI has bound
+its login to a relay device, that device id.
 - **Billing.** The Stripe customer id, subscription id, status, trial end, period end, price lookup
   key and the time of the last failed payment. No card data ever reaches Conveno: it stays with
   Stripe. Conveno gives Stripe the email address so receipts reach the user.
 - **Devices.** The name, platform and last-seen time of each paired device. The relay agent owns
   this table; message content and device keys are not stored here.
+- **Relay device bindings.** Which session (login) belongs to which relay device id, deleted with
+  that session, and the device ids revoked from the device list, kept while the account exists so a
+  revoked device cannot sign in again under the same id.
 - **Webhook ledger.** Stripe event ids and types, to ignore a repeated delivery.
 - **Email queue and last sign-in.** Emails the account server sends (the subscription
   confirmation, the yearly renewal reminder, notices of price or terms changes, the warning before
@@ -208,6 +212,107 @@ Stored per user:
 The Worker's logs hold event ids and error names. They never hold a token, an email address, or a
 request or webhook body.
 
-Deleting the account on `/account` deletes the sign-in, sessions, passkeys, devices, queued
-emails, the last-sign-in row and billing rows, and deletes the user's Stripe customer, which ends the subscription. Stripe keeps the
+Deleting the account on `/account` deletes the sign-in, sessions, passkeys, devices, relay device
+bindings, queued emails, the last-sign-in row and billing rows, and deletes the user's Stripe customer, which ends the subscription. Stripe keeps the
 invoice records it must keep by law.
+
+## Relay threat model
+
+The relay (Conveno Pro) connects the sessions of one person's machines. The parties are the owner's
+devices (each a daemon with its own keys), the relay (a Cloudflare Worker and Durable Object at
+`relay.conveno.dev`), and the account service (`api.conveno.dev`), which signs in the owner and
+issues the access tokens the relay checks. The construction is in `packages/protocol/PROTOCOL.md`
+section 7.
+
+### What holds against a malicious relay or account service
+
+Confidentiality and integrity of content hold even if the relay and the account service are both
+compromised. Every message travels in an envelope sealed with HPKE (RFC 9180) auth mode to one
+device's X25519 key and signed with the sender's Ed25519 key. Neither service holds a device's
+secret keys, so neither can read an envelope, forge one, or alter or redirect one. Neither can add a
+device to your list: a new device is only added after you type each device's 8-digit code into the
+other one (an attacker in the middle has one chance in 10^8 per attempt), and every entry of the
+list is signed by a device already in it.
+
+What the relay sees: the account id; each device's id, public keys and name (the device list is
+stored at the relay, signed, so the relay can check it); which device sends to which and when;
+envelope ids, sizes and timestamps and the list head each envelope was sent under; when devices
+connect; IP addresses as any web server does (not stored). During pairing it sees both devices'
+public keys and nonces.
+
+What the relay cannot see: session names, CLIs, repositories, paths, status texts, message kinds or
+text, or which session talks to which. All of that is inside the sealed envelopes.
+
+### Revocation depends on the services being up and honest
+
+The relay orders the device list. It stores the account's list and accepts a new version only if
+it verifies, extends the stored version entry for entry (the first entry is fixed), and comes from
+an active member. So there is one history, in the order the relay accepted it, and no device can
+publish a list that leaves out a revocation already stored. Devices adopt a list only from the
+relay, and only one that extends their own. This is the model of Keybase's sigchain with the server
+as the sequencer, and of WhatsApp's linked devices, where the server enforces revocation.
+
+Revoking a device (`conveno devices revoke <name>`) appends a signed revocation and publishes it.
+Once the relay accepts it, the relay closes the revoked device's connection, drops what it queued
+and what waits for it, and refuses its id from then on, whatever key or token it presents. The
+revoking daemon then tells the account service (`POST /api/device/revoke`), which deletes every
+session bound to that device id and refuses to bind the id again. Access tokens carry the device
+id (`did`) they were bound to at login, and the relay accepts a connection only for that id.
+
+How fast this takes effect depends on both services being up and honest. An honest relay enforces
+the revocation at once. A relay that is down delays it; a malicious relay can ignore it and keep
+serving the revoked device. The account service may be told late (the CLI warns when it could not
+be told), and an access token already issued stays valid until it expires (at most 15 minutes).
+In every case, your other devices stop encrypting to the revoked device and stop accepting its
+envelopes as soon as they adopt the list with the revocation.
+
+### A lying relay is detected
+
+A malicious relay could show different devices different lists (a split view), for example to hide
+a revocation from one of them. Every envelope carries, inside its signed header, the head hash and
+length of the sender's list. A device checks it against its own list: it must be the same list or
+a prefix of it. If not, the device raises a conflict. Devices also fetch the relay's head on every
+connect, and a relay list that is not an extension of the device's own is a conflict too. During a
+conflict the device sends nothing to other devices and accepts nothing from them, and
+`conveno devices` and `conveno relay status` warn loudly and exit 1, with the heads involved. To
+recover, the owner runs `conveno devices` on a device that is a member of the relay's list and not
+in conflict, checks that it lists only devices they recognise, and types its full head on the
+device in conflict (`conveno devices accept <head>`). Detection needs the two devices to exchange
+an envelope, which they do when either connects or its sessions change.
+
+### What a stolen device gives
+
+Its secret keys are in `<data dir>/device-key.json` (mode 0600 on macOS and Linux; on Windows an
+ACL that grants only your user, set with `icacls` on a temporary file before it is renamed into
+place). Whoever has them reads what is sent to that device and can send as it until it is revoked.
+A stolen device can race to revoke your other devices; whichever revocation the relay accepts
+first wins, and from then on the other side is cut off. If the thief wins, revoke it from any
+remaining device, or sign out everywhere on `/account` and pair again. Revocation does not reach
+back to messages the device already received; there is no forward secrecy for a device's
+long-term key.
+
+### Known limits
+
+- Metadata is minimised, not hidden. The relay sees device names and the list structure.
+- No post-compromise security beyond revocation.
+- Revocation and split-view detection rely on the relay as described above; a relay that refuses
+  service, or that keeps a revoked device connected while never showing your devices a later list,
+  is noticed only when two of your devices compare heads (through an envelope or by eye).
+- The account service does not read the device list. Anyone who can sign in to your account can
+  bind a new device id and call the revoke endpoint, which ends another device's login (it then
+  has to sign in again) but does not remove it from the list. Membership changes only through the
+  list at the relay.
+- The account's plan is checked when a device connects and again when its 15-minute token expires,
+  not in between.
+- Denial of service by a device of your own account is limited, not prevented: each device may
+  queue at most 100 envelopes and 8 MiB for another, and only active members of the list may send.
+
+Cryptographic choices, with references: HPKE (RFC 9180) auth mode with DHKEM(X25519, HKDF-SHA256),
+HKDF-SHA256 and ChaCha20Poly1305, verified against the RFC 9180 test vectors; Ed25519 (RFC 8032) with
+strict encodings; X25519 (RFC 7748); the SAS exchange follows ZRTP (RFC 6189 section 4.4.1); access
+tokens are JWTs (RFC 7519) checked against a JWKS (RFC 7517), with the algorithm pinned to EdDSA, a
+required `kid`, and explicit typing (RFC 8725 sections 2.1, 3.1 and 3.11). The device list is a
+signed hash chain in the style of a Keybase sigchain, ordered by the relay; split views are
+detected by gossiping the list head, as Certificate Transparency clients gossip tree heads
+(RFC 6962). All primitives come from the audited @noble libraries; the HPKE construction is also
+cross-checked against hpke-js in tests.

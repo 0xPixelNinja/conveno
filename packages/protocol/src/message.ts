@@ -1,6 +1,12 @@
 import { z } from "zod";
 import { MessageId, SessionId, TicketId } from "./ids.js";
-import { CliKind, IsoTimestamp, ORCHESTRATOR_ALIAS, SessionName } from "./primitives.js";
+import {
+  CliKind,
+  IsoTimestamp,
+  ORCHESTRATOR_ALIAS,
+  RemoteSessionName,
+  SessionName,
+} from "./primitives.js";
 import { utf8ByteLength } from "./util.js";
 
 export const TEXT_MAX_BYTES = 64 * 1024;
@@ -9,7 +15,12 @@ const boundedText = (maxBytes: number) =>
   z.string().refine((s) => utf8ByteLength(s) <= maxBytes, { message: `exceeds ${maxBytes} bytes` });
 
 /** A message recipient: a session id, a session name, or the literal `orchestrator`. */
-export const Recipient = z.union([z.literal(ORCHESTRATOR_ALIAS), SessionId, SessionName]);
+export const Recipient = z.union([
+  z.literal(ORCHESTRATOR_ALIAS),
+  SessionId,
+  SessionName,
+  RemoteSessionName,
+]);
 export type Recipient = z.infer<typeof Recipient>;
 
 export const TextBody = z.object({ text: boundedText(TEXT_MAX_BYTES) });
@@ -60,7 +71,8 @@ export const messageEnvelopeShape = {
   replyTo: MessageId.optional(),
   createdAt: IsoTimestamp,
   /** Sender name and CLI at send time. The daemon always sets them for session-sent messages; absent on daemon-made system messages. */
-  fromName: SessionName.optional(),
+  /** A local session name, or `<device>:<name>` for a session on another device. */
+  fromName: z.union([SessionName, RemoteSessionName]).optional(),
   fromCli: CliKind.optional(),
 };
 

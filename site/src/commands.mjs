@@ -133,6 +133,17 @@ export const COMMANDS = [
     ],
   },
   {
+    name: "devices",
+    usage: "conveno devices [pair|join|revoke|rename|accept]",
+    body: `<p>Pro. Lists your devices and the device list's head hash, to compare across machines. <code>pair</code> runs on a device you use and <code>join</code> on the new one: each shows its own 8-digit code, and you type each code into the other device. <code>revoke &lt;name&gt;</code> removes a device for good, <code>rename &lt;name&gt;</code> names this one. If the list has a conflict, the command says so and exits 1; <code>accept &lt;head&gt;</code> takes the relay's list with the head a trusted device shows. See <a href="/docs/pro/">Pro</a>.</p>`,
+    flags: [["--yes, -y", "Revoke or accept without asking."]],
+  },
+  {
+    name: "relay",
+    usage: "conveno relay status",
+    body: `<p>Pro. Shows the relay connection, this device, the other devices and any device list conflict.</p>`,
+  },
+  {
     name: "doctor",
     usage: "conveno doctor",
     body: `<p>Checks each CLI and the daemon, and says how to fix what is wrong. A part that exists but is out of date shows as <code>needs update</code>; run <code>conveno init</code> to change only the lines that differ.</p>`,
@@ -175,15 +186,4 @@ export const COMMANDS = [
 
 // Commands that exist on a branch and not on main yet. docs:check fails when one of these shows
 // up in packages/cli/src/args.ts, which is the reminder to move it into COMMANDS.
-export const SOON_COMMANDS = [
-  {
-    name: "devices",
-    usage: "conveno devices list|pair|join|revoke|rename",
-    body: "Pair your machines for the relay, confirm the same code on both screens, and revoke a device. Pro.",
-  },
-  {
-    name: "relay",
-    usage: "conveno relay status",
-    body: "Show the relay connection and any device list conflict. Pro.",
-  },
-];
+export const SOON_COMMANDS = [];

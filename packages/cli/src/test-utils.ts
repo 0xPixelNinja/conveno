@@ -64,6 +64,7 @@ export async function testCtx(over: Partial<Ctx> = {}): Promise<TestCtx> {
     err: (s) => void stderr.push(s),
     interactive: false,
     confirm: async () => true,
+    prompt: async () => "",
     now: () => FIXED_NOW,
     readStdin: async () => "",
     connect,

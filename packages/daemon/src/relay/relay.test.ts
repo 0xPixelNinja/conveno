@@ -1,0 +1,357 @@
+import { existsSync, statSync } from "node:fs";
+import { join } from "node:path";
+import type { PairStatus, Session } from "@conveno/protocol";
+import { afterEach, describe, expect, it } from "vitest";
+import { bodyOf, type Harness, type RawClient, register, startHarness } from "../test-utils.js";
+import { FakeRelay } from "./test-relay.js";
+
+const jwt = (claims: object) =>
+  `e30.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.c2ln`;
+/** A Pro login, bound to the device that asks for it. */
+const pro = async (_refresh: boolean, did: string) =>
+  jwt({ sub: "u1", plan: "pro", exp: 4_000_000_000, did });
+
+async function until<T>(f: () => Promise<T | undefined> | T | undefined, what: string): Promise<T> {
+  const end = Date.now() + 5_000;
+  for (;;) {
+    const v = await f();
+    if (v !== undefined && v !== false) return v as T;
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+
+const harnesses: Harness[] = [];
+afterEach(async () => {
+  for (const h of harnesses.splice(0)) await h.stop();
+});
+
+async function device(
+  relay: FakeRelay,
+  token: (refresh: boolean, did: string) => Promise<string | null> = pro,
+) {
+  const h = await startHarness({
+    relay: { connect: relay.connect, accessToken: token, pairResendMs: 25 },
+  });
+  harnesses.push(h);
+  return { h, c: await h.authed() };
+}
+
+/** Pair `inviter` and `joiner` through the relay, confirming the SAS on both. */
+async function pair(inviter: RawClient, joiner: RawClient) {
+  const inv = await inviter.call("devices.pair", { role: "invite" });
+  const join = await joiner.call("devices.pair", { role: "join" });
+  const status = (c: RawClient, id: string) => c.call("devices.pairStatus", { pairingId: id });
+  const a = await until(async () => {
+    const s = await status(inviter, inv.pairingId);
+    return s.state === "confirm" ? s : undefined;
+  }, "inviter SAS");
+  const b = await until(async () => {
+    const s = await status(joiner, join.pairingId);
+    return s.state === "confirm" ? s : undefined;
+  }, "joiner SAS");
+  expect(a.sas).toMatch(/^\d{4} \d{4}$/);
+  expect(b.sas).toMatch(/^\d{4} \d{4}$/);
+  // The owner types each device's code into the other one.
+  await joiner.call("devices.pairConfirm", {
+    pairingId: join.pairingId,
+    accept: true,
+    code: a.sas,
+  });
+  await inviter.call("devices.pairConfirm", {
+    pairingId: inv.pairingId,
+    accept: true,
+    code: b.sas,
+  });
+  const done = (c: RawClient, id: string) =>
+    until(async () => {
+      const s = await status(c, id);
+      return s.state === "done" ? s : undefined;
+    }, "pairing done");
+  return {
+    inviter: await done(inviter, inv.pairingId),
+    joiner: await done(joiner, join.pairingId),
+  };
+}
+
+/** A session on another device, listed as `<device>:<name>`. */
+const remoteNamed = async (c: RawClient, name: string) =>
+  until(async () => {
+    const { sessions } = await c.call("session.list", {});
+    return sessions.find((s: Session) => s.remote && s.name.endsWith(`:${name}`));
+  }, `remote session ${name}`);
+
+describe("relay status", () => {
+  it("reports logged out, not pro and unpaired without connecting", async () => {
+    const relay = new FakeRelay();
+    const out = await device(relay, async () => null);
+    expect((await out.c.call("relay.status")).state).toBe("logged_out");
+    const free = await device(relay, async () => jwt({ sub: "u", plan: "free", exp: 1 }));
+    expect((await free.c.call("relay.status")).state).toBe("not_pro");
+    const pro = await device(relay);
+    const s = await pro.c.call("relay.status");
+    expect(s.state).toBe("unpaired");
+    expect(s.device.fingerprint).toMatch(/^[0-9a-f]{4}( [0-9a-f]{4}){7}$/);
+    expect(relay.links.size).toBe(0);
+  });
+
+  it("refuses to pair when not on Pro", async () => {
+    const relay = new FakeRelay();
+    const out = await device(relay, async () => null);
+    const r = await out.c.rpc("devices.pair", { role: "invite" });
+    expect(r.error?.message).toMatch(/conveno login/);
+  });
+
+  it("writes its keys only when it pairs, to a 0600 file", async () => {
+    const relay = new FakeRelay();
+    const { h, c } = await device(relay);
+    const key = join(h.dir, "device-key.json");
+    // An unpaired daemon has no key file: nothing to protect yet.
+    const before = (await c.call("relay.status")).device.deviceId;
+    expect(existsSync(key)).toBe(false);
+    await c.call("devices.pair", { role: "invite" });
+    expect(existsSync(key)).toBe(true);
+    // The id it showed is the one it keeps.
+    expect((await c.call("relay.status")).device.deviceId).toBe(before);
+    if (process.platform !== "win32") expect(statSync(key).mode & 0o777).toBe(0o600);
+  });
+});
+
+describe("two devices through the relay", () => {
+  it("pair with matching SAS, see each other's sessions, and exchange messages", async () => {
+    const relay = new FakeRelay();
+    const A = await device(relay);
+    const B = await device(relay);
+    await A.c.call("devices.rename", { name: "laptop" });
+    await B.c.call("devices.rename", { name: "desktop" });
+    const { inviter, joiner } = await pair(A.c, B.c);
+    expect(inviter.peer?.name).toBe("desktop");
+    expect(joiner.peer?.name).toBe("laptop");
+
+    const a1 = (await register(A.c, { name: "web" })).session;
+    const b1 = (await register(B.c, { name: "api" })).session;
+
+    const seenOnA = await remoteNamed(A.c, "api");
+    expect(seenOnA.deviceName).toBe("desktop");
+    expect(seenOnA.name).toBe("desktop:api");
+    // A local alias, never the other device's id.
+    expect(seenOnA.id).not.toBe(b1.id);
+    const seenOnB = await remoteNamed(B.c, "web");
+    expect(seenOnB.deviceName).toBe("laptop");
+    expect(seenOnB.name).toBe("laptop:web");
+    // A plain "api" is not the remote session: remote ones need their device prefix.
+    const plain = await A.c.rpc("message.send", {
+      sessionId: a1.id,
+      to: "api",
+      kind: "text",
+      body: { text: "x" },
+    });
+    expect(plain.error).toBeDefined();
+
+    const devices = await A.c.call("devices.list");
+    expect(devices.devices.map((d) => d.name).sort()).toEqual(["desktop", "laptop"]);
+    expect((await A.c.call("relay.status")).state).toBe("connected");
+
+    const sent = await A.c.call("message.send", {
+      sessionId: a1.id,
+      to: "desktop:api",
+      kind: "text",
+      body: { text: "the secret plan" },
+    });
+    expect(sent.deliveredTo).toEqual({ id: seenOnA.id, name: "desktop:api" });
+    const inbox = await until(async () => {
+      const r = await B.c.call("message.inbox", { sessionId: b1.id });
+      return r.messages.length > 0 ? r : undefined;
+    }, "message on B");
+    expect(inbox.messages[0]?.fromName).toBe("laptop:web");
+    expect(inbox.messages[0]?.from).toBe(seenOnB.id);
+    expect(bodyOf(inbox.messages[0]).text).toBe("the secret plan");
+
+    // The reply goes back by the id the message came from.
+    await B.c.call("message.send", {
+      sessionId: b1.id,
+      to: inbox.messages[0]?.from as string,
+      kind: "text",
+      body: { text: "ack" },
+      replyTo: sent.message.id,
+    });
+    const back = await until(async () => {
+      const r = await A.c.call("message.inbox", { sessionId: a1.id });
+      return r.messages.length > 0 ? r : undefined;
+    }, "reply on A");
+    expect(back.messages[0]?.replyTo).toBe(sent.message.id);
+
+    // Nothing the relay carried holds plaintext. The device list is the exception: the relay
+    // stores and checks it, so it sees device names and public keys (SECURITY.md says so).
+    const wire = relay.carried.filter((f) => !f.startsWith('{"t":"list"')).join("\n");
+    // (Short names like "api" can occur in base64 by chance, so only long strings are checked.)
+    for (const secret of ["the secret plan", '"api"', '"web"', "laptop", "desktop", '"cwd"']) {
+      expect(wire).not.toContain(secret);
+    }
+  });
+
+  it("bounces a message to a session that went away", async () => {
+    const relay = new FakeRelay();
+    const A = await device(relay);
+    const B = await device(relay);
+    await pair(A.c, B.c);
+    const a1 = (await register(A.c, { name: "web" })).session;
+    const b1 = (await register(B.c, { name: "api" })).session;
+    const target = await remoteNamed(A.c, "api");
+    const bId = (await B.c.call("devices.list")).devices.find((d) => d.self)?.deviceId;
+    // B's session leaves, and A misses the update: it still lists "api".
+    relay.tamper = (f) => (f.t === "envelope" && f.fromDevice === bId ? null : f);
+    await B.c.call("session.unregister", { sessionId: b1.id });
+    await new Promise((r) => setTimeout(r, 400));
+    relay.tamper = undefined;
+    await A.c.call("message.send", {
+      sessionId: a1.id,
+      to: target.name,
+      kind: "text",
+      body: { text: "anyone there?" },
+    });
+    const notice = await until(async () => {
+      const r = await A.c.call("message.inbox", { sessionId: a1.id });
+      return r.messages.find((m) => m.kind === "system");
+    }, "bounce notice on A");
+    expect(bodyOf(notice).event).toBe("message.bounced");
+    expect(String(bodyOf(notice).detail)).toMatch(/offline/);
+  });
+
+  it("refuses tampered envelopes and keeps working", async () => {
+    const relay = new FakeRelay();
+    const A = await device(relay);
+    const B = await device(relay);
+    await pair(A.c, B.c);
+    const a1 = (await register(A.c, { name: "web" })).session;
+    const b1 = (await register(B.c, { name: "api" })).session;
+    const target = await remoteNamed(A.c, "api");
+    let flipped = 0;
+    relay.tamper = (f) => {
+      if (f.t !== "envelope" || flipped > 0) return f;
+      flipped++;
+      const sig = `${f.sig.startsWith("A") ? "B" : "A"}${f.sig.slice(1)}`;
+      return { ...f, sig };
+    };
+    await A.c.call("message.send", {
+      sessionId: a1.id,
+      to: target.name,
+      kind: "text",
+      body: { text: "first" },
+    });
+    await A.c.call("message.send", {
+      sessionId: a1.id,
+      to: target.name,
+      kind: "text",
+      body: { text: "second" },
+    });
+    const inbox = await until(async () => {
+      const r = await B.c.call("message.inbox", { sessionId: b1.id, unreadOnly: false });
+      return r.messages.length > 0 ? r : undefined;
+    }, "message on B");
+    await new Promise((r) => setTimeout(r, 100));
+    const again = await B.c.call("message.inbox", { sessionId: b1.id, unreadOnly: false });
+    expect([...inbox.messages, ...again.messages].map((m) => bodyOf(m).text)).toContain("second");
+    expect(again.messages.map((m) => bodyOf(m).text)).not.toContain("first");
+  });
+
+  it("a third device paired by one is learned by the other through the signed list", async () => {
+    const relay = new FakeRelay();
+    const A = await device(relay);
+    const B = await device(relay);
+    const C = await device(relay);
+    await pair(A.c, B.c);
+    await pair(A.c, C.c);
+    await register(C.c, { name: "docs" });
+    const onB = await remoteNamed(B.c, "docs");
+    expect(onB.remote).toBe(true);
+    await until(async () => {
+      const l = await B.c.call("devices.list");
+      return l.devices.length === 3 ? l : undefined;
+    }, "B knows three devices");
+  });
+
+  it("the device list survives a daemon restart", async () => {
+    const relay = new FakeRelay();
+    const A = await device(relay);
+    const B = await device(relay);
+    await pair(A.c, B.c);
+    await B.h.restart();
+    const c = await B.h.authed();
+    await register(c, { name: "api" });
+    await remoteNamed(A.c, "api");
+    expect((await c.call("devices.list")).devices).toHaveLength(2);
+  });
+
+  it("revocation removes the device and its sessions on both sides", async () => {
+    const relay = new FakeRelay();
+    const A = await device(relay);
+    const B = await device(relay);
+    await A.c.call("devices.rename", { name: "laptop" });
+    await B.c.call("devices.rename", { name: "desktop" });
+    await pair(A.c, B.c);
+    await register(B.c, { name: "api" });
+    await remoteNamed(A.c, "api");
+    const r = await A.c.call("devices.revoke", { device: "desktop" });
+    expect(r.revoked.name).toBe("desktop");
+    const list = await A.c.call("devices.list");
+    expect(list.devices.map((d) => d.name)).toEqual(["laptop"]);
+    expect(list.revoked.map((d) => d.name)).toEqual(["desktop"]);
+    const { sessions } = await A.c.call("session.list", {});
+    expect(sessions.some((s: Session) => s.remote)).toBe(false);
+    await until(async () => {
+      const s = await B.c.call("relay.status");
+      return s.state === "revoked" ? s : undefined;
+    }, "B sees its revocation");
+    // The relay holds the revocation and refuses B from now on.
+    const bId = list.revoked[0]?.deviceId as never;
+    expect(relay.isRevoked(bId)).toBe(true);
+    expect(relay.links.has(bId)).toBe(false);
+  });
+
+  it("a wrong code is refused, and three fail the pairing on both devices", async () => {
+    const relay = new FakeRelay();
+    const A = await device(relay);
+    const B = await device(relay);
+    const inv = await A.c.call("devices.pair", { role: "invite" });
+    const join = await B.c.call("devices.pair", { role: "join" });
+    const own = await until(async () => {
+      const s = await B.c.call("devices.pairStatus", { pairingId: join.pairingId });
+      return s.state === "confirm" ? s : undefined;
+    }, "joiner code");
+    const tryCode = (code: string): Promise<PairStatus> =>
+      B.c.call("devices.pairConfirm", { pairingId: join.pairingId, accept: true, code });
+    // Its own code is not the one to type here.
+    const first = await tryCode(own.sas as string);
+    expect(first.state).toBe("confirm");
+    expect(first.error).toMatch(/2 tries left/);
+    expect((await tryCode("0000 0000")).error).toMatch(/1 try left/);
+    expect((await tryCode("y")).state).toBe("failed");
+    await until(async () => {
+      const s = await A.c.call("devices.pairStatus", { pairingId: inv.pairingId });
+      return s.state === "failed" ? s : undefined;
+    }, "inviter sees the abort");
+  });
+
+  it("a declined SAS fails the pairing on both devices", async () => {
+    const relay = new FakeRelay();
+    const A = await device(relay);
+    const B = await device(relay);
+    const inv = await A.c.call("devices.pair", { role: "invite" });
+    const join = await B.c.call("devices.pair", { role: "join" });
+    await until(async () => {
+      const s = await B.c.call("devices.pairStatus", { pairingId: join.pairingId });
+      return s.state === "confirm" ? s : undefined;
+    }, "joiner SAS");
+    const declined: PairStatus = await B.c.call("devices.pairConfirm", {
+      pairingId: join.pairingId,
+      accept: false,
+    });
+    expect(declined.state).toBe("failed");
+    await until(async () => {
+      const s = await A.c.call("devices.pairStatus", { pairingId: inv.pairingId });
+      return s.state === "failed" ? s : undefined;
+    }, "inviter sees the abort");
+    expect((await A.c.call("devices.list")).devices).toHaveLength(1);
+  });
+});

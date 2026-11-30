@@ -43,6 +43,7 @@
     "@conveno/adapter-grok": "workspace:*",
     "@conveno/adapter-opencode": "workspace:*",
     "@conveno/core": "workspace:*",
+    "@conveno/crypto": "workspace:*",
     "@conveno/protocol": "workspace:*",
     "@conveno/redact": "workspace:*"
   }

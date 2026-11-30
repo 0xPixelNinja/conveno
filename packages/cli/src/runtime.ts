@@ -124,6 +124,21 @@ export function ask(
   });
 }
 
+/** Ask for one line of text, with the same readline handling as `ask`. */
+export function promptLine(
+  theme: Theme,
+  question: string,
+  io: PromptIo = { input: process.stdin, output: process.stderr },
+): Promise<string> {
+  const rl = createInterface({ input: io.input, output: io.output });
+  return new Promise((resolve) => {
+    rl.question(`${theme.status("prompt")} ${question} `, (answer) => {
+      rl.close();
+      resolve(answer.trim());
+    });
+  });
+}
+
 export function createRuntimeCtx(): Ctx {
   const home = homedir();
   const env = process.env;
@@ -154,6 +169,7 @@ export function createRuntimeCtx(): Ctx {
     err: (s) => void process.stderr.write(s),
     interactive: Boolean(process.stdin.isTTY && process.stderr.isTTY),
     confirm: (q, d) => ask(theme, q, d),
+    prompt: (q) => promptLine(theme, q),
     now: () => new Date(),
     readStdin: readAllStdin,
     connect,

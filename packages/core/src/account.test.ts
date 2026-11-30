@@ -5,15 +5,18 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   AccountError,
   type AccountTokens,
+  bindAccountDevice,
   clearAccountTokens,
   completeLogin,
   currentAccessToken,
   fetchAccountStatus,
+  jwtClaim,
   jwtExpiry,
   logoutAccount,
   pollDeviceCode,
   readAccountTokens,
   requestDeviceCode,
+  revokeAccountDevice,
   writeAccountTokens,
 } from "./account.js";
 
@@ -153,6 +156,46 @@ describe("currentAccessToken", () => {
     ).rejects.toMatchObject({
       code: "network",
     });
+  });
+});
+
+describe("relay device binding", () => {
+  const DID = "01KB0000000000000000000001";
+
+  it("binds the login to the device id and renews the token", async () => {
+    await writeAccountTokens(file, saved());
+    const calls: string[] = [];
+    const bound = `x.${Buffer.from(JSON.stringify({ did: DID, exp: NOW / 1000 + 900 })).toString("base64url")}.s`;
+    const fetch = (async (url: string, init?: RequestInit) => {
+      calls.push(`${init?.method ?? "GET"} ${new URL(url).pathname} ${init?.body ?? ""}`);
+      expect(new Headers(init?.headers).get("authorization")).toBe("Bearer session-token");
+      return url.endsWith("/api/auth/token") ? reply(200, { token: bound }) : reply(200, {});
+    }) as typeof globalThis.fetch;
+    const token = await bindAccountDevice(file, DID, { fetch, now: () => NOW });
+    expect(jwtClaim(token, "did")).toBe(DID);
+    expect(calls).toEqual([`POST /api/device/bind {"deviceId":"${DID}"}`, "GET /api/auth/token "]);
+    expect((await readAccountTokens(file))?.accessToken).toBe(bound);
+  });
+
+  it("says session_expired for a revoked id or a login bound elsewhere", async () => {
+    await writeAccountTokens(file, saved());
+    for (const status of [403, 409]) {
+      const fetch = (async () => reply(status, {})) as unknown as typeof globalThis.fetch;
+      await expect(bindAccountDevice(file, DID, { fetch })).rejects.toMatchObject({
+        code: "session_expired",
+      });
+    }
+  });
+
+  it("reports a revocation to the account server", async () => {
+    await writeAccountTokens(file, saved());
+    const paths: string[] = [];
+    const fetch = (async (url: string) => {
+      paths.push(new URL(url).pathname);
+      return reply(200, { ok: true });
+    }) as unknown as typeof globalThis.fetch;
+    await revokeAccountDevice(file, DID, { fetch });
+    expect(paths).toEqual(["/api/device/revoke"]);
   });
 });
 

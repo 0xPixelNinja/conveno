@@ -50,26 +50,28 @@ exports[`help, version, unknown > prints plain, short help 1`] = `
 
 Usage: conveno <command> [options]
 
-  init [--yes] [--dry-run] [--cli <list>] [--with-permission-relay] [--acp-adapters | --no-acp-adapters]  Set up every supported CLI that is installed
-  uninstall [--yes]                                                                                       Undo what init changed
-  status [--all]                                                                                          List online sessions by repo
-  tickets [--open]                                                                                        List questions workers asked the orchestrator
-  answer <ticket> <text>                                                                                  Answer a worker's ticket yourself
-  permissions [relay on|off [session]]                                                                    Experimental: let the orchestrator answer a worker's permission prompts
-  forget [<name|pattern>...] [options]                                                                    Remove offline sessions from the list
-  spawn <cli> [options]                                                                                   Start a worker session of any CLI
-  stop <worker>                                                                                           Stop a background worker
-  attach <worker> [options]                                                                               Follow an ACP worker's turns (read-only)
-  auto [on|off|resume] [<session>]                                                                        Turn auto mode on or off for a session
-  peek <session> [-n <turns>] [--raw-json]                                                                Read what another session did lately
-  doctor                                                                                                  Check each CLI and the daemon
-  login [--no-browser]                                                                                    Sign in to your Conveno account
-  logout                                                                                                  Sign out and delete the saved tokens
-  account                                                                                                 Show your plan and trial
-  daemon start|stop|status                                                                                Manage the background daemon
-  mcp --cli <cli>                                                                                         MCP server on stdio (CLIs launch this)
-  hook <cli> <event>                                                                                      Hook entry (CLIs launch this)
-  --version                                                                                               Print the version
+  init [--yes] [--dry-run] [--cli <list>] [--with-permission-relay]  Set up Claude Code, Codex and OpenCode
+  uninstall [--yes]                                                  Undo what init changed
+  status [--all]                                                     List online sessions by repo
+  tickets [--open]                                                   List questions workers asked the orchestrator
+  answer <ticket> <text>                                             Answer a worker's ticket yourself
+  permissions [relay on|off [session]]                               Experimental: let the orchestrator answer a worker's permission prompts
+  forget [<name|pattern>...] [options]                               Remove offline sessions from the list
+  spawn <cli> [options]                                              Start a worker session of any CLI
+  stop <worker>                                                      Stop a background worker
+  attach <worker> [options]                                          Follow an ACP worker's turns (read-only)
+  auto [on|off|resume] [<session>]                                   Turn auto mode on or off for a session
+  peek <session> [-n <turns>] [--raw-json]                           Read what another session did lately
+  devices [pair|join|revoke|rename|accept]                           Pair your machines over the relay (Pro)
+  relay status                                                       Show the relay connection
+  doctor                                                             Check each CLI and the daemon
+  login [--no-browser]                                               Sign in to your Conveno account
+  logout                                                             Sign out and delete the saved tokens
+  account                                                            Show your plan and trial
+  daemon start|stop|status                                           Manage the background daemon
+  mcp --cli <cli>                                                    MCP server on stdio (CLIs launch this)
+  hook <cli> <event>                                                 Hook entry (CLIs launch this)
+  --version                                                          Print the version
 
 Run conveno <command> --help for the options of one command.
 conveno 0.1.1
@@ -78,7 +80,7 @@ conveno 0.1.1
 
 exports[`help, version, unknown > rejects an unknown command with exit 2 and a fix 1`] = `
 "x Unknown command "frobnicate"
-  conveno 0.1.1 has: init, uninstall, status, tickets, answer, permissions, forget, spawn, stop, attach, auto, peek, doctor, login, logout, account, daemon, mcp, hook.
+  conveno 0.1.1 has: init, uninstall, status, tickets, answer, permissions, forget, spawn, stop, attach, auto, peek, devices, relay, doctor, login, logout, account, daemon, mcp, hook.
   fix  Run conveno --help to see usage.
 
 exit 2 · ref e_usage

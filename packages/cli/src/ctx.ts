@@ -30,6 +30,8 @@ export interface Ctx {
   /** Can we ask the user a question. */
   interactive: boolean;
   confirm(question: string, defaultYes: boolean): Promise<boolean>;
+  /** Ask for a line of text. Resolves to the answer, trimmed. */
+  prompt(question: string): Promise<string>;
   now(): Date;
   readStdin(): Promise<string>;
   connect: typeof connect;

@@ -31,7 +31,15 @@ export type ClientMethodName =
   | "ticket.list"
   | "ticket.cancel"
   | "permission.relay"
-  | "permission.request";
+  | "permission.request"
+  | "relay.status"
+  | "devices.list"
+  | "devices.pair"
+  | "devices.pairStatus"
+  | "devices.pairConfirm"
+  | "devices.revoke"
+  | "devices.rename"
+  | "devices.accept";
 
 /** Params as the caller writes them: schema defaults (such as `includeOffline`) may be omitted. */
 export type ClientParams<M extends ClientMethodName> = z.input<(typeof ipcMethods)[M]["params"]>;

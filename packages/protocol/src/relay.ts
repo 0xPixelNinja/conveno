@@ -1,42 +1,119 @@
 import { z } from "zod";
-import { AccountId, DeviceId, MessageId } from "./ids.js";
-import { Base64 } from "./primitives.js";
+import { DeviceId, MessageId, SessionId } from "./ids.js";
+import { Message } from "./message.js";
+import { Base64, SessionName } from "./primitives.js";
+import { Session } from "./session.js";
 import { RELAY_FRAME_VERSION } from "./version.js";
 
 /** Max base64 length of an envelope ciphertext (~384 KiB of sealed payload). */
 export const RELAY_CIPHERTEXT_MAX_CHARS = 512 * 1024;
+/** Max base64 length of a pairing frame's data. Pairing messages hold public keys and nonces only. */
+export const RELAY_PAIR_DATA_MAX_CHARS = 16 * 1024;
+/** Most device ids a `ready` frame lists. */
+export const RELAY_MAX_DEVICES = 64;
+/** Most entries a device list may have (256 adds, each revoked at most once). */
+export const RELAY_MAX_LIST_ENTRIES = 512;
 
 const v = z.literal(RELAY_FRAME_VERSION);
 /** Unix epoch milliseconds. */
 const ts = z.number().int().nonnegative();
+/** Base64 of exactly `n` bytes (padding fixes the length, the last character fixes the unused bits). */
+const b64Bytes = (n: number) => {
+  const full = Math.floor(n / 3) * 4;
+  const tail =
+    n % 3 === 0
+      ? ""
+      : n % 3 === 1
+        ? "[A-Za-z0-9+/][AQgw]=="
+        : "[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=";
+  return z
+    .string()
+    .regex(new RegExp(`^[A-Za-z0-9+/]{${full}}${tail}$`), `expected ${n} bytes as base64`);
+};
+/** A 32-byte public key (Ed25519 or X25519), base64. */
+export const RelayKey32 = b64Bytes(32);
+/** A 64-byte Ed25519 signature, base64. */
+export const RelaySig = b64Bytes(64);
 
-/** First frame on a connection: proves the device owns its signing key. */
+/** Relay to device, first frame: a fresh nonce the device signs in `hello`. */
+export const RelayChallenge = z.object({ t: z.literal("challenge"), v, nonce: b64Bytes(32) });
+
+/**
+ * Device to relay, answering `challenge`: proves the device owns `signingKey`. The relay binds a
+ * device id to the first signing key it sees for it (per account) and refuses a different key.
+ */
 export const RelayHello = z.object({
   t: z.literal("hello"),
   v,
-  accountId: AccountId,
   deviceId: DeviceId,
-  /** Ed25519 signature (base64) over the canonical hello string; see PROTOCOL.md. */
-  sig: Base64,
-  ts,
+  /** Ed25519 public key, base64. */
+  signingKey: RelayKey32,
+  /** Ed25519 signature over the canonical hello bytes (PROTOCOL.md section 7.2). */
+  sig: RelaySig,
 });
 
-/** An end-to-end encrypted message addressed to one device. The relay never sees plaintext. */
+/** Relay to device after a good `hello`. `online` lists the account's other connected devices. */
+export const RelayReady = z.object({
+  t: z.literal("ready"),
+  v,
+  deviceId: DeviceId,
+  online: z.array(DeviceId).max(RELAY_MAX_DEVICES),
+});
+
+/** Relay to device: another device of the account connected or went away. */
+export const RelayPresence = z.object({
+  t: z.literal("presence"),
+  v,
+  deviceId: DeviceId,
+  online: z.boolean(),
+});
+
+/**
+ * An end-to-end encrypted message addressed to one device. The relay never sees plaintext.
+ * `enc` is the HPKE encapsulated key; `ciphertext` is the HPKE (auth mode) output; `sig` is the
+ * sender's Ed25519 signature over the header and ciphertext. See PROTOCOL.md section 7.3.
+ */
 export const RelayEnvelope = z.object({
   t: z.literal("envelope"),
   v,
   id: MessageId,
   fromDevice: DeviceId,
   toDevice: DeviceId,
-  /** crypto_box nonce, 24 bytes, base64. */
-  nonce: Base64.length(32),
-  ciphertext: Base64.max(RELAY_CIPHERTEXT_MAX_CHARS),
-  /** Ed25519 signature by `fromDevice` over the envelope fields. */
-  sig: Base64,
   ts,
+  /** The sender's device list: hex SHA-256 of its last entry, and its length. Signed. */
+  head: z.string().regex(/^[0-9a-f]{64}$/),
+  len: z.number().int().min(1).max(RELAY_MAX_LIST_ENTRIES),
+  enc: RelayKey32,
+  ciphertext: Base64.min(1).max(RELAY_CIPHERTEXT_MAX_CHARS),
+  sig: RelaySig,
 });
 
+/** Device to relay: the envelope is processed; the relay drops it from the queue. */
 export const RelayAck = z.object({ t: z.literal("ack"), id: MessageId });
+
+/**
+ * A pairing message, forwarded live (never queued) to `toDevice`, or to every other connected
+ * device of the account when `toDevice` is absent. `data` is opaque to the relay.
+ */
+export const RelayPair = z.object({
+  t: z.literal("pair"),
+  v,
+  fromDevice: DeviceId,
+  toDevice: DeviceId.optional(),
+  data: Base64.min(1).max(RELAY_PAIR_DATA_MAX_CHARS),
+});
+
+/**
+ * The account's signed device list (PROTOCOL.md section 7.4). Device to relay: publish a new
+ * version, which the relay stores only if it verifies and strictly extends the stored one.
+ * Relay to device: the stored version, sent after `ready` (empty when the account has none) and
+ * to every connected device whenever it changes. The entries are checked by @conveno/crypto.
+ */
+export const RelayList = z.object({
+  t: z.literal("list"),
+  v,
+  chain: z.array(z.unknown()).max(RELAY_MAX_LIST_ENTRIES),
+});
 
 export const RelayError = z.object({
   t: z.literal("error"),
@@ -45,13 +122,97 @@ export const RelayError = z.object({
 });
 
 export const RelayFrame = z.discriminatedUnion("t", [
+  RelayChallenge,
   RelayHello,
+  RelayReady,
+  RelayPresence,
   RelayEnvelope,
   RelayAck,
+  RelayPair,
+  RelayList,
   RelayError,
 ]);
 export type RelayFrame = z.infer<typeof RelayFrame>;
+export type RelayChallenge = z.infer<typeof RelayChallenge>;
 export type RelayHello = z.infer<typeof RelayHello>;
+export type RelayReady = z.infer<typeof RelayReady>;
+export type RelayPresence = z.infer<typeof RelayPresence>;
 export type RelayEnvelope = z.infer<typeof RelayEnvelope>;
 export type RelayAck = z.infer<typeof RelayAck>;
+export type RelayPair = z.infer<typeof RelayPair>;
+export type RelayList = z.infer<typeof RelayList>;
 export type RelayError = z.infer<typeof RelayError>;
+
+/**
+ * Error codes the relay sends in `error` frames and as HTTP status bodies before the upgrade.
+ * Stable strings: clients branch on them.
+ */
+export const RELAY_ERROR_CODES = [
+  "unauthorized",
+  "token_expired",
+  "plan_required",
+  "bad_frame",
+  "bad_hello",
+  "device_key_mismatch",
+  "not_ready",
+  "wrong_sender",
+  "rate_limited",
+  "queue_full",
+  "too_large",
+  "unknown_device",
+  "too_many_devices",
+  /** The stored device list revokes this device. */
+  "device_revoked",
+  /** The access token's `did` is not the device id in `hello`. */
+  "device_mismatch",
+  /** The sender or recipient is not an active member of the stored device list. */
+  "not_member",
+  /** A published list does not verify or does not strictly extend the stored one. */
+  "list_rejected",
+] as const;
+export type RelayErrorCode = (typeof RELAY_ERROR_CODES)[number];
+
+/* ---------- sealed payloads (inside an envelope's ciphertext) ---------- */
+
+export const RELAY_MAX_PUBLISHED_SESSIONS = 200;
+
+/** A session as published to the owner's other devices. Process ids stay on their machine. */
+export const PublishedSession = Session.omit({ pid: true, hostPid: true, hostPids: true }).extend({
+  name: SessionName,
+});
+export type PublishedSession = z.infer<typeof PublishedSession>;
+
+/**
+ * Why a device could not deliver a message, as a fixed code: the sender shows its own text for
+ * each, so a peer cannot put words into a system message.
+ */
+export const BOUNCE_REASONS = [
+  "session_gone",
+  "session_offline",
+  "mailbox_full",
+  "unknown_sender",
+  "not_allowed",
+] as const;
+export type BounceReason = (typeof BOUNCE_REASONS)[number];
+
+export const RelayPayload = z.discriminatedUnion("type", [
+  /** The sender's full list of live sessions; replaces what the recipient had for that device. */
+  z.object({
+    type: z.literal("sessions"),
+    deviceName: z.string().min(1).max(64),
+    /** Grows with every publish from this device; a receiver drops one not above the last. */
+    seq: z.number().int().nonnegative(),
+    sessions: z.array(PublishedSession).max(RELAY_MAX_PUBLISHED_SESSIONS),
+  }),
+  /** A session-to-session message for one of the recipient device's sessions. */
+  z.object({ type: z.literal("message"), toSession: SessionId, message: Message }),
+  /** A message the recipient device could not deliver. */
+  z.object({
+    type: z.literal("bounce"),
+    messageId: MessageId,
+    toSession: SessionId,
+    fromSession: SessionId,
+    reason: z.enum(BOUNCE_REASONS),
+  }),
+]);
+export type RelayPayload = z.infer<typeof RelayPayload>;

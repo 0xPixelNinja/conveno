@@ -1,0 +1,165 @@
+import { type DeviceIdentity, signRelayHello } from "@conveno/crypto";
+import { type DeviceId, parseRelayFrame, type RelayFrame } from "@conveno/protocol";
+
+/** Production relay endpoint. `CONVENO_RELAY_URL` overrides it (for a self-hosted relay or tests). */
+export const DEFAULT_RELAY_URL = "wss://relay.conveno.dev/v1/connect";
+
+export type ConnectionState = "idle" | "connecting" | "ready" | "disconnected";
+
+export interface ConnectionEvents {
+  /** The relay accepted the hello. `online` are the account's other connected devices. */
+  ready(online: DeviceId[]): void;
+  /** Every frame after `ready` (envelope, presence, pair, error). */
+  frame(frame: RelayFrame): void;
+  /** The connection went away or could not be made. `detail` is for people. */
+  down(detail: string, code?: string): void;
+}
+
+export interface ConnectionOptions {
+  url: string;
+  identity: DeviceIdentity;
+  token: string;
+  events: ConnectionEvents;
+  /** Ping period; the relay answers `ping` with `pong` without waking up. */
+  pingMs?: number;
+  /** Replaced in tests. */
+  fetchImpl?: typeof fetch;
+}
+
+const HANDSHAKE_TIMEOUT_MS = 15_000;
+
+/**
+ * One WebSocket to the relay: challenge, signed hello, then frames. It does not reconnect by
+ * itself; the hub decides when to try again. The access token goes in the Authorization header
+ * of the upgrade request, never in the URL, so it does not end up in access logs.
+ */
+export class RelayConnection {
+  private ws?: WebSocket;
+  private pinger?: NodeJS.Timeout;
+  private handshake?: NodeJS.Timeout;
+  private stateValue: ConnectionState = "idle";
+  private stopped = false;
+  private explaining = false;
+
+  constructor(private readonly o: ConnectionOptions) {}
+
+  get state(): ConnectionState {
+    return this.stateValue;
+  }
+
+  start(): void {
+    this.stateValue = "connecting";
+    // Node's WebSocket (undici) accepts request headers as an extension of the standard API.
+    const ws = new WebSocket(this.o.url, {
+      headers: { Authorization: `Bearer ${this.o.token}` },
+    } as unknown as string[]);
+    this.ws = ws;
+    this.handshake = setTimeout(
+      () => this.fail("The relay did not answer in time."),
+      HANDSHAKE_TIMEOUT_MS,
+    );
+    this.handshake.unref();
+    ws.addEventListener("message", (e) => this.onMessage(e.data));
+    ws.addEventListener("error", () => {
+      // The upgrade failed or the socket broke. When nothing was received yet, ask the relay why
+      // with a plain request (it checks the token before the upgrade).
+      if (this.stateValue === "connecting") {
+        this.explaining = true;
+        void this.explainFailure();
+      } else this.fail("The connection to the relay failed.");
+    });
+    ws.addEventListener("close", (e) => {
+      if (!this.explaining) this.fail(`The relay closed the connection (${e.code} ${e.reason}).`);
+    });
+  }
+
+  /** Close for good; no `down` event. */
+  stop(): void {
+    this.stopped = true;
+    this.cleanup();
+  }
+
+  /** Send a frame if the connection is ready. Returns false when it is not. */
+  send(frame: RelayFrame): boolean {
+    if (this.stateValue !== "ready" || !this.ws) return false;
+    try {
+      this.ws.send(JSON.stringify(frame));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private onMessage(data: unknown): void {
+    if (typeof data !== "string" || data === "pong") return;
+    let json: unknown;
+    try {
+      json = JSON.parse(data);
+    } catch {
+      return;
+    }
+    const r = parseRelayFrame(json);
+    if (!r.ok) return;
+    const f = r.value;
+    if (this.stateValue === "connecting") {
+      if (f.t === "challenge") {
+        this.ws?.send(JSON.stringify(signRelayHello(this.o.identity, f.nonce)));
+      } else if (f.t === "ready") {
+        if (this.handshake) clearTimeout(this.handshake);
+        this.stateValue = "ready";
+        this.pinger = setInterval(() => {
+          try {
+            this.ws?.send("ping");
+          } catch {
+            // the close handler reports it
+          }
+        }, this.o.pingMs ?? 30_000);
+        this.pinger.unref();
+        this.o.events.ready(f.online);
+      } else if (f.t === "error") {
+        this.fail(f.message, f.code);
+      }
+      return;
+    }
+    this.o.events.frame(f);
+  }
+
+  private async explainFailure(): Promise<void> {
+    const httpUrl = this.o.url.replace(/^ws/, "http");
+    try {
+      const res = await (this.o.fetchImpl ?? fetch)(httpUrl, {
+        headers: { Authorization: `Bearer ${this.o.token}` },
+        signal: AbortSignal.timeout(10_000),
+      });
+      const body = (await res.json().catch(() => ({}))) as {
+        error?: { code?: string; message?: string };
+      };
+      if (res.status === 401 || res.status === 403) {
+        return this.fail(
+          body.error?.message ?? "The relay refused the access token.",
+          body.error?.code,
+        );
+      }
+      this.fail(`The relay could not be reached (HTTP ${res.status}).`);
+    } catch {
+      this.fail("The relay could not be reached.");
+    }
+  }
+
+  private fail(detail: string, code?: string): void {
+    if (this.stopped || this.stateValue === "disconnected") return;
+    this.stateValue = "disconnected";
+    this.cleanup();
+    this.o.events.down(detail, code);
+  }
+
+  private cleanup(): void {
+    if (this.handshake) clearTimeout(this.handshake);
+    if (this.pinger) clearInterval(this.pinger);
+    try {
+      this.ws?.close();
+    } catch {
+      // already closed
+    }
+  }
+}

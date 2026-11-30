@@ -3,6 +3,7 @@ import type Stripe from "stripe";
 import { authOptions } from "./auth-options.ts";
 import { deleteBilling } from "./billing.ts";
 import { type EmailTransport, touchActivity } from "./email.ts";
+import { sessionDevice } from "./devices.ts";
 import type { Env } from "./env.ts";
 import { planForUser } from "./plan.ts";
 
@@ -26,10 +27,15 @@ export function createAuth(env: Env, deps: Deps) {
       githubClientId: env.GITHUB_CLIENT_ID,
       githubClientSecret: env.GITHUB_CLIENT_SECRET,
       rpID: env.WEBAUTHN_RP_ID,
-      // The access token carries the plan as of the moment it is issued.
-      jwtClaims: async (userId) => ({
-        plan: await planForUser(env.DB, userId, Math.floor(deps.now() / 1000)),
-      }),
+      // The access token carries the plan as of the moment it is issued, and the relay device
+      // the session is bound to (src/devices.ts).
+      jwtClaims: async (userId, sessionId) => {
+        const did = await sessionDevice(env.DB, sessionId);
+        return {
+          plan: await planForUser(env.DB, userId, Math.floor(deps.now() / 1000)),
+          ...(did ? { did } : {}),
+        };
+      },
       beforeDeleteUser: (userId) => deleteBilling(env.DB, deps.stripe(env), userId),
       onSessionActive: async (userId) => {
         // A failed write must never stop a sign-in. The next session records it.

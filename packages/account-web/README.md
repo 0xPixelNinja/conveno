@@ -50,6 +50,7 @@ token.
 | Route | What |
 |---|---|
 | `/api/auth/*` | Better Auth: `sign-in/social`, `callback/github`, `passkey/*`, `device/code`, `device/token`, `token`, `jwks`, `sign-out`, `get-session` |
+| `POST /api/device/bind`, `POST /api/device/revoke` | Bind a CLI login to a relay device id (its tokens then carry `did`), and end the logins of a revoked device. `Authorization: Bearer` only |
 | `GET /api/account/me` | Plan, status and trial of the Bearer session (what `conveno account` shows) |
 | `POST /api/stripe/webhook` | Stripe events, signature verified |
 | `GET /account` | The account page. Signed-out visitors get the sign-in page |
@@ -289,5 +290,9 @@ it stores is listed in [`SECURITY.md`](../../SECURITY.md).
   applied, but an older event never overwrites a newer one.
 - Rate limits are Better Auth's, kept in D1 (`rateLimit` table).
 - The device list is read-only here. The relay defines pairing and writes `device` rows.
+- `POST /api/device/bind` and `POST /api/device/revoke` (`src/devices.ts`, migration `0004`) bind a
+  CLI login to a relay device id, which then appears as `did` in its access tokens, and end the
+  logins of a revoked device. They take the session from `Authorization: Bearer` only. The relay,
+  not this service, decides who is in the device list (PROTOCOL.md section 9).
 - A GitHub-only user needs a sign-in from the last day to delete the account, since there is no
   password to check. The page says so.

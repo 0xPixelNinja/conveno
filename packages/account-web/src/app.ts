@@ -11,6 +11,7 @@ import {
 } from "./billing.ts";
 import { APP_JS } from "./client-js.ts";
 import { drainOutbox, makeTransport, TRANSACTIONAL_KINDS } from "./email.ts";
+import { bindDevice, revokeDevice } from "./devices.ts";
 import type { Env } from "./env.ts";
 import {
   type AccountView,
@@ -206,6 +207,29 @@ export function createApp(deps: Deps) {
       });
     }
 
+    // Relay device binding (src/devices.ts). Only with the CLI's session token as a Bearer token,
+    // never a cookie, so another site cannot make a browser call these.
+    if (
+      (path === "/api/device/bind" || path === "/api/device/revoke") &&
+      request.method === "POST"
+    ) {
+      if (!/^Bearer \S+$/.test(request.headers.get("authorization") ?? "")) {
+        return json({ error: "unauthorized" }, 401);
+      }
+      const session = await auth.api.getSession({
+        headers: new Headers({ authorization: request.headers.get("authorization") ?? "" }),
+      });
+      if (!session) return json({ error: "unauthorized" }, 401);
+      const body = (await request.json().catch(() => null)) as { deviceId?: unknown } | null;
+      const deviceId = typeof body?.deviceId === "string" ? body.deviceId : "";
+      const now = Math.floor(deps.now() / 1000);
+      const result =
+        path === "/api/device/bind"
+          ? await bindDevice(env.DB, session.user.id, session.session.id, deviceId, now)
+          : await revokeDevice(env.DB, session.user.id, session.session.id, deviceId, now);
+      return result.ok ? json(result) : json({ error: result.error }, result.status);
+    }
+
     if (path === "/account/app.js") {
       return new Response(APP_JS, {
         headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache" },
@@ -315,7 +339,9 @@ export function createApp(deps: Deps) {
           interval,
           Math.floor(deps.now() / 1000),
         );
-        return redirect(result.kind === "checkout" ? result.url : "/account");
+        if (result.kind === "checkout") return redirect(result.url);
+        if (result.kind === "portal") return redirect(result.url ?? "/account");
+        return redirect("/account");
       } catch (e) {
         console.error("checkout failed", e instanceof Error ? e.name : "error");
         return redirect("/account?error=billing");

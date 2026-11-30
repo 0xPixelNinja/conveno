@@ -168,6 +168,25 @@ describe("checkout and portal", () => {
     expect(calls.sessionsCreate).not.toHaveBeenCalled();
   });
 
+  it("sends a past-due or unpaid subscriber to the portal, not to a second subscription", async () => {
+    for (const status of ["past_due", "unpaid"]) {
+      const { app, deps, calls } = makeTestApp();
+      const { user, headers } = await signedInUser(deps);
+      await testEnv.DB.prepare(
+        "INSERT INTO subscription (user_id, stripe_customer_id, stripe_subscription_id, status, updated_at) VALUES (?, ?, ?, ?, 0)",
+      )
+        .bind(user.id, `cus_${status}`, `sub_${status}`, status)
+        .run();
+      const r = await app.fetch(
+        formPost("/account/checkout", { interval: "monthly" }, headers),
+        testEnv,
+      );
+      expect(r.headers.get("location")).toBe("https://billing.stripe.com/p/session/test_1");
+      expect(calls.sessionsCreate).not.toHaveBeenCalled();
+      expect(calls.portalCreate.mock.calls[0]?.[0]).toMatchObject({ customer: `cus_${status}` });
+    }
+  });
+
   it("opens the customer portal with the saved customer", async () => {
     const { app, deps, calls } = makeTestApp();
     const { user, headers } = await signedInUser(deps);
@@ -206,6 +225,13 @@ describe("account deletion", () => {
       testEnv.DB.prepare(
         `INSERT INTO "deviceCode" (id, "deviceCode", "userCode", "userId", "expiresAt", status) VALUES ('dc1', 'dev', 'USER', ?, 0, 'pending')`,
       ).bind(user.id),
+      testEnv.DB.prepare(
+        `INSERT INTO device_session (session_id, user_id, device_id, created_at)
+         SELECT id, "userId", '01KB0000000000000000000001', 1 FROM session WHERE "userId" = ? LIMIT 1`,
+      ).bind(user.id),
+      testEnv.DB.prepare(
+        "INSERT INTO revoked_device (user_id, device_id, revoked_at) VALUES (?, '01KB0000000000000000000002', 1)",
+      ).bind(user.id),
     ]);
 
     const wrong = await app.fetch(
@@ -226,6 +252,8 @@ describe("account deletion", () => {
     expect(await count("SELECT COUNT(*) AS n FROM subscription WHERE user_id = ?")).toBe(0);
     expect(await count("SELECT COUNT(*) AS n FROM device WHERE user_id = ?")).toBe(0);
     expect(await count('SELECT COUNT(*) AS n FROM "deviceCode" WHERE "userId" = ?')).toBe(0);
+    expect(await count("SELECT COUNT(*) AS n FROM device_session WHERE user_id = ?")).toBe(0);
+    expect(await count("SELECT COUNT(*) AS n FROM revoked_device WHERE user_id = ?")).toBe(0);
   });
 
   it("keeps the account when Stripe cannot delete the customer", async () => {

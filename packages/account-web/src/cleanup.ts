@@ -14,6 +14,9 @@ export const RETENTION = {
   emailOutboxMs: 90 * DAY_MS,
   /** Per-day send counters. Only today's is used. */
   emailDailyMs: 7 * DAY_MS,
+  // A relay device binding (`device_session`) goes with its session, under the session rule above.
+  // A revoked device id (`revoked_device`) is kept while the account exists, so that id can never
+  // sign in again; deleting the account deletes it.
 } as const;
 
 export interface CleanupResult {
@@ -23,6 +26,7 @@ export interface CleanupResult {
   deviceCodes: number;
   rateLimits: number;
   emails: number;
+  deviceSessions: number;
 }
 
 /**
@@ -57,5 +61,10 @@ export async function runCleanup(db: D1Database, nowMs: number): Promise<Cleanup
         "DELETE FROM email_daily WHERE day < ?",
         iso(nowMs - RETENTION.emailDailyMs).slice(0, 10),
       )),
+    // The foreign key removes a binding with its session; this also catches any left behind.
+    deviceSessions: await run(
+      `DELETE FROM device_session WHERE created_at <= ? AND session_id NOT IN (SELECT id FROM "session")`,
+      Math.floor(nowMs / 1000),
+    ),
   };
 }

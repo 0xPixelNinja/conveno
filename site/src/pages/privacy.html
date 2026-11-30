@@ -20,16 +20,17 @@ description: What Conveno collects. Nothing on your machine. For Pro, what the a
 <ul>
 <li><strong>Sign-in:</strong> a user id, the name and email GitHub returns, the GitHub account id and the avatar URL. The GitHub access token is stored by the sign-in library with the account row. Passkeys keep the public key, credential id, counter and device type, never a private key.</li>
 <li><strong>Sessions:</strong> one row per sign-in, with the session token, expiry, IP address and user agent. The CLI's refresh token is such a session token. <code>conveno logout</code> ends it at once.</li>
-<li><strong>Token signing keys:</strong> an Ed25519 key pair, with the private key encrypted. Access tokens carry only your user id and plan.</li>
+<li><strong>Token signing keys:</strong> an Ed25519 key pair, with the private key encrypted. Access tokens carry only your user id, your plan and, for the relay, the device id your login is bound to.</li>
 <li><strong>Billing:</strong> the Stripe customer id, subscription id, status, trial end, period end, price and the time of the last failed payment. No card data reaches Conveno. It stays with Stripe, which also gets your email address so receipts reach you.</li>
 <li><strong>Devices:</strong> the name, platform and last-seen time of each paired device. Message content and device keys are not stored here.</li>
+<li><strong>Relay device bindings:</strong> which login belongs to which relay device id, removed with the login, and the ids of devices you revoked, kept while the account exists so a revoked device cannot sign in again.</li>
 <li><strong>Webhook ledger:</strong> Stripe event ids and types, to ignore a repeated delivery.</li>
 </ul>
 <p>The server's logs hold event ids and error names. They never hold a token, an email address, or a request or webhook body.</p>
 
 <h3>Relay (relay.conveno.dev)</h3>
 <ul>
-<li>The relay sees your account id, each device's id and public key, which device sends to which and when, envelope ids, sizes and timestamps, and when devices connect.</li>
+<li>The relay sees your account id, your device list (each device's id, name and public keys), which device sends to which and when, envelope ids, sizes and timestamps, and when devices connect.</li>
 <li>It does not see session names, CLIs, repositories, paths, status text, message kinds or message text. Those are inside envelopes sealed to one device's key.</li>
 <li>It holds an offline queue of sealed envelopes per device: at most 1,000 envelopes or 32 MiB, for at most 7 days. It stores no IP addresses and no content, and its request logs are off.</li>
 </ul>
@@ -42,7 +43,7 @@ description: What Conveno collects. Nothing on your machine. For Pro, what the a
 </ul>
 
 <h2>Deleting your data</h2>
-<p>Deleting your account on the account page deletes your sign-in, sessions, passkeys, devices and billing rows, and deletes your Stripe customer, which ends the subscription. Stripe keeps the invoice records it must keep by law. Files on your own machines stay until you remove them: <a href="/docs/uninstall/">uninstall</a> shows how.</p>
+<p>Deleting your account on the account page deletes your sign-in, sessions, passkeys, devices, relay device bindings and billing rows, and deletes your Stripe customer, which ends the subscription. Stripe keeps the invoice records it must keep by law. Files on your own machines stay until you remove them: <a href="/docs/uninstall/">uninstall</a> shows how.</p>
 
 <h2>Contact</h2>
 <p>For privacy questions open an issue on <a href="https://github.com/0xPixelNinja/conveno/issues">GitHub</a>. For a security problem write to <a href="mailto:security@conveno.dev">security@conveno.dev</a>.</p>

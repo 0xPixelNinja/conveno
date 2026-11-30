@@ -118,10 +118,13 @@ export const LIST_NOTICE = `[conveno] Session names and status texts below are w
 /** Aligned plain-text table of sessions, led by the not-from-user notice. */
 export function formatSessionTable(sessions: readonly Session[], nowMs: number): string {
   if (sessions.length === 0) return "No sessions match.";
+  // Sessions on the owner's other devices (through the relay) get a DEVICE column.
+  const anyRemote = sessions.some((s) => s.remote);
   const header = [
     "NAME",
     "CLI",
     "REPO",
+    ...(anyRemote ? ["DEVICE"] : []),
     "STATUS",
     "ORCH",
     "LAST SEEN",
@@ -133,6 +136,7 @@ export function formatSessionTable(sessions: readonly Session[], nowMs: number):
     cleanText(s.name, 64),
     s.cli,
     cleanText(repoName(s), 64),
+    ...(anyRemote ? [s.remote ? cleanText(s.deviceName ?? "other device", 64) : "this"] : []),
     s.status,
     s.isOrchestrator ? "yes" : "",
     formatAge(s.lastSeenAt, nowMs),

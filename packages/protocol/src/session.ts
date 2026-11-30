@@ -4,6 +4,7 @@ import {
   CliKind,
   DeliveryTier,
   IsoTimestamp,
+  RemoteSessionName,
   SessionName,
   SessionStatus,
   Sha256Hex,
@@ -40,7 +41,8 @@ export type RepoInfo = z.infer<typeof RepoInfo>;
 
 export const Session = z.object({
   id: SessionId,
-  name: SessionName,
+  /** `<device>:<name>` for a session on another device (`remote`). */
+  name: z.union([SessionName, RemoteSessionName]),
   cli: CliKind,
   cliVersion: z.string().min(1).max(64).optional(),
   deviceId: DeviceId,
@@ -80,5 +82,9 @@ export const Session = z.object({
   unreadCount: z.number().int().min(0).optional(),
   startedAt: IsoTimestamp,
   lastSeenAt: IsoTimestamp,
+  /** Set on sessions of the owner's other devices, reached through the relay. */
+  remote: z.literal(true).optional(),
+  /** Display name of the device a remote session runs on. */
+  deviceName: z.string().min(1).max(64).optional(),
 });
 export type Session = z.infer<typeof Session>;

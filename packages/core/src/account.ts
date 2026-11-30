@@ -200,6 +200,90 @@ export async function currentAccessToken(path: string, io: AccountIo = {}): Prom
   return (await refreshAccountTokens(path, io)).accessToken;
 }
 
+// --- Relay device binding ------------------------------------------------------------------
+
+/** A claim of a JWT, read without verifying it (the relay verifies). */
+export function jwtClaim(jwt: string, name: string): unknown {
+  const part = jwt.split(".")[1];
+  if (!part) return undefined;
+  try {
+    const claims = JSON.parse(Buffer.from(part, "base64url").toString("utf8")) as Record<
+      string,
+      unknown
+    >;
+    return claims[name];
+  } catch {
+    return undefined;
+  }
+}
+
+async function devicePost(
+  path: string,
+  route: "bind" | "revoke",
+  deviceId: string,
+  io: AccountIo,
+): Promise<Response> {
+  const tokens = await readAccountTokens(path);
+  if (!tokens) throw new AccountError("not_logged_in", "Not logged in. Run conveno login.");
+  try {
+    return await doFetch(io)(`${base(io)}/api/device/${route}`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${tokens.refreshToken}`,
+        "content-type": "application/json",
+        accept: "application/json",
+      },
+      body: JSON.stringify({ deviceId }),
+    });
+  } catch {
+    throw new AccountError("network", "Could not reach the Conveno account server.");
+  }
+}
+
+/**
+ * Bind this login to the relay device id, once, and renew the access token so it carries the id
+ * as its `did` claim. The relay accepts a token only for that device. Returns the new token.
+ * A login already bound to another id, or an id that was revoked, is `session_expired`: the user
+ * must run `conveno login` again (on a device that is not revoked).
+ */
+export async function bindAccountDevice(
+  path: string,
+  deviceId: string,
+  io: AccountIo = {},
+): Promise<string> {
+  const res = await devicePost(path, "bind", deviceId, io);
+  if (res.status === 401) {
+    throw new AccountError("session_expired", "The login has expired or was revoked.");
+  }
+  if (res.status === 403) {
+    throw new AccountError("session_expired", "This device was revoked from your device list.");
+  }
+  if (res.status === 409) {
+    throw new AccountError(
+      "session_expired",
+      "This login belongs to another device. Run conveno login on this machine again.",
+    );
+  }
+  if (!res.ok) throw new AccountError("server", `The account server answered ${res.status}.`);
+  return (await refreshAccountTokens(path, io)).accessToken;
+}
+
+/**
+ * Tell the account server that a device was revoked from the device list: it deletes the
+ * device's sessions and refuses its id from then on. Called by the device that revoked it.
+ */
+export async function revokeAccountDevice(
+  path: string,
+  deviceId: string,
+  io: AccountIo = {},
+): Promise<void> {
+  const res = await devicePost(path, "revoke", deviceId, io);
+  if (res.status === 401) {
+    throw new AccountError("session_expired", "The login has expired or was revoked.");
+  }
+  if (!res.ok) throw new AccountError("server", `The account server answered ${res.status}.`);
+}
+
 // --- Plan and trial -------------------------------------------------------------------------
 
 export interface AccountStatus {

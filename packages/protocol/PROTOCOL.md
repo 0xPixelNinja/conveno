@@ -49,8 +49,13 @@ Session {
   autoLimit?: int 1..1000  (this session's own auto-mode limit)
   unreadCount?: int >= 0   (messages queued for it and not yet shown)
   startedAt: IsoTimestamp  lastSeenAt: IsoTimestamp
+  remote?: true            deviceName?: string(1..64)
 }
 ```
+
+`remote` and `deviceName` are set only on sessions of the owner's other devices, reached through
+the relay (section 7). On those, `deviceId` is the other device's relay device id and `cwd` and
+`repo.root` are paths on that machine.
 
 `remoteUrlHash` is the SHA-256 of the normalised git `origin` URL. It lets sessions on different
 machines recognise the same repository without the URL being shared. There is at most one
@@ -292,6 +297,44 @@ CLI and repo after 5 minutes, and any other after 24 hours. The sweep also forge
 recorded working directory or repository root has been missing for 5 minutes, unless it has unread
 messages or its host process is still running (it could still come back).
 
+Relay and device methods. They are answered by the daemon's relay client (section 7) and need no
+`sessionId`. `devices.pair`, `devices.pairConfirm`, `devices.revoke` and `devices.accept` must
+not be retried automatically.
+
+| Method | Params | Result |
+|---|---|---|
+| `relay.status` | `{}` | `{ state, detail?, relayUrl, device: { deviceId, name, fingerprint }, peers: DeviceInfo[], list?, conflict? }`. `state` is `logged_out`, `not_pro`, `unpaired`, `connecting`, `connected`, `disconnected` or `revoked`. |
+| `devices.list` | `{}` | `{ devices: DeviceInfo[], revoked: { deviceId, name, revokedAt, revokedBy }[], list?, conflict? }` |
+| `devices.pair` | `{ role: "invite"\|"join" }` | `PairStatus`. Starts a pairing (section 7.4). -32003 when not logged in to Pro; -32006 when joining while already paired. |
+| `devices.pairStatus` | `{ pairingId }` | `PairStatus` |
+| `devices.pairConfirm` | `{ pairingId, accept, code? }` | `PairStatus`. Only in state `confirm`. `accept: false` aborts on both devices. With `accept: true`, `code` is the code the other device shows, as the owner typed it. A wrong code leaves the state at `confirm` with an `error`; the third wrong code fails the pairing on both devices. |
+| `devices.revoke` | `{ device }` (id or exact name) | `{ revoked: { deviceId, name }, warning? }`. Appends a `revoke` entry and returns once the relay accepted the new list (section 7.4), then tells the account service (section 9). `warning` says the account service could not be told. -32006 when the relay refuses the list or does not answer within 15 s; nothing is changed then. |
+| `devices.rename` | `{ name }` | `{ name }`. This device's display name, used for new pairings and session publishes. |
+| `devices.accept` | `{ head }` (64 hex chars) | `{ list, member }`. Ends a device list conflict (section 7.4) by adopting the list the relay holds, only if its head is `head`. `member` says whether this device is in it. -32006 without a conflict or when the relay's head differs. |
+
+`DeviceInfo = { deviceId, name, fingerprint, self, online, sessions, addedAt?, addedBy? }`,
+where `fingerprint` is the first 16 bytes of SHA-256 over the device's public keys, as hex in groups
+of four.
+`PairStatus = { pairingId, role, state, sas?, peer?: { deviceId, name, fingerprint }, error? }`
+with `state` one of `waiting`, `confirm` (show `sas`, ask for the other device's code),
+`waiting_peer`, `done`, `failed`. `list = { head, length }` is the hex hash of the device list's last
+entry and its length, for the owner to compare across devices. `conflict = { kind, detail, local?,
+relay?, peer?: { deviceId, name, head, length }, at }` is present while the device list has an
+unresolved conflict: `kind` is `not_prefix` (the relay's list does not extend this device's) or
+`split_view` (another device's envelope was sent under a list that does not fit this device's).
+`local` and `relay` are the two lists' `{ head, length }`.
+
+Sessions on other devices appear in `session.list` with `remote: true`, a local alias id (made by
+this daemon and kept in `relay.db`, never the other device's id) and the name `<device>:<name>`,
+where `<device>` is the device's name from the signed list, lowercased with other characters
+turned into `-` (at most 24). Local names cannot contain `:`, so a remote session can never take a
+local name or a reserved one. `message.send` to a recipient that matches no local session is
+routed to a remote session with that alias id or that full name; it is sealed and sent through the
+relay. `delivery` is that session's tier. The `orchestrator` alias resolves locally only. When the
+relay is not connected, or the device list has a conflict, the call fails. Messages from other
+devices are delivered to the local mailbox with `from` set to the alias id and `fromName` to
+`<device>:<name>`, so a reply goes back by `from`.
+
 ### 6.4.1 Tickets
 
 `ticket.create` makes the ticket and queues a `question` message for the target in one transaction.
@@ -525,27 +568,192 @@ CLI support, with the documentation each behaviour comes from:
 | Cursor | `preToolUse` fires for every tool call, `ask` is not enforced for it, and a crash or invalid output blocks the action. https://cursor.com/docs/hooks | Skipped: it is not a permission-prompt hook. |
 | Grok, OpenCode, others | No hook for a permission prompt that Conveno can use. | Skipped |
 
-## 7. Relay wire (planned; schemas only for now)
+## 7. Relay
 
-Transport: one WebSocket per device to the account's relay room; each WebSocket text message is
-one JSON frame. Frames are discriminated by `t`. All frames except `ack` and `error` carry
-`v = 1`. Timestamps `ts` are Unix epoch milliseconds.
+The relay connects the sessions of one person's machines (Conveno Pro). It is a Cloudflare Worker
+with one Durable Object per account (`packages/relay`). It routes opaque envelopes between the
+account's devices and never sees content. Everything below is version `v = 1`.
 
-| `t` | Fields |
+### 7.1 Transport and authentication
+
+- One WebSocket per device: `GET wss://relay.conveno.dev/v1/connect` with
+  `Authorization: Bearer <access token>` on the upgrade request. The token MUST NOT be put in the
+  URL. Each WebSocket text message is one JSON frame, discriminated by `t`. Timestamps `ts` are Unix
+  epoch milliseconds.
+- The access token is a JWT issued by the account service (RFC 7519). The relay verifies it against
+  the account service's JSON Web Key Set (RFC 7517) at `ACCOUNT_JWKS_URL` (default
+  `https://api.conveno.dev/api/auth/jwks`), with:
+  - `alg` exactly `EdDSA` (the account service's algorithm; never `none`, HMAC or another
+    asymmetric algorithm, RFC 8725 sections 2.1 and 3.1), and a `kid` that is in the key set;
+  - `typ` absent or `JWT`. Any other type (such as Better Auth's session cookie cache,
+    `better-auth.session-cache+jwt`) is another kind of token signed with the same key and is
+    refused (explicit typing, RFC 8725 section 3.11);
+  - `iss` equal to `ACCOUNT_ISSUER` (default `https://api.conveno.dev`) and `aud` containing
+    `ACCOUNT_AUDIENCE` (default `conveno`), as section 9 specifies;
+  - `exp` present and in the future (30 s leeway);
+  - `sub`: the account (user) id, a non-empty string of at most 128 characters;
+  - `plan`: `"free"` or `"pro"`, required. Only `"pro"` may connect;
+  - `did`: the relay device id the login is bound to (section 9), required. The device's `hello`
+    must name this id (`device_mismatch` otherwise).
+- The Worker checks the token before it checks for the upgrade, so a client whose upgrade failed
+  can repeat the same request without `Upgrade` to learn why. Responses before the upgrade are JSON
+  `{ "error": { "code", "message" } }`:
+
+| HTTP | `code` | Meaning |
+|---|---|---|
+| 401 | `unauthorized` | No token, a token that does not verify, or one without `did` |
+| 401 | `token_expired` | `exp` has passed; refresh and reconnect |
+| 403 | `plan_required` | The account is not on Pro |
+| 426 | `upgrade_required` | The token is fine; connect with a WebSocket upgrade |
+
+The relay closes a connection when its token's `exp` passes, with an `error` frame
+`token_expired` and close code 4001. The device reconnects with a renewed token.
+
+### 7.2 Frames
+
+| `t` | Direction | Fields |
+|---|---|---|
+| `challenge` | relay to device | `v, nonce` (32 random bytes, base64). First frame on every connection. |
+| `hello` | device to relay | `v, deviceId, signingKey` (Ed25519 public key, base64), `sig` (Ed25519 over the hello bytes below). |
+| `ready` | relay to device | `v, deviceId, online: DeviceId[]` (the account's other connected devices). Followed at once by `list`, then by the queued envelopes. |
+| `presence` | relay to device | `v, deviceId, online: bool`. Another device connected or left. |
+| `envelope` | both | `v, id: MessageId, fromDevice, toDevice, ts, head` (64 hex chars), `len` (1..512), `enc` (32 bytes, base64), `ciphertext` (base64, at most 524,288 chars), `sig` (64 bytes, base64). See 7.3. The relay carries it only when both devices are active members of the stored list (`not_member`). |
+| `ack` | device to relay | `id`. The device handled the envelope and stored what it must keep; the relay deletes it from the queue. |
+| `list` | both | `v, chain` (at most 512 entries). Device to relay: publish a new version of the device list (7.4). Relay to device: the stored list (empty when there is none), after `ready` and whenever it changes. |
+| `pair` | both | `v, fromDevice, toDevice?, data` (base64, at most 16,384 chars). Live only, never queued. Without `toDevice` the relay sends it to every other connected device of the account. |
+| `error` | relay to device | `code` (1..64 chars), `message` (<= 1000 chars). |
+
+Hello bytes: the fields `"conveno/1 relay-hello"`, `nonce`, `deviceId`, `signingKey`, each as a
+4-byte big-endian length followed by its UTF-8 bytes ("field encoding" below). The relay binds a
+device id to the first signing key that proves it for the account and refuses any other key for that
+id (`device_key_mismatch`), and refuses an id the stored list revokes (`device_revoked`). Before
+`hello` succeeds, any other frame closes the connection.
+
+Besides JSON frames, a device MAY send the text `ping`; the relay answers `pong` (the Durable
+Object's WebSocket auto-response, which does not wake it).
+
+Error codes in `error` frames: `token_expired`, `bad_frame`, `bad_hello`, `device_key_mismatch`,
+`device_mismatch` (the token is bound to another device id), `device_revoked` (the stored list
+revokes this device; the connection closes), `not_ready`, `wrong_sender` (`fromDevice` is not the
+connection's device), `unknown_device` (an envelope to itself), `not_member` (sender or recipient is
+not an active member of the stored list), `list_rejected` (7.4), `rate_limited`, `queue_full`,
+`too_large`, `too_many_devices`.
+
+Relay limits (not part of the protocol; may change with a deploy): an offline queue of at most
+1,000 envelopes and 32 MiB per recipient device, and of 100 envelopes and 8 MiB per sender for each
+recipient, kept 7 days; 64 active bound devices per account, where a device not connected for 30
+days stops counting and loses its queue but keeps its id bound to its key; a token bucket of 120 frames, refilled at
+20 per second, per device; 16 connections per account that have not finished `hello`, each closed
+after 10 s.
+
+### 7.3 Sealed envelopes
+
+An envelope is HPKE (RFC 9180) in **auth mode** with the suite DHKEM(X25519, HKDF-SHA256) `0x0020`,
+HKDF-SHA256 `0x0001`, ChaCha20Poly1305 `0x0003`, plus an Ed25519 signature (RFC 8032):
+
+1. `pkR` is the recipient's X25519 key from the device list, `skS` the sender's X25519 key. A fresh
+   ephemeral key per envelope gives `enc`.
+2. `info` is `"conveno/1 envelope"`.
+3. The header bytes are the field encoding of `"conveno/1 envelope-header", v, id, fromDevice,
+   toDevice, ts, head, len, enc` (`v`, `ts` and `len` as 8-byte big-endian integers, the rest as
+   UTF-8 strings). `head` and `len` are the hash of the last entry and the length of the sender's
+   device list when it sealed the envelope.
+4. `ciphertext = Seal(aad = header bytes, pt = payload)` with sequence number 0 (single shot).
+5. `sig` is the sender's Ed25519 signature over the field encoding of `"conveno/1 envelope-sig"`,
+   followed by the header bytes, followed by the field encoding of the raw ciphertext.
+
+A receiver MUST, in this order: check `v`; check `toDevice` is itself; look up `fromDevice` among
+the active devices of its device list (7.4); refuse `ts` older than 7 days and 1 hour or more than
+5 minutes in the future; verify `sig` (strict RFC 8032 encodings); refuse an `id` it accepted
+before; open the HPKE ciphertext; and only then record `id` as seen. Seen ids are kept for the whole
+acceptance window. Then it checks that `head` and `len` fit its own list: `len` is at most its
+length and its entry `len - 1` hashes to `head`. If not, the two devices hold different lists, and
+the receiver raises a `split_view` conflict (7.4) and drops the envelope. A receiver acknowledges
+an envelope only after handling it: an envelope that fails a check can never succeed and is
+acknowledged and dropped; a message is acknowledged once it is in a local mailbox, or stored in
+`relay.db` to wait for its sender's `sessions` (at most 50 per device, for 2 minutes, across
+restarts).
+
+The signature is there because HPKE auth mode alone is not resistant to key-compromise
+impersonation (RFC 9180 section 9.1.1), and so that every envelope is bound to the signing key in the
+signed device list.
+
+The payload is UTF-8 JSON, one of (`type`):
+
+| `type` | Fields |
 |---|---|
-| `hello` | `v, accountId, deviceId, sig, ts`. First frame. `sig` is an Ed25519 signature (base64) by the device's signing key over the canonical string defined with the crypto package (planned). |
-| `envelope` | `v, id: MessageId, fromDevice, toDevice, nonce, ciphertext, sig, ts`. `nonce` is a 24-byte `crypto_box` nonce (base64, 32 chars). `ciphertext` is base64, at most 524,288 chars. `sig` is the sender device's Ed25519 signature over the envelope fields. |
-| `ack` | `id: MessageId`. Receiver confirms an envelope; the relay may then drop it from the offline queue. |
-| `error` | `code: string (1..64), message: string (<= 1000)` |
+| `sessions` | `deviceName`, `seq`, `sessions`: the sender's live sessions (a `Session` without `pid`, `hostPid`, `hostPids`), at most 200. `seq` grows with every publish (the sender uses `max(last + 1, now in ms)`); a receiver drops a `sessions` payload whose `seq` is not above the last one from that device, since queued envelopes can arrive after live ones. Replaces what the receiver had for that device. Sent on connect, when a device comes online, on any session change, and every 60 s. A receiver drops a device's sessions after 3 minutes without one, and at once when the device goes offline. |
+| `message` | `toSession: SessionId` (the receiver's own session id), `message: Message` (section 4). The receiver delivers it only if `message.from` is one of the sessions that device publishes; a message that arrives before the device's `sessions` waits up to 2 minutes for it. The receiver sets `to` to `toSession`, `from` to its local alias for the sending session, `fromCli` to that session's CLI and `fromName` to `<device>:<session name>` (section 6.4), whatever the message carried. Messages of kind `system` are refused. |
+| `bounce` | `messageId, toSession, fromSession, reason`. The receiver could not deliver a `message`. `reason` is one of `session_gone`, `session_offline`, `mailbox_full`, `unknown_sender`, `not_allowed`; there is no free text. The sender accepts a bounce only for a message it sent to that device, session and from that session in the last 24 hours, once, and tells `fromSession` with a `system` message (`event: "message.bounced"`) in its own words. |
+
+### 7.4 Device list and pairing
+
+The device list is an append-only hash chain of signed entries
+`{ seq, prev, op: "add"|"revoke", device?, target?, by, ts, sig }`. `prev` is the hex SHA-256 of
+the previous entry's signed bytes and signature (empty for entry 0). `device` is
+`{ deviceId, name, signingKey, kxKey }`. Entry 0 adds its own signer. Every later entry is signed by
+a device that is an active member at that point. An `add` names a device id and keys never seen in
+the chain before; a `revoke` names an active member and may not remove the last one. A list holds at
+most 256 `add` entries; `revoke` entries do not count against that, so there is always room to revoke
+(a list is at most 512 entries).
+
+**The relay orders the list.** It stores the account's list and accepts a `list` frame only if
+the chain verifies, the publisher is an active member of the stored list (or, with no list stored,
+of the new one), and the new chain is a strict extension of the stored one: longer, and equal to it
+entry for entry (so entry 0 never changes). Otherwise it answers `list_rejected` and changes
+nothing. An accepted list is stored before anything else happens; then every device it newly
+revokes is cut off (its queues to and from it are dropped, its connection gets `device_revoked` and
+is closed, and its id is refused from then on), and every connected device gets the new list. So
+the account has one history, and once a revocation is stored no device can publish a list without
+it. There is no other way to remove a device at the relay.
+
+A device adopts a list only from the relay, and only one that extends its own copy. A change it
+makes (adding a device in pairing, a revocation) counts only once the relay sends it back. On every
+connect the relay sends its list; if it is not an extension of the device's own (shorter, different
+at some entry, or absent while the device has one), the device raises a `not_prefix` conflict. A
+`split_view` conflict comes from an envelope header (7.3). During a conflict the device sends
+nothing to other devices, accepts nothing from them, refuses to pair and to revoke, and
+`relay.status` and `devices.list` report the conflict; it is kept across restarts. To end it, the
+owner reads the head on a device that is a member of the relay's list and is not in conflict, and
+passes it to `devices.accept` on the device in conflict: the device adopts the relay's list if its
+head is that one.
+
+Pairing runs over `pair` frames as a commit-then-reveal short authentication string exchange (the
+pattern of ZRTP, RFC 6189 section 4.4.1):
+
+1. Joiner to all: `commit { pairingId, commit = SHA-256(field encoding of "conveno/1 pairing-commit", pairingId, joiner device, nJ) }`.
+2. Inviter to joiner: `offer { pairingId, device, nonce = nI }`.
+3. Joiner to inviter: `reveal { pairingId, device, nonce = nJ }`. The inviter checks the commitment.
+4. Both compute two codes from H = SHA-256 over the field encoding of `"conveno/1 pairing-sas"` and
+   the transcript (`"conveno/1 pairing", pairingId, inviter device, joiner device, nI, nJ`): the
+   inviter's code is bytes 0-7 of H, the joiner's bytes 8-15, each as an unsigned integer modulo
+   10^8, shown as `1234 5678`. Each device shows its own code.
+5. The owner types each device's code into the other device, which compares it (constant time) with
+   the code it computed for the other side. A device never asks for the code it shows, so the owner
+   must read the other screen. Three wrong codes fail the pairing. The joiner then sends
+   `confirm { pairingId, sig }` (Ed25519 over `"conveno/1 pairing-confirm"` and the transcript).
+6. The inviter, once the owner typed the joiner's code and the joiner's signature verifies, appends `add`
+   for the joiner, publishes the new list to the relay, and once the relay accepted it sends
+   `welcome { pairingId, chain }`. The joiner accepts it only if the last entry adds exactly its own
+   record and is signed by the inviter whose keys the SAS covered, and adopts the relay's list
+   (which the relay sent before the welcome) only if the welcome's list is part of it.
+
+`abort { pairingId, reason }` ends a pairing. Each side resends its last message every 2 s until
+the next step arrives; a pairing expires after 5 minutes. The other devices get the new list from
+the relay.
 
 ### What the relay can see
 
-The relay is metadata-only. It sees: account id, device ids (sender and recipient), envelope ids,
-timestamps, ciphertext sizes, connection times and IP addresses. It cannot see: message kind,
-sender or recipient session, session names, repo names, paths, or any content, all of which live
-inside the encrypted payload. It cannot forge messages because it holds no device key.
-An implementation MUST NOT log ciphertext beyond what is needed for the offline queue, and MUST
-NOT expect any plaintext field on an envelope; extra fields are ignored.
+The relay is metadata-only. It sees: the account id, the device list (device ids, names and public
+keys, and who added or revoked whom), the list head each envelope was sent under, which device
+sends to which, envelope ids, timestamps, ciphertext sizes, connection times and,
+as any web server does, IP addresses (it does not store them). During pairing it sees the two
+devices' public keys and nonces, which are not secret. It cannot see: message kind, sender or
+recipient session, session names, repo names, paths, or any content, all of which live inside the
+encrypted payload. It cannot forge or alter envelopes because it holds no device key, and it cannot
+add a device to the list without the owner typing each device's code into the other one. An
+implementation MUST NOT log ciphertext beyond what is needed for the offline queue, and MUST NOT
+expect any plaintext field on an envelope; extra fields are ignored.
 
 ## 8. Security notes for implementers
 
@@ -606,9 +814,23 @@ A token is a JWT signed with EdDSA (Ed25519) by Better Auth's JWT plugin. Verify
 | `aud` | `conveno`. Check it. |
 | `sub` | The user id, an opaque string. This is the account id. |
 | `plan` | `"free"` or `"pro"`. `pro` means a subscription that is active or trialing, with the trial end not yet passed. A past-due, canceled, paused or never-started subscription is `free`. |
+| `did` | The relay device id this login is bound to, once the client has bound it (below). Absent before. The relay requires it. |
 | `iat`, `exp` | `exp` is 15 minutes after `iat`. Reject an expired token. Allow a few seconds of clock skew. |
 
 No other claim is present. The token holds no email and no name.
+
+**Device binding.** A login (a Better Auth session) is bound to one relay device id, once, before
+the device first connects to the relay: `POST /api/device/bind` with `{ "deviceId" }` and
+`Authorization: Bearer <refreshToken>`. The account service answers 200 and adds `did` to the
+tokens of that session from then on, 400 for a malformed id, 409 if the session is bound to
+another id, 403 if the id was revoked, 401 if the session is not valid. **Revocation.** When a device revokes another and the
+relay accepted the list, it calls `POST /api/device/revoke` with `{ "deviceId" }` and its own
+refresh token. The caller must be bound, not revoked, and not the target. The account service
+records the id as revoked for the account and deletes every session bound to it, so the revoked
+device can no longer renew its token, and refuses to bind the id again. The account service does
+not read the relay's list: the relay is the authority on membership, and this call only shortens
+how long a revoked device keeps a valid token (at most 15 minutes after its last renewal). Both
+routes take the session only from the `Authorization` header, never from a cookie.
 
 `plan` is the plan when the token was issued, so a change reaches a verifier within 15 minutes:
 a user who upgrades is `free` to the relay until the client refreshes. A relay that must act sooner
@@ -623,6 +845,8 @@ server and saves `{ accessToken, refreshToken, expiresAt }` in `<data dir>/accou
 is a Better Auth session token and is only ever sent to `api.conveno.dev`, as
 `Authorization: Bearer <refreshToken>` on `GET /api/auth/token`, which answers `{ "token": "<jwt>" }`.
 A client renews the access token when it is within 60 seconds of `expiresAt`. A `401` from that call
-means the login was revoked: the user runs `conveno login` again. `@conveno/core` has the functions
+means the login was revoked: the user runs `conveno login` again. Before connecting to the relay,
+the daemon binds the login to its device id if the token has no matching `did`
+(`bindAccountDevice`). `@conveno/core` has the functions
 (`currentAccessToken` for a ready token, `readAccountTokens` for the file); the relay's client
 sends the access token and never the refresh token.

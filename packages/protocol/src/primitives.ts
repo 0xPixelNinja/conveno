@@ -58,6 +58,16 @@ export const SessionName = z
   .refine((n) => !isReservedSessionName(n), { message: "reserved session name" });
 export type SessionName = z.infer<typeof SessionName>;
 
+/**
+ * A session on one of the owner's other devices, as this device shows and addresses it:
+ * `<device>:<name>`. Local names never contain `:`, so the two can never collide.
+ */
+export const REMOTE_SESSION_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,23}:[a-z0-9][a-z0-9._@-]{0,63}$/;
+export const RemoteSessionName = z
+  .string()
+  .regex(REMOTE_SESSION_NAME_PATTERN, "invalid remote session name");
+export type RemoteSessionName = z.infer<typeof RemoteSessionName>;
+
 /** UTC ISO-8601 timestamp, e.g. `2026-11-27T09:30:00.000Z`. */
 export const IsoTimestamp = z.iso.datetime();
 export type IsoTimestamp = z.infer<typeof IsoTimestamp>;

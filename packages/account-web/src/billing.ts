@@ -61,7 +61,14 @@ async function savedCustomer(
   return customer.id;
 }
 
-export type CheckoutResult = { kind: "checkout"; url: string } | { kind: "already_subscribed" };
+export type CheckoutResult =
+  | { kind: "checkout"; url: string }
+  | { kind: "already_subscribed" }
+  /** The subscription is past due or unpaid: fix the payment there, not with a second one. */
+  | { kind: "portal"; url: string | null };
+
+/** A subscription that still exists but is not paid. A new Checkout would start a second one. */
+const UNPAID_STATUSES = new Set(["past_due", "unpaid"]);
 
 /**
  * A subscription Checkout Session with a 14-day trial and no card, for a user who never had a
@@ -71,7 +78,7 @@ export type CheckoutResult = { kind: "checkout"; url: string } | { kind: "alread
 export async function createCheckout(
   db: D1Database,
   stripe: Stripe,
-  env: Pick<Env, "BASE_URL" | "STRIPE_TERMS_CONSENT">,
+  env: Pick<Env, "BASE_URL" | "STRIPE_TERMS_CONSENT" | "STRIPE_PORTAL_CONFIG_ID">,
   user: { id: string; email: string },
   interval: Interval,
   nowSeconds: number,
@@ -79,6 +86,9 @@ export async function createCheckout(
   const existing = await getSubscription(db, user.id);
   if (existing?.status && PRO_STATUSES.has(existing.status)) {
     return { kind: "already_subscribed" };
+  }
+  if (existing?.status && UNPAID_STATUSES.has(existing.status)) {
+    return { kind: "portal", url: await createPortal(db, stripe, env, user.id) };
   }
   const prices = await stripe.prices.list({
     lookup_keys: [PRICE_LOOKUP_KEYS[interval]],
@@ -161,6 +171,8 @@ export async function deleteBilling(db: D1Database, stripe: Stripe, userId: stri
     db.prepare("DELETE FROM subscription WHERE user_id = ?").bind(userId),
     db.prepare("DELETE FROM device WHERE user_id = ?").bind(userId),
     db.prepare('DELETE FROM "deviceCode" WHERE "userId" = ?').bind(userId),
+    db.prepare("DELETE FROM device_session WHERE user_id = ?").bind(userId),
+    db.prepare("DELETE FROM revoked_device WHERE user_id = ?").bind(userId),
   ]);
 }
 

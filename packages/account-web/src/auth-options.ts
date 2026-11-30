@@ -17,8 +17,8 @@ export interface AuthSettings {
   githubClientId: string;
   githubClientSecret: string;
   rpID: string;
-  /** Extra JWT claims for a user. The Worker puts the plan here. */
-  jwtClaims(userId: string): Promise<Record<string, unknown>>;
+  /** Extra JWT claims for a user's session. The Worker puts the plan and the device id here. */
+  jwtClaims(userId: string, sessionId: string): Promise<Record<string, unknown>>;
   /** Runs before a user is deleted: cancel billing, remove our own rows. */
   beforeDeleteUser(userId: string): Promise<void>;
   /** Runs when a session is created (sign-in) or used again. Records the last sign-in. */
@@ -104,8 +104,9 @@ export function authOptions(s: AuthSettings) {
           issuer: new URL(s.baseURL).origin,
           audience: TOKEN_AUDIENCE,
           expirationTime: TOKEN_TTL,
-          // Only `sub`, `plan` and the registered claims. No email, no name.
-          definePayload: async ({ user }) => s.jwtClaims(user.id),
+          // Only `sub`, `plan`, `did` (once the session is bound to a device) and the registered
+          // claims. No email, no name.
+          definePayload: async ({ user, session }) => s.jwtClaims(user.id, session.id),
         },
       }),
       // https://www.better-auth.com/docs/plugins/passkey
