@@ -2,11 +2,14 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TranscriptEnv } from "@conveno/core";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { messageEntriesV2, openCodeTranscript } from "./transcript.js";
 
 // Synthetic fixtures only: the tables and columns are the ones OpenCode 2.4.3 creates
 // (reference packages/core/src/session/sql.ts), filled with made-up rows.
+
+// The first node:sqlite import and file creation can take seconds on a cold Windows runner.
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 let home: string;
 beforeEach(async () => {
