@@ -58,6 +58,11 @@ export interface HookContext {
   /** The CLI process above the hook, passed to `session.byHost`. */
   hostPid: number;
   /**
+   * The folder the hook's session works in, when the CLI shares one host process between folders
+   * (OpenCode 2.x). Passed to `session.byHost` to tell those sessions apart. Unset elsewhere.
+   */
+  cwd?: string;
+  /**
    * The CLI whose hook this is (`conveno hook <cli> ...`). A CLI can load another CLI's hook file:
    * Grok reads `~/.claude/settings.json`, so Claude's hooks run inside Grok sessions. When the
    * session that owns `hostPid` is of another CLI, the hook delivers nothing and leaves its

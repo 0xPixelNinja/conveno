@@ -31,7 +31,7 @@ const COMMAND = ${JSON.stringify(command)};
 // A bare \`conveno\` on Windows is a .cmd shim, which only a shell can start. Every argument is a plain word.
 const SHELL = process.platform === "win32" && !/\\.exe$/i.test(COMMAND[0]);
 
-function run(event, sessionID) {
+function run(event, sessionID, directory) {
   const [file, ...args] = COMMAND;
   const child = spawn(file, [...args, "hook", "opencode", event], {
     stdio: ["pipe", "pipe", "ignore"],
@@ -48,7 +48,7 @@ function run(event, sessionID) {
     child.once("close", (code) => resolve(code === 0 ? out.trim() : ""));
   });
   child.stdin.on("error", () => {});
-  child.stdin.end(JSON.stringify({ hook_event_name: event, sessionID }));
+  child.stdin.end(JSON.stringify({ hook_event_name: event, sessionID, directory }));
   return { child, done };
 }`;
 }

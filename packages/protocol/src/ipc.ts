@@ -289,8 +289,9 @@ export const ipcMethods = {
   "session.setStatus": { params: SetStatusParams, result: SessionResult },
   "session.byHost": {
     // The hook's own host pid. Matches by equality with an online session's `hostPid`; none or
-    // several give null.
-    params: z.object({ pid: z.number().int().positive() }),
+    // several give null. With `cwd` the sessions that share the pid are narrowed to those whose
+    // `cwd` is the same folder (OpenCode 2.x runs every folder in one server process).
+    params: z.object({ pid: z.number().int().positive(), cwd: z.string().min(1).optional() }),
     result: z.object({ session: Session.nullable() }),
   },
   "session.forget": {

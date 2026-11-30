@@ -68,9 +68,9 @@ export default {
     const onEnd = async (sessionID, event) => {
       if (!(await ours(sessionID))) return;
       stop();
-      const now = await run(event, sessionID).done;
+      const now = await run(event, sessionID, ctx.location.directory).done;
       if (now) return prompt(sessionID, now);
-      const current = { ...run("Listen", sessionID), sessionID };
+      const current = { ...run("Listen", sessionID, ctx.location.directory), sessionID };
       listener = current;
       const text = await current.done;
       if (listener === current) listener = undefined;

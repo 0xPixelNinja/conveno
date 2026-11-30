@@ -392,6 +392,65 @@ describe("sessions", () => {
       expect(await byHost(c, 820)).toBeNull();
     });
 
+    describe("with a cwd", () => {
+      const withCwd = async (c: RawClient, pid: number, cwd: string) =>
+        (await c.call("session.byHost", { pid, cwd })).session as { id: string } | null;
+
+      it("tells sessions of one host pid apart by folder, as OpenCode 2.x folders on one server", async () => {
+        const c = await h.authed();
+        const a = (await register(c, { hostPid: 800, cwd: "/work/a" })).session;
+        const b = (await register(c, { hostPid: 800, cwd: "/work/b" })).session;
+        expect((await withCwd(c, 800, "/work/a"))?.id).toBe(a.id);
+        expect((await withCwd(c, 800, "/work/b/"))?.id).toBe(b.id);
+        // Without a cwd the pid is still ambiguous.
+        expect(await byHost(c, 800)).toBeNull();
+      });
+
+      it("matches nothing for a folder no session of that pid is in", async () => {
+        const c = await h.authed();
+        await register(c, { hostPid: 800, cwd: "/work/a" });
+        await register(c, { hostPid: 800, cwd: "/work/b" });
+        expect(await withCwd(c, 800, "/work/c")).toBeNull();
+        expect(await withCwd(c, 801, "/work/a")).toBeNull();
+      });
+
+      it("still returns null for two sessions in the same folder", async () => {
+        const c = await h.authed();
+        await register(c, { hostPid: 800, cwd: "/work/a" });
+        await register(c, { hostPid: 800, cwd: "/work/a" });
+        expect(await withCwd(c, 800, "/work/a")).toBeNull();
+      });
+
+      it("ignores offline sessions in the folder", async () => {
+        const c = await h.authed();
+        const old = (await register(c, { hostPid: 800, cwd: "/work/a" })).session;
+        await c.call("session.unregister", { sessionId: old.id });
+        const now = (await register(c, { hostPid: 800, cwd: "/work/a" })).session;
+        expect((await withCwd(c, 800, "/work/a"))?.id).toBe(now.id);
+      });
+
+      it("compares folders without case or separator differences on Windows", async () => {
+        const win = await startHarness({
+          transcriptEnv: { home: "C:\\Users\\x", platform: "win32", env: {} },
+        });
+        try {
+          const c = await win.authed();
+          const a = (await register(c, { hostPid: 800, cwd: "C:\\Work\\A" })).session;
+          await register(c, { hostPid: 800, cwd: "C:\\Work\\B" });
+          expect((await withCwd(c, 800, "c:/work/a/"))?.id).toBe(a.id);
+        } finally {
+          await win.stop();
+        }
+      });
+
+      it("is case sensitive elsewhere", async () => {
+        const c = await h.authed();
+        await register(c, { hostPid: 800, cwd: "/work/A" });
+        await register(c, { hostPid: 800, cwd: "/work/B" });
+        expect(await withCwd(c, 800, "/work/a")).toBeNull();
+      });
+    });
+
     it("returns null when two sessions share one host pid, never guessing", async () => {
       const c = await h.authed();
       await register(c, { hostPid: 800 });

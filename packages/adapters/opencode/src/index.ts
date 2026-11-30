@@ -326,7 +326,14 @@ const EMPTY: HookOutput = { stdout: "", exitCode: 0 };
  * - Stopped: the turn failed or the user interrupted it. Records the end and never continues.
  * - Listen: the background listener. Waits for work while the session is idle.
  */
-async function hook(event: string, _input: unknown, ctx: HookContext): Promise<HookOutput> {
+async function hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput> {
+  // The 2.x plugin sends its folder: one server process hosts every folder, so the pid alone is
+  // ambiguous. The 1.x plugin sends none, and each 1.x folder has its own process.
+  const dir =
+    typeof input === "object" && input !== null
+      ? (input as { directory?: unknown }).directory
+      : undefined;
+  if (typeof dir === "string" && dir !== "") ctx = { ...ctx, cwd: dir };
   let text: string | null = null;
   if (event === "Idle") text = await endTurnContinuation(ctx);
   else if (event === "Stopped") await endTurnContinuation(ctx, { allowContinue: false });
