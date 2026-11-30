@@ -37,15 +37,17 @@ description: What Conveno collects. Nothing on your machine and nothing on the w
 <ul>
 <li><strong>Your profile:</strong> an internal user id, your name, your email address and your profile picture link, as GitHub gives them to us, and whether GitHub says the email is verified.</li>
 <li><strong>Your GitHub link:</strong> your GitHub account id, the permissions you granted (<code>read:user</code> and <code>user:email</code>). We do not keep the access token GitHub returns at sign-in; it is discarded straight away.</li>
-<li><strong>Your passkeys,</strong> if you add any: the public key, credential id, a counter, the device type, whether it is backed up, its transports and authenticator model id, and its name. Never a private key.</li>
-<li><strong>Your sessions:</strong> one record per sign-in on a browser or a CLI, with a random session token, its creation and expiry time, and the IP address and browser or client (user agent) that signed in. A session lasts 30 days and extends while you use it.</li>
+<li><strong>Your passkeys,</strong> if you add any: the public key, credential id, a counter, the device type, whether it is backed up, its transports and authenticator model id, its name and when you added it. Never a private key. Your account page lists them by name, kind and date, so you can delete any you do not recognise.</li>
+<li><strong>Your sessions:</strong> one record per sign-in on a browser or a CLI, with a random session token, its creation and expiry time, and the IP address and browser or client (user agent) that signed in. For a browser sign-in we also note whether it used GitHub or a passkey, and which passkey. A session lasts 30 days and extends while you use it.</li>
 <li><strong>CLI sign-in codes:</strong> while you run <code>conveno login</code>, the code you approve, its status and the account that approved it. They expire after 15 minutes; a daily clean-up deletes expired codes, including ones that were never used.</li>
 <li><strong>Sign-in safety data:</strong> short-lived records that tie the steps of a sign-in together, deleted by the daily clean-up once expired, and rate-limit counters keyed by IP address and route, deleted within a day.</li>
 <li><strong>Your last sign-in:</strong> the time you last signed in or your CLI last renewed its sign-in, and whether we sent you the inactive-account warning. We use it only for the inactive-account rule below.</li>
 <li><strong>Emails waiting to be sent:</strong> a queue of the emails we send you (subscription confirmation, yearly renewal reminder, inactive-account warning, notice of a price or terms change). Each entry holds your user id, the kind of email, the few details it needs (such as your plan, dates or the text of a notice), its status and times. It never holds your email address: that is read from your profile when the email goes out. We also count how many emails we sent each day, without saying to whom.</li>
-<li><strong>Relay device bindings,</strong> if you pair devices: which relay device id each CLI sign-in is bound to and when, and the ids of devices you revoked, with the time, so they cannot be bound again.</li>
+<li><strong>Relay device bindings,</strong> if you pair devices: which relay device id each CLI sign-in is bound to and when (removed with that sign-in), and the ids of devices revoked from your device list, with the time, so they cannot sign in to the relay again.</li>
+<li><strong>Relay resets:</strong> how many times you used "reset devices" and when you last did.</li>
 </ul>
-<p>The access tokens the CLI uses to reach the relay contain only your user id, your plan and, once you pair, the relay device id of that sign-in (<code>did</code>). They do not contain your name or email address.</p>
+<p>The access tokens the CLI uses to reach the relay contain only your user id, your plan, your reset count (<code>rep</code>) and, once you pair, the relay device id of that sign-in (<code>did</code>). They do not contain your name or email address.</p>
+<p><strong>Reset devices.</strong> If you lose a device, "reset devices" on your account page ends every other sign-in, deletes the passkeys you tick, forgets the revoked device ids and raises the reset count, so older tokens stop working. The relay then forgets your device list, waiting messages and device keys, and disconnects every device. Deleting a passkey also ends every other sign-in and raises the reset count, but keeps the device list.</p>
 
 <h3>Billing</h3>
 <p>Payments are handled by Stripe. When you first choose a plan on your account page, we create a Stripe customer with your email address and your internal user id, so that Stripe can send receipts and we can match payments to your account. Stripe Checkout and the billing portal then collect your card and any billing details directly. We never see or store card numbers.</p>
@@ -62,8 +64,9 @@ description: What Conveno collects. Nothing on your machine and nothing on the w
 <p>The relay stores, per account:</p>
 <ul>
 <li>each device's id, its public signing key, and when it first and last connected;</li>
-<li>your signed device list, of up to 512 entries: for each device its id, name and public keys, and which device added or revoked which device, and when. The relay keeps it so it can check every change; it is how your devices agree on who belongs to your account;</li>
-<li>encrypted messages waiting for a device that is offline, with their id, sender and recipient device id, size and time. They are deleted when the device receives them, or after 7 days at most. A device that has not connected for 30 days loses its waiting messages, but its id stays bound to its key.</li>
+<li>your signed device list, of up to 512 entries: for each device its id, name and public keys, and which device added or revoked which device, and when. The relay keeps it so it can check every change; it is how your devices agree on who belongs to your account. With it, the relay keeps the members and revoked ids it derives from the list, your account id, and the reset count and time of your last reset;</li>
+<li>encrypted messages waiting for a device that is offline, with their id, sender and recipient device id, size and time. They are deleted when the device receives them, or after 7 days at most. A device that has not connected for 30 days loses its waiting messages, but its id stays bound to its key;</li>
+<li>revoked device ids it has not yet reported to the account server, until the account server confirms them.</li>
 </ul>
 <p>The relay keeps no request logs.</p>
 
@@ -113,7 +116,7 @@ description: What Conveno collects. Nothing on your machine and nothing on the w
 <table>
 <thead><tr><th>Data</th><th>How long</th></tr></thead>
 <tbody>
-<tr><td>Profile, GitHub link, passkeys, device bindings, billing status</td><td>Until you delete your account. An account with no sign-in for 24 months is deleted, as if you had deleted it yourself. We email you a warning at 23 months and wait at least 30 days after it; signing in again cancels the deletion. An account with an active or trialing subscription is never deleted this way.</td></tr>
+<tr><td>Profile, GitHub link, passkeys, device bindings, revoked device ids, reset count, billing status</td><td>Until you delete your account. An account with no sign-in for 24 months is deleted, as if you had deleted it yourself. We email you a warning at 23 months and wait at least 30 days after it; signing in again cancels the deletion. An account with an active or trialing subscription is never deleted this way.</td></tr>
 <tr><td>Sessions, with IP address and user agent</td><td>Until you sign out, or 7 days after the session expires (it expires 30 days after last use). All are deleted when you delete your account.</td></tr>
 <tr><td>CLI sign-in codes and other sign-in records</td><td>Until they expire (15 minutes for CLI codes), then deleted by the next daily clean-up</td></tr>
 <tr><td>Rate-limit counters</td><td>At most a day</td></tr>
@@ -122,19 +125,20 @@ description: What Conveno collects. Nothing on your machine and nothing on the w
 <tr><td>Last sign-in</td><td>Until you delete your account</td></tr>
 <tr><td>Account server logs at Cloudflare</td><td>Up to 3 days</td></tr>
 <tr><td>Relay: queued encrypted messages</td><td>Until delivered, at most 7 days</td></tr>
-<tr><td>Relay: device records and device list</td><td>As long as you have the account. Revoking a device adds an entry to the list but does not erase that device's earlier entries, which the list needs to stay verifiable</td></tr>
+<tr><td>Relay: device records and device list</td><td>Until you reset your devices or delete your account. Revoking a device adds an entry to the list but does not erase that device's earlier entries, which the list needs to stay verifiable</td></tr>
 <tr><td>Invoices and payment records at Stripe</td><td>As long as tax and accounting law requires, 6 years under UK law</td></tr>
 </tbody>
 </table>
 
 <h2>Deleting your account</h2>
-<p>You can delete your account yourself on your account page at api.conveno.dev/account. For your protection, you need a sign-in from the last day; if yours is older, sign in again first. Deleting your account:</p>
+<p>You can delete your account yourself on your account page at api.conveno.dev/account. For your protection, it needs a GitHub sign-in from the last 5 minutes; a passkey sign-in does not count. Deleting your account runs these steps in order, and stops and tells you how far it got if one fails, so you can try again:</p>
 <ul>
-<li>deletes your profile, GitHub link, passkeys, sessions, CLI sign-in codes, device bindings, last sign-in, queued emails and billing records from our database;</li>
-<li>deletes your Stripe customer, which ends any subscription at once (see the <a href="/terms/#cancelling">terms</a> about the paid period). Stripe keeps the invoice and payment records the law requires it to keep;</li>
-<li>stops relay access within 15 minutes, when your last access token expires, and deletes your relay data within 30 days.</li>
+<li>first, it deletes your Stripe customer, which ends any subscription at once (see the <a href="/terms/#cancelling">terms</a> about the paid period). Stripe keeps the invoice and payment records the law requires it to keep;</li>
+<li>then the relay disconnects your devices, deletes everything it holds for your account, and keeps only a marker that refuses any later connection for it;</li>
+<li>then we delete your billing records, device bindings, revoked device ids and reset count, and then your profile, GitHub link, passkeys, sessions, CLI sign-in codes, last sign-in and queued emails;</li>
+<li>last, the relay is told to delete your account once more, in case anything reached it in between.</li>
 </ul>
-<p>Files on your own machines stay until you remove them; <a href="/docs/uninstall/">uninstall</a> shows how. Copies in backups of our database are overwritten within 7 days.</p>
+<p>Files on your own machines stay until you remove them; <a href="/docs/uninstall/">uninstall</a> shows how. Copies in backups of our database are overwritten within 7 days, and the relay's storage history at Cloudflare within 30 days.</p>
 
 <h2>Your rights</h2>
 <p>Depending on where you live, you have the right to:</p>

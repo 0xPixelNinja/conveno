@@ -22,25 +22,29 @@ items below are closed.
 ## Placeholders
 
 None left in the pages. Filled on the owner's instructions: log retention up to 3 days (Workers
-Free plan), backups 7 days (D1 Time Travel on Free), relay deletion within 30 days (still to be
-built, below), transfers by DPF where certified, otherwise SCCs with the UK Addendum. If the plan
+Free plan), backups 7 days (D1 Time Travel on Free), relay data deleted at account deletion (built in #12), transfers by DPF where certified, otherwise SCCs with the UK Addendum. If the plan
 changes to Workers Paid, logs and Time Travel go to 7 and 30 days; update both rows.
 
 Still to confirm: Cursor's owner is named as Anysphere, Inc.
 
-## Promises the pages make that the code does not keep yet
-
-Each needs building before Pro opens, or its sentence must go.
+## Setup the pages depend on
 
 1. **Stripe dashboard settings**: receipts, trial ending (7 days), upcoming renewal set to 30
    days, failed payments, Smart Retries for 2 weeks then cancel, and `invoice.upcoming` added to
    the webhook endpoint (account-web README).
-2. **Resend**: API key and From address set, domain verified, open and click tracking left off.
-   The page lists Resend in the United States; if the domain is created in Resend's EU region,
-   (done: eu-west-1, Ireland, sending from mail.conveno.dev).
-3. **Relay data on account deletion**: wipe the account's Durable Object (the relay branch does
-   not do this).
-4. **Mail aliases** `support@` and `privacy@` live before launch.
+2. **Resend**: API key and From address set, domain verified in eu-west-1 (Ireland), sending from
+   mail.conveno.dev, open and click tracking left off.
+3. **Mail aliases** `support@` and `privacy@` live before launch.
+4. **Durable Object history**: the page says the relay's storage history at Cloudflare is gone
+   within 30 days (SQLite-backed Durable Objects keep 30 days of point-in-time recovery). Confirm
+   this holds on the plan in use.
+
+Built in #12 (relay): account deletion runs Stripe, then the relay wipe with a `deleted` marker,
+then our D1 rows, then the user row, then a second relay wipe (`deleteAccountData` and
+`deleteAccount` in `src/auth.ts`). Reset devices and passkey deletion raise the `rep` epoch. New
+tables `device_session`, `revoked_device`, `session_signin`, `relay_reset`; relay tables
+`devices`, `queue`, `kv`, `account_revoke`. Deleting the account needs a GitHub sign-in from the
+last 5 minutes.
 
 Built in #32 (Resend, `src/email.ts`): the contract confirmation quoting `TERMS_VERSION`
 (2026-11-30, the date on both pages), the yearly renewal reminder from `invoice.upcoming`, the
