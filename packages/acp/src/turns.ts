@@ -1,12 +1,14 @@
 // The recent turns of an ACP worker, built from the `session/update` notifications its agent streams
 // (reference/src/acp/docs/protocol/v1/prompt-turn.mdx, "Session updates"). Kept in memory as a ring
-// buffer and mirrored to a JSONL file that `conveno attach` tails and peek can read.
+// buffer and mirrored to a JSONL file that `conveno attach` tails and peek reads.
 //
-// TODO(redact): once packages/redact ships its redactor (PR #14), redact each entry's text before it
-// is written, so the file never holds a secret the agent printed. Until then the file is mode 0600
-// in the owner's data folder, like the spawn logs, and only the owner's own commands read it.
+// Every entry is redacted with @conveno/redact before it is kept or written, so neither the file
+// (mode 0600) nor `conveno attach` shows a secret the agent printed. Peek redacts again in the
+// daemon, as it does for every transcript. A long agent message is written in parts of at most
+// TURN_TEXT_MAX characters, and each part is redacted on its own.
 import { chmodSync, renameSync, writeFileSync } from "node:fs";
 import { appendFile } from "node:fs/promises";
+import { redact } from "@conveno/redact";
 
 export interface TurnEntry {
   /** Increases by one per entry over the worker's life, so a reader can tell what it has seen. */
@@ -83,7 +85,8 @@ export class TurnLog {
     const entry: TurnEntry = {
       seq: ++this.seq,
       role,
-      text: clip(text),
+      // Redacted before it is clipped, so a cut never leaves half a secret behind.
+      text: clip(redact(text)),
       at: this.now().toISOString(),
     };
     this.entries.push(entry);

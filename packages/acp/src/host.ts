@@ -272,6 +272,12 @@ class AcpHost {
       agentPid: agent.pid,
     });
     this.log(`registered as ${session.name} (${session.id})`);
+    // Peek reads this worker from the turn log; the daemon finds the session by the host's pid.
+    await this.client["session.setCliInfo"]({
+      pid: process.pid,
+      cliSessionId: created.sessionId.slice(0, 200),
+      transcriptPath: spec.turnsPath,
+    }).catch((e: unknown) => this.log(`could not report the turn log: ${errText(e)}`));
     this.every(this.deps.heartbeatMs ?? HEARTBEAT_INTERVAL_MS, () => this.heartbeat());
   }
 

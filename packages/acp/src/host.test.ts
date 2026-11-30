@@ -194,6 +194,22 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
   });
 
+  it("lets other sessions peek at the worker from its turn log, redacted", async () => {
+    const secret = `ghp_${"a1B2c3D4e5".repeat(4).slice(0, 36)}`;
+    const s = await start({ task: `use token ${secret} please` });
+    await waitFor("the answer", () =>
+      turns(s.spec).some((t) => t.role === "assistant" && t.text.startsWith("echo: use token")),
+    );
+    // The file itself never holds the secret.
+    expect(readFileSync(s.spec.turnsPath, "utf8")).not.toContain(secret);
+    const peek = await s.bossClient["session.peek"]({ sessionId: s.boss.id, target: "w1" });
+    expect(peek.redacted).toBe(true);
+    expect(peek.turns.map((t) => t.role)).toEqual(["user", "assistant"]);
+    expect(JSON.stringify(peek.turns)).not.toContain(secret);
+    expect(peek.turns[1]?.text).toMatch(/^echo: use token /);
+    expect(await stop(s)).toBe(0);
+  });
+
   it("wakes an idle worker the moment a message arrives, framed as not from the user", async () => {
     const s = await start();
     await waitFor("idle", async () =>

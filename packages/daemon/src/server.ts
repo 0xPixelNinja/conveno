@@ -5,6 +5,7 @@ import { dirname } from "node:path";
 import {
   type AutoLimits,
   ackEntries,
+  acpTranscript,
   autoCandidates,
   autoLimitsFromEnv,
   baseName,
@@ -744,7 +745,8 @@ class Daemon {
         `Peek is turned off for ${target.name}. Its owner can run "conveno peek on ${target.name}" to allow it.`,
       );
     }
-    const reader = this.transcripts[target.cli];
+    // A worker driven over ACP is read from its host's turn log, whatever the CLI (PROTOCOL.md 6.8).
+    const reader = target.deliveryTier === "acp" ? acpTranscript : this.transcripts[target.cli];
     if (!reader) {
       throw new ConvenoError(
         RpcErrorCode.InvalidParams,

@@ -6,7 +6,7 @@ Drives a coding CLI's Agent Client Protocol (ACP) server as a Conveno worker ses
 
 - `host.ts`: the host. It starts the ACP server, sends `initialize` and `session/new` (with Conveno's MCP server in `mcpServers`), registers the session with the daemon (`acp: true`), sends the first task, and then prompts the agent with whatever `turn.end` and `turn.wake` hand over. It answers `session/request_permission`, sends `session/cancel` when stopped, and reports exits to the spawning session.
 - `permission.ts`: the permission policy. `AllowListPolicy` denies by default and allows what the spawn's `--allow` patterns cover, always with `allow_once`. `PermissionPolicy` is the place for a policy that asks a person.
-- `turns.ts`: the recent turns, built from `session/update`, kept as a ring buffer and in `<data dir>/acp/<name>.turns.jsonl` for `conveno attach`.
+- `turns.ts`: the recent turns, built from `session/update`, kept as a ring buffer and in `<data dir>/acp/<name>.turns.jsonl` for `conveno attach` and peek. Every entry is redacted with `@conveno/redact` first.
 - `process.ts`: starting the ACP server with piped stdio, and ending its process tree (POSIX process group, Windows `taskkill /T`).
 
 ## Why a process per worker

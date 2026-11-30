@@ -203,7 +203,7 @@ Session-scoped methods carry the caller's `sessionId` explicitly. The last colum
 
 `session.peek` reads the recent turns of another session's transcript on the machine where the daemon
 runs, through the adapter's `transcript` reader (Claude Code, Codex, OpenCode, Copilot, Grok;
-Cursor and Antigravity are not supported). Rules:
+Cursor and Antigravity are not supported), or, for a session with the `acp` tier, its host's turn log (section 6.8), whatever the CLI. Rules:
 
 - `sessionId` is the asking session. Only a client that said `client: "cli"` in `hello` (the
   `conveno` command, a person) may leave it out; any other client without it gets -32602.
@@ -218,7 +218,7 @@ Cursor and Antigravity are not supported). Rules:
 - The daemon writes one line to `daemon.log` for each peek, refusal and miss: asker, target, and
   turn and redaction counts, never content.
 - Which transcript: the file a hook reported with `session.setCliInfo` (Claude Code and Codex), else
-  the CLI's own folder matched by the session's `cwd` and a write time after `startedAt`.
+  the CLI's own folder matched by the session's `cwd` and a write time after `startedAt`. An ACP worker's host reports its turn log (a path ending in `.turns.jsonl`) with `session.setCliInfo` under its own pid, and only such a path is read for it.
 
 `TurnDelivery = { messages: Message[], remaining, auto: bool, paused: bool, pausedBy?: "limit", orchestrator: SessionId|null }`.
 `orchestrator` is the current holder, so the hook can frame its messages as tasks (section 8).
@@ -436,7 +436,10 @@ abort signal that fires when the turn is cancelled, and answers `cancelled` then
 Visibility. The host keeps the last 200 entries (prompts, agent messages, tool calls, permission
 answers), built from `session/update`, in memory and in `<data dir>/acp/<name>.turns.jsonl` (mode
 0600, rewritten when it passes 1 MB). Each line is `{ seq, role, text, at }`. `conveno attach
-<worker>` prints the recent entries and follows new ones; it is read-only.
+<worker>` prints the recent entries and follows new ones; it is read-only. Every entry is redacted
+with `@conveno/redact` before it is kept. The host reports the file with `session.setCliInfo`, so
+`session.peek` on the worker reads it (user and assistant turns and tool calls; `system` entries are
+left out) and redacts again.
 
 Stopping. `conveno stop <worker>` leaves `<data dir>/spawn/<name>.stop`. The host then sends
 `session/cancel` for a running turn and waits up to 5 s for it to end, closes the server's stdin,

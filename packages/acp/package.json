@@ -41,6 +41,7 @@
     "@conveno/client": "workspace:*",
     "@conveno/core": "workspace:*",
     "@conveno/protocol": "workspace:*",
+    "@conveno/redact": "workspace:*",
     "zod": "4.6.7"
   },
   "devDependencies": {
