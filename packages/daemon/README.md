@@ -76,7 +76,7 @@ SIGINT or SIGTERM after closing cleanly.
   `maxChars`, and writes a line to `logs/daemon.log` for each peek, refusal and miss (never the
   text). `session.setPeekable` is the owner's switch (stored per session, default on) and
   `session.setCliInfo` stores the CLI session id and transcript path a hook reports, matched by
-  host pid like `session.byHost`. Migration `004_peek_metadata` adds the three columns.
+  host pid like `session.byHost`. Migration `005_peek_metadata` adds the three columns.
 - `ticket.*`, `spawn.*` and `peek.request` return `-32601` because they are not implemented yet. Starting sessions (`conveno spawn`) does not go through the daemon; see `packages/protocol/PROTOCOL.md` section 6.6.
 
 Known gap, planned: there is no socket backpressure. A client that stops reading can make the

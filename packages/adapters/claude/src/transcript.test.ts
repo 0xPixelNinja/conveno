@@ -235,15 +235,20 @@ describe("the hook reports the CLI session", () => {
   it("sends session_id and transcript_path to the daemon beside the delivery", async () => {
     const setCliInfo = vi.fn(async () => ({ updated: true }));
     const client = {
-      "session.byHost": async () => ({ session: null }),
+      "session.byHost": async () => ({ session: { id: "S1", cli: "claude" } }),
       "message.deliver": async () => ({ messages: [], remaining: 0 }),
+      "turn.start": async () => ({}),
       "session.setCliInfo": setCliInfo,
     } as unknown as ConvenoClient;
     const input = {
       session_id: "abc123",
       transcript_path: "/home/u/.claude/projects/p/abc123.jsonl",
     };
-    const out = await claudeAdapter.hook("UserPromptSubmit", input, { client, hostPid: 4242 });
+    const out = await claudeAdapter.hook("UserPromptSubmit", input, {
+      client,
+      hostPid: 4242,
+      cli: "claude",
+    });
     expect(out).toEqual({ stdout: "", exitCode: 0 });
     expect(setCliInfo).toHaveBeenCalledWith({
       pid: 4242,
@@ -254,8 +259,9 @@ describe("the hook reports the CLI session", () => {
 
   it("still delivers when the daemon cannot take the info", async () => {
     const client = {
-      "session.byHost": async () => ({ session: null }),
+      "session.byHost": async () => ({ session: { id: "S1", cli: "claude" } }),
       "message.deliver": async () => ({ messages: [], remaining: 0 }),
+      "turn.start": async () => ({}),
       "session.setCliInfo": async () => {
         throw new Error("old daemon");
       },

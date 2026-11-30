@@ -10,9 +10,9 @@ import {
   type HookOutput,
   parseCliVersion,
   pendingHookContext,
+  recordCliInfo,
   startTurnContext,
   waitForWork,
-  recordCliInfo,
 } from "@conveno/core";
 import { editJson, isObject, type JsonEdit, type JsonObject, loadJson } from "./json-file.js";
 import { claudeTranscript } from "./transcript.js";

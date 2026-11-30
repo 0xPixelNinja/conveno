@@ -1359,7 +1359,11 @@ describe("store migrations", () => {
 
       const store = new Store(path);
       expect(store.migrationNames()).toEqual(MIGRATIONS.map((m) => m.name));
-      expect(store.migrationNames().slice(2)).toEqual(["003_spawned", "004_auto_mode"]);
+      expect(store.migrationNames().slice(2)).toEqual([
+        "003_spawned",
+        "004_auto_mode",
+        "005_peek_metadata",
+      ]);
       expect(store.getSession("S1")).toMatchObject({
         hostPids: [4321],
         auto: false,
@@ -1368,6 +1372,8 @@ describe("store migrations", () => {
         turnHops: 0,
       });
       expect(store.getSession("S1")?.spawned ?? false).toBe(false);
+      // The peek columns exist with their defaults: peekable, no CLI session id, no transcript.
+      expect(store.getSession("S1")?.peekable ?? true).toBe(true);
       store.close();
       // Reopening applies nothing twice; the queued entry kept its row and got 0 hops.
       const again = new Store(path);

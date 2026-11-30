@@ -106,9 +106,13 @@ describe("helpers", () => {
 });
 
 describe("recordCliInfo", () => {
-  const ctx = (setCliInfo: unknown): HookContext => ({
-    client: { "session.setCliInfo": setCliInfo } as unknown as ConvenoClient,
+  const ctx = (setCliInfo: unknown, ownerCli = "claude"): HookContext => ({
+    client: {
+      "session.byHost": async () => ({ session: { id: "S1", cli: ownerCli } }),
+      "session.setCliInfo": setCliInfo,
+    } as unknown as ConvenoClient,
     hostPid: 321,
+    cli: "claude",
   });
 
   it("reports session_id and an absolute .jsonl transcript_path", async () => {
@@ -125,6 +129,12 @@ describe("recordCliInfo", () => {
     await recordCliInfo(ctx(f), "text");
     await recordCliInfo(ctx(f), null);
     expect(f).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends nothing when the host process belongs to a session of another CLI", async () => {
+    const f = vi.fn(async () => ({ updated: true }));
+    await recordCliInfo(ctx(f, "grok"), { session_id: "s1" });
+    expect(f).not.toHaveBeenCalled();
   });
 
   it("never throws", async () => {

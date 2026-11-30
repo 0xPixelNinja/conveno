@@ -169,11 +169,11 @@ describe("session.peek", () => {
     const { c } = await start();
     const a = (await register(c, { name: "asker", hostPid: 7001 })).session;
     await register(c, { name: "curs", hostPid: 7002, cli: "cursor" });
-    await register(c, { name: "gem", hostPid: 7003, cli: "gemini" });
-    for (const target of ["curs", "gem"]) {
+    await register(c, { name: "agy", hostPid: 7003, cli: "antigravity" });
+    for (const target of ["curs", "agy"]) {
       const r = await c.rpc("session.peek", { sessionId: a.id, target });
       expect(r.error?.code).toBe(RpcErrorCode.InvalidParams);
-      expect(r.error?.message).toMatch(/^peek not supported for (cursor|gemini) yet/);
+      expect(r.error?.message).toMatch(/^peek not supported for (cursor|antigravity) yet/);
     }
   });
 

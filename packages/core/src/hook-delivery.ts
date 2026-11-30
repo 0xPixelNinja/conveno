@@ -8,7 +8,7 @@ import { formatContinuation, formatHookContext } from "./message-format.js";
  * helper below goes through here before taking messages, so a hook running inside another CLI
  * (which would print a format that CLI discards) never marks anything delivered.
  */
-async function ownSession(ctx: HookContext): Promise<Session | null> {
+export async function ownSession(ctx: HookContext): Promise<Session | null> {
   const { session } = await ctx.client["session.byHost"]({ pid: ctx.hostPid });
   if (session && ctx.cli !== undefined && session.cli !== ctx.cli) return null;
   return session;

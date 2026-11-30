@@ -207,15 +207,16 @@ describe("the hook reports the CLI session", () => {
   it("sends the thread id and rollout path", async () => {
     const setCliInfo = vi.fn(async () => ({ updated: true }));
     const client = {
-      "session.byHost": async () => ({ session: null }),
+      "session.byHost": async () => ({ session: { id: "S1", cli: "codex" } }),
       "message.deliver": async () => ({ messages: [], remaining: 0 }),
+      "turn.start": async () => ({}),
       "session.setCliInfo": setCliInfo,
     } as unknown as ConvenoClient;
     const path = "/home/u/.codex/sessions/2026/11/30/rollout-x.jsonl";
     await codexAdapter.hook(
       "SessionStart",
       { session_id: ID1, transcript_path: path },
-      { client, hostPid: 77 },
+      { client, hostPid: 77, cli: "codex" },
     );
     expect(setCliInfo).toHaveBeenCalledWith({ pid: 77, cliSessionId: ID1, transcriptPath: path });
   });
