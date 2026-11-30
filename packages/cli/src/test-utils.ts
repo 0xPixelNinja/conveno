@@ -56,6 +56,8 @@ export async function testCtx(over: Partial<Ctx> = {}): Promise<TestCtx> {
     socketPath: socketIn(root),
     conveno: { command: ["conveno"] },
     adapters: [claudeAdapter],
+    // No version table by default, so tests with made-up CLI versions are not about compatibility.
+    compat: {},
     exec: async () => ({ code: 0, stdout: "2.1.0 (Claude Code)\n" }),
     theme: plainTheme(),
     out: (s) => void stdout.push(s),

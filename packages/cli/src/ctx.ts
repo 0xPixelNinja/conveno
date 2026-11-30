@@ -1,6 +1,6 @@
 import type { Theme } from "@conveno/brand";
 import type { connect } from "@conveno/client";
-import type { Adapter, AdapterEnv, Ancestry } from "@conveno/core";
+import type { Adapter, AdapterEnv, Ancestry, CliCompat } from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
 
 /** Everything a command touches outside its own arguments. Tests build one with fakes. */
@@ -19,6 +19,8 @@ export interface Ctx {
   /** Node and this install's script, which terminals opened by `conveno spawn` run. */
   spawnRunner?: string[];
   adapters: Adapter[];
+  /** Tested and minimum CLI versions. Undefined means the table that ships with Conveno. */
+  compat?: Partial<Record<CliKind, CliCompat>>;
   exec: AdapterEnv["exec"];
   theme: Theme;
   /** Standard output: results. */

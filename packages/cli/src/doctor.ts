@@ -1,9 +1,11 @@
-import type {
-  Adapter,
-  ConfigChange,
-  ConfigComponent,
-  DeliveryCapabilities,
-  Detection,
+import {
+  type Adapter,
+  type CompatStatus,
+  type ConfigChange,
+  type ConfigComponent,
+  compatStatus,
+  type DeliveryCapabilities,
+  type Detection,
 } from "@conveno/core";
 import { COMMANDS, parseFlags } from "./args.js";
 import { adapterEnv, type Ctx, connectOpts } from "./ctx.js";
@@ -81,6 +83,40 @@ async function inspect(ctx: Ctx, adapter: Adapter): Promise<Row> {
       planError: plainError(e),
     };
   }
+}
+
+/** A note for a CLI outside the tested range. Newer is a warning, older than the minimum a problem. */
+function versionBlock(
+  t: Ctx["theme"],
+  adapter: Adapter,
+  version: string | undefined,
+  status: CompatStatus,
+): { text: string; problem: boolean } | undefined {
+  const name = adapter.displayName;
+  if (status.kind === "older") {
+    return {
+      problem: true,
+      text: errorBlock(t, {
+        what: `${name} ${version} is older than Conveno supports`,
+        detail: [`Conveno needs ${name} ${status.minimum} or newer.`],
+        fix: `Upgrade ${name}, then run ${cmd(t, "conveno doctor")} again.`,
+        exit: 1,
+        ref: "e_cli_old",
+      }),
+    };
+  }
+  if (status.kind === "newer") {
+    return {
+      problem: false,
+      text: warnBlock(
+        t,
+        `${name} ${version} is newer than the ${status.verified} Conveno was tested with.`,
+        "Nothing to do unless messages stop arriving. Please report it at https://github.com/0xPixelNinja/conveno/issues if something breaks.",
+        "CLI vendors change config and hook formats often. A nightly check tests the newest releases and raises the tested version when they pass.",
+      ),
+    };
+  }
+  return undefined;
 }
 
 export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> {
@@ -170,6 +206,7 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
       continue;
     }
     const good = r.mcp === "ok" && (r.hooks === null || r.hooks === "ok") && !r.planError;
+    const compat = compatStatus(adapter.cli, detection.version, ctx.compat);
     const tiers = activeTiers(r);
     let note = tiers.includes("idle wake")
       ? "auto mode wakes idle sessions"
@@ -185,8 +222,16 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
           ? "needs an update"
           : "not fully configured";
     }
+    if (compat.kind === "older") note = `older than the minimum ${compat.minimum}`;
+    else if (compat.kind === "newer" && good) note = `newer than tested (${compat.verified})`;
+    const glyph =
+      compat.kind === "older"
+        ? t.status("error")
+        : good && compat.kind !== "newer"
+          ? t.status("ok")
+          : t.status("warn");
     table.push([
-      `  ${good ? t.status("ok") : t.status("warn")} ${adapter.cli}`,
+      `  ${glyph} ${adapter.cli}`,
       adapter.displayName,
       detection.version ?? "",
       yesNo(r.mcp),
@@ -206,7 +251,7 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
         }),
       );
     } else if (good) {
-      ok++;
+      if (compat.kind === "ok" || compat.kind === "unknown") ok++;
     } else {
       warnings++;
       const named = [
@@ -238,6 +283,12 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
                 `Conveno's setup for ${outdated} is from an older version. ${cmd(t, "conveno init")} shows exactly which lines change.`,
               ),
       );
+    }
+    const versionNote = versionBlock(t, adapter, detection.version, compat);
+    if (versionNote) {
+      notes.push(versionNote.text);
+      if (versionNote.problem) problems++;
+      else warnings++;
     }
   }
   ctx.out(`${columns(table).join("\n")}\n`);
