@@ -1,5 +1,5 @@
 import { accessSync, constants, readFileSync, statSync } from "node:fs";
-import { delimiter, join, win32 } from "node:path";
+import { posix, win32 } from "node:path";
 import { parseCmdShimTarget } from "../shim-target.js";
 import {
   cmdShimPlan,
@@ -46,9 +46,9 @@ export function findOnPath(
 ): string | undefined {
   if (platform === "win32") return resolveWindowsCommand(name, env, isFile);
   const check = isFile ?? isExecutableFile;
-  for (const dir of pathOf(env).split(delimiter)) {
+  for (const dir of pathOf(env).split(":")) {
     if (!dir) continue;
-    const candidate = join(dir, name);
+    const candidate = posix.join(dir, name);
     if (check(candidate)) return candidate;
   }
   return undefined;

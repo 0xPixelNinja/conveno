@@ -33,11 +33,11 @@ let headless: { plan: unknown; cwd: string; logPath: string }[];
 let registerAs: (name: string) => void;
 
 function deps(over: Partial<SpawnDeps> = {}): SpawnDeps {
-  const home = join(root, "home");
   return {
     platform: "linux",
     env: {},
-    home,
+    // Guards see POSIX-style paths on every host; the data and launch folders are real.
+    home: "/home/u",
     dataDir: join(root, "data"),
     client: {
       "session.list": async () => ({ sessions }),
@@ -76,7 +76,7 @@ function deps(over: Partial<SpawnDeps> = {}): SpawnDeps {
 
 const req = (over: Partial<SpawnRequest> = {}): SpawnRequest => ({
   cli: "claude",
-  callerCwd: join(root, "home", "p"),
+  callerCwd: "/home/u/p",
   headless: false,
   confineToHome: false,
   ...over,
@@ -89,7 +89,6 @@ beforeEach(() => {
   opened = [];
   headless = [];
   registerAs = (name) => sessions.push(session(name));
-  mkdirSync(join(root, "home", "p"), { recursive: true });
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 

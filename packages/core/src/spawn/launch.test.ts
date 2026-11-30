@@ -1,4 +1,11 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -7,7 +14,8 @@ import { readSpawnRecord, writeSpawnRecord } from "./registry.js";
 
 let dir: string;
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "conveno-launch-"));
+  // Resolve symlinks (macOS /var) and 8.3 short names (Windows RUNNER~1) so paths compare equal.
+  dir = realpathSync(mkdtempSync(join(tmpdir(), "conveno-launch-")));
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
