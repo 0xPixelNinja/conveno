@@ -12,3 +12,10 @@ allowBuilds:
 permissions:
   tsdown:
     skills: false
+
+# miniflare 4.20260730.0 (the latest stable) pins undici 7.28.0 and sharp 0.35.2, which have
+# open advisories. A newer miniflare exists only as a 5.x beta, which breaks the relay tests on
+# Windows. Drop these once a stable miniflare ships with patched versions.
+overrides:
+  "undici@>=7.0.0 <7.30.1": 7.30.2
+  "sharp@<0.35.5": 0.35.5
