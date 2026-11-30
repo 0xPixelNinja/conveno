@@ -24,7 +24,6 @@ and a lawyer to review. They are not legal advice. Remove this file once the pag
 |---|---|---|
 | `[DATE]` | Last updated date | The publication date |
 | `[EU REPRESENTATIVE ...]` | Does a UK company offering Pro to EU users need an EU GDPR art. 27 representative? | Ask the lawyer; delete the line if the art. 27(2) exemption applies |
-| `[CONFIRM]` next to Google Workspace | The mailbox Cloudflare Email Routing forwards to | Confirm Google Workspace, or name the real provider |
 | `[the EU-US Data Privacy Framework ...]` | Transfer mechanism | Check Cloudflare's and Stripe's current DPAs and DPF certifications and keep the matching wording |
 | `[3 OR 7]`, `[3 or 7]` | Workers Logs retention for the account server's own log lines | Match the Cloudflare plan: 3 days free, 7 paid |
 | `[30]` (backups) | D1 Time Travel history | 30 days on paid, 7 on free |
