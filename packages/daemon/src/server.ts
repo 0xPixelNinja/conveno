@@ -142,7 +142,12 @@ interface Conn {
   queue: Promise<void>;
 }
 
-const CLI_TIER: Record<string, DeliveryTier> = { claude: "next_turn", codex: "next_turn" };
+const CLI_TIER: Record<string, DeliveryTier> = {
+  claude: "next_turn",
+  codex: "next_turn",
+  cursor: "next_turn",
+  copilot: "next_turn",
+};
 
 class Daemon {
   readonly conns = new Set<Conn>();
