@@ -8,7 +8,7 @@ import claudeAdapter from "@conveno/adapter-claude";
 import codexAdapter from "@conveno/adapter-codex";
 import cursorAdapter from "@conveno/adapter-cursor";
 import { connect } from "@conveno/client";
-import { type ConvenoClient, dataPaths } from "@conveno/core";
+import { type ConvenoClient, dataPaths, type ProcessIo } from "@conveno/core";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { main } from "./main.js";
 import { convenoCommand, resolveDaemonEntry } from "./runtime.js";
@@ -19,6 +19,7 @@ import {
   seed,
   startTestDaemon,
   type TestCtx,
+  tableIo,
   testCtx,
 } from "./test-utils.js";
 
@@ -792,8 +793,9 @@ describe("hook", () => {
     mine: { hostPid?: number | undefined; hostPids?: number[]; cli?: string },
     run: (client: ConvenoClient, me: { id: string }) => Promise<void>,
     other: { hostPid?: number; hostPids?: number[] } = {},
+    processIo?: ProcessIo,
   ) {
-    const d = await startTestDaemon(c);
+    const d = await startTestDaemon(c, processIo ? { processIo } : {});
     const client = await connect({
       kind: "mcp",
       dataDir: c.dataDir,
@@ -931,6 +933,124 @@ describe("hook", () => {
       expect(await main(["hook", "claude", "UserPromptSubmit"], shim)).toBe(0);
       expect(shim.outText()).toBe("");
       expect(shim.errText()).toBe("");
+    });
+  });
+
+  describe("looking the host up through the daemon", () => {
+    /** A hook context that asks the daemon, and fails the test if it reads the table itself. */
+    const viaDaemon = (over: Parameters<typeof testCtx>[0] = {}) => {
+      const local: number[] = [];
+      return {
+        local,
+        make: () =>
+          hookCtx({
+            platform: "win32",
+            hostLookup: { ppid: 410, launcherPaths: [] },
+            ancestry: async (ms) => {
+              local.push(ms);
+              return ancestryOf(winProcs, { pid: 510, ppid: 410 })(ms);
+            },
+            ...over,
+          }),
+      };
+    };
+
+    it("takes the host pid from the daemon and reads no process table itself", async () => {
+      const t = viaDaemon();
+      const c = await t.make();
+      await withPair(
+        c,
+        await mcpHost(),
+        async () => {
+          expect(await main(["hook", "claude", "UserPromptSubmit"], c)).toBe(0);
+          expect(c.outText()).toContain("rename the migration");
+          expect(t.local).toEqual([]);
+        },
+        {},
+        tableIo("win32", winProcs),
+      );
+    });
+
+    it("stops before any process lookup when no session of its CLI is online", async () => {
+      const t = viaDaemon();
+      const c = await t.make();
+      const d = await startTestDaemon(c, {
+        processIo: {
+          ...tableIo("win32", winProcs),
+          run: async () => {
+            throw new Error("the daemon must not read the table either");
+          },
+        },
+      });
+      try {
+        expect(await main(["hook", "claude", "UserPromptSubmit"], c)).toBe(0);
+        expect(c.outText()).toBe("");
+        expect(t.local).toEqual([]);
+      } finally {
+        await d.stop();
+      }
+    });
+
+    it("never matches a session of another CLI", async () => {
+      const t = viaDaemon();
+      const c = await t.make();
+      // A codex session online, hooked into by a claude hook: nothing for claude to do.
+      await withPair(
+        c,
+        { ...(await mcpHost()), cli: "codex" },
+        async () => {
+          expect(await main(["hook", "claude", "UserPromptSubmit"], c)).toBe(0);
+          expect(c.outText()).toBe("");
+        },
+        {},
+        tableIo("win32", winProcs),
+      );
+    });
+
+    it("reads the table itself when the daemon is denied it, keeping the direct-parent fallback", async () => {
+      const direct: FakeProcs = { 300: [200, "claude.exe"], 510: [300, "node bin.js hook"] };
+      const t = viaDaemon({
+        platform: "linux",
+        hostLookup: { ppid: 300, launcherPaths: [] },
+        ancestry: async (ms) => {
+          t.local.push(ms);
+          return ancestryOf(direct, { pid: 510, ppid: 300 }, { denied: true })(ms);
+        },
+      });
+      const c = await t.make();
+      await withPair(
+        c,
+        { hostPid: 300, hostPids: [300] },
+        async () => {
+          expect(await main(["hook", "claude", "UserPromptSubmit"], c)).toBe(0);
+          expect(c.outText()).toContain("rename the migration");
+          expect(t.local).toEqual([1_200]);
+        },
+        {},
+        tableIo("linux", direct, true),
+      );
+    });
+
+    it("falls back to its own lookup when the daemon is older and has no session.hostOf", async () => {
+      const t = viaDaemon();
+      const c = await t.make();
+      const real = c.connect;
+      c.connect = (async (o: Parameters<typeof real>[0]) => {
+        const client = await real(o);
+        return new Proxy(client, {
+          get: (target, key) =>
+            key === "session.hostOf"
+              ? async () => {
+                  throw new Error("unknown method session.hostOf");
+                }
+              : Reflect.get(target, key),
+        });
+      }) as typeof real;
+      await withPair(c, await mcpHost(), async () => {
+        expect(await main(["hook", "claude", "UserPromptSubmit"], c)).toBe(0);
+        expect(c.outText()).toContain("rename the migration");
+        expect(t.local).toEqual([1_200]);
+      });
     });
   });
 

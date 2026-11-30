@@ -9,6 +9,7 @@ export type ClientMethodName =
   | "session.rename"
   | "session.setStatus"
   | "session.byHost"
+  | "session.hostOf"
   | "session.forget"
   | "session.setAuto"
   | "turn.start"

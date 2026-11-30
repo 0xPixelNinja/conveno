@@ -110,8 +110,12 @@ export interface TestDaemon {
 }
 
 /** An in-process daemon on the context's data dir and socket, with a fixed clock. */
-export async function startTestDaemon(ctx: Ctx): Promise<TestDaemon> {
+export async function startTestDaemon(
+  ctx: Ctx,
+  over: { processIo?: ProcessIo } = {},
+): Promise<TestDaemon> {
   const handle = await startDaemon({
+    ...over,
     dataDir: ctx.dataDir,
     ...(ctx.socketPath ? { socketPath: ctx.socketPath } : {}),
     idleExitMs: Number.POSITIVE_INFINITY,

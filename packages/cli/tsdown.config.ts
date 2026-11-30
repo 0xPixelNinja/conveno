@@ -23,7 +23,11 @@ export default defineConfig({
   target: "node24",
   fixedExtension: false,
   deps: {
-    alwaysBundle: [/^@conveno\//],
+    // zod, ulid and toml-patch ship as many small files, and loading those costs a hook more than
+    // 100 ms on Windows. Bundled, they load as part of one chunk. The MCP SDK keeps its own zod:
+    // the schema registry for descriptions is shared through globalThis. jsonc-parser cannot be
+    // bundled (its entry requires files by a computed path).
+    alwaysBundle: [/^@conveno\//, /^(zod|ulid|@decimalturn\/toml-patch)(\/|$)/],
     // The build fails if the output imports anything that is not a declared dependency.
     onlyImport: Object.keys(pkg.dependencies),
   },

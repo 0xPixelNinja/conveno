@@ -36,6 +36,7 @@ describe("method table", () => {
         "session.setStatus",
         "session.list",
         "session.byHost",
+        "session.hostOf",
         "session.setCliInfo",
         "session.setPeekable",
         "session.peek",
@@ -309,6 +310,24 @@ describe("message.*", () => {
     ).toBe(true);
     expect(r.safeParse({ session: sessionFixture({ hostPids: [] }) }).success).toBe(false);
     expect(r.safeParse({}).success).toBe(false);
+  });
+
+  it("hostOf: a CLI kind and a positive parent pid; launcher paths are bounded", () => {
+    expect(req("session.hostOf", { cli: "claude", ppid: 42 }).ok).toBe(true);
+    expect(
+      req("session.hostOf", { cli: "claude", ppid: 42, launcherPaths: ["/a/bin.js"] }).ok,
+    ).toBe(true);
+    expect(req("session.hostOf", { cli: "claude", ppid: 0 }).ok).toBe(false);
+    expect(req("session.hostOf", { cli: "nope", ppid: 42 }).ok).toBe(false);
+    expect(req("session.hostOf", { ppid: 42 }).ok).toBe(false);
+    expect(
+      req("session.hostOf", { cli: "claude", ppid: 42, launcherPaths: Array(5).fill("x") }).ok,
+    ).toBe(false);
+    const r = ipcMethods["session.hostOf"].result;
+    expect(r.safeParse({ online: false, complete: true }).success).toBe(true);
+    expect(r.safeParse({ online: true, complete: true, hostPid: 7 }).success).toBe(true);
+    expect(r.safeParse({ online: true, complete: true, hostPid: 0 }).success).toBe(false);
+    expect(r.safeParse({ online: true }).success).toBe(false);
   });
 
   it("setAuto: takes a session id or name and a boolean", () => {

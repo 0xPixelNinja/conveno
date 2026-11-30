@@ -1,19 +1,61 @@
 import {
+  type Ancestry,
   type ConvenoClient,
   type HookOutput,
   isPermissionHook,
   PERMISSION_HOOK_BUDGET_MS,
 } from "@conveno/core";
+import type { CliKind } from "@conveno/protocol";
 import { type Ctx, connectOpts } from "./ctx.js";
 
 /**
- * Time allowed for the one process-table query behind the host pid. It runs beside reading
- * stdin and connecting, so it fits well inside the 2 s hook budget. When it fails or runs out, the
+ * Time allowed for the hook's own process-table query. Only the fallback runs it: the usual way to
+ * find the host CLI is to ask the daemon (`session.hostOf`). When the query fails or runs out, the
  * hook falls back to its direct parent as the host.
  */
 export const HOOK_ANCESTRY_TIMEOUT_MS = 1_200;
 
 const NOTHING: HookOutput = { stdout: "", exitCode: 0 };
+
+/** What `runHook` needs from the context, so the hook entry can build it without the rest. */
+export type HookCtx = Pick<
+  Ctx,
+  | "adapters"
+  | "dataDir"
+  | "socketPath"
+  | "daemonEntry"
+  | "readStdin"
+  | "connect"
+  | "ancestry"
+  | "hostLookup"
+  | "isAlive"
+  | "out"
+  | "err"
+  | "hookTimeoutMs"
+  | "permissionHookTimeoutMs"
+>;
+
+/**
+ * The pid of the CLI that runs this hook, or undefined when there is nothing to deliver to.
+ * The daemon walks the process chain (it keeps a warm query helper on Windows) and answers at once
+ * when no session of this CLI is online, so the hook reads no process table in either case. When
+ * the daemon cannot answer (an older daemon, a table it may not read), the hook reads the table
+ * itself, as it always did, and `complete: false` keeps the direct-parent fallback.
+ */
+async function findHostPid(
+  ctx: HookCtx,
+  client: ConvenoClient,
+  cli: CliKind,
+  local: () => Promise<Ancestry>,
+): Promise<number | undefined> {
+  if (ctx.hostLookup) {
+    const { ppid, launcherPaths } = ctx.hostLookup;
+    const r = await client["session.hostOf"]({ cli, ppid, launcherPaths }).catch(() => undefined);
+    if (r && !r.online) return undefined;
+    if (r?.complete) return r.hostPid;
+  }
+  return (await local()).hostPid;
+}
 
 /**
  * `conveno hook <cli> <event>`: reads the CLI's hook JSON on stdin and prints what the adapter
@@ -25,7 +67,7 @@ const NOTHING: HookOutput = { stdout: "", exitCode: 0 };
  * the message on stderr (Claude Code's `asyncRewake`). They stop on their own when the host CLI
  * exits, the session goes offline, or a newer listener replaces them.
  */
-export async function runHook(ctx: Ctx, argv: string[]): Promise<number> {
+export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
   const [cli, event] = argv;
   const adapter = ctx.adapters.find((a) => a.cli === cli);
   if (!adapter || !event) return 0;
@@ -33,18 +75,29 @@ export async function runHook(ctx: Ctx, argv: string[]): Promise<number> {
 
   let client: ConvenoClient | undefined;
   let timer: NodeJS.Timeout | undefined;
-  // Start the process-table query first so it overlaps with reading stdin and connecting.
-  const ancestry = ctx.ancestry(HOOK_ANCESTRY_TIMEOUT_MS);
+  // Without a daemon lookup the hook reads the process table itself: start that first so it
+  // overlaps with reading stdin and connecting.
+  const early = ctx.hostLookup ? undefined : ctx.ancestry(HOOK_ANCESTRY_TIMEOUT_MS);
   const work = (async (): Promise<HookOutput> => {
-    let input: unknown = {};
-    try {
-      const raw = await ctx.readStdin();
-      if (raw.trim() !== "") input = JSON.parse(raw);
-    } catch {
-      input = {};
-    }
-    client = await ctx.connect(connectOpts(ctx, false));
-    const { hostPid } = await ancestry;
+    const readInput = async (): Promise<unknown> => {
+      try {
+        const raw = await ctx.readStdin();
+        return raw.trim() === "" ? {} : JSON.parse(raw);
+      } catch {
+        return {};
+      }
+    };
+    const [input, connected] = await Promise.all([
+      readInput(),
+      ctx.connect(connectOpts(ctx, false)),
+    ]);
+    client = connected;
+    const hostPid = await findHostPid(
+      ctx,
+      connected,
+      adapter.cli,
+      () => early ?? ctx.ancestry(HOOK_ANCESTRY_TIMEOUT_MS),
+    );
     if (hostPid === undefined) return NOTHING;
     return adapter.hook(event, input, { client, hostPid, cli: adapter.cli, isAlive: ctx.isAlive });
   })();

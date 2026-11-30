@@ -362,6 +362,48 @@ describe("sessions", () => {
     expect(await names({ includeOffline: true })).toHaveLength(3);
   });
 
+  describe("session.hostOf", () => {
+    const table = [
+      "410 405 cmd.exe /d /s /c conveno.cmd hook claude Stop",
+      "405 300 bash -c conveno hook claude Stop",
+      "300 200 claude.exe",
+      "",
+    ].join("\n");
+    const io = (answer: string | null) => ({
+      platform: "darwin" as const,
+      readFile: async () => {
+        throw new Error("ENOENT");
+      },
+      run: vi.fn(async () => answer),
+    });
+
+    it("reads nothing and says so when no session of that CLI is online", async () => {
+      const processIo = io(table);
+      await h.restart({ processIo });
+      const c = await h.authed();
+      await register(c, { cli: "codex", hostPid: 300, hostPids: [300] });
+      const r = await c.call("session.hostOf", { cli: "claude", ppid: 410 });
+      expect(r).toEqual({ online: false, complete: true });
+      expect(processIo.run).not.toHaveBeenCalled();
+    });
+
+    it("walks up from the parent to the host CLI and skips Conveno's own launchers", async () => {
+      await h.restart({ processIo: io(table) });
+      const c = await h.authed();
+      await register(c, { hostPid: 300, hostPids: [300] });
+      const r = await c.call("session.hostOf", { cli: "claude", ppid: 410 });
+      expect(r).toEqual({ online: true, complete: true, hostPid: 300 });
+    });
+
+    it("says `complete: false` and names no pid when the process table cannot be read", async () => {
+      await h.restart({ processIo: io(null) });
+      const c = await h.authed();
+      await register(c, { hostPid: 300, hostPids: [300] });
+      const r = await c.call("session.hostOf", { cli: "claude", ppid: 410 });
+      expect(r).toEqual({ online: true, complete: false });
+    });
+  });
+
   describe("session.byHost", () => {
     const byHost = async (c: RawClient, pid: number) =>
       (await c.call("session.byHost", { pid })).session as { id: string } | null;

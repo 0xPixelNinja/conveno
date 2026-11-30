@@ -1,6 +1,35 @@
 #!/usr/bin/env node
-import { main } from "./main.js";
-import { createRuntimeCtx } from "./runtime.js";
+// Keep this file's static imports to Node's own modules: everything else loads on demand, after
+// the compile cache is on, and a hook loads only what it needs (see hook-entry.ts).
+import { enableCompileCache } from "node:module";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+/**
+ * Cache V8's compiled code for Conveno's files and its dependencies, in the user's own data
+ * directory (never a shared temp directory, where another user could plant code). Compiling the
+ * bundle and zod is most of the time a hook spends starting. Node checks each entry against the
+ * file's contents and its own version, and a cache that cannot be written is ignored.
+ */
+function useCompileCache(): void {
+  if (process.env.NODE_DISABLE_COMPILE_CACHE || process.env.NODE_COMPILE_CACHE) return;
+  try {
+    const env = process.env;
+    const base =
+      process.platform === "win32"
+        ? (env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"))
+        : process.platform === "darwin"
+          ? join(homedir(), "Library", "Application Support")
+          : env.XDG_DATA_HOME?.startsWith("/")
+            ? env.XDG_DATA_HOME
+            : join(homedir(), ".local", "share");
+    enableCompileCache(join(base, "conveno", "compile-cache"));
+  } catch {
+    // An older Node, or a directory that cannot be made: start without the cache.
+  }
+}
+
+useCompileCache();
 
 const argv = process.argv.slice(2);
 const isHook = argv[0] === "hook";
@@ -14,7 +43,16 @@ for (const stream of [process.stdout, process.stderr]) {
 }
 
 try {
-  const code = await main(argv, createRuntimeCtx());
+  let code: number;
+  if (isHook) {
+    code = await (await import("./hook-entry.js")).runHookEntry(argv.slice(1));
+  } else {
+    const [{ main }, { createRuntimeCtx }] = await Promise.all([
+      import("./main.js"),
+      import("./runtime.js"),
+    ]);
+    code = await main(argv, createRuntimeCtx());
+  }
   // Hooks must never linger on an open socket; others exit once they have flushed. A hook exits 0
   // except a listener that wakes its CLI with exit code 2.
   if (isHook) process.exit(code);
