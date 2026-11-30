@@ -1,35 +1,61 @@
 <!--
 title: Pro and the relay
-description: How Conveno Pro connects your machines through an end-to-end encrypted relay, how to sign in and pair devices, and what the plan includes. Coming soon.
+description: How Conveno Pro connects your machines through an end-to-end encrypted relay, how to sign in and pair devices, what the relay can see, and what to do when a device is lost. In preview, with payments in test mode.
 -->
-<h1>Pro and the relay <span class="tag soon">coming soon</span></h1>
-<p class="lede">Pro lets sessions on all your machines see and message each other, through a relay that only sees ciphertext.</p>
-<p class="note">The account server and the relay are written and tested and are not deployed. Nothing on this page is available to sign up for yet. It describes the design on the branches.</p>
+<h1>Pro and the relay <span class="tag soon">preview</span></h1>
+<p class="lede">Pro lets sessions on all your machines see and message each other, through a relay that only sees ciphertext and routing metadata.</p>
+<p class="note"><strong>Preview.</strong> The account server (<code>api.conveno.dev</code>) and the relay (<code>relay.conveno.dev</code>) are deployed, and Stripe is in test mode during the 0.2.0 release candidate, so nothing you do now is charged. Real payments start with the final 0.2.0. The relay and its cryptography have had no outside audit, so treat them as unreleased.</p>
 
 <h2>What you get</h2>
 <ul>
-<li>Sessions on your other machines appear in <code>conveno status</code> and <code>list_sessions</code> with the device name. A DEVICE column shows when remote sessions are present.</li>
-<li><code>send</code> routes to a session on another machine, and messages arrive in its mailbox like local ones.</li>
+<li>Sessions on your other machines appear in <code>conveno status</code>, grouped under the device they run on, and in <code>list_sessions</code>.</li>
+<li><code>send</code> routes to a session on another machine, and the message arrives in its mailbox like a local one. Messages of kind <code>system</code> are not carried between devices.</li>
 <li>Price: $6 a month or $60 a year, with a 14-day trial and no card. See <a href="/pricing/">pricing</a>.</li>
 </ul>
-<p>The relay carries messages between your own sessions only. It never calls a model provider and never runs agents.</p>
+<p>The relay carries messages between your own sessions only. It never calls a model provider and never runs agents. Without a login, or after a plan ends, the free local mesh on each machine keeps working.</p>
 
 <h2>Sign in</h2>
 <pre><code>conveno login
 conveno account</code></pre>
-<p><code>login</code> runs the OAuth device flow. It prints a code and a link, opens your browser, waits for you to approve the code, and saves the tokens in <code>account.json</code> in the data folder, readable by you only. <code>account</code> shows your plan and trial. <code>conveno logout</code> signs out on the server and deletes the tokens. The free local mesh never needs an account, and nothing is sent unless you run <code>conveno login</code>.</p>
+<p><code>login</code> runs the OAuth device flow. It prints a code and a link, opens your browser (unless you pass <code>--no-browser</code>), and waits for you to approve the code. Approve only if the code in the browser matches the one in the terminal. You sign in to the account page at <code>api.conveno.dev/account</code> with GitHub or with a passkey. The CLI saves its tokens in <code>account.json</code> in the data folder, readable by you only. <code>conveno account</code> shows your plan and, during a trial, the days left. <code>conveno logout</code> ends the login on the server and deletes the tokens. Nothing is sent unless you run <code>conveno login</code>.</p>
+
+<h2>GitHub and passkeys</h2>
+<p>GitHub is the account's root of trust. A passkey is a convenience: it signs you in to the account page without GitHub, and nothing more. Adding or deleting a passkey, resetting devices and deleting the account each need a browser sign-in with GitHub from the last 5 minutes. A passkey sign-in does not count for them, and neither does a device's CLI login. So someone who adds a passkey to a stolen session cannot use it to reset your devices or remove your passkeys. Delete any passkey you did not add yourself.</p>
+<p>Deleting a passkey also signs out every other login, in case the passkey was used. Your devices sign in again and keep their device list, so you do not pair them again.</p>
 
 <h2>Pair your machines</h2>
-<p>Each device has its own keys. To add one, run <code>conveno devices pair</code> on one machine and <code>conveno devices join</code> on the other. Each screen shows its own 8-digit code. Type each device's code into the other one; three wrong codes stop the pairing. Only then is the new device added to your signed device list. <code>conveno devices revoke &lt;name&gt;</code> removes a device, and <code>conveno relay status</code> shows the connection.</p>
-<p>The relay keeps your device list and accepts only changes that extend it, from a device in it, so a revocation cannot be undone or raced past. A revoked device is closed and refused by the relay, and its login ends at the account server.</p>
-<p>If a device's list is not part of the relay's, or another device sent a message under a different list (a relay showing your devices different lists), <code>conveno devices</code> and <code>conveno relay status</code> warn loudly and the device sends nothing. To recover, run <code>conveno devices</code> on a device you trust, check its list, and type the head it shows into <code>conveno devices accept &lt;head&gt;</code> on the device that warned. If no device you trust is left, for example after a stolen device revoked yours, reset your devices on the account page (<code>api.conveno.dev/account</code>). Every other login is signed out and each device warns; sign each in again, run <code>conveno devices reset</code> on it and pair it again.</p>
+<p>Each device has its own keys, created on that device. To add one, run <code>conveno devices pair</code> on a device you already use and <code>conveno devices join</code> on the new one, at the same time, both signed in to the same account. Each screen shows its own 8-digit code. Type each device's code into the other one. A device never asks for the code it shows, so you have to read the other screen. Three wrong codes stop the pairing, and a pairing expires after 5 minutes. Only then is the new device added to your signed device list. Someone in the middle of the pairing has one chance in 10<sup>8</sup> per attempt of guessing a code.</p>
+<p><code>conveno devices</code> lists your devices, their state and the device list's head hash. <code>conveno devices rename &lt;name&gt;</code> renames this one. <code>conveno relay status</code> shows the connection. An account can have up to 64 active devices, and a device that has not connected for 30 days stops counting and loses its queue.</p>
 <p>Sessions on other machines are listed as <code>&lt;device&gt;:&lt;session&gt;</code>, for example <code>desktop:api</code>, and you send to them by that name.</p>
+
+<h2>Revoke a device</h2>
+<p><code>conveno devices revoke &lt;name&gt;</code> appends a signed revocation to your device list and publishes it. A revocation exists only as a signed entry in the list: there is no revoke call on the account server. The relay keeps the list in order and accepts only a new version that extends the stored one, from a device in it, so a revocation cannot be undone and no device can publish a list that leaves one out. Once the relay accepts it, the relay closes the revoked device's connection, drops what it queued, and refuses its id from then on. It then tells the account server, which ends that device's logins and refuses to bind its id again. Your other devices stop encrypting to the revoked device and stop accepting its envelopes as soon as they adopt the new list.</p>
+<p>How fast this works depends on the relay and the account server being up and honest. A relay that is down delays it, and a malicious relay could ignore it. An access token that was already issued stays valid until it expires, at most 15 minutes, though the relay refuses it. Revocation does not reach back to messages the device already received.</p>
+
+<h2>If a device list conflict is shown</h2>
+<p>A relay that shows your devices different lists could hide a revocation from one of them. Every envelope carries the head and length of the sender's list, and devices compare it with their own. If the lists do not fit, or the relay's list does not extend the device's own, the device raises a conflict. <code>conveno devices</code> and <code>conveno relay status</code> warn loudly and exit 1, and the device sends and accepts nothing until you resolve it.</p>
+<p>To recover, run <code>conveno devices</code> on a device that is a member of the relay's list and not in conflict, check that it lists only devices you recognise, and type the head it shows into <code>conveno devices accept &lt;head&gt;</code> on the device that warned. Detection needs two of your devices to exchange an envelope, which they do when either connects or its sessions change.</p>
+
+<h2>Reset devices</h2>
+<p>If no device you trust is left, for example when a stolen device revoked yours, reset your devices on the account page. The reset needs a GitHub sign-in from the last 5 minutes. It signs out every other login, including a thief's, and deletes every pending login code. It also makes the relay forget the device list, the queues and the key bindings, and refuse every older token. The form lists your passkeys. Tick every one you did not add, and they are deleted in the same step.</p>
+<p>After a reset, every device warns that the relay's list no longer holds it. On each device, run <code>conveno login</code> and approve it in the browser, run <code>conveno devices reset</code> to make the device forget its list, then pair it again with <code>conveno devices pair</code> and <code>conveno devices join</code>. A reset adds no device, and pairing still needs the codes on two devices. Someone who takes over your account can cause the same outage of every device, which you will see, but cannot read your messages. <code>conveno devices reset</code> also helps a device whose list the relay left out.</p>
+
+<h2>A stolen device</h2>
+<p>Its keys are in <code>device-key.json</code> in the data folder, readable by your user only. Whoever has them reads what is sent to that device and can send as it until you revoke it. With three or more devices, revoke it from any remaining one. A thief's device can also revoke yours, and the relay accepts whichever revocation comes first. With only two devices the thief can revoke yours, and then you reset your devices as above. End any GitHub sessions on the stolen device too, since a thief with a browser signed in to GitHub can sign in to the account and reset your devices. There is no forward secrecy for a device's long-term key.</p>
+
+<h2>What the relay can see</h2>
+<ul>
+<li>It sees your account id, your device list (each device's id, name and public keys, and who added or revoked whom), which device sends to which and when, envelope ids, sizes and timestamps, when devices connect, and IP addresses as any web server does (not stored). During pairing it sees both devices' public keys and nonces.</li>
+<li>It cannot see session names, CLIs, repositories, paths, status text, message kinds or text, or which session talks to which. All of that is inside the sealed envelopes.</li>
+<li>It can drop, delay or reorder envelopes, refuse service, or delay a revocation. It cannot read, forge, alter or redirect an envelope, and it cannot add a device to your list.</li>
+</ul>
+<p>Metadata is minimised, not hidden. The full list of limits is on the <a href="/docs/security/#pro-what-the-relay-can-see-and-do">security page</a> and in <a href="https://github.com/0xPixelNinja/conveno/blob/main/SECURITY.md">SECURITY.md</a>.</p>
 
 <h2>How it is built</h2>
 <ul>
 <li>Every message is sealed to the receiving device's key and signed by the sending device, so the relay cannot read, alter or redirect it. See the <a href="/docs/security/#pro-what-the-relay-can-see-and-do">threat model</a>.</li>
 <li>The relay is a Cloudflare Worker with one Durable Object per account. It checks your access token, routes envelopes, and keeps an offline queue per device of at most 1,000 envelopes or 32 MiB for 7 days, and at most 100 envelopes or 8 MiB from any one device. It stores no IP addresses or content.</li>
-<li>Access tokens are short-lived. The relay closes a connection when its token expires, so a plan that ends or a login that is revoked loses access within 15 minutes.</li>
+<li>Access tokens last 15 minutes. The relay checks your plan when a device connects and again when its token expires, so a plan that ends or a login that is revoked loses access within 15 minutes, not instantly.</li>
 <li>The relay server is AGPL-3.0. The rest of Conveno is Apache-2.0.</li>
 </ul>
 <p>What the account server stores is on the <a href="/privacy/">privacy page</a>.</p>
