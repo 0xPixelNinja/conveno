@@ -149,6 +149,7 @@ export function createRuntimeCtx(): Ctx {
     ...(daemonEntry ? { daemonEntry } : {}),
     conveno: { command: convenoCommand(env, platform) },
     adapters: [claudeAdapter, codexAdapter, opencodeAdapter, cursorAdapter, copilotAdapter],
+    spawnRunner: [process.execPath, cliBinPath()],
     exec,
     theme,
     out: (s) => void process.stdout.write(s),

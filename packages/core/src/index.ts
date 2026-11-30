@@ -15,4 +15,6 @@ export * from "./paths.js";
 export * from "./process-info.js";
 export * from "./recipient.js";
 export * from "./repo.js";
+export * from "./shim-target.js";
+export * from "./spawn/index.js";
 export * from "./win-spawn.js";

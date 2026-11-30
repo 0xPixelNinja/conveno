@@ -79,8 +79,8 @@ Pass work to another session with the goal, state and next steps.
 Read another session's recent turns, with secrets redacted first.
 </td>
 <td width="33%" valign="top">
-<picture><source media="(prefers-color-scheme: dark)" srcset="brand/icons/svg-ink/dark/spawn.svg"><source media="(prefers-color-scheme: light)" srcset="brand/icons/svg-ink/light/spawn.svg"><img alt="" src="brand/icons/svg-ink/light/spawn.svg" width="20" height="20" align="top"></picture>&nbsp;<b>Spawn</b> <code>planned</code><br>
-Start a new session from an existing one, on your approval.
+<picture><source media="(prefers-color-scheme: dark)" srcset="brand/icons/svg-ink/dark/spawn.svg"><source media="(prefers-color-scheme: light)" srcset="brand/icons/svg-ink/light/spawn.svg"><img alt="" src="brand/icons/svg-ink/light/spawn.svg" width="20" height="20" align="top"></picture>&nbsp;<b>Spawn</b> <code>new</code><br>
+Start a worker session of any CLI with a first task, in a new terminal or in the background.
 </td>
 <td width="33%" valign="top">
 <picture><source media="(prefers-color-scheme: dark)" srcset="brand/icons/svg-ink/dark/relay.svg"><source media="(prefers-color-scheme: light)" srcset="brand/icons/svg-ink/light/relay.svg"><img alt="" src="brand/icons/svg-ink/light/relay.svg" width="20" height="20" align="top"></picture>&nbsp;<b>Relay</b> <code>planned</code><br>
@@ -120,6 +120,7 @@ To build from source instead, see [CONTRIBUTING](CONTRIBUTING.md).
 | `conveno uninstall` | Undo what `init` changed. |
 | `conveno status [--all]` | List online sessions by repo. `--all` includes offline ones. |
 | `conveno forget [<name\|pattern>...] [--offline] [--older-than 7d] [--dry-run] [--yes]` | Remove offline sessions from the list, such as the leftovers of deleted test repos. Never touches a running session. |
+| `conveno spawn <cli> [--cwd <dir>] [--name <name>] [--task <text> \| --task-file <path>] [--headless] [--yes]` | Start a worker session of Claude Code, Codex, OpenCode, Gemini, Qwen, Cursor, Copilot, Antigravity or Grok with a first task. It opens the real CLI in a new terminal so you can watch and take over, or with `--headless` runs the CLI's one-shot mode in the background. Waits until the session registers and prints its name. Agents do the same with the `spawn_session` tool. |
 | `conveno doctor` | Check each CLI and the daemon, and say how to fix what is wrong. |
 | `conveno login [--no-browser]` | Sign in to your Conveno account for Pro. Shows a code and a link, opens the browser, and waits for you to approve the code. The tokens go to `account.json` in the data dir, readable by you only. The local mesh does not need an account. |
 | `conveno logout` | Sign out on the server and delete the saved tokens. |

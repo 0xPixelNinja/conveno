@@ -2,7 +2,14 @@ import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ConvenoError, HEARTBEAT_INTERVAL_MS, NOT_FROM_USER_NOTICE } from "@conveno/core";
+import {
+  ConvenoError,
+  HEARTBEAT_INTERVAL_MS,
+  NOT_FROM_USER_NOTICE,
+  type SpawnDeps,
+  spawnRecordPath,
+  writeSpawnRecord,
+} from "@conveno/core";
 import { RpcErrorCode } from "@conveno/protocol";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -20,12 +27,18 @@ let daemon: FakeDaemon;
 let root: string;
 const peers: Peer[] = [];
 
-async function startPeer(cwd: string, cli: "claude" | "codex" = "claude"): Promise<Peer> {
+async function startPeer(
+  cwd: string,
+  cli: "claude" | "codex" = "claude",
+  extra: Partial<Parameters<typeof createServer>[0]> = {},
+): Promise<Peer> {
   const mcp = createServer({
     cli,
     client: daemon.client(),
     host: { hostPid: 4242, hostPids: [4242, 4241] },
     cwd,
+    dataDir: join(root, "data"),
+    ...extra,
   });
   const client = new Client({ name: "test", version: "0" });
   const [a, b] = InMemoryTransport.createLinkedPair();
@@ -104,6 +117,7 @@ describe("tools", () => {
         "rename",
         "send",
         "set_status",
+        "spawn_session",
         "whoami",
       ].sort(),
     );
@@ -342,5 +356,151 @@ describe("formatting", () => {
 
   it("says so when no sessions match", () => {
     expect(formatSessionTable([], 0)).toBe("No sessions match.");
+  });
+});
+
+describe("spawned sessions", () => {
+  const record = (name: string, over: Record<string, unknown> = {}) =>
+    writeSpawnRecord(spawnRecordPath(join(root, "data"), name), {
+      name,
+      cli: "claude",
+      pid: 4241,
+      startedAt: new Date().toISOString(),
+      headless: true,
+      ...over,
+    });
+
+  it("registers under the name and spawner its spawn record names", async () => {
+    const parent = (await daemon.client()["session.register"]({ cli: "codex", cwd: root })).session;
+    record("worker-1", { spawnedBy: parent.id });
+    const p = await startPeer(root);
+    expect((await p.text("whoami")).text).toContain("Name: worker-1");
+    const me = [...daemon.sessions.values()].find((s) => s.name === "worker-1");
+    expect(me).toMatchObject({ spawnedBy: parent.id, spawnDepth: 1 });
+  });
+
+  it("ignores a record for another CLI or another process", async () => {
+    record("other-cli", { cli: "codex" });
+    record("other-pid", { pid: 1 });
+    const p = await startPeer(root);
+    expect((await p.text("whoami")).text).toMatch(/Name: claude@/);
+  });
+
+  it("falls back to the usual name when the chosen one is taken", async () => {
+    await daemon.client()["session.register"]({ cli: "codex", cwd: root, name: "worker-2" });
+    record("worker-2");
+    // The fake daemon accepts a duplicate name, so make it refuse the way the real one does.
+    const real = daemon.client();
+    const original = real["session.register"];
+    let first = true;
+    real["session.register"] = async (params) => {
+      if (first && params.name === "worker-2") {
+        first = false;
+        throw new ConvenoError(RpcErrorCode.Conflict, "The name is already used.");
+      }
+      return original(params);
+    };
+    const mcp = createServer({
+      cli: "claude",
+      client: real,
+      host: { hostPid: 4242, hostPids: [4242, 4241] },
+      cwd: root,
+      dataDir: join(root, "data"),
+    });
+    const client = new Client({ name: "test", version: "0" });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await Promise.all([mcp.connect(a), client.connect(b)]);
+    peers.push({ mcp, client, text: async () => ({ text: "", isError: false }) });
+    const r = (await client.callTool({ name: "whoami", arguments: {} })) as {
+      content: { text: string }[];
+    };
+    expect(r.content[0]?.text).toMatch(/Name: claude@/);
+  });
+});
+
+describe("spawn_session", () => {
+  function fakeDeps(over: Partial<SpawnDeps> = {}): SpawnDeps {
+    return {
+      platform: "linux",
+      env: {},
+      home: root,
+      dataDir: join(root, "data"),
+      client: daemon.client(),
+      runner: ["/node", "/conveno.js"],
+      now: () => Date.now(),
+      sleep: async () => undefined,
+      isAlive: () => true,
+      isDir: () => true,
+      which: (n) => (n === "claude" ? "/bin/claude" : undefined),
+      repoExists: () => false,
+      killProcess: () => undefined,
+      prepareFiles: () => ({
+        launchPath: (n) => join(root, `${n}.launch.json`),
+        logPath: (n) => join(root, `${n}.log`),
+      }),
+      launchTerminal: async () => {
+        throw new Error("no terminal in this test");
+      },
+      launchHeadless: async (plan, o) => {
+        calls.push({ plan, cwd: o.cwd });
+        const name = o.logPath.replace(/^.*[\\/]/, "").replace(/\.log$/, "");
+        await daemon.client()["session.register"]({ cli: "claude", cwd: o.cwd, name });
+        return { pid: 1, exit: new Promise(() => undefined) };
+      },
+      ...over,
+    };
+  }
+  let calls: { plan: unknown; cwd: string }[];
+  beforeEach(() => {
+    calls = [];
+  });
+
+  it("starts a headless session and returns its name", async () => {
+    const p = await startPeer(root, "codex", { spawnDeps: fakeDeps() });
+    const res = await p.text("spawn_session", {
+      cli: "claude",
+      name: "helper",
+      task: "check the build",
+      headless: true,
+    });
+    expect(res.isError).toBe(false);
+    expect(res.text).toContain("Started helper (claude, headless)");
+    expect(calls[0]?.plan).toEqual({ file: "/bin/claude", args: ["-p", "check the build"] });
+  });
+
+  it("takes only a CLI from the list, a folder, a name, a task and headless", async () => {
+    const p = await startPeer(root, "codex", { spawnDeps: fakeDeps() });
+    const { tools } = await p.client.listTools();
+    const tool = tools.find((t) => t.name === "spawn_session");
+    expect(Object.keys(tool?.inputSchema.properties ?? {}).sort()).toEqual([
+      "cli",
+      "cwd",
+      "headless",
+      "name",
+      "task",
+    ]);
+    const bad = await p.client.callTool({
+      name: "spawn_session",
+      arguments: { cli: "bash", task: "x" },
+    });
+    expect(bad.isError).toBe(true);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("will not start a session outside the home folder", async () => {
+    const p = await startPeer(root, "codex", {
+      spawnDeps: fakeDeps({ home: join(root, "elsewhere") }),
+    });
+    const res = await p.text("spawn_session", { cli: "claude", task: "x", headless: true });
+    expect(res.isError).toBe(true);
+    expect(res.text).toMatch(/outside your home folder/);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("explains a CLI that is not installed", async () => {
+    const p = await startPeer(root, "codex", { spawnDeps: fakeDeps({ which: () => undefined }) });
+    const res = await p.text("spawn_session", { cli: "claude", task: "x", headless: true });
+    expect(res.isError).toBe(true);
+    expect(res.text).toMatch(/claude is not installed/);
   });
 });

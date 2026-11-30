@@ -4,7 +4,7 @@ Conveno connects the AI coding CLI sessions on one machine so they can find each
 
 - Website: https://conveno.dev
 - Source and issues: https://github.com/0xPixelNinja/conveno
-- Status: pre-alpha. The local mesh works. The relay, tickets, handoff, peek and spawn are planned.
+- Status: pre-alpha. The local mesh works. The relay, tickets, handoff and peek are planned.
 
 ## Install
 
@@ -35,13 +35,14 @@ Then open two CLI sessions, for example Claude Code and Codex. In one, ask it to
 | `conveno uninstall` | Undo every install that has not been undone. |
 | `conveno status` | Online sessions grouped by repo, with the orchestrator marked. `--all` includes offline ones. |
 | `conveno forget [<name\|pattern>...] [--offline] [--older-than <duration>] [--dry-run] [--yes]` | Remove offline sessions from the list, for example the leftovers of deleted test repos. A name is exact or a pattern where `*` matches any run of characters (quote it: `'conveno-real-*'`). `--offline` with no name means every offline session, and `--older-than 30m`, `24h` or `7d` keeps only those last seen that long ago. It lists what it will remove and asks; `--yes` skips the question, and without a terminal it exits 2 unless `--yes` is given. `--dry-run` lists and changes nothing. A running session that matches is listed as skipped and never removed. Forgetting deletes the queued messages of the session; messages it sent stay with the receivers. The daemon also forgets offline sessions whose folder has been missing for 5 minutes and that have no unread messages. |
+| `conveno spawn <cli> [--cwd <dir>] [--name <name>] [--task <text> \| --task-file <path>] [--headless] [--yes]` | Start a worker session of `claude`, `codex`, `opencode`, `gemini`, `qwen`, `cursor`, `copilot`, `antigravity` or `grok`, and print its name once it registers. The CLI must be installed. By default the real CLI opens in a new terminal so you can watch it and take over: Windows Terminal (`wt -w 0 new-tab`, else a new console window) on Windows, Terminal.app (iTerm2 when it is your terminal) on macOS, and on Linux a new tmux window when you are inside tmux, else the first of `x-terminal-emulator`, `gnome-terminal`, `konsole`, `kitty`, `wezterm`, `alacritty` and `xterm`. With none of those it exits 1 and suggests `--headless`. `--headless` runs the CLI's documented one-shot mode (`claude -p`, `codex exec`, `opencode run`, `gemini --prompt`, `agy -p` and so on) detached, with its output in `<data dir>/logs/spawn/<name>.log` (readable by you only); it needs a task, runs it and exits, and the session still registers and shows in `conveno status`. The first task is the CLI's initial prompt argument; for a CLI with none (Antigravity) it is sent as a Conveno message once the session registers, which needs the command to run inside an agent session. `--name` sets the session name (a taken or reserved one is refused); otherwise the usual `<cli>@<repo>-<n>` name is used. `--cwd` defaults to the current folder, which must be inside your home folder; an explicit `--cwd` can be anywhere. It asks first and `--yes` skips the question; without a terminal it exits 2 unless `--yes` is given. At most 8 spawned sessions run at once (`CONVENO_SPAWN_MAX` changes that), and a spawned session cannot spawn more than 3 levels deep. Run from inside an agent session (its shell tool, say), the new session's `spawnedBy` is that session. A task is at most 16000 characters; `--task-file` reads one from a file. |
 | `conveno doctor` | Check each CLI and the daemon, and say how to fix what is wrong. |
 | `conveno login [--no-browser]` | Sign in to your Conveno account for Pro. Shows a code and a link, opens the browser, and waits for you to approve the code. The tokens go to `account.json` in the data dir, readable by you only. The local mesh does not need an account. |
 | `conveno logout` | Sign out on the server and delete the saved tokens. |
 | `conveno account` | Show your plan and trial. |
 | `conveno daemon start\|stop\|status` | Control the local daemon. It also starts when a CLI opens the Conveno MCP server, and exits when no session has been online for a while. |
 
-`conveno --help` lists the rest, and `conveno <command> --help` shows the options of one. The `mcp` and `hook` commands are what the CLIs call; you do not run them yourself.
+`conveno --help` lists the rest, and `conveno <command> --help` shows the options of one. The `mcp`, `hook` and `spawn-run` commands are what the CLIs and spawned terminals call; you do not run them yourself.
 
 ## Supported CLIs
 

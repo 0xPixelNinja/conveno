@@ -3,7 +3,15 @@
 // name the target script. Reading that target is the only way to compare a shim with `bin.js`.
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { win32 } from "node:path";
-import { type Env, resolveWindowsCommand } from "@conveno/core";
+import {
+  type Env,
+  parseCmdShimTarget,
+  parsePs1ShimTarget,
+  resolveWindowsCommand,
+} from "@conveno/core";
+
+// The parsers live in core, where the spawn module reads shims too.
+export { parseCmdShimTarget, parsePs1ShimTarget };
 
 /** File access for shim detection, injected so tests need no Windows disk. */
 export interface ShimIo {
@@ -35,29 +43,6 @@ export const defaultShimIo: ShimIo = {
     }
   },
 };
-
-/** The last quoted script path in a shim: the one handed to node (earlier ones are node.exe). */
-function lastMatch(text: string, re: RegExp): RegExpExecArray | undefined {
-  let last: RegExpExecArray | undefined;
-  for (const m of text.matchAll(re)) last = m;
-  return last;
-}
-
-/**
- * Target script of a `.cmd` shim, relative to the shim's directory (or absolute). Handles
- * `"%dp0%\..\x\bin.js"` (npm, cmd-shim) and `"%~dp0\..\x\bin.js"` (pnpm). Undefined when the text
- * is not a recognisable node shim.
- */
-export function parseCmdShimTarget(text: string): string | undefined {
-  const m = lastMatch(text, /"(%dp0%|%~dp0)?([^"\r\n]*?\.[cm]?js)"/gi);
-  return m && (m[1] ? m[2]?.replace(/^[\\/]+/, "") : m[2]);
-}
-
-/** Target script of a `.ps1` shim: `"$basedir/../x/bin.js"`, as written by both managers. */
-export function parsePs1ShimTarget(text: string): string | undefined {
-  const m = lastMatch(text, /"(\$basedir)?([^"\r\n]*?\.[cm]?js)"/gi);
-  return m && (m[1] ? m[2]?.replace(/^[\\/]+/, "") : m[2]);
-}
 
 const norm = (p: string): string =>
   win32
