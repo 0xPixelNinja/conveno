@@ -3,19 +3,41 @@ import {
   type Adapter,
   type AdapterEnv,
   type ConfigChange,
+  type DeliveryCapabilities,
   type Detection,
+  endTurnContinuation,
   type HookContext,
   type HookOutput,
   parseCliVersion,
   pendingHookContext,
+  startTurnContext,
+  waitForWork,
 } from "@conveno/core";
 import { editJson, isObject, type JsonEdit, type JsonObject, loadJson } from "./json-file.js";
 
 export const SERVER_NAME = "conveno";
-export const HOOK_EVENTS = ["SessionStart", "UserPromptSubmit"] as const;
+/** Claude Code events Conveno installs hooks for. */
+export const HOOK_EVENTS = ["SessionStart", "UserPromptSubmit", "Stop"] as const;
 type HookEvent = (typeof HOOK_EVENTS)[number];
 /** Seconds. Hooks run before the model turn, so keep this short. */
 export const HOOK_TIMEOUT_SECONDS = 5;
+/** The background listener's `conveno hook claude <arg>`. It is armed on SessionStart and Stop. */
+export const LISTEN_EVENT = "Listen";
+/**
+ * Seconds. Claude Code enforces `timeout` on an `asyncRewake` hook
+ * (https://code.claude.com/docs/en/hooks, "Run hooks in the background"), so one armed listener
+ * waits at most a day. Every SessionStart and Stop arms a fresh one, which replaces the old.
+ */
+export const LISTEN_TIMEOUT_SECONDS = 24 * 3600;
+/** The listener gives up on its own a few minutes before Claude Code's timeout, so it exits 0 instead of being killed. */
+export const LISTEN_MAX_MS = (LISTEN_TIMEOUT_SECONDS - 300) * 1000;
+
+/** The handlers Conveno wants on each event, in order: the hook itself, then a listener where one is armed. */
+const HANDLERS: Record<HookEvent, readonly string[]> = {
+  SessionStart: ["SessionStart", LISTEN_EVENT],
+  UserPromptSubmit: ["UserPromptSubmit"],
+  Stop: ["Stop", LISTEN_EVENT],
+};
 
 const EMPTY: HookOutput = { stdout: "", exitCode: 0 };
 
@@ -46,6 +68,14 @@ const hookCommand = (env: AdapterEnv, event: string): string =>
     .map((w) => quoteHookWord(w, env.platform))
     .join(" ");
 
+/** One hook handler as written to settings.json. The listener runs in the background (`asyncRewake`). */
+function handlerFor(env: AdapterEnv, arg: string): JsonObject {
+  const command = hookCommand(env, arg);
+  return arg === LISTEN_EVENT
+    ? { type: "command", command, asyncRewake: true, timeout: LISTEN_TIMEOUT_SECONDS }
+    : { type: "command", command, timeout: HOOK_TIMEOUT_SECONDS };
+}
+
 const mcpArgs = (env: AdapterEnv): string[] => [...env.conveno.command, "mcp", "--cli", "claude"];
 
 const desiredServer = (env: AdapterEnv): JsonObject => {
@@ -55,7 +85,8 @@ const desiredServer = (env: AdapterEnv): JsonObject => {
 
 /** Recognizes our hook command even if the conveno path changed since install. */
 const isOurHookCommand = (cmd: unknown): boolean =>
-  typeof cmd === "string" && /(^|\s)hook claude (SessionStart|UserPromptSubmit)$/.test(cmd.trim());
+  typeof cmd === "string" &&
+  /(^|\s)hook claude (SessionStart|UserPromptSubmit|Stop|Listen)$/.test(cmd.trim());
 
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
@@ -64,14 +95,15 @@ function groupsOf(hooks: JsonObject, event: string): unknown[] {
   return Array.isArray(g) ? g : [];
 }
 
-function hasExactHook(hooks: JsonObject, event: string, command: string): boolean {
+function hasExactHook(hooks: JsonObject, event: string, handler: JsonObject): boolean {
   return groupsOf(hooks, event).some(
-    (g) =>
-      isObject(g) &&
-      Array.isArray(g.hooks) &&
-      g.hooks.some((h) => isObject(h) && h.type === "command" && h.command === command),
+    (g) => isObject(g) && Array.isArray(g.hooks) && g.hooks.some((h) => sameJson(h, handler)),
   );
 }
+
+/** Every handler Conveno wants on `event` is there, exactly. */
+const eventComplete = (env: AdapterEnv, hooks: JsonObject, event: HookEvent): boolean =>
+  HANDLERS[event].every((arg) => hasExactHook(hooks, event, handlerFor(env, arg)));
 
 /** Drop our hook handlers (and groups left empty by that). */
 function stripOurHooks(groups: unknown[]): unknown[] {
@@ -123,6 +155,10 @@ async function detect(env: AdapterEnv): Promise<Detection> {
   }
 }
 
+/** `A`, `A and B`, `A, B and C`. */
+const listed = (words: readonly string[]): string =>
+  words.length < 2 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
+
 async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
   const p = paths(env);
   const changes: ConfigChange[] = [];
@@ -145,15 +181,13 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
 
   const setFile = await loadJson(p.settings);
   const hooks = hooksObject(setFile.value, p.settings);
-  const missing = HOOK_EVENTS.filter((e) => !hasExactHook(hooks, e, hookCommand(env, e)));
+  const missing = HOOK_EVENTS.filter((e) => !eventComplete(env, hooks, e));
   if (missing.length > 0) {
     const next: JsonObject = { ...hooks };
     for (const e of missing) {
       next[e] = [
         ...stripOurHooks(groupsOf(hooks, e)),
-        {
-          hooks: [{ type: "command", command: hookCommand(env, e), timeout: HOOK_TIMEOUT_SECONDS }],
-        },
+        ...HANDLERS[e].map((arg) => ({ hooks: [handlerFor(env, arg)] })),
       ];
     }
     const installed = HOOK_EVENTS.some((e) =>
@@ -173,7 +207,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
         setFile,
         missing.map((e) => ({ path: ["hooks", e], value: next[e] })),
       ),
-      description: `Add ${missing.join(" and ")} hooks that deliver Conveno messages to Claude Code.`,
+      description: `Add Conveno's ${listed(missing)} hooks to Claude Code. They deliver messages at the next prompt and, in auto mode, at the end of a turn or by waking an idle session through a background listener.`,
     });
   }
   return changes;
@@ -218,24 +252,57 @@ async function uninstallPlan(env: AdapterEnv): Promise<ConfigChange[]> {
       path: p.settings,
       before: setFile.raw,
       after: editJson(setFile, edits),
-      description: "Remove the Conveno SessionStart and UserPromptSubmit hooks.",
+      description:
+        "Remove the Conveno SessionStart, UserPromptSubmit and Stop hooks and the listener.",
     });
   }
   return changes;
 }
 
-const isHookEvent = (e: string): e is HookEvent => (HOOK_EVENTS as readonly string[]).includes(e);
+/** `stop_hook_active` from the Stop input: Claude Code is already continuing because of a Stop hook. */
+const stopHookActive = (input: unknown): boolean =>
+  isObject(input) && input.stop_hook_active === true;
 
-/** Never throws and never writes to stderr: any failure means "deliver nothing this time". */
-async function hook(event: string, _input: unknown, ctx: HookContext): Promise<HookOutput> {
-  if (!isHookEvent(event)) return EMPTY;
-  const additionalContext = await pendingHookContext(ctx);
-  if (additionalContext === null) return EMPTY;
-  const stdout = JSON.stringify({
-    hookSpecificOutput: { hookEventName: event, additionalContext },
-  });
-  return { stdout, exitCode: 0 };
+/**
+ * Never throws: any failure means "deliver nothing this time".
+ *
+ * - SessionStart: waiting messages as `additionalContext`.
+ * - UserPromptSubmit: the turn starts (the session is busy), waiting messages as `additionalContext`.
+ * - Stop: in auto mode with messages waiting, `decision: "block"` with the framed messages as
+ *   `reason`, so Claude continues with them. When `stop_hook_active` is set (Claude is already
+ *   continuing because of a Stop hook) it never blocks; it only records that the turn ended, and the
+ *   listener armed on this Stop wakes the session with what waits, as a new turn.
+ * - Listen: the background listener (`asyncRewake`). Waits for work and exits 2 with the framed
+ *   messages on stderr, which wakes Claude even when the session is idle. Exit 0, silent, when it
+ *   stops for any other reason.
+ */
+async function hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput> {
+  switch (event) {
+    case "SessionStart":
+    case "UserPromptSubmit": {
+      const additionalContext =
+        event === "SessionStart" ? await pendingHookContext(ctx) : await startTurnContext(ctx);
+      if (additionalContext === null) return EMPTY;
+      const stdout = JSON.stringify({
+        hookSpecificOutput: { hookEventName: event, additionalContext },
+      });
+      return { stdout, exitCode: 0 };
+    }
+    case "Stop": {
+      const reason = await endTurnContinuation(ctx, { allowContinue: !stopHookActive(input) });
+      if (reason === null) return EMPTY;
+      return { stdout: JSON.stringify({ decision: "block", reason }), exitCode: 0 };
+    }
+    case LISTEN_EVENT: {
+      const text = await waitForWork(ctx, { maxMs: LISTEN_MAX_MS });
+      return text === null ? EMPTY : { stdout: "", stderr: text, exitCode: 2 };
+    }
+    default:
+      return EMPTY;
+  }
 }
+
+const delivery = (): DeliveryCapabilities => ({ nextTurn: true, endOfTurn: true, idleWake: true });
 
 export const claudeAdapter: Adapter = {
   cli: "claude",
@@ -245,6 +312,8 @@ export const claudeAdapter: Adapter = {
   plan,
   uninstallPlan,
   hook,
+  listenEvents: [LISTEN_EVENT],
+  delivery,
 };
 
 export default claudeAdapter;

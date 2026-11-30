@@ -1,6 +1,7 @@
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import type { MailboxEntry, MailboxState } from "@conveno/core";
 import {
+  type AutoPauseReason,
   type CliKind,
   type DeliveryTier,
   type DeviceId,
@@ -33,6 +34,19 @@ export interface SessionRow {
   spawnedBy?: SessionId;
   spawned: boolean;
   spawnDepth: number;
+  /** Auto mode on. */
+  auto: boolean;
+  /** The owner set `auto` with `conveno auto`; a task from the orchestrator does not change it then. */
+  autoExplicit: boolean;
+  /** Set while auto mode is paused, with the reason. */
+  autoPausedAt?: string;
+  autoPausedBy?: AutoPauseReason;
+  /** This session's own brake limit. */
+  autoLimit?: number;
+  /** ISO times of recent automatic turns, oldest first (the brake's window). */
+  autoRuns: string[];
+  /** Hops of the turn in progress when Conveno started it; 0 for a turn a person started. */
+  turnHops: number;
   startedAt: string;
   lastSeenAt: string;
 }
@@ -99,6 +113,21 @@ export const MIGRATIONS: { name: string; sql: string }[] = [
       ALTER TABLE sessions ADD COLUMN spawned INTEGER NOT NULL DEFAULT 0;
     `,
   },
+  {
+    // Auto mode, its brake and loop guard. `auto_runs` is a JSON array of ISO times; `hops` counts
+    // the automatic turns behind a queued message.
+    name: "004_auto_mode",
+    sql: `
+      ALTER TABLE sessions ADD COLUMN auto INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE sessions ADD COLUMN auto_explicit INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE sessions ADD COLUMN auto_paused_at TEXT;
+      ALTER TABLE sessions ADD COLUMN auto_paused_by TEXT;
+      ALTER TABLE sessions ADD COLUMN auto_limit INTEGER;
+      ALTER TABLE sessions ADD COLUMN auto_runs TEXT NOT NULL DEFAULT '[]';
+      ALTER TABLE sessions ADD COLUMN turn_hops INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE mailbox ADD COLUMN hops INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
 ];
 
 type Row = Record<string, unknown>;
@@ -117,6 +146,16 @@ function pidList(v: unknown): number[] | undefined {
   }
 }
 
+function isoList(v: unknown): string[] {
+  if (typeof v !== "string") return [];
+  try {
+    const list: unknown = JSON.parse(v);
+    return Array.isArray(list) ? list.filter((t): t is string => typeof t === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
 function toSessionRow(r: Row): SessionRow {
   const row: SessionRow = {
     id: r.id as SessionId,
@@ -128,6 +167,10 @@ function toSessionRow(r: Row): SessionRow {
     deliveryTier: r.delivery_tier as DeliveryTier,
     spawned: r.spawned === 1,
     spawnDepth: r.spawn_depth as number,
+    auto: r.auto === 1,
+    autoExplicit: r.auto_explicit === 1,
+    autoRuns: isoList(r.auto_runs),
+    turnHops: num(r.turn_hops) ?? 0,
     startedAt: r.started_at as string,
     lastSeenAt: r.last_seen_at as string,
   };
@@ -147,11 +190,17 @@ function toSessionRow(r: Row): SessionRow {
   if (statusText !== undefined) row.statusText = statusText;
   const spawnedBy = str(r.spawned_by);
   if (spawnedBy !== undefined) row.spawnedBy = spawnedBy as SessionId;
+  const pausedAt = str(r.auto_paused_at);
+  if (pausedAt !== undefined) row.autoPausedAt = pausedAt;
+  const pausedBy = str(r.auto_paused_by);
+  if (pausedBy === "limit" || pausedBy === "loop") row.autoPausedBy = pausedBy;
+  const limit = num(r.auto_limit);
+  if (limit !== undefined) row.autoLimit = limit;
   return row;
 }
 
 /** Wire-format session for a stored row. */
-export function toSession(row: SessionRow, isOrchestrator: boolean): Session {
+export function toSession(row: SessionRow, isOrchestrator: boolean, unreadCount?: number): Session {
   const s: Session = {
     id: row.id,
     name: row.name,
@@ -163,9 +212,14 @@ export function toSession(row: SessionRow, isOrchestrator: boolean): Session {
     deliveryTier: row.deliveryTier,
     spawned: row.spawned,
     spawnDepth: row.spawnDepth,
+    auto: row.auto,
     startedAt: row.startedAt,
     lastSeenAt: row.lastSeenAt,
   };
+  if (row.autoPausedAt !== undefined) s.autoPausedAt = row.autoPausedAt;
+  if (row.autoPausedBy !== undefined) s.autoPausedBy = row.autoPausedBy;
+  if (row.autoLimit !== undefined) s.autoLimit = row.autoLimit;
+  if (unreadCount !== undefined) s.unreadCount = unreadCount;
   if (row.cliVersion !== undefined) s.cliVersion = row.cliVersion;
   if (row.repoRoot !== undefined) {
     s.repo =
@@ -194,6 +248,8 @@ function toEntry(r: Row): MailboxEntry {
   if (d) entry.deliveredAt = d;
   if (rd) entry.readAt = rd;
   if (a) entry.ackedAt = a;
+  const hops = num(r.hops);
+  if (hops !== undefined && hops > 0) entry.hops = hops;
   return entry;
 }
 
@@ -269,8 +325,10 @@ export class Store {
   insertSession(s: SessionRow): void {
     this.run(
       `INSERT INTO sessions (id, name, cli, cli_version, device_id, cwd, repo_root, repo_remote_hash,
-        pid, host_pid, host_pids, status, status_text, delivery_tier, spawned_by, spawned, spawn_depth, started_at, last_seen_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        pid, host_pid, host_pids, status, status_text, delivery_tier, spawned_by, spawned, spawn_depth,
+        auto, auto_explicit, auto_paused_at, auto_paused_by, auto_limit, auto_runs, turn_hops,
+        started_at, last_seen_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       s.id,
       s.name,
       s.cli,
@@ -288,6 +346,13 @@ export class Store {
       s.spawnedBy ?? null,
       s.spawned ? 1 : 0,
       s.spawnDepth,
+      s.auto ? 1 : 0,
+      s.autoExplicit ? 1 : 0,
+      s.autoPausedAt ?? null,
+      s.autoPausedBy ?? null,
+      s.autoLimit ?? null,
+      JSON.stringify(s.autoRuns),
+      s.turnHops,
       s.startedAt,
       s.lastSeenAt,
     );
@@ -310,10 +375,46 @@ export class Store {
       status?: SessionStatus;
       statusText?: string | null;
       lastSeenAt?: string;
+      auto?: boolean;
+      autoExplicit?: boolean;
+      /** `null` clears the pause (set both). */
+      autoPausedAt?: string | null;
+      autoPausedBy?: AutoPauseReason | null;
+      autoLimit?: number | null;
+      autoRuns?: string[];
+      turnHops?: number;
     },
   ): void {
     const sets: string[] = [];
     const vals: SQLInputValue[] = [];
+    if (fields.auto !== undefined) {
+      sets.push("auto = ?");
+      vals.push(fields.auto ? 1 : 0);
+    }
+    if (fields.autoExplicit !== undefined) {
+      sets.push("auto_explicit = ?");
+      vals.push(fields.autoExplicit ? 1 : 0);
+    }
+    if (fields.autoPausedAt !== undefined) {
+      sets.push("auto_paused_at = ?");
+      vals.push(fields.autoPausedAt);
+    }
+    if (fields.autoPausedBy !== undefined) {
+      sets.push("auto_paused_by = ?");
+      vals.push(fields.autoPausedBy);
+    }
+    if (fields.autoLimit !== undefined) {
+      sets.push("auto_limit = ?");
+      vals.push(fields.autoLimit);
+    }
+    if (fields.turnHops !== undefined) {
+      sets.push("turn_hops = ?");
+      vals.push(fields.turnHops);
+    }
+    if (fields.autoRuns !== undefined) {
+      sets.push("auto_runs = ?");
+      vals.push(JSON.stringify(fields.autoRuns));
+    }
     if (fields.name !== undefined) {
       sets.push("name = ?");
       vals.push(fields.name);
@@ -347,13 +448,15 @@ export class Store {
 
   /* ---- messages and mailbox ---- */
 
-  insertMessage(message: Message, recipient: SessionId, at: string): void {
+  /** `hops`: automatic turns behind the message (auto-mode loop guard). */
+  insertMessage(message: Message, recipient: SessionId, at: string, hops = 0): void {
     this.run("INSERT INTO messages (id, json) VALUES (?, ?)", message.id, JSON.stringify(message));
     this.run(
-      "INSERT INTO mailbox (session_id, message_id, state, queued_at) VALUES (?, ?, 'queued', ?)",
+      "INSERT INTO mailbox (session_id, message_id, state, queued_at, hops) VALUES (?, ?, 'queued', ?, ?)",
       recipient,
       message.id,
       at,
+      hops,
     );
   }
 
@@ -382,7 +485,7 @@ export class Store {
     sessionId: SessionId,
     filter: { states?: MailboxState[]; ids?: readonly MessageId[] } = {},
   ): MailboxEntry[] {
-    let sql = `SELECT m.json, b.state, b.queued_at, b.delivered_at, b.read_at, b.acked_at
+    let sql = `SELECT m.json, b.state, b.queued_at, b.delivered_at, b.read_at, b.acked_at, b.hops
        FROM mailbox b JOIN messages m ON m.id = b.message_id WHERE b.session_id = ?`;
     const params: SQLInputValue[] = [sessionId];
     if (filter.states) {

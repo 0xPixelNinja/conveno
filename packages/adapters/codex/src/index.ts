@@ -4,11 +4,14 @@ import {
   type Adapter,
   type AdapterEnv,
   type ConfigChange,
+  type DeliveryCapabilities,
   type Detection,
+  endTurnContinuation,
   type HookContext,
   type HookOutput,
   parseCliVersion,
   pendingHookContext,
+  startTurnContext,
 } from "@conveno/core";
 import {
   APPROVAL_MODE,
@@ -21,7 +24,7 @@ import {
   serverOf,
 } from "./toml.js";
 
-const HOOK_EVENTS = ["SessionStart", "UserPromptSubmit"] as const;
+const HOOK_EVENTS = ["SessionStart", "UserPromptSubmit", "Stop"] as const;
 type HookEvent = (typeof HOOK_EVENTS)[number];
 /** Seconds. The hook gives up after 2 s on its own; this leaves room for Node startup. Same as Claude. */
 const HOOK_TIMEOUT_SECONDS = 5;
@@ -136,7 +139,7 @@ async function planHooks(env: AdapterEnv): Promise<ConfigChange[]> {
       before,
       after: json({ ...doc, hooks: next }),
       description:
-        "Add SessionStart and UserPromptSubmit hooks that deliver Conveno messages on the next turn. Codex asks you to trust new hooks: review them with /hooks.",
+        "Add SessionStart, UserPromptSubmit and Stop hooks that deliver Conveno messages on the next turn and, in auto mode, at the end of a turn. Codex asks you to trust new hooks: review them with /hooks.",
     },
   ];
 }
@@ -167,7 +170,7 @@ async function uninstallHooks(env: AdapterEnv): Promise<ConfigChange[]> {
       path,
       before,
       after: json(after),
-      description: "Remove the Conveno SessionStart and UserPromptSubmit hooks.",
+      description: "Remove the Conveno SessionStart, UserPromptSubmit and Stop hooks.",
     },
   ];
 }
@@ -233,15 +236,32 @@ async function detect(env: AdapterEnv): Promise<Detection> {
 
 const EMPTY: HookOutput = { stdout: "", exitCode: 0 };
 
+/**
+ * - SessionStart, UserPromptSubmit: waiting messages as `additionalContext` (UserPromptSubmit also
+ *   marks the turn started).
+ * - Stop: in auto mode with messages waiting, `decision: "block"` with the framed messages as
+ *   `reason`, which Codex turns into a continuation prompt in the same turn. This also happens when
+ *   `stop_hook_active` is set: Codex has no idle wake, so a message that arrives during a
+ *   continuation would otherwise wait for the user. Conveno's loop guard bounds the chain.
+ */
 async function hook(event: string, _input: unknown, ctx: HookContext): Promise<HookOutput> {
+  if (event === "Stop") {
+    const reason = await endTurnContinuation(ctx);
+    if (reason === null) return EMPTY;
+    return { stdout: `${JSON.stringify({ decision: "block", reason })}\n`, exitCode: 0 };
+  }
   if (event !== "SessionStart" && event !== "UserPromptSubmit") return EMPTY;
-  const additionalContext = await pendingHookContext(ctx);
+  const additionalContext =
+    event === "SessionStart" ? await pendingHookContext(ctx) : await startTurnContext(ctx);
   if (additionalContext === null) return EMPTY;
   return {
     stdout: `${JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext } })}\n`,
     exitCode: 0,
   };
 }
+
+/** No idle wake: a Codex session in auto mode gets waiting messages when its current turn ends. */
+const delivery = (): DeliveryCapabilities => ({ nextTurn: true, endOfTurn: true, idleWake: false });
 
 export const codexAdapter: Adapter = {
   cli: "codex",
@@ -255,6 +275,7 @@ export const codexAdapter: Adapter = {
     return [...(await uninstallMcp(env)), ...(await uninstallHooks(env))];
   },
   hook,
+  delivery,
 };
 
 export default codexAdapter;

@@ -3,7 +3,9 @@
 //
 // Optional hook runner: when FAKE_TRIGGER and FAKE_SH_CMD are set, the host waits for the
 // trigger file to appear, then runs FAKE_SH_CMD through `sh -c` (like a real CLI runs a hook),
-// writes its stdout to FAKE_SH_OUT and creates FAKE_SH_OUT + ".done" when the shell exits.
+// writes its stdout to FAKE_SH_OUT and its stderr to FAKE_SH_OUT + ".err", and creates
+// FAKE_SH_OUT + ".done", holding the exit code, when the shell exits. The trigger can fire again
+// once the file is recreated.
 import { spawn } from "node:child_process";
 import { existsSync, openSync, rmSync, writeFileSync } from "node:fs";
 
@@ -14,13 +16,13 @@ child.on("error", () => process.exit(1));
 
 const { FAKE_TRIGGER, FAKE_SH_CMD, FAKE_SH_OUT } = process.env;
 if (FAKE_TRIGGER && FAKE_SH_CMD && FAKE_SH_OUT) {
-  const poll = setInterval(() => {
+  setInterval(() => {
     if (!existsSync(FAKE_TRIGGER)) return;
-    clearInterval(poll);
     rmSync(FAKE_TRIGGER, { force: true });
     const out = openSync(FAKE_SH_OUT, "w");
-    const sh = spawn("sh", ["-c", FAKE_SH_CMD], { stdio: ["ignore", out, "ignore"] });
-    sh.on("exit", () => writeFileSync(`${FAKE_SH_OUT}.done`, ""));
+    const err = openSync(`${FAKE_SH_OUT}.err`, "w");
+    const sh = spawn("sh", ["-c", FAKE_SH_CMD], { stdio: ["ignore", out, err] });
+    sh.on("exit", (code) => writeFileSync(`${FAKE_SH_OUT}.done`, String(code ?? "")));
   }, 25);
 }
 

@@ -71,7 +71,7 @@ export function presentChanges(ctx: Ctx, items: PlannedChange[]): void {
   for (const item of items) {
     const { change } = item;
     ctx.out(
-      `  ${t.bold(tilde(change.path, ctx.home))}${change.before === null ? t.paint("quiet", "  (new file)") : ""}\n`,
+      `  ${t.bold(tilde(change.path, ctx.home))}${change.before === null ? t.paint("quiet", "  (new file)") : change.deleteFile ? t.paint("quiet", "  (deleted)") : ""}\n`,
     );
     ctx.out(`    ${change.description}\n`);
     const viaCommand = usesCommand(item) && change.viaCommand !== undefined;
@@ -269,7 +269,8 @@ export async function applyChanges(
       path: change.path,
       backup,
       description: change.description,
-      afterSha256: sha256(change.after),
+      // A deleted file has no "after": uninstall then finds it gone and leaves it alone.
+      ...(change.deleteFile ? {} : { afterSha256: sha256(change.after) }),
     });
   }
   const manifest: Manifest = {
@@ -307,7 +308,8 @@ export async function applyChanges(
       }
       if (!done) {
         await currentIfUnchanged(change);
-        await writeAtomic(change.path, change.after, io);
+        if (change.deleteFile) await io.rm(change.path);
+        else await writeAtomic(change.path, change.after, io);
       }
       how.push({ cli, path: change.path, via: done ? "command" : "file" });
     }

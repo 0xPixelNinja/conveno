@@ -3,13 +3,17 @@ import { createServer, type Server, type Socket } from "node:net";
 import { homedir } from "node:os";
 import { dirname } from "node:path";
 import {
+  type AutoLimits,
   ackEntries,
+  autoCandidates,
+  autoLimitsFromEnv,
   baseName,
   ConvenoError,
   claimOrchestrator,
   clientProof,
   daemonProof,
   dataPaths,
+  decideAutoContinue,
   detectRepo,
   effectiveHolder,
   evaluateLiveness,
@@ -21,6 +25,7 @@ import {
   type NamedSession,
   nameMatchesPattern,
   newAuthNonce,
+  pauseLabel,
   pendingForInjection,
   proofsMatch,
   RESPONSE_BUDGET_BYTES,
@@ -29,10 +34,13 @@ import {
   statusAfterLiveness,
   takeWithinBytes,
   tooManyUnreadMessage,
+  turnHops,
   validateRename,
 } from "@conveno/core";
 import {
+  type AutoPauseReason,
   createLineDecoder,
+  DELIVER_DEFAULT_LIMIT,
   type DeliveryTier,
   defaultSocketPath,
   EVENT_NAMES,
@@ -56,6 +64,7 @@ import {
   SessionId,
   sanitizeLine,
   socketPathTooLongMessage,
+  type TurnDelivery,
 } from "@conveno/protocol";
 import {
   acquireLock,
@@ -119,6 +128,12 @@ export interface DaemonOptions {
   authTimeoutMs?: number;
   /** Does a path exist on disk. Default `existsSync`. The sweep uses it to forget sessions whose folder is gone. */
   pathExists?: (path: string) => boolean;
+  /**
+   * Auto-mode brake and loop guard. Default: `CONVENO_AUTO_LIMIT`, `CONVENO_AUTO_WINDOW_MINUTES`
+   * and `CONVENO_AUTO_MAX_HOPS` from the daemon's environment, else 20 automatic turns per hour
+   * and 10 hops.
+   */
+  autoLimits?: AutoLimits;
 }
 
 export interface DaemonHandle {
@@ -148,10 +163,19 @@ const CLI_TIER: Record<string, DeliveryTier> = {
   cursor: "next_turn",
   copilot: "next_turn",
 };
+/**
+ * CLIs whose adapter can wake an idle session in auto mode (Claude Code's asyncRewake listener,
+ * the OpenCode plugin). A message to such a session in auto mode is reported as `live`.
+ */
+const CLI_WAKE = new Set<string>(["claude", "opencode"]);
+/** Retired listener ids remembered per session, so an old listener learns it was replaced. */
+const RETIRED_LISTENERS_MAX = 64;
 
 class Daemon {
   readonly conns = new Set<Conn>();
   private readonly deviceId;
+  /** The newest idle-wake listener of each session, and the ids it replaced. In memory only. */
+  private readonly listeners = new Map<string, { current: string; retired: string[] }>();
   private idleSince: number;
   private readonly startedMs: number;
 
@@ -166,6 +190,7 @@ class Daemon {
     private readonly log: DaemonLog,
     private readonly authTimeoutMs: number = AUTH_TIMEOUT_MS,
     private readonly pathExists: (path: string) => boolean = existsSync,
+    private readonly autoLimits: AutoLimits = autoLimitsFromEnv({}),
   ) {
     this.deviceId = store.deviceId();
     this.startedMs = now().getTime();
@@ -310,6 +335,14 @@ class Daemon {
         return this.byHost(req.params.pid);
       case "session.forget":
         return this.forget(req.params);
+      case "session.setAuto":
+        return this.setAuto(req.params);
+      case "turn.start":
+        return this.turnStart(req.params.sessionId);
+      case "turn.end":
+        return this.turnEnd(req.params);
+      case "turn.wake":
+        return this.turnWake(req.params);
       case "daemon.shutdown":
         return { ok: true as const };
       case "orchestrator.claim":
@@ -385,9 +418,25 @@ class Daemon {
     return row;
   }
 
+  private requireOnline(id: string): SessionRow {
+    const row = this.requireSession(id);
+    if (row.status === "offline") {
+      throw new ConvenoError(
+        RpcErrorCode.NotFound,
+        `Session "${row.name}" is offline. Register the session again.`,
+      );
+    }
+    return row;
+  }
+
   private view(row: SessionRow): Session {
     const holder = effectiveHolder(this.store.holder(), this.named([row]));
-    return toSession(row, holder?.id === row.id);
+    return toSession(row, holder?.id === row.id, this.store.unreadCount(row.id));
+  }
+
+  /** The orchestrator as routing sees it: the holder, if it is online. */
+  private orchestratorNow(): SessionId | null {
+    return effectiveHolder(this.store.holder(), this.named(this.store.allSessions()))?.id ?? null;
   }
 
   /* ---- events ---- */
@@ -439,6 +488,11 @@ class Daemon {
         deliveryTier: CLI_TIER[p.cli] ?? "inbox",
         spawned: p.spawned,
         spawnDepth: parent ? parent.spawnDepth + 1 : 0,
+        // A session Conveno spawned takes work by default; one a person opened does not.
+        auto: p.auto ?? (p.spawned || p.spawnedBy !== undefined),
+        autoExplicit: false,
+        autoRuns: [],
+        turnHops: 0,
         startedAt: at,
         lastSeenAt: at,
       };
@@ -490,6 +544,7 @@ class Daemon {
       this.store.updateSession(sessionId, { status: "offline" });
       if (after !== before) this.store.setHolder(after);
     });
+    this.listeners.delete(sessionId);
     this.emitSession(sessionId, change);
     if (after !== before) {
       this.emit({
@@ -596,6 +651,7 @@ class Daemon {
     this.store.tx(() => {
       for (const r of rows) this.store.deleteSession(r.id);
     });
+    for (const r of rows) this.listeners.delete(r.id);
   }
 
   /**
@@ -694,13 +750,219 @@ class Daemon {
       fromCli: sender.cli,
       ...(p.replyTo !== undefined ? { replyTo: p.replyTo } : {}),
     } as Message;
-    this.store.insertMessage(message, targetRow.id, at);
+    // Work from the orchestrator turns auto mode on, unless the owner chose a setting for the
+    // session with `conveno auto`.
+    const fromOrchestrator =
+      sender.id !== targetRow.id &&
+      effectiveHolder(this.store.holder(), this.named(rows))?.id === sender.id;
+    const enableAuto = fromOrchestrator && !targetRow.auto && !targetRow.autoExplicit;
+    // A message sent during a turn Conveno started carries that turn's hops (loop guard).
+    const hops = sender.status === "busy" ? sender.turnHops : 0;
+    this.store.tx(() => {
+      this.store.insertMessage(message, targetRow.id, at, hops);
+      if (enableAuto) this.store.updateSession(targetRow.id, { auto: true });
+    });
+    if (enableAuto) {
+      targetRow.auto = true;
+      this.emitSession(targetRow.id, "updated");
+    }
     this.emitMessage(message, targetRow.id);
     return {
       message,
-      delivery: targetRow.deliveryTier,
+      delivery: this.tierFor(targetRow),
       deliveredTo: { id: targetRow.id, name: targetRow.name },
     };
+  }
+
+  /** `live` for a session in auto mode whose CLI can be woken; otherwise the CLI's own tier. */
+  private tierFor(row: SessionRow): DeliveryTier {
+    if (row.auto && row.autoPausedBy === undefined && CLI_WAKE.has(row.cli)) return "live";
+    return row.deliveryTier;
+  }
+
+  /* ---- auto mode and turns ---- */
+
+  /**
+   * Change auto mode. The owner (no `sessionId`) may do anything. A session may only resume a
+   * session the brake paused, and only while it is the orchestrator.
+   */
+  private setAuto(p: IpcParams<"session.setAuto">) {
+    const row = this.store.allSessions().find((r) => r.id === p.session || r.name === p.session);
+    if (!row) {
+      throw new ConvenoError(
+        RpcErrorCode.NotFound,
+        `No session named "${p.session}". Run conveno status to see the sessions.`,
+      );
+    }
+    if (p.sessionId !== undefined) {
+      const caller = this.requireOnline(p.sessionId);
+      if (this.orchestratorNow() !== caller.id) {
+        throw new ConvenoError(
+          RpcErrorCode.PermissionRequired,
+          "Only the orchestrator can resume auto mode for another session. The owner can run: conveno auto resume <session>",
+        );
+      }
+      if (p.auto !== undefined || p.limit !== undefined) {
+        throw new ConvenoError(
+          RpcErrorCode.PermissionRequired,
+          "A session can only resume auto mode. Turning it on or off and changing the limit is up to the owner: conveno auto",
+        );
+      }
+      if (row.autoPausedBy !== "limit") {
+        throw new ConvenoError(
+          RpcErrorCode.PermissionRequired,
+          row.autoPausedBy === "loop"
+            ? `Auto mode for "${row.name}" was paused by the loop guard. Only the owner can resume it: conveno auto resume ${row.name}`
+            : `Auto mode for "${row.name}" is not paused.`,
+        );
+      }
+    }
+    // Turning auto mode on, or resuming it, lifts a pause and starts a fresh brake window.
+    const lift = p.resume === true || p.auto === true;
+    this.store.updateSession(row.id, {
+      ...(p.auto !== undefined ? { auto: p.auto, autoExplicit: true } : {}),
+      ...(p.limit !== undefined ? { autoLimit: p.limit } : {}),
+      ...(lift ? { autoPausedAt: null, autoPausedBy: null, autoRuns: [] } : {}),
+    });
+    this.emitSession(row.id, "updated");
+    return { session: this.view(this.requireSession(row.id)) };
+  }
+
+  /**
+   * The user typed a prompt: the session is busy and the turn has no hops. A loop-guard pause ends,
+   * because a person is there. A pause by the brake stays until someone resumes it.
+   */
+  private turnStart(sessionId: SessionId) {
+    const row = this.requireOnline(sessionId);
+    this.store.updateSession(sessionId, {
+      status: "busy",
+      turnHops: 0,
+      ...(row.autoPausedBy === "loop" ? { autoPausedAt: null, autoPausedBy: null } : {}),
+    });
+    this.emitSession(sessionId, "updated");
+    return { session: this.view(this.requireSession(sessionId)) };
+  }
+
+  /** The notice a session gets when its auto mode pauses. It waits for the next prompt. */
+  private pauseNotice(row: SessionRow, reason: AutoPauseReason, at: string): Message {
+    const minutes = Math.round(this.autoLimits.brakeWindowMs / 60_000);
+    const detail =
+      reason === "limit"
+        ? `Conveno paused auto mode for this session (${pauseLabel(reason)}): ${row.autoLimit ?? this.autoLimits.brakeLimit} automatic turns within ${minutes} minutes. Messages still arrive at the next prompt. The owner can resume it with: conveno auto resume ${row.name}, or the orchestrator can.`
+        : `Conveno paused auto mode for this session (${pauseLabel(reason)}): a message arrived after ${this.autoLimits.maxHops} automatic turns with no person in between, which is what sessions answering each other look like. Messages still arrive at the next prompt. It resumes when someone types a prompt here, or with: conveno auto resume ${row.name}`;
+    return {
+      id: newMessageId(),
+      from: DAEMON_SENDER_ID,
+      to: row.id,
+      kind: "system",
+      body: { event: "auto.paused", detail },
+      urgent: false,
+      createdAt: at,
+    };
+  }
+
+  /**
+   * Hand the session its waiting messages to continue with, if auto mode, the brake and the loop
+   * guard allow it. On a hand-over the session is busy and its turn carries the hops. With
+   * `endOfTurn`, nothing handed over means the session is now idle. One transaction.
+   */
+  private continueWith(row: SessionRow, allow: boolean, endOfTurn: boolean): TurnDelivery {
+    const nowMs = this.now().getTime();
+    const at = this.iso();
+    const orchestrator = this.orchestratorNow();
+    let pausedBy = row.autoPausedBy;
+    let notice: Message | undefined;
+    const res = this.store.tx(() => {
+      const queued = this.store.entries(row.id, { states: ["queued"] });
+      const candidates = allow ? autoCandidates(queued, row.id) : [];
+      const decision = decideAutoContinue(
+        {
+          auto: row.auto,
+          ...(row.autoPausedBy !== undefined ? { pausedBy: row.autoPausedBy } : {}),
+          ...(row.autoLimit !== undefined ? { limit: row.autoLimit } : {}),
+          runs: row.autoRuns,
+        },
+        candidates,
+        nowMs,
+        this.autoLimits,
+      );
+      if (decision.continue) {
+        const taken = takeWithinBytes(
+          candidates.slice(0, DELIVER_DEFAULT_LIMIT),
+          RESPONSE_BUDGET_BYTES,
+        );
+        const updated = markDelivered(
+          taken,
+          taken.map((e) => e.message.id),
+          at,
+        );
+        for (const e of updated) this.store.saveEntry(row.id, e);
+        this.store.updateSession(row.id, {
+          status: "busy",
+          autoRuns: decision.runs,
+          turnHops: turnHops(taken),
+        });
+        return { messages: updated.map((e) => e.message), remaining: queued.length - taken.length };
+      }
+      if (decision.pause !== undefined) {
+        pausedBy = decision.pause;
+        notice = this.pauseNotice(row, decision.pause, at);
+        this.store.insertMessage(notice, row.id, at);
+        this.store.updateSession(row.id, { autoPausedAt: at, autoPausedBy: decision.pause });
+      }
+      if (endOfTurn) this.store.updateSession(row.id, { status: "idle", turnHops: 0 });
+      return { messages: [] as Message[], remaining: queued.length + (notice ? 1 : 0) };
+    });
+    if (notice) this.emitMessage(notice, row.id);
+    const statusChanged =
+      res.messages.length > 0 ? row.status !== "busy" : endOfTurn && row.status !== "idle";
+    if (statusChanged || notice) this.emitSession(row.id, "updated");
+    return {
+      ...res,
+      auto: row.auto,
+      paused: pausedBy !== undefined,
+      ...(pausedBy !== undefined ? { pausedBy } : {}),
+      orchestrator,
+    };
+  }
+
+  private turnEnd(p: IpcParams<"turn.end">): TurnDelivery {
+    const row = this.requireOnline(p.sessionId);
+    // A session waiting on a question stays that way; only a busy turn ends.
+    if (row.status === "waiting_on_question") return this.continueWith(row, false, false);
+    return this.continueWith(row, p.allowContinue, true);
+  }
+
+  /**
+   * An idle-wake listener asks for work. The newest listener of a session wins: an older one gets
+   * `superseded` and stops. A busy session is not woken; its messages wait for the end of the turn.
+   */
+  private turnWake(p: IpcParams<"turn.wake">) {
+    const row = this.requireOnline(p.sessionId);
+    const known = this.listeners.get(row.id);
+    if (known?.retired.includes(p.listenerId)) {
+      return {
+        messages: [],
+        remaining: this.store.unreadCount(row.id),
+        auto: row.auto,
+        paused: row.autoPausedBy !== undefined,
+        ...(row.autoPausedBy !== undefined ? { pausedBy: row.autoPausedBy } : {}),
+        orchestrator: this.orchestratorNow(),
+        superseded: true,
+      };
+    }
+    if (known?.current !== p.listenerId) {
+      const retired = known ? [...known.retired, known.current].slice(-RETIRED_LISTENERS_MAX) : [];
+      this.listeners.set(row.id, { current: p.listenerId, retired });
+      // Tell the replaced listener, which waits for events of this session, to ask again and stop.
+      if (known) {
+        this.emit(
+          { event: "session.updated", data: { session: this.view(row), change: "updated" } },
+          row.id,
+        );
+      }
+    }
+    return { ...this.continueWith(row, row.status === "idle", false), superseded: false };
   }
 
   private inbox(p: IpcParams<"message.inbox">) {
@@ -849,6 +1111,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       createDaemonLog(paths.daemonLog, { now }),
       opts.authTimeoutMs ?? AUTH_TIMEOUT_MS,
       opts.pathExists ?? existsSync,
+      opts.autoLimits ?? autoLimitsFromEnv(process.env),
     );
 
     const srv = createServer((socket) => daemon.attach(socket));

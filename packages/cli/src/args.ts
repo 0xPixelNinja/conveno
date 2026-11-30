@@ -106,6 +106,22 @@ export const COMMANDS: CommandSpec[] = [
     positionals: true,
   },
   {
+    name: "auto",
+    usage: "conveno auto [on|off|resume] [<session>]",
+    summary: "Turn auto mode on or off for a session",
+    flags: {},
+    notes: [
+      "In auto mode, waiting messages become the session's next prompt when a turn ends, and an",
+      "idle Claude Code or OpenCode session is woken. Off: they arrive at the next prompt you type.",
+      "resume lifts a pause by the safety brake or the loop guard. on also lifts it.",
+      "conveno auto limit <n|default> [<session>] sets how many automatic turns per window it may take",
+      "(default 20 per hour).",
+      "Without a session name it changes the session it runs in, such as `! conveno auto on` in Claude Code.",
+      "Without arguments it lists the sessions with their auto state.",
+    ],
+    positionals: true,
+  },
+  {
     name: "doctor",
     usage: "conveno doctor",
     summary: "Check each CLI and the daemon",

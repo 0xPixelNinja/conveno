@@ -3,8 +3,9 @@
 exports[`doctor > is green after init with a daemon up 1`] = `
 "  ✓ daemon  running, 0 sessions
 
-    CLI     NAME         VERSION  MCP  HOOKS  TIER       NOTE
-  ✓ claude  Claude Code  2.1.4    yes  yes    next turn  delivered at the next prompt
+    CLI     NAME         VERSION  MCP  HOOKS  DELIVERY                           NOTE
+  ✓ claude  Claude Code  2.1.4    yes  yes    next turn, end of turn, idle wake  auto mode wakes idle sessions
+End of turn and idle wake apply to sessions in auto mode; see conveno auto.
 
 2 ok, 0 warnings, 0 problems
 "
@@ -24,9 +25,9 @@ exports[`doctor > reports each CLI, the daemon and fixes when nothing is set up 
 exports[`doctor > reports each CLI, the daemon and fixes when nothing is set up > stdout 1`] = `
 "  ! daemon  not running
 
-    CLI     NAME         VERSION  MCP             HOOKS           TIER       NOTE
-  ! claude  Claude Code  2.1.4    not configured  not configured  next turn  not fully configured
-  - codex   Codex                                                            not found on PATH
+    CLI     NAME         VERSION  MCP             HOOKS           DELIVERY  NOTE
+  ! claude  Claude Code  2.1.4    not configured  not configured  inbox     not fully configured
+  - codex   Codex                                                           not found on PATH
 
 0 ok, 2 warnings, 0 problems
 "
@@ -42,6 +43,7 @@ Usage: conveno <command> [options]
   status [--all]                           List online sessions by repo
   forget [<name|pattern>...] [options]     Remove offline sessions from the list
   spawn <cli> [options]                    Start a worker session of any CLI
+  auto [on|off|resume] [<session>]         Turn auto mode on or off for a session
   doctor                                   Check each CLI and the daemon
   login [--no-browser]                     Sign in to your Conveno account
   logout                                   Sign out and delete the saved tokens
@@ -58,7 +60,7 @@ conveno 0.1.1
 
 exports[`help, version, unknown > rejects an unknown command with exit 2 and a fix 1`] = `
 "x Unknown command "frobnicate"
-  conveno 0.1.1 has: init, uninstall, status, forget, spawn, doctor, login, logout, account, daemon, mcp, hook.
+  conveno 0.1.1 has: init, uninstall, status, forget, spawn, auto, doctor, login, logout, account, daemon, mcp, hook.
   fix  Run conveno --help to see usage.
 
 exit 2 · ref e_usage
@@ -92,8 +94,8 @@ Conveno would change 2 files. Nothing else is touched.
     +}
 
   ~/.claude/settings.json  (new file)
-    Add SessionStart and UserPromptSubmit hooks that deliver Conveno messages to Claude Code.
-    @@ -0,0 +1,26 @@
+    Add Conveno's SessionStart, UserPromptSubmit and Stop hooks to Claude Code. They deliver messages at the next prompt and, in auto mode, at the end of a turn or by waking an idle session through a background listener.
+    @@ -0,0 +1,57 @@
     +{
     +  "hooks": {
     +    "SessionStart": [
@@ -105,6 +107,16 @@ Conveno would change 2 files. Nothing else is touched.
     +            "timeout": 5
     +          }
     +        ]
+    +      },
+    +      {
+    +        "hooks": [
+    +          {
+    +            "type": "command",
+    +            "command": "conveno hook claude Listen",
+    +            "asyncRewake": true,
+    +            "timeout": 86400
+    +          }
+    +        ]
     +      }
     +    ],
     +    "UserPromptSubmit": [
@@ -114,6 +126,27 @@ Conveno would change 2 files. Nothing else is touched.
     +            "type": "command",
     +            "command": "conveno hook claude UserPromptSubmit",
     +            "timeout": 5
+    +          }
+    +        ]
+    +      }
+    +    ],
+    +    "Stop": [
+    +      {
+    +        "hooks": [
+    +          {
+    +            "type": "command",
+    +            "command": "conveno hook claude Stop",
+    +            "timeout": 5
+    +          }
+    +        ]
+    +      },
+    +      {
+    +        "hooks": [
+    +          {
+    +            "type": "command",
+    +            "command": "conveno hook claude Listen",
+    +            "asyncRewake": true,
+    +            "timeout": 86400
     +          }
     +        ]
     +      }
@@ -161,8 +194,8 @@ Conveno will change 2 files. Nothing else is touched.
     +}
 
   ~/.claude/settings.json  (new file)
-    Add SessionStart and UserPromptSubmit hooks that deliver Conveno messages to Claude Code.
-    @@ -0,0 +1,26 @@
+    Add Conveno's SessionStart, UserPromptSubmit and Stop hooks to Claude Code. They deliver messages at the next prompt and, in auto mode, at the end of a turn or by waking an idle session through a background listener.
+    @@ -0,0 +1,57 @@
     +{
     +  "hooks": {
     +    "SessionStart": [
@@ -174,6 +207,16 @@ Conveno will change 2 files. Nothing else is touched.
     +            "timeout": 5
     +          }
     +        ]
+    +      },
+    +      {
+    +        "hooks": [
+    +          {
+    +            "type": "command",
+    +            "command": "conveno hook claude Listen",
+    +            "asyncRewake": true,
+    +            "timeout": 86400
+    +          }
+    +        ]
     +      }
     +    ],
     +    "UserPromptSubmit": [
@@ -183,6 +226,27 @@ Conveno will change 2 files. Nothing else is touched.
     +            "type": "command",
     +            "command": "conveno hook claude UserPromptSubmit",
     +            "timeout": 5
+    +          }
+    +        ]
+    +      }
+    +    ],
+    +    "Stop": [
+    +      {
+    +        "hooks": [
+    +          {
+    +            "type": "command",
+    +            "command": "conveno hook claude Stop",
+    +            "timeout": 5
+    +          }
+    +        ]
+    +      },
+    +      {
+    +        "hooks": [
+    +          {
+    +            "type": "command",
+    +            "command": "conveno hook claude Listen",
+    +            "asyncRewake": true,
+    +            "timeout": 86400
     +          }
     +        ]
     +      }
@@ -235,8 +299,8 @@ Conveno will change 4 files. Nothing else is touched.
      }
 
   ~/.claude/settings.json  (new file)
-    Add SessionStart and UserPromptSubmit hooks that deliver Conveno messages to Claude Code.
-    @@ -0,0 +1,26 @@
+    Add Conveno's SessionStart, UserPromptSubmit and Stop hooks to Claude Code. They deliver messages at the next prompt and, in auto mode, at the end of a turn or by waking an idle session through a background listener.
+    @@ -0,0 +1,57 @@
     +{
     +  "hooks": {
     +    "SessionStart": [
@@ -248,6 +312,16 @@ Conveno will change 4 files. Nothing else is touched.
     +            "timeout": 5
     +          }
     +        ]
+    +      },
+    +      {
+    +        "hooks": [
+    +          {
+    +            "type": "command",
+    +            "command": "conveno hook claude Listen",
+    +            "asyncRewake": true,
+    +            "timeout": 86400
+    +          }
+    +        ]
     +      }
     +    ],
     +    "UserPromptSubmit": [
@@ -257,6 +331,27 @@ Conveno will change 4 files. Nothing else is touched.
     +            "type": "command",
     +            "command": "conveno hook claude UserPromptSubmit",
     +            "timeout": 5
+    +          }
+    +        ]
+    +      }
+    +    ],
+    +    "Stop": [
+    +      {
+    +        "hooks": [
+    +          {
+    +            "type": "command",
+    +            "command": "conveno hook claude Stop",
+    +            "timeout": 5
+    +          }
+    +        ]
+    +      },
+    +      {
+    +        "hooks": [
+    +          {
+    +            "type": "command",
+    +            "command": "conveno hook claude Listen",
+    +            "asyncRewake": true,
+    +            "timeout": 86400
     +          }
     +        ]
     +      }
@@ -273,8 +368,8 @@ Conveno will change 4 files. Nothing else is touched.
     +default_tools_approval_mode = "approve"
 
   ~/.codex/hooks.json  (new file)
-    Add SessionStart and UserPromptSubmit hooks that deliver Conveno messages on the next turn. Codex asks you to trust new hooks: review them with /hooks.
-    @@ -0,0 +1,26 @@
+    Add SessionStart, UserPromptSubmit and Stop hooks that deliver Conveno messages on the next turn and, in auto mode, at the end of a turn. Codex asks you to trust new hooks: review them with /hooks.
+    @@ -0,0 +1,37 @@
     +{
     +  "hooks": {
     +    "SessionStart": [
@@ -294,6 +389,17 @@ Conveno will change 4 files. Nothing else is touched.
     +          {
     +            "type": "command",
     +            "command": "conveno hook codex UserPromptSubmit",
+    +            "timeout": 5
+    +          }
+    +        ]
+    +      }
+    +    ],
+    +    "Stop": [
+    +      {
+    +        "hooks": [
+    +          {
+    +            "type": "command",
+    +            "command": "conveno hook codex Stop",
     +            "timeout": 5
     +          }
     +        ]
@@ -320,13 +426,13 @@ exports[`status > groups sessions by repo and marks the orchestrator, against a 
 "daemon up · relay: off (local only) · 3 sessions
 
   /work/api
-    SESSION       CLI  TIER       STATE  LAST SEEN
-  ● claude@api-1  cl   next turn  idle   14:02:11   orchestrator
-  ○ codex@api-1   cx   next turn  idle   14:02:11
+    SESSION       CLI  TIER       STATE  AUTO  UNREAD  LAST SEEN
+  ● claude@api-1  cl   next turn  idle   off   1       14:02:11   orchestrator
+  ○ codex@api-1   cx   next turn  idle   off   0       14:02:11
 
   /work/docs
-    SESSION          CLI  TIER   STATE  LAST SEEN
-  ○ opencode@docs-1  oc   inbox  idle   14:02:11
+    SESSION          CLI  TIER   STATE  AUTO  UNREAD  LAST SEEN
+  ○ opencode@docs-1  oc   inbox  idle   off   0       14:02:11
 
 3 sessions in 2 repos
 "

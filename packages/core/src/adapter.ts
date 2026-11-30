@@ -18,6 +18,11 @@ export interface ConfigChange {
   after: string;
   description: string;
   viaCommand?: string[];
+  /**
+   * Delete the file instead of writing `after`. Only for files Conveno owns outright, such as the
+   * OpenCode plugin. `after` is then the empty string.
+   */
+  deleteFile?: true;
 }
 
 export interface Detection {
@@ -29,7 +34,10 @@ export interface Detection {
 
 export interface HookOutput {
   stdout: string;
-  exitCode: 0;
+  /** Only listeners write here: a Claude Code `asyncRewake` hook hands its stderr to the model. */
+  stderr?: string;
+  /** 2 only from a listener, to wake the CLI (Claude Code `asyncRewake`). */
+  exitCode: 0 | 2;
 }
 
 export interface AdapterEnv {
@@ -46,6 +54,20 @@ export interface HookContext {
   client: ConvenoClient;
   /** The CLI process above the hook, passed to `session.byHost`. */
   hostPid: number;
+  /** Is a process running. Listeners use it to stop when their CLI has exited. */
+  isAlive?: (pid: number) => boolean;
+}
+
+/**
+ * The ways a CLI's adapter can put a message in front of the agent, best last:
+ * - `nextTurn`: added to the next prompt the user types.
+ * - `endOfTurn`: in auto mode, the waiting messages become the next prompt when a turn ends.
+ * - `idleWake`: in auto mode, a session that is already idle is woken when a message arrives.
+ */
+export interface DeliveryCapabilities {
+  nextTurn: boolean;
+  endOfTurn: boolean;
+  idleWake: boolean;
 }
 
 export interface Adapter {
@@ -57,4 +79,14 @@ export interface Adapter {
   plan(env: AdapterEnv): Promise<ConfigChange[]>;
   uninstallPlan(env: AdapterEnv): Promise<ConfigChange[]>;
   hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput>;
+  /**
+   * Hook events that are long-lived listeners, run by `conveno hook` without the 2 s budget
+   * (they wait for a message, then exit). Empty or absent: none.
+   */
+  listenEvents?: readonly string[];
+  /**
+   * What delivery this adapter sets up for the detected CLI once `plan` is empty. Absent: only
+   * what `deliveryTier` says.
+   */
+  delivery?(detection: Detection): DeliveryCapabilities;
 }

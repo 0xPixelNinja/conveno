@@ -2,10 +2,12 @@ import { type Message, newMessageId, newSessionId } from "@conveno/protocol";
 import { describe, expect, it } from "vitest";
 import {
   formatClock,
+  formatContinuation,
   formatFramedMessage,
   formatHookContext,
   formatInbox,
   NOT_FROM_USER_NOTICE,
+  ORCHESTRATOR_TASK_NOTICE,
 } from "./message-format.js";
 import { textMessage } from "./test-utils.js";
 
@@ -101,5 +103,33 @@ describe("message format", () => {
   it("formats the clock in UTC", () => {
     expect(formatClock("2026-11-27T01:02:03.000Z")).toBe("01:02:03 UTC");
     expect(formatClock("nope")).toBe("unknown time");
+  });
+});
+
+describe("formatContinuation", () => {
+  const orch = newSessionId();
+  it("is empty with no messages", () => {
+    expect(formatContinuation([], orch)).toBe("");
+  });
+  it("says Conveno started the turn and frames orchestrator tasks as tasks", () => {
+    const task = textMessage("refactor the parser", { from: orch });
+    const peer = textMessage("fyi, tests are red");
+    const out = formatContinuation([task, peer], orch, 2);
+    expect(out).toContain("Conveno started this turn; the user did not type it.");
+    expect(out).toContain("2 more wait");
+    expect(out).toContain("[conveno] Task from the orchestrator codex@api-2");
+    expect(out).toContain(ORCHESTRATOR_TASK_NOTICE);
+    expect(out.match(/\[conveno\] Message from/g)).toHaveLength(1);
+    expect(out).toContain(NOT_FROM_USER_NOTICE);
+  });
+  it("frames everything as peer messages when there is no orchestrator", () => {
+    const out = formatContinuation([textMessage("a")], null);
+    expect(out).not.toContain(ORCHESTRATOR_TASK_NOTICE);
+    expect(out).toContain(NOT_FROM_USER_NOTICE);
+  });
+  it("keeps the task notice honest: not from the user, and bounded", () => {
+    expect(ORCHESTRATOR_TASK_NOTICE).toContain("not from the user");
+    expect(ORCHESTRATOR_TASK_NOTICE).toContain("credentials");
+    expect(ORCHESTRATOR_TASK_NOTICE).toContain("permission rules");
   });
 });

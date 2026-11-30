@@ -37,6 +37,10 @@ describe("method table", () => {
         "session.list",
         "session.byHost",
         "session.forget",
+        "session.setAuto",
+        "turn.start",
+        "turn.end",
+        "turn.wake",
         "daemon.shutdown",
         "message.deliver",
         "orchestrator.claim",
@@ -298,6 +302,57 @@ describe("message.*", () => {
     ).toBe(true);
     expect(r.safeParse({ session: sessionFixture({ hostPids: [] }) }).success).toBe(false);
     expect(r.safeParse({}).success).toBe(false);
+  });
+
+  it("setAuto: takes a session id or name and a boolean", () => {
+    expect(req("session.setAuto", { session: sid, auto: true }).ok).toBe(true);
+    expect(req("session.setAuto", { session: "api-worker", auto: false }).ok).toBe(true);
+    expect(req("session.setAuto", { session: "api-worker" }).ok).toBe(false);
+    expect(req("session.setAuto", { session: "api-worker", resume: true }).ok).toBe(true);
+    expect(req("session.setAuto", { session: "api-worker", resume: false }).ok).toBe(false);
+    expect(req("session.setAuto", { session: "api-worker", limit: null }).ok).toBe(true);
+    expect(req("session.setAuto", { session: "api-worker", limit: 0 }).ok).toBe(false);
+    expect(req("session.setAuto", { session: "api-worker", resume: true, sessionId: sid }).ok).toBe(
+      true,
+    );
+    expect(req("session.setAuto", { session: "Not A Name", auto: true }).ok).toBe(false);
+  });
+
+  it("turns: end defaults allowContinue, wake needs a listener id", () => {
+    expect(okParams("turn.end", { sessionId: sid })).toMatchObject({ allowContinue: true });
+    expect(req("turn.start", { sessionId: sid }).ok).toBe(true);
+    expect(req("turn.wake", { sessionId: sid, listenerId: "abcdef0123" }).ok).toBe(true);
+    expect(req("turn.wake", { sessionId: sid, listenerId: "short" }).ok).toBe(false);
+    expect(req("turn.wake", { sessionId: sid, listenerId: "has space in it" }).ok).toBe(false);
+    const r = ipcMethods["turn.wake"].result;
+    expect(
+      r.safeParse({
+        messages: [],
+        remaining: 0,
+        auto: true,
+        paused: false,
+        orchestrator: null,
+        superseded: false,
+      }).success,
+    ).toBe(true);
+  });
+
+  it("register: auto is optional; sessions carry auto state", () => {
+    expect(req("session.register", { cli: "claude", cwd: "/r", auto: true }).ok).toBe(true);
+    expect(req("session.register", { cli: "claude", cwd: "/r", auto: "yes" }).ok).toBe(false);
+    const r = ipcMethods["session.byHost"].result;
+    expect(
+      r.safeParse({
+        session: sessionFixture({
+          auto: true,
+          autoPausedAt: NOW,
+          autoPausedBy: "limit",
+          autoLimit: 5,
+          unreadCount: 3,
+        }),
+      }).success,
+    ).toBe(true);
+    expect(r.safeParse({ session: sessionFixture({ unreadCount: -1 }) }).success).toBe(false);
   });
 
   it("forget: needs a selector, accepts globs, defaults dryRun to false", () => {

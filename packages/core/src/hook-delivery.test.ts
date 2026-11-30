@@ -1,8 +1,13 @@
-import { newSessionId } from "@conveno/protocol";
-import { describe, expect, it } from "vitest";
+import { type EventPayload, newSessionId, type TurnDelivery } from "@conveno/protocol";
+import { describe, expect, it, vi } from "vitest";
 import type { HookContext } from "./adapter.js";
 import type { ConvenoClient } from "./client.js";
-import { pendingHookContext } from "./hook-delivery.js";
+import {
+  endTurnContinuation,
+  pendingHookContext,
+  startTurnContext,
+  waitForWork,
+} from "./hook-delivery.js";
 import { textMessage } from "./test-utils.js";
 
 const ctxWith = (client: Partial<ConvenoClient>): HookContext => ({
@@ -54,5 +59,162 @@ describe("pendingHookContext", () => {
       }),
     );
     expect(text).toBeNull();
+  });
+});
+
+const turn = (over: Partial<TurnDelivery> = {}): TurnDelivery => ({
+  messages: [],
+  remaining: 0,
+  auto: true,
+  paused: false,
+  orchestrator: null,
+  ...over,
+});
+
+describe("startTurnContext", () => {
+  it("marks the turn started, then frames what waits", async () => {
+    const calls: string[] = [];
+    const session = { id: newSessionId() };
+    const text = await startTurnContext(
+      ctxWith({
+        "session.byHost": async () => ({ session }) as never,
+        "turn.start": async () => {
+          calls.push("start");
+          return { session } as never;
+        },
+        "message.deliver": async () => {
+          calls.push("deliver");
+          return { messages: [textMessage("queued")], remaining: 0 };
+        },
+      }),
+    );
+    expect(calls).toEqual(["start", "deliver"]);
+    expect(text).toContain("queued");
+  });
+
+  it("still delivers when the daemon is too old for turn.start", async () => {
+    const text = await startTurnContext(
+      ctxWith({
+        "session.byHost": async () => ({ session: { id: newSessionId() } }) as never,
+        "turn.start": async () => {
+          throw new Error("Method not found");
+        },
+        "message.deliver": async () => ({ messages: [textMessage("x")], remaining: 0 }),
+      }),
+    );
+    expect(text).toContain("x");
+  });
+});
+
+describe("endTurnContinuation", () => {
+  it("returns the continuation prompt when the daemon hands messages over", async () => {
+    const asked: unknown[] = [];
+    const text = await endTurnContinuation(
+      ctxWith({
+        "session.byHost": async () => ({ session: { id: newSessionId() } }) as never,
+        "turn.end": async (p) => {
+          asked.push(p);
+          return turn({ messages: [textMessage("next task")] });
+        },
+      }),
+      { allowContinue: false },
+    );
+    expect((asked[0] as { allowContinue: boolean }).allowContinue).toBe(false);
+    expect(text).toContain("Auto mode");
+    expect(text).toContain("next task");
+  });
+
+  it("is null with nothing to continue with, or on failure", async () => {
+    const none = await endTurnContinuation(
+      ctxWith({
+        "session.byHost": async () => ({ session: { id: newSessionId() } }) as never,
+        "turn.end": async () => turn(),
+      }),
+    );
+    expect(none).toBeNull();
+    const broken = await endTurnContinuation(
+      ctxWith({
+        "session.byHost": async () => {
+          throw new Error("no daemon");
+        },
+      }),
+    );
+    expect(broken).toBeNull();
+  });
+});
+
+/** A fake client whose events the test fires by hand. */
+function eventClient(wake: (n: number) => TurnDelivery & { superseded: boolean }) {
+  let handler: ((e: EventPayload) => void) | undefined;
+  let calls = 0;
+  const id = newSessionId();
+  const client = {
+    "session.byHost": async () => ({ session: { id } }) as never,
+    "events.subscribe": async () => ({ subscribed: [] }) as never,
+    "turn.wake": async () => wake(calls++),
+    onEvent: (h: (e: EventPayload) => void) => {
+      handler = h;
+      return () => {
+        handler = undefined;
+      };
+    },
+  } as Partial<ConvenoClient>;
+  return {
+    client,
+    fire: (e: EventPayload) => handler?.(e),
+    calls: () => calls,
+    subscribed: () => handler !== undefined,
+  };
+}
+
+describe("waitForWork", () => {
+  it("returns at once when work is waiting", async () => {
+    const f = eventClient(() => ({
+      ...turn({ messages: [textMessage("go")] }),
+      superseded: false,
+    }));
+    const text = await waitForWork(ctxWith(f.client), { listenerId: "listener-a" });
+    expect(text).toContain("go");
+    expect(f.subscribed()).toBe(false);
+  });
+
+  it("asks again when a message event arrives", async () => {
+    const f = eventClient((n) => ({
+      ...turn(n === 0 ? {} : { messages: [textMessage("arrived")] }),
+      superseded: false,
+    }));
+    const pending = waitForWork(ctxWith(f.client), { pollMs: 60_000 });
+    await vi.waitFor(() => expect(f.calls()).toBe(1));
+    f.fire({ event: "message.received", data: { message: textMessage("arrived") } });
+    expect(await pending).toContain("arrived");
+  });
+
+  it("stops quietly when superseded", async () => {
+    const f = eventClient(() => ({ ...turn(), superseded: true }));
+    expect(await waitForWork(ctxWith(f.client))).toBeNull();
+  });
+
+  it("stops when the host CLI exits", async () => {
+    const f = eventClient(() => ({ ...turn(), superseded: false }));
+    let alive = true;
+    const pending = waitForWork(
+      { ...ctxWith(f.client), isAlive: () => alive },
+      { pollMs: 60_000, hostCheckMs: 5 },
+    );
+    await vi.waitFor(() => expect(f.calls()).toBe(1));
+    alive = false;
+    expect(await pending).toBeNull();
+  });
+
+  it("stops when the session is gone", async () => {
+    const f = eventClient(() => {
+      throw new Error("Session is offline");
+    });
+    expect(await waitForWork(ctxWith(f.client))).toBeNull();
+  });
+
+  it("gives up after maxMs", async () => {
+    const f = eventClient(() => ({ ...turn(), superseded: false }));
+    expect(await waitForWork(ctxWith(f.client), { maxMs: 20, hostCheckMs: 5 })).toBeNull();
   });
 });

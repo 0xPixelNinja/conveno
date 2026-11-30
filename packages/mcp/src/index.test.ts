@@ -115,6 +115,7 @@ describe("tools", () => {
         "list_sessions",
         "orchestrate",
         "rename",
+        "resume_auto",
         "send",
         "set_status",
         "spawn_session",
@@ -198,6 +199,21 @@ describe("tools", () => {
     expect(table.text.split("\n")[2]).toMatch(/^NAME\s+CLI\s+REPO\s+STATUS\s+ORCH\s+LAST SEEN/);
     const filtered = await b.text("list_sessions", { cli: "codex" });
     expect(filtered.text).not.toContain("api-worker");
+  });
+
+  it("resume_auto works for the orchestrator only", async () => {
+    const a = await startPeer(join(root, "a"));
+    const b = await startPeer(join(root, "b"), "codex");
+    await a.text("whoami");
+    await b.text("whoami");
+    const name = [...daemon.sessions.values()].find((s) => s.cli === "codex")?.name ?? "";
+    const refused = await a.text("resume_auto", { session: name });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("Only the orchestrator");
+    await a.text("orchestrate");
+    const ok = await a.text("resume_auto", { session: name });
+    expect(ok.isError).toBe(false);
+    expect(ok.text).toBe(`Auto mode for ${name} is on.`);
   });
 
   it("orchestrate claims the role and reports the previous holder", async () => {
@@ -314,7 +330,15 @@ describe("texts", () => {
   it("whoami and set_status use plain lines", async () => {
     const a = await startPeer(root);
     const lines = (await a.text("whoami")).text.split("\n").map((l) => l.split(":")[0]);
-    expect(lines).toEqual(["Name", "CLI", "Repo", "Device", "Orchestrator", "Session id"]);
+    expect(lines).toEqual([
+      "Name",
+      "CLI",
+      "Repo",
+      "Device",
+      "Orchestrator",
+      "Auto mode",
+      "Session id",
+    ]);
     expect((await a.text("set_status", { text: "" })).text).toBe("Status cleared.");
   });
 });
@@ -352,6 +376,35 @@ describe("formatting", () => {
     expect(formatAge("2026-11-27T11:55:00.000Z", now)).toBe("5m ago");
     expect(formatAge("2026-11-27T09:00:00.000Z", now)).toBe("3h ago");
     expect(formatAge("2026-11-25T12:00:00.000Z", now)).toBe("2d ago");
+  });
+
+  it("shows auto mode and unread counts", () => {
+    const base = {
+      id: "01HZZZZZZZZZZZZZZZZZZZZZZZ",
+      cli: "claude",
+      deviceId: "01HZZZZZZZZZZZZZZZZZZZZZZY",
+      cwd: "/w",
+      status: "idle",
+      isOrchestrator: false,
+      deliveryTier: "next_turn",
+      spawnDepth: 0,
+      startedAt: "2026-11-27T09:00:00.000Z",
+      lastSeenAt: "2026-11-27T09:00:00.000Z",
+    } as const;
+    const table = formatSessionTable(
+      [
+        { ...base, name: "on-one", auto: true, unreadCount: 2 },
+        { ...base, name: "braked", auto: true, autoPausedBy: "limit" },
+        { ...base, name: "looped", auto: true, autoPausedBy: "loop" },
+        { ...base, name: "plain" },
+      ] as never,
+      Date.parse("2026-11-27T09:00:00.000Z"),
+    );
+    expect(table).toMatch(/AUTO\s+UNREAD/);
+    expect(table).toMatch(/on-one .* on\s+2/);
+    expect(table).toContain("paused by limit");
+    expect(table).toContain("paused by loop guard");
+    expect(table).toMatch(/plain .* off\s+0/);
   });
 
   it("says so when no sessions match", () => {

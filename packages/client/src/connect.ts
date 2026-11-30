@@ -61,6 +61,10 @@ const CLIENT_METHODS = [
   "session.setStatus",
   "session.byHost",
   "session.forget",
+  "session.setAuto",
+  "turn.start",
+  "turn.end",
+  "turn.wake",
   "daemon.shutdown",
   "session.list",
   "orchestrator.claim",
@@ -75,7 +79,14 @@ const CLIENT_METHODS = [
  * Methods that must not be sent twice. If the connection drops after one of these went out, the
  * daemon may have acted on it, so the caller gets an error instead of a silent retry.
  */
-const NOT_REPLAYABLE = new Set<string>(["message.send", "session.register", "daemon.shutdown"]);
+const NOT_REPLAYABLE = new Set<string>([
+  "message.send",
+  "session.register",
+  "daemon.shutdown",
+  // These hand messages over and mark them delivered: a replay would hand over a different set.
+  "turn.end",
+  "turn.wake",
+]);
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const errCode = (e: unknown) => (e as NodeJS.ErrnoException | undefined)?.code;
