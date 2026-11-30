@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- New `conveno login`, `conveno logout` and `conveno account`. `login` runs the OAuth device flow (RFC 8628): it prints a code and a link, opens your browser, waits for you to approve, and saves the tokens in `account.json` in the data dir, readable by you only. `account` shows your plan and trial. An account is only for Conveno Pro; the local mesh works without one, and nothing in 0.1.x sends anything unless you run `conveno login`.
+- `@conveno/core` gains `account.ts`: the token file (`readAccountTokens`, `writeAccountTokens`), the access-token refresh (`currentAccessToken`) and the device-flow calls. The relay's client reads its token through `currentAccessToken`. The token contract is in `packages/protocol/PROTOCOL.md` section 9.
+- `packages/account-web` is now the account server for Conveno Pro, a Cloudflare Worker for api.conveno.dev: Better Auth with GitHub sign-in, passkeys, the device grant and short-lived JWTs; Stripe billing with a 14-day trial that needs no card; the Stripe webhook; and a small account page. It is private, is not part of the npm package and is not deployed by this change. `packages/account-web/README.md` says what the owner sets up. `SECURITY.md` lists what the account server stores.
+
 ## 0.1.1 (2026-11-30)
 
 Fixes from the first run of 0.1.0 against the real Claude Code, OpenCode and Codex on Windows, and a command to remove stale sessions. It went out first as release candidates `0.1.1-rc.1` to `0.1.1-rc.3` on the npm dist-tag `next`.

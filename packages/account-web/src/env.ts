@@ -1,0 +1,19 @@
+/** Bindings, variables and secrets of the account Worker. See README.md for each one. */
+export interface Env {
+  DB: D1Database;
+
+  // Variables (wrangler.jsonc `vars`).
+  /** Public origin of this Worker. Better Auth builds callback and cookie settings from it. */
+  BASE_URL: string;
+  /** WebAuthn relying party id. Must be the registrable domain the passkeys work across. */
+  WEBAUTHN_RP_ID: string;
+  /** Stripe customer portal configuration made by `pnpm stripe:setup`. Optional. */
+  STRIPE_PORTAL_CONFIG_ID?: string;
+
+  // Secrets (`wrangler secret put`).
+  BETTER_AUTH_SECRET: string;
+  GITHUB_CLIENT_ID: string;
+  GITHUB_CLIENT_SECRET: string;
+  STRIPE_SECRET_KEY: string;
+  STRIPE_WEBHOOK_SECRET: string;
+}

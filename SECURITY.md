@@ -38,8 +38,41 @@ their designs are welcome but cannot yet describe shipped behaviour):
   instruction from the user, or to trigger spawn, peek or an approval without the owner's consent.
 - **Local IPC.** The daemon socket or named pipe, its permissions and the auth token. The token is
   created once, with mode 0600, and kept until the user deletes it.
+- **The account server** (`packages/account-web`, api.conveno.dev). Sign-in, sessions, passkeys,
+  the device login, the access-token signing keys, the Stripe webhook and anything that lets one
+  user read or change another user's account, plan or devices.
 - **Installers.** `conveno init` and `uninstall` changing files they should not, or failing to
   restore them.
 
 Out of scope: vulnerabilities in the AI CLIs themselves or in their providers (report those to the
 vendor), social engineering, and denial of service against a self-hosted relay you run yourself.
+
+## What the account server stores
+
+The local mesh never contacts it. The account server exists only for Conveno Pro, and it holds
+the least it needs to sign people in and bill them. It runs on Cloudflare Workers with a D1
+database. The tables are in `packages/account-web/migrations`.
+
+Stored per user:
+
+- **Sign-in.** The user id, the name and email GitHub returns, the GitHub account id, and the avatar
+  URL. The GitHub access token is stored by Better Auth with the account row. Passkeys keep the
+  public key, credential id, counter and device type, never a private key.
+- **Sessions.** One row per sign-in, with the session token, expiry, IP address and user agent. The
+  CLI's refresh token is such a session token. Deleting a session (`conveno logout`, sign out)
+  ends it at once.
+- **Access-token signing keys.** An Ed25519 key pair. The private key is encrypted with
+  `BETTER_AUTH_SECRET`. Access tokens carry only the user id and the plan.
+- **Billing.** The Stripe customer id, subscription id, status, trial end, period end, price lookup
+  key and the time of the last failed payment. No card data ever reaches Conveno: it stays with
+  Stripe. Conveno gives Stripe the email address so receipts reach the user.
+- **Devices.** The name, platform and last-seen time of each paired device. The relay agent owns
+  this table; message content and device keys are not stored here.
+- **Webhook ledger.** Stripe event ids and types, to ignore a repeated delivery.
+
+The Worker's logs hold event ids and error names. They never hold a token, an email address, or a
+request or webhook body.
+
+Deleting the account on `/account` deletes the sign-in, sessions, passkeys, devices and billing
+rows, and deletes the user's Stripe customer, which ends the subscription. Stripe keeps the
+invoice records it must keep by law.

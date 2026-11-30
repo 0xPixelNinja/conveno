@@ -1,4 +1,5 @@
 import { CLI_KINDS, type CliKind } from "@conveno/protocol";
+import { runAccount, runLogin, runLogout } from "./account.js";
 import { COMMAND_NAMES, COMMANDS, commandHelp, parseFlags } from "./args.js";
 import type { Ctx } from "./ctx.js";
 import { runDaemon } from "./daemon.js";
@@ -88,6 +89,12 @@ async function dispatch(command: string, rest: string[], ctx: Ctx): Promise<numb
       return runForget(ctx, rest);
     case "doctor":
       return runDoctor(ctx, rest);
+    case "login":
+      return runLogin(ctx, rest);
+    case "logout":
+      return runLogout(ctx, rest);
+    case "account":
+      return runAccount(ctx, rest);
     case "daemon":
       return runDaemon(ctx, rest);
     case "mcp":

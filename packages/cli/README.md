@@ -36,6 +36,9 @@ Then open two CLI sessions, for example Claude Code and Codex. In one, ask it to
 | `conveno status` | Online sessions grouped by repo, with the orchestrator marked. `--all` includes offline ones. |
 | `conveno forget [<name\|pattern>...] [--offline] [--older-than <duration>] [--dry-run] [--yes]` | Remove offline sessions from the list, for example the leftovers of deleted test repos. A name is exact or a pattern where `*` matches any run of characters (quote it: `'conveno-real-*'`). `--offline` with no name means every offline session, and `--older-than 30m`, `24h` or `7d` keeps only those last seen that long ago. It lists what it will remove and asks; `--yes` skips the question, and without a terminal it exits 2 unless `--yes` is given. `--dry-run` lists and changes nothing. A running session that matches is listed as skipped and never removed. Forgetting deletes the queued messages of the session; messages it sent stay with the receivers. The daemon also forgets offline sessions whose folder has been missing for 5 minutes and that have no unread messages. |
 | `conveno doctor` | Check each CLI and the daemon, and say how to fix what is wrong. |
+| `conveno login [--no-browser]` | Sign in to your Conveno account for Pro. Shows a code and a link, opens the browser, and waits for you to approve the code. The tokens go to `account.json` in the data dir, readable by you only. The local mesh does not need an account. |
+| `conveno logout` | Sign out on the server and delete the saved tokens. |
+| `conveno account` | Show your plan and trial. |
 | `conveno daemon start\|stop\|status` | Control the local daemon. It also starts when a CLI opens the Conveno MCP server, and exits when no session has been online for a while. |
 
 `conveno --help` lists the rest, and `conveno <command> --help` shows the options of one. The `mcp` and `hook` commands are what the CLIs call; you do not run them yourself.

@@ -1,0 +1,385 @@
+import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
+
+/**
+ * Conveno account tokens on this machine, and how to get and renew them.
+ *
+ * The account server (packages/account-web, api.conveno.dev) signs a short-lived access token, a
+ * JWT, and the CLI keeps it with a long-lived refresh token in `<data dir>/account.json`
+ * (mode 0600). The relay's client reads the access token with {@link currentAccessToken}.
+ * The contract is in packages/account-web/README.md and packages/protocol/PROTOCOL.md.
+ */
+
+export const ACCOUNT_API = "https://api.conveno.dev";
+/** The `client_id` of the device authorization grant. The server accepts only this one. */
+export const DEVICE_CLIENT_ID = "conveno-cli";
+/** Renew an access token this long before it expires, so a request never carries a dead one. */
+export const REFRESH_SKEW_MS = 60_000;
+
+/** What `account.json` holds. */
+export interface AccountTokens {
+  /** Short-lived JWT. `sub` is the user id, `plan` is "free" or "pro". Send it to the relay. */
+  accessToken: string;
+  /** Long-lived secret that buys new access tokens. Never send it anywhere but the account API. */
+  refreshToken: string;
+  /** When the access token expires, in milliseconds since the epoch. */
+  expiresAt: number;
+}
+
+export type AccountErrorCode =
+  | "not_logged_in"
+  /** The server no longer knows the refresh token. The user must run `conveno login`. */
+  | "session_expired"
+  /** The user pressed No, or the code was never approved in time. */
+  | "denied"
+  | "expired"
+  | "network"
+  | "server";
+
+export class AccountError extends Error {
+  constructor(
+    readonly code: AccountErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = "AccountError";
+  }
+}
+
+/** Things a test replaces. Production code passes none of them. */
+export interface AccountIo {
+  /** The account server. Defaults to {@link ACCOUNT_API}. */
+  apiBase?: string;
+  fetch?: typeof fetch;
+  now?: () => number;
+}
+
+const base = (io: AccountIo): string => (io.apiBase ?? ACCOUNT_API).replace(/\/+$/, "");
+const doFetch = (io: AccountIo): typeof fetch => io.fetch ?? fetch;
+const clock = (io: AccountIo): number => (io.now ?? Date.now)();
+
+// --- The token file -------------------------------------------------------------------------
+
+function isTokens(v: unknown): v is AccountTokens {
+  if (!v || typeof v !== "object") return false;
+  const t = v as Record<string, unknown>;
+  return (
+    typeof t.accessToken === "string" &&
+    typeof t.refreshToken === "string" &&
+    t.refreshToken.length > 0 &&
+    typeof t.expiresAt === "number" &&
+    Number.isFinite(t.expiresAt)
+  );
+}
+
+/** The saved tokens, or null when the user is not logged in or the file is unreadable. */
+export async function readAccountTokens(path: string): Promise<AccountTokens | null> {
+  let text: string;
+  try {
+    text = await readFile(path, "utf8");
+  } catch {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return isTokens(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Save the tokens, readable by this user only. The file is written next to its final place with
+ * the mode set at creation, then renamed over it, so a reader never sees a half-written file or
+ * one with looser permissions.
+ */
+export async function writeAccountTokens(path: string, tokens: AccountTokens): Promise<void> {
+  await mkdir(dirname(path), { recursive: true });
+  const tmp = `${path}.${process.pid}.tmp`;
+  const body = `${JSON.stringify(
+    {
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+      expiresAt: tokens.expiresAt,
+    },
+    null,
+    2,
+  )}\n`;
+  try {
+    await writeFile(tmp, body, { mode: 0o600 });
+    // writeFile's mode is masked by the umask and ignored on an existing file.
+    await chmod(tmp, 0o600);
+    await rename(tmp, path);
+  } catch (e) {
+    await rm(tmp, { force: true });
+    throw e;
+  }
+}
+
+/** Delete the saved tokens. Returns whether there was a file. */
+export async function clearAccountTokens(path: string): Promise<boolean> {
+  try {
+    await rm(path);
+    return true;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw e;
+  }
+}
+
+// --- Access tokens --------------------------------------------------------------------------
+
+/** The `exp` claim of a JWT in milliseconds. It is read, not verified: the relay verifies. */
+export function jwtExpiry(jwt: string): number | null {
+  const part = jwt.split(".")[1];
+  if (!part) return null;
+  try {
+    const claims = JSON.parse(Buffer.from(part, "base64url").toString("utf8")) as { exp?: unknown };
+    return typeof claims.exp === "number" ? claims.exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Is the access token good for at least {@link REFRESH_SKEW_MS} more. */
+export const isFresh = (t: AccountTokens, nowMs: number): boolean =>
+  t.expiresAt - nowMs > REFRESH_SKEW_MS;
+
+/**
+ * Trade the refresh token for a new access token: `GET /api/auth/token` with the refresh token
+ * as a Bearer token (the Better Auth JWT plugin, https://www.better-auth.com/docs/plugins/jwt).
+ */
+export async function requestAccessToken(
+  refreshToken: string,
+  io: AccountIo = {},
+): Promise<{ accessToken: string; expiresAt: number }> {
+  let res: Response;
+  try {
+    res = await doFetch(io)(`${base(io)}/api/auth/token`, {
+      headers: { authorization: `Bearer ${refreshToken}`, accept: "application/json" },
+    });
+  } catch {
+    throw new AccountError("network", "Could not reach the Conveno account server.");
+  }
+  if (res.status === 401 || res.status === 403) {
+    throw new AccountError("session_expired", "The login has expired or was revoked.");
+  }
+  if (!res.ok) throw new AccountError("server", `The account server answered ${res.status}.`);
+  const body = (await res.json().catch(() => null)) as { token?: unknown } | null;
+  if (typeof body?.token !== "string") {
+    throw new AccountError("server", "The account server sent no access token.");
+  }
+  // 15 minutes is the server's setting. Use it only when the token has no readable `exp`.
+  const expiresAt = jwtExpiry(body.token) ?? clock(io) + 15 * 60_000;
+  return { accessToken: body.token, expiresAt };
+}
+
+/** Renew the access token and save it. The refresh token stays as it is. */
+export async function refreshAccountTokens(
+  path: string,
+  io: AccountIo = {},
+): Promise<AccountTokens> {
+  const current = await readAccountTokens(path);
+  if (!current) throw new AccountError("not_logged_in", "Not logged in. Run conveno login.");
+  const fresh = await requestAccessToken(current.refreshToken, io);
+  const next: AccountTokens = { ...fresh, refreshToken: current.refreshToken };
+  await writeAccountTokens(path, next);
+  return next;
+}
+
+/**
+ * The access token to send to the relay. Renews it first when it is within a minute of
+ * expiring. Returns null when the user never ran `conveno login`; throws
+ * {@link AccountError} when the login is no longer valid (code `session_expired`) or the
+ * server cannot be reached (`network`).
+ */
+export async function currentAccessToken(path: string, io: AccountIo = {}): Promise<string | null> {
+  const tokens = await readAccountTokens(path);
+  if (!tokens) return null;
+  if (isFresh(tokens, clock(io))) return tokens.accessToken;
+  return (await refreshAccountTokens(path, io)).accessToken;
+}
+
+// --- Plan and trial -------------------------------------------------------------------------
+
+export interface AccountStatus {
+  user: { id: string; name: string };
+  plan: "free" | "pro";
+  /** Stripe's subscription status, or null when the user never subscribed. */
+  status: string | null;
+  /** Unix seconds, set while a trial runs. */
+  trialEnd: number | null;
+  trialDaysLeft: number | null;
+  currentPeriodEnd: number | null;
+  cancelAtPeriodEnd: boolean;
+  paymentFailed: boolean;
+}
+
+/** The user's plan and trial, from `GET /api/account/me`. */
+export async function fetchAccountStatus(
+  refreshToken: string,
+  io: AccountIo = {},
+): Promise<AccountStatus> {
+  let res: Response;
+  try {
+    res = await doFetch(io)(`${base(io)}/api/account/me`, {
+      headers: { authorization: `Bearer ${refreshToken}`, accept: "application/json" },
+    });
+  } catch {
+    throw new AccountError("network", "Could not reach the Conveno account server.");
+  }
+  if (res.status === 401) {
+    throw new AccountError("session_expired", "The login has expired or was revoked.");
+  }
+  if (!res.ok) throw new AccountError("server", `The account server answered ${res.status}.`);
+  return (await res.json()) as AccountStatus;
+}
+
+// --- Device login (RFC 8628) ----------------------------------------------------------------
+
+export interface DeviceCode {
+  deviceCode: string;
+  userCode: string;
+  verificationUri: string;
+  verificationUriComplete: string;
+  /** Seconds between polls. */
+  interval: number;
+  /** Seconds until the code stops working. */
+  expiresIn: number;
+}
+
+const json = (body: unknown): RequestInit => ({
+  method: "POST",
+  headers: { "content-type": "application/json", accept: "application/json" },
+  body: JSON.stringify(body),
+});
+
+/** Ask the server for a device code. RFC 8628 section 3.1. */
+export async function requestDeviceCode(io: AccountIo = {}): Promise<DeviceCode> {
+  let res: Response;
+  try {
+    res = await doFetch(io)(
+      `${base(io)}/api/auth/device/code`,
+      json({ client_id: DEVICE_CLIENT_ID }),
+    );
+  } catch {
+    throw new AccountError("network", "Could not reach the Conveno account server.");
+  }
+  if (!res.ok) throw new AccountError("server", `The account server answered ${res.status}.`);
+  const b = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  if (
+    !b ||
+    typeof b.device_code !== "string" ||
+    typeof b.user_code !== "string" ||
+    typeof b.verification_uri !== "string"
+  ) {
+    throw new AccountError("server", "The account server sent an unexpected device code.");
+  }
+  return {
+    deviceCode: b.device_code,
+    userCode: b.user_code,
+    verificationUri: b.verification_uri,
+    verificationUriComplete:
+      typeof b.verification_uri_complete === "string"
+        ? b.verification_uri_complete
+        : b.verification_uri,
+    interval: typeof b.interval === "number" && b.interval > 0 ? b.interval : 5,
+    expiresIn: typeof b.expires_in === "number" && b.expires_in > 0 ? b.expires_in : 900,
+  };
+}
+
+export interface PollOptions extends AccountIo {
+  /** Wait this many milliseconds. Tests pass a fake that returns at once. */
+  sleep?: (ms: number) => Promise<void>;
+  signal?: AbortSignal;
+}
+
+const realSleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Poll until the user approves the code. Returns the session token, which becomes the refresh
+ * token. Follows RFC 8628 section 3.5: keep the interval, add 5 seconds on `slow_down`, stop on
+ * `access_denied` or `expired_token`.
+ */
+export async function pollDeviceCode(code: DeviceCode, o: PollOptions = {}): Promise<string> {
+  const sleep = o.sleep ?? realSleep;
+  let interval = code.interval;
+  const deadline = clock(o) + code.expiresIn * 1000;
+  for (;;) {
+    await sleep(interval * 1000);
+    if (o.signal?.aborted) throw new AccountError("denied", "Login cancelled.");
+    if (clock(o) > deadline)
+      throw new AccountError("expired", "The code expired before it was approved.");
+    let res: Response;
+    try {
+      res = await doFetch(o)(
+        `${base(o)}/api/auth/device/token`,
+        json({
+          grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+          device_code: code.deviceCode,
+          client_id: DEVICE_CLIENT_ID,
+        }),
+      );
+    } catch {
+      // A dropped connection is not a refusal. Try again at the next interval.
+      continue;
+    }
+    const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    if (res.ok && typeof body?.access_token === "string") return body.access_token;
+    switch (body?.error) {
+      case "authorization_pending":
+        continue;
+      case "slow_down":
+        interval += 5;
+        continue;
+      case "access_denied":
+        throw new AccountError("denied", "The login was denied in the browser.");
+      case "expired_token":
+        throw new AccountError("expired", "The code expired before it was approved.");
+      default:
+        throw new AccountError("server", `The account server answered ${res.status}.`);
+    }
+  }
+}
+
+/** After approval: keep the session token as the refresh token and get a first access token. */
+export async function completeLogin(
+  path: string,
+  sessionToken: string,
+  io: AccountIo = {},
+): Promise<AccountTokens> {
+  const fresh = await requestAccessToken(sessionToken, io);
+  const tokens: AccountTokens = { ...fresh, refreshToken: sessionToken };
+  await writeAccountTokens(path, tokens);
+  return tokens;
+}
+
+/**
+ * Sign out on the server (the refresh token stops working) and delete the local file. The file
+ * is deleted even when the server cannot be reached; `revoked` says whether the server heard it.
+ */
+export async function logoutAccount(
+  path: string,
+  io: AccountIo = {},
+): Promise<{ hadLogin: boolean; revoked: boolean }> {
+  const tokens = await readAccountTokens(path);
+  let revoked = false;
+  if (tokens) {
+    try {
+      const res = await doFetch(io)(`${base(io)}/api/auth/sign-out`, {
+        ...json({}),
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${tokens.refreshToken}`,
+          // Better Auth refuses a state-changing request with no Origin.
+          origin: base(io),
+        },
+      });
+      revoked = res.ok || res.status === 401;
+    } catch {
+      revoked = false;
+    }
+  }
+  const removed = await clearAccountTokens(path);
+  return { hadLogin: tokens !== null || removed, revoked };
+}
