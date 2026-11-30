@@ -3,10 +3,14 @@
 // stop` (to check that a pid is the daemon). Each OS gets one cheap query, never one per level:
 //   Linux    /proc/<pid>/stat, one small file per level
 //   macOS    one `ps -A -o pid=,ppid=` for the whole table
-//   Windows  one PowerShell call that reads Win32_Process for the whole table
+//   Windows  one query of Win32_Process for the whole table: a JScript run by cscript, or when that
+//            is unavailable one PowerShell call (see `readTable` for why cscript goes first)
 // The OS access is injected (`ProcessIo`) so tests feed in process tables.
 import { execFile } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { planSpawn } from "./win-spawn.js";
 
 /** Longest ancestor chain. Matches `HOST_PIDS_MAX` in the protocol. */
@@ -18,34 +22,76 @@ export interface ProcessIo {
   readFile(path: string): Promise<string>;
   /** Run a program without a shell. Resolves with its stdout, or null when it failed or timed out. */
   run(file: string, args: string[], timeoutMs: number): Promise<string | null>;
+  /**
+   * Windows only: run `source` as a JScript with the Windows Script Host (`cscript`). Resolves with
+   * its stdout, or null when the host is missing, disabled by policy, failed or timed out.
+   */
+  jscript?(source: string, timeoutMs: number): Promise<string | null>;
+}
+
+function exec(file: string, args: string[], timeoutMs: number): Promise<string | null> {
+  // On Windows the program is resolved on PATH and PATHEXT; nothing goes through a shell.
+  const plan = planSpawn(file, args);
+  return new Promise((resolve) => {
+    execFile(
+      plan.file,
+      plan.args,
+      {
+        timeout: timeoutMs,
+        windowsHide: true,
+        encoding: "utf8",
+        maxBuffer: 16 * 1024 * 1024,
+        ...(plan.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
+      },
+      (err, stdout) => resolve(err ? null : stdout),
+    );
+  });
 }
 
 export const defaultProcessIo: ProcessIo = {
   platform: process.platform,
   readFile: (path) => readFile(path, "utf8"),
-  run: (file, args, timeoutMs) => {
-    // On Windows the program is resolved on PATH and PATHEXT; nothing goes through a shell.
-    const plan = planSpawn(file, args);
-    return new Promise((resolve) => {
-      execFile(
-        plan.file,
-        plan.args,
-        {
-          timeout: timeoutMs,
-          windowsHide: true,
-          encoding: "utf8",
-          maxBuffer: 16 * 1024 * 1024,
-          ...(plan.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
-        },
-        (err, stdout) => resolve(err ? null : stdout),
-      );
-    });
+  run: exec,
+  jscript: async (source, timeoutMs) => {
+    // cscript needs a file; a fresh name per call keeps concurrent callers apart.
+    const file = join(tmpdir(), `conveno-wmi-${process.pid}-${randomBytes(4).toString("hex")}.js`);
+    try {
+      await writeFile(file, source, { flag: "wx" });
+      return await exec("cscript.exe", ["//nologo", "//E:JScript", file], timeoutMs);
+    } catch {
+      return null;
+    } finally {
+      await rm(file, { force: true }).catch(() => undefined);
+    }
   },
 };
 
 /** Windows: the whole process table as `<pid> <ppid> <command line>` lines, in one query. */
 export const WINDOWS_TABLE_SCRIPT =
   'Get-CimInstance -ClassName Win32_Process -Property ProcessId,ParentProcessId,CommandLine | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine)" }';
+
+// The WMI moniker, as JScript source: "winmgmts:\\.\root\cimv2" with each backslash escaped.
+const WMI = String.raw`GetObject("winmgmts:\\\\.\\root\\cimv2")`;
+// One line per row, with line breaks inside a command line folded to spaces.
+const ECHO_ROW = String.raw`String(p.CommandLine || "").replace(/[\r\n]+/g, " ")`;
+
+/** The same table query as `WINDOWS_TABLE_SCRIPT`, as JScript for the Windows Script Host. */
+export const WINDOWS_TABLE_JSCRIPT = [
+  `var rows = new Enumerator(${WMI}.ExecQuery("SELECT ProcessId, ParentProcessId, CommandLine FROM Win32_Process"));`,
+  "for (; !rows.atEnd(); rows.moveNext()) {",
+  "  var p = rows.item();",
+  `  WScript.Echo(p.ProcessId + " " + p.ParentProcessId + " " + ${ECHO_ROW});`,
+  "}",
+  "",
+].join("\n");
+
+/** One process's command line, as JScript. `pid` must be a positive integer. */
+const commandLineJscript = (pid: number): string =>
+  [
+    `var rows = new Enumerator(${WMI}.ExecQuery("SELECT CommandLine FROM Win32_Process WHERE ProcessId = ${pid}"));`,
+    `for (; !rows.atEnd(); rows.moveNext()) { var p = rows.item(); WScript.Echo(${ECHO_ROW}); }`,
+    "",
+  ].join("\n");
 
 const powershell = (script: string): [string, string[]] => [
   "powershell.exe",
@@ -262,11 +308,27 @@ async function linuxTable(
   return table.size === 0 ? null : table;
 }
 
+/** Time allowed to the Windows Script Host before falling back to PowerShell; it answers in well under a second. */
+const WSH_TIMEOUT_MS = 10_000;
+
+/**
+ * Windows asks the Script Host first. Windows PowerShell 5.1 has to load .NET and the CIM client
+ * before it can run `Get-CimInstance`, and on some machines that alone takes 18 to 37 s: on a
+ * GitHub windows-latest runner every such query took the same 18 s, a one-process filter and
+ * `Import-Module CimCmdlets` included, while the same WMI query through cscript took 0.1 to
+ * 0.5 s. Every MCP server start and every hook runs this query, so a slow one delays a session's
+ * registration and each prompt. PowerShell stays as the fallback for machines where the Script
+ * Host is disabled.
+ */
 async function readTable(io: ProcessIo, timeoutMs: number): Promise<Map<number, Row> | null> {
-  const out =
-    io.platform === "win32"
-      ? await io.run(...powershell(WINDOWS_TABLE_SCRIPT), timeoutMs)
-      : await io.run("ps", ["-A", "-o", "pid=,ppid=,args="], timeoutMs);
+  if (io.platform !== "win32") {
+    const out = await io.run("ps", ["-A", "-o", "pid=,ppid=,args="], timeoutMs);
+    return out === null ? null : parseProcessTable(out);
+  }
+  const viaWsh = await io.jscript?.(WINDOWS_TABLE_JSCRIPT, Math.min(timeoutMs, WSH_TIMEOUT_MS));
+  const table = viaWsh == null ? null : parseProcessTable(viaWsh);
+  if (table && table.size > 0) return table;
+  const out = await io.run(...powershell(WINDOWS_TABLE_SCRIPT), timeoutMs);
   return out === null ? null : parseProcessTable(out);
 }
 
@@ -285,12 +347,16 @@ export async function readCommandLine(
     if (io.platform === "linux") {
       text = (await io.readFile(`/proc/${pid}/cmdline`)).split("\0").join(" ");
     } else if (io.platform === "win32") {
-      text = await io.run(
-        ...powershell(
-          `(Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=${pid}" -Property CommandLine).CommandLine`,
-        ),
-        timeoutMs,
-      );
+      text =
+        (
+          await io.jscript?.(commandLineJscript(pid), Math.min(timeoutMs, WSH_TIMEOUT_MS))
+        )?.trim() ||
+        (await io.run(
+          ...powershell(
+            `(Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=${pid}" -Property CommandLine).CommandLine`,
+          ),
+          timeoutMs,
+        ));
     } else {
       text = await io.run("ps", ["-o", "command=", "-p", String(pid)], timeoutMs);
     }

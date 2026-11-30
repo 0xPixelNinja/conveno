@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  defaultProcessIo,
   isConvenoLauncher,
   MAX_ANCESTORS,
   type ProcessIo,
@@ -8,6 +9,7 @@ import {
   pickHostPid,
   readAncestry,
   readCommandLine,
+  WINDOWS_TABLE_JSCRIPT,
   WINDOWS_TABLE_SCRIPT,
 } from "./process-info.js";
 
@@ -293,6 +295,37 @@ describe("readAncestry on Windows", () => {
     }
   });
 
+  it("asks the Windows Script Host first and does not start PowerShell when it answers", async () => {
+    const asked: { source: string; timeoutMs: number }[] = [];
+    const { io, calls } = fakeIo("win32", WIN, {
+      jscript: async (source, timeoutMs) => {
+        asked.push({ source, timeoutMs });
+        return Object.entries(WIN)
+          .map(([p, [pp, cmd]]) => `${p} ${pp} ${cmd}`)
+          .join("\r\n");
+      },
+    });
+    const r = await readAncestry({ pid: 500, ppid: 400, timeoutMs: 30_000, io });
+    expect(r.pids).toEqual([400, 300, 200, 100]);
+    expect(r.complete).toBe(true);
+    expect(calls).toHaveLength(0);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]?.source).toContain("Win32_Process");
+    expect(asked[0]?.source).toContain("ProcessId, ParentProcessId, CommandLine");
+    // The script host answers in well under a second, so it never gets the whole budget.
+    expect(asked[0]?.timeoutMs).toBe(10_000);
+  });
+
+  it("falls back to PowerShell when the Script Host is missing, disabled or answers nothing", async () => {
+    for (const answer of [null, "", "\r\n", "Microsoft (R) Windows Script Host: disabled\r\n"]) {
+      const { io, calls } = fakeIo("win32", WIN, { jscript: async () => answer });
+      const r = await readAncestry({ pid: 500, ppid: 400, io });
+      expect(r.pids).toEqual([400, 300, 200, 100]);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.file).toBe("powershell.exe");
+    }
+  });
+
   it("matches the old behaviour when there is no shim: the direct parent is the CLI", async () => {
     const { io } = fakeIo("win32", WIN, { run: async () => null });
     expect((await readAncestry({ pid: 888, ppid: 300, io })).hostPid).toBe(300);
@@ -315,6 +348,34 @@ describe("readAncestry with the real OS", () => {
     expect(r.pids.length).toBeLessThanOrEqual(MAX_ANCESTORS);
     expect(r.hostPid).toBeDefined();
   });
+});
+
+describe("the Windows Script Host query on a real Windows machine", () => {
+  const onWindows = process.platform === "win32";
+
+  it.skipIf(!onWindows)(
+    "reads the whole table with command lines",
+    async () => {
+      const out = await defaultProcessIo.jscript?.(WINDOWS_TABLE_JSCRIPT, 30_000);
+      const table = parseProcessTable(out ?? "");
+      expect(table.get(process.pid)?.ppid).toBe(process.ppid);
+      expect(table.get(process.pid)?.command?.toLowerCase()).toContain("node");
+      // The first WMI call after a boot is cold, and turbo runs every package's tests at once on a
+      // 4-core runner, so this one real call gets more than the 5 s default.
+    },
+    30_000,
+  );
+
+  it.skipIf(!onWindows)(
+    "reads one command line and the ancestry of this process",
+    async () => {
+      expect(await readCommandLine(process.pid)).toContain("node");
+      const r = await readAncestry({ timeoutMs: 30_000 });
+      expect(r.complete).toBe(true);
+      expect(r.pids[0]).toBe(process.ppid);
+    },
+    30_000,
+  );
 });
 
 describe("readCommandLine", () => {
@@ -356,6 +417,31 @@ describe("readCommandLine", () => {
     );
     expect(calls[0]?.file).toBe("powershell.exe");
     expect(calls[0]?.args.at(-1)).toContain('-Filter "ProcessId=77"');
+  });
+
+  it("asks the Windows Script Host before PowerShell for one process", async () => {
+    const sources: string[] = [];
+    const io: ProcessIo = {
+      platform: "win32",
+      readFile: async () => "",
+      run: async () => Promise.reject(new Error("PowerShell must not run")),
+      jscript: async (source) => {
+        sources.push(source);
+        return '"C:\\node.exe" C:\\x\\bin.js\r\n';
+      },
+    };
+    expect(await readCommandLine(77, io)).toBe('"C:\\node.exe" C:\\x\\bin.js');
+    expect(sources[0]).toContain("WHERE ProcessId = 77");
+  });
+
+  it("falls back to PowerShell for one process when the Script Host says nothing", async () => {
+    const io: ProcessIo = {
+      platform: "win32",
+      readFile: async () => "",
+      run: async () => "node.exe x.js\r\n",
+      jscript: async () => null,
+    };
+    expect(await readCommandLine(77, io)).toBe("node.exe x.js");
   });
 
   it("answers null when the OS does not say", async () => {
