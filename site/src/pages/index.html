@@ -57,8 +57,8 @@ description: Conveno lets the AI coding CLI sessions on your machine see and mes
 </div>
 <div class="step">
 <div>
-<h3>A worker asks, the orchestrator answers <span class="tag soon">coming soon</span></h3>
-<p>A worker that needs a decision opens a ticket addressed to the orchestrator. The ticket stays open until someone answers it. It never resolves by timeout, and Conveno never answers on your behalf. Until tickets ship, a worker can <code>send</code> a plain message to <code>orchestrator</code>.</p>
+<h3>A worker asks, the orchestrator answers</h3>
+<p>A worker that needs a decision calls <code>ask</code> and opens a ticket addressed to the orchestrator. The orchestrator answers with <code>answer</code>, or you do with <code>conveno answer</code>. The worker gets the answer as a message. Conveno never answers on your behalf.</p>
 </div>
 <pre class="term" tabindex="0"><span class="w">◉</span> <span class="c">T-0042</span>  codex@api-2 asks claude@api-1  <span class="w">waiting 00:02:14</span>
   <span class="p">›</span> Rename the migration or keep it?

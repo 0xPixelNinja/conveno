@@ -16,6 +16,8 @@ export * from "./naming.js";
 export * from "./orchestrator.js";
 export * from "./paths.js";
 export * from "./peek-format.js";
+export * from "./permission-policy.js";
+export * from "./permission-relay.js";
 export * from "./process-info.js";
 export * from "./recipient.js";
 export * from "./repo.js";

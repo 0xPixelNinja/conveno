@@ -15,6 +15,8 @@ Conveno adapter for Claude Code. Exports `claudeAdapter` (named and default), an
    | `UserPromptSubmit` | `<conveno> hook claude UserPromptSubmit` (`timeout: 5`) |
    | `Stop` | `<conveno> hook claude Stop` (`timeout: 5`), then the listener |
 
+   `PermissionRequest` (`<conveno> hook claude PermissionRequest`, `timeout: 100`) is added only when asked for (`conveno init --with-permission-relay`, or the first `conveno permissions relay on`). It is the **experimental** permission relay (`src/permissions.ts`): Claude Code runs it when it is about to ask the user for a permission, and with the relay off for the session (the default) it prints nothing, so the normal prompt appears. With the relay on it asks the orchestrator and prints `hookSpecificOutput.decision.behavior` `allow` or `deny`, or nothing when no answer comes in about 80 seconds. See `SECURITY.md`.
+
    The listener is `{ "type": "command", "command": "<conveno> hook claude Listen", "asyncRewake": true, "timeout": 86400 }`. Each handler sits in its own matcher group without a matcher.
 
 Existing keys, servers and hooks are left alone. Indentation and trailing newline of the existing file are kept. Planning again after an install returns no changes. A stale conveno path from an earlier install is replaced, not duplicated. Uninstall removes only the `conveno` server and hook handlers whose command ends in `hook claude SessionStart`, `UserPromptSubmit`, `Stop` or `Listen`. An install from 0.1.x (no `Stop` hook, no listener) shows as `needs update` in `conveno doctor` until `conveno init` runs again.
@@ -56,6 +58,8 @@ Checked 2026-11-27.
 - Stop input (`stop_hook_active`), `decision: "block"` with `reason`, the 8-continuation cap: https://code.claude.com/docs/en/hooks ("Stop input", "Stop decision control"); `reference/docs/claude-code/code.claude.com__llms-full.txt` around line 129903
 - `asyncRewake`: "runs in the background and wakes Claude on exit code 2", stderr shown as a system reminder; "an `asyncRewake` hook that exits with code 2 wakes Claude immediately even when the session is idle"; "Claude Code still enforces `timeout` on a hook you run with `asyncRewake`": https://code.claude.com/docs/en/hooks ("Command hook fields", "Run hooks in the background"); `reference/docs/claude-code/code.claude.com__llms-full.txt` lines 127418, 131250, 131327
 - Default command hook timeout 600 s and no documented maximum: same page, "Common fields"
+
+- PermissionRequest input (`tool_name`, `tool_input`, `cwd`) and decision output (`hookSpecificOutput.decision.behavior`): https://code.claude.com/docs/en/hooks#permissionrequest
 - Settings file locations, `CLAUDE_CONFIG_DIR`: https://code.claude.com/docs/en/settings
 
 Dependency: `jsonc-parser` (already used by the OpenCode adapter). The file fallback edits the existing text with `modify` and `applyEdits`, so only our keys change; duplicate keys, string escapes, key order and line endings elsewhere stay byte for byte. Claude Code rewrites `~/.claude.json` constantly, so a whole-file rewrite would lose or reformat its data.

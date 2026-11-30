@@ -115,9 +115,13 @@ export class RawClient {
 }
 
 /** Run the full mutual handshake on a raw client, verifying the daemon's proof. */
-export async function handshake(c: RawClient, token: string): Promise<void> {
+export async function handshake(
+  c: RawClient,
+  token: string,
+  client: "cli" | "mcp" | "adapter" = "cli",
+): Promise<void> {
   const nonce = newAuthNonce();
-  const hello = await c.call("hello", { protocolVersion: PROTOCOL_VERSION, client: "cli", nonce });
+  const hello = await c.call("hello", { protocolVersion: PROTOCOL_VERSION, client, nonce });
   if (!proofsMatch(hello.proof, daemonProof(token, nonce)))
     throw new Error("daemon proof is wrong");
   await c.call("auth", { proof: clientProof(token, hello.challenge) });
@@ -133,7 +137,7 @@ export interface Harness {
   clients: RawClient[];
   client(): Promise<RawClient>;
   /** A client that already completed `hello`. */
-  authed(): Promise<RawClient>;
+  authed(client?: "cli" | "mcp" | "adapter"): Promise<RawClient>;
   restart(over?: Partial<DaemonOptions>): Promise<void>;
   stop(): Promise<void>;
 }
@@ -178,9 +182,9 @@ export async function startHarness(over: Partial<DaemonOptions> = {}): Promise<H
       clients.push(c);
       return c;
     },
-    async authed() {
+    async authed(client) {
       const c = await h.client();
-      await handshake(c, h.token());
+      await handshake(c, h.token(), client);
       return c;
     },
     async restart(next = {}) {

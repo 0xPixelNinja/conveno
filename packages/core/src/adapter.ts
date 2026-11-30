@@ -49,6 +49,8 @@ export interface AdapterEnv {
   conveno: { command: string[] };
   /** Process environment as the caller sees it. Adapters read env vars from here, never from process.env. */
   env: Readonly<Record<string, string | undefined>>;
+  /** Plan the experimental permission relay hook too. Off unless the person asked for it. */
+  permissionRelay?: boolean;
 }
 
 export interface HookContext {
@@ -110,4 +112,6 @@ export interface Adapter {
   delivery?(detection: Detection): DeliveryCapabilities;
   /** Reads the CLI's own transcript for `conveno peek`. Absent when peek is not supported for this CLI yet. */
   transcript?: TranscriptReader;
+  /** Is the experimental permission relay hook in the CLI's config. Absent: the CLI has none. */
+  permissionHookInstalled?(env: AdapterEnv): Promise<boolean>;
 }

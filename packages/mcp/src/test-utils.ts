@@ -16,9 +16,11 @@ import {
   newDeviceId,
   newMessageId,
   newSessionId,
+  newTicketId,
   RpcErrorCode,
   type Session,
   type SessionId,
+  type Ticket,
 } from "@conveno/protocol";
 
 /** In-memory ConvenoClient for tests: daemon behaviour built from core's rules. One instance can serve several sessions. */
@@ -26,6 +28,7 @@ export class FakeDaemon {
   readonly sessions = new Map<SessionId, Session>();
   readonly mailboxes = new Map<SessionId, MailboxEntry[]>();
   readonly calls: { method: string; params: unknown }[] = [];
+  readonly tickets = new Map<string, Ticket>();
   holder: SessionId | null = null;
   readonly deviceId: DeviceId = newDeviceId();
   now = (): string => new Date().toISOString();
@@ -213,6 +216,95 @@ export class FakeDaemon {
       "session.peek": rec("session.peek", (p: Parameters<ConvenoClient["session.peek"]>[0]) =>
         this.peek(p),
       ),
+      "ticket.create": rec("ticket.create", (p: Parameters<ConvenoClient["ticket.create"]>[0]) => {
+        const from = this.need(p.sessionId as SessionId);
+        const target = resolveRecipient(p.to ?? "orchestrator", this.all(), this.holder);
+        const at = this.now();
+        const ticket: Ticket = {
+          id: newTicketId(),
+          fromSession: from.id,
+          toSession: target.id,
+          kind: "question",
+          question: p.question,
+          ...(p.options ? { options: p.options } : {}),
+          status: "open",
+          createdAt: at,
+        };
+        this.tickets.set(ticket.id, ticket);
+        const message = {
+          id: newMessageId(),
+          from: from.id,
+          to: target.id,
+          kind: "question",
+          body: {
+            ticketId: ticket.id,
+            question: p.question,
+            ...(p.options ? { options: p.options } : {}),
+          },
+          urgent: true,
+          createdAt: at,
+          fromName: from.name,
+          fromCli: from.cli,
+        } as Message;
+        this.mailboxes.get(target.id)?.push(createEntry(message, at));
+        return { ticket };
+      }),
+      "ticket.answer": rec("ticket.answer", (p: Parameters<ConvenoClient["ticket.answer"]>[0]) => {
+        const t = this.tickets.get(p.ticketId);
+        if (!t) throw new ConvenoError(RpcErrorCode.NotFound, `No ticket ${p.ticketId}.`);
+        if (t.status !== "open")
+          throw new ConvenoError(RpcErrorCode.Conflict, `Ticket is ${t.status}.`);
+        const me = this.need(p.sessionId as SessionId);
+        if (me.id === t.fromSession) {
+          throw new ConvenoError(
+            RpcErrorCode.Unauthorized,
+            "A session cannot answer its own ticket.",
+          );
+        }
+        const at = this.now();
+        const message = {
+          id: newMessageId(),
+          from: me.id,
+          to: t.fromSession,
+          kind: "answer",
+          body: { ticketId: t.id, response: p.response },
+          urgent: true,
+          createdAt: at,
+          fromName: me.name,
+          fromCli: me.cli,
+        } as Message;
+        this.mailboxes.get(t.fromSession)?.push(createEntry(message, at));
+        const done: Ticket = {
+          ...t,
+          status: "answered",
+          answer: p.response,
+          answeredBy: me.id,
+          answeredAt: at,
+          answerMessageId: message.id,
+        };
+        this.tickets.set(t.id, done);
+        return { ticket: done };
+      }),
+      "ticket.list": rec("ticket.list", (p: Parameters<ConvenoClient["ticket.list"]>[0]) => {
+        const mine = [...this.tickets.values()].filter(
+          (t) =>
+            (p.sessionId === undefined ||
+              t.fromSession === p.sessionId ||
+              t.toSession === p.sessionId) &&
+            (p.ticketId === undefined || t.id === p.ticketId),
+        );
+        return {
+          tickets: mine.filter((t) => p.status === undefined || t.status === p.status).reverse(),
+          openCount: mine.filter((t) => t.status === "open").length,
+        };
+      }),
+      "ticket.cancel": rec("ticket.cancel", (p: Parameters<ConvenoClient["ticket.cancel"]>[0]) => {
+        const t = this.tickets.get(p.ticketId);
+        if (!t) throw new ConvenoError(RpcErrorCode.NotFound, `No ticket ${p.ticketId}.`);
+        const done: Ticket = { ...t, status: "cancelled" };
+        this.tickets.set(t.id, done);
+        return { ticket: done };
+      }),
       "events.subscribe": notImpl,
       onEvent: () => () => undefined,
       close: async () => undefined,

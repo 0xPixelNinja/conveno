@@ -5,7 +5,7 @@
 export const COMMANDS = [
   {
     name: "init",
-    usage: "conveno init [--yes] [--dry-run] [--cli <list>]",
+    usage: "conveno init [--yes] [--dry-run] [--cli <list>] [--with-permission-relay]",
     body: `<p>Finds the supported CLIs on this machine and shows a diff of every config file it would change. It asks before it writes and backs each file up first. Without a terminal it needs <code>--yes</code> and exits 2 without it.</p>`,
     flags: [
       ["--yes, -y", "Apply without asking."],
@@ -13,6 +13,10 @@ export const COMMANDS = [
       [
         "--cli &lt;list&gt;",
         "Only these CLIs, comma separated, such as <code>claude,codex</code>.",
+      ],
+      [
+        "--with-permission-relay",
+        "Experimental. Also add the PermissionRequest hook of Claude Code and Codex. It does nothing until you turn the relay on for a session.",
       ],
     ],
   },
@@ -27,6 +31,23 @@ export const COMMANDS = [
     usage: "conveno status [--all]",
     body: `<p>Online sessions grouped by repo, with the orchestrator marked. A footer says how many offline sessions are hidden.</p>`,
     flags: [["--all", "Also list offline sessions."]],
+  },
+  {
+    name: "tickets",
+    usage: "conveno tickets [--open]",
+    body: `<p>Lists the questions workers asked the orchestrator, with the asker, the target, the status and the question. See <a href="/docs/tickets/">Tickets</a>.</p>`,
+    flags: [["--open", "Only tickets that still wait for an answer."]],
+  },
+  {
+    name: "answer",
+    usage: "conveno answer <ticket> <text>",
+    body: `<p>Answers a ticket yourself. The ticket is a full id, or the end or start of one with at least 6 characters. The worker gets the answer as a message. For a permission request the answer is <code>allow</code> or <code>deny</code>.</p>`,
+  },
+  {
+    name: "permissions",
+    usage: "conveno permissions [relay on|off [session]]",
+    body: `<p><strong>Experimental, off by default.</strong> Lets the orchestrator answer a worker's permission prompts. It works only for sessions started with <code>conveno spawn</code> or <code>spawn_session</code>, for Claude Code and Codex. Without arguments it lists the sessions with the relay on. The first <code>relay on</code> adds the CLI's PermissionRequest hook after showing the diff. Calls outside the worker's repo, network and credential access always stay with you, and the CLI's own prompt takes over when nobody answers in time. See <a href="/docs/tickets/#permission-relay">Tickets</a>.</p>`,
+    flags: [["--yes, -y", "Add the CLI hook without asking."]],
   },
   {
     name: "forget",

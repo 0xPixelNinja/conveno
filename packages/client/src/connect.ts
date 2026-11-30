@@ -76,6 +76,12 @@ const CLIENT_METHODS = [
   "session.setPeekable",
   "session.peek",
   "events.subscribe",
+  "ticket.create",
+  "ticket.answer",
+  "ticket.list",
+  "ticket.cancel",
+  "permission.relay",
+  "permission.request",
 ] as const satisfies readonly ClientMethodName[];
 
 /**
@@ -89,6 +95,8 @@ const NOT_REPLAYABLE = new Set<string>([
   // These hand messages over and mark them delivered: a replay would hand over a different set.
   "turn.end",
   "turn.wake",
+  "ticket.create",
+  "permission.request",
 ]);
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));

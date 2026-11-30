@@ -24,7 +24,13 @@ export type ClientMethodName =
   | "session.setCliInfo"
   | "session.setPeekable"
   | "session.peek"
-  | "events.subscribe";
+  | "events.subscribe"
+  | "ticket.create"
+  | "ticket.answer"
+  | "ticket.list"
+  | "ticket.cancel"
+  | "permission.relay"
+  | "permission.request";
 
 /** Params as the caller writes them: schema defaults (such as `includeOffline`) may be omitted. */
 export type ClientParams<M extends ClientMethodName> = z.input<(typeof ipcMethods)[M]["params"]>;
