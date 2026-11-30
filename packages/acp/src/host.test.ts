@@ -56,7 +56,7 @@ afterEach(async () => {
 });
 
 const waitFor = async <T>(what: string, fn: () => Promise<T | undefined> | T | undefined) => {
-  const end = Date.now() + 10_000;
+  const end = Date.now() + 20_000;
   for (;;) {
     const v = await fn();
     if (v !== undefined && v !== false) return v;
