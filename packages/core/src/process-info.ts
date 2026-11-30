@@ -212,6 +212,10 @@ const SHIM_FILE = /(?:^|[\s"'/^])conveno\.(?:cmd|ps1)(?![\w.-])/;
 /** An installed `@conveno/cli` entry script, in any package-manager layout. */
 const INSTALLED_BIN = String.raw`@conveno/cli/(?:[^\s"']*/)?bin\.js`;
 
+/** Programs that run a command line: shells, node, and Conveno's own entry points (shims and bin). */
+const LAUNCHER_EXES =
+  /^-?(?:(?:ba|z|da|a|fi|k|c|tc)?sh|cmd|powershell|pwsh|env|node|nodejs|conveno(?:\.cmd|\.ps1)?)$/;
+
 /**
  * Is this command line part of launching Conveno itself, as opposed to the CLI that hosts it?
  * Precise on purpose; a shell is skipped only when it is running a Conveno command:
@@ -224,13 +228,21 @@ const INSTALLED_BIN = String.raw`@conveno/cli/(?:[^\s"']*/)?bin\.js`;
  */
 export function isConvenoLauncher(command: string, launcherPaths: string[] = []): boolean {
   const line = norm(command);
+  const [exe, ...rest] = tokens(line);
+  // Only a program that can launch a command line counts. Without this, a CLI that has the words
+  // in its own arguments (`claude -p "Use the conveno MCP tools ..."`) would be taken for a
+  // launcher and skipped, and the session would be registered under the process above the CLI.
+  const name = exe
+    ?.split("/")
+    .pop()
+    ?.replace(/\.exe$/, "");
+  if (name === undefined || !LAUNCHER_EXES.test(name)) return false;
   if (CLI_VERB.test(line) || SHIM_FILE.test(line)) return true;
   const bins = launcherPaths.map(norm).filter((p) => p !== "");
   for (const bin of [...bins.map(escapeRe), INSTALLED_BIN]) {
     if (new RegExp(`${bin}${VERB}`).test(line)) return true;
   }
-  const [exe, ...rest] = tokens(line);
-  if (exe === undefined || !/(?:^|\/)node(?:\.exe)?$/.test(exe)) return false;
+  if (!/(?:^|\/)node(?:\.exe)?$/.test(exe ?? "")) return false;
   const script = rest.find((t) => !t.startsWith("-"));
   return (
     script !== undefined && (bins.includes(script) || new RegExp(`${INSTALLED_BIN}$`).test(script))

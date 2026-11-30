@@ -115,6 +115,11 @@ describe("isConvenoLauncher", () => {
     "vim conveno.md",
     "less notes-on-conveno.cmdline.txt",
     "node /x/@conveno/daemon/dist/bin.js",
+    // A CLI whose own arguments mention Conveno: the prompt of `claude -p`, `codex exec`, `grok -p`
+    String.raw`C:\Users\u\.local\bin\claude.exe -p "Use the conveno MCP tools (whoami, send)" --verbose`,
+    'claude -p "run conveno hook claude Stop and say ok"',
+    'codex exec --skip-git-repo-check "Use the conveno mcp server"',
+    String.raw`"C:\Program Files\Grok\grok.exe" -p "call conveno.cmd mcp please"`,
   ])("is not a launcher: %s", (line) => {
     expect(isConvenoLauncher(line, [BIN]), line).toBe(false);
   });
