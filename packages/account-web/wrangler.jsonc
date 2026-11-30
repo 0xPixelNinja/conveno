@@ -1,0 +1,29 @@
+{
+  // api.conveno.dev: Better Auth, Stripe billing and the account page.
+  // Deploy from this folder with `npx wrangler deploy`. See README.md first.
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "conveno-account",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-27",
+  // Better Auth needs node:crypto and AsyncLocalStorage.
+  // https://www.better-auth.com/docs/guides/cloudflare
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "routes": [{ "pattern": "api.conveno.dev", "custom_domain": true }],
+  "vars": {
+    "BASE_URL": "https://api.conveno.dev",
+    "WEBAUTHN_RP_ID": "conveno.dev"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "conveno-account",
+      // Replace with the id `wrangler d1 create conveno-account` prints.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // The WebAuthn browser bundle is served as text from /account/webauthn.js.
+  "rules": [{ "type": "Text", "globs": ["**/*.umd.min.js"], "fallthrough": true }],
+  "observability": { "enabled": true }
+}

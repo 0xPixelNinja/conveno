@@ -1,0 +1,93 @@
+import { passkey } from "@better-auth/passkey";
+import type { BetterAuthOptions } from "better-auth";
+import { bearer, deviceAuthorization, jwt } from "better-auth/plugins";
+
+/** The only OAuth client id the device flow accepts: the `conveno` command. */
+export const CLI_CLIENT_ID = "conveno-cli";
+/** `aud` claim of every access token. The relay checks it. */
+export const TOKEN_AUDIENCE = "conveno";
+/** Access tokens live this long. The CLI refreshes them. */
+export const TOKEN_TTL = "15m";
+
+export interface AuthSettings {
+  /** Anything Better Auth's built-in Kysely adapter takes: a D1 binding, or a SQLite handle. */
+  database: NonNullable<BetterAuthOptions["database"]>;
+  baseURL: string;
+  secret: string;
+  githubClientId: string;
+  githubClientSecret: string;
+  rpID: string;
+  /** Extra JWT claims for a user. The Worker puts the plan here. */
+  jwtClaims(userId: string): Promise<Record<string, unknown>>;
+  /** Runs before a user is deleted: cancel billing, remove our own rows. */
+  beforeDeleteUser(userId: string): Promise<void>;
+}
+
+/**
+ * Better Auth configuration, in one place so the Worker and the schema generator
+ * (`pnpm schema:generate`) read the same plugin list.
+ * Docs: https://www.better-auth.com/docs/guides/cloudflare
+ */
+export function authOptions(s: AuthSettings) {
+  const origin = new URL(s.baseURL).origin;
+  return {
+    appName: "Conveno",
+    baseURL: s.baseURL,
+    secret: s.secret,
+    database: s.database,
+    trustedOrigins: [origin, "https://conveno.dev", "https://www.conveno.dev"],
+    socialProviders: {
+      github: { clientId: s.githubClientId, clientSecret: s.githubClientSecret },
+    },
+    session: {
+      // A CLI keeps its session token as the refresh token. The session slides: a day of use
+      // pushes the expiry out again, so an active CLI stays signed in and an idle one expires.
+      expiresIn: 60 * 60 * 24 * 30,
+      updateAge: 60 * 60 * 24,
+    },
+    user: {
+      deleteUser: {
+        enabled: true,
+        beforeDelete: async (user: { id: string }) => s.beforeDeleteUser(user.id),
+      },
+    },
+    rateLimit: { enabled: true, storage: "database" as const },
+    advanced: {
+      cookiePrefix: "conveno",
+      // The session cookie is shared by the account page and any other *.conveno.dev site.
+      crossSubDomainCookies: { enabled: true, domain: `.${s.rpID}` },
+      // Workers do not set X-Forwarded-For. https://www.better-auth.com/docs/guides/cloudflare
+      ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },
+    },
+    plugins: [
+      // Lets the CLI call the API with its session token in `Authorization: Bearer`.
+      // https://www.better-auth.com/docs/plugins/bearer
+      bearer(),
+      // Signs the short-lived access tokens and serves /api/auth/jwks.
+      // https://www.better-auth.com/docs/plugins/jwt
+      jwt({
+        jwks: { rotationInterval: 60 * 60 * 24 * 90, gracePeriod: 60 * 60 * 24 * 7 },
+        jwt: {
+          issuer: new URL(s.baseURL).origin,
+          audience: TOKEN_AUDIENCE,
+          expirationTime: TOKEN_TTL,
+          // Only `sub`, `plan` and the registered claims. No email, no name.
+          definePayload: async ({ user }) => s.jwtClaims(user.id),
+        },
+      }),
+      // https://www.better-auth.com/docs/plugins/passkey
+      passkey({
+        rpID: s.rpID,
+        rpName: "Conveno",
+        origin: origin,
+      }),
+      // RFC 8628, for `conveno login`. https://www.better-auth.com/docs/plugins/device-authorization
+      deviceAuthorization({
+        verificationUri: "/device",
+        expiresIn: "15m",
+        interval: "5s",
+        validateClient: (clientId) => clientId === CLI_CLIENT_ID,
+      }),
+    ],
+  } satisfies BetterAuthOptions;
+}
