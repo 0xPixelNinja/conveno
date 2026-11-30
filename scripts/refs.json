@@ -8,10 +8,17 @@
     },
     {
       "id": "opencode",
-      "name": "OpenCode",
+      "name": "OpenCode (2.x)",
+      "repo": "https://github.com/anomalyco/opencode",
+      "ref": "v2.4.3",
+      "note": "sst/opencode now redirects to anomalyco/opencode"
+    },
+    {
+      "id": "opencode-v1",
+      "name": "OpenCode (1.x)",
       "repo": "https://github.com/anomalyco/opencode",
       "ref": "v1.19.6",
-      "note": "sst/opencode now redirects to anomalyco/opencode"
+      "note": "Last 1.x release; the 1.x plugin API and config shape"
     },
     {
       "id": "gemini-cli",

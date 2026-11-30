@@ -13,7 +13,8 @@ import {
   waitForWork,
 } from "@conveno/core";
 import { applyEdits, modify, type ParseError, parse, printParseErrorCode } from "jsonc-parser";
-import { PLUGIN_MARKER, pluginSource } from "./plugin.js";
+import { PLUGIN_MARKER_PREFIX, pluginSource } from "./plugin.js";
+import { pluginSourceV2 } from "./plugin-v2.js";
 import { openCodeTranscript } from "./transcript.js";
 
 const SERVER_NAME = "conveno";
@@ -175,7 +176,7 @@ async function detect(env: AdapterEnv): Promise<Detection> {
 
 /* ---------- plugin ---------- */
 
-/** `<config dir>/plugins/conveno.js`, the global plugin folder OpenCode 1.x loads at startup. */
+/** `<config dir>/plugins/conveno.js`, the global plugin folder OpenCode 1.x and 2.x load. */
 const pluginPath = (env: AdapterEnv): string => join(configDir(env), "plugins", "conveno.js");
 
 async function readText(path: string): Promise<string | null> {
@@ -188,23 +189,30 @@ async function readText(path: string): Promise<string | null> {
 }
 
 /**
- * The plugin is for OpenCode 1.x only. OpenCode 2.x runs a different plugin API and does not run 1.x
- * plugins (https://opencode.ai/docs/build/plugins/migrate-v1/), and an unknown version gets nothing
- * rather than a file that might not load.
+ * The plugin API differs between the lines (https://opencode.ai/docs/build/plugins/migrate-v1/), so
+ * each gets its own source at the same path. An unknown version gets nothing rather than a file
+ * that might not load.
  */
-const pluginSupported = (version: [number, number, number] | undefined): boolean =>
-  version !== undefined && !isV2OrLater(version);
+const pluginFor = (
+  env: AdapterEnv,
+  version: [number, number, number] | undefined,
+): string | undefined => {
+  if (version === undefined) return undefined;
+  return isV2OrLater(version)
+    ? pluginSourceV2(env.conveno.command)
+    : pluginSource(env.conveno.command);
+};
 
 async function planPlugin(
   env: AdapterEnv,
   version: [number, number, number] | undefined,
 ): Promise<ConfigChange[]> {
-  if (!pluginSupported(version)) return [];
+  const want = pluginFor(env, version);
+  if (want === undefined) return [];
   const path = pluginPath(env);
   const before = await readText(path);
-  const want = pluginSource(env.conveno.command);
   if (before === want) return [];
-  if (before !== null && !before.startsWith(PLUGIN_MARKER)) {
+  if (before !== null && !before.startsWith(PLUGIN_MARKER_PREFIX)) {
     throw new Error(
       `${path} exists and was not written by Conveno. Move or rename it, then run conveno again. The file was not changed.`,
     );
@@ -216,8 +224,7 @@ async function planPlugin(
       path,
       before,
       after: want,
-      description:
-        "Add the Conveno plugin for OpenCode. In auto mode it hands waiting messages to a session when its turn ends or while it is idle.",
+      description: `${before === null ? "Add" : "Update"} the Conveno plugin for OpenCode ${version && isV2OrLater(version) ? "2.x" : "1.x"}. In auto mode it hands waiting messages to a session when its turn ends or while it is idle.`,
     },
   ];
 }
@@ -225,7 +232,7 @@ async function planPlugin(
 async function uninstallPlugin(env: AdapterEnv): Promise<ConfigChange[]> {
   const path = pluginPath(env);
   const before = await readText(path);
-  if (before === null || !before.startsWith(PLUGIN_MARKER)) return [];
+  if (before === null || !before.startsWith(PLUGIN_MARKER_PREFIX)) return [];
   return [
     {
       component: "hooks",
@@ -313,23 +320,24 @@ async function uninstallMcp(env: AdapterEnv): Promise<ConfigChange[]> {
 const EMPTY: HookOutput = { stdout: "", exitCode: 0 };
 
 /**
- * Run by the plugin, never by OpenCode itself. Both print the continuation prompt as plain text,
- * which the plugin sends with `client.session.promptAsync`.
+ * Run by the plugin, never by OpenCode itself. Each prints the prompt to send as plain text, which
+ * the plugin sends to the session (1.x `client.session.promptAsync`, 2.x `ctx.session.prompt`).
  * - Idle: the session's turn ended. In auto mode with messages waiting, the prompt to continue with.
+ * - Stopped: the turn failed or the user interrupted it. Records the end and never continues.
  * - Listen: the background listener. Waits for work while the session is idle.
  */
 async function hook(event: string, _input: unknown, ctx: HookContext): Promise<HookOutput> {
   let text: string | null = null;
   if (event === "Idle") text = await endTurnContinuation(ctx);
+  else if (event === "Stopped") await endTurnContinuation(ctx, { allowContinue: false });
   else if (event === "Listen") text = await waitForWork(ctx);
   return text === null ? EMPTY : { stdout: text, exitCode: 0 };
 }
 
-/** Only the plugin delivers, and only on 1.x; it adds nothing to a prompt the user types. */
+/** Only the plugin delivers, on 1.x and 2.x alike; it adds nothing to a prompt the user types. */
 function delivery(detection: Detection): DeliveryCapabilities {
-  const supported = pluginSupported(
-    detection.version ? parseVersion(detection.version) : undefined,
-  );
+  const supported =
+    detection.version !== undefined && parseVersion(detection.version) !== undefined;
   return { nextTurn: false, endOfTurn: supported, idleWake: supported };
 }
 
