@@ -1,6 +1,7 @@
 # @conveno/account-web
 
-The account server for Conveno Pro, a Cloudflare Worker at `https://api.conveno.dev`. Private: it is
+The account server for Conveno Pro, a Cloudflare Worker at `https://api.conveno.dev`. Licence:
+AGPL-3.0-only (see `LICENSE`). Private: it is
 not published to npm and the `conveno` CLI does not bundle it (the CLI bundle has no Better Auth and
 no Stripe). The local mesh never talks to it. Only `conveno login`, `logout` and `account` do.
 

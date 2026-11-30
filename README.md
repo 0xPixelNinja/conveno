@@ -249,12 +249,12 @@ These packages are placeholders. They are not implemented, not published and not
 [`relay`](./packages/relay), [`crypto`](./packages/crypto) and [`redact`](./packages/redact).
 
 [`account-web`](./packages/account-web) is the account server for Conveno Pro (sign-in, billing, the
-account page). It is written and tested, private, not deployed yet, and not part of the npm package.
+account page), deployed at `api.conveno.dev` and not part of the npm package.
 
 ## License
 
-The code is Apache-2.0, except the planned [`packages/relay`](./packages/relay), which is
-AGPL-3.0-only and has its own `LICENSE`. See [LICENSE](./LICENSE) and [NOTICE](./NOTICE).
+The code is Apache-2.0, except the two hosted services, [`packages/relay`](./packages/relay) and
+[`packages/account-web`](./packages/account-web), which are AGPL-3.0-only and have their own `LICENSE`. See [LICENSE](./LICENSE) and [NOTICE](./NOTICE).
 
 The brand assets in [`brand/`](./brand) are copyright 0xPixelNinja and have their own terms in
 [`brand/LICENSE.md`](./brand/LICENSE.md). You may use them to refer to Conveno, not for other products.

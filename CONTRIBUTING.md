@@ -131,5 +131,5 @@ before anything from one session reaches another.
 ## Licensing
 
 Contributions are licensed under the licence of the package they change: Apache-2.0, or AGPL-3.0-only
-for `packages/relay`. The brand assets in `brand/` are covered by `brand/LICENSE.md` and are not open
+for `packages/relay` and `packages/account-web`. The brand assets in `brand/` are covered by `brand/LICENSE.md` and are not open
 for reuse in other products.

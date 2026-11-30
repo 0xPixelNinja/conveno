@@ -56,6 +56,6 @@ conveno account</code></pre>
 <li>Every message is sealed to the receiving device's key and signed by the sending device, so the relay cannot read, alter or redirect it. See the <a href="/docs/security/#pro-what-the-relay-can-see-and-do">threat model</a>.</li>
 <li>The relay is a Cloudflare Worker with one Durable Object per account. It checks your access token, routes envelopes, and keeps an offline queue per device of at most 1,000 envelopes or 32 MiB for 7 days, and at most 100 envelopes or 8 MiB from any one device. It stores no IP addresses or content.</li>
 <li>Access tokens last 15 minutes. The relay checks your plan when a device connects and again when its token expires, so a plan that ends or a login that is revoked loses access within 15 minutes, not instantly.</li>
-<li>The relay server is AGPL-3.0. The rest of Conveno is Apache-2.0.</li>
+<li>The relay and account servers are AGPL-3.0. The rest of Conveno is Apache-2.0.</li>
 </ul>
 <p>What the account server stores is on the <a href="/privacy/">privacy page</a>.</p>
