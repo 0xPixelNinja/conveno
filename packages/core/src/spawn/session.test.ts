@@ -60,6 +60,7 @@ function deps(over: Partial<SpawnDeps> = {}): SpawnDeps {
       return {
         launchPath: (n) => join(root, "launch", `${n}.json`),
         logPath: (n) => join(root, `${n}.log`),
+        turnsPath: (n) => join(root, `${n}.turns.jsonl`),
       };
     },
     launchTerminal: async (plan) => {
@@ -306,5 +307,100 @@ describe("spawnSession", () => {
   it("writes nothing for a request that fails before it starts", async () => {
     await expect(spawnSession(deps(), req({ cli: "bash" }))).rejects.toThrow();
     expect(readSpawnRecord(spawnRecordPath(join(root, "data"), "bash"))).toBeUndefined();
+  });
+});
+
+describe("spawnSession over ACP", () => {
+  const withAcp = (n: string) =>
+    n === "claude" || n === "claude-agent-acp" || n === "opencode" ? `/bin/${n}` : undefined;
+
+  it("starts conveno acp-host with a launch file naming the ACP server, the task and the MCP command", async () => {
+    let launch: Record<string, unknown> | undefined;
+    const res = await spawnSession(
+      deps({
+        which: withAcp,
+        launchHeadless: async (plan, o) => {
+          headless.push({ plan, ...o });
+          const path = plan.args[2] as string;
+          launch = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+          registerAs("w1");
+          return { pid: 99, exit: new Promise(() => undefined) };
+        },
+      }),
+      req({ name: "w1", acp: "require", task: "do it", allow: ["read", "execute:npm test*"] }),
+    );
+    expect(res).toMatchObject({ name: "w1", mode: "acp", task: "prompt" });
+    expect(headless[0]?.plan).toMatchObject({
+      file: "/node",
+      args: ["/conveno.js", "acp-host", expect.stringMatching(/w1\.json$/)],
+    });
+    expect(launch).toMatchObject({
+      file: "/bin/claude-agent-acp",
+      args: [],
+      cli: "claude",
+      name: "w1",
+      task: "do it",
+      from: "the user",
+      allow: ["read", "execute:npm test*"],
+      mcp: { command: "/node", args: ["/conveno.js", "mcp", "--cli", "claude"] },
+    });
+    const rec = readSpawnRecord(spawnRecordPath(join(root, "data"), "w1"));
+    expect(rec).toMatchObject({ acp: true, pid: 99, headless: true });
+  });
+
+  it("needs no task: an ACP worker waits for messages", async () => {
+    registerAs = (name) => sessions.push(session(name, { cli: "opencode" }));
+    const res = await spawnSession(
+      deps({ which: withAcp }),
+      req({ cli: "opencode", name: "idle", acp: "require" }),
+    );
+    expect(res).toMatchObject({ mode: "acp", task: "none" });
+  });
+
+  it("prefers ACP for --headless and falls back to the one-shot mode when the server is missing", async () => {
+    const a = await spawnSession(
+      deps({ which: withAcp }),
+      req({ name: "h1", headless: true, acp: "prefer", task: "x" }),
+    );
+    expect(a.mode).toBe("acp");
+    const b = await spawnSession(
+      deps(),
+      req({ name: "h2", headless: true, acp: "prefer", task: "x" }),
+    );
+    expect(b.mode).toBe("headless");
+    expect(headless[1]?.plan).toEqual({ file: "/bin/claude", args: ["-p", "x"] });
+  });
+
+  it("explains a missing ACP server when ACP is required", async () => {
+    const err = await spawnSession(deps(), req({ name: "m", acp: "require" })).catch(
+      (e: unknown) => e,
+    );
+    expect((err as SpawnError).message).toMatch(/claude-agent-acp/);
+    expect((err as SpawnError).fix).toMatch(/npm i -g @agentclientprotocol\/claude-agent-acp/);
+  });
+
+  it("refuses --allow without ACP, and bad patterns", async () => {
+    await expect(spawnSession(deps(), req({ name: "a", allow: ["read"] }))).rejects.toThrow(
+      /only applies to a session driven over ACP/,
+    );
+    await expect(
+      spawnSession(deps({ which: withAcp }), req({ name: "b", acp: "require", allow: ["root"] })),
+    ).rejects.toThrow(/not a tool kind/);
+  });
+
+  it("lets an agent allow only read, search and think", async () => {
+    const requester = session("boss");
+    sessions.push(requester);
+    await expect(
+      spawnSession(
+        deps({ which: withAcp }),
+        req({ name: "c", acp: "require", allow: ["execute"], requester }),
+      ),
+    ).rejects.toThrow(/needs the user/);
+    const ok = await spawnSession(
+      deps({ which: withAcp }),
+      req({ name: "d", acp: "require", allow: ["read,search"], requester, task: "t" }),
+    );
+    expect(ok.mode).toBe("acp");
   });
 });

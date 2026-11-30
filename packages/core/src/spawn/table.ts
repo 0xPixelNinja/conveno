@@ -17,6 +17,28 @@ export interface SpawnCliSpec {
   note: string;
   /** Where each flag above is documented. */
   docs: readonly string[];
+  /**
+   * The CLI's Agent Client Protocol server on stdio, when it has one. Conveno drives a worker
+   * through it with `conveno spawn --acp` (and by default for `--headless`).
+   */
+  acp?: AcpCliSpec;
+}
+
+/** How to start one CLI's ACP server. */
+export interface AcpCliSpec {
+  /** Program names to look for on PATH, preferred first. Can differ from the CLI's own binary. */
+  binaries: readonly string[];
+  /** Arguments that start the ACP server on stdio. */
+  args: readonly string[];
+  /** What to know: an adapter package to install, how sign-in works. */
+  note: string;
+  /**
+   * The npm package that provides the ACP server, when it is not part of the CLI. Conveno never
+   * installs it; doctor and spawn name it.
+   */
+  adapterPackage?: string;
+  /** Where the command is documented. */
+  docs: readonly string[];
 }
 
 export const SPAWN_TABLE: Readonly<Record<string, SpawnCliSpec>> = {
@@ -30,6 +52,16 @@ export const SPAWN_TABLE: Readonly<Record<string, SpawnCliSpec>> = {
       'https://code.claude.com/docs/en/cli-reference (claude "query", claude -p)',
       "https://code.claude.com/docs/en/headless",
     ],
+    acp: {
+      binaries: ["claude-agent-acp"],
+      args: [],
+      adapterPackage: "@agentclientprotocol/claude-agent-acp",
+      note: "Claude Code has no ACP server of its own. Install the ACP adapter, which runs Claude Code through the Claude Agent SDK with your Claude Code sign-in: npm i -g @agentclientprotocol/claude-agent-acp",
+      docs: [
+        "https://github.com/agentclientprotocol/claude-agent-acp (Apache-2.0, maintained by the ACP project)",
+        "https://www.npmjs.com/package/@agentclientprotocol/claude-agent-acp (bin claude-agent-acp)",
+      ],
+    },
   },
   codex: {
     binaries: ["codex"],
@@ -41,6 +73,17 @@ export const SPAWN_TABLE: Readonly<Record<string, SpawnCliSpec>> = {
       "https://developers.openai.com/codex/cli/reference (codex [PROMPT], codex exec)",
       "reference/src/codex/codex-rs/tui/src/cli.rs (the optional PROMPT argument)",
     ],
+    acp: {
+      binaries: ["codex-acp"],
+      args: [],
+      adapterPackage: "@agentclientprotocol/codex-acp",
+      note: "Codex has no ACP server of its own. Install the ACP adapter, which drives the Codex app server with your Codex sign-in: npm i -g @agentclientprotocol/codex-acp",
+      docs: [
+        "https://github.com/agentclientprotocol/codex-acp (Apache-2.0, built on the Codex app server)",
+        "https://www.npmjs.com/package/@agentclientprotocol/codex-acp (bin codex-acp)",
+        "reference/src/codex/codex-rs/app-server (the app server it drives)",
+      ],
+    },
   },
   opencode: {
     binaries: ["opencode"],
@@ -53,6 +96,15 @@ export const SPAWN_TABLE: Readonly<Record<string, SpawnCliSpec>> = {
       "reference/src/opencode/packages/opencode/src/cli/cmd/tui.ts (--prompt)",
       "reference/src/opencode/packages/opencode/src/cli/cmd/run.ts (run [message..])",
     ],
+    acp: {
+      binaries: ["opencode"],
+      args: ["acp"],
+      note: "",
+      docs: [
+        "https://opencode.ai/docs/cli/acp/ (opencode acp, stdio, protocol version 1)",
+        "reference/src/opencode/packages/opencode/src/cli/cmd/acp.ts",
+      ],
+    },
   },
   cursor: {
     binaries: ["cursor-agent", "agent"],
@@ -64,6 +116,12 @@ export const SPAWN_TABLE: Readonly<Record<string, SpawnCliSpec>> = {
       'https://cursor.com/docs/cli/using.md (agent "prompt", -p/--print)',
       "https://cursor.com/docs/cli/headless.md",
     ],
+    acp: {
+      binaries: ["cursor-agent", "agent"],
+      args: ["acp"],
+      note: "Sign in once with `agent login` first.",
+      docs: ["https://cursor.com/docs/cli/acp (agent acp, stdio)"],
+    },
   },
   copilot: {
     binaries: ["copilot"],
@@ -74,6 +132,14 @@ export const SPAWN_TABLE: Readonly<Record<string, SpawnCliSpec>> = {
     docs: [
       "https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference (-i/--interactive PROMPT, -p)",
     ],
+    acp: {
+      binaries: ["copilot"],
+      args: ["--acp", "--stdio"],
+      note: "ACP support in Copilot CLI is in public preview.",
+      docs: [
+        "https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server (copilot --acp --stdio)",
+      ],
+    },
   },
   antigravity: {
     binaries: ["agy"],
@@ -82,6 +148,12 @@ export const SPAWN_TABLE: Readonly<Record<string, SpawnCliSpec>> = {
     headless: (task) => ["-p", task],
     note: "The docs show no way to start the interactive session with a prompt, so the first task is sent as a Conveno message once the session registers. Headless runs use cached sign-in, so sign in once with an interactive `agy`.",
     docs: ["https://antigravity.google/docs/cli/headless.md (agy -p)"],
+    acp: {
+      binaries: ["agy"],
+      args: ["acp"],
+      note: "Uses the sign-in cached by an interactive `agy`.",
+      docs: ["https://antigravity.google/docs/cli/acp (agy acp, stdio)"],
+    },
   },
   grok: {
     binaries: ["grok"],
@@ -92,12 +164,24 @@ export const SPAWN_TABLE: Readonly<Record<string, SpawnCliSpec>> = {
     docs: [
       "reference/src/grok-build/crates/codegen/xai-grok-pager/src/app/cli.rs (prompt, --single/-p)",
     ],
+    acp: {
+      binaries: ["grok"],
+      args: ["agent", "stdio"],
+      note: "",
+      docs: [
+        "reference/src/grok-build/crates/codegen/xai-grok-pager/src/app/cli.rs (grok agent stdio)",
+        "reference/src/grok-build/crates/codegen/xai-grok-pager/docs/user-guide/15-agent-mode.md",
+      ],
+    },
   },
 };
 
 export const SPAWN_CLIS: readonly string[] = Object.keys(SPAWN_TABLE);
 
 export const isSpawnCli = (cli: string): boolean => Object.hasOwn(SPAWN_TABLE, cli);
+
+/** The CLIs that have an ACP server Conveno can drive. */
+export const ACP_CLIS: readonly string[] = SPAWN_CLIS.filter((c) => SPAWN_TABLE[c]?.acp);
 
 /**
  * A prompt that starts with `-` would be read as a flag by the CLI's argument parser, so it gets

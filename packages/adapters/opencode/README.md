@@ -88,3 +88,7 @@ Not verified against a running OpenCode: the plugin source is loaded as an ES mo
 ## Peek
 
 OpenCode keeps sessions in SQLite, `opencode.db` in `$XDG_DATA_HOME/opencode` (default `~/.local/share/opencode`, also on Windows and macOS; `opencode-<channel>.db` for other channels; `OPENCODE_DB` overrides). The reader opens it read-only with `node:sqlite` and matches the top-level session whose `directory` is the session's cwd and that was updated since it started. It reads the `message` and `part` tables (the v1 session store); the newer `session_message` table is not read. Sources: reference/src/opencode `packages/core/src/database/database.ts`, `packages/core/src/global.ts`, `packages/core/src/session/sql.ts`, `packages/schema/src/v1/session.ts`.
+
+## ACP worker
+
+`conveno spawn opencode --acp` runs `opencode acp` (https://opencode.ai/docs/cli/acp/, `packages/opencode/src/cli/cmd/acp.ts` in the reference clone) and drives it over stdio. OpenCode 1.19.6 was checked live here with `initialize` and `session/new` only, no prompt: it answered protocol version 1, created a session without a sign-in, started the Conveno MCP server passed in `session/new`, and exited when its stdin closed. See `packages/protocol/PROTOCOL.md`, section 6.8.

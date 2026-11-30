@@ -5,6 +5,7 @@ import { dirname } from "node:path";
 import {
   type AutoLimits,
   ackEntries,
+  acpTranscript,
   autoCandidates,
   autoLimitsFromEnv,
   baseName,
@@ -510,7 +511,7 @@ class Daemon {
         deviceId: this.deviceId,
         cwd: p.cwd,
         status: "idle",
-        deliveryTier: CLI_TIER[p.cli] ?? "inbox",
+        deliveryTier: p.acp ? "acp" : (CLI_TIER[p.cli] ?? "inbox"),
         spawned: p.spawned,
         spawnDepth: parent ? parent.spawnDepth + 1 : 0,
         // A session Conveno spawned takes work by default; one a person opened does not.
@@ -744,7 +745,8 @@ class Daemon {
         `Peek is turned off for ${target.name}. Its owner can run "conveno peek on ${target.name}" to allow it.`,
       );
     }
-    const reader = this.transcripts[target.cli];
+    // A worker driven over ACP is read from its host's turn log, whatever the CLI (PROTOCOL.md 6.8).
+    const reader = target.deliveryTier === "acp" ? acpTranscript : this.transcripts[target.cli];
     if (!reader) {
       throw new ConvenoError(
         RpcErrorCode.InvalidParams,
@@ -910,7 +912,10 @@ class Daemon {
 
   /** `live` for a session in auto mode whose CLI can be woken; otherwise the CLI's own tier. */
   private tierFor(row: SessionRow): DeliveryTier {
-    if (row.auto && row.autoPausedBy === undefined && CLI_WAKE.has(row.cli)) return "live";
+    const running = row.auto && row.autoPausedBy === undefined;
+    // An ACP host prompts its session with the message itself; paused or off, it waits in the inbox.
+    if (row.deliveryTier === "acp") return running ? "acp" : "inbox";
+    if (running && CLI_WAKE.has(row.cli)) return "live";
     return row.deliveryTier;
   }
 

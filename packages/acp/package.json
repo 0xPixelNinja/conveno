@@ -1,0 +1,50 @@
+{
+  "name": "@conveno/acp",
+  "version": "0.1.1",
+  "private": true,
+  "description": "Drives a coding CLI's Agent Client Protocol server as a Conveno worker session.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/0xPixelNinja/conveno.git",
+    "directory": "packages/acp"
+  },
+  "homepage": "https://conveno.dev",
+  "bugs": {
+    "url": "https://github.com/0xPixelNinja/conveno/issues"
+  },
+  "keywords": [
+    "conveno",
+    "acp",
+    "agent-client-protocol",
+    "agents"
+  ],
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "2.12.0",
+    "@conveno/client": "workspace:*",
+    "@conveno/core": "workspace:*",
+    "@conveno/protocol": "workspace:*",
+    "@conveno/redact": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@conveno/daemon": "workspace:*"
+  }
+}

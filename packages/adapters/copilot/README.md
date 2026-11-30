@@ -92,3 +92,7 @@ Dependency: `jsonc-parser`, to read files that allow comments and to locate the 
 ## Peek
 
 Copilot CLI writes `~/.copilot/session-state/<session-id>/events.jsonl` and `workspace.yaml` (`COPILOT_HOME` replaces `~/.copilot`). The folder and file names are confirmed by the adapter notes above (`copilot help sessions`). GitHub does not document the record format of `events.jsonl`: it comes from community write-ups (the events.jsonl reference gist by RockNoggin, the architecture notes in microsoft/What-I-Did-Copilot, and the open documentation request copilot-cli#3551), and the closed reference bundle does not show it, so the reader is checked against synthetic fixtures only. It matches `cwd` in `workspace.yaml` among sessions written since the session started. The reader is `src/transcript.ts`, exported as `@conveno/adapter-copilot/transcript`.
+
+## ACP worker
+
+`conveno spawn copilot --acp` runs `copilot --acp --stdio` (https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server; ACP support is in public preview). Copilot CLI 1.0.117 was checked live here with `initialize` and `session/new` only, no prompt: it answered protocol version 1, created a session without a sign-in, and exited when its stdin closed. A prompt needs a GitHub sign-in or a bring-your-own-key provider. See `packages/protocol/PROTOCOL.md`, section 6.8.

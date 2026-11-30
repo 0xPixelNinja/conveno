@@ -57,9 +57,32 @@ export const COMMANDS = [
       ["--task-file &lt;path&gt;", "Read the first task from a file."],
       [
         "--headless",
-        "Run the CLI's one-shot mode in the background. Needs a task, runs it and exits.",
+        "Run in the background: over ACP when the CLI's ACP server is installed, otherwise the CLI's one-shot mode, which needs a task, runs it and exits.",
+      ],
+      [
+        "--acp",
+        "Drive the CLI through its Agent Client Protocol server in the background. It keeps running, and each message becomes its next prompt.",
+      ],
+      ["--one-shot", "With --headless: use the one-shot mode even when the CLI has ACP."],
+      [
+        "--allow &lt;kinds&gt;",
+        "ACP: tool calls to approve without asking, such as <code>read,search</code> or <code>execute:npm test*</code>. Default: none.",
       ],
       ["--yes, -y", "Start without asking."],
+    ],
+  },
+  {
+    name: "stop",
+    usage: "conveno stop <worker>",
+    body: `<p>Stops a background worker. An ACP worker cancels its current turn, ends its CLI and everything it started, tells the session that spawned it, and goes offline. A one-shot <code>--headless</code> run is ended. A worker in a terminal is yours to close.</p>`,
+  },
+  {
+    name: "attach",
+    usage: "conveno attach <worker> [options]",
+    body: `<p>Prints an ACP worker's recent prompts, answers, tool calls and permission answers, and follows new ones until it stops or you press Ctrl+C. Read-only: message the worker to give it work.</p>`,
+    flags: [
+      ["--lines &lt;n&gt;", "Recent entries to print first. Default 20."],
+      ["--no-follow", "Print the recent entries and exit."],
     ],
   },
   {
@@ -115,7 +138,7 @@ export const COMMANDS = [
     usage: "conveno hook <cli> <event>",
     body: `<p>The hook entry the CLIs call to deliver waiting messages.</p>`,
     hidden:
-      "The CLIs launch this. You do not run it yourself. The same goes for <code>spawn-run</code>, which a spawned terminal runs.",
+      "The CLIs launch this. You do not run it yourself. The same goes for <code>spawn-run</code>, which a spawned terminal runs, and <code>acp-host</code>, which <code>conveno spawn --acp</code> runs.",
   },
 ];
 

@@ -171,7 +171,7 @@ Session-scoped methods carry the caller's `sessionId` explicitly. The last colum
 |---|---|---|
 | `hello` | `{ protocolVersion, client: "mcp"\|"cli"\|"adapter", nonce }` | `{ protocolVersion, daemonVersion, proof, challenge }`. MUST be the first call. `nonce` and `challenge` are 32 random bytes as lowercase hex. |
 | `auth` | `{ proof }` | `{ ok: true }`. MUST follow `hello`; everything else returns -32001 until it succeeds. |
-| `session.register` | `{ name?, cli, cliVersion?, cwd, repo?, pid?, hostPid?, hostPids?, spawnedBy?, spawned?, auto? }` (no name: daemon assigns, e.g. `claude@repo-1`) | `{ session }`. `auto` defaults to true when `spawned` is true or `spawnedBy` is set, and false otherwise (section 6.7). |
+| `session.register` | `{ name?, cli, cliVersion?, cwd, repo?, pid?, hostPid?, hostPids?, spawnedBy?, spawned?, auto?, acp? }` (no name: daemon assigns, e.g. `claude@repo-1`) | `{ session }`. `auto` defaults to true when `spawned` is true or `spawnedBy` is set, and false otherwise (section 6.7). `acp` (default false) marks a session a `conveno acp-host` drives: its tier is `acp` (section 6.8). |
 | `session.heartbeat` | `{ sessionId }` | `{ lastSeenAt }` |
 | `session.unregister` | `{ sessionId }` | `{ ok: true }` |
 | `session.rename` | `{ sessionId, name }` | `{ session }` |
@@ -203,7 +203,7 @@ Session-scoped methods carry the caller's `sessionId` explicitly. The last colum
 
 `session.peek` reads the recent turns of another session's transcript on the machine where the daemon
 runs, through the adapter's `transcript` reader (Claude Code, Codex, OpenCode, Copilot, Grok;
-Cursor and Antigravity are not supported). Rules:
+Cursor and Antigravity are not supported), or, for a session with the `acp` tier, its host's turn log (section 6.8), whatever the CLI. Rules:
 
 - `sessionId` is the asking session. Only a client that said `client: "cli"` in `hello` (the
   `conveno` command, a person) may leave it out; any other client without it gets -32602.
@@ -218,7 +218,7 @@ Cursor and Antigravity are not supported). Rules:
 - The daemon writes one line to `daemon.log` for each peek, refusal and miss: asker, target, and
   turn and redaction counts, never content.
 - Which transcript: the file a hook reported with `session.setCliInfo` (Claude Code and Codex), else
-  the CLI's own folder matched by the session's `cwd` and a write time after `startedAt`.
+  the CLI's own folder matched by the session's `cwd` and a write time after `startedAt`. An ACP worker's host reports its turn log (a path ending in `.turns.jsonl`) with `session.setCliInfo` under its own pid, and only such a path is read for it.
 
 `TurnDelivery = { messages: Message[], remaining, auto: bool, paused: bool, pausedBy?: "limit", orchestrator: SessionId|null }`.
 `orchestrator` is the current holder, so the hook can frame its messages as tasks (section 8).
@@ -317,11 +317,11 @@ so there is no `spawn.*` IPC method. They rely on two existing fields:
   taken is a `Conflict`, and the MCP server then registers again without a name.
 
 The spawner leaves `<data dir>/spawn/<name>.json` (`{ name, cli, spawnedBy?, pid, startedAt,
-headless }`, mode 0600), where `pid` is the process the new CLI runs under: the terminal's runner, or
-the headless CLI itself. The new session's MCP server finds its record by looking for that pid among
+headless, acp?, sessionId?, agentPid? }`, mode 0600), where `pid` is the process the new CLI runs under: the terminal's runner, the
+headless CLI itself, or the ACP host. The new session's MCP server finds its record by looking for that pid among
 its own ancestors (`hostPids`), then registers with the record's `name` and `spawnedBy`.
 
-`spawn_session` input: `{ cli: "claude"|"codex"|..., cwd?, name?, task?, headless? }`. It returns
+`spawn_session` input: `{ cli: "claude"|"codex"|..., cwd?, name?, task?, headless?, mode?, allow? }` (`mode`: `visible`|`headless`|`acp`; `headless: true` is `mode: "headless"`; `allow` see 6.8). It returns
 text naming the new session once it has registered, or a tool error. `cwd` must be inside the user's
 home folder.
 
@@ -352,7 +352,7 @@ Delivery points, each only in auto mode:
   superseded, its session goes offline or is forgotten, its host process exits, its connection to
   the daemon breaks, or its own time limit passes. Codex, Cursor and Copilot have no way to wake an
   idle session, so such a session in auto mode gets its messages when its current turn ends, or at
-  the next prompt.
+  the next prompt. A worker driven over ACP (section 6.8) is woken by its host instead, whatever the CLI.
 
 What is handed over: queued messages not sent by the session itself and not of kind `system`, up
 to 20 and about 900 KB per turn, urgent first. The rest stay queued.
@@ -382,6 +382,74 @@ The daemon reads its defaults from its environment: `CONVENO_AUTO_LIMIT` (defaul
 `CONVENO_AUTO_WINDOW_MINUTES` (default 60). The daemon is started by the first client that needs
 it, so set them where the CLIs run, or start it with `conveno daemon start` from a shell that has
 them.
+
+### 6.8 Workers driven over ACP
+
+`conveno spawn <cli> --acp` (and `--headless` when the CLI's ACP server is installed, and the
+`spawn_session` modes `acp` and `headless`) runs a worker through the CLI's Agent Client Protocol
+server instead of hooks. The ACP references are to the v1 spec, `reference/src/acp/docs/protocol/v1`
+(schema 1.35.0); Conveno uses the official TypeScript library, `@agentclientprotocol/sdk`.
+
+The spawner writes the spawn record (with `acp: true`) and an ACP launch file, then starts
+`conveno acp-host <launch file>` detached, with its output in `<data dir>/logs/spawn/<name>.log`.
+The record's `pid` is the host. One host drives one worker:
+
+1. It starts the CLI's ACP server on stdio (the command per CLI is in
+   `packages/core/src/spawn/table.ts`, each with its source) and sends `initialize` with no `fs`
+   or `terminal` capability: the agent uses its own tools under its own permission rules.
+2. It sends `session/new` with the worker's folder as `cwd` and Conveno's MCP server in
+   `mcpServers` (stdio: `node <conveno> mcp --cli <cli>`). That MCP server, and one the CLI loads
+   from its own config, finds the record with `acp: true` among its ancestors and acts as the
+   host's session (waiting up to 30 s for `sessionId`); it never registers, heartbeats or
+   unregisters, so the worker shows up once. If `session/new` fails (for example the CLI is not
+   signed in), the host exits before registering, and the spawn fails with the log's path.
+3. It registers the session itself with `session.register` (`acp: true`, `spawned: true`, the
+   record's `name` and `spawnedBy`, `hostPid` = the host's pid, `cliVersion` from `agentInfo`), and
+   writes the session id and the ACP server's pid into the record (`sessionId`, `agentPid`). The
+   daemon gives the session the `acp` tier. Hooks of the CLI, if the user ran `conveno init`, find
+   no session for their host process (the CLI, not the host), so they do nothing for this worker.
+4. With a task it sends it as the first `session/prompt`. Each time a prompt turn ends (the
+   `session/prompt` response), it calls `turn.end`; messages handed over become the next prompt,
+   framed by `formatContinuation` exactly as the end-of-turn hooks frame them (section 8.1).
+   Otherwise the session is idle and the host waits with `turn.wake`, asking on every
+   `message.received` and `session.updated` event and every 30 s. A message to an idle worker
+   therefore starts a turn at once, for every CLI, Codex included. One that arrives mid-turn waits
+   for the end of the turn: ACP runs one prompt at a time. Auto mode and its limit
+   (section 6.7) apply unchanged, because the daemon decides every hand-over.
+5. It heartbeats every 15 s, and sets the status line to the title of the tool call the agent
+   reports.
+
+`message.send` reports `delivery: "acp"` for such a session while auto mode is on and not paused,
+and `inbox` otherwise.
+
+Permissions. Nobody watches the worker, so a `session/request_permission` is answered
+`reject_once` (or `cancelled` when the agent offers no such option) unless the spawn allowed it.
+`--allow` takes comma-separated patterns, each an ACP tool kind (`read`, `edit`, `delete`, `move`,
+`search`, `execute`, `think`, `fetch`, `switch_mode`, `other`) or `*`, optionally with `:` and a
+glob on the tool call's title (`execute:npm test*`). An allowed call is answered `allow_once`, never
+`allow_always`, so the CLI's saved permissions do not change. An agent may only allow `read`,
+`search` and `think` through `spawn_session`; anything wider needs the user's `conveno spawn`. When
+a turn had denials, the host sends the spawner one text message listing them. A policy that asks a
+person (a relayed ticket) can replace the allow list without other changes: the host passes it an
+abort signal that fires when the turn is cancelled, and answers `cancelled` then.
+
+Visibility. The host keeps the last 200 entries (prompts, agent messages, tool calls, permission
+answers), built from `session/update`, in memory and in `<data dir>/acp/<name>.turns.jsonl` (mode
+0600, rewritten when it passes 1 MB). Each line is `{ seq, role, text, at }`. `conveno attach
+<worker>` prints the recent entries and follows new ones; it is read-only. Every entry is redacted
+with `@conveno/redact` before it is kept. The host reports the file with `session.setCliInfo`, so
+`session.peek` on the worker reads it (user and assistant turns and tool calls; `system` entries are
+left out) and redacts again.
+
+Stopping. `conveno stop <worker>` leaves `<data dir>/spawn/<name>.stop`. The host then sends
+`session/cancel` for a running turn and waits up to 5 s for it to end, closes the server's stdin,
+ends the server's process tree (POSIX: its process group, which it leads; Windows: `taskkill /T`),
+sends the spawner a message saying why it stopped, unregisters the session (offline) and deletes its
+record. `conveno stop` ends the host's and the server's trees itself if the host has not exited
+after 10 s. The same happens when the ACP server exits or crashes (the message names the exit code)
+and when the daemon no longer knows the session. If the host itself is killed, the server's stdin
+closes and an ACP server on stdio exits when its input ends; the session goes offline when the
+daemon sees the host pid gone.
 
 ## 7. Relay wire (planned; schemas only for now)
 

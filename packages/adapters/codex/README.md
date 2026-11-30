@@ -64,3 +64,7 @@ The Codex hooks page (https://learn.chatgpt.com/docs/hooks) does not say which s
 ## Peek
 
 Codex writes each session to `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-<timestamp>-<thread id>.jsonl` (default `~/.codex`). The first line is `session_meta` with the thread id and `cwd`; messages and tool calls are `response_item` lines. Hooks receive `session_id` and `transcript_path`. Without them the reader matches the `cwd` in the first line, among files written since the session started. Compressed `.jsonl.zst` rollouts are not read. Sources: reference/src/codex `codex-rs/rollout/src/recorder.rs`, `rollout_file_name.rs`, `codex-rs/history/src/rollout_payload.rs`, `codex-rs/protocol/src/models.rs`, `codex-rs/hooks/src/schema.rs`.
+
+## ACP worker
+
+`conveno spawn codex --acp` drives Codex through `codex-acp`, the ACP adapter maintained by the Agent Client Protocol project (https://github.com/agentclientprotocol/codex-acp, npm `@agentclientprotocol/codex-acp`, Apache-2.0), which is built on the Codex app server (`codex-rs/app-server` in the reference clone). Codex itself has no ACP mode. Install the adapter with `npm i -g @agentclientprotocol/codex-acp`; it uses your Codex sign-in. Conveno does not depend on it and does not install it. Over ACP an idle Codex worker is woken the moment a message arrives, which the hooks cannot do. Without the adapter, `--acp` says what to install and `--headless` falls back to `codex exec`. Read from the adapter's repository and npm metadata only, not run here. See `packages/protocol/PROTOCOL.md`, section 6.8.

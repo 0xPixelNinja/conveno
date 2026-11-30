@@ -19,11 +19,20 @@ conveno spawn opencode --headless --task "Summarise the open TODOs"</code></pre>
 <li>macOS: Terminal.app, or iTerm2 when it is your terminal.</li>
 <li>Linux: a new tmux window when you are inside tmux, otherwise the first of <code>x-terminal-emulator</code>, <code>gnome-terminal</code>, <code>konsole</code>, <code>kitty</code>, <code>wezterm</code>, <code>alacritty</code> and <code>xterm</code>.</li>
 </ul>
-<p>With none of those, the command exits 1 and suggests <code>--headless</code>. Headless runs the CLI's documented one-shot mode (<code>claude -p</code>, <code>codex exec</code>, <code>opencode run</code>, <code>agy -p</code> and so on) detached. It needs a task, runs it and exits. The output goes to <code>&lt;data dir&gt;/logs/spawn/&lt;name&gt;.log</code>, readable by you only, and the session still registers and shows in <code>conveno status</code>.</p>
+<p>With none of those, the command exits 1 and suggests <code>--headless</code>. Headless runs over ACP (below) when the CLI's ACP server is installed. Otherwise, or with <code>--one-shot</code>, it runs the CLI's documented one-shot mode (<code>claude -p</code>, <code>codex exec</code>, <code>opencode run</code>, <code>agy -p</code> and so on) detached. That needs a task, runs it and exits. The output goes to <code>&lt;data dir&gt;/logs/spawn/&lt;name&gt;.log</code>, readable by you only, and the session still registers and shows in <code>conveno status</code>.</p>
+
+<h2>Over ACP</h2>
+<pre><code>conveno spawn opencode --acp --task "Fix the failing test in api/"
+conveno spawn codex --acp --allow read,search
+conveno attach codex@api-1
+conveno stop codex@api-1</code></pre>
+<p><code>--acp</code> runs the worker in the background through the CLI's Agent Client Protocol server: <code>opencode acp</code>, <code>copilot --acp --stdio</code>, <code>agy acp</code>, <code>agent acp</code> for Cursor and <code>grok agent stdio</code>. Claude Code and Codex have no ACP server of their own; install the ACP adapters <code>@agentclientprotocol/claude-agent-acp</code> and <code>@agentclientprotocol/codex-acp</code>, which use your existing sign-in. A small <code>conveno acp-host</code> process drives each worker.</p>
+<p>The worker keeps running after its first task, and the task is optional. Every message sent to it becomes its next prompt: at once when it is idle, Codex included, or as soon as its current turn ends. Auto mode and its limit apply as for any spawned session. Tool calls that need approval are denied, because nobody watches the worker, unless <code>--allow</code> covers them: ACP tool kinds such as <code>read,search</code>, or a kind with a title pattern such as <code>execute:npm test*</code>. Allowed calls are approved once, never always. The session that spawned the worker gets a note listing what was denied.</p>
+<p><code>conveno attach</code> follows the worker's prompts, answers and tool calls, read-only. <code>conveno stop</code> cancels its current turn, ends the CLI and everything it started, and tells the session that spawned it. A worker whose CLI exits or crashes does the same on its own.</p>
 <p>The first task is the CLI's initial prompt argument. For a CLI with none, such as Antigravity, it is sent as a Conveno message once the session registers, which needs the command to run inside an agent session. The task travels in a launch file that the new terminal deletes as it starts, so it never appears on a command line.</p>
 
 <h2>From an agent</h2>
-<p>The <code>spawn_session</code> tool does the same for an agent. It takes a CLI from the fixed list, a folder inside your home folder, a name, a task and <code>headless</code>, and nothing else. It returns the new session's name once it registers. The new session records which session asked as <code>spawnedBy</code>, which is how Conveno tells a worker from a session you started yourself.</p>
+<p>The <code>spawn_session</code> tool does the same for an agent. It takes a CLI from the fixed list, a folder inside your home folder, a name, a task, a <code>mode</code> (<code>visible</code>, <code>headless</code> or <code>acp</code>) and, for ACP, <code>allow</code>, and nothing else. An agent may only allow <code>read</code>, <code>search</code> and <code>think</code>; anything wider needs you. It returns the new session's name once it registers. The new session records which session asked as <code>spawnedBy</code>, which is how Conveno tells a worker from a session you started yourself.</p>
 
 <h2>Guards</h2>
 <ul>

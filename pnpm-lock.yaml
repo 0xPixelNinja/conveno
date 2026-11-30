@@ -235,6 +235,31 @@ importers:
         specifier: 4.169.1
         version: 4.169.1(@cloudflare/workers-types@5.20261129.1)(@types/node@24.19.4)(vitest@5.1.2(@types/node@24.19.4)(vite@8.3.8(@types/node@24.19.4)(esbuild@0.28.2)))
 
+  packages/acp:
+    dependencies:
+      '@agentclientprotocol/sdk':
+        specifier: 2.12.0
+        version: 2.12.0(zod@4.6.7)
+      '@conveno/client':
+        specifier: workspace:*
+        version: link:../client
+      '@conveno/core':
+        specifier: workspace:*
+        version: link:../core
+      '@conveno/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      '@conveno/redact':
+        specifier: workspace:*
+        version: link:../redact
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@conveno/daemon':
+        specifier: workspace:*
+        version: link:../daemon
+
   packages/adapters/antigravity:
     dependencies:
       '@conveno/core':
@@ -308,6 +333,9 @@ importers:
 
   packages/cli:
     dependencies:
+      '@agentclientprotocol/sdk':
+        specifier: 2.12.0
+        version: 2.12.0(zod@4.6.7)
       '@decimalturn/toml-patch':
         specifier: 3.3.3
         version: 3.3.3
@@ -324,6 +352,9 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      '@conveno/acp':
+        specifier: workspace:*
+        version: link:../acp
       '@conveno/adapter-antigravity':
         specifier: workspace:*
         version: link:../adapters/antigravity
@@ -478,6 +509,15 @@ importers:
   site: {}
 
 packages:
+
+  '@agentclientprotocol/sdk@2.12.0':
+    resolution: {integrity: sha512-nSkamfY4Lw9/AVBU5G5V9p82ScXhANDMBybQwcPH/9+euUtZm04/VFUMaLj4gLFEXxQEy+QP1VQiKgSRbYVIPg==}
+    peerDependencies:
+      '@modelcontextprotocol/server': ^2.4.0
+      zod: ^3.25.76 || ^4.0.0
+    peerDependenciesMeta:
+      '@modelcontextprotocol/server':
+        optional: true
 
   '@better-auth/core@1.7.29':
     resolution: {integrity: sha512-zLDC4nUtBz7t3uPM+TG6OukkALYQYi+IxWjBNX59ynSiyHomXLj0q2dDe6k61y3mFzhSAdDYhjZ/0D0W/LGcyw==}
@@ -2636,6 +2676,10 @@ packages:
     resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
 
 snapshots:
+
+  '@agentclientprotocol/sdk@2.12.0(zod@4.6.7)':
+    dependencies:
+      zod: 4.6.7
 
   '@better-auth/core@1.7.29(@better-auth/utils@0.5.1)(@better-fetch/fetch@1.3.3)(better-call@1.4.6(zod@4.6.7))(jose@6.2.18)(kysely@0.29.9)(nanostores@1.5.5)':
     dependencies:

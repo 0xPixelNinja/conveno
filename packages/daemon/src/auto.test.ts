@@ -35,6 +35,16 @@ describe("auto mode defaults", () => {
     ]);
   });
 
+  it("gives a session an ACP host registered the acp tier, inbox while auto mode is off", async () => {
+    const peer = (await register(c, { name: "peer" })).session;
+    const w = (await register(c, { name: "acp-w", cli: "codex", spawned: true, acp: true }))
+      .session;
+    expect(w).toMatchObject({ deliveryTier: "acp", auto: true });
+    expect((await send(peer.id, "acp-w")).delivery).toBe("acp");
+    await c.call("session.setAuto", { session: "acp-w", auto: false });
+    expect((await send(peer.id, "acp-w")).delivery).toBe("inbox");
+  });
+
   it("turns on when the orchestrator sends work, unless the owner chose a setting", async () => {
     const orch = (await register(c, { name: "orch" })).session;
     const worker = (await register(c, { name: "worker" })).session;

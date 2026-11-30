@@ -85,6 +85,11 @@ const RegisterParams = z.object({
    * anyway; `false` turns that off. Omitted: off, until the orchestrator sends the session work.
    */
   auto: z.boolean().optional(),
+  /**
+   * A `conveno acp-host` registers the session it drives over the Agent Client Protocol: the
+   * session's delivery tier is `acp`, and its host prompts it with waiting messages (section 6.8).
+   */
+  acp: z.boolean().default(false),
 });
 
 const SetStatusParams = z
