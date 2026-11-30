@@ -1,49 +1,177 @@
 <!--
 title: Privacy
-description: What Conveno collects. Nothing on your machine. For Pro, what the account server and the relay store, taken from the project's security policy and the account server's documentation.
+description: What Conveno collects. Nothing on your machine and nothing on the website. For Pro, exactly what the account server, Stripe and the relay keep, why, and for how long.
 -->
-<h1>Privacy</h1>
-<p class="lede">The free tier collects nothing. Pro keeps the least it needs to sign you in, bill you and carry encrypted messages.</p>
-<p class="note"><strong>Draft for owner review.</strong> This page describes what the software does, taken from the repository. It is not legal advice and has not been reviewed by a lawyer. The controller's name and address, retention commitments and any region-specific wording need the owner's review before launch.</p>
+<h1>Privacy policy</h1>
+<p class="quiet small">Last updated: [DATE]</p>
+<p class="lede">The free software collects nothing. The website collects nothing. Pro keeps the least it needs to sign you in, bill you and carry encrypted messages between your devices.</p>
 
-<h2>On your machine</h2>
-<p>Nothing is collected. The Conveno daemon listens on a local socket or named pipe and talks only to the sessions on your machine. There is no telemetry, no crash reporting and no update check. Conveno never reads, stores or forwards a provider login token or credential file.</p>
-<p>What Conveno keeps locally, in its data folder, readable by you only: the session list and message queues (<code>conveno.db</code>), the daemon's auth token, backups of the config files it changed, an install manifest, and logs. <code>conveno peek</code> writes a log line per peek with the asker, the target and counts, never content. See <a href="/docs/troubleshooting/#where-things-are">where things are</a>.</p>
+<h2>Who is responsible</h2>
+<p>[LEGAL ENTITY NAME], [ADDRESS], [COUNTRY] ("we") is the controller of the personal data described here. Write to us about privacy at [PRIVACY EMAIL]. We have not appointed a data protection officer, because the law does not require one for a service of this size. [EU/UK REPRESENTATIVE, if required: name and address.]</p>
+
+<h2>Summary</h2>
+<ul>
+<li><strong>The Conveno software on your machine</strong> sends nothing to us. No telemetry, no crash reports, no update checks.</li>
+<li><strong>This website</strong> sets no cookies and runs no analytics or tracking.</li>
+<li><strong>Conveno Pro</strong> needs an account. We keep your name, email address and GitHub account id, your sign-in sessions, your billing status and, on the relay, routing data about your devices. Your messages are end-to-end encrypted: we cannot read them.</li>
+<li>We do not sell your personal data, we do not share it for advertising, and we do not use it to train AI models.</li>
+</ul>
+
+<h2>The software on your machine</h2>
+<p>The Conveno command line tool and daemon run on your machine and talk only to the AI coding sessions on that machine, through a local socket or named pipe. They make no network requests of their own, except the ones you start for Pro (<code>conveno login</code>, <code>logout</code>, <code>account</code>, and the relay once you pair devices). We receive nothing from the free local mesh.</p>
+<p>Conveno never reads, stores or forwards the login tokens, API keys or credential files of the AI tools it works with. Those tools run under your own accounts, and their providers handle your data under their own privacy policies.</p>
+<p>Conveno keeps some files on your machine, in its data folder, readable only by your user: the session list and message queues, the daemon's local auth token, backups of config files it changed, an install manifest and logs. <code>conveno peek</code> writes one log line per peek, with the asker, the target and counts, never the content. If you sign in, your Pro tokens are kept in <code>account.json</code> in the same folder. These files stay on your machine and you control them: see <a href="/docs/troubleshooting/#where-things-are">where things are</a> and <a href="/docs/uninstall/">uninstall</a>.</p>
+<p>You install Conveno from npm. npm, run by GitHub, handles that download under its own privacy policy; we receive no data about who installs Conveno.</p>
 
 <h2>This website</h2>
-<p>The site sets no cookies, runs no analytics or tracking scripts, and loads no third-party fonts, scripts or images. It is served by Cloudflare, which, like any web host, handles your IP address and request headers to deliver the pages.</p>
+<p>conveno.dev is a set of static pages. It sets no cookies, runs no analytics or tracking scripts, and loads no fonts, scripts or images from other sites. Its content security policy blocks third-party scripts.</p>
+<p>The site is served by Cloudflare. Like any web host, Cloudflare processes your IP address and the request (page address, time, browser details) to deliver the page and protect it from attacks. We have not turned on request logging for the site. Cloudflare shows us only aggregate traffic numbers, not data about individual visitors. [CONFIRM: Cloudflare Web Analytics and Logpush are off for conveno.dev.]</p>
+<p>If you are signed in to Pro, your browser also sends the account cookie to conveno.dev, because it is set for the whole conveno.dev domain. The website does not read or store it.</p>
 
 <h2>Conveno Pro</h2>
-<p>Pro is not open yet. This is what its account server and relay are built to store. Both run on Cloudflare Workers.</p>
+<p>Pro has two hosted parts: the account server at api.conveno.dev and the relay at relay.conveno.dev. Both run on Cloudflare Workers. The account server keeps its data in a Cloudflare D1 database; the relay keeps its data in Cloudflare Durable Objects.</p>
 
-<h3>Account server (api.conveno.dev)</h3>
+<h3>Your account</h3>
+<p>When you sign in, we store:</p>
 <ul>
-<li><strong>Sign-in:</strong> a user id, the name and email GitHub returns, the GitHub account id and the avatar URL. The GitHub access and refresh tokens are not stored: they are blanked before the account row is written. Passkeys keep the public key, credential id, counter and device type, never a private key.</li>
-<li><strong>Sessions:</strong> one row per sign-in, with the session token, expiry, IP address and user agent, and for a browser sign-in whether it used GitHub or a passkey, and which one. The CLI's refresh token is such a session token. <code>conveno logout</code> ends it at once.</li>
-<li><strong>Token signing keys:</strong> an Ed25519 key pair, with the private key encrypted. Access tokens carry only your user id, your plan and, for the relay, the device id your login is bound to.</li>
-<li><strong>Billing:</strong> the Stripe customer id, subscription id, status, trial end, period end, price and the time of the last failed payment. No card data reaches Conveno. It stays with Stripe, which also gets your email address so receipts reach you.</li>
-<li><strong>Devices:</strong> the name, platform and last-seen time of each paired device. Message content and device keys are not stored here.</li>
-<li><strong>Relay device bindings:</strong> which login belongs to which relay device id, removed with the login, and the ids of devices you revoked, kept while the account exists so a revoked device cannot sign in again.</li>
-<li><strong>Webhook ledger:</strong> Stripe event ids and types, to ignore a repeated delivery.</li>
+<li><strong>Your profile:</strong> an internal user id, your name, your email address and your profile picture link, as GitHub gives them to us, and whether GitHub says the email is verified.</li>
+<li><strong>Your GitHub link:</strong> your GitHub account id, the permissions you granted (<code>read:user</code> and <code>user:email</code>) and the GitHub access token that GitHub returns at sign-in. We do not use the token after sign-in.</li>
+<li><strong>Your passkeys,</strong> if you add any: the public key, credential id, a counter, the device type, whether it is backed up, its transports and authenticator model id, and its name. Never a private key.</li>
+<li><strong>Your sessions:</strong> one record per sign-in on a browser or a CLI, with a random session token, its creation and expiry time, and the IP address and browser or client (user agent) that signed in. A session lasts 30 days and extends while you use it.</li>
+<li><strong>CLI sign-in codes:</strong> while you run <code>conveno login</code>, the code you approve, its status and the account that approved it. They expire after 15 minutes and are deleted once used or expired.</li>
+<li><strong>Sign-in safety data:</strong> short-lived records that tie the steps of a sign-in together, and rate-limit counters keyed by IP address and route, which are deleted after the rate-limit window, normally within minutes.</li>
+<li><strong>Your devices,</strong> if you pair any: the name and platform of each device and when it was added and last seen.</li>
 </ul>
-<p>The server's logs hold event ids and error names. They never hold a token, an email address, or a request or webhook body.</p>
+<p>The access tokens the CLI uses to reach the relay contain only your user id and your plan. They do not contain your name or email address.</p>
 
-<h3>Relay (relay.conveno.dev)</h3>
+<h3>Billing</h3>
+<p>Payments are handled by Stripe. When you first choose a plan on your account page, we create a Stripe customer with your email address and your internal user id, so that Stripe can send receipts and we can match payments to your account. Stripe Checkout and the billing portal then collect your card and any billing details directly. We never see or store card numbers.</p>
+<p>We store: your Stripe customer id and subscription id, the subscription status, whether it ends at the end of the period, the price (monthly or yearly), the trial end and period end dates, and when a payment last failed. We also keep a list of the Stripe event ids and types we have processed, with the time we received them, so that a repeated event is not applied twice.</p>
+<p>Stripe also uses your payment data for its own purposes, such as fraud prevention and meeting its legal duties, as an independent controller. See <a href="https://stripe.com/privacy">Stripe's privacy policy</a>.</p>
+
+<h3>Signing in with GitHub</h3>
+<p>If you sign in with GitHub, GitHub tells us your GitHub id, name, email address and profile picture link, and GitHub records that you authorized Conveno. You can revoke that in your GitHub settings at any time. See <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub's privacy statement</a>.</p>
+
+<h3>The relay</h3>
+<p>The relay carries messages between your own devices. Every message is encrypted on the sending device for the receiving device's key and signed by the sender. The relay, and we, cannot read them.</p>
+<p>The relay can see: your account id; each device's id and public signing key; which device sends to which and when; message ids, sizes and timestamps; when devices connect; and, during pairing, both devices' public keys. It sees your IP address while a device is connected, as any server does, but does not store it.</p>
+<p>The relay cannot see: your session names, which AI tools you use, repositories, file paths, status text, message types or message text, or which session talks to which.</p>
+<p>The relay stores, per account:</p>
 <ul>
-<li>The relay sees your account id, your device list (each device's id, name and public keys), which device sends to which and when, envelope ids, sizes and timestamps, and when devices connect.</li>
-<li>It does not see session names, CLIs, repositories, paths, status text, message kinds or message text. Those are inside envelopes sealed to one device's key.</li>
-<li>It holds an offline queue of sealed envelopes per device: at most 1,000 envelopes or 32 MiB, for at most 7 days. It stores no IP addresses and no content, and its request logs are off.</li>
+<li>each device's id, its public signing key, and when it first and last connected. A device that has not connected for 30 days is removed at the relay's next clean-up;</li>
+<li>encrypted messages waiting for a device that is offline, with their id, sender and recipient device id, size and time. They are deleted when the device receives them, or after 7 days at most;</li>
+<li>the ids of devices you removed, with the time, so they cannot be added back with a different key. The newest 1,024 are kept.</li>
 </ul>
+<p>The relay keeps no request logs.</p>
 
-<h3>Other parties</h3>
+<h3>Logs</h3>
+<p>The account server writes short log lines: Stripe event ids and types, and the names of errors. It never logs a token, an email address, or the body of a request. [WORKERS LOGS: if invocation logs stay on, keep this sentence: "Cloudflare's logging for the account server also records details of each request, such as the time, the address requested and the response status, and may include request headers such as your IP address and user agent."] These logs are kept for [3 OR 7] days and then deleted by Cloudflare. We use them only to find and fix problems and to protect the service.</p>
+
+<h3>Cookies</h3>
+<p>The account server sets only cookies it needs to work, so it does not ask for consent:</p>
 <ul>
-<li><strong>GitHub</strong> signs you in.</li>
-<li><strong>Stripe</strong> takes payment and keeps the invoice records it must keep by law.</li>
-<li><strong>Cloudflare</strong> hosts the site, the account server and the relay.</li>
+<li><code>conveno.session_token</code> keeps you signed in. It lasts as long as your session, at most 30 days from your last use, and is set for the conveno.dev domain so that other conveno.dev pages can tell you are signed in.</li>
+<li>Short-lived cookies, such as <code>conveno.state</code>, tie the steps of a GitHub or passkey sign-in together. They expire within minutes.</li>
 </ul>
+<p>All of them are secure, HTTP-only and not readable by scripts. There are no advertising or analytics cookies.</p>
 
-<h2>Deleting your data</h2>
-<p>Deleting your account on the account page deletes your sign-in, sessions, passkeys, devices, relay device bindings and billing rows, and deletes your Stripe customer, which ends the subscription. The relay deletes your device list and any messages still queued for your devices. Stripe keeps the invoice records it must keep by law. Files on your own machines stay until you remove them: <a href="/docs/uninstall/">uninstall</a> shows how.</p>
+<h2>Why we use your data</h2>
+<table>
+<thead><tr><th>Purpose</th><th>Data</th><th>Legal basis (GDPR)</th></tr></thead>
+<tbody>
+<tr><td>Create your account and sign you in</td><td>Profile, GitHub link, passkeys, sessions, CLI sign-in codes</td><td>Contract: needed to provide the service you asked for</td></tr>
+<tr><td>Provide Pro and the relay</td><td>Plan, devices, relay routing data, encrypted messages</td><td>Contract</td></tr>
+<tr><td>Take payment, send receipts, handle refunds</td><td>Email, Stripe ids, subscription status</td><td>Contract</td></tr>
+<tr><td>Keep tax and accounting records</td><td>Invoices and payment records (held by Stripe)</td><td>Legal obligation</td></tr>
+<tr><td>Keep the service secure: stop abuse, rate-limit, investigate problems</td><td>Session IP address and user agent, rate-limit counters, logs</td><td>Legitimate interest in a secure, working service. Our use is limited and short-lived, so we believe it does not override your rights.</td></tr>
+<tr><td>Email you about your account, billing, price or terms changes</td><td>Email</td><td>Contract, and legitimate interest in telling you about changes</td></tr>
+</tbody>
+</table>
+<p>We do not rely on your consent for any of this, so there is no consent to withdraw. We get your data from you, from GitHub when you sign in, and from Stripe about your payments.</p>
+<p>You must give your email address and sign in to use Pro; without them we cannot provide it. Everything else on your machine works without an account. We do not send marketing email. We do not make decisions about you by automated means that have legal or similarly significant effects.</p>
+
+<h2>Who we share it with</h2>
+<p>We use these service providers. They process data for us under contracts that limit their use of it to providing their service:</p>
+<table>
+<thead><tr><th>Provider</th><th>What for</th><th>Data</th><th>Location</th></tr></thead>
+<tbody>
+<tr><td>Cloudflare, Inc.</td><td>Hosting the website, account server, database and relay; forwarding email to our addresses</td><td>Everything listed under Conveno Pro, request data, emails you send us</td><td>Global network; United States</td></tr>
+<tr><td>Stripe</td><td>Payments, receipts, billing portal</td><td>Email, user id, payment details, billing address, subscription</td><td>United States and other countries</td></tr>
+<tr><td>GitHub, Inc.</td><td>Signing in with GitHub</td><td>That you signed in to Conveno</td><td>United States</td></tr>
+<tr><td>[EMAIL MAILBOX PROVIDER]</td><td>The mailbox our addresses forward to</td><td>Emails you send us</td><td>[LOCATION]</td></tr>
+</tbody>
+</table>
+<p>We may also disclose data when the law requires it, to protect our rights or someone's safety, or to a new owner if the service is transferred, who would have to follow this policy. We do not otherwise share your data.</p>
+
+<h2>International transfers</h2>
+<p>Our providers are based in the United States and process data there and in other countries. Where we transfer personal data from the EU, the EEA, the UK or Switzerland to a country without an adequacy decision, we rely on [the EU-US Data Privacy Framework and its UK and Swiss extensions, where the provider is certified, and otherwise the European Commission's Standard Contractual Clauses and the UK addendum, in the providers' data processing agreements]. Write to us for a copy of the relevant safeguards.</p>
+
+<h2>How long we keep it</h2>
+<table>
+<thead><tr><th>Data</th><th>How long</th></tr></thead>
+<tbody>
+<tr><td>Profile, GitHub link, passkeys, devices, billing status</td><td>Until you delete your account. [INACTIVE ACCOUNTS: deleted after [24] months without a sign-in, after an email warning.]</td></tr>
+<tr><td>Sessions, with IP address and user agent</td><td>Until you sign out or the session expires (30 days after last use). [CLEANUP: expired sessions are deleted within [7] days.] All are deleted when you delete your account.</td></tr>
+<tr><td>CLI sign-in codes</td><td>15 minutes, or until you delete your account</td></tr>
+<tr><td>Rate-limit counters</td><td>Minutes, until the rate-limit window passes</td></tr>
+<tr><td>Stripe event list</td><td>[90 days]</td></tr>
+<tr><td>Account server logs at Cloudflare</td><td>[3 or 7] days</td></tr>
+<tr><td>Relay: queued encrypted messages</td><td>Until delivered, at most 7 days</td></tr>
+<tr><td>Relay: device records</td><td>Until the device has been idle for 30 days, or until you remove it or delete your account</td></tr>
+<tr><td>Invoices and payment records at Stripe</td><td>As long as tax and accounting law requires, usually [6 to 10] years</td></tr>
+</tbody>
+</table>
+
+<h2>Deleting your account</h2>
+<p>You can delete your account yourself on your account page at api.conveno.dev/account. For your protection, you need a sign-in from the last day; if yours is older, sign in again first. Deleting your account:</p>
+<ul>
+<li>deletes your profile, GitHub link, passkeys, sessions, CLI sign-in codes, devices and billing records from our database;</li>
+<li>deletes your Stripe customer, which ends any subscription at once (see the <a href="/terms/#cancelling">terms</a> about the paid period). Stripe keeps the invoice and payment records the law requires it to keep;</li>
+<li>stops relay access within 15 minutes, when your last access token expires, and deletes your relay data [RELAY DELETION: within [30] days].</li>
+</ul>
+<p>Files on your own machines stay until you remove them; <a href="/docs/uninstall/">uninstall</a> shows how. Copies in backups of our database are overwritten within [30] days.</p>
+
+<h2>Your rights</h2>
+<p>Depending on where you live, you have the right to:</p>
+<ul>
+<li>get a copy of the personal data we hold about you, in a common machine-readable format;</li>
+<li>have wrong data corrected. Your name and email are copied from GitHub when you first sign in; ask us to correct them. You can change the email Stripe sends receipts to in the billing portal;</li>
+<li>have your data deleted. You can do this yourself on your account page;</li>
+<li>restrict or object to our use of your data, in particular where we rely on legitimate interest;</li>
+<li>complain to a data protection authority, for example the one where you live or work. In the EU, see the <a href="https://www.edpb.europa.eu/about-edpb/about-edpb/members_en">list of authorities</a>; in the UK, the <a href="https://ico.org.uk/make-a-complaint/">ICO</a>. We would like the chance to help first.</li>
+</ul>
+<p>To use these rights, email [PRIVACY EMAIL] from the address on your account. We answer within one month. We may ask you to confirm the request from your account if we cannot otherwise tell it is you. It is free.</p>
+
+<h2>California residents</h2>
+<p>This section gives the information the California Consumer Privacy Act, as amended by the CPRA, asks for. In the last 12 months, for the purposes and with the providers described above, we collected these categories of personal information:</p>
+<ul>
+<li><strong>Identifiers:</strong> name, email address, user id, GitHub account id, IP address.</li>
+<li><strong>Commercial information:</strong> your plan and subscription history.</li>
+<li><strong>Internet or network activity:</strong> sign-in sessions, user agent, relay connection times and message sizes.</li>
+<li><strong>Sensitive personal information:</strong> account sign-in credentials (session tokens and passkey public keys), used only to sign you in and keep your account secure.</li>
+</ul>
+<p>We collect them from you, from GitHub when you sign in, and from Stripe about your payments. We disclose them to the service providers above for business purposes only. <strong>We do not sell or share personal information</strong>, as those words are defined in the CCPA, and have not done so in the last 12 months. We do not use sensitive personal information to infer anything about you. We keep each category for the periods above.</p>
+<p>You have the right to know what we collect and disclose, to delete it, to correct it, and not to be treated differently for using these rights. You can send a request to [PRIVACY EMAIL], or have an authorized agent send one for you; we will check the request with you through your account. We do not knowingly sell or share the data of anyone under 16.</p>
+
+<h2>Children</h2>
+<p>Conveno is not for children. You must be at least [16] to create an account, and we do not knowingly collect data from anyone younger. If you believe a child has given us data, write to [PRIVACY EMAIL] and we will delete it.</p>
+
+<h2>Security</h2>
+<ul>
+<li>Messages through the relay are end-to-end encrypted and signed on your devices. The keys never leave your devices, so neither the relay nor we can read or change them.</li>
+<li>Connections to our services use HTTPS. Cookies are secure and HTTP-only, and our pages use a strict content security policy.</li>
+<li>Access tokens expire after 15 minutes. The key that signs them is stored encrypted.</li>
+<li>We keep the data we hold to the minimum listed above, and limit who can access the production systems to [the owner].</li>
+<li>The code that does all this is open source, so anyone can check it. Report security problems to <a href="mailto:security@conveno.dev">security@conveno.dev</a>.</li>
+</ul>
+<p>If a breach puts your personal data at risk, we will tell the relevant data protection authority within 72 hours where the law requires it, and tell you without undue delay if the risk to you is high.</p>
+
+<h2>Changes to this policy</h2>
+<p>We update this policy when what we collect or how we use it changes, and show the date at the top. If a change matters to you, for example a new kind of data or a new provider, we email account holders before it takes effect. Earlier versions are in the <a href="https://github.com/0xPixelNinja/conveno/commits/main/site/src/pages/privacy.html">history of this page</a>.</p>
 
 <h2>Contact</h2>
-<p>For privacy questions open an issue on <a href="https://github.com/0xPixelNinja/conveno/issues">GitHub</a>. For a security problem write to <a href="mailto:security@conveno.dev">security@conveno.dev</a>.</p>
+<ul>
+<li>Privacy questions and requests: [PRIVACY EMAIL].</li>
+<li>Security problems: <a href="mailto:security@conveno.dev">security@conveno.dev</a>.</li>
+<li>Post: [LEGAL ENTITY NAME], [ADDRESS].</li>
+</ul>

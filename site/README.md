@@ -43,6 +43,6 @@ Each item is built on a branch and written up from its pull request. Search the 
 - [x] OpenCode 2.x plugin (PR #24): `docs/clis/opencode.html`, `docs/delivery.html`, landing and `docs/clis/index.html` tables.
 - [ ] Relay and Pro (PR #12 and the account server): `pricing.html`, `docs/pro.html`, `docs/security.html` relay section, `privacy.html`, landing pricing card, `docs/commands.html` (`devices`, `relay`). Flip only when api.conveno.dev and relay.conveno.dev are deployed and Stripe is live.
 - [x] Antigravity and Grok adapters (PR #13): `docs/clis/antigravity.html`, `docs/clis/grok.html`, tables on the landing page and `docs/clis/index.html`, the `init` summary text in `docs/getting-started.html`. Note the Grok hook-compat risk described on its page.
-- [ ] `terms.html`: replace the draft. `privacy.html`: owner review (controller name, retention, region wording). Remove the "draft" notes.
+- [ ] `terms.html` and `privacy.html`: the owner publishes them without a lawyer's review. Fill the placeholders still in the pages (search for `[`) and work through the open items in [`legal-review.md`](./legal-review.md) before Pro opens.
 - [x] Version and status wording: "Pre-alpha" is now "Preview" (the 0.2.0 release candidate) in the footer (`build.mjs`), hero, FAQ and `docs/index.html`.
 - [ ] Mail aliases `security@conveno.dev` and `conduct@conveno.dev` must exist before launch.

@@ -17,7 +17,15 @@ if (!existsSync(dist)) {
   process.exit(1);
 }
 
-const OUTBOUND_HOSTS = new Set(["github.com", "www.npmjs.com"]);
+const OUTBOUND_HOSTS = new Set([
+  "github.com",
+  "www.npmjs.com",
+  // Cited by the privacy policy.
+  "stripe.com",
+  "docs.github.com",
+  "www.edpb.europa.eu",
+  "ico.org.uk",
+]);
 const problems = [];
 
 function walk(dir) {
