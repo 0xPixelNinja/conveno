@@ -49,13 +49,13 @@ token.
 
 | Route | What |
 |---|---|
-| `/api/auth/*` | Better Auth: `sign-in/social`, `callback/github`, `passkey/*`, `device/code`, `device/token`, `token`, `jwks`, `sign-out`, `get-session` |
+| `/api/auth/*` | Better Auth, allow-listed (`AUTH_ROUTES` in `src/app.ts`): `callback/github`, `passkey/{generate-authenticate-options,verify-authentication,generate-register-options,verify-registration}`, `device/code`, `device/token`, `token`, `jwks`, `sign-out`. Everything else answers 404. Registering a passkey needs a GitHub sign-in from the last 5 minutes |
 | `POST /api/device/bind` | Bind a CLI login to a relay device id (its tokens then carry `did`). `Authorization: Bearer` only |
 | `GET /api/account/me` | Plan, status and trial of the Bearer session (what `conveno account` shows) |
 | `POST /api/stripe/webhook` | Stripe events, signature verified |
 | `GET /account` | The account page. Signed-out visitors get the sign-in page |
 | `GET /device` | The page behind the `conveno login` link: confirm or deny a code |
-| `POST /account/{signin/github,signout,checkout,portal,delete,reset-devices,passkey/delete}`, `POST /device/{approve,deny}` | Form posts. Refused unless the `Origin` is this Worker |
+| `POST /account/{signin/github,signout,checkout,portal,delete,reset-devices,passkey/delete,relay-epoch}`, `POST /device/{approve,deny}` | Form posts. Refused unless the `Origin` is this Worker |
 | `RelayHooks.revokeDevices(accountId, deviceIds)` | Not a route: a named entrypoint the relay calls over a service binding when its device list revokes devices. Ends their logins and refuses their ids |
 | `GET /healthz` | `{"ok":true}` |
 
@@ -299,15 +299,16 @@ it stores is listed in [`SECURITY.md`](../../SECURITY.md).
 - `POST /account/reset-devices` ends every other session and every device login code of the user,
   unbinds its own session, forgets the revoked ids, adds one to the relay epoch (`relay_reset.epoch`,
   the `rep` claim of every access token) and has the relay forget the device list (through the
-  `RELAY` service binding to its `AccountAdmin` entrypoint). It needs a browser sign-in from the
-  last 5 minutes. The passkeys the owner ticks on the form are deleted in the same batch
-  (`session_passkey` records which passkey a session signed in with, so the page marks the
-  owner's own). `POST /account/passkey/delete` (also with a fresh sign-in) is a smaller reset:
-  it raises the relay epoch (`AccountAdmin.raiseEpoch`) and ends every other session and login
-  code, keeping the device list. Every account deletion (the page and the inactive-account rule,
+  `RELAY` service binding to its `AccountAdmin` entrypoint). The passkeys the owner ticks on the
+  form are deleted in the same batch. `POST /account/passkey/delete` is a smaller reset: one
+  batch ends every other session and login code and raises the relay epoch, then the relay is
+  told (`AccountAdmin.raiseEpoch`; `POST /account/relay-epoch` tells it again after a failure),
+  keeping the device list. Resetting, adding or deleting a passkey and deleting the account need
+  a GitHub sign-in in the browser from the last 5 minutes (`freshGithub` in `src/app.ts`);
+  `session_signin` records how each session signed in, and a passkey sign-in never counts. Every account deletion (the page and the inactive-account rule,
   both through `deleteAccountData` in `src/auth.ts`) cancels the Stripe customer, then has the
   relay delete the account's data (`AccountAdmin.deleteAccount`), then deletes our rows, each
   step safe to repeat; a failure names the steps that were done. Both bindings are in
   `wrangler.jsonc`; deploy the account Worker and the relay to the same Cloudflare account.
-- A GitHub-only user needs a sign-in from the last day to delete the account, since there is no
-  password to check. The page says so.
+- Deleting the account needs a GitHub sign-in from the last 5 minutes, since there is no password
+  to check. The page says so.

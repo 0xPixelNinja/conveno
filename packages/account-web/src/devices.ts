@@ -109,30 +109,69 @@ export async function relayEpoch(db: D1Database, userId: string): Promise<number
   return row?.epoch ?? 0;
 }
 
-/** Record which passkey a new session signed in with (the Better Auth hook in auth-options.ts). */
+/** Record that a new session signed in with GitHub (the Better Auth hook in auth-options.ts). */
+export async function recordGithubSignIn(db: D1Database, sessionId: string): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO session_signin (session_id, method) SELECT id, 'github' FROM session WHERE id = ?
+       ON CONFLICT (session_id) DO NOTHING`,
+    )
+    .bind(sessionId)
+    .run();
+}
+
+/**
+ * Record that a new session signed in with the passkey `credentialId`, and say whether it may
+ * stay. One statement, so it sees either all or none of a reset or passkey deletion (one D1
+ * batch): the row is written only while both the passkey and the session still exist. A session
+ * Better Auth created before such a batch was deleted by it; one created after it, with a passkey
+ * the batch deleted, finds no passkey. Either way the answer is false and the caller must end the
+ * session.
+ */
 export async function recordPasskeySignIn(
   db: D1Database,
   sessionId: string,
   credentialId: string,
-): Promise<void> {
-  await db
+): Promise<boolean> {
+  const r = await db
     .prepare(
-      `INSERT INTO session_passkey (session_id, passkey_id)
-       SELECT ?, id FROM passkey WHERE "credentialID" = ?
+      `INSERT INTO session_signin (session_id, method, passkey_id)
+       SELECT s.id, 'passkey', p.id FROM session s JOIN passkey p ON p."userId" = s."userId"
+       WHERE s.id = ? AND p."credentialID" = ?
        ON CONFLICT (session_id) DO NOTHING`,
     )
     .bind(sessionId, credentialId)
     .run();
+  return r.meta.changes === 1;
 }
 
-/** The passkey this session signed in with, if it signed in with one. */
-export async function sessionPasskey(db: D1Database, sessionId: string): Promise<string | null> {
+/** How a session signed in: "github", "passkey", or null (a CLI login, or not recorded). */
+export async function sessionSignIn(
+  db: D1Database,
+  sessionId: string,
+): Promise<{ method: "github" | "passkey"; passkeyId: string | null } | null> {
   const row = await db
-    .prepare("SELECT passkey_id FROM session_passkey WHERE session_id = ?")
+    .prepare("SELECT method, passkey_id FROM session_signin WHERE session_id = ?")
     .bind(sessionId)
-    .first<{ passkey_id: string }>();
-  return row?.passkey_id ?? null;
+    .first<{ method: "github" | "passkey"; passkey_id: string | null }>();
+  return row ? { method: row.method, passkeyId: row.passkey_id } : null;
 }
+
+/** Add one to the account's relay epoch, returning the new one. */
+const bumpEpoch = (db: D1Database, userId: string) =>
+  db
+    .prepare(
+      `INSERT INTO relay_reset (user_id, epoch) VALUES (?, 1)
+       ON CONFLICT (user_id) DO UPDATE SET epoch = epoch + 1
+       RETURNING epoch`,
+    )
+    .bind(userId);
+
+const epochOf = (results: D1Result[]): number => {
+  const epoch = (results.at(-1)?.results[0] as { epoch: number } | undefined)?.epoch;
+  if (typeof epoch !== "number") throw new Error("the relay epoch was not recorded");
+  return epoch;
+};
 
 /**
  * Statements that end every way into the account except the session `keepSessionId`: every other
@@ -173,41 +212,33 @@ export async function forgetDevices(
     ...endOtherSignIns(db, userId, keepSessionId, passkeyIds),
     db.prepare("DELETE FROM device_session WHERE user_id = ?").bind(userId),
     db.prepare("DELETE FROM revoked_device WHERE user_id = ?").bind(userId),
-    db
-      .prepare(
-        `INSERT INTO relay_reset (user_id, epoch) VALUES (?, 1)
-         ON CONFLICT (user_id) DO UPDATE SET epoch = epoch + 1
-         RETURNING epoch`,
-      )
-      .bind(userId),
+    bumpEpoch(db, userId),
   ]);
-  const epoch = (results.at(-1)?.results[0] as { epoch: number } | undefined)?.epoch;
-  if (typeof epoch !== "number") throw new Error("the relay epoch was not recorded");
-  return epoch;
+  return epochOf(results);
 }
 
 /**
- * Deleting a passkey later: a smaller reset. The passkey may have signed someone in already, so
- * every other sign-in ends too, and the relay epoch goes up to `epoch` (which the relay was told
- * first), so tokens of the ended sessions stop working at the relay at once. The device list and
- * the bindings of the session that deletes stay. Safe to repeat.
+ * Deleting a passkey later: a smaller reset, in one batch. The passkey may have signed someone in
+ * already, so every other sign-in ends too, and the relay epoch goes up by one; the caller then
+ * tells the relay (AccountAdmin.raiseEpoch), so tokens of the ended sessions stop working there.
+ * The device list and the bindings of the session that deletes stay. Returns the new epoch.
  */
 export async function deletePasskeyAndSignIns(
   db: D1Database,
   userId: string,
   keepSessionId: string,
   passkeyId: string,
-  epoch: number,
-): Promise<void> {
-  await db.batch([
+): Promise<number> {
+  const results = await db.batch([
     ...endOtherSignIns(db, userId, keepSessionId, [passkeyId]),
-    db
-      .prepare(
-        `INSERT INTO relay_reset (user_id, epoch) VALUES (?, ?)
-         ON CONFLICT (user_id) DO UPDATE SET epoch = max(epoch, excluded.epoch)`,
-      )
-      .bind(userId, epoch),
+    bumpEpoch(db, userId),
   ]);
+  return epochOf(results);
+}
+
+/** Whether the user row still exists (an account deletion may have run meanwhile). */
+export async function userExists(db: D1Database, userId: string): Promise<boolean> {
+  return (await db.prepare('SELECT 1 AS x FROM "user" WHERE id = ?').bind(userId).first()) !== null;
 }
 
 /**

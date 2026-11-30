@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { formPost, makeTestApp, NOW, request, signedInUser, testEnv } from "./helpers.ts";
+import {
+  formPost,
+  makeTestApp,
+  NOW,
+  request,
+  signedInUser,
+  signedInWith,
+  testEnv,
+} from "./helpers.ts";
 
 const day = 86_400;
 
@@ -214,7 +222,8 @@ describe("checkout and portal", () => {
 describe("account deletion", () => {
   it("removes the user, their data and their Stripe customer", async () => {
     const { app, deps, calls } = makeTestApp();
-    const { user, headers } = await signedInUser(deps);
+    const { user, token } = await signedInUser(deps);
+    const headers = { cookie: await signedInWith(deps, token) };
     await testEnv.DB.batch([
       testEnv.DB.prepare(
         "INSERT INTO subscription (user_id, stripe_customer_id, stripe_subscription_id, status, updated_at) VALUES (?, 'cus_del', 'sub_del', 'active', 0)",
@@ -254,13 +263,31 @@ describe("account deletion", () => {
     expect(await count('SELECT COUNT(*) AS n FROM "deviceCode" WHERE "userId" = ?')).toBe(0);
     expect(await count("SELECT COUNT(*) AS n FROM device_session WHERE user_id = ?")).toBe(0);
     expect(await count("SELECT COUNT(*) AS n FROM revoked_device WHERE user_id = ?")).toBe(0);
-    // The relay forgot the account too.
-    expect(await relay().deleted()).toContain(user.id);
+    // The relay forgot the account too, a second time once the user row was gone, in case a
+    // reset in between lifted its marker.
+    expect((await relay().deleted()).filter((id) => id === user.id)).toHaveLength(2);
+  });
+
+  it("needs a GitHub sign-in: a passkey sign-in or a CLI login cannot delete the account", async () => {
+    const { app, deps, calls } = makeTestApp();
+    const { user, token, headers: bearer } = await signedInUser(deps);
+    const cookie = await signedInWith(deps, token, "passkey");
+    for (const headers of [{ cookie }, bearer]) {
+      const r = await app.fetch(
+        formPost("/account/delete", { confirm: "delete" }, headers),
+        testEnv,
+      );
+      expect(r.headers.get("location")).toBe("/account?error=reauth");
+    }
+    expect(calls.customersDel).not.toHaveBeenCalled();
+    expect(await relay().deleted()).not.toContain(user.id);
+    expect(await userCount(user.id)).toBe(1);
   });
 
   it("cancels Stripe first, says so when the relay then fails, and a retry finishes", async () => {
     const { app, deps, calls } = makeTestApp();
-    const { user, headers } = await signedInUser(deps);
+    const { user, token } = await signedInUser(deps);
+    const headers = { cookie: await signedInWith(deps, token) };
     await testEnv.DB.prepare(
       "INSERT INTO subscription (user_id, stripe_customer_id, status, updated_at) VALUES (?, 'cus_relay', 'active', 0)",
     )
@@ -290,7 +317,8 @@ describe("account deletion", () => {
 
   it("says every step but the user row was done when only that fails", async () => {
     const { app, deps } = makeTestApp();
-    const { user, headers } = await signedInUser(deps);
+    const { user, token } = await signedInUser(deps);
+    const headers = { cookie: await signedInWith(deps, token) };
     const trigger = `keep_${user.id.replace(/[^A-Za-z0-9]/g, "")}`;
     await testEnv.DB.prepare(
       `CREATE TRIGGER ${trigger} BEFORE DELETE ON "user" WHEN old.id = '${user.id}' BEGIN SELECT RAISE(ABORT, 'kept'); END`,
@@ -310,7 +338,8 @@ describe("account deletion", () => {
 
   it("refuses to delete without the relay binding, instead of leaving the relay's data", async () => {
     const { app, deps, calls } = makeTestApp();
-    const { user, headers } = await signedInUser(deps);
+    const { user, token } = await signedInUser(deps);
+    const headers = { cookie: await signedInWith(deps, token) };
     const env = { ...testEnv, RELAY: undefined };
     const r = await app.fetch(formPost("/account/delete", { confirm: "delete" }, headers), env);
     expect(r.headers.get("location")).toBe("/account?error=delete");
@@ -323,7 +352,8 @@ describe("account deletion", () => {
 
   it("keeps the account when Stripe cannot delete the customer", async () => {
     const { app, deps, calls } = makeTestApp();
-    const { user, headers } = await signedInUser(deps);
+    const { user, token } = await signedInUser(deps);
+    const headers = { cookie: await signedInWith(deps, token) };
     await testEnv.DB.prepare(
       "INSERT INTO subscription (user_id, stripe_customer_id, updated_at) VALUES (?, 'cus_fail', 0)",
     )
@@ -341,7 +371,8 @@ describe("account deletion", () => {
 
   it("treats a customer Stripe no longer has as deleted", async () => {
     const { app, deps, calls } = makeTestApp();
-    const { user, headers } = await signedInUser(deps);
+    const { user, token } = await signedInUser(deps);
+    const headers = { cookie: await signedInWith(deps, token) };
     await testEnv.DB.prepare(
       "INSERT INTO subscription (user_id, stripe_customer_id, updated_at) VALUES (?, 'cus_gone', 0)",
     )
@@ -356,7 +387,8 @@ describe("account deletion", () => {
 
   it("asks for a fresh sign-in when the session is old", async () => {
     const { app, deps } = makeTestApp();
-    const { token, headers } = await signedInUser(deps);
+    const { token } = await signedInUser(deps);
+    const headers = { cookie: await signedInWith(deps, token) };
     await testEnv.DB.prepare('UPDATE session SET "createdAt" = ? WHERE token = ?')
       .bind(Date.now() - 3 * 86_400_000, token)
       .run();

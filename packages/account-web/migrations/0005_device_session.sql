@@ -23,11 +23,15 @@ create table "revoked_device" (
   primary key ("user_id", "device_id")
 );
 
--- Which passkey a session signed in with, so the account page can tell the owner which passkey is
--- their own when they delete the others. Deleting the session deletes the row.
-create table "session_passkey" (
+-- How a browser session signed in. Only a GitHub sign-in counts for the account's sensitive
+-- actions (reset devices, adding or deleting a passkey, deleting the account); for a passkey
+-- sign-in the passkey is kept, so the account page can mark the owner's own. A session without a
+-- row (a `conveno login`, or one whose sign-in was not recorded) counts as neither. Deleting the
+-- session deletes the row.
+create table "session_signin" (
   "session_id" text not null primary key references "session" ("id") on delete cascade,
-  "passkey_id" text not null
+  "method" text not null check ("method" in ('github', 'passkey')),
+  "passkey_id" text
 );
 
 -- The owner's "reset devices". `epoch` counts the resets: every access token carries it (claim

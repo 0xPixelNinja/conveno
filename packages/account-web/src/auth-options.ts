@@ -1,6 +1,6 @@
 import { passkey } from "@better-auth/passkey";
 import type { BetterAuthOptions } from "better-auth";
-import { createAuthMiddleware } from "better-auth/api";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { bearer, deviceAuthorization, jwt } from "better-auth/plugins";
 
 /** The only OAuth client id the device flow accepts: the `conveno` command. */
@@ -24,8 +24,14 @@ export interface AuthSettings {
   beforeDeleteUser(userId: string): Promise<void>;
   /** Runs when a session is created (sign-in) or used again. Records the last sign-in. */
   onSessionActive?(userId: string): Promise<void>;
-  /** A session was created by a passkey sign-in, with the credential named. */
-  onPasskeySignIn?(sessionId: string, credentialId: string): Promise<void>;
+  /** A session was created by a GitHub sign-in. */
+  onGithubSignIn?(sessionId: string): Promise<void>;
+  /**
+   * A session was created by a passkey sign-in, with the credential named. False, or an error,
+   * means the passkey or the session is gone (a reset raced the sign-in): the session is ended
+   * and the sign-in fails.
+   */
+  onPasskeySignIn?(sessionId: string, credentialId: string): Promise<boolean>;
 }
 
 /** `databaseHooks.account.*.before`: blank every OAuth credential, keep the rest of the row. */
@@ -88,15 +94,29 @@ export function authOptions(s: AuthSettings) {
       },
     },
     hooks: {
-      // Remember which passkey a session signed in with: the account page marks it as the
-      // owner's own when they delete the others after a reset.
+      // Record how each browser session signed in. Only a GitHub sign-in counts as fresh for the
+      // account's sensitive actions. A passkey sign-in is checked against a reset or passkey
+      // deletion that ran while Better Auth verified it, and fails closed.
       after: createAuthMiddleware(async (ctx) => {
+        const created = ctx.context.newSession?.session;
+        if (!created) return;
+        if (ctx.path === "/callback/:id" && ctx.params?.id === "github") {
+          await s.onGithubSignIn?.(created.id);
+          return;
+        }
         if (ctx.path !== "/passkey/verify-authentication") return;
-        const sessionId = ctx.context.newSession?.session.id;
         const credentialId = (ctx.body as { response?: { id?: unknown } } | undefined)?.response
           ?.id;
-        if (sessionId && typeof credentialId === "string") {
-          await s.onPasskeySignIn?.(sessionId, credentialId);
+        let ok = false;
+        try {
+          ok =
+            typeof credentialId === "string" &&
+            (await s.onPasskeySignIn?.(created.id, credentialId)) === true;
+        } finally {
+          if (!ok) await ctx.context.internalAdapter.deleteSession(created.token);
+        }
+        if (!ok) {
+          throw new APIError("UNAUTHORIZED", { message: "This passkey can no longer sign in." });
         }
       }),
     },

@@ -107,14 +107,21 @@ ${opts.script ? '<script src="/account/webauthn.js"></script>\n<script src="/acc
 `;
 }
 
-export type Notice = { kind: "ok" | "warn" | "err"; text: string };
-
-const noticeHtml = (n: Notice | undefined): string =>
-  n ? `<p class="note ${n.kind === "ok" ? "" : n.kind}" role="status">${esc(n.text)}</p>` : "";
+/** `retry`: a button under the notice that posts to `action`. */
+export type Notice = {
+  kind: "ok" | "warn" | "err";
+  text: string;
+  retry?: { action: string; label: string };
+};
 
 /** A POST form with one button. Same-origin posts only; the Worker checks Origin. */
 const postButton = (action: string, label: string, cls = "", fields = ""): string =>
   `<form method="post" action="${esc(action)}">${fields}<button class="btn ${cls}" type="submit">${esc(label)}</button></form>`;
+
+const noticeHtml = (n: Notice | undefined): string =>
+  n
+    ? `<p class="note ${n.kind === "ok" ? "" : n.kind}" role="status">${esc(n.text)}</p>${n.retry ? postButton(n.retry.action, n.retry.label, "ghost") : ""}`
+    : "";
 
 export function signInPage(opts: { next: string; notice?: Notice; heading?: string }): string {
   const next = `<input type="hidden" name="next" value="${esc(opts.next)}">`;
@@ -219,7 +226,7 @@ export function accountPage(v: AccountView): string {
   </section>
   <section>
     <h2>Passkeys</h2>
-    <p class="quiet">${v.passkeys.length === 0 ? "No passkeys yet." : `${v.passkeys.length} registered.`} A passkey signs you in without GitHub. Delete any you did not add yourself: whoever added it can sign in with it. Deleting one also signs out every other browser and device, in case it was used; your devices then sign in again and keep their device list.</p>
+    <p class="quiet">${v.passkeys.length === 0 ? "No passkeys yet." : `${v.passkeys.length} registered.`} A passkey signs you in without GitHub, but GitHub stays the key to the account: adding or deleting a passkey, resetting devices and deleting the account need a GitHub sign-in from the last 5 minutes. Delete any passkey you did not add yourself: whoever added it can sign in with it. Deleting one also signs out every other browser and device, in case it was used; your devices then sign in again and keep their device list.</p>
     ${
       v.passkeys.length === 0
         ? ""

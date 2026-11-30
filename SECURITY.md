@@ -185,7 +185,8 @@ Stored per user:
 
 - **Sign-in.** The user id, the name and email GitHub returns, the GitHub account id, and the avatar
   URL. The GitHub access token is stored by Better Auth with the account row. Passkeys keep the
-  public key, credential id, counter and device type, never a private key.
+  public key, credential id, counter and device type, never a private key. For each browser
+  session, whether it signed in with GitHub or with a passkey, and which one.
 - **Sessions.** One row per sign-in, with the session token, expiry, IP address and user agent. The
   CLI's refresh token is such a session token. Deleting a session (`conveno logout`, sign out)
   ends it at once.
@@ -219,12 +220,33 @@ invoice records it must keep by law. The steps run in this order, each safe to r
 Stripe customer (one Stripe no longer has counts as deleted), so an account that survives a later
 failure is not billed; have the relay delete everything it holds for the account (device list,
 queued envelopes, key bindings), over the same service binding as reset devices; delete our rows;
-delete the user. A failure stops it, and the page says exactly which steps were done; the next
-try finishes it. Without the relay binding nothing is done. The relay keeps only a marker for the
-account id that refuses every later connection, since an access token issued before the deletion
-stays valid for up to 15 minutes. If a deletion stops after the relay step, the account still
-exists and its devices are refused; a reset devices (below) lifts the marker, so the owner can
-always recover. The inactive-account rule deletes an account with the same code.
+delete the user; then have the relay delete the account once more. A failure stops it, and the
+page says exactly which steps were done; the next try finishes it. Without the relay binding
+nothing is done. The relay keeps only a marker for the account id that refuses every later
+connection, since an access token issued before the deletion stays valid for up to 15 minutes. If
+a deletion stops after the relay step, the account still exists and its devices are refused; a
+reset devices (below) lifts the marker, so the owner can always recover. A reset that ran during
+the deletion cannot leave the marker lifted: the deletion's last step puts it back, and a reset
+checks after it reached the relay that the account still exists, and puts the marker back if not.
+Deleting the account needs a GitHub sign-in in the browser from the last 5 minutes (below). The
+inactive-account rule deletes an account with the same code.
+
+### GitHub is the account's root of trust
+
+The account's sensitive actions (reset devices, adding or deleting a passkey, deleting the
+account) need a browser session that signed in with GitHub in the last 5 minutes. A passkey is a
+convenience sign-in: it signs the owner in, but never counts for these, so a thief who added a
+passkey to a stolen session cannot use it to reset the devices, remove the owner's passkeys or add
+more. A device's CLI login (a Bearer token) never counts either. How each session signed in is
+recorded when the session is created (`session_signin`); a session without a record counts as
+neither.
+
+The Worker serves only the Better Auth endpoints its pages and the CLI call: the GitHub callback,
+passkey sign-in and registration, the device code flow, `/token`, `/jwks` and sign-out. Every
+other endpoint Better Auth defines (listing, renaming and deleting passkeys, listing and revoking
+sessions, linking accounts, updating the user) answers 404, so a session token alone, such as a
+stolen CLI login, reaches none of them. A test walks Better Auth's endpoint list and checks this.
+Passkeys are deleted only through the account page, which applies the rules below.
 
 ## Relay threat model
 
@@ -307,15 +329,16 @@ an envelope, which they do when either connects or its sessions change.
 ### Reset devices: the owner's way back
 
 If no device the owner trusts is left in the list, the owner resets the devices on `/account`. It
-needs a sign-in in the browser from the last 5 minutes (GitHub or a passkey); a device's CLI login
-cannot do it. In one database batch the account service deletes every other session of the
+needs a GitHub sign-in in the browser from the last 5 minutes (above); a passkey sign-in or a
+device's CLI login cannot do it. In one database batch the account service deletes every other session of the
 account, bound to a device or not (so a stolen laptop's browser or CLI login ends too), deletes
 every pending or approved `conveno login` code (an approved one would otherwise still become a
 session when its terminal polls), unbinds the session that ran the reset from any device (it gets
 no relay token until it binds a new one), forgets the revoked ids, and adds one to the account's
 relay epoch. Every access token carries the epoch it was issued under (claim `rep`). The account
 service then calls the relay over a second service binding (`AccountAdmin`, also not reachable
-from the internet) with the new epoch. The relay forgets the device list, the queues and the key
+from the internet) with the new epoch; if that call fails, the page says the sign-ins ended but
+the relay was not reset, and another reset repeats both steps with a higher epoch. The relay forgets the device list, the queues and the key
 bindings, disconnects every device, and from then on refuses every token with an older epoch,
 however its request was timed against the reset; no clock is involved. It also refuses a token
 whose `iat` is not later than the second of the reset, so signing in again takes at least a
@@ -325,16 +348,20 @@ stored before it, including one already on its way while the reset ran, so a thi
 cannot keep the owner's device ids refused afterwards.
 
 A thief who used a stolen session to add a passkey could sign in with it right after the reset,
-before the owner deletes it, so the reset form lists every passkey to tick, marking the one the
-owner's browser signed in with (recorded when a passkey sign-in creates a session). The ticked
-passkeys are deleted in the same batch as the sessions and login codes, before the epoch is
-counted, so none can open a session the reset misses. Deleting a passkey later, from the passkey
-list, is a smaller reset: it needs a sign-in from the last 5 minutes, tells the relay to raise the
-epoch first (`AccountAdmin.raiseEpoch`; the relay closes the connections opened with an older
-token and refuses those tokens from then on), then in one batch deletes the passkey, every other
-session and every login code and records the new epoch. A session the passkey opened ends, and so
-do its relay connections; the device list stays, so the owner's devices sign in again and
-reconnect without pairing. The page says so before and after. Every device then sees that the relay's list no longer holds it and
+before the owner deletes it, so the reset form lists every passkey to tick. The ticked passkeys
+are deleted in the same batch as the sessions and login codes, before the epoch is counted, so
+none can open a session the reset misses. A passkey sign-in that Better Auth was verifying while
+the batch ran fails closed: when the sign-in creates its session, one statement records it only
+if both the passkey and the new session still exist (the batch deletes every session created
+before it, and the passkey for any after it); otherwise the session is deleted and the sign-in
+refused. Deleting a passkey later, from the passkey list, is a smaller reset: with a fresh GitHub
+sign-in, one batch deletes the passkey, every other session and every login code and adds one to
+the relay epoch; then the account service tells the relay (`AccountAdmin.raiseEpoch`; the relay
+closes the connections opened with an older token and refuses those tokens from then on). If the
+relay cannot be told, the page says so and offers to tell it again; until then a connection
+already open with an older token can last until the token expires, at most 15 minutes. A session
+the passkey opened ends, and so do its relay connections; the device list stays, so the owner's
+devices sign in again and reconnect without pairing. The page says so before and after. Every device then sees that the relay's list no longer holds it and
 raises the conflict; the owner signs each device in again (`conveno login`, approved in the
 browser), runs `conveno devices reset` on it, and pairs it again with the 8-digit codes. Someone
 who takes over the account can do the same, so a stolen account becomes a loud outage of every

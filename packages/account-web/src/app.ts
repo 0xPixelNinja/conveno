@@ -6,6 +6,7 @@ import {
   DeletionIncomplete,
   type Deps,
   deletionProgress,
+  wipeRelayAgain,
 } from "./auth.ts";
 import {
   createCheckout,
@@ -23,7 +24,8 @@ import {
   forgetDevices,
   recordRelayReset,
   relayEpoch,
-  sessionPasskey,
+  sessionSignIn,
+  userExists,
 } from "./devices.ts";
 import { drainOutbox, makeTransport, TRANSACTIONAL_KINDS } from "./email.ts";
 import type { Env } from "./env.ts";
@@ -63,6 +65,33 @@ export function safeNext(value: unknown): string {
 /** "Reset devices" needs a session this new. */
 export const RESET_FRESH_MS = 5 * 60_000;
 
+/**
+ * The Better Auth endpoints this Worker serves, under /api/auth: the ones our pages and the CLI
+ * call. Every other endpoint Better Auth defines (passkey listing, renaming and deletion, session
+ * listing and revocation, account linking, user updates, ...) answers 404, so a session token
+ * alone, such as a stolen CLI login, cannot reach them. Passkeys are managed by our own routes.
+ */
+export const AUTH_ROUTES: ReadonlySet<string> = new Set([
+  "/callback/github",
+  "/passkey/generate-authenticate-options",
+  "/passkey/verify-authentication",
+  "/passkey/generate-register-options",
+  "/passkey/verify-registration",
+  "/device/code",
+  "/device/token",
+  "/token",
+  "/jwks",
+  "/sign-out",
+]);
+
+/** Adding a passkey: allowed only after a fresh GitHub sign-in, like the other sensitive actions. */
+const PASSKEY_REGISTRATION = new Set([
+  "/passkey/generate-register-options",
+  "/passkey/verify-registration",
+]);
+
+const SIGN_IN_AGAIN = { action: "/account/signin/github", label: "Sign in with GitHub again" };
+
 const dateOf = (seconds: number | null): string | null =>
   seconds === null ? null : new Date(seconds * 1000).toISOString().slice(0, 10);
 
@@ -71,7 +100,8 @@ const NOTICES: Record<string, Notice> = {
   "error=signin": { kind: "err", text: "Sign-in did not finish. Try again." },
   "error=reauth": {
     kind: "warn",
-    text: "Sign in again first, then delete. Deleting needs a recent sign-in.",
+    text: "Sign in with GitHub again first, then delete. Deleting the account needs a GitHub sign-in from the last 5 minutes; a passkey sign-in does not count.",
+    retry: SIGN_IN_AGAIN,
   },
   "error=billing": { kind: "err", text: "Billing is not available right now. Try again soon." },
   "error=delete": {
@@ -104,16 +134,27 @@ const NOTICES: Record<string, Notice> = {
     kind: "err",
     text: "The passkey was not deleted and nothing changed. Try again.",
   },
+  "error=passkey-relay": {
+    kind: "err",
+    text: "The passkey was deleted and every other sign-in ended, but the relay was not told yet: a device connected with an older sign-in stays connected until you try again, and at most 15 minutes.",
+    retry: { action: "/account/relay-epoch", label: "Tell the relay again" },
+  },
   "error=passkey-reauth": {
     kind: "warn",
-    text: "Sign in again first, then delete. Deleting a passkey needs a sign-in from the last 5 minutes.",
+    text: "Sign in with GitHub again first. Adding or deleting a passkey needs a GitHub sign-in from the last 5 minutes; a passkey sign-in does not count.",
+    retry: SIGN_IN_AGAIN,
   },
   "error=reset-confirm": { kind: "warn", text: 'Type "reset" to confirm.' },
   "error=reset-reauth": {
     kind: "warn",
-    text: "Sign in again first, then reset. Resetting devices needs a sign-in from the last 5 minutes.",
+    text: "Sign in with GitHub again first, then reset. Resetting devices needs a GitHub sign-in from the last 5 minutes; a passkey sign-in does not count.",
+    retry: SIGN_IN_AGAIN,
   },
-  "error=reset": { kind: "err", text: "The relay could not be reset right now. Try again soon." },
+  "error=reset": { kind: "err", text: "Nothing was reset. Try again soon." },
+  "error=reset-relay": {
+    kind: "err",
+    text: "Every other sign-in ended, and the passkeys you ticked were deleted, but the relay could not be reset: it still has the device list. Reset again to finish.",
+  },
 };
 
 export function createApp(deps: Deps) {
@@ -145,7 +186,7 @@ export function createApp(deps: Deps) {
   ): Promise<AccountView> {
     const userId = session.user.id;
     const nowSeconds = Math.floor(deps.now() / 1000);
-    const current = await sessionPasskey(env.DB, session.session.id);
+    const current = (await sessionSignIn(env.DB, session.session.id))?.passkeyId ?? null;
     const [sub, devices, passkeys] = await Promise.all([
       getSubscription(env.DB, userId),
       env.DB.prepare(
@@ -203,13 +244,49 @@ export function createApp(deps: Deps) {
     };
   }
 
+  /**
+   * The account's sensitive actions (reset devices, adding or deleting a passkey, deleting the
+   * account) need a browser session that signed in with GitHub in the last 5 minutes. GitHub is
+   * the account's root of trust: a passkey is a convenience sign-in, so a thief holding one
+   * cannot use it to reset the devices or remove the owner's passkeys. A device's CLI login
+   * (sent as a Bearer token) never counts.
+   */
+  async function freshGithub(
+    env: Env,
+    session: NonNullable<Awaited<ReturnType<typeof sessionOf>>>,
+    request: Request,
+  ): Promise<boolean> {
+    if (request.headers.has("authorization")) return false;
+    const age = deps.now() - new Date(session.session.createdAt).getTime();
+    if (!(age >= -60_000 && age <= RESET_FRESH_MS)) return false;
+    return (await sessionSignIn(env.DB, session.session.id))?.method === "github";
+  }
+
   async function fetchHandler(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
     const auth = authOf(env);
 
-    // Better Auth: sign-in, sessions, passkeys, device codes, /token and /jwks.
-    if (path.startsWith("/api/auth/") || path === "/api/auth") return auth.handler(request);
+    // Better Auth, allow-listed (AUTH_ROUTES): sign-in, passkeys, device codes, /token and /jwks.
+    if (path.startsWith("/api/auth/") || path === "/api/auth") {
+      const route = path.slice("/api/auth".length);
+      // Better Auth sends a failed OAuth callback here.
+      if (route === "/error") return redirect("/account?error=signin");
+      if (!AUTH_ROUTES.has(route)) return json({ error: "not found" }, 404);
+      if (PASSKEY_REGISTRATION.has(route)) {
+        const session = await sessionOf(auth, request);
+        if (!session || !(await freshGithub(env, session, request))) {
+          return json(
+            {
+              message:
+                "Sign in with GitHub again first: adding a passkey needs a GitHub sign-in from the last 5 minutes.",
+            },
+            403,
+          );
+        }
+      }
+      return auth.handler(request);
+    }
 
     if (path === "/healthz") return json({ ok: true });
 
@@ -417,45 +494,77 @@ export function createApp(deps: Deps) {
       if (field("confirm").trim().toLowerCase() !== "reset") {
         return redirect("/account?error=reset-confirm");
       }
-      // Only from the browser, after a fresh sign-in (GitHub or a passkey): a device's CLI login,
-      // which a thief holding the device has, can never reset the account's devices.
-      const age = deps.now() - new Date(session.session.createdAt).getTime();
-      if (request.headers.has("authorization") || !(age >= -60_000 && age <= RESET_FRESH_MS)) {
+      // Only after a fresh GitHub sign-in in the browser (freshGithub).
+      if (!(await freshGithub(env, session, request))) {
         return redirect("/account?error=reset-reauth");
       }
       if (!env.RELAY) return redirect("/account?error=reset");
+      // Logins and the epoch first, in one batch: from then on no other session or login code can
+      // get a new token, and every token minted earlier has an epoch the relay will refuse. The
+      // passkeys the owner ticked go in the same batch, before the epoch is counted.
+      let epoch: number;
       try {
-        // Logins and the epoch first: from then on no other session or login code can get a new
-        // token, and every token minted earlier has an epoch the relay will refuse.
-        // The passkeys the owner ticked go in the same batch, before the epoch is counted.
         const ticked = form.getAll("passkey").filter((v): v is string => typeof v === "string");
-        const epoch = await forgetDevices(env.DB, user.id, session.session.id, ticked);
-        await recordRelayReset(env.DB, user.id, await env.RELAY.resetAccount(user.id, epoch));
+        epoch = await forgetDevices(env.DB, user.id, session.session.id, ticked);
       } catch (e) {
         console.error("device reset failed", e instanceof Error ? e.name : "error");
         return redirect("/account?error=reset");
+      }
+      // Then the relay. If it fails, the next reset repeats both steps with a higher epoch.
+      try {
+        const resetAt = await env.RELAY.resetAccount(user.id, epoch);
+        // A reset lifts the relay's deletion marker. If the account was deleted while this reset
+        // ran, put the marker back (the deletion also wipes the relay again, auth.ts).
+        if (!(await userExists(env.DB, user.id))) {
+          await env.RELAY.deleteAccount(user.id);
+          return redirect("/account");
+        }
+        await recordRelayReset(env.DB, user.id, resetAt);
+      } catch (e) {
+        console.error("relay reset failed", e instanceof Error ? e.name : "error");
+        return redirect("/account?error=reset-relay");
       }
       return redirect("/account?reset=1");
     }
 
     if (path === "/account/passkey/delete") {
-      // After a reset the owner removes any passkey a thief may have added: it would sign them in
-      // again. Like the reset, it needs a fresh browser sign-in.
-      const age = deps.now() - new Date(session.session.createdAt).getTime();
-      if (request.headers.has("authorization") || !(age >= -60_000 && age <= RESET_FRESH_MS)) {
+      // A passkey a thief added would sign them in again. Like the reset, deleting one needs a
+      // fresh GitHub sign-in (freshGithub).
+      if (!(await freshGithub(env, session, request))) {
         return redirect("/account?error=passkey-reauth");
       }
-      // The passkey may have signed someone in already: deleting it is a smaller reset. Every
-      // other sign-in ends and the relay epoch goes up, so their tokens stop working at the relay.
-      // The relay is told the new epoch first; repeating it is harmless.
+      // The passkey may have signed someone in already: deleting it is a smaller reset. In one
+      // batch the passkey, every other sign-in and every login code go and the relay epoch goes
+      // up; then the relay is told, so the ended sessions' tokens stop working there.
       if (!env.RELAY) return redirect("/account?error=passkey");
+      let epoch: number;
       try {
-        const epoch = (await relayEpoch(env.DB, user.id)) + 1;
-        await env.RELAY.raiseEpoch(user.id, epoch);
-        await deletePasskeyAndSignIns(env.DB, user.id, session.session.id, field("id"), epoch);
+        epoch = await deletePasskeyAndSignIns(env.DB, user.id, session.session.id, field("id"));
       } catch (e) {
         console.error("passkey deletion failed", e instanceof Error ? e.name : "error");
         return redirect("/account?error=passkey");
+      }
+      try {
+        await env.RELAY.raiseEpoch(user.id, epoch);
+      } catch (e) {
+        console.error("relay epoch not raised", e instanceof Error ? e.name : "error");
+        return redirect("/account?error=passkey-relay");
+      }
+      return redirect("/account?passkey=deleted");
+    }
+
+    if (path === "/account/relay-epoch") {
+      // Tell the relay the stored epoch again, after it could not be told. It only refuses older
+      // tokens and never lowers the epoch, so a browser session is enough.
+      if (request.headers.has("authorization")) return redirect("/account");
+      const epoch = await relayEpoch(env.DB, user.id);
+      if (epoch > 0 && env.RELAY) {
+        try {
+          await env.RELAY.raiseEpoch(user.id, epoch);
+        } catch (e) {
+          console.error("relay epoch not raised", e instanceof Error ? e.name : "error");
+          return redirect("/account?error=passkey-relay");
+        }
       }
       return redirect("/account?passkey=deleted");
     }
@@ -464,7 +573,8 @@ export function createApp(deps: Deps) {
       if (field("confirm").trim().toLowerCase() !== "delete") {
         return redirect("/account?error=confirm");
       }
-      // Better Auth wants a recent sign-in, since there may be no password to check.
+      // Only after a fresh GitHub sign-in in the browser (freshGithub).
+      if (!(await freshGithub(env, session, request))) return redirect("/account?error=reauth");
       // deleteAccountData runs before the user row goes: Stripe, then the relay, then our rows.
       // A failure leaves the account in place and says how far it got; a retry finishes.
       const progress: { done: DeletionDone } = { done: "nothing" };
@@ -479,7 +589,10 @@ export function createApp(deps: Deps) {
         console.error("account deletion failed", e instanceof Error ? e.name : "error");
         return failed(e instanceof DeletionIncomplete ? e.done : progress.done);
       }
-      if (res.ok) return redirect("/account?deleted=1", res);
+      if (res.ok) {
+        await wipeRelayAgain(env, user.id);
+        return redirect("/account?deleted=1", res);
+      }
       console.error("account deletion refused", res.status);
       if (res.status === 400 && progress.done === "nothing")
         return redirect("/account?error=reauth");

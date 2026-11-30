@@ -3,7 +3,7 @@ import { betterAuth } from "better-auth";
 import type Stripe from "stripe";
 import { authOptions } from "./auth-options.ts";
 import { cancelBilling, deleteBillingRows } from "./billing.ts";
-import { recordPasskeySignIn, relayEpoch, sessionDevice } from "./devices.ts";
+import { recordGithubSignIn, recordPasskeySignIn, relayEpoch, sessionDevice } from "./devices.ts";
 import { type EmailTransport, touchActivity } from "./email.ts";
 import type { Env } from "./env.ts";
 import { planForUser } from "./plan.ts";
@@ -39,13 +39,18 @@ export function createAuth(env: Env, deps: Deps) {
         return { plan, rep, ...(did ? { did } : {}) };
       },
       beforeDeleteUser: (userId) => deleteAccountData(env, deps, userId),
-      onPasskeySignIn: async (sessionId, credentialId) => {
+      // Not recorded means not fresh: the session still signs in, but cannot reset devices,
+      // manage passkeys or delete the account until a GitHub sign-in is recorded.
+      onGithubSignIn: async (sessionId) => {
         try {
-          await recordPasskeySignIn(env.DB, sessionId, credentialId);
+          await recordGithubSignIn(env.DB, sessionId);
         } catch (e) {
-          console.error("passkey sign-in not recorded", e instanceof Error ? e.name : "error");
+          console.error("github sign-in not recorded", e instanceof Error ? e.name : "error");
         }
       },
+      // Fails closed: an error ends the session (auth-options.ts).
+      onPasskeySignIn: (sessionId, credentialId) =>
+        recordPasskeySignIn(env.DB, sessionId, credentialId),
       onSessionActive: async (userId) => {
         // A failed write must never stop a sign-in. The next session records it.
         try {
@@ -113,6 +118,22 @@ export async function deleteAccount(env: Env, deps: Deps, userId: string): Promi
   await deleteAccountData(env, deps, userId);
   const ctx = await createAuth(env, deps).$context;
   await ctx.internalAdapter.deleteUser(userId);
+  await wipeRelayAgain(env, userId);
+}
+
+/**
+ * After the user row is gone, have the relay delete the account once more. A reset that ran
+ * between the first relay step and the user's deletion may have lifted the relay's marker; no
+ * reset can start after this (the sessions are gone), and one still on its way checks for the
+ * user after it reaches the relay (app.ts). Safe to repeat. The user is deleted either way, so a
+ * failure here is only logged.
+ */
+export async function wipeRelayAgain(env: Env, userId: string): Promise<void> {
+  try {
+    await env.RELAY?.deleteAccount(userId);
+  } catch (e) {
+    console.error("relay wipe after deletion failed", e instanceof Error ? e.name : "error");
+  }
 }
 
 export type Auth = ReturnType<typeof createAuth>;

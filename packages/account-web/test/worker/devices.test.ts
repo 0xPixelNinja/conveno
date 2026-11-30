@@ -1,4 +1,3 @@
-import { makeSignature } from "better-auth/crypto";
 import { createLocalJWKSet, jwtVerify } from "jose";
 import { describe, expect, it } from "vitest";
 import { createAuth } from "../../src/auth.ts";
@@ -10,7 +9,16 @@ import {
   revokeDevices,
 } from "../../src/devices.ts";
 import { RelayHooks } from "../../src/index.ts";
-import { BASE, formPost, makeTestApp, request, signedInUser, testEnv } from "./helpers.ts";
+import {
+  BASE,
+  formPost,
+  makeTestApp,
+  browserCookie as rawCookie,
+  request,
+  signedInUser,
+  signedInWith,
+  testEnv,
+} from "./helpers.ts";
 
 type App = ReturnType<typeof makeTestApp>["app"];
 
@@ -124,17 +132,16 @@ describe("relay device binding", () => {
   });
 });
 
-/** The session cookie a browser holds after signing in. */
-async function browserCookie(deps: ReturnType<typeof makeTestApp>["deps"], token: string) {
-  const ctx = await createAuth(testEnv, deps).$context;
-  return `${ctx.authCookies.sessionToken.name}=${token}.${await makeSignature(token, ctx.secret)}`;
-}
+/** The session cookie a browser holds after signing in with GitHub. */
+const browserCookie = (deps: ReturnType<typeof makeTestApp>["deps"], token: string) =>
+  signedInWith(deps, token, "github");
 
 type Relay = {
   resetAccount(id: string, epoch: number): Promise<number>;
   resets(): Promise<string[]>;
   epochOf(id: string): Promise<number | undefined>;
   failNext(): Promise<void>;
+  deleted(): Promise<string[]>;
   raiseEpoch(id: string, epoch: number): Promise<void>;
 };
 const relay = () => (testEnv as unknown as { RELAY: Relay }).RELAY;
@@ -234,15 +241,40 @@ describe("reset devices", () => {
     expect(await relay().resets()).not.toContain(user.id);
   });
 
-  it("reports a relay that could not be reset", async () => {
-    const { app, user, cookie } = await setup();
+  it("ends the logins first, says the relay was not reset, and a second reset finishes", async () => {
+    const { app, user, device, cookie } = await setup();
     await relay().failNext();
+    let r = await app.fetch(
+      formPost("/account/reset-devices", { confirm: "reset" }, { cookie }),
+      testEnv,
+    );
+    expect(r.headers.get("location")).toBe("/account?error=reset-relay");
+    expect(await relay().resets()).not.toContain(user.id);
+    // The account side is done: the device's login is gone.
+    expect((await claims(app, device)).status).toBe(401);
+    r = await app.fetch(
+      formPost("/account/reset-devices", { confirm: "reset" }, { cookie }),
+      testEnv,
+    );
+    expect(r.headers.get("location")).toBe("/account?reset=1");
+    expect(await relay().resets()).toContain(user.id);
+    expect(await relay().epochOf(user.id)).toBe(2);
+  });
+
+  it("puts the relay's deletion marker back when the account was deleted during the reset", async () => {
+    const { app, user, cookie } = await setup();
+    // The account is deleted while the reset is on its way to the relay.
+    await testEnv.DB.prepare(
+      `CREATE TRIGGER gone_${user.id.replace(/[^A-Za-z0-9]/g, "")} AFTER INSERT ON relay_reset WHEN new.user_id = '${user.id}'
+       BEGIN DELETE FROM "user" WHERE id = new.user_id; END`,
+    ).run();
     const r = await app.fetch(
       formPost("/account/reset-devices", { confirm: "reset" }, { cookie }),
       testEnv,
     );
-    expect(r.headers.get("location")).toBe("/account?error=reset");
-    expect(await relay().resets()).not.toContain(user.id);
+    expect(r.headers.get("location")).toBe("/account");
+    expect(await relay().resets()).toContain(user.id);
+    expect(await relay().deleted()).toContain(user.id);
   });
 
   it("counts the reset in the relay epoch every token carries", async () => {
@@ -337,10 +369,12 @@ describe("passkeys in the reset", () => {
     const { user, token } = await signedInUser(deps);
     await withPasskey(user.id, `own-${user.id}`, "my laptop");
     await withPasskey(user.id, `thief-${user.id}`, "added by a thief");
-    await recordPasskeySignIn(testEnv.DB, await sessionIdOf(token), `cred-own-${user.id}`);
-    const cookie = await browserCookie(deps, token);
+    expect(
+      await recordPasskeySignIn(testEnv.DB, await sessionIdOf(token), `cred-own-${user.id}`),
+    ).toBe(true);
+    const passkeyCookie = await rawCookie(deps, token);
     const page = await (
-      await app.fetch(request("/account", { headers: { cookie } }), testEnv)
+      await app.fetch(request("/account", { headers: { cookie: passkeyCookie } }), testEnv)
     ).text();
     expect(page).toContain(`name="passkey" value="thief-${user.id}"`);
     expect(page).toContain(
@@ -348,7 +382,20 @@ describe("passkeys in the reset", () => {
     );
     expect(page).toContain("(you signed in with this one)");
 
-    const r = await app.fetch(
+    // A passkey sign-in does not count: only GitHub can reset or remove passkeys.
+    let r = await app.fetch(
+      formPost(
+        "/account/reset-devices",
+        { confirm: "reset", passkey: [`own-${user.id}`] },
+        { cookie: passkeyCookie },
+      ),
+      testEnv,
+    );
+    expect(r.headers.get("location")).toBe("/account?error=reset-reauth");
+    expect(await passkeyCount(`own-${user.id}`)).toBe(1);
+
+    const cookie = await browserCookie(deps, await secondSession(deps, user.id));
+    r = await app.fetch(
       formPost(
         "/account/reset-devices",
         { confirm: "reset", passkey: [`thief-${user.id}`] },
@@ -455,20 +502,80 @@ describe("deleting a passkey later", () => {
     expect(await relay().resets()).not.toContain(user.id);
   });
 
-  it("changes nothing when the relay cannot be told", async () => {
+  it("commits the deletion first, says when the relay was not told, and tells it again", async () => {
+    const { app, deps } = makeTestApp();
+    const { user, token } = await signedInUser(deps);
+    await withPasskey(user.id, `pk-${user.id}`, "used by a thief");
+    const other = await secondSession(deps, user.id);
+    const cookie = await browserCookie(deps, token);
+    await relay().failNext();
+    let r = await app.fetch(
+      formPost("/account/passkey/delete", { id: `pk-${user.id}` }, { cookie }),
+      testEnv,
+    );
+    expect(r.headers.get("location")).toBe("/account?error=passkey-relay");
+    expect(await passkeyCount(`pk-${user.id}`)).toBe(0);
+    expect((await claims(app, other)).status).toBe(401);
+    expect((await claims(app, token)).payload?.rep).toBe(1);
+    expect(await relay().epochOf(user.id)).toBeUndefined();
+    const page = await (
+      await app.fetch(request("/account?error=passkey-relay", { headers: { cookie } }), testEnv)
+    ).text();
+    expect(page).toContain('action="/account/relay-epoch"');
+    r = await app.fetch(formPost("/account/relay-epoch", {}, { cookie }), testEnv);
+    expect(r.headers.get("location")).toBe("/account?passkey=deleted");
+    expect(await relay().epochOf(user.id)).toBe(1);
+  });
+
+  it("tells the relay nothing when the deletion itself fails", async () => {
     const { app, deps } = makeTestApp();
     const { user, token } = await signedInUser(deps);
     await withPasskey(user.id, `pk-${user.id}`, "kept");
     const other = await secondSession(deps, user.id);
     const cookie = await browserCookie(deps, token);
-    await relay().failNext();
+    const trigger = `keep_pk_${user.id.replace(/[^A-Za-z0-9]/g, "")}`;
+    await testEnv.DB.prepare(
+      `CREATE TRIGGER ${trigger} BEFORE DELETE ON passkey WHEN old."userId" = '${user.id}' BEGIN SELECT RAISE(ABORT, 'kept'); END`,
+    ).run();
+    try {
+      const r = await app.fetch(
+        formPost("/account/passkey/delete", { id: `pk-${user.id}` }, { cookie }),
+        testEnv,
+      );
+      expect(r.headers.get("location")).toBe("/account?error=passkey");
+    } finally {
+      await testEnv.DB.prepare(`DROP TRIGGER ${trigger}`).run();
+    }
+    expect(await passkeyCount(`pk-${user.id}`)).toBe(1);
+    expect((await claims(app, other)).status).toBe(200);
+    expect((await claims(app, token)).payload?.rep).toBe(0);
+    expect(await relay().epochOf(user.id)).toBeUndefined();
+  });
+
+  it("needs a GitHub sign-in: a passkey sign-in or a CLI login cannot delete passkeys", async () => {
+    const { app, deps } = makeTestApp();
+    const { user, token } = await signedInUser(deps);
+    await withPasskey(user.id, `pk-${user.id}`, "the owner's");
+    await withPasskey(user.id, `thief-${user.id}`, "the thief's");
+    const cookie = await signedInWith(deps, token, "passkey", `thief-${user.id}`);
     const r = await app.fetch(
       formPost("/account/passkey/delete", { id: `pk-${user.id}` }, { cookie }),
       testEnv,
     );
-    expect(r.headers.get("location")).toBe("/account?error=passkey");
+    expect(r.headers.get("location")).toBe("/account?error=passkey-reauth");
     expect(await passkeyCount(`pk-${user.id}`)).toBe(1);
-    expect((await claims(app, other)).status).toBe(200);
-    expect((await claims(app, token)).payload?.rep).toBe(0);
+    // A CLI login, even one marked as GitHub, never counts.
+    const bearer = await secondSession(deps, user.id);
+    await signedInWith(deps, bearer, "github");
+    const r2 = await app.fetch(
+      formPost(
+        "/account/passkey/delete",
+        { id: `pk-${user.id}` },
+        { authorization: `Bearer ${bearer}` },
+      ),
+      testEnv,
+    );
+    expect(r2.headers.get("location")).toBe("/account?error=passkey-reauth");
+    expect(await passkeyCount(`pk-${user.id}`)).toBe(1);
   });
 });

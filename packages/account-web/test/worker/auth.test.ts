@@ -1,8 +1,21 @@
 import { createLocalJWKSet, jwtVerify } from "jose";
 import { beforeAll, describe, expect, it } from "vitest";
+import { AUTH_ROUTES } from "../../src/app.ts";
+import { createAuth } from "../../src/auth.ts";
 import { CLI_CLIENT_ID, TOKEN_AUDIENCE } from "../../src/auth-options.ts";
+import { sessionSignIn } from "../../src/devices.ts";
 import worker from "../../src/index.ts";
-import { BASE, formPost, makeTestApp, NOW, request, signedInUser, testEnv } from "./helpers.ts";
+import {
+  BASE,
+  formPost,
+  makeTestApp,
+  NOW,
+  request,
+  signedInUser,
+  signedInWith,
+  testEnv,
+} from "./helpers.ts";
+import { softPasskey } from "./webauthn.ts";
 
 async function verify(app: ReturnType<typeof makeTestApp>["app"], token: string) {
   const jwks = await (await app.fetch(request("/api/auth/jwks"), testEnv)).json();
@@ -83,19 +96,165 @@ describe("Better Auth is mounted", () => {
     expect(r.headers.getSetCookie().join("\n")).toMatch(/Domain=\.conveno\.dev/i);
   });
 
-  it("registers passkeys for the conveno.dev relying party", async () => {
+  it("registers passkeys for the conveno.dev relying party, after a fresh GitHub sign-in only", async () => {
     const { app, deps } = makeTestApp();
-    const { headers } = await signedInUser(deps);
-    const r = await app.fetch(
-      request("/api/auth/passkey/generate-register-options", { headers }),
+    const { user, token, headers } = await signedInUser(deps);
+    const fetchOptions = (path: string, h: Record<string, string>) =>
+      app.fetch(request(`/api/auth/passkey/${path}`, { headers: h }), testEnv);
+    // A CLI login, or a browser that signed in with a passkey, cannot add one.
+    expect((await fetchOptions("generate-register-options", headers)).status).toBe(403);
+    const passkeyCookie = await signedInWith(deps, token, "passkey");
+    expect(
+      (await fetchOptions("generate-register-options", { cookie: passkeyCookie })).status,
+    ).toBe(403);
+    const verify = await app.fetch(
+      request("/api/auth/passkey/verify-registration", {
+        method: "POST",
+        headers: { cookie: passkeyCookie, origin: BASE, "content-type": "application/json" },
+        body: JSON.stringify({ response: {} }),
+      }),
       testEnv,
     );
+    expect(verify.status).toBe(403);
+    const github = await signedInWith(deps, await newSession(deps, user.id), "github");
+    const r = await fetchOptions("generate-register-options", { cookie: github });
     expect(r.status).toBe(200);
     const options = (await r.json()) as { rp: { id: string; name: string }; challenge: string };
     expect(options.rp.id).toBe("conveno.dev");
     expect(options.rp.name).toBe("Conveno");
     expect(options.challenge).toBeTruthy();
   });
+});
+
+describe("Better Auth routes", () => {
+  it("answers only the allow-listed endpoints, and 404 for every other one", async () => {
+    const { app, deps } = makeTestApp();
+    const paths = new Set<string>();
+    for (const endpoint of Object.values(createAuth(testEnv, deps).api)) {
+      const path = (endpoint as { path?: unknown }).path;
+      if (typeof path === "string") paths.add(path.replace(/:[^/]+/g, "x"));
+    }
+    // Passkey management, session listing, account linking and user updates are all there.
+    for (const p of ["/passkey/delete-passkey", "/passkey/update-passkey", "/list-sessions"]) {
+      expect(paths).toContain(p);
+    }
+    for (const p of AUTH_ROUTES) {
+      expect(paths.has(p) || p === "/callback/github").toBe(true);
+    }
+    const { headers } = await signedInUser(deps);
+    for (const p of [...paths, "/callback/github", ""]) {
+      const statuses: number[] = [];
+      for (const method of ["GET", "POST"]) {
+        const r = await app.fetch(
+          request(`/api/auth${p}`, {
+            method,
+            headers: { ...headers, origin: BASE, "content-type": "application/json" },
+            ...(method === "POST" ? { body: "{}" } : {}),
+          }),
+          testEnv,
+        );
+        statuses.push(r.status);
+      }
+      if (p === "/error") {
+        expect(statuses).toEqual([303, 303]);
+      } else if (AUTH_ROUTES.has(p)) {
+        expect(
+          statuses.some((st) => st !== 404),
+          p,
+        ).toBe(true);
+      } else {
+        expect(statuses, p).toEqual([404, 404]);
+      }
+    }
+  });
+});
+
+/** A fresh session for the user, as a sign-in creates. */
+async function newSession(deps: ReturnType<typeof makeTestApp>["deps"], userId: string) {
+  const ctx = await createAuth(testEnv, deps).$context;
+  return (await ctx.internalAdapter.createSession(userId)).token;
+}
+
+describe("passkey sign-in", () => {
+  /** Run a passkey sign-in like the page script does. */
+  async function signIn(
+    app: ReturnType<typeof makeTestApp>["app"],
+    key: Awaited<ReturnType<typeof softPasskey>>,
+  ) {
+    const opts = await app.fetch(
+      request("/api/auth/passkey/generate-authenticate-options"),
+      testEnv,
+    );
+    expect(opts.status).toBe(200);
+    const { challenge } = (await opts.json()) as { challenge: string };
+    const cookie = opts.headers
+      .getSetCookie()
+      .map((c) => c.split(";")[0])
+      .join("; ");
+    return app.fetch(
+      request("/api/auth/passkey/verify-authentication", {
+        method: "POST",
+        headers: { cookie, origin: BASE, "content-type": "application/json" },
+        body: JSON.stringify({ response: await key.assert(challenge) }),
+      }),
+      testEnv,
+    );
+  }
+
+  const sessionsOf = async (userId: string) =>
+    (
+      await testEnv.DB.prepare('SELECT id FROM session WHERE "userId" = ?')
+        .bind(userId)
+        .all<{ id: string }>()
+    ).results.map((r) => r.id);
+
+  it("records the passkey, which does not count as a fresh sign-in", async () => {
+    const { app, deps } = makeTestApp();
+    const { user } = await signedInUser(deps);
+    const key = await softPasskey(user.id, `soft-${user.id}`);
+    const before = await sessionsOf(user.id);
+    const r = await signIn(app, key);
+    expect(r.status).toBe(200);
+    const created = (await sessionsOf(user.id)).filter((id) => !before.includes(id));
+    expect(created).toHaveLength(1);
+    expect(await sessionSignIn(testEnv.DB, created[0] ?? "")).toEqual({
+      method: "passkey",
+      passkeyId: `soft-${user.id}`,
+    });
+    const cookie = r.headers
+      .getSetCookie()
+      .map((c) => c.split(";")[0])
+      .join("; ");
+    const reset = await app.fetch(
+      formPost("/account/reset-devices", { confirm: "reset" }, { cookie }),
+      testEnv,
+    );
+    expect(reset.headers.get("location")).toBe("/account?error=reset-reauth");
+  });
+
+  for (const [what, sql] of [
+    ["the passkey was deleted", 'DELETE FROM passkey WHERE "userId" = new."userId"'],
+    ["the session was ended", "DELETE FROM session WHERE id = new.id"],
+  ] as const) {
+    it(`fails closed and ends the session when ${what} while Better Auth verified it`, async () => {
+      const { app, deps } = makeTestApp();
+      const { user } = await signedInUser(deps);
+      const key = await softPasskey(user.id, `soft-${user.id}`);
+      const before = await sessionsOf(user.id);
+      // A reset or passkey deletion lands between Better Auth's passkey lookup and our hook.
+      const trigger = `race_${user.id.replace(/[^A-Za-z0-9]/g, "")}`;
+      await testEnv.DB.prepare(
+        `CREATE TRIGGER ${trigger} AFTER INSERT ON session WHEN new."userId" = '${user.id}' BEGIN ${sql}; END`,
+      ).run();
+      try {
+        const r = await signIn(app, key);
+        expect(r.status).toBe(401);
+      } finally {
+        await testEnv.DB.prepare(`DROP TRIGGER ${trigger}`).run();
+      }
+      expect(await sessionsOf(user.id)).toEqual(before);
+    });
+  }
 });
 
 describe("access token", () => {

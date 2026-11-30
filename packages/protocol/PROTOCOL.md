@@ -862,37 +862,51 @@ only ends the revoked device's login (the relay already refuses it).
 
 **Reset devices.** The owner's way back when no device they trust is left in the list (for example
 when a stolen device revoked theirs): a form on `/account`, `POST /account/reset-devices` with
-`confirm=reset`. It needs a browser session created in the last 5 minutes (a fresh GitHub or
-passkey sign-in) and refuses a request with an `Authorization` header. In one batch, the account
+`confirm=reset`. It needs a browser session created in the last 5 minutes by a GitHub sign-in
+(a passkey sign-in does not count: GitHub is the account's root of trust) and refuses a request
+with an `Authorization` header. In one batch, the account
 service deletes every other session of the account, bound to a device or not, and every device
 authorization code of the user (pending or approved, RFC 8628), unbinds the session that made the
 request (its tokens carry no `did` until it binds a new device), deletes every revoked id of the
 account, and increments the account's relay epoch, which every access token minted from then on
 carries as `rep`. Then it calls the relay's named entrypoint `AccountAdmin` over a service binding:
-`resetAccount(accountId, epoch)`, which answers the reset's time by the relay's clock (Unix ms). The
+`resetAccount(accountId, epoch)`, which answers the reset's time by the relay's clock (Unix ms). If
+the call fails, the sign-ins have ended but the relay still has the list; a second reset repeats
+both steps with a higher epoch. Once the relay answered, the account service checks that the user
+still exists; if an account deletion ran meanwhile, it calls `deleteAccount` again. The
 relay deletes the stored list, the queues and the key bindings, disconnects every device, and from
 then on refuses access tokens with a lower `rep`, and those whose `iat` is not later than the
 reset's second (7.1); a new sign-in takes at least a second. A reset also deletes the `deleted`
 marker an account deletion that stopped part way left behind (below). The reset form lists the
-account's passkeys, marking the one the requesting session signed in with; the ones the owner
-ticks (`passkey` fields) are deleted in the same batch, before the epoch is incremented. The account service records the reset's time and deletes any revoked id
+account's passkeys; the ones the owner ticks (`passkey` fields) are deleted in the same batch,
+before the epoch is incremented. When a passkey sign-in creates a session, one statement records
+it only if the passkey and the session both still exist; otherwise the session is deleted and the
+sign-in refused, so a sign-in verified while such a batch ran cannot survive it. The account service records the reset's time and deletes any revoked id
 reported for a list stored before it (a report can be on its way while the reset runs), and
 ignores such reports from then on. Every device sees that the relay holds no list for it and
 raises a `not_prefix` conflict (7.4); the owner signs each one in again, runs `devices.reset` on
 it and pairs it again.
 
-**Deleting a passkey.** `POST /account/passkey/delete` (a sign-in from the last 5 minutes) is a
-smaller reset, since the passkey may already have signed someone in. The account service calls
-`AccountAdmin.raiseEpoch(accountId, epoch)` with the stored epoch plus one: the relay stores the
-larger of the two epochs, closes the connections opened with a lower `rep` and refuses such tokens
-from then on. Then, in one batch, it deletes the passkey, every other session and every device
-authorization code of the user, and stores the new epoch. The device list, the queues and the
-revoked ids stay. Both calls can be repeated; if the relay cannot be reached, nothing changes.
+**Deleting a passkey.** `POST /account/passkey/delete` (a GitHub sign-in from the last 5 minutes)
+is a smaller reset, since the passkey may already have signed someone in. In one batch, the
+account service deletes the passkey, every other session and every device authorization code of
+the user, and increments the relay epoch. Then it calls `AccountAdmin.raiseEpoch(accountId,
+epoch)`: the relay stores the larger of the two epochs, closes the connections opened with a lower
+`rep` and refuses such tokens from then on. The device list, the queues and the revoked ids stay.
+If the relay call fails, the page says so, and `POST /account/relay-epoch` sends the stored epoch
+again; repeating it is harmless. Adding a passkey also needs a GitHub sign-in from the last 5
+minutes.
+
+**Better Auth endpoints.** Under `/api/auth` the account service serves only the GitHub callback,
+the passkey sign-in and registration endpoints, the device authorization endpoints, `/token`,
+`/jwks` and `/sign-out`; every other endpoint answers 404.
 
 **Account deletion.** Deleting the account (on `/account`, or by the account service's
 inactive-account rule) runs these steps in order, stopping at the first failure: delete the
 Stripe customer (a customer Stripe no longer has counts as deleted), so a surviving account is
-not billed; `AccountAdmin.deleteAccount(accountId)`; delete the account's rows; delete the user.
+not billed; `AccountAdmin.deleteAccount(accountId)`; delete the account's rows; delete the user;
+`deleteAccount` again, in case a reset in between lifted the marker. On the page it needs a
+GitHub sign-in from the last 5 minutes.
 The relay closes every connection of the account and deletes its list, queues, key bindings and
 pending revocation reports, keeping only a `deleted` marker that refuses every later connection
 for that account id (tokens issued before the deletion last up to 15 minutes). Every step can be
