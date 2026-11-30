@@ -251,7 +251,7 @@ describe("conveno spawn against the real daemon", () => {
     const missing = await conveno(
       {},
       "spawn",
-      "cursor",
+      "grok",
       "--headless",
       "--cwd",
       work,
@@ -260,7 +260,7 @@ describe("conveno spawn against the real daemon", () => {
       "--yes",
     );
     expect(missing.code).toBe(1);
-    expect(missing.err).toContain("cursor is not installed");
+    expect(missing.err).toContain("grok is not installed");
 
     const unknown = await conveno({}, "spawn", "bash", "--yes");
     expect(unknown.code).toBe(2);
