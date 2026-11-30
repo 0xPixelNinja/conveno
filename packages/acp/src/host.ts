@@ -100,6 +100,12 @@ function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
 
 const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
+/** A JSON-RPC error's own words: an agent that throws gets "Internal error" with the text in `data.details`. */
+const requestReason = (e: unknown): string => {
+  const details = (e as { data?: { details?: unknown } } | null)?.data?.details;
+  return typeof details === "string" && details.trim() !== "" ? details.trim() : errText(e);
+};
+
 const describeStop = (r: StopReason): string => {
   switch (r.kind) {
     case "requested":
@@ -135,6 +141,9 @@ class AcpHost {
   private readonly stopCtl = new AbortController();
   /** Aborted to cancel the current prompt turn; pending permission policies see it too. */
   private turnCtl = new AbortController();
+  private lastPromptFailure: string | undefined;
+  /** The status line after a failed prompt, kept until the next prompt starts. */
+  private failedText: string | undefined;
   private denials: string[] = [];
   private lastStatus: string | undefined;
   private readonly timers: NodeJS.Timeout[] = [];
@@ -304,7 +313,7 @@ class AcpHost {
     try {
       const r = await this.client["turn.end"]({ sessionId: this.me, allowContinue: true });
       const next = formatContinuation(r.messages, r.orchestrator, r.remaining) || null;
-      if (next === null) await this.status(undefined, null);
+      if (next === null) await this.status(undefined, this.failedText ?? null);
       return next;
     } catch (e) {
       if (e instanceof ConvenoError && e.code === RpcErrorCode.NotFound) {
@@ -326,6 +335,7 @@ class AcpHost {
     const sid = this.acpSessionId;
     if (!conn || !sid) return;
     this.turnCtl = new AbortController();
+    this.failedText = undefined;
     this.denials = [];
     this.turns.add("user", text);
     await this.status("busy", null);
@@ -340,8 +350,10 @@ class AcpHost {
     } catch (e) {
       this.turns.flush();
       if (!this.stopping) {
-        this.turns.add("system", `The prompt failed: ${errText(e)}`);
-        this.log(`session/prompt failed: ${errText(e)}`);
+        const reason = requestReason(e);
+        this.turns.add("system", `The prompt failed: ${reason}`);
+        this.log(`session/prompt failed: ${reason}`);
+        await this.promptFailed(reason);
         return;
       }
       // Stopping mid-turn: ask the agent to cancel, and give the turn a moment to end cleanly.
@@ -491,6 +503,27 @@ class AcpHost {
       }
       // Anything else: the daemon may be restarting; the next tick retries.
     }
+  }
+
+  /**
+   * The agent refused a prompt. Not signed in is final: the worker could never run, so it stops,
+   * and its spawner is told why (the stop notice carries the reason). Any other failure keeps the
+   * worker running, shows in its status line, and goes to the spawner once per reason.
+   */
+  private async promptFailed(reason: string): Promise<void> {
+    if (/authentication required|not (logged|signed) in|unauthenticated/i.test(reason)) {
+      const detail = `${reason}. Sign in to ${this.spec.cli} on its own, then spawn it again`;
+      await this.status("idle", `Failed: ${detail}`);
+      this.stop({ kind: "failed", detail });
+      return;
+    }
+    this.failedText = `Last prompt failed: ${reason}`;
+    await this.status("idle", this.failedText);
+    if (reason === this.lastPromptFailure) return;
+    this.lastPromptFailure = reason;
+    await this.tell(
+      `[conveno] Worker ${this.spec.name} (${this.spec.cli}, over ACP) could not run a prompt: ${reason}. It keeps running and takes the next message.`,
+    );
   }
 
   /** Tell the spawner which tool calls were denied in the turn that just ended. */

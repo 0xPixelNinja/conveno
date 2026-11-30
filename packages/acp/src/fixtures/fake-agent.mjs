@@ -3,6 +3,7 @@
 //   SLOW:<ms>            wait that long before answering (session/cancel ends the wait)
 //   TOOL:<kind>:<title>  report a tool call and ask session/request_permission for it
 //   CRASH                exit with code 3 in the middle of the turn
+//   AUTHFAIL, FAIL       refuse the prompt, as an agent that is not signed in or is rate limited would
 // With FAKE_AGENT_FAIL_NEW set, session/new fails as an agent that is not signed in would.
 // Every turn answers with an agent message "echo: <first line of the prompt>". With FAKE_AGENT_LOG
 // set, each request it receives is appended to that file as one JSON line.
@@ -54,6 +55,9 @@ const app = agent({ name: "fake-agent" })
         wake();
       },
     };
+
+    if (text.includes("AUTHFAIL")) throw new Error("Authentication required");
+    if (text.includes("FAIL:")) throw new Error(`Rate limited ${text.split("FAIL:")[1]?.trim()}`);
 
     if (text.includes("CRASH")) {
       setTimeout(() => process.exit(3), 20);
