@@ -95,7 +95,7 @@ export async function testCtx(over: Partial<Ctx> = {}): Promise<TestCtx> {
     outText: () => norm(stdout.join("")),
     errText: () => norm(stderr.join("")),
     root,
-    cleanup: () => rm(root, { recursive: true, force: true }),
+    cleanup: () => rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }),
   };
   return ctx;
 }

@@ -321,7 +321,7 @@ describe("expiry and cleanup", () => {
       expect(store.tickets.relays()).toEqual([]);
       store.close();
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 });

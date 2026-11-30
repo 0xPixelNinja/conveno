@@ -195,7 +195,7 @@ export async function startHarness(over: Partial<DaemonOptions> = {}): Promise<H
     async stop() {
       for (const c of clients.splice(0)) c.close();
       await h.daemon.close();
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     },
   };
   return h;
