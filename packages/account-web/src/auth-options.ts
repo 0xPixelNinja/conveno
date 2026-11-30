@@ -21,6 +21,8 @@ export interface AuthSettings {
   jwtClaims(userId: string): Promise<Record<string, unknown>>;
   /** Runs before a user is deleted: cancel billing, remove our own rows. */
   beforeDeleteUser(userId: string): Promise<void>;
+  /** Runs when a session is created (sign-in) or used again. Records the last sign-in. */
+  onSessionActive?(userId: string): Promise<void>;
 }
 
 /** `databaseHooks.account.*.before`: blank every OAuth credential, keep the rest of the row. */
@@ -68,6 +70,19 @@ export function authOptions(s: AuthSettings) {
     databaseHooks: {
       // The GitHub token is never used after sign-in, so it is never stored.
       account: { create: { before: dropTokens }, update: { before: dropTokens } },
+      // Better Auth removes sessions a week after they expire, so the last sign-in is kept in
+      // our own table (account_activity) for the 24-month inactive-account rule. A session that
+      // slides forward (the CLI refreshing its token) counts as use.
+      session: {
+        create: {
+          after: async (session: { userId: string }) => s.onSessionActive?.(session.userId),
+        },
+        update: {
+          after: async (session: Partial<{ userId: string }>) => {
+            if (session.userId) await s.onSessionActive?.(session.userId);
+          },
+        },
+      },
     },
     rateLimit: { enabled: true, storage: "database" as const },
     advanced: {

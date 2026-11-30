@@ -10,6 +10,7 @@ import {
   WebhookError,
 } from "./billing.ts";
 import { APP_JS } from "./client-js.ts";
+import { drainOutbox, makeTransport, TRANSACTIONAL_KINDS } from "./email.ts";
 import type { Env } from "./env.ts";
 import {
   type AccountView,
@@ -160,9 +161,23 @@ export function createApp(deps: Deps) {
           await request.text(),
           request.headers.get("stripe-signature"),
         );
-        const applied = await handleStripeEvent(env.DB, event);
+        const applied = await handleStripeEvent(env.DB, event, Math.floor(deps.now() / 1000));
         // Only the event id and type are logged. Never the payload: it holds emails.
         console.log(`stripe event ${event.id} ${event.type} ${applied ? "applied" : "duplicate"}`);
+        if (applied) {
+          // Send the confirmation or reminder now. If this fails the row stays queued and the cron
+          // retries it, so the webhook still answers 200.
+          try {
+            await drainOutbox(env, deps.email?.(env) ?? makeTransport(env), {
+              nowMs: deps.now(),
+              maxSends: 3,
+              kinds: TRANSACTIONAL_KINDS,
+              ...(deps.sleep ? { sleep: deps.sleep } : {}),
+            });
+          } catch (e) {
+            console.error("email send failed", e instanceof Error ? e.name : "error");
+          }
+        }
         return json({ received: true });
       } catch (e) {
         if (e instanceof WebhookError) return json({ error: e.message }, e.status);

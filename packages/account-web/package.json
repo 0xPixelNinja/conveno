@@ -24,7 +24,8 @@
     "test": "vitest run",
     "dev": "wrangler dev",
     "schema:generate": "node scripts/generate-schema.ts --write",
-    "stripe:setup": "node scripts/stripe-setup.ts"
+    "stripe:setup": "node scripts/stripe-setup.ts",
+    "email:change-notice": "node scripts/change-notice.ts"
   },
   "dependencies": {
     "@better-auth/passkey": "1.7.29",

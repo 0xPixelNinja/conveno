@@ -3,8 +3,14 @@ import type { Interval } from "./billing.ts";
 export const TERMS_URL = "https://conveno.dev/terms/";
 export const PRIVACY_URL = "https://conveno.dev/privacy/";
 
+/**
+ * The date of the terms in force, quoted in the contract confirmation email. Set it to the date
+ * shown at the top of https://conveno.dev/terms/ whenever those terms change.
+ */
+export const TERMS_VERSION = "2026-11-30";
+
 /** What each plan costs, as shown to the customer. The Stripe prices must match (`stripe-catalog.ts`). */
-const PLAN_TEXT: Record<Interval, { price: string; period: string }> = {
+export const PLAN_TEXT: Record<Interval, { price: string; period: string }> = {
   monthly: { price: "$6", period: "month" },
   yearly: { price: "$60", period: "year" },
 };

@@ -10,6 +10,10 @@ export const RETENTION = {
   stripeEventMs: 90 * DAY_MS,
   /** Rate-limit counters. Better Auth's longest window is a minute. */
   rateLimitMs: 1 * DAY_MS,
+  /** Sent and failed outbox rows. Pending rows stay until they are sent or fail. */
+  emailOutboxMs: 90 * DAY_MS,
+  /** Per-day send counters. Only today's is used. */
+  emailDailyMs: 7 * DAY_MS,
 } as const;
 
 export interface CleanupResult {
@@ -18,6 +22,7 @@ export interface CleanupResult {
   verifications: number;
   deviceCodes: number;
   rateLimits: number;
+  emails: number;
 }
 
 /**
@@ -43,5 +48,14 @@ export async function runCleanup(db: D1Database, nowMs: number): Promise<Cleanup
       `DELETE FROM "rateLimit" WHERE "lastRequest" < ?`,
       nowMs - RETENTION.rateLimitMs,
     ),
+    emails:
+      (await run(
+        "DELETE FROM email_outbox WHERE status != 'pending' AND created_at < ?",
+        Math.floor((nowMs - RETENTION.emailOutboxMs) / 1000),
+      )) +
+      (await run(
+        "DELETE FROM email_daily WHERE day < ?",
+        iso(nowMs - RETENTION.emailDailyMs).slice(0, 10),
+      )),
   };
 }
