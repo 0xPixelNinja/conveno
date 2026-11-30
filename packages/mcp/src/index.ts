@@ -12,6 +12,7 @@ import {
   validateRename,
 } from "@conveno/core";
 import {
+  CLI_KINDS,
   type CliKind,
   HOST_PIDS_MAX,
   INBOX_MAX_LIMIT,
@@ -264,7 +265,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
       inputSchema: {
         repo: z.string().min(1).optional().describe("Only sessions in this repo."),
         cli: z
-          .enum(["claude", "codex", "antigravity", "cursor", "copilot", "opencode"])
+          .enum(CLI_KINDS)
           .optional()
           .describe("Only sessions running this CLI."),
         include_offline: z.boolean().optional().describe("Also list offline sessions."),
