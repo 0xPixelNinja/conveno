@@ -135,13 +135,14 @@ export const COMMANDS = [
   {
     name: "devices",
     usage: "conveno devices [pair|join|revoke|rename|accept|reset]",
-    body: `<p>Pro. Lists your devices and the device list's head hash, to compare across machines. <code>pair</code> runs on a device you use and <code>join</code> on the new one: each shows its own 8-digit code, and you type each code into the other device. <code>revoke &lt;name&gt;</code> removes a device for good, <code>rename &lt;name&gt;</code> names this one. If the list has a conflict, the command says so and exits 1; <code>accept &lt;head&gt;</code> takes the relay's list with the head a trusted device shows. After you reset your devices on the account page, <code>reset</code> makes a device forget its list so it can be paired again. See <a href="/docs/pro/">Pro</a>.</p>`,
-    flags: [["--yes, -y", "Revoke or accept without asking."]],
+    body: `<p>Pro. Lists your devices, their state and the device list's head hash, to compare across machines. <code>pair</code> runs on a device you already use and <code>join</code> on the new one, at the same time: each shows its own 8-digit code, and you type each code into the other device. Three wrong codes stop the pairing. <code>revoke &lt;name&gt;</code> takes a device name or id and removes that device for good. <code>rename &lt;name&gt;</code> names this one. Both devices need a Pro login.</p>
+<p>If the device list has a conflict, the command says so and exits 1. <code>accept &lt;head&gt;</code> takes the relay's list with the head that a trusted device shows. <code>reset</code> makes this device forget its list so it can be paired again. Run it after you reset your devices on the account page, which needs a GitHub sign-in from the last 5 minutes. See <a href="/docs/pro/">Pro</a>.</p>`,
+    flags: [["--yes, -y", "Revoke, accept or reset without asking."]],
   },
   {
     name: "relay",
     usage: "conveno relay status",
-    body: `<p>Pro. Shows the relay connection, this device, the other devices and any device list conflict.</p>`,
+    body: `<p>Pro. Shows the relay connection, this device, the device list head, the other devices and any device list conflict. It exits 1 while there is a conflict.</p>`,
   },
   {
     name: "doctor",
@@ -151,18 +152,18 @@ export const COMMANDS = [
   {
     name: "login",
     usage: "conveno login [--no-browser]",
-    body: `<p>Signs in to your Conveno account, which is only for Pro. It shows a code and a link, opens your browser and waits for you to approve the code. The tokens go to <code>account.json</code> in the data dir, readable by you only. The local mesh does not need an account.</p>`,
+    body: `<p>Signs in to your Conveno account, which is only for Pro. It shows a code and a link, opens your browser and waits for you to approve the code. Approve only if the code in the browser matches the one in the terminal. The code lasts 15 minutes. You sign in to the account page with GitHub or a passkey. The tokens go to <code>account.json</code> in the data dir, readable by you only. The local mesh does not need an account.</p>`,
     flags: [["--no-browser", "Print the sign-in link and do not open it."]],
   },
   {
     name: "logout",
     usage: "conveno logout",
-    body: `<p>Signs out on the server and deletes the saved tokens.</p>`,
+    body: `<p>Ends the login on the server and deletes the saved tokens. If the server cannot be reached, it removes the login from this machine only and tells you to sign out everywhere on the account page.</p>`,
   },
   {
     name: "account",
     usage: "conveno account",
-    body: `<p>Shows your plan and trial.</p>`,
+    body: `<p>Shows your account name, your plan, the days left in a trial or the renewal date, and a warning when the last payment failed. Payments are in test mode during the 0.2.0 release candidate.</p>`,
   },
   {
     name: "daemon",

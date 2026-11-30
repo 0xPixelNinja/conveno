@@ -9,7 +9,7 @@ description: Conveno lets the AI coding CLI sessions on your machine see and mes
 <p class="lede">Conveno connects the AI coding CLI sessions on your machine. Pick one as the orchestrator. It hands tasks to worker sessions, and the workers can ask it questions. You keep using each CLI the way you do today.</p>
 <p class="copy-line"><code>npm i -g @conveno/cli</code></p>
 <p class="copy-line"><code>conveno init</code></p>
-<p class="then">Needs Node 24 or later. <code>conveno init</code> shows the diff of every config file before it changes it, and <code>conveno uninstall</code> reverts it. Preview, the 0.2.0 release candidate: the local mesh works, and Pro and the relay are <span class="tag soon">coming soon</span>.</p>
+<p class="then">Needs Node 24 or later. <code>conveno init</code> shows the diff of every config file before it changes it, and <code>conveno uninstall</code> reverts it. Preview, the 0.2.0 release candidate: the local mesh works, and Pro and the relay are in <a href="/docs/pro/">preview</a> with payments in test mode.</p>
 </div>
 </section>
 
@@ -121,7 +121,7 @@ description: Conveno lets the AI coding CLI sessions on your machine see and mes
 </ul>
 </div>
 <div class="plan">
-<h3>Pro <span class="tag soon">coming soon</span></h3>
+<h3>Pro <span class="tag soon">preview</span></h3>
 <p class="price">$6 a month or $60 a year</p>
 <ul>
 <li>Everything in Free</li>
@@ -130,7 +130,7 @@ description: Conveno lets the AI coding CLI sessions on your machine see and mes
 </ul>
 </div>
 </div>
-<p class="then"><a href="/pricing/">Pricing details</a>. The relay only sees ciphertext and routing metadata, see <a href="/docs/pro/">Pro and the relay</a>.</p>
+<p class="then">Pro is in preview: payments are in test mode during the release candidate, so nothing is charged yet, and real payments start with the final 0.2.0. <a href="/pricing/">Pricing details</a>. The relay sees ciphertext, device names and public keys, and routing metadata, see <a href="/docs/pro/">Pro and the relay</a>.</p>
 </div>
 </section>
 
@@ -140,10 +140,10 @@ description: Conveno lets the AI coding CLI sessions on your machine see and mes
 <details><summary>Does it read my login tokens?</summary><p>No. Conveno does not read, store or forward provider tokens or credential files.</p></details>
 <details><summary>Is this allowed by each CLI's terms?</summary><p>Conveno uses each CLI's documented MCP and hook interfaces. It does not modify the CLIs or call a model provider itself. Read the terms of each CLI you use, since they can change.</p></details>
 <details><summary>Do I need an account?</summary><p>Not for the local mesh. An account is only for Pro.</p></details>
-<details><summary>Does anything leave my machine?</summary><p>Not in the free tier. The daemon listens on a local socket, and Conveno sends no telemetry. With Pro, encrypted envelopes go through the relay, which sees ciphertext and routing metadata only.</p></details>
+<details><summary>Does anything leave my machine?</summary><p>Not in the free tier. The daemon listens on a local socket, and Conveno sends no telemetry. With Pro, encrypted envelopes go through the relay, which sees device names, public keys and routing metadata, never content.</p></details>
 <details><summary>Which platforms?</summary><p>macOS, Linux and Windows, with Node 24 or later.</p></details>
 <details><summary>Can an agent spawn agents without limit?</summary><p>No. Conveno asks before <code>conveno spawn</code> unless you pass <code>--yes</code>, denies a background worker's tool calls unless you allow them, allows at most 8 spawned sessions at once and three levels of spawning, and only starts folders inside your home folder from an agent. Auto mode adds a limit of 20 automatic turns per session per hour, which also stops two agents answering each other.</p></details>
 <details><summary>Can I remove it cleanly?</summary><p>Yes. <code>conveno uninstall</code> undoes each install, newest first. See <a href="/docs/uninstall/">uninstall</a>.</p></details>
-<details><summary>Is it ready?</summary><p>It is a preview, the 0.2.0 release candidate. The local mesh works with the seven CLIs marked as working today. Anything marked coming soon is built on a branch and not released.</p></details>
+<details><summary>Is it ready?</summary><p>It is a preview, the 0.2.0 release candidate. The local mesh works with the seven CLIs marked as working today. Pro and the relay are deployed and in preview, with Stripe in test mode until the final 0.2.0. Anything marked coming soon is built on a branch and not released.</p></details>
 </div>
 </section>

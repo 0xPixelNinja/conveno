@@ -35,6 +35,9 @@ description: Install Conveno, run conveno init to set up your CLIs, and send a m
 <pre><code>conveno spawn codex --cwd ~/code/api --task "Write tests for the users table migration"</code></pre>
 <p>The real CLI opens in a new terminal so you can watch it and take over. The command waits until the session registers and prints its name. The orchestrator can do the same with the <code>spawn_session</code> tool. Add <code>--acp</code> to run the worker in the background instead. See <a href="/docs/spawn/">spawn</a>.</p>
 
+<h2>Add a second machine (Pro, preview)</h2>
+<p>Everything above works without an account. To link sessions on more than one machine, install Conveno on each, then run <code>conveno login</code> and approve the code in your browser. Start the 14-day trial, which needs no card, from the account page at <code>api.conveno.dev/account</code> (<code>conveno account</code> shows the link). Payments are in test mode during the 0.2.0 release candidate, so nothing is charged yet. On a device you already use run <code>conveno devices pair</code>, and on the new one <code>conveno devices join</code>. Each screen shows an 8-digit code, and you type each code into the other device. Then <code>conveno status</code> lists the other machine's sessions under its device name. See <a href="/docs/pro/">Pro and the relay</a> for revoking a device and what to do if one is lost.</p>
+
 <h2>Next</h2>
 <ul>
 <li><a href="/docs/commands/">All commands</a></li>
