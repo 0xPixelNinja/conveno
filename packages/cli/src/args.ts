@@ -122,6 +122,29 @@ export const COMMANDS: CommandSpec[] = [
     positionals: true,
   },
   {
+    name: "peek",
+    usage: "conveno peek <session> [-n <turns>] [--raw-json]",
+    summary: "Read what another session did lately",
+    flags: {
+      n: {
+        type: "string",
+        short: "n",
+        value: "<turns>",
+        help: "How many recent turns, 1 to 50 (default 10)",
+      },
+      "raw-json": { type: "boolean", help: "Print the daemon's answer as JSON" },
+    },
+    notes: [
+      "peek shows the last prompts, replies and tool calls of a session on this machine.",
+      "Secrets are redacted on a best-effort basis. Redaction cannot be turned off.",
+      "conveno peek on|off [session] allows or stops other sessions reading yours.",
+      "Without a session, on and off apply to every session that is online now.",
+      "The daemon log records who peeked at whom, never what was read.",
+      "Peek works for Claude Code, Codex, OpenCode, Copilot and Grok. Cursor and Antigravity answer that peek is not supported yet.",
+    ],
+    positionals: true,
+  },
+  {
     name: "doctor",
     usage: "conveno doctor",
     summary: "Check each CLI and the daemon",

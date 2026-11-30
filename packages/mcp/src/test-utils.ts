@@ -29,6 +29,12 @@ export class FakeDaemon {
   holder: SessionId | null = null;
   readonly deviceId: DeviceId = newDeviceId();
   now = (): string => new Date().toISOString();
+  /** What `session.peek` answers. Tests replace it. */
+  peek: (
+    p: Parameters<ConvenoClient["session.peek"]>[0],
+  ) => Awaited<ReturnType<ConvenoClient["session.peek"]>> = () => {
+    throw new ConvenoError(RpcErrorCode.NotFound, "no transcript");
+  };
 
   private all = (): Session[] => [...this.sessions.values()];
   private need(id: SessionId): Session {
@@ -202,6 +208,11 @@ export class FakeDaemon {
         this.mailboxes.set(p.sessionId, r.entries);
         return { acked: r.acked };
       }),
+      "session.setCliInfo": notImpl,
+      "session.setPeekable": notImpl,
+      "session.peek": rec("session.peek", (p: Parameters<ConvenoClient["session.peek"]>[0]) =>
+        this.peek(p),
+      ),
       "events.subscribe": notImpl,
       onEvent: () => () => undefined,
       close: async () => undefined,

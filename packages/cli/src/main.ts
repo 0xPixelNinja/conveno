@@ -12,6 +12,7 @@ import { runForget } from "./forget.js";
 import { runHook } from "./hook.js";
 import { runInit } from "./init.js";
 import { runSpawn, runSpawnRun } from "./spawn.js";
+import { runPeek } from "./peek.js";
 import { runStatus } from "./status.js";
 import { runUninstall } from "./uninstall.js";
 import { VERSION } from "./version.js";
@@ -95,6 +96,8 @@ async function dispatch(command: string, rest: string[], ctx: Ctx): Promise<numb
       return runSpawnRun(ctx, rest);
     case "auto":
       return runAuto(ctx, rest);
+    case "peek":
+      return runPeek(ctx, rest);
     case "doctor":
       return runDoctor(ctx, rest);
     case "login":

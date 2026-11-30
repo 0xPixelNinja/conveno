@@ -14,6 +14,7 @@ import {
 } from "@conveno/core";
 import { applyEdits, modify, type ParseError, parse, printParseErrorCode } from "jsonc-parser";
 import { PLUGIN_MARKER, pluginSource } from "./plugin.js";
+import { openCodeTranscript } from "./transcript.js";
 
 const SERVER_NAME = "conveno";
 const FORMAT = { insertSpaces: true, tabSize: 2, eol: "\n" } as const;
@@ -342,6 +343,9 @@ export const opencodeAdapter: Adapter = {
   hook,
   listenEvents: ["Listen"],
   delivery,
+  transcript: openCodeTranscript,
 };
 
 export default opencodeAdapter;
+
+export { openCodeTranscript } from "./transcript.js";

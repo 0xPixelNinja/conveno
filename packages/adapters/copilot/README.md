@@ -88,3 +88,7 @@ Checked 2026-11-30.
 - Install: https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli
 
 Dependency: `jsonc-parser`, to read files that allow comments and to locate the nodes the adapter edits.
+
+## Peek
+
+Copilot CLI writes `~/.copilot/session-state/<session-id>/events.jsonl` and `workspace.yaml` (`COPILOT_HOME` replaces `~/.copilot`). GitHub does not document the layout: it comes from community write-ups (the events.jsonl reference gist by RockNoggin, the architecture notes in microsoft/What-I-Did-Copilot, and the open documentation request copilot-cli#3551), and the closed reference bundle does not show it, so the reader is checked against synthetic fixtures only. It matches `cwd` in `workspace.yaml` among sessions written since the session started. The reader is `src/transcript.ts`, exported as `@conveno/adapter-copilot/transcript`.

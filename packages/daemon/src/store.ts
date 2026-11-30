@@ -28,6 +28,12 @@ export interface SessionRow {
   hostPid?: number;
   /** The MCP server's raw ancestor chain, nearest first. */
   hostPids?: number[];
+  /** The CLI's own session id, reported by a hook. */
+  cliSessionId?: string;
+  /** The CLI's transcript file, reported by a hook. */
+  transcriptPath?: string;
+  /** False when the owner turned peek off. Absent means on. */
+  peekable?: boolean;
   status: SessionStatus;
   statusText?: string;
   deliveryTier: DeliveryTier;
@@ -131,6 +137,15 @@ export const MIGRATIONS: { name: string; sql: string }[] = [
       ALTER TABLE mailbox ADD COLUMN hops INTEGER NOT NULL DEFAULT 0;
     `,
   },
+  {
+    // What `peek` needs: the CLI's own session id and transcript file (from hooks), and the owner's switch.
+    name: "005_peek_metadata",
+    sql: `
+      ALTER TABLE sessions ADD COLUMN cli_session_id TEXT;
+      ALTER TABLE sessions ADD COLUMN transcript_path TEXT;
+      ALTER TABLE sessions ADD COLUMN peekable INTEGER NOT NULL DEFAULT 1;
+    `,
+  },
 ];
 
 type Row = Record<string, unknown>;
@@ -189,6 +204,11 @@ function toSessionRow(r: Row): SessionRow {
   if (hostPid !== undefined) row.hostPid = hostPid;
   const hostPids = pidList(r.host_pids);
   if (hostPids !== undefined) row.hostPids = hostPids;
+  const cliSessionId = str(r.cli_session_id);
+  if (cliSessionId !== undefined) row.cliSessionId = cliSessionId;
+  const transcriptPath = str(r.transcript_path);
+  if (transcriptPath !== undefined) row.transcriptPath = transcriptPath;
+  if (r.peekable === 0) row.peekable = false;
   const statusText = str(r.status_text);
   if (statusText !== undefined) row.statusText = statusText;
   const spawnedBy = str(r.spawned_by);
@@ -236,6 +256,8 @@ export function toSession(row: SessionRow, isOrchestrator: boolean, unreadCount?
   if (row.hostPid !== undefined) s.hostPid = row.hostPid;
   if (row.hostPids !== undefined) s.hostPids = row.hostPids;
   if (row.statusText !== undefined) s.statusText = row.statusText;
+  // Shown only when off, so a session list stays as it was for sessions nobody switched.
+  if (row.peekable === false) s.peekable = false;
   if (row.spawnedBy !== undefined) s.spawnedBy = row.spawnedBy;
   return s;
 }
@@ -389,6 +411,9 @@ export class Store {
       autoOrchResumedAt?: string;
       autoRuns?: string[];
       turnHops?: number;
+      cliSessionId?: string | null;
+      transcriptPath?: string | null;
+      peekable?: boolean;
     },
   ): void {
     const sets: string[] = [];
@@ -424,6 +449,18 @@ export class Store {
     if (fields.autoRuns !== undefined) {
       sets.push("auto_runs = ?");
       vals.push(JSON.stringify(fields.autoRuns));
+    }
+    if (fields.cliSessionId !== undefined) {
+      sets.push("cli_session_id = ?");
+      vals.push(fields.cliSessionId);
+    }
+    if (fields.transcriptPath !== undefined) {
+      sets.push("transcript_path = ?");
+      vals.push(fields.transcriptPath);
+    }
+    if (fields.peekable !== undefined) {
+      sets.push("peekable = ?");
+      vals.push(fields.peekable ? 1 : 0);
     }
     if (fields.name !== undefined) {
       sets.push("name = ?");

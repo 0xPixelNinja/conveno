@@ -194,6 +194,25 @@ export const Turn = z.object({
 });
 export type Turn = z.infer<typeof Turn>;
 
+export const PEEK_DEFAULT_TURNS = 10;
+export const PEEK_MAX_TURNS = 50;
+export const PEEK_DEFAULT_CHARS = 20_000;
+export const PEEK_MIN_CHARS = 200;
+export const PEEK_MAX_CHARS = 100_000;
+export const CLI_SESSION_ID_MAX = 200;
+export const TRANSCRIPT_PATH_MAX = 4096;
+
+/** One entry of another session's transcript, redacted. `at` is when the CLI recorded it, if it does. */
+export const PeekTurn = z.object({
+  role: z.enum(["user", "assistant", "tool"]),
+  text: z.string(),
+  at: IsoTimestamp.optional(),
+});
+export type PeekTurn = z.infer<typeof PeekTurn>;
+
+/** A session named by id or by name. */
+const SessionRef = z.union([SessionId, SessionNameInput]);
+
 /* ---------- spawn ---------- */
 
 export const SPAWN_MODES = ["visible", "headless"] as const;
@@ -292,6 +311,53 @@ export const ipcMethods = {
       listenerId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/, "invalid listener id"),
     }),
     result: TurnDelivery.extend({ superseded: z.boolean() }),
+  },
+  "session.setCliInfo": {
+    // A hook reports the CLI's own session id and transcript file. The session is found like
+    // `session.byHost`: by the hook's host pid. No unique match changes nothing.
+    params: z
+      .object({
+        pid: z.number().int().positive(),
+        cliSessionId: z.string().min(1).max(CLI_SESSION_ID_MAX).optional(),
+        transcriptPath: z.string().min(1).max(TRANSCRIPT_PATH_MAX).optional(),
+      })
+      .refine((p) => p.cliSessionId !== undefined || p.transcriptPath !== undefined, {
+        message: "provide cliSessionId and/or transcriptPath",
+      }),
+    result: z.object({ updated: z.boolean() }),
+  },
+  "session.setPeekable": {
+    // The owner's switch (`conveno peek on|off`). Without `session` it applies to every session on this device.
+    params: z.object({ session: SessionRef.optional(), peekable: z.boolean() }),
+    result: z.object({
+      sessions: z.array(z.object({ id: SessionId, name: SessionName, peekable: z.boolean() })),
+    }),
+  },
+  "session.peek": {
+    params: z.object({
+      /** The asking session. Only the `conveno` command (a `cli` client) may leave it out: a person is asking. */
+      sessionId: SessionId.optional(),
+      /** The session to read, by id or name. */
+      target: SessionRef,
+      lastTurns: z.number().int().min(1).max(PEEK_MAX_TURNS).default(PEEK_DEFAULT_TURNS),
+      /** Cap on the total characters of text returned; the oldest turns are dropped first. */
+      maxChars: z
+        .number()
+        .int()
+        .min(PEEK_MIN_CHARS)
+        .max(PEEK_MAX_CHARS)
+        .default(PEEK_DEFAULT_CHARS),
+    }),
+    result: z.object({
+      session: z.object({ id: SessionId, name: SessionName, cli: CliKind }),
+      turns: z.array(PeekTurn),
+      /** True when earlier turns exist than the ones returned, or text was clipped. */
+      truncated: z.boolean(),
+      /** Always true on the wire: redaction is mandatory and not configurable per request. */
+      redacted: z.literal(true),
+      /** How many secrets were replaced. */
+      redactions: z.number().int().min(0),
+    }),
   },
   "daemon.shutdown": { params: z.object({}), result: z.object({ ok: z.literal(true) }) },
   "session.list": { params: ListParams, result: z.object({ sessions: z.array(Session) }) },

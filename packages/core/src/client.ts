@@ -21,6 +21,9 @@ export type ClientMethodName =
   | "message.inbox"
   | "message.deliver"
   | "message.ack"
+  | "session.setCliInfo"
+  | "session.setPeekable"
+  | "session.peek"
   | "events.subscribe";
 
 /** Params as the caller writes them: schema defaults (such as `includeOffline`) may be omitted. */

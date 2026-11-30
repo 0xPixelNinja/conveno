@@ -9,6 +9,7 @@ import {
   type SpawnDeps,
   spawnRecordPath,
   writeSpawnRecord,
+  PEEK_NOTICE,
 } from "@conveno/core";
 import { RpcErrorCode } from "@conveno/protocol";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -114,6 +115,7 @@ describe("tools", () => {
         "inbox",
         "list_sessions",
         "orchestrate",
+        "peek_session",
         "rename",
         "resume_auto",
         "send",
@@ -340,6 +342,49 @@ describe("texts", () => {
       "Session id",
     ]);
     expect((await a.text("set_status", { text: "" })).text).toBe("Status cleared.");
+  });
+});
+
+describe("peek_session", () => {
+  it("asks the daemon for the turns and frames them as another session's text", async () => {
+    const a = await startPeer(root);
+    await a.text("whoami");
+    daemon.peek = (p) => ({
+      session: { id: p.sessionId, name: "codex@api-1" as never, cli: "codex" },
+      turns: [
+        { role: "user", text: "fix the build" },
+        { role: "assistant", text: "Looking at it.", at: "2026-11-30T10:00:00.000Z" },
+      ],
+      truncated: true,
+      redacted: true,
+      redactions: 0,
+    });
+    const r = await a.text("peek_session", { name: "codex@api-1", last_turns: 5 });
+    expect(r.isError).toBe(false);
+    expect(r.text.split("\n")[0]).toContain(PEEK_NOTICE);
+    expect(r.text).toContain("Last 2 turns of codex@api-1 (codex)");
+    expect(r.text).toContain("[user]\nfix the build");
+    expect(r.text).toContain("[assistant 2026-11-30T10:00:00.000Z]\nLooking at it.");
+    expect(daemon.calls.find((c) => c.method === "session.peek")?.params).toMatchObject({
+      target: "codex@api-1",
+      lastTurns: 5,
+    });
+  });
+
+  it("passes the daemon's refusal on as a tool error", async () => {
+    const a = await startPeer(root);
+    daemon.peek = () => {
+      throw new ConvenoError(RpcErrorCode.PermissionRequired, "Peek is turned off for x.");
+    };
+    const r = await a.text("peek_session", { name: "x" });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain("Peek is turned off");
+  });
+
+  it("rejects more than 50 turns", async () => {
+    const a = await startPeer(root);
+    const r = await a.text("peek_session", { name: "x", last_turns: 51 });
+    expect(r.isError).toBe(true);
   });
 });
 
