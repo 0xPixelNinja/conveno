@@ -10,6 +10,9 @@ export interface Env {
   /** Stripe customer portal configuration made by `pnpm stripe:setup`. Optional. */
   STRIPE_PORTAL_CONFIG_ID?: string;
 
+  /** "off" leaves out the terms checkbox at Checkout, for when no Terms URL is saved in Stripe yet. */
+  STRIPE_TERMS_CONSENT?: string;
+
   // Secrets (`wrangler secret put`).
   BETTER_AUTH_SECRET: string;
   GITHUB_CLIENT_ID: string;

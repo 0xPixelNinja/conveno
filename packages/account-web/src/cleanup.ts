@@ -1,0 +1,47 @@
+const DAY_MS = 86_400_000;
+
+/**
+ * How long each kind of row is kept. The privacy page quotes these numbers; change both together.
+ */
+export const RETENTION = {
+  /** A session row stays this long after it expired. Better Auth only removes one when it is used. */
+  sessionAfterExpiryMs: 7 * DAY_MS,
+  /** Processed Stripe webhook ids. Stripe stops retrying an event after 3 days. */
+  stripeEventMs: 90 * DAY_MS,
+  /** Rate-limit counters. Better Auth's longest window is a minute. */
+  rateLimitMs: 1 * DAY_MS,
+} as const;
+
+export interface CleanupResult {
+  sessions: number;
+  stripeEvents: number;
+  verifications: number;
+  deviceCodes: number;
+  rateLimits: number;
+}
+
+/**
+ * Delete old rows. Better Auth stores dates as ISO strings, which sort the same as the dates;
+ * `stripe_event.received_at` is in seconds and `rateLimit.lastRequest` in milliseconds.
+ */
+export async function runCleanup(db: D1Database, nowMs: number): Promise<CleanupResult> {
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const run = async (sql: string, bound: string | number) =>
+    (await db.prepare(sql).bind(bound).run()).meta.changes;
+  return {
+    sessions: await run(
+      `DELETE FROM "session" WHERE "expiresAt" < ?`,
+      iso(nowMs - RETENTION.sessionAfterExpiryMs),
+    ),
+    stripeEvents: await run(
+      "DELETE FROM stripe_event WHERE received_at < ?",
+      Math.floor((nowMs - RETENTION.stripeEventMs) / 1000),
+    ),
+    verifications: await run(`DELETE FROM "verification" WHERE "expiresAt" < ?`, iso(nowMs)),
+    deviceCodes: await run(`DELETE FROM "deviceCode" WHERE "expiresAt" < ?`, iso(nowMs)),
+    rateLimits: await run(
+      `DELETE FROM "rateLimit" WHERE "lastRequest" < ?`,
+      nowMs - RETENTION.rateLimitMs,
+    ),
+  };
+}

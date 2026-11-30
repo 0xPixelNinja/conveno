@@ -133,6 +133,12 @@ configuration, and prints `STRIPE_PORTAL_CONFIG_ID` for `wrangler.jsonc`. It is 
 It refuses a live key without `--live`, and stops if an object it expects has a different amount or
 is not marked as Conveno's.
 
+Checkout asks for consent to the terms (`consent_collection.terms_of_service: required`). Stripe
+rejects that until a Terms of Service URL is saved in the dashboard, per mode: Settings, Public
+details (test mode: <https://dashboard.stripe.com/test/settings/public>), set it to
+`https://conveno.dev/terms/`. Until then set `"STRIPE_TERMS_CONSENT": "off"` in `wrangler.jsonc`
+`vars` to leave the checkbox out; the renewal text beside the button is shown either way.
+
 Webhook endpoint (Developers, Webhooks, Add endpoint; [docs](https://docs.stripe.com/webhooks)):
 URL `https://api.conveno.dev/api/stripe/webhook`, events:
 
@@ -183,9 +189,18 @@ The Worker tests run in Miniflare with a real D1 database
 except its network calls; webhooks are signed with Stripe's own test helper. Nothing calls
 Stripe, GitHub or Cloudflare.
 
+## Cleanup
+
+A daily Cron Trigger (`triggers.crons` in `wrangler.jsonc`, `scheduled` in `src/index.ts`) runs
+`src/cleanup.ts`: sessions 7 days after they expired, `stripe_event` rows after 90 days, expired
+verification and device-code rows, and rate-limit rows older than a day. The retention values are
+the `RETENTION` constants in that file. Inactive-account deletion is not done yet; it needs email.
+
 ## Privacy
 
-No token or email is logged. The Worker logs Stripe event ids and types, and error names. The data
+No token or email is logged, and the per-request invocation log is off (`observability.logs.invocation_logs`).
+The GitHub access and refresh tokens are not stored: a Better Auth database hook blanks them
+(migration `0003` cleared the old ones). The Worker logs Stripe event ids and types, and error names. The data
 it stores is listed in [`SECURITY.md`](../../SECURITY.md).
 
 ## Known limits

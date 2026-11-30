@@ -23,6 +23,20 @@ export interface AuthSettings {
   beforeDeleteUser(userId: string): Promise<void>;
 }
 
+/** `databaseHooks.account.*.before`: blank every OAuth credential, keep the rest of the row. */
+export async function dropTokens(account: Record<string, unknown>) {
+  return {
+    data: {
+      ...account,
+      accessToken: null,
+      refreshToken: null,
+      idToken: null,
+      accessTokenExpiresAt: null,
+      refreshTokenExpiresAt: null,
+    },
+  };
+}
+
 /**
  * Better Auth configuration, in one place so the Worker and the schema generator
  * (`pnpm schema:generate`) read the same plugin list.
@@ -50,6 +64,10 @@ export function authOptions(s: AuthSettings) {
         enabled: true,
         beforeDelete: async (user: { id: string }) => s.beforeDeleteUser(user.id),
       },
+    },
+    databaseHooks: {
+      // The GitHub token is never used after sign-in, so it is never stored.
+      account: { create: { before: dropTokens }, update: { before: dropTokens } },
     },
     rateLimit: { enabled: true, storage: "database" as const },
     advanced: {
