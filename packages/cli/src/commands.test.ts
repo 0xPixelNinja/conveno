@@ -55,7 +55,7 @@ describe("help, version, unknown", () => {
   it("prints the version", async () => {
     const c = await make();
     expect(await main(["--version"], c)).toBe(0);
-    expect(c.outText()).toBe("0.2.0-rc.1\n");
+    expect(c.outText()).toBe("0.2.0-rc.2\n");
   });
 
   it("prints plain, short help", async () => {
