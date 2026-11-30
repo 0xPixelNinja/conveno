@@ -46,5 +46,7 @@ export function dataPaths(platform: string, dir: string) {
     manifest: p.join(dir, "install-manifest.json"),
     /** Conveno account tokens from `conveno login`, mode 0600. See account.ts. */
     account: p.join(dir, "account.json"),
+    /** Choices the user made, such as whether ACP adapters may be fetched with npx. See settings.ts. */
+    settings: p.join(dir, "settings.json"),
   };
 }

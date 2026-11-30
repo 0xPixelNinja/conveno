@@ -4,6 +4,7 @@ import type { ConvenoClient } from "../client.js";
 import { generateSessionName, validateRename } from "../naming.js";
 import { detectRepo } from "../repo.js";
 import type { Env, SpawnPlan } from "../win-spawn.js";
+import { adapterInstallCommand, adapterNpxCommand, resolveAcpProgram } from "./acp-adapter.js";
 import { type AcpLaunchSpec, writeAcpLaunchFile } from "./acp-launch.js";
 import { beyondAgentReach, formatAllowRule, parseAllowPatterns } from "./allow.js";
 import { planProgram, SpawnError } from "./command.js";
@@ -19,6 +20,13 @@ import { ACP_CLIS, buildCliArgs, isSpawnCli, SPAWN_CLIS, SPAWN_TABLE } from "./t
 import { planTerminal, type TerminalPlan } from "./terminal.js";
 
 export const DEFAULT_REGISTER_TIMEOUT_MS = 60_000;
+/**
+ * A first `npx` start downloads the adapter (the Codex one pulls @openai/codex) and can take
+ * minutes. The host gets this long for `initialize` and `session/new`, and the spawner this long
+ * (a little more) to see the session register.
+ */
+export const NPX_SETUP_TIMEOUT_MS = 300_000;
+export const NPX_REGISTER_TIMEOUT_MS = 360_000;
 
 /** A headless CLI that was started: its pid, and a promise of its exit code. */
 export interface HeadlessRun {
@@ -41,6 +49,8 @@ export interface SpawnDeps {
   isDir(path: string): boolean;
   /** Absolute path of a program on PATH, or undefined. */
   which(name: string): string | undefined;
+  /** The user allowed ACP workers to fetch the Codex and Claude adapters with npx. Default: no. */
+  acpNpxConsent?(): boolean;
   /** Does this git repository root exist above `dir`. Defaults to the real file system. */
   repoExists(path: string): boolean;
   launchTerminal(plan: TerminalPlan): Promise<void>;
@@ -89,6 +99,8 @@ export interface SpawnResult {
   task: "argument" | "message" | "prompt" | "none";
   logPath?: string;
   terminal?: string;
+  /** ACP only: what runs the server, such as `npx:@agentclientprotocol/codex-acp@2.10.0`. */
+  adapter?: string;
 }
 
 const taskMessage = (from: string, text: string): string =>
@@ -130,23 +142,37 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
       );
     }
   }
-  const acpProgram = spec.acp
-    ? spec.acp.binaries.map((b) => deps.which(b)).find((p) => p !== undefined)
+  const acpResolved = spec.acp
+    ? resolveAcpProgram(cli, spec.acp, {
+        env: deps.env,
+        which: deps.which,
+        npxConsent: deps.acpNpxConsent?.() === true,
+      })
     : undefined;
+  const acpRun = acpResolved?.ok ? acpResolved.run : undefined;
   if (req.acp === "require" && !spec.acp) {
     throw new SpawnError(
       `${cli} has no ACP server Conveno knows of.`,
       `ACP works with: ${ACP_CLIS.join(", ")}.`,
     );
   }
-  if (req.acp === "require" && spec.acp && !acpProgram) {
+  if (req.acp === "require" && spec.acp && !acpRun) {
+    const pkg = spec.acp.adapterPackage;
+    if (pkg && acpResolved?.ok === false && acpResolved.reason === "no-npx") {
+      throw new SpawnError(
+        `${cli}'s ACP adapter is set to run with npx, but npx was not found on PATH.`,
+        `Install Node.js, or install the adapter yourself: ${adapterInstallCommand(pkg)}`,
+      );
+    }
     throw new SpawnError(
       `${cli}'s ACP server is not installed (looked for ${spec.acp.binaries.join(" or ")} on PATH).`,
-      spec.acp.note || "Install it, or check that its folder is on PATH.",
+      pkg
+        ? `Run conveno init to let Conveno fetch it with npx, or install it: ${adapterInstallCommand(pkg)} (npx form: ${adapterNpxCommand(pkg)}).`
+        : spec.acp.note || "Install it, or check that its folder is on PATH.",
     );
   }
   const useAcp =
-    acpProgram !== undefined && (req.acp === "require" || (req.acp === "prefer" && req.headless));
+    acpRun !== undefined && (req.acp === "require" || (req.acp === "prefer" && req.headless));
   if (!useAcp && allow.rules.length > 0) {
     throw new SpawnError(
       "--allow only applies to a session driven over ACP.",
@@ -186,7 +212,7 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
   });
 
   const program = useAcp
-    ? acpProgram
+    ? acpRun?.program
     : spec.binaries.map((b) => deps.which(b)).find((p) => p !== undefined);
   if (!program) {
     throw new SpawnError(
@@ -219,7 +245,7 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
   const mode = useAcp ? "acp" : req.headless ? "headless" : "visible";
   const cliArgs =
     mode === "acp"
-      ? [...(spec.acp?.args ?? [])]
+      ? [...(acpRun?.args ?? []), ...(spec.acp?.args ?? [])]
       : buildCliArgs(cli, mode === "headless" ? "headless" : "interactive", task);
   const plan = planProgram(program, cliArgs, { platform: deps.platform, env: deps.env });
 
@@ -232,6 +258,7 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
     headless: mode !== "visible",
     ...(req.requester ? { spawnedBy: req.requester.id } : {}),
     ...(mode === "acp" ? { acp: true } : {}),
+    ...(mode === "acp" && acpRun ? { adapter: acpRun.source } : {}),
   });
 
   let run: HeadlessRun | undefined;
@@ -256,6 +283,7 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
         from: req.requester?.name ?? "the user",
         allow: allow.rules.map(formatAllowRule),
         mcp: { command: node, args: [...script, "mcp", "--cli", cli] },
+        ...(acpRun?.source.startsWith("npx:") ? { setupTimeoutMs: NPX_SETUP_TIMEOUT_MS } : {}),
         turnsPath: files.turnsPath(name),
       };
       writeAcpLaunchFile(launchPath, launch);
@@ -303,7 +331,18 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
         ? `Started ${cli} in the background (pid ${run?.pid}). Waiting for it to register.`
         : `Opened ${terminal}. Waiting for ${cli} to register.`,
   );
-  const session = await waitForRegistration(deps, { name, cli, run, timeoutMs: req.timeoutMs });
+  const viaNpx = mode === "acp" && acpRun?.source.startsWith("npx:") === true;
+  if (viaNpx) {
+    req.onProgress?.(
+      `Fetching the ${cli} adapter with npx (first run downloads it and can take a few minutes).`,
+    );
+  }
+  const session = await waitForRegistration(deps, {
+    name,
+    cli,
+    run,
+    timeoutMs: viaNpx ? Math.max(req.timeoutMs ?? 0, NPX_REGISTER_TIMEOUT_MS) : req.timeoutMs,
+  });
   if (typeof session === "string") {
     if (run) deps.killProcess(run.pid);
     cleanup(recordPath);
@@ -329,6 +368,7 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
       task === undefined ? "none" : viaMessage ? "message" : mode === "acp" ? "prompt" : "argument",
     ...(logPath ? { logPath } : {}),
     ...(terminal ? { terminal } : {}),
+    ...(mode === "acp" && acpRun ? { adapter: acpRun.source } : {}),
   };
 }
 

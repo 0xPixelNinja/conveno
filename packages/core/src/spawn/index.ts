@@ -1,3 +1,4 @@
+export * from "./acp-adapter.js";
 export * from "./acp-attach.js";
 export * from "./acp-launch.js";
 export * from "./acp-transcript.js";

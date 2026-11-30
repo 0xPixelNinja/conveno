@@ -9,6 +9,10 @@ Drives a coding CLI's Agent Client Protocol (ACP) server as a Conveno worker ses
 - `turns.ts`: the recent turns, built from `session/update`, kept as a ring buffer and in `<data dir>/acp/<name>.turns.jsonl` for `conveno attach` and peek. Every entry is redacted with `@conveno/redact` first.
 - `process.ts`: starting the ACP server with piped stdio, and ending its process tree (POSIX process group, Windows `taskkill /T`).
 
+## The adapters for Codex and Claude Code
+
+Codex and Claude Code have no ACP server of their own. `conveno spawn <cli> --acp` runs the third-party adapters `@agentclientprotocol/codex-acp` and `@agentclientprotocol/claude-agent-acp` instead, in this order: the command in `CONVENO_ACP_<CLI>_CMD`, the adapter on PATH, then `npx -y <package>@<pinned version>` if the user allowed that in `conveno init` (`acpAdapterNpx` in `<data dir>/settings.json`). The pins are in `packages/core/src/compat.json` and the nightly compat job opens a pull request when a release at least a week old is newer. They are fetched from npm at that pinned version, never bundled, and are licensed Apache-2.0. The Claude adapter depends on Anthropic's Claude Agent SDK, which is used under Anthropic's terms. Both use the CLI's own sign-in; Conveno never reads or handles it.
+
 ## Why a process per worker
 
 The daemon routes messages and keeps the session list; it has no third-party protocol stack and no child processes. A host per worker keeps it that way: an agent that hangs, floods its output or crashes takes only its own host down, and stopping a worker ends that host's tree and nothing else.

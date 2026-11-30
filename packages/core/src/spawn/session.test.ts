@@ -379,6 +379,76 @@ describe("spawnSession over ACP", () => {
     expect((err as SpawnError).fix).toMatch(/npm i -g @agentclientprotocol\/claude-agent-acp/);
   });
 
+  it("runs the pinned adapter with npx when the user allowed it, and records it", async () => {
+    let plan: { file: string; args: string[] } | undefined;
+    const progress: string[] = [];
+    const res = await spawnSession(
+      deps({
+        which: (n) => (n === "claude" || n === "npx" ? `/bin/${n}` : undefined),
+        acpNpxConsent: () => true,
+        launchHeadless: async (p, o) => {
+          headless.push({ plan: p, ...o });
+          plan = JSON.parse(readFileSync(p.args[2] as string, "utf8"));
+          registerAs("n1");
+          return { pid: 5, exit: new Promise(() => undefined) };
+        },
+      }),
+      req({ name: "n1", acp: "require", onProgress: (l) => progress.push(l) }),
+    );
+    expect(progress.join("\n")).toMatch(/Fetching the claude adapter with npx/);
+    expect(plan).toMatchObject({
+      setupTimeoutMs: 300_000,
+      file: "/bin/npx",
+      args: ["-y", expect.stringMatching(/^@agentclientprotocol\/claude-agent-acp@\d+\.\d+\.\d+$/)],
+    });
+    expect(res.adapter).toMatch(/^npx:@agentclientprotocol\/claude-agent-acp@/);
+    expect(readSpawnRecord(spawnRecordPath(join(root, "data"), "n1"))?.adapter).toBe(res.adapter);
+  });
+
+  it("gives a cold npx start a longer setup window than a local adapter", async () => {
+    let spec: Record<string, unknown> | undefined;
+    await spawnSession(
+      deps({
+        which: withAcp,
+        launchHeadless: async (plan, o) => {
+          headless.push({ plan, ...o });
+          spec = JSON.parse(readFileSync(plan.args[2] as string, "utf8"));
+          registerAs("t1");
+          return { pid: 6, exit: new Promise(() => undefined) };
+        },
+      }),
+      req({ name: "t1", acp: "require" }),
+    );
+    expect(spec?.setupTimeoutMs).toBeUndefined();
+  });
+
+  it("records an adapter found on PATH", async () => {
+    const res = await spawnSession(
+      deps({ which: withAcp, acpNpxConsent: () => true }),
+      req({ name: "p1", acp: "require" }),
+    );
+    expect(res.adapter).toBe("path:claude-agent-acp");
+    expect(readSpawnRecord(spawnRecordPath(join(root, "data"), "p1"))?.adapter).toBe(
+      "path:claude-agent-acp",
+    );
+  });
+
+  it("says npx is missing when it was allowed and is not on PATH", async () => {
+    const err = await spawnSession(
+      deps({ acpNpxConsent: () => true }),
+      req({ name: "x1", acp: "require" }),
+    ).catch((e: unknown) => e);
+    expect((err as SpawnError).message).toMatch(/npx was not found/);
+  });
+
+  it("points at conveno init and the manual commands when nothing may run", async () => {
+    const err = await spawnSession(deps(), req({ name: "x2", acp: "require" })).catch(
+      (e: unknown) => e,
+    );
+    expect((err as SpawnError).fix).toMatch(/conveno init/);
+    expect((err as SpawnError).fix).toMatch(/npx -y @agentclientprotocol\/claude-agent-acp@/);
+  });
+
   it("refuses --allow without ACP, and bad patterns", async () => {
     await expect(spawnSession(deps(), req({ name: "a", allow: ["read"] }))).rejects.toThrow(
       /only applies to a session driven over ACP/,

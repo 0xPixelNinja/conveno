@@ -1,5 +1,6 @@
 import { type Adapter, type Baseline, type Detection, dataPaths } from "@conveno/core";
 import { CLI_KINDS, type CliKind } from "@conveno/protocol";
+import { offerAcpAdapters } from "./acp-offer.js";
 import {
   type Applied,
   ApplyError,
@@ -206,7 +207,32 @@ export async function confirmAndApply(
   }
 }
 
+/** What `initSetup` tells `runInit`: whether the ACP adapter offer should follow, and for which CLIs. */
+interface InitOutcome {
+  offer?: Adapter[];
+}
+
 export async function runInit(ctx: Ctx, argv: string[]): Promise<number> {
+  const outcome: InitOutcome = {};
+  const code = await initSetup(ctx, argv, outcome);
+  if (code !== 0 || !outcome.offer) return code;
+  const spec = COMMANDS.find((c) => c.name === "init");
+  const parsed = spec ? parseFlags(ctx, spec, argv) : undefined;
+  const values = typeof parsed === "object" ? parsed.values : {};
+  await offerAcpAdapters(ctx, {
+    installed: outcome.offer,
+    flag:
+      values["acp-adapters"] === true
+        ? true
+        : values["no-acp-adapters"] === true
+          ? false
+          : undefined,
+    yes: values.yes === true,
+  });
+  return 0;
+}
+
+async function initSetup(ctx: Ctx, argv: string[], outcome: InitOutcome): Promise<number> {
   const t = ctx.theme;
   const started = ctx.now();
   const spec = COMMANDS.find((c) => c.name === "init");
@@ -214,6 +240,14 @@ export async function runInit(ctx: Ctx, argv: string[]): Promise<number> {
   const parsed = parseFlags(ctx, spec, argv);
   if (typeof parsed === "number") return parsed;
   const values = parsed.values;
+  if (values["acp-adapters"] === true && values["no-acp-adapters"] === true) {
+    return fail(ctx, {
+      what: "Use --acp-adapters or --no-acp-adapters, not both",
+      fix: `Run ${cmd(t, "conveno init --help")} to see the options.`,
+      exit: 2,
+      ref: "e_usage",
+    });
+  }
   const chosen = parseCliList(typeof values.cli === "string" ? values.cli : undefined, ctx);
   if (!Array.isArray(chosen)) {
     return fail(ctx, {
@@ -250,6 +284,7 @@ export async function runInit(ctx: Ctx, argv: string[]): Promise<number> {
     ctx.out(
       `${t.status("ok")} Conveno is already set up for ${installed.map((f) => f.adapter.cli).join(", ")}. Nothing to change.\n`,
     );
+    outcome.offer = installed.map((f) => f.adapter);
     return 0;
   }
 
@@ -286,5 +321,6 @@ export async function runInit(ctx: Ctx, argv: string[]): Promise<number> {
   ctx.out("  Restart open sessions so they pick up Conveno.\n");
   if (byCli.has("codex")) ctx.out(`${t.status("info")} ${CODEX_NOTE}\n`);
   ctx.out(`  Next: ${cmd(t, "conveno status")} lists your sessions.\n`);
+  outcome.offer = installed.map((f) => f.adapter);
   return 0;
 }

@@ -126,3 +126,10 @@ export function decideCompat(
   }
   return actions;
 }
+
+/**
+ * The exact version of each ACP adapter package that `npx` fetches on demand, from `compat.json`.
+ * Conveno never installs or bundles these. The nightly compat job opens a pull request when a
+ * release at least a week old is newer (scripts/compat/adapters.mjs).
+ */
+export const ACP_ADAPTER_PINS: Readonly<Record<string, string>> = data.acpAdapters;
