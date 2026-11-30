@@ -1,8 +1,406 @@
-import { describe, expect, it } from "vitest";
-import { PACKAGE_NAME } from "./index.js";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import {
+  type AdapterEnv,
+  type ConfigChange,
+  type ConvenoClient,
+  formatHookContext,
+} from "@conveno/core";
+import { type Message, newMessageId, newSessionId } from "@conveno/protocol";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import agyDefault, { antigravityAdapter as agy } from "./index.js";
 
-describe("@conveno/adapter-antigravity", () => {
-  it("exports its package name", () => {
-    expect(PACKAGE_NAME).toBe("@conveno/adapter-antigravity");
+let home: string;
+
+const textMessage = (text: string): Message =>
+  ({
+    kind: "text",
+    body: { text },
+    id: newMessageId(),
+    from: newSessionId(),
+    to: "orchestrator",
+    urgent: false,
+    createdAt: "2026-11-27T14:02:11.000Z",
+    fromName: "codex@api-2",
+    fromCli: "codex",
+  }) as Message;
+
+const env = (over: Partial<AdapterEnv> = {}): AdapterEnv => ({
+  home,
+  platform: "linux",
+  cwd: home,
+  exec: async () => ({ code: 0, stdout: "1.5.20\n" }),
+  conveno: { command: ["conveno"] },
+  env: {},
+  ...over,
+});
+
+const mcpPath = () => join(home, ".gemini", "config", "mcp_config.json");
+const hooksPath = () => join(home, ".gemini", "config", "hooks.json");
+const settingsPath = () => join(home, ".gemini", "antigravity-cli", "settings.json");
+
+async function put(path: string, text: string) {
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, text);
+}
+
+async function apply(changes: ConfigChange[]) {
+  for (const c of changes) {
+    await mkdir(dirname(c.path), { recursive: true });
+    await writeFile(c.path, c.after);
+  }
+}
+
+const read = (p: string) => readFile(p, "utf8");
+const readJson = async (p: string) => JSON.parse(await read(p));
+const at = (changes: ConfigChange[], path: string) =>
+  changes.find((c) => c.path === path) as ConfigChange;
+
+beforeEach(async () => {
+  home = await mkdtemp(join(tmpdir(), "conveno-agy-"));
+});
+afterEach(async () => {
+  await rm(home, { recursive: true, force: true });
+});
+
+describe("metadata", () => {
+  it("is exported by name and as default, with a prompt-time hook", () => {
+    expect(agyDefault).toBe(agy);
+    expect(agy.cli).toBe("antigravity");
+    expect(agy.displayName).toBe("Antigravity CLI");
+    expect(agy.deliveryTier).toBe("next_turn");
+  });
+});
+
+describe("detect", () => {
+  it("reports the version when agy runs", async () => {
+    const exec = vi.fn(async () => ({ code: 0, stdout: "1.5.20\n" }));
+    const d = await agy.detect(env({ exec }));
+    expect(exec).toHaveBeenCalledWith("agy", ["--version"]);
+    expect(d).toMatchObject({ installed: true, version: "1.5.20", binary: "agy" });
+    expect(d.configPaths).toEqual([mcpPath(), settingsPath(), hooksPath()]);
+  });
+
+  it("reports not installed when exec fails or exits non-zero", async () => {
+    const thrown = await agy.detect(
+      env({
+        exec: async () => {
+          throw new Error("ENOENT");
+        },
+      }),
+    );
+    expect(thrown.installed).toBe(false);
+    expect((await agy.detect(env({ exec: async () => ({ code: 1, stdout: "" }) }))).installed).toBe(
+      false,
+    );
+  });
+});
+
+describe("plan", () => {
+  it("creates the three files from nothing", async () => {
+    const changes = await agy.plan(env());
+    expect(changes.map((c) => c.path)).toEqual([mcpPath(), settingsPath(), hooksPath()]);
+    expect(changes.every((c) => c.before === null)).toBe(true);
+    expect(JSON.parse(at(changes, mcpPath()).after)).toEqual({
+      mcpServers: { conveno: { command: "conveno", args: ["mcp", "--cli", "antigravity"] } },
+    });
+    expect(JSON.parse(at(changes, settingsPath()).after)).toEqual({
+      permissions: { allow: ["mcp(conveno/*)"] },
+    });
+    expect(JSON.parse(at(changes, hooksPath()).after)).toEqual({
+      conveno: {
+        SessionStart: [
+          { type: "command", command: "conveno hook antigravity SessionStart", timeout: 5 },
+        ],
+        PreInvocation: [
+          { type: "command", command: "conveno hook antigravity PreInvocation", timeout: 5 },
+        ],
+      },
+    });
+  });
+
+  it("keeps other servers, other hooks, other permissions and comments", async () => {
+    await put(
+      mcpPath(),
+      '{\n  // my servers\n  "mcpServers": {\n    "other": { "command": "x" }\n  }\n}\n',
+    );
+    await put(
+      settingsPath(),
+      '{\n    "theme": "dark",\n    "permissions": {\n        "allow": ["command(ls)"],\n        "deny": ["command(rm)"]\n    }\n}',
+    );
+    await put(
+      hooksPath(),
+      '{\n  "lint": { "PostToolUse": [{ "matcher": "*", "hooks": [] }] }\n}\n',
+    );
+    const changes = await agy.plan(env());
+    const mcp = at(changes, mcpPath());
+    expect(mcp.after).toContain("// my servers");
+    expect(mcp.after).toContain('"other": { "command": "x" }');
+    expect(JSON.parse(mcp.after.replace("// my servers", "")).mcpServers.conveno.command).toBe(
+      "conveno",
+    );
+    const st = at(changes, settingsPath());
+    expect(st.after.endsWith("}")).toBe(true);
+    expect(JSON.parse(st.after).theme).toBe("dark");
+    expect(JSON.parse(st.after).permissions).toEqual({
+      allow: ["command(ls)", "mcp(conveno/*)"],
+      deny: ["command(rm)"],
+    });
+    const hooks = at(changes, hooksPath());
+    expect(JSON.parse(hooks.after).lint).toBeDefined();
+    expect(JSON.parse(hooks.after).conveno.PreInvocation).toHaveLength(1);
+  });
+
+  it("is empty once installed", async () => {
+    await apply(await agy.plan(env()));
+    expect(await agy.plan(env())).toEqual([]);
+  });
+
+  it("treats a blank existing file as empty", async () => {
+    await put(hooksPath(), "  \n");
+    const changes = await agy.plan(env());
+    expect(at(changes, hooksPath()).before).toBe("  \n");
+  });
+
+  it("repairs one missing event only, and leaves `enabled` alone", async () => {
+    await apply(await agy.plan(env()));
+    const j = await readJson(hooksPath());
+    delete j.conveno.PreInvocation;
+    j.conveno.enabled = false;
+    await put(hooksPath(), JSON.stringify(j, null, 2));
+    const changes = await agy.plan(env());
+    expect(changes).toHaveLength(1);
+    await apply(changes);
+    const after = await readJson(hooksPath());
+    expect(after.conveno.enabled).toBe(false);
+    expect(after.conveno.PreInvocation[0].command).toBe("conveno hook antigravity PreInvocation");
+  });
+
+  it("replaces a stale conveno command instead of duplicating it", async () => {
+    await apply(await agy.plan(env({ conveno: { command: ["/old/conveno"] } })));
+    await apply(await agy.plan(env({ conveno: { command: ["/new/conveno"] } })));
+    const h = await readJson(hooksPath());
+    expect(h.conveno.SessionStart).toEqual([
+      { type: "command", command: "/new/conveno hook antigravity SessionStart", timeout: 5 },
+    ]);
+    expect((await readJson(mcpPath())).mcpServers.conveno.command).toBe("/new/conveno");
+    expect((await readJson(settingsPath())).permissions.allow).toEqual(["mcp(conveno/*)"]);
+  });
+
+  it("splits a node entry point into command and args, and quotes spaces", async () => {
+    const e = env({ conveno: { command: ["/opt/my node/node", "/c/cli.js"] } });
+    const changes = await agy.plan(e);
+    expect(JSON.parse(at(changes, mcpPath()).after).mcpServers.conveno).toEqual({
+      command: "/opt/my node/node",
+      args: ["/c/cli.js", "mcp", "--cli", "antigravity"],
+    });
+    expect(JSON.parse(at(changes, hooksPath()).after).conveno.SessionStart[0].command).toBe(
+      '"/opt/my node/node" /c/cli.js hook antigravity SessionStart',
+    );
+  });
+
+  it("writes Windows hook paths with forward slashes and no backslash", async () => {
+    const e = env({
+      platform: "win32",
+      conveno: {
+        command: [
+          "C:\\Program Files\\nodejs\\node.exe",
+          "C:\\Users\\Dev User\\AppData\\Roaming\\npm\\node_modules\\@conveno\\cli\\dist\\bin.js",
+        ],
+      },
+    });
+    const hooks = at(await agy.plan(e), hooksPath());
+    const command = JSON.parse(hooks.after).conveno.PreInvocation[0].command;
+    expect(command).toBe(
+      '"C:/Program Files/nodejs/node.exe" "C:/Users/Dev User/AppData/Roaming/npm/node_modules/@conveno/cli/dist/bin.js" hook antigravity PreInvocation',
+    );
+    // Only the JSON escapes of the quotes remain; no path backslash.
+    expect(hooks.after).not.toContain("\\\\");
+    expect(command).not.toContain("\\");
+    // The MCP server keeps native paths: Antigravity starts it without a shell.
+    const mcp = JSON.parse(at(await agy.plan(e), mcpPath()).after).mcpServers.conveno;
+    expect(mcp.command).toBe("C:\\Program Files\\nodejs\\node.exe");
+    await apply(await agy.plan(e));
+    expect(await agy.plan(e)).toEqual([]);
+  });
+
+  it("keeps a Windows path without spaces unquoted", async () => {
+    const e = env({
+      platform: "win32",
+      conveno: { command: ["C:\\nodejs\\node.exe", "D:\\c\\bin.js"] },
+    });
+    const h = JSON.parse(at(await agy.plan(e), hooksPath()).after);
+    expect(h.conveno.SessionStart[0].command).toBe(
+      "C:/nodejs/node.exe D:/c/bin.js hook antigravity SessionStart",
+    );
+  });
+
+  it("refuses a hook named conveno that is not ours", async () => {
+    await put(hooksPath(), '{"conveno": {"Stop": [{"command": "mine"}]}}');
+    await expect(agy.plan(env())).rejects.toThrow(/hook named "conveno" that is not Conveno's/);
+    await expect(agy.uninstallPlan(env())).rejects.toThrow(/not Conveno's/);
+  });
+
+  it("refuses malformed or wrongly shaped files and leaves them alone", async () => {
+    await put(hooksPath(), '{ "conveno": oops');
+    await expect(agy.plan(env())).rejects.toThrow(
+      /hooks\.json is not valid JSON.*Nothing was changed/s,
+    );
+    expect(await read(hooksPath())).toBe('{ "conveno": oops');
+    await put(hooksPath(), "{}");
+    await put(mcpPath(), "[]");
+    await expect(agy.plan(env())).rejects.toThrow(/must contain a JSON object/);
+    await put(mcpPath(), '{"mcpServers": 1}');
+    await expect(agy.plan(env())).rejects.toThrow(/"mcpServers".*must be an object/);
+    await put(mcpPath(), "{}");
+    await put(settingsPath(), '{"permissions": []}');
+    await expect(agy.plan(env())).rejects.toThrow(/"permissions".*must be an object/);
+    await put(settingsPath(), '{"permissions": {"allow": "x"}}');
+    await expect(agy.plan(env())).rejects.toThrow(/"permissions.allow".*must be a list/);
+  });
+});
+
+describe("byte-exact edits", () => {
+  const files = [
+    [
+      mcpPath,
+      '{\r\n  // keep\r\n  "a": 1,\r\n  "a": 2,\r\n  "mcpServers": {"other": {"command": "x"}}\r\n}\r\n',
+    ],
+    [settingsPath, '{\n\t"theme": "dark",\n\t"permissions": {\n\t\t"deny": ["x"]\n\t}\n}\n'],
+    [hooksPath, '{\n  "lint": {"Stop": [{"command": "x"}]}\n}'],
+  ] as const;
+
+  it("gives back every byte after install then uninstall", async () => {
+    for (const [p, text] of files) await put(p(), text);
+    await apply(await agy.plan(env()));
+    expect(await read(mcpPath())).toContain("// keep");
+    await apply(await agy.uninstallPlan(env()));
+    for (const [p, text] of files) expect(await read(p())).toBe(text);
+  });
+
+  it("removes an empty permissions object it created", async () => {
+    await put(settingsPath(), '{\n  "theme": "dark"\n}\n');
+    await apply(await agy.plan(env()));
+    await apply(await agy.uninstallPlan(env()));
+    expect(await read(settingsPath())).toBe('{\n  "theme": "dark"\n}\n');
+  });
+});
+
+describe("uninstallPlan", () => {
+  it("is empty when nothing is installed", async () => {
+    expect(await agy.uninstallPlan(env())).toEqual([]);
+  });
+
+  it("removes only what we added", async () => {
+    await put(mcpPath(), JSON.stringify({ mcpServers: { other: { command: "x" } } }, null, 2));
+    await put(settingsPath(), JSON.stringify({ permissions: { allow: ["command(ls)"] } }, null, 2));
+    await put(hooksPath(), JSON.stringify({ lint: { Stop: [{ command: "x" }] } }, null, 2));
+    await apply(await agy.plan(env()));
+    await apply(await agy.uninstallPlan(env()));
+    expect(await readJson(mcpPath())).toEqual({ mcpServers: { other: { command: "x" } } });
+    expect(await readJson(settingsPath())).toEqual({ permissions: { allow: ["command(ls)"] } });
+    expect(await readJson(hooksPath())).toEqual({ lint: { Stop: [{ command: "x" }] } });
+    expect(await agy.uninstallPlan(env())).toEqual([]);
+  });
+
+  it("removes a stale-path install too", async () => {
+    await apply(await agy.plan(env({ conveno: { command: ["/old/conveno"] } })));
+    await apply(await agy.uninstallPlan(env()));
+    expect(await readJson(hooksPath())).toEqual({});
+    expect(await readJson(mcpPath())).toEqual({ mcpServers: {} });
+    expect(await readJson(settingsPath())).toEqual({});
+  });
+});
+
+describe("hook", () => {
+  // Payload fields from https://antigravity.google/docs/hooks
+  const input = {
+    conversationId: "c1",
+    workspacePaths: ["/w"],
+    transcriptPath: "/t",
+    artifactDirectoryPath: "/a",
+    modelName: "m",
+    lastUserInput: "hi",
+    invocationNum: 0,
+    initialNumSteps: 0,
+  };
+  const clientWith = (over: Record<string, unknown>) =>
+    ({
+      "session.byHost": vi.fn(async () => ({ session: null })),
+      "message.deliver": vi.fn(async () => ({ messages: [], remaining: 0 })),
+      ...over,
+    }) as unknown as ConvenoClient;
+
+  it("injects a system message step for both events", async () => {
+    const me = { id: newSessionId(), name: "agy@web" };
+    const messages = [textMessage("ship it")];
+    const client = clientWith({
+      "session.byHost": vi.fn(async () => ({ session: me })),
+      "message.deliver": vi.fn(async () => ({ messages, remaining: 0 })),
+    });
+    for (const event of ["SessionStart", "PreInvocation"]) {
+      const out = await agy.hook(event, input, { client, hostPid: 4242 });
+      expect(out.exitCode).toBe(0);
+      expect(JSON.parse(out.stdout)).toEqual({
+        injectSteps: [{ systemMessage: { systemMessage: formatHookContext(messages) } }],
+      });
+    }
+    expect(client["session.byHost"]).toHaveBeenCalledWith({ pid: 4242 });
+    expect(client["message.deliver"]).toHaveBeenCalledWith({ sessionId: me.id });
+  });
+
+  it("prints nothing without a session, without messages, or on other events", async () => {
+    const none = await agy.hook("PreInvocation", input, { client: clientWith({}), hostPid: 1 });
+    expect(none).toEqual({ stdout: "", exitCode: 0 });
+    const me = { id: newSessionId(), name: "agy@web" };
+    const empty = await agy.hook("SessionStart", input, {
+      client: clientWith({ "session.byHost": async () => ({ session: me }) }),
+      hostPid: 1,
+    });
+    expect(empty).toEqual({ stdout: "", exitCode: 0 });
+    const other = await agy.hook("Stop", input, { client: clientWith({}), hostPid: 1 });
+    expect(other).toEqual({ stdout: "", exitCode: 0 });
+  });
+
+  it("swallows client errors without writing to stderr", async () => {
+    const client = clientWith({
+      "session.byHost": async () => {
+        throw new Error("daemon down");
+      },
+    });
+    const err = vi.spyOn(process.stderr, "write");
+    expect(await agy.hook("PreInvocation", input, { client, hostPid: 1 })).toEqual({
+      stdout: "",
+      exitCode: 0,
+    });
+    expect(err).not.toHaveBeenCalled();
+    err.mockRestore();
+  });
+});
+
+describe("change component and kind", () => {
+  it("marks a first install as additions", async () => {
+    expect((await agy.plan(env())).map((c) => [c.component, c.kind])).toEqual([
+      ["mcp", "add"],
+      ["mcp", "add"],
+      ["hooks", "add"],
+    ]);
+  });
+  it("marks a moved conveno command as updates", async () => {
+    await apply(await agy.plan(env()));
+    const changes = await agy.plan(env({ conveno: { command: ["/new/conveno"] } }));
+    expect(changes.map((c) => [c.component, c.kind])).toEqual([
+      ["mcp", "update"],
+      ["hooks", "update"],
+    ]);
+  });
+  it("marks uninstall changes as removals", async () => {
+    await apply(await agy.plan(env()));
+    expect((await agy.uninstallPlan(env())).map((c) => [c.component, c.kind])).toEqual([
+      ["mcp", "remove"],
+      ["mcp", "remove"],
+      ["hooks", "remove"],
+    ]);
   });
 });
