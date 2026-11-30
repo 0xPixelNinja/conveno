@@ -202,12 +202,36 @@ export function saveNewIdentity(
 
 /** SQLite state of the relay client, in its own file so it never touches the session store. */
 export class RelayState implements ReplayGuard {
-  private readonly db: DatabaseSync;
+  private handle?: DatabaseSync;
 
-  constructor(path: string) {
-    this.db = new DatabaseSync(path);
-    this.db.exec("PRAGMA journal_mode = WAL");
-    this.db.exec(`
+  /**
+   * The file is created only when there is something to keep. Creating it (WAL mode and the
+   * schema) costs tens of milliseconds of disk syncs, which a daemon that never uses the relay
+   * should not pay at every start.
+   */
+  constructor(private readonly path: string) {}
+
+  /** The open database, created on first write. */
+  private get db(): DatabaseSync {
+    return this.handle ?? this.open();
+  }
+
+  /** The database for a read: undefined while the file does not exist, which reads as empty. */
+  private get reader(): DatabaseSync | undefined {
+    return this.handle ?? (existsSync(this.path) ? this.open() : undefined);
+  }
+
+  private open(): DatabaseSync {
+    const path = this.path;
+    const db = new DatabaseSync(path);
+    // As the session store: WAL with NORMAL sync stays consistent after a crash, and syncs once per
+    // checkpoint instead of once per transaction.
+    db.exec("PRAGMA journal_mode = WAL");
+    db.exec("PRAGMA synchronous = NORMAL");
+    db.exec("PRAGMA busy_timeout = 5000");
+    // One transaction for the whole schema: a new file costs one sync, not one per statement.
+    db.exec(`
+      BEGIN;
       CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY, ts INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS seen_ts ON seen (ts);
@@ -226,25 +250,29 @@ export class RelayState implements ReplayGuard {
         remote_id TEXT NOT NULL,
         UNIQUE (device_id, remote_id)
       );
+      COMMIT;
     `);
     // The WAL and shared-memory files hold recent pages of the database, so they get the same mode.
     // On Windows the database inherits the per-user data directory's ACL.
     for (const f of [path, `${path}-wal`, `${path}-shm`]) restrictIfPresent(f);
+    this.handle = db;
+    return db;
   }
 
   close(): void {
-    this.db.close();
+    this.handle?.close();
+    this.handle = undefined;
   }
 
   private get(key: string): string | undefined {
-    const r = this.db.prepare("SELECT value FROM kv WHERE key = ?").get(key) as
+    const r = this.reader?.prepare("SELECT value FROM kv WHERE key = ?").get(key) as
       | { value: string }
       | undefined;
     return r?.value;
   }
 
   private set(key: string, value: string | undefined): void {
-    if (value === undefined) this.db.prepare("DELETE FROM kv WHERE key = ?").run(key);
+    if (value === undefined) this.reader?.prepare("DELETE FROM kv WHERE key = ?").run(key);
     else
       this.db
         .prepare(
@@ -282,19 +310,20 @@ export class RelayState implements ReplayGuard {
   }
 
   heldCount(from: DeviceId): number {
-    return (
-      this.db.prepare("SELECT COUNT(*) AS n FROM held WHERE from_device = ?").get(from) as {
-        n: number;
-      }
-    ).n;
+    const r = this.reader
+      ?.prepare("SELECT COUNT(*) AS n FROM held WHERE from_device = ?")
+      .get(from);
+    return (r as { n: number } | undefined)?.n ?? 0;
   }
 
   /** Held messages, oldest first; from one device, or all. */
   held(from?: DeviceId): { id: string; from: DeviceId; payload: unknown; since: number }[] {
+    const db = this.reader;
+    if (!db) return [];
     const rows = (
       from === undefined
-        ? this.db.prepare("SELECT * FROM held ORDER BY since, id").all()
-        : this.db.prepare("SELECT * FROM held WHERE from_device = ? ORDER BY since, id").all(from)
+        ? db.prepare("SELECT * FROM held ORDER BY since, id").all()
+        : db.prepare("SELECT * FROM held WHERE from_device = ? ORDER BY since, id").all(from)
     ) as { id: string; from_device: string; payload: string; since: number }[];
     return rows.map((r) => ({
       id: r.id,
@@ -305,7 +334,7 @@ export class RelayState implements ReplayGuard {
   }
 
   unhold(id: string): void {
-    this.db.prepare("DELETE FROM held WHERE id = ?").run(id);
+    this.reader?.prepare("DELETE FROM held WHERE id = ?").run(id);
   }
 
   /* ---- remote session aliases ---- */
@@ -325,8 +354,8 @@ export class RelayState implements ReplayGuard {
 
   /** The device and remote id behind a local alias. */
   unalias(alias: string): { device: DeviceId; remote: SessionId } | undefined {
-    const row = this.db
-      .prepare("SELECT device_id, remote_id FROM alias WHERE alias = ?")
+    const row = this.reader
+      ?.prepare("SELECT device_id, remote_id FROM alias WHERE alias = ?")
       .get(alias) as { device_id: string; remote_id: string } | undefined;
     return row
       ? { device: row.device_id as DeviceId, remote: row.remote_id as SessionId }
@@ -356,7 +385,7 @@ export class RelayState implements ReplayGuard {
   /* ---- ReplayGuard ---- */
 
   has(id: string): boolean {
-    return this.db.prepare("SELECT 1 AS x FROM seen WHERE id = ?").get(id) !== undefined;
+    return this.reader?.prepare("SELECT 1 AS x FROM seen WHERE id = ?").get(id) !== undefined;
   }
 
   add(id: string, ts: number): void {
@@ -366,6 +395,6 @@ export class RelayState implements ReplayGuard {
   /** Forget ids that are too old to be accepted again anyway. */
   pruneSeen(nowMs: number): void {
     const before = nowMs - ENVELOPE_MAX_AGE_MS - ENVELOPE_MAX_FUTURE_MS;
-    this.db.prepare("DELETE FROM seen WHERE ts < ?").run(before);
+    this.reader?.prepare("DELETE FROM seen WHERE ts < ?").run(before);
   }
 }

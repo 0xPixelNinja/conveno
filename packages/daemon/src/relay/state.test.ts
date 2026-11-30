@@ -118,6 +118,29 @@ describe("the key file is restricted before it holds keys under its name", () =>
 });
 
 describe("relay state", () => {
+  it("creates relay.db only when there is something to keep", () => {
+    const path = join(tempDir(), "relay.db");
+    const s = new RelayState(path);
+    // Reads of a daemon that never used the relay: empty, and no file (no disk syncs at start).
+    expect(s.chain()).toBeUndefined();
+    expect(s.conflict()).toBeUndefined();
+    expect(s.deviceName()).toBeUndefined();
+    expect(s.has("x")).toBe(false);
+    expect(s.held()).toEqual([]);
+    expect(s.heldCount(newDeviceId())).toBe(0);
+    expect(s.unalias("x")).toBeUndefined();
+    s.pruneSeen(Date.now());
+    s.setConflict(undefined);
+    expect(existsSync(path)).toBe(false);
+    s.setDeviceName("laptop");
+    expect(existsSync(path)).toBe(true);
+    if (process.platform !== "win32") expect(statSync(path).mode & 0o777).toBe(0o600);
+    s.close();
+    const again = new RelayState(path);
+    expect(again.deviceName()).toBe("laptop");
+    again.close();
+  });
+
   it("keeps held messages and session aliases across a restart", () => {
     const path = join(tempDir(), "relay.db");
     const device = newDeviceId();
