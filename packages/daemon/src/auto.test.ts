@@ -81,6 +81,17 @@ describe("session.setAuto", () => {
     const r = await c.rpc("session.setAuto", { session: "nobody", auto: true });
     expect(r.error?.code).toBe(RpcErrorCode.NotFound);
   });
+
+  it("means the online session when an offline one had the same name", async () => {
+    const old = (await register(c, { name: "again" })).session;
+    await c.call("session.unregister", { sessionId: old.id });
+    const fresh = (await register(c, { name: "again" })).session;
+    expect((await c.call("session.setAuto", { session: "again", auto: true })).session.id).toBe(
+      fresh.id,
+    );
+    expect((await sessionOf(old.id))?.auto).toBe(false);
+    expect((await sessionOf(fresh.id))?.auto).toBe(true);
+  });
 });
 
 describe("turn.end", () => {

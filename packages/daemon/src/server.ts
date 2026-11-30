@@ -982,7 +982,13 @@ class Daemon {
    * agents cannot keep each other going without the owner.
    */
   private setAuto(p: IpcParams<"session.setAuto">) {
-    const row = this.store.allSessions().find((r) => r.id === p.session || r.name === p.session);
+    // A name is reused once its session goes offline, so a name means the online session that has
+    // it; only when none is online does it fall back to the newest offline one.
+    const all = this.store.allSessions();
+    const row =
+      all.find((r) => r.id === p.session) ??
+      all.find((r) => r.name === p.session && r.status !== "offline") ??
+      all.findLast((r) => r.name === p.session);
     if (!row) {
       throw new ConvenoError(
         RpcErrorCode.NotFound,
