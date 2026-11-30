@@ -1,4 +1,5 @@
 import type { Plan } from "./plan.ts";
+import { PRIVACY_URL, RENEWAL_NOTICE, TERMS_URL } from "./terms.ts";
 
 /** Escape text for an HTML body or a quoted attribute. */
 export function esc(value: unknown): string {
@@ -181,7 +182,8 @@ export function accountPage(v: AccountView): string {
       : `<div class="row">
       ${postButton("/account/checkout", v.trialAvailable ? "Start 14-day trial · $6 a month" : "Subscribe · $6 a month", "", '<input type="hidden" name="interval" value="monthly">')}
       ${postButton("/account/checkout", v.trialAvailable ? "Start 14-day trial · $60 a year" : "Subscribe · $60 a year", "ghost", '<input type="hidden" name="interval" value="yearly">')}
-    </div>${v.trialAvailable ? '<p class="quiet">The trial needs no card.</p>' : ""}`;
+    </div>${v.trialAvailable ? '<p class="quiet">The trial needs no card.</p>' : ""}
+    <p class="quiet">${esc(RENEWAL_NOTICE)} By subscribing you agree to the <a href="${TERMS_URL}">Terms</a> and the <a href="${PRIVACY_URL}">Privacy Policy</a>.</p>`;
 
   const devices =
     v.devices.length === 0

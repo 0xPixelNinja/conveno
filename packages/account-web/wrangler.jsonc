@@ -9,6 +9,8 @@
   // https://www.better-auth.com/docs/guides/cloudflare
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
+  // Daily cleanup of old rows (src/cleanup.ts).
+  "triggers": { "crons": ["17 3 * * *"] },
   "routes": [{ "pattern": "api.conveno.dev", "custom_domain": true }],
   "vars": {
     "BASE_URL": "https://api.conveno.dev",
@@ -25,5 +27,6 @@
   ],
   // The WebAuthn browser bundle is served as text from /account/webauthn.js.
   "rules": [{ "type": "Text", "globs": ["**/*.umd.min.js"], "fallthrough": true }],
-  "observability": { "enabled": true }
+  // Our own console lines stay. The per-request invocation log (URL, status, request metadata) is off.
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } }
 }

@@ -1,6 +1,7 @@
 import Stripe from "stripe";
 import type { Env } from "./env.ts";
 import { getSubscription, type SubscriptionRow } from "./plan.ts";
+import { checkoutRenewalText } from "./terms.ts";
 
 /** Lookup keys made by `pnpm stripe:setup`. They are the only prices this Worker ever uses. */
 export const PRICE_LOOKUP_KEYS = {
@@ -69,7 +70,7 @@ export type CheckoutResult = { kind: "checkout"; url: string } | { kind: "alread
 export async function createCheckout(
   db: D1Database,
   stripe: Stripe,
-  env: Pick<Env, "BASE_URL">,
+  env: Pick<Env, "BASE_URL" | "STRIPE_TERMS_CONSENT">,
   user: { id: string; email: string },
   interval: Interval,
   nowSeconds: number,
@@ -109,6 +110,11 @@ export async function createCheckout(
           : {}),
       },
       ...(trial ? { payment_method_collection: "if_required" as const } : {}),
+      // Needs a Terms of Service URL in the Stripe dashboard (README). "off" skips the checkbox.
+      ...(env.STRIPE_TERMS_CONSENT === "off"
+        ? {}
+        : { consent_collection: { terms_of_service: "required" as const } }),
+      custom_text: { submit: { message: checkoutRenewalText(interval, trial) } },
       success_url: `${env.BASE_URL}/account?checkout=done`,
       cancel_url: `${env.BASE_URL}/account`,
     },
