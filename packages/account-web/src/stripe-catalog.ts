@@ -140,7 +140,7 @@ export async function ensurePortalConfiguration(
       subscription_cancel: {
         enabled: true,
         mode: "at_period_end",
-        cancellation_reason: { enabled: false, options: [] },
+        // No cancellation_reason: it is off by default, and Stripe rejects an empty options list.
       },
       subscription_update: {
         enabled: true,

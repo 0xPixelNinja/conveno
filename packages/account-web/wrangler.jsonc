@@ -16,14 +16,16 @@
   "routes": [{ "pattern": "api.conveno.dev", "custom_domain": true }],
   "vars": {
     "BASE_URL": "https://api.conveno.dev",
-    "WEBAUTHN_RP_ID": "conveno.dev"
+    "WEBAUTHN_RP_ID": "conveno.dev",
+    "STRIPE_PORTAL_CONFIG_ID": "bpc_1UhZsR6zCovpkv4uKBhIHOMi",
+    "STRIPE_TERMS_CONSENT": "off"
   },
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "conveno-account",
       // Replace with the id `wrangler d1 create conveno-account` prints.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "95eeea1e-0819-429b-9c69-c12f0072b454",
       "migrations_dir": "migrations"
     }
   ],
