@@ -437,6 +437,7 @@ class Daemon {
         cwd: p.cwd,
         status: "idle",
         deliveryTier: CLI_TIER[p.cli] ?? "inbox",
+        spawned: p.spawned,
         spawnDepth: parent ? parent.spawnDepth + 1 : 0,
         startedAt: at,
         lastSeenAt: at,

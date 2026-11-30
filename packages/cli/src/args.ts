@@ -82,6 +82,30 @@ export const COMMANDS: CommandSpec[] = [
     positionals: true,
   },
   {
+    name: "spawn",
+    usage: "conveno spawn <cli> [options]",
+    summary: "Start a worker session of any CLI",
+    flags: {
+      cwd: { type: "string", value: "<dir>", help: "Folder to work in (default: the current one)" },
+      name: { type: "string", value: "<name>", help: "Session name (default: the usual one)" },
+      task: { type: "string", value: "<text>", help: "The first task" },
+      "task-file": { type: "string", value: "<path>", help: "Read the first task from a file" },
+      headless: {
+        type: "boolean",
+        help: "Run the CLI's one-shot mode in the background, with its output in a log",
+      },
+      yes: { type: "boolean", short: "y", help: "Start without asking" },
+    },
+    notes: [
+      "By default the real CLI opens in a new terminal, so you can watch it and take over.",
+      "With no terminal to open, use --headless: it needs a task, runs it and exits.",
+      "Waits until the session registers, then prints its name.",
+      "Without a terminal of your own it needs --yes, and exits 2 without it.",
+      "At most 8 spawned sessions run at once; CONVENO_SPAWN_MAX changes that.",
+    ],
+    positionals: true,
+  },
+  {
     name: "doctor",
     usage: "conveno doctor",
     summary: "Check each CLI and the daemon",

@@ -42,7 +42,7 @@ Session {
   hostPids?: int > 0 [1..8]  (the MCP server's raw ancestor chain, nearest first)
   status: SessionStatus    statusText?: string (<= 200 chars)
   isOrchestrator: bool     deliveryTier: DeliveryTier
-  spawnedBy?: SessionId    spawnDepth: int >= 0
+  spawnedBy?: SessionId    spawned: bool (default false)   spawnDepth: int >= 0   (see 6.6)
   startedAt: IsoTimestamp  lastSeenAt: IsoTimestamp
 }
 ```
@@ -166,7 +166,7 @@ Session-scoped methods carry the caller's `sessionId` explicitly. The last colum
 |---|---|---|
 | `hello` | `{ protocolVersion, client: "mcp"\|"cli"\|"adapter", nonce }` | `{ protocolVersion, daemonVersion, proof, challenge }`. MUST be the first call. `nonce` and `challenge` are 32 random bytes as lowercase hex. |
 | `auth` | `{ proof }` | `{ ok: true }`. MUST follow `hello`; everything else returns -32001 until it succeeds. |
-| `session.register` | `{ name?, cli, cliVersion?, cwd, repo?, pid?, hostPid?, hostPids?, spawnedBy? }` (no name: daemon assigns, e.g. `claude@repo-1`) | `{ session }` |
+| `session.register` | `{ name?, cli, cliVersion?, cwd, repo?, pid?, hostPid?, hostPids?, spawnedBy?, spawned? }` (no name: daemon assigns, e.g. `claude@repo-1`) | `{ session }` |
 | `session.heartbeat` | `{ sessionId }` | `{ lastSeenAt }` |
 | `session.unregister` | `{ sessionId }` | `{ ok: true }` |
 | `session.rename` | `{ sessionId, name }` | `{ session }` |
@@ -259,6 +259,32 @@ connection:
 | `ticket.answered` | `{ ticket }` |
 | `session.updated` | `{ session, change: "registered"\|"updated"\|"unregistered"\|"offline" }` |
 | `orchestrator.changed` | `{ orchestrator: SessionId\|null, previous: SessionId\|null }` |
+
+### 6.6 Spawned sessions
+
+Starting a session is done by `conveno spawn` and the MCP tool `spawn_session`, outside the daemon,
+so there is no `spawn.*` IPC method. They rely on two existing fields:
+
+- `session.register` `spawnedBy` is the id of the session that asked for this one. The new
+  session's own MCP server sends it, so a client may name any id; the daemon stores it as given and
+  sets `spawnDepth` to the named session's `spawnDepth` plus one (0 when it is not known).
+  `Session.spawnedBy` and `Session.spawnDepth` show it in every session view. A session started by
+  a person with no agent involved has no `spawnedBy`.
+- `session.register` `spawned` (default false) is true when the session's MCP server matched a
+  spawn record, whoever asked for it: a person running `conveno spawn` or an agent. It is stored and
+  shown as `Session.spawned`. A worker is `spawned || spawnedBy`; `spawnedBy` alone only covers the
+  agent case. Storing it needs the daemon migration `003_spawned`.
+- `session.register` `name` is how a spawned session gets the name chosen for it. A name that is
+  taken is a `Conflict`, and the MCP server then registers again without a name.
+
+The spawner leaves `<data dir>/spawn/<name>.json` (`{ name, cli, spawnedBy?, pid, startedAt,
+headless }`, mode 0600), where `pid` is the process the new CLI runs under: the terminal's runner, or
+the headless CLI itself. The new session's MCP server finds its record by looking for that pid among
+its own ancestors (`hostPids`), then registers with the record's `name` and `spawnedBy`.
+
+`spawn_session` input: `{ cli: "claude"|"codex"|..., cwd?, name?, task?, headless? }`. It returns
+text naming the new session once it has registered, or a tool error. `cwd` must be inside the user's
+home folder.
 
 ## 7. Relay wire (planned; schemas only for now)
 

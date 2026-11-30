@@ -47,6 +47,34 @@ describe("status and offline sessions", () => {
     });
   });
 
+  it("marks a spawned session", async () => {
+    const c = await testCtx();
+    ctxs.push(c);
+    const d = await startTestDaemon(c);
+    const client = await connect({
+      kind: "mcp",
+      dataDir: c.dataDir,
+      socketPath: c.socketPath as string,
+      autoStart: false,
+    });
+    try {
+      await client["session.register"]({
+        cli: "claude",
+        cwd: "/work/a",
+        name: "worker",
+        spawned: true,
+      });
+      await client["session.register"]({ cli: "claude", cwd: "/work/a", name: "plain" });
+      expect(await main(["status"], c)).toBe(0);
+      const lines = c.outText().split("\n");
+      expect(lines.find((l) => l.includes("worker"))).toContain("spawned");
+      expect(lines.find((l) => l.includes("plain"))).not.toContain("spawned");
+    } finally {
+      await client.close();
+      await d.stop();
+    }
+  });
+
   it("--all lists offline sessions too, and hides nothing", async () => {
     await withSessions(async (c) => {
       expect(await main(["status", "--all"], c)).toBe(0);

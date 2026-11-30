@@ -1,14 +1,22 @@
 import { access } from "node:fs/promises";
+import { homedir } from "node:os";
 import { connect } from "@conveno/client";
 import {
   baseName,
   type ConvenoClient,
   ConvenoError,
+  claimSpawnRecord,
+  dataDir as convenoDataDir,
   detectRepo,
   formatInbox,
   HEARTBEAT_INTERVAL_MS,
   NOT_FROM_USER_NOTICE,
   readAncestry,
+  realSpawnDeps,
+  SPAWN_CLIS,
+  type SpawnDeps,
+  SpawnError,
+  spawnSession,
   validateRename,
 } from "@conveno/core";
 import {
@@ -19,6 +27,7 @@ import {
   MessageId,
   RpcErrorCode,
   type Session,
+  SessionId,
   type SessionName,
   STATUS_TEXT_MAX,
 } from "@conveno/protocol";
@@ -44,6 +53,14 @@ export interface CreateServerOptions {
    */
   host: HostInfo | Promise<HostInfo>;
   cwd: string;
+  /**
+   * Conveno data directory, where `conveno spawn` leaves a record for each session it starts. The
+   * record tells this server the name to register under and who spawned it. Defaults to the
+   * platform's data directory; tests point it at a temp folder.
+   */
+  dataDir?: string;
+  /** What the `spawn_session` tool uses to start sessions. Defaults to the real thing. */
+  spawnDeps?: SpawnDeps;
 }
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: true };
@@ -156,6 +173,8 @@ export function createServer(opts: CreateServerOptions): McpServer {
     { instructions: SERVER_INSTRUCTIONS },
   );
 
+  const spawnDataDir = opts.dataDir ?? convenoDataDir(process.platform, process.env, homedir());
+
   let registering: Promise<Session> | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
   let shutting: Promise<void> | undefined;
@@ -164,7 +183,11 @@ export function createServer(opts: CreateServerOptions): McpServer {
     const repo = await detectRepo(cwd, { exists: pathExists });
     const cliVersion = process.env.CONVENO_CLI_VERSION?.trim().slice(0, 64);
     const { hostPid, hostPids } = await host;
-    const res = await client["session.register"]({
+    // A session started by `conveno spawn` or the spawn_session tool registers under the name
+    // chosen for it and records who spawned it. A taken name falls back to the usual naming.
+    const record = claimSpawnRecord(spawnDataDir, cli, hostPids);
+    const spawnedBy = SessionId.safeParse(record?.spawnedBy);
+    const params = {
       cli,
       cwd,
       pid: process.pid,
@@ -172,7 +195,17 @@ export function createServer(opts: CreateServerOptions): McpServer {
       ...(hostPids.length > 0 ? { hostPids: hostPids.slice(0, HOST_PIDS_MAX) } : {}),
       ...(cliVersion ? { cliVersion } : {}),
       ...(repo.root ? { repo: { root: repo.root } } : {}),
-    });
+      ...(spawnedBy.success ? { spawnedBy: spawnedBy.data } : {}),
+      ...(record ? { spawned: true } : {}),
+    };
+    const res = await (record
+      ? client["session.register"]({ ...params, name: record.name }).catch((err) => {
+          if (err instanceof ConvenoError && err.code === RpcErrorCode.Conflict) {
+            return client["session.register"](params);
+          }
+          throw err;
+        })
+      : client["session.register"](params));
     const id = res.session.id;
     if (timer) clearInterval(timer);
     timer = setInterval(() => {
@@ -421,6 +454,80 @@ export function createServer(opts: CreateServerOptions): McpServer {
       const name = sessions.find((s) => s.id === res.previous)?.name ?? res.previous;
       return `You are now the orchestrator. Previous holder: ${name}.`;
     }),
+  );
+
+  mcp.registerTool(
+    "spawn_session",
+    {
+      description:
+        "Start a new worker session of a coding CLI with a first task, and return its name once it registers. By default the CLI opens in a new terminal where the user can watch and take over; headless runs the CLI's one-shot mode in the background. The new session is yours to direct: message it by name with send, and it reports back the same way. Only the CLIs listed can be started, and only inside the user's home folder.",
+      inputSchema: {
+        cli: z.enum(SPAWN_CLIS as [string, ...string[]]).describe("Which CLI to start."),
+        cwd: z
+          .string()
+          .min(1)
+          .optional()
+          .describe("Folder to work in, inside the home folder. Default: this session's folder."),
+        name: z
+          .string()
+          .min(1)
+          .optional()
+          .describe("Session name: lowercase letters, digits, '.', '_', '@' or '-'."),
+        task: z.string().min(1).optional().describe("The first task for the new session."),
+        headless: z
+          .boolean()
+          .optional()
+          .describe("Run in the background without a terminal. Needs a task; runs it and exits."),
+      },
+    },
+    tool(
+      async (
+        me,
+        a: { cli: string; cwd?: string; name?: string; task?: string; headless?: boolean },
+      ) => {
+        const deps =
+          opts.spawnDeps ??
+          realSpawnDeps({
+            platform: process.platform,
+            env: process.env,
+            home: homedir(),
+            dataDir: spawnDataDir,
+            client,
+            // `conveno mcp` runs from the installed script, so that script starts spawned terminals.
+            runner: [process.execPath, process.argv[1] ?? "conveno"],
+          });
+        try {
+          const res = await spawnSession(deps, {
+            cli: a.cli,
+            callerCwd: cwd,
+            cwd: a.cwd,
+            name: a.name,
+            task: a.task,
+            headless: a.headless ?? false,
+            requester: me,
+            // An agent does not get to start a CLI outside the user's home folder.
+            confineToHome: true,
+            // MCP clients give up on a tool call after a while; stay under it.
+            timeoutMs: 45_000,
+          });
+          return [
+            `Started ${res.name} (${res.cli}, ${res.mode}) in ${res.cwd}.`,
+            res.task === "message"
+              ? "Its first task was sent to it as a message."
+              : res.task === "argument"
+                ? "It is working on the task you gave."
+                : "It has no task yet; send one.",
+            `Message it with send to: ${res.name}.`,
+            ...(res.logPath ? [`Its output is in ${res.logPath}.`] : []),
+          ].join("\n");
+        } catch (err) {
+          if (err instanceof SpawnError) {
+            throw new Error(err.fix ? `${err.message} ${err.fix}` : err.message);
+          }
+          throw err;
+        }
+      },
+    ),
   );
 
   return mcp;

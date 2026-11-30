@@ -75,7 +75,11 @@ export class FakeDaemon {
             status: "idle",
             isOrchestrator: false,
             deliveryTier: "inbox",
-            spawnDepth: 0,
+            ...(p.spawnedBy ? { spawnedBy: p.spawnedBy as SessionId } : {}),
+            spawned: p.spawned ?? false,
+            spawnDepth: p.spawnedBy
+              ? (this.sessions.get(p.spawnedBy as SessionId)?.spawnDepth ?? 0) + 1
+              : 0,
             startedAt: at,
             lastSeenAt: at,
           };

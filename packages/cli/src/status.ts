@@ -74,6 +74,7 @@ export function renderSessions(ctx: Ctx, sessions: Session[]): string {
         st.word,
         t.paint("quiet", stamp(s.lastSeenAt, now)),
         ...(s.isOrchestrator ? [t.paint("entry", "orchestrator")] : []),
+        ...(s.spawned || s.spawnedBy ? [t.paint("quiet", "spawned")] : []),
       ];
     });
     const lines = columns([head, ...rows]);

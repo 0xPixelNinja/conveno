@@ -49,6 +49,8 @@ export const Session = z.object({
   isOrchestrator: z.boolean(),
   deliveryTier: DeliveryTier,
   spawnedBy: SessionId.optional(),
+  /** Started by `conveno spawn` or `spawn_session`, by a person or an agent. `spawnedBy` names the agent, if any. */
+  spawned: z.boolean().default(false),
   spawnDepth: z.number().int().min(0),
   startedAt: IsoTimestamp,
   lastSeenAt: IsoTimestamp,

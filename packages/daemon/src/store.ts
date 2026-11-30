@@ -31,6 +31,7 @@ export interface SessionRow {
   statusText?: string;
   deliveryTier: DeliveryTier;
   spawnedBy?: SessionId;
+  spawned: boolean;
   spawnDepth: number;
   startedAt: string;
   lastSeenAt: string;
@@ -91,6 +92,13 @@ export const MIGRATIONS: { name: string; sql: string }[] = [
       UPDATE sessions SET host_pids = '[' || host_pid || ']' WHERE host_pid IS NOT NULL;
     `,
   },
+  {
+    // Started by conveno spawn or spawn_session (spawned_by only names an agent requester).
+    name: "003_spawned",
+    sql: `
+      ALTER TABLE sessions ADD COLUMN spawned INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
 ];
 
 type Row = Record<string, unknown>;
@@ -118,6 +126,7 @@ function toSessionRow(r: Row): SessionRow {
     cwd: r.cwd as string,
     status: r.status as SessionStatus,
     deliveryTier: r.delivery_tier as DeliveryTier,
+    spawned: r.spawned === 1,
     spawnDepth: r.spawn_depth as number,
     startedAt: r.started_at as string,
     lastSeenAt: r.last_seen_at as string,
@@ -152,6 +161,7 @@ export function toSession(row: SessionRow, isOrchestrator: boolean): Session {
     status: row.status,
     isOrchestrator,
     deliveryTier: row.deliveryTier,
+    spawned: row.spawned,
     spawnDepth: row.spawnDepth,
     startedAt: row.startedAt,
     lastSeenAt: row.lastSeenAt,
@@ -259,8 +269,8 @@ export class Store {
   insertSession(s: SessionRow): void {
     this.run(
       `INSERT INTO sessions (id, name, cli, cli_version, device_id, cwd, repo_root, repo_remote_hash,
-        pid, host_pid, host_pids, status, status_text, delivery_tier, spawned_by, spawn_depth, started_at, last_seen_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        pid, host_pid, host_pids, status, status_text, delivery_tier, spawned_by, spawned, spawn_depth, started_at, last_seen_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       s.id,
       s.name,
       s.cli,
@@ -276,6 +286,7 @@ export class Store {
       s.statusText ?? null,
       s.deliveryTier,
       s.spawnedBy ?? null,
+      s.spawned ? 1 : 0,
       s.spawnDepth,
       s.startedAt,
       s.lastSeenAt,
