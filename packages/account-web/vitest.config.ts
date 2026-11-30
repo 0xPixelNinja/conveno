@@ -36,14 +36,17 @@ export default defineConfig({
                   script: `
 import { WorkerEntrypoint } from "cloudflare:workers";
 const resets = [];
+const epochs = {};
 const deleted = [];
 let fail = false;
 export class AccountAdmin extends WorkerEntrypoint {
-  async resetAccount(accountId) {
+  async resetAccount(accountId, epoch) {
     if (fail) { fail = false; throw new Error("relay down"); }
     resets.push(accountId);
+    epochs[accountId] = epoch;
     return Date.now();
   }
+  epochOf(accountId) { return epochs[accountId]; }
   async deleteAccount(accountId) {
     if (fail) { fail = false; throw new Error("relay down"); }
     deleted.push(accountId);

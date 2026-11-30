@@ -40,6 +40,8 @@ export type AuthResult =
       expiresAt: number;
       /** The `iat` claim in Unix ms: a token from before the owner reset the devices is refused. */
       issuedAt: number;
+      /** The `rep` claim: the account's relay epoch (count of device resets) when it was issued. */
+      epoch: number;
     }
   | {
       ok: false;
@@ -84,7 +86,7 @@ export async function verifyAccessToken(token: string, env: AuthEnv): Promise<Au
         algorithms: ACCEPTED_ALGS,
         issuer,
         audience: env.ACCOUNT_AUDIENCE || DEFAULT_AUDIENCE,
-        requiredClaims: ["sub", "exp", "iat", "plan", "did"],
+        requiredClaims: ["sub", "exp", "iat", "plan", "did", "rep"],
         clockTolerance: CLOCK_TOLERANCE_S,
       },
     );
@@ -103,6 +105,9 @@ export async function verifyAccessToken(token: string, env: AuthEnv): Promise<Au
     if (typeof payload.did !== "string" || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(payload.did)) {
       return unauthorized("The access token is not bound to a device.");
     }
+    if (typeof payload.rep !== "number" || !Number.isSafeInteger(payload.rep) || payload.rep < 0) {
+      return unauthorized("The access token has no relay epoch.");
+    }
     if (payload.plan !== "pro") {
       return {
         ok: false,
@@ -118,6 +123,7 @@ export async function verifyAccessToken(token: string, env: AuthEnv): Promise<Au
       plan: "pro",
       expiresAt: (payload.exp ?? 0) * 1000,
       issuedAt: (payload.iat ?? 0) * 1000,
+      epoch: payload.rep,
     };
   } catch (e) {
     if (e instanceof errors.JWTExpired) {

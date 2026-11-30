@@ -217,9 +217,11 @@ Deleting the account on `/account` deletes the sign-in, sessions, passkeys, devi
 bindings and revoked ids, queued emails, the last-sign-in row and billing rows, and deletes the user's Stripe customer, which ends the subscription. Stripe keeps the
 invoice records it must keep by law. It has the relay delete everything it holds for the account
 (device list, queued envelopes, key bindings) first, over the same service binding as reset
-devices; without the binding, or if the relay fails, nothing is deleted. Each step can be run
-again, so a deletion that stops part way finishes on the next try. The inactive-account rule
-deletes an account with the same code.
+devices; without the binding, or if the relay fails, nothing is deleted. The relay then keeps
+only a marker for the account id that refuses every later connection, since an access token
+issued before the deletion stays valid for up to 15 minutes. Each step can be run again, so a
+deletion that stops part way finishes on the next try. The inactive-account rule deletes an
+account with the same code.
 
 ## Relay threat model
 
@@ -303,18 +305,26 @@ an envelope, which they do when either connects or its sessions change.
 
 If no device the owner trusts is left in the list, the owner resets the devices on `/account`. It
 needs a sign-in in the browser from the last 5 minutes (GitHub or a passkey); a device's CLI login
-cannot do it. The account service first deletes every other session of the account, bound to a
-device or not (so a stolen laptop's browser or CLI login ends too), unbinds the session that ran
-the reset from any device (it gets no relay token until it binds a new one), and forgets the
-revoked ids. It then calls the relay over a second service binding (`AccountAdmin`, also not
-reachable from the internet). The relay forgets the device list, the queues and the key bindings,
-disconnects every device, and from then on refuses every access token whose `iat` is not later
-than the second of the reset (`iat` has whole seconds, so a token from the same second could be
-older than the reset). Signing in again therefore takes at least a second, which a real sign-in
-always does. The relay answers with the time of the reset by its own clock; the account service
-records it and ignores any revocation report for a list the relay stored before it, including
-one already on its way while the reset ran, so a thief's revocation cannot keep the owner's
-device ids refused afterwards. Every device then sees that the relay's list no longer holds it and
+cannot do it. In one database batch the account service deletes every other session of the
+account, bound to a device or not (so a stolen laptop's browser or CLI login ends too), deletes
+every pending or approved `conveno login` code (an approved one would otherwise still become a
+session when its terminal polls), unbinds the session that ran the reset from any device (it gets
+no relay token until it binds a new one), forgets the revoked ids, and adds one to the account's
+relay epoch. Every access token carries the epoch it was issued under (claim `rep`). The account
+service then calls the relay over a second service binding (`AccountAdmin`, also not reachable
+from the internet) with the new epoch. The relay forgets the device list, the queues and the key
+bindings, disconnects every device, and from then on refuses every token with an older epoch,
+however its request was timed against the reset; no clock is involved. It also refuses a token
+whose `iat` is not later than the second of the reset, so signing in again takes at least a
+second, which a real sign-in always does. The relay answers with the time of the reset by its own
+clock; the account service records it and ignores any revocation report for a list the relay
+stored before it, including one already on its way while the reset ran, so a thief's revocation
+cannot keep the owner's device ids refused afterwards.
+
+A reset does not remove passkeys. A thief who used a stolen session to add a passkey could sign
+in with it after the reset, so the account page lists every passkey with a Delete button, and the
+message after a reset tells the owner to delete any they did not add. Deleting a passkey also
+needs a sign-in from the last 5 minutes. Every device then sees that the relay's list no longer holds it and
 raises the conflict; the owner signs each device in again (`conveno login`, approved in the
 browser), runs `conveno devices reset` on it, and pairs it again with the 8-digit codes. Someone
 who takes over the account can do the same, so a stolen account becomes a loud outage of every
@@ -334,8 +344,9 @@ A stolen device can race to revoke your other devices; whichever revocation the 
 first wins, and from then on the other side is cut off. In an account with two devices, the thief
 can sign a revocation of yours, and the relay accepts it: the thief's device is an active member.
 The remedy is reset devices (above): it ends every login but the browser session you reset from,
-including any the thief holds, the relay forgets the list and refuses the thief's old tokens, and
-you pair your own devices again. With three or more devices,
+and every login code, including any the thief holds; the relay forgets the list and refuses the
+thief's old tokens by their epoch; you delete any passkey you did not add; and you pair your own
+devices again. With three or more devices,
 revoke the stolen one from any remaining device first. Revocation does not reach back to messages
 the device already received; there is no forward secrecy for a device's long-term key.
 

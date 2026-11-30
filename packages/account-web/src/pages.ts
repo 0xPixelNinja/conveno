@@ -148,7 +148,7 @@ export interface AccountView {
   /** True when the user has no subscription yet, so the first one gets the trial. */
   trialAvailable: boolean;
   hasCustomer: boolean;
-  passkeys: number;
+  passkeys: { id: string; name: string | null; kind: string; added: string | null }[];
   devices: { id: string; name: string; platform: string | null; lastSeen: string | null }[];
   notice?: Notice;
 }
@@ -212,7 +212,17 @@ export function accountPage(v: AccountView): string {
   </section>
   <section>
     <h2>Passkeys</h2>
-    <p class="quiet">${v.passkeys === 0 ? "No passkeys yet." : `${v.passkeys} registered.`} A passkey signs you in without GitHub.</p>
+    <p class="quiet">${v.passkeys.length === 0 ? "No passkeys yet." : `${v.passkeys.length} registered.`} A passkey signs you in without GitHub. Delete any you did not add yourself: whoever added it can sign in with it.</p>
+    ${
+      v.passkeys.length === 0
+        ? ""
+        : `<div class="scroll"><table><thead><tr><th>Name</th><th>Kind</th><th>Added</th><th></th></tr></thead><tbody>${v.passkeys
+            .map(
+              (p) =>
+                `<tr><td>${esc(p.name ?? "unnamed")}</td><td>${esc(p.kind)}</td><td>${esc(p.added ?? "")}</td><td>${postButton("/account/passkey/delete", "Delete", "ghost", `<input type="hidden" name="id" value="${esc(p.id)}">`)}</td></tr>`,
+            )
+            .join("")}</tbody></table></div>`
+    }
     <button class="btn ghost" type="button" data-passkey-add>Add a passkey</button>
     <p id="msg" class="quiet" role="status"></p>
   </section>

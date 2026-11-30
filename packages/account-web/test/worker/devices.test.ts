@@ -2,7 +2,7 @@ import { makeSignature } from "better-auth/crypto";
 import { createLocalJWKSet, jwtVerify } from "jose";
 import { describe, expect, it } from "vitest";
 import { createAuth } from "../../src/auth.ts";
-import { TOKEN_AUDIENCE } from "../../src/auth-options.ts";
+import { CLI_CLIENT_ID, TOKEN_AUDIENCE } from "../../src/auth-options.ts";
 import { forgetDevices, recordRelayReset, revokeDevices } from "../../src/devices.ts";
 import { RelayHooks } from "../../src/index.ts";
 import { BASE, formPost, makeTestApp, request, signedInUser, testEnv } from "./helpers.ts";
@@ -126,8 +126,9 @@ async function browserCookie(deps: ReturnType<typeof makeTestApp>["deps"], token
 }
 
 type Relay = {
-  resetAccount(id: string): Promise<number>;
+  resetAccount(id: string, epoch: number): Promise<number>;
   resets(): Promise<string[]>;
+  epochOf(id: string): Promise<number | undefined>;
   failNext(): Promise<void>;
 };
 const relay = () => (testEnv as unknown as { RELAY: Relay }).RELAY;
@@ -236,5 +237,127 @@ describe("reset devices", () => {
     );
     expect(r.headers.get("location")).toBe("/account?error=reset");
     expect(await relay().resets()).not.toContain(user.id);
+  });
+
+  it("counts the reset in the relay epoch every token carries", async () => {
+    const { app, user, token, cookie } = await setup();
+    expect((await claims(app, token)).payload?.rep).toBe(0);
+    await app.fetch(formPost("/account/reset-devices", { confirm: "reset" }, { cookie }), testEnv);
+    // The relay refuses tokens with a lower epoch, whatever their iat.
+    expect(await relay().epochOf(user.id)).toBe(1);
+    expect((await claims(app, token)).payload?.rep).toBe(1);
+    await app.fetch(formPost("/account/reset-devices", { confirm: "reset" }, { cookie }), testEnv);
+    expect(await relay().epochOf(user.id)).toBe(2);
+    expect((await claims(app, token)).payload?.rep).toBe(2);
+  });
+
+  it("ends a conveno login code that was approved but not yet picked up", async () => {
+    const { app, cookie, user } = await setup();
+    const codeRes = await app.fetch(
+      request("/api/auth/device/code", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ client_id: CLI_CLIENT_ID }),
+      }),
+      testEnv,
+    );
+    const code = (await codeRes.json()) as { device_code: string; user_code: string };
+    // A thief with a session approves a login for a terminal of their own...
+    const thief = await secondSession(makeTestApp().deps, user.id);
+    await app.fetch(
+      request(`/device?user_code=${code.user_code}`, {
+        headers: { authorization: `Bearer ${thief}` },
+      }),
+      testEnv,
+    );
+    const approve = await app.fetch(
+      formPost(
+        "/device/approve",
+        { user_code: code.user_code },
+        { authorization: `Bearer ${thief}` },
+      ),
+      testEnv,
+    );
+    expect(await approve.text()).toContain("Terminal connected");
+    // ...and the owner resets before the terminal polls.
+    await app.fetch(formPost("/account/reset-devices", { confirm: "reset" }, { cookie }), testEnv);
+    await testEnv.DB.prepare('UPDATE "deviceCode" SET "lastPolledAt" = NULL').run();
+    const poll = await app.fetch(
+      request("/api/auth/device/token", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+          device_code: code.device_code,
+          client_id: CLI_CLIENT_ID,
+        }),
+      }),
+      testEnv,
+    );
+    expect(poll.status).not.toBe(200);
+    const n = await testEnv.DB.prepare('SELECT COUNT(*) AS n FROM "deviceCode" WHERE "userId" = ?')
+      .bind(user.id)
+      .first<{ n: number }>();
+    expect(n?.n).toBe(0);
+  });
+});
+
+describe("passkeys after a reset", () => {
+  async function withPasskey(userId: string, id: string, name: string) {
+    await testEnv.DB.prepare(
+      `INSERT INTO passkey (id, name, "publicKey", "userId", "credentialID", counter, "deviceType", "backedUp", "createdAt")
+       VALUES (?, ?, 'pk', ?, ?, 0, 'multiDevice', 0, '2026-11-01T00:00:00.000Z')`,
+    )
+      .bind(id, name, userId, `cred-${id}`)
+      .run();
+  }
+
+  it("lists the passkeys with a delete button, and the reset notice says to check them", async () => {
+    const { app, deps } = makeTestApp();
+    const { user, token } = await signedInUser(deps);
+    await withPasskey(user.id, `pk-${user.id}`, "thief's key");
+    const cookie = await browserCookie(deps, token);
+    const page = await (
+      await app.fetch(request("/account?reset=1", { headers: { cookie } }), testEnv)
+    ).text();
+    expect(page).toContain("thief&#39;s key");
+    expect(page).toContain('action="/account/passkey/delete"');
+    expect(page).toContain("delete any you did not add yourself");
+  });
+
+  it("deletes one of the user's own passkeys, only after a fresh sign-in", async () => {
+    const fresh = makeTestApp();
+    const { user, token } = await signedInUser(fresh.deps);
+    const other = await signedInUser(fresh.deps);
+    await withPasskey(user.id, `pk-${user.id}`, "mine");
+    await withPasskey(other.user.id, `pk-${other.user.id}`, "theirs");
+    const cookie = await browserCookie(fresh.deps, token);
+    const count = async (id: string) =>
+      (
+        await testEnv.DB.prepare("SELECT COUNT(*) AS n FROM passkey WHERE id = ?")
+          .bind(id)
+          .first<{ n: number }>()
+      )?.n;
+
+    // An old session may not.
+    const stale = makeTestApp({ now: Date.now() + 6 * 60_000 });
+    let r = await stale.app.fetch(
+      formPost("/account/passkey/delete", { id: `pk-${user.id}` }, { cookie }),
+      testEnv,
+    );
+    expect(r.headers.get("location")).toBe("/account?error=passkey-reauth");
+    expect(await count(`pk-${user.id}`)).toBe(1);
+    // Another user's passkey is out of reach.
+    r = await fresh.app.fetch(
+      formPost("/account/passkey/delete", { id: `pk-${other.user.id}` }, { cookie }),
+      testEnv,
+    );
+    expect(await count(`pk-${other.user.id}`)).toBe(1);
+    r = await fresh.app.fetch(
+      formPost("/account/passkey/delete", { id: `pk-${user.id}` }, { cookie }),
+      testEnv,
+    );
+    expect(r.headers.get("location")).toBe("/account?passkey=deleted");
+    expect(await count(`pk-${user.id}`)).toBe(0);
   });
 });

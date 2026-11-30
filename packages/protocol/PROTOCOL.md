@@ -598,14 +598,17 @@ account's devices and never sees content. Everything below is version `v = 1`.
     must name this id (`device_mismatch` otherwise);
   - `iat`, required. After the owner reset the account's devices (section 9), the relay refuses
     with 401 `unauthorized` a token whose `iat` is not later than the second of the reset: `iat`
-    has whole seconds, so one from that same second could predate the reset.
+    has whole seconds, so one from that same second could predate the reset;
+  - `rep`, the account's relay epoch (section 9), a non-negative integer, required. The relay
+    refuses a token whose `rep` is below the epoch of the last reset (401 `unauthorized`). After
+    the account was deleted it refuses every token.
 - The Worker checks the token before it checks for the upgrade, so a client whose upgrade failed
   can repeat the same request without `Upgrade` to learn why. Responses before the upgrade are JSON
   `{ "error": { "code", "message" } }`:
 
 | HTTP | `code` | Meaning |
 |---|---|---|
-| 401 | `unauthorized` | No token, a token that does not verify, one without `did` or `iat`, or one issued no later than the second the devices were reset |
+| 401 | `unauthorized` | No token, a token that does not verify, one without `did`, `iat` or `rep`, one from before the devices were reset (older `rep`, or `iat` no later than the reset's second), or any token of a deleted account |
 | 401 | `token_expired` | `exp` has passed; refresh and reconnect |
 | 403 | `plan_required` | The account is not on Pro |
 | 426 | `upgrade_required` | The token is fine; connect with a WebSocket upgrade |
@@ -833,6 +836,7 @@ A token is a JWT signed with EdDSA (Ed25519) by Better Auth's JWT plugin. Verify
 | `sub` | The user id, an opaque string. This is the account id. |
 | `plan` | `"free"` or `"pro"`. `pro` means a subscription that is active or trialing, with the trial end not yet passed. A past-due, canceled, paused or never-started subscription is `free`. |
 | `did` | The relay device id this login is bound to, once the client has bound it (below). Absent before. The relay requires it. |
+| `rep` | The account's relay epoch: how many times the owner reset the devices (below), 0 before the first reset. The relay refuses a token with an older epoch. |
 | `iat`, `exp` | `exp` is 15 minutes after `iat`. Reject an expired token. Allow a few seconds of clock skew. |
 
 No other claim is present. The token holds no email and no name.
@@ -859,14 +863,18 @@ only ends the revoked device's login (the relay already refuses it).
 **Reset devices.** The owner's way back when no device they trust is left in the list (for example
 when a stolen device revoked theirs): a form on `/account`, `POST /account/reset-devices` with
 `confirm=reset`. It needs a browser session created in the last 5 minutes (a fresh GitHub or
-passkey sign-in) and refuses a request with an `Authorization` header. The account service deletes
-every other session of the account, bound to a device or not, unbinds the session that made the
-request (its tokens carry no `did` until it binds a new device), and deletes every revoked id of the
-account. Then it calls the relay's named entrypoint `AccountAdmin` over a service binding:
-`resetAccount(accountId)`, which answers the reset's time by the relay's clock (Unix ms). The relay
-deletes the stored list, the queues and the key bindings, disconnects every device, and from then
-on refuses access tokens whose `iat` is not later than the reset's second (7.1); a new sign-in
-takes at least a second. The account service records the reset's time and deletes any revoked id
+passkey sign-in) and refuses a request with an `Authorization` header. In one batch, the account
+service deletes every other session of the account, bound to a device or not, and every device
+authorization code of the user (pending or approved, RFC 8628), unbinds the session that made the
+request (its tokens carry no `did` until it binds a new device), deletes every revoked id of the
+account, and increments the account's relay epoch, which every access token minted from then on
+carries as `rep`. Then it calls the relay's named entrypoint `AccountAdmin` over a service binding:
+`resetAccount(accountId, epoch)`, which answers the reset's time by the relay's clock (Unix ms). The
+relay deletes the stored list, the queues and the key bindings, disconnects every device, and from
+then on refuses access tokens with a lower `rep`, and those whose `iat` is not later than the
+reset's second (7.1); a new sign-in takes at least a second. A reset leaves passkeys alone: the
+account page lists them for the owner to delete any they did not add (`POST
+/account/passkey/delete`, also with a sign-in from the last 5 minutes). The account service records the reset's time and deletes any revoked id
 reported for a list stored before it (a report can be on its way while the reset runs), and
 ignores such reports from then on. Every device sees that the relay holds no list for it and
 raises a `not_prefix` conflict (7.4); the owner signs each one in again, runs `devices.reset` on
@@ -875,7 +883,9 @@ it and pairs it again.
 **Account deletion.** Deleting the account (on `/account`, or by the account service's
 inactive-account rule) calls `AccountAdmin.deleteAccount(accountId)` first, then deletes the
 Stripe customer and the account's rows, then the user. The relay closes every connection of the
-account and deletes its list, queues, key bindings and pending revocation reports. Every step can
+account and deletes its list, queues, key bindings and pending revocation reports, keeping only a
+marker that refuses every later connection for that account id (tokens issued before the
+deletion last up to 15 minutes). Every step can
 be repeated. Without the relay binding, or if the relay cannot be reached, nothing is deleted.
 
 Service bindings and named entrypoints:

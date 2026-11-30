@@ -23,9 +23,11 @@ create table "revoked_device" (
   primary key ("user_id", "device_id")
 );
 
--- The owner's last "reset devices", as the relay timed it (Unix milliseconds). Revocation reports
--- for lists the relay stored before it are ignored.
+-- The owner's "reset devices". `epoch` counts the resets: every access token carries it (claim
+-- `rep`), and the relay refuses a token with an older one. `reset_at` is the last reset as the
+-- relay timed it (Unix milliseconds); revocation reports for lists stored before it are ignored.
 create table "relay_reset" (
   "user_id" text not null primary key references "user" ("id") on delete cascade,
-  "reset_at" integer not null
+  "epoch" integer not null default 0,
+  "reset_at" integer not null default 0
 );

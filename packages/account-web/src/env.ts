@@ -6,8 +6,11 @@ export interface Env {
    * so a missing binding is handled: "reset devices" and account deletion then refuse to run.
    */
   RELAY?: {
-    /** Returns the relay's time of the reset, in Unix milliseconds. */
-    resetAccount(accountId: string): Promise<number>;
+    /**
+     * Forget the account's devices and refuse tokens with a relay epoch below `epoch`. Returns
+     * the relay's time of the reset, in Unix milliseconds.
+     */
+    resetAccount(accountId: string, epoch: number): Promise<number>;
     deleteAccount(accountId: string): Promise<void>;
   };
 

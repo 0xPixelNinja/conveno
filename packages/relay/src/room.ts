@@ -29,6 +29,8 @@ export const DEVICE_HEADER = "X-Conveno-Device";
 export const EXPIRY_HEADER = "X-Conveno-Token-Expires";
 /** The access token's `iat` in Unix ms, also set by the Worker. */
 export const ISSUED_HEADER = "X-Conveno-Token-Issued";
+/** The access token's relay epoch (`rep`), also set by the Worker; and the reset's new epoch. */
+export const EPOCH_HEADER = "X-Conveno-Relay-Epoch";
 /** Marks the owner's "reset devices" request, which only the AccountAdmin entrypoint sends. */
 export const RESET_PATH = "/reset";
 /** Marks the account service's "the account was deleted", sent only by AccountAdmin. */
@@ -121,7 +123,10 @@ export class AccountRoom implements DurableObject {
 
   async fetch(req: Request): Promise<Response> {
     if (new URL(req.url).pathname === RESET_PATH && req.method === "POST") {
-      return Response.json({ resetAt: this.reset() });
+      const epoch = Number(req.headers.get(EPOCH_HEADER));
+      if (!Number.isSafeInteger(epoch) || epoch < 1)
+        return new Response("Bad epoch", { status: 400 });
+      return Response.json({ resetAt: this.reset(epoch) });
     }
     if (new URL(req.url).pathname === DELETE_PATH && req.method === "POST") {
       await this.wipe();
@@ -136,22 +141,29 @@ export class AccountRoom implements DurableObject {
     if (!account || !did || !Number.isFinite(exp)) {
       return new Response("Forbidden", { status: 403 });
     }
-    // A login from before the owner reset the devices is over, even while its token lasts.
-    const resetAt = this.sql
-      .exec<{ value: string }>("SELECT value FROM kv WHERE key = 'reset_at'")
-      .toArray()[0]?.value;
+    const refused = (message: string) =>
+      Response.json({ error: { code: "unauthorized", message } }, { status: 401 });
+    const kv = new Map(
+      this.sql
+        .exec<{ key: string; value: string }>(
+          "SELECT key, value FROM kv WHERE key IN ('deleted', 'epoch', 'reset_at')",
+        )
+        .toArray()
+        .map((r) => [r.key, r.value]),
+    );
+    // A deleted account stays deleted, even for a token issued before the deletion.
+    if (kv.has("deleted")) return refused("The account was deleted.");
+    // A login from before the owner reset the devices is over, even while its token lasts. The
+    // epoch counts resets and does not depend on any clock; `iat` is checked as well, and has
+    // whole seconds, so only a token from a later second than the reset passes.
+    const epoch = Number(req.headers.get(EPOCH_HEADER));
     const iat = Number(req.headers.get(ISSUED_HEADER));
-    // `iat` has whole seconds: only a token from a later second than the reset is surely newer.
-    if (resetAt !== undefined && !(iat > Math.floor(Number(resetAt) / 1000) * 1000)) {
-      return Response.json(
-        {
-          error: {
-            code: "unauthorized",
-            message: "The account's devices were reset. Sign in again with conveno login.",
-          },
-        },
-        { status: 401 },
-      );
+    const resetAt = kv.get("reset_at");
+    if (
+      !(epoch >= Number(kv.get("epoch") ?? 0)) ||
+      (resetAt !== undefined && !(iat > Math.floor(Number(resetAt) / 1000) * 1000))
+    ) {
+      return refused("The account's devices were reset. Sign in again with conveno login.");
     }
     // The account id, for telling the account service about revocations.
     this.sql.exec(
@@ -417,18 +429,27 @@ export class AccountRoom implements DurableObject {
    * empty list, sees that it no longer matches its own, and is disconnected; it comes back only
    * after the owner signs it in again, and joins the account again only by pairing.
    */
-  /** The account was deleted: close every connection and keep nothing. */
+  /**
+   * The account was deleted: close every connection and keep nothing but a marker that refuses
+   * later connections, since a token issued before the deletion stays valid for 15 minutes.
+   */
   private async wipe(): Promise<void> {
     for (const ws of this.ctx.getWebSockets()) ws.close(1008, "account deleted");
     for (const table of ["queue", "devices", "kv", "account_revoke"]) {
       this.sql.exec(`DELETE FROM ${table}`);
     }
+    this.sql.exec("INSERT INTO kv (key, value) VALUES ('deleted', '1')");
     this.listCache = null;
     await this.ctx.storage.deleteAlarm();
   }
 
-  private reset(): number {
+  private reset(epoch: number): number {
     const resetAt = Date.now();
+    this.sql.exec(
+      `INSERT INTO kv (key, value) VALUES ('epoch', ?)
+       ON CONFLICT (key) DO UPDATE SET value = max(CAST(value AS INTEGER), CAST(excluded.value AS INTEGER))`,
+      String(epoch),
+    );
     this.sql.exec("DELETE FROM kv WHERE key IN ('list', 'list_state')");
     this.sql.exec("DELETE FROM queue");
     this.sql.exec("DELETE FROM devices");

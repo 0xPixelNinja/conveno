@@ -33,6 +33,9 @@ service's JSON Web Key Set (RFC 7517). The relay checks:
 | `exp` | required, in the future, 30 seconds of clock leeway |
 | `sub` | required: the user id, a non-empty string of at most 128 characters. One Durable Object per `sub`. |
 | `plan` | required: `"free"` or `"pro"`. Only `"pro"` connects. |
+| `did` | required: the relay device id the login is bound to. The hello must name it. |
+| `iat` | required. After a reset, only a later second than the reset's connects. |
+| `rep` | required: the account's relay epoch (count of device resets). One below the last reset's is refused. |
 
 Answers before the upgrade are JSON `{ "error": { "code": "...", "message": "..." } }`:
 
@@ -62,8 +65,9 @@ Per account (in the Durable Object's SQLite storage):
 - `queue`: envelopes waiting for an offline device: id, sender and recipient device id, size,
   enqueue time and the frame itself (ciphertext). Deleted on `ack` or after 7 days.
 - `kv`: the account's signed device list (`list`), and what the relay derives from it
-  (`list_state`: members and their keys, revoked ids, head and length); the account id; and the
-  time of the owner's last reset (`reset_at`), before which access tokens are refused. The relay
+  (`list_state`: members and their keys, revoked ids, head and length); the account id; the
+  epoch and time of the owner's last reset (`epoch`, `reset_at`), which decide which access tokens
+  are refused; and, once the account is deleted, only a `deleted` marker. The relay
   stores a new list only if it comes from an active member, strictly extends the stored one and its
   new entries verify, so the list has one history (PROTOCOL.md section 7.4). Revoked devices are in
   the list itself; their connections are closed, their queues dropped, and their ids refused from
@@ -72,10 +76,11 @@ Per account (in the Durable Object's SQLite storage):
   it through the `ACCOUNT` service binding (its `RelayHooks` entrypoint) and retries every minute.
 
 The Worker also exports the `AccountAdmin` entrypoint, which only the account service reaches
-(through a service binding, never the internet): `resetAccount(accountId)` is the owner's "reset
-devices". The room then forgets the list, the queues and the key bindings, disconnects every
-device and refuses tokens issued before the reset. `deleteAccount(accountId)` runs when the account
-is deleted: the room closes every connection and deletes all its rows.
+(through a service binding, never the internet): `resetAccount(accountId, epoch)` is the owner's
+"reset devices". The room then forgets the list, the queues and the key bindings, disconnects every
+device and refuses tokens with an older epoch or from the reset's second or before.
+`deleteAccount(accountId)` runs when the account is deleted: the room closes every connection,
+deletes all its rows and keeps a marker that refuses every later connection.
 
 A device that has not connected for 30 days stops counting against the limit and loses its queue,
 when a new device binds or on the next alarm. Its id stays bound to its key, so nobody else can

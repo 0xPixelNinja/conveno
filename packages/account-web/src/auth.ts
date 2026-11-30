@@ -2,7 +2,7 @@ import { betterAuth } from "better-auth";
 import type Stripe from "stripe";
 import { authOptions } from "./auth-options.ts";
 import { deleteBilling } from "./billing.ts";
-import { sessionDevice } from "./devices.ts";
+import { relayEpoch, sessionDevice } from "./devices.ts";
 import { type EmailTransport, touchActivity } from "./email.ts";
 import type { Env } from "./env.ts";
 import { planForUser } from "./plan.ts";
@@ -27,14 +27,15 @@ export function createAuth(env: Env, deps: Deps) {
       githubClientId: env.GITHUB_CLIENT_ID,
       githubClientSecret: env.GITHUB_CLIENT_SECRET,
       rpID: env.WEBAUTHN_RP_ID,
-      // The access token carries the plan as of the moment it is issued, and the relay device
-      // the session is bound to (src/devices.ts).
+      // The access token carries the plan as of the moment it is issued, the relay device the
+      // session is bound to, and the relay epoch (the count of device resets, src/devices.ts).
       jwtClaims: async (userId, sessionId) => {
-        const did = await sessionDevice(env.DB, sessionId);
-        return {
-          plan: await planForUser(env.DB, userId, Math.floor(deps.now() / 1000)),
-          ...(did ? { did } : {}),
-        };
+        const [did, rep, plan] = await Promise.all([
+          sessionDevice(env.DB, sessionId),
+          relayEpoch(env.DB, userId),
+          planForUser(env.DB, userId, Math.floor(deps.now() / 1000)),
+        ]);
+        return { plan, rep, ...(did ? { did } : {}) };
       },
       beforeDeleteUser: (userId) => deleteAccountData(env, deps, userId),
       onSessionActive: async (userId) => {

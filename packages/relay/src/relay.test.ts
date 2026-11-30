@@ -75,7 +75,10 @@ export default {
     const url = new URL(req.url);
     if (url.pathname === "/revoked") return Response.json(revoked);
     if (url.pathname === "/reset" && req.method === "POST") {
-      const resetAt = await env.RELAY.resetAccount(url.searchParams.get("account"));
+      const resetAt = await env.RELAY.resetAccount(
+        url.searchParams.get("account"),
+        Number(url.searchParams.get("epoch")),
+      );
       return Response.json({ resetAt });
     }
     if (url.pathname === "/delete" && req.method === "POST") {
@@ -128,17 +131,21 @@ async function reportedRevoked(): Promise<Report[]> {
 }
 
 /** The account service's "reset devices" or account deletion, through AccountAdmin. */
-async function accountCall(op: "reset" | "delete", accountId: string): Promise<Response> {
+async function accountCall(
+  op: "reset" | "delete",
+  accountId: string,
+  epoch = 1,
+): Promise<Response> {
   const res = await (await mf.getWorker("account")).fetch(
-    `http://account/${op}?account=${encodeURIComponent(accountId)}`,
+    `http://account/${op}?account=${encodeURIComponent(accountId)}&epoch=${epoch}`,
     { method: "POST" },
   );
   expect(res.status).toBe(200);
   return res as unknown as Response;
 }
 /** Reset the account's devices; resolves with the relay's time of the reset (Unix ms). */
-const resetDevices = async (accountId: string) =>
-  ((await (await accountCall("reset", accountId)).json()) as { resetAt: number }).resetAt;
+const resetDevices = async (accountId: string, epoch = 1) =>
+  ((await (await accountCall("reset", accountId, epoch)).json()) as { resetAt: number }).resetAt;
 
 async function eventually<T>(f: () => Promise<T | undefined>, what: string): Promise<T> {
   for (let i = 0; i < 100; i++) {
@@ -154,12 +161,12 @@ afterAll(async () => {
 });
 
 async function token(
-  claims: JWTPayload & { plan?: string; did?: string } = {},
+  claims: JWTPayload & { plan?: string; did?: string; rep?: number } = {},
   expSeconds = 600,
   header: { alg: string; kid?: string; typ?: string } = { alg: "EdDSA", kid: "k1" },
 ) {
   // Every token is bound to some device; tests that connect pass the device's id.
-  return new SignJWT({ plan: "pro", did: newDeviceId(), ...claims })
+  return new SignJWT({ plan: "pro", did: newDeviceId(), rep: 0, ...claims })
     .setProtectedHeader(header)
     .setSubject(claims.sub ?? "user-1")
     .setIssuer(claims.iss ?? ISSUER)
@@ -248,8 +255,8 @@ async function open(bearer?: string): Promise<Client> {
 }
 
 /** Connect with a login bound to `id`, and finish the hello. */
-async function connect(id: DeviceIdentity, sub = "user-1", iat?: number) {
-  const c = await open(await token({ sub, did: id.deviceId, ...(iat ? { iat } : {}) }));
+async function connect(id: DeviceIdentity, sub = "user-1", iat?: number, epoch = 0) {
+  const c = await open(await token({ sub, did: id.deviceId, rep: epoch, ...(iat ? { iat } : {}) }));
   const challenge = await c.next("challenge");
   c.send(signRelayHello(id, challenge.nonce));
   const ready = await c.next("ready");
@@ -371,6 +378,22 @@ describe("worker", () => {
       .sign(signKey);
     expect(await connectError(unbound)).toEqual(unauthorized);
     expect(await connectError(await token({ did: "not-a-device-id" }))).toEqual(unauthorized);
+  });
+
+  it("refuses a token without a relay epoch", async () => {
+    const noEpoch = await new SignJWT({ plan: "pro", did: newDeviceId() })
+      .setProtectedHeader({ alg: "EdDSA", kid: "k1" })
+      .setSubject("user-1")
+      .setIssuer(ISSUER)
+      .setAudience("conveno")
+      .setIssuedAt()
+      .setExpirationTime(Math.floor(Date.now() / 1000) + 600)
+      .sign(signKey);
+    expect(await connectError(noEpoch)).toEqual({ status: 401, code: "unauthorized" });
+    expect(await connectError(await token({ rep: -1 }))).toEqual({
+      status: 401,
+      code: "unauthorized",
+    });
   });
 
   it("accepts only EdDSA tokens with a kid and no foreign typ", async () => {
@@ -749,14 +772,27 @@ describe("account room", () => {
     });
     await cb.c.waitClosed();
     expect(await connectError(old)).toEqual({ status: 401, code: "unauthorized" });
-    // `iat` has whole seconds, so a token from the reset's own second could be older than the
-    // reset: refused. Only one from a later second is accepted.
-    const sameSecond = await token({ sub: "user-reset", did: c.deviceId, iat: resetSecond });
+    // The epoch decides, whatever the clocks say: a token minted before the reset carries epoch 0,
+    // even one whose request straddled the reset and got a later `iat`.
+    const straddling = await token({
+      sub: "user-reset",
+      did: c.deviceId,
+      rep: 0,
+      iat: resetSecond + 1,
+    });
+    expect(await connectError(straddling)).toEqual({ status: 401, code: "unauthorized" });
+    // `iat` is checked too, in whole seconds: one from the reset's own second is refused.
+    const sameSecond = await token({
+      sub: "user-reset",
+      did: c.deviceId,
+      rep: 1,
+      iat: resetSecond,
+    });
     expect(await connectError(sameSecond)).toEqual({ status: 401, code: "unauthorized" });
     // c is no longer refused, nothing queued survives, and a new list can be started.
-    const back = await connect(c, "user-reset", resetSecond + 1);
+    const back = await connect(c, "user-reset", resetSecond + 1, 1);
     expect(back.list).toEqual({ t: "list", v: 1, chain: [] });
-    const ba = await connect(a, "user-reset", resetSecond + 1);
+    const ba = await connect(a, "user-reset", resetSecond + 1, 1);
     await expect(ba.c.next("envelope", () => true, 500)).rejects.toThrow(/timed out/);
     await publish(ba.c, listOf(a, c));
     for (const x of [back, ba]) await x.c.close();
@@ -838,7 +874,7 @@ describe("account room", () => {
     }
   });
 
-  it("deleting the account closes every connection and keeps nothing", async () => {
+  it("deleting the account closes every connection, keeps nothing, and refuses old tokens", async () => {
     const a = device();
     const b = device();
     const {
@@ -848,12 +884,16 @@ describe("account room", () => {
     if (!ca || !cb) throw new Error("not connected");
     await publish(ca.c, appendRevoke(chain, a, b.deviceId, Date.now()));
     await cb.c.waitClosed();
+    // A token minted before the deletion, still valid for up to 15 minutes.
+    const before = await token({ sub: "user-delete", did: a.deviceId });
     await accountCall("delete", "user-delete");
     await ca.c.waitClosed();
-    // No list, no revocation and no key binding is left: an id of the old account is a stranger.
-    const back = await connect({ ...device(), deviceId: b.deviceId }, "user-delete");
-    expect(back.list).toEqual({ t: "list", v: 1, chain: [] });
-    await back.c.close();
+    // Nothing is kept but the marker: no connection is taken again, so nothing is stored again.
+    expect(await connectError(before)).toEqual({ status: 401, code: "unauthorized" });
+    expect(await connectError(await token({ sub: "user-delete", rep: 9 }))).toEqual({
+      status: 401,
+      code: "unauthorized",
+    });
   });
 
   it("broadcasts pairing frames live within the account only", async () => {

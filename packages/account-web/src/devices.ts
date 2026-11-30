@@ -100,22 +100,48 @@ export async function revokeDevices(
   await db.batch(statements);
 }
 
+/** The user's relay epoch: how many times the devices were reset. Carried in tokens as `rep`. */
+export async function relayEpoch(db: D1Database, userId: string): Promise<number> {
+  const row = await db
+    .prepare("SELECT epoch FROM relay_reset WHERE user_id = ?")
+    .bind(userId)
+    .first<{ epoch: number }>();
+  return row?.epoch ?? 0;
+}
+
 /**
- * The owner's "reset devices", account side, before the relay forgets its list: end every other
- * session of the user (a stolen laptop's browser or CLI login, bound to a device or not), unbind
- * the session doing the reset from any device (it has to bind a new one before it gets a relay
- * token again), and forget the revoked ids, which a thief's revocations may have filled.
+ * The owner's "reset devices", account side, before the relay forgets its list, in one batch:
+ * - end every other session of the user (a stolen laptop's browser or CLI login, bound to a
+ *   device or not), and every pending or approved `conveno login` code, which would otherwise
+ *   still turn into a session;
+ * - unbind the session doing the reset from any device (it has to bind a new one before it gets
+ *   a relay token again);
+ * - forget the revoked ids, which a thief's revocations may have filled;
+ * - count the reset in the relay epoch. Tokens minted from now on carry the new epoch, and the
+ *   relay refuses older ones, whenever they were issued.
+ * Returns the new epoch.
  */
 export async function forgetDevices(
   db: D1Database,
   userId: string,
   keepSessionId: string,
-): Promise<void> {
-  await db.batch([
+): Promise<number> {
+  const results = await db.batch([
     db.prepare('DELETE FROM session WHERE "userId" = ? AND id != ?').bind(userId, keepSessionId),
+    db.prepare('DELETE FROM "deviceCode" WHERE "userId" = ?').bind(userId),
     db.prepare("DELETE FROM device_session WHERE user_id = ?").bind(userId),
     db.prepare("DELETE FROM revoked_device WHERE user_id = ?").bind(userId),
+    db
+      .prepare(
+        `INSERT INTO relay_reset (user_id, epoch) VALUES (?, 1)
+         ON CONFLICT (user_id) DO UPDATE SET epoch = epoch + 1
+         RETURNING epoch`,
+      )
+      .bind(userId),
   ]);
+  const epoch = (results[4]?.results[0] as { epoch: number } | undefined)?.epoch;
+  if (typeof epoch !== "number") throw new Error("the relay epoch was not recorded");
+  return epoch;
 }
 
 /**

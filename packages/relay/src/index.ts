@@ -12,6 +12,7 @@ import {
   type AccountHooks,
   DELETE_PATH,
   DEVICE_HEADER,
+  EPOCH_HEADER,
   EXPIRY_HEADER,
   ISSUED_HEADER,
   RESET_PATH,
@@ -33,14 +34,21 @@ export interface Env extends AuthEnv {
 export class AccountAdmin extends WorkerEntrypoint<Env> {
   /**
    * The owner's "reset devices": the account's room forgets its device list, revocations, queues
-   * and key bindings, disconnects every device and refuses access tokens issued no later than the
-   * second of the reset. The account service calls this only after a fresh sign-in, once it has
-   * ended the other sessions.
+   * and key bindings, disconnects every device, and from then on refuses access tokens whose
+   * relay epoch (`rep`) is below `epoch`, or that were issued no later than the second of the
+   * reset. The account service calls this only after a fresh sign-in, once it has ended the other
+   * sessions and counted the reset in the epoch.
    */
-  async resetAccount(accountId: string): Promise<number> {
+  async resetAccount(accountId: string, epoch: number): Promise<number> {
     if (typeof accountId !== "string" || !accountId) throw new TypeError("accountId is required");
+    if (!Number.isSafeInteger(epoch) || epoch < 1) throw new TypeError("epoch is required");
     const stub = this.env.ACCOUNT_ROOM.get(this.env.ACCOUNT_ROOM.idFromName(accountId));
-    const res = await stub.fetch(new Request(`https://room${RESET_PATH}`, { method: "POST" }));
+    const res = await stub.fetch(
+      new Request(`https://room${RESET_PATH}`, {
+        method: "POST",
+        headers: { [EPOCH_HEADER]: String(epoch) },
+      }),
+    );
     if (!res.ok) throw new Error(`the account room answered ${res.status}`);
     // The room's time of the reset (Unix ms): the account service ignores revocation reports for
     // lists stored before it.
@@ -49,7 +57,8 @@ export class AccountAdmin extends WorkerEntrypoint<Env> {
 
   /**
    * The account was deleted (on the account page or by the inactive-account rule): the room
-   * closes every connection and deletes everything it holds for the account.
+   * closes every connection, deletes everything it holds for the account, and keeps only a
+   * marker that refuses any later connection (tokens issued before the deletion last 15 minutes).
    */
   async deleteAccount(accountId: string): Promise<void> {
     if (typeof accountId !== "string" || !accountId) throw new TypeError("accountId is required");
@@ -88,6 +97,7 @@ export default {
       [DEVICE_HEADER]: auth.deviceId,
       [EXPIRY_HEADER]: String(auth.expiresAt),
       [ISSUED_HEADER]: String(auth.issuedAt),
+      [EPOCH_HEADER]: String(auth.epoch),
     });
     const stub = env.ACCOUNT_ROOM.get(env.ACCOUNT_ROOM.idFromName(auth.accountId));
     return stub.fetch(new Request("https://room/connect", { headers }));

@@ -67,8 +67,13 @@ const NOTICES: Record<string, Notice> = {
   "error=confirm": { kind: "warn", text: 'Type "delete" to confirm.' },
   "deleted=1": { kind: "ok", text: "Your account was deleted." },
   "reset=1": {
-    kind: "ok",
-    text: "Devices reset. Sign each device in again with conveno login, run conveno devices reset on it, then pair it.",
+    kind: "warn",
+    text: "Devices reset. Now check the passkeys below and delete any you did not add yourself: a passkey someone else added lets them sign in again. Then sign each device in with conveno login, run conveno devices reset on it, and pair it.",
+  },
+  "passkey=deleted": { kind: "ok", text: "Passkey deleted." },
+  "error=passkey-reauth": {
+    kind: "warn",
+    text: "Sign in again first, then delete. Deleting a passkey needs a sign-in from the last 5 minutes.",
   },
   "error=reset-confirm": { kind: "warn", text: 'Type "reset" to confirm.' },
   "error=reset-reauth": {
@@ -114,9 +119,11 @@ export function createApp(deps: Deps) {
       )
         .bind(userId)
         .all<{ id: string; name: string; platform: string | null; last_seen_at: number | null }>(),
-      env.DB.prepare("SELECT COUNT(*) AS n FROM passkey WHERE userId = ?")
+      env.DB.prepare(
+        'SELECT id, name, "deviceType", "createdAt" FROM passkey WHERE "userId" = ? ORDER BY "createdAt"',
+      )
         .bind(userId)
-        .first<{ n: number }>(),
+        .all<{ id: string; name: string | null; deviceType: string; createdAt: string | null }>(),
     ]);
     const plan = planOf(sub, nowSeconds);
     let notice: Notice | undefined;
@@ -145,7 +152,12 @@ export function createApp(deps: Deps) {
       paymentFailed: sub?.payment_failed_at != null,
       trialAvailable: !sub?.stripe_subscription_id,
       hasCustomer: Boolean(sub?.stripe_customer_id),
-      passkeys: passkeys?.n ?? 0,
+      passkeys: passkeys.results.map((p) => ({
+        id: p.id,
+        name: p.name,
+        kind: p.deviceType,
+        added: p.createdAt ? p.createdAt.slice(0, 10) : null,
+      })),
       devices: devices.results.map((d) => ({
         id: d.id,
         name: d.name,
@@ -378,14 +390,28 @@ export function createApp(deps: Deps) {
       }
       if (!env.RELAY) return redirect("/account?error=reset");
       try {
-        // Logins first, so no other session can get a new token before the relay forgets.
-        await forgetDevices(env.DB, user.id, session.session.id);
-        await recordRelayReset(env.DB, user.id, await env.RELAY.resetAccount(user.id));
+        // Logins and the epoch first: from then on no other session or login code can get a new
+        // token, and every token minted earlier has an epoch the relay will refuse.
+        const epoch = await forgetDevices(env.DB, user.id, session.session.id);
+        await recordRelayReset(env.DB, user.id, await env.RELAY.resetAccount(user.id, epoch));
       } catch (e) {
         console.error("device reset failed", e instanceof Error ? e.name : "error");
         return redirect("/account?error=reset");
       }
       return redirect("/account?reset=1");
+    }
+
+    if (path === "/account/passkey/delete") {
+      // After a reset the owner removes any passkey a thief may have added: it would sign them in
+      // again. Like the reset, it needs a fresh browser sign-in.
+      const age = deps.now() - new Date(session.session.createdAt).getTime();
+      if (request.headers.has("authorization") || !(age >= -60_000 && age <= RESET_FRESH_MS)) {
+        return redirect("/account?error=passkey-reauth");
+      }
+      await env.DB.prepare('DELETE FROM passkey WHERE id = ? AND "userId" = ?')
+        .bind(field("id"), user.id)
+        .run();
+      return redirect("/account?passkey=deleted");
     }
 
     if (path === "/account/delete") {
@@ -397,7 +423,8 @@ export function createApp(deps: Deps) {
       try {
         res = await auth.api.deleteUser({ body: {}, headers: request.headers, asResponse: true });
       } catch (e) {
-        // The billing cleanup runs first. If Stripe fails, nothing was deleted.
+        // deleteAccountData runs before the user row goes: the relay, then Stripe, then our rows.
+        // A failure in any of them leaves the account in place; a retry continues.
         console.error("account deletion failed", e instanceof Error ? e.name : "error");
         return redirect("/account?error=delete");
       }

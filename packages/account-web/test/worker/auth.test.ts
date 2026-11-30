@@ -99,7 +99,7 @@ describe("Better Auth is mounted", () => {
 });
 
 describe("access token", () => {
-  it("carries sub, plan, exp, iss and aud, and no personal data", async () => {
+  it("carries sub, plan, rep, exp, iss and aud, and no personal data", async () => {
     const { app, deps } = makeTestApp();
     const { user, token } = await signedInUser(deps, "Ada Lovelace");
     const jwt = await getToken(app, token);
@@ -110,7 +110,9 @@ describe("access token", () => {
     expect(payload.iss).toBe(BASE);
     expect(payload.aud).toBe(TOKEN_AUDIENCE);
     expect((payload.exp ?? 0) - (payload.iat ?? 0)).toBe(15 * 60);
-    expect(Object.keys(payload).sort()).toEqual(["aud", "exp", "iat", "iss", "plan", "sub"]);
+    // `rep` is the relay epoch: how many times the owner reset the devices (none yet).
+    expect(payload.rep).toBe(0);
+    expect(Object.keys(payload).sort()).toEqual(["aud", "exp", "iat", "iss", "plan", "rep", "sub"]);
     expect(JSON.stringify(payload)).not.toContain("Ada");
     expect(JSON.stringify(payload)).not.toContain("@");
   });
