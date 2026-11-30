@@ -12,7 +12,7 @@ export interface SpawnCliSpec {
   /** The CLI takes its first prompt on the command line in interactive mode. */
   interactivePrompt: boolean;
   /** Arguments for the CLI's documented one-shot, non-interactive mode, or null when it has none. */
-  headless(task: string): string[] | null;
+  headless(task: string, where: { outsideGit: boolean }): string[] | null;
   /** What to know about this entry. Shown by `conveno spawn --help` for unusual CLIs. */
   note: string;
   /** Where each flag above is documented. */
@@ -68,8 +68,14 @@ export const SPAWN_TABLE: Readonly<Record<string, SpawnCliSpec>> = {
     binaries: ["codex"],
     interactive: (task) => (task === undefined ? [] : [task]),
     interactivePrompt: true,
-    headless: (task) => ["exec", task],
-    note: "`codex exec` refuses to run outside a git repository.",
+    // `codex exec` refuses a folder that is not a git repository unless told otherwise. Conveno
+    // tells it so only for such a folder, because the person ran spawn for that folder.
+    headless: (task, { outsideGit }) => [
+      "exec",
+      ...(outsideGit ? ["--skip-git-repo-check"] : []),
+      task,
+    ],
+    note: "Outside a git repository, `codex exec` is started with --skip-git-repo-check, which turns off Codex's check that the folder is a repository.",
     docs: [
       "https://developers.openai.com/codex/cli/reference (codex [PROMPT], codex exec)",
       "reference/src/codex/codex-rs/tui/src/cli.rs (the optional PROMPT argument)",
@@ -196,13 +202,14 @@ export function buildCliArgs(
   cli: string,
   mode: "interactive" | "headless",
   task: string | undefined,
+  where: { outsideGit: boolean } = { outsideGit: false },
 ): string[] {
   const spec = SPAWN_TABLE[cli];
   if (!spec) throw new Error(`No spawn entry for "${cli}".`);
   const prompt = task === undefined ? undefined : safePrompt(task);
   if (mode === "interactive") return spec.interactive(spec.interactivePrompt ? prompt : undefined);
   if (prompt === undefined) throw new Error("A headless run needs a task.");
-  const args = spec.headless(prompt);
+  const args = spec.headless(prompt, where);
   if (!args) throw new Error(`${cli} has no non-interactive mode.`);
   return args;
 }
