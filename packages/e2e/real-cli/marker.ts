@@ -5,7 +5,7 @@
 // so Conveno stays installed. The marker is written before `conveno init` and removed after
 // `conveno uninstall` succeeds. If one is found at the start of a run, the earlier run did not clean up.
 
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 export interface RunMarker {
@@ -15,6 +15,12 @@ export interface RunMarker {
   platform: string;
   targets: string[];
   conveno: string;
+  /**
+   * Conveno's own `settings.json` as it was before `conveno init --acp-adapters` (which records the
+   * npx consent there): its text, or null when there was no file. Absent when init did not ask for
+   * the adapters.
+   */
+  settingsBefore?: string | null;
 }
 
 /** What `readMarker` found. A file that cannot be parsed still counts as a marker. */
@@ -56,6 +62,21 @@ export function removeMarker(path: string): void {
   rmSync(path, { force: true });
 }
 
+/** Put `settings.json` back the way it was: its old text, or no file when there was none. */
+export function restoreSettings(path: string, before: string | null): void {
+  if (before === null) {
+    rmSync(path, { force: true });
+    return;
+  }
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  writeFileSync(path, before, { mode: 0o600 });
+  try {
+    chmodSync(path, 0o600);
+  } catch {
+    // Windows has no POSIX modes.
+  }
+}
+
 /** Plain-language lines that tell the user what the earlier run left behind. */
 export function describeMarker(path: string, state: MarkerState): string[] {
   const head = `An earlier real-CLI run did not clean up (marker: ${path}).`;
@@ -95,6 +116,8 @@ export interface CleanupDeps {
   conveno(...args: string[]): CommandResult;
   /** `--approve-init` was given. */
   approved: boolean;
+  /** Conveno's `settings.json`. With it, a marker's `settingsBefore` is restored after the uninstall. */
+  settingsFile?: string;
   /** Ask the user a yes/no question. Null when there is no terminal. */
   ask(question: string): Promise<string | null>;
   log(line: string): void;
@@ -147,6 +170,14 @@ export async function cleanupStale(deps: CleanupDeps): Promise<CleanupOutcome> {
   if (un.code !== 0) {
     deps.log(`uninstall failed (${un.code}): ${(un.err || un.out).slice(0, 400)}`);
     return "failed";
+  }
+  if (
+    deps.settingsFile !== undefined &&
+    state.kind === "found" &&
+    state.marker.settingsBefore !== undefined
+  ) {
+    restoreSettings(deps.settingsFile, state.marker.settingsBefore);
+    deps.log("Restored Conveno's settings.json.");
   }
   removeMarker(deps.markerFile);
   deps.log("Cleaned up the earlier run.");
