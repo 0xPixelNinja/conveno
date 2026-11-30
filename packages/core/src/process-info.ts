@@ -6,7 +6,7 @@
 //   Windows  one query of Win32_Process for the whole table: a JScript run by cscript, or when that
 //            is unavailable one PowerShell call (see `readTable` for why cscript goes first)
 // The OS access is injected (`ProcessIo`) so tests feed in process tables.
-import { execFile } from "node:child_process";
+import { type ChildProcessWithoutNullStreams, execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -27,6 +27,13 @@ export interface ProcessIo {
    * its stdout, or null when the host is missing, disabled by policy, failed or timed out.
    */
   jscript?(source: string, timeoutMs: number): Promise<string | null>;
+  /**
+   * Windows only: the `<pid> <ppid> <command line>` rows of `startPid` and its ancestors, nearest
+   * first, at most `max` of them, from a query helper that is already running. Resolves with null
+   * when the helper is missing, failed or timed out. Only a long-lived process (the daemon) has
+   * one: starting a Script Host per call costs more than reading the whole table.
+   */
+  walk?(startPid: number, max: number, timeoutMs: number): Promise<string | null>;
 }
 
 function exec(file: string, args: string[], timeoutMs: number): Promise<string | null> {
@@ -92,6 +99,30 @@ const commandLineJscript = (pid: number): string =>
     `for (; !rows.atEnd(); rows.moveNext()) { var p = rows.item(); WScript.Echo(${ECHO_ROW}); }`,
     "",
   ].join("\n");
+
+/**
+ * A JScript that stays running: it reads `<pid> <max>` lines from stdin and, for each, writes the
+ * rows of that process and its ancestors (`<pid> <ppid> <command line>`), then a `--` line. The
+ * WMI connection is made once, so a request costs a few milliseconds instead of a process start.
+ * It ends when stdin closes.
+ */
+export const WINDOWS_WALK_JSCRIPT = [
+  `var svc = ${WMI};`,
+  "while (!WScript.StdIn.AtEndOfStream) {",
+  '  var req = WScript.StdIn.ReadLine().split(" ");',
+  "  var pid = parseInt(req[0], 10), max = parseInt(req[1], 10), seen = {};",
+  "  for (var i = 0; i < max && pid > 1 && !seen[pid]; i++) {",
+  "    seen[pid] = true;",
+  '    var rows = new Enumerator(svc.ExecQuery("SELECT ParentProcessId, CommandLine FROM Win32_Process WHERE ProcessId = " + pid));',
+  "    if (rows.atEnd()) break;",
+  "    var p = rows.item();",
+  `    WScript.StdOut.WriteLine(pid + " " + p.ParentProcessId + " " + ${ECHO_ROW});`,
+  "    pid = p.ParentProcessId;",
+  "  }",
+  '  WScript.StdOut.WriteLine("--");',
+  "}",
+  "",
+].join("\n");
 
 const powershell = (script: string): [string, string[]] => [
   "powershell.exe",
@@ -263,7 +294,9 @@ export async function readAncestry(opts: AncestryOptions = {}): Promise<Ancestry
     const table =
       io.platform === "linux"
         ? await linuxTable(io, pid, ppid, max)
-        : await readTable(io, timeoutMs);
+        : io.platform === "win32" && io.walk && ppid !== undefined && ppid > 0
+          ? await walkTable(io, ppid, max, timeoutMs)
+          : await readTable(io, timeoutMs);
     const parent = ppid ?? table?.get(pid)?.ppid;
     if (parent === undefined || parent <= 0 || !table || table.size === 0) return bare();
     return build(walk(parent, table, max), true, launchers);
@@ -306,6 +339,18 @@ async function linuxTable(
   }
   // When /proc does not answer even for the parent, nothing was learned: incomplete.
   return table.size === 0 ? null : table;
+}
+
+/** The rows of `first` and its ancestors from a running query helper, or null when it did not answer. */
+async function walkTable(
+  io: ProcessIo,
+  first: number,
+  max: number,
+  timeoutMs: number,
+): Promise<Map<number, Row> | null> {
+  const out = await io.walk?.(first, max, timeoutMs);
+  const table = out == null ? null : parseProcessTable(out);
+  return table && table.size > 0 ? table : null;
 }
 
 /** Time allowed to the Windows Script Host before falling back to PowerShell; it answers in well under a second. */
@@ -365,4 +410,150 @@ export async function readCommandLine(
   } catch {
     return null;
   }
+}
+
+/** A long-lived Windows query helper: see `WINDOWS_WALK_JSCRIPT`. */
+export interface WmiWalker {
+  /**
+   * The rows of `startPid` and its ancestors, or null when the helper did not answer in time.
+   * Null at once, and the helper starting in the background, when it is not running yet.
+   */
+  walk(startPid: number, max: number, timeoutMs: number): Promise<string | null>;
+  /** Start the helper now, so the first `walk` does not pay for it. */
+  warm(): void;
+  /** Stop the helper. A later `walk` starts a new one. */
+  close(): void;
+}
+
+export interface WmiWalkerOptions {
+  /** Where the script is written when the helper starts. */
+  scriptPath: string;
+  /** Replaces `child_process.spawn`, for tests. */
+  spawnFn?: (file: string, args: string[]) => ChildProcessWithoutNullStreams;
+}
+
+/** Time the helper gets to start and connect to WMI before it counts as stuck. */
+const WALKER_COLD_START_MS = 15_000;
+
+/**
+ * Runs `WINDOWS_WALK_JSCRIPT` under cscript and keeps it for later requests. One request is in
+ * flight at a time. The helper takes a moment to start (a process and the WMI connection, seconds
+ * on a busy machine), so the first `walk` only starts it and answers null at once; the caller reads
+ * the process table itself that time, as it would without a helper. Once the helper has answered
+ * its first request, `walk` goes through it. A request that times out, or a helper that dies,
+ * answers null and starts the cycle again, so a wedged query never blocks the callers behind it.
+ */
+export function createWmiWalker(opts: WmiWalkerOptions): WmiWalker {
+  const spawnFn =
+    opts.spawnFn ??
+    ((file, args) =>
+      spawn(file, args, { windowsHide: true, stdio: ["pipe", "pipe", "ignore"] }) as never);
+  let child: ChildProcessWithoutNullStreams | undefined;
+  let buffer = "";
+  // The waiting request: the rows read so far, and how to finish it.
+  let pending: { rows: string[]; finish: (out: string | null) => void } | undefined;
+  let tail: Promise<unknown> = Promise.resolve();
+  // True once the helper has answered a request, false while it starts or after it stopped.
+  let hot = false;
+  let warming = false;
+
+  const stop = (): void => {
+    hot = false;
+    const c = child;
+    child = undefined;
+    buffer = "";
+    pending?.finish(null);
+    if (c) {
+      c.removeAllListeners();
+      c.stdout.removeAllListeners();
+      c.stdin.on("error", () => undefined);
+      c.kill();
+    }
+  };
+
+  const start = async (): Promise<ChildProcessWithoutNullStreams> => {
+    if (child) return child;
+    await writeFile(opts.scriptPath, WINDOWS_WALK_JSCRIPT);
+    if (child) return child;
+    const c = spawnFn("cscript.exe", ["//nologo", "//E:JScript", opts.scriptPath]);
+    child = c;
+    c.stdout.setEncoding("utf8");
+    c.stdout.on("data", (chunk: string) => {
+      buffer += chunk;
+      for (;;) {
+        const nl = buffer.indexOf("\n");
+        if (nl < 0) return;
+        const line = buffer.slice(0, nl).replace(/\r$/, "");
+        buffer = buffer.slice(nl + 1);
+        if (!pending) continue;
+        if (line === "--") pending.finish(pending.rows.join("\n"));
+        else pending.rows.push(line);
+      }
+    });
+    c.stdin.on("error", () => undefined);
+    c.once("error", () => {
+      if (child === c) stop();
+    });
+    c.once("exit", () => {
+      if (child === c) stop();
+    });
+    // The helper must not keep the daemon alive.
+    c.unref();
+    (c.stdout as unknown as { unref?: () => void }).unref?.();
+    (c.stdin as unknown as { unref?: () => void }).unref?.();
+    return c;
+  };
+
+  const request = async (pid: number, max: number, timeoutMs: number): Promise<string | null> => {
+    try {
+      const c = await start();
+      return await new Promise<string | null>((resolve) => {
+        const timer = setTimeout(() => {
+          // A late answer would be taken for the next request's: start over.
+          stop();
+        }, timeoutMs);
+        const finish = (out: string | null) => {
+          clearTimeout(timer);
+          if (pending?.finish === finish) pending = undefined;
+          resolve(out);
+        };
+        pending = { rows: [], finish };
+        c.stdin.write(`${pid} ${max}\n`);
+      });
+    } catch {
+      stop();
+      return null;
+    }
+  };
+
+  /** Start the helper and send it one request, so it has connected to WMI when it answers. */
+  const warm = (): void => {
+    if (warming || hot) return;
+    warming = true;
+    tail = tail
+      .then(async () => {
+        hot = (await request(process.pid, 1, WALKER_COLD_START_MS)) !== null;
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        warming = false;
+      });
+  };
+
+  return {
+    walk(pid, max, timeoutMs) {
+      if (!Number.isInteger(pid) || pid <= 0) return Promise.resolve(null);
+      if (!hot) {
+        warm();
+        return Promise.resolve(null);
+      }
+      const run = tail.then(() =>
+        request(pid, Math.max(1, Math.min(max, MAX_ANCESTORS)), timeoutMs),
+      );
+      tail = run.catch(() => undefined);
+      return run;
+    },
+    warm,
+    close: stop,
+  };
 }

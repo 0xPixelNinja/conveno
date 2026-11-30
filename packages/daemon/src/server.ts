@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, rmSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { homedir } from "node:os";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import {
   type AutoLimits,
   ackEntries,
@@ -12,9 +12,11 @@ import {
   ConvenoError,
   claimOrchestrator,
   clientProof,
+  createWmiWalker,
   daemonProof,
   dataPaths,
   decideAutoContinue,
+  defaultProcessIo,
   detectRepo,
   effectiveHolder,
   evaluateLiveness,
@@ -26,10 +28,12 @@ import {
   type NamedSession,
   nameMatchesPattern,
   newAuthNonce,
+  type ProcessIo,
   pauseLabel,
   pendingForInjection,
   proofsMatch,
   RESPONSE_BUDGET_BYTES,
+  readAncestry,
   readInbox,
   resolveRecipient,
   samePath,
@@ -117,6 +121,9 @@ export const PRUNE_UNREAD_AFTER_MS = 7 * 24 * 3_600_000;
  */
 export const PRUNE_MISSING_FOLDER_AFTER_MS = 5 * 60_000;
 
+/** Time the daemon spends reading the process table for one `session.hostOf`. */
+const HOST_OF_TIMEOUT_MS = 1_500;
+
 /** Sender id on `system` messages made by the daemon itself (no session sent them). */
 export const DAEMON_SENDER_ID = SessionId.parse("0".repeat(26));
 
@@ -146,6 +153,11 @@ export interface DaemonOptions {
   transcripts?: Partial<Record<CliKind, TranscriptReader>>;
   /** Home directory, platform and environment the transcript readers use. Default: this process's. */
   transcriptEnv?: TranscriptEnv;
+  /**
+   * How `session.hostOf` reads the process table. Default: the OS, with a long-lived query helper
+   * on Windows.
+   */
+  processIo?: ProcessIo;
 }
 
 export interface DaemonHandle {
@@ -215,6 +227,7 @@ class Daemon {
       platform: process.platform,
       env: process.env,
     },
+    private readonly processIo: ProcessIo = defaultProcessIo,
   ) {
     this.deviceId = store.deviceId();
     this.startedMs = now().getTime();
@@ -367,6 +380,8 @@ class Daemon {
         return this.list(req.params);
       case "session.byHost":
         return this.byHost(req.params.pid, req.params.cwd);
+      case "session.hostOf":
+        return this.hostOf(req.params);
       case "session.forget":
         return this.forget(req.params);
       case "session.setAuto":
@@ -699,6 +714,29 @@ class Daemon {
       );
     const only = holders.length === 1 ? holders[0] : undefined;
     return { session: only ? this.view(only) : null };
+  }
+
+  /**
+   * Walk up from a hook's parent pid to its host CLI, for a hook that would otherwise read the
+   * process table itself. With no online session of the hook's CLI there is nothing the hook could
+   * deliver to, so it answers `online: false` without reading anything. The answer is only the
+   * pid: the hook still goes through `byHost`, which decides whether a session owns it.
+   * `complete: false` means the table could not be read here and the hook should read it itself.
+   */
+  private async hostOf(p: IpcParams<"session.hostOf">) {
+    const any = this.store.allSessions().some((r) => r.status !== "offline" && r.cli === p.cli);
+    if (!any) return { online: false, complete: true };
+    const a = await readAncestry({
+      ppid: p.ppid,
+      timeoutMs: HOST_OF_TIMEOUT_MS,
+      launcherPaths: p.launcherPaths ?? [],
+      io: this.processIo,
+    });
+    return {
+      online: true,
+      complete: a.complete,
+      ...(a.complete && a.hostPid !== undefined ? { hostPid: a.hostPid } : {}),
+    };
   }
 
   /**
@@ -1292,6 +1330,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   }
   const now = opts.now ?? (() => new Date());
   const isAlive = opts.isAlive ?? defaultIsAlive;
+  // Windows has no cheap read of the process table, so the daemon keeps one query helper running.
+  const walker =
+    opts.processIo === undefined && platform === "win32"
+      ? createWmiWalker({ scriptPath: join(opts.dataDir, "wmi-walk.js") })
+      : undefined;
+  const processIo: ProcessIo =
+    opts.processIo ?? (walker ? { ...defaultProcessIo, walk: walker.walk } : defaultProcessIo);
 
   ensureDir(opts.dataDir);
   const releaseLock = await acquireLock(paths.lock, socketPath);
@@ -1323,6 +1368,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       opts.autoLimits ?? autoLimitsFromEnv(process.env),
       opts.transcripts,
       opts.transcriptEnv,
+      processIo,
     );
 
     const srv = createServer((socket) => daemon.attach(socket));
@@ -1342,6 +1388,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     function close(): Promise<void> {
       closing ??= (async () => {
         if (timer) clearInterval(timer);
+        walker?.close();
         // Stop accepting first, then drop the open connections, then let go of the files.
         const stopped = new Promise<void>((resolve) => srv.close(() => resolve()));
         for (const c of daemon.conns) c.socket.destroy();

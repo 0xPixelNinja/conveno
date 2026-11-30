@@ -294,6 +294,24 @@ export const ipcMethods = {
     params: z.object({ pid: z.number().int().positive(), cwd: z.string().min(1).optional() }),
     result: z.object({ session: Session.nullable() }),
   },
+  "session.hostOf": {
+    // The hook's own parent pid, for the daemon to walk upwards to the CLI process. It keeps the
+    // process-table read out of the hook: the daemon is long-lived and can hold a warm query
+    // helper, a hook cannot. `online` is false when no online session of `cli` exists, so the hook
+    // can stop at once. `complete` is false when the daemon could not read the process table; the
+    // hook then reads it itself. `launcherPaths` are the hook's own bin script paths, used to tell
+    // node running Conveno from a CLI running node.
+    params: z.object({
+      cli: CliKind,
+      ppid: z.number().int().positive(),
+      launcherPaths: z.array(z.string().min(1).max(1024)).max(4).optional(),
+    }),
+    result: z.object({
+      online: z.boolean(),
+      complete: z.boolean(),
+      hostPid: z.number().int().positive().optional(),
+    }),
+  },
   "session.forget": {
     params: ForgetParams,
     // `forgotten` lists what was removed (or, with `dryRun`, what would be). Online sessions that

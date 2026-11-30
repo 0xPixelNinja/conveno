@@ -17,6 +17,7 @@ import { dataDir, planSpawn, readAncestry, readCommandLine } from "@conveno/core
 import { defaultIsAlive } from "@conveno/daemon";
 import { runStdio } from "@conveno/mcp";
 import type { Ctx } from "./ctx.js";
+import { readAllStdin } from "./hook-entry.js";
 import { type ShimIo, windowsConvenoIsThisInstall } from "./shim.js";
 
 /**
@@ -93,19 +94,6 @@ function exec(cmd: string, args: string[]): Promise<{ code: number; stdout: stri
         reject(err);
       },
     );
-  });
-}
-
-function readAllStdin(): Promise<string> {
-  if (process.stdin.isTTY) return Promise.resolve("");
-  return new Promise((resolve, reject) => {
-    let data = "";
-    process.stdin.setEncoding("utf8");
-    process.stdin.on("data", (c) => {
-      data += c;
-    });
-    process.stdin.on("end", () => resolve(data));
-    process.stdin.on("error", reject);
   });
 }
 

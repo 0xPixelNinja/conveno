@@ -38,6 +38,13 @@ export interface Ctx {
    * the process table cannot be read it answers the direct parent with `complete: false`.
    */
   ancestry(timeoutMs: number): Promise<Ancestry>;
+  /**
+   * Set by the real `conveno hook`: this process's parent pid and Conveno's own bin paths. A hook
+   * with it asks the daemon (`session.hostOf`) which process is the host CLI instead of reading
+   * the process table itself, and falls back to `ancestry` when the daemon cannot say. Tests that
+   * drive `ancestry` leave it unset.
+   */
+  hostLookup?: { ppid: number; launcherPaths: string[] };
   /** Is a process with this pid running. */
   isAlive(pid: number): boolean;
   /** Command line of a process, or null when the OS does not say. */
@@ -63,7 +70,10 @@ export const adapterEnv = (ctx: Ctx, opts: { permissionRelay?: boolean } = {}): 
   ...(opts.permissionRelay ? { permissionRelay: true } : {}),
 });
 
-export const connectOpts = (ctx: Ctx, autoStart: boolean) => ({
+export const connectOpts = (
+  ctx: Pick<Ctx, "dataDir" | "socketPath" | "daemonEntry">,
+  autoStart: boolean,
+) => ({
   kind: "cli" as const,
   dataDir: ctx.dataDir,
   autoStart,
