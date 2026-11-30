@@ -53,7 +53,7 @@ export const TOKEN_RULES: readonly Rule[] = [
     source:
       "OpenAI keys sk-, sk-proj-, sk-svcacct-, sk-admin- (platform.openai.com/docs/api-reference/authentication); gitleaks openai-api-key, which matches the T3BlbkFJ marker",
     pattern:
-      /\b(?:sk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{20,300}|sk-[A-Za-z0-9_-]{0,40}T3BlbkFJ[A-Za-z0-9_-]{0,40}|sk-[A-Za-z0-9]{40,64})(?![A-Za-z0-9_-])/g,
+      /\b(?:sk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{20,300}|sk-[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20}|sk-[A-Za-z0-9]{40,64})(?![A-Za-z0-9_-])/g,
   },
   {
     kind: "google-key",

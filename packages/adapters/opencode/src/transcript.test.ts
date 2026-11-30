@@ -33,6 +33,7 @@ async function makeDb(path: string, fx: Fixture) {
   await mkdir(join(path, ".."), { recursive: true });
   const { DatabaseSync } = await import("node:sqlite");
   const db = new DatabaseSync(path);
+  db.exec("PRAGMA synchronous = OFF; BEGIN");
   db.exec(`
     CREATE TABLE session (id TEXT PRIMARY KEY, project_id TEXT, parent_id TEXT, directory TEXT NOT NULL, title TEXT, time_created INTEGER, time_updated INTEGER);
     CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, time_created INTEGER, time_updated INTEGER, data TEXT NOT NULL);
@@ -67,6 +68,7 @@ async function makeDb(path: string, fx: Fixture) {
       );
     }
   }
+  db.exec("COMMIT");
   db.close();
 }
 

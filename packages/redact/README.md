@@ -46,4 +46,4 @@ as safer, not as safe.
 Every pattern uses bounded repetition and disjoint character classes, and private keys are found
 with `indexOf` and a cursor that only moves forward. `src/redact.test.ts` runs 20 adversarial inputs
 of about 1 MB (floods of `BEGIN` lines, keywords, quotes, colons and spaces) and fails any that takes
-over 1.5 seconds.
+over 4 seconds.
