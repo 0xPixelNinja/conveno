@@ -31,7 +31,7 @@ description: When a Conveno message reaches an agent. The delivery tiers per CLI
 </tbody>
 </table>
 </div>
-<p>Codex, Cursor, Copilot, Antigravity and Grok have no way to be woken while idle. In auto mode their workers get messages at the end of the current turn or at the next prompt (for Grok, the next <code>inbox</code> call), and the unread count shows in <code>conveno status</code>. No CLI besides Claude Code and OpenCode 1.x offers a documented idle wake.</p>
+<p>Codex, Cursor, Copilot, Antigravity and Grok have no way to be woken while idle through hooks. In auto mode their workers get messages at the end of the current turn or at the next prompt (for Grok, the next <code>inbox</code> call), and the unread count shows in <code>conveno status</code>. No CLI besides Claude Code and OpenCode offers a documented idle wake through hooks. A worker started with <code>conveno spawn --acp</code> is different: Conveno drives it over the Agent Client Protocol and prompts it the moment a message arrives, whatever the CLI, Codex included. See <a href="/docs/spawn/">Spawn</a>.</p>
 
 <h3>Who is in auto mode</h3>
 <ul>

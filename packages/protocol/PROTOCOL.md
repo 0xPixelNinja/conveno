@@ -352,7 +352,7 @@ Delivery points, each only in auto mode:
   superseded, its session goes offline or is forgotten, its host process exits, its connection to
   the daemon breaks, or its own time limit passes. Codex, Cursor and Copilot have no way to wake an
   idle session, so such a session in auto mode gets its messages when its current turn ends, or at
-  the next prompt.
+  the next prompt. A worker driven over ACP (section 6.8) is woken by its host instead, whatever the CLI.
 
 What is handed over: queued messages not sent by the session itself and not of kind `system`, up
 to 20 and about 900 KB per turn, urgent first. The rest stay queued.
