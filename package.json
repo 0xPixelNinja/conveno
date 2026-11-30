@@ -25,7 +25,8 @@
     "format": "biome format --write .",
     "deps:check": "node scripts/check-latest.mjs",
     "smoke:pack": "node scripts/pack-smoke.mjs",
-    "check:release": "node scripts/check-release.mjs"
+    "check:release": "node scripts/check-release.mjs",
+    "refs": "node scripts/refs.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",

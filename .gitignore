@@ -10,3 +10,6 @@ coverage/
 # Copied from the root by the prepack script (scripts/copy-legal.mjs)
 packages/cli/LICENSE
 packages/cli/NOTICE
+
+# Read-only reference library of other CLIs (scripts/refs.mjs)
+/reference/

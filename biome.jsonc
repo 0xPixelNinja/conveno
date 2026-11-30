@@ -4,6 +4,7 @@
   "files": {
     "includes": [
       "**",
+      "!!reference",
       "!**/dist",
       "!**/node_modules",
       "!**/.turbo",
