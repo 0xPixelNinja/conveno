@@ -19,15 +19,14 @@ items below are closed.
   trial-ending email); Stripe retries for 2 weeks, then cancels; inactive accounts deleted after 24
   months; invoices kept 6 years (UK); production access for the owner only, with 2FA.
 
-## Placeholders still open
+## Placeholders
 
-| Placeholder | Question | Recommended default |
-|---|---|---|
-| `[the EU-US Data Privacy Framework ...]` | Transfer mechanism | Check Cloudflare's and Stripe's current DPAs and DPF certifications and keep the matching wording |
-| `[3 OR 7]`, `[3 or 7]` | Workers Logs retention for the account server's own log lines | Match the Cloudflare plan: 3 days free, 7 paid |
-| `[30]` (backups) | D1 Time Travel history | 30 days on paid, 7 on free |
-| `[RELAY DELETION: within [30] days]` | Account deletion does not touch the relay's Durable Object | Build it (below), then state 30 days |
-| Cursor's owner | Named as Anysphere, Inc. | Confirm |
+None left in the pages. Filled on the owner's instructions: log retention up to 3 days (Workers
+Free plan), backups 7 days (D1 Time Travel on Free), relay deletion within 30 days (still to be
+built, below), transfers by DPF where certified, otherwise SCCs with the UK Addendum. If the plan
+changes to Workers Paid, logs and Time Travel go to 7 and 30 days; update both rows.
+
+Still to confirm: Cursor's owner is named as Anysphere, Inc.
 
 ## Promises the pages make that the code does not keep yet
 

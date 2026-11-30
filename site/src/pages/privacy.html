@@ -68,7 +68,7 @@ description: What Conveno collects. Nothing on your machine and nothing on the w
 <p>The relay keeps no request logs.</p>
 
 <h3>Logs</h3>
-<p>The account server writes short log lines: Stripe event ids and types, and the names of errors. It never logs a token, an email address, or the body of a request. Cloudflare's per-request logs are turned off, and a daily clean-up job logs only how many rows it deleted. These logs are kept for [3 OR 7] days and then deleted by Cloudflare. We use them only to find and fix problems and to protect the service.</p>
+<p>The account server writes short log lines: Stripe event ids and types, and the names of errors. It never logs a token, an email address, or the body of a request. Cloudflare's per-request logs are turned off, and a daily clean-up job logs only how many rows it deleted. These logs are kept for up to 3 days and then deleted by Cloudflare. We use them only to find and fix problems and to protect the service.</p>
 
 <h3>Cookies</h3>
 <p>The account server sets only cookies it needs to work, so it does not ask for consent:</p>
@@ -107,7 +107,7 @@ description: What Conveno collects. Nothing on your machine and nothing on the w
 <p>Stripe (for its own purposes, as above) and GitHub (for your GitHub account) act as independent controllers, not as our providers. We may also disclose data when the law requires it, to protect our rights or someone's safety, or to a new owner if the service is transferred, who would have to follow this policy. We do not otherwise share your data.</p>
 
 <h2>International transfers</h2>
-<p>Our providers are based in the United States and process data there and in other countries. Where we transfer personal data from the EU, the EEA, the UK or Switzerland to a country without an adequacy decision, we rely on [the EU-US Data Privacy Framework and its UK and Swiss extensions, where the provider is certified, and otherwise the European Commission's Standard Contractual Clauses and the UK addendum, in the providers' data processing agreements]. Write to us for a copy of the relevant safeguards.</p>
+<p>Cloudflare, Stripe, GitHub, Resend and Google are based in the United States and process data there and in other countries. When we transfer personal data from the UK, the EU or the EEA to a provider in a country without an adequacy decision, we rely on the EU-US Data Privacy Framework (and its UK Extension) where that provider is certified under it, and otherwise on the Standard Contractual Clauses (with the UK Addendum) in that provider's data processing agreement. Write to us for a copy of the relevant safeguards.</p>
 
 <h2>How long we keep it</h2>
 <table>
@@ -120,7 +120,7 @@ description: What Conveno collects. Nothing on your machine and nothing on the w
 <tr><td>Stripe event list</td><td>90 days</td></tr>
 <tr><td>Email queue</td><td>Sent and failed entries 90 days after they were queued; waiting entries until they are sent or fail. All are deleted when you delete your account. Daily email counts: 7 days</td></tr>
 <tr><td>Last sign-in</td><td>Until you delete your account</td></tr>
-<tr><td>Account server logs at Cloudflare</td><td>[3 or 7] days</td></tr>
+<tr><td>Account server logs at Cloudflare</td><td>Up to 3 days</td></tr>
 <tr><td>Relay: queued encrypted messages</td><td>Until delivered, at most 7 days</td></tr>
 <tr><td>Relay: device records and device list</td><td>As long as you have the account. Revoking a device adds an entry to the list but does not erase that device's earlier entries, which the list needs to stay verifiable</td></tr>
 <tr><td>Invoices and payment records at Stripe</td><td>As long as tax and accounting law requires, 6 years under UK law</td></tr>
@@ -132,9 +132,9 @@ description: What Conveno collects. Nothing on your machine and nothing on the w
 <ul>
 <li>deletes your profile, GitHub link, passkeys, sessions, CLI sign-in codes, device bindings, last sign-in, queued emails and billing records from our database;</li>
 <li>deletes your Stripe customer, which ends any subscription at once (see the <a href="/terms/#cancelling">terms</a> about the paid period). Stripe keeps the invoice and payment records the law requires it to keep;</li>
-<li>stops relay access within 15 minutes, when your last access token expires, and deletes your relay data [RELAY DELETION: within [30] days].</li>
+<li>stops relay access within 15 minutes, when your last access token expires, and deletes your relay data within 30 days.</li>
 </ul>
-<p>Files on your own machines stay until you remove them; <a href="/docs/uninstall/">uninstall</a> shows how. Copies in backups of our database are overwritten within [30] days.</p>
+<p>Files on your own machines stay until you remove them; <a href="/docs/uninstall/">uninstall</a> shows how. Copies in backups of our database are overwritten within 7 days.</p>
 
 <h2>Your rights</h2>
 <p>Depending on where you live, you have the right to:</p>
