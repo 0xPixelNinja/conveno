@@ -1,0 +1,309 @@
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { connect } from "@conveno/client";
+import {
+  type AcpLaunchSpec,
+  type ConvenoClient,
+  NOT_FROM_USER_NOTICE,
+  readSpawnRecord,
+  writeSpawnRecord,
+} from "@conveno/core";
+import { type DaemonHandle, startDaemon } from "@conveno/daemon";
+import type { Message, Session } from "@conveno/protocol";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { runAcpHost, stopRequestPath } from "./host.js";
+import { startAgentProcess } from "./process.js";
+import { parseTurns } from "./turns.js";
+
+const FAKE_AGENT = fileURLToPath(new URL("./fixtures/fake-agent.mjs", import.meta.url));
+
+let dir: string;
+let daemon: DaemonHandle;
+let socketPath: string;
+let clients: ConvenoClient[];
+let agentLog: string;
+
+async function client(): Promise<ConvenoClient> {
+  const c = await connect({ kind: "cli", autoStart: false, dataDir: dir, socketPath });
+  clients.push(c);
+  return c;
+}
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), "conveno-acp-"));
+  socketPath =
+    process.platform === "win32"
+      ? `\\\\.\\pipe\\convenod-acp-test-${randomBytes(6).toString("hex")}`
+      : join(dir, "d.sock");
+  daemon = await startDaemon({
+    dataDir: dir,
+    socketPath,
+    idleExitMs: Number.POSITIVE_INFINITY,
+    sweepIntervalMs: 3_600_000,
+    pathExists: () => true,
+  });
+  clients = [];
+  agentLog = join(dir, "agent.jsonl");
+});
+
+afterEach(async () => {
+  for (const c of clients) await c.close().catch(() => undefined);
+  await daemon.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const waitFor = async <T>(what: string, fn: () => Promise<T | undefined> | T | undefined) => {
+  const end = Date.now() + 10_000;
+  for (;;) {
+    const v = await fn();
+    if (v !== undefined && v !== false) return v;
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 25));
+  }
+};
+
+const turns = (spec: AcpLaunchSpec) =>
+  existsSync(spec.turnsPath) ? parseTurns(readFileSync(spec.turnsPath, "utf8")) : [];
+
+const agentRequests = (): { method: string; params: Record<string, unknown> }[] =>
+  existsSync(agentLog)
+    ? readFileSync(agentLog, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => JSON.parse(l) as { method: string; params: Record<string, unknown> })
+    : [];
+
+const promptsSent = () =>
+  agentRequests()
+    .filter((r) => r.method === "session/prompt")
+    .map((r) => ((r.params.prompt as { text: string }[])[0] as { text: string }).text);
+
+interface Started {
+  spec: AcpLaunchSpec;
+  boss: Session;
+  bossClient: ConvenoClient;
+  exit: Promise<number>;
+  worker(): Promise<Session>;
+}
+
+async function start(
+  over: Partial<AcpLaunchSpec> = {},
+  agentEnv: Record<string, string> = {},
+): Promise<Started> {
+  const bossClient = await client();
+  const { session: boss } = await bossClient["session.register"]({ cli: "claude", cwd: dir });
+  const record = join(dir, "spawn", "w1.json");
+  writeSpawnRecord(record, {
+    name: "w1",
+    cli: "opencode",
+    startedAt: new Date().toISOString(),
+    headless: true,
+    acp: true,
+    spawnedBy: boss.id,
+  });
+  const spec: AcpLaunchSpec = {
+    file: process.execPath,
+    args: [FAKE_AGENT],
+    cwd: dir,
+    cli: "opencode",
+    name: "w1",
+    record,
+    spawnedBy: boss.id,
+    from: boss.name,
+    allow: [],
+    mcp: { command: process.execPath, args: ["/conveno.js", "mcp", "--cli", "opencode"] },
+    turnsPath: join(dir, "w1.turns.jsonl"),
+    ...over,
+  };
+  const hostClient = await client();
+  const exit = runAcpHost(spec, {
+    client: hostClient,
+    startAgent: (s) =>
+      startAgentProcess({
+        file: s.file,
+        args: s.args,
+        cwd: s.cwd,
+        env: { ...process.env, FAKE_AGENT_LOG: agentLog, ...agentEnv },
+      }),
+    log: () => undefined,
+    wakePollMs: 5_000,
+    stopPollMs: 50,
+    stopGraceMs: 1_000,
+  });
+  const worker = async () => {
+    const { sessions } = await bossClient["session.list"]({ includeOffline: true });
+    const s = sessions.find((x) => x.name === "w1");
+    if (!s) throw new Error("no worker");
+    return s;
+  };
+  return { spec, boss, bossClient, exit, worker };
+}
+
+const stop = async (s: Started) => {
+  writeFileSync(stopRequestPath(s.spec.record), "");
+  return s.exit;
+};
+
+const send = (s: Started, text: string) =>
+  s.bossClient["message.send"]({
+    sessionId: s.boss.id,
+    to: "w1",
+    kind: "text",
+    body: { text },
+  } as Parameters<ConvenoClient["message.send"]>[0]);
+
+const inboxOf = async (s: Started): Promise<Message[]> =>
+  (await s.bossClient["message.inbox"]({ sessionId: s.boss.id, unreadOnly: false })).messages;
+
+describe("conveno acp-host with a fake ACP agent", () => {
+  it("registers the worker, passes the Conveno MCP server, runs the first task and goes idle", async () => {
+    const s = await start({ task: "first task" });
+    await waitFor("the answer", () =>
+      turns(s.spec).some((t) => t.role === "assistant" && t.text === "echo: first task"),
+    );
+    const w = await waitFor("idle", async () => {
+      const x = await s.worker().catch(() => undefined);
+      return x?.status === "idle" ? x : undefined;
+    });
+    expect(w).toMatchObject({
+      cli: "opencode",
+      spawned: true,
+      spawnedBy: s.boss.id,
+      deliveryTier: "acp",
+      cliVersion: "1.2.3",
+      hostPid: process.pid,
+    });
+    expect(readSpawnRecord(s.spec.record)).toMatchObject({ sessionId: w.id });
+    const created = agentRequests().find((r) => r.method === "session/new");
+    expect(created?.params).toMatchObject({
+      cwd: dir,
+      mcpServers: [
+        {
+          name: "conveno",
+          command: process.execPath,
+          args: ["/conveno.js", "mcp", "--cli", "opencode"],
+          env: [],
+        },
+      ],
+    });
+    const init = agentRequests().find((r) => r.method === "initialize");
+    expect(init?.params).toMatchObject({ clientCapabilities: { terminal: false } });
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("wakes an idle worker the moment a message arrives, framed as not from the user", async () => {
+    const s = await start();
+    await waitFor("idle", async () =>
+      (await s.worker().catch(() => undefined))?.status === "idle" ? true : undefined,
+    );
+    // Wait for the listener so the wake comes from the event, not the 5 s poll.
+    await new Promise((r) => setTimeout(r, 100));
+    const sent = await send(s, "please look at the tests");
+    expect(sent.delivery).toBe("acp");
+    const prompt = await waitFor("a prompt", () => promptsSent()[0]);
+    expect(prompt).toContain("Conveno started this turn; the user did not type it.");
+    expect(prompt).toContain(NOT_FROM_USER_NOTICE);
+    expect(prompt).toContain("please look at the tests");
+    await waitFor("the answer", () =>
+      turns(s.spec).some((t) => t.role === "assistant" && t.text.startsWith("echo: [conveno]")),
+    );
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("respects the auto-mode limit: past it, messages wait instead of prompting", async () => {
+    await daemon.close();
+    daemon = await startDaemon({
+      dataDir: dir,
+      socketPath,
+      idleExitMs: Number.POSITIVE_INFINITY,
+      sweepIntervalMs: 3_600_000,
+      pathExists: () => true,
+      autoLimits: { limit: 1, windowMs: 3_600_000 },
+    });
+    const s = await start();
+    await waitFor("idle", async () =>
+      (await s.worker().catch(() => undefined))?.status === "idle" ? true : undefined,
+    );
+    await send(s, "one");
+    await waitFor("the first prompt", () => promptsSent()[0]);
+    await waitFor("idle again", async () =>
+      (await s.worker()).status === "idle" ? true : undefined,
+    );
+    await send(s, "two");
+    const paused = await waitFor("the pause", async () => {
+      const w = await s.worker();
+      return w.autoPausedBy === "limit" ? w : undefined;
+    });
+    expect(paused.status).toBe("idle");
+    expect(promptsSent()).toHaveLength(1);
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("queues a message that arrives mid-turn and sends it right after the turn ends", async () => {
+    const s = await start({ task: "SLOW:600" });
+    await waitFor("the first prompt", () => promptsSent()[0]);
+    expect((await s.worker()).status).toBe("busy");
+    await send(s, "second thing");
+    // Still one prompt while the first turn runs: ACP allows one prompt at a time.
+    expect(promptsSent()).toHaveLength(1);
+    const second = await waitFor("the second prompt", () => promptsSent()[1]);
+    expect(second).toContain("second thing");
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("denies a permission request by default and tells the spawner", async () => {
+    const s = await start({ task: "TOOL:execute:rm -rf build" });
+    await waitFor("the answer", () =>
+      turns(s.spec).some((t) => t.role === "assistant" && t.text.startsWith("permission no")),
+    );
+    const note = await waitFor("the note", async () =>
+      (await inboxOf(s)).find(
+        (m) => m.kind === "text" && m.body.text.includes("was denied these tool calls"),
+      ),
+    );
+    expect(note.kind === "text" && note.body.text).toContain("rm -rf build (execute)");
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("allows what --allow covers, once", async () => {
+    const s = await start({ task: "TOOL:execute:npm test --silent", allow: ["execute:npm test*"] });
+    await waitFor("the answer", () =>
+      turns(s.spec).some((t) => t.role === "assistant" && t.text.startsWith("permission yes")),
+    );
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("never registers a worker whose agent cannot create a session", async () => {
+    const s = await start({ task: "x" }, { FAKE_AGENT_FAIL_NEW: "1" });
+    expect(await s.exit).toBe(1);
+    await expect(s.worker()).rejects.toThrow("no worker");
+    expect(promptsSent()).toHaveLength(0);
+    expect(existsSync(s.spec.record)).toBe(false);
+  });
+
+  it("reports a crash to the spawner and takes the session offline", async () => {
+    const s = await start({ task: "CRASH" });
+    expect(await s.exit).toBe(1);
+    expect((await s.worker()).status).toBe("offline");
+    const note = (await inboxOf(s)).find(
+      (m) => m.kind === "text" && m.body.text.includes("stopped"),
+    );
+    expect(note?.kind === "text" && note.body.text).toMatch(/ACP server exited \(code 3\)/);
+    expect(existsSync(s.spec.record)).toBe(false);
+  });
+
+  it("conveno stop cancels the running turn with session/cancel, then ends the agent", async () => {
+    const s = await start({ task: "SLOW:30000" });
+    await waitFor("the prompt", () => promptsSent()[0]);
+    expect(await stop(s)).toBe(0);
+    expect(agentRequests().some((r) => r.method === "session/cancel")).toBe(true);
+    expect((await s.worker()).status).toBe("offline");
+    const note = (await inboxOf(s)).find(
+      (m) => m.kind === "text" && m.body.text.includes("stopped by conveno stop"),
+    );
+    expect(note).toBeDefined();
+  });
+});

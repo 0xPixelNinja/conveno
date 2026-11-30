@@ -15,6 +15,16 @@ export interface SpawnRecord {
   pid?: number;
   startedAt: string;
   headless: boolean;
+  /**
+   * Conveno drives this session over ACP: `pid` is the `conveno acp-host` process, which registers
+   * the session itself. The CLI's own Conveno MCP server then acts as that session (`sessionId`)
+   * instead of registering another one.
+   */
+  acp?: boolean;
+  /** The session the ACP host registered, once it has. */
+  sessionId?: string;
+  /** The ACP server process the host started, so `conveno stop` can end it if the host is gone. */
+  agentPid?: number;
 }
 
 /** A record with no pid yet counts as running for this long: the terminal is still opening. */
@@ -23,6 +33,11 @@ export const PENDING_GRACE_MS = 90_000;
 export const spawnDir = (dataDir: string): string => join(dataDir, "spawn");
 export const spawnRecordPath = (dataDir: string, name: string): string =>
   join(spawnDir(dataDir), `${name}.json`);
+
+/** Where the ACP host of each worker keeps its recent turns, one JSON line per turn. */
+export const acpTurnsDir = (dataDir: string): string => join(dataDir, "acp");
+export const acpTurnsPath = (dataDir: string, name: string): string =>
+  join(acpTurnsDir(dataDir), `${name}.turns.jsonl`);
 
 export function writeSpawnRecord(path: string, rec: SpawnRecord): void {
   mkdirSync(join(path, ".."), { recursive: true, mode: 0o700 });
@@ -48,6 +63,9 @@ export function readSpawnRecord(path: string): SpawnRecord | undefined {
       headless: o.headless === true,
       ...(typeof o.spawnedBy === "string" ? { spawnedBy: o.spawnedBy } : {}),
       ...(typeof o.pid === "number" ? { pid: o.pid } : {}),
+      ...(o.acp === true ? { acp: true } : {}),
+      ...(typeof o.sessionId === "string" ? { sessionId: o.sessionId } : {}),
+      ...(typeof o.agentPid === "number" ? { agentPid: o.agentPid } : {}),
     };
   } catch {
     return undefined;

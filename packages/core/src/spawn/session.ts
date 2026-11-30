@@ -4,6 +4,8 @@ import type { ConvenoClient } from "../client.js";
 import { generateSessionName, validateRename } from "../naming.js";
 import { detectRepo } from "../repo.js";
 import type { Env, SpawnPlan } from "../win-spawn.js";
+import { type AcpLaunchSpec, writeAcpLaunchFile } from "./acp-launch.js";
+import { beyondAgentReach, formatAllowRule, parseAllowPatterns } from "./allow.js";
 import { planProgram, SpawnError } from "./command.js";
 import { MAX_SPAWN_DEPTH, MAX_TASK_CHARS, maxSpawned, resolveSpawnCwd } from "./guards.js";
 import { type LaunchSpec, writeLaunchFile } from "./launch.js";
@@ -13,7 +15,7 @@ import {
   updateSpawnRecord,
   writeSpawnRecord,
 } from "./registry.js";
-import { buildCliArgs, isSpawnCli, SPAWN_CLIS, SPAWN_TABLE } from "./table.js";
+import { ACP_CLIS, buildCliArgs, isSpawnCli, SPAWN_CLIS, SPAWN_TABLE } from "./table.js";
 import { planTerminal, type TerminalPlan } from "./terminal.js";
 
 export const DEFAULT_REGISTER_TIMEOUT_MS = 60_000;
@@ -48,6 +50,8 @@ export interface SpawnDeps {
   prepareFiles(dataDir: string): {
     launchPath(name: string): string;
     logPath(name: string): string;
+    /** Where an ACP host keeps the worker's recent turns. */
+    turnsPath(name: string): string;
   };
 }
 
@@ -59,6 +63,13 @@ export interface SpawnRequest {
   name?: string | undefined;
   task?: string | undefined;
   headless: boolean;
+  /**
+   * Drive the CLI over ACP. `require`: fail when the CLI has no ACP server or it is not installed.
+   * `prefer`: with `headless`, use ACP when it can, else the one-shot mode. Absent: never.
+   */
+  acp?: "require" | "prefer" | undefined;
+  /** ACP only: tool calls the worker may make without asking (`--allow`). Default: none. */
+  allow?: readonly string[] | undefined;
   /** The session that asked, when an agent did. It becomes the new session's `spawnedBy`. */
   requester?: Session | undefined;
   /** Hold an explicit cwd to the home folder (the MCP tool does). */
@@ -73,9 +84,9 @@ export interface SpawnResult {
   id: SessionId;
   cli: string;
   cwd: string;
-  mode: "visible" | "headless";
-  /** How the first task reached the session. */
-  task: "argument" | "message" | "none";
+  mode: "visible" | "headless" | "acp";
+  /** How the first task reached the session. `prompt`: the ACP host sent it as the first prompt. */
+  task: "argument" | "message" | "prompt" | "none";
   logPath?: string;
   terminal?: string;
 }
@@ -108,13 +119,47 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
       "Put the details in a file in the project and name that file in a short task.",
     );
   }
-  if (req.headless && task === undefined) {
+  const allow = parseAllowPatterns(req.allow ?? []);
+  if (!allow.ok) throw new SpawnError(allow.message, "Fix the --allow patterns.");
+  if (req.requester) {
+    const beyond = beyondAgentReach(allow.rules);
+    if (beyond.length > 0) {
+      throw new SpawnError(
+        `An agent may only allow read, search and think for a worker; ${beyond.map(formatAllowRule).join(", ")} needs the user.`,
+        "Ask the user to start the worker with conveno spawn --allow.",
+      );
+    }
+  }
+  const acpProgram = spec.acp
+    ? spec.acp.binaries.map((b) => deps.which(b)).find((p) => p !== undefined)
+    : undefined;
+  if (req.acp === "require" && !spec.acp) {
+    throw new SpawnError(
+      `${cli} has no ACP server Conveno knows of.`,
+      `ACP works with: ${ACP_CLIS.join(", ")}.`,
+    );
+  }
+  if (req.acp === "require" && spec.acp && !acpProgram) {
+    throw new SpawnError(
+      `${cli}'s ACP server is not installed (looked for ${spec.acp.binaries.join(" or ")} on PATH).`,
+      spec.acp.note || "Install it, or check that its folder is on PATH.",
+    );
+  }
+  const useAcp =
+    acpProgram !== undefined && (req.acp === "require" || (req.acp === "prefer" && req.headless));
+  if (!useAcp && allow.rules.length > 0) {
+    throw new SpawnError(
+      "--allow only applies to a session driven over ACP.",
+      "Add --acp, or drop --allow.",
+    );
+  }
+  if (req.headless && !useAcp && task === undefined) {
     throw new SpawnError(
       "A headless session runs one task and exits, so it needs a task.",
       "Pass --task or --task-file, or drop --headless to open the interactive CLI.",
     );
   }
-  if (req.headless && !spec.headless("x")) {
+  if (req.headless && !useAcp && !spec.headless("x")) {
     throw new SpawnError(`${cli} has no documented non-interactive mode.`, "Drop --headless.");
   }
   if (req.requester && req.requester.spawnDepth >= MAX_SPAWN_DEPTH) {
@@ -123,7 +168,7 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
       "Do the work in this session, or ask the user to start another one.",
     );
   }
-  const viaMessage = !req.headless && task !== undefined && !spec.interactivePrompt;
+  const viaMessage = !req.headless && !useAcp && task !== undefined && !spec.interactivePrompt;
   if (viaMessage && !req.requester) {
     throw new SpawnError(
       `${cli} cannot take a first task on its command line, and with no session asking there is nobody to send it from.`,
@@ -140,7 +185,9 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
     confineToHome: req.confineToHome,
   });
 
-  const program = spec.binaries.map((b) => deps.which(b)).find((p) => p !== undefined);
+  const program = useAcp
+    ? acpProgram
+    : spec.binaries.map((b) => deps.which(b)).find((p) => p !== undefined);
   if (!program) {
     throw new SpawnError(
       `${cli} is not installed (looked for ${spec.binaries.join(" or ")} on PATH).`,
@@ -169,8 +216,11 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
       ? validateRename(newSessionId(), req.name, named)
       : generateSessionName(kind.data, repo.basename, named);
 
-  const mode = req.headless ? "headless" : "visible";
-  const cliArgs = buildCliArgs(cli, mode === "headless" ? "headless" : "interactive", task);
+  const mode = useAcp ? "acp" : req.headless ? "headless" : "visible";
+  const cliArgs =
+    mode === "acp"
+      ? [...(spec.acp?.args ?? [])]
+      : buildCliArgs(cli, mode === "headless" ? "headless" : "interactive", task);
   const plan = planProgram(program, cliArgs, { platform: deps.platform, env: deps.env });
 
   const files = deps.prepareFiles(deps.dataDir);
@@ -179,15 +229,42 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
     name,
     cli,
     startedAt: new Date(deps.now()).toISOString(),
-    headless: req.headless,
+    headless: mode !== "visible",
     ...(req.requester ? { spawnedBy: req.requester.id } : {}),
+    ...(mode === "acp" ? { acp: true } : {}),
   });
 
   let run: HeadlessRun | undefined;
   let logPath: string | undefined;
   let terminal: string | undefined;
   try {
-    if (req.headless) {
+    if (mode === "acp") {
+      logPath = files.logPath(name);
+      const launchPath = files.launchPath(name);
+      const [node, ...script] = deps.runner;
+      if (node === undefined) throw new SpawnError("No runner to start conveno acp-host with.");
+      const launch: AcpLaunchSpec = {
+        file: plan.file,
+        args: plan.args,
+        ...(plan.windowsVerbatimArguments ? { windowsVerbatimArguments: true as const } : {}),
+        cwd,
+        cli,
+        name,
+        record: recordPath,
+        ...(task !== undefined ? { task } : {}),
+        ...(req.requester ? { spawnedBy: req.requester.id } : {}),
+        from: req.requester?.name ?? "the user",
+        allow: allow.rules.map(formatAllowRule),
+        mcp: { command: node, args: [...script, "mcp", "--cli", cli] },
+        turnsPath: files.turnsPath(name),
+      };
+      writeAcpLaunchFile(launchPath, launch);
+      run = await deps.launchHeadless(
+        { file: node, args: [...script, "acp-host", launchPath] },
+        { cwd, logPath },
+      );
+      updateSpawnRecord(recordPath, { pid: run.pid });
+    } else if (req.headless) {
       logPath = files.logPath(name);
       run = await deps.launchHeadless(plan, { cwd, logPath });
       updateSpawnRecord(recordPath, { pid: run.pid });
@@ -220,15 +297,17 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
   }
 
   req.onProgress?.(
-    req.headless
-      ? `Started ${cli} in the background (pid ${run?.pid}). Waiting for it to register.`
-      : `Opened ${terminal}. Waiting for ${cli} to register.`,
+    mode === "acp"
+      ? `Started ${cli} over ACP in the background (host pid ${run?.pid}). Waiting for it to register.`
+      : req.headless
+        ? `Started ${cli} in the background (pid ${run?.pid}). Waiting for it to register.`
+        : `Opened ${terminal}. Waiting for ${cli} to register.`,
   );
   const session = await waitForRegistration(deps, { name, cli, run, timeoutMs: req.timeoutMs });
   if (typeof session === "string") {
     if (run) deps.killProcess(run.pid);
     cleanup(recordPath);
-    throw new SpawnError(session, req.headless ? `The CLI's output is in ${logPath}.` : undefined);
+    throw new SpawnError(session, logPath ? `The output is in ${logPath}.` : undefined);
   }
 
   if (viaMessage && task !== undefined && req.requester) {
@@ -246,7 +325,8 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
     cli,
     cwd,
     mode,
-    task: task === undefined ? "none" : viaMessage ? "message" : "argument",
+    task:
+      task === undefined ? "none" : viaMessage ? "message" : mode === "acp" ? "prompt" : "argument",
     ...(logPath ? { logPath } : {}),
     ...(terminal ? { terminal } : {}),
   };

@@ -12,7 +12,7 @@ import { join } from "node:path";
 import type { ConvenoClient } from "../client.js";
 import type { Env } from "../win-spawn.js";
 import { findOnPath, SpawnError } from "./command.js";
-import { spawnDir } from "./registry.js";
+import { acpTurnsDir, acpTurnsPath, spawnDir } from "./registry.js";
 import type { SpawnDeps } from "./session.js";
 
 const isDirectory = (p: string): boolean => {
@@ -73,11 +73,14 @@ export function realSpawnDeps(opts: {
     prepareFiles: (dataDir) => {
       const launch = join(spawnDir(dataDir), "launch");
       const logs = join(dataDir, "logs", "spawn");
+      const turns = acpTurnsDir(dataDir);
       mkdirSync(launch, { recursive: true, mode: 0o700 });
       mkdirSync(logs, { recursive: true, mode: 0o700 });
+      mkdirSync(turns, { recursive: true, mode: 0o700 });
       return {
         launchPath: (name) => join(launch, `${name}.json`),
         logPath: (name) => join(logs, `${name}.log`),
+        turnsPath: (name) => acpTurnsPath(dataDir, name),
       };
     },
     launchTerminal: (plan) =>
