@@ -97,6 +97,20 @@ describe("parseCmdShimTarget", () => {
     expect(parseCmdShimTarget(PNPM_CMD(PNPM_TARGET))).toBe(PNPM_TARGET);
   });
 
+  it("does not take a script path from a SET line, as in the npx.cmd of Node 24", () => {
+    const npxCmd = [
+      "@ECHO OFF",
+      "SETLOCAL",
+      'SET "NODE_EXE=%~dp0\\node.exe"',
+      'SET "NPX_CLI_JS=%~dp0\\node_modules\\npm\\bin\\npx-cli.js"',
+      'FOR /F "delims=" %%F IN (\'CALL "%NODE_EXE%" "%NPM_PREFIX_JS%"\') DO (',
+      '  SET "NPM_PREFIX_NPX_CLI_JS=%%F\\node_modules\\npm\\bin\\npx-cli.js"',
+      ")",
+      '"%NODE_EXE%" "%NPX_CLI_JS%" %*',
+    ].join("\r\n");
+    expect(parseCmdShimTarget(npxCmd)).toBeUndefined();
+  });
+
   it("keeps parent segments", () => {
     expect(parseCmdShimTarget(NPM_CMD("..\\lib\\node_modules\\@conveno\\cli\\dist\\bin.js"))).toBe(
       "..\\lib\\node_modules\\@conveno\\cli\\dist\\bin.js",

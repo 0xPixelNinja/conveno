@@ -11,10 +11,12 @@ function lastMatch(text: string, re: RegExp): RegExpExecArray | undefined {
 /**
  * Target script of a `.cmd` shim, relative to the shim's directory (or absolute). Handles
  * `"%dp0%\..\x\bin.js"` (npm, cmd-shim) and `"%~dp0\..\x\bin.js"` (pnpm). Undefined when the text
- * is not a recognisable node shim.
+ * is not a recognisable node shim. A quoted `NAME=value` (a `SET "NPX_CLI_JS=..."` line, as in
+ * the `npx.cmd` that comes with Node 24) is a variable, not a target, and a script that is only
+ * named through a variable (`"%NPX_CLI_JS%"`) is not a shim this can read.
  */
 export function parseCmdShimTarget(text: string): string | undefined {
-  const m = lastMatch(text, /"(%dp0%|%~dp0)?([^"\r\n]*?\.[cm]?js)"/gi);
+  const m = lastMatch(text, /"(%dp0%|%~dp0)?([^"=\r\n]*?\.[cm]?js)"/gi);
   return m && (m[1] ? m[2]?.replace(/^[\\/]+/, "") : m[2]);
 }
 
