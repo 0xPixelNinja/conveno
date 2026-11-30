@@ -1,2 +1,321 @@
-/** Planned, not implemented yet. An adapter for Cursor, with the same detect, install and hook jobs as the Claude Code and Codex adapters. */
-export const PACKAGE_NAME = "@conveno/adapter-cursor";
+import { join } from "node:path";
+import {
+  type Adapter,
+  type AdapterEnv,
+  type ConfigChange,
+  type Detection,
+  dropFromList,
+  editJson,
+  type HookContext,
+  type HookOutput,
+  isObject,
+  type JsonEdit,
+  type JsonObject,
+  loadJson,
+  parseCliVersion,
+  pendingHookContext,
+  putInList,
+  sameJson,
+} from "@conveno/core";
+
+export const SERVER_NAME = "conveno";
+/**
+ * Hooks that can add context to the conversation: `sessionStart` for a new chat and `postToolUse`
+ * after each tool call. `beforeSubmitPrompt` is not here because it can only allow or block a
+ * prompt, never add to it.
+ */
+export const HOOK_EVENTS = ["sessionStart", "postToolUse"] as const;
+type HookEvent = (typeof HOOK_EVENTS)[number];
+/** Seconds. Hooks run inside the agent loop, so keep this short. */
+export const HOOK_TIMEOUT_SECONDS = 5;
+/** The `permissions.allow` token that lets the agent call every tool of the conveno server. */
+export const MCP_PERMISSION = `Mcp(${SERVER_NAME}:*)`;
+
+const EMPTY: HookOutput = { stdout: "", exitCode: 0 };
+
+interface Paths {
+  mcp: string;
+  hooks: string;
+  cliConfig: string;
+}
+
+/**
+ * `mcp.json` and `hooks.json` are always read from `~/.cursor`. The CLI's own settings file moves
+ * with `CURSOR_CONFIG_DIR`, or with `XDG_CONFIG_HOME` on Linux and BSD, and `CURSOR_CONFIG_DIR` wins.
+ */
+function paths(env: AdapterEnv): Paths {
+  const dir = join(env.home, ".cursor");
+  const custom = env.env.CURSOR_CONFIG_DIR;
+  const xdg = env.env.XDG_CONFIG_HOME;
+  const xdgApplies = env.platform !== "win32" && env.platform !== "darwin";
+  const cliConfig = custom
+    ? join(custom, "cli-config.json")
+    : xdg && xdgApplies
+      ? join(xdg, "cursor", "cli-config.json")
+      : join(dir, "cli-config.json");
+  return { mcp: join(dir, "mcp.json"), hooks: join(dir, "hooks.json"), cliConfig };
+}
+
+/**
+ * Quote one word of a hook command. On Windows the desktop app runs hook commands through
+ * PowerShell, so words are written for PowerShell: single quotes, and forward slashes in paths
+ * (Windows accepts `/` everywhere, and it keeps `\` away from every quoting rule). Elsewhere the
+ * command runs in a POSIX shell.
+ */
+function quoteWord(arg: string, platform: NodeJS.Platform): string {
+  if (platform === "win32") {
+    const word = arg.replace(/\\/g, "/");
+    return /^[A-Za-z0-9_@%+=:,./-]+$/.test(word) ? word : `'${word.replace(/'/g, "''")}'`;
+  }
+  return /^[A-Za-z0-9_@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`;
+}
+
+function hookCommand(env: AdapterEnv, event: HookEvent): string {
+  const words = [...env.conveno.command, "hook", "cursor", event].map((w) =>
+    quoteWord(w, env.platform),
+  );
+  // PowerShell parses a line that starts with a quoted string as an expression; `&` runs it.
+  const call = env.platform === "win32" && /^'/.test(words[0] ?? "") ? "& " : "";
+  return call + words.join(" ");
+}
+
+const mcpArgs = (env: AdapterEnv): string[] => [...env.conveno.command, "mcp", "--cli", "cursor"];
+
+const desiredServer = (env: AdapterEnv): JsonObject => {
+  const [command = "conveno", ...args] = mcpArgs(env);
+  return { type: "stdio", command, args };
+};
+
+/** Recognizes our hook command even if the conveno path changed since install. */
+const isOurHookCommand = (cmd: unknown): boolean =>
+  typeof cmd === "string" && /(^|\s)hook cursor (sessionStart|postToolUse)$/.test(cmd.trim());
+
+const isOurEntry = (e: unknown): boolean => isObject(e) && isOurHookCommand(e.command);
+
+function entriesOf(hooks: JsonObject, event: string): unknown[] {
+  const g = hooks[event];
+  return Array.isArray(g) ? g : [];
+}
+
+const hasExactHook = (hooks: JsonObject, event: string, command: string): boolean =>
+  entriesOf(hooks, event).some((e) => isObject(e) && e.command === command);
+
+function hooksObject(file: JsonObject, path: string): JsonObject {
+  const h = file.hooks;
+  if (h === undefined) return {};
+  if (!isObject(h)) {
+    throw new Error(
+      `"hooks" in ${path} must be an object. Fix the file, then run the install again. Nothing was changed.`,
+    );
+  }
+  return h;
+}
+
+function mcpObject(config: JsonObject, path: string): JsonObject {
+  const s = config.mcpServers;
+  if (s === undefined) return {};
+  if (!isObject(s)) {
+    throw new Error(
+      `"mcpServers" in ${path} must be an object. Fix the file, then run the install again. Nothing was changed.`,
+    );
+  }
+  return s;
+}
+
+/** The `permissions.allow` list of cli-config.json, or undefined when it is not there. */
+function allowList(config: JsonObject, path: string): unknown[] | undefined {
+  const p = config.permissions;
+  if (p === undefined) return undefined;
+  if (!isObject(p)) {
+    throw new Error(
+      `"permissions" in ${path} must be an object. Fix the file, then run the install again. Nothing was changed.`,
+    );
+  }
+  const a = p.allow;
+  if (a === undefined) return undefined;
+  if (!Array.isArray(a)) {
+    throw new Error(
+      `"permissions.allow" in ${path} must be an array. Fix the file, then run the install again. Nothing was changed.`,
+    );
+  }
+  return a;
+}
+
+async function detect(env: AdapterEnv): Promise<Detection> {
+  const p = paths(env);
+  const configPaths = [p.mcp, p.hooks, p.cliConfig];
+  // `cursor-agent` is the name only this CLI uses; `agent` is the short alias and could be any tool.
+  for (const binary of ["cursor-agent", "agent"]) {
+    try {
+      const r = await env.exec(binary, ["--version"]);
+      if (r.code !== 0) continue;
+      // Cursor's version is a date and a commit, such as `2026.11.22-e9042b2`.
+      if (binary === "agent" && !/^\d{4}\.\d{1,2}\.\d{1,2}/.test(r.stdout.trim())) continue;
+      const version = parseCliVersion(r.stdout);
+      return { installed: true, binary, ...(version ? { version } : {}), configPaths };
+    } catch {
+      // not on PATH under this name
+    }
+  }
+  return { installed: false, configPaths };
+}
+
+async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
+  const p = paths(env);
+  const changes: ConfigChange[] = [];
+
+  const mcpFile = await loadJson(p.mcp);
+  const servers = mcpObject(mcpFile.value, p.mcp);
+  const want = desiredServer(env);
+  if (!sameJson(servers[SERVER_NAME], want)) {
+    changes.push({
+      component: "mcp",
+      kind: servers[SERVER_NAME] === undefined ? "add" : "update",
+      path: p.mcp,
+      before: mcpFile.raw,
+      after: editJson(mcpFile, [{ path: ["mcpServers", SERVER_NAME], value: want }]),
+      description: `Register the "${SERVER_NAME}" MCP server for the Cursor CLI (conveno mcp --cli cursor).`,
+    });
+  }
+
+  const cfgFile = await loadJson(p.cliConfig);
+  const allow = allowList(cfgFile.value, p.cliConfig);
+  if (!allow?.includes(MCP_PERMISSION)) {
+    const edits: JsonEdit[] = [];
+    if (cfgFile.raw === null || cfgFile.raw.trim() === "") {
+      // The smallest file the CLI's configuration page documents as valid.
+      edits.push(
+        { path: ["version"], value: 1 },
+        { path: ["editor"], value: { vimMode: false } },
+        { path: ["permissions"], value: { allow: [MCP_PERMISSION], deny: [] } },
+      );
+    } else if (cfgFile.value.permissions === undefined) {
+      edits.push({ path: ["permissions"], value: { allow: [MCP_PERMISSION], deny: [] } });
+    } else if (allow === undefined) {
+      edits.push({ path: ["permissions", "allow"], value: [MCP_PERMISSION] });
+    } else {
+      edits.push({
+        path: ["permissions", "allow", allow.length],
+        value: MCP_PERMISSION,
+        insert: true,
+      });
+    }
+    changes.push({
+      component: "mcp",
+      kind: "add",
+      path: p.cliConfig,
+      before: cfgFile.raw,
+      after: editJson(cfgFile, edits),
+      description: `Allow the agent to call the "${SERVER_NAME}" server's tools without asking (${MCP_PERMISSION}). They only exchange messages between your own sessions.`,
+    });
+  }
+
+  const hookFile = await loadJson(p.hooks);
+  const hooks = hooksObject(hookFile.value, p.hooks);
+  const missing = HOOK_EVENTS.filter((e) => !hasExactHook(hooks, e, hookCommand(env, e)));
+  if (missing.length > 0) {
+    const edits: JsonEdit[] = [];
+    if (hookFile.value.version === undefined) edits.push({ path: ["version"], value: 1 });
+    for (const e of missing) {
+      const entry = { command: hookCommand(env, e), timeout: HOOK_TIMEOUT_SECONDS };
+      edits.push(...putInList(hooks[e], ["hooks", e], entry, isOurEntry));
+    }
+    const installed = HOOK_EVENTS.some((e) => entriesOf(hooks, e).some(isOurEntry));
+    changes.push({
+      component: "hooks",
+      kind: installed ? "update" : "add",
+      path: p.hooks,
+      before: hookFile.raw,
+      after: editJson(hookFile, edits),
+      description: `Add ${missing.join(" and ")} hooks that deliver Conveno messages to the Cursor CLI.`,
+    });
+  }
+  return changes;
+}
+
+async function uninstallPlan(env: AdapterEnv): Promise<ConfigChange[]> {
+  const p = paths(env);
+  const changes: ConfigChange[] = [];
+
+  const mcpFile = await loadJson(p.mcp);
+  const servers = mcpObject(mcpFile.value, p.mcp);
+  if (SERVER_NAME in servers) {
+    changes.push({
+      component: "mcp",
+      kind: "remove",
+      path: p.mcp,
+      before: mcpFile.raw,
+      after: editJson(mcpFile, [{ path: ["mcpServers", SERVER_NAME], value: undefined }]),
+      description: `Remove the "${SERVER_NAME}" MCP server.`,
+    });
+  }
+
+  const cfgFile = await loadJson(p.cliConfig);
+  const allow = allowList(cfgFile.value, p.cliConfig) ?? [];
+  const at = allow.flatMap((x, i) => (x === MCP_PERMISSION ? [i] : []));
+  if (at.length > 0) {
+    changes.push({
+      component: "mcp",
+      kind: "remove",
+      path: p.cliConfig,
+      before: cfgFile.raw,
+      // From the end, so earlier indexes stay valid.
+      after: editJson(
+        cfgFile,
+        at.reverse().map((i) => ({ path: ["permissions", "allow", i], value: undefined })),
+      ),
+      description: `Remove ${MCP_PERMISSION} from the allowed permissions.`,
+    });
+  }
+
+  const hookFile = await loadJson(p.hooks);
+  const hooks = hooksObject(hookFile.value, p.hooks);
+  const next: JsonObject = { ...hooks };
+  const edits: JsonEdit[] = [];
+  for (const e of HOOK_EVENTS) {
+    const drops = dropFromList(hooks[e], ["hooks", e], isOurEntry);
+    if (drops.length === 0) continue;
+    // A single drop at the event's own path means nothing else was under that event.
+    if (drops.length === 1 && drops[0]?.path.length === 2) delete next[e];
+    edits.push(...drops);
+  }
+  if (edits.length > 0) {
+    // Dropping the last event takes the empty `hooks` object with it.
+    if (Object.keys(next).length === 0) edits.push({ path: ["hooks"], value: undefined });
+    changes.push({
+      component: "hooks",
+      kind: "remove",
+      path: p.hooks,
+      before: hookFile.raw,
+      after: editJson(hookFile, edits),
+      description: "Remove the Conveno sessionStart and postToolUse hooks.",
+    });
+  }
+  return changes;
+}
+
+const isHookEvent = (e: string): e is HookEvent => (HOOK_EVENTS as readonly string[]).includes(e);
+
+/**
+ * Both hooks answer with `{ "additional_context": "<text>" }`: for `sessionStart`, added to the
+ * chat's initial context; for `postToolUse`, added to the conversation after the tool result.
+ * Never throws and never writes to stderr: any failure means "deliver nothing this time".
+ */
+async function hook(event: string, _input: unknown, ctx: HookContext): Promise<HookOutput> {
+  if (!isHookEvent(event)) return EMPTY;
+  const additionalContext = await pendingHookContext(ctx);
+  if (additionalContext === null) return EMPTY;
+  return { stdout: JSON.stringify({ additional_context: additionalContext }), exitCode: 0 };
+}
+
+export const cursorAdapter: Adapter = {
+  cli: "cursor",
+  displayName: "Cursor CLI",
+  deliveryTier: "next_turn",
+  detect,
+  plan,
+  uninstallPlan,
+  hook,
+};
+
+export default cursorAdapter;

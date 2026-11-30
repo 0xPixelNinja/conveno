@@ -6,6 +6,8 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import claudeAdapter from "@conveno/adapter-claude";
 import codexAdapter from "@conveno/adapter-codex";
+import copilotAdapter from "@conveno/adapter-copilot";
+import cursorAdapter from "@conveno/adapter-cursor";
 import opencodeAdapter from "@conveno/adapter-opencode";
 import { createTheme, type Theme } from "@conveno/brand";
 import { connect } from "@conveno/client";
@@ -146,7 +148,7 @@ export function createRuntimeCtx(): Ctx {
     dataDir: dataDir(platform, env, home),
     ...(daemonEntry ? { daemonEntry } : {}),
     conveno: { command: convenoCommand(env, platform) },
-    adapters: [claudeAdapter, codexAdapter, opencodeAdapter],
+    adapters: [claudeAdapter, codexAdapter, opencodeAdapter, cursorAdapter, copilotAdapter],
     exec,
     theme,
     out: (s) => void process.stdout.write(s),

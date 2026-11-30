@@ -1,18 +1,24 @@
 {
   "name": "@conveno/adapter-cursor",
-  "version": "0.0.0",
+  "version": "0.1.1",
   "private": true,
-  "description": "Conveno adapter for cursor",
+  "description": "Conveno adapter for the Cursor CLI.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/0xPixelNinja/conveno.git",
     "directory": "packages/adapters/cursor"
   },
-  "homepage": "https://github.com/0xPixelNinja/conveno#readme",
+  "homepage": "https://conveno.dev",
   "bugs": {
     "url": "https://github.com/0xPixelNinja/conveno/issues"
   },
+  "keywords": [
+    "conveno",
+    "cursor",
+    "adapter",
+    "hooks"
+  ],
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -29,5 +35,9 @@
     "build": "tsdown",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run"
+  },
+  "dependencies": {
+    "@conveno/core": "workspace:*",
+    "@conveno/protocol": "workspace:*"
   }
 }

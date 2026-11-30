@@ -258,6 +258,14 @@ describe("sessions", () => {
     expect((await register(c)).session.deliveryTier).toBe("next_turn");
   });
 
+  it("gives the CLIs whose hooks add context a next_turn tier, and the others inbox", async () => {
+    const c = await h.authed();
+    for (const cli of ["claude", "codex", "cursor", "copilot"]) {
+      expect((await register(c, { cli })).session.deliveryTier, cli).toBe("next_turn");
+    }
+    expect((await register(c, { cli: "opencode" })).session.deliveryTier).toBe("inbox");
+  });
+
   it("honours a requested name and rejects a clash with Conflict", async () => {
     const c = await h.authed();
     expect((await register(c, { name: "alpha" })).session.name).toBe("alpha");
