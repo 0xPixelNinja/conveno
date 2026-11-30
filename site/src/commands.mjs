@@ -146,8 +146,8 @@ export const COMMANDS = [
   },
   {
     name: "doctor",
-    usage: "conveno doctor",
-    body: `<p>Checks each CLI and the daemon, and says how to fix what is wrong. A part that exists but is out of date shows as <code>needs update</code>; run <code>conveno init</code> to change only the lines that differ.</p>`,
+    usage: "conveno doctor [--cli <list>]",
+    body: `<p>Checks each CLI and the daemon, and says how to fix what is wrong. A part that exists but is out of date shows as <code>needs update</code>; run <code>conveno init</code> to change only the lines that differ. <code>--cli claude,codex</code> checks only those CLIs and ignores problems in the others.</p>`,
   },
   {
     name: "login",

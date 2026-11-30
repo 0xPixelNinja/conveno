@@ -64,7 +64,7 @@ Usage: conveno <command> [options]
   peek <session> [-n <turns>] [--raw-json]                                                                Read what another session did lately
   devices [pair|join|revoke|rename|accept|reset]                                                          Pair your machines over the relay (Pro)
   relay status                                                                                            Show the relay connection
-  doctor                                                                                                  Check each CLI and the daemon
+  doctor [--cli <list>]                                                                                   Check each CLI and the daemon
   login [--no-browser]                                                                                    Sign in to your Conveno account
   logout                                                                                                  Sign out and delete the saved tokens
   account                                                                                                 Show your plan and trial
