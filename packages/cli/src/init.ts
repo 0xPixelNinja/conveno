@@ -239,7 +239,7 @@ export async function runInit(ctx: Ctx, argv: string[]): Promise<number> {
   }
 
   const withRelay = values["with-permission-relay"] === true;
-  const { items, failures } = await collectPlans(ctx, installed, "plan", {
+  const { items, failures } = await collectPlans(ctx, installed, "plan", undefined, {
     permissionRelay: withRelay,
   });
   if (failures.length > 0) {
