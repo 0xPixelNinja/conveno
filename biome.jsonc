@@ -5,6 +5,7 @@
     "includes": [
       "**",
       "!!reference",
+      "!!.claude",
       "!**/dist",
       "!**/node_modules",
       "!**/.turbo",
