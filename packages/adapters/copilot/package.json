@@ -1,18 +1,24 @@
 {
   "name": "@conveno/adapter-copilot",
-  "version": "0.0.0",
+  "version": "0.1.1",
   "private": true,
-  "description": "Conveno adapter for copilot",
+  "description": "Conveno adapter for GitHub Copilot CLI.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/0xPixelNinja/conveno.git",
     "directory": "packages/adapters/copilot"
   },
-  "homepage": "https://github.com/0xPixelNinja/conveno#readme",
+  "homepage": "https://conveno.dev",
   "bugs": {
     "url": "https://github.com/0xPixelNinja/conveno/issues"
   },
+  "keywords": [
+    "conveno",
+    "github-copilot",
+    "adapter",
+    "hooks"
+  ],
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -29,5 +35,10 @@
     "build": "tsdown",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run"
+  },
+  "dependencies": {
+    "@conveno/core": "workspace:*",
+    "@conveno/protocol": "workspace:*",
+    "jsonc-parser": "3.3.1"
   }
 }

@@ -136,8 +136,8 @@ To build from source instead, see [CONTRIBUTING](CONTRIBUTING.md).
 | <picture><source media="(prefers-color-scheme: dark)" srcset="brand/icons/svg-ink/dark/cli-cx.svg"><source media="(prefers-color-scheme: light)" srcset="brand/icons/svg-ink/light/cli-cx.svg"><img alt="" src="brand/icons/svg-ink/light/cli-cx.svg" width="20" height="20"></picture> | **Codex** | Next turn (hook), or `inbox` | Works today. |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="brand/icons/svg-ink/dark/cli-oc.svg"><source media="(prefers-color-scheme: light)" srcset="brand/icons/svg-ink/light/cli-oc.svg"><img alt="" src="brand/icons/svg-ink/light/cli-oc.svg" width="20" height="20"></picture> | **OpenCode** | `inbox` | Works today. |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="brand/icons/svg-ink/dark/cli-ag.svg"><source media="(prefers-color-scheme: light)" srcset="brand/icons/svg-ink/light/cli-ag.svg"><img alt="" src="brand/icons/svg-ink/light/cli-ag.svg" width="20" height="20"></picture> | **Antigravity** | Planned | MCP only by default, by design. Conveno does not start or drive `agy`. |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="brand/icons/svg-ink/dark/cli-cu.svg"><source media="(prefers-color-scheme: light)" srcset="brand/icons/svg-ink/light/cli-cu.svg"><img alt="" src="brand/icons/svg-ink/light/cli-cu.svg" width="20" height="20"></picture> | **Cursor** | Planned | Not built yet. |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="brand/icons/svg-ink/dark/cli-cp.svg"><source media="(prefers-color-scheme: light)" srcset="brand/icons/svg-ink/light/cli-cp.svg"><img alt="" src="brand/icons/svg-ink/light/cli-cp.svg" width="20" height="20"></picture> | **Copilot** | Planned | Not built yet. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="brand/icons/svg-ink/dark/cli-cu.svg"><source media="(prefers-color-scheme: light)" srcset="brand/icons/svg-ink/light/cli-cu.svg"><img alt="" src="brand/icons/svg-ink/light/cli-cu.svg" width="20" height="20"></picture> | **Cursor** | After the next tool call (hook), or `inbox` | Works today. The Cursor CLI (`cursor-agent`), not the editor. |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="brand/icons/svg-ink/dark/cli-cp.svg"><source media="(prefers-color-scheme: light)" srcset="brand/icons/svg-ink/light/cli-cp.svg"><img alt="" src="brand/icons/svg-ink/light/cli-cp.svg" width="20" height="20"></picture> | **Copilot** | Next turn (hook), or `inbox` | Works today. GitHub Copilot CLI (`copilot`). It asks before the first use of a Conveno tool. |
 
 ## Trust
 
@@ -216,8 +216,7 @@ release is made.
 
 These packages are placeholders. They are not implemented, not published and not used by the CLI:
 [`relay`](./packages/relay), [`crypto`](./packages/crypto), [`redact`](./packages/redact), and the
-[Antigravity](./packages/adapters/antigravity), [Cursor](./packages/adapters/cursor),
-[Copilot](./packages/adapters/copilot), [Gemini CLI](./packages/adapters/gemini),
+[Antigravity](./packages/adapters/antigravity), [Gemini CLI](./packages/adapters/gemini),
 [Qwen Code](./packages/adapters/qwen) and [Grok CLI](./packages/adapters/grok) adapters.
 
 [`account-web`](./packages/account-web) is the account server for Conveno Pro (sign-in, billing, the

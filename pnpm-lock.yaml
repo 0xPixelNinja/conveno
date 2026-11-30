@@ -261,9 +261,29 @@ importers:
         specifier: 3.3.3
         version: 3.3.3
 
-  packages/adapters/copilot: {}
+  packages/adapters/copilot:
+    dependencies:
+      '@conveno/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@conveno/protocol':
+        specifier: workspace:*
+        version: link:../../protocol
+      jsonc-parser:
+        specifier: 3.3.1
+        version: 3.3.1
 
-  packages/adapters/cursor: {}
+  packages/adapters/cursor:
+    dependencies:
+      '@conveno/core':
+        specifier: workspace:*
+        version: link:../../core
+      '@conveno/protocol':
+        specifier: workspace:*
+        version: link:../../protocol
+      jsonc-parser:
+        specifier: 3.3.1
+        version: 3.3.1
 
   packages/adapters/gemini: {}
 
@@ -306,6 +326,12 @@ importers:
       '@conveno/adapter-codex':
         specifier: workspace:*
         version: link:../adapters/codex
+      '@conveno/adapter-copilot':
+        specifier: workspace:*
+        version: link:../adapters/copilot
+      '@conveno/adapter-cursor':
+        specifier: workspace:*
+        version: link:../adapters/cursor
       '@conveno/adapter-opencode':
         specifier: workspace:*
         version: link:../adapters/opencode

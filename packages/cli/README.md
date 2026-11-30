@@ -50,8 +50,10 @@ Then open two CLI sessions, for example Claude Code and Codex. In one, ask it to
 | Claude Code | At the start of the next turn (hook), or with the `inbox` tool |
 | Codex | At the start of the next turn (hook), or with the `inbox` tool |
 | OpenCode | With the `inbox` tool |
+| Cursor CLI | After the next tool call (hook), or with the `inbox` tool |
+| GitHub Copilot CLI | At the start of the next turn (hook), or with the `inbox` tool |
 
-Antigravity, Cursor and Copilot are planned.
+Antigravity is planned.
 
 ## How it works
 
