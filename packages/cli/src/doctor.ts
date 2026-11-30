@@ -11,7 +11,8 @@ import { acpDoctorLines } from "./acp-doctor.js";
 import { COMMANDS, parseFlags } from "./args.js";
 import { adapterEnv, type Ctx, connectOpts } from "./ctx.js";
 import { daemonProblem } from "./daemonError.js";
-import { cmd, columns, errorBlock, plainError, plural, warnBlock } from "./fmt.js";
+import { cmd, columns, errorBlock, fail, plainError, plural, warnBlock } from "./fmt.js";
+import { parseCliList } from "./init.js";
 
 /** `ok`: set up. `missing`: not set up. `outdated`: set up by an older Conveno and needs `init`. */
 type Part = "ok" | "missing" | "outdated";
@@ -123,9 +124,24 @@ function versionBlock(
 export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> {
   const t = ctx.theme;
   const spec = COMMANDS.find((c) => c.name === "doctor");
+  let adapters = ctx.adapters;
   if (spec) {
     const parsed = parseFlags(ctx, spec, argv);
     if (typeof parsed === "number") return parsed;
+    const chosen = parseCliList(
+      typeof parsed.values.cli === "string" ? parsed.values.cli : undefined,
+      ctx,
+    );
+    if (!Array.isArray(chosen)) {
+      return fail(ctx, {
+        what: chosen.message,
+        fix: `Pass ${cmd(t, "--cli claude,codex,opencode")} or leave it out.`,
+        ...(chosen.suggestion ? { didYouMean: chosen.suggestion } : {}),
+        exit: 2,
+        ref: "e_usage",
+      });
+    }
+    adapters = chosen;
   }
   let ok = 0;
   let warnings = 0;
@@ -181,7 +197,7 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
   }
 
   // CLIs.
-  const rows = await Promise.all(ctx.adapters.map((a) => inspect(ctx, a)));
+  const rows = await Promise.all(adapters.map((a) => inspect(ctx, a)));
   const q = (w: string) => t.paint("quiet", w);
   const table: string[][] = [
     [`    ${q("CLI")}`, q("NAME"), q("VERSION"), q("MCP"), q("HOOKS"), q("DELIVERY"), q("NOTE")],

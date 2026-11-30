@@ -115,6 +115,38 @@ describe("doctor: configured, not configured, needs an update", () => {
   });
 });
 
+describe("doctor --cli", () => {
+  const broken = () =>
+    fakeAdapter({
+      cli: "codex",
+      displayName: "Codex",
+      plan: async () => {
+        throw new Error("config is not valid TOML");
+      },
+    });
+  const fine = () => fakeAdapter({ cli: "opencode", displayName: "OpenCode" });
+
+  it("judges only the CLIs it is given", async () => {
+    const c = await make({ adapters: [broken(), fine()] });
+    expect(await main(["doctor"], c)).toBe(1);
+    const only = await make({ adapters: [broken(), fine()] });
+    expect(await main(["doctor", "--cli", "opencode"], only)).toBe(0);
+    expect(only.outText()).not.toContain("Codex");
+    expect(only.errText()).not.toContain("Codex");
+  });
+
+  it("still fails for a listed CLI that has a problem", async () => {
+    const c = await make({ adapters: [broken(), fine()] });
+    expect(await main(["doctor", "--cli", "codex,opencode"], c)).toBe(1);
+  });
+
+  it("refuses a CLI name it does not know", async () => {
+    const c = await make({ adapters: [fine()] });
+    expect(await main(["doctor", "--cli", "nope"], c)).toBe(2);
+    expect(c.errText()).toContain('Unknown CLI "nope"');
+  });
+});
+
 describe("doctor after an upgrade that adds default_tools_approval_mode (Codex)", () => {
   it("reports needs an update, and the plan changes only the missing line", async () => {
     const c = await make({ adapters: [codexAdapter] });

@@ -258,9 +258,15 @@ export const COMMANDS: CommandSpec[] = [
   },
   {
     name: "doctor",
-    usage: "conveno doctor",
+    usage: "conveno doctor [--cli <list>]",
     summary: "Check each CLI and the daemon",
-    flags: {},
+    flags: {
+      cli: {
+        type: "string",
+        value: "<list>",
+        help: "Only these CLIs, comma separated, such as claude,codex",
+      },
+    },
   },
   {
     name: "login",

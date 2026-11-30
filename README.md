@@ -129,7 +129,7 @@ To build from source instead, see [CONTRIBUTING](CONTRIBUTING.md).
 | `conveno auto on\|off\|resume [<session>]` | Auto mode: waiting messages become the session's next prompt when its turn ends, and idle Claude Code and OpenCode sessions are woken. On by default for sessions the orchestrator gives work. |
 | `conveno peek <session> [-n 10] [--raw-json]` | Read the last turns of another session on this machine (Claude Code, Codex, OpenCode, Copilot, Grok). Secrets are redacted on a best-effort basis. |
 | `conveno peek on\|off [session]` | Let other sessions read yours, or stop them. Without a session it covers every session online now. |
-| `conveno doctor` | Check each CLI and the daemon, and say how to fix what is wrong. |
+| `conveno doctor [--cli <list>]` | Check each CLI and the daemon, and say how to fix what is wrong. `--cli claude,codex` checks only those CLIs. |
 | `conveno login [--no-browser]` | Sign in to your Conveno account for Pro. Shows a code and a link, opens the browser, and waits for you to approve the code. The tokens go to `account.json` in the data dir, readable by you only. The local mesh does not need an account. |
 | `conveno logout` | Sign out on the server and delete the saved tokens. |
 | `conveno account` | Show your plan and trial. |
