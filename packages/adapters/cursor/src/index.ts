@@ -4,21 +4,19 @@ import {
   type AdapterEnv,
   type ConfigChange,
   type Detection,
-  type HookContext,
-  type HookOutput,
-  parseCliVersion,
-  pendingHookContext,
-} from "@conveno/core";
-import {
   dropFromList,
   editJson,
+  type HookContext,
+  type HookOutput,
   isObject,
   type JsonEdit,
   type JsonObject,
   loadJson,
+  parseCliVersion,
+  pendingHookContext,
   putInList,
   sameJson,
-} from "./json-file.js";
+} from "@conveno/core";
 
 export const SERVER_NAME = "conveno";
 /**

@@ -5,6 +5,7 @@ export * from "./cli-version.js";
 export * from "./client.js";
 export * from "./errors.js";
 export * from "./hook-delivery.js";
+export * from "./json-file.js";
 export * from "./liveness.js";
 export * from "./mailbox.js";
 export * from "./message-format.js";
