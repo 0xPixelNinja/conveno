@@ -42,7 +42,7 @@ import { z } from "zod";
 
 import { registerTicketTools } from "./tickets.js";
 
-const SERVER_VERSION = "0.1.1";
+const SERVER_VERSION = "0.2.0-rc.1";
 
 export interface HostInfo {
   /** The CLI process: the first ancestor that is not part of launching Conveno. */
