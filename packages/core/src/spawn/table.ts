@@ -54,27 +54,6 @@ export const SPAWN_TABLE: Readonly<Record<string, SpawnCliSpec>> = {
       "reference/src/opencode/packages/opencode/src/cli/cmd/run.ts (run [message..])",
     ],
   },
-  gemini: {
-    binaries: ["gemini"],
-    interactive: (task) => (task === undefined ? [] : ["--prompt-interactive", task]),
-    interactivePrompt: true,
-    headless: (task) => ["--prompt", task],
-    note: "--prompt-interactive runs the prompt and then stays in the interactive session.",
-    docs: [
-      "https://geminicli.com/docs/cli/headless/ (-p, --prompt)",
-      "reference/src/gemini-cli/packages/cli/src/config/config.ts (prompt, prompt-interactive)",
-    ],
-  },
-  qwen: {
-    binaries: ["qwen"],
-    interactive: (task) => (task === undefined ? [] : ["--prompt-interactive", task]),
-    interactivePrompt: true,
-    headless: (task) => ["--prompt", task],
-    note: "--prompt-interactive runs the prompt and then stays in the interactive session.",
-    docs: [
-      "reference/src/qwen-code/packages/cli/src/config/config.ts (prompt, prompt-interactive)",
-    ],
-  },
   cursor: {
     binaries: ["cursor-agent", "agent"],
     interactive: (task) => (task === undefined ? [] : [task]),

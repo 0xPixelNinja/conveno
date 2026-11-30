@@ -8,8 +8,6 @@ describe("buildCliArgs", () => {
     ["claude", ["fix the build"], ["-p", "fix the build"]],
     ["codex", ["fix the build"], ["exec", "fix the build"]],
     ["opencode", ["--prompt", "fix the build"], ["run", "fix the build"]],
-    ["gemini", ["--prompt-interactive", "fix the build"], ["--prompt", "fix the build"]],
-    ["qwen", ["--prompt-interactive", "fix the build"], ["--prompt", "fix the build"]],
     ["cursor", ["fix the build"], ["-p", "fix the build"]],
     ["copilot", ["--interactive=fix the build"], ["-p", "fix the build"]],
     ["grok", ["fix the build"], ["-p", "fix the build"]],
