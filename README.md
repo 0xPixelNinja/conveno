@@ -142,6 +142,27 @@ To build from source instead, see [CONTRIBUTING](CONTRIBUTING.md).
 | <picture><source media="(prefers-color-scheme: dark)" srcset="brand/icons/svg-ink/dark/cli-cp.svg"><source media="(prefers-color-scheme: light)" srcset="brand/icons/svg-ink/light/cli-cp.svg"><img alt="" src="brand/icons/svg-ink/light/cli-cp.svg" width="20" height="20"></picture> | **Copilot** | Next turn (hook); in auto mode also end of turn; or `inbox` | Works today. GitHub Copilot CLI (`copilot`). It asks before the first use of a Conveno tool. |
 | | **Grok** | `inbox` | Works today. xAI's official `grok` (grok-build). Its hooks cannot add text to a prompt. |
 
+## Compatibility
+
+Vendors change their config and hook formats without notice, so Conveno records which version of each CLI it was checked against. `packages/core/src/compat.json` lists, for every CLI, the highest version checked (`verified`) and the oldest it supports (`minimum`).
+
+| CLI | Checked up to | Oldest supported |
+|---|---|---|
+| Claude Code | 2.1.332 | 2.1.332 |
+| Codex | 0.172.0 | 0.172.0 |
+| OpenCode | 2.4.3 | 1.19.6 |
+| Cursor CLI | 2026.11.22-e9042b2 | 2026.11.22-e9042b2 |
+| GitHub Copilot CLI | 1.0.117 | 1.0.117 |
+| Antigravity | 1.5.20 | 1.5.20 |
+| Grok | 1.0.92 | 1.0.92 |
+
+The minimum is the oldest release each adapter has been checked on. It is lowered when an older release is checked and works, and raised when a vendor change drops older ones.
+
+- `conveno doctor` shows each CLI's version. A version newer than the checked one is a warning with a short note, not an error. A version older than the minimum is a problem, with a hint to upgrade.
+- Every night a workflow (`.github/workflows/compat.yml`) installs the latest release of each CLI on Linux, Windows and macOS the way its vendor documents. In a throwaway home folder it runs `conveno init`, asks the CLI itself to load the result (`claude mcp list`, `codex mcp list` and Codex's hook list, `copilot mcp list`, `agy mcp list`, `grok mcp doctor`, `cursor-agent mcp list`, and `opencode debug config`), starts the CLI without a sign-in where that runs its hooks, and runs `conveno uninstall`. It never signs in, makes no model call and uses no secrets.
+- If a newer release passes everywhere, the job opens a pull request that raises `verified`. If a check fails, it opens or updates an issue titled `compat: <cli> <version> breaks <check>` with the output. Opening that pull request needs "Allow GitHub Actions to create and approve pull requests" in the repository's Actions settings. A pull request opened with the workflow token does not start the CI workflow (a GitHub rule): close and reopen it to run CI before merging.
+- Hooks are checked the way each CLI allows without a sign-in or a model: Claude Code runs them and reports bad entries when `claude -p` stops at "not logged in"; Codex lists them through its app server; Copilot runs them in an offline session pointed at a closed local port; Antigravity logs them when `agy -p` starts and waits for a sign-in that the job never gives. Cursor has no such command, so its check reads the hooks file back. OpenCode and Grok get no hooks from Conveno.
+
 ## Trust
 
 - Conveno never reads, stores or forwards a provider login token or credential file.

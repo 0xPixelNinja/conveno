@@ -57,6 +57,10 @@ Then open two CLI sessions, for example Claude Code and Codex. In one, ask it to
 | Antigravity | Before each model call (hook), or with the `inbox` tool |
 | Grok | With the `inbox` tool |
 
+## Compatibility
+
+Vendors change config and hook formats without notice. `conveno doctor` compares each detected CLI with the versions Conveno was checked against: a newer one is a warning, one older than the minimum is a problem with an upgrade hint. A nightly workflow installs the latest release of every supported CLI and checks that it accepts what `conveno init` writes, then raises the checked version or opens an issue. The table of versions and the details are in the [repository README](https://github.com/0xPixelNinja/conveno#compatibility).
+
 ## How it works
 
 Each CLI session starts its own MCP server through `conveno mcp`. The servers talk to one small daemon on your machine, which keeps the session list, the mailboxes and the routing. The daemon listens on a local socket and nothing leaves your machine. Messages from other sessions reach an agent labelled as data from a peer, not as instructions from you.
