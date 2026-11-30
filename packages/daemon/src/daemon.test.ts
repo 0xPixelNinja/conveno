@@ -1332,4 +1332,54 @@ describe("store migrations", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("upgrades a 0.1.1 database (001 and 002) through every later migration", () => {
+    const dir = mkdtempSync(join(tmpdir(), "convenod-mig-"));
+    const path = join(dir, "conveno.db");
+    try {
+      const old = new DatabaseSync(path);
+      old.exec("CREATE TABLE migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)");
+      for (const m of MIGRATIONS.slice(0, 2)) {
+        old.exec(m.sql);
+        old.prepare("INSERT INTO migrations (name, applied_at) VALUES (?, 'then')").run(m.name);
+      }
+      old
+        .prepare(
+          `INSERT INTO sessions (id, name, cli, device_id, cwd, host_pid, host_pids, status, delivery_tier, spawn_depth, started_at, last_seen_at)
+           VALUES ('S1', 'old', 'claude', 'D1', '/w', 4321, '[4321]', 'idle', 'next_turn', 0, 't', 't')`,
+        )
+        .run();
+      old.prepare("INSERT INTO messages (id, json) VALUES ('M1', '{}')").run();
+      old
+        .prepare(
+          "INSERT INTO mailbox (session_id, message_id, state, queued_at) VALUES ('S1', 'M1', 'queued', 't')",
+        )
+        .run();
+      old.close();
+
+      const store = new Store(path);
+      expect(store.migrationNames()).toEqual(MIGRATIONS.map((m) => m.name));
+      expect(store.migrationNames().slice(2)).toEqual(["003_spawned", "004_auto_mode"]);
+      expect(store.getSession("S1")).toMatchObject({
+        hostPids: [4321],
+        auto: false,
+        autoExplicit: false,
+        autoRuns: [],
+        turnHops: 0,
+      });
+      expect(store.getSession("S1")?.spawned ?? false).toBe(false);
+      store.close();
+      // Reopening applies nothing twice; the queued entry kept its row and got 0 hops.
+      const again = new Store(path);
+      expect(again.migrationNames()).toEqual(MIGRATIONS.map((m) => m.name));
+      again.close();
+      const raw = new DatabaseSync(path);
+      expect(raw.prepare("SELECT message_id, state, hops FROM mailbox").all()).toEqual([
+        { message_id: "M1", state: "queued", hops: 0 },
+      ]);
+      raw.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
