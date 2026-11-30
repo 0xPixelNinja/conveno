@@ -367,6 +367,14 @@ describe("uninstallPlan", () => {
 });
 
 describe("hook", () => {
+  // These tests may run inside Claude Code itself, which sets this for every process it starts.
+  beforeEach(() => {
+    vi.stubEnv("CLAUDE_CODE_ENTRYPOINT", "cli");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   // Input examples copied from https://code.claude.com/docs/en/hooks
   const sessionStartInput = {
     session_id: "abc123",
@@ -497,6 +505,16 @@ describe("hook", () => {
     expect(out.stdout).toBe("");
     expect(out.stderr).toContain("wake up");
     expect(claudeAdapter.listenEvents).toEqual(["Listen"]);
+  });
+
+  it("Listen returns at once in claude -p, which would wait for it to end", async () => {
+    vi.stubEnv("CLAUDE_CODE_ENTRYPOINT", "sdk-cli");
+    // No client call is stubbed: a listener that tried to wait would throw or hang.
+    const client = clientWith({});
+    expect(await claudeAdapter.hook("Listen", {}, { client, hostPid: 1 })).toEqual({
+      stdout: "",
+      exitCode: 0,
+    });
   });
 
   it("Listen exits 0 silently when it is replaced", async () => {

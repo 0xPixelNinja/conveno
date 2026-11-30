@@ -292,7 +292,7 @@ const stopHookActive = (input: unknown): boolean =>
  *   listener armed on this Stop wakes the session with what waits, as a new turn.
  * - Listen: the background listener (`asyncRewake`). Waits for work and exits 2 with the framed
  *   messages on stderr, which wakes Claude even when the session is idle. Exit 0, silent, when it
- *   stops for any other reason.
+ *   stops for any other reason, and at once in `claude -p` (`CLAUDE_CODE_ENTRYPOINT=sdk-cli`).
  */
 async function hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput> {
   switch (event) {
@@ -317,6 +317,10 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
     case PERMISSION_EVENT:
       return permissionHook(input, ctx);
     case LISTEN_EVENT: {
+      // `claude -p` waits for its background hooks before it exits, so a listener there keeps a
+      // one-shot run (a pair receiver, `conveno spawn --headless`) alive until its timeout. A
+      // one-shot run has no idle state to wake, so it does not listen.
+      if (process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli") return EMPTY;
       const text = await waitForWork(ctx, { maxMs: LISTEN_MAX_MS });
       return text === null ? EMPTY : { stdout: "", stderr: text, exitCode: 2 };
     }
