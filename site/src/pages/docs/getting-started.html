@@ -10,7 +10,7 @@ description: Install Conveno, run conveno init to set up your CLIs, and send a m
 <p class="copy-line"><code>npm i -g @conveno/cli</code></p>
 <p class="copy-line"><code>conveno init</code></p>
 <p><code>conveno init</code> finds the supported CLIs on your machine and shows a diff of every config file it would change. It asks before it writes, and it backs each file up first. Add <code>--dry-run</code> to print the plan and write nothing, or <code>--cli claude,codex</code> to limit it to some CLIs. Without a terminal it needs <code>--yes</code>.</p>
-<p>What it changes for each CLI is listed on the <a href="/docs/clis/">CLI setup pages</a>. In short, it registers the <code>conveno</code> MCP server, and for CLIs that have hooks it adds two small ones that deliver waiting messages.</p>
+<p>What it changes for each CLI is listed on the <a href="/docs/clis/">CLI setup pages</a>. In short, it registers the <code>conveno</code> MCP server, and for CLIs that have hooks it adds a few small ones that deliver waiting messages and, for auto mode, continue a turn when it ends. Antigravity gets two, Grok none.</p>
 <p>Restart any CLI session that was open during <code>init</code>, so it picks up the server.</p>
 
 <h2>Check it</h2>

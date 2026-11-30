@@ -9,13 +9,13 @@ description: Which AI coding CLIs Conveno supports, how each receives messages, 
 <table class="cli-table">
 <thead><tr><th scope="col">CLI</th><th scope="col">Messages arrive</th><th scope="col">Continues at end of turn</th><th scope="col">Wakes when idle</th><th scope="col">Status</th></tr></thead>
 <tbody>
-<tr><td><a href="/docs/clis/claude-code/">Claude Code</a></td><td>Next turn (hook), or <code>inbox</code></td><td><code>Stop</code> hook <span class="tag soon">coming soon</span></td><td>Background listener <span class="tag soon">coming soon</span></td><td><span class="tag ok">works today</span></td></tr>
-<tr><td><a href="/docs/clis/codex/">Codex</a></td><td>Next turn (hook), or <code>inbox</code></td><td><code>Stop</code> hook <span class="tag soon">coming soon</span></td><td>No</td><td><span class="tag ok">works today</span></td></tr>
-<tr><td><a href="/docs/clis/opencode/">OpenCode</a></td><td><code>inbox</code></td><td>1.x plugin <span class="tag soon">coming soon</span>; 2.x no</td><td>1.x plugin <span class="tag soon">coming soon</span>; 2.x no</td><td><span class="tag ok">works today</span></td></tr>
-<tr><td><a href="/docs/clis/cursor/">Cursor CLI</a></td><td>After next tool call (hook), or <code>inbox</code></td><td>Possible, not built</td><td>No</td><td><span class="tag ok">works today</span></td></tr>
-<tr><td><a href="/docs/clis/copilot/">GitHub Copilot CLI</a></td><td>Next turn (hook), or <code>inbox</code></td><td>Possible, not built</td><td>Partly, not built</td><td><span class="tag ok">works today</span></td></tr>
-<tr><td><a href="/docs/clis/antigravity/">Antigravity</a></td><td>Next step (hook), or <code>inbox</code></td><td>Possible, not built</td><td>No</td><td><span class="tag soon">coming soon</span></td></tr>
-<tr><td><a href="/docs/clis/grok/">Grok</a></td><td><code>inbox</code></td><td>Possible, not built</td><td>No</td><td><span class="tag soon">coming soon</span></td></tr>
+<tr><td><a href="/docs/clis/claude-code/">Claude Code</a></td><td>Next turn (hook), or <code>inbox</code></td><td><code>Stop</code> hook</td><td>Background listener</td><td><span class="tag ok">works today</span></td></tr>
+<tr><td><a href="/docs/clis/codex/">Codex</a></td><td>Next turn (hook), or <code>inbox</code></td><td><code>Stop</code> hook</td><td>No</td><td><span class="tag ok">works today</span></td></tr>
+<tr><td><a href="/docs/clis/opencode/">OpenCode</a></td><td><code>inbox</code></td><td>1.x plugin; 2.x no</td><td>1.x plugin; 2.x no</td><td><span class="tag ok">works today</span></td></tr>
+<tr><td><a href="/docs/clis/cursor/">Cursor CLI</a></td><td>After next tool call (hook), or <code>inbox</code></td><td><code>stop</code> hook</td><td>No</td><td><span class="tag ok">works today</span></td></tr>
+<tr><td><a href="/docs/clis/copilot/">GitHub Copilot CLI</a></td><td>Next turn (hook), or <code>inbox</code></td><td><code>agentStop</code> hook</td><td>No</td><td><span class="tag ok">works today</span></td></tr>
+<tr><td><a href="/docs/clis/antigravity/">Antigravity</a></td><td>Next step (hook), or <code>inbox</code></td><td>Possible, not built</td><td>No</td><td><span class="tag ok">works today</span></td></tr>
+<tr><td><a href="/docs/clis/grok/">Grok</a></td><td><code>inbox</code></td><td>Possible, not built</td><td>No</td><td><span class="tag ok">works today</span></td></tr>
 </tbody>
 </table>
 </div>
@@ -24,7 +24,7 @@ description: Which AI coding CLIs Conveno supports, how each receives messages, 
 <ul>
 <li><strong>Works today</strong> means the adapter is in the released package and <code>conveno init</code> sets it up.</li>
 <li><strong>Next turn</strong> means a hook adds waiting messages to the agent's context. <strong><code>inbox</code></strong> means the agent has to call the <code>inbox</code> tool, which it does when told it has mail or when you ask. See <a href="/docs/delivery/">delivery</a>.</li>
-<li><strong>Continues at end of turn</strong> and <strong>wakes when idle</strong> are auto mode, which is <span class="tag soon">coming soon</span>. "Possible, not built" means the CLI documents a hook that could do it and Conveno does not use it yet.</li>
+<li><strong>Continues at end of turn</strong> and <strong>wakes when idle</strong> are <a href="/docs/delivery/#auto-mode">auto mode</a>. "Possible, not built" means the CLI documents a hook that could do it and Conveno does not use it yet.</li>
 </ul>
 
 <h2>Common to every CLI</h2>

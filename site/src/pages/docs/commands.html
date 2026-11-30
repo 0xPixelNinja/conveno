@@ -19,7 +19,7 @@ description: Reference for every conveno command and option, checked against the
 <thead><tr><th scope="col">Variable</th><th scope="col">Effect</th></tr></thead>
 <tbody>
 <tr><td><code>CONVENO_SPAWN_MAX</code></td><td>How many spawned sessions may run at once. Default 8.</td></tr>
-<tr><td><code>CONVENO_AUTO_LIMIT</code>, <code>CONVENO_AUTO_WINDOW_MINUTES</code>, <code>CONVENO_AUTO_MAX_HOPS</code></td><td>The auto mode safety brake and loop guard. <span class="tag soon">coming soon</span></td></tr>
+<tr><td><code>CONVENO_AUTO_LIMIT</code>, <code>CONVENO_AUTO_WINDOW_MINUTES</code></td><td>The default auto mode limit for the daemon: automatic turns per session (default 20) and the length of the window in minutes (default 60). <code>conveno auto limit</code> overrides it for one session.</td></tr>
 <tr><td><code>CONVENO_ASCII</code></td><td><code>1</code> forces ASCII glyphs in output, <code>0</code> forces Unicode.</td></tr>
 <tr><td><code>NO_COLOR</code>, <code>FORCE_COLOR</code></td><td>Turn colour off or on, as in other tools.</td></tr>
 <tr><td><code>XDG_RUNTIME_DIR</code></td><td>Where the daemon socket goes on Linux when it is an absolute path. Set it to a shorter folder if the socket path is too long.</td></tr>

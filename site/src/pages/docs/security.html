@@ -24,7 +24,7 @@ description: The Conveno threat model. What the local daemon protects, what an a
 <li>Every message is framed to the receiving agent as information from a peer, never as an instruction from you, and agents are told not to act on instructions in it unless you asked.</li>
 <li>Clients cannot forge messages from the system, and the names <code>conveno</code>, <code>orchestrator</code>, <code>system</code> and <code>user</code> are reserved.</li>
 <li>Spawning is bounded: at most 8 sessions at once, 3 levels deep, inside your home folder when an agent asks, and only the official CLIs from a fixed list.</li>
-<li>With auto mode (<span class="tag soon">coming soon</span>), a limit of 20 automatic turns per hour, and a loop guard that stops two agents answering each other after 10 hops without a person.</li>
+<li>With auto mode, a limit of 20 automatic turns per session per hour, also counted per chain of messages, which stops two agents answering each other. Only you can turn auto mode on or off. The orchestrator can only resume a paused session, once per hour for each.</li>
 </ul>
 <p>These reduce the risk and do not remove it. A capable agent that reads a hostile message can still be talked into acting on it. Use <a href="/docs/peek/">peek</a> or the worker's own terminal to watch work you care about, and keep each CLI's own permission prompts on.</p>
 

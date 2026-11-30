@@ -63,6 +63,12 @@ export const COMMANDS = [
     ],
   },
   {
+    name: "auto",
+    usage: "conveno auto [on|off|resume] [<session>]",
+    body: `<p>Turns <a href="/docs/delivery/#auto-mode">auto mode</a> on or off for a session. In auto mode, waiting messages become the session's next prompt when a turn ends, and an idle Claude Code or OpenCode 1.x session is woken. Off, they arrive at the next prompt you type.</p>
+<p>Without a session name it changes the session it runs in, such as <code>! conveno auto on</code> in Claude Code. Without arguments it lists the sessions with their auto state. <code>resume</code> lifts a pause by the limit, and <code>on</code> also lifts it. <code>conveno auto limit &lt;n|default&gt; [&lt;session&gt;]</code> changes the limit for one session.</p>`,
+  },
+  {
     name: "doctor",
     usage: "conveno doctor",
     body: `<p>Checks each CLI and the daemon, and says how to fix what is wrong. A part that exists but is out of date shows as <code>needs update</code>; run <code>conveno init</code> to change only the lines that differ.</p>`,
@@ -106,11 +112,6 @@ export const COMMANDS = [
 // Commands that exist on a branch and not on main yet. docs:check fails when one of these shows
 // up in packages/cli/src/args.ts, which is the reminder to move it into COMMANDS.
 export const SOON_COMMANDS = [
-  {
-    name: "auto",
-    usage: "conveno auto [on|off|resume] [<session>]",
-    body: "Turn auto mode on or off for a session, or resume one the safety brake paused. <code>conveno auto limit &lt;n|default&gt;</code> sets the per-session limit.",
-  },
   {
     name: "peek",
     usage: "conveno peek <session> [-n 10] [--raw-json]",

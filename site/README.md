@@ -36,11 +36,11 @@ The site claims only what is on `main`, or marks it with `<span class="tag soon"
 
 Each item is built on a branch and written up from its pull request. Search the pages for `coming soon`.
 
-- [ ] Auto mode (PR #11): `docs/delivery.html`, landing step 2 and CLI table, `docs/clis/*` auto mode sections, `docs/commands.html` (`auto`, `CONVENO_AUTO_*`), `docs/concepts.html` (`resume_auto`). Re-check the per-CLI end-of-turn and idle-wake claims against what merged.
+- [x] Auto mode (PR #11): `docs/delivery.html`, landing step 2 and CLI table, `docs/clis/*` auto mode sections, `docs/commands.html` (`auto`, `CONVENO_AUTO_*`), `docs/concepts.html` (`resume_auto`). Re-check the per-CLI end-of-turn and idle-wake claims against what merged.
 - [ ] Peek and redaction (PR #14): `docs/peek.html`, landing step 3 and local-first card, `docs/security.html`, `docs/commands.html` (`peek`), `privacy.html`. Re-check the supported-CLI list for peek.
 - [ ] Tickets: no pull request yet. `docs/tickets.html`, landing step 4. Write the commands and tool names once they exist; today only the protocol format is documented.
 - [ ] Relay and Pro (PR #12 and the account server): `pricing.html`, `docs/pro.html`, `docs/security.html` relay section, `privacy.html`, landing pricing card, `docs/commands.html` (`devices`, `relay`). Flip only when api.conveno.dev and relay.conveno.dev are deployed and Stripe is live.
-- [ ] Antigravity and Grok adapters (PR #13): `docs/clis/antigravity.html`, `docs/clis/grok.html`, tables on the landing page and `docs/clis/index.html`, the `init` summary text in `docs/getting-started.html`. Note the Grok hook-compat risk described on its page.
+- [x] Antigravity and Grok adapters (PR #13): `docs/clis/antigravity.html`, `docs/clis/grok.html`, tables on the landing page and `docs/clis/index.html`, the `init` summary text in `docs/getting-started.html`. Note the Grok hook-compat risk described on its page.
 - [ ] `terms.html`: replace the draft. `privacy.html`: owner review (controller name, retention, region wording). Remove the "draft" notes.
 - [ ] Version and status wording: "Pre-alpha" in the footer, hero and `docs/index.html`.
 - [ ] Mail aliases `security@conveno.dev` and `conduct@conveno.dev` must exist before launch.

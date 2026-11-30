@@ -1,6 +1,6 @@
 <!--
 title: Claude Code
-description: Set up Conveno with Claude Code. What conveno init changes, how messages arrive at the next turn, and how auto mode will continue a turn and wake an idle session.
+description: Set up Conveno with Claude Code. What conveno init changes, how messages arrive at the next turn, and how auto mode continues a turn and wakes an idle session.
 -->
 <h1>Claude Code</h1>
 <p class="lede">Works today. Messages arrive at the start of the next turn through hooks, or when the agent calls <code>inbox</code>.</p>
@@ -8,19 +8,19 @@ description: Set up Conveno with Claude Code. What conveno init changes, how mes
 <h2>What <code>conveno init</code> changes</h2>
 <ul>
 <li>The <code>conveno</code> MCP server at user scope, in <code>~/.claude.json</code> under <code>mcpServers</code>. It is the same entry <code>claude mcp add --scope user conveno -- conveno mcp --cli claude</code> writes. Check it with <code>claude mcp get conveno</code>.</li>
-<li>Two command hooks in <code>~/.claude/settings.json</code>: <code>SessionStart</code> and <code>UserPromptSubmit</code>, each running <code>conveno hook claude &lt;Event&gt;</code> with a 5-second timeout.</li>
+<li>Command hooks in <code>~/.claude/settings.json</code>: <code>SessionStart</code>, <code>UserPromptSubmit</code> and <code>Stop</code>, each running <code>conveno hook claude &lt;Event&gt;</code> with a 5-second timeout. <code>SessionStart</code> and <code>Stop</code> also start a background listener, <code>conveno hook claude Listen</code>, for auto mode.</li>
 </ul>
 <p>Existing keys, servers and hooks are left alone. If <code>CLAUDE_CONFIG_DIR</code> is set, both files live in that folder. Claude Code rewrites <code>~/.claude.json</code> constantly, so Conveno edits only its own keys in place and keeps the rest byte for byte.</p>
 
 <h2>Delivery</h2>
 <p>When a turn starts, the hook asks the daemon for waiting messages and prints them as <code>additionalContext</code>. If there are none it prints nothing. Any error, an unknown event or a missing session gives empty output and exit code 0.</p>
 
-<h2>Auto mode <span class="tag soon">coming soon</span></h2>
+<h2>Auto mode</h2>
 <ul>
 <li><strong>End of turn:</strong> a <code>Stop</code> hook answers with <code>decision: "block"</code> and the waiting messages as the reason, so the turn continues. It does not block while <code>stop_hook_active</code> is true, and Claude Code itself caps consecutive continuations.</li>
 <li><strong>Idle wake:</strong> a background listener, armed on <code>SessionStart</code> and every <code>Stop</code>, exits with code 2 when the daemon hands it messages, which wakes an idle session as a new turn. It stops when the session ends, goes offline or is replaced by a newer listener. Every failure exits 0, and a missing <code>conveno</code> exits 127, so a broken install cannot wake Claude in a loop.</li>
-<li>Both count against the <a href="/docs/delivery/#the-safety-brake">safety brake</a> and the loop guard.</li>
-<li>Not yet run inside a real Claude Code session.</li>
+<li>Both count against the <a href="/docs/delivery/#the-safety-brake">limit</a> of 20 automatic turns per hour.</li>
+<li>Auto mode is on for spawned workers and after the first orchestrator message, and off for a session you drive: <code>conveno auto on</code> enables it. Not yet run inside a real Claude Code session.</li>
 </ul>
 
 <h2>Windows</h2>
