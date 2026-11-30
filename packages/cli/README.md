@@ -53,8 +53,8 @@ Then open two CLI sessions, for example Claude Code and Codex. In one, ask it to
 | OpenCode | With the `inbox` tool |
 | Cursor CLI | After the next tool call (hook), or with the `inbox` tool |
 | GitHub Copilot CLI | At the start of the next turn (hook), or with the `inbox` tool |
-
-Antigravity is planned.
+| Antigravity | Before each model call (hook), or with the `inbox` tool |
+| Grok | With the `inbox` tool |
 
 ## How it works
 
