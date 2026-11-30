@@ -13,6 +13,7 @@
 - A spawned session learns its name and spawner from a small record in `<data dir>/spawn/`, matched to the new session by process ancestry, so it works for CLIs that do not pass environment variables on to their MCP servers. The task travels in a launch file that the new terminal deletes as it starts, so it never appears on a command line.
 - `session.register` and the session view gain `spawned` (default false), true for every session started by `conveno spawn` or `spawn_session`, by a person or an agent. `spawnedBy` still names the requesting agent. `conveno status` marks such sessions `spawned`. The daemon database gets a `spawned` column (migration `003_spawned`).
 - `conveno spawn-run <launch file>` is what a spawned terminal runs. It is not for people.
+- Antigravity CLI (`agy`) and Grok (xAI's `grok`, from grok-build) are supported. `conveno init` registers the MCP server for both. For Antigravity it also adds the permission `mcp(conveno/*)` and a `conveno` hook in `~/.gemini/config/hooks.json` (`SessionStart` and `PreInvocation`) that delivers waiting messages as an injected system message before each model call. Grok has no hook that can add text to a prompt, so its messages come through the `inbox` tool; `init` adds the MCP server and an allow rule for its tools to `~/.grok/config.toml` (`$GROK_HOME` is honored).
 
 ## 0.1.1 (2026-11-30)
 

@@ -4,10 +4,12 @@ import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import antigravityAdapter from "@conveno/adapter-antigravity";
 import claudeAdapter from "@conveno/adapter-claude";
 import codexAdapter from "@conveno/adapter-codex";
 import copilotAdapter from "@conveno/adapter-copilot";
 import cursorAdapter from "@conveno/adapter-cursor";
+import grokAdapter from "@conveno/adapter-grok";
 import opencodeAdapter from "@conveno/adapter-opencode";
 import { createTheme, type Theme } from "@conveno/brand";
 import { connect } from "@conveno/client";
@@ -148,7 +150,15 @@ export function createRuntimeCtx(): Ctx {
     dataDir: dataDir(platform, env, home),
     ...(daemonEntry ? { daemonEntry } : {}),
     conveno: { command: convenoCommand(env, platform) },
-    adapters: [claudeAdapter, codexAdapter, opencodeAdapter, cursorAdapter, copilotAdapter],
+    adapters: [
+      claudeAdapter,
+      codexAdapter,
+      opencodeAdapter,
+      cursorAdapter,
+      copilotAdapter,
+      antigravityAdapter,
+      grokAdapter,
+    ],
     spawnRunner: [process.execPath, cliBinPath()],
     exec,
     theme,

@@ -1,18 +1,25 @@
 {
   "name": "@conveno/adapter-grok",
-  "version": "0.0.0",
+  "version": "0.1.1",
   "private": true,
-  "description": "Conveno adapter for grok",
+  "description": "Conveno adapter for Grok, xAI's grok-build CLI.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/0xPixelNinja/conveno.git",
     "directory": "packages/adapters/grok"
   },
-  "homepage": "https://github.com/0xPixelNinja/conveno#readme",
+  "homepage": "https://conveno.dev",
   "bugs": {
     "url": "https://github.com/0xPixelNinja/conveno/issues"
   },
+  "keywords": [
+    "conveno",
+    "grok",
+    "xai",
+    "adapter",
+    "mcp"
+  ],
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -29,5 +36,9 @@
     "build": "tsdown",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run"
+  },
+  "dependencies": {
+    "@conveno/core": "workspace:*",
+    "@decimalturn/toml-patch": "3.3.3"
   }
 }
