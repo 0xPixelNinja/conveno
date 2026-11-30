@@ -37,7 +37,7 @@ Each needs building before Pro opens, or its sentence must go.
    the webhook endpoint (account-web README).
 2. **Resend**: API key and From address set, domain verified, open and click tracking left off.
    The page lists Resend in the United States; if the domain is created in Resend's EU region,
-   change the location in the processor table.
+   (done: eu-west-1, Ireland, sending from mail.conveno.dev).
 3. **Relay data on account deletion**: wipe the account's Durable Object (the relay branch does
    not do this).
 4. **Mail aliases** `support@` and `privacy@` live before launch.
