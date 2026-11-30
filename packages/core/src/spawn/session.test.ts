@@ -12,7 +12,12 @@ import { join } from "node:path";
 import { newDeviceId, newSessionId, type Session } from "@conveno/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SpawnError } from "./command.js";
-import { readSpawnRecord, spawnRecordPath, writeSpawnRecord } from "./registry.js";
+import {
+  readSpawnRecord,
+  spawnRecordPath,
+  updateSpawnRecord,
+  writeSpawnRecord,
+} from "./registry.js";
 import { type SpawnDeps, type SpawnRequest, spawnSession } from "./session.js";
 import type { TerminalPlan } from "./terminal.js";
 
@@ -287,6 +292,28 @@ describe("spawnSession", () => {
       ).rejects.toThrow(/did not register within 30 s.*waiting for you/);
       // The failed spawn leaves no record behind to count against the limit.
       expect(readSpawnRecord(spawnRecordPath(join(root, "data"), "slow"))).toBeUndefined();
+    });
+
+    it("ends the process a terminal started when it never registers", async () => {
+      registerAs = () => undefined;
+      const kill = vi.fn();
+      let t = 0;
+      await expect(
+        spawnSession(
+          deps({
+            env: { TMUX: "1" },
+            which: (n) => (n === "claude" || n === "tmux" ? `/bin/${n}` : undefined),
+            killProcess: kill,
+            now: () => (t += 20_000),
+            // The runner in the new window stamps its pid into the spawn record.
+            launchTerminal: async () => {
+              updateSpawnRecord(spawnRecordPath(join(root, "data"), "stray"), { pid: 555 });
+            },
+          }),
+          req({ name: "stray", task: "x", timeoutMs: 30_000 }),
+        ),
+      ).rejects.toThrow(/Conveno closed it/);
+      expect(kill).toHaveBeenCalledWith(555);
     });
 
     it("stops a headless CLI that never registers and points at its log", async () => {

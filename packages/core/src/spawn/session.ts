@@ -12,6 +12,7 @@ import { MAX_SPAWN_DEPTH, MAX_TASK_CHARS, maxSpawned, resolveSpawnCwd } from "./
 import { type LaunchSpec, writeLaunchFile } from "./launch.js";
 import {
   activeSpawnRecords,
+  readSpawnRecord,
   spawnRecordPath,
   updateSpawnRecord,
   writeSpawnRecord,
@@ -185,7 +186,7 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
       "Pass --task or --task-file, or drop --headless to open the interactive CLI.",
     );
   }
-  if (req.headless && !useAcp && !spec.headless("x")) {
+  if (req.headless && !useAcp && !spec.headless("x", { outsideGit: false })) {
     throw new SpawnError(`${cli} has no documented non-interactive mode.`, "Drop --headless.");
   }
   if (req.requester && req.requester.spawnDepth >= MAX_SPAWN_DEPTH) {
@@ -246,7 +247,9 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
   const cliArgs =
     mode === "acp"
       ? [...(acpRun?.args ?? []), ...(spec.acp?.args ?? [])]
-      : buildCliArgs(cli, mode === "headless" ? "headless" : "interactive", task);
+      : buildCliArgs(cli, mode === "headless" ? "headless" : "interactive", task, {
+          outsideGit: repo.root === null,
+        });
   const plan = planProgram(program, cliArgs, { platform: deps.platform, env: deps.env });
 
   const files = deps.prepareFiles(deps.dataDir);
@@ -348,7 +351,12 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
     timeoutMs: viaNpx ? Math.max(req.timeoutMs ?? 0, NPX_REGISTER_TIMEOUT_MS) : req.timeoutMs,
   });
   if (typeof session === "string") {
-    if (run) deps.killProcess(run.pid);
+    // End what this spawn started: the process it launched, and for a terminal the runner the
+    // window stamped into the record, so a timeout leaves no CLI running in a window nobody
+    // answers. A terminal that has not opened yet has no pid, and there is nothing to end.
+    const rec = readSpawnRecord(recordPath);
+    const pids = new Set([run?.pid, rec?.pid, rec?.agentPid]);
+    for (const pid of pids) if (pid !== undefined) deps.killProcess(pid);
     cleanup(recordPath);
     const reason = logPath ? failureReason(logPath, logStart) : undefined;
     const where = logPath ? `The output is in ${logPath}.` : undefined;
@@ -437,7 +445,7 @@ async function waitForRegistration(
       return `${w.cli} did not register within ${Math.round(timeout / 1000)} s.${
         w.run
           ? ""
-          : " It may be waiting for you in the new terminal, for example to sign in or trust the folder."
+          : " It may have been waiting for you in the new terminal, for example to sign in or trust the folder. Conveno closed it."
       }`;
     }
     await deps.sleep(250);
