@@ -85,10 +85,24 @@ function addHeadingIds(html, file) {
   });
 }
 
+/** Copy each column head onto its cells as data-label, so CSS can stack a row as a card. */
+function labelCells(table) {
+  const heads = [...table.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map((m) => m[1]);
+  return table.replace(/<tr>(?:(?!<\/tr>)[\s\S])*?<td[\s\S]*?<\/tr>/g, (row) => {
+    let i = 0;
+    return row.replace(/<td>/g, () => {
+      const label = heads[i++] ?? "";
+      return i === 1 ? "<td>" : `<td data-label="${escapeHtml(label)}">`;
+    });
+  });
+}
+
 /** Placeholders a page body can use to pull in generated content. */
 function expand(html) {
   // A <pre> can scroll sideways, so a keyboard user must be able to focus it.
-  const focusable = html.replace(/<pre(?![^>]*tabindex)/g, '<pre tabindex="0"');
+  const focusable = html
+    .replace(/<pre(?![^>]*tabindex)/g, '<pre tabindex="0"')
+    .replace(/<table class="cli-table">[\s\S]*?<\/table>/g, labelCells);
   return focusable.replace(/<!--\s*generate:([a-z-]+)\s*-->/g, (_, what) => {
     if (what === "commands") return renderCommands();
     if (what === "soon-commands") return renderSoonCommands();
