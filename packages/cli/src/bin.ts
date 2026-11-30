@@ -5,6 +5,14 @@ import { createRuntimeCtx } from "./runtime.js";
 const argv = process.argv.slice(2);
 const isHook = argv[0] === "hook";
 
+// `conveno doctor | head` closes the pipe early: stop quietly instead of printing a Node stack.
+for (const stream of [process.stdout, process.stderr]) {
+  stream.on("error", (err: NodeJS.ErrnoException) => {
+    if (err.code === "EPIPE") process.exit(0);
+    throw err;
+  });
+}
+
 try {
   const code = await main(argv, createRuntimeCtx());
   // Hooks must never linger on an open socket; others exit once they have flushed. A hook exits 0
