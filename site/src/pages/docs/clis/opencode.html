@@ -18,7 +18,7 @@ description: Set up Conveno with OpenCode. Messages reach OpenCode through the i
 <p>On 2.4.3 the first <code>opencode mcp list</code> after the background server starts can print that even with the server configured. The server boots a folder's MCP servers on its first request, and the list answers before they register. Run it again: it shows <code>conveno  connected</code>. <code>opencode debug config</code> shows the entry as loaded either way.</p>
 
 <h2>One background server</h2>
-<p>OpenCode 2.x runs every session of every terminal in one background server, and that server is the process that starts Conveno's MCP server. Conveno finds a hook's session by that process, so it can match a session only while exactly one OpenCode session of that server has registered with Conveno. With sessions in more than one folder, the plugin's hooks match none and messages stay in the inbox, read with <code>inbox</code>. Nothing is delivered to the wrong session.</p>
+<p>OpenCode 2.x runs every session of every terminal in one background server, and that server is the process that starts Conveno's MCP server. Conveno finds a hook's session by that process, so it can match a session only while exactly one OpenCode session of that server has registered with Conveno. With sessions in more than one folder, the plugin's hooks match none and messages stay in the inbox, read with <code>inbox</code>. Nothing is delivered to the wrong session. A fix is proposed in <a href="https://github.com/0xPixelNinja/conveno/issues/25">issue 25</a>.</p>
 
 <h2>Auto mode</h2>
 <ul>
