@@ -6,7 +6,8 @@ export const COMMANDS = [
   {
     name: "init",
     usage: "conveno init [--yes] [--dry-run] [--cli <list>] [--with-permission-relay]",
-    body: `<p>Finds the supported CLIs on this machine and shows a diff of every config file it would change. It asks before it writes and backs each file up first. Without a terminal it needs <code>--yes</code> and exits 2 without it.</p>`,
+    body: `<p>Finds the supported CLIs on this machine and shows a diff of every config file it would change. It asks before it writes and backs each file up first. Without a terminal it needs <code>--yes</code> and exits 2 without it.</p>
+<p>When Codex or Claude Code is installed and its ACP adapter is not on PATH, <code>init</code> then asks once whether <code>conveno spawn --acp</code> may fetch the adapter with <code>npx</code> at a pinned version (see <a href="/docs/spawn/">Spawn</a>). The answer is kept in <code>settings.json</code> in the data folder and not asked again. With <code>--yes</code> or without a terminal nothing is asked or saved.</p>`,
     flags: [
       ["--yes, -y", "Apply without asking."],
       ["--dry-run", "Show the changes and write nothing."],
@@ -17,6 +18,14 @@ export const COMMANDS = [
       [
         "--with-permission-relay",
         "Experimental. Also add the PermissionRequest hook of Claude Code and Codex. It does nothing until you turn the relay on for a session.",
+      ],
+      [
+        "--acp-adapters",
+        "Let ACP workers fetch the Codex and Claude adapters with <code>npx</code>, without asking. Replaces an earlier answer.",
+      ],
+      [
+        "--no-acp-adapters",
+        "Do not let ACP workers fetch adapters; print how to install them yourself. Replaces an earlier answer.",
       ],
     ],
   },

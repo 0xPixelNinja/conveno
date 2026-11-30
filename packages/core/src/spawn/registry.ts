@@ -23,6 +23,11 @@ export interface SpawnRecord {
   acp?: boolean;
   /** The session the ACP host registered, once it has. */
   sessionId?: string;
+  /**
+   * What runs this ACP worker's server: `path:<bin>`, `npx:<pkg>@<version>` or
+   * `override:<command>`.
+   */
+  adapter?: string;
   /** The ACP server process the host started, so `conveno stop` can end it if the host is gone. */
   agentPid?: number;
 }
@@ -65,6 +70,7 @@ export function readSpawnRecord(path: string): SpawnRecord | undefined {
       ...(typeof o.pid === "number" ? { pid: o.pid } : {}),
       ...(o.acp === true ? { acp: true } : {}),
       ...(typeof o.sessionId === "string" ? { sessionId: o.sessionId } : {}),
+      ...(typeof o.adapter === "string" ? { adapter: o.adapter } : {}),
       ...(typeof o.agentPid === "number" ? { agentPid: o.agentPid } : {}),
     };
   } catch {

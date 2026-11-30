@@ -34,7 +34,8 @@ export interface AcpCliSpec {
   note: string;
   /**
    * The npm package that provides the ACP server, when it is not part of the CLI. Conveno never
-   * installs it; doctor and spawn name it.
+   * installs or bundles it. With the user's consent it runs the version pinned in `compat.json`
+   * through `npx -y`; doctor and spawn name it.
    */
   adapterPackage?: string;
   /** Where the command is documented. */
@@ -56,7 +57,7 @@ export const SPAWN_TABLE: Readonly<Record<string, SpawnCliSpec>> = {
       binaries: ["claude-agent-acp"],
       args: [],
       adapterPackage: "@agentclientprotocol/claude-agent-acp",
-      note: "Claude Code has no ACP server of its own. Install the ACP adapter, which runs Claude Code through the Claude Agent SDK with your Claude Code sign-in: npm i -g @agentclientprotocol/claude-agent-acp",
+      note: "Claude Code has no ACP server of its own. The third-party npm package @agentclientprotocol/claude-agent-acp provides one and uses the Claude Code sign-in. Run conveno init to let Conveno fetch it with npx, or install it yourself.",
       docs: [
         "https://github.com/agentclientprotocol/claude-agent-acp (Apache-2.0, maintained by the ACP project)",
         "https://www.npmjs.com/package/@agentclientprotocol/claude-agent-acp (bin claude-agent-acp)",
@@ -77,7 +78,7 @@ export const SPAWN_TABLE: Readonly<Record<string, SpawnCliSpec>> = {
       binaries: ["codex-acp"],
       args: [],
       adapterPackage: "@agentclientprotocol/codex-acp",
-      note: "Codex has no ACP server of its own. Install the ACP adapter, which drives the Codex app server with your Codex sign-in: npm i -g @agentclientprotocol/codex-acp",
+      note: "Codex has no ACP server of its own. The third-party npm package @agentclientprotocol/codex-acp provides one and uses the Codex sign-in. Run conveno init to let Conveno fetch it with npx, or install it yourself.",
       docs: [
         "https://github.com/agentclientprotocol/codex-acp (Apache-2.0, built on the Codex app server)",
         "https://www.npmjs.com/package/@agentclientprotocol/codex-acp (bin codex-acp)",

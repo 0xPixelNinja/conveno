@@ -8,5 +8,9 @@
     "copilot": { "verified": "1.0.117", "minimum": "1.0.117" },
     "antigravity": { "verified": "1.5.20", "minimum": "1.5.20" },
     "grok": { "verified": "1.0.92", "minimum": "1.0.92" }
+  },
+  "acpAdapters": {
+    "@agentclientprotocol/codex-acp": "2.10.0",
+    "@agentclientprotocol/claude-agent-acp": "0.110.0"
   }
 }

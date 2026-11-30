@@ -10,6 +10,9 @@ name: Compat
 # "Allow GitHub Actions to create and approve pull requests" under Settings, Actions, General; and a
 # pull request opened with the workflow token does not start CI, so close and reopen it to run CI.
 #
+# The same job also keeps the pinned versions of the ACP adapter packages current
+# (scripts/compat/adapters.mjs), with a pull request when a release at least a week old is newer.
+#
 # A run on a branch other than the default one only prints what the report job would do. Start one
 # with `gh workflow run compat.yml --ref <branch>`, optionally with `-f cli=codex -f os=ubuntu-latest`.
 on:
@@ -121,3 +124,8 @@ jobs:
           pattern: compat-*
           path: results
       - run: node scripts/compat/report.mjs results
+      # The ACP adapters that `conveno init` can fetch with npx are pinned in compat.json too. This
+      # opens a pull request when a release at least a week old is newer than the pin.
+      - name: Check the pinned ACP adapters
+        if: ${{ !cancelled() }}
+        run: node scripts/compat/adapters.mjs

@@ -10,6 +10,8 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import type { ConvenoClient } from "../client.js";
+import { dataPaths } from "../paths.js";
+import { readSettings } from "../settings.js";
 import type { Env } from "../win-spawn.js";
 import { findOnPath, SpawnError } from "./command.js";
 import { acpTurnsDir, acpTurnsPath, spawnDir } from "./registry.js";
@@ -62,6 +64,8 @@ export function realSpawnDeps(opts: {
     isDir: isDirectory,
     which: (name) =>
       findOnPath(name, env, platform, platform === "win32" ? entryExists : undefined),
+    acpNpxConsent: () =>
+      readSettings(dataPaths(platform, opts.dataDir).settings).acpAdapterNpx === true,
     repoExists: existsSync,
     killProcess: (pid) => {
       try {

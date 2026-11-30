@@ -8,8 +8,8 @@ exports[`doctor > is green after init with a daemon up 1`] = `
 End of turn and idle wake apply to sessions in auto mode; see conveno auto.
 
 ACP workers (conveno spawn <cli> --acp)
-  - claude  to enable, install the ACP adapter: npm i -g @agentclientprotocol/claude-agent-acp
-Conveno does not install adapters. They use the CLI's own sign-in.
+  - claude  to enable, install the ACP adapter: npm i -g @agentclientprotocol/claude-agent-acp@0.110.0 (or run conveno init to fetch it with npx)
+Adapters are third-party npm packages, fetched by npx on first use. They use the CLI's own sign-in.
 
   claude  permission relay: not installed (optional)
 
@@ -36,8 +36,8 @@ exports[`doctor > reports each CLI, the daemon and fixes when nothing is set up 
   - codex   Codex                                                           not found on PATH
 
 ACP workers (conveno spawn <cli> --acp)
-  - claude  to enable, install the ACP adapter: npm i -g @agentclientprotocol/claude-agent-acp
-Conveno does not install adapters. They use the CLI's own sign-in.
+  - claude  to enable, install the ACP adapter: npm i -g @agentclientprotocol/claude-agent-acp@0.110.0 (or run conveno init to fetch it with npx)
+Adapters are third-party npm packages, fetched by npx on first use. They use the CLI's own sign-in.
 
   claude  permission relay: not installed (optional)
 
@@ -437,6 +437,17 @@ Conveno will change 4 files. Nothing else is touched.
   Restart open sessions so they pick up Conveno.
 i Codex asks you to trust new hooks once: run /hooks inside Codex.
   Next: conveno status lists your sessions.
+
+ACP workers let conveno spawn <cli> --acp drive a worker over the Agent Client Protocol.
+  Claude Code and Codex need a separate adapter for that. Adapters are third-party npm packages
+  (Apache-2.0). Conveno does not bundle them; npx would download these on first use:
+    @agentclientprotocol/claude-agent-acp@0.110.0
+    @agentclientprotocol/codex-acp@2.10.0
+i Not asked. Run conveno init --acp-adapters to allow npx, or install by hand:
+  npm i -g @agentclientprotocol/claude-agent-acp@0.110.0
+  or run it on demand: npx -y @agentclientprotocol/claude-agent-acp@0.110.0
+  npm i -g @agentclientprotocol/codex-acp@2.10.0
+  or run it on demand: npx -y @agentclientprotocol/codex-acp@2.10.0
 "
 `;
 
