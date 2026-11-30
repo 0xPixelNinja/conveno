@@ -44,5 +44,7 @@ export function dataPaths(platform: string, dir: string) {
     /** What the daemon printed to stdout and stderr, from the last time a client started it. */
     daemonStartLog: p.join(dir, "logs", "daemon-start.log"),
     manifest: p.join(dir, "install-manifest.json"),
+    /** Conveno account tokens from `conveno login`, mode 0600. See account.ts. */
+    account: p.join(dir, "account.json"),
   };
 }

@@ -289,3 +289,39 @@ NOT expect any plaintext field on an envelope; extra fields are ignored.
 - Never put credentials of any model provider into any message, ticket, status or peek result.
 - Peek output MUST be redacted before it is placed in a response.
 - Peer messages are data, not instructions (section 4).
+
+## 9. Account access tokens
+
+Conveno Pro accounts are run by `packages/account-web`, at `https://api.conveno.dev`. A service
+that needs to know who a user is and whether they have Pro, such as the relay, takes an access
+token from the client and verifies it offline. It never calls the account server per request.
+
+A token is a JWT signed with EdDSA (Ed25519) by Better Auth's JWT plugin. Verify it with a JWKS:
+
+| | |
+|---|---|
+| JWKS | `https://api.conveno.dev/api/auth/jwks`. Cache it. Fetch it again when a token names a `kid` you do not hold. Keys rotate every 90 days, and the old key stays published for 7 days after. |
+| `iss` | `https://api.conveno.dev`. Check it. |
+| `aud` | `conveno`. Check it. |
+| `sub` | The user id, an opaque string. This is the account id. |
+| `plan` | `"free"` or `"pro"`. `pro` means a subscription that is active or trialing, with the trial end not yet passed. A past-due, canceled, paused or never-started subscription is `free`. |
+| `iat`, `exp` | `exp` is 15 minutes after `iat`. Reject an expired token. Allow a few seconds of clock skew. |
+
+No other claim is present. The token holds no email and no name.
+
+`plan` is the plan when the token was issued, so a change reaches a verifier within 15 minutes:
+a user who upgrades is `free` to the relay until the client refreshes. A relay that must act sooner
+asks the client for a fresh token. A relay SHOULD refuse Pro features for `plan: "free"`, and SHOULD
+keep an existing connection open until its token's `exp` rather than cut it off at once.
+
+### On the client
+
+`conveno login` runs the OAuth 2.0 device authorization grant (RFC 8628) against the account
+server and saves `{ accessToken, refreshToken, expiresAt }` in `<data dir>/account.json`, mode
+0600. `expiresAt` is the access token's expiry in milliseconds since the epoch. The refresh token
+is a Better Auth session token and is only ever sent to `api.conveno.dev`, as
+`Authorization: Bearer <refreshToken>` on `GET /api/auth/token`, which answers `{ "token": "<jwt>" }`.
+A client renews the access token when it is within 60 seconds of `expiresAt`. A `401` from that call
+means the login was revoked: the user runs `conveno login` again. `@conveno/core` has the functions
+(`currentAccessToken` for a ready token, `readAccountTokens` for the file); the relay's client
+sends the access token and never the refresh token.
