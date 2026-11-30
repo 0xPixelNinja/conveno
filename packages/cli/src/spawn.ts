@@ -76,7 +76,24 @@ export async function runSpawn(ctx: Ctx, argv: string[]): Promise<number> {
     if (typeof text === "number") return text;
     task = text;
   }
-  const headless = parsed.values.headless === true;
+  const acpFlag = parsed.values.acp === true;
+  const oneShot = parsed.values["one-shot"] === true;
+  if (acpFlag && oneShot) {
+    return fail(ctx, {
+      what: "Use --acp or --one-shot, not both",
+      fix: help,
+      exit: 2,
+      ref: "e_usage",
+    });
+  }
+  const headless = parsed.values.headless === true || acpFlag || oneShot;
+  const acp = acpFlag
+    ? ("require" as const)
+    : headless && !oneShot
+      ? ("prefer" as const)
+      : undefined;
+  const allowFlag = str("allow");
+  const allow = allowFlag === undefined ? undefined : [allowFlag];
   const yes = parsed.values.yes === true;
 
   // The adapter knows best whether its CLI works; a CLI with no adapter is looked up on PATH.
@@ -147,15 +164,28 @@ export async function runSpawn(ctx: Ctx, argv: string[]): Promise<number> {
       name: str("name"),
       task,
       headless,
+      acp,
+      allow,
       requester,
       confineToHome: false,
       onProgress: (line) => ctx.err(`${t.paint("quiet", line)}\n`),
     });
+    const how =
+      res.mode === "acp"
+        ? "over ACP, background"
+        : res.mode === "headless"
+          ? "background"
+          : (res.terminal ?? "terminal");
     ctx.out(
-      `${t.status("ok")} ${t.bold(`Started ${res.name}`)} ${t.paint("quiet", `(${res.cli}, ${res.mode === "headless" ? "background" : (res.terminal ?? "terminal")}) in ${tilde(res.cwd, ctx.home)}`)}\n`,
+      `${t.status("ok")} ${t.bold(`Started ${res.name}`)} ${t.paint("quiet", `(${res.cli}, ${how}) in ${tilde(res.cwd, ctx.home)}`)}\n`,
     );
     if (res.task === "message") {
       ctx.out(`  The first task was sent to it as a Conveno message.\n`);
+    }
+    if (res.mode === "acp") {
+      ctx.out(
+        `  Follow it with ${cmd(t, `conveno attach ${res.name}`)}; end it with ${cmd(t, `conveno stop ${res.name}`)}.\n`,
+      );
     }
     if (res.logPath) ctx.out(`  Output: ${tilde(res.logPath, ctx.home)}\n`);
     ctx.out(

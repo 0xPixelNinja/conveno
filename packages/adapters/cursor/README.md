@@ -87,3 +87,7 @@ Checked 2026-11-30.
 - CLI flags, headless use, ACP: https://cursor.com/docs/cli/reference/parameters.md, https://cursor.com/docs/cli/headless.md, https://cursor.com/docs/cli/acp.md
 
 Dependency: `jsonc-parser`, to read files that allow comments and to locate the nodes the adapter edits.
+
+## ACP worker
+
+`conveno spawn cursor --acp` runs `agent acp` (or `cursor-agent acp`), the Cursor CLI's ACP server on stdio (https://cursor.com/docs/cli/acp). Sign in once with `agent login` first; Conveno never calls `authenticate`. The docs note that team-level MCP servers from the Cursor dashboard are not loaded in ACP mode; Conveno passes its own MCP server in `session/new`. Read from the docs only; the Cursor CLI was not available here. See `packages/protocol/PROTOCOL.md`, section 6.8.

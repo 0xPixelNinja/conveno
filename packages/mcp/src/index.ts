@@ -2,6 +2,7 @@ import { access } from "node:fs/promises";
 import { homedir } from "node:os";
 import { connect } from "@conveno/client";
 import {
+  attachAcpSession,
   baseName,
   type ConvenoClient,
   ConvenoError,
@@ -196,6 +197,8 @@ export function createServer(opts: CreateServerOptions): McpServer {
   let registering: Promise<Session> | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
   let shutting: Promise<void> | undefined;
+  /** This server acts as a session an ACP host registered, and leaves its lifecycle to the host. */
+  let attached = false;
 
   const register = async (): Promise<Session> => {
     const repo = await detectRepo(cwd, { exists: pathExists });
@@ -204,6 +207,11 @@ export function createServer(opts: CreateServerOptions): McpServer {
     // A session started by `conveno spawn` or the spawn_session tool registers under the name
     // chosen for it and records who spawned it. A taken name falls back to the usual naming.
     const record = claimSpawnRecord(spawnDataDir, cli, hostPids);
+    // In a worker Conveno drives over ACP the host owns the session; this server only acts as it.
+    if (record?.acp) {
+      attached = true;
+      return attachAcpSession(client, spawnDataDir, record);
+    }
     const spawnedBy = SessionId.safeParse(record?.spawnedBy);
     const params = {
       cli,
@@ -256,7 +264,8 @@ export function createServer(opts: CreateServerOptions): McpServer {
       if (timer) clearInterval(timer);
       timer = undefined;
       const s = await registering?.catch(() => undefined);
-      if (s) await client["session.unregister"]({ sessionId: s.id }).catch(() => undefined);
+      if (s && !attached)
+        await client["session.unregister"]({ sessionId: s.id }).catch(() => undefined);
     })();
     return shutting;
   };
@@ -497,7 +506,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
     "spawn_session",
     {
       description:
-        "Start a new worker session of a coding CLI with a first task, and return its name once it registers. By default the CLI opens in a new terminal where the user can watch and take over; headless runs the CLI's one-shot mode in the background. The new session is yours to direct: message it by name with send, and it reports back the same way. Only the CLIs listed can be started, and only inside the user's home folder.",
+        "Start a new worker session of a coding CLI with a first task, and return its name once it registers. By default the CLI opens in a new terminal where the user can watch and take over. mode acp runs it in the background through its Agent Client Protocol server: it keeps running, takes each message you send as its next prompt, and denies tool calls that need approval unless allowed. headless runs over ACP when the CLI has it, else the CLI's one-shot mode. The new session is yours to direct: message it by name with send, and it reports back the same way. Only the CLIs listed can be started, and only inside the user's home folder.",
       inputSchema: {
         cli: z.enum(SPAWN_CLIS as [string, ...string[]]).describe("Which CLI to start."),
         cwd: z
@@ -511,17 +520,36 @@ export function createServer(opts: CreateServerOptions): McpServer {
           .optional()
           .describe("Session name: lowercase letters, digits, '.', '_', '@' or '-'."),
         task: z.string().min(1).optional().describe("The first task for the new session."),
-        headless: z
-          .boolean()
+        headless: z.boolean().optional().describe("Same as mode headless. Kept for older callers."),
+        mode: z
+          .enum(["visible", "headless", "acp"])
           .optional()
-          .describe("Run in the background without a terminal. Needs a task; runs it and exits."),
+          .describe(
+            "visible (default): a terminal. acp: in the background over ACP, kept running for your messages. headless: acp when the CLI has it, else a one-shot run that needs a task and exits.",
+          ),
+        allow: z
+          .array(z.string().min(1))
+          .max(32)
+          .optional()
+          .describe(
+            "ACP only: tool kinds the worker may use without approval. You may allow read, search and think; anything else needs the user.",
+          ),
       },
     },
     tool(
       async (
         me,
-        a: { cli: string; cwd?: string; name?: string; task?: string; headless?: boolean },
+        a: {
+          cli: string;
+          cwd?: string;
+          name?: string;
+          task?: string;
+          headless?: boolean;
+          mode?: "visible" | "headless" | "acp";
+          allow?: string[];
+        },
       ) => {
+        const mode = a.mode ?? (a.headless ? "headless" : "visible");
         const deps =
           opts.spawnDeps ??
           realSpawnDeps({
@@ -540,7 +568,9 @@ export function createServer(opts: CreateServerOptions): McpServer {
             cwd: a.cwd,
             name: a.name,
             task: a.task,
-            headless: a.headless ?? false,
+            headless: mode !== "visible",
+            acp: mode === "acp" ? "require" : mode === "headless" ? "prefer" : undefined,
+            allow: a.allow,
             requester: me,
             // An agent does not get to start a CLI outside the user's home folder.
             confineToHome: true,
@@ -551,10 +581,15 @@ export function createServer(opts: CreateServerOptions): McpServer {
             `Started ${res.name} (${res.cli}, ${res.mode}) in ${res.cwd}.`,
             res.task === "message"
               ? "Its first task was sent to it as a message."
-              : res.task === "argument"
+              : res.task === "argument" || res.task === "prompt"
                 ? "It is working on the task you gave."
                 : "It has no task yet; send one.",
             `Message it with send to: ${res.name}.`,
+            ...(res.mode === "acp"
+              ? [
+                  "Each message you send becomes its next prompt, right away when it is idle. It reports when it stops.",
+                ]
+              : []),
             ...(res.logPath ? [`Its output is in ${res.logPath}.`] : []),
           ].join("\n");
         } catch (err) {

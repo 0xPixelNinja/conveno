@@ -430,6 +430,20 @@ describe("spawned sessions", () => {
     expect(me).toMatchObject({ spawnedBy: parent.id, spawnDepth: 1, spawned: true });
   });
 
+  it("inside an ACP worker, acts as the session its host registered and leaves it to the host", async () => {
+    const host = (
+      await daemon.client()["session.register"]({ cli: "claude", cwd: root, name: "acp-w" })
+    ).session;
+    record("acp-w", { acp: true, sessionId: host.id });
+    const p = await startPeer(root);
+    expect((await p.text("whoami")).text).toContain("Name: acp-w");
+    expect(daemon.sessions.size).toBe(1);
+    const registers = daemon.calls.filter((c) => c.method === "session.register");
+    expect(registers).toHaveLength(1);
+    await p.mcp.close();
+    expect(daemon.calls.some((c) => c.method === "session.unregister")).toBe(false);
+  });
+
   it("ignores a record for another CLI or another process", async () => {
     record("other-cli", { cli: "codex" });
     record("other-pid", { pid: 1 });
@@ -498,6 +512,7 @@ describe("spawn_session", () => {
       prepareFiles: () => ({
         launchPath: (n) => join(root, `${n}.launch.json`),
         logPath: (n) => join(root, `${n}.log`),
+        turnsPath: (n) => join(root, `${n}.turns.jsonl`),
       }),
       launchTerminal: async () => {
         throw new Error("no terminal in this test");
@@ -529,14 +544,16 @@ describe("spawn_session", () => {
     expect(calls[0]?.plan).toEqual({ file: "/bin/claude", args: ["-p", "check the build"] });
   });
 
-  it("takes only a CLI from the list, a folder, a name, a task and headless", async () => {
+  it("takes only a CLI from the list, a folder, a name, a task, headless, mode and allow", async () => {
     const p = await startPeer(root, "codex", { spawnDeps: fakeDeps() });
     const { tools } = await p.client.listTools();
     const tool = tools.find((t) => t.name === "spawn_session");
     expect(Object.keys(tool?.inputSchema.properties ?? {}).sort()).toEqual([
+      "allow",
       "cli",
       "cwd",
       "headless",
+      "mode",
       "name",
       "task",
     ]);

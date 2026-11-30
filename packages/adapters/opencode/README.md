@@ -84,3 +84,7 @@ OpenCode 2.x has a different plugin API (`Plugin.define` with `setup(ctx)`, `ctx
 Next-turn delivery would need the plugin to add text to the user's message (`chat.message`), which means building OpenCode part objects with their own ids; it is not done.
 
 Not verified against a running OpenCode: the plugin source is loaded as an ES module in the tests and the hooks run against the real daemon, but OpenCode itself was not available here.
+
+## ACP worker
+
+`conveno spawn opencode --acp` runs `opencode acp` (https://opencode.ai/docs/cli/acp/, `packages/opencode/src/cli/cmd/acp.ts` in the reference clone) and drives it over stdio. OpenCode 1.19.6 was checked live here with `initialize` and `session/new` only, no prompt: it answered protocol version 1, created a session without a sign-in, started the Conveno MCP server passed in `session/new`, and exited when its stdin closed. See `packages/protocol/PROTOCOL.md`, section 6.8.

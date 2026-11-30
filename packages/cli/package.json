@@ -45,6 +45,7 @@
     "prepack": "node ../../scripts/copy-legal.mjs"
   },
   "dependencies": {
+    "@agentclientprotocol/sdk": "2.12.0",
     "@decimalturn/toml-patch": "3.3.3",
     "@modelcontextprotocol/sdk": "1.32.2",
     "jsonc-parser": "3.3.1",
@@ -52,6 +53,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@conveno/acp": "workspace:*",
     "@conveno/adapter-antigravity": "workspace:*",
     "@conveno/adapter-claude": "workspace:*",
     "@conveno/adapter-codex": "workspace:*",

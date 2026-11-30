@@ -88,3 +88,7 @@ Checked 2026-11-30.
 - Install: https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli
 
 Dependency: `jsonc-parser`, to read files that allow comments and to locate the nodes the adapter edits.
+
+## ACP worker
+
+`conveno spawn copilot --acp` runs `copilot --acp --stdio` (https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server; ACP support is in public preview). Copilot CLI 1.0.117 was checked live here with `initialize` and `session/new` only, no prompt: it answered protocol version 1, created a session without a sign-in, and exited when its stdin closed. A prompt needs a GitHub sign-in or a bring-your-own-key provider. See `packages/protocol/PROTOCOL.md`, section 6.8.

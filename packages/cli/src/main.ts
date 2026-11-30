@@ -91,6 +91,13 @@ async function dispatch(command: string, rest: string[], ctx: Ctx): Promise<numb
       return runForget(ctx, rest);
     case "spawn":
       return runSpawn(ctx, rest);
+    // Loaded on demand: the ACP SDK is only needed here, and hooks start conveno on every turn.
+    case "acp-host":
+      return (await import("./acp.js")).runAcpHostCmd(ctx, rest);
+    case "stop":
+      return (await import("./acp.js")).runStop(ctx, rest);
+    case "attach":
+      return (await import("./acp.js")).runAttach(ctx, rest);
     case "spawn-run":
       return runSpawnRun(ctx, rest);
     case "auto":
