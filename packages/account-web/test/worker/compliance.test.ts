@@ -158,10 +158,9 @@ describe("renewal terms", () => {
   it("asks for terms consent and shows renewal wording at Checkout", async () => {
     const { app, deps, calls } = makeTestApp();
     const { headers } = await signedInUser(deps);
-    const r = await app.fetch(
-      formPost("/account/checkout", { interval: "yearly" }, headers),
-      testEnv,
-    );
+    // Set explicitly: wrangler.jsonc may turn the box off until a Terms URL is saved in Stripe.
+    const on = { ...testEnv, STRIPE_TERMS_CONSENT: "on" };
+    const r = await app.fetch(formPost("/account/checkout", { interval: "yearly" }, headers), on);
     expect(r.status).toBe(303);
     const params = calls.sessionsCreate.mock.calls[0]?.[0];
     expect(params?.consent_collection).toEqual({ terms_of_service: "required" });
