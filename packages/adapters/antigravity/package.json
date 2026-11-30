@@ -1,18 +1,25 @@
 {
   "name": "@conveno/adapter-antigravity",
-  "version": "0.0.0",
+  "version": "0.1.1",
   "private": true,
-  "description": "Conveno adapter for antigravity",
+  "description": "Conveno adapter for Antigravity CLI.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/0xPixelNinja/conveno.git",
     "directory": "packages/adapters/antigravity"
   },
-  "homepage": "https://github.com/0xPixelNinja/conveno#readme",
+  "homepage": "https://conveno.dev",
   "bugs": {
     "url": "https://github.com/0xPixelNinja/conveno/issues"
   },
+  "keywords": [
+    "conveno",
+    "antigravity",
+    "agy",
+    "adapter",
+    "mcp"
+  ],
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -29,5 +36,9 @@
     "build": "tsdown",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run"
+  },
+  "dependencies": {
+    "@conveno/core": "workspace:*",
+    "@conveno/protocol": "workspace:*"
   }
 }
