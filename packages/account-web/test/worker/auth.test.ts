@@ -1,5 +1,5 @@
 import { createLocalJWKSet, jwtVerify } from "jose";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { CLI_CLIENT_ID, TOKEN_AUDIENCE } from "../../src/auth-options.ts";
 import worker from "../../src/index.ts";
 import { BASE, formPost, makeTestApp, NOW, request, signedInUser, testEnv } from "./helpers.ts";
@@ -20,6 +20,23 @@ const getToken = async (app: ReturnType<typeof makeTestApp>["app"], bearer: stri
   expect(r.status).toBe(200);
   return ((await r.json()) as { token: string }).token;
 };
+
+// The first sign-in, device code and token mint in a fresh workerd start the Better Auth plugins,
+// create the signing key and warm D1. On a cold Windows runner that took longer than a test's 5 s,
+// and it landed on whichever test ran it first. Do it once here, with its own hook timeout.
+beforeAll(async () => {
+  const { app, deps } = makeTestApp();
+  const { token } = await signedInUser(deps);
+  await getToken(app, token);
+  await app.fetch(
+    request("/api/auth/device/code", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ client_id: CLI_CLIENT_ID }),
+    }),
+    testEnv,
+  );
+}, 60_000);
 
 describe("Better Auth is mounted", () => {
   it("serves the JWKS the relay verifies tokens with", async () => {

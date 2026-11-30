@@ -32,6 +32,7 @@ import {
   RESPONSE_BUDGET_BYTES,
   readInbox,
   resolveRecipient,
+  samePath,
   statusAfterLiveness,
   type TranscriptEnv,
   type TranscriptReader,
@@ -365,7 +366,7 @@ class Daemon {
       case "session.list":
         return this.list(req.params);
       case "session.byHost":
-        return this.byHost(req.params.pid);
+        return this.byHost(req.params.pid, req.params.cwd);
       case "session.forget":
         return this.forget(req.params);
       case "session.setAuto":
@@ -682,12 +683,20 @@ class Daemon {
    * Find the session a hook belongs to: the one online session whose `hostPid` equals `pid`.
    * Exact equality only, with no walk to farther ancestors, so a hook from a CLI that has no
    * session matches nothing. Two sessions under one CLI process are ambiguous, so the result is
-   * null; the daemon never guesses.
+   * null; the daemon never guesses. With `cwd`, the sessions that share the pid are narrowed to
+   * those registered in the same folder (same comparison as peek: separators, trailing slash, case
+   * on Windows), so several folders on one OpenCode 2.x server stay apart. Two sessions in one
+   * folder still match nothing.
    */
-  private byHost(pid: number) {
+  private byHost(pid: number, cwd?: string) {
     const holders = this.store
       .allSessions()
-      .filter((r) => r.status !== "offline" && r.hostPid === pid);
+      .filter(
+        (r) =>
+          r.status !== "offline" &&
+          r.hostPid === pid &&
+          (cwd === undefined || samePath(r.cwd, cwd, this.transcriptEnv.platform)),
+      );
     const only = holders.length === 1 ? holders[0] : undefined;
     return { session: only ? this.view(only) : null };
   }

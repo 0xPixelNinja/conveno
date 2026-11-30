@@ -490,7 +490,7 @@ describe("plugin (OpenCode 2.x)", () => {
     // Prints a prompt for Idle and nothing for any other event.
     await writeFile(
       script,
-      'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const i=JSON.parse(s);if(i.hook_event_name==="Idle")process.stdout.write("CONTINUE "+i.sessionID);});\n',
+      'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const i=JSON.parse(s);if(i.hook_event_name==="Idle")process.stdout.write("CONTINUE "+i.sessionID+" "+i.directory);});\n',
     );
     const file = join(dir, "conveno.mjs");
     await writeFile(file, pluginSourceV2([process.execPath, script]));
@@ -549,7 +549,7 @@ describe("plugin (OpenCode 2.x)", () => {
     for (let i = 0; i < 100 && prompts.length === 0; i++) {
       await new Promise((r) => setTimeout(r, 50));
     }
-    expect(prompts).toEqual([{ sessionID: "ses_main", text: "CONTINUE ses_main" }]);
+    expect(prompts).toEqual([{ sessionID: "ses_main", text: "CONTINUE ses_main /here" }]);
     cleanup();
     await rm(dir, { recursive: true, force: true });
   });
@@ -589,6 +589,19 @@ describe("hook (run by the plugin)", () => {
     expect(out.exitCode).toBe(0);
     expect(out.stdout).toContain("next");
     expect(out.stdout).toContain("Conveno started this turn");
+  });
+
+  it("looks the session up by the folder the plugin sends", async () => {
+    const asked: unknown[] = [];
+    const client = {
+      "session.byHost": async (p: unknown) => {
+        asked.push(p);
+        return { session: null };
+      },
+    } as unknown as ConvenoClient;
+    await opencodeAdapter.hook("Idle", { directory: "/work/a" }, { client, hostPid: 9 });
+    await opencodeAdapter.hook("Idle", {}, { client, hostPid: 9 });
+    expect(asked).toEqual([{ pid: 9, cwd: "/work/a" }, { pid: 9 }]);
   });
 
   it("Stopped records the end without continuing", async () => {
