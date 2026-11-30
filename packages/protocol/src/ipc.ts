@@ -81,8 +81,8 @@ const RegisterParams = z.object({
   /** The session's MCP server matched a spawn record: a worker, whoever asked for it. */
   spawned: z.boolean().default(false),
   /**
-   * Start in auto mode. A session Conveno spawned (`spawned` or `spawnedBy`) starts in auto mode anyway;
-   * `false` turns that off. Omitted: off, until the orchestrator sends the session work.
+   * Start in auto mode. A session Conveno spawned (`spawned` or `spawnedBy`) starts in auto mode
+   * anyway; `false` turns that off. Omitted: off, until the orchestrator sends the session work.
    */
   auto: z.boolean().optional(),
 });

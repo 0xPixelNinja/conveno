@@ -22,11 +22,13 @@ describe("auto mode defaults", () => {
   it("is off for a session a person opened and on for one Conveno spawned", async () => {
     const human = (await register(c, { name: "human" })).session;
     const spawned = (await register(c, { name: "spawned", spawnedBy: human.id })).session;
+    const top = (await register(c, { name: "top", spawned: true })).session;
     const asked = (await register(c, { name: "asked", auto: true })).session;
     const declined = (await register(c, { name: "declined", spawnedBy: human.id, auto: false }))
       .session;
-    expect([human.auto, spawned.auto, asked.auto, declined.auto]).toEqual([
+    expect([human.auto, spawned.auto, top.auto, asked.auto, declined.auto]).toEqual([
       false,
+      true,
       true,
       true,
       false,
