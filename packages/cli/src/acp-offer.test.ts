@@ -128,19 +128,23 @@ describe("init: offering the ACP adapters", () => {
     expect(c.outText()).toMatch(/npm i -g @agentclientprotocol\/codex-acp@/);
   });
 
-  it("does not ask when the adapter is already on PATH", async () => {
-    const { c, asked } = await make([true, true]);
-    const bin = join(c.root, "bin");
-    mkdirSync(bin, { recursive: true });
-    for (const name of ["claude-agent-acp", "codex-acp"]) {
-      writeFileSync(join(bin, name), "");
-      chmodSync(join(bin, name), 0o755);
-    }
-    c.env = { PATH: bin };
-    expect(await main(["init"], c)).toBe(0);
-    expect(asked).toEqual(["Apply these changes?"]);
-    expect(settings(c)).toEqual({});
-  });
+  // The test context pins platform "linux", whose PATH is split on ":" and breaks a Windows path.
+  it.skipIf(process.platform === "win32")(
+    "does not ask when the adapter is already on PATH",
+    async () => {
+      const { c, asked } = await make([true, true]);
+      const bin = join(c.root, "bin");
+      mkdirSync(bin, { recursive: true });
+      for (const name of ["claude-agent-acp", "codex-acp"]) {
+        writeFileSync(join(bin, name), "");
+        chmodSync(join(bin, name), 0o755);
+      }
+      c.env = { PATH: bin };
+      expect(await main(["init"], c)).toBe(0);
+      expect(asked).toEqual(["Apply these changes?"]);
+      expect(settings(c)).toEqual({});
+    },
+  );
 
   it("refuses both flags at once", async () => {
     const { c } = await make([]);
