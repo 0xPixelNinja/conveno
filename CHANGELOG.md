@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The account server (`packages/account-web`) is now licensed AGPL-3.0-only, like the relay. Both hosted services are AGPL; the CLI, daemon and libraries stay Apache-2.0.
 - Fixed (found by a pre-release smoke test on Linux and Windows): `conveno auto on|off <name>` changed the oldest session with that name, which is usually an offline one, because names are reused. It now means the online session.
 - Fixed: on Windows with Node 24, `conveno spawn --acp` for Claude Code and Codex failed with "ACP connection closed". The npx shim parser read a `SET "NPM_PREFIX_NPX_CLI_JS=..."` line of `npx.cmd` as the script to run.
 - `conveno spawn` now says why a worker exited before it registered, from the log of that run, and tells you to sign in first when that was the reason. An ACP worker whose first prompt needs a sign-in is stopped, shows `Failed: Authentication required...` as its status line, and its spawner gets one message with the reason. Any other failed prompt shows as `Last prompt failed: ...`, keeps the worker running and is sent to the spawner once per reason.

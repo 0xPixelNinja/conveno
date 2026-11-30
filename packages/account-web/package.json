@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Account server for Conveno Pro: Better Auth, Stripe billing and the account page, on a Cloudflare Worker",
-  "license": "Apache-2.0",
+  "license": "AGPL-3.0-only",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/0xPixelNinja/conveno.git",
