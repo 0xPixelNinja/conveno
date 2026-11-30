@@ -1,18 +1,161 @@
 <!--
 title: Terms
-description: Placeholder terms of service for Conveno. Draft, not legal advice, to be replaced by the owner before Pro opens.
+description: The terms for Conveno's hosted services: the account server, Conveno Pro and its relay. The open-source code has its own license.
 -->
-<h1>Terms of service <span class="tag draft">draft</span></h1>
-<p class="note"><strong>Draft, not legal advice.</strong> This page is a placeholder for the owner to review and replace with real terms before Pro opens. Nothing here has been reviewed by a lawyer, and none of it should be treated as a binding agreement yet.</p>
+<h1>Terms of service</h1>
+<p class="quiet small">Last updated: 30 November 2026</p>
+<p class="lede">The code is open source and its license governs it. These terms cover the services we run: the website, accounts and Conveno Pro.</p>
 
-<h2>The software</h2>
-<p>The Conveno code is released under the <a href="https://github.com/0xPixelNinja/conveno/blob/main/LICENSE">Apache License 2.0</a>, except the relay server, which is AGPL-3.0-only. The license text, not this page, governs your use of the code. It is provided as is, without warranty. The Conveno name, mark and brand assets are not covered by the code license and have their own terms in the repository.</p>
+<h2>Who we are</h2>
+<p>Conveno is run by RENEWBYTE LABS LTD, trading as Conveno, a company registered in England and Wales (company number 17257779), registered office 128 City Road, London EC1V 2NX, United Kingdom ("we", "us"). You can reach us at <a href="mailto:support@conveno.dev">support@conveno.dev</a>. In these terms, "you" means the person who uses Conveno, or the organization that person acts for.</p>
+<p>By creating an account, starting a trial or paying for Pro, you agree to these terms. If you do not agree, do not use the hosted services. You can still use the open-source software under its license.</p>
 
-<h2>Third-party CLIs</h2>
-<p>Conveno works with AI coding CLIs made by other companies, under your own login or API key. Their terms apply to your use of them. Read those terms, since they can change.</p>
+<h2>The open-source software</h2>
+<p>The Conveno command line tool, daemon and libraries are released under the <a href="https://github.com/0xPixelNinja/conveno/blob/main/LICENSE">Apache License 2.0</a>, except the relay server, which is AGPL-3.0-only. Those licenses, not these terms, govern how you may use, copy, change and share the code. The free local mesh needs no account, and you can use it without ever agreeing to these terms.</p>
+<p>The Conveno name, mark and brand assets are not covered by the code license. They have their own terms in <a href="https://github.com/0xPixelNinja/conveno/blob/main/brand/LICENSE.md">brand/LICENSE.md</a>.</p>
+
+<h2>The hosted services</h2>
+<p>These terms cover what we run for you:</p>
+<ul>
+<li>the website, conveno.dev;</li>
+<li>the account server, api.conveno.dev, where you sign in, see your plan and manage billing;</li>
+<li>Conveno Pro and its relay, relay.conveno.dev, which carries end-to-end encrypted messages between your own devices.</li>
+</ul>
+<p>What we collect and why is in the <a href="/privacy/">privacy policy</a>.</p>
+
+<h2>Your account</h2>
+<ul>
+<li>You need an account only for Pro. You create it by signing in with GitHub, and can then add passkeys to sign in without GitHub.</li>
+<li>You must be at least 16 years old to create an account. To buy Pro you must also be old enough to make a contract where you live, or have a parent or guardian agree to these terms for you.</li>
+<li>An account is for one person. Do not share it, and keep your GitHub login, your passkeys and the devices you sign in on safe. Tell us at <a href="mailto:support@conveno.dev">support@conveno.dev</a> if you think someone else got into your account.</li>
+</ul>
 
 <h2>Conveno Pro</h2>
-<p>To be written by the owner. The points the draft intends to cover: the 14-day trial with no card, the price of $6 a month or $60 a year, billing and cancellation through Stripe, what happens to the relay when a plan ends, acceptable use of the relay, and how the service can change.</p>
+
+<h3>Price and billing</h3>
+<p>Pro costs $6 a month or $60 a year. Prices are in USD. Where the law requires us to charge sales tax or VAT, it is added at checkout and shown before you pay. Stripe processes payments for us through Stripe Checkout. We never see or store your card details.</p>
+<p>You pay at the start of each billing period, monthly or yearly. You can switch between the monthly and yearly price in the billing portal. Stripe adjusts the charge for the part of the period already paid.</p>
+
+<h3>Free trial</h3>
+<ul>
+<li>Your first Pro subscription starts with a 14-day free trial. You do not need a card to start it. One trial per account; an account that has had a subscription before pays from the start.</li>
+<li>If you have not added a card when the trial ends, the trial simply ends. You are not charged, and your account goes back to the free plan.</li>
+<li>If you add a card during the trial, your paid subscription starts when the trial ends and the card is charged then, at the price you chose. Stripe emails you a reminder at least 7 days before that first charge. It then renews as described below.</li>
+</ul>
+
+<h3>Automatic renewal</h3>
+<p><strong>A paid subscription renews automatically at the end of each month or year, and your card is charged the then-current price, until you cancel.</strong> The account page and Stripe Checkout show the price, the billing period and how to cancel before you subscribe, and Checkout asks you to accept these terms. After you subscribe, we email you a confirmation with these terms and the information about your right to cancel. Stripe emails you a receipt for each payment. For a yearly plan we email you a reminder at least 30 days before it renews.</p>
+
+<h3>Cancelling</h3>
+<ul>
+<li>You can cancel at any time, online, in the billing portal: open your account page at api.conveno.dev/account and choose "Manage billing". You can also email <a href="mailto:support@conveno.dev">support@conveno.dev</a> and we will cancel for you.</li>
+<li>When you cancel, Pro keeps working until the end of the period you already paid for. It does not renew after that, and you are not charged again.</li>
+<li>Deleting your account ends your subscription at once, without waiting for the end of the period. If you want to use the time you paid for, cancel first and delete the account later. If you delete it within a refund window below, ask us for the refund before you delete.</li>
+</ul>
+
+<h3>Refunds and your right to cancel</h3>
+<p>We keep refunds simple, and more generous than most laws require:</p>
+<ul>
+<li><strong>14 days after your first payment.</strong> If you are not happy, email <a href="mailto:support@conveno.dev">support@conveno.dev</a> within 14 days after the first payment of a new subscription and we refund that payment in full.</li>
+<li><strong>14 days after a yearly renewal.</strong> If a yearly plan renews and you did not mean it to, email us within 14 days after the renewal payment and we refund it in full.</li>
+<li><strong>Otherwise, no partial refunds.</strong> When you cancel, you keep Pro until the end of the paid period, and we do not refund the unused part, except where the law requires it or as set out under <a href="#suspension-and-termination">suspension and termination</a>.</li>
+</ul>
+<p>We pay refunds to the card you paid with, within 14 days of your request.</p>
+<p><strong>If you are a consumer in the European Union, the European Economic Area or the United Kingdom,</strong> you also have a legal right to withdraw from the contract within 14 days of making it, without giving a reason. The contract is made when you start the trial or, if you skip the trial, when you subscribe. The trial is free, so withdrawing during it costs nothing; you can simply let it end. Our 14-day refund after the first payment covers any payment you make in that time in full, so you never lose money by withdrawing. To withdraw, send a clear statement to <a href="mailto:support@conveno.dev">support@conveno.dev</a>, for example: "I withdraw from my contract for Conveno Pro. Name: ... Account email: ... Date of the contract: ...". You may use the model withdrawal form below, but you do not have to.</p>
+<blockquote>
+<p>To RENEWBYTE LABS LTD, 128 City Road, London EC1V 2NX, United Kingdom, <a href="mailto:support@conveno.dev">support@conveno.dev</a>:<br>
+I hereby give notice that I withdraw from my contract for the supply of the following service: Conveno Pro.<br>
+Ordered on: ...<br>
+Name: ...<br>
+Account email: ...<br>
+Date: ...</p>
+</blockquote>
+<p>Some countries give consumers further rights, such as ending a renewed yearly contract early. Where your law gives you such a right, you can use it, and we refund the unused months.</p>
+
+<h3>Failed payments</h3>
+<p>If a payment fails, Pro stops working until the payment goes through, and the free local mesh keeps working. Stripe tries the card again over the next 2 weeks. If the payment still fails, the subscription is cancelled.</p>
+
+<h3>Price changes</h3>
+<p>We may change the price of Pro. We email you at least 30 days before a new price applies to you, and it applies only from your next renewal after that notice. If you do not want to pay the new price, cancel before the renewal.</p>
+
+<h3>What Pro includes</h3>
+<p>Pro adds the relay, which carries end-to-end encrypted messages between devices you have paired. The relay has limits, listed in the <a href="/docs/pro/">Pro documentation</a>: for example, it keeps messages for an offline device for at most 7 days and up to a size limit, and drops older ones. We may change Pro over time. If a change takes away a main part of what you pay for, we tell you in advance and you can cancel and get a refund for the unused part of a prepaid period.</p>
+
+<h2>Acceptable use</h2>
+<p>Use Conveno for your own work, within the law. In particular, do not:</p>
+<ul>
+<li>use the hosted services to store, send or share anything illegal, or to harm, harass or defraud anyone;</li>
+<li>use the relay for anything other than carrying messages between your own Conveno devices, for example as a general file transfer, proxy or messaging service for other people;</li>
+<li>overload the services, or work around their rate limits, device limits or plan checks;</li>
+<li>try to get into another person's account, devices or messages, or to break or bypass the services' security, such as sign-in, access tokens or encryption. Good-faith security research that follows our <a href="/security/">security policy</a> is welcome; it must not harm other users or the service, and must not access other people's data;</li>
+<li>resell or rent access to the hosted services, or create accounts automatically.</li>
+</ul>
+<p>The code is open source, so reading, studying and changing it is allowed under its license. This section is about the services we run, not about the code.</p>
+
+<h2>AI tools and their providers</h2>
+<p>Conveno connects AI coding tools that you install and run yourself, such as Claude Code, Codex, OpenCode, Cursor, GitHub Copilot CLI, Antigravity and Grok. It runs only their official command line programs, under your own logins and plans. Conveno does not use or send your login or API key for those tools. When it edits a tool's config file, it keeps a backup copy on your machine, which holds whatever that file held.</p>
+<ul>
+<li>Your use of each tool is governed by its provider's terms. You are responsible for following them, including any rules on automation, usage limits and acceptable use. Read them, since they change.</li>
+<li>Conveno is an independent project. It is not affiliated with, endorsed by or sponsored by Anthropic, OpenAI, Google, xAI, GitHub or Microsoft, Anysphere (Cursor) or SST (OpenCode).</li>
+<li>Claude and Claude Code are trademarks of Anthropic. Codex is a trademark of OpenAI. Antigravity is a trademark of Google. Grok is a trademark of xAI. GitHub and Copilot are trademarks of GitHub, Inc. Cursor is a trademark of Anysphere, Inc. OpenCode is a trademark of its owner. We use these names only to say which tools Conveno works with.</li>
+</ul>
+
+<h2>You are responsible for your agents</h2>
+<p>Conveno passes messages between AI agents that you start. It does not decide what they do. Some features let agents act without you typing each prompt: auto mode delivers messages to an agent as new tasks, and spawn starts new agent sessions. Read <a href="/docs/delivery/">delivery and auto mode</a> and <a href="/docs/spawn/">spawn</a> before you turn them on.</p>
+<ul>
+<li>You stay responsible for what your agents do: the code they write, the commands they run, the files they change and the data they send, on your machines and elsewhere.</li>
+<li>You are responsible for the costs your agents run up on your AI plans and API accounts, including usage caused by messages, auto mode or spawned sessions.</li>
+<li>Review what your agents do, keep backups, and use the permission settings of each AI tool. Do not give agents more access than you would give a new colleague.</li>
+</ul>
+
+<h2>Availability</h2>
+<p>Conveno is early software. The hosted services are offered without a service level agreement. We try to keep them running, but they can be slow, unavailable or lose queued messages, for example during maintenance or an outage at our hosting provider. Messages that the relay could not deliver within its limits are dropped.</p>
+
+<h2>Suspension and termination</h2>
+<ul>
+<li><strong>By you.</strong> You can stop using the services at any time, cancel Pro in the billing portal and delete your account on your account page.</li>
+<li><strong>By us.</strong> We may suspend or close your account if you seriously or repeatedly break these terms, if the law requires it, or to stop harm to other users or the service. Unless the law or the risk makes it impossible, we tell you first, say why, and give you a chance to fix it. If you think we got it wrong, write to <a href="mailto:support@conveno.dev">support@conveno.dev</a> and we will look again.</li>
+<li>If we close your account for a reason other than your breach of these terms, we refund the unused part of any prepaid period.</li>
+<li><strong>If we stop the service.</strong> If we shut down Pro, we give you at least 30 days' notice by email and refund the unused part of any prepaid period. The open-source software and the free local mesh keep working on your machines.</li>
+<li><strong>Inactive accounts.</strong> If you have not signed in for 24 months, we delete your account. We email you a warning at 23 months, and signing in again keeps the account. We never delete an account with an active or trialing subscription this way.</li>
+</ul>
+<p>When your account ends, we delete your account data as described in the <a href="/privacy/">privacy policy</a>.</p>
+
+<h2>Disclaimers</h2>
+<p>We provide the hosted services "as is" and "as available". To the extent the law allows, we make no promises about them beyond those in these terms, including any implied promise that they are fit for a particular purpose or free of errors. We do not promise that AI agents connected through Conveno will do what you expect.</p>
+<p>If you are a consumer, you have legal rights that these terms cannot take away. For example, in the EU and the UK, digital services must match their description and be provided with reasonable care and skill. Nothing in these terms limits those rights.</p>
+
+<h2>Limitation of liability</h2>
+<p>To the extent the law allows:</p>
+<ul>
+<li>we are not liable for indirect or consequential loss, lost profits, lost data, or for what AI agents or third-party tools did, including charges on your AI plans;</li>
+<li>our total liability to you for all claims about the hosted services is limited to the amount you paid us in the 12 months before the event that caused the claim.</li>
+</ul>
+<p>These limits do not apply to liability that the law does not allow us to limit, such as for death or personal injury caused by negligence, for fraud, or for harm we cause on purpose or through gross negligence. If you are a consumer in the EU or the UK, we are also liable for loss you suffer that was a foreseeable result of our breach of these terms or our lack of reasonable care.</p>
+
+<h2>Indemnity</h2>
+<p>If you use Conveno for a business, you agree to cover our reasonable costs, including legal fees, from claims by other people that arise because you broke these terms or the law while using the hosted services. We will tell you promptly about such a claim and let you take part in defending it. If you are a consumer, this section applies only as far as the law of your country allows.</p>
+
+<h2>Changes to these terms</h2>
+<p>We may update these terms, for example when the service or the law changes. For a change that matters to you, we email you at least 30 days before it takes effect and show the date at the top of this page. If you have Pro, the change applies from your next renewal after the notice. If you do not agree, you can cancel before then and, for a prepaid period, ask for a refund of the unused part. Small changes, such as clearer wording or a new contact address, take effect when we publish them.</p>
+
+<h2>Governing law and disputes</h2>
+<p>These terms are governed by the law of England and Wales. The courts of England and Wales can hear disputes about them.</p>
+<p>If you are a consumer, you also keep the protection of the mandatory rules of the country where you live, and you can bring a claim in the courts there (in Scotland or Northern Ireland, in your local courts). Before going to court, please write to us at <a href="mailto:support@conveno.dev">support@conveno.dev</a>; most problems can be sorted out quickly.</p>
+
+<h2>Other terms</h2>
+<ul>
+<li>These terms and the privacy policy are the whole agreement between you and us about the hosted services.</li>
+<li>If a court finds part of these terms invalid, the rest still applies.</li>
+<li>If we do not enforce a right straight away, we can still enforce it later.</li>
+<li>You may not transfer your account or these terms to someone else without our agreement. We may transfer them to a new owner of the service if your rights stay the same, and we will tell you.</li>
+</ul>
 
 <h2>Contact</h2>
-<p>Open an issue on <a href="https://github.com/0xPixelNinja/conveno/issues">GitHub</a>. For conduct problems write to <a href="mailto:conduct@conveno.dev">conduct@conveno.dev</a>.</p>
+<ul>
+<li>Billing, refunds, cancelling and account questions: <a href="mailto:support@conveno.dev">support@conveno.dev</a>.</li>
+<li>Security problems: <a href="mailto:security@conveno.dev">security@conveno.dev</a>.</li>
+<li>Code of conduct in the project: <a href="mailto:conduct@conveno.dev">conduct@conveno.dev</a>.</li>
+<li>Bugs and feature requests: <a href="https://github.com/0xPixelNinja/conveno/issues">GitHub issues</a>.</li>
+<li>Post: RENEWBYTE LABS LTD, 128 City Road, London EC1V 2NX, United Kingdom.</li>
+</ul>

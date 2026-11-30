@@ -167,7 +167,7 @@ const footer = `<footer class="site-footer">
 <li><a href="/pricing/">Pricing</a></li>
 <li><a href="/security/">Security</a></li>
 <li><a href="/privacy/">Privacy</a></li>
-<li><a href="/terms/">Terms (draft)</a></li>
+<li><a href="/terms/">Terms</a></li>
 </ul>
 </nav>
 <p class="quiet small">
