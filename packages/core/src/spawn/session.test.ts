@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { newDeviceId, newSessionId, type Session } from "@conveno/protocol";
@@ -292,6 +300,42 @@ describe("spawnSession", () => {
       expect(err).toBeInstanceOf(SpawnError);
       expect((err as SpawnError).fix).toContain("mute.log");
       expect(kill).toHaveBeenCalledWith(4321);
+    });
+
+    it("names the reason a CLI wrote to its output before it exited, and says to sign in", async () => {
+      registerAs = () => undefined;
+      const err = await spawnSession(
+        deps({
+          launchHeadless: async (_plan, opts) => {
+            writeFileSync(
+              opts.logPath,
+              "[conveno acp-host] stopped: it failed: Authentication required\n",
+            );
+            return { pid: 7, exit: Promise.resolve(1) };
+          },
+        }),
+        req({ headless: true, name: "noauth", task: "x" }),
+      ).catch((e: unknown) => e);
+      expect((err as Error).message).toContain("It failed: Authentication required.");
+      expect((err as SpawnError).fix).toMatch(/Sign in to .* then spawn again/);
+      expect((err as SpawnError).fix).toContain("noauth.log");
+    });
+
+    it("reports only this run's output when the log of an earlier run with the same name is there", async () => {
+      registerAs = () => undefined;
+      writeFileSync(join(root, "again.log"), "stopped: it failed: Authentication required\n");
+      const err = await spawnSession(
+        deps({
+          launchHeadless: async (_plan, opts) => {
+            appendFileSync(opts.logPath, "Not inside a trusted directory\n");
+            return { pid: 7, exit: Promise.resolve(1) };
+          },
+        }),
+        req({ headless: true, name: "again", task: "x" }),
+      ).catch((e: unknown) => e);
+      expect((err as Error).message).toContain("Its last output: Not inside a trusted directory");
+      expect((err as Error).message).not.toContain("Authentication");
+      expect((err as SpawnError).fix).not.toMatch(/Sign in/);
     });
 
     it("reports a headless CLI that exits first", async () => {
