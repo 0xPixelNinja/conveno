@@ -319,15 +319,16 @@ Delivery points, each only in auto mode:
 
 - End of turn: the CLI's end-of-turn hook calls `turn.end` and, when messages come back, makes the
   CLI continue with them (Claude Code and Codex: a `Stop` hook that returns `decision: "block"`
-  with the framed messages as `reason`; OpenCode: the plugin sends them as a prompt on
-  `session.idle`).
+  with the framed messages as `reason`; Copilot: the same from `agentStop`; Cursor: `stop` returns
+  them as `followup_message`; OpenCode: the plugin sends them as a prompt on `session.idle`).
 - Idle wake: a listener per session, armed when a turn ends, subscribes to `message.received` and
   `session.updated` for its session and calls `turn.wake` on each event and every 30 s. When
   messages come back it wakes the CLI with them (Claude Code: an `asyncRewake` hook that exits 2;
   OpenCode: the plugin's prompt call). A listener stops without waking anything when it is
   superseded, its session goes offline or is forgotten, its host process exits, its connection to
-  the daemon breaks, or its own time limit passes. Codex has no way to wake an idle session, so a
-  Codex session in auto mode gets its messages when its current turn ends, or at the next prompt.
+  the daemon breaks, or its own time limit passes. Codex, Cursor and Copilot have no way to wake an
+  idle session, so such a session in auto mode gets its messages when its current turn ends, or at
+  the next prompt.
 
 What is handed over: queued messages not sent by the session itself and not of kind `system`, up
 to 20 and about 900 KB per turn, urgent first. The rest stay queued.

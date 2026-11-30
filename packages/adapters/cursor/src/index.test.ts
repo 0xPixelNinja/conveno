@@ -163,6 +163,7 @@ describe("plan", () => {
       hooks: {
         sessionStart: [{ command: "conveno hook cursor sessionStart", timeout: 5 }],
         postToolUse: [{ command: "conveno hook cursor postToolUse", timeout: 5 }],
+        stop: [{ command: "conveno hook cursor stop", timeout: 5, loop_limit: null }],
       },
     });
     expect(hooks.after.startsWith('{\n  "version": 1')).toBe(true);
@@ -418,7 +419,7 @@ describe("byte-exact edits", () => {
     "everything on one line": {
       mcp: '{"mcpServers":{"other":{"command":"x"}},"k":[1,2]}',
       cfg: '{"version":1,"permissions":{"allow":["Shell(ls)"],"deny":[]}}',
-      hooks: '{"version":1,"hooks":{"sessionStart":[{"command":"./i.sh"}],"stop":[]}}',
+      hooks: '{"version":1,"hooks":{"sessionStart":[{"command":"./i.sh"}],"afterFileEdit":[]}}',
     },
     "empty containers and no hooks key": {
       mcp: '{\n  "mcpServers": {}\n}\n',
@@ -596,10 +597,80 @@ describe("hook", () => {
     });
     expect(empty).toEqual({ stdout: "", exitCode: 0 });
 
-    for (const other of ["beforeSubmitPrompt", "stop", "afterFileEdit", "SessionStart"]) {
+    for (const other of ["beforeSubmitPrompt", "afterFileEdit", "SessionStart"]) {
       const out = await cursorAdapter.hook(other, {}, { client: clientWith({}), hostPid: 1 });
       expect(out).toEqual({ stdout: "", exitCode: 0 });
     }
+  });
+
+  it("stop: continues with followup_message in auto mode, only after a completed turn", async () => {
+    const me = sess("cursor@web");
+    const messages = [textMessage("next task")];
+    const turnEnd = vi.fn(async (p: { allowContinue: boolean }) => ({
+      messages: p.allowContinue ? messages : [],
+      remaining: 0,
+      auto: true,
+      paused: false,
+      orchestrator: null,
+    }));
+    const client = clientWith({
+      "session.byHost": vi.fn(async () => ({ session: me })),
+      "turn.end": turnEnd,
+    });
+    const out = await cursorAdapter.hook(
+      "stop",
+      { ...base, hook_event_name: "stop", status: "completed", loop_count: 3 },
+      { client, hostPid: 1 },
+    );
+    const followup = JSON.parse(out.stdout).followup_message as string;
+    expect(followup).toContain("next task");
+    expect(turnEnd).toHaveBeenLastCalledWith({ sessionId: me.id, allowContinue: true });
+
+    for (const status of ["aborted", "error"]) {
+      const stopped = await cursorAdapter.hook(
+        "stop",
+        { ...base, hook_event_name: "stop", status, loop_count: 0 },
+        { client, hostPid: 1 },
+      );
+      expect(stopped).toEqual({ stdout: "", exitCode: 0 });
+      expect(turnEnd).toHaveBeenLastCalledWith({ sessionId: me.id, allowContinue: false });
+    }
+  });
+
+  it("stop: prints nothing when nothing is handed over or the daemon is down", async () => {
+    const me = sess("cursor@web");
+    const idle = await cursorAdapter.hook(
+      "stop",
+      { status: "completed" },
+      {
+        client: clientWith({
+          "session.byHost": async () => ({ session: me }),
+          "turn.end": async () => ({
+            messages: [],
+            remaining: 2,
+            auto: false,
+            paused: false,
+            orchestrator: null,
+          }),
+        }),
+        hostPid: 1,
+      },
+    );
+    expect(idle).toEqual({ stdout: "", exitCode: 0 });
+    const down = await cursorAdapter.hook(
+      "stop",
+      { status: "completed" },
+      { client: clientWith({}), hostPid: 1 },
+    );
+    expect(down).toEqual({ stdout: "", exitCode: 0 });
+  });
+
+  it("reports end-of-turn delivery but no idle wake", () => {
+    expect(cursorAdapter.delivery?.({ installed: true, configPaths: [] })).toEqual({
+      nextTurn: true,
+      endOfTurn: true,
+      idleWake: false,
+    });
   });
 
   it("swallows client errors", async () => {

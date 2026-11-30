@@ -7,12 +7,12 @@ Conveno adapter for GitHub Copilot CLI (`copilot`, npm package `@github/copilot`
 | Piece | Where | Content |
 | --- | --- | --- |
 | MCP server | `~/.copilot/mcp-config.json` | `mcpServers.conveno` = `{ "tools": ["*"], "type": "local", "command": "<conveno>", "args": [..., "mcp", "--cli", "copilot"] }`, the shape `copilot mcp add` writes |
-| Hooks | `~/.copilot/hooks/conveno.json` | `sessionStart` and `userPromptSubmitted` command hooks, each `{ "type": "command", "bash": "<conveno command> hook copilot <event>", "powershell": "<same>", "timeoutSec": 5 }`, with `"version": 1` |
+| Hooks | `~/.copilot/hooks/conveno.json` | `sessionStart`, `userPromptSubmitted` and `agentStop` command hooks, each `{ "type": "command", "bash": "<conveno command> hook copilot <event>", "powershell": "<same>", "timeoutSec": 5 }`, with `"version": 1` |
 
 - The plan's `viaCommand` is `copilot mcp add conveno -- <conveno command> mcp --cli copilot` (and `copilot mcp remove conveno` for uninstall); the file change is the equivalent before and after. The hook file has no CLI command and is written directly.
 - Hooks live in their own file because Copilot loads every `*.json` in `~/.copilot/hooks/` and combines them, so Conveno never edits a file the user keeps hooks in. Hooks in `settings.json` or other files are untouched.
 - `COPILOT_HOME` moves both files (`$COPILOT_HOME/mcp-config.json`, `$COPILOT_HOME/hooks/`). `XDG_CONFIG_HOME` does not move Copilot's files (`copilot help environment`).
-- `plan` returns an empty list when everything is installed. A moved `conveno` command replaces the old entries instead of adding to them. `uninstallPlan` removes the `conveno` server and the hook entries whose `bash`, `powershell` or `command` ends in `hook copilot sessionStart` or `hook copilot userPromptSubmitted`; everything else stays.
+- `plan` returns an empty list when everything is installed. A moved `conveno` command replaces the old entries instead of adding to them. `uninstallPlan` removes the `conveno` server and the hook entries whose `bash`, `powershell` or `command` ends in `hook copilot sessionStart`, `hook copilot userPromptSubmitted` or `hook copilot agentStop`; everything else stays.
 - Edits are made on the file's own text. Only the touched key or array item changes; a new item is written in the layout of its neighbour, and comments, key order, indentation and line endings elsewhere stay byte for byte. `mcp-config.json` is JSONC for Copilot (`copilot help mcp`), and the adapter reads it that way. Invalid JSON, a non-object top level, or a wrongly typed `hooks` or `mcpServers` makes `plan` throw an error that names the file and changes nothing.
 - Detection runs `copilot --version`, which prints `GitHub Copilot CLI 1.0.117.` with a full stop after the number; the adapter strips it.
 
@@ -48,7 +48,9 @@ For the auto-continue work. Citations are to https://docs.github.com/en/copilot/
 - The forced turn is a normal prompt: `userPromptSubmitted` fires for it too, with `prompt` set to the `reason`.
 - `subagentStop` has the same `decision` and `reason` for subagents.
 - Claude-named events work as well (`Stop` with Claude's field names, `copilot help config`, "Claude Code plugins, skills, hooks and settings"). The camelCase `agentStop` is the one to use.
-- Not installed today. Nothing in this adapter registers an `agentStop` hook, and `hook()` ignores it.
+- Installed. In auto mode (`conveno auto`, PROTOCOL.md section 6.7) the `agentStop` hook calls `turn.end` and answers `{ "decision": "block", "reason": "<the framed messages>" }`. Without auto mode, or with nothing waiting, it prints nothing and Copilot stops as usual.
+- Like Codex, and unlike Claude Code, it also blocks when `stop_hook_active` is true: Copilot has no idle wake, so a message that arrives during a continuation would otherwise wait for the user. Copilot's cap of 8 blocks in a row still applies, and Conveno's safety brake and loop guard bound the chain before that.
+- `userPromptSubmitted` also calls `turn.start`: a prompt the user typed marks the session busy and lifts a loop-guard pause.
 
 **Idle session: a notification hook can inject context that wakes an idle session, but only when Copilot itself emits a notification.** The `notification` event "fires asynchronously when the CLI emits a system notification" (types `shell_completed`, `shell_detached_completed`, `agent_completed`, `agent_idle`, `permission_prompt`, `elicitation_dialog`). Its hook may answer `{ "additionalContext": "..." }`, which "is injected into the session as a prepended user message. This can trigger further agent processing if the session is idle" ("notification hook"). That is a way to add a message at a moment Copilot chose, not a way to wake a session on demand: nothing outside the process can make Copilot emit one. Not run here.
 

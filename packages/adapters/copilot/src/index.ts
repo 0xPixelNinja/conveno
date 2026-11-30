@@ -3,9 +3,11 @@ import {
   type Adapter,
   type AdapterEnv,
   type ConfigChange,
+  type DeliveryCapabilities,
   type Detection,
   dropFromList,
   editJson,
+  endTurnContinuation,
   type HookContext,
   type HookOutput,
   isObject,
@@ -16,11 +18,15 @@ import {
   pendingHookContext,
   putInList,
   sameJson,
+  startTurnContext,
 } from "@conveno/core";
 
 export const SERVER_NAME = "conveno";
-/** Both can add context for the model: a new session, and each submitted prompt. */
-export const HOOK_EVENTS = ["sessionStart", "userPromptSubmitted"] as const;
+/**
+ * `sessionStart` and `userPromptSubmitted` add context for the model; `agentStop` ends a turn and,
+ * in auto mode, continues with waiting messages.
+ */
+export const HOOK_EVENTS = ["sessionStart", "userPromptSubmitted", "agentStop"] as const;
 type HookEvent = (typeof HOOK_EVENTS)[number];
 /** Seconds. The default is 30; hooks run before the model turn, so keep this short. */
 export const HOOK_TIMEOUT_SECONDS = 5;
@@ -81,7 +87,7 @@ const desiredServer = (env: AdapterEnv): JsonObject => {
 /** Recognizes our hook command even if the conveno path changed since install. */
 const isOurCommand = (cmd: unknown): boolean =>
   typeof cmd === "string" &&
-  /(^|\s)hook copilot (sessionStart|userPromptSubmitted)$/.test(cmd.trim());
+  /(^|\s)hook copilot (sessionStart|userPromptSubmitted|agentStop)$/.test(cmd.trim());
 
 const isOurEntry = (e: unknown): boolean =>
   isObject(e) && [e.bash, e.powershell, e.command].some(isOurCommand);
@@ -171,7 +177,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
       path: p.hooks,
       before: hookFile.raw,
       after: editJson(hookFile, edits),
-      description: `Add ${missing.join(" and ")} hooks that deliver Conveno messages to Copilot CLI.`,
+      description: `Add ${missing.join(", ")} hooks that deliver Conveno messages to Copilot CLI on the next turn and, in auto mode, at the end of a turn.`,
     });
   }
   return changes;
@@ -215,7 +221,7 @@ async function uninstallPlan(env: AdapterEnv): Promise<ConfigChange[]> {
       path: p.hooks,
       before: hookFile.raw,
       after: editJson(hookFile, edits),
-      description: "Remove the Conveno sessionStart and userPromptSubmitted hooks.",
+      description: "Remove the Conveno sessionStart, userPromptSubmitted and agentStop hooks.",
     });
   }
   return changes;
@@ -224,13 +230,24 @@ async function uninstallPlan(env: AdapterEnv): Promise<ConfigChange[]> {
 const isHookEvent = (e: string): e is HookEvent => (HOOK_EVENTS as readonly string[]).includes(e);
 
 /**
- * Both events answer with `{ "additionalContext": "<text>" }`. `sessionStart` adds it as a first
- * message of the session; `userPromptSubmitted` adds it to the prompt being submitted.
+ * - sessionStart, userPromptSubmitted: `{ "additionalContext": "<text>" }`. `sessionStart` adds it
+ *   as a first message of the session; `userPromptSubmitted` adds it to the prompt being submitted
+ *   and marks the turn started.
+ * - agentStop: records the turn end. In auto mode with messages waiting, `decision: "block"` with
+ *   the framed messages as `reason`, which Copilot runs as another turn. Like Codex, Copilot has no
+ *   idle wake, so this also happens when `stop_hook_active` is set; Copilot ends the chain after 8
+ *   blocks in a row, and Conveno's brake and loop guard bound it before that.
  * Never throws and never writes to stderr: any failure means "deliver nothing this time".
  */
 async function hook(event: string, _input: unknown, ctx: HookContext): Promise<HookOutput> {
   if (!isHookEvent(event)) return EMPTY;
-  const additionalContext = await pendingHookContext(ctx);
+  if (event === "agentStop") {
+    const reason = await endTurnContinuation(ctx);
+    if (reason === null) return EMPTY;
+    return { stdout: JSON.stringify({ decision: "block", reason }), exitCode: 0 };
+  }
+  const additionalContext =
+    event === "sessionStart" ? await pendingHookContext(ctx) : await startTurnContext(ctx);
   if (additionalContext === null) return EMPTY;
   return { stdout: JSON.stringify({ additionalContext }), exitCode: 0 };
 }
@@ -239,6 +256,7 @@ export const copilotAdapter: Adapter = {
   cli: "copilot",
   displayName: "GitHub Copilot CLI",
   deliveryTier: "next_turn",
+  delivery: (): DeliveryCapabilities => ({ nextTurn: true, endOfTurn: true, idleWake: false }),
   detect,
   plan,
   uninstallPlan,
