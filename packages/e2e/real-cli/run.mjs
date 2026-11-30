@@ -6,7 +6,7 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -14,18 +14,34 @@ import { DatabaseSync } from "node:sqlite";
 // One resolver for the CLI and this script. Node strips the types from this file.
 import { planSpawn } from "../../core/src/win-spawn.ts";
 import {
+  ABORT_ON,
+  BIN,
+  CLI_IDS,
+  DOCTOR_WORDS,
+  LABEL,
+  oneShot,
+  parseCliList,
+  replyText,
+  signedOutReason,
+} from "./clis.ts";
+import {
   cleanupStale,
   forgetArgs,
   markerPath,
   readMarker,
   removeMarker,
+  restoreSettings,
   writeMarker,
 } from "./marker.ts";
+import { startProbe } from "./probe.ts";
 
 const USAGE = `Usage: node run.mjs [options]
 
   --conveno <cmd>      How to run conveno (default: conveno)
-  --clis <list>        Comma list from claude,opencode,codex (default: every installed one)
+  --clis <list>        Comma list from claude,opencode,codex,copilot,antigravity (or agy),grok
+                       (default: every installed one that is signed in)
+  --no-auto            Skip the auto-delivery steps
+  --no-acp             Skip the ACP worker steps (and do not ask init for the ACP adapters)
   --approve-init       Approve "conveno init --yes" for the CLIs above. Without a terminal,
                        the script prints the plan and stops (exit code 2) unless this is set.
   --keep-installed     Do not run "conveno uninstall" at the end (default: uninstall)
@@ -33,6 +49,7 @@ const USAGE = `Usage: node run.mjs [options]
   --data-dir <dir>     Conveno data dir (default: the platform default)
   --report <file>      JSON report path (default: ./real-cli-report.json)
   --timeout <sec>      Per agent run (default: 300)
+  --step-timeout <sec> Cap for one whole step (default: 900; ACP worker steps: 1500)
   --print-manual       Print the interactive prompts and exit
   --help
 `;
@@ -51,6 +68,11 @@ if (flag("--help")) {
 const CONVENO = opt("--conveno", "conveno");
 const REPORT = opt("--report", join(process.cwd(), "real-cli-report.json"));
 const TIMEOUT_MS = Number(opt("--timeout", "300")) * 1000;
+const STEP_TIMEOUT_GIVEN = opt("--step-timeout") !== undefined;
+const STEP_TIMEOUT_MS = Number(opt("--step-timeout", "900")) * 1000;
+// A first ACP start fetches the adapter with npx and can take minutes.
+const ACP_STEP_TIMEOUT_MS = STEP_TIMEOUT_GIVEN ? STEP_TIMEOUT_MS : 1500_000;
+const ACP_SPAWN_TIMEOUT_MS = Math.min(ACP_STEP_TIMEOUT_MS, 480_000);
 const NONCE = `cvn-${randomBytes(4).toString("hex")}`;
 // `--conveno x.js` runs through this Node. A .js file handed to cmd.exe opens Windows Script Host.
 const CONVENO_IS_SCRIPT = /\.(c|m)?js$/i.test(CONVENO);
@@ -118,13 +140,35 @@ function save() {
   writeFileSync(REPORT, `${JSON.stringify(report, null, 2)}\n`);
 }
 
-async function step(id, title, fn) {
+/** Agent processes started by `runAsync` that have not exited. A step that times out ends them. */
+const liveChildren = new Set();
+
+function stopLive() {
+  for (const c of liveChildren) c.kill("SIGKILL");
+  liveChildren.clear();
+}
+
+/**
+ * Run one step. `timeoutMs` caps the whole step: when it runs out, every agent process still
+ * running is stopped and the step fails. A step's own cleanup belongs in its `finally`.
+ */
+async function step(id, title, fn, { timeoutMs = STEP_TIMEOUT_MS } = {}) {
   const t0 = Date.now();
   console.log(`\n== ${id}: ${title}`);
   const rec = { id, title, status: "pass", detail: "", ms: 0 };
   steps.push(rec);
+  let timer;
   try {
-    const r = await fn();
+    const limit = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        stopLive();
+        reject(new Error(`step timed out after ${Math.round(timeoutMs / 1000)} s`));
+      }, timeoutMs);
+    });
+    const work = Promise.resolve().then(fn);
+    // If the limit wins, `work` may still reject later: that must not be an unhandled rejection.
+    work.catch(() => undefined);
+    const r = await Promise.race([work, limit]);
     if (r?.skip) {
       rec.status = "skip";
       rec.detail = r.skip;
@@ -133,9 +177,16 @@ async function step(id, title, fn) {
       if (r?.data !== undefined) rec.data = r.data;
     }
   } catch (e) {
-    rec.status = "fail";
-    if (e?.data !== undefined) rec.data = e.data;
-    rec.detail = e instanceof Error ? e.message : String(e);
+    if (e instanceof SkipStep) {
+      rec.status = "skip";
+      rec.detail = e.message;
+    } else {
+      rec.status = "fail";
+      if (e?.data !== undefined) rec.data = e.data;
+      rec.detail = e instanceof Error ? e.message : String(e);
+    }
+  } finally {
+    clearTimeout(timer);
   }
   rec.ms = Date.now() - t0;
   console.log(
@@ -153,6 +204,7 @@ function run(cmd, cmdArgs, o = {}) {
     timeout: o.timeout ?? 60_000,
     cwd: o.cwd,
     input: o.input,
+    env: o.env ? { ...process.env, ...o.env } : undefined,
     windowsHide: true,
   });
   return {
@@ -163,7 +215,11 @@ function run(cmd, cmdArgs, o = {}) {
   };
 }
 
-/** Run a long agent command without blocking the script. Resolves when it exits or times out. */
+/**
+ * Run a long agent command without blocking the script. Resolves when it exits or times out.
+ * `abortOn` is checked against the output as it arrives: a CLI that prints its sign-in prompt and
+ * then waits for a browser is stopped at once instead of at the timeout.
+ */
 function runAsync(cmd, cmdArgs, o) {
   const plan = planSpawn(cmd, cmdArgs);
   const child = spawn(plan.file, plan.args, {
@@ -172,25 +228,44 @@ function runAsync(cmd, cmdArgs, o) {
     windowsHide: true,
     stdio: ["ignore", "pipe", "pipe"],
   });
+  liveChildren.add(child);
   let out = "";
   let err = "";
-  child.stdout.on("data", (d) => (out += d));
-  child.stderr.on("data", (d) => (err += d));
+  let aborted = false;
+  let exited = false;
+  const watch = () => {
+    if (!aborted && o.abortOn && (o.abortOn.test(err) || o.abortOn.test(out))) {
+      aborted = true;
+      child.kill("SIGKILL");
+    }
+  };
+  child.stdout.on("data", (d) => {
+    out += d;
+    watch();
+  });
+  child.stderr.on("data", (d) => {
+    err += d;
+    watch();
+  });
   const done = new Promise((resolve) => {
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
-      resolve({ code: null, out, err, timedOut: true });
-    }, TIMEOUT_MS);
+      resolve({ code: null, out, err, timedOut: true, aborted });
+    }, o.timeoutMs ?? TIMEOUT_MS);
     child.on("close", (code) => {
       clearTimeout(timer);
-      resolve({ code, out, err, timedOut: false });
+      exited = true;
+      liveChildren.delete(child);
+      resolve({ code, out, err, timedOut: false, aborted });
     });
     child.on("error", (e) => {
       clearTimeout(timer);
-      resolve({ code: 127, out, err: `${err}${e.message}`, timedOut: false });
+      exited = true;
+      liveChildren.delete(child);
+      resolve({ code: 127, out, err: `${err}${e.message}`, timedOut: false, aborted });
     });
   });
-  return { child, done };
+  return { child, done, exited: () => exited };
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -219,11 +294,12 @@ const sessionName = (cli, repoDir) => {
   return `${cli}@${base}-1`;
 };
 
-async function waitForStatus(text, ms = 120_000) {
+async function waitForStatus(text, ms = 120_000, giveUp = () => false) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
     const r = conveno("status");
     if (r.out.includes(text)) return true;
+    if (giveUp()) return false;
     await sleep(2000);
   }
   return false;
@@ -250,34 +326,82 @@ function dbRows(needle) {
 
 const TOOL_NOTE = "Use the conveno MCP tools (whoami, list_sessions, send, inbox).";
 
-function agentCommand(cli, prompt, { canSleep } = {}) {
-  switch (cli) {
-    case "claude": {
-      // Flags per Claude Code CLI reference: -p, --output-format, --allowedTools.
-      const allowed = ["mcp__conveno", ...(canSleep ? ["Bash(sleep *)"] : [])].join(",");
-      return ["claude", ["-p", prompt, "--output-format", "json", "--allowedTools", allowed]];
-    }
-    case "opencode":
-      return ["opencode", ["run", prompt]];
-    case "codex":
-      return ["codex", ["exec", "--skip-git-repo-check", prompt]];
-    default:
-      throw new Error(`unknown cli ${cli}`);
+/**
+ * Why a CLI is left out of this run: not installed, not signed in, or not asked for. Filled by the
+ * prereq step and, for the CLIs with no status command, by the first run that shows a sign-in error.
+ */
+const unavailable = new Map();
+const markSignedOut = (cli, reason) =>
+  unavailable.set(cli, `${LABEL[cli]} is not signed in (${reason})`);
+
+/** A step that stops on purpose, with the reason. Thrown from helpers; `step` records a skip. */
+class SkipStep extends Error {}
+
+/** The first line of some output, short enough for a report. */
+const firstLine = (text) =>
+  (
+    String(text)
+      .split(/\r?\n/)
+      .find((l) => l.trim() !== "") ?? ""
+  )
+    .trim()
+    .slice(0, 160);
+
+/** Status line of one session in `conveno status`, or "". */
+const statusLine = (name) =>
+  conveno("status")
+    .out.split("\n")
+    .find((l) => l.includes(name)) ?? "";
+
+/** Poll until `check` returns something truthy. Returns it, or null on timeout or when `giveUp()`. */
+async function poll(check, ms, { every = 1000, giveUp = () => false } = {}) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const v = await check();
+    if (v) return v;
+    if (giveUp()) return null;
+    await sleep(every);
   }
+  return null;
 }
 
-const textOf = (cli, res) => {
-  if (cli !== "claude") return res.out;
-  try {
-    return String(JSON.parse(res.out).result ?? res.out);
-  } catch {
-    return res.out;
-  }
-};
+/**
+ * One scripted MCP session (`conveno mcp --cli cursor`, so it is never mistaken for a CLI under
+ * test) that sends messages without a model call. Started on first use, closed before `liveness`.
+ */
+let probe;
+async function getProbe() {
+  if (probe) return probe;
+  const repo = makeRepo("probe");
+  const plan = planSpawn(CONVENO_BIN, [...CONVENO_PREFIX, "mcp", "--cli", "cursor"]);
+  probe = await startProbe({
+    file: plan.file,
+    args: plan.args,
+    cwd: repo,
+    windowsVerbatimArguments: plan.windowsVerbatimArguments,
+  });
+  const me = await probe.call("whoami");
+  if (me.isError) throw new Error(`probe whoami failed: ${me.text.slice(0, 300)}`);
+  return probe;
+}
+
+async function closeProbe() {
+  const p = probe;
+  probe = undefined;
+  await p?.close().catch(() => undefined);
+}
+
+/** Send a message from the probe session. Returns the send tool's answer (it names the delivery tier). */
+async function probeSend(to, text) {
+  const r = await (await getProbe()).call("send", { to, text });
+  if (r.isError) throw new Error(`probe send to ${to} failed: ${r.text.slice(0, 300)}`);
+  return r.text;
+}
 
 /**
  * The receiver (always Claude Code here) polls its inbox until the sender's message arrives.
- * Then the sender runs whoami, list_sessions and send. Both are real CLI processes.
+ * Then the sender runs whoami, list_sessions and send. Both are real CLI processes. A sender that
+ * is not signed in turns the step into a skip, and the receiver is stopped at once.
  */
 async function pair(senderCli, receiverCli, tag) {
   const rRepo = makeRepo(`${tag}r`);
@@ -289,13 +413,18 @@ async function pair(senderCli, receiverCli, tag) {
   const recvPrompt =
     `${TOOL_NOTE} Call whoami. Then call inbox. If it returns no messages, run "sleep 5" in Bash and call inbox again, up to 40 times. ` +
     `When a message arrives, reply with exactly: GOT <the message text>. If none arrives, reply NONE.`;
-  const [rBin, rArgs] = agentCommand(receiverCli, recvPrompt, { canSleep: true });
+  const [rBin, rArgs] = oneShot(receiverCli, recvPrompt, { canSleep: true, cwd: rRepo });
   const recv = runAsync(rBin, rArgs, { cwd: rRepo });
 
-  const up = await waitForStatus(rName);
+  const up = await waitForStatus(rName, 120_000, () => recv.exited());
   if (!up) {
     recv.child.kill("SIGKILL");
     const r = await recv.done;
+    const why = signedOutReason(receiverCli, r);
+    if (why) {
+      markSignedOut(receiverCli, why);
+      throw new SkipStep(unavailable.get(receiverCli));
+    }
     throw new Error(
       `Receiver ${rName} never appeared in "conveno status". stderr: ${r.err.slice(0, 400)}`,
     );
@@ -304,12 +433,19 @@ async function pair(senderCli, receiverCli, tag) {
   const sendPrompt =
     `${TOOL_NOTE} Do these in order: 1) call whoami. 2) call list_sessions. ` +
     `3) call send with to="${rName}" and text="${text}". Then reply with the id the send tool returned.`;
-  const [sBin, sArgs] = agentCommand(senderCli, sendPrompt);
-  const sender = await runAsync(sBin, sArgs, { cwd: sRepo }).done;
+  const [sBin, sArgs] = oneShot(senderCli, sendPrompt, { cwd: sRepo });
+  const sender = await runAsync(sBin, sArgs, { cwd: sRepo, abortOn: ABORT_ON[senderCli] }).done;
+  const signedOut = signedOutReason(senderCli, sender);
+  if (signedOut) {
+    markSignedOut(senderCli, signedOut);
+    recv.child.kill("SIGKILL");
+    await recv.done;
+    throw new SkipStep(unavailable.get(senderCli));
+  }
   const receiver = await recv.done;
 
-  const senderText = textOf(senderCli, sender);
-  const receiverText = textOf(receiverCli, receiver);
+  const senderText = replyText(senderCli, sender);
+  const receiverText = replyText(receiverCli, receiver);
   const rows = dbRows(text);
   const data = {
     senderSession: sName,
@@ -321,7 +457,10 @@ async function pair(senderCli, receiverCli, tag) {
     dbRows: rows,
   };
   const problems = [];
-  if (sender.code !== 0) problems.push(`sender exited ${sender.code}: ${sender.err.slice(0, 300)}`);
+  if (sender.code !== 0)
+    problems.push(
+      `sender exited ${sender.code}${sender.timedOut ? " (timed out)" : ""}: ${sender.err.slice(0, 300)}`,
+    );
   if (rows.length === 0) problems.push("message not found in the daemon database");
   else if (!rows.some((r) => r.state === "read" || r.state === "acked")) {
     problems.push(
@@ -336,12 +475,253 @@ async function pair(senderCli, receiverCli, tag) {
   return { detail: `${sName} -> ${rName}`, data };
 }
 
+/**
+ * Auto delivery. The receiver is a one-shot run of `cli` that makes a series of tool calls, which
+ * keeps its turn open for a while. With `conveno auto on` for it, a message sent while the turn is
+ * open must reach it when the turn ends (the Stop hook continues it with the message), without it
+ * calling `inbox`. The message comes from the probe session, so only the receiver costs quota.
+ *
+ * A one-shot mode that never runs Conveno's hooks is a skip, not a failure: the receiver's status
+ * never changes to busy, because that change is made by a hook.
+ */
+async function autoDelivery(cli, tag) {
+  const repo = makeRepo(`${tag}r`);
+  const name = sessionName(cli, repo);
+  const text = `${NONCE} ${tag} auto`;
+  const prompt =
+    "Use the conveno MCP tool whoami. Call it 12 times, one call at a time, and wait for each result before the next call. Do not call any other tool and never call inbox. " +
+    "Then reply with the single word DONE. If a message from another session shows up in the conversation while you work or afterwards, " +
+    "reply with exactly: GOT <the message text> instead of DONE.";
+  const [bin, args] = oneShot(cli, prompt, { cwd: repo });
+  const recv = runAsync(bin, args, { cwd: repo, abortOn: ABORT_ON[cli] });
+  try {
+    const up = await waitForStatus(name, 120_000, () => recv.exited());
+    if (!up) {
+      recv.child.kill("SIGKILL");
+      const r = await recv.done;
+      const why = signedOutReason(cli, r);
+      if (why) {
+        markSignedOut(cli, why);
+        throw new SkipStep(unavailable.get(cli));
+      }
+      throw new Error(`${name} never appeared in "conveno status". stderr: ${r.err.slice(0, 400)}`);
+    }
+    const on = conveno("auto", "on", name);
+    if (on.code !== 0)
+      throw new Error(
+        `conveno auto on ${name} failed (${on.code}): ${(on.err || on.out).slice(0, 300)}`,
+      );
+
+    const busy = await poll(() => /\bbusy\b/.test(statusLine(name)), 120_000, {
+      every: 500,
+      giveUp: () => recv.exited(),
+    });
+    if (!busy) {
+      recv.child.kill("SIGKILL");
+      const r = await recv.done;
+      const why = signedOutReason(cli, r);
+      if (why) {
+        markSignedOut(cli, why);
+        throw new SkipStep(unavailable.get(cli));
+      }
+      if (cli !== "claude") {
+        throw new SkipStep(
+          `${LABEL[cli]}'s one-shot mode does not run Conveno's hooks (the session never showed busy), so there is no end-of-turn delivery to check`,
+        );
+      }
+      throw new Error(
+        `${name} never showed busy, so its hooks did not run: ${r.err.slice(0, 300)}`,
+      );
+    }
+
+    const sent = await probeSend(name, text);
+    const receiver = await recv.done;
+    const reply = replyText(cli, receiver);
+    const rows = dbRows(text);
+    const data = {
+      receiverSession: name,
+      sendAnswer: sent.slice(0, 300),
+      receiverExit: receiver.code,
+      receiverReply: reply.slice(0, 300),
+      dbRows: rows,
+    };
+    const problems = [];
+    if (!/auto mode is on/i.test(sent))
+      problems.push(
+        `the send answer does not say auto mode is on for the receiver: ${sent.slice(0, 200)}`,
+      );
+    if (receiver.code !== 0)
+      problems.push(
+        `receiver exited ${receiver.code}${receiver.timedOut ? " (timed out)" : ""}: ${receiver.err.slice(0, 300)}`,
+      );
+    if (rows.length === 0) problems.push("message not found in the daemon database");
+    else if (rows.every((r) => r.state === "queued"))
+      problems.push(
+        "message is still queued: the turn ended without Conveno's Stop hook continuing it with the message",
+      );
+    if (!reply.includes(text))
+      problems.push(`receiver reply does not contain the message text: ${reply.slice(0, 200)}`);
+    if (problems.length) throw Object.assign(new Error(problems.join("; ")), { data });
+    return { detail: `${name}: ${rows.map((r) => r.state).join(",")} at end of turn`, data };
+  } finally {
+    recv.child.kill("SIGKILL");
+  }
+}
+
+/**
+ * An ACP worker. `conveno spawn <cli> --acp` starts it with a tiny task; when its first turn is
+ * done and it is idle, the probe session sends it a message, which must wake it (idle wake), and
+ * its answer must show up in `conveno attach`. The replies are sums, so the expected text is not in
+ * the prompts and cannot be matched against them. The first start can fetch the adapter with npx.
+ */
+async function acpWorker(cli, tag, [a1, b1, a2, b2]) {
+  const repo = makeRepo(`${tag}w`);
+  const name = sessionName(cli, repo);
+  const ready = `READY ${a1 + b1}`;
+  const pong = `PONG ${a2 + b2}`;
+  const task = `Reply with the word READY and then the sum of ${a1} and ${b1}. Nothing else.`;
+  const wake = `${NONCE} ${tag} wake: reply with the word PONG and then the sum of ${a2} and ${b2}. Nothing else.`;
+  const authText =
+    /authentication required|sign in first|not logged in|please run \/login|not signed in/i;
+  let started = false;
+  try {
+    const sp = await runAsync(
+      CONVENO_BIN,
+      [
+        ...CONVENO_PREFIX,
+        "spawn",
+        cli,
+        "--acp",
+        "--cwd",
+        repo,
+        "--name",
+        name,
+        "--task",
+        task,
+        "--yes",
+      ],
+      { cwd: repo, timeoutMs: ACP_SPAWN_TIMEOUT_MS },
+    ).done;
+    const spOut = `${sp.out}\n${sp.err}`;
+    started = sp.code === 0;
+    if (sp.code !== 0) {
+      if (authText.test(spOut)) {
+        markSignedOut(cli, firstLine(spOut.split("\n").find((l) => authText.test(l)) ?? spOut));
+        throw new SkipStep(unavailable.get(cli));
+      }
+      if (/adapter/i.test(spOut) && /conveno init/i.test(spOut))
+        throw new SkipStep(`no ACP adapter for ${LABEL[cli]}: ${firstLine(spOut)}`);
+      throw Object.assign(
+        new Error(
+          `conveno spawn ${cli} --acp exited ${sp.code}${sp.timedOut ? " (timed out)" : ""}: ${firstLine(sp.err || sp.out)}`,
+        ),
+        { data: { out: sp.out.slice(0, 1500), err: sp.err.slice(0, 1500) } },
+      );
+    }
+    const turns = () => conveno("attach", name, "--no-follow", "--lines", "50").out;
+    const failedAuth = () => {
+      const t = `${statusLine(name)}\n${turns()}`;
+      return authText.test(t) ? firstLine(t.split("\n").find((l) => authText.test(l)) ?? t) : null;
+    };
+
+    const first = await poll(() => turns().includes(ready), 240_000, {
+      every: 2000,
+      giveUp: () => failedAuth() !== null,
+    });
+    if (!first) {
+      const why = failedAuth();
+      if (why) {
+        markSignedOut(cli, why);
+        throw new SkipStep(unavailable.get(cli));
+      }
+      throw Object.assign(new Error(`the first task's answer "${ready}" never showed in attach`), {
+        data: { attach: turns().slice(-1500), status: statusLine(name) },
+      });
+    }
+    const idle = await poll(() => /\bidle\b/.test(statusLine(name)), 60_000);
+    if (!idle) throw new Error(`${name} did not become idle after its first task`);
+
+    const sent = await probeSend(name, wake);
+    const answered = await poll(() => turns().includes(pong), 240_000, { every: 2000 });
+    const rows = dbRows(`${NONCE} ${tag} wake`);
+    const data = {
+      worker: name,
+      sendAnswer: sent.slice(0, 300),
+      dbRows: rows,
+      attach: turns().slice(-1500),
+    };
+    const problems = [];
+    if (!answered)
+      problems.push(`the idle worker never answered the message: "${pong}" not in attach`);
+    if (rows.length === 0) problems.push("message not found in the daemon database");
+    else if (rows.every((r) => r.state === "queued"))
+      problems.push("message is still queued: the worker was not woken");
+    if (problems.length) throw Object.assign(new Error(problems.join("; ")), { data });
+    return { detail: `${name} woke from idle and answered`, data };
+  } finally {
+    if (started) conveno("stop", name);
+  }
+}
+
 /* ---------- the run ---------- */
 
 console.log(`Conveno real-CLI check. Nonce ${NONCE}. Report: ${REPORT}`);
 console.log("This runs on your real home directory and real CLI logins.");
 
+/** Every step the run can have, so a run that cannot start still reports each one as skipped. */
+const PAIR_SENDERS = [
+  ["claude", "cc", "Claude Code sends to Claude Code (non-interactive, claude -p)"],
+  ["opencode", "oc", "OpenCode sends to Claude Code (opencode run)"],
+  ["codex", "cx", "Codex sends to Claude Code (codex exec, best effort)"],
+  ["copilot", "cp", "GitHub Copilot CLI sends to Claude Code (copilot -p)"],
+  ["antigravity", "ag", "Antigravity sends to Claude Code (agy -p)"],
+  ["grok", "gk", "Grok Build sends to Claude Code (grok -p)"],
+];
+const AUTO_RECEIVERS = [
+  ["claude", "acl"],
+  ["opencode", "aoc"],
+  ["codex", "acx"],
+  ["copilot", "acp"],
+  ["antigravity", "aag"],
+  ["grok", "agk"],
+];
+const ACP_WORKERS = [
+  ["codex", "xcx", [17, 25, 30, 31]],
+  ["claude", "xcc", [12, 19, 23, 29]],
+];
+const allStepIds = () => [
+  ...PAIR_SENDERS.map(([cli, , title]) => [`pair-${cli}-claude`, title]),
+  ...AUTO_RECEIVERS.map(([cli]) => [
+    `auto-${cli}`,
+    `${LABEL[cli]} receives a message mid-turn and gets it at the end of the turn (auto on)`,
+  ]),
+  ...ACP_WORKERS.map(([cli]) => [
+    `acp-${cli}`,
+    `conveno spawn ${cli} --acp: tiny task, idle wake by a message, answer arrives`,
+  ]),
+];
+
 let targets = [];
+let features = { acpAdapters: false, spawnAcp: false, auto: false };
+
+/** `claude auth status` and `codex login status` say whether they are signed in, with no model call. */
+function signInPreflight(cli) {
+  if (cli === "claude") {
+    const r = run("claude", ["auth", "status"]);
+    try {
+      const v = JSON.parse(r.out);
+      if (v && v.loggedIn === false) return "claude auth status: not logged in";
+    } catch {
+      // Not JSON: fall through to the text check.
+    }
+    return /not logged in/i.test(`${r.out}\n${r.err}`) ? firstLine(r.out || r.err) : null;
+  }
+  if (cli === "codex") {
+    const r = run("codex", ["login", "status"]);
+    return /not logged in/i.test(`${r.out}\n${r.err}`) ? firstLine(r.out || r.err) : null;
+  }
+  return null;
+}
 
 const pre = await step("prereq", "Check Node, conveno and the installed CLIs", () => {
   const major = Number(process.versions.node.split(".")[0]);
@@ -353,23 +733,48 @@ const pre = await step("prereq", "Check Node, conveno and the installed CLIs", (
     );
   }
   const found = {};
-  for (const c of ["claude", "opencode", "codex"]) {
-    const r = run(c, ["--version"]);
+  for (const c of CLI_IDS) {
+    const r = run(BIN[c], ["--version"]);
     found[c] = r.code === 0 ? r.out.split("\n")[0] : null;
   }
   const git = run("git", ["--version"]);
   if (git.code !== 0) throw new Error("git is required for the temporary test repos.");
-  const wanted = opt("--clis")
-    ?.split(",")
-    .map((s) => s.trim());
-  targets = Object.keys(found).filter((c) => found[c] && (!wanted || wanted.includes(c)));
-  if (!targets.includes("claude"))
+  const listed = opt("--clis");
+  const wanted = listed ? parseCliList(listed) : undefined;
+  if (wanted?.unknown.length)
     throw new Error(
-      "Claude Code is required (the receiver in every pair). Install it and log in first.",
+      `Unknown CLI in --clis: ${wanted.unknown.join(", ")}. Known: ${CLI_IDS.join(", ")}.`,
     );
+  const signedOut = {};
+  for (const c of CLI_IDS) {
+    if (!found[c]) unavailable.set(c, `${LABEL[c]} is not installed (${BIN[c]} --version failed)`);
+    else if (wanted && !wanted.ids.includes(c)) unavailable.set(c, `${LABEL[c]} is not in --clis`);
+    else {
+      const why = signInPreflight(c);
+      if (why) {
+        signedOut[c] = why;
+        markSignedOut(c, why);
+      }
+    }
+  }
+  targets = CLI_IDS.filter((c) => !unavailable.has(c));
+  const helpOf = (...a) => conveno(...a, "--help");
+  features = {
+    acpAdapters: helpOf("init").out.includes("--acp-adapters"),
+    spawnAcp: helpOf("spawn").out.includes("--acp"),
+    auto: helpOf("auto").code === 0,
+  };
+  const left = CLI_IDS.filter((c) => unavailable.has(c)).map((c) => `${c}: ${unavailable.get(c)}`);
   return {
-    detail: `conveno ${v.out}; using ${targets.join(", ")}`,
-    data: { conveno: v.out, found, targets },
+    detail: `conveno ${v.out}; using ${targets.join(", ") || "none"}${left.length ? `; left out: ${left.join("; ")}` : ""}`,
+    data: {
+      conveno: v.out,
+      found,
+      targets,
+      signedOut,
+      leftOut: Object.fromEntries(unavailable),
+      features,
+    },
   };
 });
 
@@ -379,14 +784,28 @@ if (pre.status === "fail") {
   process.exit(1);
 }
 
+// Claude Code receives in every pair. Without it nothing can be tested, and nothing is changed.
+if (!targets.includes("claude")) {
+  const why = `Claude Code is the receiver in every check, and it is not usable: ${unavailable.get("claude")}`;
+  for (const [id, title] of allStepIds()) await step(id, title, () => ({ skip: why }));
+  save();
+  console.log(`\nNothing was tested and nothing was changed. ${why}`);
+  console.log(
+    `Done: ${report.summary.pass} passed, ${report.summary.fail} failed, ${report.summary.skip} skipped. Report: ${REPORT}`,
+  );
+  process.exit(0);
+}
+
 // A run killed with SIGKILL skips its uninstall. Its marker is still here: show it and clean up
 // first, under the same approval rules as init. Nothing is changed without approval.
 const MARKER = markerPath(dataDir());
+const SETTINGS_FILE = join(dataDir(), "settings.json");
 if (readMarker(MARKER).kind !== "none") {
   let outcome = "none";
   await step("stale-cleanup", "Clean up after an earlier interrupted run", async () => {
     outcome = await cleanupStale({
       markerFile: MARKER,
+      settingsFile: SETTINGS_FILE,
       conveno: (...a) => conveno(...a),
       approved: flag("--approve-init"),
       ask,
@@ -402,16 +821,49 @@ if (readMarker(MARKER).kind !== "none") {
   }
 }
 
+// Which optional parts run. The ACP steps need the adapters flag on init and npx for the adapters.
+const runAuto = !flag("--no-auto") && features.auto;
+const npx = run("npx", ["--version"]);
+const acpSkip = flag("--no-acp")
+  ? "skipped with --no-acp"
+  : !features.spawnAcp || !features.acpAdapters
+    ? "this conveno build has no `spawn --acp` or `init --acp-adapters`"
+    : npx.code !== 0
+      ? "npx is not on PATH, and the ACP adapters are fetched with it"
+      : null;
+const autoSkip = flag("--no-auto")
+  ? "skipped with --no-auto"
+  : features.auto
+    ? null
+    : "this conveno build has no `conveno auto`";
+
 // Show the plan, then ask. Nothing is changed before this point.
 console.log("\n--- PLAN (nothing has been changed yet) ---");
 console.log(
-  `1. conveno init --yes --cli ${targets.join(",")}   (edits the CLIs' config; conveno backs up each file first)`,
+  `1. conveno init --yes --cli ${targets.join(",")}${acpSkip ? "" : " --acp-adapters"}   (edits the CLIs' config; conveno backs up each file first)`,
 );
+if (!acpSkip) {
+  console.log(
+    `   --acp-adapters lets "conveno spawn --acp" fetch the pinned Codex and Claude adapters with npx (third-party npm packages).`,
+  );
+  console.log(
+    `   It is saved in ${SETTINGS_FILE}, which this run puts back the way it was at the end.`,
+  );
+}
 console.log(
   "2. Start two real sessions per pair in temporary git repos, send a message, check the daemon database.",
 );
 console.log(
-  `3. ${flag("--keep-installed") ? "Leave Conveno installed." : "conveno uninstall --yes   (restores the config files)"}`,
+  `3. ${runAuto ? "Auto delivery: a message sent mid-turn must arrive at the end of the turn." : "(auto-delivery steps skipped)"}`,
+);
+console.log(
+  `4. ${acpSkip ? `(ACP worker steps skipped: ${acpSkip})` : "ACP workers for Codex and Claude: a tiny task, a wake-up message, the answer."}`,
+);
+console.log(
+  `5. ${flag("--keep-installed") ? "Leave Conveno installed." : "conveno uninstall --yes   (restores the config files)"}`,
+);
+console.log(
+  "Every agent run uses a one-line prompt in a temporary folder. The sign-in state of each CLI is read from its own output, never from its files.",
 );
 console.log("Preview of the exact config changes:");
 const preview = conveno("init", "--dry-run", "--cli", targets.join(","));
@@ -420,7 +872,7 @@ else
   console.log(
     '   (no --dry-run in this conveno build. "conveno init" without --yes prints the exact diff and asks.)',
   );
-report.plan = { targets, dryRun: preview.code === 0 ? preview.out : null };
+report.plan = { targets, dryRun: preview.code === 0 ? preview.out : null, acpSkip, autoSkip };
 
 let approved = flag("--approve-init");
 if (!approved) {
@@ -442,6 +894,12 @@ if (!approved) {
 }
 
 let initAttempted = false;
+// Conveno's own settings.json, as it was before init recorded the npx consent in it.
+const settingsBefore = acpSkip
+  ? undefined
+  : existsSync(SETTINGS_FILE)
+    ? readFileSync(SETTINGS_FILE, "utf8")
+    : null;
 try {
   initAttempted = true;
   // Written before init and removed after a successful uninstall, so a killed run leaves a trace.
@@ -453,10 +911,17 @@ try {
       platform: report.platform,
       targets,
       conveno: CONVENO,
+      ...(settingsBefore !== undefined ? { settingsBefore } : {}),
     });
   }
   await step("init", "conveno init --yes", () => {
-    const r = conveno("init", "--yes", "--cli", targets.join(","));
+    const r = conveno(
+      "init",
+      "--yes",
+      "--cli",
+      targets.join(","),
+      ...(acpSkip ? [] : ["--acp-adapters"]),
+    );
     if (r.code !== 0) throw new Error(`init failed (${r.code}): ${r.err || r.out}`.slice(0, 600));
     return { detail: "applied", data: { output: r.out.slice(0, 2000) } };
   });
@@ -464,7 +929,8 @@ try {
   await step("doctor", "conveno doctor reports each CLI as configured", () => {
     const r = conveno("doctor");
     if (r.code !== 0) throw new Error(`doctor exited ${r.code}: ${(r.err || r.out).slice(0, 400)}`);
-    const missing = targets.filter((c) => !r.out.toLowerCase().includes(c));
+    const text = r.out.toLowerCase();
+    const missing = targets.filter((c) => !DOCTOR_WORDS[c].some((w) => text.includes(w)));
     if (missing.length) throw new Error(`doctor output does not mention ${missing.join(", ")}`);
     return { data: { output: r.out.slice(0, 3000) } };
   });
@@ -491,21 +957,41 @@ try {
     },
   );
 
-  await step(
-    "pair-claude-claude",
-    "Claude Code sends to Claude Code (non-interactive, claude -p)",
-    () => pair("claude", "claude", "cc"),
-  );
+  for (const [cli, tag, title] of PAIR_SENDERS) {
+    await step(`pair-${cli}-claude`, title, () =>
+      unavailable.has(cli) ? { skip: unavailable.get(cli) } : pair(cli, "claude", tag),
+    );
+  }
 
-  await step("pair-opencode-claude", "OpenCode sends to Claude Code (opencode run)", () =>
-    targets.includes("opencode")
-      ? pair("opencode", "claude", "oc")
-      : { skip: "opencode not installed" },
-  );
+  for (const [cli, tag] of AUTO_RECEIVERS) {
+    await step(
+      `auto-${cli}`,
+      `${LABEL[cli]} receives a message mid-turn and gets it at the end of the turn (auto on)`,
+      () =>
+        autoSkip
+          ? { skip: autoSkip }
+          : unavailable.has(cli)
+            ? { skip: unavailable.get(cli) }
+            : autoDelivery(cli, tag),
+    );
+  }
 
-  await step("pair-codex-claude", "Codex sends to Claude Code (codex exec, best effort)", () =>
-    targets.includes("codex") ? pair("codex", "claude", "cx") : { skip: "codex not installed" },
-  );
+  for (const [cli, tag, sums] of ACP_WORKERS) {
+    await step(
+      `acp-${cli}`,
+      `conveno spawn ${cli} --acp: tiny task, idle wake by a message, answer arrives`,
+      () =>
+        acpSkip
+          ? { skip: acpSkip }
+          : unavailable.has(cli)
+            ? { skip: unavailable.get(cli) }
+            : acpWorker(cli, tag, sums),
+      { timeoutMs: ACP_STEP_TIMEOUT_MS },
+    );
+  }
+
+  // The probe session is a test session too: it must be gone before the liveness check.
+  await closeProbe();
 
   await step("liveness", "finished sessions are not listed as online", () => {
     const r = conveno("status");
@@ -542,6 +1028,8 @@ try {
     });
   }
 } finally {
+  await closeProbe();
+  stopLive();
   // Always undo what init did, also when init or a pair failed: a failed init may have left
   // files changed. Its own step, so the report shows whether the cleanup worked.
   if (initAttempted) {
@@ -570,6 +1058,7 @@ try {
         const r = conveno("uninstall", "--yes");
         if (r.code !== 0)
           throw new Error(`uninstall failed (${r.code}): ${(r.err || r.out).slice(0, 500)}`);
+        if (settingsBefore !== undefined) restoreSettings(SETTINGS_FILE, settingsBefore);
         removeMarker(MARKER);
         const d = conveno("doctor");
         return {
@@ -590,5 +1079,7 @@ const bad = steps.filter((s) => s.status === "fail");
 console.log(
   `\nDone: ${report.summary.pass} passed, ${report.summary.fail} failed, ${report.summary.skip} skipped. Report: ${REPORT}`,
 );
+for (const s of steps.filter((x) => x.status === "skip"))
+  console.log(`  skip ${s.id}: ${s.detail.split("\n")[0]}`);
 for (const s of bad) console.log(`  FAIL ${s.id}: ${s.detail.split("\n")[0]}`);
 process.exit(bad.length ? 1 : 0);

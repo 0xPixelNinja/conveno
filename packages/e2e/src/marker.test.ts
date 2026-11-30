@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { nameMatchesPattern } from "@conveno/core";
@@ -117,6 +117,33 @@ describe("cleanupStale", () => {
     expect(await cleanupStale(d)).toBe("declined");
     expect(calls).toEqual([]);
     expect(existsSync(d.markerFile)).toBe(true);
+  });
+
+  it("puts settings.json back after the uninstall, as the marker recorded it", async () => {
+    const settingsFile = join(dir, "settings.json");
+    writeFileSync(settingsFile, '{"acpAdapterNpx":true}\n');
+    const { d } = deps({ approved: true, settingsFile });
+    writeMarker(d.markerFile, { ...marker, settingsBefore: '{"other":1}\n' });
+    expect(await cleanupStale(d)).toBe("cleaned");
+    expect(readFileSync(settingsFile, "utf8")).toBe('{"other":1}\n');
+  });
+
+  it("removes settings.json when there was none before the run", async () => {
+    const settingsFile = join(dir, "settings.json");
+    writeFileSync(settingsFile, '{"acpAdapterNpx":true}\n');
+    const { d } = deps({ approved: true, settingsFile });
+    writeMarker(d.markerFile, { ...marker, settingsBefore: null });
+    expect(await cleanupStale(d)).toBe("cleaned");
+    expect(existsSync(settingsFile)).toBe(false);
+  });
+
+  it("leaves settings.json alone when the marker holds no copy of it", async () => {
+    const settingsFile = join(dir, "settings.json");
+    writeFileSync(settingsFile, '{"acpAdapterNpx":true}\n');
+    const { d } = deps({ approved: true, settingsFile });
+    writeMarker(d.markerFile, marker);
+    expect(await cleanupStale(d)).toBe("cleaned");
+    expect(readFileSync(settingsFile, "utf8")).toBe('{"acpAdapterNpx":true}\n');
   });
 
   it("keeps the marker when uninstall fails, so the next run tries again", async () => {

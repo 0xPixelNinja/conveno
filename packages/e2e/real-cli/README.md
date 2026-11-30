@@ -1,6 +1,6 @@
 # Real-CLI check
 
-Runs Conveno against the real Claude Code, OpenCode and (if installed) Codex on your machine. The CI tests use fake CLIs; this is the only check that uses the real ones.
+Runs Conveno against the real Claude Code, OpenCode, Codex, GitHub Copilot CLI, Antigravity (`agy`) and Grok Build on your machine, for the ones that are installed and signed in. The CI tests use fake CLIs; this is the only check that uses the real ones.
 
 It runs on your real home directory because the real CLIs need your logins. It changes CLI config only through `conveno init`, prints the plan first, and does not apply anything without approval.
 
@@ -11,30 +11,36 @@ node packages/e2e/real-cli/run.mjs                 # asks before applying (needs
 node packages/e2e/real-cli/run.mjs --approve-init  # no terminal: you have approved the plan
 ```
 
-Options: `--conveno <cmd or script>` (a `.js` or `.mjs` path runs through the current Node, so no `.cmd` shim is needed), `--clis claude,opencode,codex`, `--keep-installed`, `--manual`, `--data-dir`, `--report <file>`, `--timeout <sec>`, `--print-manual`.
+Options: `--conveno <cmd or script>` (a `.js` or `.mjs` path runs through the current Node, so no `.cmd` shim is needed), `--clis claude,opencode,codex,copilot,antigravity,grok` (`agy` also works for `antigravity`), `--no-auto`, `--no-acp`, `--keep-installed`, `--manual`, `--data-dir`, `--report <file>`, `--timeout <sec>` (per agent run), `--step-timeout <sec>` (cap for a whole step), `--print-manual`.
 
 Without a terminal and without `--approve-init` the script prints the plan, writes the report and exits with code 2. A script or agent that runs it for someone else should show them that plan, then re-run with `--approve-init` once they agree.
 
 ## Prerequisites
 
 - Node 24 or newer, git, and `conveno` on PATH (or `--conveno <path>`). On Windows, commands are resolved on PATH with PATHEXT, and `.cmd` shims run through `cmd.exe` with one quoted command line (shared with the CLI: `packages/core/src/win-spawn.ts`, loaded by Node's type stripping).
-- Claude Code installed and logged in. It is required: it is the receiver in every pair.
-- OpenCode and Codex are optional. A missing CLI is a skipped step.
+- Claude Code installed and signed in. It is the receiver in every pair. Without it nothing can be tested: every step is reported as skipped, nothing is changed, and the script exits 0 (it prints "Nothing was tested").
+- The other CLIs are optional. A CLI that is not installed, or not signed in, is a skipped step with the reason in the report. The ACP steps also need `npx`.
+- Sign-in is detected from output, never from a credential file. Before anything is changed the script runs `claude auth status` and `codex login status`. The other CLIs have no such command, so their first run decides: a failed run whose output matches that CLI's "not signed in" message (for example Copilot's "No authentication information found", Grok's "Not signed in", Antigravity's "Authentication required", Codex's "401 Unauthorized") becomes a skip, and a CLI that waits for a browser login is stopped at once. The matching texts are in `clis.ts`; OpenCode's is a best guess.
 - Do not run it while you have important Conveno sessions open: it stops the daemon at the end.
 
 ## What it does
 
 | Step | What |
 |---|---|
-| `prereq` | Checks Node, `conveno --version`, and which CLIs are installed. |
+| `prereq` | Checks Node, `conveno --version`, which CLIs are installed and (for Claude Code and Codex) signed in, and which optional parts this conveno build has (`auto`, `spawn --acp`, `init --acp-adapters`). |
 | plan | Prints the plan and the exact config changes (`conveno init --dry-run` when this build has it, otherwise tells you `conveno init` shows the diff). Asks for approval. |
-| `init` | `conveno init --yes --cli <detected>`. Conveno backs up each file it edits. |
+| `init` | `conveno init --yes --cli <detected>`, plus `--acp-adapters` unless `--no-acp`. Conveno backs up each file it edits. `--acp-adapters` records, in Conveno's own `<data dir>/settings.json`, that `conveno spawn --acp` may fetch the pinned Codex and Claude adapters with `npx`. The script saves that file first and puts it back after the uninstall (a killed run's marker holds the copy). With `--keep-installed` it stays. |
 | `doctor` | `conveno doctor` mentions every target CLI. |
 | `daemon` | `conveno daemon start`, then `status`. |
 | `hook-smoke` | `conveno hook claude UserPromptSubmit` prints nothing and exits 0 when no session owns the calling pid. |
 | `pair-claude-claude` | Two `claude -p` processes in temporary git repos. The receiver calls `whoami` and polls `inbox` (with `sleep 5` between polls). When it shows in `conveno status`, the sender calls `whoami`, `list_sessions` and `send`. |
 | `pair-opencode-claude` | Same, with `opencode run` as the sender. |
 | `pair-codex-claude` | Same, with `codex exec` as the sender. `conveno init` writes `default_tools_approval_mode = "approve"` on the `conveno` server in `~/.codex/config.toml`, so Codex does not ask before each Conveno tool call, and the run needs no approval flag. |
+| `pair-copilot-claude` | Same, with `copilot -p <prompt> -s --allow-tool=conveno --no-ask-user --add-dir <repo>` as the sender. |
+| `pair-antigravity-claude` | Same, with `agy -p <prompt>` as the sender. `conveno init` adds the `mcp(conveno/*)` permission rule. A first run that prints "Authentication required" is stopped at once. |
+| `pair-grok-claude` | Same, with `grok -p <prompt> --max-turns 12 --no-memory` as the sender. `conveno init` adds the permission rule for the Conveno tools. |
+| `auto-<cli>` | Auto delivery, for Claude Code first and then each other installed CLI. The receiver is a one-shot run that calls `whoami` 12 times in a row, which keeps its turn open. When `conveno status` shows it busy, the script runs `conveno auto on <name>` and a scripted MCP session (`conveno mcp --cli cursor`, so no model call) sends it a message. The message must reach the receiver at the end of its turn, with no `inbox` call: the send answer says auto mode is on, the database row leaves `queued`, and the receiver's reply contains the text. A one-shot mode that never runs Conveno's hooks never shows busy: that is a skip for every CLI but Claude Code, which fails. A hook that runs but does not continue the turn is a failure. |
+| `acp-codex`, `acp-claude` | `conveno spawn <cli> --acp` with a one-line task whose answer is a sum, so the answer text is not in the prompt. When the worker is idle, the scripted session sends it a message (idle wake) that asks for another sum. The answer must show up in `conveno attach <worker> --no-follow`, and the message must have left `queued`. Needs `npx` and consent for the pinned adapters (`--acp-adapters`, set by `init`). The first start can take minutes while npx fetches them. The worker is stopped with `conveno stop` at the end. A sign-in failure, shown by the spawn or in the worker's first turn ("Authentication required"), is a skip. |
 | `liveness` | After the CLIs exit, no test session is shown as online. |
 | `manual` (only with `--manual`) | The two-terminal interactive check below. |
 | `forget` | `conveno forget '*@conveno-real-*-<nonce>-*' --yes`: removes this run's own test sessions from the daemon. It runs first in the `finally` block, while the daemon is still up, and also with `--keep-installed`. A session whose CLI still runs is skipped. Skipped when no daemon is running. |
@@ -43,7 +49,11 @@ Without a terminal and without `--approve-init` the script prints the plan, writ
 
 Each pair is checked three ways: the agents' replies, the exit codes, and a read-only query of `<data dir>/conveno.db` for the message (it must exist and be `read` or `acked`).
 
-The script does not read any CLI config or credential file. To confirm the files were restored byte for byte, use the backups that `conveno uninstall` reports.
+Every step has a time limit: `--timeout` for each agent run (default 300 s) and `--step-timeout` for the whole step (default 900 s, 1500 s for the ACP steps). A step that runs out of time fails, and the agent processes it started are killed.
+
+Prompts are one or two lines, and the probe messages cost nothing. The costs are the Claude Code receiver of each pair and auto step, one run of each sender, one run of each auto receiver and the ACP worker turns.
+
+The script does not read any CLI config or credential file. The one file of Conveno's own it reads is `<data dir>/settings.json`, for the copy it puts back. To confirm the files were restored byte for byte, use the backups that `conveno uninstall` reports.
 
 ## If a run is killed
 
@@ -77,5 +87,7 @@ For OpenCode, replace `claude` with `opencode`. OpenCode has no hook delivery ye
 
 - The `-p` runs use `--allowedTools "mcp__conveno,Bash(sleep *)"` so the agent can call Conveno tools and sleep without a permission prompt. If your Claude Code version rejects that syntax, the step fails and the report keeps stderr.
 - Non-interactive OpenCode runs depend on that CLI's permission settings for MCP tools. If a tool call is denied, the step fails with the CLI's output in the report.
+- The Copilot, Antigravity, Grok, OpenCode and Codex flags come from each CLI's own `--help` and docs (Copilot `-p`, `--allow-tool`; `agy -p`; `grok -p`, `--max-turns`), but those runs are best effort: they need a signed-in account, and the sender and auto steps for them were not run against real accounts when they were written. A failure shows the CLI's output in the report. Run from a plain terminal, not from inside one of the CLIs under test.
+- Only the auto-delivery receiver uses a tool loop to hold its turn open, so no CLI needs permission to run shell commands there. Claude Code's pair receiver still polls with `sleep 5`.
 - Codex needs no extra flag. Its per-server setting `default_tools_approval_mode` (documented at https://developers.openai.com/codex/mcp) is written by `conveno init`. Without it, `codex exec` cannot ask and blocks the call.
 - Session names are predictable: `<cli>@<temp repo name>-1`, which is how the script finds the receiver.
