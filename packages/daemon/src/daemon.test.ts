@@ -443,11 +443,20 @@ describe("sessions", () => {
         }
       });
 
-      it("is case sensitive elsewhere", async () => {
-        const c = await h.authed();
-        await register(c, { hostPid: 800, cwd: "/work/A" });
-        await register(c, { hostPid: 800, cwd: "/work/B" });
-        expect(await withCwd(c, 800, "/work/a")).toBeNull();
+      it("is case sensitive off Windows", async () => {
+        // The daemon compares with its transcript environment's platform; pin it so the test
+        // means the same on every runner.
+        const posix = await startHarness({
+          transcriptEnv: { home: "/home/x", platform: "linux", env: {} },
+        });
+        try {
+          const c = await posix.authed();
+          await register(c, { hostPid: 800, cwd: "/work/A" });
+          await register(c, { hostPid: 800, cwd: "/work/B" });
+          expect(await withCwd(c, 800, "/work/a")).toBeNull();
+        } finally {
+          await posix.stop();
+        }
       });
     });
 
