@@ -2,7 +2,9 @@
 // Object, and talks to it over real WebSockets. The account service's JWKS is served by
 // `outboundService`; its RelayHooks entrypoint is a small stand-in Worker bound to the relay both
 // ways, as in production. https://developers.cloudflare.com/workers/testing/miniflare/
+import { randomBytes } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -323,12 +325,45 @@ function seal(from: DeviceIdentity, to: DeviceIdentity, text: string): RelayEnve
   });
 }
 
-async function connectError(bearer?: string): Promise<{ status: number; code: string }> {
-  const headers: Record<string, string> = { Upgrade: "websocket" };
+/**
+ * Ask for a WebSocket upgrade the relay refuses, and read its JSON error. This is a plain HTTP
+ * request on purpose: `mf.dispatchFetch` with an `Upgrade` header goes through Miniflare's `ws`
+ * client, which leaves the socket without an error listener once the refusal is read, so on
+ * Windows the peer's reset after the response became an unhandled ECONNRESET.
+ */
+function connectError(bearer?: string): Promise<{ status: number; code: string }> {
+  const headers: Record<string, string> = {
+    Connection: "Upgrade",
+    Upgrade: "websocket",
+    "Sec-WebSocket-Version": "13",
+    "Sec-WebSocket-Key": randomBytes(16).toString("base64"),
+  };
   if (bearer !== undefined) headers.Authorization = `Bearer ${bearer}`;
-  const res = await mf.dispatchFetch(new URL("/v1/connect", base), { headers });
-  const body = (await res.json()) as { error: { code: string } };
-  return { status: res.status, code: body.error.code };
+  return new Promise((resolve, reject) => {
+    // `agent: false` gives the request its own socket, closed once the response is read.
+    const req = httpRequest(new URL("/v1/connect", base), { headers, agent: false });
+    req.on("upgrade", (_res, socket) => {
+      socket.destroy();
+      reject(new Error("the relay accepted the upgrade"));
+    });
+    req.on("response", (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (c: Buffer) => chunks.push(c));
+      res.on("error", reject);
+      res.on("end", () => {
+        try {
+          const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
+            error: { code: string };
+          };
+          resolve({ status: res.statusCode ?? 0, code: body.error.code });
+        } catch (e) {
+          reject(e);
+        }
+      });
+    });
+    req.on("error", reject);
+    req.end();
+  });
 }
 
 describe("worker", () => {
