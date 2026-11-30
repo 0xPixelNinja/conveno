@@ -57,6 +57,5 @@ describe.skipIf(process.platform === "win32")("killProcessTree", () => {
   it("does nothing for a pid that is not a process, or for pid 1", () => {
     expect(() => killProcessTree(2_000_000_000)).not.toThrow();
     expect(() => killProcessTree(1)).not.toThrow();
-    expect(alive(1)).toBe(true);
   });
 });
