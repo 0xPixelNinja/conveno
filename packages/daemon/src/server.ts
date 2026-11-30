@@ -92,7 +92,7 @@ import { RelayHub, type RelayHubOptions } from "./relay/hub.js";
 import { type SessionRow, Store, toSession } from "./store.js";
 import { TicketService } from "./tickets.js";
 
-export const DAEMON_VERSION = "0.2.0-rc.1";
+export const DAEMON_VERSION = "0.2.0-rc.2";
 export const DEFAULT_IDLE_EXIT_MS = 10 * 60_000;
 export const SWEEP_INTERVAL_MS = 15_000;
 /** A connection that has not finished the handshake by then is closed. */

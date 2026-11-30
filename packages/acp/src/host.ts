@@ -43,7 +43,7 @@ import { AllowListPolicy, type PermissionPolicy } from "./permission.js";
 import type { AgentProcess } from "./process.js";
 import { TurnLog } from "./turns.js";
 
-export const HOST_VERSION = "0.2.0-rc.1";
+export const HOST_VERSION = "0.2.0-rc.2";
 /** How long the agent gets to answer `initialize` and `session/new`. */
 export const SETUP_TIMEOUT_MS = 120_000;
 /** Ask the daemon for work this often while idle, even without an event. */
