@@ -278,7 +278,10 @@ setTimeout(() => {
 `;
 }
 
-describe("auto-start", () => {
+// These tests start real Node processes. A cold start on a Windows CI runner can take several
+// seconds, and one test allows the daemon up to 20 s, so vitest's 5 s default is too short for
+// them. The product timeouts under test are unchanged.
+describe("auto-start", { timeout: 30_000 }, () => {
   it("spawns the daemon once for two concurrent clients", async () => {
     const dir = await tempDataDir();
     const socketPath = tempSocketPath(dir, "auto");
