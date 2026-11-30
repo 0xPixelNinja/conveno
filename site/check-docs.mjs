@@ -14,7 +14,7 @@ const problems = [];
 
 const args = readFileSync(join(root, "packages/cli/src/args.ts"), "utf8");
 const cli = new Map();
-for (const m of args.matchAll(/^ {4}name: "([a-z-]+)",\n {4}usage: "([^"]+)",/gm)) {
+for (const m of args.matchAll(/^ {4}name: "([a-z-]+)",\n {4}usage:\s*"([^"]+)",/gm)) {
   cli.set(m[1], m[2]);
 }
 if (cli.size === 0) problems.push("could not read any command from packages/cli/src/args.ts");

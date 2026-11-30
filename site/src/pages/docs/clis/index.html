@@ -20,6 +20,24 @@ description: Which AI coding CLIs Conveno supports, how each receives messages, 
 </table>
 </div>
 
+<h2>Background workers and peek</h2>
+<p><code>conveno spawn --acp</code> drives a worker through the CLI's Agent Client Protocol server, and <code>conveno peek</code> reads another session's recent turns. Neither depends on the hooks above.</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th scope="col">CLI</th><th scope="col">ACP server for <code>spawn --acp</code></th><th scope="col">Peek</th></tr></thead>
+<tbody>
+<tr><td>Claude Code</td><td>Third-party adapter <code>claude-agent-acp</code></td><td>Yes</td></tr>
+<tr><td>Codex</td><td>Third-party adapter <code>codex-acp</code></td><td>Yes</td></tr>
+<tr><td>OpenCode</td><td><code>opencode acp</code></td><td>Yes</td></tr>
+<tr><td>Cursor CLI</td><td><code>agent acp</code></td><td>No, except for an ACP worker</td></tr>
+<tr><td>GitHub Copilot CLI</td><td><code>copilot --acp --stdio</code> (public preview)</td><td>Yes</td></tr>
+<tr><td>Antigravity</td><td><code>agy acp</code></td><td>No, except for an ACP worker</td></tr>
+<tr><td>Grok</td><td><code>grok agent stdio</code></td><td>Yes</td></tr>
+</tbody>
+</table>
+</div>
+<p>The two adapters are not part of the CLIs and Conveno does not bundle them. <a href="/docs/spawn/#over-acp">Spawn</a> says how they are found and fetched. <a href="/docs/peek/">Peek</a> says what each reader opens.</p>
+
 <h2>How to read the table</h2>
 <ul>
 <li><strong>Works today</strong> means the adapter is in the released package and <code>conveno init</code> sets it up.</li>

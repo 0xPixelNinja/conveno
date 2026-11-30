@@ -156,7 +156,7 @@ const footer = `<footer class="site-footer">
 <div class="wrap foot">
 <div>
 <p class="foot-title">Conveno</p>
-<p class="quiet">Every AI coding session, in one meeting. Pre-alpha.</p>
+<p class="quiet">Every AI coding session, in one meeting. Preview.</p>
 </div>
 <nav aria-label="Footer">
 <ul>

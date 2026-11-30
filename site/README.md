@@ -39,8 +39,10 @@ Each item is built on a branch and written up from its pull request. Search the 
 - [x] Auto mode (PR #11): `docs/delivery.html`, landing step 2 and CLI table, `docs/clis/*` auto mode sections, `docs/commands.html` (`auto`, `CONVENO_AUTO_*`), `docs/concepts.html` (`resume_auto`). Re-check the per-CLI end-of-turn and idle-wake claims against what merged.
 - [x] Peek and redaction (PR #14): `docs/peek.html`, landing step 3 and local-first card, `docs/security.html`, `docs/commands.html` (`peek`), `privacy.html`. Re-check the supported-CLI list for peek.
 - [x] Tickets and the experimental permission relay (PR #16): `docs/tickets.html`, landing step 4, `docs/commands.html` (`tickets`, `answer`, `permissions`, `init --with-permission-relay`), pricing line.
+- [x] ACP workers and adapters (PRs #21, #29): `docs/spawn.html`, `docs/clis/index.html` (ACP and peek table), `docs/clis/claude-code.html`, `docs/clis/codex.html`, `docs/security.html`, `docs/commands.html` (`CONVENO_ACP_<CLI>_CMD`), `docs/troubleshooting.html`, `src/commands.mjs` (`spawn`, `stop`, `attach`, `init`).
+- [x] OpenCode 2.x plugin (PR #24): `docs/clis/opencode.html`, `docs/delivery.html`, landing and `docs/clis/index.html` tables.
 - [ ] Relay and Pro (PR #12 and the account server): `pricing.html`, `docs/pro.html`, `docs/security.html` relay section, `privacy.html`, landing pricing card, `docs/commands.html` (`devices`, `relay`). Flip only when api.conveno.dev and relay.conveno.dev are deployed and Stripe is live.
 - [x] Antigravity and Grok adapters (PR #13): `docs/clis/antigravity.html`, `docs/clis/grok.html`, tables on the landing page and `docs/clis/index.html`, the `init` summary text in `docs/getting-started.html`. Note the Grok hook-compat risk described on its page.
 - [ ] `terms.html`: replace the draft. `privacy.html`: owner review (controller name, retention, region wording). Remove the "draft" notes.
-- [ ] Version and status wording: "Pre-alpha" in the footer, hero and `docs/index.html`.
+- [x] Version and status wording: "Pre-alpha" is now "Preview" (the 0.2.0 release candidate) in the footer (`build.mjs`), hero, FAQ and `docs/index.html`.
 - [ ] Mail aliases `security@conveno.dev` and `conduct@conveno.dev` must exist before launch.

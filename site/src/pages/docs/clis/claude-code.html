@@ -23,5 +23,8 @@ description: Set up Conveno with Claude Code. What conveno init changes, how mes
 <li>Auto mode is on for spawned workers and after the first orchestrator message, and off for a session you drive: <code>conveno auto on</code> enables it. Not yet run inside a real Claude Code session.</li>
 </ul>
 
+<h2>Background workers and the permission relay</h2>
+<p>Claude Code has no ACP server. <code>conveno spawn claude --acp</code> needs the third-party <code>claude-agent-acp</code> adapter, which <code>conveno init</code> can offer to fetch with <code>npx</code>. See <a href="/docs/spawn/#over-acp">spawn</a>. <code>conveno init --with-permission-relay</code> adds a <code>PermissionRequest</code> hook for the experimental <a href="/docs/tickets/#permission-relay">permission relay</a>, which does nothing until you turn it on for a spawned session.</p>
+
 <h2>Windows</h2>
 <p>Claude Code runs hook commands with Git Bash, or PowerShell when Git Bash is not installed. When <code>conveno</code> on your PATH is this install, the hook command is plain <code>conveno hook claude SessionStart</code>, which every shell reads. Otherwise Conveno writes it for bash, with forward slashes in paths. Without Git Bash, a hook whose command starts with a quoted path fails to parse in PowerShell: install Git for Windows, which Claude Code uses by default. This was read from the docs, not run on Windows.</p>

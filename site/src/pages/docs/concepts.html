@@ -28,10 +28,12 @@ description: What a Conveno session is, how sessions are named and stay online, 
 <tr><td><code>rename</code>, <code>set_status</code></td><td>Change this session's name, or its status text.</td></tr>
 <tr><td><code>orchestrate</code></td><td>Become the orchestrator.</td></tr>
 <tr><td><code>spawn_session</code></td><td>Start a worker session. See <a href="/docs/spawn/">spawn</a>.</td></tr>
+<tr><td><code>peek_session</code></td><td>Read the last turns of another session, with secrets redacted. See <a href="/docs/peek/">peek</a>.</td></tr>
+<tr><td><code>ask</code>, <code>answer</code>, <code>tickets</code></td><td>Ask the orchestrator a question, answer a ticket, list tickets. See <a href="/docs/tickets/">tickets</a>.</td></tr>
+<tr><td><code>resume_auto</code></td><td>Lift a session's pause by the auto mode limit, once per hour for each session. See <a href="/docs/delivery/#auto-mode">auto mode</a>.</td></tr>
 </tbody>
 </table>
 </div>
-<p><code>peek_session</code> reads the last turns of another session, with secrets redacted. See <a href="/docs/peek/">peek</a>.</p>
 <p>The server also sends instructions in its initialize result, and the tool descriptions say when to use each one, so an agent calls them when you ask about other sessions. Whether the instructions reach the model depends on the CLI.</p>
 
 <h2>The orchestrator</h2>

@@ -10,7 +10,8 @@ description: Install Conveno, run conveno init to set up your CLIs, and send a m
 <p class="copy-line"><code>npm i -g @conveno/cli</code></p>
 <p class="copy-line"><code>conveno init</code></p>
 <p><code>conveno init</code> finds the supported CLIs on your machine and shows a diff of every config file it would change. It asks before it writes, and it backs each file up first. Add <code>--dry-run</code> to print the plan and write nothing, or <code>--cli claude,codex</code> to limit it to some CLIs. Without a terminal it needs <code>--yes</code>.</p>
-<p>What it changes for each CLI is listed on the <a href="/docs/clis/">CLI setup pages</a>. In short, it registers the <code>conveno</code> MCP server, and for CLIs that have hooks it adds a few small ones that deliver waiting messages and, for auto mode, continue a turn when it ends. Antigravity gets two, Grok none.</p>
+<p>If Codex or Claude Code is installed, <code>init</code> also asks once whether <code>conveno spawn --acp</code> may fetch that CLI's ACP adapter with <code>npx</code>. Say no and nothing is fetched. <code>--acp-adapters</code> and <code>--no-acp-adapters</code> answer for you. See <a href="/docs/spawn/#over-acp">spawn over ACP</a>.</p>
+<p>What it changes for each CLI is listed on the <a href="/docs/clis/">CLI setup pages</a>. In short, it registers the <code>conveno</code> MCP server, and for CLIs that have hooks it adds a few small ones that deliver waiting messages and, for auto mode, continue a turn when it ends. Antigravity gets one entry with three handlers, and Grok one <code>Stop</code> hook.</p>
 <p>Restart any CLI session that was open during <code>init</code>, so it picks up the server.</p>
 
 <h2>Check it</h2>
@@ -32,7 +33,7 @@ description: Install Conveno, run conveno init to set up your CLIs, and send a m
 
 <h2>Start a worker</h2>
 <pre><code>conveno spawn codex --cwd ~/code/api --task "Write tests for the users table migration"</code></pre>
-<p>The real CLI opens in a new terminal so you can watch it and take over. The command waits until the session registers and prints its name. The orchestrator can do the same with the <code>spawn_session</code> tool. See <a href="/docs/spawn/">spawn</a>.</p>
+<p>The real CLI opens in a new terminal so you can watch it and take over. The command waits until the session registers and prints its name. The orchestrator can do the same with the <code>spawn_session</code> tool. Add <code>--acp</code> to run the worker in the background instead. See <a href="/docs/spawn/">spawn</a>.</p>
 
 <h2>Next</h2>
 <ul>
