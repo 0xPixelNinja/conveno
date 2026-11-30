@@ -46,6 +46,10 @@ describe("relay files are private to the user", () => {
     const acl = execFileSync("icacls", [key], { encoding: "utf8" });
     expect(acl).toContain(userInfo().username);
     expect(acl).not.toMatch(/BUILTIN\\Users|Everyone|Authenticated Users|\(I\)/);
+    // The staging folder passes only the user's entry on to what is created in it.
+    const staging = execFileSync("icacls", [join(dir, ".key-staging")], { encoding: "utf8" });
+    expect(staging).toMatch(/\(OI\)\(CI\)/);
+    expect(staging).not.toMatch(/BUILTIN\\Users|Everyone|Authenticated Users/);
     const other = join(dir, "other.txt");
     writeFileSync(other, "x");
     restrictToUser(other);
@@ -57,18 +61,33 @@ describe("the key file is restricted before it holds keys under its name", () =>
   it("writes a temporary file, restricts it, then renames it into place", () => {
     const dir = tempDir();
     const key = join(dir, "device-key.json");
-    const seen: { path: string; keyExists: boolean }[] = [];
-    const restrict = (f: string) => seen.push({ path: f, keyExists: existsSync(key) });
-    const id = loadOrCreateIdentity(key, { platform: "win32", restrict });
+    const staging = join(dir, ".key-staging");
+    const seen: { path: string; keyExists: boolean; staged: string[] }[] = [];
+    const restrict = (f: string) =>
+      seen.push({ path: f, keyExists: existsSync(key), staged: readdirSync(staging) });
+    const dirs: { path: string; staged: string[] }[] = [];
+    const restrictDir = (d: string) => dirs.push({ path: d, staged: readdirSync(d) });
+    const id = loadOrCreateIdentity(key, { platform: "win32", restrict, restrictDir });
+    // The staging directory was made private while still empty, before any key was written in it.
+    expect(dirs).toEqual([{ path: staging, staged: [] }]);
     expect(seen).toHaveLength(1);
-    expect(seen[0]?.path).not.toBe(key);
-    expect(seen[0]?.path.startsWith(`${key}.`)).toBe(true);
-    // The ACL was set while the keys were only under the temporary name.
+    expect(seen[0]?.path.startsWith(join(staging, ""))).toBe(true);
+    // The ACL was set while the keys were only under the temporary name, in the staging folder.
     expect(seen[0]?.keyExists).toBe(false);
-    expect(readdirSync(dir).sort()).toEqual(["device-key.json", "device-key.json.acl"]);
+    expect(readdirSync(dir).sort()).toEqual([
+      ".key-staging",
+      "device-key.json",
+      "device-key.json.acl",
+    ]);
+    expect(readdirSync(staging)).toEqual([".acl"]);
     // Loading again neither rewrites the keys nor runs icacls again.
-    expect(loadOrCreateIdentity(key, { platform: "win32", restrict }).deviceId).toBe(id.deviceId);
+    expect(loadOrCreateIdentity(key, { platform: "win32", restrict, restrictDir }).deviceId).toBe(
+      id.deviceId,
+    );
     expect(seen).toHaveLength(1);
+    // A second key written later reuses the private folder without another icacls run.
+    loadOrCreateIdentity(join(dir, "second.json"), { platform: "win32", restrict, restrictDir });
+    expect(dirs).toHaveLength(1);
   });
 
   it("upgrades a key file from before the ACL once, and records it", () => {
@@ -90,8 +109,11 @@ describe("the key file is restricted before it holds keys under its name", () =>
     const restrict = () => {
       throw new Error("icacls failed");
     };
-    expect(() => loadOrCreateIdentity(key, { platform: "win32", restrict })).toThrow(/icacls/);
-    expect(readdirSync(dir)).toEqual([]);
+    expect(() =>
+      loadOrCreateIdentity(key, { platform: "win32", restrict, restrictDir: () => {} }),
+    ).toThrow(/icacls/);
+    expect(readdirSync(dir)).toEqual([".key-staging"]);
+    expect(readdirSync(join(dir, ".key-staging"))).toEqual([".acl"]);
   });
 });
 

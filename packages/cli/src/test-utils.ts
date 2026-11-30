@@ -122,6 +122,7 @@ export async function startTestDaemon(
     idleExitMs: Number.POSITIVE_INFINITY,
     now: () => FIXED_NOW,
     sweepIntervalMs: 3_600_000,
+    relay: false,
   });
   return { handle, stop: () => handle.close() };
 }

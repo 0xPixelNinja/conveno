@@ -91,6 +91,7 @@ const CLIENT_METHODS = [
   "devices.revoke",
   "devices.rename",
   "devices.accept",
+  "devices.reset",
 ] as const satisfies readonly ClientMethodName[];
 
 /**
@@ -110,6 +111,7 @@ const NOT_REPLAYABLE = new Set<string>([
   "devices.pairConfirm",
   "devices.revoke",
   "devices.accept",
+  "devices.reset",
 ]);
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));

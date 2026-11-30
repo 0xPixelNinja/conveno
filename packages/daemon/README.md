@@ -100,7 +100,9 @@ to them when no local session matches, and `relay.status` and `devices.*` are an
   `relay.status` says why the relay is off, from the stored token alone.
 - Files: `device-key.json` (this device's Ed25519 and X25519 secret keys, written when it first pairs or connects, mode 0600; on Windows an
   ACL that grants only the current user, set with `icacls` from System32 on a temporary file before it
-  is renamed into place; a key file from before that is fixed once, recorded by `device-key.json.acl`) and
+  is renamed into place; the temporary file is created in `.key-staging`, a folder that is itself
+  user-only and passes that ACL on, so the keys are never in a file with broader access; a key file
+  from before that is fixed once, recorded by `device-key.json.acl`) and
   `relay.db` with its `-wal` and `-shm` files (mode 0600: the signed device list, an unresolved
   conflict about it, this device's name, the ids of envelopes already accepted, messages waiting
   for their sender's session list, and the local alias ids of remote sessions). The relay device id is
@@ -113,8 +115,13 @@ to them when no local session matches, and `relay.status` and `devices.*` are an
 - The relay sends its device list on every connect. The daemon adopts it only if it extends its
   own; otherwise, or when another device's envelope was sent under a list that does not fit this
   one, it records a conflict, sends nothing to other devices and accepts nothing from them until
-  the owner runs `conveno devices accept <head>`. Pairing and revocation count only once the relay
-  accepted the new list.
+  the owner runs `conveno devices accept <head>`. A relay list that leaves this device out (the
+  relay sends such a device only the head) or no list at all (after the owner reset the devices)
+  is a conflict too, which only `conveno devices reset` and pairing again end. Pairing and
+  revocation count only once the relay accepted the new list. The relay, not the daemon, tells the
+  account service about a revocation.
+- An envelope's id is recorded as seen in the same `relay.db` transaction as the message it holds,
+  and is checked against the seen ids before its signature, so a replay costs no signature check.
 - Sessions on other devices are listed as `<device>:<session>` with a local alias id, so they never
   collide with local sessions. A message from another device is delivered only from a session that
   device publishes. Bounces are accepted only for message ids this daemon sent (kept 24 hours). An

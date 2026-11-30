@@ -1,7 +1,8 @@
 import { defineConfig } from "tsdown";
 
 // One self-contained ES module for workerd: every dependency is bundled, wrangler deploys the
-// output as is (`no_bundle` in wrangler.jsonc).
+// output as is (`no_bundle` in wrangler.jsonc). Only the runtime's own `cloudflare:` modules stay
+// imports.
 export default defineConfig({
   entry: ["src/index.ts"],
   format: ["esm"],
@@ -11,5 +12,9 @@ export default defineConfig({
   sourcemap: true,
   target: "es2023",
   fixedExtension: false,
-  deps: { alwaysBundle: [/./], onlyBundle: false },
+  deps: {
+    alwaysBundle: (id) => !id.startsWith("cloudflare:"),
+    neverBundle: [/^cloudflare:/],
+    onlyBundle: false,
+  },
 });

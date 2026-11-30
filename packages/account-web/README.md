@@ -50,12 +50,13 @@ token.
 | Route | What |
 |---|---|
 | `/api/auth/*` | Better Auth: `sign-in/social`, `callback/github`, `passkey/*`, `device/code`, `device/token`, `token`, `jwks`, `sign-out`, `get-session` |
-| `POST /api/device/bind`, `POST /api/device/revoke` | Bind a CLI login to a relay device id (its tokens then carry `did`), and end the logins of a revoked device. `Authorization: Bearer` only |
+| `POST /api/device/bind` | Bind a CLI login to a relay device id (its tokens then carry `did`). `Authorization: Bearer` only |
 | `GET /api/account/me` | Plan, status and trial of the Bearer session (what `conveno account` shows) |
 | `POST /api/stripe/webhook` | Stripe events, signature verified |
 | `GET /account` | The account page. Signed-out visitors get the sign-in page |
 | `GET /device` | The page behind the `conveno login` link: confirm or deny a code |
-| `POST /account/{signin/github,signout,checkout,portal,delete}`, `POST /device/{approve,deny}` | Form posts. Refused unless the `Origin` is this Worker |
+| `POST /account/{signin/github,signout,checkout,portal,delete,reset-devices}`, `POST /device/{approve,deny}` | Form posts. Refused unless the `Origin` is this Worker |
+| `RelayHooks.revokeDevices(accountId, deviceIds)` | Not a route: a named entrypoint the relay calls over a service binding when its device list revokes devices. Ends their logins and refuses their ids |
 | `GET /healthz` | `{"ok":true}` |
 
 Cookies are `conveno.*` on `.conveno.dev` (`advanced.crossSubDomainCookies`), `Secure`,
@@ -290,9 +291,16 @@ it stores is listed in [`SECURITY.md`](../../SECURITY.md).
   applied, but an older event never overwrites a newer one.
 - Rate limits are Better Auth's, kept in D1 (`rateLimit` table).
 - The device list is read-only here. The relay defines pairing and writes `device` rows.
-- `POST /api/device/bind` and `POST /api/device/revoke` (`src/devices.ts`, migration `0004`) bind a
-  CLI login to a relay device id, which then appears as `did` in its access tokens, and end the
-  logins of a revoked device. They take the session from `Authorization: Bearer` only. The relay,
-  not this service, decides who is in the device list (PROTOCOL.md section 9).
+- `POST /api/device/bind` (`src/devices.ts`, migration `0005`) binds a CLI login to a relay device
+  id, which then appears as `did` in its access tokens. It takes the session from
+  `Authorization: Bearer` only. There is no revoke route: the relay, not this service, decides who
+  is in the device list, and tells this service which devices it revoked through the `RelayHooks`
+  entrypoint (PROTOCOL.md section 9).
+- `POST /account/reset-devices` ends every other session of the user, unbinds its own, forgets the
+  revoked ids and has the relay forget the device list (through the `RELAY` service binding to its `AccountAdmin`
+  entrypoint). It needs a browser sign-in from the last 5 minutes. Every account deletion (the page
+  and the inactive-account rule, both through `deleteAccountData` in `src/auth.ts`) also has the
+  relay delete the account's data (`AccountAdmin.deleteAccount`). Both bindings are in
+  `wrangler.jsonc`; deploy the account Worker and the relay to the same Cloudflare account.
 - A GitHub-only user needs a sign-in from the last day to delete the account, since there is no
   password to check. The page says so.

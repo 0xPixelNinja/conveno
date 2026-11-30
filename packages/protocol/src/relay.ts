@@ -106,13 +106,21 @@ export const RelayPair = z.object({
 /**
  * The account's signed device list (PROTOCOL.md section 7.4). Device to relay: publish a new
  * version, which the relay stores only if it verifies and strictly extends the stored one.
- * Relay to device: the stored version, sent after `ready` (empty when the account has none) and
- * to every connected device whenever it changes. The entries are checked by @conveno/crypto.
+ * Relay to device: sent after `ready` and to every connected device whenever the list changes.
+ * An active member gets the whole list (`chain`; empty when the account has none). Any other
+ * device gets `chain: []` with only the stored list's `head` and `length`, which is all a device
+ * being paired needs to check the list its inviter sends it. The entries are checked by
+ * @conveno/crypto.
  */
 export const RelayList = z.object({
   t: z.literal("list"),
   v,
   chain: z.array(z.unknown()).max(RELAY_MAX_LIST_ENTRIES),
+  head: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .optional(),
+  length: z.number().int().min(1).max(RELAY_MAX_LIST_ENTRIES).optional(),
 });
 
 export const RelayError = z.object({

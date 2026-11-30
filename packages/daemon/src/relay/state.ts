@@ -1,8 +1,16 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { userInfo } from "node:os";
-import { win32 } from "node:path";
+import { dirname, join as joinPath, win32 } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { type Env, planSpawn, type SpawnPlan } from "@conveno/core";
 import {
@@ -36,7 +44,9 @@ export function relayPaths(join: (...parts: string[]) => string, dataDir: string
 /**
  * The icacls command that leaves only the current user with access to `path`: inherited entries
  * removed (`/inheritance:r`), full control granted to the user, replacing any earlier grant
- * (`/grant:r`). See https://learn.microsoft.com/windows-server/administration/windows-commands/icacls.
+ * (`/grant:r`). For a directory, `inherit` makes the grant apply to files and folders created in
+ * it (`(OI)(CI)`), so they are user-only from the moment they exist.
+ * See https://learn.microsoft.com/windows-server/administration/windows-commands/icacls.
  * icacls is run from System32 by absolute path, never looked up on PATH.
  */
 export function userOnlyAclPlan(
@@ -44,12 +54,14 @@ export function userOnlyAclPlan(
   env: Env,
   user: string,
   isFile?: (p: string) => boolean,
+  inherit = false,
 ): SpawnPlan {
   const systemRoot = env.SystemRoot ?? env.SYSTEMROOT ?? "C:\\Windows";
   const icacls = win32.join(systemRoot, "System32", "icacls.exe");
   const domain = env.USERDOMAIN;
   const principal = domain ? `${domain}\\${user}` : user;
-  return planSpawn(icacls, [path, "/inheritance:r", "/grant:r", `${principal}:F`], {
+  const grant = `${principal}:${inherit ? "(OI)(CI)" : ""}F`;
+  return planSpawn(icacls, [path, "/inheritance:r", "/grant:r", grant], {
     platform: "win32",
     env,
     ...(isFile ? { isFile } : {}),
@@ -60,12 +72,16 @@ export function userOnlyAclPlan(
  * Make a file readable by the current user only: mode 0600 on POSIX, a user-only ACL on Windows
  * (where the mode is ignored).
  */
-export function restrictToUser(path: string, platform: string = process.platform): void {
+export function restrictToUser(
+  path: string,
+  platform: string = process.platform,
+  directory = false,
+): void {
   if (platform !== "win32") {
-    chmodSync(path, 0o600);
+    chmodSync(path, directory ? 0o700 : 0o600);
     return;
   }
-  const plan = userOnlyAclPlan(path, process.env, userInfo().username);
+  const plan = userOnlyAclPlan(path, process.env, userInfo().username, undefined, directory);
   execFileSync(plan.file, plan.args, {
     stdio: "ignore",
     windowsHide: true,
@@ -99,6 +115,27 @@ export interface IdentityFileOptions {
   platform?: string;
   /** Restricts a file to the current user. Tests pass a fake. */
   restrict?: (path: string) => void;
+  /** Restricts a directory, and what is created in it, to the current user. Tests pass a fake. */
+  restrictDir?: (path: string) => void;
+}
+
+/**
+ * The user-only directory new key files are written in before they are renamed into place, so a
+ * key file never exists with the data folder's own, possibly broader, permissions. Made private
+ * once; a marker file inside it records that on Windows, where icacls is slow.
+ */
+function keyStagingDir(path: string, o: IdentityFileOptions, platform: string): string {
+  const dir = joinPath(dirname(path), ".key-staging");
+  const restrictDir = o.restrictDir ?? ((d: string) => restrictToUser(d, platform, true));
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const marker = joinPath(dir, ".acl");
+  if (platform !== "win32") {
+    restrictDir(dir);
+  } else if (!existsSync(marker)) {
+    restrictDir(dir);
+    writeFileSync(marker, "user-only ACL set\n");
+  }
+  return dir;
 }
 
 /**
@@ -140,7 +177,10 @@ export function loadIdentity(
   return id;
 }
 
-/** Write a new identity: temporary file, restricted to the user, then renamed into place. */
+/**
+ * Write a new identity: a temporary file in the user-only staging directory, restricted to the
+ * user itself as well, then renamed into place (a rename on one volume keeps the file's ACL).
+ */
 export function saveNewIdentity(
   path: string,
   id: DeviceIdentity,
@@ -148,7 +188,7 @@ export function saveNewIdentity(
 ): void {
   const platform = o.platform ?? process.platform;
   const restrict = o.restrict ?? ((f: string) => restrictToUser(f, platform));
-  const tmp = `${path}.${randomBytes(6).toString("hex")}.tmp`;
+  const tmp = joinPath(keyStagingDir(path, o, platform), `${randomBytes(6).toString("hex")}.tmp`);
   try {
     writeFileSync(tmp, `${JSON.stringify(serializeIdentity(id))}\n`, { mode: 0o600, flag: "wx" });
     restrict(tmp);
@@ -299,6 +339,18 @@ export class RelayState implements ReplayGuard {
 
   setDeviceName(name: string): void {
     this.set("device_name", name);
+  }
+
+  /** Run `f` in one SQLite transaction: all of its writes happen, or none. */
+  atomically(f: () => void): void {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      f();
+      this.db.exec("COMMIT");
+    } catch (e) {
+      this.db.exec("ROLLBACK");
+      throw e;
+    }
   }
 
   /* ---- ReplayGuard ---- */

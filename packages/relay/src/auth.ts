@@ -38,6 +38,8 @@ export type AuthResult =
       plan: "pro";
       /** Unix ms. */
       expiresAt: number;
+      /** The `iat` claim in Unix ms: a token from before the owner reset the devices is refused. */
+      issuedAt: number;
     }
   | {
       ok: false;
@@ -82,7 +84,7 @@ export async function verifyAccessToken(token: string, env: AuthEnv): Promise<Au
         algorithms: ACCEPTED_ALGS,
         issuer,
         audience: env.ACCOUNT_AUDIENCE || DEFAULT_AUDIENCE,
-        requiredClaims: ["sub", "exp", "plan", "did"],
+        requiredClaims: ["sub", "exp", "iat", "plan", "did"],
         clockTolerance: CLOCK_TOLERANCE_S,
       },
     );
@@ -115,6 +117,7 @@ export async function verifyAccessToken(token: string, env: AuthEnv): Promise<Au
       deviceId: payload.did,
       plan: "pro",
       expiresAt: (payload.exp ?? 0) * 1000,
+      issuedAt: (payload.iat ?? 0) * 1000,
     };
   } catch (e) {
     if (e instanceof errors.JWTExpired) {

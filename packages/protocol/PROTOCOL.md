@@ -298,8 +298,8 @@ recorded working directory or repository root has been missing for 5 minutes, un
 messages or its host process is still running (it could still come back).
 
 Relay and device methods. They are answered by the daemon's relay client (section 7) and need no
-`sessionId`. `devices.pair`, `devices.pairConfirm`, `devices.revoke` and `devices.accept` must
-not be retried automatically.
+`sessionId`. `devices.pair`, `devices.pairConfirm`, `devices.revoke`, `devices.accept` and
+`devices.reset` must not be retried automatically.
 
 | Method | Params | Result |
 |---|---|---|
@@ -308,9 +308,10 @@ not be retried automatically.
 | `devices.pair` | `{ role: "invite"\|"join" }` | `PairStatus`. Starts a pairing (section 7.4). -32003 when not logged in to Pro; -32006 when joining while already paired. |
 | `devices.pairStatus` | `{ pairingId }` | `PairStatus` |
 | `devices.pairConfirm` | `{ pairingId, accept, code? }` | `PairStatus`. Only in state `confirm`. `accept: false` aborts on both devices. With `accept: true`, `code` is the code the other device shows, as the owner typed it. A wrong code leaves the state at `confirm` with an `error`; the third wrong code fails the pairing on both devices. |
-| `devices.revoke` | `{ device }` (id or exact name) | `{ revoked: { deviceId, name }, warning? }`. Appends a `revoke` entry and returns once the relay accepted the new list (section 7.4), then tells the account service (section 9). `warning` says the account service could not be told. -32006 when the relay refuses the list or does not answer within 15 s; nothing is changed then. |
+| `devices.revoke` | `{ device }` (id or exact name) | `{ revoked: { deviceId, name } }`. Appends a `revoke` entry and returns once the relay accepted the new list (section 7.4); the relay then tells the account service (section 9). -32006 when the relay refuses the list or does not answer within 15 s; nothing is changed then. |
 | `devices.rename` | `{ name }` | `{ name }`. This device's display name, used for new pairings and session publishes. |
-| `devices.accept` | `{ head }` (64 hex chars) | `{ list, member }`. Ends a device list conflict (section 7.4) by adopting the list the relay holds, only if its head is `head`. `member` says whether this device is in it. -32006 without a conflict or when the relay's head differs. |
+| `devices.accept` | `{ head }` (64 hex chars) | `{ list, member }`. Ends a device list conflict (section 7.4) by adopting the list the relay holds, only if its head is `head`. `member` says whether this device is in it. -32006 without a conflict or when the relay's head differs; -32002 when the relay sent no list this device may adopt (it holds none, or one without this device). |
+| `devices.reset` | `{}` | `{ reset: true }`. Forgets this device's copy of the list, after the owner reset the account's devices (section 9) or when the relay's list no longer holds this device. The device is then unpaired and can be paired again. -32006 unless there is a conflict or the device is revoked. |
 
 `DeviceInfo = { deviceId, name, fingerprint, self, online, sessions, addedAt?, addedBy? }`,
 where `fingerprint` is the first 16 bytes of SHA-256 over the device's public keys, as hex in groups
@@ -594,14 +595,17 @@ account's devices and never sees content. Everything below is version `v = 1`.
   - `sub`: the account (user) id, a non-empty string of at most 128 characters;
   - `plan`: `"free"` or `"pro"`, required. Only `"pro"` may connect;
   - `did`: the relay device id the login is bound to (section 9), required. The device's `hello`
-    must name this id (`device_mismatch` otherwise).
+    must name this id (`device_mismatch` otherwise);
+  - `iat`, required. After the owner reset the account's devices (section 9), the relay refuses
+    with 401 `unauthorized` a token whose `iat` is not later than the second of the reset: `iat`
+    has whole seconds, so one from that same second could predate the reset.
 - The Worker checks the token before it checks for the upgrade, so a client whose upgrade failed
   can repeat the same request without `Upgrade` to learn why. Responses before the upgrade are JSON
   `{ "error": { "code", "message" } }`:
 
 | HTTP | `code` | Meaning |
 |---|---|---|
-| 401 | `unauthorized` | No token, a token that does not verify, or one without `did` |
+| 401 | `unauthorized` | No token, a token that does not verify, one without `did` or `iat`, or one issued no later than the second the devices were reset |
 | 401 | `token_expired` | `exp` has passed; refresh and reconnect |
 | 403 | `plan_required` | The account is not on Pro |
 | 426 | `upgrade_required` | The token is fine; connect with a WebSocket upgrade |
@@ -615,19 +619,20 @@ The relay closes a connection when its token's `exp` passes, with an `error` fra
 |---|---|---|
 | `challenge` | relay to device | `v, nonce` (32 random bytes, base64). First frame on every connection. |
 | `hello` | device to relay | `v, deviceId, signingKey` (Ed25519 public key, base64), `sig` (Ed25519 over the hello bytes below). |
-| `ready` | relay to device | `v, deviceId, online: DeviceId[]` (the account's other connected devices). Followed at once by `list`, then by the queued envelopes. |
-| `presence` | relay to device | `v, deviceId, online: bool`. Another device connected or left. |
+| `ready` | relay to device | `v, deviceId, online: DeviceId[]` (the account's other connected devices; empty for a device outside the stored list). Followed at once by `list`, then by the queued envelopes. |
+| `presence` | relay to device | `v, deviceId, online: bool`. Another device connected or left. Sent only to active members of the stored list (to every device while there is no list); a device that the list just added gets one for each device online. |
 | `envelope` | both | `v, id: MessageId, fromDevice, toDevice, ts, head` (64 hex chars), `len` (1..512), `enc` (32 bytes, base64), `ciphertext` (base64, at most 524,288 chars), `sig` (64 bytes, base64). See 7.3. The relay carries it only when both devices are active members of the stored list (`not_member`). |
 | `ack` | device to relay | `id`. The device handled the envelope and stored what it must keep; the relay deletes it from the queue. |
-| `list` | both | `v, chain` (at most 512 entries). Device to relay: publish a new version of the device list (7.4). Relay to device: the stored list (empty when there is none), after `ready` and whenever it changes. |
-| `pair` | both | `v, fromDevice, toDevice?, data` (base64, at most 16,384 chars). Live only, never queued. Without `toDevice` the relay sends it to every other connected device of the account. |
+| `list` | both | `v, chain` (at most 512 entries), and from the relay `head?, length?`. Device to relay: publish a new version of the device list (7.4). Relay to device, after `ready` and whenever the list changes: to an active member of the stored list, the list itself (`chain`; empty when there is none); to any other device, `chain: []` with the stored list's `head` (64 hex chars) and `length`. |
+| `pair` | both | `v, fromDevice, toDevice?, data` (base64, at most 16,384 chars). Live only, never queued. Without `toDevice` (a device being paired looking for its inviter), the relay sends it to the active members of the stored list, or to every other connected device of the account while there is no list; an active member must name `toDevice` (`bad_frame` otherwise). |
 | `error` | relay to device | `code` (1..64 chars), `message` (<= 1000 chars). |
 
 Hello bytes: the fields `"conveno/1 relay-hello"`, `nonce`, `deviceId`, `signingKey`, each as a
-4-byte big-endian length followed by its UTF-8 bytes ("field encoding" below). The relay binds a
-device id to the first signing key that proves it for the account and refuses any other key for that
-id (`device_key_mismatch`), and refuses an id the stored list revokes (`device_revoked`). Before
-`hello` succeeds, any other frame closes the connection.
+4-byte big-endian length followed by its UTF-8 bytes ("field encoding" below). A device id that is
+in the stored list must prove the signing key the list gives it. An id outside the list is bound to
+the first signing key that proves it for the account. Any other key is refused
+(`device_key_mismatch`), as is an id the stored list revokes (`device_revoked`). Before `hello`
+succeeds, any other frame closes the connection.
 
 Besides JSON frames, a device MAY send the text `ping`; the relay answers `pong` (the Durable
 Object's WebSocket auto-response, which does not wake it).
@@ -664,9 +669,10 @@ HKDF-SHA256 `0x0001`, ChaCha20Poly1305 `0x0003`, plus an Ed25519 signature (RFC 
 
 A receiver MUST, in this order: check `v`; check `toDevice` is itself; look up `fromDevice` among
 the active devices of its device list (7.4); refuse `ts` older than 7 days and 1 hour or more than
-5 minutes in the future; verify `sig` (strict RFC 8032 encodings); refuse an `id` it accepted
-before; open the HPKE ciphertext; and only then record `id` as seen. Seen ids are kept for the whole
-acceptance window. Then it checks that `head` and `len` fit its own list: `len` is at most its
+5 minutes in the future; refuse an `id` it accepted before (a cheap lookup, so a replayed
+envelope costs no signature check); verify `sig` (strict RFC 8032 encodings); open the HPKE
+ciphertext; and only then record `id` as seen, in the same transaction as storing what the
+envelope carries. Seen ids are kept for the whole acceptance window. Then it checks that `head` and `len` fit its own list: `len` is at most its
 length and its entry `len - 1` hashes to `head`. If not, the two devices hold different lists, and
 the receiver raises a `split_view` conflict (7.4) and drops the envelope. A receiver acknowledges
 an envelope only after handling it: an envelope that fails a check can never succeed and is
@@ -698,14 +704,17 @@ most 256 `add` entries; `revoke` entries do not count against that, so there is 
 (a list is at most 512 entries).
 
 **The relay orders the list.** It stores the account's list and accepts a `list` frame only if
-the chain verifies, the publisher is an active member of the stored list (or, with no list stored,
-of the new one), and the new chain is a strict extension of the stored one: longer, and equal to it
-entry for entry (so entry 0 never changes). Otherwise it answers `list_rejected` and changes
-nothing. An accepted list is stored before anything else happens; then every device it newly
-revokes is cut off (its queues to and from it are dropped, its connection gets `device_revoked` and
-is closed, and its id is refused from then on), and every connected device gets the new list. So
-the account has one history, and once a revocation is stored no device can publish a list without
-it. There is no other way to remove a device at the relay.
+the chain is well formed, the publisher is an active member of the stored list (or, with no list
+stored, of the new one), the new chain is a strict extension of the stored one (longer, and equal
+to it entry for entry, so entry 0 never changes), and the new entries verify. It checks in that
+order, and verifies only the entries after the stored ones: those were verified when stored, and
+the hash chain covers their signatures. Otherwise it answers `list_rejected` and changes nothing.
+An accepted list is stored before anything else happens; then every device it newly revokes is cut
+off (its queues to and from it are dropped, its connection gets `device_revoked` and is closed, and
+its id is refused from then on), the account service is told (section 9), and every connected
+device gets the new list (members the list, others its head and length, 7.2). So the account has
+one history, and once a revocation is stored no device can publish a list without it. The only
+other way to change the relay's list is the owner's reset (section 9), which removes it entirely.
 
 A device adopts a list only from the relay, and only one that extends its own copy. A change it
 makes (adding a device in pairing, a revocation) counts only once the relay sends it back. On every
@@ -716,7 +725,10 @@ nothing to other devices, accepts nothing from them, refuses to pair and to revo
 `relay.status` and `devices.list` report the conflict; it is kept across restarts. To end it, the
 owner reads the head on a device that is a member of the relay's list and is not in conflict, and
 passes it to `devices.accept` on the device in conflict: the device adopts the relay's list if its
-head is that one.
+head is that one. A device that is not a member of the relay's list gets only its head (7.2), which
+is a `not_prefix` conflict while the device holds a list; after a reset the relay holds no list,
+which is one too. In both cases the device can only forget its list (`devices.reset`) and be
+paired again.
 
 Pairing runs over `pair` frames as a commit-then-reveal short authentication string exchange (the
 pattern of ZRTP, RFC 6189 section 4.4.1):
@@ -735,8 +747,14 @@ pattern of ZRTP, RFC 6189 section 4.4.1):
 6. The inviter, once the owner typed the joiner's code and the joiner's signature verifies, appends `add`
    for the joiner, publishes the new list to the relay, and once the relay accepted it sends
    `welcome { pairingId, chain }`. The joiner accepts it only if the last entry adds exactly its own
-   record and is signed by the inviter whose keys the SAS covered, and adopts the relay's list
-   (which the relay sent before the welcome) only if the welcome's list is part of it.
+   record and is signed by the inviter whose keys the SAS covered. It adopts the list only if the
+   relay vouches for it: the relay's list (sent before the welcome) is the welcome's list or
+   extends it, or, while the joiner is not yet a member and so gets only the head and length, they
+   are the welcome list's own.
+
+The inviter takes a `commit` only from a device that is connected (it has seen its `presence`) and
+is neither an active nor a revoked member of its list. The relay routes a `commit` without
+`toDevice` only from a device outside the list to the list's members (7.2).
 
 `abort { pairingId, reason }` ends a pairing. Each side resends its last message every 2 s until
 the next step arrives; a pairing expires after 5 minutes. The other devices get the new list from
@@ -823,14 +841,46 @@ No other claim is present. The token holds no email and no name.
 the device first connects to the relay: `POST /api/device/bind` with `{ "deviceId" }` and
 `Authorization: Bearer <refreshToken>`. The account service answers 200 and adds `did` to the
 tokens of that session from then on, 400 for a malformed id, 409 if the session is bound to
-another id, 403 if the id was revoked, 401 if the session is not valid. **Revocation.** When a device revokes another and the
-relay accepted the list, it calls `POST /api/device/revoke` with `{ "deviceId" }` and its own
-refresh token. The caller must be bound, not revoked, and not the target. The account service
-records the id as revoked for the account and deletes every session bound to it, so the revoked
-device can no longer renew its token, and refuses to bind the id again. The account service does
-not read the relay's list: the relay is the authority on membership, and this call only shortens
-how long a revoked device keeps a valid token (at most 15 minutes after its last renewal). Both
-routes take the session only from the `Authorization` header, never from a cookie.
+another id, 403 if the id was revoked, 401 if the session is not valid. The route takes the session
+only from the `Authorization` header, never from a cookie.
+
+**Revocation.** There is no revoke route: a revocation exists only as a signed entry in the device
+list (7.4). When the relay stores a list that revokes a device, it calls the account service over a
+Cloudflare service binding to the account Worker's named entrypoint `RelayHooks`:
+`revokeDevices(accountId, [{ deviceId, listedAt }])`, where `listedAt` is when the relay stored the
+list with the revocation (Unix ms, the relay's clock). A named entrypoint is reachable only through
+a binding, never from the internet. The account service records each id as revoked for the account
+and deletes every session bound to it, so the revoked device can no longer renew its token, and
+refuses to bind the id again. It ignores a report whose `listedAt` is not later than the account's
+last reset (below). The relay keeps the reports until the call succeeds and retries every minute. The account
+service does not read the relay's list: the relay is the authority on membership, and this call
+only ends the revoked device's login (the relay already refuses it).
+
+**Reset devices.** The owner's way back when no device they trust is left in the list (for example
+when a stolen device revoked theirs): a form on `/account`, `POST /account/reset-devices` with
+`confirm=reset`. It needs a browser session created in the last 5 minutes (a fresh GitHub or
+passkey sign-in) and refuses a request with an `Authorization` header. The account service deletes
+every other session of the account, bound to a device or not, unbinds the session that made the
+request (its tokens carry no `did` until it binds a new device), and deletes every revoked id of the
+account. Then it calls the relay's named entrypoint `AccountAdmin` over a service binding:
+`resetAccount(accountId)`, which answers the reset's time by the relay's clock (Unix ms). The relay
+deletes the stored list, the queues and the key bindings, disconnects every device, and from then
+on refuses access tokens whose `iat` is not later than the reset's second (7.1); a new sign-in
+takes at least a second. The account service records the reset's time and deletes any revoked id
+reported for a list stored before it (a report can be on its way while the reset runs), and
+ignores such reports from then on. Every device sees that the relay holds no list for it and
+raises a `not_prefix` conflict (7.4); the owner signs each one in again, runs `devices.reset` on
+it and pairs it again.
+
+**Account deletion.** Deleting the account (on `/account`, or by the account service's
+inactive-account rule) calls `AccountAdmin.deleteAccount(accountId)` first, then deletes the
+Stripe customer and the account's rows, then the user. The relay closes every connection of the
+account and deletes its list, queues, key bindings and pending revocation reports. Every step can
+be repeated. Without the relay binding, or if the relay cannot be reached, nothing is deleted.
+
+Service bindings and named entrypoints:
+https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/ and
+https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/rpc/.
 
 `plan` is the plan when the token was issued, so a change reaches a verifier within 15 minutes:
 a user who upgrades is `free` to the relay until the client refreshes. A relay that must act sooner

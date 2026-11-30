@@ -16,7 +16,6 @@ import {
   pollDeviceCode,
   readAccountTokens,
   requestDeviceCode,
-  revokeAccountDevice,
   writeAccountTokens,
 } from "./account.js";
 
@@ -185,17 +184,6 @@ describe("relay device binding", () => {
         code: "session_expired",
       });
     }
-  });
-
-  it("reports a revocation to the account server", async () => {
-    await writeAccountTokens(file, saved());
-    const paths: string[] = [];
-    const fetch = (async (url: string) => {
-      paths.push(new URL(url).pathname);
-      return reply(200, { ok: true });
-    }) as unknown as typeof globalThis.fetch;
-    await revokeAccountDevice(file, DID, { fetch });
-    expect(paths).toEqual(["/api/device/revoke"]);
   });
 });
 

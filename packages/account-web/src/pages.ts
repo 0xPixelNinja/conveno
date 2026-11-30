@@ -219,6 +219,15 @@ export function accountPage(v: AccountView): string {
   <section>
     <h2>Devices</h2>
     ${devices}
+    <details>
+      <summary>Reset relay devices</summary>
+      <p class="quiet">Use this if a device was lost or stolen and you no longer trust the device list. Every other sign-in ends, on other browsers and on every device, and the relay forgets the list, so each device has to sign in again and be paired again. Needs a sign-in from the last 5 minutes.</p>
+      <form method="post" action="/account/reset-devices" class="row" style="margin-top:12px">
+        <label for="confirm-reset" class="quiet">Type <code>reset</code> to confirm</label>
+        <input id="confirm-reset" name="confirm" type="text" autocomplete="off" required pattern="reset">
+        <button class="btn danger" type="submit">Reset devices</button>
+      </form>
+    </details>
   </section>
   <section>
     <h2>Session</h2>

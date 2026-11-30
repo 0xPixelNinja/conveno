@@ -57,15 +57,25 @@ The relay never sees the refresh token.
 
 Per account (in the Durable Object's SQLite storage):
 
-- `devices`: device id, the device's Ed25519 public key (bound on first hello), first and last seen
-  time.
+- `devices`: device id, the device's Ed25519 public key (the key the device list gives it, or for a
+  device outside the list the first key that proves the id), first and last seen time.
 - `queue`: envelopes waiting for an offline device: id, sender and recipient device id, size,
   enqueue time and the frame itself (ciphertext). Deleted on `ack` or after 7 days.
 - `kv`: the account's signed device list (`list`), and what the relay derives from it
-  (`list_state`: members, revoked ids, head and length). The relay stores a new list only if it
-  verifies, strictly extends the stored one and comes from an active member, so the list has one
-  history (PROTOCOL.md section 7.4). Revoked devices are in the list itself; their connections are
-  closed, their queues dropped, and their ids refused from then on.
+  (`list_state`: members and their keys, revoked ids, head and length); the account id; and the
+  time of the owner's last reset (`reset_at`), before which access tokens are refused. The relay
+  stores a new list only if it comes from an active member, strictly extends the stored one and its
+  new entries verify, so the list has one history (PROTOCOL.md section 7.4). Revoked devices are in
+  the list itself; their connections are closed, their queues dropped, and their ids refused from
+  then on. Only members get the list; other devices get its head and length.
+- `account_revoke`: revoked device ids the account service has not yet confirmed. The relay tells
+  it through the `ACCOUNT` service binding (its `RelayHooks` entrypoint) and retries every minute.
+
+The Worker also exports the `AccountAdmin` entrypoint, which only the account service reaches
+(through a service binding, never the internet): `resetAccount(accountId)` is the owner's "reset
+devices". The room then forgets the list, the queues and the key bindings, disconnects every
+device and refuses tokens issued before the reset. `deleteAccount(accountId)` runs when the account
+is deleted: the room closes every connection and deletes all its rows.
 
 A device that has not connected for 30 days stops counting against the limit and loses its queue,
 when a new device binds or on the next alarm. Its id stays bound to its key, so nobody else can

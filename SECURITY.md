@@ -198,8 +198,9 @@ its login to a relay device, that device id.
 - **Devices.** The name, platform and last-seen time of each paired device. The relay agent owns
   this table; message content and device keys are not stored here.
 - **Relay device bindings.** Which session (login) belongs to which relay device id, deleted with
-  that session, and the device ids revoked from the device list, kept while the account exists so a
-  revoked device cannot sign in again under the same id.
+  that session, and the device ids the relay reported revoked from the device list, kept while the
+  account exists (or until the owner resets the devices) so a revoked device cannot sign in again
+  under the same id.
 - **Webhook ledger.** Stripe event ids and types, to ignore a repeated delivery.
 - **Email queue and last sign-in.** Emails the account server sends (the subscription
   confirmation, the yearly renewal reminder, notices of price or terms changes, the warning before
@@ -213,8 +214,12 @@ The Worker's logs hold event ids and error names. They never hold a token, an em
 request or webhook body.
 
 Deleting the account on `/account` deletes the sign-in, sessions, passkeys, devices, relay device
-bindings, queued emails, the last-sign-in row and billing rows, and deletes the user's Stripe customer, which ends the subscription. Stripe keeps the
-invoice records it must keep by law.
+bindings and revoked ids, queued emails, the last-sign-in row and billing rows, and deletes the user's Stripe customer, which ends the subscription. Stripe keeps the
+invoice records it must keep by law. It has the relay delete everything it holds for the account
+(device list, queued envelopes, key bindings) first, over the same service binding as reset
+devices; without the binding, or if the relay fails, nothing is deleted. Each step can be run
+again, so a deletion that stops part way finishes on the next try. The inactive-account rule
+deletes an account with the same code.
 
 ## Relay threat model
 
@@ -248,21 +253,35 @@ text, or which session talks to which. All of that is inside the sealed envelope
 The relay orders the device list. It stores the account's list and accepts a new version only if
 it verifies, extends the stored version entry for entry (the first entry is fixed), and comes from
 an active member. So there is one history, in the order the relay accepted it, and no device can
-publish a list that leaves out a revocation already stored. Devices adopt a list only from the
-relay, and only one that extends their own. This is the model of Keybase's sigchain with the server
-as the sequencer, and of WhatsApp's linked devices, where the server enforces revocation.
+publish a list that leaves out a revocation already stored. The relay checks who publishes and that
+the list extends the stored one before it verifies any signature, and then verifies only the new
+entries, so a flood of junk lists costs it little. Devices adopt a list only from the relay, and
+only one that extends their own. This is the model of Keybase's sigchain with the server as the
+sequencer, and of WhatsApp's linked devices, where the server enforces revocation.
+
+The relay sends the list only to its active members. Any other device of the account, such as one
+being paired, gets only the list's head and length, which is what it needs to check the list its
+inviter hands it. A device id that is in the list must prove, in its hello, the key the list gives
+it; only an id outside the list is bound to the first key that proves it, and that binding gives
+it nothing but the head and pairing messages.
 
 Revoking a device (`conveno devices revoke <name>`) appends a signed revocation and publishes it.
 Once the relay accepts it, the relay closes the revoked device's connection, drops what it queued
 and what waits for it, and refuses its id from then on, whatever key or token it presents. The
-revoking daemon then tells the account service (`POST /api/device/revoke`), which deletes every
-session bound to that device id and refuses to bind the id again. Access tokens carry the device
-id (`did`) they were bound to at login, and the relay accepts a connection only for that id.
+relay then tells the account service, which deletes every session bound to that device id and
+refuses to bind the id again. That call is server to server, over a Cloudflare service binding to
+a named entrypoint of the account Worker (`RelayHooks`), which is not reachable from the internet
+([service bindings](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/),
+[RPC entrypoints](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/rpc/)).
+The relay keeps the revoked ids until the call succeeds and retries every minute. There is no
+revoke a user or a device can call on the account service: a revocation exists only as a signed
+entry in the device list. Access tokens carry the device id (`did`) they were bound to at login,
+and the relay accepts a connection only for that id.
 
 How fast this takes effect depends on both services being up and honest. An honest relay enforces
 the revocation at once. A relay that is down delays it; a malicious relay can ignore it and keep
-serving the revoked device. The account service may be told late (the CLI warns when it could not
-be told), and an access token already issued stays valid until it expires (at most 15 minutes).
+serving the revoked device. The account service is told as soon as it answers, and an access token
+already issued stays valid until it expires (at most 15 minutes), though the relay refuses it.
 In every case, your other devices stop encrypting to the revoked device and stop accepting its
 envelopes as soon as they adopt the list with the revocation.
 
@@ -280,16 +299,45 @@ in conflict, checks that it lists only devices they recognise, and types its ful
 device in conflict (`conveno devices accept <head>`). Detection needs the two devices to exchange
 an envelope, which they do when either connects or its sessions change.
 
+### Reset devices: the owner's way back
+
+If no device the owner trusts is left in the list, the owner resets the devices on `/account`. It
+needs a sign-in in the browser from the last 5 minutes (GitHub or a passkey); a device's CLI login
+cannot do it. The account service first deletes every other session of the account, bound to a
+device or not (so a stolen laptop's browser or CLI login ends too), unbinds the session that ran
+the reset from any device (it gets no relay token until it binds a new one), and forgets the
+revoked ids. It then calls the relay over a second service binding (`AccountAdmin`, also not
+reachable from the internet). The relay forgets the device list, the queues and the key bindings,
+disconnects every device, and from then on refuses every access token whose `iat` is not later
+than the second of the reset (`iat` has whole seconds, so a token from the same second could be
+older than the reset). Signing in again therefore takes at least a second, which a real sign-in
+always does. The relay answers with the time of the reset by its own clock; the account service
+records it and ignores any revocation report for a list the relay stored before it, including
+one already on its way while the reset ran, so a thief's revocation cannot keep the owner's
+device ids refused afterwards. Every device then sees that the relay's list no longer holds it and
+raises the conflict; the owner signs each device in again (`conveno login`, approved in the
+browser), runs `conveno devices reset` on it, and pairs it again with the 8-digit codes. Someone
+who takes over the account can do the same, so a stolen account becomes a loud outage of every
+device, never quiet access to messages: a reset adds no device, and pairing still needs the codes
+on two devices.
+
 ### What a stolen device gives
 
 Its secret keys are in `<data dir>/device-key.json` (mode 0600 on macOS and Linux; on Windows an
 ACL that grants only your user, set with `icacls` on a temporary file before it is renamed into
-place). Whoever has them reads what is sent to that device and can send as it until it is revoked.
+place). The temporary file is created inside a folder in the data directory that is itself
+user-only, with an ACL its files inherit, so the keys never sit in a file with the data
+directory's own, possibly broader, permissions. Whoever has them reads what is sent to that device
+and can send as it until it is revoked.
+
 A stolen device can race to revoke your other devices; whichever revocation the relay accepts
-first wins, and from then on the other side is cut off. If the thief wins, revoke it from any
-remaining device, or sign out everywhere on `/account` and pair again. Revocation does not reach
-back to messages the device already received; there is no forward secrecy for a device's
-long-term key.
+first wins, and from then on the other side is cut off. In an account with two devices, the thief
+can sign a revocation of yours, and the relay accepts it: the thief's device is an active member.
+The remedy is reset devices (above): it ends every login but the browser session you reset from,
+including any the thief holds, the relay forgets the list and refuses the thief's old tokens, and
+you pair your own devices again. With three or more devices,
+revoke the stolen one from any remaining device first. Revocation does not reach back to messages
+the device already received; there is no forward secrecy for a device's long-term key.
 
 ### Known limits
 
@@ -299,9 +347,12 @@ long-term key.
   service, or that keeps a revoked device connected while never showing your devices a later list,
   is noticed only when two of your devices compare heads (through an envelope or by eye).
 - The account service does not read the device list. Anyone who can sign in to your account can
-  bind a new device id and call the revoke endpoint, which ends another device's login (it then
-  has to sign in again) but does not remove it from the list. Membership changes only through the
-  list at the relay.
+  bind a new device id, but that id is not in the list, so it gets only the list's head; it cannot
+  end another device's login or revoke it. Membership changes only through the list at the relay.
+  Such a person can reset the devices (see above), which signs every device out and makes the
+  owner pair them again: a visible denial of service, not access.
+- If a stolen device also holds a browser signed in to GitHub, the thief can sign in to the account
+  and reset the devices. End the GitHub sessions too.
 - The account's plan is checked when a device connects and again when its 15-minute token expires,
   not in between.
 - Denial of service by a device of your own account is limited, not prevented: each device may

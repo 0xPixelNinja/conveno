@@ -137,6 +137,15 @@ export const relayIpcMethods = {
     params: z.object({ head: Hash }),
     result: z.object({ list: DeviceListInfo, member: z.boolean() }),
   },
+  "devices.reset": {
+    /**
+     * Forget this device's copy of the device list, after the owner reset the account's devices
+     * or when the relay's list no longer includes this device. Only while there is a conflict or
+     * the device is revoked. The device is then unpaired and can be paired again.
+     */
+    params: z.object({}),
+    result: z.object({ reset: z.literal(true) }),
+  },
   "devices.pair": {
     params: z.object({ role: z.enum(PAIR_ROLES) }),
     result: PairStatus,
@@ -157,11 +166,7 @@ export const relayIpcMethods = {
   "devices.revoke": {
     /** A device id or an exact device name. */
     params: z.object({ device: z.string().min(1).max(64) }),
-    result: z.object({
-      revoked: z.object({ deviceId: DeviceId, name: DeviceName }),
-      /** Set when the relay took the revocation but the account service could not be told. */
-      warning: z.string().max(500).optional(),
-    }),
+    result: z.object({ revoked: z.object({ deviceId: DeviceId, name: DeviceName }) }),
   },
   "devices.rename": {
     /** This device's display name, shown to the other devices. Takes effect on the next pairing and publish. */

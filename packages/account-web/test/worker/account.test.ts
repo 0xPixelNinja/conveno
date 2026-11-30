@@ -254,6 +254,41 @@ describe("account deletion", () => {
     expect(await count('SELECT COUNT(*) AS n FROM "deviceCode" WHERE "userId" = ?')).toBe(0);
     expect(await count("SELECT COUNT(*) AS n FROM device_session WHERE user_id = ?")).toBe(0);
     expect(await count("SELECT COUNT(*) AS n FROM revoked_device WHERE user_id = ?")).toBe(0);
+    // The relay forgot the account too.
+    expect(await relay().deleted()).toContain(user.id);
+  });
+
+  it("keeps the account, and Stripe untouched, when the relay cannot delete its data", async () => {
+    const { app, deps, calls } = makeTestApp();
+    const { user, headers } = await signedInUser(deps);
+    await testEnv.DB.prepare(
+      "INSERT INTO subscription (user_id, stripe_customer_id, status, updated_at) VALUES (?, 'cus_relay', 'canceled', 0)",
+    )
+      .bind(user.id)
+      .run();
+    await relay().failNext();
+    const r = await app.fetch(formPost("/account/delete", { confirm: "delete" }, headers), testEnv);
+    expect(r.headers.get("location")).toBe("/account?error=delete");
+    const n = await testEnv.DB.prepare('SELECT COUNT(*) AS n FROM "user" WHERE id = ?')
+      .bind(user.id)
+      .first<{ n: number }>();
+    expect(n?.n).toBe(1);
+    expect(await relay().deleted()).not.toContain(user.id);
+    // The relay goes first, so Stripe was not touched.
+    expect(calls.customersDel).not.toHaveBeenCalled();
+  });
+
+  it("refuses to delete without the relay binding, instead of leaving the relay's data", async () => {
+    const { app, deps, calls } = makeTestApp();
+    const { user, headers } = await signedInUser(deps);
+    const env = { ...testEnv, RELAY: undefined };
+    const r = await app.fetch(formPost("/account/delete", { confirm: "delete" }, headers), env);
+    expect(r.headers.get("location")).toBe("/account?error=delete");
+    expect(calls.customersDel).not.toHaveBeenCalled();
+    const n = await testEnv.DB.prepare('SELECT COUNT(*) AS n FROM "user" WHERE id = ?')
+      .bind(user.id)
+      .first<{ n: number }>();
+    expect(n?.n).toBe(1);
   });
 
   it("keeps the account when Stripe cannot delete the customer", async () => {
@@ -300,3 +335,12 @@ describe("account deletion", () => {
     expect(r.headers.get("location")).toBe("/account?error=reauth");
   });
 });
+
+/** The stand-in for the relay's AccountAdmin entrypoint (vitest.config.ts). */
+function relay() {
+  return (
+    testEnv as unknown as {
+      RELAY: { deleted(): Promise<string[]>; failNext(): Promise<void> };
+    }
+  ).RELAY;
+}

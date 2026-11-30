@@ -219,7 +219,7 @@ export function jwtClaim(jwt: string, name: string): unknown {
 
 async function devicePost(
   path: string,
-  route: "bind" | "revoke",
+  route: "bind",
   deviceId: string,
   io: AccountIo,
 ): Promise<Response> {
@@ -266,22 +266,6 @@ export async function bindAccountDevice(
   }
   if (!res.ok) throw new AccountError("server", `The account server answered ${res.status}.`);
   return (await refreshAccountTokens(path, io)).accessToken;
-}
-
-/**
- * Tell the account server that a device was revoked from the device list: it deletes the
- * device's sessions and refuses its id from then on. Called by the device that revoked it.
- */
-export async function revokeAccountDevice(
-  path: string,
-  deviceId: string,
-  io: AccountIo = {},
-): Promise<void> {
-  const res = await devicePost(path, "revoke", deviceId, io);
-  if (res.status === 401) {
-    throw new AccountError("session_expired", "The login has expired or was revoked.");
-  }
-  if (!res.ok) throw new AccountError("server", `The account server answered ${res.status}.`);
 }
 
 // --- Plan and trial -------------------------------------------------------------------------

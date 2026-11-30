@@ -1,9 +1,9 @@
 /**
  * Relay device binding (PROTOCOL.md section 9). One CLI session is bound to one relay device id;
  * access tokens from it carry that id as `did`, and the relay lets a token connect only as that
- * device. When a device is revoked from the device list, the device that revoked it calls
- * `revokeDevice`: the sessions bound to it are deleted (their refresh tokens stop working) and the
- * id can never be bound again.
+ * device. When the relay stores a device list that revokes a device, it tells this service over a
+ * service binding (`revokeDevices`): the sessions bound to that device are deleted (their refresh
+ * tokens stop working) and the id can never be bound again. There is no user-callable revoke.
  */
 
 /** A relay device id is a ULID. */
@@ -51,38 +51,91 @@ export async function bindDevice(
   return { ok: true, deviceId };
 }
 
+/** One revocation the relay reports: the device and when the relay stored the list (its ms). */
+export interface RevocationReport {
+  deviceId: string;
+  listedAt: number;
+}
+
 /**
- * Revoke a device for this user: delete every session bound to it and refuse it from now on.
- * The caller's own session must be bound to another device that is not revoked.
+ * The relay reports device ids its stored device list revoked (RelayHooks in index.ts): delete
+ * every session bound to them and refuse them from now on. Reports that are not well formed are
+ * skipped, and so is any report for a list stored before the owner's last reset: it may still be
+ * on its way when the reset runs, and must not refuse the owner's devices after it. No user can
+ * call this: a revocation exists only as a signed entry in the device list.
  */
-export async function revokeDevice(
+export async function revokeDevices(
   db: D1Database,
   userId: string,
-  callerSessionId: string,
-  deviceId: string,
+  reports: readonly RevocationReport[],
   nowSeconds: number,
-): Promise<{ ok: true; sessions: number } | { ok: false; status: 400 | 403; error: string }> {
-  if (!DEVICE_ID.test(deviceId)) return { ok: false, status: 400, error: "bad device id" };
-  const caller = await sessionDevice(db, callerSessionId);
-  if (caller === null) return { ok: false, status: 403, error: "session not bound to a device" };
-  if (caller === deviceId) return { ok: false, status: 400, error: "cannot revoke yourself" };
-  const callerRevoked = await db
-    .prepare("SELECT 1 AS x FROM revoked_device WHERE user_id = ? AND device_id = ?")
-    .bind(userId, caller)
-    .first();
-  if (callerRevoked) return { ok: false, status: 403, error: "device revoked" };
-  const [, deleted] = await db.batch([
+): Promise<void> {
+  const reset = await db
+    .prepare("SELECT reset_at FROM relay_reset WHERE user_id = ?")
+    .bind(userId)
+    .first<{ reset_at: number }>();
+  const after = reset?.reset_at ?? Number.NEGATIVE_INFINITY;
+  const seen = new Set<string>();
+  const valid = reports.filter((r) => {
+    if (!DEVICE_ID.test(r.deviceId) || !Number.isSafeInteger(r.listedAt)) return false;
+    if (r.listedAt <= after || seen.has(r.deviceId)) return false;
+    seen.add(r.deviceId);
+    return true;
+  });
+  if (valid.length === 0) return;
+  const statements = valid.flatMap((r) => [
     db
       .prepare(
-        "INSERT INTO revoked_device (user_id, device_id, revoked_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
+        `INSERT INTO revoked_device (user_id, device_id, revoked_at, listed_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT DO NOTHING`,
       )
-      .bind(userId, deviceId, nowSeconds),
+      .bind(userId, r.deviceId, nowSeconds, r.listedAt),
     db
       .prepare(
         `DELETE FROM session WHERE id IN
            (SELECT session_id FROM device_session WHERE user_id = ? AND device_id = ?)`,
       )
-      .bind(userId, deviceId),
+      .bind(userId, r.deviceId),
   ]);
-  return { ok: true, sessions: deleted?.meta.changes ?? 0 };
+  await db.batch(statements);
+}
+
+/**
+ * The owner's "reset devices", account side, before the relay forgets its list: end every other
+ * session of the user (a stolen laptop's browser or CLI login, bound to a device or not), unbind
+ * the session doing the reset from any device (it has to bind a new one before it gets a relay
+ * token again), and forget the revoked ids, which a thief's revocations may have filled.
+ */
+export async function forgetDevices(
+  db: D1Database,
+  userId: string,
+  keepSessionId: string,
+): Promise<void> {
+  await db.batch([
+    db.prepare('DELETE FROM session WHERE "userId" = ? AND id != ?').bind(userId, keepSessionId),
+    db.prepare("DELETE FROM device_session WHERE user_id = ?").bind(userId),
+    db.prepare("DELETE FROM revoked_device WHERE user_id = ?").bind(userId),
+  ]);
+}
+
+/**
+ * After the relay reset at `resetAt` (its clock): record it, so later reports for older lists are
+ * ignored, and drop any such report that landed while the reset ran.
+ */
+export async function recordRelayReset(
+  db: D1Database,
+  userId: string,
+  resetAt: number,
+): Promise<void> {
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO relay_reset (user_id, reset_at) VALUES (?, ?)
+         ON CONFLICT (user_id) DO UPDATE SET reset_at = max(reset_at, excluded.reset_at)`,
+      )
+      .bind(userId, resetAt),
+    db
+      .prepare("DELETE FROM revoked_device WHERE user_id = ? AND listed_at <= ?")
+      .bind(userId, resetAt),
+  ]);
 }

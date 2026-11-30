@@ -1,6 +1,7 @@
 import {
   type ChainEntry,
   chainHead,
+  DeviceChain,
   isExtension,
   toBase64,
   verifyChain,
@@ -26,6 +27,29 @@ export const ACCOUNT_HEADER = "X-Conveno-Account";
 export const DEVICE_HEADER = "X-Conveno-Device";
 /** The access token's `exp` in Unix ms, also set by the Worker. */
 export const EXPIRY_HEADER = "X-Conveno-Token-Expires";
+/** The access token's `iat` in Unix ms, also set by the Worker. */
+export const ISSUED_HEADER = "X-Conveno-Token-Issued";
+/** Marks the owner's "reset devices" request, which only the AccountAdmin entrypoint sends. */
+export const RESET_PATH = "/reset";
+/** Marks the account service's "the account was deleted", sent only by AccountAdmin. */
+export const DELETE_PATH = "/delete";
+
+/**
+ * The account service's internal entrypoint, reached through a service binding (never over the
+ * internet): the relay tells it which device ids the stored list revoked, so it ends their logins.
+ */
+export interface AccountHooks {
+  /** `listedAt`: when the relay stored the list that revokes the device (Unix ms). */
+  revokeDevices(
+    accountId: string,
+    reports: { deviceId: string; listedAt: number }[],
+  ): Promise<unknown>;
+}
+
+export interface RoomEnv {
+  /** Optional so the relay still runs (and keeps retrying) without the account service. */
+  ACCOUNT?: AccountHooks;
+}
 
 /** `exp` is when the connection's access token expires; the connection is closed then. */
 type Attachment =
@@ -35,6 +59,8 @@ type Attachment =
 /** What the room keeps of the stored device list besides the list itself. */
 interface ListState {
   members: string[];
+  /** Each member's Ed25519 key from the list, which its hello must prove. */
+  keys: Record<string, string>;
   revoked: string[];
   head: string;
   length: number;
@@ -66,7 +92,7 @@ export class AccountRoom implements DurableObject {
 
   constructor(
     private readonly ctx: DurableObjectState,
-    _env: unknown,
+    private readonly env: RoomEnv,
   ) {
     this.sql = ctx.storage.sql;
     this.sql.exec(`
@@ -86,20 +112,52 @@ export class AccountRoom implements DurableObject {
       );
       CREATE INDEX IF NOT EXISTS queue_to ON queue (to_device, enqueued_at);
       CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      -- Revoked device ids the account service has not confirmed yet; retried by the alarm.
+      CREATE TABLE IF NOT EXISTS account_revoke (device_id TEXT PRIMARY KEY, since INTEGER NOT NULL);
     `);
     // Answered by the runtime without waking the object.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
 
   async fetch(req: Request): Promise<Response> {
+    if (new URL(req.url).pathname === RESET_PATH && req.method === "POST") {
+      return Response.json({ resetAt: this.reset() });
+    }
+    if (new URL(req.url).pathname === DELETE_PATH && req.method === "POST") {
+      await this.wipe();
+      return new Response(null, { status: 204 });
+    }
     if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
       return new Response("Expected a WebSocket upgrade.", { status: 426 });
     }
     const exp = Number(req.headers.get(EXPIRY_HEADER));
     const did = req.headers.get(DEVICE_HEADER);
-    if (!req.headers.get(ACCOUNT_HEADER) || !did || !Number.isFinite(exp)) {
+    const account = req.headers.get(ACCOUNT_HEADER);
+    if (!account || !did || !Number.isFinite(exp)) {
       return new Response("Forbidden", { status: 403 });
     }
+    // A login from before the owner reset the devices is over, even while its token lasts.
+    const resetAt = this.sql
+      .exec<{ value: string }>("SELECT value FROM kv WHERE key = 'reset_at'")
+      .toArray()[0]?.value;
+    const iat = Number(req.headers.get(ISSUED_HEADER));
+    // `iat` has whole seconds: only a token from a later second than the reset is surely newer.
+    if (resetAt !== undefined && !(iat > Math.floor(Number(resetAt) / 1000) * 1000)) {
+      return Response.json(
+        {
+          error: {
+            code: "unauthorized",
+            message: "The account's devices were reset. Sign in again with conveno login.",
+          },
+        },
+        { status: 401 },
+      );
+    }
+    // The account id, for telling the account service about revocations.
+    this.sql.exec(
+      "INSERT INTO kv (key, value) VALUES ('account', ?) ON CONFLICT (key) DO NOTHING",
+      account,
+    );
     const pending = this.ctx.getWebSockets().filter((w) => attachment(w)?.state === "pending");
     if (pending.length >= LIMITS.maxPendingConnections) {
       return new Response("Too many connections.", { status: 429 });
@@ -182,6 +240,7 @@ export class AccountRoom implements DurableObject {
    */
   async alarm(): Promise<void> {
     const now = Date.now();
+    await this.tellAccount();
     this.sql.exec("DELETE FROM queue WHERE enqueued_at < ?", now - LIMITS.queueTtlMs);
     this.pruneIdle(now);
     let nextExp = Number.POSITIVE_INFINITY;
@@ -221,6 +280,7 @@ export class AccountRoom implements DurableObject {
       return null;
     }
     const state = JSON.parse(st) as ListState;
+    state.keys ??= {};
     this.listCache = {
       chain: JSON.parse(raw) as ChainEntry[],
       state,
@@ -243,14 +303,13 @@ export class AccountRoom implements DurableObject {
    * first version). Everyone connected then gets it; devices it revokes are cut off.
    */
   private publish(ws: WebSocket, from: DeviceId, frame: RelayList): void {
-    const refuse = (why: string) => send(ws, err("list_rejected", why));
-    let next: ReturnType<typeof verifyChain>;
-    try {
-      next = verifyChain(frame.chain);
-    } catch {
-      return void refuse("The device list does not verify.");
-    }
-    const chain = frame.chain as ChainEntry[];
+    const refuse = (why: string) => void send(ws, err("list_rejected", why));
+    // Cheap checks first: shape, who publishes, and that it extends what is stored. Only the new
+    // entries' signatures are verified; the stored prefix was verified when it was stored, and
+    // its hashes (which cover the signatures) were just compared.
+    const shape = DeviceChain.safeParse(frame.chain);
+    if (!shape.success) return void refuse("The device list is malformed.");
+    const chain = shape.data;
     const stored = this.list();
     if (stored) {
       if (!stored.members.has(from)) {
@@ -259,14 +318,26 @@ export class AccountRoom implements DurableObject {
       if (!isExtension(stored.chain, chain)) {
         return void refuse("The device list does not extend the one the relay holds.");
       }
-    } else if (!next.members.has(from)) {
+    }
+    let next: ReturnType<typeof verifyChain>;
+    try {
+      next = verifyChain(chain, { trustedPrefix: stored?.chain.length ?? 0 });
+    } catch {
+      return void refuse("The device list does not verify.");
+    }
+    if (!stored && !next.members.has(from)) {
       return void refuse("The first device list must include the device that publishes it.");
     }
+    const keys: Record<string, string> = {};
+    for (const [id, m] of next.members) keys[id] = m.signingKey;
     const state: ListState = {
       members: [...next.members.keys()],
+      keys,
       revoked: [...next.revoked.keys()],
       ...chainHead(chain),
     };
+    const before = new Set(stored?.state.revoked ?? []);
+    const newlyRevoked = state.revoked.filter((id) => !before.has(id));
     this.sql.exec(
       "INSERT INTO kv (key, value) VALUES ('list', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
       JSON.stringify(chain),
@@ -275,10 +346,104 @@ export class AccountRoom implements DurableObject {
       "INSERT INTO kv (key, value) VALUES ('list_state', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
       JSON.stringify(state),
     );
-    const before = new Set(stored?.state.revoked ?? []);
+    for (const id of newlyRevoked) {
+      this.sql.exec(
+        "INSERT INTO account_revoke (device_id, since) VALUES (?, ?) ON CONFLICT DO NOTHING",
+        id,
+        Date.now(),
+      );
+    }
     this.listCache = { chain, state, members: new Set(state.members) };
-    for (const id of state.revoked) if (!before.has(id)) this.cutOff(id);
+    for (const id of newlyRevoked) this.cutOff(id);
     this.broadcastList();
+    // A device that just joined the list learns who is online, which it was not told before.
+    if (stored) {
+      const online = this.onlineDevices();
+      for (const id of state.members) {
+        if (stored.members.has(id) || !online.has(id as DeviceId)) continue;
+        for (const ws of this.socketsOf(id)) {
+          for (const other of online) {
+            if (other === id) continue;
+            safeSend(
+              ws,
+              JSON.stringify({
+                t: "presence",
+                v: RELAY_FRAME_VERSION,
+                deviceId: other,
+                online: true,
+              } satisfies RelayFrame),
+            );
+          }
+        }
+      }
+    }
+    if (newlyRevoked.length) this.ctx.waitUntil(this.tellAccount());
+  }
+
+  /**
+   * Tell the account service which device ids the list revoked, so it ends their logins and
+   * refuses to bind them again. Retried by the alarm until it succeeds.
+   */
+  private async tellAccount(): Promise<void> {
+    const rows = this.sql
+      .exec<{ device_id: string; since: number }>("SELECT device_id, since FROM account_revoke")
+      .toArray();
+    if (!rows.length) return;
+    const account = this.sql
+      .exec<{ value: string }>("SELECT value FROM kv WHERE key = 'account'")
+      .toArray()[0]?.value;
+    try {
+      if (!account || !this.env.ACCOUNT) throw new Error("no account service");
+      await this.env.ACCOUNT.revokeDevices(
+        account,
+        rows.map((r) => ({ deviceId: r.device_id, listedAt: r.since })),
+      );
+      for (const r of rows) {
+        this.sql.exec(
+          "DELETE FROM account_revoke WHERE device_id = ? AND since = ?",
+          r.device_id,
+          r.since,
+        );
+      }
+    } catch {
+      await this.scheduleAlarm(Date.now() + LIMITS.accountRetryMs);
+    }
+  }
+
+  /**
+   * The owner's "reset devices" (from the account service after a fresh sign-in, once it has
+   * ended the devices' logins): forget the list, its revocations, the queues and the key
+   * bindings, and refuse every access token issued before now. Every connected device gets the
+   * empty list, sees that it no longer matches its own, and is disconnected; it comes back only
+   * after the owner signs it in again, and joins the account again only by pairing.
+   */
+  /** The account was deleted: close every connection and keep nothing. */
+  private async wipe(): Promise<void> {
+    for (const ws of this.ctx.getWebSockets()) ws.close(1008, "account deleted");
+    for (const table of ["queue", "devices", "kv", "account_revoke"]) {
+      this.sql.exec(`DELETE FROM ${table}`);
+    }
+    this.listCache = null;
+    await this.ctx.storage.deleteAlarm();
+  }
+
+  private reset(): number {
+    const resetAt = Date.now();
+    this.sql.exec("DELETE FROM kv WHERE key IN ('list', 'list_state')");
+    this.sql.exec("DELETE FROM queue");
+    this.sql.exec("DELETE FROM devices");
+    this.sql.exec("DELETE FROM account_revoke");
+    this.sql.exec(
+      "INSERT INTO kv (key, value) VALUES ('reset_at', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+      String(resetAt),
+    );
+    this.listCache = null;
+    for (const ws of this.ctx.getWebSockets()) {
+      const a = attachment(ws);
+      if (a?.state === "ready") safeSend(ws, this.listFrame(a.deviceId));
+      ws.close(1008, "devices reset");
+    }
+    return resetAt;
   }
 
   /** A revoked device: drop what it queued and what waits for it, and close its connections. */
@@ -290,18 +455,35 @@ export class AccountRoom implements DurableObject {
     }
   }
 
-  private listFrame(): string {
+  /**
+   * The list as one device may see it: the whole list for an active member; for any other device
+   * only the stored list's head and length, which is what a device being paired needs to check
+   * the list its inviter sends it (PROTOCOL.md section 7.4).
+   */
+  private listFrame(deviceId: string): string {
+    const l = this.list();
+    if (!l)
+      return JSON.stringify({ t: "list", v: RELAY_FRAME_VERSION, chain: [] } satisfies RelayFrame);
+    if (l.members.has(deviceId)) {
+      return JSON.stringify({
+        t: "list",
+        v: RELAY_FRAME_VERSION,
+        chain: l.chain,
+      } satisfies RelayFrame);
+    }
     return JSON.stringify({
       t: "list",
       v: RELAY_FRAME_VERSION,
-      chain: this.list()?.chain ?? [],
+      chain: [],
+      head: l.state.head,
+      length: l.state.length,
     } satisfies RelayFrame);
   }
 
   private broadcastList(): void {
-    const text = this.listFrame();
     for (const w of this.ctx.getWebSockets()) {
-      if (attachment(w)?.state === "ready") safeSend(w, text);
+      const a = attachment(w);
+      if (a?.state === "ready") safeSend(w, this.listFrame(a.deviceId));
     }
   }
 
@@ -321,13 +503,23 @@ export class AccountRoom implements DurableObject {
       return void ws.close(1008, "device revoked");
     }
     const now = Date.now();
+    // A device in the stored list must prove the key the list gives it. Only an id outside the
+    // list is bound to the first key that proves it.
+    const listKey = this.list()?.state.keys[hello.deviceId];
+    if (listKey !== undefined && listKey !== hello.signingKey) {
+      send(
+        ws,
+        err("device_key_mismatch", "This device id has a different key in the device list."),
+      );
+      return void ws.close(1008, "device key mismatch");
+    }
     const known = this.sql
       .exec<{ signing_key: string }>(
         "SELECT signing_key FROM devices WHERE device_id = ?",
         hello.deviceId,
       )
       .toArray()[0];
-    if (known && known.signing_key !== hello.signingKey) {
+    if (known && known.signing_key !== hello.signingKey && listKey === undefined) {
       send(ws, err("device_key_mismatch", "This device id is bound to a different key."));
       return void ws.close(1008, "device key mismatch");
     }
@@ -349,7 +541,13 @@ export class AccountRoom implements DurableObject {
         now,
       );
     } else {
-      this.sql.exec("UPDATE devices SET last_seen = ? WHERE device_id = ?", now, hello.deviceId);
+      // For a member the list's key is the binding, whatever was bound before it joined.
+      this.sql.exec(
+        "UPDATE devices SET last_seen = ?, signing_key = ? WHERE device_id = ?",
+        now,
+        hello.signingKey,
+        hello.deviceId,
+      );
     }
     // A device has one connection: a new one replaces the old.
     for (const other of this.socketsOf(hello.deviceId)) other.close(1000, "replaced");
@@ -359,7 +557,10 @@ export class AccountRoom implements DurableObject {
       since: now,
       exp: att.exp,
     } satisfies Attachment);
-    const online = [...this.onlineDevices()].filter((d) => d !== hello.deviceId);
+    // Which devices are online is the members' business: a device outside the list learns none.
+    const online = this.seesAccount(hello.deviceId)
+      ? [...this.onlineDevices()].filter((d) => d !== hello.deviceId)
+      : [];
     send(ws, {
       t: "ready",
       v: RELAY_FRAME_VERSION,
@@ -368,7 +569,7 @@ export class AccountRoom implements DurableObject {
     });
     // The current list comes before anything queued, so a device always checks envelopes against
     // the latest list.
-    safeSend(ws, this.listFrame());
+    safeSend(ws, this.listFrame(hello.deviceId));
     this.broadcast(hello.deviceId, {
       t: "presence",
       v: RELAY_FRAME_VERSION,
@@ -454,9 +655,17 @@ export class AccountRoom implements DurableObject {
       for (const r of this.socketsOf(p.toDevice)) safeSend(r, frame);
       return;
     }
+    // A broadcast is a pairing candidate looking for its inviter: it comes from a device outside
+    // the list and goes to the list's members (to every device while there is no list).
+    const list = this.list();
+    if (list?.members.has(from)) {
+      return void send(ws, err("bad_frame", "A member's pairing messages must name a device."));
+    }
     for (const other of this.ctx.getWebSockets()) {
       const a = attachment(other);
-      if (a?.state === "ready" && a.deviceId !== from) safeSend(other, frame);
+      if (a?.state !== "ready" || a.deviceId === from) continue;
+      if (list && !list.members.has(a.deviceId)) continue;
+      safeSend(other, frame);
     }
   }
 
@@ -513,11 +722,23 @@ export class AccountRoom implements DurableObject {
     return out;
   }
 
+  /**
+   * Whether a device may learn about the account's other devices (who is online): an active
+   * member of the stored list, or any device while there is no list.
+   */
+  private seesAccount(deviceId: string): boolean {
+    const l = this.list();
+    return !l || l.members.has(deviceId);
+  }
+
+  /** A presence change, to the devices that may see it. */
   private broadcast(except: string, frame: RelayFrame): void {
     const text = JSON.stringify(frame);
     for (const w of this.ctx.getWebSockets()) {
       const a = attachment(w);
-      if (a?.state === "ready" && a.deviceId !== except) safeSend(w, text);
+      if (a?.state === "ready" && a.deviceId !== except && this.seesAccount(a.deviceId)) {
+        safeSend(w, text);
+      }
     }
   }
 

@@ -125,12 +125,20 @@ export interface OpenOptions {
   replay: ReplayGuard;
   /** Unix ms. */
   now: number;
+  /**
+   * Record the id as seen once the envelope opens (default true). A caller that stores what the
+   * envelope carries passes false and records the id itself in the same transaction, so a crash
+   * in between can neither lose the message nor accept it twice.
+   */
+  record?: boolean;
 }
 
 /**
- * Check and decrypt an envelope. Order: recipient, sender membership, time window, signature,
- * replay, decryption. The id is recorded as seen only after decryption succeeds, so a forged
- * envelope cannot burn a real id. Throws CryptoError on every failure.
+ * Check and decrypt an envelope. Order: recipient, sender membership, time window, replay,
+ * signature, decryption. The replay check comes before the signature so a replayed envelope costs
+ * a lookup, not a signature verification and a key agreement; refusing an id already seen cannot
+ * hurt, since that id was accepted once. The id is recorded as seen only after decryption
+ * succeeds, so a forged envelope cannot burn a real id. Throws CryptoError on every failure.
  */
 export function openEnvelope(env: RelayEnvelope, o: OpenOptions): Uint8Array {
   if (env.v !== RELAY_FRAME_VERSION) {
@@ -146,6 +154,7 @@ export function openEnvelope(env: RelayEnvelope, o: OpenOptions): Uint8Array {
   if (env.ts < o.now - ENVELOPE_MAX_AGE_MS || env.ts > o.now + ENVELOPE_MAX_FUTURE_MS) {
     throw new CryptoError("stale", "The envelope timestamp is outside the accepted window.");
   }
+  if (o.replay.has(env.id)) throw new CryptoError("replay", "The envelope was already received.");
   const ct = fromBase64(env.ciphertext);
   const header: Header = {
     v: env.v,
@@ -163,7 +172,6 @@ export function openEnvelope(env: RelayEnvelope, o: OpenOptions): Uint8Array {
     fromBase64(env.sig, 64),
   );
   if (!sigOk) throw new CryptoError("bad_signature", "The envelope signature is not valid.");
-  if (o.replay.has(env.id)) throw new CryptoError("replay", "The envelope was already received.");
   const ctx = setupRecipient({
     mode: HPKE_MODE_AUTH,
     enc: fromBase64(env.enc, 32),
@@ -172,6 +180,6 @@ export function openEnvelope(env: RelayEnvelope, o: OpenOptions): Uint8Array {
     info: HPKE_INFO,
   });
   const pt = ctx.open(headerBytes(header), ct);
-  o.replay.add(env.id, env.ts);
+  if (o.record !== false) o.replay.add(env.id, env.ts);
   return pt;
 }

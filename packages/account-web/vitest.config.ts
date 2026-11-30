@@ -25,6 +25,37 @@ export default defineConfig({
                 STRIPE_SECRET_KEY: "test-stripe-key",
                 STRIPE_WEBHOOK_SECRET: "test-webhook-signing-secret",
               },
+              // A stand-in for the relay's AccountAdmin entrypoint (the RELAY service binding in
+              // wrangler.jsonc). It records each reset and deletion; `failNext` makes the next
+              // call throw.
+              workers: [
+                {
+                  name: "conveno-relay",
+                  modules: true,
+                  compatibilityDate: "2026-11-27",
+                  script: `
+import { WorkerEntrypoint } from "cloudflare:workers";
+const resets = [];
+const deleted = [];
+let fail = false;
+export class AccountAdmin extends WorkerEntrypoint {
+  async resetAccount(accountId) {
+    if (fail) { fail = false; throw new Error("relay down"); }
+    resets.push(accountId);
+    return Date.now();
+  }
+  async deleteAccount(accountId) {
+    if (fail) { fail = false; throw new Error("relay down"); }
+    deleted.push(accountId);
+  }
+  resets() { return resets; }
+  deleted() { return deleted; }
+  failNext() { fail = true; }
+}
+export default { fetch: () => new Response("not found", { status: 404 }) };
+`,
+                },
+              ],
             },
           }),
         ],

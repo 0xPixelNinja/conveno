@@ -10,8 +10,8 @@ import {
   WebhookError,
 } from "./billing.ts";
 import { APP_JS } from "./client-js.ts";
+import { bindDevice, forgetDevices, recordRelayReset } from "./devices.ts";
 import { drainOutbox, makeTransport, TRANSACTIONAL_KINDS } from "./email.ts";
-import { bindDevice, revokeDevice } from "./devices.ts";
 import type { Env } from "./env.ts";
 import {
   type AccountView,
@@ -46,6 +46,9 @@ export function safeNext(value: unknown): string {
   return value;
 }
 
+/** "Reset devices" needs a session this new. */
+export const RESET_FRESH_MS = 5 * 60_000;
+
 const dateOf = (seconds: number | null): string | null =>
   seconds === null ? null : new Date(seconds * 1000).toISOString().slice(0, 10);
 
@@ -59,10 +62,20 @@ const NOTICES: Record<string, Notice> = {
   "error=billing": { kind: "err", text: "Billing is not available right now. Try again soon." },
   "error=delete": {
     kind: "err",
-    text: "The account was not deleted. Nothing was removed. Try again.",
+    text: "The account was not deleted and you can still sign in. Your devices may already be gone from the relay. Try again to finish.",
   },
   "error=confirm": { kind: "warn", text: 'Type "delete" to confirm.' },
   "deleted=1": { kind: "ok", text: "Your account was deleted." },
+  "reset=1": {
+    kind: "ok",
+    text: "Devices reset. Sign each device in again with conveno login, run conveno devices reset on it, then pair it.",
+  },
+  "error=reset-confirm": { kind: "warn", text: 'Type "reset" to confirm.' },
+  "error=reset-reauth": {
+    kind: "warn",
+    text: "Sign in again first, then reset. Resetting devices needs a sign-in from the last 5 minutes.",
+  },
+  "error=reset": { kind: "err", text: "The relay could not be reset right now. Try again soon." },
 };
 
 export function createApp(deps: Deps) {
@@ -208,11 +221,9 @@ export function createApp(deps: Deps) {
     }
 
     // Relay device binding (src/devices.ts). Only with the CLI's session token as a Bearer token,
-    // never a cookie, so another site cannot make a browser call these.
-    if (
-      (path === "/api/device/bind" || path === "/api/device/revoke") &&
-      request.method === "POST"
-    ) {
+    // never a cookie, so another site cannot make a browser call it. There is no revoke route: a
+    // revocation is a signed entry in the device list, which the relay reports over a binding.
+    if (path === "/api/device/bind" && request.method === "POST") {
       if (!/^Bearer \S+$/.test(request.headers.get("authorization") ?? "")) {
         return json({ error: "unauthorized" }, 401);
       }
@@ -223,10 +234,7 @@ export function createApp(deps: Deps) {
       const body = (await request.json().catch(() => null)) as { deviceId?: unknown } | null;
       const deviceId = typeof body?.deviceId === "string" ? body.deviceId : "";
       const now = Math.floor(deps.now() / 1000);
-      const result =
-        path === "/api/device/bind"
-          ? await bindDevice(env.DB, session.user.id, session.session.id, deviceId, now)
-          : await revokeDevice(env.DB, session.user.id, session.session.id, deviceId, now);
+      const result = await bindDevice(env.DB, session.user.id, session.session.id, deviceId, now);
       return result.ok ? json(result) : json({ error: result.error }, result.status);
     }
 
@@ -356,6 +364,28 @@ export function createApp(deps: Deps) {
         console.error("portal failed", e instanceof Error ? e.name : "error");
         return redirect("/account?error=billing");
       }
+    }
+
+    if (path === "/account/reset-devices") {
+      if (field("confirm").trim().toLowerCase() !== "reset") {
+        return redirect("/account?error=reset-confirm");
+      }
+      // Only from the browser, after a fresh sign-in (GitHub or a passkey): a device's CLI login,
+      // which a thief holding the device has, can never reset the account's devices.
+      const age = deps.now() - new Date(session.session.createdAt).getTime();
+      if (request.headers.has("authorization") || !(age >= -60_000 && age <= RESET_FRESH_MS)) {
+        return redirect("/account?error=reset-reauth");
+      }
+      if (!env.RELAY) return redirect("/account?error=reset");
+      try {
+        // Logins first, so no other session can get a new token before the relay forgets.
+        await forgetDevices(env.DB, user.id, session.session.id);
+        await recordRelayReset(env.DB, user.id, await env.RELAY.resetAccount(user.id));
+      } catch (e) {
+        console.error("device reset failed", e instanceof Error ? e.name : "error");
+        return redirect("/account?error=reset");
+      }
+      return redirect("/account?reset=1");
     }
 
     if (path === "/account/delete") {

@@ -55,6 +55,23 @@ describe("device list", () => {
     expect(state.length).toBe(4);
   });
 
+  it("skips signatures only in a trusted prefix, never in new entries", () => {
+    const a = device("a");
+    const b = device("b");
+    const base = appendAdd(createChain(a.id, a.pub, TS), a.id, b.pub, TS + 1);
+    const next = appendRevoke(base, a.id, b.pub.deviceId, TS + 2);
+    const badSig = (e: ChainEntry): ChainEntry => ({
+      ...e,
+      sig: `${e.sig.startsWith("A") ? "B" : "A"}${e.sig.slice(1)}`,
+    });
+    // Each entry's hash covers its signature and the next entry links to that hash, so a caller
+    // that compared the prefix with its verified copy may skip those signatures.
+    expect(verifyChain(next, { trustedPrefix: 2 }).length).toBe(3);
+    // A broken signature in a new entry is always refused.
+    const newBroken = [...next.slice(0, 2), badSig(next[2] as ChainEntry)];
+    expect(() => verifyChain(newBroken, { trustedPrefix: 2 })).toThrow(/invalid signature/);
+  });
+
   it("a revoked device cannot sign further entries", () => {
     const a = device("a");
     const b = device("b");

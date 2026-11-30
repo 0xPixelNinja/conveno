@@ -9,7 +9,6 @@ import {
   dataPaths,
   jwtClaim,
   readAccountTokens,
-  revokeAccountDevice,
 } from "@conveno/core";
 import {
   appendRevoke,
@@ -102,11 +101,6 @@ export interface RelayHubOptions {
    * binds the login to this device on first use (`bindAccountDevice`).
    */
   accessToken?: (refresh: boolean, deviceId: DeviceId) => Promise<string | null>;
-  /**
-   * Tell the account service that a device was revoked, so its sessions end. Default:
-   * `revokeAccountDevice` from @conveno/core.
-   */
-  revokeAccount?: (deviceId: DeviceId) => Promise<void>;
   connect?: (o: ConnectionOptions) => RelayLink;
   /** How often sessions are republished, and the check period for login and pairing. */
   publishIntervalMs?: number;
@@ -242,7 +236,6 @@ export class RelayHub {
   private readonly now: () => Date;
   private readonly url: string;
   private readonly accessToken: (refresh: boolean, deviceId: DeviceId) => Promise<string | null>;
-  private readonly revokeAccount: (deviceId: DeviceId) => Promise<void>;
   private evaluating?: Promise<void>;
   private evaluateAgain = false;
   private readonly connectImpl: (o: ConnectionOptions) => RelayLink;
@@ -254,6 +247,11 @@ export class RelayHub {
   private chainState?: ChainState;
   /** The list the relay last sent, verified. */
   private relayChain?: ChainEntry[];
+  /**
+   * Head and length of the relay's list. The relay sends the whole list only to its members; any
+   * other device, such as one being paired, gets just this.
+   */
+  private relayHead?: { head: string; length: number };
   /** The relay's list has arrived since the connection became ready. */
   private listReceived = false;
   private conflict?: DeviceListConflict;
@@ -301,8 +299,6 @@ export class RelayHub {
         // First use of this login for the relay: bind it to this device for good.
         return bindAccountDevice(accountFile, deviceId);
       });
-    this.revokeAccount =
-      o.revokeAccount ?? ((deviceId) => revokeAccountDevice(accountFile, deviceId));
     this.connectImpl = o.connect ?? ((c) => new RelayConnection(c));
     this.publishMs = o.publishIntervalMs ?? 60_000;
     this.pairResendMs = o.pairResendMs ?? 2_000;
@@ -373,7 +369,7 @@ export class RelayHub {
     if (this.conflict) return;
     const c: DeviceListConflict = { kind, detail, at: this.now().toISOString() };
     if (this.chain) c.local = chainHead(this.chain);
-    if (this.relayChain?.length) c.relay = chainHead(this.relayChain);
+    if (this.relayHead) c.relay = this.relayHead;
     if (peer) c.peer = peer;
     this.conflict = c;
     this.state.setConflict(c);
@@ -546,7 +542,12 @@ export class RelayHub {
   private onFrame(f: RelayFrame): void {
     switch (f.t) {
       case "list":
-        this.onRelayList(f.chain);
+        this.onRelayList(
+          f.chain,
+          f.head !== undefined && f.length !== undefined
+            ? { head: f.head, length: f.length }
+            : undefined,
+        );
         return;
       case "envelope":
         this.onEnvelope(f);
@@ -577,9 +578,10 @@ export class RelayHub {
 
   /**
    * The relay's list, after `ready` and whenever it changes. Adopted when it extends this
-   * device's list; anything else is a conflict.
+   * device's list; anything else is a conflict. `headOnly` is what a device that is not a member
+   * of the relay's list gets instead of the list.
    */
-  private onRelayList(raw: unknown[]): void {
+  private onRelayList(raw: unknown[], headOnly?: { head: string; length: number }): void {
     let relay: ChainEntry[] | undefined;
     if (raw.length > 0) {
       try {
@@ -590,6 +592,13 @@ export class RelayHub {
       }
     }
     this.relayChain = relay;
+    this.relayHead = relay ? chainHead(relay) : headOnly;
+    if (!relay && headOnly && this.chain && !this.conflict) {
+      this.setConflict(
+        "not_prefix",
+        "The relay holds a device list that does not include this device.",
+      );
+    }
     const pending = this.pendingList;
     if (relay && pending && chainHead(relay).head === pending.head) {
       // Our own change, accepted.
@@ -597,7 +606,7 @@ export class RelayHub {
       this.pendingList = undefined;
       clearTimeout(pending.timer);
       pending.resolve();
-    } else if (this.chain && !this.conflict) {
+    } else if (this.chain && !this.conflict && !headOnly) {
       const at = relay ? forkPoint(this.chain, relay) : 0;
       if (!relay || at >= 0 || relay.length < this.chain.length) {
         this.setConflict(
@@ -687,6 +696,8 @@ export class RelayHub {
         sender: (d) => this.member(d),
         replay: this.state,
         now: this.ms(),
+        // Recorded below, in the same relay.db transaction as what the envelope leads to.
+        record: false,
       });
     } catch {
       // Unknown sender, bad signature, replay, stale: none of these can ever succeed.
@@ -702,13 +713,20 @@ export class RelayHub {
         `${name} holds a device list (length ${env.len}) that does not match this device's.`,
         { deviceId: env.fromDevice, name, head: env.head, length: env.len },
       );
+      this.state.add(env.id, env.ts);
       this.ack(env);
       return;
     }
     try {
       const json: unknown = JSON.parse(new TextDecoder().decode(pt));
       const r = safeParse(RelayPayload, json);
-      if (r.ok) this.onPayload(env.fromDevice, r.value, env.id);
+      // A held message and the seen id are written together. A message delivered to a mailbox
+      // lands in conveno.db first; if the daemon stops before the id is recorded, the relay sends
+      // the envelope again and the mailbox drops the repeat by message id.
+      this.state.atomically(() => {
+        if (r.ok) this.onPayload(env.fromDevice, r.value, env.id);
+        this.state.add(env.id, env.ts);
+      });
     } catch (e) {
       this.o.host.log.error("relay: an envelope could not be handled", e);
     }
@@ -1002,7 +1020,9 @@ export class RelayHub {
     if (!relay?.length) {
       throw new ConvenoError(
         RpcErrorCode.NotFound,
-        'The relay has not sent a device list. Check "conveno relay status".',
+        this.relayHead
+          ? 'The relay\'s device list does not include this device. Run "conveno devices reset", then pair it again.'
+          : 'The relay holds no device list (the devices were reset). Run "conveno devices reset", then pair again.',
       );
     }
     const head = chainHead(relay);
@@ -1071,16 +1091,31 @@ export class RelayHub {
         `The relay did not accept the revocation: ${(e as Error).message} Nothing was changed.`,
       );
     }
+    // The relay now refuses the device, and tells the account service to end its logins.
     this.remote.delete(target.deviceId);
-    const out: IpcResult<"devices.revoke"> = {
-      revoked: { deviceId: target.deviceId, name: target.name },
-    };
-    try {
-      await this.revokeAccount(target.deviceId);
-    } catch (e) {
-      out.warning = `The relay refuses ${target.name} now, but the account service could not be told (${(e as Error).message}). Sign that device out at https://api.conveno.dev/account.`;
+    return { revoked: { deviceId: target.deviceId, name: target.name } };
+  }
+
+  /**
+   * Forget this device's copy of the list after the owner reset the account's devices, or when
+   * the relay's list no longer includes it. The device is then unpaired and can pair again.
+   */
+  reset(): IpcResult<"devices.reset"> {
+    if (!this.conflict && !this.isRevoked()) {
+      throw new ConvenoError(
+        RpcErrorCode.Conflict,
+        "The device list has no conflict and this device is not revoked, so there is nothing to reset.",
+      );
     }
-    return out;
+    this.conflict = undefined;
+    this.state.setConflict(undefined);
+    this.state.setChain(undefined);
+    this.loadChain(undefined);
+    this.relayRevoked = false;
+    this.remote.clear();
+    this.disconnect();
+    this.evaluate();
+    return { reset: true };
   }
 
   /* ---- pairing ---- */
@@ -1207,6 +1242,10 @@ export class RelayHub {
 
   private onPairAsInviter(p: Pairing, inv: InviterPairing, from: DeviceId, m: PairMessage): void {
     if (m.type === "commit") {
+      // A candidate is a device that is connected now and not in the list, active or revoked.
+      const known =
+        this.chainState?.members.has(from) || this.chainState?.revoked.has(from) || false;
+      if (known || !this.online.has(from)) return;
       if (inv.pairingId === undefined && p.state === "waiting") {
         p.offer = inv.onCommit(m);
         p.peerDevice = from;
@@ -1251,15 +1290,21 @@ export class RelayHub {
       // only if the welcome's list is part of it.
       const relay = this.relayChain;
       const { head, length } = chainHead(chain);
-      if (!relay || !headMatches(relay, head, length)) {
+      let adopt: ChainEntry[] | undefined;
+      if (relay) {
+        if (headMatches(relay, head, length)) adopt = relay;
+      } else if (this.relayHead?.head === head && this.relayHead.length === length) {
+        adopt = chain;
+      }
+      if (!adopt) {
         this.failPairing("The relay does not hold the device list the other device sent.");
         return;
       }
-      if (!verifyChain(relay).members.has(this.identity.deviceId)) {
+      if (!verifyChain(adopt).members.has(this.identity.deviceId)) {
         this.failPairing("The relay's device list does not include this device.");
         return;
       }
-      this.setChain(relay);
+      this.setChain(adopt);
       p.state = "done";
       p.resend = undefined;
       this.evaluate();

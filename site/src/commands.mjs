@@ -134,8 +134,8 @@ export const COMMANDS = [
   },
   {
     name: "devices",
-    usage: "conveno devices [pair|join|revoke|rename|accept]",
-    body: `<p>Pro. Lists your devices and the device list's head hash, to compare across machines. <code>pair</code> runs on a device you use and <code>join</code> on the new one: each shows its own 8-digit code, and you type each code into the other device. <code>revoke &lt;name&gt;</code> removes a device for good, <code>rename &lt;name&gt;</code> names this one. If the list has a conflict, the command says so and exits 1; <code>accept &lt;head&gt;</code> takes the relay's list with the head a trusted device shows. See <a href="/docs/pro/">Pro</a>.</p>`,
+    usage: "conveno devices [pair|join|revoke|rename|accept|reset]",
+    body: `<p>Pro. Lists your devices and the device list's head hash, to compare across machines. <code>pair</code> runs on a device you use and <code>join</code> on the new one: each shows its own 8-digit code, and you type each code into the other device. <code>revoke &lt;name&gt;</code> removes a device for good, <code>rename &lt;name&gt;</code> names this one. If the list has a conflict, the command says so and exits 1; <code>accept &lt;head&gt;</code> takes the relay's list with the head a trusted device shows. After you reset your devices on the account page, <code>reset</code> makes a device forget its list so it can be paired again. See <a href="/docs/pro/">Pro</a>.</p>`,
     flags: [["--yes, -y", "Revoke or accept without asking."]],
   },
   {

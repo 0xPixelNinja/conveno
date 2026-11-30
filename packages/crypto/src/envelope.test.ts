@@ -83,6 +83,24 @@ describe("sealed envelopes", () => {
     expect(() => open(env, replay)).toThrow(expect.objectContaining({ code: "replay" }));
   });
 
+  it("refuses a replay before checking its signature, so replays are cheap", () => {
+    const { seal, open } = setup();
+    const env = seal("once");
+    const replay = new MemoryReplayGuard();
+    open(env, replay);
+    // A replay with a broken signature is refused as a replay: no signature check, no decryption.
+    const broken = { ...env, sig: `${env.sig.startsWith("A") ? "B" : "A"}${env.sig.slice(1)}` };
+    expect(() => open(broken, replay)).toThrow(expect.objectContaining({ code: "replay" }));
+  });
+
+  it("leaves recording the id to the caller when asked", () => {
+    const { seal, b, known } = setup();
+    const env = seal("later");
+    const replay = new MemoryReplayGuard();
+    openEnvelope(env, { self: b.id, sender: (d) => known.get(d), replay, now: NOW, record: false });
+    expect(replay.has(env.id)).toBe(false);
+  });
+
   it("refuses an envelope outside the time window", () => {
     const { seal, open } = setup();
     expect(() => open(seal("old", NOW - ENVELOPE_MAX_AGE_MS - 1))).toThrow(

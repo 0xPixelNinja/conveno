@@ -16,6 +16,10 @@
   // limit of the key-value storage API.
   // https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["AccountRoom"] }],
+  // The account service's internal entrypoint: the relay tells it which devices a device list
+  // revoked. Named entrypoints are reachable only through a binding, never over the internet.
+  // https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/rpc/
+  "services": [{ "binding": "ACCOUNT", "service": "conveno-account", "entrypoint": "RelayHooks" }],
   "vars": {
     // The account service's JSON Web Key Set, issuer and audience. The access token contract is in
     // README.md.

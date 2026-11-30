@@ -39,7 +39,8 @@ export type ClientMethodName =
   | "devices.pairConfirm"
   | "devices.revoke"
   | "devices.rename"
-  | "devices.accept";
+  | "devices.accept"
+  | "devices.reset";
 
 /** Params as the caller writes them: schema defaults (such as `includeOffline`) may be omitted. */
 export type ClientParams<M extends ClientMethodName> = z.input<(typeof ipcMethods)[M]["params"]>;

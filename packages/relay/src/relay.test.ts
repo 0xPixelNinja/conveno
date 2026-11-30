@@ -1,6 +1,7 @@
 // Runs the built Worker (dist/index.js) in workerd through Miniflare, with a SQLite-backed Durable
 // Object, and talks to it over real WebSockets. The account service's JWKS is served by
-// `outboundService`. https://developers.cloudflare.com/workers/testing/miniflare/
+// `outboundService`; its RelayHooks entrypoint is a small stand-in Worker bound to the relay both
+// ways, as in production. https://developers.cloudflare.com/workers/testing/miniflare/
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -57,24 +58,95 @@ beforeAll(async () => {
 
 let keys: object[] = [];
 
+/**
+ * A stand-in for the account service: its RelayHooks entrypoint records what the relay reports,
+ * and `POST /reset?account=` calls the relay's AccountAdmin entrypoint as the real one does.
+ */
+const ACCOUNT_SERVICE = `
+import { WorkerEntrypoint } from "cloudflare:workers";
+const revoked = [];
+export class RelayHooks extends WorkerEntrypoint {
+  async revokeDevices(accountId, reports) {
+    revoked.push({ accountId, reports });
+  }
+}
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    if (url.pathname === "/revoked") return Response.json(revoked);
+    if (url.pathname === "/reset" && req.method === "POST") {
+      const resetAt = await env.RELAY.resetAccount(url.searchParams.get("account"));
+      return Response.json({ resetAt });
+    }
+    if (url.pathname === "/delete" && req.method === "POST") {
+      await env.RELAY.deleteAccount(url.searchParams.get("account"));
+      return new Response("deleted");
+    }
+    return new Response("not found", { status: 404 });
+  },
+};
+`;
+
 /** The relay in workerd; with `persist`, its Durable Object storage is kept in that directory. */
 function startRelay(persist?: string): Miniflare {
   return new Miniflare({
-    modules: true,
-    scriptPath: fileURLToPath(new URL("../dist/index.js", import.meta.url)),
-    compatibilityDate: COMPAT_DATE,
-    durableObjects: { ACCOUNT_ROOM: { className: "AccountRoom", useSQLite: true } },
     ...(persist ? { durableObjectsPersist: persist } : {}),
-    bindings: {
-      ACCOUNT_JWKS_URL: `${ISSUER}/api/auth/jwks`,
-      ACCOUNT_ISSUER: ISSUER,
-      ACCOUNT_AUDIENCE: "conveno",
-    },
-    outboundService: (req: Request) =>
-      new URL(req.url).pathname === "/api/auth/jwks"
-        ? MfResponse.json({ keys })
-        : new MfResponse("not found", { status: 404 }),
+    workers: [
+      {
+        name: "relay",
+        modules: true,
+        scriptPath: fileURLToPath(new URL("../dist/index.js", import.meta.url)),
+        compatibilityDate: COMPAT_DATE,
+        durableObjects: { ACCOUNT_ROOM: { className: "AccountRoom", useSQLite: true } },
+        bindings: {
+          ACCOUNT_JWKS_URL: `${ISSUER}/api/auth/jwks`,
+          ACCOUNT_ISSUER: ISSUER,
+          ACCOUNT_AUDIENCE: "conveno",
+        },
+        serviceBindings: { ACCOUNT: { name: "account", entrypoint: "RelayHooks" } },
+        outboundService: (req: Request) =>
+          new URL(req.url).pathname === "/api/auth/jwks"
+            ? MfResponse.json({ keys })
+            : new MfResponse("not found", { status: 404 }),
+      },
+      {
+        name: "account",
+        modules: true,
+        script: ACCOUNT_SERVICE,
+        compatibilityDate: COMPAT_DATE,
+        serviceBindings: { RELAY: { name: "relay", entrypoint: "AccountAdmin" } },
+      },
+    ],
   });
+}
+
+/** What the relay reported to the account service as revoked. */
+type Report = { accountId: string; reports: { deviceId: string; listedAt: number }[] };
+async function reportedRevoked(): Promise<Report[]> {
+  const res = await (await mf.getWorker("account")).fetch("http://account/revoked");
+  return (await res.json()) as Report[];
+}
+
+/** The account service's "reset devices" or account deletion, through AccountAdmin. */
+async function accountCall(op: "reset" | "delete", accountId: string): Promise<Response> {
+  const res = await (await mf.getWorker("account")).fetch(
+    `http://account/${op}?account=${encodeURIComponent(accountId)}`,
+    { method: "POST" },
+  );
+  expect(res.status).toBe(200);
+  return res as unknown as Response;
+}
+/** Reset the account's devices; resolves with the relay's time of the reset (Unix ms). */
+const resetDevices = async (accountId: string) =>
+  ((await (await accountCall("reset", accountId)).json()) as { resetAt: number }).resetAt;
+
+async function eventually<T>(f: () => Promise<T | undefined>, what: string): Promise<T> {
+  for (let i = 0; i < 100; i++) {
+    const v = await f();
+    if (v !== undefined) return v;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error(`timed out waiting for ${what}`);
 }
 
 afterAll(async () => {
@@ -92,7 +164,7 @@ async function token(
     .setSubject(claims.sub ?? "user-1")
     .setIssuer(claims.iss ?? ISSUER)
     .setAudience(claims.aud ?? "conveno")
-    .setIssuedAt()
+    .setIssuedAt(claims.iat)
     .setExpirationTime(Math.floor(Date.now() / 1000) + expSeconds)
     .sign(header.alg === "ES256" ? ecKey : signKey);
 }
@@ -176,8 +248,8 @@ async function open(bearer?: string): Promise<Client> {
 }
 
 /** Connect with a login bound to `id`, and finish the hello. */
-async function connect(id: DeviceIdentity, sub = "user-1") {
-  const c = await open(await token({ sub, did: id.deviceId }));
+async function connect(id: DeviceIdentity, sub = "user-1", iat?: number) {
+  const c = await open(await token({ sub, did: id.deviceId, ...(iat ? { iat } : {}) }));
   const challenge = await c.next("challenge");
   c.send(signRelayHello(id, challenge.nonce));
   const ready = await c.next("ready");
@@ -365,6 +437,30 @@ describe("account room", () => {
     expect(await helloError(impostor, "user-key")).toBe("device_key_mismatch");
   });
 
+  it("binds a device in the list to the list's key, not to whoever said hello first", async () => {
+    const a = device();
+    const b = device();
+    // Someone with a login for b's id says hello before b ever does, and is bound to its key.
+    expect((await connect({ ...device(), deviceId: b.deviceId }, "user-tofu")).ready).toBeDefined();
+    const ca = await connect(a, "user-tofu");
+    // The list then names b with b's real key: only that key is accepted from now on.
+    const chain = listOf(a, b);
+    await publish(ca.c, chain);
+    const cb = await connect(b, "user-tofu");
+    expect(cb.ready.deviceId).toBe(b.deviceId);
+    expect(await helloError({ ...device(), deviceId: b.deviceId }, "user-tofu")).toBe(
+      "device_key_mismatch",
+    );
+    // A member that never connected is no first-come binding either.
+    const c = device();
+    await publish(ca.c, appendAdd(chain, a, publicRecord(c, "c"), Date.now()));
+    expect(await helloError({ ...device(), deviceId: c.deviceId }, "user-tofu")).toBe(
+      "device_key_mismatch",
+    );
+    await cb.c.close();
+    await ca.c.close();
+  });
+
   it("(e) refuses a login bound to another device id", async () => {
     const a = device();
     const b = device();
@@ -473,6 +569,66 @@ describe("account room", () => {
     await cc.c.close();
   });
 
+  it("sends the list to its members only; any other device gets its head and length", async () => {
+    const a = device();
+    const b = device();
+    const x = device();
+    const { conns, chain } = await account("user-members", a, b);
+    const cx = await connect(x, "user-members");
+    expect(cx.list).toEqual({ t: "list", v: 1, chain: [], ...chainHead(chain) });
+    // When the list changes, the outsider again gets only the new head.
+    const next = appendAdd(chain, a, publicRecord(device(), "c"), Date.now());
+    await publish((conns[0] as { c: Client }).c, next);
+    expect(await cx.c.next("list")).toEqual({ t: "list", v: 1, chain: [], ...chainHead(next) });
+    expect((await (conns[1] as { c: Client }).c.next("list")).chain).toEqual(next);
+    for (const c of [...conns, cx]) await c.c.close();
+  });
+
+  it("tells only members, or anyone while there is no list, which devices are online", async () => {
+    const a = device();
+    const b = device();
+    const x = device();
+    const { conns, chain } = await account("user-presence", a, b);
+    const [ca, cb] = conns as { c: Client }[];
+    if (!ca || !cb) throw new Error("not connected");
+    // An outsider learns no member ids: none in ready, none from presence.
+    const cx = await connect(x, "user-presence");
+    expect(cx.ready.online).toEqual([]);
+    // Members learn that it came online (an inviter needs that to take its pairing commit).
+    expect((await ca.c.next("presence", (f) => f.deviceId === x.deviceId)).online).toBe(true);
+    await cb.c.close();
+    await ca.c.next("presence", (f) => f.deviceId === b.deviceId && !f.online);
+    await expect(cx.c.next("presence", () => true, 300)).rejects.toThrow(/timed out/);
+    // Once the list adds it, it is told who is online.
+    await publish(ca.c, appendAdd(chain, a, publicRecord(x, "x"), Date.now()));
+    expect((await cx.c.next("presence", (f) => f.deviceId === a.deviceId)).online).toBe(true);
+    for (const c of [ca, cx]) await c.c.close();
+  });
+
+  it("checks who publishes and that the list extends before verifying any signature", async () => {
+    const a = device();
+    const b = device();
+    const x = device();
+    const { conns, chain } = await account("user-cheap", a, b);
+    const cx = await connect(x, "user-cheap");
+    // Unsigned junk from a non-member is turned away on membership alone.
+    const junk = [
+      ...chain,
+      { ...(chain[0] as ChainEntry), seq: chain.length, sig: `${"A".repeat(86)}==` },
+    ];
+    cx.c.send({ t: "list", v: 1, chain: junk });
+    expect((await cx.c.next("error")).message).toMatch(/active member/);
+    // From a member, a bad signature in a new entry is still caught.
+    const ca = (conns[0] as { c: Client }).c;
+    const good = appendAdd(chain, a, publicRecord(device(), "c"), Date.now());
+    const bad = good.map((e, i) =>
+      i === good.length - 1 ? { ...e, sig: (good[0] as ChainEntry).sig } : e,
+    );
+    ca.send({ t: "list", v: 1, chain: bad });
+    expect((await ca.next("error")).message).toMatch(/does not verify/);
+    for (const c of [...conns, cx]) await c.c.close();
+  });
+
   it("stores the first list only with its publisher in it, and sends it to everyone", async () => {
     const a = device();
     const b = device();
@@ -544,8 +700,66 @@ describe("account room", () => {
     await expect(back.c.next("envelope", () => true, 500)).rejects.toThrow(/timed out/);
     back.c.send({ t: "list", v: 1, chain: appendRevoke(chain, c, a.deviceId, Date.now()) });
     expect((await back.c.next("error")).code).toBe("list_rejected");
+    // The relay told the account service, which ends b's logins.
+    const reports = await eventually(async () => {
+      const r = (await reportedRevoked()).filter((x) => x.accountId === "user-revoke");
+      return r.length ? r : undefined;
+    }, "the revocation report");
+    expect(reports).toEqual([
+      {
+        accountId: "user-revoke",
+        reports: [{ deviceId: b.deviceId, listedAt: expect.any(Number) }],
+      },
+    ]);
+    // When the relay stored the list, by its own clock: the account service compares it with
+    // the time of the owner's last reset.
+    expect(reports[0]?.reports[0]?.listedAt).toBeLessThanOrEqual(Date.now() + 1_000);
     await back.c.close();
     await ca.c.close();
+  });
+
+  it("reset devices: every device sees the list gone, revocations and queues forgotten", async () => {
+    const a = device();
+    const b = device();
+    const c = device();
+    const {
+      conns: [ca, cb, cc],
+      chain,
+    } = await account("user-reset", a, b, c);
+    if (!ca || !cb || !cc) throw new Error("not connected");
+    // A thief holding b revokes the owner's c, and queues something for a while a is away.
+    await publish(cb.c, appendRevoke(chain, b, c.deviceId, Date.now()));
+    await cc.c.waitClosed();
+    await ca.c.close();
+    cb.c.send(seal(b, a, "from the thief"));
+    await new Promise((r) => setTimeout(r, 200));
+    // A login from before the reset, still within its token's lifetime.
+    const old = await token({
+      sub: "user-reset",
+      did: b.deviceId,
+      iat: Math.floor(Date.now() / 1000) - 60,
+    });
+    // The owner resets the account's devices (after a fresh sign-in at the account service).
+    const resetAt = await resetDevices("user-reset");
+    const resetSecond = Math.floor(resetAt / 1000);
+    expect(await cb.c.next("list", (f) => f.chain.length === 0)).toEqual({
+      t: "list",
+      v: 1,
+      chain: [],
+    });
+    await cb.c.waitClosed();
+    expect(await connectError(old)).toEqual({ status: 401, code: "unauthorized" });
+    // `iat` has whole seconds, so a token from the reset's own second could be older than the
+    // reset: refused. Only one from a later second is accepted.
+    const sameSecond = await token({ sub: "user-reset", did: c.deviceId, iat: resetSecond });
+    expect(await connectError(sameSecond)).toEqual({ status: 401, code: "unauthorized" });
+    // c is no longer refused, nothing queued survives, and a new list can be started.
+    const back = await connect(c, "user-reset", resetSecond + 1);
+    expect(back.list).toEqual({ t: "list", v: 1, chain: [] });
+    const ba = await connect(a, "user-reset", resetSecond + 1);
+    await expect(ba.c.next("envelope", () => true, 500)).rejects.toThrow(/timed out/);
+    await publish(ba.c, listOf(a, c));
+    for (const x of [back, ba]) await x.c.close();
   });
 
   it("(e) has no unbind: such a frame is refused and a revoked id stays revoked", async () => {
@@ -624,6 +838,24 @@ describe("account room", () => {
     }
   });
 
+  it("deleting the account closes every connection and keeps nothing", async () => {
+    const a = device();
+    const b = device();
+    const {
+      conns: [ca, cb],
+      chain,
+    } = await account("user-delete", a, b);
+    if (!ca || !cb) throw new Error("not connected");
+    await publish(ca.c, appendRevoke(chain, a, b.deviceId, Date.now()));
+    await cb.c.waitClosed();
+    await accountCall("delete", "user-delete");
+    await ca.c.waitClosed();
+    // No list, no revocation and no key binding is left: an id of the old account is a stranger.
+    const back = await connect({ ...device(), deviceId: b.deviceId }, "user-delete");
+    expect(back.list).toEqual({ t: "list", v: 1, chain: [] });
+    await back.c.close();
+  });
+
   it("broadcasts pairing frames live within the account only", async () => {
     const a = device();
     const b = device();
@@ -635,6 +867,29 @@ describe("account room", () => {
     expect((await cb.c.next("pair")).data).toBe(btoa("hi"));
     await expect(cx.c.next("pair", () => true, 500)).rejects.toThrow(/timed out/);
     for (const c of [ca, cb, cx]) await c.c.close();
+  });
+
+  it("with a list, a broadcast goes from a device outside it to the members only", async () => {
+    const a = device();
+    const b = device();
+    const x = device();
+    const y = device();
+    const {
+      conns: [ca, cb],
+    } = await account("user-pair-list", a, b);
+    if (!ca || !cb) throw new Error("not connected");
+    const cx = await connect(x, "user-pair-list");
+    const cy = await connect(y, "user-pair-list");
+    cx.c.send({ t: "pair", v: 1, fromDevice: x.deviceId, data: btoa("candidate") });
+    expect((await ca.c.next("pair")).data).toBe(btoa("candidate"));
+    expect((await cb.c.next("pair")).data).toBe(btoa("candidate"));
+    await expect(cy.c.next("pair", () => true, 300)).rejects.toThrow(/timed out/);
+    // A member answers the candidate by name; it cannot broadcast.
+    ca.c.send({ t: "pair", v: 1, fromDevice: a.deviceId, data: btoa("all") });
+    expect((await ca.c.next("error")).code).toBe("bad_frame");
+    ca.c.send({ t: "pair", v: 1, fromDevice: a.deviceId, toDevice: x.deviceId, data: btoa("x") });
+    expect((await cx.c.next("pair")).data).toBe(btoa("x"));
+    for (const c of [ca, cb, cx, cy]) await c.c.close();
   });
 
   it("rate-limits a device that floods", async () => {

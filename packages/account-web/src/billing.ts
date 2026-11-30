@@ -173,6 +173,7 @@ export async function deleteBilling(db: D1Database, stripe: Stripe, userId: stri
     db.prepare('DELETE FROM "deviceCode" WHERE "userId" = ?').bind(userId),
     db.prepare("DELETE FROM device_session WHERE user_id = ?").bind(userId),
     db.prepare("DELETE FROM revoked_device WHERE user_id = ?").bind(userId),
+    db.prepare("DELETE FROM relay_reset WHERE user_id = ?").bind(userId),
   ]);
 }
 

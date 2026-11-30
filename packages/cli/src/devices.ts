@@ -87,6 +87,8 @@ function conflictBlock(ctx: Ctx, c: Conflict): string {
     `  To recover, run ${cmd(t, "conveno devices")} on a device you trust that is not in conflict.`,
     "  If it lists only devices you recognize, type the head it shows (the full 64 characters) here:",
     `  ${cmd(t, "conveno devices accept <head>")}. Then revoke any device you do not recognize.`,
+    "  If no device you trust is left, or you did not reset the devices yourself, reset them at",
+    `  https://api.conveno.dev/account. After a reset, run ${cmd(t, "conveno devices reset")} here and pair again.`,
     "",
   ];
   return `${lines.join("\n")}\n`;
@@ -240,9 +242,8 @@ async function revoke(ctx: Ctx, device: string | undefined, yes: boolean): Promi
   return withClient(ctx, true, async (c) => {
     const r = await c["devices.revoke"]({ device });
     ctx.out(
-      `${t.status("ok")} Revoked ${t.bold(r.revoked.name)} ${t.paint("quiet", r.revoked.deviceId)}. The relay refuses it from now on.\n`,
+      `${t.status("ok")} Revoked ${t.bold(r.revoked.name)} ${t.paint("quiet", r.revoked.deviceId)}. The relay refuses it from now on and ends its login.\n`,
     );
-    if (r.warning) ctx.err(`${t.status("warn")} ${r.warning}\n`);
     return 0;
   });
 }
@@ -312,6 +313,37 @@ async function accept(ctx: Ctx, head: string | undefined, yes: boolean): Promise
   });
 }
 
+/** Forget this device's copy of the list after a reset or when the relay's list left it out. */
+async function reset(ctx: Ctx, yes: boolean): Promise<number> {
+  const t = ctx.theme;
+  if (!yes) {
+    if (!ctx.interactive) {
+      return fail(ctx, {
+        what: "Needs a terminal to confirm",
+        detail: ["Nothing was changed."],
+        fix: `Run it again with ${cmd(t, "--yes")}.`,
+        exit: 2,
+        ref: "e_no_tty",
+      });
+    }
+    const ok = await ctx.confirm(
+      "Forget this device's device list? It is then unpaired and has to be paired again.",
+      false,
+    );
+    if (!ok) {
+      ctx.out(`${t.status("info")} Nothing was changed.\n`);
+      return 0;
+    }
+  }
+  return withClient(ctx, true, async (c) => {
+    await c["devices.reset"]({});
+    ctx.out(
+      `${t.status("ok")} This device forgot its device list. Pair it with ${cmd(t, "conveno devices pair")} on a device you trust and ${cmd(t, "conveno devices join")} here.\n`,
+    );
+    return 0;
+  });
+}
+
 export async function runDevices(ctx: Ctx, argv: string[]): Promise<number> {
   const spec = COMMANDS.find((c) => c.name === "devices");
   if (!spec) return 2;
@@ -331,10 +363,12 @@ export async function runDevices(ctx: Ctx, argv: string[]): Promise<number> {
       return rename(ctx, arg);
     case "accept":
       return accept(ctx, arg, parsed.values.yes === true);
+    case "reset":
+      return reset(ctx, parsed.values.yes === true);
     default:
       return fail(ctx, {
         what: `Unknown devices command "${sub}"`,
-        detail: ["Known: list, pair, join, revoke, rename, accept."],
+        detail: ["Known: list, pair, join, revoke, rename, accept, reset."],
         fix: `Run ${cmd(ctx.theme, "conveno devices --help")}.`,
         exit: 2,
         ref: "e_usage",

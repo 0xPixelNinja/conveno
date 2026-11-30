@@ -68,6 +68,7 @@ describe("method table", () => {
         "devices.revoke",
         "devices.rename",
         "devices.accept",
+        "devices.reset",
       ].sort(),
     );
   });

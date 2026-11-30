@@ -5,13 +5,58 @@
  * Worker verifies the token (see auth.ts and README.md) and hands the connection to the account's
  * Durable Object, which speaks the relay frames of PROTOCOL.md section 7.
  */
+import { WorkerEntrypoint } from "cloudflare:workers";
 import { type AuthEnv, bearerToken, verifyAccessToken } from "./auth.js";
-import { ACCOUNT_HEADER, DEVICE_HEADER, EXPIRY_HEADER } from "./room.js";
+import {
+  ACCOUNT_HEADER,
+  type AccountHooks,
+  DELETE_PATH,
+  DEVICE_HEADER,
+  EXPIRY_HEADER,
+  ISSUED_HEADER,
+  RESET_PATH,
+} from "./room.js";
 
 export { AccountRoom } from "./room.js";
 
 export interface Env extends AuthEnv {
   ACCOUNT_ROOM: DurableObjectNamespace;
+  /** The account service's RelayHooks entrypoint (a service binding, see wrangler.jsonc). */
+  ACCOUNT?: AccountHooks;
+}
+
+/**
+ * The relay's internal entrypoint for the account service. A named entrypoint is reachable only
+ * through a service binding to it, never from the internet:
+ * https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/rpc/
+ */
+export class AccountAdmin extends WorkerEntrypoint<Env> {
+  /**
+   * The owner's "reset devices": the account's room forgets its device list, revocations, queues
+   * and key bindings, disconnects every device and refuses access tokens issued no later than the
+   * second of the reset. The account service calls this only after a fresh sign-in, once it has
+   * ended the other sessions.
+   */
+  async resetAccount(accountId: string): Promise<number> {
+    if (typeof accountId !== "string" || !accountId) throw new TypeError("accountId is required");
+    const stub = this.env.ACCOUNT_ROOM.get(this.env.ACCOUNT_ROOM.idFromName(accountId));
+    const res = await stub.fetch(new Request(`https://room${RESET_PATH}`, { method: "POST" }));
+    if (!res.ok) throw new Error(`the account room answered ${res.status}`);
+    // The room's time of the reset (Unix ms): the account service ignores revocation reports for
+    // lists stored before it.
+    return ((await res.json()) as { resetAt: number }).resetAt;
+  }
+
+  /**
+   * The account was deleted (on the account page or by the inactive-account rule): the room
+   * closes every connection and deletes everything it holds for the account.
+   */
+  async deleteAccount(accountId: string): Promise<void> {
+    if (typeof accountId !== "string" || !accountId) throw new TypeError("accountId is required");
+    const stub = this.env.ACCOUNT_ROOM.get(this.env.ACCOUNT_ROOM.idFromName(accountId));
+    const res = await stub.fetch(new Request(`https://room${DELETE_PATH}`, { method: "POST" }));
+    if (!res.ok) throw new Error(`the account room answered ${res.status}`);
+  }
 }
 
 function fail(status: number, code: string, message: string): Response {
@@ -35,13 +80,14 @@ export default {
     if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
       return fail(426, "upgrade_required", "Connect with a WebSocket upgrade.");
     }
-    // The Durable Object gets the verified account id, device id and token expiry, and nothing
+    // The Durable Object gets the verified account id, device id and token times, and nothing
     // else from the client request.
     const headers = new Headers({
       Upgrade: "websocket",
       [ACCOUNT_HEADER]: auth.accountId,
       [DEVICE_HEADER]: auth.deviceId,
       [EXPIRY_HEADER]: String(auth.expiresAt),
+      [ISSUED_HEADER]: String(auth.issuedAt),
     });
     const stub = env.ACCOUNT_ROOM.get(env.ACCOUNT_ROOM.idFromName(auth.accountId));
     return stub.fetch(new Request("https://room/connect", { headers }));

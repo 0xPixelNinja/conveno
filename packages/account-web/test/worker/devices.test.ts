@@ -1,8 +1,11 @@
+import { makeSignature } from "better-auth/crypto";
 import { createLocalJWKSet, jwtVerify } from "jose";
 import { describe, expect, it } from "vitest";
 import { createAuth } from "../../src/auth.ts";
 import { TOKEN_AUDIENCE } from "../../src/auth-options.ts";
-import { BASE, makeTestApp, request, signedInUser, testEnv } from "./helpers.ts";
+import { forgetDevices, recordRelayReset, revokeDevices } from "../../src/devices.ts";
+import { RelayHooks } from "../../src/index.ts";
+import { BASE, formPost, makeTestApp, request, signedInUser, testEnv } from "./helpers.ts";
 
 type App = ReturnType<typeof makeTestApp>["app"];
 
@@ -54,33 +57,51 @@ describe("relay device binding", () => {
     expect((await post(app, "/api/device/bind", token, { deviceId: "nope" })).status).toBe(400);
   });
 
-  it("revoking a device deletes its sessions and refuses its id from then on", async () => {
+  it("has no user-callable revoke: a login cannot bind an id and revoke the real devices", async () => {
+    const { app, deps } = makeTestApp();
+    const { user, token: honest } = await signedInUser(deps);
+    const attacker = await secondSession(deps, user.id);
+    expect((await post(app, "/api/device/bind", honest, { deviceId: ID_A })).status).toBe(200);
+    // Any signed-in session can bind a fresh id of its own...
+    expect((await post(app, "/api/device/bind", attacker, { deviceId: ID_B })).status).toBe(200);
+    // ...but there is no route to revoke another device with it.
+    expect((await post(app, "/api/device/revoke", attacker, { deviceId: ID_A })).status).not.toBe(
+      200,
+    );
+    expect((await claims(app, honest)).payload?.did).toBe(ID_A);
+    // A is not revoked: a new login can still bind it.
+    const relogin = await secondSession(deps, user.id);
+    expect((await post(app, "/api/device/bind", relogin, { deviceId: ID_A })).status).toBe(200);
+  });
+
+  it("a revocation the relay reports deletes the device's sessions and refuses its id", async () => {
     const { app, deps } = makeTestApp();
     const { user, token: honest } = await signedInUser(deps);
     const stolen = await secondSession(deps, user.id);
     expect((await post(app, "/api/device/bind", honest, { deviceId: ID_A })).status).toBe(200);
     expect((await post(app, "/api/device/bind", stolen, { deviceId: ID_B })).status).toBe(200);
-    const r = await post(app, "/api/device/revoke", honest, { deviceId: ID_B });
-    expect(r.status).toBe(200);
+    // As RelayHooks.revokeDevices does when the relay stores a list that revokes B.
+    await revokeDevices(
+      testEnv.DB,
+      user.id,
+      [
+        { deviceId: ID_B, listedAt: 1_000 },
+        { deviceId: "not-an-id", listedAt: 1_000 },
+      ],
+      1,
+    );
     // The stolen device's refresh token no longer buys access tokens.
     expect((await claims(app, stolen)).status).toBe(401);
     // A fresh login cannot bind the revoked id again.
     const relogin = await secondSession(deps, user.id);
     expect((await post(app, "/api/device/bind", relogin, { deviceId: ID_B })).status).toBe(403);
-    // The honest device is untouched.
+    // The honest device is untouched, also when the relay reports B again.
+    await revokeDevices(testEnv.DB, user.id, [{ deviceId: ID_B, listedAt: 2_000 }], 2);
     expect((await claims(app, honest)).payload?.did).toBe(ID_A);
   });
 
-  it("refuses a revoke from an unbound or revoked session, or of oneself", async () => {
-    const { app, deps } = makeTestApp();
-    const { user, token: unbound } = await signedInUser(deps);
-    expect((await post(app, "/api/device/revoke", unbound, { deviceId: ID_A })).status).toBe(403);
-    const a = await secondSession(deps, user.id);
-    const b = await secondSession(deps, user.id);
-    await post(app, "/api/device/bind", a, { deviceId: ID_A });
-    await post(app, "/api/device/bind", b, { deviceId: ID_C });
-    expect((await post(app, "/api/device/revoke", a, { deviceId: ID_A })).status).toBe(400);
-    expect((await post(app, "/api/device/revoke", a, { deviceId: ID_C })).status).toBe(200);
+  it("the account service exposes the relay's hook only as a named entrypoint", () => {
+    expect(Object.getOwnPropertyNames(RelayHooks.prototype)).toContain("revokeDevices");
   });
 
   it("needs a Bearer token, not a cookie", async () => {
@@ -95,5 +116,125 @@ describe("relay device binding", () => {
       testEnv,
     );
     expect(r.status).toBe(401);
+  });
+});
+
+/** The session cookie a browser holds after signing in. */
+async function browserCookie(deps: ReturnType<typeof makeTestApp>["deps"], token: string) {
+  const ctx = await createAuth(testEnv, deps).$context;
+  return `${ctx.authCookies.sessionToken.name}=${token}.${await makeSignature(token, ctx.secret)}`;
+}
+
+type Relay = {
+  resetAccount(id: string): Promise<number>;
+  resets(): Promise<string[]>;
+  failNext(): Promise<void>;
+};
+const relay = () => (testEnv as unknown as { RELAY: Relay }).RELAY;
+
+describe("reset devices", () => {
+  async function setup(now?: number) {
+    const t = makeTestApp(now === undefined ? {} : { now });
+    const { user, token } = await signedInUser(t.deps);
+    const device = await secondSession(t.deps, user.id);
+    expect((await post(t.app, "/api/device/bind", device, { deviceId: ID_A })).status).toBe(200);
+    await revokeDevices(testEnv.DB, user.id, [{ deviceId: ID_C, listedAt: 1_000 }], 1);
+    const cookie = await browserCookie(t.deps, token);
+    return { ...t, user, token, device, cookie };
+  }
+
+  it("after a fresh browser sign-in: ends every device login, forgets revocations, resets the relay", async () => {
+    const { app, user, device, cookie } = await setup();
+    const r = await app.fetch(
+      formPost("/account/reset-devices", { confirm: "reset" }, { cookie }),
+      testEnv,
+    );
+    expect(r.headers.get("location")).toBe("/account?reset=1");
+    expect(await relay().resets()).toContain(user.id);
+    // The device must sign in again; the id the thief had revoked can be bound again.
+    expect((await claims(app, device)).status).toBe(401);
+    const relogin = await secondSession(makeTestApp().deps, user.id);
+    expect((await post(app, "/api/device/bind", relogin, { deviceId: ID_C })).status).toBe(200);
+  });
+
+  it("ends every other session, bound or not, and unbinds the one that reset", async () => {
+    const { app, deps, user, token, cookie } = await setup();
+    // The owner's own browser session was bound to a device (a cookie token used as Bearer).
+    expect((await post(app, "/api/device/bind", token, { deviceId: ID_B })).status).toBe(200);
+    // A stolen laptop's browser login and an unbound CLI login: neither is bound to a device.
+    const stolenBrowser = await secondSession(deps, user.id);
+    const unboundCli = await secondSession(deps, user.id);
+    const r = await app.fetch(
+      formPost("/account/reset-devices", { confirm: "reset" }, { cookie }),
+      testEnv,
+    );
+    expect(r.headers.get("location")).toBe("/account?reset=1");
+    for (const s of [stolenBrowser, unboundCli]) {
+      expect((await claims(app, s)).status).toBe(401);
+      expect((await post(app, "/api/device/bind", s, { deviceId: ID_C })).status).toBe(401);
+    }
+    // The session that reset stays signed in, but its tokens no longer name a device: the relay
+    // refuses them until it binds a new one.
+    const own = await claims(app, token);
+    expect(own.status).toBe(200);
+    expect(own.payload?.did).toBeUndefined();
+  });
+
+  it("ignores a revocation report for a list from before the reset, even one that races it", async () => {
+    const { deps, user } = await setup();
+    const { app } = makeTestApp();
+    const keep = await secondSession(deps, user.id);
+    const keepId = (
+      await testEnv.DB.prepare("SELECT id FROM session WHERE token = ?")
+        .bind(keep)
+        .first<{ id: string }>()
+    )?.id as string;
+    // The relay stored a thief's revocation of the owner's A at t=5000, then the owner resets.
+    await forgetDevices(testEnv.DB, user.id, keepId);
+    // The report arrives between the account side of the reset and the relay's.
+    await revokeDevices(testEnv.DB, user.id, [{ deviceId: ID_A, listedAt: 5_000 }], 1);
+    await recordRelayReset(testEnv.DB, user.id, 6_000);
+    // ...and again later, from the relay's retry.
+    await revokeDevices(testEnv.DB, user.id, [{ deviceId: ID_A, listedAt: 5_000 }], 2);
+    expect((await post(app, "/api/device/bind", keep, { deviceId: ID_A })).status).toBe(200);
+    // A revocation in a list stored after the reset still counts.
+    await revokeDevices(testEnv.DB, user.id, [{ deviceId: ID_B, listedAt: 6_001 }], 3);
+    const relogin = await secondSession(deps, user.id);
+    expect((await post(app, "/api/device/bind", relogin, { deviceId: ID_B })).status).toBe(403);
+  });
+
+  it("needs a sign-in from the last 5 minutes", async () => {
+    const { app, user, device, cookie } = await setup(Date.now() + 6 * 60_000);
+    const r = await app.fetch(
+      formPost("/account/reset-devices", { confirm: "reset" }, { cookie }),
+      testEnv,
+    );
+    expect(r.headers.get("location")).toBe("/account?error=reset-reauth");
+    expect(await relay().resets()).not.toContain(user.id);
+    expect((await claims(app, device)).status).toBe(200);
+  });
+
+  it("refuses a device's CLI login, even a new one, and a missing confirmation", async () => {
+    const { app, user, device, cookie } = await setup();
+    const bearer = { authorization: `Bearer ${device}` };
+    let r = await app.fetch(
+      formPost("/account/reset-devices", { confirm: "reset" }, bearer),
+      testEnv,
+    );
+    expect(r.headers.get("location")).toBe("/account?error=reset-reauth");
+    r = await app.fetch(formPost("/account/reset-devices", { confirm: "" }, { cookie }), testEnv);
+    expect(r.headers.get("location")).toBe("/account?error=reset-confirm");
+    expect(await relay().resets()).not.toContain(user.id);
+  });
+
+  it("reports a relay that could not be reset", async () => {
+    const { app, user, cookie } = await setup();
+    await relay().failNext();
+    const r = await app.fetch(
+      formPost("/account/reset-devices", { confirm: "reset" }, { cookie }),
+      testEnv,
+    );
+    expect(r.headers.get("location")).toBe("/account?error=reset");
+    expect(await relay().resets()).not.toContain(user.id);
   });
 });

@@ -1,6 +1,15 @@
 /** Bindings, variables and secrets of the account Worker. See README.md for each one. */
 export interface Env {
   DB: D1Database;
+  /**
+   * The relay's AccountAdmin entrypoint (a service binding, see wrangler.jsonc). Typed optional
+   * so a missing binding is handled: "reset devices" and account deletion then refuse to run.
+   */
+  RELAY?: {
+    /** Returns the relay's time of the reset, in Unix milliseconds. */
+    resetAccount(accountId: string): Promise<number>;
+    deleteAccount(accountId: string): Promise<void>;
+  };
 
   // Variables (wrangler.jsonc `vars`).
   /** Public origin of this Worker. Better Auth builds callback and cookie settings from it. */

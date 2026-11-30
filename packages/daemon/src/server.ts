@@ -438,6 +438,7 @@ class Daemon {
       case "devices.revoke":
       case "devices.rename":
       case "devices.accept":
+      case "devices.reset":
         return this.relayCall(req);
       default:
         throw new ConvenoError(
@@ -1317,6 +1318,8 @@ class Daemon {
         return relay.rename(req.params);
       case "devices.accept":
         return relay.accept(req.params);
+      case "devices.reset":
+        return relay.reset();
       default:
         throw new ConvenoError(RpcErrorCode.MethodNotFound, `Method not found: ${req.method}`);
     }

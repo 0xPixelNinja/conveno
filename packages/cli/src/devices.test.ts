@@ -65,10 +65,11 @@ function fakeClient(states: PairStatus[], calls: string[], conflict = false) {
     }),
     "devices.revoke": async (p: { device: string }) => {
       calls.push(`revoke ${p.device}`);
-      return {
-        revoked: { deviceId: B, name: "desktop" },
-        ...(p.device === "offline" ? { warning: "the account service could not be told" } : {}),
-      };
+      return { revoked: { deviceId: B, name: "desktop" } };
+    },
+    "devices.reset": async () => {
+      calls.push("reset");
+      return { reset: true as const };
     },
     "relay.status": async () => ({
       state: "connected",
@@ -162,8 +163,15 @@ describe("conveno devices and relay status", () => {
     expect(await main(["devices", "revoke", "desktop", "--yes"], c)).toBe(0);
     expect(calls).toEqual(["revoke desktop"]);
     expect(c.outText()).toContain("The relay refuses it from now on");
-    expect(await main(["devices", "revoke", "offline", "--yes"], c)).toBe(0);
-    expect(c.errText()).toContain("could not be told");
+  });
+
+  it("resets this device's list only with a confirmation", async () => {
+    const { c, calls } = await ctxWith(flow, { interactive: false }, true);
+    expect(await main(["devices", "reset"], c)).toBe(2);
+    expect(calls).toEqual([]);
+    expect(await main(["devices", "reset", "--yes"], c)).toBe(0);
+    expect(calls).toEqual(["reset"]);
+    expect(c.outText()).toContain("forgot its device list");
   });
 
   it("shows the device list head, and alerts loudly on a conflict", async () => {
@@ -177,6 +185,7 @@ describe("conveno devices and relay status", () => {
     expect(c.errText()).toContain("tablet");
     expect(c.errText()).toContain(OTHER.slice(0, 16));
     expect(c.errText()).toContain("conveno devices accept <head>");
+    expect(c.errText()).toContain("conveno devices reset");
     const status = await ctxWith(flow, {}, true);
     expect(await main(["relay", "status"], status.c)).toBe(1);
     expect(status.c.errText()).toContain("Your device list has a conflict");

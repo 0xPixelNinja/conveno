@@ -82,8 +82,18 @@ function fail(message: string): never {
   throw new CryptoError("bad_chain", message);
 }
 
+export interface VerifyOptions {
+  /**
+   * The first `trustedPrefix` entries were verified before (they are the list the caller already
+   * stores, and the caller checked that the input starts with exactly those entries). Their
+   * signatures are not checked again; their structure still is. Default 0.
+   */
+  trustedPrefix?: number;
+}
+
 /** Verify a whole chain from genesis and return the resulting member set. Throws on any defect. */
-export function verifyChain(input: unknown): ChainState {
+export function verifyChain(input: unknown, o: VerifyOptions = {}): ChainState {
+  const trusted = o.trustedPrefix ?? 0;
   const parsed = DeviceChain.safeParse(input);
   if (!parsed.success) fail("The device list is malformed.");
   const chain = parsed.data;
@@ -105,8 +115,10 @@ export function verifyChain(input: unknown): ChainState {
       signer = members.get(e.by);
       if (!signer) fail(`Entry ${i} is signed by a device that is not an active member.`);
     }
-    const ok = verify(fromBase64(signer.signingKey, 32), payloadBytes(e), fromBase64(e.sig, 64));
-    if (!ok) fail(`Entry ${i} has an invalid signature.`);
+    if (i >= trusted) {
+      const ok = verify(fromBase64(signer.signingKey, 32), payloadBytes(e), fromBase64(e.sig, 64));
+      if (!ok) fail(`Entry ${i} has an invalid signature.`);
+    }
     if (e.op === "add") {
       const d = e.device;
       if (!d || e.target !== undefined) fail(`Entry ${i} is an add without exactly one device.`);

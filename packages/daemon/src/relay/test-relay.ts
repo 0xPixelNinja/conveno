@@ -1,4 +1,4 @@
-import { type ChainEntry, isExtension, verifyChain } from "@conveno/crypto";
+import { type ChainEntry, chainHead, isExtension, verifyChain } from "@conveno/crypto";
 import type { DeviceId, RelayFrame } from "@conveno/protocol";
 import type { ConnectionOptions } from "./connection.js";
 import type { RelayLink } from "./hub.js";
@@ -37,15 +37,36 @@ export class FakeRelay {
   tamper?: (f: RelayFrame) => RelayFrame | null;
   /** A lying relay: the list it shows each device. Default: the stored one. */
   listFor?: (deviceId: DeviceId) => ChainEntry[] | undefined;
+  /** Devices whose revocation the relay reported to the account service, in order. */
+  readonly accountRevoked: DeviceId[] = [];
 
   connect = (o: ConnectionOptions): RelayLink => new FakeLink(this, o);
 
+  /** Verified lists by head: a list is checked once, not on every frame. */
+  private readonly verified = new Map<string, ReturnType<typeof verifyChain>>();
+
+  private verify(chain: ChainEntry[]): ReturnType<typeof verifyChain> {
+    const key = chainHead(chain).head;
+    let v = this.verified.get(key);
+    if (!v) {
+      v = verifyChain(chain);
+      this.verified.set(key, v);
+    }
+    return v;
+  }
+
   private state() {
-    return this.list ? verifyChain(this.list) : undefined;
+    return this.list ? this.verify(this.list) : undefined;
   }
 
   members(): Set<string> {
     return new Set(this.state()?.members.keys() ?? []);
+  }
+
+  /** A member of the stored list, or any device while there is none. */
+  seesAccount(deviceId: DeviceId): boolean {
+    const m = this.members();
+    return m.size === 0 || m.has(deviceId);
   }
 
   isRevoked(deviceId: DeviceId): boolean {
@@ -60,9 +81,19 @@ export class FakeRelay {
     setImmediate(() => link.receive(JSON.parse(text) as RelayFrame));
   }
 
+  /** The whole list for a member; for anyone else only its head and length. */
   listFrame(to: DeviceId): RelayFrame {
     const chain = this.listFor ? this.listFor(to) : this.list;
-    return { t: "list", v: 1, chain: chain ?? [] };
+    if (!chain?.length) return { t: "list", v: 1, chain: [] };
+    if (this.verify(chain).members.has(to)) return { t: "list", v: 1, chain };
+    return { t: "list", v: 1, chain: [], ...chainHead(chain) };
+  }
+
+  /** The owner's "reset devices": the list and the queues are gone. */
+  reset(): void {
+    this.list = undefined;
+    this.queue.clear();
+    for (const d of this.links.keys()) this.deliver(d, this.listFrame(d));
   }
 
   private error(to: DeviceId, code: string, message: string): void {
@@ -92,10 +123,12 @@ export class FakeRelay {
       return void this.error(from, "list_rejected", "The first list must include its publisher.");
     }
     const before = new Set(stored?.revoked.keys() ?? []);
+    const wereMembers = stored ? new Set(stored.members.keys()) : undefined;
     this.list = chain as ChainEntry[];
     for (const id of next.revoked.keys()) {
       if (before.has(id)) continue;
       const d = id as DeviceId;
+      this.accountRevoked.push(d);
       this.queue.delete(d);
       for (const [to, q] of this.queue) {
         this.queue.set(
@@ -107,6 +140,16 @@ export class FakeRelay {
       if (link) setImmediate(() => link.kick("device_revoked"));
     }
     for (const d of this.links.keys()) if (!next.revoked.has(d)) this.deliver(d, this.listFrame(d));
+    // A device that just joined the list is told who is online.
+    if (wereMembers) {
+      for (const id of next.members.keys()) {
+        const d = id as DeviceId;
+        if (wereMembers.has(id) || !this.links.has(d)) continue;
+        for (const other of this.links.keys()) {
+          if (other !== d) this.deliver(d, { t: "presence", v: 1, deviceId: other, online: true });
+        }
+      }
+    }
   }
 
   route(from: FakeLink, f: RelayFrame): void {
@@ -138,8 +181,14 @@ export class FakeRelay {
     } else if (g.t === "list") {
       this.publish(from.deviceId, g.chain);
     } else if (g.t === "pair") {
-      if (g.toDevice) this.deliver(g.toDevice, g);
-      else for (const d of this.links.keys()) if (d !== from.deviceId) this.deliver(d, g);
+      if (g.toDevice) return void this.deliver(g.toDevice, g);
+      // A broadcast is a pairing candidate looking for an inviter: from a device outside the
+      // list, to the list's members (to everyone while there is no list).
+      const members = this.members();
+      if (members.size && members.has(from.deviceId)) return;
+      for (const d of this.links.keys()) {
+        if (d !== from.deviceId && (!members.size || members.has(d))) this.deliver(d, g);
+      }
     } else {
       this.error(from.deviceId, "bad_frame", "Unknown frame.");
     }
@@ -169,8 +218,10 @@ class FakeLink implements RelayLink {
       const online = [...this.relay.links.keys()];
       this.relay.links.set(this.deviceId, this);
       this.up = true;
-      this.o.events.ready(online);
+      // Like the relay: who is online is told only to members, or to all while there is no list.
+      this.o.events.ready(this.relay.seesAccount(this.deviceId) ? online : []);
       for (const d of online) {
+        if (!this.relay.seesAccount(d)) continue;
         this.relay.deliver(d, { t: "presence", v: 1, deviceId: this.deviceId, online: true });
       }
       this.relay.deliver(this.deviceId, this.relay.listFrame(this.deviceId));
@@ -184,6 +235,7 @@ class FakeLink implements RelayLink {
     this.up = false;
     this.relay.links.delete(this.deviceId);
     for (const d of this.relay.links.keys()) {
+      if (!this.relay.seesAccount(d)) continue;
       this.relay.deliver(d, { t: "presence", v: 1, deviceId: this.deviceId, online: false });
     }
   }

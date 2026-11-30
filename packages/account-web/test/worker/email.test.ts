@@ -599,6 +599,12 @@ describe("inactive accounts", () => {
       .prepare("INSERT INTO device (id, user_id, name, created_at) VALUES (?, ?, 'd', 1)")
       .bind(`dev_${user.id}`, user.id)
       .run();
+    await db
+      .prepare(
+        "INSERT INTO revoked_device (user_id, device_id, revoked_at) VALUES (?, '01KB0000000000000000000002', 1)",
+      )
+      .bind(user.id)
+      .run();
     const nowS = Math.floor(now / 1000);
 
     // Warned yesterday: too soon.
@@ -620,6 +626,8 @@ describe("inactive accounts", () => {
       ["user", "id"],
       ["subscription", "user_id"],
       ["device", "user_id"],
+      ["device_session", "user_id"],
+      ["revoked_device", "user_id"],
       ["account_activity", "user_id"],
       ["email_outbox", "user_id"],
       ["session", "userId"],
@@ -630,6 +638,9 @@ describe("inactive accounts", () => {
         .first<{ n: number }>();
       expect(n?.n, table).toBe(0);
     }
+    // The same deletion code wipes what the relay holds for the account.
+    const relay = (env as unknown as { RELAY: { deleted(): Promise<string[]> } }).RELAY;
+    expect(await relay.deleted()).toContain(user.id);
   });
 
   it("keeps an inactive subscriber with an active subscription", async () => {

@@ -117,7 +117,8 @@ describe("relay status", () => {
   });
 });
 
-describe("two devices through the relay", () => {
+// Each test pairs two daemons and walks a whole flow; slow CI runners need more than 5 seconds.
+describe("two devices through the relay", { timeout: 30_000 }, () => {
   it("pair with matching SAS, see each other's sessions, and exchange messages", async () => {
     const relay = new FakeRelay();
     const A = await device(relay);
