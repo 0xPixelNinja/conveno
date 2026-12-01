@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   ApplyError,
@@ -157,6 +157,32 @@ describe("applyChanges is all or nothing", () => {
     await applyChanges(c, [mk("empty", "a"), mk("empty", "b"), mk("shared", "a")]);
     expect(existsSync(join(c.home, "empty"))).toBe(false);
     expect(existsSync(join(c.home, "shared", "theirs"))).toBe(true);
+  });
+
+  it("climbs as many empty folders as asked, and stops at one that is not empty", async () => {
+    const c = await make();
+    const deep = join(c.home, "top", "plugin", "sidecars", "id", "sidecar.json");
+    await mkdir(dirname(deep), { recursive: true });
+    await writeFile(deep, "x");
+    await writeFile(join(c.home, "top", "keep"), "x");
+    await applyChanges(c, [
+      {
+        cli: "antigravity",
+        installed: false,
+        change: {
+          component: "hooks",
+          kind: "remove",
+          path: deep,
+          before: "x",
+          after: "",
+          deleteFile: true,
+          pruneEmptyDir: 5,
+          description: "remove",
+        },
+      },
+    ]);
+    expect(existsSync(join(c.home, "top", "plugin"))).toBe(false);
+    expect(existsSync(join(c.home, "top", "keep"))).toBe(true);
   });
 
   it("removes a file it created when a later write fails", async () => {

@@ -38,7 +38,11 @@ const env = (over: Partial<AdapterEnv> = {}): AdapterEnv => ({
 
 const mcpPath = () => join(home, ".gemini", "config", "mcp_config.json");
 const hooksPath = () => join(home, ".gemini", "config", "hooks.json");
-const sidecarPath = () => join(home, ".gemini", "config", "sidecars", "conveno", "sidecar.json");
+const pluginDir = () => join(home, ".gemini", "config", "plugins", "conveno");
+const pluginPath = () => join(pluginDir(), "plugin.json");
+const sidecarPath = () => join(pluginDir(), "sidecars", "conveno", "sidecar.json");
+const legacySidecarPath = () =>
+  join(home, ".gemini", "config", "sidecars", "conveno", "sidecar.json");
 const configPath = () => join(home, ".gemini", "config", "config.json");
 const settingsPath = () => join(home, ".gemini", "antigravity-cli", "settings.json");
 
@@ -110,18 +114,21 @@ describe("plan", () => {
       mcpPath(),
       settingsPath(),
       hooksPath(),
+      pluginPath(),
       sidecarPath(),
-      configPath(),
     ]);
+    expect(JSON.parse(at(changes, pluginPath()).after)).toEqual({
+      name: "conveno",
+      version: "1.0.0",
+      displayName: "Conveno",
+      description: expect.any(String),
+    });
     expect(JSON.parse(at(changes, sidecarPath()).after)).toEqual({
       display_name: "Conveno",
       description: expect.any(String),
       command: "conveno",
       args: ["sidecar", "antigravity"],
       restart_policy: "always",
-    });
-    expect(JSON.parse(at(changes, configPath()).after)).toEqual({
-      sidecars: { conveno: { enabled: true } },
     });
     expect(changes.every((c) => c.before === null)).toBe(true);
     expect(JSON.parse(at(changes, mcpPath()).after)).toEqual({
@@ -221,6 +228,20 @@ describe("plan", () => {
     expect(JSON.parse(at(changes, hooksPath()).after).conveno.SessionStart[0].command).toBe(
       '"/opt/my node/node" /c/cli.js hook antigravity SessionStart',
     );
+  });
+
+  it("starts the sidecar as node and the entry script, never through a shim", async () => {
+    const bin = "C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules\\@conveno\\cli\\dist\\bin.js";
+    const shim = env({ platform: "win32", conveno: { command: ["conveno"], bin } });
+    expect(JSON.parse(at(await agy.plan(shim), sidecarPath()).after)).toMatchObject({
+      command: "node",
+      args: [bin, "sidecar", "antigravity"],
+    });
+    const direct = env({ conveno: { command: ["/opt/node", "/c/bin.js"], bin: "/c/bin.js" } });
+    expect(JSON.parse(at(await agy.plan(direct), sidecarPath()).after)).toMatchObject({
+      command: "/opt/node",
+      args: ["/c/bin.js", "sidecar", "antigravity"],
+    });
   });
 
   it("writes Windows hook paths with forward slashes and no backslash", async () => {
@@ -338,24 +359,53 @@ describe("uninstallPlan", () => {
     expect(await agy.uninstallPlan(env())).toEqual([]);
   });
 
-  it("keeps the user's sidecars and settings, and their own projectId", async () => {
+  it("removes the plugin folder it created, and keeps the user's plugins", async () => {
+    await put(join(home, ".gemini", "config", "plugins", "mine", "plugin.json"), "{}");
+    await apply(await agy.plan(env()));
+    const changes = await agy.uninstallPlan(env());
+    expect(at(changes, sidecarPath())).toMatchObject({ deleteFile: true, pruneEmptyDir: 2 });
+    expect(at(changes, pluginPath())).toMatchObject({ deleteFile: true, pruneEmptyDir: 1 });
+    // The sidecar goes first, so the plugin folder is empty when plugin.json goes.
+    expect(changes.indexOf(at(changes, sidecarPath()))).toBeLessThan(
+      changes.indexOf(at(changes, pluginPath())),
+    );
+    await apply(changes);
+    await expect(read(pluginPath())).rejects.toThrow();
+    expect(await read(join(home, ".gemini", "config", "plugins", "mine", "plugin.json"))).toBe(
+      "{}",
+    );
+  });
+
+  it("drops the plugins entry `agy plugin enable` writes, and keeps the others", async () => {
     await put(
       configPath(),
-      JSON.stringify(
-        { sidecars: { mine: { enabled: true }, conveno: { projectId: "p" } } },
-        null,
-        2,
-      ),
+      JSON.stringify({ plugins: { swarm: { enabled: true }, conveno: { enabled: false } } }),
+    );
+    await apply(await agy.plan(env()));
+    await apply(await agy.uninstallPlan(env()));
+    expect(await readJson(configPath())).toEqual({ plugins: { swarm: { enabled: true } } });
+  });
+
+  it("removes an rc.6 sidecar and its config.json entry, on install and on uninstall", async () => {
+    const rc6 = () => put(legacySidecarPath(), '{"command":"conveno"}\n');
+    await rc6();
+    await put(
+      configPath(),
+      JSON.stringify({ sidecars: { mine: { enabled: true }, conveno: { enabled: true } } }),
     );
     const changes = await agy.plan(env());
+    expect(at(changes, legacySidecarPath())).toMatchObject({ kind: "remove", deleteFile: true });
     expect(JSON.parse(at(changes, configPath()).after)).toEqual({
-      sidecars: { mine: { enabled: true }, conveno: { projectId: "p", enabled: true } },
+      sidecars: { mine: { enabled: true } },
     });
     await apply(changes);
     expect(await agy.plan(env())).toEqual([]);
+
+    await rc6();
+    await put(configPath(), JSON.stringify({ sidecars: { conveno: { enabled: true } } }));
     await apply(await agy.uninstallPlan(env()));
-    expect(await readJson(configPath())).toEqual({ sidecars: { mine: { enabled: true } } });
-    await expect(read(sidecarPath())).rejects.toThrow();
+    await expect(read(legacySidecarPath())).rejects.toThrow();
+    expect(await readJson(configPath())).toEqual({});
   });
 
   it("removes only what we added", async () => {
@@ -374,7 +424,7 @@ describe("uninstallPlan", () => {
     await apply(await agy.plan(env({ conveno: { command: ["/old/conveno"] } })));
     await apply(await agy.uninstallPlan(env()));
     expect(await readJson(hooksPath())).toEqual({});
-    expect(await readJson(configPath())).toEqual({});
+    await expect(read(sidecarPath())).rejects.toThrow();
     expect(await readJson(mcpPath())).toEqual({ mcpServers: {} });
     expect(await readJson(settingsPath())).toEqual({});
   });

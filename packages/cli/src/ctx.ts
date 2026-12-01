@@ -15,7 +15,7 @@ export interface Ctx {
   /** Path to the daemon's entry script, passed to every `connect`. */
   daemonEntry?: string;
   /** Command that starts this conveno, written into CLI configs. */
-  conveno: { command: string[] };
+  conveno: { command: string[]; bin?: string };
   /** Node and this install's script, which terminals opened by `conveno spawn` run. */
   spawnRunner?: string[];
   adapters: Adapter[];
