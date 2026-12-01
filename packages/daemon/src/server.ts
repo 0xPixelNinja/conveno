@@ -424,6 +424,8 @@ class Daemon {
         return this.claim(req.params.sessionId);
       case "message.send":
         return this.sendMessage(req.params);
+      case "message.history":
+        return this.messageHistory(conn, req.params);
       case "owner.inbox":
         return this.ownerInbox(conn, req.params);
       case "owner.ack":
@@ -1125,6 +1127,21 @@ class Daemon {
   private ownerInbox(conn: Conn, p: IpcParams<"owner.inbox">) {
     this.requireCli(conn, "read the owner's messages");
     return this.readInboxOf(OWNER_SESSION_ID, p.unreadOnly, p.limit, true);
+  }
+
+  private messageHistory(conn: Conn, p: IpcParams<"message.history">) {
+    this.requireCli(conn, "read a session's message history");
+    const known =
+      p.session === OWNER_SESSION_ID ||
+      this.store.getSession(p.session) !== undefined ||
+      (this.relay?.remoteSessions?.() ?? []).some((s) => s.id === p.session);
+    if (!known) {
+      throw new ConvenoError(RpcErrorCode.NotFound, `No session with id ${p.session}.`);
+    }
+    const rows = this.store.messagesOf(p.session, p.limit + 1, p.before);
+    const more = rows.length > p.limit;
+    // The query returns newest first; the page is the newest `limit`, shown oldest first.
+    return { messages: rows.slice(0, p.limit).reverse(), more };
   }
 
   private ownerAck(conn: Conn, p: IpcParams<"owner.ack">) {

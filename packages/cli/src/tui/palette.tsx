@@ -1,8 +1,8 @@
 /** The command palette and the all-keys help, drawn over the screen body. */
-import { Box, Text, useInput } from "ink";
-import { useMemo, useState } from "react";
+import { Box, type DOMElement, Text, useInput } from "ink";
+import { type ReactNode, useMemo, useRef, useState } from "react";
 import type { Command, KeyHint } from "./contract.js";
-import { Card, Ell, Label, plain, TextBox, useTheme } from "./ui.js";
+import { Card, Clickable, Ell, Label, plain, TextBox, useClick, useTheme, useWheel } from "./ui.js";
 
 /**
  * Subsequence match. Higher is better; undefined means no match. Starts of words and runs of
@@ -57,63 +57,76 @@ export function Palette({
     else if (key.downArrow) setSel(Math.min(shown.length - 1, index + 1));
   });
 
-  const run = (): void => {
-    const cmd = shown[index];
+  const runCmd = (cmd: Command | undefined): void => {
     onClose();
     if (cmd) void Promise.resolve(cmd.run()).catch(() => undefined);
   };
+  const run = (): void => runCmd(shown[index]);
+  const list = useRef<DOMElement>(null);
+  useWheel(list, (d) => setSel(Math.max(0, Math.min(shown.length - 1, index + d))));
   const inner = Math.max(10, width - 4);
   const start = Math.max(0, Math.min(index - rowsMax + 1, shown.length - rowsMax));
   const view = shown.slice(start, start + rowsMax);
   return (
-    <Card {...(c.entry ? { accent: c.entry } : {})} fill width={width}>
-      <TextBox
-        value={query}
-        onChange={(v) => {
-          setQuery(v);
-          setSel(0);
-        }}
-        onSubmit={run}
-        onCancel={onClose}
-        placeholder="Type to find something to do"
-        focus
-      />
-      <Box flexDirection="column" marginTop={1}>
-        {view.length === 0 ? (
+    <Clickable onClick={() => undefined}>
+      <Card {...(c.entry ? { accent: c.entry } : {})} fill width={width}>
+        <TextBox
+          value={query}
+          onChange={(v) => {
+            setQuery(v);
+            setSel(0);
+          }}
+          onSubmit={run}
+          onCancel={onClose}
+          placeholder="Type to find something to do"
+          focus
+        />
+        <Box ref={list} flexDirection="column" marginTop={1}>
+          {view.length === 0 ? (
+            <Text {...(c.quiet ? { color: c.quiet } : { dimColor: true })}>
+              Nothing matches that.
+            </Text>
+          ) : (
+            view.map((cmd) => {
+              const on = cmd === shown[index];
+              return (
+                <PaletteRow key={cmd.id} onPick={() => runCmd(cmd)}>
+                  <Text
+                    {...(on
+                      ? c.select
+                        ? { backgroundColor: c.select, bold: true }
+                        : { inverse: true }
+                      : {})}
+                  >
+                    {on ? (ascii ? "> " : "› ") : "  "}
+                    <Ell width={Math.max(4, inner - 12)}>{cmd.label}</Ell>
+                  </Text>
+                  <Box flexGrow={1} />
+                  <Text {...(c.quiet ? { color: c.quiet } : { dimColor: true })}>
+                    {plain(cmd.key ?? "", ascii)}
+                  </Text>
+                </PaletteRow>
+              );
+            })
+          )}
+        </Box>
+        <Box marginTop={1}>
           <Text {...(c.quiet ? { color: c.quiet } : { dimColor: true })}>
-            Nothing matches that.
+            {plain("↑↓ move · ⏎ run · Esc close", ascii)}
           </Text>
-        ) : (
-          view.map((cmd) => {
-            const on = cmd === shown[index];
-            return (
-              <Box key={cmd.id}>
-                <Text
-                  {...(on
-                    ? c.select
-                      ? { backgroundColor: c.select, bold: true }
-                      : { inverse: true }
-                    : {})}
-                >
-                  {on ? (ascii ? "> " : "› ") : "  "}
-                  <Ell width={Math.max(4, inner - 12)}>{cmd.label}</Ell>
-                </Text>
-                <Box flexGrow={1} />
-                <Text {...(c.quiet ? { color: c.quiet } : { dimColor: true })}>
-                  {plain(cmd.key ?? "", ascii)}
-                </Text>
-              </Box>
-            );
-          })
-        )}
-      </Box>
-      <Box marginTop={1}>
-        <Text {...(c.quiet ? { color: c.quiet } : { dimColor: true })}>
-          {plain("↑↓ move · ⏎ run · Esc close", ascii)}
-        </Text>
-      </Box>
-    </Card>
+        </Box>
+      </Card>
+    </Clickable>
   );
+}
+
+/** One palette row: a click selects it and runs it. */
+function PaletteRow({ onPick, children }: { onPick(): void; children: ReactNode }) {
+  const ref = useRef<DOMElement>(null);
+  useClick(ref, (e) => {
+    if (e.button === "left") onPick();
+  });
+  return <Box ref={ref}>{children}</Box>;
 }
 
 export function Help({
@@ -150,20 +163,22 @@ export function Help({
     </Box>
   );
   return (
-    <Card {...(c.entry ? { accent: c.entry } : {})} fill width={width}>
-      <Label>Everywhere</Label>
-      {global.map(row)}
-      <Box marginTop={1}>
-        <Label>{screenTitle}</Label>
-      </Box>
-      {screenKeys.length === 0 ? (
-        <Text {...(c.quiet ? { color: c.quiet } : { dimColor: true })}>No other keys here.</Text>
-      ) : (
-        screenKeys.map(row)
-      )}
-      <Box marginTop={1}>
-        <Text {...(c.quiet ? { color: c.quiet } : { dimColor: true })}>Esc or ? to close</Text>
-      </Box>
-    </Card>
+    <Clickable onClick={() => undefined}>
+      <Card {...(c.entry ? { accent: c.entry } : {})} fill width={width}>
+        <Label>Everywhere</Label>
+        {global.map(row)}
+        <Box marginTop={1}>
+          <Label>{screenTitle}</Label>
+        </Box>
+        {screenKeys.length === 0 ? (
+          <Text {...(c.quiet ? { color: c.quiet } : { dimColor: true })}>No other keys here.</Text>
+        ) : (
+          screenKeys.map(row)
+        )}
+        <Box marginTop={1}>
+          <Text {...(c.quiet ? { color: c.quiet } : { dimColor: true })}>Esc or ? to close</Text>
+        </Box>
+      </Card>
+    </Clickable>
   );
 }

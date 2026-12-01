@@ -5,6 +5,7 @@ import { connectOpts } from "../ctx.js";
 import { daemonProblem } from "../daemonError.js";
 import { cmd, fail } from "../fmt.js";
 import { App } from "./App.js";
+import { createMouseInput } from "./mouse.js";
 import { createStore } from "./store.js";
 import { uiThemeFrom } from "./ui.js";
 
@@ -32,8 +33,12 @@ export async function runTui(ctx: Ctx): Promise<number> {
       return Promise.resolve(first);
     },
   });
+  // Mouse reports are taken out of the input before Ink reads it. Without a terminal this hands
+  // back the plain stdin and a hub that is off.
+  const input = createMouseInput(ctx);
   try {
-    const app = render(<App store={store} theme={uiThemeFrom(ctx.theme)} />, {
+    const app = render(<App store={store} theme={uiThemeFrom(ctx.theme)} mouse={input.hub} />, {
+      stdin: input.stdin,
       alternateScreen: true,
       exitOnCtrlC: false,
       patchConsole: true,
@@ -49,6 +54,7 @@ export async function runTui(ctx: Ctx): Promise<number> {
       ref: "e_internal",
     });
   } finally {
+    input.dispose();
     await store.close();
   }
 }

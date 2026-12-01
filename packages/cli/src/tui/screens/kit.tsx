@@ -1,7 +1,38 @@
 /** Small helpers the New, Devices and Setup screens share. */
-import { Text } from "ink";
-import { useEffect, useState } from "react";
-import { useTheme } from "../ui.js";
+import { Box, type DOMElement, Text } from "ink";
+import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
+import { type ClickInfo, useClick, useTheme, useWheel } from "../ui.js";
+
+/* ---------- mouse ---------- */
+
+/** A Box that takes left clicks and/or the wheel. Other props go to the Box. */
+export function Hit({
+  onClick,
+  onWheel,
+  isActive = true,
+  children,
+  ...box
+}: {
+  onClick?: (e: ClickInfo) => void;
+  onWheel?: (delta: number) => void;
+  isActive?: boolean;
+  children?: ReactNode;
+} & Omit<ComponentProps<typeof Box>, "ref" | "children">) {
+  const ref = useRef<DOMElement | null>(null);
+  useClick(
+    ref,
+    (e) => {
+      if (e.button === "left") onClick?.(e);
+    },
+    { isActive: isActive && onClick !== undefined },
+  );
+  useWheel(ref, (d) => onWheel?.(d), { isActive: isActive && onWheel !== undefined });
+  return (
+    <Box ref={ref} {...box}>
+      {children}
+    </Box>
+  );
+}
 
 /** A counter that ticks every `ms` while `on`. Drives spinners and countdowns. */
 export function useTick(on: boolean, ms = 120): number {

@@ -16,9 +16,10 @@ import {
   Row,
   ScrollList,
   splitWidths,
+  useMouseControl,
   useTheme,
 } from "../ui.js";
-import { useMarks } from "./kit.js";
+import { Hit, useMarks } from "./kit.js";
 
 const STATUS_WORD: Record<CliCheck["status"], string> = {
   ready: "ready",
@@ -89,7 +90,23 @@ function HealthLine({ item, width }: { item: HealthItem; width: number }) {
   );
 }
 
-function ReviewBox({ review, rows, width }: { review: Review; rows: number; width: number }) {
+function ReviewBox({
+  review,
+  rows,
+  width,
+  active,
+  onYes,
+  onNo,
+  onScroll,
+}: {
+  review: Review;
+  rows: number;
+  width: number;
+  active: boolean;
+  onYes(): void;
+  onNo(): void;
+  onScroll(delta: number): void;
+}) {
   const { c } = useTheme();
   const body: { text: string; kind: "path" | "note" | "add" | "del" | "hunk" | "plain" }[] = [];
   for (const f of review.files) {
@@ -118,42 +135,53 @@ function ReviewBox({ review, rows, width }: { review: Review; rows: number; widt
   const hidden = body.length - start - shown.length;
   const inner = width - 4;
   return (
-    <Card accent={c.warn} width={width}>
-      <Text bold>{review.title}</Text>
-      {review.error ? (
-        <Text
-          {...(c.error ? { color: c.error } : {})}
-        >{`We can't plan this: ${review.error}`}</Text>
-      ) : review.files.length === 0 ? (
-        <Text>Nothing to change. It is already how it should be.</Text>
-      ) : (
-        <Box flexDirection="column">
-          {shown.map((l) => (
-            <Ell
-              key={l.id}
-              width={inner}
-              bold={l.kind === "path"}
-              dim={l.kind === "note" || l.kind === "hunk"}
-              color={l.kind === "add" ? c.ok : l.kind === "del" ? c.error : undefined}
-            >
-              {l.text === "" ? " " : l.text}
-            </Ell>
-          ))}
-          {hidden > 0 ? <Text dimColor>{`… ${hidden} more lines (↑↓ to scroll)`}</Text> : null}
-        </Box>
-      )}
-      <Text> </Text>
-      {review.busy ? (
-        <Text>Working…</Text>
-      ) : review.error || review.files.length === 0 ? (
-        <Text dimColor>Press n or Esc to close.</Text>
-      ) : (
-        <Text>
-          <Text bold>Apply? y/n</Text>
-          <Text dimColor> We back up each file first.</Text>
-        </Text>
-      )}
-    </Card>
+    <Hit onWheel={(d) => onScroll(d < 0 ? -1 : 1)} isActive={active}>
+      <Card accent={c.warn} width={width}>
+        <Text bold>{review.title}</Text>
+        {review.error ? (
+          <Text
+            {...(c.error ? { color: c.error } : {})}
+          >{`We can't plan this: ${review.error}`}</Text>
+        ) : review.files.length === 0 ? (
+          <Text>Nothing to change. It is already how it should be.</Text>
+        ) : (
+          <Box flexDirection="column">
+            {shown.map((l) => (
+              <Ell
+                key={l.id}
+                width={inner}
+                bold={l.kind === "path"}
+                dim={l.kind === "note" || l.kind === "hunk"}
+                color={l.kind === "add" ? c.ok : l.kind === "del" ? c.error : undefined}
+              >
+                {l.text === "" ? " " : l.text}
+              </Ell>
+            ))}
+            {hidden > 0 ? <Text dimColor>{`… ${hidden} more lines (↑↓ to scroll)`}</Text> : null}
+          </Box>
+        )}
+        <Text> </Text>
+        {review.busy ? (
+          <Text>Working…</Text>
+        ) : review.error || review.files.length === 0 ? (
+          <Hit onClick={onNo} isActive={active}>
+            <Text dimColor>Press n or Esc to close.</Text>
+          </Hit>
+        ) : (
+          <Box>
+            <Text bold>Apply? </Text>
+            <Hit onClick={onYes} isActive={active}>
+              <Text bold>y</Text>
+            </Hit>
+            <Text bold>/</Text>
+            <Hit onClick={onNo} isActive={active}>
+              <Text bold>n</Text>
+            </Hit>
+            <Text dimColor> We back up each file first.</Text>
+          </Box>
+        )}
+      </Card>
+    </Hit>
   );
 }
 
@@ -167,9 +195,11 @@ export default function SetupScreen(props: ScreenProps) {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [review, setReview] = useState<Review | undefined>();
   const [extras, setExtras] = useState<Extras>({ helpers: false, askBeforeRisky: false });
+  const mouse = useMouseControl();
+  const mouseOn = mouse.enabled;
   const asked = useRef(false);
 
-  const total = clis.length + 2;
+  const total = clis.length + 3;
   const at = Math.min(cursor, Math.max(0, total - 1));
   const onCli = at < clis.length ? clis[at] : undefined;
   const extraRow = at >= clis.length ? at - clis.length : -1;
@@ -215,33 +245,53 @@ export default function SetupScreen(props: ScreenProps) {
     [actions],
   );
 
-  const setUp = useCallback(() => {
-    if (extraRow === 0) {
-      const next = !extras.helpers;
-      actions.setHelpers(next).then(
-        () => {
-          setExtras({ ...extras, helpers: next });
-          toast(
-            next ? "Workers may get the helpers when needed." : "Workers won't fetch helpers.",
-            "ok",
-          );
-        },
-        () => toast("Couldn't change that. Try again.", "error"),
-      );
-      return;
-    }
-    if (extraRow === 1) {
-      if (extras.askBeforeRisky) {
-        return toast("Already on. Each worker stays off until you turn it on for it.", "ok");
+  // `target` is a row that was clicked; without it, the row under the cursor.
+  const setUp = useCallback(
+    (target?: { cli?: CliCheck; extra?: number }) => {
+      const row = target ? (target.extra ?? -1) : extraRow;
+      const cur = target ? target.cli : onCli;
+      if (row === 2) {
+        if (mouse.forcedOff) {
+          toast("The mouse is off because CONVENO_MOUSE=0 is set.", "warn");
+          return;
+        }
+        if (!mouse.available) {
+          toast("This terminal can't send mouse clicks.", "warn");
+          return;
+        }
+        const next = !mouseOn;
+        mouse.set(next);
+        toast(next ? "Mouse is on." : "Mouse is off.", "ok");
+        return;
       }
-      void open(["relay:on"], "Ask me before risky commands (beta)");
-      return;
-    }
-    const { ids, skipped } = idsFor(clis, picked, onCli?.cli);
-    if (ids.length === 0) return toast(skipped ?? "Nothing to set up here.", "warn");
-    const names = clis.filter((x) => ids.includes(`init:${x.cli}`)).map((x) => x.label);
-    void open(ids, `Set up ${names.join(", ")}`);
-  }, [extraRow, extras, clis, picked, onCli, open, toast, actions]);
+      if (row === 0) {
+        const next = !extras.helpers;
+        actions.setHelpers(next).then(
+          () => {
+            setExtras({ ...extras, helpers: next });
+            toast(
+              next ? "Workers may get the helpers when needed." : "Workers won't fetch helpers.",
+              "ok",
+            );
+          },
+          () => toast("Couldn't change that. Try again.", "error"),
+        );
+        return;
+      }
+      if (row === 1) {
+        if (extras.askBeforeRisky) {
+          return toast("Already on. Each worker stays off until you turn it on for it.", "ok");
+        }
+        void open(["relay:on"], "Ask me before risky commands (beta)");
+        return;
+      }
+      const { ids, skipped } = idsFor(clis, picked, cur?.cli);
+      if (ids.length === 0) return toast(skipped ?? "Nothing to set up here.", "warn");
+      const names = clis.filter((x) => ids.includes(`init:${x.cli}`)).map((x) => x.label);
+      void open(ids, `Set up ${names.join(", ")}`);
+    },
+    [extraRow, onCli, extras, mouse, mouseOn, clis, picked, open, toast, actions],
+  );
 
   const remove = useCallback(() => {
     if (!onCli) return toast("Pick a CLI in the list first.", "warn");
@@ -300,6 +350,24 @@ export default function SetupScreen(props: ScreenProps) {
     ]);
   }, [setCommands, refresh, clis, open, go, toast]);
 
+  const togglePick = (x: CliCheck) => {
+    const next = new Set(picked);
+    if (next.has(x.cli)) next.delete(x.cli);
+    else next.add(x.cli);
+    setPicked(next);
+  };
+  const fixable = (x: CliCheck) => x.status === "needs-update" || x.status === "not-set-up";
+  // Click a row: select it. Click the selected row (or double-click) runs it.
+  const clickRow = (i: number, x: CliCheck, double: boolean) => {
+    if (i === at || double) {
+      setCursor(i);
+      setUp({ cli: x });
+    } else setCursor(i);
+  };
+  const scrollReview = (d: number) =>
+    setReview((r) => (r && !r.busy ? { ...r, scroll: Math.max(0, r.scroll + d) } : r));
+  const closeReview = () => setReview((r) => (r?.busy ? r : undefined));
+
   useInput(
     (input, key) => {
       if (review) {
@@ -316,12 +384,8 @@ export default function SetupScreen(props: ScreenProps) {
       if (key.upArrow) return setCursor(Math.max(0, at - 1));
       if (key.downArrow) return setCursor(Math.min(total - 1, at + 1));
       if (input === " ") {
-        if (onCli) {
-          const next = new Set(picked);
-          if (next.has(onCli.cli)) next.delete(onCli.cli);
-          else next.add(onCli.cli);
-          setPicked(next);
-        } else setUp();
+        if (onCli) togglePick(onCli);
+        else setUp();
         return;
       }
       if (key.return) return setUp();
@@ -354,7 +418,18 @@ export default function SetupScreen(props: ScreenProps) {
   const cliRows = useMemo(() => clis, [clis]);
 
   if (review) {
-    return <ReviewBox review={review} rows={rows} width={Math.min(columns - 2, 100)} />;
+    const closed = review.error || review.files.length === 0;
+    return (
+      <ReviewBox
+        review={review}
+        rows={rows}
+        width={Math.min(columns - 2, 100)}
+        active={active}
+        onYes={() => (closed ? closeReview() : void apply())}
+        onNo={closeReview}
+        onScroll={scrollReview}
+      />
+    );
   }
 
   const box = (on: boolean) => (on ? "[x]" : "[ ]");
@@ -380,45 +455,94 @@ export default function SetupScreen(props: ScreenProps) {
                 { w: noteW, text: noteW > 4 ? "Note" : "", gap: 0 },
               ]}
             />
-            <ScrollList
-              items={cliRows}
-              selected={Math.min(at, cliRows.length - 1)}
-              height={listHeight}
-              keyOf={(x) => x.cli}
-              renderItem={(x, sel) => {
-                const off = x.status === "not-installed";
-                return (
-                  <Row width={mainWidth} selected={sel && at < clis.length}>
-                    <Cell w={2} gap={0} color={c.entry}>
-                      {cursorMark(sel && at < clis.length)}
-                    </Cell>
-                    <Cell w={4} gap={0}>
-                      {`${box(picked.has(x.cli))} `}
-                    </Cell>
-                    <Box width={CHIP_WIDTH + 1} flexShrink={0}>
-                      <Chip cli={x.cli} dim={off} />
-                    </Box>
-                    <Cell w={labelW + 2} bold={sel} dim={off}>
-                      {x.label}
-                    </Cell>
-                    <Cell w={statusW + 2} color={colourOf(x.status)} dim={off}>
-                      {STATUS_WORD[x.status]}
-                    </Cell>
-                    {noteW > 4 ? (
-                      <Cell w={noteW} gap={0} color={c.quiet} dim={!c.quiet}>
-                        {plain(x.note ?? (x.version ? x.version : ""), ascii)}
-                      </Cell>
-                    ) : null}
-                  </Row>
-                );
-              }}
-            />
+            <Hit
+              flexDirection="column"
+              onWheel={(d) => setCursor(Math.max(0, Math.min(total - 1, at + (d < 0 ? -1 : 1))))}
+              isActive={active}
+            >
+              <ScrollList
+                items={cliRows}
+                selected={Math.min(at, cliRows.length - 1)}
+                height={listHeight}
+                keyOf={(x) => x.cli}
+                renderItem={(x, sel, i) => {
+                  const off = x.status === "not-installed";
+                  return (
+                    <Hit onClick={(e) => clickRow(i, x, e.double)} isActive={active}>
+                      <Row width={mainWidth} selected={sel && at < clis.length}>
+                        <Cell w={2} gap={0} color={c.entry}>
+                          {cursorMark(sel && at < clis.length)}
+                        </Cell>
+                        <Hit
+                          onClick={() => {
+                            setCursor(i);
+                            togglePick(x);
+                          }}
+                          isActive={active}
+                        >
+                          <Cell w={4} gap={0}>
+                            {`${box(picked.has(x.cli))} `}
+                          </Cell>
+                        </Hit>
+                        <Box width={CHIP_WIDTH + 1} flexShrink={0}>
+                          <Chip cli={x.cli} dim={off} />
+                        </Box>
+                        <Cell w={labelW + 2} bold={sel} dim={off}>
+                          {x.label}
+                        </Cell>
+                        <Hit
+                          onClick={() => {
+                            setCursor(i);
+                            if (fixable(x)) setUp({ cli: x });
+                          }}
+                          isActive={active}
+                        >
+                          <Cell w={statusW + 2} color={colourOf(x.status)} dim={off}>
+                            {STATUS_WORD[x.status]}
+                          </Cell>
+                        </Hit>
+                        {noteW > 4 ? (
+                          <Cell w={noteW} gap={0} color={c.quiet} dim={!c.quiet}>
+                            {plain(x.note ?? (x.version ? x.version : ""), ascii)}
+                          </Cell>
+                        ) : null}
+                      </Row>
+                    </Hit>
+                  );
+                }}
+              />
+            </Hit>
           </>
         )}
         <Text> </Text>
         <Label>Extras</Label>
-        <Text>{`${cursorMark(extraRow === 0)} ${box(extras.helpers)} Get the Claude and Codex helpers when needed`}</Text>
-        <Text>{`${cursorMark(extraRow === 1)} ${box(extras.askBeforeRisky)} Ask me before risky commands (beta)`}</Text>
+        <Hit
+          onClick={() => {
+            setCursor(clis.length);
+            setUp({ extra: 0 });
+          }}
+          isActive={active}
+        >
+          <Text>{`${cursorMark(extraRow === 0)} ${box(extras.helpers)} Get the Claude and Codex helpers when needed`}</Text>
+        </Hit>
+        <Hit
+          onClick={() => {
+            setCursor(clis.length + 1);
+            setUp({ extra: 1 });
+          }}
+          isActive={active}
+        >
+          <Text>{`${cursorMark(extraRow === 1)} ${box(extras.askBeforeRisky)} Ask me before risky commands (beta)`}</Text>
+        </Hit>
+        <Hit
+          onClick={() => {
+            setCursor(clis.length + 2);
+            setUp({ extra: 2 });
+          }}
+          isActive={active}
+        >
+          <Text>{`${cursorMark(extraRow === 2)} ${box(mouseOn)} Click and scroll with the mouse`}</Text>
+        </Hit>
         {!wide && health.length > 0 && rows >= 22 ? (
           <Box flexDirection="column" marginTop={1}>
             <Label>Checkup</Label>

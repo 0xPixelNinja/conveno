@@ -36,6 +36,7 @@ function fakeState(over: Partial<AppState> = {}): AppState {
     unread: 0,
     tickets: [],
     history: {},
+    historyMore: {},
     sessions: [
       session({
         name: "claude-orch",

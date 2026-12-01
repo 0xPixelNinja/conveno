@@ -79,6 +79,8 @@ export interface AppState {
   setup?: { clis: CliCheck[]; health: HealthItem[] };
   /** Recent messages per session id, for the side panel and the chat view. */
   history: Record<string, Message[]>;
+  /** Per session id: older messages exist on the daemon than the ones in `history`. */
+  historyMore: Record<string, boolean>;
 }
 
 /** Everything the screens can do. Each returns when the daemon has answered. */
@@ -100,7 +102,10 @@ export interface AppActions {
     prompt: string;
     auto: boolean;
   }): Promise<{ sessionId?: string }>;
+  /** Load the newest page of a session's messages into `history` (and set `historyMore`). */
   loadHistory(sessionId: string): Promise<void>;
+  /** Load the page before the oldest message held. Resolves false when there is nothing older. */
+  loadOlder(sessionId: string): Promise<boolean>;
   refreshSetup(): Promise<void>;
   /** What `applyFix` would change, without changing anything. */
   planFix(fixId: string): Promise<FixPlan>;

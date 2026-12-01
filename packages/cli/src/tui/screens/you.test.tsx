@@ -50,6 +50,7 @@ function fakeState(over: Partial<AppState> = {}): AppState {
     connection: "ready",
     sessions,
     history: {},
+    historyMore: {},
     unread: 1,
     inbox: [message as never],
     tickets: [question as never, permission as never],

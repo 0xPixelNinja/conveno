@@ -60,13 +60,28 @@ export interface FakeClient extends ConvenoClient {
 
 /** A daemon client that answers from the lists it is given. */
 export function fakeClient(
-  data: { sessions?: Session[]; inbox?: Message[]; tickets?: Ticket[]; relay?: boolean } = {},
+  data: {
+    sessions?: Session[];
+    inbox?: Message[];
+    tickets?: Ticket[];
+    relay?: boolean;
+    /** What the daemon has stored for `message.history`, oldest first. */
+    history?: Message[];
+  } = {},
 ): FakeClient {
   const handlers = new Set<(e: EventPayload) => void>();
   const calls: Record<string, ReturnType<typeof vi.fn>> = {};
   const answers: Record<string, (p: never) => unknown> = {
     "session.list": () => ({ sessions: data.sessions ?? [] }),
     "owner.inbox": () => ({ messages: data.inbox ?? [], unreadCount: (data.inbox ?? []).length }),
+    "message.history": (p: { session: string; limit?: number; before?: string }) => {
+      const limit = p.limit ?? 50;
+      const mine = (data.history ?? []).filter(
+        (m) => (m.from as string) === p.session || (m.to as string) === p.session,
+      );
+      const older = p.before ? mine.filter((m) => m.id < (p.before as string)) : mine;
+      return { messages: older.slice(-limit), more: older.length > limit };
+    },
     "ticket.list": (p: { status?: string }) => ({
       tickets: (data.tickets ?? []).filter((t) => !p.status || t.status === p.status),
       openCount: 0,

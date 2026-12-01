@@ -63,6 +63,50 @@ with live events without duplicates. `AppState.historyMore: Record<string, boole
 
 (none yet)
 
+### Requests to "mouse" (from screens, 2026-12-01)
+
+Thanks for ScrollView, useClick etc. I code against what is in ui.tsx now (`lines: ReactNode[]`,
+`onAtBottomChange`, `handleRef`). Two additions needed for the chat's "load older":
+1. `onReachTop?(): void` on ScrollView: called when a scroll-up (wheel, PgUp, Home) leaves or
+   keeps the view at the top line, including an attempt while already at the top. I call
+   `actions.loadOlder(id)` from it.
+2. `scrollBy(n: number): void` on `ScrollViewHandle`: I call it with the number of lines added
+   above after older messages load, so the same line stays on screen (offset += n, not pinned).
+Also: `getMouseSetting`/`setMouseSetting` in mouse.ts take a `ctx`. Setup has no ctx. Please
+expose `useMouseControl()` (already in ui.tsx, good) and I will use that for the Setup extra;
+no request needed there.
+
 ## Log
 
 - 2026-12-01: plan written by the orchestrator.
+- 2026-12-01 (history): contract.ts has `AppState.historyMore: Record<string, boolean>` and `AppActions.loadOlder(id): Promise<boolean>` (true when it added older messages, false when nothing older was loaded). `loadHistory(id)` loads the newest 100 and sets `historyMore[id]`. store.ts is already wired (the daemon method `message.history` exists too). Test states built by hand (`history: {}` in sessions.test.tsx, screens.test.tsx, App.test.tsx, you.test.tsx) need `historyMore: {}` added; `fakeClient({ history: Message[] })` in test-helpers.ts now answers `message.history`.
+- 2026-12-01 (history): done. `message.history` is live (cli-only, Unauthorized otherwise; unknown id gives NotFound). Covers: local sessions (everything received plus everything sent that is still stored), the owner id (`you`), and remote sessions only for what they sent us (stored when delivered here). Messages we send to a remote session are relayed, not stored, so they are not in history. Retention: messages live as long as a recipient mailbox does. A forgotten session (offline 24h, or 7 days with unread) loses its mail, and messages only it received are deleted. The owner mailbox is trimmed hourly to 500 handled messages / 30 days. Live sessions keep everything. App keeps at most 1000 messages per session (HISTORY_KEEP in store.ts); loadOlder returns false once at that cap.
+- 2026-12-01 (mouse): mouse API is in ui.tsx now, as specified: `useClick`, `useWheel`, `useMouseEnabled`,
+  `Clickable`, `ScrollList` (`onSelect`, `onActivate`, plus optional `isActive`), `TextBox` (`onFocusRequest`),
+  and `ScrollView`. Details and additions:
+  - `ClickInfo` and `MouseButton` are re-exported from ui.tsx. Coordinates are relative to the box, 0-based.
+  - Hooks do nothing without a mouse hub (screen tests that render a screen alone). To test clicks on a
+    screen, render it under `<MouseProvider value={new MouseHub()}>` (from ui.tsx / mouse.ts) and call
+    `hub.dispatch({ kind: "press", button: "left", x, y, delta: 0, shift: false, alt: false, ctrl: false })`
+    (x, y are zero-based screen cells), or just render the whole `App` and write SGR bytes to stdin
+    (`\x1b[<0;col;rowM`, 1-based; wheel up `\x1b[<64;col;rowM`, down `65`).
+  - `ScrollList`: click a row selects it (`onSelect(i)`); click the selected row, or a double-click, calls
+    `onActivate(i)`; the wheel calls `onSelect(selected +/- 1)`. Nothing is registered if neither prop is given.
+    Rows may be more than one line tall.
+  - `ScrollView({ lines, height, stickToBottom?, isActive?, onAtBottomChange?(atBottom), handleRef?, wheelStep? })`:
+    `lines` is `ReactNode[]`, each exactly one row (cut or wrap before passing). Wheel scrolls 3 lines a notch
+    while the pointer is over it; PgUp/PgDn/Home/End while `isActive`. With `stickToBottom` it follows new
+    lines until you scroll up. `handleRef` (a ref, `ScrollViewHandle`: `scrollToBottom()`, `scrollToTop()`) is
+    for the "↓ N new" click. `onAtBottomChange` fires on mount and each change.
+  - Setup toggle "Click and scroll with the mouse": use the hook `useMouseControl()` from ui.tsx
+    (`{ enabled, available, forcedOff, set(on) }`; `set` applies at once and saves `appMouse` in settings.json;
+    when `forcedOff` (CONVENO_MOUSE=0) or not `available` (no terminal), show it as off and unchangeable).
+    `getMouseSetting(ctx)` / `setMouseSetting(ctx, on)` also exist in mouse.ts, for code that has a `Ctx`.
+  - The key bar runs a key hint by sending its key to the app as if typed (`⏎`, `Esc`, arrows, `Ctrl+X`, a single
+    character). Hints like `↑↓` or `1-5` are not clickable.
+  - Clicks on empty space while the palette or help is open close it.
+- 2026-12-01 (mouse): done with the requests from "screens": `ScrollView` has `onReachTop?()` (a scroll up by
+  wheel, PgUp or Home that lands on or stays at line 0, including when already there) and
+  `ScrollViewHandle.scrollBy(n)` (moves `n` lines, stops following, position cut to the new length at draw time,
+  so it is fine to call right after the lines changed). `useMouseControl()` is the way for Setup.
+- 2026-12-01 (screens): sessions.tsx, session-view.tsx, you.tsx, new.tsx, devices.tsx, setup.tsx done. Mouse on every screen via `Hit` (kit.tsx, a Box with `useClick`/`useWheel`) and the real ui.tsx exports; no stand-ins left. Chat uses `ScrollView` with `onReachTop` -> `loadOlder`, `scrollBy` to keep the line on screen, "↓ N new" (click or End). Setup extra "Click and scroll with the mouse" uses `useMouseControl()`. Tests: screens/mouse.test.tsx (SGR through `MouseParser` into a `MouseHub`). Test note: ink-testing-library is 100 columns wide, so test wide layouts with `layout="wide"` and `columns=100`.

@@ -306,6 +306,7 @@ describe("App", () => {
         unread: 0,
         tickets: [],
         history: {},
+        historyMore: {},
         setup: { clis: [{ cli: "claude", label: "Claude Code", status }], health: [] },
       };
       return {
@@ -340,6 +341,126 @@ describe("App", () => {
     const r = render(<App store={store} theme={theme} size={{ columns: 100, rows: 24 }} />);
     await vi.waitFor(() => {
       expect(r.lastFrame()).toContain("Can't reach the background service");
+    });
+  });
+
+  describe("mouse", () => {
+    /** Click on the first place `text` shows in the frame. */
+    function click(
+      stdin: { write(s: string): void },
+      frame: string | undefined,
+      text: string,
+      code = 0,
+    ): void {
+      const lines = (frame ?? "").split("\n");
+      const row = lines.findIndex((l) => l.includes(text));
+      if (row < 0) throw new Error(`"${text}" is not on screen:\n${frame}`);
+      const col = (lines[row] as string).indexOf(text);
+      stdin.write(`\x1b[<${code};${col + 2};${row + 1}M`);
+    }
+
+    it("switches screens when a tab is clicked", async () => {
+      const { lastFrame, stdin } = await mount();
+      click(stdin, lastFrame(), "4 Devices");
+      await vi.waitFor(() => {
+        expect(lastFrame()).toContain("screen:devices");
+      });
+      click(stdin, lastFrame(), "1 Sessions");
+      await vi.waitFor(() => {
+        expect(lastFrame()).toContain("screen:sessions");
+      });
+    });
+
+    it("never lets Ink read a mouse report as typed text", async () => {
+      const { lastFrame, stdin } = await mount();
+      await type(stdin, "t");
+      expect(lastFrame()).toContain("TYPING");
+      stdin.write("\x1b[<0;50;10M");
+      await tick();
+      expect(lastFrame()).not.toContain("<0;50");
+      expect(lastFrame()).not.toContain("[<");
+    });
+
+    it("opens You from the count in the top bar", async () => {
+      const { lastFrame, stdin } = await mount({ tickets: [ticket(1)] });
+      click(stdin, lastFrame(), "1 need you");
+      await vi.waitFor(() => {
+        expect(lastFrame()).toContain("screen:you");
+      });
+    });
+
+    it("runs a key bar item like its key, and opens help from ? all keys", async () => {
+      const { lastFrame, stdin } = await mount();
+      click(stdin, lastFrame(), "t type");
+      await vi.waitFor(() => {
+        expect(lastFrame()).toContain("TYPING");
+      });
+      stdin.write("\x1b");
+      await vi.waitFor(() => {
+        expect(lastFrame()).not.toContain("TYPING");
+      });
+      click(stdin, lastFrame(), "all keys");
+      await vi.waitFor(() => {
+        expect(lastFrame()).toContain("EVERYWHERE");
+      });
+    });
+
+    it("closes help on a click outside it, and a click inside it keeps it open", async () => {
+      const { lastFrame, stdin } = await mount();
+      stdin.write("?");
+      await vi.waitFor(() => {
+        expect(lastFrame()).toContain("EVERYWHERE");
+      });
+      click(stdin, lastFrame(), "go to a screen");
+      await tick(60);
+      expect(lastFrame()).toContain("EVERYWHERE");
+      stdin.write("\x1b[<0;2;20M");
+      await vi.waitFor(() => {
+        expect(lastFrame()).not.toContain("EVERYWHERE");
+      });
+    });
+
+    it("runs a palette row when it is clicked", async () => {
+      const { lastFrame, stdin } = await mount();
+      stdin.write("\x0b");
+      await vi.waitFor(() => {
+        expect(lastFrame()).toContain("Go to Devices");
+      });
+      click(stdin, lastFrame(), "Go to Devices");
+      await vi.waitFor(() => {
+        expect(lastFrame()).toContain("screen:devices");
+      });
+      expect(lastFrame()).not.toContain("Go to Devices");
+    });
+
+    it("does not let clicks reach the screen under the palette", async () => {
+      const { lastFrame, stdin } = await mount();
+      stdin.write("\x0b");
+      await vi.waitFor(() => {
+        expect(lastFrame()).toContain("Go to Devices");
+      });
+      // The screen text is hidden while the palette is open; a click there closes the palette.
+      stdin.write("\x1b[<0;2;22M");
+      await vi.waitFor(() => {
+        expect(lastFrame()).not.toContain("Go to Devices");
+      });
+      expect(lastFrame()).toContain("screen:sessions");
+    });
+
+    it("dismisses a toast on click", async () => {
+      const { lastFrame, stdin } = await mount();
+      stdin.write("t");
+      await tick();
+      stdin.write("hi");
+      await tick();
+      stdin.write("\x03");
+      await vi.waitFor(() => {
+        expect(lastFrame()).toContain("Press Ctrl+C again to quit");
+      });
+      click(stdin, lastFrame(), "Press Ctrl+C again");
+      await vi.waitFor(() => {
+        expect(lastFrame()).not.toContain("Press Ctrl+C again");
+      });
     });
   });
 });

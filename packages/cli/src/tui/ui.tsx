@@ -11,8 +11,23 @@ import {
   type Theme,
   tokens,
 } from "@conveno/brand";
-import { Box, Text, useInput } from "ink";
-import { createContext, type ReactNode, useContext, useMemo, useState } from "react";
+import { Box, type DOMElement, Text, useInput } from "ink";
+import {
+  createContext,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+  useContext,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import type { ClickInfo, MouseHub } from "./mouse.js";
+
+export type { ClickInfo, MouseButton } from "./mouse.js";
 
 /* ---------- theme ---------- */
 
@@ -96,6 +111,109 @@ export function useTheme(): UiTheme {
 }
 
 const FALLBACK: UiTheme = { c: {}, ascii: true, colour: false };
+
+/* ---------- mouse ---------- */
+
+const MouseContext = createContext<MouseHub | undefined>(undefined);
+/** The shell provides the hub that turns terminal mouse reports into clicks and wheel turns. */
+export const MouseProvider = MouseContext.Provider;
+const ScopeContext = createContext(true);
+
+/** Everything below gets no mouse events while `active` is false (a screen under an overlay). */
+export function MouseScope({ active, children }: { active: boolean; children: ReactNode }) {
+  const outer = useContext(ScopeContext);
+  return <ScopeContext.Provider value={outer && active}>{children}</ScopeContext.Provider>;
+}
+
+function useTarget(
+  kind: "click" | "wheel",
+  ref: RefObject<DOMElement | null>,
+  fn: (a: never) => void,
+  isActive: boolean | undefined,
+): void {
+  const hub = useContext(MouseContext);
+  const scope = useContext(ScopeContext);
+  const fnRef = useRef(fn);
+  fnRef.current = fn;
+  const activeRef = useRef(true);
+  activeRef.current = (isActive ?? true) && scope;
+  useEffect(() => {
+    if (!hub) return;
+    const call = (a: unknown): void => (fnRef.current as (a: unknown) => void)(a);
+    return hub.register({
+      kind,
+      el: () => ref.current,
+      active: () => activeRef.current,
+      ...(kind === "click" ? { click: call } : { wheel: call }),
+    });
+  }, [hub, kind, ref]);
+}
+
+/** Make a Box react to clicks. The handler gets the position inside the box. */
+export function useClick(
+  ref: RefObject<DOMElement | null>,
+  onClick: (e: ClickInfo) => void,
+  opts?: { isActive?: boolean },
+): void {
+  useTarget("click", ref, onClick, opts?.isActive);
+}
+
+/** Make a Box a wheel target. `delta` is -1 (up) or +1 (down) per notch. */
+export function useWheel(
+  ref: RefObject<DOMElement | null>,
+  onWheel: (delta: number) => void,
+  opts?: { isActive?: boolean },
+): void {
+  useTarget("wheel", ref, onWheel, opts?.isActive);
+}
+
+const NO_SUBSCRIBE = (): (() => void) => () => undefined;
+
+/** Whether the mouse is on, to show hints like "click to open". */
+export function useMouseEnabled(): boolean {
+  const hub = useContext(MouseContext);
+  return useSyncExternalStore(hub?.subscribe ?? NO_SUBSCRIBE, hub?.getEnabled ?? (() => false));
+}
+
+/** For the Setup switch: the state, whether it can be on at all, and a setter that is kept. */
+export function useMouseControl(): {
+  enabled: boolean;
+  /** False without a terminal that can send mouse reports. */
+  available: boolean;
+  /** True when `CONVENO_MOUSE=0` overrides the saved choice. */
+  forcedOff: boolean;
+  set(on: boolean): void;
+} {
+  const hub = useContext(MouseContext);
+  const enabled = useMouseEnabled();
+  return {
+    enabled,
+    available: hub?.available ?? false,
+    forcedOff: hub?.forcedOff ?? false,
+    set: (on) => hub?.setEnabled(on, true),
+  };
+}
+
+/** Type keys into the app as if pressed (used by key bar clicks). */
+export function useTypeKeys(): ((keys: string) => void) | undefined {
+  const hub = useContext(MouseContext);
+  return hub ? (k) => hub.press(k) : undefined;
+}
+
+/** A ready-made clickable piece of text. */
+export function Clickable({
+  onClick,
+  children,
+  isActive,
+}: {
+  onClick: (e: ClickInfo) => void;
+  children: ReactNode;
+  isActive?: boolean;
+}) {
+  const ref = useRef<DOMElement>(null);
+  useClick(ref, onClick, isActive === undefined ? undefined : { isActive });
+  return <Box ref={ref}>{children}</Box>;
+}
 
 /* ---------- text ---------- */
 
@@ -476,17 +594,26 @@ export function ScrollList<T>({
   height,
   renderItem,
   keyOf,
+  onSelect,
+  onActivate,
+  isActive,
 }: {
   items: T[];
   selected: number;
   height: number;
   renderItem(item: T, isSelected: boolean, index: number): ReactNode;
   keyOf(item: T, index: number): string;
+  /** A click on a row, or the wheel, moves the selection here. */
+  onSelect?(index: number): void;
+  /** A click on the selected row, or a double-click, opens it. */
+  onActivate?(index: number): void;
+  /** False while the screen is not the one being used. Default true. */
+  isActive?: boolean;
 }) {
   const { c, ascii } = useTheme();
+  const box = useRef<DOMElement>(null);
   const h = Math.max(1, height);
   const total = items.length;
-  if (total === 0) return null;
   let slots = h;
   let start = 0;
   if (total > h) {
@@ -500,12 +627,43 @@ export function ScrollList<T>({
     }
   }
   const end = Math.min(total, start + slots);
+  const view = useRef({ start, end, selected, total });
+  view.current = { start, end, selected, total };
+  useClick(
+    box,
+    (e) => {
+      if (e.button !== "left") return;
+      const v = view.current;
+      const kids = box.current?.childNodes ?? [];
+      const first = v.start > 0 ? 1 : 0;
+      for (let i = v.start; i < v.end; i++) {
+        const kid = kids[first + i - v.start];
+        const y = kid && "yogaNode" in kid ? kid.yogaNode : undefined;
+        if (!y) continue;
+        const top = y.getComputedTop();
+        if (e.y < top || e.y >= top + y.getComputedHeight()) continue;
+        if (i !== v.selected) onSelect?.(i);
+        if (i === v.selected || e.double) onActivate?.(i);
+        return;
+      }
+    },
+    { isActive: (isActive ?? true) && (onSelect !== undefined || onActivate !== undefined) },
+  );
+  useWheel(
+    box,
+    (d) => {
+      const v = view.current;
+      onSelect?.(Math.max(0, Math.min(v.total - 1, v.selected + d)));
+    },
+    { isActive: (isActive ?? true) && onSelect !== undefined },
+  );
+  if (total === 0) return null;
   const above = start;
   const below = total - end;
   const dots = ascii ? "..." : "…";
   const quiet = c.quiet ? { color: c.quiet } : { dimColor: true };
   return (
-    <Box flexDirection="column">
+    <Box ref={box} flexDirection="column">
       {above > 0 ? <Text {...quiet}>{`${dots} ${above} more`}</Text> : null}
       {items.slice(start, end).map((item, i) => (
         <Box key={keyOf(item, start + i)}>
@@ -513,6 +671,102 @@ export function ScrollList<T>({
         </Box>
       ))}
       {below > 0 ? <Text {...quiet}>{`${dots} ${below} more`}</Text> : null}
+    </Box>
+  );
+}
+
+/* ---------- scroll view ---------- */
+
+export interface ScrollViewHandle {
+  scrollToBottom(): void;
+  scrollToTop(): void;
+  /** Move the view `n` lines down (negative: up) and stop following new lines. */
+  scrollBy(n: number): void;
+}
+
+/**
+ * Text that scrolls by line. Each entry of `lines` is exactly one row (cut or wrapped by the
+ * caller). The wheel scrolls it while the pointer is over it; PgUp/PgDn/Home/End scroll it while
+ * `isActive`. With `stickToBottom` it follows new lines while you are at the bottom and stays put
+ * once you scroll up. `onAtBottomChange` says when you are at the bottom or not, and `handleRef`
+ * lets the screen jump to the newest line ("↓ 3 new").
+ */
+export function ScrollView({
+  lines,
+  height,
+  stickToBottom = false,
+  isActive = true,
+  onAtBottomChange,
+  onReachTop,
+  handleRef,
+  wheelStep = 3,
+}: {
+  lines: ReactNode[];
+  height: number;
+  stickToBottom?: boolean;
+  isActive?: boolean;
+  onAtBottomChange?(atBottom: boolean): void;
+  /** A scroll up (wheel, PgUp, Home) that lands on or stays at the first line. */
+  onReachTop?(): void;
+  handleRef?: Ref<ScrollViewHandle>;
+  wheelStep?: number;
+}) {
+  const box = useRef<DOMElement>(null);
+  const h = Math.max(1, height);
+  const max = Math.max(0, lines.length - h);
+  const [pos, setPos] = useState({ top: 0, pinned: true });
+  const top = stickToBottom && pos.pinned ? max : Math.min(pos.top, max);
+  const atBottom = top >= max;
+  const cur = useRef({ top, max, h });
+  cur.current = { top, max, h };
+  const moveTo = (to: number): number => {
+    const n = Math.max(0, Math.min(cur.current.max, to));
+    // Several turns can arrive before the next render.
+    cur.current.top = n;
+    setPos({ top: n, pinned: n >= cur.current.max });
+    return n;
+  };
+  const reach = useRef(onReachTop);
+  reach.current = onReachTop;
+  const up = (to: number): void => {
+    if (moveTo(to) === 0) reach.current?.();
+  };
+  const by = (d: number): void =>
+    d < 0 ? up(cur.current.top + d) : void moveTo(cur.current.top + d);
+  useImperativeHandle(handleRef, () => ({
+    scrollToBottom: () => void moveTo(Number.POSITIVE_INFINITY),
+    scrollToTop: () => void moveTo(0),
+    scrollBy: (n: number) => {
+      // The lines may not be drawn yet, so the new position is kept as asked and cut at draw time.
+      const t = Math.max(0, cur.current.top + n);
+      cur.current.top = t;
+      setPos({ top: t, pinned: false });
+    },
+  }));
+  useWheel(box, (d) => by(d * wheelStep), { isActive });
+  useInput(
+    (_input, key) => {
+      if (key.pageUp) by(-Math.max(1, cur.current.h - 1));
+      else if (key.pageDown) by(Math.max(1, cur.current.h - 1));
+      else if (key.home) up(0);
+      else if (key.end) moveTo(Number.POSITIVE_INFINITY);
+    },
+    { isActive },
+  );
+  const told = useRef<boolean | undefined>(undefined);
+  useEffect(() => {
+    if (told.current === atBottom) return;
+    told.current = atBottom;
+    onAtBottomChange?.(atBottom);
+  });
+  return (
+    <Box ref={box} flexDirection="column" height={h} overflow="hidden">
+      {lines.slice(top, top + h).map((line, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: rows are positional.
+        <Box key={top + i} flexShrink={0}>
+          {typeof line === "string" ? <Text>{line}</Text> : line}
+        </Box>
+      ))}
     </Box>
   );
 }
@@ -535,6 +789,8 @@ export interface TextBoxProps {
   multiline?: boolean;
   /** Called on Esc while focused. */
   onCancel?: () => void;
+  /** A click on the box asks for focus (mouse). Without it the box is not clickable. */
+  onFocusRequest?: () => void;
 }
 
 /** A small input. Enter sends; Shift+Enter (or Ctrl+J) adds a line when `multiline`. */
@@ -546,8 +802,11 @@ export function TextBox({
   focus,
   multiline,
   onCancel,
+  onFocusRequest,
 }: TextBoxProps) {
   const { c, ascii } = useTheme();
+  const area = useRef<DOMElement>(null);
+  useClick(area, () => onFocusRequest?.(), { isActive: onFocusRequest !== undefined });
   const [cursor, setCursor] = useState(value.length);
   const pos = Math.min(cursor, value.length);
   const draft = useContext(DraftContext);
@@ -601,23 +860,24 @@ export function TextBox({
   );
 
   const quiet = c.quiet ? { color: c.quiet } : { dimColor: true };
+  const wrap = (node: ReactNode) => (onFocusRequest ? <Box ref={area}>{node}</Box> : node);
   if (value.length === 0) {
-    return (
+    return wrap(
       <Text>
         {focus ? <Text inverse> </Text> : null}
         <Text {...quiet}>{placeholder ?? ""}</Text>
-      </Text>
+      </Text>,
     );
   }
   const before = value.slice(0, pos);
   const at = value[pos] ?? " ";
   const after = value.slice(pos + 1);
   void ascii;
-  return (
+  return wrap(
     <Text>
       {before}
       {focus ? <Text inverse>{at === "\n" ? " \n" : at}</Text> : at}
       {after}
-    </Text>
+    </Text>,
   );
 }

@@ -17,7 +17,7 @@ import {
   TextBox,
   useTheme,
 } from "../ui.js";
-import { clock, Spinner, useMarks, useTick } from "./kit.js";
+import { clock, Hit, Spinner, useMarks, useTick } from "./kit.js";
 
 type Device = IpcResult<"devices.list">["devices"][number];
 
@@ -240,6 +240,14 @@ export default function DevicesScreen(props: ScreenProps) {
     [ask, actions, toast],
   );
 
+  const removeSelected = () => {
+    const d = machines[at];
+    if (!d) return;
+    if (d.self) return toast("That's this machine. Remove it from another machine.", "warn");
+    setAsk({ k: "revoke", device: d });
+  };
+  const closePair = () => setPhase({ k: "idle" });
+
   useInput(
     (input, key) => {
       if (ask) {
@@ -260,12 +268,7 @@ export default function DevicesScreen(props: ScreenProps) {
       if (key.downArrow) return setSel(Math.min(machines.length - 1, at + 1));
       if (input === "p") return void startPairing();
       if (input === "u") return void actions.openAccountPage();
-      if (input === "r") {
-        const d = machines[at];
-        if (!d) return;
-        if (d.self) return toast("That's this machine. Remove it from another machine.", "warn");
-        return setAsk({ k: "revoke", device: d });
-      }
+      if (input === "r") return removeSelected();
       if (input === "R") return setAsk({ k: "all" });
     },
     { isActive: active && !typing },
@@ -282,18 +285,28 @@ export default function DevicesScreen(props: ScreenProps) {
     <Box flexDirection="column" width={width}>
       <Label>Add a machine</Label>
       {phase.k === "idle" ? (
-        <Text {...quiet}>
-          {pitch || !state.relay ? "Sign in first (u)." : "Press p to link another machine."}
-        </Text>
+        <Hit
+          onClick={() => void (pitch || !state.relay ? actions.openAccountPage() : startPairing())}
+          isActive={active}
+        >
+          <Text {...quiet}>
+            {pitch || !state.relay ? "Sign in first (u)." : "Press p to link another machine."}
+          </Text>
+        </Hit>
       ) : (
         <>
           <Text>1. On the other machine, run</Text>
           <Text bold>{"   conveno devices join"}</Text>
           {phase.k === "waiting" ? (
-            <Text>
-              <Spinner tick={tick} />
-              {` Waiting for it${m.ellipsis}  ${clock(phase.since + 300_000 - Date.now())}`}
-            </Text>
+            <>
+              <Text>
+                <Spinner tick={tick} />
+                {` Waiting for it${m.ellipsis}  ${clock(phase.since + 300_000 - Date.now())}`}
+              </Text>
+              <Hit onClick={() => void decline()} isActive={active}>
+                <Text {...quiet}>Esc stops</Text>
+              </Hit>
+            </>
           ) : null}
           {phase.k === "confirm" ? (
             <>
@@ -318,25 +331,40 @@ export default function DevicesScreen(props: ScreenProps) {
               {phase.error ? (
                 <Text {...(c.error ? { color: c.error } : {})}>{phase.error}</Text>
               ) : null}
-              <Text {...quiet}>
-                {`Wrong or different? Press Esc and nothing gets linked. ${clock(phase.expiresAt - Date.now())} left`}
-              </Text>
+              <Box flexWrap="wrap">
+                <Text {...quiet}>Wrong or different? </Text>
+                <Hit onClick={() => void decline()} isActive={active}>
+                  <Text {...quiet}>Press Esc</Text>
+                </Hit>
+                <Text {...quiet}>
+                  {` and nothing gets linked. ${clock(phase.expiresAt - Date.now())} left`}
+                </Text>
+              </Box>
             </>
           ) : null}
           {phase.k === "finishing" ? (
-            <Text>
-              <Spinner tick={tick} />
-              {` Waiting for the other machine to confirm${m.ellipsis}`}
-            </Text>
+            <>
+              <Text>
+                <Spinner tick={tick} />
+                {` Waiting for the other machine to confirm${m.ellipsis}`}
+              </Text>
+              <Hit onClick={() => void decline()} isActive={active}>
+                <Text {...quiet}>Esc stops</Text>
+              </Hit>
+            </>
           ) : null}
           {phase.k === "done" ? (
-            <Text {...(c.ok ? { color: c.ok } : {})}>{`${m.ok} Linked. Press ${m.enter}.`}</Text>
+            <Hit onClick={closePair} isActive={active}>
+              <Text {...(c.ok ? { color: c.ok } : {})}>{`${m.ok} Linked. Press ${m.enter}.`}</Text>
+            </Hit>
           ) : null}
           {phase.k === "failed" ? (
-            <Text
-              {...(c.error ? { color: c.error } : {})}
-              wrap="wrap"
-            >{`${m.error} ${phase.error}  (${m.enter} to close)`}</Text>
+            <Hit onClick={closePair} isActive={active}>
+              <Text
+                {...(c.error ? { color: c.error } : {})}
+                wrap="wrap"
+              >{`${m.error} ${phase.error}  (${m.enter} to close)`}</Text>
+            </Hit>
           ) : null}
         </>
       )}
@@ -352,9 +380,11 @@ export default function DevicesScreen(props: ScreenProps) {
       <Box flexDirection="column" width={Math.min(mainW, 70)}>
         <Label>Your machines</Label>
         <Text>Pro links your machines so sessions can talk across them.</Text>
-        <Text>
-          Press <Text bold>u</Text> to sign in.
-        </Text>
+        <Hit onClick={() => void actions.openAccountPage()} isActive={active}>
+          <Text>
+            Press <Text bold>u</Text> to sign in.
+          </Text>
+        </Hit>
         <Text {...quiet}>We only see machine names and message sizes. Never what's inside.</Text>
       </Box>
     );
@@ -382,7 +412,9 @@ export default function DevicesScreen(props: ScreenProps) {
   const showPair = pairing || phase.k === "done" || phase.k === "failed";
   const table = (
     <Box flexDirection="column" width={mainW}>
-      <Text {...quiet}>{accountLine(state.account)}</Text>
+      <Hit onClick={() => void actions.openAccountPage()} isActive={active}>
+        <Text {...quiet}>{accountLine(state.account)}</Text>
+      </Hit>
       {state.relay && state.relay.state !== "connected" && state.relay.state !== "unpaired" ? (
         <Text {...quiet}>
           {state.relay.detail ??
@@ -394,7 +426,9 @@ export default function DevicesScreen(props: ScreenProps) {
       <Text> </Text>
       <Label>{`Your machines · ${machines.length}`}</Label>
       {machines.length === 0 ? (
-        <Text {...quiet}>Only this machine so far. Press p to add another.</Text>
+        <Hit onClick={() => void startPairing()} isActive={active}>
+          <Text {...quiet}>Only this machine so far. Press p to add another.</Text>
+        </Hit>
       ) : (
         <>
           <HeaderRow
@@ -407,31 +441,41 @@ export default function DevicesScreen(props: ScreenProps) {
               { w: sessionsW, text: "Sessions", gap: 0 },
             ]}
           />
-          <ScrollList
-            items={machines}
-            selected={at}
-            height={Math.max(3, rows - 12)}
-            keyOf={(d) => d.deviceId}
-            renderItem={(d, isSel) => (
-              <Row width={mainW} selected={isSel}>
-                <Cell w={2} gap={0} color={c.entry}>
-                  {isSel ? `${m.cursor} ` : "  "}
-                </Cell>
-                <Cell w={nameW + 2} bold={isSel}>
-                  {d.self ? `${d.name} (this one)` : d.name}
-                </Cell>
-                <Cell w={statusW + 2} color={d.online ? c.ok : c.quiet} dim={!d.online}>
-                  {d.online ? "online" : "offline"}
-                </Cell>
-                <Cell w={addedW + 2} color={c.quiet}>
-                  {d.self ? "" : d.addedAt ? `added ${relTime(d.addedAt)}` : ""}
-                </Cell>
-                <Cell w={sessionsW} gap={0} color={c.quiet}>
-                  {d.self ? "" : `${d.sessions} ${d.sessions === 1 ? "session" : "sessions"}`}
-                </Cell>
-              </Row>
-            )}
-          />
+          <Hit
+            onWheel={(d) =>
+              setSel(Math.max(0, Math.min(machines.length - 1, at + (d < 0 ? -1 : 1))))
+            }
+            isActive={active}
+            flexDirection="column"
+          >
+            <ScrollList
+              items={machines}
+              selected={at}
+              height={Math.max(3, rows - 12)}
+              keyOf={(d) => d.deviceId}
+              renderItem={(d, isSel, i) => (
+                <Hit onClick={() => setSel(i)} isActive={active}>
+                  <Row width={mainW} selected={isSel}>
+                    <Cell w={2} gap={0} color={c.entry}>
+                      {isSel ? `${m.cursor} ` : "  "}
+                    </Cell>
+                    <Cell w={nameW + 2} bold={isSel}>
+                      {d.self ? `${d.name} (this one)` : d.name}
+                    </Cell>
+                    <Cell w={statusW + 2} color={d.online ? c.ok : c.quiet} dim={!d.online}>
+                      {d.online ? "online" : "offline"}
+                    </Cell>
+                    <Cell w={addedW + 2} color={c.quiet}>
+                      {d.self ? "" : d.addedAt ? `added ${relTime(d.addedAt)}` : ""}
+                    </Cell>
+                    <Cell w={sessionsW} gap={0} color={c.quiet}>
+                      {d.self ? "" : `${d.sessions} ${d.sessions === 1 ? "session" : "sessions"}`}
+                    </Cell>
+                  </Row>
+                </Hit>
+              )}
+            />
+          </Hit>
         </>
       )}
       {state.devices?.conflict ? (
@@ -441,20 +485,44 @@ export default function DevicesScreen(props: ScreenProps) {
       ) : null}
       <Text> </Text>
       <Text {...quiet}>We only see machine names and message sizes. Never what's inside.</Text>
-      {ask?.k === "revoke" ? (
-        <Text wrap="wrap">
-          <Text bold>{`Remove ${ask.device.name}?`}</Text>
-          {" It can't read or send messages for your sessions. y/n"}
-        </Text>
-      ) : ask?.k === "all" ? (
-        <Text wrap="wrap">
-          <Text bold>Remove all machines?</Text>
-          {" This opens your browser to sign in. Then run conveno devices reset here. y/n"}
-        </Text>
+      {ask ? (
+        <Box>
+          <Box flexShrink={1}>
+            <Text wrap="wrap">
+              <Text bold>
+                {ask.k === "revoke" ? `Remove ${ask.device.name}?` : "Remove all machines?"}
+              </Text>
+              {ask.k === "revoke"
+                ? " It can't read or send messages for your sessions."
+                : " This opens your browser to sign in. Then run conveno devices reset here."}
+            </Text>
+          </Box>
+          <Box flexShrink={0}>
+            <Text> </Text>
+            <Hit onClick={() => void answer(true)} isActive={active}>
+              <Text>y</Text>
+            </Hit>
+            <Text>/</Text>
+            <Hit onClick={() => void answer(false)} isActive={active}>
+              <Text>n</Text>
+            </Hit>
+          </Box>
+        </Box>
       ) : (
-        <Text {...quiet}>
-          Lost a machine? r removes it. R removes all of them (you sign in again first).
-        </Text>
+        <Box flexWrap="wrap">
+          <Hit onClick={() => void startPairing()} isActive={active}>
+            <Text {...quiet}>p adds a machine</Text>
+          </Hit>
+          <Text {...quiet}>. Lost a machine? </Text>
+          <Hit onClick={removeSelected} isActive={active}>
+            <Text {...quiet}>r removes it</Text>
+          </Hit>
+          <Text {...quiet}>. </Text>
+          <Hit onClick={() => setAsk({ k: "all" })} isActive={active}>
+            <Text {...quiet}>R removes all of them</Text>
+          </Hit>
+          <Text {...quiet}> (you sign in again first).</Text>
+        </Box>
       )}
     </Box>
   );

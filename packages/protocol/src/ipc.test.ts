@@ -54,6 +54,7 @@ describe("method table", () => {
         "owner.inbox",
         "owner.ack",
         "owner.send",
+        "message.history",
         "ticket.create",
         "ticket.answer",
         "ticket.list",
