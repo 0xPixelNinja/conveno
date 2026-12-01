@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, posix } from "node:path";
 import {
   type AdapterEnv,
   type ConfigChange,
@@ -967,8 +967,9 @@ describe("extension and experimental setting", () => {
         spawn,
         (f: string) => f in files,
         (f: string) => files[f] ?? "",
-        dirname,
-        join,
+        // The fake files use forward slashes: the same paths on every host.
+        posix.dirname,
+        posix.join,
         async () => session,
         proc,
       );
