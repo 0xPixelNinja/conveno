@@ -26,6 +26,11 @@
   "linter": { "enabled": true, "rules": { "preset": "recommended" } },
   "overrides": [
     {
+      // Plain .mjs scripts get no tsc check, so a name left behind by a refactor only shows at run time.
+      "includes": ["**/*.mjs"],
+      "linter": { "rules": { "correctness": { "noUndeclaredVariables": "error" } } }
+    },
+    {
       // site/ is one static page with hand-ordered rules, and its CSS is only fixed for facts.
       // Moving rules to satisfy this check would change the page for no reader benefit.
       "includes": ["site/**"],
