@@ -11,6 +11,23 @@ export interface Settings {
    * Set by `conveno init`.
    */
   acpAdapterNpx?: boolean;
+  /** Raise a desktop notification when something needs the owner. Default on. */
+  notifyDesktop?: boolean;
+}
+
+/** `CONVENO_NOTIFY=0` (or `off`, `false`, `no`) switches desktop notifications off whatever was saved. */
+export function notifyForcedOff(env: Record<string, string | undefined>): boolean {
+  const v = env.CONVENO_NOTIFY?.trim().toLowerCase();
+  return v === "0" || v === "off" || v === "false" || v === "no";
+}
+
+/** Whether desktop notifications are wanted: on unless forced off or saved as off. */
+export function notifyDesktopWanted(
+  path: string,
+  env: Record<string, string | undefined>,
+): boolean {
+  if (notifyForcedOff(env)) return false;
+  return readSettings(path).notifyDesktop !== false;
 }
 
 /** Read the settings. A missing, unreadable or malformed file gives no settings. */
@@ -19,7 +36,10 @@ export function readSettings(path: string): Settings {
     const v: unknown = JSON.parse(readFileSync(path, "utf8"));
     if (typeof v !== "object" || v === null) return {};
     const o = v as Record<string, unknown>;
-    return typeof o.acpAdapterNpx === "boolean" ? { acpAdapterNpx: o.acpAdapterNpx } : {};
+    return {
+      ...(typeof o.acpAdapterNpx === "boolean" ? { acpAdapterNpx: o.acpAdapterNpx } : {}),
+      ...(typeof o.notifyDesktop === "boolean" ? { notifyDesktop: o.notifyDesktop } : {}),
+    };
   } catch {
     return {};
   }

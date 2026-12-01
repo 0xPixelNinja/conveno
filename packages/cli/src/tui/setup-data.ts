@@ -4,7 +4,14 @@
  *
  * No Ink or React in here: the store imports it.
  */
-import { type Adapter, compatStatus, dataPaths, readSettings, writeSettings } from "@conveno/core";
+import {
+  type Adapter,
+  compatStatus,
+  dataPaths,
+  notifyForcedOff,
+  readSettings,
+  writeSettings,
+} from "@conveno/core";
 import { applyChanges, type PlannedChange, StaleError } from "../apply.js";
 import { adapterEnv, type Ctx, connectOpts } from "../ctx.js";
 import { daemonProblem } from "../daemonError.js";
@@ -247,10 +254,21 @@ export async function getExtras(ctx: Ctx): Promise<Extras> {
     any = true;
     if (!(await a.permissionHookInstalled(env).catch(() => false))) all = false;
   }
-  return { helpers, askBeforeRisky: any && all };
+  return {
+    helpers,
+    askBeforeRisky: any && all,
+    notifyDesktop:
+      readSettings(dataPaths(ctx.platform, ctx.dataDir).settings).notifyDesktop !== false,
+    notifyForcedOff: notifyForcedOff(ctx.env),
+  };
 }
 
 /** Same answer as `conveno init --acp-adapters` / `--no-acp-adapters`. */
 export function setHelpers(ctx: Ctx, on: boolean): void {
   writeSettings(dataPaths(ctx.platform, ctx.dataDir).settings, { acpAdapterNpx: on });
+}
+
+/** Save the desktop notification choice. The daemon reads it on its next notification. */
+export function setNotify(ctx: Ctx, on: boolean): void {
+  writeSettings(dataPaths(ctx.platform, ctx.dataDir).settings, { notifyDesktop: on });
 }

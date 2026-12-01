@@ -12,6 +12,7 @@ import {
   parseFixId,
   planFix,
   setHelpers,
+  setNotify,
 } from "./setup-data.js";
 
 const ctxs: TestCtx[] = [];
@@ -192,6 +193,16 @@ describe("extras and binding", () => {
     setHelpers(c, true);
     expect((await getExtras(c)).helpers).toBe(true);
     expect((await getExtras(c)).askBeforeRisky).toBe(false);
+  });
+
+  it("keeps the desktop alert choice, on by default", async () => {
+    const { c } = await make(() => []);
+    expect((await getExtras(c)).notifyDesktop).toBe(true);
+    setNotify(c, false);
+    expect((await getExtras(c)).notifyDesktop).toBe(false);
+    setNotify(c, true);
+    expect((await getExtras(c)).notifyDesktop).toBe(true);
+    expect((await getExtras(c)).notifyForcedOff).toBe(false);
   });
 
   it("maps a row directly", async () => {
