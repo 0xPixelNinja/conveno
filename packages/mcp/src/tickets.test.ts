@@ -134,7 +134,7 @@ describe("ask, tickets and answer", () => {
     const started = Date.now();
     const r = await worker.text("ask", { question: "Is it safe?", wait_seconds: 1 });
     expect(Date.now() - started).toBeGreaterThanOrEqual(900);
-    expect(r.text).toMatch(/No answer yet from the orchestrator/);
+    expect(r.text).toMatch(/No answer yet from the lead/);
     expect(r.text).toMatch(/do not guess/);
     const id = ticketId(r.text);
     expect(id).not.toBe("");

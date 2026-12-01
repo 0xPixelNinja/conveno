@@ -3,6 +3,7 @@ import { MessageId, SessionId, TicketId } from "./ids.js";
 import {
   CliKind,
   IsoTimestamp,
+  LEAD_ALIAS,
   ORCHESTRATOR_ALIAS,
   OWNER_ALIAS,
   RemoteSessionName,
@@ -15,9 +16,10 @@ export const TEXT_MAX_BYTES = 64 * 1024;
 const boundedText = (maxBytes: number) =>
   z.string().refine((s) => utf8ByteLength(s) <= maxBytes, { message: `exceeds ${maxBytes} bytes` });
 
-/** A message recipient: a session id, a session name, `orchestrator`, or `you` (the owner). */
+/** A message recipient: a session id, a session name, `lead` (or `orchestrator`), or `you` (the owner). */
 export const Recipient = z.union([
   z.literal(ORCHESTRATOR_ALIAS),
+  z.literal(LEAD_ALIAS),
   z.literal(OWNER_ALIAS),
   SessionId,
   SessionName,
