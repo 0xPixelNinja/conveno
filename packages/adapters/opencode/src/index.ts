@@ -445,10 +445,13 @@ async function sessionName(ctx: HookContext): Promise<string | null> {
   }
 }
 
-/** Only the plugin delivers, on 1.x and 2.x alike; it adds nothing to a prompt the user types. */
+/**
+ * Only the plugin delivers, on 1.x and 2.4+ alike; it adds nothing to a prompt the user types.
+ * 2.0 to 2.3 are not supported (`opencodeDoctorNotes`), so doctor claims no waking for them.
+ */
 function delivery(detection: Detection): DeliveryCapabilities {
-  const supported =
-    detection.version !== undefined && parseVersion(detection.version) !== undefined;
+  const v = detection.version === undefined ? undefined : parseVersion(detection.version);
+  const supported = v !== undefined && (!isV2OrLater(v) || atLeast(v, V2_SUPPORTED));
   return { nextTurn: false, endOfTurn: supported, idleWake: supported };
 }
 
