@@ -533,6 +533,37 @@ describe("hook preToolUse, postToolUse and Listen", () => {
     expect(client["session.byHost"]).not.toHaveBeenCalled();
   });
 
+  it("Listen prints the message ids on a first line, then the prompt", async () => {
+    const me = sess("copilot@web");
+    const m = textMessage("wake up");
+    const client = clientWith({
+      "session.byHost": vi.fn(async () => ({ session: me })),
+      "events.subscribe": async () => ({ subscribed: [] }),
+      onEvent: () => () => undefined,
+      "turn.wake": async () => ({
+        messages: [m],
+        remaining: 0,
+        orchestrator: null,
+        superseded: false,
+      }),
+    });
+    const out = await copilotAdapter.hook("Listen", {}, { client, hostPid: 1 });
+    expect(out.stdout.startsWith(`#conveno-ids ${m.id}\n`)).toBe(true);
+    expect(out.stdout).toContain("wake up");
+  });
+
+  it("Requeue hands the ids back to the daemon", async () => {
+    const me = sess("copilot@web");
+    const requeue = vi.fn(async () => ({}));
+    const client = clientWith({
+      "session.byHost": vi.fn(async () => ({ session: me })),
+      "message.requeue": requeue,
+    });
+    const out = await copilotAdapter.hook("Requeue", { ids: ["a", "b"] }, { client, hostPid: 1 });
+    expect(out.stdout).toBe("");
+    expect(requeue).toHaveBeenCalledWith({ sessionId: me.id, ids: ["a", "b"] });
+  });
+
   it("registers Listen as a listener event that prints nothing without a session", async () => {
     expect(copilotAdapter.listenEvents).toEqual(["Listen"]);
     const out = await copilotAdapter.hook("Listen", {}, { client: clientWith({}), hostPid: 1 });
@@ -719,6 +750,25 @@ describe("extension and experimental setting", () => {
     expect(ext.after).toContain("@github/copilot-sdk/extension");
     expect(ext.after).toContain('"hook", "copilot", "Listen"');
     expect(ext.after).toContain('mode: "enqueue"');
+    expect(ext.after).toContain('"hook", "copilot", "Requeue"');
+  });
+
+  it("the extension strips the ids line before the prompt is sent", async () => {
+    const ext = at(await copilotAdapter.plan(env()), extensionPath()) as ConfigChange;
+    const fn = /const split = (\(out\) => \{[\s\S]*?\n\});/.exec(ext.after)?.[1];
+    const split = new Function(`return ${fn}`)() as (o: string) => { ids: string[]; text: string };
+    expect(split("#conveno-ids a,b\nhello\nthere\n")).toEqual({
+      ids: ["a", "b"],
+      text: "hello\nthere",
+    });
+    expect(split("plain")).toEqual({ ids: [], text: "plain" });
+  });
+
+  it("uninstall asks to remove the extensions/conveno folder once it is empty", async () => {
+    await apply(await copilotAdapter.plan(env()));
+    const changes = await copilotAdapter.uninstallPlan(env(), new Map([[settingsPath(), null]]));
+    expect(at(changes, extensionPath())?.pruneEmptyDir).toBe(true);
+    expect(at(changes, markerPath())?.pruneEmptyDir).toBe(true);
   });
 
   it("refuses to overwrite an extension it did not write", async () => {

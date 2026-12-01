@@ -17,12 +17,13 @@ import {
   type JsonEdit,
   type JsonObject,
   loadJson,
+  ownSession,
   parseCliVersion,
   pendingHookContext,
   putInList,
   sameJson,
   startTurnContext,
-  waitForWork,
+  waitForWorkBatch,
 } from "@conveno/core";
 import { EXTENSION_MARKER_PREFIX, extensionSource } from "./extension.js";
 
@@ -41,6 +42,10 @@ export const HOOK_EVENTS = [
 ] as const;
 /** The extension's listener: `conveno hook copilot Listen`. Not a Copilot hook event, so not in the hook file. */
 export const LISTEN_EVENT = "Listen";
+/** The extension's call when `session.send` failed after Listen handed it messages. */
+export const REQUEUE_EVENT = "Requeue";
+/** First line of Listen's output: the ids of the handed-over messages. The extension strips it. */
+export const IDS_LEAD = "#conveno-ids";
 /** The listener gives up on its own after this long; the extension starts a new one at the next idle. */
 export const LISTEN_MAX_MS = 6 * 3600 * 1000;
 type HookEvent = (typeof HOOK_EVENTS)[number];
@@ -257,6 +262,7 @@ async function uninstallExtension(env: AdapterEnv, baseline?: Baseline): Promise
       before: ext,
       after: "",
       deleteFile: true,
+      pruneEmptyDir: true,
       description: "Remove the Conveno extension for Copilot CLI.",
     });
   }
@@ -289,6 +295,7 @@ async function uninstallExtension(env: AdapterEnv, baseline?: Baseline): Promise
       before: marker,
       after: "",
       deleteFile: true,
+      pruneEmptyDir: true,
       description: "Remove the note that Conveno turned on experimental mode.",
     });
   }
@@ -420,9 +427,9 @@ const isOwnTool = (name: unknown): boolean => {
 };
 
 /**
- * A Copilot run started from inside another Copilot hook or extension carries `COPILOT_HOOK_DEPTH`.
- * Its hooks deliver nothing: those messages belong to the outer session. Depth 1 is the session
- * itself, in case Copilot sets it for every hook.
+ * If Copilot sets `COPILOT_HOOK_DEPTH` on a run started from inside another hook or extension, that
+ * run's hooks deliver nothing: those messages belong to the outer session. Depth 1 is the session
+ * itself. Not found in the Copilot 1.0.63 bundle, so this guard may never fire.
  */
 const nested = (): boolean => Number(process.env.COPILOT_HOOK_DEPTH ?? 0) > 1;
 
@@ -441,16 +448,24 @@ const field = (input: unknown, ...keys: string[]): unknown =>
  *   the framed messages as `reason`, which Copilot runs as another turn. Like Codex, Copilot has no
  *   idle wake, so this also happens when `stop_hook_active` is set; Copilot ends the chain after 8
  *   blocks in a row, and Conveno's auto-mode limit bounds it before that.
- * - Listen: the extension's idle-wake listener. Waits for work and prints the framed messages
- *   (plain text, exit 0); the extension sends them with `session.send`. Nothing when it stops for
- *   any other reason.
+ * - Listen: the extension's idle-wake listener. Waits for work and prints `#conveno-ids <id>,<id>`
+ *   and then the framed messages (plain text, exit 0); the extension strips the first line and sends
+ *   the rest with `session.send`. Nothing when it stops for any other reason.
+ * - Requeue: the extension's `session.send` failed; puts the messages (`ids` in the input) back to queued.
  * Never throws and never writes to stderr: any failure means "deliver nothing this time".
  */
 async function hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput> {
   if (nested()) return EMPTY;
   if (event === LISTEN_EVENT) {
-    const text = await waitForWork(ctx, { maxMs: LISTEN_MAX_MS });
-    return text === null ? EMPTY : { stdout: text, exitCode: 0 };
+    const r = await waitForWorkBatch(ctx, { maxMs: LISTEN_MAX_MS });
+    if (r === null) return EMPTY;
+    const ids = r.batch.messages.map((m) => m.id);
+    const head = ids.length > 0 ? `${IDS_LEAD} ${ids.join(",")}\n` : "";
+    return { stdout: head + r.batch.text, exitCode: 0 };
+  }
+  if (event === REQUEUE_EVENT) {
+    await requeue(ctx, input);
+    return EMPTY;
   }
   if (!isHookEvent(event)) return EMPTY;
   if (event === "preToolUse") {
@@ -466,6 +481,19 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
     event === "userPromptSubmitted" ? await startTurnContext(ctx) : await pendingHookContext(ctx);
   if (additionalContext === null) return EMPTY;
   return { stdout: JSON.stringify({ additionalContext }), exitCode: 0 };
+}
+
+/** `Requeue`: sending failed, so the messages go back to queued for the next turn. */
+async function requeue(ctx: HookContext, input: unknown): Promise<void> {
+  try {
+    const ids = field(input, "ids");
+    if (!Array.isArray(ids) || ids.length === 0) return;
+    const session = await ownSession(ctx);
+    if (!session) return;
+    await ctx.client["message.requeue"]({ sessionId: session.id, ids: ids as never });
+  } catch {
+    // Nothing more to do; the daemon's own recovery covers a stuck message.
+  }
 }
 
 export const copilotAdapter: Adapter = {

@@ -84,13 +84,19 @@ describe("runSidecar", () => {
     let result: boolean | undefined;
     const runWaker: RunWaker = async ({ sessionId, inject, signal }) => {
       started.push(sessionId);
-      result = await inject("framed text", []);
+      result = await inject("framed text", [], {
+        messages: [],
+        text: "framed text",
+        remaining: 0,
+        orchestrator: null,
+      });
       await new Promise<void>((r) =>
-        signal.addEventListener("abort", () => {
+        signal?.addEventListener("abort", () => {
           aborted = true;
           r();
         }),
       );
+      return "aborted";
     };
     const stop = new AbortController();
     const done = runSidecar(ctx, ["antigravity"], {
@@ -130,6 +136,7 @@ describe("runSidecar", () => {
     const stop = new AbortController();
     const runWaker: RunWaker = async ({ sessionId }) => {
       started.push(sessionId);
+      return "superseded";
     };
     const done = runSidecar(ctx, ["antigravity"], {
       runWaker,

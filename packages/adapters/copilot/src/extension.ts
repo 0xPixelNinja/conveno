@@ -9,6 +9,10 @@
  * the shared listener (it waits for the daemon to hand the session messages, like Claude's), and
  * sends what that prints with `session.send({ prompt, mode: "enqueue" })`, which starts a turn
  * with no keypress. Any turn starting stops the listener; `session.idle` starts it again.
+ *
+ * Listen's output starts with a line `#conveno-ids <id>,<id>`. The extension cuts that line off, so
+ * it never reaches the model, and if `session.send` fails it runs `hook copilot Requeue` with the
+ * ids so the messages are queued again.
  */
 
 /** Start of the first line of the extension file. Uninstall and re-install recognise it by this. */
@@ -30,6 +34,28 @@ const SHELL = process.platform === "win32" && !/\\.exe$/i.test(COMMAND[0]);
 const RETRY_MS = 30000;
 
 const session = await joinSession({});
+
+// Listen's output: "#conveno-ids <id>,<id>" on the first line, then the prompt.
+const split = (out) => {
+  const m = /^#conveno-ids ([^\\n]*)\\n/.exec(out);
+  if (!m) return { ids: [], text: out.trim() };
+  return { ids: m[1].split(",").filter(Boolean), text: out.slice(m[0].length).trim() };
+};
+
+const requeue = (ids) =>
+  new Promise((resolve) => {
+    if (ids.length === 0) return resolve();
+    const [file, ...args] = COMMAND;
+    const child = spawn(file, [...args, "hook", "copilot", "Requeue"], {
+      stdio: ["pipe", "ignore", "ignore"],
+      shell: SHELL,
+      windowsHide: true,
+    });
+    child.once("error", () => resolve());
+    child.once("close", () => resolve());
+    child.stdin.on("error", () => {});
+    child.stdin.end(JSON.stringify({ hook_event_name: "Requeue", sessionId: session.sessionId, ids }));
+  });
 
 let busy = false;
 let listener;
@@ -75,10 +101,11 @@ const arm = () => {
   const finish = async (code) => {
     if (listener !== child) return;
     listener = undefined;
-    const text = code === 0 ? out.trim() : "";
+    const { ids, text } = split(code === 0 ? out : "");
     if (text) {
       busy = true;
       if (!(await send(text))) {
+        await requeue(ids);
         busy = false;
         retry = setTimeout(arm, RETRY_MS);
       }

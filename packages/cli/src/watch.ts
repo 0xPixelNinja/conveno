@@ -1,5 +1,10 @@
-import * as core from "@conveno/core";
-import { type ConvenoClient, isFromOwner, renderBody, senderOf } from "@conveno/core";
+import {
+  type ConvenoClient,
+  isFromOwner,
+  renderBody,
+  senderOf,
+  runWaker as sharedWaker,
+} from "@conveno/core";
 import type { Message, SessionId } from "@conveno/protocol";
 import { type Ctx, connectOpts } from "./ctx.js";
 import { daemonProblem } from "./daemonError.js";
@@ -16,17 +21,8 @@ import { findSession } from "./pick.js";
  * text stays in the inbox.
  */
 
-/** What `runWaker` of `@conveno/core` takes and gives, as far as the watcher uses it. */
-export type RunWaker = (o: {
-  client: ConvenoClient;
-  sessionId: SessionId;
-  signal?: AbortSignal;
-  inject(
-    text: string,
-    messages: Message[],
-    batch?: { orchestrator: SessionId | null },
-  ): Promise<boolean>;
-}) => Promise<string>;
+/** The shared waker of `@conveno/core`. */
+export type RunWaker = typeof sharedWaker;
 
 export interface WatchDeps {
   /** Replaces the shared waker, for tests. */
@@ -146,8 +142,7 @@ export async function runWatch(ctx: Ctx, argv: string[], deps: WatchDeps = {}): 
     if (!session) return end(`no session named "${oneLine(name, NAME_CHARS).text}"`, 1);
     if (session.status === "offline") return end("the session is offline", 1);
 
-    const runWaker = deps.runWaker ?? (core as { runWaker?: RunWaker }).runWaker;
-    if (!runWaker) return end("this Conveno has no idle wake", 1);
+    const runWaker = deps.runWaker ?? sharedWaker;
 
     const reason = await runWaker({
       client,

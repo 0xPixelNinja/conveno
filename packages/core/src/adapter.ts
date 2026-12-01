@@ -34,6 +34,8 @@ export interface ConfigChange {
    * OpenCode plugin. `after` is then the empty string.
    */
   deleteFile?: true;
+  /** With `deleteFile`: also remove the file's folder when nothing else is left in it. */
+  pruneEmptyDir?: true;
 }
 
 export interface Detection {

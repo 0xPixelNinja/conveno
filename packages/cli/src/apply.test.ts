@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -130,6 +130,33 @@ describe("applyChanges is all or nothing", () => {
     expect(await readFile(b.change.path, "utf8")).toBe('{"b":1}');
     expect(existsSync((err as ApplyError).backupDir)).toBe(false);
     expect((await readdir(c.home)).filter((n) => n.endsWith(".tmp"))).toEqual([]);
+  });
+
+  it("removes a folder left empty by a deleted file, and keeps one with other files", async () => {
+    const c = await make();
+    const mk = (dir: string, name: string): PlannedChange => ({
+      cli: "copilot",
+      installed: false,
+      change: {
+        component: "hooks",
+        kind: "remove",
+        path: join(c.home, dir, name),
+        before: "x",
+        after: "",
+        deleteFile: true,
+        pruneEmptyDir: true,
+        description: "remove",
+      },
+    });
+    await mkdir(join(c.home, "empty"), { recursive: true });
+    await mkdir(join(c.home, "shared"), { recursive: true });
+    await writeFile(join(c.home, "empty", "a"), "x");
+    await writeFile(join(c.home, "empty", "b"), "x");
+    await writeFile(join(c.home, "shared", "a"), "x");
+    await writeFile(join(c.home, "shared", "theirs"), "x");
+    await applyChanges(c, [mk("empty", "a"), mk("empty", "b"), mk("shared", "a")]);
+    expect(existsSync(join(c.home, "empty"))).toBe(false);
+    expect(existsSync(join(c.home, "shared", "theirs"))).toBe(true);
   });
 
   it("removes a file it created when a later write fails", async () => {

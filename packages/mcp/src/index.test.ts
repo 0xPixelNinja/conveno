@@ -20,7 +20,11 @@ import { FakeDaemon } from "./test-utils.js";
 interface Peer {
   mcp: ReturnType<typeof createServer>;
   client: Client;
-  text(name: string, args?: Record<string, unknown>): Promise<{ text: string; isError: boolean }>;
+  text(
+    name: string,
+    args?: Record<string, unknown>,
+    meta?: Record<string, unknown>,
+  ): Promise<{ text: string; isError: boolean }>;
 }
 
 let daemon: FakeDaemon;
@@ -46,8 +50,12 @@ async function startPeer(
   const peer: Peer = {
     mcp,
     client,
-    async text(name, args = {}) {
-      const r = (await client.callTool({ name, arguments: args })) as {
+    async text(name, args = {}, meta) {
+      const r = (await client.callTool({
+        name,
+        arguments: args,
+        ...(meta ? { _meta: meta } : {}),
+      })) as {
         content: { text: string }[];
         isError?: boolean;
       };
@@ -264,6 +272,58 @@ describe("tools", () => {
     await expect(a.client.callTool({ name: "ack", arguments: { ids: [] } })).resolves.toMatchObject(
       { isError: true },
     );
+  });
+});
+
+describe("OpenCode sessions in one process", () => {
+  const oc = (id: string) => ({ "ai.opencode/sessionID": id });
+  const sessionIdOf = (text: string) => /Session id: (\S+)/.exec(text)?.[1];
+
+  it("gives each OpenCode session its own Conveno session", async () => {
+    const p = await startPeer(root, "claude");
+    const a = await p.text("whoami", {}, oc("ses_a"));
+    const b = await p.text("whoami", {}, oc("ses_b"));
+    const a2 = await p.text("whoami", {}, oc("ses_a"));
+    expect(sessionIdOf(a.text)).toBeDefined();
+    expect(sessionIdOf(a.text)).not.toBe(sessionIdOf(b.text));
+    expect(sessionIdOf(a2.text)).toBe(sessionIdOf(a.text));
+    // The first one took over the session registered at start: two sessions, not three.
+    expect(daemon.calls.filter((c) => c.method === "session.register")).toHaveLength(2);
+    const natives = daemon.calls
+      .filter((c) => c.method === "session.setNative")
+      .map((c) => (c.params as { nativeId: string }).nativeId);
+    expect(natives).toEqual(["ses_a", "ses_b"]);
+  });
+
+  it("send and inbox act for the calling session", async () => {
+    const p = await startPeer(root, "claude");
+    const other = await startPeer(root, "codex");
+    const otherName = /Name: (\S+)/.exec((await other.text("whoami")).text)?.[1] ?? "";
+    const aName = /Name: (\S+)/.exec((await p.text("whoami", {}, oc("ses_a"))).text)?.[1] ?? "";
+    const bName = /Name: (\S+)/.exec((await p.text("whoami", {}, oc("ses_b"))).text)?.[1] ?? "";
+    await other.text("send", { to: bName, text: "for b" });
+    expect((await p.text("inbox", {}, oc("ses_a"))).text).toContain("No new messages");
+    expect((await p.text("inbox", {}, oc("ses_b"))).text).toContain("for b");
+    await p.text("send", { to: otherName, text: "from a" }, oc("ses_a"));
+    const got = await other.text("inbox");
+    expect(got.text).toContain("from a");
+    expect(got.text).toContain(aName);
+  });
+
+  it("keeps today's behaviour without _meta", async () => {
+    const p = await startPeer(root, "claude");
+    const plain = await p.text("whoami");
+    expect(daemon.calls.filter((c) => c.method === "session.setNative")).toHaveLength(0);
+    expect(daemon.calls.filter((c) => c.method === "session.register")).toHaveLength(1);
+    expect((await p.text("whoami")).text).toBe(plain.text);
+  });
+
+  it("unregisters every session it registered when it closes", async () => {
+    const p = await startPeer(root, "claude");
+    await p.text("whoami", {}, oc("ses_a"));
+    await p.text("whoami", {}, oc("ses_b"));
+    await p.mcp.close();
+    expect(daemon.calls.filter((c) => c.method === "session.unregister")).toHaveLength(2);
   });
 });
 

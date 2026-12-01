@@ -203,13 +203,22 @@ export function createServer(opts: CreateServerOptions): McpServer {
   /** This server acts as a session an ACP host registered, and leaves its lifecycle to the host. */
   let attached = false;
 
-  const register = async (): Promise<Session> => {
+  /**
+   * OpenCode 2.x serves several sessions from one MCP process. Each OpenCode session that calls a
+   * tool gets its own Conveno session; the first one takes over the session this process
+   * registered at start, the others register fresh and heartbeat on their own.
+   */
+  const byOpencode = new Map<string, Promise<Session>>();
+  const extraBeats = new Map<SessionId, ReturnType<typeof setInterval>>();
+  let baseOwner: string | undefined;
+
+  const register = async (extra = false): Promise<Session> => {
     const repo = await detectRepo(cwd, { exists: pathExists });
     const cliVersion = process.env.CONVENO_CLI_VERSION?.trim().slice(0, 64);
     const { hostPid, hostPids } = await host;
     // A session started by `conveno spawn` or the spawn_session tool registers under the name
     // chosen for it and records who spawned it. A taken name falls back to the usual naming.
-    const record = claimSpawnRecord(spawnDataDir, cli, hostPids);
+    const record = extra ? undefined : claimSpawnRecord(spawnDataDir, cli, hostPids);
     // In a worker Conveno drives over ACP the host owns the session; this server only acts as it.
     if (record?.acp) {
       attached = true;
@@ -236,13 +245,18 @@ export function createServer(opts: CreateServerOptions): McpServer {
         })
       : client["session.register"](params));
     const id = res.session.id;
-    if (timer) clearInterval(timer);
-    timer = setInterval(() => {
+    const beat = setInterval(() => {
       client["session.heartbeat"]({ sessionId: id }).catch(() => {
         // The daemon may be restarting; the next tick retries.
       });
     }, HEARTBEAT_INTERVAL_MS);
-    timer.unref();
+    beat.unref();
+    if (extra) {
+      extraBeats.set(id, beat);
+    } else {
+      if (timer) clearInterval(timer);
+      timer = beat;
+    }
     return res.session;
   };
 
@@ -269,6 +283,15 @@ export function createServer(opts: CreateServerOptions): McpServer {
       const s = await registering?.catch(() => undefined);
       if (s && !attached)
         await client["session.unregister"]({ sessionId: s.id }).catch(() => undefined);
+      for (const beat of extraBeats.values()) clearInterval(beat);
+      extraBeats.clear();
+      const others = await Promise.all(
+        [...byOpencode.values()].map((p) => p.catch(() => undefined)),
+      );
+      for (const o of others) {
+        if (o && o.id !== s?.id)
+          await client["session.unregister"]({ sessionId: o.id }).catch(() => undefined);
+      }
     })();
     return shutting;
   };
@@ -287,22 +310,69 @@ export function createServer(opts: CreateServerOptions): McpServer {
     await shutdown();
   };
 
+  /** The Conveno session for an OpenCode session id; without one, this process's own session. */
+  const sessionFor = (ocId: string | undefined): Promise<Session> => {
+    if (!ocId) return ensure();
+    let p = byOpencode.get(ocId);
+    if (!p) {
+      const takeBase = baseOwner === undefined;
+      if (takeBase) baseOwner = ocId;
+      const made: Promise<Session> = (takeBase ? ensure() : register(true)).then(async (s) => {
+        await client["session.setNative"]({ sessionId: s.id, nativeId: ocId });
+        return s;
+      });
+      p = made;
+      byOpencode.set(ocId, made);
+      made.catch(() => {
+        if (byOpencode.get(ocId) === made) byOpencode.delete(ocId);
+        if (takeBase && baseOwner === ocId) baseOwner = undefined;
+      });
+    }
+    return p;
+  };
+
+  /** Drop a dead session so the next call registers again. */
+  const forgetFor = (ocId: string | undefined, dead: Promise<Session>): void => {
+    if (!ocId) {
+      forget(dead);
+      return;
+    }
+    const p = byOpencode.get(ocId);
+    if (p === dead) byOpencode.delete(ocId);
+    if (baseOwner === ocId) {
+      baseOwner = undefined;
+      registering = undefined;
+    }
+  };
+
+  /** OpenCode puts the calling session's id in the request's `_meta`. */
+  const opencodeId = (extra: unknown): string | undefined => {
+    const v = (extra as { _meta?: Record<string, unknown> } | undefined)?._meta?.[
+      "ai.opencode/sessionID"
+    ];
+    return typeof v === "string" && v.length > 0 && v.length <= 256 ? v : undefined;
+  };
+
   /**
    * Run a tool body once the session is registered; daemon errors become tool errors. If the daemon
-   * has lost the session, register again and run the body once more.
+   * has lost the session, register again and run the body once more. The SDK passes the request
+   * extras last: after the arguments, or alone for a tool without arguments.
    */
   const tool =
     <A>(body: (me: Session, args: A) => Promise<string>) =>
-    async (args: A): Promise<ToolResult> => {
-      const first = ensure();
+    async (...given: unknown[]): Promise<ToolResult> => {
+      const extra = given.length > 1 ? given[given.length - 1] : undefined;
+      const args = (given.length > 1 ? given[0] : {}) as A;
+      const oc = opencodeId(extra ?? given[0]);
+      const first = sessionFor(oc);
       try {
         return ok(await body(await first, args));
       } catch (err) {
         if (!isSessionGone(err)) return fail(err);
-        forget(first);
+        forgetFor(oc, first);
       }
       try {
-        return ok(await body(await ensure(), args));
+        return ok(await body(await sessionFor(oc), args));
       } catch (err) {
         return isSessionGone(err) ? fail(new Error(SESSION_LOST_TEXT)) : fail(err);
       }

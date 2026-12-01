@@ -1287,9 +1287,8 @@ class Daemon {
     }
   }
 
-  private sendToRemote(message: Message, target: Session, _hops: number) {
-    // TODO(W7): pass `_hops` once RelayHub.sendRemote takes it.
-    (this.relay as RelayHub).sendRemote(target, message);
+  private sendToRemote(message: Message, target: Session, hops: number) {
+    (this.relay as RelayHub).sendRemote(target, message, hops);
     return {
       message,
       delivery: target.deliveryTier,

@@ -1,6 +1,6 @@
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
-import type { PairStatus, Session } from "@conveno/protocol";
+import { OWNER_SESSION_ID, type PairStatus, type Session } from "@conveno/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { bodyOf, type Harness, type RawClient, register, startHarness } from "../test-utils.js";
 import { FakeRelay } from "./test-relay.js";
@@ -244,6 +244,75 @@ describe("two devices through the relay", { timeout: 30_000 }, () => {
     expect(woke.messages).toEqual([]);
     const end = await B.c.call("turn.end", { sessionId: b1.id });
     expect(end.messages.map((m) => bodyOf(m).text)).toEqual(["after your turn"]);
+  });
+
+  it("keeps hops across devices, so a cross-device ping-pong stops", async () => {
+    const relay = new FakeRelay();
+    const A = await device(relay);
+    const B = await device(relay);
+    await pair(A.c, B.c);
+    const a1 = (await register(A.c, { name: "web" })).session;
+    const b1 = (await register(B.c, { name: "api" })).session;
+    const toB = await remoteNamed(A.c, "api");
+    const toA = await remoteNamed(B.c, "web");
+    await A.c.call("message.send", {
+      sessionId: a1.id,
+      to: toB.name,
+      kind: "text",
+      body: { text: "ping" },
+    });
+    // Each side wakes, then answers from inside the woken turn.
+    const turn = async (side: typeof A, self: Session, peer: Session) => {
+      const woke = await until(async () => {
+        const r = await side.c.call("turn.wake", {
+          sessionId: self.id,
+          listenerId: "listener-one",
+        });
+        return r.messages.length > 0 ? r : undefined;
+      }, "a wake").catch(() => undefined);
+      if (!woke) return false;
+      await side.c.call("message.send", {
+        sessionId: self.id,
+        to: peer.name,
+        kind: "text",
+        body: { text: "pong" },
+      });
+      await side.c.call("turn.end", { sessionId: self.id, allowContinue: false });
+      return true;
+    };
+    let rounds = 0;
+    for (; rounds < 20; rounds++) {
+      if (!(await turn(B, b1, toA))) break;
+      if (!(await turn(A, a1, toB))) break;
+    }
+    expect(rounds).toBeGreaterThan(0);
+    expect(rounds).toBeLessThan(20);
+    // The last message is still waiting: the loop guard held it, nothing was lost.
+    const left =
+      (await A.c.call("message.inbox", { sessionId: a1.id })).messages.length +
+      (await B.c.call("message.inbox", { sessionId: b1.id })).messages.length;
+    expect(left).toBeGreaterThan(0);
+  });
+
+  it("an owner message to a session on another device arrives framed as from the user", async () => {
+    const relay = new FakeRelay();
+    const A = await device(relay);
+    const B = await device(relay);
+    await pair(A.c, B.c);
+    await register(A.c, { name: "web" });
+    const b1 = (await register(B.c, { name: "api" })).session;
+    const target = await remoteNamed(A.c, "api");
+    const cli = await A.h.authed("cli");
+    await cli.call("owner.send", { to: target.name, text: "from me" });
+    const inbox = await until(async () => {
+      const r = await B.c.call("message.inbox", { sessionId: b1.id });
+      return r.messages.length > 0 ? r : undefined;
+    }, "owner message on B");
+    const m = inbox.messages[0];
+    expect(m?.from).toBe(OWNER_SESSION_ID);
+    expect(m?.fromName).toBe("you");
+    expect(m?.fromCli).toBeUndefined();
+    expect(bodyOf(m).text).toBe("from me");
   });
 
   it("bounces a message to a session that went away", async () => {

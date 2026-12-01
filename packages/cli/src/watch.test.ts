@@ -1,4 +1,4 @@
-import type { ConvenoClient } from "@conveno/core";
+import type { ConvenoClient, WakeBatch } from "@conveno/core";
 import type { Message, SessionId } from "@conveno/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type TestCtx, testCtx } from "./test-utils.js";
@@ -131,15 +131,21 @@ async function fixture(sessions: unknown[], over: { connectFails?: boolean } = {
 
 const me = { id: ME, name: "grok@web", cli: "grok", status: "idle" };
 
+const batchOf = (messages: Message[], orchestrator: SessionId | null): WakeBatch => ({
+  messages,
+  text: "framed",
+  remaining: 0,
+  orchestrator,
+});
+
 describe("conveno watch", () => {
   it("prints the lines of each batch the waker hands over and exits quietly when stopped", async () => {
     const { c, close } = await fixture([me]);
     const run: RunWaker = async (o) => {
       expect(o.sessionId).toBe(ME);
-      await o.inject("framed", [msg("first")], { orchestrator: null });
-      await o.inject("framed", [msg("second", { from: LEAD, fromName: "boss" })], {
-        orchestrator: LEAD as never,
-      });
+      await o.inject("framed", [msg("first")], batchOf([msg("first")], null));
+      const second = [msg("second", { from: LEAD, fromName: "boss" })];
+      await o.inject("framed", second, batchOf(second, LEAD as never));
       return "aborted";
     };
     expect(await runWatch(c, ["grok@web"], { runWaker: run })).toBe(0);

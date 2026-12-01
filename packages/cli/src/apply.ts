@@ -8,6 +8,7 @@ import {
   realpath,
   rename,
   rm,
+  rmdir,
   stat,
   writeFile,
 } from "node:fs/promises";
@@ -308,8 +309,11 @@ export async function applyChanges(
       }
       if (!done) {
         await currentIfUnchanged(change);
-        if (change.deleteFile) await io.rm(change.path);
-        else await writeAtomic(change.path, change.after, io);
+        if (change.deleteFile) {
+          await io.rm(change.path);
+          // `rmdir` refuses a folder with anything in it, which is what we want.
+          if (change.pruneEmptyDir) await rmdir(dirname(change.path)).catch(() => undefined);
+        } else await writeAtomic(change.path, change.after, io);
       }
       how.push({ cli, path: change.path, via: done ? "command" : "file" });
     }

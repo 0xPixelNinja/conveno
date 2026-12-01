@@ -1,17 +1,12 @@
 import { conversationOf } from "@conveno/adapter-antigravity";
-import type { ConvenoClient } from "@conveno/core";
-import * as core from "@conveno/core";
+import { type ConvenoClient, runWaker as sharedWaker } from "@conveno/core";
 import { type Ctx, connectOpts } from "./ctx.js";
 
 /** The shared waker (`@conveno/core`): waits for messages to a session and hands them to `inject`. */
-export type RunWaker = (opts: {
-  client: ConvenoClient;
-  sessionId: string;
-  inject(text: string, messages: unknown[]): Promise<boolean>;
-  signal: AbortSignal;
-}) => Promise<void>;
+export type RunWaker = typeof sharedWaker;
 
 export interface SidecarDeps {
+  /** Replaces the shared waker, for tests. */
   runWaker?: RunWaker;
   /** How often the sidecar looks for new and gone sessions. */
   pollMs?: number;
@@ -71,11 +66,7 @@ export async function runSidecar(
     ctx.err("conveno sidecar: the only sidecar is antigravity.\n");
     return 2;
   }
-  const runWaker = deps.runWaker ?? (core as unknown as { runWaker?: RunWaker }).runWaker;
-  if (!runWaker) {
-    ctx.err("conveno sidecar: this build has no waker.\n");
-    return 1;
-  }
+  const runWaker = deps.runWaker ?? sharedWaker;
   const pollMs = deps.pollMs ?? 3_000;
   const signal = deps.signal ?? new AbortController().signal;
   const running = new Map<string, Running>();
@@ -122,7 +113,10 @@ export async function runSidecar(
           sessionId: s.id,
           signal: abort.signal,
           inject: (text) => sendToConversation(ctx, conversationId, text),
-        }).catch(() => undefined);
+        }).then(
+          () => undefined,
+          () => undefined,
+        );
         // A waker that ends by itself (superseded, session gone) is started again on the next poll.
         void done.then(() => {
           if (running.get(s.id)?.abort === abort) running.delete(s.id);
