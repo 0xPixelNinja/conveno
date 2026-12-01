@@ -36,6 +36,7 @@ import {
   RESPONSE_BUDGET_BYTES,
   readAncestry,
   readInbox,
+  readSettings,
   requeueEntries,
   resolveRecipient,
   statusAfterLiveness,
@@ -251,6 +252,7 @@ class Daemon {
     private readonly processIo: ProcessIo = defaultProcessIo,
     private readonly platform: NodeJS.Platform = process.platform,
     private readonly wakers: Partial<Record<CliKind, DaemonWake>> = {},
+    private readonly settingsPath?: string,
   ) {
     this.deviceId = store.deviceId();
     this.startedMs = now().getTime();
@@ -597,7 +599,19 @@ class Daemon {
       return r;
     });
     this.emitSession(row.id, "registered");
-    return { session: this.view(row) };
+    this.claimPreferredLead(row);
+    return { session: this.view(this.store.getSession(row.id) ?? row) };
+  }
+
+  /**
+   * The saved preferred lead CLI takes the lead when it registers and nobody online leads. The
+   * settings are read on each register, so a change needs no restart. It is the normal claim.
+   */
+  private claimPreferredLead(row: SessionRow): void {
+    if (this.settingsPath === undefined) return;
+    if (readSettings(this.settingsPath).leadCli !== row.cli) return;
+    if (this.orchestratorNow() !== null) return;
+    this.claim(row.id);
   }
 
   async registerAsync(p: IpcParams<"session.register">) {
@@ -1559,6 +1573,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       processIo,
       opts.platform,
       opts.wakers ?? {},
+      paths.settings,
     );
     daemon.removeAllOffline();
 

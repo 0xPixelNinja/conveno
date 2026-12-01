@@ -760,6 +760,42 @@ describe("orchestrator", () => {
   });
 });
 
+describe("preferred lead", () => {
+  const save = (leadCli: string) =>
+    writeFileSync(join(h.dir, "settings.json"), JSON.stringify({ leadCli }));
+
+  it("makes a session of the saved CLI the lead when nobody leads, with the usual notice", async () => {
+    save("codex");
+    const c = await h.authed();
+    const other = (await register(c)).session;
+    expect(other.isOrchestrator).toBe(false);
+    const a = (await register(c, { cli: "codex" })).session;
+    expect(a.isOrchestrator).toBe(true);
+    const inbox = await c.call("message.inbox", { sessionId: a.id });
+    expect(bodyOf(inbox.messages[0]).event).toBe("orchestrator.granted");
+  });
+
+  it("leaves an online lead alone", async () => {
+    save("codex");
+    const c = await h.authed();
+    const a = (await register(c)).session;
+    await c.call("orchestrator.claim", { sessionId: a.id });
+    const b = (await register(c, { cli: "codex" })).session;
+    expect(b.isOrchestrator).toBe(false);
+    const list = (await c.call("session.list", {})).sessions;
+    expect(list.find((s) => s.id === a.id)?.isOrchestrator).toBe(true);
+  });
+
+  it("does nothing for another CLI or with no saved choice, and reads the file at register time", async () => {
+    const c = await h.authed();
+    expect((await register(c, { cli: "codex" })).session.isOrchestrator).toBe(false);
+    save("codex");
+    expect((await register(c, { cli: "claude" })).session.isOrchestrator).toBe(false);
+    const again = (await register(c, { cli: "codex" })).session;
+    expect(again.isOrchestrator).toBe(true);
+  });
+});
+
 describe("messages", () => {
   it("sends by name and by id, stamping sender name and cli", async () => {
     const c = await h.authed();
