@@ -569,8 +569,9 @@ describe("home: uninstall", () => {
     m.r.stdin.write("\r");
     await vi.waitFor(() => expect(m.frame()).toContain("Taking Conveno out of your AI tools"));
     await vi.waitFor(() => expect(calls).toEqual(["stop", "remove"]));
+    // The first row's tick can render a moment after the second step starts.
+    await vi.waitFor(() => expect(m.frame()).toContain("✓"));
     expect(m.frame()).toContain("Stopping Conveno");
-    expect(m.frame()).toContain("✓");
     expect(m.onQuit).not.toHaveBeenCalled();
     release();
     await vi.waitFor(() => expect(m.onQuit).toHaveBeenCalled(), { timeout: 3000 });

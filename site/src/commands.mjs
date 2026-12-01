@@ -10,8 +10,14 @@ export const COMMANDS = [
     flags: [
       ["--yes, -y", "Apply without asking."],
       ["--dry-run", "Show the changes and write nothing."],
-      ["--cli &lt;list&gt;", "Only these tools, comma separated, such as <code>claude,codex</code>."],
-      ["--lead &lt;cli&gt;", "The tool that should be in charge when it starts, such as <code>claude</code>."],
+      [
+        "--cli &lt;list&gt;",
+        "Only these tools, comma separated, such as <code>claude,codex</code>.",
+      ],
+      [
+        "--lead &lt;cli&gt;",
+        "The tool that should be in charge when it starts, such as <code>claude</code>.",
+      ],
     ],
   },
   {
