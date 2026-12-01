@@ -5,7 +5,7 @@
     "codex": { "verified": "0.172.0", "minimum": "0.172.0" },
     "opencode": { "verified": "2.4.3", "minimum": "1.19.6" },
     "cursor": { "verified": "2026.11.22-e9042b2", "minimum": "2026.11.22-e9042b2" },
-    "copilot": { "verified": "1.0.117", "minimum": "1.0.117" },
+    "copilot": { "verified": "1.0.118", "minimum": "1.0.117" },
     "antigravity": { "verified": "1.5.20", "minimum": "1.5.20" },
     "grok": { "verified": "1.0.92", "minimum": "1.0.92" }
   },
