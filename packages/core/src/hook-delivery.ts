@@ -1,7 +1,7 @@
-import { randomBytes } from "node:crypto";
 import type { Session } from "@conveno/protocol";
 import type { HookContext } from "./adapter.js";
 import { formatContinuation, formatHookContext } from "./message-format.js";
+import { type WakeBatch, waitForWake } from "./waker.js";
 
 /**
  * The session that owns the hook's host process, when it is a session of the hook's own CLI. Every
@@ -88,91 +88,77 @@ export interface ListenOptions {
   maxMs?: number;
   /** Fixed listener id, for tests. */
   listenerId?: string;
+  /** Stop waiting when this fires. */
+  signal?: AbortSignal;
+  /**
+   * When no session owns the host yet, look again for this long: a listener armed as the CLI
+   * starts can run before the CLI's MCP server registered the session. Default 0 (look once).
+   */
+  registerWaitMs?: number;
+  /** How often to look while waiting for the session. Default 1 s. */
+  registerPollMs?: number;
 }
 
-const DEFAULT_POLL_MS = 30_000;
-const DEFAULT_HOST_CHECK_MS = 2_000;
+const DEFAULT_REGISTER_POLL_MS = 1_000;
 
 /**
- * The idle-wake listener. Waits until the daemon hands this session messages through `turn.wake`
- * (guard not tripped, session idle), then returns the prompt to wake the CLI with.
+ * The idle-wake listener of a hook. Waits until the daemon hands this session messages through
+ * `turn.wake` (guard not tripped, session idle), then returns the prompt to wake the CLI with.
  * Returns null, without waking anything, when: no session owns the host, a newer listener for the
  * same session started, the session went offline or was forgotten, the host CLI exited, the
- * connection to the daemon broke, or `maxMs` passed. Never throws.
- *
- * It reacts to `message.received` and `session.updated` events for its session and also asks
- * every `pollMs`, so a missed event only delays a wake.
+ * connection to the daemon broke, or `maxMs` passed. Never throws. See `waitForWake`.
  */
 export async function waitForWork(
   ctx: HookContext,
   opts: ListenOptions = {},
 ): Promise<string | null> {
-  const pollMs = opts.pollMs ?? DEFAULT_POLL_MS;
-  const hostCheckMs = opts.hostCheckMs ?? DEFAULT_HOST_CHECK_MS;
-  const deadline = opts.maxMs === undefined ? Infinity : Date.now() + opts.maxMs;
-  const listenerId = opts.listenerId ?? randomBytes(12).toString("base64url");
+  const r = await waitForWorkBatch(ctx, opts);
+  return r === null ? null : r.batch.text;
+}
 
-  let session: Session | null;
-  try {
-    session = await ownSession(ctx);
-  } catch {
-    return null;
-  }
-  if (!session) return null;
-  const id = session.id;
-
-  // An event that arrives while `turn.wake` is in flight must not be lost: it sets `dirty`.
-  let dirty = false;
-  let poke: (() => void) | undefined;
-  const nudge = () => {
-    dirty = true;
-    poke?.();
-  };
-  const off = ctx.client.onEvent((e) => {
-    if (e.event === "message.received") nudge();
-    else if (e.event === "session.updated" && e.data.session.id === id) nudge();
-  });
-
-  /** Resolves "go" on an event or the poll timer, "stop" when the host exits or time is up. */
-  const pause = (): Promise<"go" | "stop"> =>
-    new Promise((resolve) => {
-      const timers: NodeJS.Timeout[] = [];
-      const done = (v: "go" | "stop") => {
-        // clearTimeout also clears an interval in Node.
-        for (const t of timers) clearTimeout(t);
-        poke = undefined;
-        resolve(v);
-      };
-      poke = () => done("go");
-      timers.push(
-        setTimeout(() => done("go"), Math.min(pollMs, Math.max(0, deadline - Date.now()))),
-      );
-      timers.push(
-        setInterval(() => {
-          if (Date.now() >= deadline) done("stop");
-          else if (ctx.isAlive && !ctx.isAlive(ctx.hostPid)) done("stop");
-        }, hostCheckMs),
-      );
-    });
-
-  try {
-    await ctx.client["events.subscribe"]({
-      sessionId: id,
-      topics: ["message.received", "session.updated"],
-    });
-    for (;;) {
-      if (Date.now() >= deadline) return null;
-      if (ctx.isAlive && !ctx.isAlive(ctx.hostPid)) return null;
-      dirty = false;
-      const r = await ctx.client["turn.wake"]({ sessionId: id, listenerId });
-      if (r.superseded) return null;
-      if (r.messages.length > 0) return formatContinuation(r.messages, r.orchestrator, r.remaining);
-      if (dirty) continue;
-      if ((await pause()) === "stop") return null;
+/** The session that owns the host, looking again until `waitMs` passes. Null on failure. */
+async function awaitOwnSession(
+  ctx: HookContext,
+  waitMs: number,
+  pollMs: number,
+  signal?: AbortSignal,
+): Promise<Session | null> {
+  const until = Date.now() + waitMs;
+  for (;;) {
+    try {
+      const session = await ownSession(ctx);
+      if (session) return session;
+    } catch {
+      return null;
     }
-  } catch {
-    return null;
-  } finally {
-    off();
+    if (Date.now() + pollMs > until || signal?.aborted) return null;
+    if (ctx.isAlive && !ctx.isAlive(ctx.hostPid)) return null;
+    await new Promise((r) => setTimeout(r, pollMs));
   }
+}
+
+/** `waitForWork`, returning the whole batch and its session (for a requeue). */
+export async function waitForWorkBatch(
+  ctx: HookContext,
+  opts: ListenOptions = {},
+): Promise<{ sessionId: Session["id"]; batch: WakeBatch } | null> {
+  const session = await awaitOwnSession(
+    ctx,
+    opts.registerWaitMs ?? 0,
+    opts.registerPollMs ?? DEFAULT_REGISTER_POLL_MS,
+    opts.signal,
+  );
+  if (!session) return null;
+  const { isAlive, hostPid } = ctx;
+  const r = await waitForWake({
+    client: ctx.client,
+    sessionId: session.id,
+    ...(opts.listenerId !== undefined ? { listenerId: opts.listenerId } : {}),
+    ...(opts.pollMs !== undefined ? { pollMs: opts.pollMs } : {}),
+    ...(opts.hostCheckMs !== undefined ? { hostCheckMs: opts.hostCheckMs } : {}),
+    ...(opts.maxMs !== undefined ? { maxMs: opts.maxMs } : {}),
+    ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
+    ...(isAlive ? { isHostAlive: () => isAlive(hostPid) } : {}),
+  });
+  return r.ok ? { sessionId: session.id, batch: r.batch } : null;
 }

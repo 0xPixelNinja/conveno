@@ -5,25 +5,31 @@ import {
   type AdapterEnv,
   type Baseline,
   type ConfigChange,
+  type ConfigPart,
   type DeliveryCapabilities,
   type Detection,
   dropFromList,
   editJson,
   endTurnContinuation,
   existedBefore,
+  FROM_USER_NOTICE,
   type HookContext,
   type HookOutput,
   isObject,
   type JsonEdit,
   type JsonObject,
   loadJson,
+  NOT_FROM_USER_NOTICE,
+  ORCHESTRATOR_TASK_NOTICE,
   parseCliVersion,
+  pendingHookContext,
   putInList,
   sameJson,
 } from "@conveno/core";
 import {
   addConfig,
-  hasRule,
+  hasAnyRule,
+  hasRules,
   matchesSpec,
   parseToml,
   RULE_PATTERN,
@@ -42,9 +48,19 @@ const configPath = (env: AdapterEnv): string => join(grokDir(env), "config.toml"
  */
 const hooksPath = (env: AdapterEnv): string => join(grokDir(env), "hooks", "conveno.json");
 
-/** The one hook event Conveno uses: the agent is about to end its turn. */
+/**
+ * Home rules: Grok reads every `*.md` in `$GROK_HOME/rules` for every project, whatever the folder
+ * trust (user guide 12-project-rules.md). Conveno's wake instructions get a file of their own.
+ */
+const rulesPath = (env: AdapterEnv): string => join(grokDir(env), "rules", "conveno.md");
+
+/** The agent is about to end its turn. */
 export const HOOK_EVENT = "Stop";
-/** Seconds. Grok's own default for `Stop` is 600, but Conveno's hook answers at once. */
+/** A tool finished: the one point inside a turn where a hook can hand the model text. */
+export const MID_TURN_EVENT = "PostToolUse";
+/** Every hook event Conveno installs. */
+export const HOOK_EVENTS = [HOOK_EVENT, MID_TURN_EVENT] as const;
+/** Seconds. Grok's own default for these two is 600, but Conveno's hook answers at once. */
 export const HOOK_TIMEOUT_SECONDS = 5;
 
 const EMPTY: HookOutput = { stdout: "", exitCode: 0 };
@@ -59,43 +75,51 @@ function quoteHookWord(arg: string, platform: NodeJS.Platform): string {
   return /^[A-Za-z0-9_@%+=:,./\\-]+$/.test(word) ? word : `"${word.replace(/(["\\$`])/g, "\\$1")}"`;
 }
 
-const hookCommand = (env: AdapterEnv): string =>
-  [...env.conveno.command, "hook", "grok", HOOK_EVENT]
+const hookCommand = (env: AdapterEnv, event: string): string =>
+  [...env.conveno.command, "hook", "grok", event]
     .map((w) => quoteHookWord(w, env.platform))
     .join(" ");
 
-/** The matcher group in the hook file. `Stop` ignores a matcher, so there is none. */
-const desiredGroup = (env: AdapterEnv): JsonObject => ({
-  hooks: [{ type: "command", command: hookCommand(env), timeout: HOOK_TIMEOUT_SECONDS }],
+/** The matcher group in the hook file. Neither event is filtered, so there is no matcher. */
+const desiredGroup = (env: AdapterEnv, event: string): JsonObject => ({
+  hooks: [{ type: "command", command: hookCommand(env, event), timeout: HOOK_TIMEOUT_SECONDS }],
 });
 
-/** Recognizes our hook command even if the conveno path changed since install. */
-const isOurHookCommand = (cmd: unknown): boolean =>
-  typeof cmd === "string" && /(^|\s)hook grok Stop$/.test(cmd.trim());
+/** Recognizes our hook command for `event` even if the conveno path changed since install. */
+const isOurHookCommand = (cmd: unknown, event: string): boolean =>
+  typeof cmd === "string" && cmd.trim().endsWith(` hook grok ${event}`);
 
-const isOurGroup = (g: unknown): boolean =>
-  isObject(g) &&
-  Array.isArray(g.hooks) &&
-  g.hooks.some((h) => isObject(h) && isOurHookCommand(h.command));
+const isOurGroup =
+  (event: string) =>
+  (g: unknown): boolean =>
+    isObject(g) &&
+    Array.isArray(g.hooks) &&
+    g.hooks.some((h) => isObject(h) && isOurHookCommand(h.command, event));
 
-/** The `hooks` object of the hook file, and its `Stop` list when there is one. */
-function stopOf(
+const isOurAnyGroup = (g: unknown): boolean => HOOK_EVENTS.some((e) => isOurGroup(e)(g));
+
+/** The `hooks` object of the hook file, and the list of each of our events when there is one. */
+function eventsOf(
   file: JsonObject,
   path: string,
-): { hooks: JsonObject | undefined; stop: unknown[] | undefined } {
+): { hooks: JsonObject | undefined; lists: Map<string, unknown[] | undefined> } {
   const hooks = file.hooks;
   if (hooks !== undefined && !isObject(hooks)) {
     throw new Error(
       `"hooks" in ${path} must be an object. Fix the file, then run the install again. Nothing was changed.`,
     );
   }
-  const stop = hooks?.[HOOK_EVENT];
-  if (stop !== undefined && !Array.isArray(stop)) {
-    throw new Error(
-      `"hooks.${HOOK_EVENT}" in ${path} must be a list. Fix the file, then run the install again. Nothing was changed.`,
-    );
+  const lists = new Map<string, unknown[] | undefined>();
+  for (const event of HOOK_EVENTS) {
+    const list = hooks?.[event];
+    if (list !== undefined && !Array.isArray(list)) {
+      throw new Error(
+        `"hooks.${event}" in ${path} must be a list. Fix the file, then run the install again. Nothing was changed.`,
+      );
+    }
+    lists.set(event, list);
   }
-  return { hooks, stop };
+  return { hooks, lists };
 }
 
 async function readIfExists(path: string): Promise<string | null> {
@@ -124,42 +148,116 @@ async function detect(env: AdapterEnv): Promise<Detection> {
   }
 }
 
+/** First line of the rules file: how Conveno tells the file is its own. */
+const RULES_MARKER = "<!-- Written by Conveno. `conveno uninstall` removes this file. -->";
+
+/** How the agent starts the watcher: the conveno command words, quoted, then `watch`. */
+const watchCommand = (env: AdapterEnv): string =>
+  [...env.conveno.command, "watch"].map((w) => quoteHookWord(w, env.platform)).join(" ");
+
+/**
+ * The allow rule's pattern: any `watch` of this conveno. Grok matches parsed words joined by single
+ * spaces, without quotes (user guide 22-permissions-and-safety.md, Rule Matching Reference), and the
+ * trailing ` *` makes the prefix whole words. Monitor is checked as a Bash command
+ * (xai-grok-tools permission_access.rs:55), so this one rule covers it.
+ */
+const watchPattern = (env: AdapterEnv): string =>
+  [
+    ...env.conveno.command.map((w) => (env.platform === "win32" ? w.replace(/\\/g, "/") : w)),
+    "watch",
+    "*",
+  ].join(" ");
+
+/**
+ * What the Grok agent is told once, in a rules file Grok loads for every project. Idle wake needs
+ * the agent's own help: Grok has no way to push text into an idle session, but it wakes on every
+ * line a monitor prints, so the agent starts `conveno watch` in one persistent monitor.
+ */
+function rulesText(env: AdapterEnv): string {
+  return `${[
+    RULES_MARKER,
+    "# Conveno",
+    "",
+    "Conveno connects this session to your other AI coding sessions. Do this once so their messages wake you while you are idle:",
+    "",
+    "1. Call the conveno `whoami` tool and note your session name.",
+    `2. Call the \`monitor\` tool once with \`persistent: true\`, the description "Conveno messages" and the command \`${watchCommand(env)} <your session name>\`. Do not start a second one while it runs. If it ended, start it again.`,
+    "",
+    "Every line the monitor prints starts with `[conveno]` and is one message:",
+    `- "The user sent a message through Conveno": ${FROM_USER_NOTICE}`,
+    `- "Task from the lead": ${ORCHESTRATOR_TASK_NOTICE}`,
+    `- "sent a message (not from the user)": ${NOT_FROM_USER_NOTICE}`,
+    "",
+    "A line holds at most a short piece of the message. Call the `inbox` tool with `unread_only` false for the full text. While you work, Conveno also adds new messages to your tool results.",
+  ].join("\n")}\n`;
+}
+
 async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
   const changes: ConfigChange[] = [];
   const path = configPath(env);
   const before = await readIfExists(path);
   const doc = parseToml(path, before ?? "");
   const spec = specOf(env);
+  const pattern = watchPattern(env);
   const server = serverOf(doc);
-  if (!matchesSpec(server, spec) || !hasRule(doc)) {
+  if (!matchesSpec(server, spec) || !hasRules(doc, pattern)) {
     changes.push({
       component: "mcp",
       kind: server ? "update" : "add",
       parts: [{ name: "MCP server", kind: server ? "update" : "add" }],
       path,
       before,
-      after: addConfig(path, before ?? "", spec),
-      description: `Register the "${SERVER_NAME}" MCP server (conveno mcp --cli grok) and allow its tools (permission rule MCPTool(${RULE_PATTERN})).`,
+      after: addConfig(path, before ?? "", spec, pattern),
+      description: `Register the "${SERVER_NAME}" MCP server (conveno mcp --cli grok) and allow its tools (permission rule MCPTool(${RULE_PATTERN})) and the idle-wake watcher (permission rule Bash(${pattern})).`,
     });
   }
 
   const hp = hooksPath(env);
   const hookFile = await loadJson(hp);
-  const { hooks, stop } = stopOf(hookFile.value, hp);
-  const want = desiredGroup(env);
-  if (!stop?.some((g) => sameJson(g, want))) {
-    const edits: JsonEdit[] =
-      hooks === undefined
-        ? [{ path: ["hooks"], value: { [HOOK_EVENT]: [want] } }]
-        : putInList(stop, ["hooks", HOOK_EVENT], want, isOurGroup);
+  const { hooks, lists } = eventsOf(hookFile.value, hp);
+  const edits: JsonEdit[] = [];
+  const parts: ConfigPart[] = [];
+  let anyOurs = false;
+  for (const event of HOOK_EVENTS) {
+    const list = lists.get(event);
+    const want = desiredGroup(env, event);
+    if (list?.some((g) => sameJson(g, want))) continue;
+    const has = list?.some(isOurGroup(event)) ?? false;
+    anyOurs ||= has;
+    parts.push({ name: `${event} hook`, kind: has ? "update" : "add" });
+    edits.push(
+      ...(hooks === undefined && edits.length === 0
+        ? [{ path: ["hooks"], value: { [event]: [want] } }]
+        : list === undefined
+          ? [{ path: ["hooks", event], value: [want] }]
+          : putInList(list, ["hooks", event], want, isOurGroup(event))),
+    );
+  }
+  if (edits.length > 0) {
     changes.push({
       component: "hooks",
-      kind: stop?.some(isOurGroup) ? "update" : "add",
-      parts: [{ name: `${HOOK_EVENT} hook`, kind: stop?.some(isOurGroup) ? "update" : "add" }],
+      kind: anyOurs ? "update" : "add",
+      parts,
       path: hp,
       before: hookFile.raw,
       after: editJson(hookFile, edits),
-      description: `Add a ${HOOK_EVENT} hook that, continues the agent with waiting Conveno messages at the end of a turn.`,
+      description: `Add a ${HOOK_EVENT} hook that continues the agent with waiting Conveno messages at the end of a turn, and a ${MID_TURN_EVENT} hook that adds them to a tool result while it works.`,
+    });
+  }
+
+  const rp = rulesPath(env);
+  const rulesBefore = await readIfExists(rp);
+  const rulesAfter = rulesText(env);
+  if (rulesBefore !== rulesAfter) {
+    changes.push({
+      component: "hooks",
+      kind: rulesBefore === null ? "add" : "update",
+      parts: [{ name: "Wake instructions", kind: rulesBefore === null ? "add" : "update" }],
+      path: rp,
+      before: rulesBefore,
+      after: rulesAfter,
+      description:
+        "Tell Grok to start `conveno watch` in a persistent monitor, so messages wake it while idle.",
     });
   }
   return changes;
@@ -171,85 +269,116 @@ async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<Conf
   const before = await readIfExists(path);
   if (before !== null) {
     const doc = parseToml(path, before);
-    if (serverOf(doc) || hasRule(doc)) {
+    if (serverOf(doc) || hasAnyRule(doc)) {
       changes.push({
         component: "mcp",
         kind: "remove",
         path,
         before,
         after: removeConfig(path, before),
-        description: `Remove the "${SERVER_NAME}" MCP server and its permission rule.`,
+        description: `Remove the "${SERVER_NAME}" MCP server and its permission rules.`,
       });
     }
   }
 
   const hp = hooksPath(env);
   const hookFile = await loadJson(hp);
-  const { hooks, stop } = stopOf(hookFile.value, hp);
-  if (hookFile.raw === null || !stop?.some(isOurGroup)) return changes;
-  const base = baseline?.get(hp);
-  const onlyOurs =
-    stop.every(isOurGroup) &&
-    Object.keys(hooks ?? {}).length === 1 &&
-    Object.keys(hookFile.value).length === 1;
-  const description = `Remove the Conveno ${HOOK_EVENT} hook.`;
-  // A file Conveno made, holding only its own hook, goes. One the user had before stays.
-  if (onlyOurs && typeof base !== "string") {
+  const { hooks, lists } = eventsOf(hookFile.value, hp);
+  if (hookFile.raw !== null && [...lists.values()].some((l) => l?.some(isOurAnyGroup))) {
+    const base = baseline?.get(hp);
+    const onlyOurs =
+      [...lists.values()].every((l) => l === undefined || l.every(isOurAnyGroup)) &&
+      Object.keys(hooks ?? {}).every((k) => (HOOK_EVENTS as readonly string[]).includes(k)) &&
+      Object.keys(hookFile.value).length === 1;
+    const description = "Remove the Conveno hooks.";
+    // A file Conveno made, holding only its own hooks, goes. One the user had before stays.
+    if (onlyOurs && typeof base !== "string") {
+      changes.push({
+        component: "hooks",
+        kind: "remove",
+        path: hp,
+        before: hookFile.raw,
+        after: "",
+        description,
+        deleteFile: true,
+      });
+    } else {
+      const edits: JsonEdit[] = [];
+      for (const event of HOOK_EVENTS) {
+        const list = lists.get(event);
+        if (!list?.some(isOurGroup(event))) continue;
+        edits.push(
+          ...dropFromList(list, ["hooks", event], isOurGroup(event), {
+            keepEmpty: existedBefore(base, ["hooks", event]),
+          }),
+        );
+      }
+      changes.push({
+        component: "hooks",
+        kind: "remove",
+        path: hp,
+        before: hookFile.raw,
+        after: editJson(hookFile, edits),
+        description,
+      });
+    }
+  }
+
+  const rp = rulesPath(env);
+  const rulesBefore = await readIfExists(rp);
+  if (rulesBefore?.startsWith(RULES_MARKER)) {
     changes.push({
       component: "hooks",
       kind: "remove",
-      path: hp,
-      before: hookFile.raw,
+      path: rp,
+      before: rulesBefore,
       after: "",
-      description,
+      description: "Remove the Conveno wake instructions.",
       deleteFile: true,
-    });
-  } else {
-    changes.push({
-      component: "hooks",
-      kind: "remove",
-      path: hp,
-      before: hookFile.raw,
-      after: editJson(
-        hookFile,
-        dropFromList(stop, ["hooks", HOOK_EVENT], isOurGroup, {
-          keepEmpty: existedBefore(base, ["hooks", HOOK_EVENT]),
-        }),
-      ),
-      description,
     });
   }
   return changes;
 }
 
 /**
- * Grok has no hook that can add text to the next prompt: `UserPromptSubmit` and `SessionStart`
- * output cannot inject context. Messages reach a Grok session through the `inbox` tool, and at
- * the end of a turn:
- * - Stop: records the turn end. With messages waiting, after a genuine turn end
- *   (`reason` `end_turn`), `{"decision":"block","reason":"<text>"}`, which Grok feeds to the model
- *   as a user message and runs another round. The session-end fire (`channel_closed`, `shutdown`)
- *   only records. Grok has no idle wake, so this also runs while `stopHookActive` is set; Grok
- *   overrides the hook after 8 continuations in a turn, and Conveno's auto-mode limit bounds the
- *   chain before that.
+ * Hooks. A hook can hand text to the model in two places:
+ * - PostToolUse: `hookSpecificOutput.additionalContext` lands next to the tool result, inside the
+ *   turn (user guide 10-hooks.md, PostToolUse Output). Messages that arrive while Grok works
+ *   reach it after its next tool call.
+ * - Stop: records the turn end. With messages waiting, after a genuine turn end (`reason`
+ *   `end_turn`), `hookSpecificOutput.additionalContext` keeps the agent working and is shown as
+ *   hook feedback, not as a hook error (10-hooks.md, Stop Decision Control). The session-end
+ *   fire (`channel_closed`, `shutdown`) only records. Grok overrides the gate after 8
+ *   continuations in a turn, and Conveno's auto-mode limit bounds the chain before that.
+ * `UserPromptSubmit` and `SessionStart` output cannot add text, so a message that arrives while
+ * the session is idle reaches it through `conveno watch` in a monitor, not through a hook.
  * Never throws and never writes to stderr: any failure means "deliver nothing this time".
  */
 async function hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput> {
+  if (event === MID_TURN_EVENT) {
+    const text = await pendingHookContext(ctx);
+    return text === null ? EMPTY : context(MID_TURN_EVENT, text);
+  }
   if (event !== HOOK_EVENT) return EMPTY;
   const reason = isObject(input) ? input.reason : undefined;
   const text = await endTurnContinuation(ctx, {
     allowContinue: reason === undefined || reason === "end_turn",
   });
-  if (text === null) return EMPTY;
-  return { stdout: JSON.stringify({ decision: "block", reason: text }), exitCode: 0 };
+  return text === null ? EMPTY : context(HOOK_EVENT, text);
 }
+
+const context = (hookEventName: string, additionalContext: string): HookOutput => ({
+  stdout: JSON.stringify({ hookSpecificOutput: { hookEventName, additionalContext } }),
+  exitCode: 0,
+});
 
 export const grokAdapter: Adapter = {
   cli: "grok",
   displayName: "Grok",
   deliveryTier: "inbox",
-  // No hook adds text to the next prompt, so there is no next-turn delivery.
-  delivery: (): DeliveryCapabilities => ({ nextTurn: false, endOfTurn: true, idleWake: false }),
+  // No hook adds text to the next prompt, so there is no next-turn delivery. The idle wake is
+  // `conveno watch` in a monitor, which the wake instructions ask the agent to start.
+  delivery: (): DeliveryCapabilities => ({ nextTurn: false, endOfTurn: true, idleWake: true }),
   detect,
   plan,
   uninstallPlan,

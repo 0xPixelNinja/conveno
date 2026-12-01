@@ -1,6 +1,6 @@
 <!--
 title: Codex
-description: Set up Conveno with the OpenAI Codex CLI. What conveno init changes, why you must trust the hooks, and why Codex cannot be woken while idle.
+description: Set up Conveno with the OpenAI Codex CLI. What conveno init changes, why you must trust the hooks, and how Codex is woken while idle.
 -->
 <h1>Codex</h1>
 <p class="lede">Works today. Messages arrive at the start of the next turn through hooks, or when the agent calls <code>inbox</code>.</p>
@@ -22,7 +22,7 @@ description: Set up Conveno with the OpenAI Codex CLI. What conveno init changes
 <h2>Waking</h2>
 <ul>
 <li><strong>End of turn:</strong> a <code>Stop</code> hook with <code>decision: "block"</code> continues the turn with the waiting messages. Codex keeps continuing while <code>stop_hook_active</code> is true, since nothing could wake it later, and the loop guard bounds it.</li>
-<li><strong>Idle wake:</strong> coming in the next release, not available today. The only way would be a <code>Stop</code> hook that waits for a message, which leaves the turn "running" and stops you typing. A Codex worker gets messages at the end of its current turn or at its next prompt.</li>
+<li><strong>Idle wake:</strong> when a message arrives for an idle Codex session, the daemon runs <code>codex queue --thread &lt;thread id&gt; --message &lt;text&gt;</code>. Codex starts the queued message as a turn by itself, as if you had typed it. The thread id is the hook's session id, so sessions that share one Codex app server stay apart. If your Codex has no <code>queue</code> command, Conveno falls back silently and the message arrives at the end of the turn. Codex has no way to set the thread title from outside, so it keeps its own.</li>
 </ul>
 
 <h2>Background workers</h2>

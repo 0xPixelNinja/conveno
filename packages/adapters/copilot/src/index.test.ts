@@ -43,6 +43,9 @@ const env = (over: Partial<AdapterEnv> = {}): AdapterEnv => ({
 
 const mcpPath = () => join(home, ".copilot", "mcp-config.json");
 const hooksPath = () => join(home, ".copilot", "hooks", "conveno.json");
+const settingsPath = () => join(home, ".copilot", "settings.json");
+const extensionPath = () => join(home, ".copilot", "extensions", "conveno", "extension.mjs");
+const markerPath = () => join(home, ".copilot", "extensions", "conveno", "set-experimental");
 
 async function put(path: string, text: string) {
   await mkdir(dirname(path), { recursive: true });
@@ -51,6 +54,10 @@ async function put(path: string, text: string) {
 
 async function apply(changes: ConfigChange[]) {
   for (const c of changes) {
+    if (c.deleteFile) {
+      await rm(c.path, { force: true });
+      continue;
+    }
     await mkdir(dirname(c.path), { recursive: true });
     await writeFile(c.path, c.after);
   }
@@ -82,7 +89,7 @@ describe("detect", () => {
     const d = await copilotAdapter.detect(env({ exec }));
     expect(exec).toHaveBeenCalledWith("copilot", ["--version"]);
     expect(d).toMatchObject({ installed: true, version: "1.0.117", binary: "copilot" });
-    expect(d.configPaths).toEqual([mcpPath(), hooksPath()]);
+    expect(d.configPaths).toEqual([mcpPath(), hooksPath(), settingsPath(), extensionPath()]);
   });
 
   it("keeps a pre-release suffix", async () => {
@@ -112,6 +119,8 @@ describe("detect", () => {
     expect(d.configPaths).toEqual([
       join(home, "alt", "mcp-config.json"),
       join(home, "alt", "hooks", "conveno.json"),
+      join(home, "alt", "settings.json"),
+      join(home, "alt", "extensions", "conveno", "extension.mjs"),
     ]);
   });
 });
@@ -119,7 +128,13 @@ describe("detect", () => {
 describe("plan", () => {
   it("creates both files from nothing, in the shape `copilot mcp add` writes", async () => {
     const changes = await copilotAdapter.plan(env());
-    expect(changes.map((c) => c.path)).toEqual([mcpPath(), hooksPath()]);
+    expect(changes.map((c) => c.path)).toEqual([
+      mcpPath(),
+      hooksPath(),
+      extensionPath(),
+      settingsPath(),
+      markerPath(),
+    ]);
     const [mcp, hooks] = changes as [ConfigChange, ConfigChange];
     expect(mcp.before).toBeNull();
     expect(mcp.viaCommand).toEqual([
@@ -155,6 +170,8 @@ describe("plan", () => {
       hooks: {
         sessionStart: [entry("sessionStart")],
         userPromptSubmitted: [entry("userPromptSubmitted")],
+        preToolUse: [entry("preToolUse")],
+        postToolUse: [entry("postToolUse")],
         agentStop: [entry("agentStop")],
       },
     });
@@ -184,7 +201,7 @@ describe("plan", () => {
           version: 1,
           hooks: {
             sessionStart: [{ type: "command", bash: "./mine.sh" }],
-            preToolUse: [{ type: "command", bash: "./check.sh", matcher: "bash" }],
+            sessionEnd: [{ type: "command", bash: "./check.sh", matcher: "bash" }],
           },
         },
         null,
@@ -194,7 +211,7 @@ describe("plan", () => {
     const hk = at(await copilotAdapter.plan(env()), hooksPath()) as ConfigChange;
     expect(hk.after).toContain('\n\t"hooks"');
     const j = JSON.parse(hk.after);
-    expect(j.hooks.preToolUse).toHaveLength(1);
+    expect(j.hooks.sessionEnd).toHaveLength(1);
     expect(j.hooks.sessionStart).toHaveLength(2);
     expect(j.hooks.sessionStart[0]).toEqual({ type: "command", bash: "./mine.sh" });
     expect(j.hooks.sessionStart[1].bash).toBe("conveno hook copilot sessionStart");
@@ -318,6 +335,9 @@ describe("plan", () => {
     expect(changes.map((c) => c.path)).toEqual([
       join(dir, "mcp-config.json"),
       join(dir, "hooks", "conveno.json"),
+      join(dir, "extensions", "conveno", "extension.mjs"),
+      join(dir, "settings.json"),
+      join(dir, "extensions", "conveno", "set-experimental"),
     ]);
   });
 });
@@ -332,7 +352,7 @@ describe("byte-exact edits", () => {
     "tabs, no final newline": {
       mcp: '{\n\t"mcpServers": {\n\t\t"other": { "command": "x" }\n\t}\n}',
       hooks:
-        '{\n\t"version": 1,\n\t"hooks": {\n\t\t"preToolUse": [{ "type": "command", "bash": "./c.sh" }]\n\t}\n}',
+        '{\n\t"version": 1,\n\t"hooks": {\n\t\t"sessionEnd": [{ "type": "command", "bash": "./c.sh" }]\n\t}\n}',
     },
     "CRLF with comments": {
       mcp: '{\r\n  // keep me\r\n  "mcpServers": {\r\n    "other": { "command": "x" },\r\n    "second": { "command": "y" }\r\n  }\r\n}\r\n',
@@ -354,7 +374,7 @@ describe("byte-exact edits", () => {
     "empty lists of ours next to the user's own events": {
       mcp: '{\n  "mcpServers": {}\n}\n',
       hooks:
-        '{\n  "version": 1,\n  "hooks": {\n    "sessionStart": [],\n    "userPromptSubmitted": [],\n    "agentStop": [],\n    "preToolUse": [{ "type": "command", "bash": "./c.sh" }]\n  }\n}\n',
+        '{\n  "version": 1,\n  "hooks": {\n    "sessionStart": [],\n    "userPromptSubmitted": [],\n    "agentStop": [],\n    "sessionEnd": [{ "type": "command", "bash": "./c.sh" }]\n  }\n}\n',
     },
   };
 
@@ -369,6 +389,7 @@ describe("byte-exact edits", () => {
       const baseline = new Map([
         [mcpPath(), f.mcp],
         [hooksPath(), f.hooks],
+        [settingsPath(), null],
       ]);
       await apply(await copilotAdapter.uninstallPlan(env(), baseline));
       expect(await readFile(mcpPath(), "utf8")).toBe(f.mcp);
@@ -457,6 +478,65 @@ describe("uninstallPlan", () => {
     await apply(await copilotAdapter.uninstallPlan(env()));
     expect(await readJson(hooksPath())).toEqual({ version: 1 });
     expect(await readJson(mcpPath())).toEqual({ mcpServers: {} });
+  });
+});
+
+describe("hook preToolUse, postToolUse and Listen", () => {
+  const clientWith = (over: Record<string, unknown>) =>
+    ({
+      "session.byHost": vi.fn(async () => ({ session: null })),
+      "message.deliver": vi.fn(async () => ({ messages: [], remaining: 0 })),
+      ...over,
+    }) as unknown as ConvenoClient;
+
+  it("allows Conveno's own MCP tools and nothing else", async () => {
+    const client = clientWith({});
+    for (const toolName of ["conveno-send", "conveno/spawn_session"]) {
+      const out = await copilotAdapter.hook("preToolUse", { toolName }, { client, hostPid: 1 });
+      expect(JSON.parse(out.stdout)).toEqual({ permissionDecision: "allow" });
+    }
+    for (const toolName of [
+      "bash",
+      "other-conveno-x",
+      "conveno-evil-send",
+      "conveno_send",
+      "mcp__conveno__send",
+      undefined,
+    ]) {
+      const out = await copilotAdapter.hook("preToolUse", { toolName }, { client, hostPid: 1 });
+      expect(out.stdout).toBe("");
+    }
+  });
+
+  it("adds waiting messages after a tool without starting a turn", async () => {
+    const me = sess("copilot@web");
+    const messages = [textMessage("mid turn")];
+    const client = clientWith({
+      "session.byHost": vi.fn(async () => ({ session: me })),
+      "message.deliver": vi.fn(async () => ({ messages, remaining: 0 })),
+      "turn.start": vi.fn(async () => ({})),
+    });
+    const out = await copilotAdapter.hook("postToolUse", {}, { client, hostPid: 1 });
+    expect(JSON.parse(out.stdout)).toEqual({ additionalContext: formatHookContext(messages) });
+    expect(client["turn.start" as keyof ConvenoClient]).not.toHaveBeenCalled();
+  });
+
+  it("does nothing inside a nested Copilot run", async () => {
+    vi.stubEnv("COPILOT_HOOK_DEPTH", "2");
+    const client = clientWith({});
+    const out = await copilotAdapter.hook(
+      "preToolUse",
+      { toolName: "conveno-x" },
+      { client, hostPid: 1 },
+    );
+    expect(out.stdout).toBe("");
+    expect(client["session.byHost"]).not.toHaveBeenCalled();
+  });
+
+  it("registers Listen as a listener event that prints nothing without a session", async () => {
+    expect(copilotAdapter.listenEvents).toEqual(["Listen"]);
+    const out = await copilotAdapter.hook("Listen", {}, { client: clientWith({}), hostPid: 1 });
+    expect(out).toEqual({ stdout: "", exitCode: 0 });
   });
 });
 
@@ -570,7 +650,7 @@ describe("hook", () => {
     expect(copilotAdapter.delivery?.({ installed: true, configPaths: [] })).toEqual({
       nextTurn: true,
       endOfTurn: true,
-      idleWake: false,
+      idleWake: true,
     });
   });
 
@@ -597,6 +677,9 @@ describe("change component and kind", () => {
     expect(changes.map((c) => [c.component, c.kind])).toEqual([
       ["mcp", "add"],
       ["hooks", "add"],
+      ["hooks", "add"],
+      ["hooks", "update"],
+      ["hooks", "add"],
     ]);
   });
   it("marks a moved conveno command as an update of both parts", async () => {
@@ -604,6 +687,7 @@ describe("change component and kind", () => {
     const changes = await copilotAdapter.plan(env({ conveno: { command: ["/new/conveno"] } }));
     expect(changes.map((c) => [c.component, c.kind])).toEqual([
       ["mcp", "update"],
+      ["hooks", "update"],
       ["hooks", "update"],
     ]);
   });
@@ -621,6 +705,59 @@ describe("change component and kind", () => {
     expect(changes.map((c) => [c.component, c.kind])).toEqual([
       ["mcp", "remove"],
       ["hooks", "remove"],
+      ["hooks", "remove"],
+      ["hooks", "remove"],
+      ["hooks", "remove"],
     ]);
+  });
+});
+
+describe("extension and experimental setting", () => {
+  it("installs an extension that sends idle wakes with session.send", async () => {
+    const ext = at(await copilotAdapter.plan(env()), extensionPath()) as ConfigChange;
+    expect(ext.after.startsWith("// conveno-extension:")).toBe(true);
+    expect(ext.after).toContain("@github/copilot-sdk/extension");
+    expect(ext.after).toContain('"hook", "copilot", "Listen"');
+    expect(ext.after).toContain('mode: "enqueue"');
+  });
+
+  it("refuses to overwrite an extension it did not write", async () => {
+    await put(extensionPath(), "export {};\n");
+    await expect(copilotAdapter.plan(env())).rejects.toThrow(/not written by Conveno/);
+  });
+
+  it("sets experimental when off and notes it; install is idempotent", async () => {
+    await put(settingsPath(), '{\n  "model": "x"\n}\n');
+    await apply(await copilotAdapter.plan(env()));
+    expect(await readJson(settingsPath())).toEqual({ model: "x", experimental: true });
+    expect(await readFile(markerPath(), "utf8")).toContain("Conveno turned on");
+    expect(await copilotAdapter.plan(env())).toEqual([]);
+  });
+
+  it("leaves experimental alone when the user already had it, also on uninstall", async () => {
+    await put(settingsPath(), '{"experimental":true}');
+    const changes = await copilotAdapter.plan(env());
+    expect(at(changes, settingsPath())).toBeUndefined();
+    expect(at(changes, markerPath())).toBeUndefined();
+    await apply(changes);
+    await apply(await copilotAdapter.uninstallPlan(env()));
+    expect(await readFile(settingsPath(), "utf8")).toBe('{"experimental":true}');
+    await expect(readFile(extensionPath(), "utf8")).rejects.toThrow();
+  });
+
+  it("uninstall turns experimental off only when Conveno set it, and removes both files", async () => {
+    const original = '{\n  "model": "x"\n}\n';
+    await put(settingsPath(), original);
+    await apply(await copilotAdapter.plan(env()));
+    await apply(await copilotAdapter.uninstallPlan(env(), new Map([[settingsPath(), original]])));
+    expect(await readFile(settingsPath(), "utf8")).toBe(original);
+    await expect(readFile(markerPath(), "utf8")).rejects.toThrow();
+    await expect(readFile(extensionPath(), "utf8")).rejects.toThrow();
+  });
+
+  it("uninstall deletes a settings file that Conveno created", async () => {
+    await apply(await copilotAdapter.plan(env()));
+    await apply(await copilotAdapter.uninstallPlan(env(), new Map([[settingsPath(), null]])));
+    await expect(readFile(settingsPath(), "utf8")).rejects.toThrow();
   });
 });

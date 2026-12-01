@@ -191,6 +191,61 @@ describe("two devices through the relay", { timeout: 30_000 }, () => {
     }
   });
 
+  it("a message from another device wakes an idle session like a local one", async () => {
+    const relay = new FakeRelay();
+    const A = await device(relay);
+    const B = await device(relay);
+    await pair(A.c, B.c);
+    const a1 = (await register(A.c, { name: "web" })).session;
+    const b1 = (await register(B.c, { name: "api" })).session;
+    const target = await remoteNamed(A.c, "api");
+    // What a waker does: listen for message events of its session, then call turn.wake.
+    const listener = await B.h.authed();
+    await listener.call("events.subscribe", { sessionId: b1.id, topics: ["message.received"] });
+    const wake = () => listener.call("turn.wake", { sessionId: b1.id, listenerId: "listener-one" });
+    expect((await wake()).messages).toEqual([]);
+    await A.c.call("message.send", {
+      sessionId: a1.id,
+      to: target.name,
+      kind: "text",
+      body: { text: "build it" },
+    });
+    await listener.waitForEvents(1);
+    const woke = await wake();
+    expect(woke.messages.map((m) => bodyOf(m).text)).toEqual(["build it"]);
+    expect(woke.messages[0]?.fromName).toBe((await remoteNamed(B.c, "web")).name);
+    expect(woke.superseded).toBe(false);
+    // Handed over: the session is busy and the message is not delivered again.
+    const row = (await B.c.call("session.list", {})).sessions.find((s) => s.id === b1.id);
+    expect(row?.status).toBe("busy");
+    expect((await B.c.call("turn.end", { sessionId: b1.id })).messages).toEqual([]);
+  });
+
+  it("a busy session keeps a remote message for the end of its turn", async () => {
+    const relay = new FakeRelay();
+    const A = await device(relay);
+    const B = await device(relay);
+    await pair(A.c, B.c);
+    const a1 = (await register(A.c, { name: "web" })).session;
+    const b1 = (await register(B.c, { name: "api" })).session;
+    const target = await remoteNamed(A.c, "api");
+    await B.c.call("turn.start", { sessionId: b1.id });
+    await A.c.call("message.send", {
+      sessionId: a1.id,
+      to: target.name,
+      kind: "text",
+      body: { text: "after your turn" },
+    });
+    await until(async () => {
+      const r = (await B.c.call("session.list", {})).sessions.find((s) => s.id === b1.id);
+      return r && (r.unreadCount ?? 0) > 0 ? r : undefined;
+    }, "queued message on B");
+    const woke = await B.c.call("turn.wake", { sessionId: b1.id, listenerId: "listener-one" });
+    expect(woke.messages).toEqual([]);
+    const end = await B.c.call("turn.end", { sessionId: b1.id });
+    expect(end.messages.map((m) => bodyOf(m).text)).toEqual(["after your turn"]);
+  });
+
   it("bounces a message to a session that went away", async () => {
     const relay = new FakeRelay();
     const A = await device(relay);

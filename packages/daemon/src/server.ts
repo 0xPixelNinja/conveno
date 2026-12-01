@@ -13,6 +13,7 @@ import {
   clearOrchestrator,
   clientProof,
   createWmiWalker,
+  type DaemonWake,
   daemonProof,
   dataPaths,
   decideAutoContinue,
@@ -20,6 +21,7 @@ import {
   detectRepo,
   effectiveHolder,
   evaluateLiveness,
+  formatContinuation,
   generateSessionName,
   holderAfterDeparture,
   isOnline,
@@ -33,6 +35,7 @@ import {
   RESPONSE_BUDGET_BYTES,
   readAncestry,
   readInbox,
+  requeueEntries,
   resolveRecipient,
   statusAfterLiveness,
   takeWithinBytes,
@@ -134,6 +137,11 @@ export interface DaemonOptions {
   platform?: NodeJS.Platform;
   /** Relay client options (tests replace the connection and the login). `false` disables it. */
   relay?: false | Omit<RelayHubOptions, "dataDir" | "host">;
+  /**
+   * Per-CLI wakers run by the daemon itself, for CLIs woken by running a command (Codex
+   * `codex queue`). See `DaemonWake` and `Adapter.daemonWake`.
+   */
+  wakers?: Partial<Record<CliKind, DaemonWake>>;
 }
 
 export interface DaemonHandle {
@@ -144,7 +152,12 @@ export interface DaemonHandle {
   /** Tests only: the daemon's side of the relay, and a way to put a stand-in relay in place. */
   testRelay: {
     host: () => ReturnType<Daemon["relayHost"]>;
-    set: (relay: Pick<RelayHub, "resolveRemote" | "stop"> | undefined) => void;
+    set: (
+      relay:
+        | (Pick<RelayHub, "resolveRemote" | "stop"> &
+            Partial<Pick<RelayHub, "sendRemote" | "sessionsChanged">>)
+        | undefined,
+    ) => void;
   };
 }
 
@@ -174,11 +187,6 @@ const CLI_TIER: Record<string, DeliveryTier> = {
   copilot: "next_turn",
   antigravity: "next_turn",
 };
-/**
- * CLIs whose adapter can wake an idle session (Claude Code's asyncRewake listener, the OpenCode
- * plugin). A message to such a session is reported as `live`.
- */
-const CLI_WAKE = new Set<string>(["claude", "opencode"]);
 /** Retired listener ids remembered per session, so an old listener learns it was replaced. */
 const RETIRED_LISTENERS_MAX = 64;
 
@@ -187,8 +195,25 @@ class Daemon {
   /** Reaches the owner's other devices; set by startDaemon unless disabled. */
   relay?: RelayHub;
   private readonly deviceId;
-  /** The newest idle-wake listener of each session, and the ids it replaced. In memory only. */
-  private readonly listeners = new Map<string, { current: string; retired: string[] }>();
+  /**
+   * The newest idle-wake listener of each session, the ids it replaced, and the connection it
+   * asked on. The session counts as wakeable while that connection is open. In memory only.
+   */
+  private readonly listeners = new Map<
+    string,
+    { current: string; retired: string[]; conn?: Conn }
+  >();
+  /**
+   * Messages the last wake handed each session, until its turn starts or ends. A requeue of
+   * these makes the session idle again. In memory only.
+   */
+  private readonly woken = new Map<string, Set<string>>();
+  /** Sessions a daemon waker is working on, so one session gets one wake at a time. */
+  private readonly daemonWaking = new Set<string>();
+  /** Set when the daemon shuts down: closing connections must not touch the store any more. */
+  stopping = false;
+  /** CLIs whose daemon waker answered `unsupported`: not asked again while the daemon runs. */
+  private readonly wakersOff = new Set<CliKind>();
   private idleSince: number;
   private readonly startedMs: number;
   /** When each session went offline, for the removal grace. In memory only. */
@@ -207,6 +232,7 @@ class Daemon {
     private readonly autoLimits: AutoLimits = autoLimitsFromEnv({}),
     private readonly processIo: ProcessIo = defaultProcessIo,
     private readonly platform: NodeJS.Platform = process.platform,
+    private readonly wakers: Partial<Record<CliKind, DaemonWake>> = {},
   ) {
     this.deviceId = store.deviceId();
     this.startedMs = now().getTime();
@@ -233,6 +259,7 @@ class Daemon {
     socket.on("close", () => {
       clearTimeout(authTimer);
       this.conns.delete(conn);
+      this.listenerGone(conn);
     });
     socket.on("error", () => socket.destroy());
   }
@@ -348,15 +375,17 @@ class Daemon {
       case "session.list":
         return this.list(req.params);
       case "session.byHost":
-        return this.byHost(req.params.pid, req.params.cwd);
+        return this.byHost(req.params.pid, req.params.cwd, req.params.nativeId);
       case "session.hostOf":
         return this.hostOf(req.params);
+      case "session.setNative":
+        return this.setNative(req.params);
       case "turn.start":
         return this.turnStart(req.params.sessionId);
       case "turn.end":
         return this.turnEnd(req.params);
       case "turn.wake":
-        return this.turnWake(req.params);
+        return this.turnWake(conn, req.params);
       case "daemon.shutdown":
         return { ok: true as const };
       case "orchestrator.claim":
@@ -373,6 +402,8 @@ class Daemon {
         return this.deliver(req.params);
       case "message.ack":
         return this.ack(req.params);
+      case "message.requeue":
+        return this.requeue(req.params);
       case "events.subscribe":
         return this.subscribe(conn, req.params);
       case "relay.status":
@@ -459,9 +490,14 @@ class Daemon {
     return row;
   }
 
+  /** The wire view of a session. Its `deliveryTier` is the live one (`tierFor`). */
   private view(row: SessionRow): Session {
     const holder = effectiveHolder(this.store.holder(), this.named([row]));
-    return toSession(row, holder?.id === row.id, this.store.unreadCount(row.id));
+    return toSession(
+      { ...row, deliveryTier: this.tierFor(row) },
+      holder?.id === row.id,
+      this.store.unreadCount(row.id),
+    );
   }
 
   /** The orchestrator as routing sees it: the holder, if it is online. */
@@ -490,8 +526,10 @@ class Daemon {
     this.relay?.sessionsChanged();
   }
 
+  /** Every message that lands in a local mailbox goes through here. */
   private emitMessage(m: Message, recipient: SessionId): void {
     this.emit({ event: "message.received", data: { message: m } }, recipient);
+    this.daemonWake(recipient);
   }
 
   /* ---- sessions ---- */
@@ -578,6 +616,7 @@ class Daemon {
       if (after !== before) this.store.setHolder(after);
     });
     this.listeners.delete(sessionId);
+    this.woken.delete(sessionId);
     this.offlineSince.set(sessionId, this.now().getTime());
     this.emitSession(sessionId, change);
     if (after !== before) {
@@ -650,7 +689,13 @@ class Daemon {
    * on Windows), so several folders on one OpenCode 2.x server stay apart. Two sessions in one
    * folder still match nothing.
    */
-  private byHost(pid: number, cwd?: string) {
+  private byHost(pid: number, cwd?: string, nativeId?: string) {
+    if (nativeId !== undefined) {
+      const own = this.store
+        .allSessions()
+        .find((r) => r.status !== "offline" && r.nativeId === nativeId);
+      if (own) return { session: this.view(own) };
+    }
     const holders = this.store
       .allSessions()
       .filter(
@@ -686,6 +731,27 @@ class Daemon {
     };
   }
 
+  /**
+   * A hook records the CLI's own id for its session. One online session holds an id at a time,
+   * so a CLI that reuses an id for a new session (a resumed thread) moves it there.
+   */
+  private setNative(p: IpcParams<"session.setNative">) {
+    const row = this.requireOnline(p.sessionId);
+    if (row.nativeId === p.nativeId) return { session: this.view(row) };
+    const others = this.store
+      .allSessions()
+      .filter((r) => r.id !== row.id && r.nativeId === p.nativeId);
+    this.store.tx(() => {
+      for (const o of others) this.store.updateSession(o.id, { nativeId: null });
+      this.store.updateSession(row.id, { nativeId: p.nativeId });
+    });
+    for (const o of others) this.emitSession(o.id, "updated");
+    this.emitSession(row.id, "updated");
+    // Messages that waited while the daemon could not reach the session can go now.
+    this.daemonWake(row.id);
+    return { session: this.view(this.requireSession(row.id)) };
+  }
+
   /** Delete offline sessions and their mail. \`graceMs\` 0 removes every one at once. */
   private removeOffline(graceMs: number): void {
     const nowMs = this.now().getTime();
@@ -700,6 +766,7 @@ class Daemon {
     });
     for (const r of gone) {
       this.listeners.delete(r.id);
+      this.woken.delete(r.id);
       this.offlineSince.delete(r.id);
     }
   }
@@ -856,7 +923,7 @@ class Daemon {
           ? this.relay?.resolveRemote(p.to)
           : undefined;
       if (!remote) throw e;
-      return this.sendToRemote(make(p.to), remote);
+      return this.sendToRemote(make(p.to), remote, sender.hops);
     }
     const targetRow = rows.find((r) => r.id === target.id) as SessionRow;
     if (this.store.unreadCount(targetRow.id) >= MAX_UNREAD_PER_SESSION) {
@@ -888,21 +955,6 @@ class Daemon {
 
   private ownerSend(conn: Conn, p: IpcParams<"owner.send">) {
     this.requireCli(conn, "send as the owner");
-    // The owner is not published to other devices, so they would bounce the message.
-    if (!this.isOwnerRecipient(p.to) && this.relay?.resolveRemote(p.to)) {
-      let local = true;
-      try {
-        resolveRecipient(p.to, this.named(this.store.allSessions()), this.store.holder());
-      } catch {
-        local = false;
-      }
-      if (!local) {
-        throw new ConvenoError(
-          RpcErrorCode.InvalidParams,
-          "Sending to another machine from the app isn't supported yet. Message a session on this machine instead.",
-        );
-      }
-    }
     return this.deliverFrom(
       { id: OWNER_SESSION_ID, name: OWNER_ALIAS, hops: 0 },
       {
@@ -915,11 +967,119 @@ class Daemon {
     );
   }
 
-  /** \`live\` for a session whose CLI can be woken; \`acp\` for an ACP host; otherwise the CLI's own tier. */
+  /**
+   * \`acp\` for an ACP host. \`live\` while something can wake the session: a listener's connection
+   * is open, or the session is busy in a turn a listener's CLI ends with its own hook (it continues
+   * with what waits, then arms a new listener), or a daemon waker can reach it. Otherwise the CLI's
+   * own tier.
+   */
   private tierFor(row: SessionRow): DeliveryTier {
     if (row.deliveryTier === "acp") return "acp";
-    if (CLI_WAKE.has(row.cli)) return "live";
+    if (this.listenerConnected(row.id)) return "live";
+    if (row.status === "busy" && this.listeners.has(row.id)) return "live";
+    if (this.daemonWakerFor(row)) return "live";
     return row.deliveryTier;
+  }
+
+  private listenerConnected(id: string): boolean {
+    const conn = this.listeners.get(id)?.conn;
+    return conn !== undefined && this.conns.has(conn) && !conn.socket.destroyed;
+  }
+
+  /** A connection closed: a listener that asked on it no longer makes its session wakeable. */
+  private listenerGone(conn: Conn): void {
+    if (this.stopping) return;
+    for (const [id, rec] of this.listeners) {
+      if (rec.conn !== conn) continue;
+      rec.conn = undefined;
+      this.emitSession(id, "updated");
+    }
+  }
+
+  private daemonWakerFor(row: SessionRow): DaemonWake | undefined {
+    if (row.nativeId === undefined || this.wakersOff.has(row.cli)) return undefined;
+    return this.wakers[row.cli];
+  }
+
+  /**
+   * A message landed for \`id\`. When its CLI has a daemon waker, no listener is connected and the
+   * session is idle, hand the waiting messages to the waker (under the wake limit, like
+   * \`turn.wake\`). \`queued\` keeps them delivered; anything else puts them back. One wake per
+   * session at a time.
+   */
+  private daemonWake(id: SessionId): void {
+    if (this.daemonWaking.has(id)) return;
+    const row = this.store.getSession(id);
+    if (row?.status !== "idle" || this.listenerConnected(id)) return;
+    const wake = this.daemonWakerFor(row);
+    if (!wake) return;
+    const d = this.continueWith(row, true, false);
+    if (d.messages.length === 0) return;
+    this.markWoken(id, d.messages);
+    this.daemonWaking.add(id);
+    const text = formatContinuation(d.messages, d.orchestrator, d.remaining);
+    const session = this.view(this.requireSession(id));
+    void (async () => {
+      let outcome: "queued" | "unsupported" | "failed";
+      try {
+        outcome = await wake({
+          session,
+          text,
+          messages: d.messages,
+          ...(row.nativeId !== undefined ? { nativeId: row.nativeId } : {}),
+        });
+      } catch (e) {
+        this.log.error(`${row.cli} waker failed`, e);
+        outcome = "failed";
+      }
+      this.daemonWaking.delete(id);
+      if (outcome === "queued" || this.stopping) return;
+      if (outcome === "unsupported") {
+        this.wakersOff.add(row.cli);
+        this.relay?.sessionsChanged();
+      }
+      if (this.store.getSession(id)?.status === "offline") return;
+      this.requeueFor(
+        id,
+        d.messages.map((m) => m.id),
+      );
+    })();
+  }
+
+  private markWoken(id: string, messages: readonly Message[]): void {
+    this.woken.set(id, new Set(messages.map((m) => m.id)));
+  }
+
+  /**
+   * Delivered messages go back to queued. When they are from the last wake and that wake made the
+   * session busy, the wake never became a turn: the session is idle again and the wake does not
+   * count against the limit.
+   */
+  private requeue(p: IpcParams<"message.requeue">) {
+    this.requireSession(p.sessionId);
+    return this.requeueFor(p.sessionId, p.ids);
+  }
+
+  private requeueFor(id: SessionId, ids: readonly Message["id"][]) {
+    const woken = this.woken.get(id);
+    const fromWake = woken !== undefined && ids.some((m) => woken.has(m));
+    const res = this.store.tx(() => {
+      const r = requeueEntries(this.store.entries(id, { ids: [...ids] }), ids);
+      for (const e of r.changed) this.store.saveEntry(id, e);
+      const row = this.requireSession(id);
+      const idle = fromWake && r.changed.length > 0 && row.status === "busy";
+      if (idle) {
+        this.store.updateSession(id, {
+          status: "idle",
+          turnHops: 0,
+          autoRuns: row.autoRuns.slice(0, -1),
+        });
+      }
+      return { requeued: r.changed.length, idle };
+    });
+    if (fromWake) this.woken.delete(id);
+    if (res.idle) this.emitSession(id, "updated");
+    return { requeued: res.requeued };
   }
 
   /* ---- waking and turns ---- */
@@ -929,6 +1089,7 @@ class Daemon {
    */
   private turnStart(sessionId: SessionId) {
     this.requireOnline(sessionId);
+    this.woken.delete(sessionId);
     this.store.updateSession(sessionId, { status: "busy", turnHops: 0 });
     this.emitSession(sessionId, "updated");
     return { session: this.view(this.requireSession(sessionId)) };
@@ -983,6 +1144,7 @@ class Daemon {
 
   private turnEnd(p: IpcParams<"turn.end">): TurnDelivery {
     const row = this.requireOnline(p.sessionId);
+    this.woken.delete(p.sessionId);
     // A session waiting on a question stays that way; only a busy turn ends.
     if (row.status === "waiting_on_question") return this.continueWith(row, false, false);
     return this.continueWith(row, p.allowContinue, true);
@@ -992,7 +1154,7 @@ class Daemon {
    * An idle-wake listener asks for work. The newest listener of a session wins: an older one gets
    * `superseded` and stops. A busy session is not woken; its messages wait for the end of the turn.
    */
-  private turnWake(p: IpcParams<"turn.wake">) {
+  private turnWake(conn: Conn, p: IpcParams<"turn.wake">) {
     const row = this.requireOnline(p.sessionId);
     const known = this.listeners.get(row.id);
     if (known?.retired.includes(p.listenerId)) {
@@ -1003,9 +1165,10 @@ class Daemon {
         superseded: true,
       };
     }
+    const wasConnected = this.listenerConnected(row.id);
     if (known?.current !== p.listenerId) {
       const retired = known ? [...known.retired, known.current].slice(-RETIRED_LISTENERS_MAX) : [];
-      this.listeners.set(row.id, { current: p.listenerId, retired });
+      this.listeners.set(row.id, { current: p.listenerId, retired, conn });
       // Tell the replaced listener, which waits for events of this session, to ask again and stop.
       if (known) {
         this.emit(
@@ -1013,8 +1176,14 @@ class Daemon {
           row.id,
         );
       }
+    } else {
+      known.conn = conn;
     }
-    return { ...this.continueWith(row, row.status === "idle", false), superseded: false };
+    // The session became wakeable: other devices see the new tier.
+    if (!wasConnected) this.relay?.sessionsChanged();
+    const d = this.continueWith(row, row.status === "idle", false);
+    if (d.messages.length > 0) this.markWoken(row.id, d.messages);
+    return { ...d, superseded: false };
   }
 
   private inbox(p: IpcParams<"message.inbox">) {
@@ -1118,7 +1287,8 @@ class Daemon {
     }
   }
 
-  private sendToRemote(message: Message, target: Session) {
+  private sendToRemote(message: Message, target: Session, _hops: number) {
+    // TODO(W7): pass `_hops` once RelayHub.sendRemote takes it.
     (this.relay as RelayHub).sendRemote(target, message);
     return {
       message,
@@ -1135,15 +1305,19 @@ class Daemon {
         this.store
           .allSessions()
           .filter((r) => r.status !== "offline")
-          .map((r) => this.view(r)),
-      deliverLocal: (m: Message, to: SessionId): BounceReason | undefined => {
+          .map((r) => {
+            // The CLI's own session id stays on this machine.
+            const { nativeId: _n, ...s } = this.view(r);
+            return s;
+          }),
+      deliverLocal: (m: Message, to: SessionId, hops = 0): BounceReason | undefined => {
         if (m.kind === "system") return "not_allowed";
         const row = this.store.getSession(to);
         if (!row) return "session_gone";
         if (row.status === "offline") return "session_offline";
         if (this.store.hasMessage(m.id)) return undefined;
         if (this.store.unreadCount(row.id) >= MAX_UNREAD_PER_SESSION) return "mailbox_full";
-        this.store.insertMessage(m, row.id, this.iso());
+        this.store.insertMessage(m, row.id, this.iso(), hops);
         this.emitMessage(m, row.id);
         return undefined;
       },
@@ -1267,6 +1441,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       opts.autoLimits ?? autoLimitsFromEnv(process.env),
       processIo,
       opts.platform,
+      opts.wakers ?? {},
     );
     daemon.removeAllOffline();
 
@@ -1289,6 +1464,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     function close(): Promise<void> {
       closing ??= (async () => {
         if (timer) clearInterval(timer);
+        daemon.stopping = true;
         walker?.close();
         daemon.relay?.stop();
         // Stop accepting first, then drop the open connections, then let go of the files.
@@ -1310,7 +1486,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       testRelay: {
         host: () => daemon.relayHost(),
         set: (relay) => {
-          daemon.relay = relay as RelayHub | undefined;
+          daemon.relay = (relay && { sessionsChanged: () => {}, ...relay }) as RelayHub | undefined;
         },
       },
     };

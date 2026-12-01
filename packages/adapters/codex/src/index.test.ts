@@ -1,11 +1,11 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AdapterEnv, ConfigChange, ConvenoClient } from "@conveno/core";
 import { type Message, newMessageId, newSessionId } from "@conveno/protocol";
 import { parse } from "@decimalturn/toml-patch";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import codexAdapter, { codexAdapter as named } from "./index.js";
+import codexAdapter, { codexAdapter as named, wakeCodexThread } from "./index.js";
 
 let home: string;
 beforeEach(async () => {
@@ -367,11 +367,11 @@ describe("hook", () => {
       exitCode: 0,
     });
   });
-  it("reports end-of-turn delivery but no idle wake", () => {
+  it("reports end-of-turn delivery and idle wake", () => {
     expect(named.delivery?.({ installed: true, configPaths: [] })).toEqual({
       nextTurn: true,
       endOfTurn: true,
-      idleWake: false,
+      idleWake: true,
     });
   });
   it("passes the host pid to session.byHost and the session id to deliver", async () => {
@@ -474,5 +474,85 @@ describe("change component and kind", () => {
       ["mcp", "remove"],
       ["hooks", "remove"],
     ]);
+  });
+});
+
+describe("idle wake through codex queue", () => {
+  /** A fake `codex` that logs its argv (one arg per line) and exits with `code`. */
+  const fakeCodex = async (code: number): Promise<{ bin: string; log: string }> => {
+    const bin = join(home, "bin");
+    const log = join(home, "argv.log");
+    await mkdir(bin, { recursive: true });
+    await writeFile(
+      join(bin, "codex"),
+      `#!/bin/sh\nfor a in "$@"; do printf '%s\\n' "$a" >> "${log}"; done\nexit ${code}\n`,
+    );
+    await chmod(join(bin, "codex"), 0o755);
+    return { bin, log };
+  };
+  const PATH = (bin: string) => `${bin}:${process.env.PATH ?? ""}`;
+
+  it("runs `codex queue --thread <id> --message <text>` and reports queued", async () => {
+    const { bin, log } = await fakeCodex(0);
+    const ok = await wakeCodexThread({
+      nativeId: "019a-thread",
+      text: "line one\nline two",
+      platform: "linux",
+      env: { PATH: PATH(bin) },
+    });
+    expect(ok).toBe(true);
+    expect((await readFile(log, "utf8")).split("\n")).toEqual([
+      "queue",
+      "--thread",
+      "019a-thread",
+      "--message",
+      "line one",
+      "line two",
+      "",
+    ]);
+  });
+  it("is false when codex fails, is missing, or the thread id is unknown", async () => {
+    const { bin } = await fakeCodex(2);
+    const base = { text: "hi", platform: "linux" as const };
+    expect(await wakeCodexThread({ ...base, nativeId: "t", env: { PATH: PATH(bin) } })).toBe(false);
+    expect(
+      await wakeCodexThread({ ...base, nativeId: "t", env: { PATH: join(home, "none") } }),
+    ).toBe(false);
+    expect(await wakeCodexThread({ ...base, nativeId: undefined, env: { PATH: PATH(bin) } })).toBe(
+      false,
+    );
+  });
+  it("on a Windows .cmd shim keeps the message on one line", async () => {
+    let seen: string[] = [];
+    const ok = await wakeCodexThread({
+      nativeId: "t",
+      text: "a\nb",
+      platform: "win32",
+      env: { PATH: "C:\\bin", ComSpec: "cmd.exe" },
+      isFile: (p) => p.toLowerCase() === "c:\\bin\\codex.cmd",
+      run: async (_f, args) => {
+        seen = args;
+        return 0;
+      },
+    });
+    expect(ok).toBe(true);
+    expect(seen.join(" ")).not.toMatch(/\n/);
+  });
+  it("daemonWake maps results and needs a thread id", async () => {
+    expect(await named.daemonWake({ text: "x" })).toBe("unsupported");
+  });
+  it("hook records the thread id with the daemon when it supports it", async () => {
+    const calls: unknown[] = [];
+    const sid = newSessionId();
+    const client = {
+      "session.byHost": async () => ({ session: { id: sid, cli: "codex" } }),
+      "session.setNative": async (p: unknown) => {
+        calls.push(p);
+        return {};
+      },
+      "turn.end": async () => ({ messages: [], orchestrator: null, remaining: 0 }),
+    } as unknown as ConvenoClient;
+    await named.hook("Stop", { session_id: "thread-9" }, { client, hostPid: 1, cli: "codex" });
+    expect(calls).toEqual([{ sessionId: sid, nativeId: "thread-9" }]);
   });
 });

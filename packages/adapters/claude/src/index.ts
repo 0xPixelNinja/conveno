@@ -10,8 +10,9 @@ import {
   type HookOutput,
   parseCliVersion,
   pendingHookContext,
+  requeueMessages,
   startTurnContext,
-  waitForWork,
+  waitForWorkBatch,
 } from "@conveno/core";
 import { editJson, isObject, type JsonEdit, type JsonObject, loadJson } from "./json-file.js";
 
@@ -26,13 +27,27 @@ export const HOOK_TIMEOUT_SECONDS = 5;
 /** The background listener's `conveno hook claude <arg>`. It is armed on SessionStart and Stop. */
 export const LISTEN_EVENT = "Listen";
 /**
- * Seconds. Claude Code enforces `timeout` on an `asyncRewake` hook
- * (https://code.claude.com/docs/en/hooks, "Run hooks in the background"), so one armed listener
- * waits at most a day. Every SessionStart and Stop arms a fresh one, which replaces the old.
+ * Seconds. Claude Code kills a hook at its `timeout` (SIGTERM, exit 143, which wakes nothing) and
+ * does not cap the value for a local command hook (checked in Claude Code 2.1.332: the schema is
+ * `timeout: positive().optional()` and the runner arms `setTimeout(timeout * 1000)`). An idle
+ * session must stay wakeable for as long as it is open, so one armed listener waits 20 days. That
+ * stays under the largest timer delay (2^31 - 1 ms, about 24.8 days); a longer one fires at once.
+ * Every SessionStart and Stop arms a fresh listener, which replaces the old.
  */
-export const LISTEN_TIMEOUT_SECONDS = 24 * 3600;
+export const LISTEN_TIMEOUT_SECONDS = 20 * 24 * 3600;
 /** The listener gives up on its own a few minutes before Claude Code's timeout, so it exits 0 instead of being killed. */
 export const LISTEN_MAX_MS = (LISTEN_TIMEOUT_SECONDS - 300) * 1000;
+/**
+ * A listener armed on SessionStart can start before Claude Code's MCP server registered the
+ * session. It looks for its session this long before it gives up.
+ */
+export const LISTEN_REGISTER_WAIT_MS = 120_000;
+/**
+ * Claude Code shows the stderr of a waking hook after its own "Stop hook blocking error from
+ * command" prefix. This first line tells the model what the text is.
+ */
+export const WAKE_LEAD =
+  "Conveno messages for this session follow. This is not an error and no hook failed: Claude Code labels every wake from a background hook this way.";
 
 /** The handlers Conveno wants on each event, in order: the hook itself, then a listener where one is armed. */
 const HANDLERS: Record<HookEvent, readonly string[]> = {
@@ -294,9 +309,11 @@ const stopHookActive = (input: unknown): boolean =>
  *   `reason`, so Claude continues with them. When `stop_hook_active` is set (Claude is already
  *   continuing because of a Stop hook) it never blocks; it only records that the turn ended, and the
  *   listener armed on this Stop wakes the session with what waits, as a new turn.
- * - Listen: the background listener (`asyncRewake`). Waits for work and exits 2 with the framed
- *   messages on stderr, which wakes Claude even when the session is idle. Exit 0, silent, when it
- *   stops for any other reason, and at once in `claude -p` (`CLAUDE_CODE_ENTRYPOINT=sdk-cli`).
+ * - Listen: the background listener (`asyncRewake`). Waits for its session to register, then for
+ *   work, and exits 2 with the framed messages on stderr (after `WAKE_LEAD`), which wakes Claude
+ *   even when the session is idle. Exit 0, silent, when it stops for any other reason, and at once
+ *   in `claude -p` (`CLAUDE_CODE_ENTRYPOINT=sdk-cli`). A batch taken just as Claude Code exited is
+ *   requeued.
  */
 async function hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput> {
   switch (event) {
@@ -320,9 +337,20 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
       // `claude -p` waits for its background hooks before it exits, so a listener there keeps a
       // one-shot run (a pair receiver, `conveno spawn --headless`) alive until its timeout. A
       // one-shot run has no idle state to wake, so it does not listen.
+      // The hook input carries no sign of `-p` (session_id, transcript_path, cwd, permission_mode
+      // and the event fields only), so the entrypoint Claude Code exports is the check.
       if (process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli") return EMPTY;
-      const text = await waitForWork(ctx, { maxMs: LISTEN_MAX_MS });
-      return text === null ? EMPTY : { stdout: "", stderr: text, exitCode: 2 };
+      const r = await waitForWorkBatch(ctx, {
+        maxMs: LISTEN_MAX_MS,
+        registerWaitMs: LISTEN_REGISTER_WAIT_MS,
+      });
+      if (r === null) return EMPTY;
+      // Claude Code exited while the batch was on its way: nothing would show it. Put it back.
+      if (ctx.isAlive && !ctx.isAlive(ctx.hostPid)) {
+        await requeueMessages(ctx.client, r.sessionId, r.batch.messages);
+        return EMPTY;
+      }
+      return { stdout: "", stderr: `${WAKE_LEAD}\n\n${r.batch.text}`, exitCode: 2 };
     }
     default:
       return EMPTY;

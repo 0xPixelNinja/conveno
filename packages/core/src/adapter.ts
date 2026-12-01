@@ -1,5 +1,6 @@
 import type { CliKind } from "@conveno/protocol";
 import type { ConvenoClient } from "./client.js";
+import type { DaemonWake } from "./waker.js";
 
 /** The part of a CLI's setup a change belongs to. */
 export type ConfigComponent = "mcp" | "hooks";
@@ -122,4 +123,9 @@ export interface Adapter {
    * what `deliveryTier` says.
    */
   delivery?(detection: Detection): DeliveryCapabilities;
+  /**
+   * Wakes an idle session from inside the daemon by running a command (Codex `codex queue`).
+   * The daemon entry passes it in `DaemonOptions.wakers`. Absent: the CLI wakes through a listener.
+   */
+  daemonWake?: DaemonWake;
 }

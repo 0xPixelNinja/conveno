@@ -4,11 +4,13 @@ import {
   type Adapter,
   type AdapterEnv,
   type ConfigChange,
+  type ConvenoClient,
   type DeliveryCapabilities,
   type Detection,
   endTurnContinuation,
   type HookContext,
   type HookOutput,
+  ownSession,
   parseCliVersion,
   waitForWork,
 } from "@conveno/core";
@@ -331,6 +333,8 @@ const EMPTY: HookOutput = { stdout: "", exitCode: 0 };
  * - Idle: the session's turn ended. With messages waiting, the prompt to continue with.
  * - Stopped: the turn failed or the user interrupted it. Records the end and never continues.
  * - Listen: the background listener. Waits for work while the session is idle.
+ * - Requeue: the plugin could not send the prompt; puts the messages (`ids` in the input) back to queued.
+ * - Title: prints the session's Conveno name, which the plugin sets as the OpenCode session title.
  */
 async function hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput> {
   // The 2.x plugin sends its folder: one server process hosts every folder, so the pid alone is
@@ -340,11 +344,58 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
       ? (input as { directory?: unknown }).directory
       : undefined;
   if (typeof dir === "string" && dir !== "") ctx = { ...ctx, cwd: dir };
+  if (event === "Requeue") {
+    await requeue(ctx, input);
+    return EMPTY;
+  }
+  // Remember which messages a call hands over, so the plugin can give them back if sending fails.
+  const ids: string[] = [];
+  if (ctx.client) ctx = { ...ctx, client: recordIds(ctx.client, ids) };
   let text: string | null = null;
   if (event === "Idle") text = await endTurnContinuation(ctx);
   else if (event === "Stopped") await endTurnContinuation(ctx, { allowContinue: false });
   else if (event === "Listen") text = await waitForWork(ctx);
-  return text === null ? EMPTY : { stdout: text, exitCode: 0 };
+  else if (event === "Title") text = await sessionName(ctx);
+  if (text === null) return EMPTY;
+  return { stdout: ids.length > 0 ? `#conveno-ids ${ids.join(",")}\n${text}` : text, exitCode: 0 };
+}
+
+/** The client, with the ids of every message `turn.end` and `turn.wake` return copied into `ids`. */
+function recordIds(client: ConvenoClient, ids: string[]): ConvenoClient {
+  return new Proxy(client, {
+    get(target, prop, receiver) {
+      const value = Reflect.get(target, prop, receiver);
+      if ((prop !== "turn.end" && prop !== "turn.wake") || typeof value !== "function")
+        return value;
+      return async (...args: unknown[]) => {
+        const r = await value.apply(target, args);
+        for (const m of (r as { messages?: Array<{ id: string }> })?.messages ?? []) ids.push(m.id);
+        return r;
+      };
+    },
+  });
+}
+
+/** `Requeue`: sending the prompt failed, so the messages go back to queued for the next turn. */
+async function requeue(ctx: HookContext, input: unknown): Promise<void> {
+  try {
+    const ids = (input as { ids?: unknown })?.ids;
+    if (!Array.isArray(ids) || ids.length === 0) return;
+    const session = await ownSession(ctx);
+    if (!session) return;
+    await ctx.client["message.requeue"]({ sessionId: session.id, ids: ids as never });
+  } catch {
+    // Nothing more to do; the daemon's own recovery covers a stuck message.
+  }
+}
+
+async function sessionName(ctx: HookContext): Promise<string | null> {
+  try {
+    const session = await ownSession(ctx);
+    return session?.name ? session.name : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Only the plugin delivers, on 1.x and 2.x alike; it adds nothing to a prompt the user types. */

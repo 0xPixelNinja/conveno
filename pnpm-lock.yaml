@@ -468,6 +468,9 @@ importers:
 
   packages/daemon:
     dependencies:
+      '@conveno/adapter-codex':
+        specifier: workspace:*
+        version: link:../adapters/codex
       '@conveno/core':
         specifier: workspace:*
         version: link:../core

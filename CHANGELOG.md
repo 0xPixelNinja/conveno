@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+
+- Idle wake in every supported CLI except Cursor, on by default. A message to an idle session starts a turn as if you had typed it. Codex: `codex queue`, using the hook's thread id. Copilot: a Conveno extension (`conveno init` also sets `experimental: true` in Copilot's settings; `uninstall` removes both, and the setting only if Conveno set it). Grok: a monitor running `conveno watch <session>`, with an allow rule for that command and a `~/.grok/rules/conveno.md` that starts it. Antigravity: a sidecar (`conveno sidecar antigravity`). OpenCode 2.x: queued prompts at idle. Claude Code: the listener is re-armed before the hook limit. A failed wake puts the messages back (`message.requeue`). Grok and Antigravity are written from docs and not yet run in a signed-in CLI.
+- Pro: a message from a session on one machine wakes the target session on another the same way as a local message. Tests cover the relay wake and a local idle wake for each CLI.
+- Docs: the per-CLI tables and pages describe how each CLI is woken. Sending to another machine's session works from a session; `conveno send` and spawning stay on this machine.
+
 ### Removed
 
 Conveno is a connector again: open your CLIs, make one the lead, it hands out work, and the others wake up and start. These parts are gone, and the earlier entries below that describe them no longer apply.

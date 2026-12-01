@@ -17,10 +17,14 @@ import {
   type JsonEdit,
   type JsonObject,
   loadJson,
+  ownSession,
   parseCliVersion,
   pendingHookContext,
   sameJson,
 } from "@conveno/core";
+import { recordConversation } from "./conversations.js";
+
+export { conversationOf, conversationsDir, recordConversation } from "./conversations.js";
 
 export const SERVER_NAME = "conveno";
 /** The name of our entry in hooks.json. Antigravity keys hooks by an arbitrary name. */
@@ -33,15 +37,29 @@ export const HOOK_EVENTS = ["SessionStart", "PreInvocation", "Stop"] as const;
 type HookEvent = (typeof HOOK_EVENTS)[number];
 /** Seconds. Antigravity's own default is 30; hooks run in front of the model call, so keep ours short. */
 export const HOOK_TIMEOUT_SECONDS = 5;
+/**
+ * Antigravity runs a sidecar (a background process it starts, restarts and stops with itself) from
+ * `~/.gemini/config/sidecars/<id>/sidecar.json`, but only when `~/.gemini/config/config.json`
+ * enables the id. Ours wakes idle conversations: `conveno sidecar antigravity`.
+ */
+export const SIDECAR_ID = "conveno";
 /** The permission rule that lets the agent call our tools without asking. */
 export const PERMISSION_RULE = `mcp(${SERVER_NAME}/*)`;
 
 const EMPTY: HookOutput = { stdout: "", exitCode: 0 };
 
 /** Everything Antigravity CLI keeps for the user lives under `~/.gemini`. */
-function paths(env: AdapterEnv): { mcp: string; settings: string; hooks: string } {
+function paths(env: AdapterEnv): {
+  mcp: string;
+  settings: string;
+  hooks: string;
+  sidecar: string;
+  config: string;
+} {
   const root = join(env.home, ".gemini");
   return {
+    sidecar: join(root, "config", "sidecars", SIDECAR_ID, "sidecar.json"),
+    config: join(root, "config", "config.json"),
     mcp: join(root, "config", "mcp_config.json"),
     settings: join(root, "antigravity-cli", "settings.json"),
     hooks: join(root, "config", "hooks.json"),
@@ -70,6 +88,30 @@ const mcpArgs = (env: AdapterEnv): string[] => [
   "--cli",
   "antigravity",
 ];
+
+/** The sidecar manifest. Antigravity starts it from the sidecar's folder with its own environment. */
+const desiredSidecar = (env: AdapterEnv): JsonObject => {
+  const [command = "conveno", ...args] = [...env.conveno.command, "sidecar", "antigravity"];
+  return {
+    display_name: "Conveno",
+    description: "Wakes idle Antigravity conversations when another session sends them a message.",
+    command,
+    args,
+    restart_policy: "always",
+  };
+};
+
+/** The `sidecars` object of config.json, or an empty one. */
+function sidecarsOf(config: JsonObject, path: string): JsonObject {
+  const s = config.sidecars;
+  if (s === undefined) return {};
+  if (!isObject(s)) {
+    throw new Error(
+      `"sidecars" in ${path} must be an object. Fix the file, then run the install again. Nothing was changed.`,
+    );
+  }
+  return s;
+}
 
 const desiredServer = (env: AdapterEnv): JsonObject => {
   const [command = "conveno", ...args] = mcpArgs(env);
@@ -215,6 +257,41 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
       description: `Add ${listOf(HOOK_EVENTS)} hooks that deliver Conveno messages to Antigravity on the next prompt and at the end of a turn.`,
     });
   }
+
+  const sidecarFile = await loadJson(p.sidecar);
+  const wantSidecar = desiredSidecar(env);
+  if (!sameJson(sidecarFile.value, wantSidecar)) {
+    const had = sidecarFile.raw !== null;
+    changes.push({
+      component: "hooks",
+      kind: had ? "update" : "add",
+      parts: [{ name: "wake sidecar", kind: had ? "update" : "add" }],
+      path: p.sidecar,
+      before: sidecarFile.raw,
+      after: `${JSON.stringify(wantSidecar, null, 2)}\n`,
+      description: `Add the Conveno sidecar, which wakes an idle Antigravity conversation when a message arrives (conveno sidecar antigravity).`,
+    });
+  }
+  const cfgFile = await loadJson(p.config);
+  const sidecars = sidecarsOf(cfgFile.value, p.config);
+  const ours = sidecars[SIDECAR_ID];
+  if (!isObject(ours) || ours.enabled !== true) {
+    const edit: JsonEdit =
+      cfgFile.value.sidecars === undefined
+        ? { path: ["sidecars"], value: { [SIDECAR_ID]: { enabled: true } } }
+        : isObject(ours)
+          ? { path: ["sidecars", SIDECAR_ID, "enabled"], value: true }
+          : { path: ["sidecars", SIDECAR_ID], value: { enabled: true } };
+    changes.push({
+      component: "hooks",
+      kind: ours === undefined ? "add" : "update",
+      parts: [{ name: "enable wake sidecar", kind: ours === undefined ? "add" : "update" }],
+      path: p.config,
+      before: cfgFile.raw,
+      after: editJson(cfgFile, [edit]),
+      description: `Turn on the Conveno sidecar in Antigravity's config (sidecars.${SIDECAR_ID}.enabled).`,
+    });
+  }
   return changes;
 }
 
@@ -271,7 +348,48 @@ async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<Conf
       description: `Remove the Conveno ${listOf(HOOK_EVENTS)} hooks.`,
     });
   }
+
+  const sidecarFile = await loadJson(p.sidecar);
+  if (sidecarFile.raw !== null) {
+    changes.push({
+      component: "hooks",
+      kind: "remove",
+      path: p.sidecar,
+      before: sidecarFile.raw,
+      after: "",
+      deleteFile: true,
+      description: "Remove the Conveno wake sidecar.",
+    });
+  }
+  const cfgFile = await loadJson(p.config);
+  const sidecars = sidecarsOf(cfgFile.value, p.config);
+  if (SIDECAR_ID in sidecars) {
+    const onlyOurs =
+      Object.keys(sidecars).length === 1 && !existedBefore(baseline?.get(p.config), ["sidecars"]);
+    changes.push({
+      component: "hooks",
+      kind: "remove",
+      path: p.config,
+      before: cfgFile.raw,
+      after: editJson(cfgFile, [
+        { path: onlyOurs ? ["sidecars"] : ["sidecars", SIDECAR_ID], value: undefined },
+      ]),
+      description: "Turn off the Conveno sidecar in Antigravity's config.",
+    });
+  }
   return changes;
+}
+
+/** Tell the wake sidecar which conversation this session is. Never throws. */
+async function noteConversation(input: unknown, ctx: HookContext): Promise<void> {
+  try {
+    const id = isObject(input) ? input.conversationId : undefined;
+    if (typeof id !== "string") return;
+    const session = await ownSession(ctx);
+    if (session) await recordConversation(session.id, id);
+  } catch {
+    // never fail a hook over this
+  }
 }
 
 const isHookEvent = (e: string): e is HookEvent => (HOOK_EVENTS as readonly string[]).includes(e);
@@ -290,6 +408,7 @@ const isHookEvent = (e: string): e is HookEvent => (HOOK_EVENTS as readonly stri
  */
 async function hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput> {
   if (!isHookEvent(event)) return EMPTY;
+  await noteConversation(input, ctx);
   if (event === "Stop") {
     const stop = isObject(input) ? input : {};
     if (stop.fullyIdle === false) return EMPTY;
@@ -312,7 +431,7 @@ export const antigravityAdapter: Adapter = {
   cli: "antigravity",
   displayName: "Antigravity CLI",
   deliveryTier: "next_turn",
-  delivery: (): DeliveryCapabilities => ({ nextTurn: true, endOfTurn: true, idleWake: false }),
+  delivery: (): DeliveryCapabilities => ({ nextTurn: true, endOfTurn: true, idleWake: true }),
   detect,
   plan,
   uninstallPlan,

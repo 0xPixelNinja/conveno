@@ -496,7 +496,7 @@ describe("plugin (OpenCode 2.x)", () => {
     await writeFile(file, pluginSourceV2([process.execPath, script]));
     const mod = await import(file);
 
-    const prompts: Array<{ sessionID: string; text: string }> = [];
+    const prompts: Array<{ sessionID: string; text: string; delivery?: string }> = [];
     let push: (e: unknown) => void = () => undefined;
     let subscribed: { types?: string[] } | undefined;
     const ctx = {
@@ -507,7 +507,7 @@ describe("plugin (OpenCode 2.x)", () => {
           ...(sessionID === "sub" ? { parentID: "ses_main" } : {}),
           location: { directory: sessionID === "elsewhere" ? "/other" : "/here" },
         }),
-        prompt: async (p: { sessionID: string; text: string }) => {
+        prompt: async (p: { sessionID: string; text: string; delivery?: string }) => {
           prompts.push(p);
         },
       },
@@ -549,7 +549,9 @@ describe("plugin (OpenCode 2.x)", () => {
     for (let i = 0; i < 100 && prompts.length === 0; i++) {
       await new Promise((r) => setTimeout(r, 50));
     }
-    expect(prompts).toEqual([{ sessionID: "ses_main", text: "CONTINUE ses_main /here" }]);
+    expect(prompts).toEqual([
+      { sessionID: "ses_main", text: "CONTINUE ses_main /here", delivery: "queue" },
+    ]);
     cleanup();
     await rm(dir, { recursive: true, force: true });
   });

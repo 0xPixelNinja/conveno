@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -10,8 +11,10 @@ import {
   endTurnContinuation,
   type HookContext,
   type HookOutput,
+  ownSession,
   parseCliVersion,
   pendingHookContext,
+  planSpawn,
   startTurnContext,
 } from "@conveno/core";
 import {
@@ -263,10 +266,11 @@ const EMPTY: HookOutput = { stdout: "", exitCode: 0 };
  *   marks the turn started).
  * - Stop: with messages waiting, `decision: "block"` with the framed messages as
  *   `reason`, which Codex turns into a continuation prompt in the same turn. This also happens when
- *   `stop_hook_active` is set: Codex has no idle wake, so a message that arrives during a
+ *   `stop_hook_active` is set: a message that arrives during a
  *   continuation would otherwise wait for the user. Conveno's wake limit bounds the chain.
  */
-async function hook(event: string, _input: unknown, ctx: HookContext): Promise<HookOutput> {
+async function hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput> {
+  await recordThreadId(input, ctx);
   if (event === "Stop") {
     const reason = await endTurnContinuation(ctx);
     if (reason === null) return EMPTY;
@@ -283,10 +287,109 @@ async function hook(event: string, _input: unknown, ctx: HookContext): Promise<H
   };
 }
 
-/** No idle wake: a Codex session gets waiting messages when its current turn ends. */
-const delivery = (): DeliveryCapabilities => ({ nextTurn: true, endOfTurn: true, idleWake: false });
+/**
+ * The hook's `session_id` is the Codex thread id, the id `codex queue --thread` takes. Codex
+ * sessions can share one app-server process, so the host pid alone may not tell them apart: tell
+ * the daemon the thread id so it can wake this session by it. Best effort; an older daemon
+ * without `session.setNative` just keeps the pid lookup.
+ */
+async function recordThreadId(input: unknown, ctx: HookContext): Promise<void> {
+  const threadId = asObject(input).session_id;
+  if (typeof threadId !== "string" || threadId === "") return;
+  try {
+    const session = await ownSession(ctx);
+    if (!session) return;
+    const call = (ctx.client as unknown as Record<string, unknown>)["session.setNative"];
+    if (typeof call === "function") {
+      await (call as (p: unknown) => Promise<unknown>)({
+        sessionId: session.id,
+        nativeId: threadId,
+      });
+    }
+  } catch {
+    // Never break the CLI.
+  }
+}
 
-export const codexAdapter: Adapter = {
+/** How long `codex queue` may take (it starts or finds the shared app-server) before we give up. */
+const QUEUE_TIMEOUT_MS = 20_000;
+
+export interface CodexWakeArgs {
+  /** The Codex thread id (the hook's `session_id`). */
+  nativeId: string | undefined;
+  /** The framed messages, as the hook would print them. */
+  text: string;
+  platform?: NodeJS.Platform;
+  env?: Readonly<Record<string, string | undefined>>;
+  /** Test seam: is this path a file (Windows command lookup). */
+  isFile?: (path: string) => boolean;
+  /** Test seam: runs the process and gives its exit code. */
+  run?: (
+    file: string,
+    args: string[],
+    opts: { windowsVerbatimArguments?: true; env: NodeJS.ProcessEnv },
+  ) => Promise<number>;
+}
+
+const runProcess: NonNullable<CodexWakeArgs["run"]> = (file, args, opts) =>
+  new Promise((resolve) => {
+    try {
+      execFile(file, args, { timeout: QUEUE_TIMEOUT_MS, windowsHide: true, ...opts }, (err) => {
+        if (!err) return resolve(0);
+        const code = (err as NodeJS.ErrnoException & { code?: unknown }).code;
+        resolve(typeof code === "number" ? code : 1);
+      });
+    } catch {
+      resolve(1);
+    }
+  });
+
+/**
+ * Wake an idle Codex session: `codex queue --thread <thread id> --message <text>`. Codex starts a
+ * queued message as a turn when the thread is idle and keeps it until the turn ends when it is
+ * busy, so the message lands like one the user typed. No `--resume`: a thread nobody has open
+ * stays queued and runs when it is resumed. A Codex too old for `queue`, a daemon that does not
+ * support it, or any failure gives `false` and the caller keeps the messages for the next hook.
+ */
+export async function wakeCodexThread(args: CodexWakeArgs): Promise<boolean> {
+  if (!args.nativeId || args.text.trim() === "") return false;
+  const platform = args.platform ?? process.platform;
+  const env = args.env ?? process.env;
+  const base = ["queue", "--thread", args.nativeId, "--message"];
+  let plan = planSpawn("codex", [...base, args.text], {
+    platform,
+    env,
+    ...(args.isFile ? { isFile: args.isFile } : {}),
+  });
+  // A .cmd shim runs through cmd.exe, whose command line cannot carry a line break.
+  if (plan.windowsVerbatimArguments) {
+    plan = planSpawn("codex", [...base, args.text.replace(/\r?\n/g, " \u23CE ")], {
+      platform,
+      env,
+      ...(args.isFile ? { isFile: args.isFile } : {}),
+    });
+  }
+  const final = plan;
+  const code = await (args.run ?? runProcess)(final.file, final.args, {
+    env: { ...env },
+    ...(final.windowsVerbatimArguments ? { windowsVerbatimArguments: true as const } : {}),
+  });
+  return code === 0;
+}
+
+/** The daemon calls this when a message arrives for an idle Codex session (see WAKE-NOTES). */
+async function daemonWake(a: {
+  nativeId?: string;
+  text: string;
+}): Promise<"queued" | "unsupported" | "failed"> {
+  if (!a.nativeId) return "unsupported";
+  return (await wakeCodexThread({ nativeId: a.nativeId, text: a.text })) ? "queued" : "failed";
+}
+
+/** Idle wake goes through `codex queue`; on a Codex without it the message waits for the next hook. */
+const delivery = (): DeliveryCapabilities => ({ nextTurn: true, endOfTurn: true, idleWake: true });
+
+export const codexAdapter: Adapter & { daemonWake: typeof daemonWake } = {
   cli: "codex",
   displayName: "Codex",
   deliveryTier: "next_turn",
@@ -299,6 +402,7 @@ export const codexAdapter: Adapter = {
   },
   hook,
   delivery,
+  daemonWake,
 };
 
 export default codexAdapter;

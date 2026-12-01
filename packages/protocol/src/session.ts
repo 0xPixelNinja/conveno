@@ -12,6 +12,9 @@ import {
 
 export const STATUS_TEXT_MAX = 200;
 
+/** Longest CLI-side session id (`Session.nativeId`). */
+export const NATIVE_ID_MAX = 256;
+
 /** Longest ancestor chain a session registers or a hook looks up. */
 export const HOST_PIDS_MAX = 8;
 
@@ -58,6 +61,11 @@ export const Session = z.object({
   unreadCount: z.number().int().min(0).optional(),
   startedAt: IsoTimestamp,
   lastSeenAt: IsoTimestamp,
+  /**
+   * The CLI's own id for this session (Codex's thread id), set by its hooks with
+   * `session.setNative`. Hooks of a CLI that runs many sessions in one process find theirs by it.
+   */
+  nativeId: z.string().min(1).max(NATIVE_ID_MAX).optional(),
   /** Set on sessions of the owner's other devices, reached through the relay. */
   remote: z.literal(true).optional(),
   /** Display name of the device a remote session runs on. */

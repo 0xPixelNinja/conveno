@@ -36,20 +36,45 @@ export const matchesSpec = (server: Table | undefined, spec: ServerSpec): boolea
   server.command === spec.command &&
   JSON.stringify(server.args) === JSON.stringify(spec.args);
 
-/** True for the allow rule Conveno writes. Extra keys on the rule make it someone else's. */
-export const isOurRule = (r: unknown): boolean =>
+/** True for the MCP allow rule Conveno writes. Extra keys on the rule make it someone else's. */
+export const isMcpRule = (r: unknown): boolean =>
   isTable(r) &&
   r.action === "allow" &&
   r.tool === "mcp" &&
   r.pattern === RULE_PATTERN &&
   Object.keys(r).length === 3;
 
+/**
+ * True for an allow rule that lets Conveno's `watch` command run without a prompt: a bash rule
+ * whose pattern is `<conveno command> watch *`. With `pattern`, only that exact one; without, any
+ * conveno path, so a rule from before a move is still recognized as ours.
+ */
+export const isWatchRule = (r: unknown, pattern?: string): boolean =>
+  isTable(r) &&
+  r.action === "allow" &&
+  r.tool === "bash" &&
+  typeof r.pattern === "string" &&
+  Object.keys(r).length === 3 &&
+  (pattern === undefined
+    ? /conveno/i.test(r.pattern) && r.pattern.endsWith(" watch *")
+    : r.pattern === pattern);
+
+/** Either of the allow rules Conveno writes. */
+export const isOurRule = (r: unknown): boolean => isMcpRule(r) || isWatchRule(r);
+
 export function rulesOf(doc: Table): unknown[] | undefined {
   const rules = isTable(doc.permission) ? doc.permission.rules : undefined;
   return Array.isArray(rules) ? rules : undefined;
 }
 
-export const hasRule = (doc: Table): boolean => rulesOf(doc)?.some(isOurRule) ?? false;
+/** True when the MCP rule and the exact watch rule are both there. */
+export const hasRules = (doc: Table, watchPattern: string): boolean => {
+  const rules = rulesOf(doc) ?? [];
+  return rules.some(isMcpRule) && rules.some((r) => isWatchRule(r, watchPattern));
+};
+
+/** True when any rule of ours is there, whatever conveno path its watch pattern names. */
+export const hasAnyRule = (doc: Table): boolean => rulesOf(doc)?.some(isOurRule) ?? false;
 
 const eolOf = (text: string): string => (text.includes("\r\n") ? "\r\n" : "\n");
 
@@ -65,12 +90,12 @@ function serverText(spec: ServerSpec, eol: string): string {
   ].join(eol);
 }
 
-function ruleText(eol: string): string {
+function ruleText(eol: string, tool: "mcp" | "bash", pattern: string): string {
   return [
     "[[permission.rules]]",
     'action = "allow"',
-    'tool = "mcp"',
-    `pattern = ${q(RULE_PATTERN)}`,
+    `tool = ${q(tool)}`,
+    `pattern = ${q(pattern)}`,
     "",
   ].join(eol);
 }
@@ -132,21 +157,44 @@ const parsesTo = (text: string, expected: Table): boolean => {
   }
 };
 
+/** Drop the `[[permission.rules]]` sections that hold one of our watch rules, other than `keep`. */
+function dropStaleWatchRules(text: string, keep: string): string {
+  return dropSections(text, ["permission.rules"], (section) => {
+    try {
+      const rule = (parse(section) as { permission?: { rules?: unknown[] } }).permission?.rules;
+      return rule?.length === 1 && isWatchRule(rule[0]) && !isWatchRule(rule[0], keep);
+    } catch {
+      return false;
+    }
+  });
+}
+
 /**
- * Add our server table and our allow rule where they are missing, by appending text to the file. If
- * the result does not parse to the expected data (for example the user already defines the rules as
- * an inline `rules = [...]`), fall back to a comment-preserving patch.
+ * Add our server table and our two allow rules (the MCP tools, and the `watch` command at
+ * `watchPattern`) where they are missing, by appending text to the file. A watch rule for another
+ * conveno path is replaced. If the result does not parse to the expected data (for example the user
+ * already defines the rules as an inline `rules = [...]`), fall back to a comment-preserving patch.
  */
-export function addConfig(path: string, before: string, spec: ServerSpec): string {
+export function addConfig(
+  path: string,
+  before: string,
+  spec: ServerSpec,
+  watchPattern: string,
+): string {
   const doc = parseToml(path, before);
   const expected = structuredClone(doc);
   const servers = isTable(expected.mcp_servers) ? expected.mcp_servers : {};
   servers[SERVER_NAME] = { command: spec.command, args: spec.args };
   expected.mcp_servers = servers;
   const permission = isTable(expected.permission) ? expected.permission : {};
-  const rules = Array.isArray(permission.rules) ? permission.rules : [];
-  if (!rules.some(isOurRule)) {
+  const rules = (Array.isArray(permission.rules) ? permission.rules : []).filter(
+    (r) => !isWatchRule(r) || isWatchRule(r, watchPattern),
+  );
+  if (!rules.some(isMcpRule)) {
     rules.push({ action: "allow", tool: "mcp", pattern: RULE_PATTERN });
+  }
+  if (!rules.some((r) => isWatchRule(r, watchPattern))) {
+    rules.push({ action: "allow", tool: "bash", pattern: watchPattern });
   }
   permission.rules = rules;
   expected.permission = permission;
@@ -154,12 +202,16 @@ export function addConfig(path: string, before: string, spec: ServerSpec): strin
   const eol = eolOf(before);
   const needServer = !matchesSpec(serverOf(doc), spec);
   let text = needServer && serverOf(doc) ? removeServerText(before) : before;
+  text = dropStaleWatchRules(text, watchPattern);
+  const rulesBefore = rulesOf(doc) ?? [];
   const append = (block: string) => {
     const sep = text === "" ? "" : text.endsWith("\n") ? eol : eol + eol;
     text = text + sep + block;
   };
   if (needServer) append(serverText(spec, eol));
-  if (!hasRule(doc)) append(ruleText(eol));
+  if (!rulesBefore.some(isMcpRule)) append(ruleText(eol, "mcp", RULE_PATTERN));
+  if (!rulesBefore.some((r) => isWatchRule(r, watchPattern)))
+    append(ruleText(eol, "bash", watchPattern));
   if (parsesTo(text, expected)) return text;
   return patch(before, expected as never);
 }

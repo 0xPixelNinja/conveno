@@ -19,14 +19,28 @@ const sessionOf = async (id: string) =>
   (await c.call("session.list", {})).sessions.find((s) => s.id === id);
 
 describe("delivery tier", () => {
-  it("reports a wakeable CLI as live, an ACP host as acp, and others by their own tier", async () => {
+  it("reports live only while something can wake the session, acp for an ACP host", async () => {
     const peer = (await register(c, { name: "peer" })).session;
-    await register(c, { name: "claude-w" });
+    const w = (await register(c, { name: "claude-w" })).session;
     await register(c, { name: "codex-w", cli: "codex" });
     await register(c, { name: "acp-w", cli: "codex", spawned: true, acp: true });
-    expect((await send(peer.id, "claude-w")).delivery).toBe("live");
+    // No listener yet: the message waits for the next turn.
+    expect((await send(peer.id, "claude-w")).delivery).toBe("next_turn");
     expect((await send(peer.id, "codex-w")).delivery).toBe("next_turn");
     expect((await send(peer.id, "acp-w")).delivery).toBe("acp");
+    // A listener connects (and takes the two waiting messages): live while it stays connected.
+    const listener = await h.authed("adapter");
+    const woke = await listener.call("turn.wake", { sessionId: w.id, listenerId: "listener-1" });
+    expect(woke.messages).toHaveLength(1);
+    // Busy in the woken turn: its end-of-turn hook delivers, so still live.
+    expect((await send(peer.id, "claude-w")).delivery).toBe("live");
+    await c.call("turn.end", { sessionId: w.id, allowContinue: false });
+    expect((await sessionOf(w.id))?.deliveryTier).toBe("live");
+    // The listener's connection closes and the session is idle: nothing wakes it now.
+    listener.close();
+    await listener.waitClosed();
+    await expect.poll(async () => (await sessionOf(w.id))?.deliveryTier).toBe("next_turn");
+    expect((await send(peer.id, "claude-w")).delivery).toBe("next_turn");
   });
 
   it("reports the unread count on sessions", async () => {

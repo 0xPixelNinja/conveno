@@ -11,6 +11,10 @@ import { PLUGIN_MARKER_PREFIX, runHelper } from "./plugin.js";
  * it starts, so `conveno hook opencode <event>` finds the session by host process like every other
  * hook. It does no Conveno work itself:
  *
+ * - Just before a session goes idle (`experimental.idle`, `packages/plugin/src/promise/session.ts`
+ *   at v2.4.3) it runs `Idle` and admits waiting messages into the same execution. Every prompt
+ *   uses `delivery: "queue"`, so it never cuts into a running turn.
+ * - The session title follows the Conveno name (`ctx.session.update`).
  * - When an execution of a top-level session in this plugin's directory ends
  *   (`session.execution.succeeded`) it runs `Idle`. With messages waiting, that prints
  *   the continuation prompt, and the plugin sends it with `ctx.session.prompt`
@@ -46,11 +50,14 @@ export default {
       listener = undefined;
     };
 
-    const prompt = async (sessionID, text) => {
+    const prompt = async (sessionID, out) => {
+      const { ids, text } = split(out);
       try {
-        await ctx.session.prompt({ sessionID, text });
+        // "queue" waits for the agent's current work and never cuts into a running turn.
+        await ctx.session.prompt({ sessionID, text, delivery: "queue" });
       } catch {
-        // The session is gone or busy again: the messages stay in the Conveno inbox.
+        // The session is gone or busy again: hand the messages back so the next turn gets them.
+        if (ids.length > 0) await run("Requeue", sessionID, ctx.location.directory, { ids }).done;
       }
     };
 
@@ -65,9 +72,35 @@ export default {
       }
     };
 
+    // The session title follows the Conveno name; it is cosmetic, so failures are ignored.
+    const titles = new Map();
+    const retitle = async (sessionID) => {
+      try {
+        const name = await run("Title", sessionID, ctx.location.directory).done;
+        if (!name || titles.get(sessionID) === name) return;
+        await ctx.session.update({ sessionID, title: name });
+        titles.set(sessionID, name);
+      } catch {
+        // Ignored.
+      }
+    };
+
+    // Runs just before the session goes idle. Messages that arrived during the turn are admitted
+    // here, so the same execution carries on instead of the session going idle first.
+    if (typeof ctx.session.hook === "function") {
+      void ctx.session
+        .hook("experimental.idle", async ({ sessionID }) => {
+          if (!(await ours(sessionID))) return;
+          const now = await run("Idle", sessionID, ctx.location.directory).done;
+          if (now) await prompt(sessionID, now);
+        })
+        .catch(() => {});
+    }
+
     const onEnd = async (sessionID, event) => {
       if (!(await ours(sessionID))) return;
       stop();
+      void retitle(sessionID);
       const now = await run(event, sessionID, ctx.location.directory).done;
       if (now) return prompt(sessionID, now);
       const current = { ...run("Listen", sessionID, ctx.location.directory), sessionID };

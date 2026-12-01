@@ -9,7 +9,12 @@ import {
 } from "@conveno/core";
 import { type Message, newMessageId, newSessionId } from "@conveno/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import claudeDefault, { claudeAdapter } from "./index.js";
+import claudeDefault, {
+  claudeAdapter,
+  LISTEN_MAX_MS,
+  LISTEN_TIMEOUT_SECONDS,
+  WAKE_LEAD,
+} from "./index.js";
 
 let home: string;
 
@@ -134,7 +139,7 @@ describe("plan", () => {
       type: "command",
       command: "conveno hook claude Listen",
       asyncRewake: true,
-      timeout: 86400,
+      timeout: 1_728_000,
     };
     expect(hooks.SessionStart).toEqual([
       { hooks: [{ type: "command", command: "conveno hook claude SessionStart", timeout: 5 }] },
@@ -502,7 +507,61 @@ describe("hook", () => {
     expect(out.exitCode).toBe(2);
     expect(out.stdout).toBe("");
     expect(out.stderr).toContain("wake up");
+    // Claude Code puts "Stop hook blocking error" in front: the first line says it is not one.
+    expect(out.stderr?.startsWith(`${WAKE_LEAD}\n\n[conveno] 1 message arrived`)).toBe(true);
     expect(claudeAdapter.listenEvents).toEqual(["Listen"]);
+  });
+
+  it("Listen waits for its session to register before it listens", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      const me = sess("claude@web");
+      let lookups = 0;
+      const client = clientWith({
+        // The MCP server registers the session on the third look.
+        "session.byHost": async () => ({ session: ++lookups >= 3 ? me : null }),
+        "events.subscribe": async () => ({ subscribed: [] }),
+        "turn.wake": async () => ({ ...turn([textMessage("first task")]), superseded: false }),
+        onEvent: () => () => undefined,
+      });
+      const pending = claudeAdapter.hook("Listen", {}, { client, hostPid: 1 });
+      await vi.advanceTimersByTimeAsync(2_000);
+      const out = await pending;
+      expect(lookups).toBe(3);
+      expect(out.exitCode).toBe(2);
+      expect(out.stderr).toContain("first task");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Listen puts the batch back when Claude Code exited while it was handed over", async () => {
+    const me = sess("claude@web");
+    let alive = true;
+    const msg = textMessage("too late");
+    const requeue = vi.fn(async (p: { ids: string[] }) => ({ requeued: p.ids.length }));
+    const client = clientWith({
+      "session.byHost": async () => ({ session: me }),
+      "events.subscribe": async () => ({ subscribed: [] }),
+      "turn.wake": async () => {
+        alive = false;
+        return { ...turn([msg]), superseded: false };
+      },
+      "message.requeue": requeue,
+      onEvent: () => () => undefined,
+    });
+    const out = await claudeAdapter.hook(
+      "Listen",
+      {},
+      { client, hostPid: 1, isAlive: () => alive },
+    );
+    expect(out).toEqual({ stdout: "", exitCode: 0 });
+    expect(requeue).toHaveBeenCalledWith({ sessionId: me.id, ids: [msg.id] });
+  });
+
+  it("arms the listener with a timeout below the largest timer delay", () => {
+    expect(LISTEN_TIMEOUT_SECONDS * 1000).toBeLessThan(2 ** 31 - 1);
+    expect(LISTEN_MAX_MS).toBeLessThan(LISTEN_TIMEOUT_SECONDS * 1000);
   });
 
   it("Listen returns at once in claude -p, which would wait for it to end", async () => {

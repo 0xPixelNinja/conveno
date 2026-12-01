@@ -34,7 +34,8 @@ async function writtenHookCommand(t: TestEnv, event: string): Promise<string> {
     conveno: { command: [process.execPath, CLI_BIN] },
     env: {},
   });
-  const hooks = JSON.parse(changes.at(-1)?.after ?? "{}") as Hooks;
+  const change = changes.find((c) => c.path.endsWith("hooks.json"));
+  const hooks = JSON.parse(change?.after ?? "{}") as Hooks;
   const command = hooks.conveno[event]?.[0]?.command;
   if (command === undefined) throw new Error(`no ${event} hook in the antigravity plan`);
   return command;

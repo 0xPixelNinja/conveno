@@ -107,6 +107,12 @@ async function dispatch(name: string, rest: string[], ctx: Ctx): Promise<number>
       return (await import("./acp.js")).runStop(ctx, rest);
     case "spawn-run":
       return runSpawnRun(ctx, rest);
+    // Started by Antigravity from Conveno's sidecar manifest; not in help.
+    case "sidecar":
+      return (await import("./sidecar.js")).runSidecar(ctx, rest);
+    // Started by Grok in its monitor tool; each line it prints wakes the session. Not in help.
+    case "watch":
+      return (await import("./watch.js")).runWatch(ctx, rest);
     case "devices":
       return runDevices(ctx, rest);
     case "relay":

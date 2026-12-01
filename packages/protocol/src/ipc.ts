@@ -22,7 +22,7 @@ import {
 import { relayIpcMethods } from "./relay-ipc.js";
 import type { RpcErrorObject } from "./rpc.js";
 import { makeError, RpcErrorCode, RpcId, RpcRequestEnvelope } from "./rpc.js";
-import { HostPids, RepoInfo, Session, STATUS_TEXT_MAX } from "./session.js";
+import { HostPids, NATIVE_ID_MAX, RepoInfo, Session, STATUS_TEXT_MAX } from "./session.js";
 import { PROTOCOL_VERSION } from "./version.js";
 
 /* ---------- handshake ---------- */
@@ -193,8 +193,20 @@ export const ipcMethods = {
     // The hook's own host pid. Matches by equality with an online session's `hostPid`; none or
     // several give null. With `cwd` the sessions that share the pid are narrowed to those whose
     // `cwd` is the same folder (OpenCode 2.x runs every folder in one server process).
-    params: z.object({ pid: z.number().int().positive(), cwd: z.string().min(1).optional() }),
+    // With `nativeId` (the CLI's own session id, see `session.setNative`) the online session
+    // carrying it wins; the pid lookup is the fallback when none does.
+    params: z.object({
+      pid: z.number().int().positive(),
+      cwd: z.string().min(1).optional(),
+      nativeId: z.string().min(1).max(NATIVE_ID_MAX).optional(),
+    }),
     result: z.object({ session: Session.nullable() }),
+  },
+  // A hook records the CLI's own id for its session (Codex's thread id). One online session holds
+  // an id at a time: setting it on one clears it from any other.
+  "session.setNative": {
+    params: z.object({ ...sid, nativeId: z.string().min(1).max(NATIVE_ID_MAX) }),
+    result: SessionResult,
   },
   "session.hostOf": {
     // The hook's own parent pid, for the daemon to walk upwards to the CLI process. It keeps the
@@ -264,6 +276,12 @@ export const ipcMethods = {
     }),
     // Atomically returns not-yet-delivered messages (urgent first, then createdAt) and marks them delivered, not read.
     result: z.object({ messages: z.array(Message), remaining: z.number().int().min(0) }),
+  },
+  // A waker could not put delivered messages in front of the agent (no turn started): they go back
+  // to queued, and a session the wake made busy is idle again. Read or acked messages stay as they are.
+  "message.requeue": {
+    params: z.object({ ...sid, ids: z.array(MessageId).min(1).max(ACK_MAX_IDS) }),
+    result: z.object({ requeued: z.number().int().min(0) }),
   },
   "message.ack": {
     params: z.object({ ...sid, ids: z.array(MessageId).min(1).max(ACK_MAX_IDS) }),

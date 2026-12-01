@@ -148,3 +148,23 @@ export function ackEntries(
   });
   return { entries: out, acked };
 }
+
+/**
+ * Put delivered entries back to queued: a wake handed them over, but no turn showed them. Only
+ * `delivered` moves back; read and acked entries were seen and stay. Unknown ids are ignored.
+ */
+export function requeueEntries(
+  entries: readonly MailboxEntry[],
+  ids: readonly MessageId[],
+): { entries: MailboxEntry[]; changed: MailboxEntry[] } {
+  const set = new Set<string>(ids);
+  const changed: MailboxEntry[] = [];
+  const out = entries.map((e) => {
+    if (!set.has(e.message.id) || e.state !== "delivered") return e;
+    const { deliveredAt: _d, ...rest } = e;
+    const back: MailboxEntry = { ...rest, state: "queued" };
+    changed.push(back);
+    return back;
+  });
+  return { entries: out, changed };
+}

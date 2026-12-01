@@ -712,7 +712,8 @@ describe("messages", () => {
     const b = (await register(c, { name: "beta" })).session;
     const byName = await c.call("message.send", text("beta", a.id, "hello", { urgent: true }));
     expect(byName.deliveredTo).toEqual({ id: b.id, name: "beta" });
-    expect(byName.delivery).toBe("live");
+    // No listener waits for beta, so the message waits for its next turn.
+    expect(byName.delivery).toBe("next_turn");
     expect(byName.message).toMatchObject({
       from: a.id,
       to: "beta",
@@ -1489,6 +1490,7 @@ describe("store migrations", () => {
         "004_auto_mode",
         "005_peek_metadata",
         "006_cleanup",
+        "007_native_id",
       ]);
       expect(store.getSession("S1")).toMatchObject({
         hostPids: [4321],

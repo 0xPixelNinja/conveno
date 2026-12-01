@@ -38,6 +38,8 @@ export interface SessionRow {
   autoRuns: string[];
   /** Hops of the turn in progress when Conveno started it; 0 for a turn a person started. */
   turnHops: number;
+  /** The CLI's own id for the session (`Session.nativeId`). */
+  nativeId?: string;
   startedAt: string;
   lastSeenAt: string;
 }
@@ -149,6 +151,14 @@ export const MIGRATIONS: { name: string; sql: string }[] = [
       ALTER TABLE sessions DROP COLUMN transcript_path;
     `,
   },
+  {
+    // The CLI's own session id (Codex's thread id), set by its hooks.
+    name: "007_native_id",
+    sql: `
+      ALTER TABLE sessions ADD COLUMN native_id TEXT;
+      CREATE INDEX sessions_native_id ON sessions (native_id);
+    `,
+  },
 ];
 
 type Row = Record<string, unknown>;
@@ -209,6 +219,8 @@ function toSessionRow(r: Row): SessionRow {
   if (statusText !== undefined) row.statusText = statusText;
   const spawnedBy = str(r.spawned_by);
   if (spawnedBy !== undefined) row.spawnedBy = spawnedBy as SessionId;
+  const nativeId = str(r.native_id);
+  if (nativeId !== undefined) row.nativeId = nativeId;
   return row;
 }
 
@@ -241,6 +253,7 @@ export function toSession(row: SessionRow, isOrchestrator: boolean, unreadCount?
   if (row.hostPids !== undefined) s.hostPids = row.hostPids;
   if (row.statusText !== undefined) s.statusText = row.statusText;
   if (row.spawnedBy !== undefined) s.spawnedBy = row.spawnedBy;
+  if (row.nativeId !== undefined) s.nativeId = row.nativeId;
   return s;
 }
 
@@ -380,10 +393,16 @@ export class Store {
       lastSeenAt?: string;
       autoRuns?: string[];
       turnHops?: number;
+      /** `null` clears it. */
+      nativeId?: string | null;
     },
   ): void {
     const sets: string[] = [];
     const vals: SQLInputValue[] = [];
+    if (fields.nativeId !== undefined) {
+      sets.push("native_id = ?");
+      vals.push(fields.nativeId);
+    }
     if (fields.turnHops !== undefined) {
       sets.push("turn_hops = ?");
       vals.push(fields.turnHops);
