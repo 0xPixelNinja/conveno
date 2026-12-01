@@ -1,0 +1,157 @@
+/**
+ * A list to pick from. Keys: up/down or j/k move, space toggles (multi) or picks (single), enter
+ * submits. A click on a row does the same as moving there and pressing space (multi) or enter
+ * (single). The row with focus has a `›` in front and its label in the entry colour.
+ */
+
+import { Box, type DOMElement, Text, useInput } from "ink";
+import { useRef, useState } from "react";
+import { cut, useClick } from "../ui.js";
+import { strong, tint, useKit } from "./util.js";
+import { useFrameWidth } from "./width.js";
+
+export interface ChoiceItem {
+  id: string;
+  label: string;
+  hint?: string;
+  disabled?: boolean;
+}
+
+export interface ChoicesProps {
+  items: ChoiceItem[];
+  /** Several can be picked. Rows get `●`/`○` (ASCII `[x]`/`[ ]`). */
+  multi?: boolean;
+  /** The picked ids. Single mode holds zero or one. */
+  value: string[];
+  onChange(value: string[]): void;
+  /** Enter. Single mode passes the focused item as the value. */
+  onSubmit(value: string[]): void;
+  /** Controlled focus. Without it the list keeps its own. */
+  focusIndex?: number;
+  onFocusChange?(index: number): void;
+  /** Turn off the keys (another box has focus). The mouse still works. */
+  isActive?: boolean;
+  width?: number;
+}
+
+function ChoiceRow({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
+  const ref = useRef<DOMElement>(null);
+  useClick(ref, onClick);
+  return <Box ref={ref}>{children}</Box>;
+}
+
+/** The next enabled index from `from` in `dir`, staying put when there is none. */
+function step(items: ChoiceItem[], from: number, dir: 1 | -1): number {
+  for (let i = from + dir; i >= 0 && i < items.length; i += dir) {
+    if (!items[i]?.disabled) return i;
+  }
+  return from;
+}
+
+export function Choices({
+  items,
+  multi = false,
+  value,
+  onChange,
+  onSubmit,
+  focusIndex,
+  onFocusChange,
+  isActive = true,
+  width,
+}: ChoicesProps) {
+  const k = useKit();
+  const inherited = useFrameWidth();
+  const full = width ?? inherited;
+  const firstOpen = Math.max(
+    0,
+    items.findIndex((i) => !i.disabled),
+  );
+  const [own, setOwn] = useState(firstOpen);
+  const focus = Math.min(focusIndex ?? own, Math.max(0, items.length - 1));
+  const move = (i: number): void => {
+    setOwn(i);
+    onFocusChange?.(i);
+  };
+
+  const toggle = (i: number): void => {
+    const item = items[i];
+    if (!item || item.disabled) return;
+    if (multi) {
+      onChange(value.includes(item.id) ? value.filter((v) => v !== item.id) : [...value, item.id]);
+    } else {
+      onChange([item.id]);
+    }
+  };
+  const submit = (i: number): void => {
+    const item = items[i];
+    if (!item || item.disabled) return;
+    if (multi) {
+      onSubmit(value);
+      return;
+    }
+    onChange([item.id]);
+    onSubmit([item.id]);
+  };
+
+  useInput(
+    (input, key) => {
+      if (key.downArrow || input === "j") move(step(items, focus, 1));
+      else if (key.upArrow || input === "k") move(step(items, focus, -1));
+      else if (input === " ") toggle(focus);
+      else if (key.return) submit(focus);
+    },
+    { isActive },
+  );
+
+  const mark = multi
+    ? k.ascii
+      ? { on: "[x]", off: "[ ]", no: "[-]" }
+      : { on: "●", off: "○", no: "–" }
+    : undefined;
+  const pointer = k.ascii ? ">" : "›";
+  const labelW = Math.max(0, ...items.map((i) => [...i.label].length));
+
+  return (
+    <Box flexDirection="column">
+      {items.map((item, i) => {
+        const focused = i === focus && !item.disabled;
+        const picked = value.includes(item.id);
+        const lead = focused ? pointer : " ";
+        const room = Math.max(0, full - 2 - (mark ? (k.ascii ? 4 : 2) : 0));
+        const label = cut(item.label, Math.min(labelW, room), k.ascii);
+        const hintRoom = room - [...label].length - 2;
+        const labelProps = item.disabled
+          ? tint(k.c.quiet)
+          : focused
+            ? { ...tint(k.c.entry), ...strong(k) }
+            : !multi && picked
+              ? { ...tint(k.c.ink), ...strong(k) }
+              : tint(k.c.ink);
+        return (
+          <ChoiceRow
+            key={item.id}
+            onClick={() => {
+              if (item.disabled) return;
+              move(i);
+              if (multi) toggle(i);
+              else submit(i);
+            }}
+          >
+            <Text wrap="truncate">
+              <Text {...(focused ? tint(k.c.entry) : k.quiet)}>{`${lead} `}</Text>
+              {mark ? (
+                <Text {...(item.disabled ? k.quiet : picked ? tint(k.c.entry) : k.quiet)}>
+                  {`${item.disabled ? mark.no : picked ? mark.on : mark.off} `}
+                </Text>
+              ) : null}
+              <Text {...labelProps}>{label.padEnd(Math.min(labelW, room))}</Text>
+              {item.hint && hintRoom > 3 ? (
+                <Text {...k.quiet}>{`  ${cut(item.hint, hintRoom, k.ascii)}`}</Text>
+              ) : null}
+            </Text>
+          </ChoiceRow>
+        );
+      })}
+    </Box>
+  );
+}

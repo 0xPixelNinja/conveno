@@ -1,0 +1,73 @@
+/**
+ * A horizontal choice. Left/right or tab (shift+tab back) moves the highlight, enter submits, a
+ * click submits that button. The highlighted one is drawn `[ Label ]` in the entry colour (the
+ * brackets carry it without colour); the rest are ` Label `.
+ */
+
+import { Box, type DOMElement, Text, useInput } from "ink";
+import { useRef } from "react";
+import { useClick } from "../ui.js";
+import { strong, tint, useKit } from "./util.js";
+
+export interface ButtonItem {
+  id: string;
+  label: string;
+}
+
+export interface ButtonsProps {
+  items: ButtonItem[];
+  /** The highlighted button, the default one. */
+  value: string;
+  onChange(id: string): void;
+  onSubmit(id: string): void;
+  isActive?: boolean;
+}
+
+function Button({ label, on, onClick }: { label: string; on: boolean; onClick: () => void }) {
+  const k = useKit();
+  const ref = useRef<DOMElement>(null);
+  useClick(ref, onClick);
+  return (
+    <Box ref={ref}>
+      <Text {...(on ? { ...tint(k.c.entry), ...strong(k) } : k.ink)}>
+        {on ? `[ ${label} ]` : `  ${label}  `}
+      </Text>
+    </Box>
+  );
+}
+
+export function Buttons({ items, value, onChange, onSubmit, isActive = true }: ButtonsProps) {
+  const index = Math.max(
+    0,
+    items.findIndex((i) => i.id === value),
+  );
+  const go = (to: number): void => {
+    const n = items.length;
+    const next = items[((to % n) + n) % n];
+    if (next) onChange(next.id);
+  };
+  useInput(
+    (_input, key) => {
+      if (items.length === 0) return;
+      if (key.rightArrow || (key.tab && !key.shift)) go(index + 1);
+      else if (key.leftArrow || (key.tab && key.shift)) go(index - 1);
+      else if (key.return) onSubmit(items[index]?.id ?? value);
+    },
+    { isActive },
+  );
+  return (
+    <Box>
+      {items.map((item, i) => (
+        <Button
+          key={item.id}
+          label={item.label}
+          on={i === index}
+          onClick={() => {
+            onChange(item.id);
+            onSubmit(item.id);
+          }}
+        />
+      ))}
+    </Box>
+  );
+}

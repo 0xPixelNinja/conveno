@@ -42,6 +42,7 @@
     "build": "tsdown",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
+    "kit-preview": "tsdown -c false scripts/kit-preview.tsx -d node_modules/.kit-preview --platform node --target node24 --no-dts --clean && node node_modules/.kit-preview/kit-preview.js",
     "prepack": "node ../../scripts/copy-legal.mjs"
   },
   "dependencies": {
