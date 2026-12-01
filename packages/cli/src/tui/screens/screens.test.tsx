@@ -199,6 +199,60 @@ describe("setup screen", () => {
     r.unmount();
   });
 
+  it("asks the optional question, off by default, and passes the answer on apply", async () => {
+    const question = "Turn on the extra part?";
+    const applyFix = vi.fn(async () => undefined);
+    const planFix = vi.fn(async (id: string) => ({
+      files: [
+        {
+          path: "~/x",
+          isNew: true,
+          deleted: false,
+          summary: id.includes("extra-id") ? "With extra" : "Base only",
+          lines: [],
+        },
+      ],
+      options: [{ cli: "codex", id: "extra-id", question }],
+    }));
+    const { p } = props({ setup }, { applyFix, planFix });
+    const r = render(<SetupScreen {...p} />);
+    await wait();
+    r.stdin.write("\u001B[B");
+    await wait();
+    r.stdin.write("\r");
+    await wait(60);
+    expect(r.lastFrame()).toContain(`[ ] 1  ${question}`);
+    expect(r.lastFrame()).toContain("Base only");
+    r.stdin.write("1");
+    await wait(60);
+    expect(planFix).toHaveBeenLastCalledWith("init:codex:extra-id");
+    expect(r.lastFrame()).toContain(`[x] 1  ${question}`);
+    expect(r.lastFrame()).toContain("With extra");
+    r.stdin.write("y");
+    await wait(60);
+    expect(applyFix).toHaveBeenCalledWith("init:codex:extra-id");
+    r.unmount();
+  });
+
+  it("applies without the option when it is left unticked", async () => {
+    const applyFix = vi.fn(async () => undefined);
+    const planFix = vi.fn(async () => ({
+      files: [{ path: "~/x", isNew: true, deleted: false, summary: "Base", lines: [] }],
+      options: [{ cli: "codex", id: "extra-id", question: "Q?" }],
+    }));
+    const { p } = props({ setup }, { applyFix, planFix });
+    const r = render(<SetupScreen {...p} />);
+    await wait();
+    r.stdin.write("\u001B[B");
+    await wait();
+    r.stdin.write("\r");
+    await wait(60);
+    r.stdin.write("y");
+    await wait(60);
+    expect(applyFix).toHaveBeenCalledWith("init:codex");
+    r.unmount();
+  });
+
   it("n closes without changing anything", async () => {
     const applyFix = vi.fn(async () => undefined);
     const { p } = props({ setup }, { applyFix });

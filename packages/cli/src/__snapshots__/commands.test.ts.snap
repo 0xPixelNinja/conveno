@@ -104,8 +104,8 @@ Conveno would change 2 files. Nothing else is touched.
     +}
 
   ~/.claude/settings.json  (new file)
-    Add Conveno's SessionStart, UserPromptSubmit and Stop hooks to Claude Code. They deliver messages at the next prompt and, at the end of a turn or by waking an idle session through a background listener.
-    @@ -0,0 +1,57 @@
+    Add Conveno's SessionStart, UserPromptSubmit, PostToolUse and Stop hooks to Claude Code. They deliver messages at the next prompt, after a tool call, at the end of a turn, or by waking an idle session through a background listener.
+    @@ -0,0 +1,98 @@
     +{
     +  "hooks": {
     +    "SessionStart": [
@@ -113,7 +113,12 @@ Conveno would change 2 files. Nothing else is touched.
     +        "hooks": [
     +          {
     +            "type": "command",
-    +            "command": "conveno hook claude SessionStart",
+    +            "command": "conveno",
+    +            "args": [
+    +              "hook",
+    +              "claude",
+    +              "SessionStart"
+    +            ],
     +            "timeout": 5
     +          }
     +        ]
@@ -122,7 +127,12 @@ Conveno would change 2 files. Nothing else is touched.
     +        "hooks": [
     +          {
     +            "type": "command",
-    +            "command": "conveno hook claude Listen",
+    +            "command": "conveno",
+    +            "args": [
+    +              "hook",
+    +              "claude",
+    +              "Listen"
+    +            ],
     +            "asyncRewake": true,
     +            "timeout": 1728000
     +          }
@@ -134,7 +144,28 @@ Conveno would change 2 files. Nothing else is touched.
     +        "hooks": [
     +          {
     +            "type": "command",
-    +            "command": "conveno hook claude UserPromptSubmit",
+    +            "command": "conveno",
+    +            "args": [
+    +              "hook",
+    +              "claude",
+    +              "UserPromptSubmit"
+    +            ],
+    +            "timeout": 5
+    +          }
+    +        ]
+    +      }
+    +    ],
+    +    "PostToolUse": [
+    +      {
+    +        "hooks": [
+    +          {
+    +            "type": "command",
+    +            "command": "conveno",
+    +            "args": [
+    +              "hook",
+    +              "claude",
+    +              "PostToolUse"
+    +            ],
     +            "timeout": 5
     +          }
     +        ]
@@ -145,7 +176,12 @@ Conveno would change 2 files. Nothing else is touched.
     +        "hooks": [
     +          {
     +            "type": "command",
-    +            "command": "conveno hook claude Stop",
+    +            "command": "conveno",
+    +            "args": [
+    +              "hook",
+    +              "claude",
+    +              "Stop"
+    +            ],
     +            "timeout": 5
     +          }
     +        ]
@@ -154,7 +190,12 @@ Conveno would change 2 files. Nothing else is touched.
     +        "hooks": [
     +          {
     +            "type": "command",
-    +            "command": "conveno hook claude Listen",
+    +            "command": "conveno",
+    +            "args": [
+    +              "hook",
+    +              "claude",
+    +              "Listen"
+    +            ],
     +            "asyncRewake": true,
     +            "timeout": 1728000
     +          }
@@ -204,8 +245,8 @@ Conveno will change 2 files. Nothing else is touched.
     +}
 
   ~/.claude/settings.json  (new file)
-    Add Conveno's SessionStart, UserPromptSubmit and Stop hooks to Claude Code. They deliver messages at the next prompt and, at the end of a turn or by waking an idle session through a background listener.
-    @@ -0,0 +1,57 @@
+    Add Conveno's SessionStart, UserPromptSubmit, PostToolUse and Stop hooks to Claude Code. They deliver messages at the next prompt, after a tool call, at the end of a turn, or by waking an idle session through a background listener.
+    @@ -0,0 +1,98 @@
     +{
     +  "hooks": {
     +    "SessionStart": [
@@ -213,7 +254,12 @@ Conveno will change 2 files. Nothing else is touched.
     +        "hooks": [
     +          {
     +            "type": "command",
-    +            "command": "conveno hook claude SessionStart",
+    +            "command": "conveno",
+    +            "args": [
+    +              "hook",
+    +              "claude",
+    +              "SessionStart"
+    +            ],
     +            "timeout": 5
     +          }
     +        ]
@@ -222,7 +268,12 @@ Conveno will change 2 files. Nothing else is touched.
     +        "hooks": [
     +          {
     +            "type": "command",
-    +            "command": "conveno hook claude Listen",
+    +            "command": "conveno",
+    +            "args": [
+    +              "hook",
+    +              "claude",
+    +              "Listen"
+    +            ],
     +            "asyncRewake": true,
     +            "timeout": 1728000
     +          }
@@ -234,7 +285,28 @@ Conveno will change 2 files. Nothing else is touched.
     +        "hooks": [
     +          {
     +            "type": "command",
-    +            "command": "conveno hook claude UserPromptSubmit",
+    +            "command": "conveno",
+    +            "args": [
+    +              "hook",
+    +              "claude",
+    +              "UserPromptSubmit"
+    +            ],
+    +            "timeout": 5
+    +          }
+    +        ]
+    +      }
+    +    ],
+    +    "PostToolUse": [
+    +      {
+    +        "hooks": [
+    +          {
+    +            "type": "command",
+    +            "command": "conveno",
+    +            "args": [
+    +              "hook",
+    +              "claude",
+    +              "PostToolUse"
+    +            ],
     +            "timeout": 5
     +          }
     +        ]
@@ -245,7 +317,12 @@ Conveno will change 2 files. Nothing else is touched.
     +        "hooks": [
     +          {
     +            "type": "command",
-    +            "command": "conveno hook claude Stop",
+    +            "command": "conveno",
+    +            "args": [
+    +              "hook",
+    +              "claude",
+    +              "Stop"
+    +            ],
     +            "timeout": 5
     +          }
     +        ]
@@ -254,7 +331,12 @@ Conveno will change 2 files. Nothing else is touched.
     +        "hooks": [
     +          {
     +            "type": "command",
-    +            "command": "conveno hook claude Listen",
+    +            "command": "conveno",
+    +            "args": [
+    +              "hook",
+    +              "claude",
+    +              "Listen"
+    +            ],
     +            "asyncRewake": true,
     +            "timeout": 1728000
     +          }
@@ -309,8 +391,8 @@ Conveno will change 4 files. Nothing else is touched.
      }
 
   ~/.claude/settings.json  (new file)
-    Add Conveno's SessionStart, UserPromptSubmit and Stop hooks to Claude Code. They deliver messages at the next prompt and, at the end of a turn or by waking an idle session through a background listener.
-    @@ -0,0 +1,57 @@
+    Add Conveno's SessionStart, UserPromptSubmit, PostToolUse and Stop hooks to Claude Code. They deliver messages at the next prompt, after a tool call, at the end of a turn, or by waking an idle session through a background listener.
+    @@ -0,0 +1,98 @@
     +{
     +  "hooks": {
     +    "SessionStart": [
@@ -318,7 +400,12 @@ Conveno will change 4 files. Nothing else is touched.
     +        "hooks": [
     +          {
     +            "type": "command",
-    +            "command": "conveno hook claude SessionStart",
+    +            "command": "conveno",
+    +            "args": [
+    +              "hook",
+    +              "claude",
+    +              "SessionStart"
+    +            ],
     +            "timeout": 5
     +          }
     +        ]
@@ -327,7 +414,12 @@ Conveno will change 4 files. Nothing else is touched.
     +        "hooks": [
     +          {
     +            "type": "command",
-    +            "command": "conveno hook claude Listen",
+    +            "command": "conveno",
+    +            "args": [
+    +              "hook",
+    +              "claude",
+    +              "Listen"
+    +            ],
     +            "asyncRewake": true,
     +            "timeout": 1728000
     +          }
@@ -339,7 +431,28 @@ Conveno will change 4 files. Nothing else is touched.
     +        "hooks": [
     +          {
     +            "type": "command",
-    +            "command": "conveno hook claude UserPromptSubmit",
+    +            "command": "conveno",
+    +            "args": [
+    +              "hook",
+    +              "claude",
+    +              "UserPromptSubmit"
+    +            ],
+    +            "timeout": 5
+    +          }
+    +        ]
+    +      }
+    +    ],
+    +    "PostToolUse": [
+    +      {
+    +        "hooks": [
+    +          {
+    +            "type": "command",
+    +            "command": "conveno",
+    +            "args": [
+    +              "hook",
+    +              "claude",
+    +              "PostToolUse"
+    +            ],
     +            "timeout": 5
     +          }
     +        ]
@@ -350,7 +463,12 @@ Conveno will change 4 files. Nothing else is touched.
     +        "hooks": [
     +          {
     +            "type": "command",
-    +            "command": "conveno hook claude Stop",
+    +            "command": "conveno",
+    +            "args": [
+    +              "hook",
+    +              "claude",
+    +              "Stop"
+    +            ],
     +            "timeout": 5
     +          }
     +        ]
@@ -359,7 +477,12 @@ Conveno will change 4 files. Nothing else is touched.
     +        "hooks": [
     +          {
     +            "type": "command",
-    +            "command": "conveno hook claude Listen",
+    +            "command": "conveno",
+    +            "args": [
+    +              "hook",
+    +              "claude",
+    +              "Listen"
+    +            ],
     +            "asyncRewake": true,
     +            "timeout": 1728000
     +          }

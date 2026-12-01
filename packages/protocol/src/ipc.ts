@@ -100,6 +100,19 @@ const ListParams = z.object({
 
 /* ---------- turns ---------- */
 
+/** Smallest and largest `maxChars` a delivery accepts. */
+export const DELIVER_MIN_CHARS = 1_000;
+export const DELIVER_MAX_CHARS = 1_000_000;
+
+/**
+ * Optional character budget of a delivery: the framed text the caller prints for the handed
+ * messages (`formatHookContext` for `message.deliver`, `formatContinuation` for `turn.end` and
+ * `turn.wake`) stays within it, and the rest stays queued. A first message that alone is over the
+ * budget stays queued too, and comes back as a cut preview that says so (`previewOf`). Omitted:
+ * only the byte limit of one response applies.
+ */
+const maxChars = z.number().int().min(DELIVER_MIN_CHARS).max(DELIVER_MAX_CHARS).optional();
+
 /** What a turn hook gets back: messages to continue with, if any. */
 export const TurnDelivery = z.object({
   /** Messages to put in front of the agent now, marked delivered. Empty means: let the turn end. */
@@ -194,11 +207,18 @@ export const ipcMethods = {
     // several give null. With `cwd` the sessions that share the pid are narrowed to those whose
     // `cwd` is the same folder (OpenCode 2.x runs every folder in one server process).
     // With `nativeId` (the CLI's own session id, see `session.setNative`) the online session
-    // carrying it wins; the pid lookup is the fallback when none does.
+    // carrying it wins, unless `pid` is not among its host pids and holds a session of its own (the
+    // same CLI session resumed in a second terminal): then that own session wins. No online
+    // session carrying the id at all gives null.
     params: z.object({
       pid: z.number().int().positive(),
       cwd: z.string().min(1).optional(),
       nativeId: z.string().min(1).max(NATIVE_ID_MAX).optional(),
+      /**
+       * Also match a session that went offline and is still in its removal grace (the online one
+       * first). For a hook that puts messages back as its CLI exits, after the session left.
+       */
+      includeOffline: z.boolean().optional(),
     }),
     result: z.object({ session: Session.nullable() }),
   },
@@ -232,6 +252,7 @@ export const ipcMethods = {
       ...sid,
       /** False: never continue now, only record that the turn ended (the session is idle). */
       allowContinue: z.boolean().default(true),
+      maxChars,
     }),
     result: TurnDelivery,
   },
@@ -240,6 +261,7 @@ export const ipcMethods = {
       ...sid,
       /** Chosen by the listener. The newest listener of a session wins; older ones are told to stop. */
       listenerId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/, "invalid listener id"),
+      maxChars,
     }),
     result: TurnDelivery.extend({ superseded: z.boolean() }),
   },
@@ -273,6 +295,7 @@ export const ipcMethods = {
     params: z.object({
       ...sid,
       limit: z.number().int().min(1).max(INBOX_MAX_LIMIT).default(DELIVER_DEFAULT_LIMIT),
+      maxChars,
     }),
     // Atomically returns not-yet-delivered messages (urgent first, then createdAt) and marks them delivered, not read.
     result: z.object({ messages: z.array(Message), remaining: z.number().int().min(0) }),

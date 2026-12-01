@@ -100,8 +100,17 @@ describe("session.setNative", () => {
     // A resumed thread in another session takes the id with it.
     await c.call("session.setNative", { sessionId: one.id, nativeId: "thread-b" });
     expect((await sessionOf(c, two.id))?.nativeId).toBeUndefined();
+    expect((await c.call("session.byHost", { pid: 4242, nativeId: "thread-b" })).session?.id).toBe(
+      one.id,
+    );
+    // A process that holds no session of its own still finds the holder by the id.
     expect((await c.call("session.byHost", { pid: 1, nativeId: "thread-b" })).session?.id).toBe(
       one.id,
+    );
+    // One that holds its own session (the same thread resumed elsewhere) gets that one.
+    const three = (await register(c, { name: "three", cli: "codex", hostPid: 5151 })).session;
+    expect((await c.call("session.byHost", { pid: 5151, nativeId: "thread-b" })).session?.id).toBe(
+      three.id,
     );
   });
 });
@@ -164,6 +173,38 @@ describe("daemon wakers", () => {
     expect((await send(c, peer.id, "cx")).delivery).toBe("next_turn");
     expect((await sessionOf(c, cx.id))?.unreadCount).toBe(2);
     expect(waker.calls).toHaveLength(1);
+  });
+
+  it("answering unsupported for one session still wakes the CLI's other sessions", async () => {
+    const waker = fakeWaker();
+    const c = await setup({ codex: waker.wake });
+    const { peer, cx } = await codexSession(c, "thread-1");
+    const other = (await register(c, { name: "cy", cli: "codex" })).session;
+    await c.call("session.setNative", { sessionId: other.id, nativeId: "thread-2" });
+    await send(c, peer.id, "cx");
+    await waker.called(1);
+    waker.answer("unsupported");
+    await expect.poll(async () => (await sessionOf(c, cx.id))?.deliveryTier).toBe("next_turn");
+    await send(c, peer.id, "cy");
+    await waker.called(2);
+    expect(waker.calls[1]?.nativeId).toBe("thread-2");
+    waker.answer("queued");
+  });
+
+  it("counts a wake that never became a turn as unread after a while", async () => {
+    const waker = fakeWaker();
+    const c = await setup({ codex: waker.wake });
+    const { peer, cx } = await codexSession(c, "thread-1");
+    await send(c, peer.id, "cx");
+    await waker.called(1);
+    waker.answer("queued");
+    await new Promise((r) => setTimeout(r, 20));
+    expect((await sessionOf(c, cx.id))?.unreadCount).toBe(0);
+    if (h) h.clock.ms += 60_000;
+    expect((await sessionOf(c, cx.id))?.unreadCount).toBe(1);
+    // A turn starting takes the wake up.
+    await c.call("turn.start", { sessionId: cx.id });
+    expect((await sessionOf(c, cx.id))?.unreadCount).toBe(0);
   });
 
   it("is not used without the CLI's own id, or while a listener is connected", async () => {

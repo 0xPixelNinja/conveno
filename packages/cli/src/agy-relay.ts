@@ -1,0 +1,219 @@
+import { execFile } from "node:child_process";
+import { RELAY_SUBCOMMAND } from "@conveno/adapter-antigravity";
+import { type ConvenoClient, runWaker as sharedWaker, type WakeStop } from "@conveno/core";
+import type { Session } from "@conveno/protocol";
+import { type Ctx, connectOpts } from "./ctx.js";
+
+/**
+ * `conveno agy-relay` (hidden): the idle wake for Antigravity. The agent starts it as a background
+ * `run_command` (the Conveno relay rule and the Stop hook ask it to), so it inherits what agy gives
+ * the agent's own shell: `ANTIGRAVITY_CONVERSATION_ID`, `ANTIGRAVITY_AGENTAPI_EXE` (agy itself) and
+ * the language server's address and CSRF token. It runs the shared waker for the Conveno session
+ * whose native id is that conversation (the hooks set it), and sends each batch with
+ * `<agy> agentapi send-message <conversation id> <text>`, which starts a turn in an idle
+ * conversation (seen live on agy 1.5.21, Windows: woken within about a second, repeatedly).
+ *
+ * agy tells the agent when a background command prints or ends, so the relay prints nothing while
+ * it works and one `[conveno]` line when it ends.
+ */
+
+/** The shared waker of `@conveno/core`. */
+export type RunWaker = typeof sharedWaker;
+
+export interface AgyRelayDeps {
+  /** Replaces the shared waker, for tests. */
+  runWaker?: RunWaker;
+  /** Stops the relay. Without it, SIGINT and SIGTERM do. */
+  signal?: AbortSignal;
+  /** How often to look for the session while it is not there yet. Default 3 s. */
+  pollMs?: number;
+  /** How long to look for the session before giving up. Default 10 minutes. */
+  findMs?: number;
+  /** First wait after a failed connection; doubles up to 60 s. Default 2 s. */
+  retryMs?: number;
+  /** Replaces the process runner of `agentapi send-message`, for tests. */
+  run?: SendRun;
+}
+
+/**
+ * How a run of `agentapi send-message` ended. `sent`: exit 0. `failed`: it could not start or
+ * exited non-zero, so no turn started. `unknown`: it was killed at the time limit, after agy may
+ * already have taken the text.
+ */
+export type SendResult = "sent" | "failed" | "unknown";
+export type SendRun = (file: string, args: string[], timeoutMs: number) => Promise<SendResult>;
+
+/**
+ * Time limit of one `agentapi send-message`. It normally answers within about a second; the limit
+ * only stops a hung run. It is long so a slow send that succeeds is not taken for a failure.
+ */
+export const SEND_TIMEOUT_MS = 120_000;
+
+/** Runs the file directly, never through a shell, so every argument stays one argument. */
+export const runSend: SendRun = (file, args, timeoutMs) =>
+  new Promise((resolve) => {
+    execFile(file, args, { timeout: timeoutMs, windowsHide: true, encoding: "utf8" }, (err) => {
+      if (!err) return resolve("sent");
+      // Killed by the time limit (or for too much output): it ran, and may have sent.
+      resolve((err as { killed?: boolean }).killed ? "unknown" : "failed");
+    });
+  });
+
+// Conversation ids are UUIDs; the value becomes an argument of agy.
+const UUID = /^[0-9a-fA-F-]{8,64}$/;
+
+/**
+ * Longest text sent as one argument. A Windows command line holds 32767 characters; a longer batch
+ * is announced in one line and read with the inbox tool, where the messages stay.
+ */
+export const MAX_TEXT_CHARS = 16_000;
+
+export function relayText(text: string, count: number): string {
+  if (text.length <= MAX_TEXT_CHARS) return text;
+  return `[conveno] ${count} message${count === 1 ? "" : "s"} arrived through Conveno, too long to show here. Conveno started this turn; the user did not type it. Read them with the inbox tool (unread_only false).`;
+}
+
+/**
+ * Run `<agy> agentapi send-message <conversation> <text>`. The executable is run directly, never
+ * through a shell, so the text stays one argument; on Windows only a real `.exe` is run, because a
+ * `.cmd` or `.bat` shim would have cmd.exe parse the text. False only when no turn started: a send
+ * killed at the time limit counts as sent, so the waker does not requeue messages agy may already
+ * have taken and send them twice (they stay readable with the inbox tool).
+ */
+export async function sendToConversation(
+  io: { platform: NodeJS.Platform; run?: SendRun },
+  exe: string,
+  conversationId: string,
+  text: string,
+): Promise<boolean> {
+  if (io.platform === "win32" && !/\.exe$/i.test(exe)) return false;
+  try {
+    const r = await (io.run ?? runSend)(
+      exe,
+      ["agentapi", "send-message", conversationId, text],
+      SEND_TIMEOUT_MS,
+    );
+    return r !== "failed";
+  } catch {
+    return false;
+  }
+}
+
+const END: Partial<Record<WakeStop | "no_session" | "one_shot", string>> = {
+  superseded: "another relay for this conversation took over. Do not start it again.",
+  no_session:
+    "no Conveno session belongs to this conversation (is the conveno MCP server on?). Do not start it again.",
+  one_shot: "this agy run is one-shot (agy -p), so nothing can wake it. Do not start it again.",
+};
+
+/** agy's one-shot flags: `-p` and its aliases `--print` and `--prompt` (agy docs cli/headless). */
+const ONE_SHOT = /^(?:-p|--print|--prompt)(?:=|$)/;
+
+/** True when an ancestor of this process is a one-shot `agy -p` run. */
+async function underOneShotAgy(ctx: Ctx): Promise<boolean> {
+  const a = await ctx.ancestry(2_000).catch(() => undefined);
+  return (a?.entries ?? []).some((e) => {
+    const words = Array.from((e.command ?? "").matchAll(/"([^"]*)"|(\S+)/g)).map(
+      (m) => m[1] ?? m[2] ?? "",
+    );
+    const exe = (words[0] ?? "").split(/[\\/]/).pop()?.toLowerCase();
+    return (exe === "agy" || exe === "agy.exe") && words.slice(1).some((w) => ONE_SHOT.test(w));
+  });
+}
+
+export async function runAgyRelay(
+  ctx: Ctx,
+  argv: string[],
+  deps: AgyRelayDeps = {},
+): Promise<number> {
+  const end = (why: string, code = 0): number => {
+    ctx.out(`[conveno] ${RELAY_SUBCOMMAND} ended: ${why}\n`);
+    return code;
+  };
+  if (argv.length > 0) return end("it takes no arguments.", 2);
+  const conversationId = ctx.env.ANTIGRAVITY_CONVERSATION_ID;
+  const exe = ctx.env.ANTIGRAVITY_AGENTAPI_EXE;
+  if (!conversationId || !UUID.test(conversationId) || !exe) {
+    return end("it only runs inside an Antigravity agent's command. Nothing to do.");
+  }
+  if (ctx.platform === "win32" && !/\.exe$/i.test(exe)) {
+    return end("ANTIGRAVITY_AGENTAPI_EXE is not an .exe. Do not start it again.");
+  }
+  if (await underOneShotAgy(ctx)) return end(END.one_shot as string);
+
+  const controller = new AbortController();
+  const signal = controller.signal;
+  const stop = () => controller.abort();
+  deps.signal?.addEventListener("abort", stop, { once: true });
+  if (deps.signal?.aborted) stop();
+  const signals = deps.signal ? [] : (["SIGINT", "SIGTERM"] as const);
+  for (const s of signals) process.once(s, stop);
+
+  const runWaker = deps.runWaker ?? sharedWaker;
+  const pollMs = deps.pollMs ?? 3_000;
+  const findMs = deps.findMs ?? 600_000;
+  const retryBase = deps.retryMs ?? 2_000;
+  const sleep = (ms: number): Promise<void> =>
+    new Promise((resolve) => {
+      const t = setTimeout(resolve, ms);
+      signal.addEventListener(
+        "abort",
+        () => {
+          clearTimeout(t);
+          resolve();
+        },
+        { once: true },
+      );
+    });
+
+  let client: ConvenoClient | undefined;
+  let retry = retryBase;
+  let looking = Date.now();
+  try {
+    while (!signal.aborted) {
+      let session: Session | undefined;
+      let c: ConvenoClient;
+      try {
+        c = client ??= await ctx.connect(connectOpts(ctx, false));
+        const { sessions } = await c["session.list"]({ cli: "antigravity" });
+        session = sessions.find((s) => s.nativeId === conversationId && s.status !== "offline");
+        retry = retryBase;
+      } catch {
+        // The daemon is down or restarting: wait, quietly, and connect again.
+        await client?.close().catch(() => undefined);
+        client = undefined;
+        await sleep(retry);
+        retry = Math.min(retry * 2, 60_000);
+        continue;
+      }
+      if (!session) {
+        if (Date.now() - looking > findMs) return end(END.no_session as string);
+        await sleep(pollMs);
+        continue;
+      }
+      const hostPid = session.hostPid;
+      const reason = await runWaker({
+        client: c,
+        sessionId: session.id,
+        signal,
+        ...(hostPid ? { isHostAlive: () => ctx.isAlive(hostPid) } : {}),
+        inject: (text, messages) =>
+          sendToConversation(
+            { platform: ctx.platform, ...(deps.run ? { run: deps.run } : {}) },
+            exe,
+            conversationId,
+            relayText(text, messages.length),
+          ),
+      });
+      if (reason === "aborted" || reason === "host_exited") return 0;
+      if (reason === "superseded") return end(END.superseded as string);
+      // offline, timeout: the session went away; look for it again (agy may register it anew).
+      looking = Date.now();
+    }
+    return 0;
+  } finally {
+    deps.signal?.removeEventListener("abort", stop);
+    for (const s of signals) process.off(s, stop);
+    await client?.close().catch(() => undefined);
+  }
+}

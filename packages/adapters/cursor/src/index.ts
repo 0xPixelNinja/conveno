@@ -16,6 +16,7 @@ import {
   type JsonEdit,
   type JsonObject,
   loadJson,
+  ownSession,
   parseCliVersion,
   pendingHookContext,
   putInList,
@@ -61,26 +62,21 @@ function paths(env: AdapterEnv): Paths {
 }
 
 /**
- * Quote one word of a hook command. On Windows the desktop app runs hook commands through
- * PowerShell, so words are written for PowerShell: single quotes, and forward slashes in paths
- * (Windows accepts `/` everywhere, and it keeps `\` away from every quoting rule). Elsewhere the
- * command runs in a POSIX shell.
+ * Quote one word of a hook command. Cursor runs every hook command through a POSIX shell, on
+ * Windows too (Git Bash): the bundle's `hookCommandsArePowerShell()` is `false` and the payload is
+ * appended as `<command> <<'CURSOR_HOOK_EOF' ...` (cursor-agent 2026.11.22 4721.index.js,
+ * `executeCommandScript`). So words get POSIX single quotes everywhere. On Windows, `\` becomes
+ * `/` first: bash would read a backslash as an escape, and Windows accepts `/` in paths.
  */
 function quoteWord(arg: string, platform: NodeJS.Platform): string {
-  if (platform === "win32") {
-    const word = arg.replace(/\\/g, "/");
-    return /^[A-Za-z0-9_@%+=:,./-]+$/.test(word) ? word : `'${word.replace(/'/g, "''")}'`;
-  }
-  return /^[A-Za-z0-9_@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`;
+  const word = platform === "win32" ? arg.replace(/\\/g, "/") : arg;
+  return /^[A-Za-z0-9_@%+=:,./-]+$/.test(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`;
 }
 
 function hookCommand(env: AdapterEnv, event: HookEvent): string {
-  const words = [...env.conveno.command, "hook", "cursor", event].map((w) =>
-    quoteWord(w, env.platform),
-  );
-  // PowerShell parses a line that starts with a quoted string as an expression; `&` runs it.
-  const call = env.platform === "win32" && /^'/.test(words[0] ?? "") ? "& " : "";
-  return call + words.join(" ");
+  return [...env.conveno.command, "hook", "cursor", event]
+    .map((w) => quoteWord(w, env.platform))
+    .join(" ");
 }
 
 /**
@@ -327,10 +323,13 @@ const isHookEvent = (e: string): e is HookEvent => (HOOK_EVENTS as readonly stri
  *   `{ "followup_message": "<text>" }`, which Cursor submits as the next user message. An aborted
  *   or failed turn never continues. Like Codex, Cursor has no idle wake, so this also runs on a
  *   turn that was itself a follow-up; Conveno's auto-mode limit bounds the chain.
+ * cursor-agent 2026.11.22 sends `completed` even after Esc and then does not submit the follow-up
+ *   (7000.index.js), so `status` cannot catch every abort; see the README.
  * Never throws and never writes to stderr: any failure means "deliver nothing this time".
  */
 async function hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput> {
   if (!isHookEvent(event)) return EMPTY;
+  await recordConversationId(input, ctx);
   if (event === "stop") {
     const status = isObject(input) ? input.status : undefined;
     const allowContinue = status === undefined || status === "completed";
@@ -341,6 +340,28 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
   const additionalContext = await pendingHookContext(ctx);
   if (additionalContext === null) return EMPTY;
   return { stdout: JSON.stringify({ additional_context: additionalContext }), exitCode: 0 };
+}
+
+/**
+ * Every hook input carries `conversation_id`, stable across a chat's turns
+ * (https://cursor.com/docs/hooks.md, "Input (all hooks)"). Tell the daemon, so it knows the CLI's
+ * own id for the session. The lookup itself stays by process: the first hook of a new chat (`/new`
+ * in the same process) holds an id the daemon has not seen, and a lookup by that id would miss.
+ * Best effort; an older daemon without `session.setNative` keeps the pid lookup.
+ */
+async function recordConversationId(input: unknown, ctx: HookContext): Promise<void> {
+  const id = isObject(input) ? input.conversation_id : undefined;
+  if (typeof id !== "string" || id === "") return;
+  try {
+    const session = await ownSession(ctx);
+    if (!session || session.nativeId === id) return;
+    const call = (ctx.client as unknown as Record<string, unknown>)["session.setNative"];
+    if (typeof call === "function") {
+      await (call as (p: unknown) => Promise<unknown>)({ sessionId: session.id, nativeId: id });
+    }
+  } catch {
+    // Never break the CLI.
+  }
 }
 
 export const cursorAdapter: Adapter = {

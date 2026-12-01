@@ -36,15 +36,17 @@ export async function detectAll(ctx: Ctx, adapters: Adapter[] = ctx.adapters): P
   );
 }
 
+/** The `--cli` example in error fixes: every CLI this version supports. */
+export const cliListExample = (ctx: Ctx): string =>
+  `--cli ${ctx.adapters.map((a) => a.cli).join(",")}`;
+
 export function parseCliList(
   raw: string | undefined,
   ctx: Ctx,
 ): Adapter[] | { message: string; suggestion?: string } {
   if (raw === undefined) return ctx.adapters;
-  const names = raw
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
+  // Commas, spaces or both: PowerShell hands an unquoted `claude,codex` over as "claude codex".
+  const names = raw.split(/[\s,]+/).filter(Boolean);
   const out: Adapter[] = [];
   for (const n of names) {
     if (!(CLI_KINDS as readonly string[]).includes(n)) {
@@ -90,6 +92,7 @@ export async function collectPlans(
   found: Found[],
   which: "plan" | "uninstallPlan",
   baseline?: Baseline,
+  accept: readonly string[] = [],
 ): Promise<{ items: PlannedChange[]; failures: { cli: CliKind; message: string }[] }> {
   const env = adapterEnv(ctx);
   const items: PlannedChange[] = [];
@@ -97,7 +100,7 @@ export async function collectPlans(
   for (const { adapter, detection } of found) {
     try {
       for (const change of await (which === "plan"
-        ? adapter.plan(env)
+        ? adapter.plan(env, { accept })
         : adapter.uninstallPlan(env, baseline))) {
         items.push({ cli: adapter.cli, installed: detection.installed, change });
       }
@@ -208,6 +211,32 @@ export async function confirmAndApply(
   }
 }
 
+/** An optional setup (see `Adapter.optional`) that is still off for an installed CLI. */
+export interface PendingOption {
+  cli: CliKind;
+  id: string;
+  question: string;
+}
+
+/** Every optional question for these CLIs that is not yet turned on. `enabled` throwing counts as on: nothing to offer. */
+export async function pendingOptions(ctx: Ctx, adapters: Adapter[]): Promise<PendingOption[]> {
+  const env = adapterEnv(ctx);
+  const out: PendingOption[] = [];
+  for (const a of adapters) {
+    for (const o of a.optional ?? []) {
+      if (await o.enabled(env).catch(() => true)) continue;
+      out.push({ cli: a.cli, id: o.id, question: o.question });
+    }
+  }
+  return out;
+}
+
+/** The changes `with` has that `base` does not: a different file, or the same file with other text. */
+export function extraChanges(base: PlannedChange[], withOpt: PlannedChange[]): PlannedChange[] {
+  const had = new Set(base.map((i) => `${i.change.path}\0${i.change.after}\0${i.change.kind}`));
+  return withOpt.filter((i) => !had.has(`${i.change.path}\0${i.change.after}\0${i.change.kind}`));
+}
+
 /** What `initSetup` tells `runInit`: whether the ACP adapter offer should follow, and for which CLIs. */
 interface InitOutcome {
   offer?: Adapter[];
@@ -253,7 +282,7 @@ async function initSetup(ctx: Ctx, argv: string[], outcome: InitOutcome): Promis
   if (!Array.isArray(chosen)) {
     return fail(ctx, {
       what: chosen.message,
-      fix: `Pass ${cmd(t, "--cli claude,codex,opencode")} or leave it out.`,
+      fix: `Pass ${cmd(t, cliListExample(ctx))} or leave it out.`,
       ...(chosen.suggestion ? { didYouMean: chosen.suggestion } : {}),
       exit: 2,
       ref: "e_usage",
@@ -273,12 +302,52 @@ async function initSetup(ctx: Ctx, argv: string[], outcome: InitOutcome): Promis
     });
   }
 
-  const { items, failures } = await collectPlans(ctx, installed, "plan");
+  const accepted = new Set<string>();
+  const acceptRaw = typeof values.accept === "string" ? values.accept : undefined;
+  if (acceptRaw !== undefined) {
+    const known = new Set(ctx.adapters.flatMap((a) => (a.optional ?? []).map((o) => o.id)));
+    for (const id of acceptRaw.split(/[\s,]+/).filter(Boolean)) {
+      if (!known.has(id)) {
+        return fail(ctx, {
+          what: `Unknown option "${id}" for --accept`,
+          detail: [known.size > 0 ? `Known: ${[...known].join(", ")}.` : "There are none."],
+          fix: `Run ${cmd(t, "conveno init --help")} to see the options.`,
+          exit: 2,
+          ref: "e_usage",
+        });
+      }
+      accepted.add(id);
+    }
+  }
+  // Questions for parts that stay off unless the user says yes. Not asked with --yes, --dry-run or
+  // without a terminal: those answer no unless --accept says yes.
+  const pending = await pendingOptions(
+    ctx,
+    installed.map((f) => f.adapter),
+  );
+  const dryRun = Boolean(values["dry-run"]);
+  for (const o of pending) {
+    if (accepted.has(o.id)) continue;
+    if (dryRun || values.yes === true || !ctx.interactive) continue;
+    if (await ctx.confirm(o.question, false)) accepted.add(o.id);
+  }
+
+  const { items, failures } = await collectPlans(ctx, installed, "plan", undefined, [...accepted]);
   if (failures.length > 0) {
     reportFailures(ctx, failures, "conveno init --cli <others>");
     return 1;
   }
-  if (items.length === 0) {
+  // Dry run: what each "no" answer would change if it were "yes".
+  const extras: { option: PendingOption; items: PlannedChange[] }[] = [];
+  if (dryRun) {
+    for (const o of pending) {
+      if (accepted.has(o.id)) continue;
+      const withIt = await collectPlans(ctx, installed, "plan", undefined, [...accepted, o.id]);
+      const more = extraChanges(items, withIt.items);
+      if (more.length > 0) extras.push({ option: o, items: more });
+    }
+  }
+  if (items.length === 0 && extras.length === 0) {
     ctx.out(
       `${t.status("ok")} Conveno is already set up for ${installed.map((f) => f.adapter.cli).join(", ")}. Nothing to change.\n`,
     );
@@ -286,12 +355,18 @@ async function initSetup(ctx: Ctx, argv: string[], outcome: InitOutcome): Promis
     return 0;
   }
 
-  if (values["dry-run"]) {
+  if (dryRun) {
     const files = new Set(items.map((i) => i.change.path)).size;
     ctx.out(
       `${t.bold(`Conveno would change ${plural(files, "file")}.`)} Nothing else is touched.\n\n`,
     );
     presentChanges(ctx, items);
+    for (const x of extras) {
+      ctx.out(
+        `${t.bold(x.option.question)}\n  ${t.paint("quiet", `Not turned on. With --accept ${x.option.id} Conveno would also change:`)}\n\n`,
+      );
+      presentChanges(ctx, x.items);
+    }
     ctx.out(
       `${t.status("info")} Dry run: nothing was written. Run ${cmd(t, "conveno init")} to apply.\n`,
     );

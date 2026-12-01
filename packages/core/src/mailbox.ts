@@ -1,4 +1,5 @@
 import type { Message, MessageId } from "@conveno/protocol";
+import { renderBody } from "./message-format.js";
 
 export const MAILBOX_STATES = ["queued", "delivered", "read", "acked"] as const;
 export type MailboxState = (typeof MAILBOX_STATES)[number];
@@ -82,6 +83,60 @@ export function takeWithinBytes(
     out.push(e);
   }
   return out;
+}
+
+/** The note a cut preview ends with. */
+export const previewNote = (chars: number): string =>
+  `\n\n[conveno] Cut: this message has ${chars} characters, too many to show here. It stays unread: read it in full with the inbox tool.`;
+
+/**
+ * A copy of `message` for display only, as text whose body is cut so that `render([copy])` fits in
+ * `maxChars`, ending with `previewNote`. Same id, sender and time as the message.
+ */
+export function previewOf(
+  message: Message,
+  maxChars: number,
+  render: (messages: Message[]) => string,
+): Message {
+  const full = renderBody(message);
+  const note = previewNote(full.length);
+  const { body: _b, kind: _k, ...envelope } = message;
+  const withText = (text: string): Message => ({ ...envelope, kind: "text", body: { text } });
+  let cut = full.slice(0, Math.max(0, maxChars - render([withText(note)]).length));
+  for (;;) {
+    const copy = withText(cut + note);
+    const over = render([copy]).length - maxChars;
+    if (over <= 0 || cut.length === 0) return copy;
+    cut = cut.slice(0, Math.max(0, cut.length - over));
+  }
+}
+
+/**
+ * The longest prefix of `entries` whose framed text (`render(messages, false)`) fits in
+ * `maxChars`. When even the
+ * first entry alone does not fit, nothing is taken and `preview` is a cut copy of its message
+ * (`previewOf`, measured with `render(messages, true)`): the entry stays queued, so the inbox tool still shows it in full, and the queue
+ * moves on once it is read.
+ */
+export function takeWithinChars(
+  entries: readonly MailboxEntry[],
+  maxChars: number,
+  render: (messages: Message[], preview: boolean) => string,
+): { taken: MailboxEntry[]; preview?: Message } {
+  const taken: MailboxEntry[] = [];
+  for (const e of entries) {
+    if (
+      render(
+        [...taken, e].map((t) => t.message),
+        false,
+      ).length > maxChars
+    )
+      break;
+    taken.push(e);
+  }
+  const first = entries[0];
+  if (taken.length > 0 || first === undefined) return { taken };
+  return { taken, preview: previewOf(first.message, maxChars, (ms) => render(ms, true)) };
 }
 
 export interface InboxQuery {

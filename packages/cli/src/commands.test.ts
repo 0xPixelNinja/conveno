@@ -10,6 +10,7 @@ import cursorAdapter from "@conveno/adapter-cursor";
 import { connect } from "@conveno/client";
 import { type ConvenoClient, dataPaths, type ProcessIo } from "@conveno/core";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { parseCliList } from "./init.js";
 import { main } from "./main.js";
 import { convenoCommand, resolveDaemonEntry } from "./runtime.js";
 import {
@@ -223,6 +224,22 @@ describe("init", () => {
     const c = await make();
     expect(await main(["init", "--cli", "vim"], c)).toBe(2);
     expect(c.errText()).toContain('Unknown CLI "vim"');
+  });
+
+  it("names every supported CLI in the --cli fix", async () => {
+    const c = await make({ adapters: [claudeAdapter, codexAdapter, cursorAdapter] });
+    expect(await main(["init", "--cli", "vim"], c)).toBe(2);
+    expect(c.errText()).toContain("--cli claude,codex,cursor");
+  });
+
+  it("takes a --cli list split by commas, spaces or both", async () => {
+    for (const list of ["claude,codex", "claude codex", " claude, codex "]) {
+      const c = await make({
+        adapters: [claudeAdapter, codexAdapter, cursorAdapter],
+        exec: execFor({ claude: "2.1.4", codex: "codex-cli 0.46.0" }),
+      });
+      expect(parseCliList(list, c)).toEqual([claudeAdapter, codexAdapter]);
+    }
   });
 });
 

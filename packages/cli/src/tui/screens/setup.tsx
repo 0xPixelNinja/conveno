@@ -1,7 +1,8 @@
 /** Screen 4: Setup. Your CLIs, extras and the checkup. */
 import { Box, Text, useInput } from "ink";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CliCheck, Extras, FixFile, HealthItem, ScreenProps } from "../contract.js";
+import type { CliCheck, Extras, FixFile, FixOption, HealthItem, ScreenProps } from "../contract.js";
+import { fixIdWith } from "../setup-data.js";
 import {
   Card,
   Cell,
@@ -33,9 +34,25 @@ interface Review {
   title: string;
   ids: string[];
   files: FixFile[];
+  /** Optional setups that are off, each a yes/no the user can tick. Same questions as `conveno init`. */
+  options: FixOption[];
+  /** Ids of the options ticked. Default none. */
+  accepted: string[];
   error?: string;
   scroll: number;
   busy: boolean;
+}
+
+/** `init:<cli>` ids with the ticked options for that CLI added. */
+export function idsWithOptions(ids: string[], options: FixOption[], accepted: string[]): string[] {
+  return ids.map((id) => {
+    const cli = id.startsWith("init:") ? id.slice(5) : undefined;
+    if (!cli) return id;
+    return fixIdWith(
+      cli,
+      options.filter((o) => o.cli === cli && accepted.includes(o.id)).map((o) => o.id),
+    );
+  });
 }
 
 /** `init:<cli>` ids for the picked rows, or the row under the cursor. Pure, for tests. */
@@ -160,6 +177,12 @@ function ReviewBox({
             {hidden > 0 ? <Text dimColor>{`… ${hidden} more lines (↑↓ to scroll)`}</Text> : null}
           </Box>
         )}
+        {review.options.length > 0 ? <Text> </Text> : null}
+        {review.options.map((o, i) => (
+          <Ell key={o.id} width={inner}>
+            {`${review.accepted.includes(o.id) ? "[x]" : "[ ]"} ${i + 1}  ${o.question}`}
+          </Ell>
+        ))}
         <Text> </Text>
         {review.busy ? (
           <Text>Working…</Text>
@@ -244,21 +267,47 @@ export default function SetupScreen(props: ScreenProps) {
   }, [state.setup]);
 
   const open = useCallback(
-    async (ids: string[], title: string) => {
-      setReview({ title, ids, files: [], scroll: 0, busy: true });
+    async (ids: string[], title: string, options: FixOption[] = [], accepted: string[] = []) => {
+      setReview({ title, ids, files: [], options, accepted, scroll: 0, busy: true });
       const files: FixFile[] = [];
+      const found = new Map<string, FixOption>(options.map((o) => [o.id, o]));
       let error: string | undefined;
-      for (const id of ids) {
+      for (const id of idsWithOptions(ids, options, accepted)) {
         const plan = await actions.planFix(id).catch((e: unknown) => ({
           files: [] as FixFile[],
+          options: [] as FixOption[],
           error: e instanceof Error ? e.message : String(e),
         }));
         files.push(...plan.files);
+        for (const o of plan.options ?? []) found.set(o.id, o);
         error ??= plan.error;
       }
-      setReview({ title, ids, files, ...(error ? { error } : {}), scroll: 0, busy: false });
+      setReview({
+        title,
+        ids,
+        files,
+        options: [...found.values()],
+        accepted,
+        ...(error ? { error } : {}),
+        scroll: 0,
+        busy: false,
+      });
     },
     [actions],
+  );
+
+  // Tick or untick option `n` (0-based) and plan again, so the diff shows what the answer changes.
+  const toggleOption = useCallback(
+    (n: number) => {
+      if (!review || review.busy) return;
+      const o = review.options[n];
+      if (!o) return;
+      const accepted = review.accepted.includes(o.id)
+        ? review.accepted.filter((x) => x !== o.id)
+        : [...review.accepted, o.id];
+      void open(review.ids, review.title, review.options, accepted);
+    },
+    [review, open],
   );
 
   // `target` is a row that was clicked; without it, the row under the cursor.
@@ -312,7 +361,9 @@ export default function SetupScreen(props: ScreenProps) {
     if (!review) return;
     setReview({ ...review, busy: true });
     try {
-      for (const id of review.ids) await actions.applyFix(id);
+      for (const id of idsWithOptions(review.ids, review.options, review.accepted)) {
+        await actions.applyFix(id);
+      }
       toast("Done. Restart open sessions to pick it up.", "ok");
       setReview(undefined);
       setPicked(new Set());
@@ -329,6 +380,7 @@ export default function SetupScreen(props: ScreenProps) {
         { key: "y", label: "apply" },
         { key: "n", label: "cancel" },
         { key: "↑↓", label: "scroll" },
+        ...(review.options.length > 0 ? [{ key: "1-9", label: "tick option" }] : []),
       ]);
     } else {
       setKeys([
@@ -384,6 +436,7 @@ export default function SetupScreen(props: ScreenProps) {
         if (key.upArrow) return setReview({ ...review, scroll: Math.max(0, review.scroll - 1) });
         if (key.downArrow) return setReview({ ...review, scroll: review.scroll + 1 });
         const closed = review.error || review.files.length === 0;
+        if (/^[1-9]$/.test(input)) return toggleOption(Number(input) - 1);
         if (input === "n" || key.escape || (closed && (key.return || input === "y")))
           return setReview(undefined);
         if (input === "y" && !closed) void apply();

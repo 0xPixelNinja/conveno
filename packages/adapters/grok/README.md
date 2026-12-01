@@ -7,71 +7,58 @@ Conveno adapter for Grok, xAI's official `grok-build` CLI (binary `grok`, Apache
 | Piece | Where | Content |
 | --- | --- | --- |
 | MCP server | `$GROK_HOME/config.toml`, default `~/.grok/config.toml` (`%USERPROFILE%\.grok\config.toml` on Windows) | `[mcp_servers.conveno]` with `command` and `args` (`[..., "mcp", "--cli", "grok"]`) |
-| Permission | same file | `[[permission.rules]]` with `action = "allow"`, `tool = "mcp"`, `pattern = "conveno__*"`, so the agent can call Conveno's tools without asking |
-| Hook | `$GROK_HOME/hooks/conveno.json`, default `~/.grok/hooks/conveno.json` | A `Stop` hook running `<conveno command> hook grok Stop`, `timeout` 5 (seconds), no matcher |
+| Permission rules | same file | `[[permission.rules]]` allowing `tool = "mcp"`, `pattern = "conveno__*"`, and `tool = "bash"` for `<conveno> watch *` (Monitor is checked as a Bash command) |
+| Hooks | `$GROK_HOME/hooks/conveno.json` | Six hooks, each running `<conveno command> hook grok <Event>` with `timeout` 5: `Stop`, `PostToolUse`, `UserPromptSubmit`, `StopFailure`, `StopCancelled`, and `Notification` with matcher `idle_prompt` |
+| Wake instructions | `$GROK_HOME/rules/conveno.md` | Rules Grok loads for every project; they tell the agent to start the watcher |
 
-- Two changes. The config file is `component: "mcp"`; the hook file is `component: "hooks"`, which is why `conveno doctor` shows Grok's delivery as `end of turn`. No hook is installed for the next prompt: see below.
-- The hook is a file of its own because one file cannot take two changes in the install flow, and because Grok loads every `*.json` in `$GROK_HOME/hooks` as trusted global hooks, so the file needs no trust prompt. Hooks can also live in `config.toml` (`[[hooks.Stop]]`); both load, and `grok inspect` lists the hook as `user` (file) or `config` (TOML). Both were checked with `grok` 1.0.92. A file Conveno made and that holds only its hook is deleted on uninstall. If `conveno.json` already held other hooks, only our group is removed, and a `Stop` list that was already there stays, even empty (see the baseline below).
-- `uninstallPlan(env, baseline)` takes the files as they were before the install when `conveno uninstall` still has the backup. Without a baseline an emptied `Stop` list is taken to be Conveno's own and goes.
-- The two tables are appended as text, so the rest of the file stays byte for byte. The result is parsed and compared with the expected data; only if it differs (for example the user already wrote `rules = [...]` inline under `[permission]`) the adapter falls back to `@decimalturn/toml-patch`, which keeps comments. Removal drops the sections by header, and gives the original bytes back for a file that ended with a newline.
-- A permission rule is ours only when it has exactly the keys `action`, `tool` and `pattern` with those values. A rule with more keys is the user's and stays.
-- `plan` returns an empty list when both pieces are present. A changed conveno command replaces the server table instead of duplicating it. Extra keys the user added to the server table do not count as a difference; they are dropped only when the table is replaced.
+- Three changes: the config file is `component: "mcp"`; the hook file and the rules file are `component: "hooks"`.
+- The hook file is separate because one file cannot take two changes, and because Grok loads every `*.json` in `$GROK_HOME/hooks` as trusted global hooks, so there is no trust prompt. Hooks can also live in `config.toml`; both load. A hook file Conveno made and that holds only its hooks is deleted on uninstall. If `conveno.json` already held other hooks, only our groups are removed, and a list that was already there stays, even empty (see the baseline below).
+- `uninstallPlan(env, baseline)` takes the files as they were before the install when `conveno uninstall` still has the backup. Without a baseline an emptied list is taken to be Conveno's own and goes.
+- The config tables are appended as text, so the rest of the file stays byte for byte. If the result does not parse to the expected data (for example the user wrote `rules = [...]` inline), the adapter falls back to `@decimalturn/toml-patch`, which keeps comments. Removal drops the sections by header.
+- A permission rule is ours only when it has exactly the keys `action`, `tool` and `pattern` with our values. A rule with more keys is the user's and stays.
+- `plan` returns an empty list when everything is present. A changed conveno command replaces the server table, the hook commands and the rules instead of duplicating them.
 - Malformed TOML makes `plan` and `uninstallPlan` throw an error that names the file; nothing is changed.
-- No `viaCommand`: `grok mcp add` has no flag for the permission rule, so the file is edited directly.
+- The hook command is written to mean the same in every shell Grok may use (Git Bash, PowerShell, cmd.exe; `GROK_SHELL` overrides): double quotes only when a word needs them, forward slashes in Windows paths (`xai-grok-hooks` `runner/command.rs`, `xai-grok-config/src/shell.rs`).
+- Grok also loads hooks from `~/.claude/settings.json` and `~/.cursor/hooks.json` by default. With the Claude or Cursor adapter installed, Grok runs their Conveno hooks too. The shared helpers check that the session that owns the host process is of the hook's own CLI, so those hooks deliver nothing in a Grok session, and Grok's own hook never takes messages for a Claude session.
 
-## Why `inbox` for the next prompt
+## Delivery
 
-Messages reach a Grok session through Conveno's `inbox` tool. Grok's hooks cannot add text to the next prompt:
+`delivery()` reports `endOfTurn` and `idleWake`, no next-turn delivery. Facts are from the user guide (`crates/codegen/xai-grok-pager/docs/user-guide`, mostly `10-hooks.md`) and the source of `grok-build`.
 
-- `UserPromptSubmit`: "stdout of an allowing hook is discarded (no `additionalContext`)" (`10-hooks.md`, UserPromptSubmit Decision Control). The hook can only block a prompt you typed.
-- `SessionStart` and the other passive events: stdout is ignored.
-- `PreToolUse`, `PostToolUse` and `PostToolUseFailure` accept `additionalContext`, but it arrives after a tool call ran and only while the agent is using tools. That is not a prompt-time hook, so it is not used here.
+**Next turn: none.** `UserPromptSubmit` output is discarded: an allowing hook cannot add `additionalContext` (10-hooks.md, UserPromptSubmit Decision Control). The hook is installed only to mark the session busy and takes no messages. So `deliveryTier` is `inbox`: a message reaches an idle session through the `inbox` tool, or the watcher below.
 
-So Grok stays `inbox` for the next turn, and `deliveryTier` is `inbox`. The `Stop` hook adds delivery at the end of a turn in auto mode (`delivery()` reports `endOfTurn` only), and nothing else.
+**During a turn.** `PostToolUse` prints `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"<text>"}}`; Grok adds it next to the tool result. Messages that arrive while Grok works reach it after its next tool call. Output from a hook that exits non-zero loses its `additionalContext`.
 
-Grok also loads hooks from `~/.claude/settings.json` and `~/.cursor/hooks.json` by default (`10-hooks.md`, Hook Locations, `[compat.claude] hooks`, `[compat.cursor] hooks`). With the Claude or Cursor adapter installed, Grok runs `conveno hook claude ...` and `conveno hook cursor ...` too, including their `Stop` hooks. `conveno hook` takes the first process above it that is not a Conveno launcher as the host, which is then Grok. The shared hook helpers check that the session that owns that process is a session of the hook's own CLI (`ownSession` in `hook-delivery.ts`), so those hooks find a Grok session, deliver nothing and leave its messages queued for `conveno hook grok Stop`. The same applies the other way: Grok's own hook never takes messages for a Claude session.
+**End of turn.** `Stop` runs when the agent is about to finish. Stdin is camelCase JSON: `reason` (`end_turn`, or `channel_closed` and `shutdown` for an extra observe-only fire at session end), `stopHookActive`, `backgroundTasks`, `subagentType` in a subagent, and more. With messages waiting after a genuine turn end, the hook prints `{"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":"<text>"}}`, which keeps the agent working and shows as hook feedback, not as an error. The daemon's auto-mode limit bounds the chain; Grok overrides the gate after 8 continuations in a turn. The session-end fire only records. Text over 10,000 characters is clipped, and any hook failure fails open.
 
-## End-of-turn and idle delivery
+**Idle wake: the watcher.** Nothing documented lets another process start a turn in an idle session, but every line a persistent `monitor` prints wakes the agent (`xai-grok-tools` `monitor/tool.rs`; 20-background-tasks.md). So the rules file asks the agent to run `conveno watch <session name>` in one persistent monitor (it finds the name with the `whoami` tool). The watcher is `packages/cli/src/watch.ts`; it runs the shared waker and prints one `[conveno]` line per message, with the full text left in the inbox. While a session has a connected watcher the daemon reports its tier as `live`.
 
-How Grok continues with a waiting message when the agent finishes, and whether an idle session can be woken. Read from the `grok-build` docs and source at commit `2bdd1d6a`; `grok` 1.0.92 installs and runs without sign-in (`grok --version`, `grok mcp list`, `grok mcp doctor`, `grok inspect`), but a turn needs one, so no hook payload was captured.
+- **The first turn.** The `Stop` hook makes the watcher deterministic. At a genuine turn end, when the daemon's tier for the session is not `live`, the payload's `backgroundTasks` lists no monitor running `watch`, and `stopHookActive` is false, the same output asks the model to start the watcher now. `stopHookActive` is the guard: one ask per stop chain. If the model skips it, the next turn end asks again. The ask is not made in a subagent or at the session-end fire. In a one-shot run (`grok -p`) the ask still happens once; the watcher then prints that the run is one-shot and ends, because a one-shot run waits for persistent monitors (`headless.rs`, `cli.rs`).
+- **Limits.** A line is cut by Grok at 500 bytes and a batch at 3000 bytes (`monitor/event.rs`, `monitor/types.rs`); the watcher measures UTF-8 bytes and keeps lines at 480 and a batch at 2900, so text in any script is never cut mid-way by Grok. At most 5 message lines print per wake, then a count of the rest. Grok also ends a monitor that prints too fast, so the watcher prints nothing while it waits.
+- **No stderr.** A stderr line wakes the agent too, so the watcher writes only `[conveno]` lines on stdout, and only on fatal exit besides messages. If a line cannot be written, the batch is requeued.
+- **Daemon down.** The watcher waits for the daemon in silence (2 s, doubling to 30 s), up to 5 minutes, then prints one line saying not to start it again and exits. This stops a start, exit, wake, start loop. The next `Stop` asks for a watcher again when the daemon is back. Other end lines (`superseded`, session offline, CLI exited) also say not to start it again; the rules file tells the agent to obey that.
 
-**End of turn: built, `Stop` hook.** The adapter installs this in `$GROK_HOME/hooks/conveno.json`:
+## Busy and idle
 
-```json
-{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"conveno hook grok Stop","timeout":5}]}]}}
-```
+Grok's hooks guide lists five registrations for a complete busy and idle indicator (10-hooks.md, "A complete busy and idle indicator"). Conveno installs them:
 
-runs when the agent is about to finish a turn. Stdin is camelCase JSON with the common fields `hookEventName` (`stop`), `hook_event_name` (`Stop`), `sessionId`, `cwd`, `workspaceRoot`, `timestamp`, `permissionMode`, `promptId`, plus `stopHookActive` and `lastAssistantMessage` (clipped at 32,768 characters) and a `reason`: `end_turn` for a real turn end, and `channel_closed` or `shutdown` for the extra fire at session end, whose output is ignored. To continue, print one of:
+| Hook | What Conveno does |
+| --- | --- |
+| `UserPromptSubmit` | `turn.start`: the session is busy. Fires for typed prompts and for automatic wakes. Output is discarded; no messages are taken. |
+| `Stop` | `turn.end`: idle, or hands over messages (above) |
+| `StopFailure` | `turn.end` without continuing: a failed turn does not leave the session busy |
+| `StopCancelled` | the same, after Ctrl+C, a declined tool call, or `max_turns` |
+| `Notification` (matcher `idle_prompt`) | the backstop: fires after any turn end, interrupted or failed ones too, and again once the session has settled |
 
-```json
-{"decision":"block","reason":"<text>"}
-{"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":"<text>"}}
-```
-
-The first is fed to the model as a user message, the second as hook feedback; both start another round in the same turn. The adapter prints the first. Exit code 2 with the text on stderr also blocks. Limits: `stopHookActive` is true while the agent is already continuing because of an earlier block this turn; after 8 continuations in one turn Grok overrides the hook and ends the turn, and the counter resets on the next user prompt. Text over 10,000 characters is clipped. The gate runs only for genuine completions (not after Ctrl+C, a refusal or the turn limit; an API error fires `StopFailure` and a cancelled turn `StopCancelled`, both observe-only). The default timeout for `Stop` is 600 seconds, and any hook failure fails open, so the agent just stops.
-
-What the hook does, through the shared `endTurnContinuation` helper like Cursor and Copilot: in auto mode, with messages waiting and `reason` `end_turn` (or absent), it prints `{"decision":"block","reason":"<framed messages>"}`. The daemon's single auto-mode limit bounds the chain and the session is marked idle at each end. The session-end fire (`channel_closed`, `shutdown`) only records the end, because Grok ignores its answer and a message handed over there would be lost. `StopFailure`, `StopCancelled` and `SubagentStop` are not installed. The hook continues even while `stopHookActive` is true: Grok has no idle wake, so a message that arrives during a continued turn can only be delivered at its end, and Grok's cap of 8 continuations per turn plus Conveno's limit stop the chain.
-
-**During a turn.** `PostToolUse` with `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"<text>"}}` (and `PreToolUse`, same shape) adds a note next to the tool result, wrapped in a reminder tag that names the hook. Output from a hook that exits non-zero loses its `additionalContext`.
-
-**Idle wake: no supported path.** Nothing documented lets another process start a turn in an idle interactive session.
-
-- Grok wakes itself for background work: a finished background command or subagent, a monitor event, or a `/loop` timer starts a turn (`20-background-tasks.md`). Hooks do not take part, and these are not a message channel.
-- `grok agent` serves ACP over stdio, WebSocket (`serve --bind`, `--secret`), or through a shared leader process (`--leader`, socket `~/.grok/leader.sock`, `grok leader list`). In leader mode, which is opt in (`--leader` or `[cli] use_leader`), a second client can attach to a session and drive a turn, and the turn streams into the first client's screen (`leader_two_clients_shared_session.rs` in `xai-grok-pager-pty-harness`). That is the nearest thing to a wake, but it needs the user to have started Grok in leader mode, and the leader socket protocol is not documented as a public interface. It is not used here.
-- `~/.grok/active_sessions.json` lists open TUI sessions (`session_id`, `pid`, `cwd`, `opened_at`), which maps a process to a session but does not send anything (`xai-grok-active-sessions`). The `xai-grok-diag-server` crate serves `/ready`, `/statusz` and `/logs` for the standalone workspace server and takes no prompts.
-
-So an idle session gets its messages when it next calls `inbox`, and a session in auto mode gets them at the end of its turn.
+Events from a subagent (`subagentType` set) are skipped. The guide also says to track `promptId`, because a cancelled turn's report can arrive after the next prompt starts. Conveno does not: a late idle report can mark a busy session idle until its next tool result or turn end corrects it.
 
 ## Sources
 
-- Hooks: `crates/codegen/xai-grok-pager/docs/user-guide/10-hooks.md` (locations, JSON format, events, stdin fields, Stop Decision Control, PreToolUse and PostToolUse output, UserPromptSubmit limit, exit codes, timeouts)
-- Configuration: `05-configuration.md`, `26-config-reference.md` (`$GROK_HOME`, `[mcp_servers.<name>]`, `[permission]` and `permission.rules`)
-- Permissions: `22-permissions-and-safety.md` (`{ action, tool, pattern }` rules, `tool = "mcp"`, MCP rules in `server__tool` form with `*`, merging of scopes)
-- Agent mode and leader: `15-agent-mode.md`, `crates/codegen/xai-grok-pager/src/app/cli.rs`
-- Background tasks: `20-background-tasks.md`
-- Docs index: https://docs.x.ai/ (`docs.x.ai__llms.txt`), install script https://x.ai/cli/install.sh
-- Seen live with `grok` 1.0.92 under a throwaway `HOME`: `conveno init` wrote the config file and `hooks/conveno.json`; `grok mcp list` and `grok inspect` show the `conveno` server, two loaded permission rules and one hook (with `GROK_HOME` set too); `grok mcp doctor` completes the MCP handshake and lists 8 tools; `conveno doctor` reports Grok as `end of turn`; `conveno uninstall` removes both files, which did not exist before. A turn needs a sign-in, so the `Stop` payload and the continuation are from the docs and source only.
-- Hook discovery and the Windows shell: `crates/codegen/xai-grok-hooks/src/discovery.rs` (`$GROK_HOME/hooks/*.json`, `~/.claude/settings.json`, `~/.cursor/hooks.json`), `runner/command.rs` and `xai-grok-config/src/shell.rs` (Git Bash, pwsh, PowerShell or cmd.exe, whichever is found; `GROK_SHELL` overrides). The hook command is written to mean the same in all of them: double quotes only when a word needs them, forward slashes in Windows paths. When `conveno` is on PATH the command is plain `conveno hook grok Stop`.
+- Hooks: `10-hooks.md` (locations, JSON format, events, stdin fields, Stop Decision Control, StopFailure and StopCancelled, busy and idle indicator, PostToolUse output, UserPromptSubmit limit, exit codes, timeouts)
+- Configuration: `05-configuration.md`, `26-config-reference.md` (`$GROK_HOME`, `[mcp_servers.<name>]`, `[permission]`)
+- Permissions: `22-permissions-and-safety.md`; rules: `12-project-rules.md`; background tasks and monitors: `20-background-tasks.md`
+- Source: `xai-grok-tools` `monitor/{tool,event,types}.rs`, `xai-grok-hooks` (`discovery.rs`, `runner/command.rs`), `xai-grok-config/src/shell.rs`
+- Not verified live: a turn needs a sign-in, so payloads and the monitor wake are from the docs and source only.
 
 ## Peek
 

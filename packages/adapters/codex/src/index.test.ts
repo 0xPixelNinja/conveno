@@ -484,13 +484,13 @@ describe("change component and kind", () => {
 
 describe("idle wake through codex queue", () => {
   /** A fake `codex` that logs its argv (one arg per line) and exits with `code`. */
-  const fakeCodex = async (code: number): Promise<{ bin: string; log: string }> => {
+  const fakeCodex = async (code: number, stderr = ""): Promise<{ bin: string; log: string }> => {
     const bin = join(home, "bin");
     const log = join(home, "argv.log");
     await mkdir(bin, { recursive: true });
     await writeFile(
       join(bin, "codex"),
-      `#!/bin/sh\nfor a in "$@"; do printf '%s\\n' "$a" >> "${log}"; done\nexit ${code}\n`,
+      `#!/bin/sh\nfor a in "$@"; do printf '%s\\n' "$a" >> "${log}"; done\n${stderr ? `cat >&2 <<'CONVENO_EOF'\n${stderr}\nCONVENO_EOF\n` : ""}exit ${code}\n`,
     );
     await chmod(join(bin, "codex"), 0o755);
     return { bin, log };
@@ -513,8 +513,7 @@ describe("idle wake through codex queue", () => {
       "queue",
       "--thread",
       "019a-thread",
-      "--message",
-      "line one",
+      "--message=line one",
       "line two",
       "",
     ]);
@@ -525,10 +524,25 @@ describe("idle wake through codex queue", () => {
     expect(
       await wakeCodexThread({ ...base, nativeId: "t", env: { PATH: PATH(failing.bin) } }),
     ).toBe("failed");
-    const old = await fakeCodex(2);
+    // A Codex without `queue` takes it as the prompt and rejects the flag (real codex-cli 0.172.0
+    // output with an unknown word in place of `queue`).
+    const old = await fakeCodex(2, "error: unexpected argument '--thread' found");
     expect(await wakeCodexThread({ ...base, nativeId: "t", env: { PATH: PATH(old.bin) } })).toBe(
       "unsupported",
     );
+    // Exit 2 alone (clap's ArgumentConflict) is a failure, not "no queue".
+    const conflict = await fakeCodex(2, "error: `codex queue` does not support `--model`");
+    expect(
+      await wakeCodexThread({ ...base, nativeId: "t", env: { PATH: PATH(conflict.bin) } }),
+    ).toBe("failed");
+    // An ephemeral thread cannot be queued to: unsupported for that session, not a retry.
+    const ephemeral = await fakeCodex(
+      1,
+      "Error: ephemeral thread does not support queued submissions: 019a",
+    );
+    expect(
+      await wakeCodexThread({ ...base, nativeId: "t", env: { PATH: PATH(ephemeral.bin) } }),
+    ).toBe("unsupported");
     expect(
       await wakeCodexThread({ ...base, nativeId: "t", env: { PATH: join(home, "none") } }),
     ).toBe("unsupported");
@@ -562,7 +576,7 @@ describe("idle wake through codex queue", () => {
         return 0;
       },
     });
-    const msg = seen[seen.length - 1] ?? "";
+    const msg = (seen[seen.length - 1] ?? "").replace(/^--message=/, "");
     expect(msg.length).toBe(MAX_QUEUE_TEXT);
     expect(msg.endsWith("inbox tool.]")).toBe(true);
     expect(fitQueueText("short")).toBe("short");
@@ -607,8 +621,7 @@ describe("idle wake through codex queue", () => {
           "queue",
           "--thread",
           "thread-1",
-          "--message",
-          t,
+          `--message=${t}`,
         ]);
       },
     );
@@ -617,7 +630,7 @@ describe("idle wake through codex queue", () => {
       const { calls, promise } = winRun({ "C:\\npm\\codex.exe": "" }, t);
       expect(await promise).toBe("queued");
       expect(calls[0]?.file.toLowerCase()).toBe("c:\\npm\\codex.exe");
-      expect(calls[0]?.args.at(-1)).toBe(t);
+      expect(calls[0]?.args.at(-1)).toBe(`--message=${t}`);
     });
 
     it.each(PAYLOADS)("a .cmd that is not a node shim is refused, nothing runs: %j", async (t) => {

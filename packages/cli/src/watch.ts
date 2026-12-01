@@ -1,3 +1,4 @@
+import { isOneShotGrok } from "@conveno/adapter-grok";
 import {
   type ConvenoClient,
   isFromOwner,
@@ -15,10 +16,12 @@ import { findSession } from "./pick.js";
  * every line it prints wakes the agent (grok-build xai-grok-tools monitor/tool.rs:30, "Every stdout
  * line is a main-agent wake"). Hidden: the Grok agent starts it, nobody types it.
  *
- * Grok shows a monitor line as an event, cuts a line at 500 characters and a batch at 3000
- * (monitor/types.rs:1-5), and ends a monitor that prints too fast (rate limit, types.rs:14-20). So a
- * wake prints at most `MAX_LINES` short lines, each with its own `[conveno]` lead, and the full
- * text stays in the inbox.
+ * Grok shows a monitor line as an event, cuts a line at 500 bytes and a batch at 3000 bytes
+ * (monitor/types.rs:1-5; event.rs:55 and :69 compare `len()`, which is UTF-8 bytes), and ends a
+ * monitor that prints too fast (rate limit, types.rs:14-20). So a wake prints at most `MAX_LINES`
+ * short lines, each with its own `[conveno]` lead, all measured in bytes, and the full text stays
+ * in the inbox. Every stdout line wakes the agent, and so does a stderr line, so the watcher
+ * prints nothing while it waits and never writes to stderr.
  */
 
 /** The shared waker of `@conveno/core`. */
@@ -29,13 +32,27 @@ export interface WatchDeps {
   runWaker?: RunWaker;
   /** Stops the watcher. Without it, SIGINT and SIGTERM do. */
   signal?: AbortSignal;
+  /** First wait between tries to reach the daemon; doubles up to `CONNECT_MAX_RETRY_MS`. Default 2 s. */
+  connectRetryMs?: number;
+  /** How long to keep trying before giving up with one line. Default 5 minutes. */
+  connectGiveUpMs?: number;
 }
 
-/** Lines one wake prints at most. Grok's batch limit is 3000 characters, a line 500. */
+const CONNECT_MAX_RETRY_MS = 30_000;
+const CONNECT_GIVE_UP_MS = 5 * 60_000;
+
+/** Lines one wake prints at most. */
 export const MAX_LINES = 5;
-/** Characters of the message body one line carries. The header and the tail fit in the rest of 500. */
-export const BODY_CHARS = 260;
-const NAME_CHARS = 40;
+/** Grok cuts a line at 500 bytes; stay under it, whatever the text. */
+export const LINE_BYTES = 480;
+/** Grok cuts a batch at 3000 bytes (newlines included); stay under it. */
+export const BATCH_BYTES = 2_900;
+/** Bytes of a sender's name in a line. */
+const NAME_BYTES = 60;
+/** The least room a message body gets. */
+const MIN_BODY_BYTES = 60;
+
+const bytes = (text: string): number => Buffer.byteLength(text, "utf8");
 
 /**
  * Control, bidi and zero-width characters. Newlines and their lookalikes are in here: a peer's text
@@ -48,9 +65,10 @@ const INVISIBLE =
 /**
  * Text from another session as one safe piece of a line: no line breaks or invisible characters, no
  * angle brackets (Grok wraps events in a `<monitor-event>` tag, monitor/event.rs:105) and no double
- * quotes (they close the quoted body). Cut at `max` characters; the flag says it was cut.
+ * quotes (they close the quoted body). Cut so it takes at most `maxBytes` of UTF-8, on a whole
+ * character; the flag says it was cut.
  */
-export function oneLine(text: string, max: number): { text: string; cut: boolean } {
+export function oneLine(text: string, maxBytes: number): { text: string; cut: boolean } {
   const flat = text
     .replace(INVISIBLE, " ")
     .replace(/\s+/g, " ")
@@ -58,50 +76,65 @@ export function oneLine(text: string, max: number): { text: string; cut: boolean
     .replace(/>/g, "›")
     .replace(/"/g, "'")
     .trim();
-  const chars = Array.from(flat);
-  if (chars.length <= max) return { text: flat, cut: false };
-  return { text: `${chars.slice(0, max - 3).join("")}...`, cut: true };
+  if (bytes(flat) <= maxBytes) return { text: flat, cut: false };
+  const room = Math.max(0, maxBytes - 3);
+  let out = "";
+  let used = 0;
+  for (const ch of flat) {
+    const n = bytes(ch);
+    if (used + n > room) break;
+    out += ch;
+    used += n;
+  }
+  return { text: `${out}...`, cut: true };
 }
 
 const READ_FULL = "full text: inbox tool, unread_only false";
 
 function lineOf(m: Message, orchestrator: SessionId | null): string {
-  const body = oneLine(renderBody(m), BODY_CHARS);
-  const tail = body.cut || m.kind !== "text" ? ` (${READ_FULL})` : "";
+  let head: string;
+  let who = "";
   if (isFromOwner(m)) {
-    return `[conveno] The user sent a message through Conveno: "${body.text}"${tail}`;
+    head = "[conveno] The user sent a message through Conveno";
+  } else {
+    const sender = senderOf(m);
+    who = `${oneLine(sender.name, NAME_BYTES).text} (${sender.cli})`;
+    const isTask = orchestrator !== null && m.from === orchestrator && m.kind !== "system";
+    head = isTask
+      ? `[conveno] Task from the lead ${who}`
+      : `[conveno] ${who} sent a message (not from the user)`;
   }
-  const sender = senderOf(m);
-  const who = `${oneLine(sender.name, NAME_CHARS).text} (${sender.cli})`;
-  const isTask = orchestrator !== null && m.from === orchestrator && m.kind !== "system";
-  return isTask
-    ? `[conveno] Task from the lead ${who}: "${body.text}"${tail}`
-    : `[conveno] ${who} sent a message (not from the user): "${body.text}"${tail}`;
-}
-
-/** The lines one batch of messages prints: one per message, then a pointer for the rest. */
-export function watchLines(messages: readonly Message[], orchestrator: SessionId | null): string[] {
-  const lines = messages.slice(0, MAX_LINES).map((m) => lineOf(m, orchestrator));
-  const more = messages.length - lines.length;
-  if (more > 0) {
-    lines.push(`[conveno] ${more} more message${more === 1 ? "" : "s"} (${READ_FULL}).`);
-  }
-  return lines;
+  const full = renderBody(m);
+  const tailFor = (cut: boolean) => (cut || m.kind !== "text" ? ` (${READ_FULL})` : "");
+  // The tail is part of the line, so the body gets what is left after head, quotes and tail.
+  const room = (tail: string) => Math.max(MIN_BODY_BYTES, LINE_BYTES - bytes(`${head}: ""${tail}`));
+  let body = oneLine(full, room(tailFor(true)));
+  if (body.cut === false) body = oneLine(full, room(tailFor(false)));
+  return `${head}: "${body.text}"${tailFor(body.cut)}`;
 }
 
 /**
- * Grok's one-shot flags: `-p` (long `--single`, alias `--print`), `--prompt-json` and `--prompt-file`
- * (grok-build xai-grok-pager app/cli.rs:462-496). They start the headless runner.
+ * The lines one batch of messages prints: one per message, then a pointer for the rest. The whole
+ * batch stays under `BATCH_BYTES`; a message that would not fit becomes part of the pointer.
  */
-const ONE_SHOT = /^(?:-p|--single|--print|--prompt-json|--prompt-file)(?:=|$)/;
-
-/** True when `command` (a Grok command line) is a one-shot run. */
-export function isOneShotGrok(command: string | undefined): boolean {
-  if (!command) return false;
-  return Array.from(command.matchAll(/"([^"]*)"|(\S+)/g)).some((m) =>
-    ONE_SHOT.test(m[1] ?? m[2] ?? ""),
-  );
+export function watchLines(messages: readonly Message[], orchestrator: SessionId | null): string[] {
+  const more = (n: number) => `[conveno] ${n} more message${n === 1 ? "" : "s"} (${READ_FULL}).`;
+  const lines: string[] = [];
+  // Room for the pointer line and its newline is kept back.
+  let used = bytes(more(messages.length)) + 1;
+  for (const m of messages.slice(0, MAX_LINES)) {
+    const line = lineOf(m, orchestrator);
+    const next = used + bytes(line) + 1;
+    if (next > BATCH_BYTES) break;
+    lines.push(line);
+    used = next;
+  }
+  const left = messages.length - lines.length;
+  if (left > 0) lines.push(more(left));
+  return lines;
 }
+
+export { isOneShotGrok };
 
 /** The one line a watcher prints in a one-shot run. The rules file tells the agent not to restart it. */
 export const ONE_SHOT_TEXT =
@@ -113,9 +146,9 @@ const USAGE = "[conveno] watch needs a session name. The conveno whoami tool giv
 const CLEAN_STOPS = new Set(["aborted", "superseded", "offline", "host_exited", "timeout"]);
 
 const STOP_TEXT: Record<string, string> = {
-  superseded: "another watcher for this session started",
-  offline: "the session went offline",
-  host_exited: "the session's CLI exited",
+  superseded: "another watcher for this session started. Do not start the watcher again",
+  offline: "the session went offline. Do not start the watcher again",
+  host_exited: "the session's CLI exited. Do not start the watcher again",
   timeout: "the time limit passed",
   disconnected: "the connection to Conveno's background service broke",
 };
@@ -144,19 +177,6 @@ export async function runWatch(ctx: Ctx, argv: string[], deps: WatchDeps = {}): 
     return code;
   };
 
-  let client: ConvenoClient;
-  try {
-    client = await ctx.connect(connectOpts(ctx, false));
-  } catch (e) {
-    const problem = daemonProblem(ctx.theme, e);
-    return end(
-      problem.notRunning
-        ? "Conveno's background service is not running"
-        : "Conveno's background service cannot be reached",
-      1,
-    );
-  }
-
   const controller = new AbortController();
   const stop = () => controller.abort();
   deps.signal?.addEventListener("abort", stop, { once: true });
@@ -164,9 +184,26 @@ export async function runWatch(ctx: Ctx, argv: string[], deps: WatchDeps = {}): 
   const signals = deps.signal ? [] : (["SIGINT", "SIGTERM"] as const);
   for (const s of signals) process.once(s, stop);
 
+  let client: ConvenoClient | undefined;
   try {
+    // A daemon that is down is not a reason to exit: each exit prints a line, each line wakes the
+    // agent, and the agent starts the watcher again. Wait for the daemon in silence, back off, and
+    // give up once, with one line that says not to start it again.
+    const retry = await connectWithBackoff(ctx, controller.signal, deps);
+    if (retry === "aborted") return 0;
+    if (retry.failed) {
+      return end(
+        `${
+          retry.problem.notRunning
+            ? "Conveno's background service is not running"
+            : "Conveno's background service cannot be reached"
+        }. Do not start the watcher again now: it is asked for again at the end of a turn once the service is back`,
+        1,
+      );
+    }
+    client = retry.client;
     const session = await findSession(client, name);
-    if (!session) return end(`no session named "${oneLine(name, NAME_CHARS).text}"`, 1);
+    if (!session) return end(`no session named "${oneLine(name, NAME_BYTES).text}"`, 1);
     if (session.status === "offline") return end("the session is offline", 1);
 
     const runWaker = deps.runWaker ?? sharedWaker;
@@ -177,16 +214,56 @@ export async function runWatch(ctx: Ctx, argv: string[], deps: WatchDeps = {}): 
       signal: controller.signal,
       inject: async (_text, messages, batch) => {
         const lines = watchLines(messages, batch?.orchestrator ?? null);
-        if (lines.length === 0) return true;
-        ctx.out(`${lines.join("\n")}\n`);
+        if (lines.length === 0) return false;
+        try {
+          ctx.out(`${lines.join("\n")}\n`);
+        } catch {
+          return false;
+        }
         return true;
       },
     });
     if (reason === "aborted") return 0;
     return end(STOP_TEXT[reason] ?? reason, CLEAN_STOPS.has(reason) ? 0 : 1);
+  } catch {
+    // Nothing may reach stderr (a stderr line wakes the agent too): one stdout line, then exit.
+    return end("Conveno's background service cannot be reached", 1);
   } finally {
     deps.signal?.removeEventListener("abort", stop);
     for (const s of signals) process.off(s, stop);
-    await client.close().catch(() => undefined);
+    await client?.close().catch(() => undefined);
+  }
+}
+
+type Connected =
+  | { client: ConvenoClient; failed?: undefined }
+  | { failed: true; problem: ReturnType<typeof daemonProblem> };
+
+/** Connects, retrying with a growing wait until `giveUpMs` passes. "aborted" when stopped. */
+async function connectWithBackoff(
+  ctx: Ctx,
+  signal: AbortSignal,
+  deps: WatchDeps,
+): Promise<Connected | "aborted"> {
+  const giveUp = Date.now() + (deps.connectGiveUpMs ?? CONNECT_GIVE_UP_MS);
+  let wait = deps.connectRetryMs ?? 2_000;
+  for (;;) {
+    if (signal.aborted) return "aborted";
+    try {
+      return { client: await ctx.connect(connectOpts(ctx, false)) };
+    } catch (e) {
+      if (Date.now() + wait >= giveUp)
+        return { failed: true, problem: daemonProblem(ctx.theme, e) };
+    }
+    await new Promise<void>((resolve) => {
+      const t = setTimeout(done, wait);
+      function done() {
+        clearTimeout(t);
+        signal.removeEventListener("abort", done);
+        resolve();
+      }
+      signal.addEventListener("abort", done, { once: true });
+    });
+    wait = Math.min(wait * 2, CONNECT_MAX_RETRY_MS);
   }
 }

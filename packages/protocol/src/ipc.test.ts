@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { newMessageId, newSessionId } from "./ids.js";
 import {
+  DELIVER_MAX_CHARS,
+  DELIVER_MIN_CHARS,
   EVENT_NAMES,
   EventNotification,
   errorResponseFor,
@@ -532,5 +534,35 @@ describe("wake methods", () => {
       params: { pid: 7, nativeId: "019a-thread" },
     });
     expect(by.ok && by.request.params).toEqual({ pid: 7, nativeId: "019a-thread" });
+    const offline = parseIpcRequest({
+      jsonrpc: "2.0",
+      id: 4,
+      method: "session.byHost",
+      params: { pid: 7, includeOffline: true },
+    });
+    expect(offline.ok && offline.request.params).toEqual({ pid: 7, includeOffline: true });
+  });
+
+  it("takes an optional character budget on deliver, turn.end and turn.wake, within bounds", () => {
+    const listenerId = "listener-1";
+    for (const [method, base] of [
+      ["message.deliver", { sessionId }],
+      ["turn.end", { sessionId }],
+      ["turn.wake", { sessionId, listenerId }],
+    ] as const) {
+      const p = (maxChars?: number) =>
+        parseIpcRequest({
+          jsonrpc: "2.0",
+          id: 1,
+          method,
+          params: maxChars === undefined ? base : { ...base, maxChars },
+        });
+      expect(p().ok).toBe(true);
+      const ok = p(9_000);
+      expect(ok.ok && (ok.request.params as { maxChars?: number }).maxChars).toBe(9_000);
+      expect(p(DELIVER_MIN_CHARS - 1).ok).toBe(false);
+      expect(p(DELIVER_MAX_CHARS + 1).ok).toBe(false);
+      expect(p(1.5e3 + 0.5).ok).toBe(false);
+    }
   });
 });

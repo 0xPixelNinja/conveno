@@ -312,7 +312,19 @@ export async function applyChanges(
         if (change.deleteFile) {
           await io.rm(change.path);
           // `rmdir` refuses a folder with anything in it, which is what we want.
-          if (change.pruneEmptyDir) await rmdir(dirname(change.path)).catch(() => undefined);
+          let dir = dirname(change.path);
+          for (
+            let n = change.pruneEmptyDir === true ? 1 : (change.pruneEmptyDir ?? 0);
+            n > 0;
+            n--
+          ) {
+            const removed = await rmdir(dir).then(
+              () => true,
+              () => false,
+            );
+            if (!removed) break;
+            dir = dirname(dir);
+          }
         } else await writeAtomic(change.path, change.after, io);
       }
       how.push({ cli, path: change.path, via: done ? "command" : "file" });

@@ -177,3 +177,43 @@ export function ancestryOf(
       ...(opts.launcherPaths ? { launcherPaths: opts.launcherPaths } : {}),
     });
 }
+
+/**
+ * An adapter with one optional setup: `<dir>/base.txt` is always planned; `<dir>/extra.txt` is
+ * planned only when `extra-id` is accepted or `extra.txt` already exists (then it counts as on).
+ */
+export const OPTION_ID = "extra-id";
+export const OPTION_QUESTION = "Turn on the extra part?";
+export function optionalAdapter(dir: string, over: Partial<Adapter> = {}): Adapter {
+  const base = join(dir, "base.txt");
+  const extra = join(dir, "extra.txt");
+  const exists = async (p: string) =>
+    (await import("node:fs/promises")).access(p).then(
+      () => true,
+      () => false,
+    );
+  const change = (path: string, description: string) => ({
+    component: "hooks" as const,
+    kind: "add" as const,
+    path,
+    before: null,
+    after: "on\n",
+    description,
+  });
+  return fakeAdapter({
+    cli: "copilot",
+    displayName: "Fake Copilot",
+    deliveryTier: "next_turn",
+    delivery: () => ({ nextTurn: true, endOfTurn: true, idleWake: true }),
+    optional: [{ id: OPTION_ID, question: OPTION_QUESTION, enabled: () => exists(extra) }],
+    plan: async (_env, opts) => {
+      const out = [];
+      if (!(await exists(base))) out.push(change(base, "Base part"));
+      if (!(await exists(extra)) && opts?.accept?.includes(OPTION_ID)) {
+        out.push(change(extra, "Extra part"));
+      }
+      return out;
+    },
+    ...over,
+  });
+}

@@ -12,7 +12,11 @@
  *
  * Listen's output starts with a line `#conveno-ids <id>,<id>`. The extension cuts that line off, so
  * it never reaches the model, and if `session.send` fails it runs `hook copilot Requeue` with the
- * ids so the messages are queued again.
+ * ids so the messages are queued again. On SIGTERM it does the same for a listener it stops.
+ *
+ * Listen and Requeue run under this process, not under Copilot, so they name the session by
+ * Copilot's `sessionId`, and Listen also passes `process.ppid`: Copilot forks every extension
+ * (copilot-sdk docs/extensions.md), so that is the CLI that hosts the session.
  */
 
 /** Start of the first line of the extension file. Uninstall and re-install recognise it by this. */
@@ -30,21 +34,38 @@ import { dirname, join } from "node:path";
 import { joinSession } from "@github/copilot-sdk/extension";
 
 const COMMAND = ${JSON.stringify(command)};
-// A listener that ends without a message (daemon not up yet, superseded) is retried after this long.
-const RETRY_MS = 30000;
+// A listener that ends without a message (daemon not up yet, superseded) is retried, first soon,
+// then less often, up to this long.
+const RETRY_MIN_MS = 1000;
+const RETRY_MAX_MS = 30000;
+// On SIGTERM, wait at most this long for messages a listener already took to go back to the queue.
+const QUIT_MS = 3000;
+
+// The first PATH entry that holds this file.
+const onPath = (name) => {
+  for (const dir of (process.env.PATH ?? "").split(";")) {
+    if (dir && existsSync(join(dir, name))) return join(dir, name);
+  }
+  return undefined;
+};
 
 // A bare \`conveno\` on Windows is an npm .cmd shim. Run its node entry directly, so no shell is involved
-// and killing the child kills the listener. Only if the shim cannot be read is a shell used.
+// and killing the child kills the listener. The node is the one the shim itself would run: node.exe
+// next to the shim, else node.exe on PATH (npm cmd-shim). Not process.execPath: in a native Copilot
+// build that is copilot.exe. Only if neither can be found is a shell used.
 const resolveCommand = () => {
   const [file, ...args] = COMMAND;
   if (process.platform !== "win32" || /\\.exe$/i.test(file)) return { file, args, shell: false };
   try {
-    const dirs = /[\\/]/.test(file) ? [""] : (process.env.PATH ?? "").split(";");
+    const dirs = /[\\\\/]/.test(file) ? [""] : (process.env.PATH ?? "").split(";");
     for (const dir of dirs) {
       const shim = join(dir, /\\.cmd$/i.test(file) ? file : file + ".cmd");
       if (!existsSync(shim)) continue;
-      const m = /"%(?:~dp0|dp0%)\\?([^"%]*\\.[cm]?js)"/i.exec(readFileSync(shim, "utf8"));
-      if (m) return { file: process.execPath, args: [join(dirname(shim), m[1]), ...args], shell: false };
+      const m = /"%(?:~dp0|dp0%)\\\\?([^"%]*\\.[cm]?js)"/i.exec(readFileSync(shim, "utf8"));
+      if (!m) continue;
+      const local = join(dirname(shim), "node.exe");
+      const node = existsSync(local) ? local : onPath("node.exe");
+      if (node) return { file: node, args: [join(dirname(shim), m[1]), ...args], shell: false };
     }
   } catch {}
   return { file, args, shell: true };
@@ -84,8 +105,12 @@ const requeue = (ids) =>
   });
 
 let busy = false;
+let quitting = false;
 let listener;
 let retry;
+let retryMs = RETRY_MIN_MS;
+// Listeners that have not finished putting back what they took. SIGTERM waits for them.
+const endings = new Set();
 
 const stop = () => {
   clearTimeout(retry);
@@ -94,6 +119,12 @@ const stop = () => {
   const child = listener;
   listener = undefined;
   kill(child);
+};
+
+const later = () => {
+  if (quitting) return;
+  retry = setTimeout(arm, retryMs);
+  retryMs = Math.min(retryMs * 2, RETRY_MAX_MS);
 };
 
 const send = async (text) => {
@@ -109,7 +140,7 @@ const send = async (text) => {
 };
 
 const arm = () => {
-  if (busy || listener) return;
+  if (busy || listener || quitting) return;
   const child = run(["hook", "copilot", "Listen"], ["pipe", "pipe", "ignore"]);
   listener = child;
   let out = "";
@@ -119,29 +150,40 @@ const arm = () => {
     out += chunk;
   });
   child.stdin.on("error", () => {});
-  child.stdin.end(JSON.stringify({ hook_event_name: "Listen", sessionId: session.sessionId }));
+  // copilotPid: Copilot forks every extension, so the parent is the CLI that hosts the session.
+  child.stdin.end(
+    JSON.stringify({ hook_event_name: "Listen", sessionId: session.sessionId, copilotPid: process.ppid }),
+  );
   const finish = async (code) => {
     if (ended) return;
     ended = true;
     const current = listener === child;
     if (current) listener = undefined;
     const { ids, text } = split(out);
-    // Whenever the output is not sent (stopped by a user turn, failed exit, busy), the daemon has
-    // already handed these messages over, so put them back.
-    if (!current || code !== 0 || !text || busy) {
+    // Whenever the output is not sent (stopped by a user turn, failed exit, busy, quitting), the
+    // daemon has already handed these messages over, so put them back.
+    if (!current || code !== 0 || !text || busy || quitting) {
       await requeue(ids);
-      if (current && !busy && !listener) retry = setTimeout(arm, RETRY_MS);
+      if (current && !busy && !listener) later();
       return;
     }
     busy = true;
-    if (!(await send(text))) {
-      await requeue(ids);
-      busy = false;
-      retry = setTimeout(arm, RETRY_MS);
+    if (await send(text)) {
+      retryMs = RETRY_MIN_MS;
+      return;
     }
+    await requeue(ids);
+    busy = false;
+    later();
   };
-  child.once("error", () => void finish(1));
-  child.once("close", (code) => void finish(code));
+  let done;
+  const ending = new Promise((resolve) => {
+    done = resolve;
+  });
+  endings.add(ending);
+  void ending.then(() => endings.delete(ending));
+  child.once("error", () => done(finish(1)));
+  child.once("close", (code) => done(finish(code)));
 };
 
 session.on("user.message", () => {
@@ -157,8 +199,15 @@ session.on("session.idle", () => {
   arm();
 });
 
-const quit = () => {
+// Stop the listener and let it put back what it took before exiting, within QUIT_MS.
+const quit = async () => {
+  if (quitting) return;
+  quitting = true;
   stop();
+  await Promise.race([
+    Promise.all([...endings]),
+    new Promise((resolve) => setTimeout(resolve, QUIT_MS)),
+  ]);
   process.exit(0);
 };
 process.once("SIGTERM", quit);

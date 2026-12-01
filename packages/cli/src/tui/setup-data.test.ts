@@ -1,11 +1,21 @@
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ConfigChange } from "@conveno/core";
 import { afterEach, describe, expect, it } from "vitest";
-import { fakeAdapter, seed, type TestCtx, testCtx } from "../test-utils.js";
+import {
+  fakeAdapter,
+  OPTION_ID,
+  OPTION_QUESTION,
+  optionalAdapter,
+  seed,
+  type TestCtx,
+  testCtx,
+} from "../test-utils.js";
 import {
   applyFix,
   checkFromRow,
+  fixIdWith,
   getExtras,
   healthFrom,
   loadSetup,
@@ -177,7 +187,7 @@ describe("planFix and applyFix", () => {
   it("refuses an id it does not know", async () => {
     const { c } = await make(() => []);
     expect((await planFix(c, "nope")).error).toBeTruthy();
-    expect(parseFixId("init:codex")).toEqual({ kind: "init", cli: "codex" });
+    expect(parseFixId("init:codex")).toEqual({ kind: "init", cli: "codex", accept: [] });
     expect(parseFixId("relay:on")).toBeUndefined();
     expect(parseFixId("x")).toBeUndefined();
   });
@@ -208,5 +218,53 @@ describe("extras and binding", () => {
         {},
       ).status,
     ).toBe("ready");
+  });
+});
+
+describe("optional setups in the Setup screen data", () => {
+  async function withOption() {
+    const c = await testCtx();
+    ctxs.push(c);
+    const dir = join(c.home, "cfg");
+    c.adapters = [optionalAdapter(dir)];
+    return { c, base: join(dir, "base.txt"), extra: join(dir, "extra.txt") };
+  }
+
+  it("planFix lists the question, off by default, and plans nothing extra", async () => {
+    const { c } = await withOption();
+    const plan = await planFix(c, "init:copilot");
+    expect(plan.options).toEqual([{ cli: "copilot", id: OPTION_ID, question: OPTION_QUESTION }]);
+    expect(plan.files.map((f) => f.summary)).toEqual(["Base part"]);
+  });
+
+  it("planFix with the id ticked shows the extra file", async () => {
+    const { c } = await withOption();
+    const plan = await planFix(c, `init:copilot:${OPTION_ID}`);
+    expect(plan.files.map((f) => f.summary)).toEqual(["Base part", "Extra part"]);
+  });
+
+  it("applyFix writes the extra part only when the id is in the fix id", async () => {
+    const { c, base, extra } = await withOption();
+    await applyFix(c, "init:copilot");
+    expect(existsSync(base)).toBe(true);
+    expect(existsSync(extra)).toBe(false);
+    await applyFix(c, `init:copilot:${OPTION_ID}`);
+    expect(existsSync(extra)).toBe(true);
+  });
+
+  it("does not offer a part that is already on", async () => {
+    const { c, extra } = await withOption();
+    await seed(extra, "on\n");
+    expect((await planFix(c, "init:copilot")).options).toBeUndefined();
+  });
+
+  it("parses and builds fix ids with accepted options", () => {
+    expect(parseFixId("init:copilot:a,b")).toEqual({
+      kind: "init",
+      cli: "copilot",
+      accept: ["a", "b"],
+    });
+    expect(fixIdWith("copilot", ["a", "b"])).toBe("init:copilot:a,b");
+    expect(fixIdWith("copilot", [])).toBe("init:copilot");
   });
 });

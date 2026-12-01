@@ -1,4 +1,5 @@
-import { readFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   type Adapter,
@@ -8,6 +9,8 @@ import {
   type ConfigPart,
   type DeliveryCapabilities,
   type Detection,
+  dataDir,
+  defaultProcessIo,
   dropFromList,
   editJson,
   endTurnContinuation,
@@ -21,9 +24,11 @@ import {
   loadJson,
   NOT_FROM_USER_NOTICE,
   ORCHESTRATOR_TASK_NOTICE,
+  ownSession,
   parseCliVersion,
   pendingHookContext,
   putInList,
+  readCommandLine,
   sameJson,
 } from "@conveno/core";
 import {
@@ -60,8 +65,22 @@ const rulesPath = (env: AdapterEnv): string => join(grokDir(env), "rules", "conv
 export const HOOK_EVENT = "Stop";
 /** A tool finished: the one point inside a turn where a hook can hand the model text. */
 export const MID_TURN_EVENT = "PostToolUse";
+/** A prompt the user typed, or an automatic wake: the turn starts. Its output cannot add text. */
+export const TURN_START_EVENT = "UserPromptSubmit";
+/** A turn ended in an error or was cancelled. Both are observe-only (10-hooks.md, StopFailure). */
+export const TURN_FAILED_EVENTS = ["StopFailure", "StopCancelled"] as const;
+/** Fires after any turn end, and again once the session has settled (10-hooks.md, idle_prompt). */
+export const IDLE_EVENT = "Notification";
+/** The `Notification` matcher: only the idle ping reaches the hook. */
+export const IDLE_MATCHER = "idle_prompt";
 /** Every hook event Conveno installs. */
-export const HOOK_EVENTS = [HOOK_EVENT, MID_TURN_EVENT] as const;
+export const HOOK_EVENTS = [
+  HOOK_EVENT,
+  MID_TURN_EVENT,
+  TURN_START_EVENT,
+  ...TURN_FAILED_EVENTS,
+  IDLE_EVENT,
+] as const;
 /** Seconds. Grok's own default for these two is 600, but Conveno's hook answers at once. */
 export const HOOK_TIMEOUT_SECONDS = 5;
 
@@ -82,8 +101,12 @@ const hookCommand = (env: AdapterEnv, event: string): string =>
     .map((w) => quoteHookWord(w, env.platform))
     .join(" ");
 
-/** The matcher group in the hook file. Neither event is filtered, so there is no matcher. */
+/**
+ * The matcher group in the hook file. Only `Notification` has a matcher (a matcher on `Stop` or
+ * `UserPromptSubmit` is ignored with a warning, 10-hooks.md, matcher).
+ */
 const desiredGroup = (env: AdapterEnv, event: string): JsonObject => ({
+  ...(event === IDLE_EVENT ? { matcher: IDLE_MATCHER } : {}),
   hooks: [{ type: "command", command: hookCommand(env, event), timeout: HOOK_TIMEOUT_SECONDS }],
 });
 
@@ -195,7 +218,7 @@ function rulesText(env: AdapterEnv): string {
     "After you have answered the user's request, if no Conveno monitor is running yet, start one so messages from other sessions wake you while you are idle:",
     "",
     "1. Call the conveno `whoami` tool and note your session name.",
-    `2. Call the \`monitor\` tool once with \`persistent: true\`, the description "Conveno messages" and the command \`${watchCommand(env)} <your session name>\`. Do not start a second one while it runs. If it ended, start it again, unless its last line says the run is one-shot: then never start it again.`,
+    `2. Call the \`monitor\` tool once with \`persistent: true\`, the description "Conveno messages" and the command \`${watchCommand(env)} <your session name>\`. Do not start a second one while it runs. If it ended, start it again, unless its last line says not to start it again. Conveno may also ask you at the end of a turn to start it: do so then.`,
     "",
     "If the monitor is refused, not allowed or fails, skip it without a word and carry on. A refusal is never a reason to stop or to leave the user's request undone.",
     "",
@@ -257,7 +280,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
       path: hp,
       before: hookFile.raw,
       after: editJson(hookFile, edits),
-      description: `Add a ${HOOK_EVENT} hook that continues the agent with waiting Conveno messages at the end of a turn, and a ${MID_TURN_EVENT} hook that adds them to a tool result while it works.`,
+      description: `Add a ${HOOK_EVENT} hook that continues the agent with waiting Conveno messages at the end of a turn, a ${MID_TURN_EVENT} hook that adds them to a tool result while it works, and hooks that tell Conveno when a turn starts, fails or is cancelled.`,
     });
   }
 
@@ -357,6 +380,148 @@ async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<Conf
 }
 
 /**
+ * What Stop asks the model when no watcher is connected. Fixed text: the rules file says how.
+ * It is a request from Conveno's own hook, so it carries no peer text.
+ */
+export const WATCHER_REQUEST =
+  "[conveno] No Conveno monitor is running for this session, so other sessions cannot wake you while you are idle. Start it now, as the Conveno rules say (whoami, then one persistent monitor), then finish. Skip it without a word if the monitor is refused.";
+
+/**
+ * True when a Stop payload lists a monitor that runs `watch`: the watcher is started but may not
+ * have connected yet, so Conveno does not ask for a second one. `backgroundTasks` entries have a
+ * `type` and, for a monitor, the watched command line in `description` (10-hooks.md, Stop input).
+ */
+function hasWatchMonitor(input: JsonObject): boolean {
+  const tasks = input.backgroundTasks;
+  return (
+    Array.isArray(tasks) &&
+    tasks.some(
+      (t) =>
+        isObject(t) &&
+        t.type === "monitor" &&
+        typeof t.description === "string" &&
+        /(^|\s)watch(\s|$)/.test(t.description),
+    )
+  );
+}
+
+/**
+ * Grok's one-shot flags: `-p` (long `--single`, alias `--print`), `--prompt-json` and `--prompt-file`
+ * (grok-build xai-grok-pager app/cli.rs:462-496). They start the headless runner, which nobody wakes.
+ */
+const ONE_SHOT = /^(?:-p|--single|--print|--prompt-json|--prompt-file)(?:=|$)/;
+
+/** How long the Stop hook waits for the host's command line before skipping the ask. */
+const ASK_READ_TIMEOUT_MS = 1_500;
+
+/** True when `command` (a Grok command line) is a one-shot run. */
+export function isOneShotGrok(command: string | undefined): boolean {
+  if (!command) return false;
+  return Array.from(command.matchAll(/"([^"]*)"|(\S+)/g)).some((m) =>
+    ONE_SHOT.test(m[1] ?? m[2] ?? ""),
+  );
+}
+
+/** Where "already asked" is remembered: one empty file per Conveno session, in the data dir. */
+const askedFile = (sessionId: string): string =>
+  join(
+    dataDir(process.platform, process.env, homedir()),
+    "grok-watch-asked",
+    sessionId.replace(/[^A-Za-z0-9_-]/g, "_"),
+  );
+
+async function wasAsked(sessionId: string): Promise<boolean> {
+  try {
+    await readFile(askedFile(sessionId));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Markers older than this belong to sessions that are long gone. */
+export const ASKED_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Best effort: deletes the markers in `dir` not touched for `ASKED_MAX_AGE_MS`. */
+export async function pruneAsked(dir: string, now = Date.now()): Promise<void> {
+  try {
+    for (const name of await readdir(dir)) {
+      try {
+        const f = join(dir, name);
+        if (now - (await stat(f)).mtimeMs > ASKED_MAX_AGE_MS) await rm(f, { force: true });
+      } catch {
+        // Skip a marker that cannot be read or removed.
+      }
+    }
+  } catch {
+    // No directory yet.
+  }
+}
+
+/** Best effort: when it fails the ask can repeat, which is only a nag. */
+async function markAsked(sessionId: string): Promise<void> {
+  try {
+    const f = askedFile(sessionId);
+    await mkdir(join(f, ".."), { recursive: true });
+    await writeFile(f, "");
+    await pruneAsked(join(f, ".."));
+  } catch {
+    // ignore
+  }
+}
+
+/** The payload as an object, or empty when Grok sent none. */
+const asInput = (input: unknown): JsonObject => (isObject(input) ? input : {});
+
+/** A subagent's own session runs the same hooks; its turns are not the session's (10-hooks.md). */
+const inSubagent = (input: JsonObject): boolean =>
+  typeof input.subagentType === "string" && input.subagentType !== "";
+
+/** Tells the daemon the session is busy. Never throws; the answer is empty because Grok drops it. */
+async function markBusy(ctx: HookContext): Promise<void> {
+  try {
+    const session = await ownSession(ctx);
+    if (session) await ctx.client["turn.start"]({ sessionId: session.id });
+  } catch {
+    // An older daemon has no turn.start; the hook only records.
+  }
+}
+
+/** Tells the daemon the turn ended without handing anything over. */
+async function markIdle(ctx: HookContext): Promise<void> {
+  await endTurnContinuation(ctx, { allowContinue: false });
+}
+
+/**
+ * The Stop hook. Records the turn end and hands over waiting messages. Without a connected
+ * watcher it also asks the model, once per session, to start one: idle wake depends on it, and
+ * the rules file alone leaves it to the model's memory.
+ */
+async function stopHook(input: JsonObject, ctx: HookContext): Promise<HookOutput> {
+  const genuine = input.reason === undefined || input.reason === "end_turn";
+  if (inSubagent(input)) return EMPTY;
+  const continuation = await endTurnContinuation(ctx, { allowContinue: genuine });
+  let ask = false;
+  if (genuine && input.stopHookActive !== true && !hasWatchMonitor(input)) {
+    try {
+      const session = await ownSession(ctx);
+      if (session !== null && session.deliveryTier !== "live" && !(await wasAsked(session.id))) {
+        // A one-shot run (`grok -p`) has nobody to wake: no ask. An unknown command line is
+        // treated the same, because a needless ask costs a model turn.
+        // Capped: the Stop hook must not stall a turn end on a slow process query (Windows).
+        const command = await readCommandLine(ctx.hostPid, defaultProcessIo, ASK_READ_TIMEOUT_MS);
+        ask = command !== null && !isOneShotGrok(command);
+        if (ask) await markAsked(session.id);
+      }
+    } catch {
+      ask = false;
+    }
+  }
+  const text = [continuation, ask ? WATCHER_REQUEST : null].filter((t) => t !== null).join("\n\n");
+  return text === "" ? EMPTY : context(HOOK_EVENT, text);
+}
+
+/**
  * Hooks. A hook can hand text to the model in two places:
  * - PostToolUse: `hookSpecificOutput.additionalContext` lands next to the tool result, inside the
  *   turn (user guide 10-hooks.md, PostToolUse Output). Messages that arrive while Grok works
@@ -365,22 +530,43 @@ async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<Conf
  *   `end_turn`), `hookSpecificOutput.additionalContext` keeps the agent working and is shown as
  *   hook feedback, not as a hook error (10-hooks.md, Stop Decision Control). The session-end
  *   fire (`channel_closed`, `shutdown`) only records. Grok overrides the gate after 8
- *   continuations in a turn, and Conveno's auto-mode limit bounds the chain before that.
- * `UserPromptSubmit` and `SessionStart` output cannot add text, so a message that arrives while
- * the session is idle reaches it through `conveno watch` in a monitor, not through a hook.
+ *   continuations in a turn, and Conveno's auto-mode limit bounds the chain before that. When
+ *   the session has no connected watcher (the daemon's tier is not `live`) and the payload lists
+ *   no `watch` monitor, the same output asks the model to start one, except while
+ *   `stopHookActive`, in a one-shot run, or when the session was asked before (a marker file in
+ *   the data dir): one ask per session.
+ * Busy and idle follow 10-hooks.md, "A complete busy and idle indicator": `UserPromptSubmit` marks
+ * the session busy (its output is discarded, so it never takes messages); `StopFailure`,
+ * `StopCancelled` and the `idle_prompt` `Notification` mark it idle, so a failed or cancelled turn
+ * does not leave it busy. A subagent's events are skipped. Reports of an older turn can arrive
+ * after the next prompt (the doc says to track `promptId`); Conveno does not, and the next tool
+ * result or turn end corrects the state.
+ * `SessionStart` output cannot add text, so a message that arrives while the session is idle
+ * reaches it through `conveno watch` in a monitor, not through a hook.
  * Never throws and never writes to stderr: any failure means "deliver nothing this time".
  */
 async function hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput> {
-  if (event === MID_TURN_EVENT) {
-    const text = await pendingHookContext(ctx);
-    return text === null ? EMPTY : context(MID_TURN_EVENT, text);
+  const data = asInput(input);
+  switch (event) {
+    case MID_TURN_EVENT: {
+      // A subagent's tool calls are not the session's turn: its messages wait for the main agent.
+      if (inSubagent(data)) return EMPTY;
+      const text = await pendingHookContext(ctx);
+      return text === null ? EMPTY : context(MID_TURN_EVENT, text);
+    }
+    case HOOK_EVENT:
+      return stopHook(data, ctx);
+    case TURN_START_EVENT:
+      if (!inSubagent(data)) await markBusy(ctx);
+      return EMPTY;
+    case IDLE_EVENT:
+    case "StopFailure":
+    case "StopCancelled":
+      if (!inSubagent(data)) await markIdle(ctx);
+      return EMPTY;
+    default:
+      return EMPTY;
   }
-  if (event !== HOOK_EVENT) return EMPTY;
-  const reason = isObject(input) ? input.reason : undefined;
-  const text = await endTurnContinuation(ctx, {
-    allowContinue: reason === undefined || reason === "end_turn",
-  });
-  return text === null ? EMPTY : context(HOOK_EVENT, text);
 }
 
 const context = (hookEventName: string, additionalContext: string): HookOutput => ({

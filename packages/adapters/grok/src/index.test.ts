@@ -1,10 +1,11 @@
+import { type ChildProcess, spawn } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { AdapterEnv, ConfigChange, ConvenoClient } from "@conveno/core";
 import { parse } from "@decimalturn/toml-patch";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import grokDefault, { grokAdapter as grok } from "./index.js";
+import grokDefault, { grokAdapter as grok, WATCHER_REQUEST } from "./index.js";
 
 interface Doc {
   mcp_servers: Record<string, { command: string; args: string[] }>;
@@ -30,6 +31,15 @@ const stopGroup = (command = "conveno hook grok Stop") => ({
   hooks: [{ type: "command", command, timeout: 5 }],
 });
 const toolGroup = (command = "conveno hook grok PostToolUse") => stopGroup(command);
+/** Every group the install writes, with `conveno` replaced by `bin` when given. */
+const allHooks = (bin = "conveno") => ({
+  Stop: [stopGroup(`${bin} hook grok Stop`)],
+  PostToolUse: [toolGroup(`${bin} hook grok PostToolUse`)],
+  UserPromptSubmit: [stopGroup(`${bin} hook grok UserPromptSubmit`)],
+  StopFailure: [stopGroup(`${bin} hook grok StopFailure`)],
+  StopCancelled: [stopGroup(`${bin} hook grok StopCancelled`)],
+  Notification: [{ matcher: "idle_prompt", ...stopGroup(`${bin} hook grok Notification`) }],
+});
 const WATCH_RULE = { action: "allow", tool: "bash", pattern: "conveno watch *" };
 const MCP_RULE = { action: "allow", tool: "mcp", pattern: "conveno__*" };
 const at = (changes: ConfigChange[], path: string) =>
@@ -72,7 +82,7 @@ describe("metadata", () => {
     expect(grokDefault).toBe(grok);
     expect(grok.cli).toBe("grok");
     expect(grok.deliveryTier).toBe("inbox");
-    for (const event of ["UserPromptSubmit", "SessionStart"]) {
+    for (const event of ["SessionStart", "PreToolUse"]) {
       expect(await grok.hook(event, {}, {} as never)).toEqual({ stdout: "", exitCode: 0 });
     }
   });
@@ -152,15 +162,13 @@ describe("plan", () => {
     const h = at(changes, hooksFile());
     expect(h).toMatchObject({ component: "hooks", kind: "add", before: null });
     expect(h.deleteFile).toBeUndefined();
-    expect(JSON.parse(h.after)).toEqual({
-      hooks: { Stop: [stopGroup()], PostToolUse: [toolGroup()] },
-    });
+    expect(JSON.parse(h.after)).toEqual({ hooks: allHooks() });
     const r = at(changes, rulesFile());
     expect(r).toMatchObject({ component: "hooks", kind: "add", before: null });
     expect(r.after.startsWith("<!-- Written by Conveno.")).toBe(true);
     expect(r.after).toContain("`monitor` tool once with `persistent: true`");
     expect(r.after).toContain("`conveno watch <your session name>`");
-    expect(r.after).toContain("unless its last line says the run is one-shot");
+    expect(r.after).toContain("unless its last line says not to start it again");
     expect(r.after).toContain("The user's request always comes first");
     expect(r.after).toContain("A refusal is never a reason to stop");
   });
@@ -433,15 +441,30 @@ describe("change component and kind", () => {
 describe("the Stop hook file", () => {
   it("is installed once, in the file Grok loads from $GROK_HOME/hooks", async () => {
     await apply(await grok.plan(env()));
-    expect(await readJson(hooksFile())).toEqual({
-      hooks: { Stop: [stopGroup()], PostToolUse: [toolGroup()] },
-    });
+    expect(await readJson(hooksFile())).toEqual({ hooks: allHooks() });
     expect(await grok.plan(env())).toEqual([]);
   });
 
-  it("has no matcher, because Grok ignores one on Stop", async () => {
+  it("has a matcher only on Notification, because Grok ignores one on Stop and UserPromptSubmit", async () => {
     await apply(await grok.plan(env()));
-    expect((await readJson(hooksFile())).hooks.Stop[0].matcher).toBeUndefined();
+    const { hooks } = await readJson(hooksFile());
+    for (const event of Object.keys(hooks)) {
+      expect(hooks[event][0].matcher).toBe(event === "Notification" ? "idle_prompt" : undefined);
+    }
+  });
+
+  it("registers the five busy and idle events of the Grok hooks guide, and the tool hook", async () => {
+    await apply(await grok.plan(env()));
+    expect(Object.keys((await readJson(hooksFile())).hooks).sort()).toEqual(
+      [
+        "Notification",
+        "PostToolUse",
+        "Stop",
+        "StopCancelled",
+        "StopFailure",
+        "UserPromptSubmit",
+      ].sort(),
+    );
   });
 
   it("installs the hook alone when the config is already done, and the reverse", async () => {
@@ -456,12 +479,7 @@ describe("the Stop hook file", () => {
   it("replaces a stale conveno path instead of adding a second group", async () => {
     await apply(await grok.plan(env({ conveno: { command: ["/old/conveno"] } })));
     await apply(await grok.plan(env({ conveno: { command: ["/new/conveno"] } })));
-    expect(await readJson(hooksFile())).toEqual({
-      hooks: {
-        Stop: [stopGroup("/new/conveno hook grok Stop")],
-        PostToolUse: [toolGroup("/new/conveno hook grok PostToolUse")],
-      },
-    });
+    expect(await readJson(hooksFile())).toEqual({ hooks: allHooks("/new/conveno") });
   });
 
   it("quotes a command with spaces, and writes Windows paths with forward slashes", async () => {
@@ -551,7 +569,8 @@ describe("the Stop hook file", () => {
   });
 });
 
-describe("Stop hook", () => {
+// Windows reads a command line through WSH or PowerShell, which is slow on CI runners.
+describe("Stop hook", { timeout: 30_000 }, () => {
   const sessionId = "ses_grok1";
   const me = { id: sessionId, name: "grok@web", cli: "grok" };
   const message = (text: string) => ({
@@ -632,7 +651,7 @@ describe("Stop hook", () => {
 
   it("prints nothing when nothing is handed over, there is no session, or the daemon is down", async () => {
     const idle = {
-      "session.byHost": async () => ({ session: me }),
+      "session.byHost": async () => ({ session: { ...me, deliveryTier: "live" } }),
       "turn.end": async () => ({
         messages: [],
         remaining: 3,
@@ -660,15 +679,224 @@ describe("Stop hook", () => {
     expect(turnEnd).not.toHaveBeenCalled();
   });
 
-  it("ignores other events", async () => {
+  it("ignores events it does not use", async () => {
     const { client, turnEnd } = setup();
-    for (const event of ["StopFailure", "StopCancelled", "SubagentStop", "stop"]) {
+    for (const event of ["SubagentStop", "stop", "SessionStart", "PreToolUse"]) {
       expect(await grok.hook(event, stopInput, { client, hostPid: 7, cli: "grok" })).toEqual({
         stdout: "",
         exitCode: 0,
       });
     }
     expect(turnEnd).not.toHaveBeenCalled();
+  });
+});
+
+describe("the watcher request at the end of a turn", { timeout: 30_000 }, () => {
+  const sessionId = "ses_grok1";
+  const base = { id: sessionId, name: "grok@web", cli: "grok" };
+  const stopInput = { reason: "end_turn", stopHookActive: false, backgroundTasks: [] };
+  // Real processes: the hook reads the host's command line from the OS, so the test starts one.
+  const children: ChildProcess[] = [];
+  const host = async (...args: string[]): Promise<number> => {
+    const c = spawn(process.execPath, ["-e", "setTimeout(()=>{},60000)", "--", ...args], {
+      stdio: "ignore",
+    });
+    children.push(c);
+    await new Promise((r) => setTimeout(r, 100));
+    return c.pid as number;
+  };
+  let pid: number;
+  const saved = {
+    xdg: process.env.XDG_DATA_HOME,
+    local: process.env.LOCALAPPDATA,
+    home: process.env.HOME,
+  };
+  beforeEach(async () => {
+    // macOS keeps the data dir under $HOME and ignores XDG, so point all three at the temp home.
+    process.env.XDG_DATA_HOME = join(home, "data");
+    process.env.LOCALAPPDATA = join(home, "data");
+    process.env.HOME = home;
+    pid = await host("--interactive");
+  });
+  afterEach(() => {
+    for (const c of children.splice(0)) c.kill();
+    if (saved.xdg === undefined) delete process.env.XDG_DATA_HOME;
+    else process.env.XDG_DATA_HOME = saved.xdg;
+    if (saved.local === undefined) delete process.env.LOCALAPPDATA;
+    else process.env.LOCALAPPDATA = saved.local;
+    if (saved.home === undefined) delete process.env.HOME;
+    else process.env.HOME = saved.home;
+  });
+  const setup = (session: Record<string, unknown>) => {
+    const turnEnd = vi.fn(async () => ({ messages: [], remaining: 0, orchestrator: null }));
+    const client = {
+      "session.byHost": async () => ({ session }),
+      "turn.end": turnEnd,
+    } as unknown as ConvenoClient;
+    return { client, turnEnd };
+  };
+  const run = (client: ConvenoClient, input: unknown) =>
+    grok.hook("Stop", input, { client, hostPid: pid, cli: "grok" });
+  const asked = (out: { stdout: string }) =>
+    out.stdout !== "" &&
+    JSON.parse(out.stdout).hookSpecificOutput.additionalContext.includes(WATCHER_REQUEST);
+
+  it("asks once when no watcher is connected, in the same output that continues the turn", async () => {
+    const { client, turnEnd } = setup({ ...base, deliveryTier: "inbox" });
+    const out = await run(client, stopInput);
+    expect(JSON.parse(out.stdout)).toEqual({
+      hookSpecificOutput: { hookEventName: "Stop", additionalContext: WATCHER_REQUEST },
+    });
+    expect(turnEnd).toHaveBeenCalledWith({ sessionId, allowContinue: true });
+  });
+
+  it("does not ask when the session has a connected watcher", async () => {
+    const { client } = setup({ ...base, deliveryTier: "live" });
+    expect(await run(client, stopInput)).toEqual({ stdout: "", exitCode: 0 });
+  });
+
+  it("does not ask in a one-shot run (grok -p): nobody is there to wake", async () => {
+    for (const flag of ["-p", "--print", "--prompt-file"]) {
+      const { client, turnEnd } = setup({ ...base, deliveryTier: "inbox" });
+      pid = await host(flag, "do it");
+      expect(await run(client, stopInput)).toEqual({ stdout: "", exitCode: 0 });
+      expect(turnEnd).toHaveBeenCalled();
+    }
+  });
+
+  it("does not ask when the host's command line cannot be read", async () => {
+    const { client } = setup({ ...base, deliveryTier: "inbox" });
+    pid = 2_000_000_000;
+    expect(await run(client, stopInput)).toEqual({ stdout: "", exitCode: 0 });
+  });
+
+  it("asks at most once per session: a second turn end, even a new hook process, stays quiet", async () => {
+    const { client } = setup({ ...base, deliveryTier: "inbox" });
+    expect(asked(await run(client, stopInput))).toBe(true);
+    expect(await run(client, stopInput)).toEqual({ stdout: "", exitCode: 0 });
+    expect(await run(client, stopInput)).toEqual({ stdout: "", exitCode: 0 });
+    // Another session is asked on its own.
+    const other = setup({ ...base, id: "ses_grok2", deliveryTier: "inbox" });
+    expect(asked(await run(other.client, stopInput))).toBe(true);
+  });
+
+  it("does not use up the one ask on a stop where it did not ask", async () => {
+    const { client } = setup({ ...base, deliveryTier: "inbox" });
+    expect(await run(client, { ...stopInput, stopHookActive: true })).toEqual({
+      stdout: "",
+      exitCode: 0,
+    });
+    expect(asked(await run(client, stopInput))).toBe(true);
+  });
+
+  it("does not ask again in a chain the hook already continued (stopHookActive)", async () => {
+    const { client } = setup({ ...base, deliveryTier: "inbox" });
+    expect(await run(client, { ...stopInput, stopHookActive: true })).toEqual({
+      stdout: "",
+      exitCode: 0,
+    });
+  });
+
+  it("does not ask when the payload shows a watch monitor, even before it has connected", async () => {
+    const { client } = setup({ ...base, deliveryTier: "inbox" });
+    const tasks = [
+      {
+        id: "t1",
+        type: "monitor",
+        status: "running",
+        description: "node /x/cli.js watch grok@web",
+      },
+    ];
+    expect(await run(client, { ...stopInput, backgroundTasks: tasks })).toEqual({
+      stdout: "",
+      exitCode: 0,
+    });
+    // A monitor of something else, or a shell task that mentions watch, is not ours.
+    const other = [
+      { id: "t2", type: "monitor", status: "running", description: "tail -f app.log" },
+      { id: "t3", type: "shell", status: "running", command: "conveno watch x" },
+    ];
+    expect(asked(await run(client, { ...stopInput, backgroundTasks: other }))).toBe(true);
+  });
+
+  it("does not ask at the session-end fire, in a subagent, or without a session", async () => {
+    const { client } = setup({ ...base, deliveryTier: "inbox" });
+    for (const input of [
+      { ...stopInput, reason: "shutdown" },
+      { ...stopInput, subagentType: "explore" },
+    ]) {
+      expect(await run(client, input)).toEqual({ stdout: "", exitCode: 0 });
+    }
+    const none = { "session.byHost": async () => ({ session: null }) } as unknown as ConvenoClient;
+    expect(await run(none, stopInput)).toEqual({ stdout: "", exitCode: 0 });
+  });
+
+  it("does not ask in another CLI's session", async () => {
+    const { client } = setup({ ...base, cli: "claude", deliveryTier: "inbox" });
+    expect(await run(client, stopInput)).toEqual({ stdout: "", exitCode: 0 });
+  });
+});
+
+describe("busy and idle hooks", () => {
+  const me = { id: "ses_grok1", name: "grok@web", cli: "grok" };
+  const setup = () => {
+    const turnStart = vi.fn(async () => ({ session: me }));
+    const turnEnd = vi.fn(async () => ({ messages: [], remaining: 0, orchestrator: null }));
+    const deliver = vi.fn(async () => ({ messages: [] }));
+    const client = {
+      "session.byHost": async () => ({ session: me }),
+      "turn.start": turnStart,
+      "turn.end": turnEnd,
+      "message.deliver": deliver,
+    } as unknown as ConvenoClient;
+    return { client, turnStart, turnEnd, deliver };
+  };
+  const run = (client: ConvenoClient, event: string, input: unknown = {}) =>
+    grok.hook(event, input, { client, hostPid: 7, cli: "grok" });
+  const NOTHING = { stdout: "", exitCode: 0 };
+
+  it("marks the session busy on UserPromptSubmit and takes no messages there", async () => {
+    const { client, turnStart, deliver } = setup();
+    expect(await run(client, "UserPromptSubmit", { promptId: "p1" })).toEqual(NOTHING);
+    expect(turnStart).toHaveBeenCalledWith({ sessionId: me.id });
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
+  it("marks the session idle, handing nothing over, on a failed or cancelled turn and on idle_prompt", async () => {
+    for (const event of ["StopFailure", "StopCancelled", "Notification"]) {
+      const { client, turnEnd } = setup();
+      expect(await run(client, event, { reason: "user_interrupt" })).toEqual(NOTHING);
+      expect(turnEnd).toHaveBeenCalledTimes(1);
+      expect(turnEnd).toHaveBeenCalledWith({ sessionId: me.id, allowContinue: false });
+    }
+  });
+
+  it("skips a subagent's turns", async () => {
+    for (const event of ["UserPromptSubmit", "StopFailure", "StopCancelled", "Notification"]) {
+      const { client, turnStart, turnEnd } = setup();
+      expect(await run(client, event, { subagentType: "explore" })).toEqual(NOTHING);
+      expect(turnStart).not.toHaveBeenCalled();
+      expect(turnEnd).not.toHaveBeenCalled();
+    }
+  });
+
+  it("does nothing, and does not throw, with the daemon down or in another CLI's session", async () => {
+    const down = {
+      "session.byHost": async () => {
+        throw new Error("down");
+      },
+    } as unknown as ConvenoClient;
+    const turnStart = vi.fn();
+    const other = {
+      "session.byHost": async () => ({ session: { ...me, cli: "claude" } }),
+      "turn.start": turnStart,
+    } as unknown as ConvenoClient;
+    for (const client of [down, other]) {
+      for (const event of ["UserPromptSubmit", "StopFailure", "Notification"]) {
+        expect(await run(client, event)).toEqual(NOTHING);
+      }
+    }
+    expect(turnStart).not.toHaveBeenCalled();
   });
 });
 
@@ -701,6 +929,21 @@ describe("PostToolUse hook", () => {
       },
     });
     expect(deliver).toHaveBeenCalledWith({ sessionId: me.id });
+  });
+
+  it("delivers nothing inside a subagent", async () => {
+    const deliver = vi.fn(async () => ({ messages: [message] }));
+    const client = {
+      "session.byHost": async () => ({ session: me }),
+      "message.deliver": deliver,
+    } as unknown as ConvenoClient;
+    const out = await grok.hook(
+      "PostToolUse",
+      { subagentType: "explore" },
+      { client, hostPid: 7, cli: "grok" },
+    );
+    expect(out).toEqual({ stdout: "", exitCode: 0 });
+    expect(deliver).not.toHaveBeenCalled();
   });
 
   it("prints nothing with no messages, another CLI's session, or the daemon down", async () => {
@@ -746,5 +989,30 @@ describe("the wake instructions file", () => {
     const c = at(await grok.plan(env({ conveno: { command: ["/new/conveno"] } })), rulesFile());
     expect(c.kind).toBe("update");
     expect(c.after).toContain("`/new/conveno watch <your session name>`");
+  });
+});
+
+describe("pruneAsked", () => {
+  it("removes watch-ask markers older than a week and keeps newer ones", async () => {
+    const {
+      mkdtemp,
+      writeFile: wf,
+      utimes,
+      readdir: rd,
+      rm: rmf,
+    } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { join: j } = await import("node:path");
+    const d = await mkdtemp(j(tmpdir(), "asked-"));
+    try {
+      await wf(j(d, "old"), "");
+      await wf(j(d, "new"), "");
+      const old = new Date(Date.now() - 8 * 24 * 3600 * 1000);
+      await utimes(j(d, "old"), old, old);
+      await (await import("./index.js")).pruneAsked(d);
+      expect(await rd(d)).toEqual(["new"]);
+    } finally {
+      await rmf(d, { recursive: true, force: true });
+    }
   });
 });

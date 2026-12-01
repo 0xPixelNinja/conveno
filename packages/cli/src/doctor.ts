@@ -12,7 +12,7 @@ import { COMMANDS, parseFlags } from "./args.js";
 import { adapterEnv, type Ctx, connectOpts } from "./ctx.js";
 import { daemonProblem } from "./daemonError.js";
 import { cmd, columns, errorBlock, fail, plainError, plural, warnBlock } from "./fmt.js";
-import { parseCliList } from "./init.js";
+import { cliListExample, parseCliList } from "./init.js";
 
 /** `ok`: set up. `missing`: not set up. `outdated`: set up by an older Conveno and needs `init`. */
 export type Part = "ok" | "missing" | "outdated";
@@ -25,6 +25,13 @@ export interface Row {
   planError?: string;
   /** What `plan` returned. Unset when the CLI is not installed or the plan failed. */
   changes?: ConfigChange[];
+  /**
+   * Whether idle wake is on right now. Set when the adapter keeps idle wake behind an optional
+   * setup (`Adapter.optional`): it is on only once they all are. Unset: the adapter's `delivery`.
+   */
+  idleWake?: boolean;
+  /** What the adapter's `doctorNotes` returned. */
+  adapterNotes?: string[];
 }
 
 /** What the plan says about one part: nothing to do, an addition, or an update to what is there. */
@@ -46,8 +53,14 @@ const hasAny = (c: DeliveryCapabilities | undefined): boolean =>
  * The delivery tiers that work right now for one CLI: what the adapter can do for this version,
  * once its hooks (or plugin) are in place. Without them only the inbox tool is left.
  */
-export function activeTiers(row: Pick<Row, "adapter" | "detection" | "hooks">): string[] {
-  const caps = row.adapter.delivery?.(row.detection);
+export function activeTiers(
+  row: Pick<Row, "adapter" | "detection" | "hooks"> & { idleWake?: boolean },
+): string[] {
+  const base = row.adapter.delivery?.(row.detection);
+  const caps =
+    base && row.idleWake !== undefined
+      ? { ...base, idleWake: base.idleWake && row.idleWake }
+      : base;
   if (!caps)
     return row.adapter.deliveryTier === "inbox" || row.hooks === "ok"
       ? [tierWord(row.adapter.deliveryTier)]
@@ -70,6 +83,14 @@ export async function inspect(ctx: Ctx, adapter: Adapter): Promise<Row> {
   }
   if (!detection.installed) return { adapter, detection, mcp: null, hooks: null };
   const hasHooks = adapter.deliveryTier !== "inbox" || hasAny(adapter.delivery?.(detection));
+  let idleWake: boolean | undefined;
+  if (adapter.optional && adapter.optional.length > 0) {
+    idleWake = true;
+    for (const o of adapter.optional) {
+      if (!(await o.enabled(env).catch(() => false))) idleWake = false;
+    }
+  }
+  const adapterNotes = await adapter.doctorNotes?.(env).catch(() => [] as string[]);
   try {
     const changes = await adapter.plan(env);
     return {
@@ -78,6 +99,8 @@ export async function inspect(ctx: Ctx, adapter: Adapter): Promise<Row> {
       mcp: partState(changes, "mcp"),
       hooks: hasHooks ? partState(changes, "hooks") : null,
       changes,
+      ...(idleWake === undefined ? {} : { idleWake }),
+      ...(adapterNotes?.length ? { adapterNotes } : {}),
     };
   } catch (e) {
     return {
@@ -86,6 +109,8 @@ export async function inspect(ctx: Ctx, adapter: Adapter): Promise<Row> {
       mcp: "missing",
       hooks: hasHooks ? "missing" : null,
       planError: plainError(e),
+      ...(idleWake === undefined ? {} : { idleWake }),
+      ...(adapterNotes?.length ? { adapterNotes } : {}),
     };
   }
 }
@@ -142,7 +167,7 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
     if (!Array.isArray(chosen)) {
       return fail(ctx, {
         what: chosen.message,
-        fix: `Pass ${cmd(t, "--cli claude,codex,opencode")} or leave it out.`,
+        fix: `Pass ${cmd(t, cliListExample(ctx))} or leave it out.`,
         ...(chosen.suggestion ? { didYouMean: chosen.suggestion } : {}),
         exit: 2,
         ref: "e_usage",
@@ -265,6 +290,7 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
       tiers.join(", "),
       q(note),
     ]);
+    for (const line of r.adapterNotes ?? []) notes.push(`${q(`${adapter.displayName}:`)} ${line}`);
     if (r.planError) {
       problems++;
       notes.push(

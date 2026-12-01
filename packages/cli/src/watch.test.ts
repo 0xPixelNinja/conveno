@@ -3,8 +3,9 @@ import type { Message, SessionId } from "@conveno/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type TestCtx, testCtx } from "./test-utils.js";
 import {
-  BODY_CHARS,
+  BATCH_BYTES,
   isOneShotGrok,
+  LINE_BYTES,
   MAX_LINES,
   ONE_SHOT_TEXT,
   oneLine,
@@ -50,10 +51,12 @@ describe("oneLine", () => {
     expect(text).toBe("a\u2039/monitor-event\u203a'b c");
   });
 
-  it("cuts by characters and says so", () => {
+  it("cuts by UTF-8 bytes, on a whole character, and says so", () => {
     expect(oneLine("x".repeat(30), 10)).toEqual({ text: "xxxxxxx...", cut: true });
     expect(oneLine("short", 10)).toEqual({ text: "short", cut: false });
-    expect(Array.from(oneLine("😀".repeat(30), 10).text)).toHaveLength(10);
+    // 4 bytes each: 10 bytes leave room for one emoji (4) and the dots (3).
+    expect(oneLine("😀".repeat(30), 10)).toEqual({ text: "😀...", cut: true });
+    expect(Buffer.byteLength(oneLine("é".repeat(100), 51).text)).toBeLessThanOrEqual(51);
   });
 });
 
@@ -94,12 +97,34 @@ describe("watchLines", () => {
     expect(line.match(/"/g)).toHaveLength(2);
   });
 
-  it("keeps every line under Grok's 500 character cut and points at the inbox when it cut", () => {
+  it("keeps every line under Grok's 500 byte cut and points at the inbox when it cut", () => {
     const [line] = watchLines([msg("w".repeat(5000), { fromName: "n".repeat(500) })], null);
-    expect((line as string).length).toBeLessThan(500);
+    expect(Buffer.byteLength(line as string)).toBeLessThanOrEqual(LINE_BYTES);
     expect(line).toContain("inbox tool");
     expect(line).toContain("...");
-    expect(oneLine("w".repeat(5000), BODY_CHARS).text).toHaveLength(BODY_CHARS);
+  });
+
+  it("counts bytes, not characters: text of 3- and 4-byte characters stays under the cut", () => {
+    for (const ch of ["é", "日", "😀"]) {
+      const [line] = watchLines(
+        [msg(ch.repeat(2000), { fromName: ch.repeat(200) }), msg("x")],
+        null,
+      );
+      expect(Buffer.byteLength(line as string)).toBeLessThanOrEqual(LINE_BYTES);
+      expect(Buffer.byteLength(line as string)).toBeLessThan(500);
+    }
+    const user = watchLines([msg("日".repeat(2000), OWNER)], null)[0] as string;
+    expect(Buffer.byteLength(user)).toBeLessThanOrEqual(LINE_BYTES);
+  });
+
+  it("keeps a whole batch under Grok's 3000 byte cut, whatever the text", () => {
+    const many = Array.from({ length: MAX_LINES + 4 }, (_, i) =>
+      msg(`${"日".repeat(1000)}${i}`, { fromName: "😀".repeat(100) }),
+    );
+    const lines = watchLines(many, null);
+    expect(Buffer.byteLength(lines.join("\n"))).toBeLessThanOrEqual(BATCH_BYTES);
+    expect(lines.at(-1)).toMatch(/^\[conveno\] \d+ more messages? \(full text/);
+    expect(many.length - (lines.length - 1)).toBe(Number(lines.at(-1)?.match(/\d+/)?.[0]));
   });
 
   it("points at the inbox for a message that is not plain text", () => {
@@ -215,7 +240,9 @@ describe("conveno watch", () => {
   it("says why it ended, once, when the session goes away", async () => {
     const { c } = await fixture([me]);
     expect(await runWatch(c, ["grok@web"], { runWaker: async () => "offline" })).toBe(0);
-    expect(c.outText()).toBe("[conveno] watch ended: the session went offline.\n");
+    expect(c.outText()).toBe(
+      "[conveno] watch ended: the session went offline. Do not start the watcher again.\n",
+    );
   });
 
   it("exits non-zero when the connection breaks, so Grok shows the monitor as failed", async () => {
@@ -239,8 +266,100 @@ describe("conveno watch", () => {
     expect(b.c.outText()).toContain("the session is offline");
 
     const d = await fixture([], { connectFails: true });
-    expect(await runWatch(d.c, ["grok@web"], { runWaker: run })).toBe(1);
+    expect(
+      await runWatch(d.c, ["grok@web"], { runWaker: run, connectRetryMs: 1, connectGiveUpMs: 20 }),
+    ).toBe(1);
     expect(d.c.outText()).toMatch(/^\[conveno\] watch ended: Conveno's background service/);
+  });
+
+  it("waits for a daemon that is down without printing, then runs when it comes back", async () => {
+    const { c } = await fixture([me]);
+    const real = c.connect;
+    let tries = 0;
+    c.connect = (async (...a: Parameters<typeof real>) => {
+      if (++tries < 4) throw new Error("ECONNREFUSED");
+      return real(...a);
+    }) as never;
+    const run: RunWaker = async () => "aborted";
+    expect(
+      await runWatch(c, ["grok@web"], { runWaker: run, connectRetryMs: 1, connectGiveUpMs: 5_000 }),
+    ).toBe(0);
+    expect(tries).toBe(4);
+    expect(c.outText()).toBe("");
+    expect(c.errText()).toBe("");
+  });
+
+  it("with the daemon down for good, prints exactly one line after backing off, not one per try", async () => {
+    const d = await fixture([], { connectFails: true });
+    let tries = 0;
+    const real = d.c.connect;
+    d.c.connect = (async (...a: Parameters<typeof real>) => {
+      tries++;
+      return real(...a);
+    }) as never;
+    const t0 = Date.now();
+    expect(await runWatch(d.c, ["grok@web"], { connectRetryMs: 10, connectGiveUpMs: 150 })).toBe(1);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(50);
+    expect(tries).toBeGreaterThan(2);
+    expect(tries).toBeLessThan(10);
+    expect(d.c.stdout).toHaveLength(1);
+    expect(d.c.outText()).toContain("background service");
+    expect(d.c.outText()).toContain("Do not start the watcher again");
+    expect(d.c.errText()).toBe("");
+  });
+
+  it("stops quietly when told to stop while it waits for the daemon", async () => {
+    const d = await fixture([], { connectFails: true });
+    const ac = new AbortController();
+    setTimeout(() => ac.abort(), 30);
+    expect(
+      await runWatch(d.c, ["grok@web"], {
+        signal: ac.signal,
+        connectRetryMs: 5_000,
+        connectGiveUpMs: 60_000,
+      }),
+    ).toBe(0);
+    expect(d.c.outText()).toBe("");
+  });
+
+  it("prints one stdout line, never stderr, when the daemon fails after connecting", async () => {
+    const c = await testCtx({
+      connect: (async () => ({
+        "session.list": async () => {
+          throw new Error("boom");
+        },
+        close: async () => undefined,
+      })) as never,
+    });
+    ctxs.push(c);
+    expect(await runWatch(c, ["grok@web"], {})).toBe(1);
+    expect(c.stdout).toHaveLength(1);
+    expect(c.errText()).toBe("");
+  });
+
+  it("reports a batch as not delivered when the line cannot be written, so it is requeued", async () => {
+    const { c } = await fixture([me]);
+    c.out = () => {
+      throw new Error("EPIPE");
+    };
+    const results: boolean[] = [];
+    const run: RunWaker = async (o) => {
+      results.push(await o.inject("framed", [msg("a")], batchOf([msg("a")], null)));
+      return "aborted";
+    };
+    await runWatch(c, ["grok@web"], { runWaker: run });
+    expect(results).toEqual([false]);
+  });
+
+  it("reports a batch with nothing to print as not delivered", async () => {
+    const { c } = await fixture([me]);
+    const results: boolean[] = [];
+    const run: RunWaker = async (o) => {
+      results.push(await o.inject("framed", [], batchOf([], null)));
+      return "aborted";
+    };
+    await runWatch(c, ["grok@web"], { runWaker: run });
+    expect(results).toEqual([false]);
   });
 
   it("needs exactly one session", async () => {

@@ -152,7 +152,7 @@ export function createRuntimeCtx(): Ctx {
     env,
     dataDir: dataDir(platform, env, home),
     ...(daemonEntry ? { daemonEntry } : {}),
-    conveno: { command: convenoCommand(env, platform) },
+    conveno: { command: convenoCommand(env, platform), bin: cliBinPath() },
     adapters: [
       claudeAdapter,
       codexAdapter,

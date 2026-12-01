@@ -60,11 +60,16 @@ async function findHostPid(
  * the message on stderr (Claude Code's `asyncRewake`). They stop on their own when the host CLI
  * exits, the session goes offline, or a newer listener replaces them.
  */
+/** How long before the hook's timeout its messages count as too late to print. */
+const DEADLINE_MARGIN_MS = 300;
+
 export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
   const [cli, event] = argv;
   const adapter = ctx.adapters.find((a) => a.cli === cli);
   if (!adapter || !event) return 0;
   const listener = adapter.listenEvents?.includes(event) === true;
+  // Leave the hook time to print what it took before the runner below gives up on it.
+  const deadline = listener ? undefined : Date.now() + ctx.hookTimeoutMs - DEADLINE_MARGIN_MS;
 
   let client: ConvenoClient | undefined;
   let timer: NodeJS.Timeout | undefined;
@@ -92,7 +97,13 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
       () => early ?? ctx.ancestry(HOOK_ANCESTRY_TIMEOUT_MS),
     );
     if (hostPid === undefined) return NOTHING;
-    return adapter.hook(event, input, { client, hostPid, cli: adapter.cli, isAlive: ctx.isAlive });
+    return adapter.hook(event, input, {
+      client,
+      hostPid,
+      cli: adapter.cli,
+      isAlive: ctx.isAlive,
+      ...(deadline === undefined ? {} : { deadline }),
+    });
   })();
   const timeout = listener
     ? new Promise<HookOutput>(() => undefined)

@@ -34,8 +34,11 @@ export interface ConfigChange {
    * OpenCode plugin. `after` is then the empty string.
    */
   deleteFile?: true;
-  /** With `deleteFile`: also remove the file's folder when nothing else is left in it. */
-  pruneEmptyDir?: true;
+  /**
+   * With `deleteFile`: also remove the file's folder when nothing else is left in it. A number
+   * climbs that many folders, stopping at the first one that is not empty.
+   */
+  pruneEmptyDir?: true | number;
 }
 
 export interface Detection {
@@ -58,7 +61,11 @@ export interface AdapterEnv {
   platform: NodeJS.Platform;
   cwd: string;
   exec(cmd: string, args: string[]): Promise<{ code: number; stdout: string }>;
-  conveno: { command: string[] };
+  /**
+   * `command` starts this conveno and is written into CLI configs. `bin` is the absolute path of
+   * its entry script, for configs that must start it as `node <bin>` (an Antigravity sidecar).
+   */
+  conveno: { command: string[]; bin?: string };
   /** Process environment as the caller sees it. Adapters read env vars from here, never from process.env. */
   env: Readonly<Record<string, string | undefined>>;
 }
@@ -87,6 +94,12 @@ export interface HookContext {
   cli?: CliKind;
   /** Is a process running. Listeners use it to stop when their CLI has exited. */
   isAlive?: (pid: number) => boolean;
+  /**
+   * Epoch ms by which a short hook must have its output, set by the hook runner from its own
+   * timeout. The delivery helpers put messages handed over later back to queued. Unset for
+   * listeners, which have no such limit.
+   */
+  deadline?: number;
 }
 
 /**
@@ -108,13 +121,29 @@ export interface DeliveryCapabilities {
  */
 export type Baseline = ReadonlyMap<string, string | null>;
 
+/**
+ * A yes/no question `conveno init` asks before planning. `plan` takes the ids answered yes in
+ * `opts.accept`. An adapter whose idle wake depends on one reports idle wake only once it is on.
+ */
+export interface OptionalSetup {
+  id: string;
+  /** One plain line, asked as yes/no. Default no. */
+  question: string;
+  /** Already set up: init does not ask, and `plan` keeps it up to date. */
+  enabled(env: AdapterEnv): Promise<boolean>;
+}
+
 export interface Adapter {
   cli: CliKind;
   displayName: string;
   deliveryTier: "next_turn" | "inbox";
   detect(env: AdapterEnv): Promise<Detection>;
-  /** Idempotent: empty when already installed. */
-  plan(env: AdapterEnv): Promise<ConfigChange[]>;
+  /** Idempotent: empty when already installed. `accept`: ids of `optional` entries answered yes. */
+  plan(env: AdapterEnv, opts?: { accept?: readonly string[] }): Promise<ConfigChange[]>;
+  /** Questions init asks for parts that are off unless the user says yes. */
+  optional?: readonly OptionalSetup[];
+  /** Plain lines `conveno doctor` prints under this CLI, such as a one-time approval it asks for. */
+  doctorNotes?(env: AdapterEnv): Promise<string[]>;
   /**
    * `baseline` is the files as they were before the install, when `conveno uninstall` still has
    * the backup. Without it an emptied list or object is taken to be Conveno's and goes.

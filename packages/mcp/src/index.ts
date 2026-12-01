@@ -253,6 +253,12 @@ export function createServer(opts: CreateServerOptions): McpServer {
         })
       : client["session.register"](params));
     const id = res.session.id;
+    // Claude Code gives its MCP servers and hooks the same session id (CLAUDE_CODE_SESSION_ID), so
+    // hooks find this session by it. Best effort: the hooks fall back to the host process.
+    const claudeId = cli === "claude" ? process.env.CLAUDE_CODE_SESSION_ID?.trim() : undefined;
+    if (!extra && claudeId) {
+      await client["session.setNative"]({ sessionId: id, nativeId: claudeId }).catch(() => {});
+    }
     const beat = setInterval(() => {
       client["session.heartbeat"]({ sessionId: id }).catch((err) => {
         // The daemon may be restarting; the next tick retries. A session it released (the

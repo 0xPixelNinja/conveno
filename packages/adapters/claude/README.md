@@ -13,13 +13,14 @@ Conveno adapter for Claude Code. Exports `claudeAdapter` (named and default), an
    | --- | --- |
    | `SessionStart` | `<conveno> hook claude SessionStart` (`timeout: 5`), then the listener |
    | `UserPromptSubmit` | `<conveno> hook claude UserPromptSubmit` (`timeout: 5`) |
+   | `PostToolUse` | `<conveno> hook claude PostToolUse` (`timeout: 5`), no matcher, so after every tool call |
    | `Stop` | `<conveno> hook claude Stop` (`timeout: 5`), then the listener |
 
    `PermissionRequest` (`<conveno> hook claude PermissionRequest`, `timeout: 100`) is added only when asked for (`conveno init --with-permission-relay`, or the first `conveno permissions relay on`). It is the **experimental** permission relay (`src/permissions.ts`): Claude Code runs it when it is about to ask the user for a permission, and with the relay off for the session (the default) it prints nothing, so the normal prompt appears. With the relay on it asks the orchestrator and prints `hookSpecificOutput.decision.behavior` `allow` or `deny`, or nothing when no answer comes in about 80 seconds. See `SECURITY.md`.
 
-   The listener is `{ "type": "command", "command": "<conveno> hook claude Listen", "asyncRewake": true, "timeout": 86400 }`. Each handler sits in its own matcher group without a matcher.
+   Every handler is in exec form: `{ "type": "command", "command": "conveno", "args": ["hook", "claude", "Stop"], "timeout": 5 }`. The listener is `{ "type": "command", "command": "conveno", "args": ["hook", "claude", "Listen"], "asyncRewake": true, "timeout": 1728000 }` (20 days). Each handler sits in its own matcher group without a matcher.
 
-Existing keys, servers and hooks are left alone. Indentation and trailing newline of the existing file are kept. Planning again after an install returns no changes. A stale conveno path from an earlier install is replaced, not duplicated. Uninstall removes only the `conveno` server and hook handlers whose command ends in `hook claude SessionStart`, `UserPromptSubmit`, `Stop` or `Listen`. An install from 0.1.x (no `Stop` hook, no listener) shows as `needs update` in `conveno doctor` until `conveno init` runs again.
+Existing keys, servers and hooks are left alone. Indentation and trailing newline of the existing file are kept. Planning again after an install returns no changes. A stale conveno path from an earlier install is replaced, not duplicated. Uninstall removes only the `conveno` server and hook handlers whose `args` (or, for the shell form older versions wrote, whose command) end in `hook claude` and one of `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop`, `Listen` or `PermissionRequest`. A shell-form install shows as `needs update` and `conveno init` replaces it. An install from 0.1.x (no `Stop` hook, no listener) shows as `needs update` in `conveno doctor` until `conveno init` runs again.
 
 Invalid JSON, a non-object top level, or a non-object `hooks` or `mcpServers` makes `plan` throw an error that names the file and changes nothing.
 
@@ -27,27 +28,29 @@ If `CLAUDE_CONFIG_DIR` is set, both files live in that directory (`.claude.json`
 
 ## Hook output
 
-`hook(event, input, ctx)` looks up the session with `session.byHost({ pid })`, where `pid` is the CLI process above the hook.
+`hook(event, input, ctx)` looks up the session by Claude Code's own session id, `CLAUDE_CODE_SESSION_ID` (or the input's `session_id`, the same value), with `session.byHost({ pid, nativeId })`. When the daemon knows no session by that id it falls back to `session.byHost({ pid })`, where `pid` is the CLI process above the hook, and records the id on the session it finds (`session.setNative`), so later hooks match it directly. The fallback covers an MCP server that does not record the id, and the cases where its id differs from the hooks': Claude Code gives hooks a new id on `/clear` while the MCP server keeps the one it was started with, and after `--continue` or `--resume` without an id the MCP server may get the startup id (https://code.claude.com/docs/en/env-vars, `CLAUDE_CODE_SESSION_ID`).
 
 - `SessionStart`: calls `message.deliver` and, when messages exist, prints
   `{ "hookSpecificOutput": { "hookEventName": "SessionStart", "additionalContext": "<formatHookContext(messages)>" } }`.
 - `UserPromptSubmit`: calls `turn.start` (the session is busy, and what it sends starts a new chain), then the same as `SessionStart` with `hookEventName: "UserPromptSubmit"`.
-- `Stop`: calls `turn.end`. In auto mode with messages waiting it prints `{ "decision": "block", "reason": "<formatContinuation(...)>" }`, which keeps Claude going with them. When the input has `stop_hook_active: true` (Claude is already continuing because of a Stop hook) it calls `turn.end` with `allowContinue: false` and never blocks; anything waiting is then picked up by the listener armed on the same Stop, as a new turn that counts against Conveno's auto-mode limit.
-- `Listen` (background, `asyncRewake`): `waitForWork` from `@conveno/core`. When the daemon hands it messages (auto mode on, not paused, session idle) it writes the framed prompt to stderr and exits 2, which wakes Claude even when idle. It exits 0 and prints nothing when a newer listener replaces it, the session goes offline, Claude Code exits (it checks the host pid every 2 s), the daemon connection breaks, or after 23 h 55 min, five minutes before Claude Code's `timeout` would kill it.
+- `PostToolUse`: mid-turn. Calls `message.deliver` and, when messages exist, prints them as `additionalContext` with `hookEventName: "PostToolUse"`; Claude Code puts the text next to the tool result. Inside a subagent (the input has `agent_id`) it takes nothing, because the main conversation would not see it.
+- `Stop`: calls `turn.end`. In auto mode with messages waiting it prints `{ "hookSpecificOutput": { "hookEventName": "Stop", "additionalContext": "<formatContinuation(...)>" } }`, which keeps Claude going with them under the same loop protection as `decision: "block"` (`stop_hook_active` and the 8-continuation cap) but is shown as hook feedback, not a hook error. When the input has `stop_hook_active: true` (Claude is already continuing because of a Stop hook) it calls `turn.end` with `allowContinue: false` and never continues; anything waiting is then picked up by the listener armed on the same Stop, as a new turn that counts against Conveno's auto-mode limit.
+- `Listen` (background, `asyncRewake`): `waitForWorkBatch` from `@conveno/core`. When the daemon hands it messages (auto mode on, not paused, session idle) it writes the framed prompt to stderr and exits 2, which wakes Claude even when idle. When the daemon connection breaks (the daemon restarted or was stopped) it tries again after 5 s, doubling up to a minute, finds its session again and keeps listening. It exits 0 and prints nothing when a newer listener replaces it, the session goes offline and does not come back, Claude Code exits (it checks the host pid every 2 s), or a few minutes before Claude Code's `timeout` would kill it. In a non-interactive run (`CLAUDE_CODE_ENTRYPOINT` `sdk-cli`, set by `claude -p`, or `sdk-ts`/`sdk-py`, set by the Agent SDKs) it exits 0 at once: Claude Code runs an `asyncRewake` hook in the foreground there unless input is streamed (2.1.332 bundle, function `lj`), so a listener would hold the run up until its timeout.
 
-Any error, unknown event or missing session gives empty output and exit code 0. Only `Listen` ever exits 2, and only with a framed prompt: `conveno hook` exits 0 on every failure (no daemon, bad input, an exception), and a missing `conveno` makes the shell exit 127, not 2, so a broken install cannot wake Claude over and over (the failure the 2.1.287 changelog entry about `asyncRewake` describes).
+Any error, unknown event or missing session gives empty output and exit code 0. Only `Listen` ever exits 2, and only with a framed prompt: `conveno hook` exits 0 on every failure (no daemon, bad input, an exception), and a missing `conveno` cannot be spawned at all, so it never exits 2 (how Claude Code reports that spawn failure was not checked), so a broken install cannot wake Claude over and over (the failure the 2.1.287 changelog entry about `asyncRewake` describes).
 
 ## Auto mode on Claude Code
 
 | Tier | How | Needs |
 | --- | --- | --- |
 | Next turn | `SessionStart` and `UserPromptSubmit` add `additionalContext` | nothing |
-| End of turn | `Stop` returns `decision: "block"` with the messages as `reason` | auto mode |
+| Mid-turn | `PostToolUse` adds `additionalContext` next to the tool result | nothing |
+| End of turn | `Stop` returns `hookSpecificOutput.additionalContext` with the messages | auto mode |
 | Idle wake | the `Listen` hook (`asyncRewake`) exits 2 with the messages on stderr | auto mode |
 
 The listener is armed on `SessionStart` and on every `Stop`, so each turn re-arms it and the newest replaces the one before (`turn.wake` with a fresh listener id). One listener runs per open session: a Node process that waits on the daemon's event subscription. After Esc interrupts a turn Claude Code runs no `Stop` hook, so the session counts as busy until the next prompt and is not woken in the meantime.
 
-Not verified against a running Claude Code: the listener and the `Stop` block were tested with the real daemon, the real `conveno hook` binary under `sh -c` and fake host processes, not inside Claude Code itself.
+Not verified against a running Claude Code: the listener and the end-of-turn continuation were tested with the real daemon, the real `conveno hook` binary and fake host processes, not inside Claude Code itself. Exec form, the `PostToolUse` delivery, the `Stop` `additionalContext` output, the session-id lookup and the listener's reconnect are checked against the docs and the 2.1.332 bundle, and tested with a fake daemon client only.
 
 ## Sources
 
@@ -58,6 +61,9 @@ Checked 2026-11-27.
 - Stop input (`stop_hook_active`), `decision: "block"` with `reason`, the 8-continuation cap: https://code.claude.com/docs/en/hooks ("Stop input", "Stop decision control"); `reference/docs/claude-code/code.claude.com__llms-full.txt` around line 129903
 - `asyncRewake`: "runs in the background and wakes Claude on exit code 2", stderr shown as a system reminder; "an `asyncRewake` hook that exits with code 2 wakes Claude immediately even when the session is idle"; "Claude Code still enforces `timeout` on a hook you run with `asyncRewake`": https://code.claude.com/docs/en/hooks ("Command hook fields", "Run hooks in the background"); `reference/docs/claude-code/code.claude.com__llms-full.txt` lines 127418, 131250, 131327
 - Default command hook timeout 600 s and no documented maximum: same page, "Common fields"
+- Stop `hookSpecificOutput.additionalContext` (Claude Code 2.1.163), PostToolUse `additionalContext`, `agent_id` only inside a subagent: https://code.claude.com/docs/en/hooks ("Stop decision control", "PostToolUse decision control", "Common input fields"); `reference/docs/claude-code/code.claude.com__llms-full.txt` around lines 129960, 129362, 127711
+- Exec form (`args`): same page, "Exec form and shell form", around line 127424
+- `CLAUDE_CODE_SESSION_ID` in hooks and stdio MCP servers, and when the two differ: https://code.claude.com/docs/en/env-vars, around line 126331
 
 - PermissionRequest input (`tool_name`, `tool_input`, `cwd`) and decision output (`hookSpecificOutput.decision.behavior`): https://code.claude.com/docs/en/hooks#permissionrequest
 - Settings file locations, `CLAUDE_CONFIG_DIR`: https://code.claude.com/docs/en/settings
@@ -66,11 +72,9 @@ Dependency: `jsonc-parser` (already used by the OpenCode adapter). The file fall
 
 The docs do not show the exact user-scope layout of `~/.claude.json`. The `mcpServers` top-level key and the `type`/`command`/`args`/`env` entry shape follow what `claude mcp add` writes; verify with `claude mcp get conveno`.
 
-## Hook command quoting on Windows
+## Hook commands on Windows
 
-Hook commands in shell form are run by Git Bash on Windows, or by PowerShell when Git Bash is not installed (https://code.claude.com/docs/en/hooks, "Exec form and shell form": "`sh -c` on macOS and Linux, Git Bash on Windows, or PowerShell when Git Bash isn't installed"). When the CLI finds that `conveno` on PATH is this install, the command is plain `conveno hook claude SessionStart`, which every shell parses, and the rest of this section does not apply. Otherwise the adapter writes the command for bash and uses forward slashes in every Windows path, for example `"C:/Program Files/nodejs/node.exe" "C:/Users/x/AppData/Roaming/npm/node_modules/@conveno/cli/dist/bin.js" hook claude SessionStart`. A backslash would otherwise need doubling inside the JSON string and again for bash, which is how `C:\\Program Files` ended up in the command before. Windows accepts `/` in every path Node and Git Bash use, so the command means the same file with nothing to escape. Paths without spaces are left unquoted. The MCP entry in `~/.claude.json` is not run through a shell and keeps native paths.
-
-Not covered: without Git Bash, Claude Code runs the command in PowerShell, where a line that starts with a quoted string is a parse error (the docs' "Common Windows errors" describe the same failure). Install Git for Windows, which Claude Code uses by default. The docs also describe an exec form (`args` field, no shell); it is not used because the docs do not say which Claude Code version added it. The shell was read from the docs only and not run on Windows.
+Hooks use exec form (`args`): Claude Code spawns `command` directly with `args` as the argument vector, with no shell on any platform, so Git Bash, PowerShell and `sh` make no difference and nothing needs quoting (https://code.claude.com/docs/en/hooks, "Exec form and shell form"). `args` came in Claude Code 2.1.139 (changelog: "Added hook `args: string[]` field (exec form)"), older than the 2.1.332 minimum in `compat.json`, so the shell form is not kept for older versions. Windows paths stay native. On Windows exec form needs a real executable, not the `conveno.cmd` shim npm installs, so when the command is a bare `conveno` the adapter writes `"command": "node"` with conveno's script as the first argument, the `node` plus script pattern the docs give for npm tools; a node plus script command from the CLI is written as it is.
 
 ## Peek
 

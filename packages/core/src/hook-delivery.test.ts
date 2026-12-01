@@ -5,8 +5,10 @@ import type { ConvenoClient } from "./client.js";
 import {
   endTurnContinuation,
   pendingHookContext,
+  requeueOwnMessages,
   startTurnContext,
   waitForWork,
+  waitForWorkBatch,
 } from "./hook-delivery.js";
 import { textMessage } from "./test-utils.js";
 
@@ -212,6 +214,109 @@ function eventClient(wake: (n: number) => TurnDelivery & { superseded: boolean }
   };
 }
 
+describe("maxChars and deadline", () => {
+  const session = { id: newSessionId() };
+
+  it("passes the budget to the daemon", async () => {
+    const deliver = vi.fn(async (_p: unknown) => ({ messages: [], remaining: 0 }));
+    const end = vi.fn(async (_p: unknown) => ({ messages: [], remaining: 0, orchestrator: null }));
+    const client = {
+      "session.byHost": async () => ({ session }) as never,
+      "message.deliver": deliver,
+      "turn.start": async () => ({}),
+      "turn.end": end,
+    } as unknown as ConvenoClient;
+    await pendingHookContext(ctxWith(client), { maxChars: 9_000 });
+    await startTurnContext(ctxWith(client), { maxChars: 9_000 });
+    await endTurnContinuation(ctxWith(client), { maxChars: 9_000 });
+    expect(deliver.mock.calls.map((c) => c[0])).toEqual([
+      { sessionId: session.id, maxChars: 9_000 },
+      { sessionId: session.id, maxChars: 9_000 },
+    ]);
+    expect(end.mock.calls[0]?.[0]).toEqual({
+      sessionId: session.id,
+      allowContinue: true,
+      maxChars: 9_000,
+    });
+  });
+
+  it("puts messages handed over after the deadline back and prints nothing", async () => {
+    const m = textMessage("late");
+    const requeue = vi.fn(async (_p: unknown) => ({ requeued: 1 }));
+    let now = 1_000;
+    const spy = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      const client = {
+        "session.byHost": async () => ({ session }) as never,
+        "message.deliver": async () => {
+          now = 3_000;
+          return { messages: [m], remaining: 0 };
+        },
+        "message.requeue": requeue,
+      } as unknown as ConvenoClient;
+      expect(await pendingHookContext(ctxWith(client), { deadline: 2_000 })).toBeNull();
+      expect(requeue).toHaveBeenCalledWith({ sessionId: session.id, ids: [m.id] });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("a late end of turn puts the batch back and records the end without continuing", async () => {
+    const m = textMessage("late");
+    const requeue = vi.fn(async (_p: unknown) => ({ requeued: 1 }));
+    const ends: unknown[] = [];
+    let now = 1_000;
+    const spy = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      const client = {
+        "session.byHost": async () => ({ session }) as never,
+        "turn.end": async (p: unknown) => {
+          ends.push(p);
+          now = 3_000;
+          return { messages: ends.length === 1 ? [m] : [], remaining: 0, orchestrator: null };
+        },
+        "message.requeue": requeue,
+      } as unknown as ConvenoClient;
+      expect(await endTurnContinuation(ctxWith(client), { deadline: 2_000 })).toBeNull();
+      expect(requeue).toHaveBeenCalledWith({ sessionId: session.id, ids: [m.id] });
+      expect(ends[1]).toEqual({ sessionId: session.id, allowContinue: false });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+describe("requeueOwnMessages", () => {
+  it("finds the session even if it just went offline and puts the ids back", async () => {
+    const session = { id: newSessionId() };
+    const asked: unknown[] = [];
+    const requeue = vi.fn(async (_p: unknown) => ({ requeued: 2 }));
+    const client = {
+      "session.byHost": async (p: unknown) => {
+        asked.push(p);
+        return { session } as never;
+      },
+      "message.requeue": requeue,
+    } as unknown as ConvenoClient;
+    const ids = [textMessage("a").id, textMessage("b").id];
+    expect(await requeueOwnMessages(ctxWith(client), ids)).toBe(2);
+    expect(asked).toEqual([{ pid: 4242, includeOffline: true }]);
+    expect(requeue).toHaveBeenCalledWith({ sessionId: session.id, ids });
+  });
+
+  it("is 0 when nothing is given, no session is found, or the daemon fails", async () => {
+    const none = { "session.byHost": async () => ({ session: null }) as never };
+    expect(await requeueOwnMessages(ctxWith(none), [])).toBe(0);
+    expect(await requeueOwnMessages(ctxWith(none), [textMessage("a").id])).toBe(0);
+    const broken = {
+      "session.byHost": async () => {
+        throw new Error("down");
+      },
+    };
+    expect(await requeueOwnMessages(ctxWith(broken), [textMessage("a").id])).toBe(0);
+  });
+});
+
 describe("waitForWork", () => {
   it("returns at once when work is waiting", async () => {
     const f = eventClient(() => ({
@@ -261,5 +366,87 @@ describe("waitForWork", () => {
   it("gives up after maxMs", async () => {
     const f = eventClient(() => ({ ...turn(), superseded: false }));
     expect(await waitForWork(ctxWith(f.client), { maxMs: 20, hostCheckMs: 5 })).toBeNull();
+  });
+
+  describe("with reconnectMs", () => {
+    /**
+     * A daemon that stops while the listener waits and comes back knowing the session under a new
+     * id (its MCP server registered again). Calls throw while it is down, as the client does.
+     */
+    function restartingDaemon() {
+      const before = newSessionId();
+      const after = newSessionId();
+      let up = true;
+      let restarted = false;
+      const down = (): never => {
+        throw new Error("Connection to the Conveno daemon closed.");
+      };
+      const wakes: { sessionId: string; listenerId: string }[] = [];
+      const client = {
+        "session.byHost": async () =>
+          up ? { session: { id: restarted ? after : before } } : down(),
+        "events.subscribe": async () => (up ? { subscribed: [] } : down()),
+        "turn.wake": async (p: { sessionId: string; listenerId: string }) => {
+          if (!up) return down();
+          wakes.push(p);
+          if (!restarted) {
+            up = false;
+            return down();
+          }
+          return { ...turn({ messages: [textMessage("after restart")] }), superseded: false };
+        },
+        onEvent: () => () => undefined,
+      } as unknown as Partial<ConvenoClient>;
+      return {
+        client,
+        after,
+        wakes,
+        restart: () => {
+          up = true;
+          restarted = true;
+        },
+      };
+    }
+
+    it("goes on listening after a daemon restart, under the session's new id", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "setInterval", "Date"] });
+      try {
+        const d = restartingDaemon();
+        const pending = waitForWorkBatch(ctxWith(d.client), { reconnectMs: 1_000 });
+        await vi.advanceTimersByTimeAsync(2_500);
+        d.restart();
+        await vi.advanceTimersByTimeAsync(5_000);
+        const r = await pending;
+        expect(r?.sessionId).toBe(d.after);
+        expect(r?.batch.text).toContain("after restart");
+        // The same listener id every round: going round again never retires a newer listener.
+        expect(new Set(d.wakes.map((w) => w.listenerId)).size).toBe(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("still stops when the host exits while the daemon is down", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "setInterval", "Date"] });
+      try {
+        const d = restartingDaemon();
+        let alive = true;
+        const pending = waitForWorkBatch(
+          { ...ctxWith(d.client), isAlive: () => alive },
+          { reconnectMs: 1_000, hostCheckMs: 100 },
+        );
+        await vi.advanceTimersByTimeAsync(500);
+        alive = false;
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(await pending).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("returns null on a lost connection without it", async () => {
+      const d = restartingDaemon();
+      expect(await waitForWorkBatch(ctxWith(d.client))).toBeNull();
+    });
   });
 });

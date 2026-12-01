@@ -164,6 +164,19 @@ describe("OpenCode 2.x plugin: idle hook, queue delivery and title", () => {
     cleanup();
   });
 
+  it("steers a prompt that lands while a new execution is already running", async () => {
+    const plugin = await load({ wake: true });
+    const t = v2Context();
+    const cleanup = plugin.setup(t.ctx);
+    await until(() => t.idle() !== undefined);
+    // The end handler is still starting Listen when the next execution begins.
+    t.push({ type: "session.execution.succeeded", data: { sessionID: "ses_main" } });
+    t.push({ type: "session.execution.started", data: { sessionID: "ses_main" } });
+    await until(() => t.prompts.length > 0);
+    expect(t.prompts).toEqual([{ sessionID: "ses_main", text: "WAKE", delivery: "steer" }]);
+    cleanup();
+  });
+
   it("still works on a 2.x server without the session hook", async () => {
     const plugin = await load({ wake: true });
     const t = v2Context();
@@ -198,6 +211,114 @@ describe("OpenCode 1.x plugin: title and idle wake", () => {
     expect(prompts).toEqual([
       { path: { id: "s1" }, body: { parts: [{ type: "text", text: "WAKE" }] } },
     ]);
+    await hooks.dispose();
+  });
+});
+
+describe("OpenCode 1.x plugin: failed prompt_async", () => {
+  async function loadV1() {
+    const script = await fakeConveno({ wake: true });
+    const file = join(dir, "conveno1e.mjs");
+    await writeFile(file, pluginSource([process.execPath, script]));
+    const mod = await import(`${file}?${Math.random()}`);
+    const prompts: unknown[] = [];
+    const client = {
+      session: {
+        get: async () => ({ data: {} }),
+        update: async () => undefined,
+        promptAsync: async (a: unknown) => void prompts.push(a),
+      },
+    };
+    return { hooks: await mod.ConvenoPlugin({ client }), prompts };
+  }
+  const idle = { type: "session.idle", properties: { sessionID: "s1" } };
+
+  it("requeues the batch when session.error follows the 204", async () => {
+    const { hooks, prompts } = await loadV1();
+    await hooks.event({ event: idle });
+    await until(() => prompts.length > 0);
+    await hooks.event({ event: { type: "session.error", properties: { sessionID: "s1" } } });
+    const file = join(dir, "requeued.json");
+    await until(() => existsSync(file));
+    expect(JSON.parse(await readFile(file, "utf8"))).toEqual(["m1", "m2"]);
+    await hooks.dispose();
+  });
+
+  it("still requeues when an idle event arrives before the error", async () => {
+    // Listen hands over once; a second idle (a cancel with no runner publishes one) must not
+    // drop the remembered batch.
+    const script = join(dir, "once.mjs");
+    const marker = join(dir, "listened");
+    await writeFile(
+      script,
+      `const fs=process.getBuiltinModule("node:fs");let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const i=JSON.parse(s);const e=i.hook_event_name;
+if(e==="Listen"&&!fs.existsSync(${JSON.stringify(marker)})){fs.writeFileSync(${JSON.stringify(marker)},"1");process.stdout.write("#conveno-ids m1,m2\\nWAKE");}
+if(e==="Requeue")fs.writeFileSync(${JSON.stringify(join(dir, "requeued.json"))},JSON.stringify(i.ids));});\n`,
+    );
+    const file = join(dir, "conveno1o.mjs");
+    await writeFile(file, pluginSource([process.execPath, script]));
+    const mod = await import(`${file}?${Math.random()}`);
+    const prompts: unknown[] = [];
+    const client = {
+      session: {
+        get: async () => ({ data: {} }),
+        update: async () => undefined,
+        promptAsync: async (a: unknown) => void prompts.push(a),
+      },
+    };
+    const hooks = await mod.ConvenoPlugin({ client });
+    await hooks.event({ event: idle });
+    await until(() => prompts.length > 0);
+    await hooks.event({ event: idle });
+    await new Promise((r) => setTimeout(r, 300));
+    await hooks.event({ event: { type: "session.error", properties: { sessionID: "s1" } } });
+    const out = join(dir, "requeued.json");
+    await until(() => existsSync(out));
+    expect(JSON.parse(await readFile(out, "utf8"))).toEqual(["m1", "m2"]);
+    expect(prompts).toHaveLength(1);
+    await hooks.dispose();
+  });
+
+  it("does not requeue once the session turned busy", async () => {
+    const { hooks, prompts } = await loadV1();
+    await hooks.event({ event: idle });
+    await until(() => prompts.length > 0);
+    await hooks.event({
+      event: { type: "session.status", properties: { sessionID: "s1", status: { type: "busy" } } },
+    });
+    await hooks.event({ event: { type: "session.error", properties: { sessionID: "s1" } } });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(existsSync(join(dir, "requeued.json"))).toBe(false);
+    await hooks.dispose();
+  });
+});
+
+describe("OpenCode 1.x plugin: stale sent ids", () => {
+  it("does not requeue on a session.error long after the prompt was sent", async () => {
+    const script = await fakeConveno({ wake: true });
+    const file = join(dir, "conveno1ttl.mjs");
+    await writeFile(file, pluginSource([process.execPath, script]));
+    const mod = await import(`${file}?${Math.random()}`);
+    const prompts: unknown[] = [];
+    const client = {
+      session: {
+        get: async () => ({ data: {} }),
+        update: async () => undefined,
+        promptAsync: async (a: unknown) => void prompts.push(a),
+      },
+    };
+    const hooks = await mod.ConvenoPlugin({ client });
+    await hooks.event({ event: { type: "session.idle", properties: { sessionID: "s1" } } });
+    await until(() => prompts.length > 0);
+    const real = Date.now;
+    Date.now = () => real() + 120000;
+    try {
+      await hooks.event({ event: { type: "session.error", properties: { sessionID: "s1" } } });
+    } finally {
+      Date.now = real;
+    }
+    await new Promise((r) => setTimeout(r, 300));
+    expect(existsSync(join(dir, "requeued.json"))).toBe(false);
     await hooks.dispose();
   });
 });

@@ -13,6 +13,7 @@ import claudeDefault, {
   claudeAdapter,
   LISTEN_MAX_MS,
   LISTEN_TIMEOUT_SECONDS,
+  OUTPUT_MAX_CHARS,
   WAKE_LEAD,
 } from "./index.js";
 
@@ -135,23 +136,28 @@ describe("plan", () => {
     });
     expect(settings.before).toBeNull();
     const hooks = JSON.parse(settings.after).hooks;
+    // Exec form: no shell, so nothing is quoted on any platform.
     const listener = {
       type: "command",
-      command: "conveno hook claude Listen",
+      command: "conveno",
+      args: ["hook", "claude", "Listen"],
       asyncRewake: true,
       timeout: 1_728_000,
     };
+    const handler = (event: string) => ({
+      type: "command",
+      command: "conveno",
+      args: ["hook", "claude", event],
+      timeout: 5,
+    });
     expect(hooks.SessionStart).toEqual([
-      { hooks: [{ type: "command", command: "conveno hook claude SessionStart", timeout: 5 }] },
+      { hooks: [handler("SessionStart")] },
       { hooks: [listener] },
     ]);
-    expect(hooks.UserPromptSubmit).toEqual([
-      { hooks: [{ type: "command", command: "conveno hook claude UserPromptSubmit", timeout: 5 }] },
-    ]);
-    expect(hooks.Stop).toEqual([
-      { hooks: [{ type: "command", command: "conveno hook claude Stop", timeout: 5 }] },
-      { hooks: [listener] },
-    ]);
+    expect(hooks.UserPromptSubmit).toEqual([{ hooks: [handler("UserPromptSubmit")] }]);
+    // No matcher: it runs after every tool call.
+    expect(hooks.PostToolUse).toEqual([{ hooks: [handler("PostToolUse")] }]);
+    expect(hooks.Stop).toEqual([{ hooks: [handler("Stop")] }, { hooks: [listener] }]);
   });
 
   it("treats a blank existing file as empty", async () => {
@@ -222,59 +228,84 @@ describe("plan", () => {
     await apply(changes);
     const j = await readJson(settingsPath());
     expect(j.hooks.SessionStart).toHaveLength(2);
-    expect(j.hooks.SessionStart[0].hooks[0].command).toBe("/new/conveno hook claude SessionStart");
-    expect(j.hooks.SessionStart[1].hooks[0].command).toBe("/new/conveno hook claude Listen");
+    expect(j.hooks.SessionStart[0].hooks[0]).toMatchObject({
+      command: "/new/conveno",
+      args: ["hook", "claude", "SessionStart"],
+    });
+    expect(j.hooks.SessionStart[1].hooks[0]).toMatchObject({
+      command: "/new/conveno",
+      args: ["hook", "claude", "Listen"],
+    });
     expect(j.hooks.Stop).toHaveLength(2);
     const m = await readJson(mcpPath());
     expect(m.mcpServers.conveno.command).toBe("/new/conveno");
   });
 
-  it("quotes commands with spaces and splits node entry points", async () => {
+  it("splits node entry points into command and args, paths as they are", async () => {
     const e = env({ conveno: { command: ["C:\\Program Files\\node.exe", "C:\\c\\cli.js"] } });
     const changes = await claudeAdapter.plan(e);
     const st = JSON.parse((changes[1] as ConfigChange).after);
-    expect(st.hooks.SessionStart[0].hooks[0].command).toBe(
-      '"C:\\\\Program Files\\\\node.exe" C:\\c\\cli.js hook claude SessionStart',
-    );
+    expect(st.hooks.SessionStart[0].hooks[0]).toMatchObject({
+      command: "C:\\Program Files\\node.exe",
+      args: ["C:\\c\\cli.js", "hook", "claude", "SessionStart"],
+    });
     const srv = JSON.parse((changes[0] as ConfigChange).after).mcpServers.conveno;
     expect(srv.command).toBe("C:\\Program Files\\node.exe");
     expect(srv.args).toEqual(["C:\\c\\cli.js", "mcp", "--cli", "claude"]);
   });
 
-  it("writes Windows hook paths with forward slashes, quoted for Git Bash", async () => {
-    const e = env({
-      platform: "win32",
-      conveno: {
-        command: [
-          "C:\\Program Files\\nodejs\\node.exe",
-          "C:\\Users\\Dev User\\AppData\\Roaming\\npm\\node_modules\\@conveno\\cli\\dist\\bin.js",
-        ],
-      },
-    });
+  it("runs node and conveno's script on Windows, never the conveno.cmd shim", async () => {
+    // Exec form cannot spawn a .cmd shim on Windows (docs, "Exec form and shell form").
+    const bin =
+      "C:\\Users\\Dev User\\AppData\\Roaming\\npm\\node_modules\\@conveno\\cli\\dist\\bin.js";
+    const e = env({ platform: "win32", conveno: { command: ["conveno"], bin } });
     const changes = await claudeAdapter.plan(e);
     const settings = changes[1] as ConfigChange;
-    const command = JSON.parse(settings.after).hooks.UserPromptSubmit[0].hooks[0].command;
-    expect(command).toBe(
-      '"C:/Program Files/nodejs/node.exe" "C:/Users/Dev User/AppData/Roaming/npm/node_modules/@conveno/cli/dist/bin.js" hook claude UserPromptSubmit',
-    );
-    // No backslash survives into the command, so neither the JSON file nor bash needs escapes.
-    expect(command).not.toContain("\\");
-    expect(settings.after).not.toContain("\\\\");
-    // Installing again finds the same command and plans nothing.
+    const hooks = JSON.parse(settings.after).hooks;
+    expect(hooks.UserPromptSubmit[0].hooks[0]).toMatchObject({
+      command: "node",
+      args: [bin, "hook", "claude", "UserPromptSubmit"],
+    });
+    expect(hooks.Stop[1].hooks[0]).toMatchObject({
+      command: "node",
+      args: [bin, "hook", "claude", "Listen"],
+    });
+    // Installing again finds the same handlers and plans nothing.
     await put(settingsPath(), settings.after);
     await put(mcpPath(), (changes[0] as ConfigChange).after);
     expect(await claudeAdapter.plan(e)).toEqual([]);
   });
 
-  it("keeps a Windows path without spaces unquoted", async () => {
-    const e = env({
-      platform: "win32",
-      conveno: { command: ["C:\\nodejs\\node.exe", "D:\\c\\bin.js"] },
-    });
-    const st = JSON.parse(((await claudeAdapter.plan(e))[1] as ConfigChange).after);
-    expect(st.hooks.SessionStart[0].hooks[0].command).toBe(
-      "C:/nodejs/node.exe D:/c/bin.js hook claude SessionStart",
+  it("replaces shell-form hooks from older versions instead of adding a second set", async () => {
+    await put(
+      settingsPath(),
+      JSON.stringify({
+        hooks: {
+          SessionStart: [
+            {
+              hooks: [{ type: "command", command: "conveno hook claude SessionStart", timeout: 5 }],
+            },
+            {
+              hooks: [
+                { type: "command", command: "conveno hook claude Listen", asyncRewake: true },
+              ],
+            },
+          ],
+          Stop: [{ hooks: [{ type: "command", command: "notify" }] }],
+        },
+      }),
     );
+    await apply(await claudeAdapter.plan(env()));
+    const j = await readJson(settingsPath());
+    expect(j.hooks.SessionStart).toHaveLength(2);
+    expect(
+      j.hooks.SessionStart.every((g: { hooks: { args?: unknown }[] }) => g.hooks[0]?.args),
+    ).toBe(true);
+    expect(j.hooks.Stop[0]).toEqual({ hooks: [{ type: "command", command: "notify" }] });
+    await apply(await claudeAdapter.uninstallPlan(env()));
+    expect((await readJson(settingsPath())).hooks).toEqual({
+      Stop: [{ hooks: [{ type: "command", command: "notify" }] }],
+    });
   });
 
   it("refuses malformed JSON with a clear error and leaves the file alone", async () => {
@@ -375,6 +406,7 @@ describe("hook", () => {
   // These tests may run inside Claude Code itself, which sets this for every process it starts.
   beforeEach(() => {
     vi.stubEnv("CLAUDE_CODE_ENTRYPOINT", "cli");
+    vi.stubEnv("CLAUDE_CODE_SESSION_ID", "");
   });
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -426,8 +458,12 @@ describe("hook", () => {
         },
       });
     }
-    expect(client["session.byHost"]).toHaveBeenCalledWith({ pid: 4242 });
-    expect(client["message.deliver"]).toHaveBeenCalledWith({ sessionId: me.id });
+    // Claude Code's own session id from the input (CLAUDE_CODE_SESSION_ID is unset here).
+    expect(client["session.byHost"]).toHaveBeenCalledWith({ pid: 4242, nativeId: "abc123" });
+    expect(client["message.deliver"]).toHaveBeenCalledWith({
+      sessionId: me.id,
+      maxChars: OUTPUT_MAX_CHARS,
+    });
   });
 
   it("prints nothing without a session, without messages, or on unknown events", async () => {
@@ -470,16 +506,22 @@ describe("hook", () => {
     orchestrator: null,
   });
 
-  it("Stop blocks with the framed messages when the daemon hands work over", async () => {
+  it("Stop continues the turn with the framed messages as feedback, not a hook error", async () => {
     const me = sess("claude@web");
     const end = vi.fn(async () => turn([textMessage("next task")]));
     const client = clientWith({ "session.byHost": async () => ({ session: me }), "turn.end": end });
     const out = await claudeAdapter.hook("Stop", stopInput, { client, hostPid: 1 });
     const printed = JSON.parse(out.stdout);
-    expect(printed.decision).toBe("block");
-    expect(printed.reason).toContain("next task");
-    expect(printed.reason).toContain("Conveno started this turn");
-    expect(end).toHaveBeenCalledWith({ sessionId: me.id, allowContinue: true });
+    // docs, "Stop decision control": additionalContext keeps the conversation going.
+    expect(printed.decision).toBeUndefined();
+    expect(printed.hookSpecificOutput.hookEventName).toBe("Stop");
+    expect(printed.hookSpecificOutput.additionalContext).toContain("next task");
+    expect(printed.hookSpecificOutput.additionalContext).toContain("Conveno started this turn");
+    expect(end).toHaveBeenCalledWith({
+      sessionId: me.id,
+      allowContinue: true,
+      maxChars: OUTPUT_MAX_CHARS,
+    });
   });
 
   it("Stop never blocks while stop_hook_active is set, and lets the turn end quietly", async () => {
@@ -492,7 +534,11 @@ describe("hook", () => {
       { client, hostPid: 1 },
     );
     expect(out).toEqual({ stdout: "", exitCode: 0 });
-    expect(end).toHaveBeenCalledWith({ sessionId: me.id, allowContinue: false });
+    expect(end).toHaveBeenCalledWith({
+      sessionId: me.id,
+      allowContinue: false,
+      maxChars: OUTPUT_MAX_CHARS,
+    });
   });
 
   it("Listen exits 2 with the framed messages on stderr when work arrives", async () => {
@@ -510,6 +556,27 @@ describe("hook", () => {
     // Claude Code puts "Stop hook blocking error" in front: the first line says it is not one.
     expect(out.stderr?.startsWith(`${WAKE_LEAD}\n\n[conveno] 1 message arrived`)).toBe(true);
     expect(claudeAdapter.listenEvents).toEqual(["Listen"]);
+  });
+
+  it("keeps everything it prints under Claude Code's 10,000-character hook cap", async () => {
+    // Claude Code saves longer hook output to a file and shows Claude only a 2,000-character preview.
+    expect(OUTPUT_MAX_CHARS).toBeLessThan(10_000);
+    const me = sess("claude@web");
+    const wake = vi.fn(async (p: { maxChars?: number }) => {
+      // What a budget-aware daemon hands back: framed, it fits in maxChars.
+      const ms = [textMessage("x".repeat((p.maxChars ?? 0) - 1_000))];
+      return { ...turn(ms), superseded: false };
+    });
+    const client = clientWith({
+      "session.byHost": async () => ({ session: me }),
+      "events.subscribe": async () => ({ subscribed: [] }),
+      "turn.wake": wake,
+      onEvent: () => () => undefined,
+    });
+    const out = await claudeAdapter.hook("Listen", {}, { client, hostPid: 1 });
+    const asked = wake.mock.calls[0]?.[0].maxChars ?? Infinity;
+    expect(asked + WAKE_LEAD.length + 2).toBeLessThanOrEqual(OUTPUT_MAX_CHARS);
+    expect(out.stderr?.length ?? 0).toBeLessThanOrEqual(OUTPUT_MAX_CHARS);
   });
 
   it("Listen waits for its session to register before it listens", async () => {
@@ -564,13 +631,122 @@ describe("hook", () => {
     expect(LISTEN_MAX_MS).toBeLessThan(LISTEN_TIMEOUT_SECONDS * 1000);
   });
 
-  it("Listen returns at once in claude -p, which would wait for it to end", async () => {
-    vi.stubEnv("CLAUDE_CODE_ENTRYPOINT", "sdk-cli");
-    // No client call is stubbed: a listener that tried to wait would throw or hang.
-    const client = clientWith({});
-    expect(await claudeAdapter.hook("Listen", {}, { client, hostPid: 1 })).toEqual({
-      stdout: "",
-      exitCode: 0,
+  it.each(["sdk-cli", "sdk-ts", "sdk-py"])(
+    "Listen returns at once in a non-interactive run (%s), which would wait for it",
+    async (entry) => {
+      vi.stubEnv("CLAUDE_CODE_ENTRYPOINT", entry);
+      const byHost = vi.fn(async () => ({ session: sess("claude@web") }));
+      const client = clientWith({ "session.byHost": byHost });
+      expect(await claudeAdapter.hook("Listen", {}, { client, hostPid: 1 })).toEqual({
+        stdout: "",
+        exitCode: 0,
+      });
+      expect(byHost).not.toHaveBeenCalled();
+    },
+  );
+
+  it("Listen keeps listening across a daemon restart and wakes Claude afterwards", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "setInterval", "Date"] });
+    try {
+      const me = sess("claude@web");
+      let up = true;
+      const down = () => {
+        throw new Error("Connection to the Conveno daemon closed.");
+      };
+      let wakes = 0;
+      const client = clientWith({
+        "session.byHost": async () => (up ? { session: me } : down()),
+        "events.subscribe": async () => (up ? { subscribed: [] } : down()),
+        "turn.wake": async () => {
+          if (!up) return down();
+          // The daemon stops during the first wait; after the restart work is waiting.
+          if (++wakes === 1) {
+            up = false;
+            return down();
+          }
+          return { ...turn([textMessage("after restart")]), superseded: false };
+        },
+        onEvent: () => () => undefined,
+      });
+      const pending = claudeAdapter.hook("Listen", {}, { client, hostPid: 1, isAlive: () => true });
+      await vi.advanceTimersByTimeAsync(5_000);
+      up = true;
+      await vi.advanceTimersByTimeAsync(10_000);
+      const out = await pending;
+      expect(out.exitCode).toBe(2);
+      expect(out.stderr).toContain("after restart");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("PostToolUse adds waiting messages next to the tool result", async () => {
+    const me = sess("claude@web");
+    const messages = [textMessage("mid-turn note")];
+    const deliver = vi.fn(async () => ({ messages, remaining: 0 }));
+    const client = clientWith({
+      "session.byHost": async () => ({ session: me }),
+      "message.deliver": deliver,
+    });
+    const input = {
+      session_id: "abc123",
+      hook_event_name: "PostToolUse",
+      tool_name: "Write",
+      tool_input: { file_path: "/path/to/file.txt", content: "file content" },
+      tool_response: { filePath: "/path/to/file.txt", type: "create" },
+      tool_use_id: "toolu_01ABC123",
+    };
+    const out = await claudeAdapter.hook("PostToolUse", input, { client, hostPid: 1 });
+    expect(JSON.parse(out.stdout)).toEqual({
+      hookSpecificOutput: {
+        hookEventName: "PostToolUse",
+        additionalContext: formatHookContext(messages),
+      },
+    });
+    // Inside a subagent the main conversation would never see them: take nothing.
+    deliver.mockClear();
+    const sub = await claudeAdapter.hook(
+      "PostToolUse",
+      { ...input, agent_id: "agent-1", agent_type: "Explore" },
+      { client, hostPid: 1 },
+    );
+    expect(sub).toEqual({ stdout: "", exitCode: 0 });
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
+  it("finds the session by CLAUDE_CODE_SESSION_ID", async () => {
+    vi.stubEnv("CLAUDE_CODE_SESSION_ID", "c1d2");
+    const me = { ...sess("claude@web"), cli: "claude" };
+    const byHost = vi.fn(async (p: { nativeId?: string }) => ({
+      session: p.nativeId === "c1d2" ? me : null,
+    }));
+    const client = clientWith({ "session.byHost": byHost });
+    await claudeAdapter.hook("UserPromptSubmit", promptInput, { client, hostPid: 4242 });
+    expect(byHost).toHaveBeenLastCalledWith({ pid: 4242, nativeId: "c1d2" });
+    expect(client["message.deliver"]).toHaveBeenCalledWith({
+      sessionId: me.id,
+      maxChars: OUTPUT_MAX_CHARS,
+    });
+  });
+
+  it("falls back to the host pid and records the new id after /clear", async () => {
+    // The MCP server keeps the id it started with; /clear gives hooks a new one.
+    vi.stubEnv("CLAUDE_CODE_SESSION_ID", "after-clear");
+    const me = { ...sess("claude@web"), cli: "claude" };
+    let recorded: string | undefined;
+    const byHost = vi.fn(async (p: { nativeId?: string }) => ({
+      session: p.nativeId === undefined || p.nativeId === recorded ? me : null,
+    }));
+    const setNative = vi.fn(async (p: { nativeId: string }) => {
+      recorded = p.nativeId;
+      return { session: me };
+    });
+    const client = clientWith({ "session.byHost": byHost, "session.setNative": setNative });
+    await claudeAdapter.hook("UserPromptSubmit", promptInput, { client, hostPid: 4242 });
+    expect(setNative).toHaveBeenCalledWith({ sessionId: me.id, nativeId: "after-clear" });
+    expect(client["message.deliver"]).toHaveBeenCalledWith({
+      sessionId: me.id,
+      maxChars: OUTPUT_MAX_CHARS,
     });
   });
 

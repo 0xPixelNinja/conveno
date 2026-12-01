@@ -22,6 +22,7 @@ import {
   effectiveHolder,
   evaluateLiveness,
   formatContinuation,
+  formatHookContext,
   generateSessionName,
   holderAfterDeparture,
   isOnline,
@@ -39,6 +40,7 @@ import {
   resolveRecipient,
   statusAfterLiveness,
   takeWithinBytes,
+  takeWithinChars,
   tooManyUnreadMessage,
   turnHops,
   validateRename,
@@ -109,6 +111,8 @@ const HOST_OF_TIMEOUT_MS = 1_500;
 const DAEMON_WAKE_BYTES = 16_000;
 /** First wait before a daemon wake is tried again; doubles up to the max. */
 const WAKE_RETRY_MS = 15_000;
+/** A wake still not a turn after this long counts as unread in status (see `stalledWoken`). */
+const WOKEN_STALL_MS = 30_000;
 const WAKE_RETRY_MAX_MS = 5 * 60_000;
 
 /** Sender id on `system` messages made by the daemon itself (no session sent them). */
@@ -220,8 +224,14 @@ class Daemon {
   private readonly wakeRetry = new Map<string, { atMs: number; delayMs: number }>();
   /** Set when the daemon shuts down: closing connections must not touch the store any more. */
   stopping = false;
-  /** CLIs whose daemon waker answered `unsupported`: not asked again while the daemon runs. */
-  private readonly wakersOff = new Set<CliKind>();
+  /**
+   * Sessions whose daemon waker answered \`unsupported\` (no \`queue\` in that binary, an ephemeral
+   * thread): not asked again for them while the daemon runs, so a new daemon checks afresh. Other
+   * sessions of the same CLI are still woken.
+   */
+  private readonly wakersOff = new Set<string>();
+  /** When each session's last daemon wake was handed over, to tell a wake that never became a turn. */
+  private readonly wokenAt = new Map<string, number>();
   private idleSince: number;
   private readonly startedMs: number;
   /** When each session went offline, for the removal grace. In memory only. */
@@ -383,7 +393,7 @@ class Daemon {
       case "session.list":
         return this.list(req.params);
       case "session.byHost":
-        return this.byHost(req.params.pid, req.params.cwd, req.params.nativeId);
+        return this.byHost(req.params);
       case "session.hostOf":
         return this.hostOf(req.params);
       case "session.setNative":
@@ -504,7 +514,7 @@ class Daemon {
     return toSession(
       { ...row, deliveryTier: this.tierFor(row) },
       holder?.id === row.id,
-      this.store.unreadCount(row.id),
+      this.store.unreadCount(row.id) + this.stalledWoken(row.id),
     );
   }
 
@@ -697,25 +707,44 @@ class Daemon {
    * on Windows), so several folders on one OpenCode 2.x server stay apart. Two sessions in one
    * folder still match nothing.
    */
-  private byHost(pid: number, cwd?: string, nativeId?: string) {
+  private byHost(p: IpcParams<"session.byHost">) {
+    const { pid, cwd, nativeId } = p;
+    // With `includeOffline`, a session in its removal grace still counts, after the online ones.
+    const rows = this.store.allSessions().filter((r) => p.includeOffline || r.status !== "offline");
+    const live = (list: SessionRow[]): SessionRow[] => {
+      const online = list.filter((r) => r.status !== "offline");
+      return online.length > 0 ? online : list;
+    };
     if (nativeId !== undefined) {
       // The CLI named its own session: a miss means no session of this CLI owns that id yet, and a
       // guess by pid and folder could hand its messages to another session of the same host.
-      const own = this.store
-        .allSessions()
-        .find((r) => r.status !== "offline" && r.nativeId === nativeId);
-      return { session: own ? this.view(own) : null };
+      const own = live(rows.filter((r) => r.nativeId === nativeId))[0];
+      if (!own) return { session: null };
+      // The same CLI session resumed in a second terminal: the id names the other terminal's
+      // session, and the hook's process holds a session of its own, which takes its messages.
+      // A process that holds none (Copilot's extension, which only knows the id) gets the holder.
+      const pids = [...(own.hostPid === undefined ? [] : [own.hostPid]), ...(own.hostPids ?? [])];
+      if (pids.length === 0 || pids.includes(pid)) return { session: this.view(own) };
+      const mine = this.pidHolders(rows, pid, cwd, live);
+      return { session: this.view(mine.length === 1 ? (mine[0] as SessionRow) : own) };
     }
-    const holders = this.store
-      .allSessions()
-      .filter(
-        (r) =>
-          r.status !== "offline" &&
-          r.hostPid === pid &&
-          (cwd === undefined || samePath(r.cwd, cwd, this.platform)),
-      );
+    const holders = this.pidHolders(rows, pid, cwd, live);
     const only = holders.length === 1 ? holders[0] : undefined;
     return { session: only ? this.view(only) : null };
+  }
+
+  /** Sessions whose host is `pid` (in `cwd`, when given), online ones first. */
+  private pidHolders(
+    rows: SessionRow[],
+    pid: number,
+    cwd: string | undefined,
+    live: (list: SessionRow[]) => SessionRow[],
+  ): SessionRow[] {
+    return live(
+      rows.filter(
+        (r) => r.hostPid === pid && (cwd === undefined || samePath(r.cwd, cwd, this.platform)),
+      ),
+    );
   }
 
   /**
@@ -777,6 +806,8 @@ class Daemon {
     for (const r of gone) {
       this.listeners.delete(r.id);
       this.woken.delete(r.id);
+      this.wokenAt.delete(r.id);
+      this.wakersOff.delete(r.id);
       this.offlineSince.delete(r.id);
     }
   }
@@ -1007,7 +1038,7 @@ class Daemon {
   }
 
   private daemonWakerFor(row: SessionRow): DaemonWake | undefined {
-    if (row.nativeId === undefined || this.wakersOff.has(row.cli)) return undefined;
+    if (row.nativeId === undefined || this.wakersOff.has(row.id)) return undefined;
     return this.wakers[row.cli];
   }
 
@@ -1059,7 +1090,7 @@ class Daemon {
       }
       if (outcome === "unsupported") {
         this.wakeRetry.delete(id);
-        this.wakersOff.add(row.cli);
+        this.wakersOff.add(row.id);
         this.relay?.sessionsChanged();
       }
       if (this.store.getSession(id)?.status === "offline") {
@@ -1092,6 +1123,18 @@ class Daemon {
 
   private markWoken(id: string, messages: readonly Message[]): void {
     this.woken.set(id, new Set(messages.map((m) => m.id)));
+    this.wokenAt.set(id, this.now().getTime());
+  }
+
+  /**
+   * Messages a wake handed over that no turn took up: the CLI accepted them but the turn never
+   * started (Codex keeps queued input while a turn is interrupted). Counted as unread so status
+   * shows them. A turn start or end clears \`woken\`.
+   */
+  private stalledWoken(id: string): number {
+    const at = this.wokenAt.get(id);
+    if (at === undefined || this.now().getTime() - at < WOKEN_STALL_MS) return 0;
+    return this.woken.get(id)?.size ?? 0;
   }
 
   /**
@@ -1156,6 +1199,7 @@ class Daemon {
     allow: boolean,
     endOfTurn: boolean,
     maxBytes = RESPONSE_BUDGET_BYTES,
+    maxChars?: number,
   ): TurnDelivery {
     const nowMs = this.now().getTime();
     const at = this.iso();
@@ -1170,7 +1214,13 @@ class Daemon {
         this.autoLimits,
       );
       if (decision.continue) {
-        const taken = takeWithinBytes(candidates.slice(0, DELIVER_DEFAULT_LIMIT), maxBytes);
+        const fit = takeWithinBytes(candidates.slice(0, DELIVER_DEFAULT_LIMIT), maxBytes);
+        const { taken, preview } =
+          maxChars === undefined
+            ? { taken: fit }
+            : takeWithinChars(fit, maxChars, (ms, cut) =>
+                formatContinuation(ms, orchestrator, queued.length - (cut ? 0 : ms.length)),
+              );
         const updated = markDelivered(
           taken,
           taken.map((e) => e.message.id),
@@ -1180,8 +1230,10 @@ class Daemon {
         this.store.updateSession(row.id, {
           status: "busy",
           autoRuns: decision.runs,
-          turnHops: turnHops(taken),
+          // A preview's message stays queued, but the turn it starts still carries its hops.
+          turnHops: turnHops(preview ? fit.slice(0, 1) : taken),
         });
+        if (preview) return { messages: [preview], remaining: queued.length };
         return { messages: updated.map((e) => e.message), remaining: queued.length - taken.length };
       }
       // Over the limit: the messages stay queued. The window slides on its own, so the next wake
@@ -1200,7 +1252,7 @@ class Daemon {
     this.woken.delete(p.sessionId);
     // A session waiting on a question stays that way; only a busy turn ends.
     if (row.status === "waiting_on_question") return this.continueWith(row, false, false);
-    return this.continueWith(row, p.allowContinue, true);
+    return this.continueWith(row, p.allowContinue, true, RESPONSE_BUDGET_BYTES, p.maxChars);
   }
 
   /**
@@ -1234,7 +1286,13 @@ class Daemon {
     }
     // The session became wakeable: other devices see the new tier.
     if (!wasConnected) this.relay?.sessionsChanged();
-    const d = this.continueWith(row, row.status === "idle", false);
+    const d = this.continueWith(
+      row,
+      row.status === "idle",
+      false,
+      RESPONSE_BUDGET_BYTES,
+      p.maxChars,
+    );
     if (d.messages.length > 0) this.markWoken(row.id, d.messages);
     return { ...d, superseded: false };
   }
@@ -1262,13 +1320,19 @@ class Daemon {
     const at = this.iso();
     return this.store.tx(() => {
       const pending = pendingForInjection(this.store.entries(p.sessionId, { states: ["queued"] }));
-      const taken = takeWithinBytes(pending.slice(0, p.limit), RESPONSE_BUDGET_BYTES);
+      const fit = takeWithinBytes(pending.slice(0, p.limit), RESPONSE_BUDGET_BYTES);
+      const { taken, preview } =
+        p.maxChars === undefined
+          ? { taken: fit }
+          : takeWithinChars(fit, p.maxChars, (ms) => formatHookContext(ms));
       const updated = markDelivered(
         taken,
         taken.map((e) => e.message.id),
         at,
       );
       for (const e of updated) this.store.saveEntry(p.sessionId, e);
+      // A preview's message stays queued, so the inbox tool still shows it in full.
+      if (preview) return { messages: [preview], remaining: pending.length };
       return { messages: updated.map((e) => e.message), remaining: pending.length - taken.length };
     });
   }
