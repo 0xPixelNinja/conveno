@@ -15,6 +15,7 @@ import {
 import type { CliKind } from "@conveno/protocol";
 import { openInBrowser, showCode } from "../../account.js";
 import { adapterEnv, type Ctx } from "../../ctx.js";
+import { partState } from "../../doctor.js";
 import { plainError, tilde } from "../../fmt.js";
 import { detectAll } from "../../init.js";
 import {
@@ -91,13 +92,15 @@ const KNOWN = new Set<string>(TOOL_ORDER);
 
 /** True when no adapter reports Conveno's setup in place: `conveno` then opens the onboarding. */
 export async function needsOnboarding(ctx: Ctx): Promise<boolean> {
+  // Set up means Conveno's entry is in any tool's settings, current or from an older Conveno
+  // (an upgrade changes the entries, which must not bring the onboarding back), and whether or
+  // not that tool's program is on PATH right now.
   const env = adapterEnv(ctx);
-  for (const { adapter, detection } of await detectAll(ctx)) {
-    if (!detection.installed) continue;
+  for (const adapter of ctx.adapters) {
     try {
-      if ((await adapter.plan(env, {})).length === 0) return false;
+      if (partState(await adapter.plan(env), "mcp") !== "missing") return false;
     } catch {
-      // Unreadable settings: not set up.
+      // Unreadable settings: says nothing either way.
     }
   }
   return true;

@@ -50,9 +50,20 @@ describe("needsOnboarding", () => {
     expect(await needsOnboarding(ctx)).toBe(true);
   });
 
-  it("is true when nothing is installed", async () => {
-    ctx = await testCtx({ adapters: [adapter("claude", { installed: false })] });
+  it("is true when no tool has Conveno, installed or not", async () => {
+    ctx = await testCtx({ adapters: [adapter("claude", { installed: false, plan: [change] })] });
     expect(await needsOnboarding(ctx)).toBe(true);
+  });
+
+  it("is false when the setup is from an older Conveno (an upgrade does not reopen it)", async () => {
+    const outdated = { ...change, kind: "update", before: "{}" } as ConfigChange;
+    ctx = await testCtx({ adapters: [adapter("claude", { plan: [outdated] })] });
+    expect(await needsOnboarding(ctx)).toBe(false);
+  });
+
+  it("is false when the set-up tool's program is not on PATH right now", async () => {
+    ctx = await testCtx({ adapters: [adapter("claude", { installed: false, plan: [] })] });
+    expect(await needsOnboarding(ctx)).toBe(false);
   });
 });
 
