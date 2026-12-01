@@ -38,11 +38,15 @@ type HookEvent = (typeof HOOK_EVENTS)[number];
 /** Seconds. Antigravity's own default is 30; hooks run in front of the model call, so keep ours short. */
 export const HOOK_TIMEOUT_SECONDS = 5;
 /**
- * Antigravity runs a sidecar (a background process it starts, restarts and stops with itself) from
- * `~/.gemini/config/sidecars/<id>/sidecar.json`, but only when `~/.gemini/config/config.json`
- * enables the id. Ours wakes idle conversations: `conveno sidecar antigravity`.
+ * Antigravity runs a sidecar (a background process it starts, restarts and stops with itself) only
+ * from a plugin: `~/.gemini/config/plugins/<plugin>/sidecars/<id>/sidecar.json`, next to the
+ * plugin's `plugin.json`. A plugin in that folder is found and enabled without `agy plugin install`
+ * (which copies a folder there). Ours wakes idle conversations: `conveno sidecar antigravity`.
  */
+export const PLUGIN_NAME = "conveno";
 export const SIDECAR_ID = "conveno";
+/** The plugin's own version. Antigravity's marketplace lists no plugin without one. */
+export const PLUGIN_VERSION = "1.0.0";
 /** The permission rule that lets the agent call our tools without asking. */
 export const PERMISSION_RULE = `mcp(${SERVER_NAME}/*)`;
 
@@ -53,12 +57,18 @@ function paths(env: AdapterEnv): {
   mcp: string;
   settings: string;
   hooks: string;
+  plugin: string;
   sidecar: string;
+  legacySidecar: string;
   config: string;
 } {
   const root = join(env.home, ".gemini");
+  const plugin = join(root, "config", "plugins", PLUGIN_NAME);
   return {
-    sidecar: join(root, "config", "sidecars", SIDECAR_ID, "sidecar.json"),
+    plugin: join(plugin, "plugin.json"),
+    sidecar: join(plugin, "sidecars", SIDECAR_ID, "sidecar.json"),
+    // 0.2.0-rc.6 wrote the sidecar here and enabled it in config.json. Antigravity never ran it.
+    legacySidecar: join(root, "config", "sidecars", SIDECAR_ID, "sidecar.json"),
     config: join(root, "config", "config.json"),
     mcp: join(root, "config", "mcp_config.json"),
     settings: join(root, "antigravity-cli", "settings.json"),
@@ -89,9 +99,27 @@ const mcpArgs = (env: AdapterEnv): string[] => [
   "antigravity",
 ];
 
-/** The sidecar manifest. Antigravity starts it from the sidecar's folder with its own environment. */
+const desiredPlugin: JsonObject = {
+  name: PLUGIN_NAME,
+  version: PLUGIN_VERSION,
+  displayName: "Conveno",
+  description: "Wakes an idle conversation when another Conveno session sends it a message.",
+};
+
+/**
+ * The sidecar manifest. Antigravity starts it from the sidecar's folder with its own environment,
+ * without a shell, so on Windows a `conveno.cmd` shim cannot be the command: it runs as
+ * `node <bin.js>`, like Antigravity's own plugins. The node that installed is used when the config
+ * names it; otherwise `node` from PATH.
+ */
+const sidecarCommand = (env: AdapterEnv): string[] => {
+  const { command, bin } = env.conveno;
+  if (command.length > 1 || !bin) return command;
+  return ["node", bin];
+};
+
 const desiredSidecar = (env: AdapterEnv): JsonObject => {
-  const [command = "conveno", ...args] = [...env.conveno.command, "sidecar", "antigravity"];
+  const [command = "conveno", ...args] = [...sidecarCommand(env), "sidecar", "antigravity"];
   return {
     display_name: "Conveno",
     description: "Wakes idle Antigravity conversations when another session sends them a message.",
@@ -101,16 +129,65 @@ const desiredSidecar = (env: AdapterEnv): JsonObject => {
   };
 };
 
-/** The `sidecars` object of config.json, or an empty one. */
-function sidecarsOf(config: JsonObject, path: string): JsonObject {
-  const s = config.sidecars;
+/** The `sidecars` or `plugins` object of config.json, or an empty one. */
+function sectionOf(config: JsonObject, key: "sidecars" | "plugins", path: string): JsonObject {
+  const s = config[key];
   if (s === undefined) return {};
   if (!isObject(s)) {
     throw new Error(
-      `"sidecars" in ${path} must be an object. Fix the file, then run the install again. Nothing was changed.`,
+      `"${key}" in ${path} must be an object. Fix the file, then run the install again. Nothing was changed.`,
     );
   }
   return s;
+}
+
+/** Deletes a file Conveno owns, and the folders it leaves empty up to `levels`. */
+async function deleteOwned(
+  path: string,
+  levels: number,
+  description: string,
+): Promise<ConfigChange | undefined> {
+  const file = await loadJson(path);
+  if (file.raw === null) return undefined;
+  return {
+    component: "hooks",
+    kind: "remove",
+    path,
+    before: file.raw,
+    after: "",
+    deleteFile: true,
+    pruneEmptyDir: levels,
+    description,
+  };
+}
+
+/**
+ * Takes Conveno's entry out of a section of config.json: rc.6's `sidecars.conveno`, or the
+ * `plugins.conveno` that `agy plugin enable/disable` writes. The section goes with it when ours
+ * was its only entry and it was not there before Conveno.
+ */
+async function dropConfigEntry(
+  p: ReturnType<typeof paths>,
+  baseline: Baseline | undefined,
+): Promise<ConfigChange | undefined> {
+  const cfgFile = await loadJson(p.config);
+  const edits: JsonEdit[] = [];
+  for (const key of ["sidecars", "plugins"] as const) {
+    const section = sectionOf(cfgFile.value, key, p.config);
+    if (!(SIDECAR_ID in section)) continue;
+    const onlyOurs =
+      Object.keys(section).length === 1 && !existedBefore(baseline?.get(p.config), [key]);
+    edits.push({ path: onlyOurs ? [key] : [key, SIDECAR_ID], value: undefined });
+  }
+  if (edits.length === 0) return undefined;
+  return {
+    component: "hooks",
+    kind: "remove",
+    path: p.config,
+    before: cfgFile.raw,
+    after: editJson(cfgFile, edits),
+    description: "Remove Conveno's entries from Antigravity's config.json.",
+  };
 }
 
 const desiredServer = (env: AdapterEnv): JsonObject => {
@@ -258,6 +335,19 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
     });
   }
 
+  const pluginFile = await loadJson(p.plugin);
+  if (!sameJson(pluginFile.value, desiredPlugin)) {
+    const had = pluginFile.raw !== null;
+    changes.push({
+      component: "hooks",
+      kind: had ? "update" : "add",
+      parts: [{ name: "Antigravity plugin", kind: had ? "update" : "add" }],
+      path: p.plugin,
+      before: pluginFile.raw,
+      after: `${JSON.stringify(desiredPlugin, null, 2)}\n`,
+      description: `Add the Conveno plugin to Antigravity, which holds the wake sidecar.`,
+    });
+  }
   const sidecarFile = await loadJson(p.sidecar);
   const wantSidecar = desiredSidecar(env);
   if (!sameJson(sidecarFile.value, wantSidecar)) {
@@ -272,24 +362,24 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
       description: `Add the Conveno sidecar, which wakes an idle Antigravity conversation when a message arrives (conveno sidecar antigravity).`,
     });
   }
+  // Clean up after 0.2.0-rc.6, whose sidecar Antigravity never ran.
+  const legacy = await deleteOwned(p.legacySidecar, 2, "Remove the old Conveno sidecar location.");
+  if (legacy) changes.push(legacy);
   const cfgFile = await loadJson(p.config);
-  const sidecars = sidecarsOf(cfgFile.value, p.config);
-  const ours = sidecars[SIDECAR_ID];
-  if (!isObject(ours) || ours.enabled !== true) {
-    const edit: JsonEdit =
-      cfgFile.value.sidecars === undefined
-        ? { path: ["sidecars"], value: { [SIDECAR_ID]: { enabled: true } } }
-        : isObject(ours)
-          ? { path: ["sidecars", SIDECAR_ID, "enabled"], value: true }
-          : { path: ["sidecars", SIDECAR_ID], value: { enabled: true } };
+  const sidecars = sectionOf(cfgFile.value, "sidecars", p.config);
+  if (SIDECAR_ID in sidecars) {
     changes.push({
       component: "hooks",
-      kind: ours === undefined ? "add" : "update",
-      parts: [{ name: "enable wake sidecar", kind: ours === undefined ? "add" : "update" }],
+      kind: "remove",
       path: p.config,
       before: cfgFile.raw,
-      after: editJson(cfgFile, [edit]),
-      description: `Turn on the Conveno sidecar in Antigravity's config (sidecars.${SIDECAR_ID}.enabled).`,
+      after: editJson(cfgFile, [
+        {
+          path: Object.keys(sidecars).length === 1 ? ["sidecars"] : ["sidecars", SIDECAR_ID],
+          value: undefined,
+        },
+      ]),
+      description: "Remove the old Conveno sidecar entry from Antigravity's config.json.",
     });
   }
   return changes;
@@ -349,33 +439,14 @@ async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<Conf
     });
   }
 
-  const sidecarFile = await loadJson(p.sidecar);
-  if (sidecarFile.raw !== null) {
-    changes.push({
-      component: "hooks",
-      kind: "remove",
-      path: p.sidecar,
-      before: sidecarFile.raw,
-      after: "",
-      deleteFile: true,
-      description: "Remove the Conveno wake sidecar.",
-    });
-  }
-  const cfgFile = await loadJson(p.config);
-  const sidecars = sidecarsOf(cfgFile.value, p.config);
-  if (SIDECAR_ID in sidecars) {
-    const onlyOurs =
-      Object.keys(sidecars).length === 1 && !existedBefore(baseline?.get(p.config), ["sidecars"]);
-    changes.push({
-      component: "hooks",
-      kind: "remove",
-      path: p.config,
-      before: cfgFile.raw,
-      after: editJson(cfgFile, [
-        { path: onlyOurs ? ["sidecars"] : ["sidecars", SIDECAR_ID], value: undefined },
-      ]),
-      description: "Turn off the Conveno sidecar in Antigravity's config.",
-    });
+  // The sidecar first, so its folders are empty by the time plugin.json goes.
+  for (const c of [
+    await deleteOwned(p.sidecar, 2, "Remove the Conveno wake sidecar."),
+    await deleteOwned(p.plugin, 1, "Remove the Conveno plugin from Antigravity."),
+    await deleteOwned(p.legacySidecar, 2, "Remove the old Conveno sidecar location."),
+    await dropConfigEntry(p, baseline),
+  ]) {
+    if (c) changes.push(c);
   }
   return changes;
 }
@@ -400,7 +471,7 @@ const isHookEvent = (e: string): e is HookEvent => (HOOK_EVENTS as readonly stri
  * - Stop: records the turn end. With messages waiting, after a turn that ended on its
  *   own (`terminationReason` `model_stop`, no `error`), `{"decision":"continue","reason":"<text>"}`
  *   re-enters the loop and `reason` becomes a system message. The input has no loop-guard flag and
- *   Antigravity has no idle wake, so a message that arrives during a continued turn is delivered
+ *   Conveno cannot wake an idle Antigravity session, so a message that arrives during a continued turn is delivered
  *   at its end; Conveno's auto-mode limit bounds the chain. While background tasks still run
  *   (`fullyIdle` false) the agent is not done, so nothing is recorded or delivered yet: another
  *   Stop follows when they finish.
@@ -431,7 +502,10 @@ export const antigravityAdapter: Adapter = {
   cli: "antigravity",
   displayName: "Antigravity CLI",
   deliveryTier: "next_turn",
-  delivery: (): DeliveryCapabilities => ({ nextTurn: true, endOfTurn: true, idleWake: true }),
+  // No idle wake: agy 1.5.21 runs no plugin sidecars from the CLI, and `agentapi send-message`
+  // from outside needs the language server's CSRF token, which only sidecars receive (hooks and
+  // MCP servers get neither it nor the address). The plugin sidecar stays for when agy runs it.
+  delivery: (): DeliveryCapabilities => ({ nextTurn: true, endOfTurn: true, idleWake: false }),
   detect,
   plan,
   uninstallPlan,

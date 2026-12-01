@@ -44,12 +44,13 @@ describe("sendToConversation", () => {
       "hi",
     ]);
   });
-  it("uses the exe Antigravity names, and nothing else, on Windows", async () => {
+  it("runs the exe Antigravity names with its agentapi subcommand, and nothing else", async () => {
     const exec = vi.fn(async () => ({ code: 1, stdout: "" }));
-    const env = { ANTIGRAVITY_AGENTAPI_EXE: "C:/agy/agentapi.exe" };
+    const env = { ANTIGRAVITY_AGENTAPI_EXE: "/opt/agy/agy" };
     expect(await sendToConversation({ exec, env, platform: "linux" }, CONV, "hi")).toBe(false);
     expect(exec).toHaveBeenCalledTimes(1);
-    expect(exec).toHaveBeenCalledWith("C:/agy/agentapi.exe", [
+    expect(exec).toHaveBeenCalledWith("/opt/agy/agy", [
+      "agentapi",
       "send-message",
       "--as-user",
       CONV,
@@ -70,6 +71,19 @@ describe("sendToConversation failures", () => {
     const exec = vi.fn(async () => ({ code: 1, stdout: "" }));
     expect(await sendToConversation({ exec, env: {}, platform: "linux" }, CONV, "hi")).toBe(false);
     expect(exec).toHaveBeenCalledTimes(1);
+  });
+  it("runs agy.exe agentapi on Windows, with the text as one argument", async () => {
+    const exec = vi.fn(async () => ({ code: 0, stdout: "" }));
+    const env = { ANTIGRAVITY_AGENTAPI_EXE: "C:\\Users\\me\\agy\\agy.exe" };
+    const text = 'x" & calc & "';
+    expect(await sendToConversation({ exec, env, platform: "win32" }, CONV, text)).toBe(true);
+    expect(exec).toHaveBeenCalledWith("C:\\Users\\me\\agy\\agy.exe", [
+      "agentapi",
+      "send-message",
+      "--as-user",
+      CONV,
+      text,
+    ]);
   });
   it("runs nothing on Windows without a real exe", async () => {
     const exec = vi.fn(async () => ({ code: 0, stdout: "" }));

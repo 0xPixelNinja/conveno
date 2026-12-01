@@ -34,8 +34,11 @@ export interface ConfigChange {
    * OpenCode plugin. `after` is then the empty string.
    */
   deleteFile?: true;
-  /** With `deleteFile`: also remove the file's folder when nothing else is left in it. */
-  pruneEmptyDir?: true;
+  /**
+   * With `deleteFile`: also remove the file's folder when nothing else is left in it. A number
+   * climbs that many folders, stopping at the first one that is not empty.
+   */
+  pruneEmptyDir?: true | number;
 }
 
 export interface Detection {
@@ -58,7 +61,11 @@ export interface AdapterEnv {
   platform: NodeJS.Platform;
   cwd: string;
   exec(cmd: string, args: string[]): Promise<{ code: number; stdout: string }>;
-  conveno: { command: string[] };
+  /**
+   * `command` starts this conveno and is written into CLI configs. `bin` is the absolute path of
+   * its entry script, for configs that must start it as `node <bin>` (an Antigravity sidecar).
+   */
+  conveno: { command: string[]; bin?: string };
   /** Process environment as the caller sees it. Adapters read env vars from here, never from process.env. */
   env: Readonly<Record<string, string | undefined>>;
 }

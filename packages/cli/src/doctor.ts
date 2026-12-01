@@ -12,7 +12,7 @@ import { COMMANDS, parseFlags } from "./args.js";
 import { adapterEnv, type Ctx, connectOpts } from "./ctx.js";
 import { daemonProblem } from "./daemonError.js";
 import { cmd, columns, errorBlock, fail, plainError, plural, warnBlock } from "./fmt.js";
-import { parseCliList } from "./init.js";
+import { cliListExample, parseCliList } from "./init.js";
 
 /** `ok`: set up. `missing`: not set up. `outdated`: set up by an older Conveno and needs `init`. */
 export type Part = "ok" | "missing" | "outdated";
@@ -142,7 +142,7 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
     if (!Array.isArray(chosen)) {
       return fail(ctx, {
         what: chosen.message,
-        fix: `Pass ${cmd(t, "--cli claude,codex,opencode")} or leave it out.`,
+        fix: `Pass ${cmd(t, cliListExample(ctx))} or leave it out.`,
         ...(chosen.suggestion ? { didYouMean: chosen.suggestion } : {}),
         exit: 2,
         ref: "e_usage",
