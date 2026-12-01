@@ -425,10 +425,10 @@ describe("hook", () => {
     try {
       const id = "ec33ebf9-0cba-4100-8142-c61503f6c587";
       await agy.hook("PreInvocation", { ...input, conversationId: id }, { client, hostPid: 1 });
-      expect(await conversationOf(me.id, join(home, "data", "conveno"))).toBe(id);
+      expect(await conversationOf(me.id)).toBe(id);
       // an id that is not a UUID is not recorded
       await agy.hook("PreInvocation", { ...input, conversationId: "--x" }, { client, hostPid: 1 });
-      expect(await conversationOf(me.id, join(home, "data", "conveno"))).toBe(id);
+      expect(await conversationOf(me.id)).toBe(id);
     } finally {
       vi.unstubAllEnvs();
     }

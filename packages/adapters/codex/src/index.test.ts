@@ -496,8 +496,11 @@ describe("idle wake through codex queue", () => {
     return { bin, log };
   };
   const PATH = (bin: string) => `${bin}:${process.env.PATH ?? ""}`;
+  // These run a POSIX shell script as the fake codex. The Windows program and arguments are
+  // covered by the plan tests below, which need no real process.
+  const posixIt = it.skipIf(process.platform === "win32");
 
-  it("runs `codex queue --thread <id> --message <text>` and reports queued", async () => {
+  posixIt("runs `codex queue --thread <id> --message <text>` and reports queued", async () => {
     const { bin, log } = await fakeCodex(0);
     const out = await wakeCodexThread({
       nativeId: "019a-thread",
@@ -516,7 +519,7 @@ describe("idle wake through codex queue", () => {
       "",
     ]);
   });
-  it("maps a failure to failed, a usage error or no codex to unsupported", async () => {
+  posixIt("maps a failure to failed, a usage error or no codex to unsupported", async () => {
     const base = { text: "hi", platform: "linux" as const };
     const failing = await fakeCodex(1);
     expect(
