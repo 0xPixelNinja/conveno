@@ -490,7 +490,8 @@ describe("spawned sessions", () => {
 describe("spawn_session", () => {
   function fakeDeps(over: Partial<SpawnDeps> = {}): SpawnDeps {
     return {
-      platform: "linux",
+      // The real platform: root is a real temp folder, a C:\ path on Windows.
+      platform: process.platform,
       env: {},
       home: root,
       dataDir: join(root, "data"),
