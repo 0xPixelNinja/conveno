@@ -12,8 +12,11 @@ import { closest, cmd, fail, tilde } from "./fmt.js";
 import { runForget } from "./forget.js";
 import { runHook } from "./hook.js";
 import { runInit } from "./init.js";
+import { runLead } from "./lead.js";
 import { runPeek } from "./peek.js";
 import { runPermissions } from "./permissions.js";
+import { runRename } from "./rename.js";
+import { runSend } from "./send.js";
 import { runSpawn, runSpawnRun } from "./spawn.js";
 import { runStatus } from "./status.js";
 import { runAnswer, runTickets } from "./tickets.js";
@@ -78,7 +81,10 @@ async function runMcp(ctx: Ctx, argv: string[]): Promise<number> {
   }
 }
 
-async function dispatch(command: string, rest: string[], ctx: Ctx): Promise<number> {
+async function dispatch(name: string, rest: string[], ctx: Ctx): Promise<number> {
+  let command = name;
+  // `tickets` is the old name of `questions`.
+  if (command === "tickets") command = "questions";
   const spec = COMMANDS.find((c) => c.name === command);
   if (spec && (rest.includes("--help") || rest.includes("-h")) && command !== "hook") {
     ctx.out(commandHelp(ctx, spec));
@@ -91,8 +97,14 @@ async function dispatch(command: string, rest: string[], ctx: Ctx): Promise<numb
       return runUninstall(ctx, rest);
     case "status":
       return runStatus(ctx, rest);
-    case "tickets":
+    case "questions":
       return runTickets(ctx, rest);
+    case "send":
+      return runSend(ctx, rest);
+    case "rename":
+      return runRename(ctx, rest);
+    case "lead":
+      return runLead(ctx, rest);
     case "answer":
       return runAnswer(ctx, rest);
     case "permissions":

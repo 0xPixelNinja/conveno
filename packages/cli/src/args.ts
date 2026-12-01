@@ -73,16 +73,50 @@ export const COMMANDS: CommandSpec[] = [
     flags: { all: { type: "boolean", help: "Also list offline sessions" } },
   },
   {
-    name: "tickets",
-    usage: "conveno tickets [--open]",
-    summary: "List questions workers asked the orchestrator",
-    flags: { open: { type: "boolean", help: "Only tickets that still wait for an answer" } },
-    notes: ["Workers raise tickets with the ask tool. Answer one with conveno answer."],
+    name: "questions",
+    usage: "conveno questions [--open]",
+    summary: "List questions workers asked the lead",
+    flags: { open: { type: "boolean", help: "Only questions that still wait for an answer" } },
+    notes: [
+      "Workers ask with the ask tool. Answer one with conveno answer.",
+      "The old name, conveno tickets, still works.",
+    ],
+  },
+  {
+    name: "send",
+    usage: "conveno send <to> <text...> [--urgent]",
+    summary: "Send a message to a session as you",
+    flags: { urgent: { type: "boolean", help: "Mark the message urgent" } },
+    notes: [
+      "<to> is a session name or id, lead, or device:name for a session on another device.",
+      "Give - as the text to read it from standard input.",
+      "The session sees the message as coming from you.",
+    ],
+    positionals: true,
+  },
+  {
+    name: "rename",
+    usage: "conveno rename <session> <new-name>",
+    summary: "Give an online session a new name",
+    flags: {},
+    notes: ["<session> is a name or id. Names use lowercase letters, digits and . _ @ -."],
+    positionals: true,
+  },
+  {
+    name: "lead",
+    usage: "conveno lead <session>",
+    summary: "Make a session the lead",
+    flags: {},
+    notes: [
+      "The lead gets the questions workers ask and the messages sent to lead.",
+      "<session> is a name or id. The old lead is told.",
+    ],
+    positionals: true,
   },
   {
     name: "answer",
     usage: "conveno answer <ticket> <text>",
-    summary: "Answer a worker's ticket yourself",
+    summary: "Answer a worker's question yourself",
     flags: {},
     notes: [
       "The ticket is a full id, or the end or start of one (at least 6 characters).",
@@ -133,6 +167,11 @@ export const COMMANDS: CommandSpec[] = [
     usage: "conveno spawn <cli> [options]",
     summary: "Start a worker session of any CLI",
     flags: {
+      mode: {
+        type: "string",
+        value: "window|background|once",
+        help: "window: a terminal you can watch (default). background: kept running over ACP. once: one task, then it ends",
+      },
       cwd: { type: "string", value: "<dir>", help: "Folder to work in (default: the current one)" },
       name: { type: "string", value: "<name>", help: "Session name (default: the usual one)" },
       task: { type: "string", value: "<text>", help: "The first task" },
@@ -157,7 +196,8 @@ export const COMMANDS: CommandSpec[] = [
       yes: { type: "boolean", short: "y", help: "Start without asking" },
     },
     notes: [
-      "By default the real CLI opens in a new terminal, so you can watch it and take over.",
+      "By default (--mode window) the real CLI opens in a new terminal, so you can watch it and take over.",
+      "--mode background is --acp, and --mode once is --headless --one-shot. --mode wins over those flags.",
       "--acp starts the CLI's Agent Client Protocol server in the background. Each message sent to",
       "the worker becomes its next prompt: right away when it is idle, else when its turn ends.",
       "Tool calls that need approval are denied unless --allow covers them. Follow it with",

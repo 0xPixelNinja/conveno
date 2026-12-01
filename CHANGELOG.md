@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- New MCP tool `handoff`: pass work to another session (or `you`) with the goal, where it stands, next steps and files touched. It sends the existing `handoff` message kind.
+- `lead` is now a recipient alias for the session that routes work, next to `orchestrator`, and the new MCP tool `become_lead` is an alias of `orchestrate`. Old names keep working, and `lead` is a reserved session name.
+- New commands: `conveno send <to> <text...> [--urgent]` (message a session as you), `conveno rename <session> <new-name>`, `conveno lead <session>`, and `conveno questions` (the old `conveno tickets` still works).
+- `conveno spawn --mode window|background|once` picks how the worker runs. It means the default window, `--acp` and `--headless --one-shot`; the old flags still work.
+- Desktop notifications: the daemon raises one notification when something needs you (a question or message to `you`, or a permission request you can answer), at most one per 10 seconds, with only the sender and a short redacted first line. On by default; turn it off in Setup or with `CONVENO_NOTIFY=0`.
+- Docs: the READMEs and site now describe the app, the relay (Pro, preview), `send`, `rename`, `lead`, `questions`, `devices` and `relay`, and say "lead" and "questions" in place of orchestrator and tickets. The "planned" and "no relay yet" claims are gone.
 - The app works with the mouse: click tabs, rows, options, buttons, checkboxes, the key bar and search results; click a selected row again (or double-click) to open it; the wheel scrolls what is under the pointer. On by default; turn it off on Setup ("Click and scroll with the mouse") or with `CONVENO_MOUSE=0`. While it is on, hold Shift to select text. Mouse reporting is switched off on every exit, including a crash.
 - A session's chat in the app shows its full history and scrolls back (wheel, PgUp/PgDn, Home/End), loading older messages as you go, with "↓ N new" when messages arrive while you read. New cli-only IPC method `message.history` (the protocol stays `conveno/1`).
 - The app fits any terminal width: columns flex, folders keep their end (`…/NOV-2026/win-trouble`) and show home as `~`, tables have headings, and the bars and side panel are framed as in the design.

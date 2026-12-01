@@ -22,6 +22,8 @@ description: Reference for every conveno command and option, checked against the
 <tr><td><code>CONVENO_ACP_CODEX_CMD</code>, <code>CONVENO_ACP_CLAUDE_CMD</code></td><td>Replace the command that starts the ACP server of that CLI for <code>conveno spawn --acp</code>: a program and its arguments. The same pattern, <code>CONVENO_ACP_&lt;CLI&gt;_CMD</code>, works for any CLI with an ACP server.</td></tr>
 <tr><td><code>CONVENO_AUTO_LIMIT</code>, <code>CONVENO_AUTO_WINDOW_MINUTES</code></td><td>The default auto mode limit for the daemon: automatic turns per session (default 20) and the length of the window in minutes (default 60). <code>conveno auto limit</code> overrides it for one session.</td></tr>
 <tr><td><code>CONVENO_API_URL</code>, <code>CONVENO_RELAY_URL</code></td><td>Pro. Replace the account server (default <code>https://api.conveno.dev</code>) and the relay (default <code>wss://relay.conveno.dev/v1/connect</code>), for example to test against your own deployment.</td></tr>
+<tr><td><code>CONVENO_NOTIFY</code></td><td><code>0</code> turns off desktop notifications, whatever Setup says.</td></tr>
+<tr><td><code>CONVENO_MOUSE</code></td><td><code>0</code> turns off mouse support in the app, whatever Setup says.</td></tr>
 <tr><td><code>CONVENO_ASCII</code></td><td><code>1</code> forces ASCII glyphs in output, <code>0</code> forces Unicode.</td></tr>
 <tr><td><code>NO_COLOR</code>, <code>FORCE_COLOR</code></td><td>Turn colour off or on, as in other tools.</td></tr>
 <tr><td><code>XDG_RUNTIME_DIR</code></td><td>Where the daemon socket goes on Linux when it is an absolute path. Set it to a shorter folder if the socket path is too long.</td></tr>

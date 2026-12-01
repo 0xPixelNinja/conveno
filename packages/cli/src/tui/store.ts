@@ -19,8 +19,8 @@ import {
 import {
   ACK_MAX_IDS,
   type EventPayload,
+  isLeadAlias,
   type Message,
-  ORCHESTRATOR_ALIAS,
   OWNER_ALIAS,
   OWNER_SESSION_ID,
   PERMISSION_ANSWERS,
@@ -38,7 +38,7 @@ import type {
   Store,
 } from "./contract.js";
 import { cancelPair, confirmPair, pairStatus, startPair } from "./pair.js";
-import { applyFix, getExtras, loadSetup, planFix, setHelpers } from "./setup-data.js";
+import { applyFix, getExtras, loadSetup, planFix, setHelpers, setNotify } from "./setup-data.js";
 
 /** How many messages the app keeps per session, and in the owner's inbox. */
 const KEEP = 100;
@@ -123,10 +123,9 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
     const keys = new Set<string>();
     if (m.from !== OWNER_SESSION_ID) keys.add(m.from);
     const to = m.to as string;
-    const target =
-      to === ORCHESTRATOR_ALIAS
-        ? state.sessions.find((s) => s.isOrchestrator)
-        : state.sessions.find((s) => s.id === to || s.name === to);
+    const target = isLeadAlias(to)
+      ? state.sessions.find((s) => s.isOrchestrator)
+      : state.sessions.find((s) => s.id === to || s.name === to);
     if (target) keys.add(target.id);
     return [...keys];
   }
@@ -454,6 +453,9 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
     getExtras: () => getExtras(ctx),
     async setHelpers(on) {
       setHelpers(ctx, on);
+    },
+    async setNotify(on) {
+      setNotify(ctx, on);
     },
     pair: async () => {
       const r = await startPair(live());

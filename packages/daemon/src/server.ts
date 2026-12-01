@@ -89,6 +89,7 @@ import {
   loadOrCreateToken,
 } from "./lifecycle.js";
 import { createDaemonLog, type DaemonLog } from "./log.js";
+import { createNotifier, type Notifier, noopNotifier, ownerNoticeText } from "./notify.js";
 import { preparePeek } from "./peek.js";
 import { RelayHub, type RelayHubOptions } from "./relay/hub.js";
 import { type SessionRow, Store, toSession } from "./store.js";
@@ -167,6 +168,8 @@ export interface DaemonOptions {
    * on Windows.
    */
   processIo?: ProcessIo;
+  /** Desktop notifications for the owner. Default: the OS notifier (off under CI and tests). */
+  notifier?: Notifier;
   /** Relay client options (tests replace the connection and the login). `false` disables it. */
   relay?: false | Omit<RelayHubOptions, "dataDir" | "host">;
 }
@@ -248,6 +251,7 @@ class Daemon {
       env: process.env,
     },
     private readonly processIo: ProcessIo = defaultProcessIo,
+    private readonly notifier: Notifier = noopNotifier,
   ) {
     this.deviceId = store.deviceId();
     this.startedMs = now().getTime();
@@ -261,10 +265,15 @@ class Daemon {
       queue: (message, to, limit) => this.queueMessage(message, to, limit),
       emit: (payload, onlyTo) => this.emit(payload, onlyTo),
       daemonSender: DAEMON_SENDER_ID,
+      notify: (item) => this.notifier.notify(item),
     });
   }
 
   private iso = () => this.now().toISOString();
+
+  closeNotifier(): void {
+    this.notifier.close();
+  }
 
   /* ---- connection handling ---- */
 
@@ -1065,6 +1074,11 @@ class Daemon {
       this.store.tx(() =>
         this.queueMessage(message, { id: OWNER_SESSION_ID, name: OWNER_ALIAS }, true),
       );
+      this.notifier.notify({
+        from: sender.name,
+        text: ownerNoticeText(message.body),
+        kind: "message",
+      });
       return {
         message,
         delivery: "inbox" as const,
@@ -1646,6 +1660,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
 
     let closing: Promise<void> | undefined;
     let timer: NodeJS.Timeout | undefined;
+    const daemonLog = createDaemonLog(paths.daemonLog, { now });
     const daemon = new Daemon(
       store,
       token,
@@ -1658,13 +1673,18 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       () => {
         void close().then(() => opts.onShutdown?.());
       },
-      createDaemonLog(paths.daemonLog, { now }),
+      daemonLog,
       opts.authTimeoutMs ?? AUTH_TIMEOUT_MS,
       opts.pathExists ?? existsSync,
       opts.autoLimits ?? autoLimitsFromEnv(process.env),
       opts.transcripts,
       opts.transcriptEnv,
       processIo,
+      opts.notifier ??
+        createNotifier({
+          settingsPath: paths.settings,
+          onError: (what, e) => daemonLog.error(`notify: ${what}`, e),
+        }),
     );
 
     const srv = createServer((socket) => daemon.attach(socket));
@@ -1687,6 +1707,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       closing ??= (async () => {
         if (timer) clearInterval(timer);
         walker?.close();
+        daemon.closeNotifier();
         daemon.relay?.stop();
         // Stop accepting first, then drop the open connections, then let go of the files.
         const stopped = new Promise<void>((resolve) => srv.close(() => resolve()));

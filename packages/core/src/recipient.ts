@@ -1,4 +1,4 @@
-import { ORCHESTRATOR_ALIAS, RpcErrorCode, SessionId } from "@conveno/protocol";
+import { isLeadAlias, RpcErrorCode, SessionId } from "@conveno/protocol";
 import {
   ConvenoError,
   NO_ORCHESTRATOR_MESSAGE,
@@ -10,7 +10,7 @@ import type { NamedSession } from "./naming.js";
 import { effectiveHolder } from "./orchestrator.js";
 
 /**
- * Resolve a recipient (`orchestrator`, session id or session name) to a session.
+ * Resolve a recipient (`lead`, `orchestrator`, session id or session name) to a session.
  * Names resolve among non-offline sessions only; an id may also name an offline session
  * so a sender gets a clear error rather than "unknown".
  */
@@ -19,7 +19,7 @@ export function resolveRecipient(
   sessions: readonly NamedSession[],
   holder: SessionId | null,
 ): NamedSession {
-  if (to === ORCHESTRATOR_ALIAS) {
+  if (isLeadAlias(to)) {
     const h = effectiveHolder(holder, sessions);
     if (!h) throw new ConvenoError(RpcErrorCode.NotFound, NO_ORCHESTRATOR_MESSAGE);
     return h;

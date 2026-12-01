@@ -53,6 +53,10 @@ export interface Extras {
   helpers: boolean;
   /** The "ask me before risky commands" hook is installed. */
   askBeforeRisky: boolean;
+  /** Desktop notifications are wanted (saved setting; default on). */
+  notifyDesktop?: boolean;
+  /** `CONVENO_NOTIFY=0` is set, so the saved setting has no effect. */
+  notifyForcedOff?: boolean;
 }
 
 /** Where a pairing stands, as far as the screen needs to know. */
@@ -112,6 +116,8 @@ export interface AppActions {
   applyFix(fixId: string): Promise<void>;
   getExtras(): Promise<Extras>;
   setHelpers(on: boolean): Promise<void>;
+  /** Save whether to tell the owner on the desktop when something needs them. */
+  setNotify(on: boolean): Promise<void>;
   /** Start pairing. Returns when the other machine has joined, with this machine's code. */
   pair(): Promise<{ words: string[]; expiresAt: string }>;
   pairStatus(): Promise<PairProgress | undefined>;

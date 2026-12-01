@@ -43,10 +43,26 @@ export const COMMANDS = [
     flags: [["--all", "Also list offline sessions."]],
   },
   {
-    name: "tickets",
-    usage: "conveno tickets [--open]",
-    body: `<p>Lists the questions workers asked the orchestrator, with the asker, the target, the status and the question. See <a href="/docs/tickets/">Tickets</a>.</p>`,
-    flags: [["--open", "Only tickets that still wait for an answer."]],
+    name: "questions",
+    usage: "conveno questions [--open]",
+    body: `<p>Lists the questions workers asked the lead, with the asker, the target, the status and the question. The old name, <code>conveno tickets</code>, still works. See <a href="/docs/tickets/">Questions</a>.</p>`,
+    flags: [["--open", "Only questions that still wait for an answer."]],
+  },
+  {
+    name: "send",
+    usage: "conveno send <to> <text...> [--urgent]",
+    body: `<p>Sends a message as you. <code>&lt;to&gt;</code> is a session name or id, <code>lead</code>, or <code>device:name</code> for a session on another device (not supported yet, the command says so). Give <code>-</code> as the text to read it from standard input.</p>`,
+    flags: [["--urgent", "Mark the message urgent."]],
+  },
+  {
+    name: "rename",
+    usage: "conveno rename <session> <new-name>",
+    body: `<p>Gives an online session a new name. A name already used by an online session is refused.</p>`,
+  },
+  {
+    name: "lead",
+    usage: "conveno lead <session>",
+    body: `<p>Makes a session the lead. The lead gets the questions workers ask and the messages sent to <code>lead</code>. The old lead is told.</p>`,
   },
   {
     name: "answer",
@@ -79,6 +95,10 @@ export const COMMANDS = [
     usage: "conveno spawn <cli> [options]",
     body: `<p>Starts a worker session of <code>claude</code>, <code>codex</code>, <code>opencode</code>, <code>cursor</code>, <code>copilot</code>, <code>antigravity</code> or <code>grok</code> and prints its name once it registers. The CLI must be installed. See <a href="/docs/spawn/">Spawn</a> for terminals, limits and the agent-side tool.</p>`,
     flags: [
+      [
+        "--mode &lt;window|background|once&gt;",
+        "<code>window</code> opens a terminal you can watch (default). <code>background</code> keeps it running over ACP. <code>once</code> runs one task and ends. Wins over <code>--headless</code>, <code>--acp</code> and <code>--one-shot</code>.",
+      ],
       [
         "--cwd &lt;dir&gt;",
         "Folder to work in. Default: the current one, which must be inside your home folder.",

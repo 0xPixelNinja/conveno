@@ -114,6 +114,8 @@ describe("tools", () => {
         "ack",
         "ask",
         "answer",
+        "become_lead",
+        "handoff",
         "inbox",
         "list_sessions",
         "orchestrate",
@@ -247,6 +249,37 @@ describe("tools", () => {
     expect((await b.text("whoami")).text).toContain("Orchestrator: yes");
     const sent = await a.text("send", { to: "orchestrator", text: "ping" });
     expect(sent.isError).toBe(false);
+  });
+
+  it("become_lead is the same as orchestrate, and lead reaches the holder", async () => {
+    const a = await startPeer(root);
+    const b = await startPeer(root, "codex");
+    expect((await a.text("become_lead")).text).toContain("You are now the lead");
+    await b.text("whoami");
+    const sent = await b.text("send", { to: "lead", text: "ping" });
+    expect(sent.isError).toBe(false);
+  });
+
+  it("handoff sends a handoff message", async () => {
+    const a = await startPeer(root);
+    const b = await startPeer(root, "codex");
+    await a.text("whoami");
+    const bName = (await b.text("whoami")).text.match(/Name: (\S+)/)?.[1];
+    const r = await a.text("handoff", {
+      to: bName,
+      goal: "g",
+      state: "s",
+      next_steps: ["n"],
+      files_touched: ["f.ts"],
+    });
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain("Handed off to");
+    const call = daemon.calls.filter((c) => c.method === "message.send").at(-1)?.params as {
+      kind: string;
+      body: unknown;
+    };
+    expect(call.kind).toBe("handoff");
+    expect(call.body).toEqual({ goal: "g", state: "s", nextSteps: ["n"], filesTouched: ["f.ts"] });
   });
 
   it("rejects bad input through the zod schemas", async () => {

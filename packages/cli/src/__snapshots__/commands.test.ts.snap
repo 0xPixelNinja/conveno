@@ -53,8 +53,11 @@ Usage: conveno <command> [options]
   init [--yes] [--dry-run] [--cli <list>] [--with-permission-relay] [--acp-adapters | --no-acp-adapters]  Set up every supported CLI that is installed
   uninstall [--yes]                                                                                       Undo what init changed
   status [--all]                                                                                          List online sessions by repo
-  tickets [--open]                                                                                        List questions workers asked the orchestrator
-  answer <ticket> <text>                                                                                  Answer a worker's ticket yourself
+  questions [--open]                                                                                      List questions workers asked the lead
+  send <to> <text...> [--urgent]                                                                          Send a message to a session as you
+  rename <session> <new-name>                                                                             Give an online session a new name
+  lead <session>                                                                                          Make a session the lead
+  answer <ticket> <text>                                                                                  Answer a worker's question yourself
   permissions [relay on|off [session]]                                                                    Experimental: let the orchestrator answer a worker's permission prompts
   forget [<name|pattern>...] [options]                                                                    Remove offline sessions from the list
   spawn <cli> [options]                                                                                   Start a worker session of any CLI
@@ -80,7 +83,7 @@ conveno 0.2.0-rc.4
 
 exports[`help, version, unknown > rejects an unknown command with exit 2 and a fix 1`] = `
 "x Unknown command "frobnicate"
-  conveno 0.2.0-rc.4 has: init, uninstall, status, tickets, answer, permissions, forget, spawn, stop, attach, auto, peek, devices, relay, doctor, login, logout, account, daemon, mcp, hook.
+  conveno 0.2.0-rc.4 has: init, uninstall, status, questions, send, rename, lead, answer, permissions, forget, spawn, stop, attach, auto, peek, devices, relay, doctor, login, logout, account, daemon, mcp, hook.
   fix  Run conveno --help to see usage.
 
 exit 2 · ref e_usage

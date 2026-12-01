@@ -26,16 +26,23 @@ export const SESSION_NAME_PATTERN = /^[a-z0-9][a-z0-9._@-]{0,63}$/;
 /** Literal recipient meaning "whoever currently holds the orchestrator role". */
 export const ORCHESTRATOR_ALIAS = "orchestrator";
 
+/** Literal recipient, the same as `orchestrator`: whoever currently holds the lead role. */
+export const LEAD_ALIAS = "lead";
+
+/** True for either name of the lead role. */
+export const isLeadAlias = (to: string): boolean => to === LEAD_ALIAS || to === ORCHESTRATOR_ALIAS;
+
 /** Literal recipient (and sender name) for the person at the computer, the owner. */
 export const OWNER_ALIAS = "you";
 
 /**
- * Names no session may take. `orchestrator` and `you` are recipient aliases; the others are the
+ * Names no session may take. `orchestrator`, `lead` and `you` are recipient aliases; the others are the
  * senders the daemon uses for its own messages, so a session must not pose as them.
  */
 export const RESERVED_SESSION_NAMES = [
   "conveno",
   ORCHESTRATOR_ALIAS,
+  LEAD_ALIAS,
   OWNER_ALIAS,
   "system",
   "user",

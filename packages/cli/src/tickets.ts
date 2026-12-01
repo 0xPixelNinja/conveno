@@ -40,7 +40,7 @@ const headline = (t: Ticket): string => oneLine(t.question.split("\n")[0] ?? "",
 
 export async function runTickets(ctx: Ctx, argv: string[]): Promise<number> {
   const t = ctx.theme;
-  const spec = COMMANDS.find((c) => c.name === "tickets");
+  const spec = COMMANDS.find((c) => c.name === "questions");
   if (!spec) return 2;
   const parsed = parseFlags(ctx, spec, argv);
   if (typeof parsed === "number") return parsed;
@@ -48,7 +48,7 @@ export async function runTickets(ctx: Ctx, argv: string[]): Promise<number> {
 
   const client = await connectRunning(
     ctx,
-    "Tickets live in the daemon, so there are none to list.",
+    "Questions live in the daemon, so there are none to list.",
   );
   if ("exit" in client) return client.exit;
   try {
@@ -62,7 +62,7 @@ export async function runTickets(ctx: Ctx, argv: string[]): Promise<number> {
     const who = (id: string): string => names.get(id as never) ?? id.slice(-6);
     if (res.tickets.length === 0) {
       ctx.out(
-        `${t.status("info")} ${openOnly ? "No open tickets." : "No tickets yet."} ${t.paint("quiet", "Workers raise them with the ask tool.")}\n`,
+        `${t.status("info")} ${openOnly ? "No open questions." : "No questions yet."} ${t.paint("quiet", "Workers ask with the ask tool.")}\n`,
       );
       return 0;
     }
@@ -81,7 +81,7 @@ export async function runTickets(ctx: Ctx, argv: string[]): Promise<number> {
     ctx.out(`${columns(rows).join("\n")}\n\n`);
     const hint =
       res.openCount > 0 ? ` Answer with ${cmd(t, "conveno answer <ticket> <text>")}.` : "";
-    ctx.out(`${plural(res.openCount, "open ticket")}.${hint}\n`);
+    ctx.out(`${plural(res.openCount, "open question")}.${hint}\n`);
     return 0;
   } finally {
     await client.close().catch(() => undefined);
@@ -113,7 +113,7 @@ export async function runAnswer(ctx: Ctx, argv: string[]): Promise<number> {
   if (!id || response === "") {
     return fail(ctx, {
       what: "conveno answer needs a ticket and an answer",
-      fix: `For example ${cmd(t, 'conveno answer 01J8ABCD "Use sqlite"')}. ${cmd(t, "conveno tickets --open")} lists the open tickets.`,
+      fix: `For example ${cmd(t, 'conveno answer 01J8ABCD "Use sqlite"')}. ${cmd(t, "conveno questions --open")} lists the open questions.`,
       exit: 2,
       ref: "e_usage",
     });
@@ -129,7 +129,7 @@ export async function runAnswer(ctx: Ctx, argv: string[]): Promise<number> {
     if (typeof picked === "string") {
       return fail(ctx, {
         what: picked,
-        fix: `Run ${cmd(t, "conveno tickets --open")} to see the open tickets.`,
+        fix: `Run ${cmd(t, "conveno questions --open")} to see the open questions.`,
         exit: 1,
         ref: "e_ticket",
       });
@@ -144,7 +144,7 @@ export async function runAnswer(ctx: Ctx, argv: string[]): Promise<number> {
     return fail(ctx, {
       what: "The ticket could not be answered",
       detail: [e instanceof Error ? e.message : String(e)],
-      fix: `Run ${cmd(t, "conveno tickets")} to see its state.`,
+      fix: `Run ${cmd(t, "conveno questions")} to see its state.`,
       exit: 1,
       ref: "e_ticket",
     });

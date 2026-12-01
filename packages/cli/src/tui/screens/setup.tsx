@@ -199,7 +199,7 @@ export default function SetupScreen(props: ScreenProps) {
   const mouseOn = mouse.enabled;
   const asked = useRef(false);
 
-  const total = clis.length + 3;
+  const total = clis.length + 4;
   const at = Math.min(cursor, Math.max(0, total - 1));
   const onCli = at < clis.length ? clis[at] : undefined;
   const extraRow = at >= clis.length ? at - clis.length : -1;
@@ -262,6 +262,21 @@ export default function SetupScreen(props: ScreenProps) {
         const next = !mouseOn;
         mouse.set(next);
         toast(next ? "Mouse is on." : "Mouse is off.", "ok");
+        return;
+      }
+      if (row === 3) {
+        if (extras.notifyForcedOff) {
+          toast("Desktop alerts are off because CONVENO_NOTIFY=0 is set.", "warn");
+          return;
+        }
+        const next = extras.notifyDesktop === false;
+        actions.setNotify(next).then(
+          () => {
+            setExtras({ ...extras, notifyDesktop: next });
+            toast(next ? "I'll tell you on the desktop." : "No desktop alerts.", "ok");
+          },
+          () => toast("Couldn't change that. Try again.", "error"),
+        );
         return;
       }
       if (row === 0) {
@@ -542,6 +557,15 @@ export default function SetupScreen(props: ScreenProps) {
           isActive={active}
         >
           <Text>{`${cursorMark(extraRow === 2)} ${box(mouseOn)} Click and scroll with the mouse`}</Text>
+        </Hit>
+        <Hit
+          onClick={() => {
+            setCursor(clis.length + 3);
+            setUp({ extra: 3 });
+          }}
+          isActive={active}
+        >
+          <Text>{`${cursorMark(extraRow === 3)} ${box(extras.notifyDesktop !== false && !extras.notifyForcedOff)} Tell me on the desktop when something needs me`}</Text>
         </Hit>
         {!wide && health.length > 0 && rows >= 22 ? (
           <Box flexDirection="column" marginTop={1}>

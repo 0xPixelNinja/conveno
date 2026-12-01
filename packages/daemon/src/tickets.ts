@@ -4,6 +4,7 @@ import {
   type EventPayload,
   HUMAN_ANSWERER,
   type IpcParams,
+  isLeadAlias,
   type Message,
   newMessageId,
   newTicketId,
@@ -16,6 +17,7 @@ import {
   sanitizeLine,
   type Ticket,
 } from "@conveno/protocol";
+import type { NotifyItem } from "./notify.js";
 import type { SessionRow, Store } from "./store.js";
 
 /** An open question expires after this long. The asker's own CLI prompt is unaffected. */
@@ -46,6 +48,8 @@ export interface TicketHost {
   emit(payload: EventPayload, onlyTo?: SessionId | readonly SessionId[]): void;
   /** Sender id on messages that no session sent. */
   daemonSender: SessionId;
+  /** Tell the owner something needs them (a desktop notification). Never throws. */
+  notify(item: NotifyItem): void;
 }
 
 const fail = (code: RpcErrorCode, message: string): never => {
@@ -56,6 +60,13 @@ const clip = (text: string, max: number): string => {
   const flat = sanitizeLine(text);
   return flat.length > max ? `${flat.slice(0, max - 3)}...` : flat;
 };
+
+/** The "Tool: ..." and "Command: ..." lines of a permission request, as one short line. */
+function permissionLine(question: string): string {
+  const tool = /^Tool: (.*)$/m.exec(question)?.[1];
+  const cmd = /^Command: (.*)$/m.exec(question)?.[1];
+  return `run ${cmd ?? tool ?? "a tool"}`;
+}
 
 /** Questions to the orchestrator, answers back to the asker, and the permission relay. */
 export class TicketService {
@@ -74,8 +85,8 @@ export class TicketService {
     if (target.id === asker.id) {
       fail(
         RpcErrorCode.InvalidParams,
-        p.to === undefined || p.to === ORCHESTRATOR_ALIAS
-          ? "You are the orchestrator, so there is no one above you to ask. Ask the user directly."
+        p.to === undefined || isLeadAlias(p.to)
+          ? "You are the lead, so there is no one above you to ask. Ask the user directly."
           : "A session cannot ask itself. Name another session in `to`.",
       );
     }
@@ -85,7 +96,7 @@ export class TicketService {
       options: p.options,
       toRef: toOwner
         ? OWNER_ALIAS
-        : p.to === undefined || p.to === ORCHESTRATOR_ALIAS
+        : p.to === undefined || isLeadAlias(p.to)
           ? ORCHESTRATOR_ALIAS
           : target.id,
       ttlMs: TICKET_TTL_MS,
@@ -148,6 +159,14 @@ export class TicketService {
       if (target.id !== OWNER_SESSION_ID) this.host.queue(message, target, true);
     });
     this.host.emit({ event: "ticket.created", data: { ticket } }, target.id);
+    // A question to the owner, or a permission request the owner can answer too.
+    if (target.id === OWNER_SESSION_ID || t.kind === "permission") {
+      this.host.notify({
+        from: asker.name,
+        text: t.kind === "permission" ? permissionLine(t.question) : t.question,
+        kind: t.kind === "permission" ? "permission" : "question",
+      });
+    }
     return { ticket };
   }
 

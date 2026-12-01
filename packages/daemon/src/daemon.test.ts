@@ -333,7 +333,7 @@ describe("sessions", () => {
     expect(long.error?.code).toBe(RpcErrorCode.InvalidParams);
   });
 
-  it.each(["conveno", "orchestrator", "system", "user"])(
+  it.each(["conveno", "orchestrator", "lead", "system", "user"])(
     "refuses the reserved name %s on register and rename with a plain message",
     async (name) => {
       const c = await h.authed();
@@ -640,6 +640,31 @@ describe("orchestrator", () => {
     const second = await c.call("message.send", text("orchestrator", s.id, "two"));
     expect(second.deliveredTo.id).toBe(b.id);
     expect(second.message.to).toBe("orchestrator");
+  });
+
+  it("routes messages to lead like orchestrator", async () => {
+    const c = await h.authed();
+    const a = (await register(c)).session;
+    const s = (await register(c)).session;
+    await c.call("orchestrator.claim", { sessionId: a.id });
+    const sent = await c.call("message.send", text("lead", s.id, "hi"));
+    expect(sent.deliveredTo.id).toBe(a.id);
+    expect(sent.message.to).toBe("lead");
+  });
+
+  it("delivers a handoff message with its body formatted", async () => {
+    const c = await h.authed();
+    const a = (await register(c)).session;
+    const s = (await register(c)).session;
+    await c.call("orchestrator.claim", { sessionId: a.id });
+    const sent = await c.call("message.send", {
+      sessionId: s.id,
+      to: "lead",
+      kind: "handoff",
+      body: { goal: "ship", state: "half done", nextSteps: ["test"], filesTouched: ["a.ts"] },
+    } as never);
+    expect(sent.message.kind).toBe("handoff");
+    expect(sent.deliveredTo.id).toBe(a.id);
   });
 
   it("fails with NotFound and the documented text when nobody holds the role", async () => {
