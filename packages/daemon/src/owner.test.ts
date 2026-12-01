@@ -238,8 +238,10 @@ describe("tickets to you", () => {
       cwd: repoDir,
     });
     expect(r.relay).toBe(true);
-    await app.waitForEvents(1);
-    expect(app.events.some((e) => e.event === "ticket.created")).toBe(true);
+    // Other events (the relay switch, the worker's status) can arrive first.
+    while (!app.events.some((e) => e.event === "ticket.created")) {
+      await app.waitForEvents(app.events.length + 1);
+    }
     const done = await app.call("ticket.answer", {
       ticketId: r.ticket?.id,
       response: "deny",

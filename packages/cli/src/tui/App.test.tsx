@@ -109,14 +109,17 @@ describe("App", () => {
   it("switches screens with 1 to 5", async () => {
     const { lastFrame, stdin } = await mount();
     stdin.write("4");
-    await tick();
-    expect(lastFrame()).toContain("screen:devices");
+    await vi.waitFor(() => {
+      expect(lastFrame()).toContain("screen:devices");
+    });
     stdin.write("2");
-    await tick();
-    expect(lastFrame()).toContain("screen:you");
+    await vi.waitFor(() => {
+      expect(lastFrame()).toContain("screen:you");
+    });
     stdin.write("1");
-    await tick();
-    expect(lastFrame()).toContain("screen:sessions");
+    await vi.waitFor(() => {
+      expect(lastFrame()).toContain("screen:sessions");
+    });
   });
 
   it("counts what needs you, in the top bar and on the You tab", async () => {
@@ -129,20 +132,23 @@ describe("App", () => {
       event: "ticket.answered",
       data: { ticket: ticket(1, { status: "answered", answer: "x", answeredBy: "human" }) },
     });
-    await tick();
-    expect(lastFrame()).toContain("● 1 need you");
+    await vi.waitFor(() => {
+      expect(lastFrame()).toContain("● 1 need you");
+    });
   });
 
   it("shows unread messages on the You tab until they are marked read", async () => {
     const { lastFrame, client, store } = await mount();
     expect(lastFrame()).not.toContain("You (");
     client.emit({ event: "message.received", data: { message: message(1) } });
-    await tick();
-    expect(lastFrame()).toContain("2 You (1)");
+    await vi.waitFor(() => {
+      expect(lastFrame()).toContain("2 You (1)");
+    });
     // Looking at the tab is not reading: only the daemon's count moves the badge.
     await store.actions.markRead([message(1).id]);
-    await tick();
-    expect(lastFrame()).not.toContain("You (");
+    await vi.waitFor(() => {
+      expect(lastFrame()).not.toContain("You (");
+    });
   });
 
   it("skips only the keys a screen claims", async () => {
@@ -150,11 +156,13 @@ describe("App", () => {
     stdin.write("c");
     await tick();
     stdin.write("3");
-    await tick();
-    expect(lastFrame()).toContain("screen:sessions");
+    await vi.waitFor(() => {
+      expect(lastFrame()).toContain("screen:sessions");
+    });
     stdin.write("4");
-    await tick();
-    expect(lastFrame()).toContain("screen:devices");
+    await vi.waitFor(() => {
+      expect(lastFrame()).toContain("screen:devices");
+    });
   });
 
   it("Ctrl+C clears unsent text first, then quits", async () => {
@@ -164,27 +172,31 @@ describe("App", () => {
     stdin.write("hi");
     await tick();
     stdin.write("\x03");
-    await tick();
-    expect(quit).not.toHaveBeenCalled();
+    await vi.waitFor(() => {
+      expect(quit).not.toHaveBeenCalled();
+    });
     expect(lastFrame()).toContain("Press Ctrl+C again to quit");
     stdin.write("\x03");
-    await tick();
-    expect(quit).toHaveBeenCalled();
+    await vi.waitFor(() => {
+      expect(quit).toHaveBeenCalled();
+    });
   });
 
   it("opens the palette, filters it and runs a command", async () => {
     const { lastFrame, stdin } = await mount();
     stdin.write("/");
-    await tick();
-    expect(lastFrame()).toContain("Go to Devices");
+    await vi.waitFor(() => {
+      expect(lastFrame()).toContain("Go to Devices");
+    });
     expect(lastFrame()).toContain("Ping the workers");
     await type(stdin, "dev");
     const f = lastFrame() ?? "";
     expect(f).toContain("Go to Devices");
     expect(f).not.toContain("Go to Setup");
     stdin.write("\r");
-    await tick();
-    expect(lastFrame()).toContain("screen:devices");
+    await vi.waitFor(() => {
+      expect(lastFrame()).toContain("screen:devices");
+    });
   });
 
   it("runs a command the screen added to the palette", async () => {
@@ -193,8 +205,9 @@ describe("App", () => {
     await tick();
     await type(stdin, "ping");
     stdin.write("\r");
-    await tick();
-    expect(lastFrame()).toContain("ran:1");
+    await vi.waitFor(() => {
+      expect(lastFrame()).toContain("ran:1");
+    });
   });
 
   it("moves with the arrow keys and closes with Esc", async () => {
@@ -224,39 +237,45 @@ describe("App", () => {
     expect(f).toContain("SESSIONS");
     expect(f).toContain("type");
     stdin.write("?");
-    await tick();
-    expect(lastFrame()).not.toContain("EVERYWHERE");
+    await vi.waitFor(() => {
+      expect(lastFrame()).not.toContain("EVERYWHERE");
+    });
   });
 
   it("does not take global keys while a screen is typing", async () => {
     const { lastFrame, stdin, quit } = await mount();
     stdin.write("t");
-    await tick();
-    expect(lastFrame()).toContain("TYPING");
+    await vi.waitFor(() => {
+      expect(lastFrame()).toContain("TYPING");
+    });
     stdin.write("3");
     stdin.write("q");
     stdin.write("/");
-    await tick();
-    expect(lastFrame()).toContain("screen:sessions");
+    await vi.waitFor(() => {
+      expect(lastFrame()).toContain("screen:sessions");
+    });
     expect(lastFrame()).not.toContain("Type to find");
     expect(quit).not.toHaveBeenCalled();
     // Esc ends typing, and the keys work again.
     stdin.write("\u001b");
     await tick(60);
     stdin.write("3");
-    await tick();
-    expect(lastFrame()).toContain("screen:new");
+    await vi.waitFor(() => {
+      expect(lastFrame()).toContain("screen:new");
+    });
   });
 
   it("quits on q and on Ctrl+C", async () => {
     const a = await mount();
     a.stdin.write("q");
-    await tick();
-    expect(a.quit).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => {
+      expect(a.quit).toHaveBeenCalledTimes(1);
+    });
     const b = await mount();
     b.stdin.write("\u0003");
-    await tick();
-    expect(b.quit).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => {
+      expect(b.quit).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("asks for a wider window when it is tiny, and follows a resize", async () => {
@@ -264,15 +283,18 @@ describe("App", () => {
     expect(lastFrame()).toContain("Make the window a bit wider");
     expect(lastFrame()).not.toContain("1 Sessions");
     rerender(el({ columns: 100, rows: 20 }));
-    await tick();
-    expect(lastFrame()).toContain("1 Sessions");
+    await vi.waitFor(() => {
+      expect(lastFrame()).toContain("1 Sessions");
+    });
     expect(lastFrame()).toContain("layout:normal");
     rerender(el({ columns: 130, rows: 20 }));
-    await tick();
-    expect(lastFrame()).toContain("layout:wide");
+    await vi.waitFor(() => {
+      expect(lastFrame()).toContain("layout:wide");
+    });
     rerender(el({ columns: 70, rows: 20 }));
-    await tick();
-    expect(lastFrame()).toContain("layout:narrow");
+    await vi.waitFor(() => {
+      expect(lastFrame()).toContain("layout:narrow");
+    });
   });
 
   it("gives the screen the rows left after the bars", async () => {
@@ -301,11 +323,13 @@ describe("App", () => {
     const theme = makeUiTheme({ NO_COLOR: "1" }, { colourLevel: 0, unicode: true });
     const size = { columns: 100, rows: 24 };
     const fresh = render(<App store={stub("not-set-up")} theme={theme} size={size} />);
-    await tick();
-    expect(fresh.lastFrame()).toContain("screen:setup");
+    await vi.waitFor(() => {
+      expect(fresh.lastFrame()).toContain("screen:setup");
+    });
     const done = render(<App store={stub("ready")} theme={theme} size={size} />);
-    await tick();
-    expect(done.lastFrame()).toContain("screen:sessions");
+    await vi.waitFor(() => {
+      expect(done.lastFrame()).toContain("screen:sessions");
+    });
   });
 
   it("says when the daemon is down", async () => {
@@ -319,7 +343,8 @@ describe("App", () => {
     stores.push(store);
     const theme = makeUiTheme({ NO_COLOR: "1" }, { colourLevel: 0, unicode: true });
     const r = render(<App store={store} theme={theme} size={{ columns: 100, rows: 24 }} />);
-    await tick();
-    expect(r.lastFrame()).toContain("Can't reach the background service");
+    await vi.waitFor(() => {
+      expect(r.lastFrame()).toContain("Can't reach the background service");
+    });
   });
 });
