@@ -64,13 +64,13 @@ Usage: conveno <command> [options]
   --version                                                                     Print the version
 
 Run conveno <command> --help for the options of one command.
-conveno 0.2.0-rc.6
+conveno 0.2.0-rc.7
 "
 `;
 
 exports[`help, version, unknown > rejects an unknown command with exit 2 and a fix 1`] = `
 "x Unknown command "frobnicate"
-  conveno 0.2.0-rc.6 has: init, uninstall, status, send, rename, lead, spawn, stop, devices, relay, doctor, login, logout, account, mcp, hook.
+  conveno 0.2.0-rc.7 has: init, uninstall, status, send, rename, lead, spawn, stop, devices, relay, doctor, login, logout, account, mcp, hook.
   fix  Run conveno --help to see usage.
 
 exit 2 · ref e_usage

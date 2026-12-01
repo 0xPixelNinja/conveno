@@ -1,6 +1,6 @@
 {
   "name": "@conveno/adapter-cursor",
-  "version": "0.2.0-rc.6",
+  "version": "0.2.0-rc.7",
   "private": true,
   "description": "Conveno adapter for the Cursor CLI.",
   "license": "Apache-2.0",
