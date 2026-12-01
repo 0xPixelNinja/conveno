@@ -1,51 +1,138 @@
-# The Conveno app
+# The Conveno app (v2: onboarding + switchboard)
 
-`conveno` with no arguments, in a terminal, opens a full-screen app. Every existing command stays.
-Not a terminal (piped, CI, `TERM=dumb`), or `--help`: print the help text as today.
+This file is the spec. It replaces the tabbed app (Sessions / New / Devices / Setup).
 
-Conveno is a connector: you open your CLIs, make one the lead, it hands out work, and the other
-sessions wake up and start. The app is the small control panel for that. This file is the spec.
+Conveno is a connector, not a harness. A person installs it, types `conveno`, answers a few
+friendly questions, and goes back to the AI tools they already use. The app must work for someone
+who has never heard of MCP, hooks, daemons or config files.
 
-## Rules
+## Entry
 
-- Short, friendly, plain words. Say "lead" (not orchestrator), "sync" (not relay), "in a window"
-  (not visible/headless), "ready / needs update / not set up / blocked / not installed" (not
-  MCP/hooks). Technical names only in the small "Same as typing `conveno …`" hint.
-- Hooks must not get slower. The app is loaded with `import()` from `main.ts` only when it runs.
-  Ink and React are never imported by `bin.ts`, `hook-entry.ts`, `main.ts` statically, or any
-  command module.
-- Colours from `@conveno/brand` tokens. `NO_COLOR` and terminals without colour work: state is
-  never shown by colour alone (the words "working" and "idle" carry it). ASCII fallback where the
-  theme says Unicode is unsafe (old Windows console).
-- Same keys everywhere. Global: `1`–`4` screens, `/` and `Ctrl+K` palette, `?` all keys, `Esc`
-  back, `q` quit (sessions keep running; confirm only if a text box has unsent text). Global keys
-  are off while a text box has focus.
-- Never wraps a row: long names and folders are cut with `…`.
-- Mouse works everywhere (tabs, rows, checkboxes, buttons, key bar, palette rows, wheel). Off with
-  the Setup extra or `CONVENO_MOUSE=0`.
+- `conveno` in a terminal:
+  - Nothing set up yet (no CLI has Conveno's setup): the onboarding.
+  - Otherwise: the home screen (the switchboard).
+- `conveno setup` in a terminal: the onboarding again, starting at "Which AI tools do you use?",
+  with what is already connected ticked.
+- Not a terminal (piped, CI, `TERM=dumb`), or `--help`: print the help text.
+- Visible commands (help lists only these): `conveno`, `conveno setup`, `conveno status`,
+  `conveno send <to> <text>`, `conveno uninstall`, plus `--help` and `--version`.
+  Everything else stays as a hidden command (agents, hooks, tests and support use them):
+  `init` (alias of `setup --yes`), `doctor`, `lead`, `rename`, `spawn`, `stop`, `devices`, `relay`,
+  `login`, `logout`, `account`, `daemon`, `mcp`, `hook`, `watch`, `agy-relay`, `acp-host`,
+  `spawn-run`.
+- `conveno setup --yes --cli <list> [--accept <ids>] [--lead <cli>] [--install]` is the scripted
+  setup (what `init --yes` does today, plus the lead and installing missing CLIs).
 
-## Layout
+## Voice
 
-- Top bar: `c● conveno` and a short line for the screen.
-- Tabs: `1 Sessions  2 New  3 Devices  4 Setup`. Narrow: `1 Sessions 2 3 4`.
-- Body, then the key bar with the screen's main keys and `? all keys`.
-- `wide` (≥120 cols): list plus side panel. `normal` (80–119): list only. `narrow` (60–79):
-  fewer columns. `tiny` (<60): "Make the window a bit wider".
+- Plain, warm, short. Second person. No jargon: say "AI tools", "connect", "in charge" or "lead",
+  "wake up", "other computers". Never say MCP, hook, daemon, config, plugin, relay, IPC, tier,
+  orchestrator on a normal screen.
+- File paths, commands and technical reasons appear only in the details view (`d`).
+- Errors say what happened and what to do, in one or two lines: "Couldn't connect Codex. Its
+  settings file is locked by another program. Close Codex and press r to try again."
+- Never show a CLI's internal id where a name fits: "Claude Code", "Codex", "GitHub Copilot",
+  "OpenCode", "Antigravity", "Grok Build", "Cursor".
 
-## Screens
+## Look
 
-1. Sessions: only sessions that are online, grouped `THIS PC · 4`, `LAPTOP · 2 synced`. Columns:
-   marker (◆ lead), name, CLI chip, folder, status (`working` or `idle`). Keys: ↑↓ move, `l` make
-   lead (on the lead: clear it), `m` or ⏎ send a message, `r` rename, `x` stop (only for sessions
-   Conveno started here), `n` new, `f` or any letter filters. Message and rename use a one-line box
-   at the bottom (⏎ sends, Esc cancels). Sessions on other machines can be messaged, not changed.
-2. New: one form. CLI list (installed ones), folder, name, task (optional), and an "in a window"
-   checkbox (default off: it runs in the background and wakes on messages). Side: steps and the
-   matching `conveno spawn …` command.
-3. Devices: account line, YOUR MACHINES table, pairing (`p`), remove (`r`, `R`). Without Pro: a
-   short pitch and `u` to sign in.
-4. Setup: your CLIs (Space picks, ⏎ sets up the picked ones, shows the file changes and asks
-   once), Extras (helpers, mouse), CHECKUP. First run (no CLI set up) opens here with every CLI
-   that needs it already ticked.
+Our own identity, built on the Conveno mark: the lowercase `c` and its point, joined by a line,
+`c ────●`. Conveno connects things, so the app is drawn as wires: tools are plugged in, and when a
+message moves between two of them a dot travels along the wire between them.
 
-Palette: fuzzy search over every action plus the current screen's commands, with their keys.
+- Colours from `@conveno/brand` tokens (dark palette, as `ui.tsx` does today). Ground, ink, quiet,
+  rule. One accent, `entry` blue, and only for: the mark's point, the lead marker `◆`, a dot in
+  flight on a wire, the focused choice, links. ok/warn/error only for state.
+- Lots of space. Content is a centred column, max 76 columns wide (home may use up to 120).
+- Soft rounded panels (`╭╮╰╯`), thin rules. ASCII fallback (`+-|`, `*` for the point,
+  `c ----*`) when the theme says Unicode is unsafe.
+- State is never shown by colour alone: words carry it ("working", "idle", "waking up").
+- Bottom key bar on every screen, quiet colour, keys in ink: `space pick · enter next · esc back`.
+- Motion: one shared ticker (80 ms). The logo draws its line in and lights the point once on
+  Welcome and Finish. Spinners are the point pulsing on a short line (`c ─●`, `c ──●`, ...) or
+  braille; a wire dot moves one cell per tick. `CONVENO_REDUCED_MOTION=1`, `NO_COLOR`, or a
+  non-TTY: no animation, final frame only. Animation must never make tests flaky: the ticker is
+  injectable and tests step it.
+- Mouse: clicks on choices, buttons and cards; wheel scrolls. `CONVENO_MOUSE=0` turns it off.
+- Sizes: ≥ 80 columns full layout. 60–79: compact (home cards stack vertically). < 60: "Make
+  the window a bit wider".
+
+## Onboarding
+
+Each step is one screen with a title, one or two lines of text, the choices, and the key bar.
+`esc` goes back a step (never out of the Working step). `ctrl+c` quits; nothing is changed until
+the Working step.
+
+1. **Welcome.** Animated mark and `conveno`. "Your AI coding tools, working as one team. Claude
+   Code hands out work, the others pick it up, and idle ones wake up when something arrives."
+   One button: "Let's set it up" (enter).
+2. **Your tools.** "Which AI tools do you use? Pick as many as you like. You can change this
+   later." One row per supported CLI, multi-select, with a quiet state on the right:
+   `on this computer`, `not installed · I can install it`, `needs an update`,
+   `already connected`. Installed ones start ticked. Can't continue with none picked ("Pick at
+   least one").
+3. **Who's in charge.** Only when 2+ tools are picked. "Who should hand out the work? You can
+   change this any time." Single-select among the picked tools; Claude Code first and chosen by
+   default when picked, else the first. Saved as the preferred lead: the first session of that
+   tool that opens becomes the lead automatically.
+4. **A few questions.** Only when needed, one per screen, yes/no with the safe default:
+   - each picked tool that is not installed: "Codex isn't on this computer yet. Install it for
+     you? It takes about a minute." (default yes; no = drop the tool).
+   - each optional setup a picked adapter offers (`Adapter.optional`), with the adapter's
+     question, default no.
+5. **Setting up.** "Setting things up…" One row per tool: spinner → `✓ connected` /
+   `✓ installed and connected` / `✗ couldn't connect`. Install runs first, then the setup plan is
+   applied (backups as today). `d` shows the details (files changed, commands run, output). On a
+   failure: the row says why in one line; `r` retries, `s` skips it; continue when all are done.
+6. **Other computers** (optional). "Got another computer or a server? Sign in to Conveno and
+   their AI tools join the same team." Choices: "Maybe later" (default), "Sign in". Sign in uses
+   the existing login flow (browser) with a waiting animation; failure falls back to "Maybe
+   later" with one line. Skipped when already signed in.
+7. **Finish.** Animated wire. "You're all set." "Open Claude Code like you normally do and try:
+   'ask codex to write tests for the login page'" (uses the lead's name and another picked tool;
+   with one tool: "…and it can talk to sessions on your other computers" or a plain line).
+   For each picked tool already running: "Claude Code is already open. Close it and open it
+   again so it picks up Conveno." Last line: "Run conveno any time to see your team." Enter
+   opens the home screen; q quits.
+
+## Home: the switchboard
+
+- Top line: the mark `c●` and `conveno`, right side "this computer · 3 open" (and "2 on other
+  computers" when synced).
+- The board: the lead's card on the left; every other open session as a card on the right, each
+  joined to the lead by a wire. No lead: cards in a plain column with a quiet hint "No one is in
+  charge yet. Press l on a card to pick one". Cards show the tool name, the session's short name
+  or folder, and its state word: `working`, `idle`, `waking up` (a message is waiting and it was
+  idle), `on <computer>` for remote ones. The selected card has the accent border.
+- When a message goes from one session to another, a dot runs along the wire between them
+  (sender to recipient). Between two non-lead sessions it runs through the lead's junction.
+- Activity, under the board: newest last, the last ~8 lines. `12:04  Claude Code → Codex
+  "run the tests in api/"` (first line, cut), `Codex woke up`, `Grok joined`, `Codex left`,
+  `Claude Code is now in charge`.
+- Empty: the mark, "No AI tools open yet. Open Claude Code (or any tool you connected) and it
+  shows up here."
+- Problems: when a connected tool needs attention (setup health), one line above the board in
+  warn: "Codex needs a quick fix. Press f to fix it." f runs the fix with the same Working rows.
+- Keys: arrows move between cards, `m` message (one-line box at the bottom, enter sends, esc
+  cancels), `l` make lead, `r` rename, `ctrl+p` or `/` menu, `?` all keys, `q` quit (sessions keep
+  running).
+- Menu (ctrl+p): Send a message · Put someone in charge · Rename · Set up tools · Other
+  computers · Account · Uninstall Conveno · Quit. Fuzzy filter as you type.
+- Other computers: account line, your computers, add one (pairing words), remove one. Without
+  Pro: a two-line pitch and "Sign in".
+- Uninstall: a confirm screen ("This removes Conveno from all your AI tools and stops it. Your
+  tools keep working as before."), then Working rows, then exits.
+
+## Code layout
+
+- `tui/kit/` (new): theme hook, ticker, `Mark` (animated logo), `Wire`, `Spinner`, `Steps`
+  (working rows), `Choices` (multi/single select), `Buttons`, `Frame` (centred column + key
+  bar), `Panel`, `KeyBar`, `Toast`. Pure presentational; no daemon access.
+- `tui/onboarding/`: the steps above, driven by a reducer; side effects through an injected
+  `OnboardingDeps` (detect, plan, apply, install, login, setLead, runningTools) so tests run with
+  fakes.
+- `tui/home/`: the switchboard, activity, menu, other computers, uninstall, built on `store.ts`
+  (extend it with activity from `message.received` and session status changes).
+- Old screens (`screens/`, the tabs) are removed once home and onboarding replace them.
+- Ink and React stay out of `bin.ts`, `hook-entry.ts`, `main.ts` static imports and command
+  modules: the app is loaded with `import()` only when it runs. Hooks must not get slower.

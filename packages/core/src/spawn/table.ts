@@ -55,7 +55,7 @@ export const SPAWN_TABLE: Readonly<Record<string, SpawnCliSpec>> = {
       adapterPackage: "@agentclientprotocol/claude-agent-acp",
       // Mode ids as the adapter reports them (see reference/src/goose providers/claude_acp.rs).
       fullAccessMode: "bypassPermissions",
-      note: "Claude Code has no ACP server of its own. The third-party npm package @agentclientprotocol/claude-agent-acp provides one and uses the Claude Code sign-in. Run conveno init to let Conveno fetch it with npx, or install it yourself.",
+      note: "Claude Code has no ACP server of its own. The ACP project's npm package @agentclientprotocol/claude-agent-acp provides one and uses the Claude Code sign-in. Run conveno init to let Conveno fetch it with npx, or install it yourself.",
       docs: [
         "https://github.com/agentclientprotocol/claude-agent-acp (Apache-2.0, maintained by the ACP project)",
         "https://www.npmjs.com/package/@agentclientprotocol/claude-agent-acp (bin claude-agent-acp)",
@@ -76,7 +76,7 @@ export const SPAWN_TABLE: Readonly<Record<string, SpawnCliSpec>> = {
       adapterPackage: "@agentclientprotocol/codex-acp",
       // See reference/src/goose providers/codex_acp.rs.
       fullAccessMode: "agent-full-access",
-      note: "Codex has no ACP server of its own. The third-party npm package @agentclientprotocol/codex-acp provides one and uses the Codex sign-in. Run conveno init to let Conveno fetch it with npx, or install it yourself.",
+      note: "Codex has no ACP server of its own. The ACP project's npm package @agentclientprotocol/codex-acp provides one and uses the Codex sign-in. Run conveno init to let Conveno fetch it with npx, or install it yourself.",
       docs: [
         "https://github.com/agentclientprotocol/codex-acp (Apache-2.0, built on the Codex app server)",
         "https://www.npmjs.com/package/@agentclientprotocol/codex-acp (bin codex-acp)",
