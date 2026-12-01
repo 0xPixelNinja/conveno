@@ -10,7 +10,7 @@
     "grok": { "verified": "1.0.92", "minimum": "1.0.92" }
   },
   "acpAdapters": {
-    "@agentclientprotocol/codex-acp": "2.10.0",
+    "@agentclientprotocol/codex-acp": "2.12.0",
     "@agentclientprotocol/claude-agent-acp": "0.110.0"
   }
 }
