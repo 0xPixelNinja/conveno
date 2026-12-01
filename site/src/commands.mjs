@@ -4,6 +4,17 @@
 
 export const COMMANDS = [
   {
+    name: "setup",
+    usage: "conveno setup [--yes] [--dry-run] [--cli <list>] [--lead <cli>]",
+    body: `<p>In a terminal, walks you through connecting your AI tools: which ones you use, who is in charge, installing any that are missing, and an optional sign-in. Plain <code>conveno</code> does the same on a first run. With <code>--yes</code>, or without a terminal, it applies the changes without asking, like <code>init --yes</code>. Every file it changes is backed up first.</p>`,
+    flags: [
+      ["--yes, -y", "Apply without asking."],
+      ["--dry-run", "Show the changes and write nothing."],
+      ["--cli &lt;list&gt;", "Only these tools, comma separated, such as <code>claude,codex</code>."],
+      ["--lead &lt;cli&gt;", "The tool that should be in charge when it starts, such as <code>claude</code>."],
+    ],
+  },
+  {
     name: "init",
     usage: "conveno init [--yes] [--dry-run] [--cli <list>] [--acp-adapters | --no-acp-adapters]",
     body: `<p>Finds the supported CLIs on this machine and shows a diff of every config file it would change. It asks before it writes and backs each file up first. Without a terminal it needs <code>--yes</code> and exits 2 without it.</p>
