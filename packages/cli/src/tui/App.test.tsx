@@ -6,7 +6,7 @@ import { testCtx } from "../test-utils.js";
 import { App } from "./App.js";
 import type { ScreenProps, Store } from "./contract.js";
 import { createStore } from "./store.js";
-import { fakeClient, message, session, ticket } from "./test-helpers.js";
+import { fakeClient, message, pressUntil, session, ticket } from "./test-helpers.js";
 import { makeUiTheme, TextBox } from "./ui.js";
 
 // The real screens are other files' business. These stand in: each one shows its name, and the
@@ -230,16 +230,11 @@ describe("App", () => {
 
   it("shows the help overlay with the screen's keys", async () => {
     const { lastFrame, stdin } = await mount();
-    stdin.write("?");
-    await tick();
+    await pressUntil(stdin, "?", () => expect(lastFrame()).toContain("EVERYWHERE"));
     const f = lastFrame() ?? "";
-    expect(f).toContain("EVERYWHERE");
     expect(f).toContain("SESSIONS");
     expect(f).toContain("type");
-    stdin.write("?");
-    await vi.waitFor(() => {
-      expect(lastFrame()).not.toContain("EVERYWHERE");
-    });
+    await pressUntil(stdin, "?", () => expect(lastFrame()).not.toContain("EVERYWHERE"));
   });
 
   it("does not take global keys while a screen is typing", async () => {

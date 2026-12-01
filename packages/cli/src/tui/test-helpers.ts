@@ -129,3 +129,25 @@ export function fakeClient(
   ) as unknown as FakeClient;
   return client;
 }
+
+/**
+ * Press a key until `check` passes. Ink attaches a component's key handler in an effect, after the
+ * frame is drawn, so on a slow runner a key sent right after a new box appears can reach nobody.
+ * A key that was handled changes what `check` sees, so it is never sent twice.
+ */
+export async function pressUntil(
+  stdin: { write(data: string): void },
+  key: string,
+  check: () => void,
+  tries = 10,
+): Promise<void> {
+  for (let i = 0; ; i++) {
+    stdin.write(key);
+    try {
+      await vi.waitFor(check, { timeout: 500, interval: 10 });
+      return;
+    } catch (e) {
+      if (i >= tries) throw e;
+    }
+  }
+}

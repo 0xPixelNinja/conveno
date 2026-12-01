@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { render } from "ink-testing-library";
 import { describe, expect, it, vi } from "vitest";
 import type { AppActions, AppState, ScreenProps } from "../contract.js";
+import { pressUntil } from "../test-helpers.js";
 import DevicesScreen, { accountLine, machinesOf } from "./devices.js";
 import NewScreen, { completeDir, spawnCommand, suggestName } from "./new.js";
 import SetupScreen, { idsFor } from "./setup.js";
@@ -334,13 +335,13 @@ describe("devices screen", () => {
     } as never);
     const r = render(<DevicesScreen {...p} />);
     await wait();
-    r.stdin.write("p");
-    await vi.waitFor(() => expect(r.lastFrame() ?? "").toContain("1234"));
+    await pressUntil(r.stdin, "p", () => expect(r.lastFrame() ?? "").toContain("1234"));
     const out = r.lastFrame() ?? "";
     expect(out).toContain("5678");
     expect(out).toContain("Esc and nothing gets linked");
-    r.stdin.write("9999 0000");
-    await vi.waitFor(() => expect(r.lastFrame() ?? "").toContain("9999 0000"));
+    await pressUntil(r.stdin, "9999 0000", () =>
+      expect(r.lastFrame() ?? "").toContain("9999 0000"),
+    );
     r.stdin.write("\r");
     await vi.waitFor(() => expect(confirmPair).toHaveBeenCalledWith("9999 0000"));
     expect(calls.toast).toEqual([]);
