@@ -1,0 +1,487 @@
+/** One session, opened from the Sessions screen: Chat, Live view and Info. */
+
+import { homedir } from "node:os";
+import { type DeliveryTier, type Message, OWNER_SESSION_ID, type Session } from "@conveno/protocol";
+import { Box, Text, useInput } from "ink";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { AppActions, AppState, Layout, PeekResult } from "../contract.js";
+import { type Colours, chipText, Ell, Label, relTime, TextBox, useTheme } from "../ui.js";
+
+/* ---------- helpers other screens share ---------- */
+
+/** Home folder as `~`. Handles this machine's home and the usual homes of other machines. */
+export function tildePath(cwd: string): string {
+  let p = cwd;
+  const home = homedir();
+  if (home && home !== "/" && (p === home || p.startsWith(`${home}/`))) {
+    p = `~${p.slice(home.length)}`;
+  } else {
+    p = p.replace(
+      /^(\/home\/[^/]+|\/Users\/[^/]+|[A-Za-z]:[\\/]Users[\\/][^\\/]+)(?=[\\/]|$)/,
+      "~",
+    );
+  }
+  return p.replace(/\\/g, "/");
+}
+
+/** `10:41` in local time. */
+export function clockTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+/** "41m ago", "just now". */
+export function agoText(iso: string): string {
+  const r = relTime(iso);
+  if (r === "") return "";
+  if (r === "now") return "just now";
+  return r.endsWith("ago") ? r : `${r} ago`;
+}
+
+/** The plain text of a message, whatever its kind. */
+export function messageText(m: Message): string {
+  switch (m.kind) {
+    case "text":
+      return m.body.text;
+    case "question":
+      return m.body.question;
+    case "answer":
+      return m.body.response;
+    case "handoff":
+      return `Handoff: ${m.body.goal}`;
+    case "system":
+      return m.body.detail ? `${m.body.event}: ${m.body.detail}` : m.body.event;
+  }
+}
+
+export const isFromOwner = (m: Message): boolean => m.from === OWNER_SESSION_ID;
+
+/** Break text into lines of at most `width` characters. Keeps blank lines. */
+export function wrapLines(text: string, width: number): string[] {
+  const w = Math.max(4, width);
+  const out: string[] = [];
+  for (const para of text.replace(/\r\n?/g, "\n").split("\n")) {
+    if (para === "") {
+      out.push("");
+      continue;
+    }
+    let line = "";
+    for (const word of para.split(/ +/)) {
+      let rest = word;
+      while ([...rest].length > w) {
+        if (line) {
+          out.push(line);
+          line = "";
+        }
+        const chars = [...rest];
+        out.push(chars.slice(0, w).join(""));
+        rest = chars.slice(w).join("");
+      }
+      if (line === "") line = rest;
+      else if ([...line].length + 1 + [...rest].length <= w) line += ` ${rest}`;
+      else {
+        out.push(line);
+        line = rest;
+      }
+    }
+    out.push(line);
+  }
+  return out;
+}
+
+export function wakesUp(tier: DeliveryTier): string {
+  switch (tier) {
+    case "live":
+    case "acp":
+      return "any time it gets a message";
+    case "next_turn":
+      return "when it finishes a step";
+    case "inbox":
+      return "on its next prompt";
+  }
+}
+
+const quiet = (c: { quiet?: string | undefined }) =>
+  c.quiet ? { color: c.quiet } : { dimColor: true };
+
+/* ---------- tabs ---------- */
+
+type Tab = "chat" | "live" | "info";
+const TABS: { id: Tab; title: string }[] = [
+  { id: "chat", title: "Chat" },
+  { id: "live", title: "Live view" },
+  { id: "info", title: "Info" },
+];
+
+const PANEL_WIDTH = 42;
+
+export interface SessionViewProps {
+  session: Session;
+  state: AppState;
+  actions: AppActions;
+  layout: Layout;
+  rows: number;
+  columns: number;
+  active: boolean;
+  /** Start with the cursor in the message box. */
+  focusBox: boolean;
+  setTyping(typing: boolean): void;
+  toast(text: string, level?: "ok" | "warn" | "error"): void;
+  onClose(): void;
+}
+
+export function SessionView(props: SessionViewProps) {
+  const { session, state, actions, layout, rows, columns, active, setTyping, toast, onClose } =
+    props;
+  const { c, ascii } = useTheme();
+  const wide = layout === "wide";
+  const [tab, setTab] = useState<Tab>("chat");
+  const [boxFocus, setBoxFocus] = useState(props.focusBox);
+  const [draft, setDraft] = useState("");
+  const [note, setNote] = useState("");
+  const sending = useRef(false);
+
+  const typing = active && tab === "chat" && boxFocus;
+  useEffect(() => {
+    setTyping(typing);
+    return () => setTyping(false);
+  }, [typing, setTyping]);
+
+  useEffect(() => {
+    void actions.loadHistory(session.id).catch(() => undefined);
+  }, [actions, session.id]);
+
+  useInput(
+    (input, key) => {
+      if (key.escape) {
+        if (draft !== "") setDraft("");
+        else onClose();
+        return;
+      }
+      if (key.tab && !wide) {
+        const i = TABS.findIndex((t) => t.id === tab);
+        const next = TABS[(i + (key.shift ? TABS.length - 1 : 1)) % TABS.length];
+        if (next) setTab(next.id);
+        return;
+      }
+      if (!boxFocus && tab === "chat" && (key.return || input === "i")) setBoxFocus(true);
+    },
+    { isActive: active },
+  );
+
+  const send = (text: string) => {
+    const t = text.trim();
+    if (t === "" || sending.current) return;
+    sending.current = true;
+    actions
+      .send(session.name, t)
+      .then(() => {
+        setDraft("");
+        setNote(session.status === "busy" ? "It gets this when it finishes its current step." : "");
+        toast(`Sent to ${session.name}`);
+      })
+      .catch(() => toast("Couldn't send that. Try again.", "error"))
+      .finally(() => {
+        sending.current = false;
+      });
+  };
+
+  const where = session.remote ? (session.deviceName ?? "another machine") : "this PC";
+  const starter = session.spawnedBy
+    ? (state.sessions.find((s) => s.id === session.spawnedBy)?.name ?? "another session")
+    : "you";
+  const status = statusWord(session);
+  const sep = ascii ? " - " : " › ";
+  const right = `auto ${session.auto ? "on" : "off"}  ${status.text}`;
+  const left = `Sessions${sep}${session.name} ${chipText(session.cli)} · ${tildePath(session.cwd)} · ${where} · started by ${starter}`;
+  const headWidth = Math.max(10, columns - right.length - 2);
+
+  const panelW = wide ? PANEL_WIDTH : 0;
+  const mainW = wide ? columns - panelW - 2 : columns;
+
+  const boxLines = Math.max(1, Math.min(4, draft.split("\n").length));
+  const chrome = 1 + (wide ? 0 : 1) + 1 + boxLines + (note ? 1 : 0);
+  const chatH = Math.max(2, rows - chrome);
+
+  const chat = (
+    <Box flexDirection="column" width={mainW}>
+      <ChatLines
+        session={session}
+        messages={state.history[session.id] ?? []}
+        width={mainW}
+        height={chatH}
+      />
+      <Text {...quiet(c)}>{(ascii ? "-" : "─").repeat(mainW)}</Text>
+      <Box>
+        <Text {...(c.entry ? { color: c.entry } : {})}>{ascii ? "> " : "› "}</Text>
+        <Box width={Math.max(4, mainW - 2)}>
+          <TextBox
+            value={draft}
+            onChange={setDraft}
+            onSubmit={send}
+            focus={active && tab === "chat" && boxFocus}
+            multiline
+            placeholder={
+              boxFocus ? `Message ${session.name}…` : `Press Enter to message ${session.name}`
+            }
+          />
+        </Box>
+      </Box>
+      {note ? (
+        <Ell width={mainW} color={c.info}>
+          {note}
+        </Ell>
+      ) : null}
+    </Box>
+  );
+
+  const bodyH = rows - 2;
+  return (
+    <Box flexDirection="column" width={columns}>
+      <Box width={columns}>
+        <Box width={headWidth}>
+          <Ell width={headWidth} bold>
+            {left}
+          </Ell>
+        </Box>
+        <Box flexGrow={1} />
+        <Text {...(statusColor(status.kind, c) ? { color: statusColor(status.kind, c) } : {})}>
+          {right}
+        </Text>
+      </Box>
+      {wide ? (
+        <Box>
+          {chat}
+          <Box flexDirection="column" width={panelW} marginLeft={2}>
+            <LiveView
+              session={session}
+              actions={actions}
+              active={active}
+              width={panelW}
+              height={Math.max(4, Math.floor(bodyH / 2))}
+            />
+            <Box marginTop={1} flexDirection="column">
+              <InfoPanel session={session} width={panelW} />
+            </Box>
+          </Box>
+        </Box>
+      ) : (
+        <>
+          <Box gap={2}>
+            {TABS.map((t) => (
+              <Text
+                key={t.id}
+                {...(t.id === tab
+                  ? { bold: true, underline: true, ...(c.ink ? { color: c.ink } : {}) }
+                  : quiet(c))}
+              >
+                {t.title}
+              </Text>
+            ))}
+            <Text {...quiet(c)}>Tab switches</Text>
+          </Box>
+          {tab === "chat" ? chat : null}
+          {tab === "live" ? (
+            <LiveView
+              session={session}
+              actions={actions}
+              active={active}
+              width={columns}
+              height={Math.max(3, rows - 2)}
+            />
+          ) : null}
+          {tab === "info" ? <InfoPanel session={session} width={columns} /> : null}
+        </>
+      )}
+    </Box>
+  );
+}
+
+/* ---------- status words ---------- */
+
+export type StatusKind = "new" | "working" | "asking" | "waiting" | "offline";
+
+/** The word for a session's state. State is always in the word, never in colour alone. */
+export function statusWord(s: Session): { text: string; kind: StatusKind } {
+  if (s.status === "offline") {
+    const r = relTime(s.lastSeenAt);
+    return { text: r === "" || r === "now" ? "offline" : `offline ${r}`, kind: "offline" };
+  }
+  if ((s.unreadCount ?? 0) > 0) return { text: `${s.unreadCount} new`, kind: "new" };
+  if (s.status === "busy") return { text: "working", kind: "working" };
+  if (s.status === "waiting_on_question") return { text: "asking", kind: "asking" };
+  return { text: "waiting", kind: "waiting" };
+}
+
+export function statusColor(kind: StatusKind, c: Colours): string | undefined {
+  if (kind === "new" || kind === "asking") return c.stamp;
+  if (kind === "working") return c.info;
+  return c.quiet;
+}
+
+/* ---------- chat ---------- */
+
+function ChatLines({
+  session,
+  messages,
+  width,
+  height,
+}: {
+  session: Session;
+  messages: Message[];
+  width: number;
+  height: number;
+}) {
+  const { c, ascii } = useTheme();
+  const lines = useMemo(() => {
+    const sorted = [...messages].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    let lastMine = -1;
+    sorted.forEach((m, i) => {
+      if (isFromOwner(m)) lastMine = i;
+    });
+    const out: { key: string; text: string; own: boolean; head?: boolean; tail?: boolean }[] = [];
+    sorted.forEach((m, i) => {
+      const own = isFromOwner(m);
+      const who = own ? "you" : (m.fromName ?? session.name);
+      out.push({ key: `${m.id}h`, text: `${clockTime(m.createdAt)} ${who}`, own, head: true });
+      wrapLines(messageText(m), width).forEach((t, j) => {
+        out.push({ key: `${m.id}b${j}`, text: t, own });
+      });
+      if (i === lastMine && (session.unreadCount ?? 0) === 0) {
+        out.push({ key: `${m.id}s`, text: `${ascii ? "ok" : "✓"} seen`, own: false, tail: true });
+      }
+    });
+    return out;
+  }, [messages, session.name, session.unreadCount, width, ascii]);
+
+  if (lines.length === 0) {
+    return (
+      <Box height={height}>
+        <Text {...quiet(c)}>No messages yet. Type one below.</Text>
+      </Box>
+    );
+  }
+  const shown = lines.slice(-height);
+  return (
+    <Box flexDirection="column" height={height} justifyContent="flex-end">
+      {shown.map((l) => (
+        <Ell
+          key={l.key}
+          width={width}
+          color={l.own ? c.entry : l.head || l.tail ? c.quiet : undefined}
+          {...(l.head || l.tail ? { dim: !c.quiet } : {})}
+        >
+          {l.text === "" ? " " : l.text}
+        </Ell>
+      ))}
+    </Box>
+  );
+}
+
+/* ---------- live view ---------- */
+
+const PEEK_EVERY_MS = 3_000;
+
+function LiveView({
+  session,
+  actions,
+  active,
+  width,
+  height,
+}: {
+  session: Session;
+  actions: AppActions;
+  active: boolean;
+  width: number;
+  height: number;
+}) {
+  const { c } = useTheme();
+  const [peek, setPeek] = useState<PeekResult | undefined>();
+  const [failed, setFailed] = useState(false);
+  const off = session.peekable === false;
+
+  useEffect(() => {
+    if (off || !active) return;
+    let gone = false;
+    const load = () => {
+      actions.peek(session.id).then(
+        (r) => {
+          if (gone) return;
+          setPeek(r);
+          setFailed(false);
+        },
+        () => {
+          if (!gone) setFailed(true);
+        },
+      );
+    };
+    load();
+    const id = setInterval(load, PEEK_EVERY_MS);
+    return () => {
+      gone = true;
+      clearInterval(id);
+    };
+  }, [actions, session.id, off, active]);
+
+  let body: React.ReactNode;
+  if (off || (failed && !peek)) {
+    body = <Text {...quiet(c)}>This session doesn't share a live view.</Text>;
+  } else if (!peek) {
+    body = <Text {...quiet(c)}>Looking…</Text>;
+  } else if (peek.turns.length === 0) {
+    body = <Text {...quiet(c)}>Nothing to show yet.</Text>;
+  } else {
+    const lines: { key: string; text: string; role: boolean }[] = [];
+    peek.turns.forEach((t, i) => {
+      const label = t.role === "assistant" ? session.name : t.role === "user" ? "prompt" : "tool";
+      lines.push({ key: `${i}r`, text: label, role: true });
+      wrapLines(t.text, width).forEach((l, j) => {
+        lines.push({ key: `${i}:${j}`, text: l, role: false });
+      });
+    });
+    body = (
+      <Box flexDirection="column" height={Math.max(1, height - 1)} justifyContent="flex-end">
+        {lines.slice(-(height - 1)).map((l) => (
+          <Ell key={l.key} width={width} {...(l.role ? { color: c.quiet } : {})}>
+            {l.text === "" ? " " : l.text}
+          </Ell>
+        ))}
+      </Box>
+    );
+  }
+  return (
+    <Box flexDirection="column" width={width}>
+      <Label>Live view · secrets hidden</Label>
+      {body}
+    </Box>
+  );
+}
+
+/* ---------- info ---------- */
+
+function InfoPanel({ session, width }: { session: Session; width: number }) {
+  const { c } = useTheme();
+  const row = (label: string, value: string) => (
+    <Box key={label}>
+      <Box width={12}>
+        <Text {...quiet(c)}>{label}</Text>
+      </Box>
+      <Ell width={Math.max(4, width - 12)}>{value}</Ell>
+    </Box>
+  );
+  const rowsOut = [
+    row("Wakes up", wakesUp(session.deliveryTier)),
+    row("Auto", session.auto ? "on" : "off"),
+  ];
+  if (session.autoPausedAt) rowsOut.push(row("Paused", "it hit its auto limit"));
+  if (session.autoLimit) rowsOut.push(row("Auto limit", `${session.autoLimit} turns`));
+  rowsOut.push(row("Folder", tildePath(session.cwd)));
+  rowsOut.push(row("Started", agoText(session.startedAt)));
+  return (
+    <Box flexDirection="column" width={width}>
+      <Label>Info</Label>
+      {rowsOut}
+    </Box>
+  );
+}

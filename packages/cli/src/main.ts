@@ -146,9 +146,35 @@ async function dispatch(command: string, rest: string[], ctx: Ctx): Promise<numb
   }
 }
 
+/**
+ * `conveno` alone opens the app, but only in a real terminal: not piped, not CI, not TERM=dumb.
+ * Everything else prints the help, as before.
+ */
+export function opensApp(
+  env: Readonly<Record<string, string | undefined>>,
+  tty: { stdin: boolean; stdout: boolean } = {
+    stdin: Boolean(process.stdin.isTTY),
+    stdout: Boolean(process.stdout.isTTY),
+  },
+): boolean {
+  if (!tty.stdin || !tty.stdout) return false;
+  if (env.CI && env.CI !== "0" && env.CI.toLowerCase() !== "false") return false;
+  return env.TERM !== "dumb";
+}
+
 /** Run one command line. Returns the exit code. Never throws. */
 export async function main(argv: string[], ctx: Ctx): Promise<number> {
   const [command, ...rest] = argv;
+  if (command === undefined && opensApp(ctx.env)) {
+    try {
+      // Loaded here and nowhere else: Ink and React are not part of a hook's start-up.
+      return await (await import("./tui/run.js")).runTui(ctx);
+    } catch (e) {
+      ctx.err(`The app could not start (${rawMessage(e)}). Showing the help instead.\n`);
+      ctx.out(helpText(ctx));
+      return 0;
+    }
+  }
   switch (command) {
     case undefined:
     case "--help":

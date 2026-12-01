@@ -1,0 +1,394 @@
+/** The app shell: top bar, tabs, one screen, key bar, and the palette and help overlays. */
+import { Box, Text, useApp, useInput, useWindowSize } from "ink";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type AppState,
+  type Command,
+  type KeyHint,
+  type Layout,
+  layoutFor,
+  SCREENS,
+  type ScreenId,
+  type Store,
+} from "./contract.js";
+import { Help, Palette } from "./palette.js";
+import { SCREEN_COMPONENTS } from "./screens/index.js";
+import { DraftProvider, Ell, ThemeProvider, type UiTheme, useTheme } from "./ui.js";
+
+type Overlay = "none" | "palette" | "help";
+interface Toast {
+  id: number;
+  text: string;
+  level: "ok" | "warn" | "error";
+}
+
+const TOAST_MS = 3_000;
+const MIN_COLUMNS = 60;
+
+/** Questions and permission requests that wait for the owner, plus messages nobody has read. */
+export const needYou = (s: AppState): number =>
+  s.tickets.filter((t) => t.status === "open").length + s.unread;
+
+const SCREEN_LINE: Record<ScreenId, (s: AppState) => string> = {
+  sessions: (s) => {
+    const live = s.sessions.filter((x) => x.status !== "offline").length;
+    return live === 1 ? "1 session running" : `${live} sessions running`;
+  },
+  you: () => "Questions and messages for you",
+  new: () => "Start something new",
+  devices: () => "Your machines",
+  setup: () => "Get your tools ready",
+};
+
+function TopBar({ state, screen, width }: { state: AppState; screen: ScreenId; width: number }) {
+  const { c, ascii } = useTheme();
+  const need = needYou(state);
+  const dot = ascii ? "*" : "●";
+  const right = need > 0 ? `${dot} ${need} need you` : "";
+  let line = SCREEN_LINE[screen](state);
+  let lineColor = c.quiet;
+  if (state.connection === "connecting") line = "Connecting…";
+  else if (state.connection === "daemon-down") {
+    line = "Can't reach the background service. Trying again…";
+    lineColor = c.warn;
+  } else if (state.connection === "error") {
+    line = state.connectionDetail ?? "Something went wrong.";
+    lineColor = c.error;
+  }
+  const brand = 10; // "c● conveno"
+  const room = Math.max(0, width - brand - right.length - 4);
+  return (
+    <Box width={width} height={1}>
+      <Text bold {...(c.ink ? { color: c.ink } : {})}>
+        c
+      </Text>
+      <Text {...(c.entry ? { color: c.entry } : {})}>{dot}</Text>
+      <Text bold {...(c.ink ? { color: c.ink } : {})}>
+        {" "}
+        conveno
+      </Text>
+      <Text> </Text>
+      <Box width={room}>
+        <Ell width={room} color={lineColor}>
+          {line}
+        </Ell>
+      </Box>
+      <Box flexGrow={1} />
+      {right ? (
+        <Text bold {...(c.stamp ? { color: c.stamp } : {})}>
+          {right}
+        </Text>
+      ) : null}
+    </Box>
+  );
+}
+
+function Tabs({
+  screen,
+  layout,
+  youCount,
+  width,
+}: {
+  screen: ScreenId;
+  layout: Layout;
+  youCount: number;
+  width: number;
+}) {
+  const { c } = useTheme();
+  const narrow = layout === "narrow";
+  return (
+    <Box width={width} height={1} gap={2}>
+      {SCREENS.map((s) => {
+        const on = s.id === screen;
+        const extra = s.id === "you" && youCount > 0 ? ` (${youCount})` : "";
+        const label = narrow && !on ? s.key : `${s.key} ${s.title}${extra}`;
+        return (
+          <Text
+            key={s.id}
+            {...(on ? { bold: true, underline: true } : {})}
+            {...(on ? (c.ink ? { color: c.ink } : {}) : c.quiet ? { color: c.quiet } : {})}
+          >
+            {label}
+          </Text>
+        );
+      })}
+    </Box>
+  );
+}
+
+function KeyBar({ keys, toast, width }: { keys: KeyHint[]; toast?: Toast; width: number }) {
+  const { c } = useTheme();
+  if (toast) {
+    const color = toast.level === "ok" ? c.ok : toast.level === "warn" ? c.warn : c.error;
+    const mark = toast.level === "ok" ? "" : toast.level === "warn" ? "! " : "x ";
+    return (
+      <Box width={width} height={1}>
+        <Ell width={width} color={color}>
+          {mark + toast.text}
+        </Ell>
+      </Box>
+    );
+  }
+  const text = [...keys.map((k) => `${k.key} ${k.label}`), "? all keys"].join("  ");
+  return (
+    <Box width={width} height={1}>
+      <Ell width={width} color={c.quiet}>
+        {text}
+      </Ell>
+    </Box>
+  );
+}
+
+export interface AppProps {
+  store: Store;
+  theme?: UiTheme;
+  /** Called when the app wants to end. */
+  onQuit?: () => void;
+  /** Fixed size for tests; otherwise the terminal's. */
+  size?: { columns: number; rows: number };
+}
+
+export function App({ store, theme, onQuit, size }: AppProps) {
+  return (
+    <ThemeProvider {...(theme ? { theme } : {})}>
+      <Shell store={store} onQuit={onQuit} size={size} />
+    </ThemeProvider>
+  );
+}
+
+function Shell({
+  store,
+  onQuit,
+  size,
+}: {
+  store: Store;
+  onQuit: (() => void) | undefined;
+  size: { columns: number; rows: number } | undefined;
+}) {
+  const { exit } = useApp();
+  const win = useWindowSize();
+  const columns = size?.columns ?? win.columns;
+  const rows = size?.rows ?? win.rows;
+  const layout = layoutFor(columns);
+  const state = useSyncExternalStore(store.subscribe, store.getState);
+
+  const [screen, setScreen] = useState<ScreenId>("sessions");
+  const screenRef = useRef<ScreenId>("sessions");
+  const movedRef = useRef(false);
+  const [focus, setFocus] = useState<string | undefined>();
+  const [overlay, setOverlay] = useState<Overlay>("none");
+  const typingRef = useRef(false);
+  const overlayRef = useRef<Overlay>("none");
+  const [keys, setKeysState] = useState<KeyHint[]>([]);
+  const [toast, setToast] = useState<Toast | undefined>();
+  const [, bump] = useState(0);
+  const screenCommands = useRef<Command[]>([]);
+  const commandSig = useRef("");
+  const toastId = useRef(0);
+  const claimedRef = useRef<ReadonlySet<string>>(new Set());
+  const draftCleared = useRef(false);
+  const askedSetup = useRef(false);
+
+  overlayRef.current = overlay;
+  const setTyping = useCallback((v: boolean) => {
+    typingRef.current = v;
+  }, []);
+  const claimKeys = useCallback((keys: string[]) => {
+    claimedRef.current = new Set(keys);
+  }, []);
+
+  const quit = useCallback(() => {
+    onQuit?.();
+    exit();
+  }, [exit, onQuit]);
+
+  const go = useCallback((to: ScreenId, f?: string) => {
+    movedRef.current = true;
+    setFocus(f);
+    setOverlay("none");
+    // Same screen: keep its keys and commands, which it set once when it opened.
+    if (to === screenRef.current) return;
+    screenRef.current = to;
+    setScreen(to);
+    setKeysState([]);
+    screenCommands.current = [];
+    commandSig.current = "";
+    typingRef.current = false;
+    claimedRef.current = new Set();
+  }, []);
+
+  const setKeys = useCallback((next: KeyHint[]) => {
+    setKeysState((cur) =>
+      cur.length === next.length &&
+      cur.every((k, i) => k.key === next[i]?.key && k.label === next[i]?.label)
+        ? cur
+        : next,
+    );
+  }, []);
+
+  const setCommands = useCallback((cmds: Command[]) => {
+    screenCommands.current = cmds;
+    const sig = cmds.map((c) => `${c.id}|${c.label}|${c.key ?? ""}`).join("\n");
+    if (sig !== commandSig.current) {
+      commandSig.current = sig;
+      bump((n) => n + 1);
+    }
+  }, []);
+
+  const showToast = useCallback((text: string, level: "ok" | "warn" | "error" = "ok") => {
+    toastId.current += 1;
+    setToast({ id: toastId.current, text, level });
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(
+      () => setToast((cur) => (cur?.id === toast.id ? undefined : cur)),
+      TOAST_MS,
+    );
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  // First run: nothing is set up yet, so start on Setup.
+  useEffect(() => {
+    if (askedSetup.current || !state.setup) return;
+    askedSetup.current = true;
+    // Only on the first screen: never pull someone away from where they went.
+    if (movedRef.current) return;
+    const usable = state.setup.clis.some(
+      (c) => c.status === "ready" || c.status === "needs-update",
+    );
+    if (!usable && state.setup.clis.length > 0) go("setup");
+  }, [state.setup, go]);
+
+  const youCount = needYou(state);
+  const draftCtx = useMemo(
+    () => ({
+      cleared: () => {
+        draftCleared.current = true;
+      },
+    }),
+    [],
+  );
+
+  const globalCommands = useMemo<Command[]>(
+    () => [
+      ...SCREENS.map((s) => ({
+        id: `go-${s.id}`,
+        label: `Go to ${s.title}`,
+        key: s.key,
+        rank: 90,
+        run: () => go(s.id),
+      })),
+      { id: "help", label: "Show all keys", key: "?", rank: 95, run: () => setOverlay("help") },
+      {
+        id: "account",
+        label: "Open my account page",
+        rank: 96,
+        run: () =>
+          store.actions
+            .openAccountPage()
+            .catch(() => showToast("Couldn't open the browser.", "warn")),
+      },
+      { id: "quit", label: "Quit (sessions keep running)", key: "q", rank: 99, run: quit },
+    ],
+    [go, quit, showToast, store],
+  );
+  // `bump` re-renders when the screen's commands change, so this reads the fresh ref.
+  const commands = [
+    ...screenCommands.current.map((c) => ({ ...c, rank: c.rank ?? 10 })),
+    ...globalCommands,
+  ];
+
+  useInput((input, key) => {
+    // Run after every other handler has seen the key: a screen's text box marks itself as typing
+    // in its own handler, and the global keys must then stay out of the way.
+    queueMicrotask(() => {
+      if (key.ctrl && input === "c") {
+        // A text box with unsent text clears it on the first Ctrl+C.
+        if (draftCleared.current) {
+          draftCleared.current = false;
+          return showToast("Press Ctrl+C again to quit", "warn");
+        }
+        return quit();
+      }
+      if (overlayRef.current !== "none") return;
+      if (key.ctrl && input === "k") return setOverlay("palette");
+      if (typingRef.current) return;
+      if (claimedRef.current.has(input)) return;
+      if (layout === "tiny") {
+        if (input === "q") quit();
+        return;
+      }
+      const hit = SCREENS.find((s) => s.key === input);
+      if (hit) return go(hit.id);
+      if (input === "/") return setOverlay("palette");
+      if (input === "?") return setOverlay("help");
+      if (input === "q") return quit();
+      if (key.escape) setToast(undefined);
+    });
+  });
+
+  if (layout === "tiny") {
+    return (
+      <Box width={columns} height={rows} flexDirection="column" paddingX={1}>
+        <Text bold>Make the window a bit wider</Text>
+        <Text dimColor>Conveno needs at least {MIN_COLUMNS} columns.</Text>
+      </Box>
+    );
+  }
+
+  const Screen = SCREEN_COMPONENTS[screen];
+  const bodyRows = Math.max(3, rows - 3);
+  const inner = columns - 2;
+  const overlayWidth = Math.min(inner, 72);
+  return (
+    <DraftProvider value={draftCtx}>
+      <Box width={columns} height={rows} flexDirection="column" paddingX={1}>
+        <TopBar state={state} screen={screen} width={inner} />
+        <Tabs screen={screen} layout={layout} youCount={youCount} width={inner} />
+        <Box height={bodyRows} width={inner} flexDirection="column" overflow="hidden">
+          {overlay === "palette" ? (
+            <Palette
+              commands={commands}
+              width={overlayWidth}
+              height={bodyRows}
+              onClose={() => setOverlay("none")}
+            />
+          ) : null}
+          {overlay === "help" ? (
+            <Help
+              screenTitle={SCREENS.find((s) => s.id === screen)?.title ?? ""}
+              screenKeys={keys}
+              width={overlayWidth}
+              onClose={() => setOverlay("none")}
+            />
+          ) : null}
+          <Box
+            display={overlay === "none" ? "flex" : "none"}
+            flexDirection="column"
+            height={bodyRows}
+          >
+            <Screen
+              key={screen}
+              state={state}
+              actions={store.actions}
+              layout={layout}
+              rows={bodyRows}
+              columns={inner}
+              active={overlay === "none"}
+              focus={focus}
+              setKeys={setKeys}
+              setCommands={setCommands}
+              go={go}
+              toast={showToast}
+              setTyping={setTyping}
+              claimKeys={claimKeys}
+            />
+          </Box>
+        </Box>
+        <KeyBar keys={keys} {...(toast ? { toast } : {})} width={inner} />
+      </Box>
+    </DraftProvider>
+  );
+}

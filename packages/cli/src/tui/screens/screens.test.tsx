@@ -1,0 +1,369 @@
+import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { render } from "ink-testing-library";
+import { describe, expect, it, vi } from "vitest";
+import type { AppActions, AppState, ScreenProps } from "../contract.js";
+import DevicesScreen, { accountLine, machinesOf } from "./devices.js";
+import NewScreen, { completeDir, spawnCommand, suggestName } from "./new.js";
+import SetupScreen, { idsFor } from "./setup.js";
+
+const wait = (ms = 30) => new Promise((r) => setTimeout(r, ms));
+
+function props(
+  over: Partial<AppState> = {},
+  actions: Partial<AppActions> = {},
+  extra: Partial<ScreenProps> = {},
+) {
+  const calls = { toast: [] as string[], go: [] as unknown[][], keys: [] as unknown[] };
+  const p: ScreenProps = {
+    state: {
+      connection: "ready",
+      sessions: [],
+      inbox: [],
+      unread: 0,
+      tickets: [],
+      history: {},
+      ...over,
+    },
+    actions: {
+      refreshSetup: async () => undefined,
+      applyFix: async () => undefined,
+      getExtras: async () => ({ helpers: true, askBeforeRisky: false }),
+      setHelpers: async () => undefined,
+      planFix: async (id: string) => ({
+        files: [
+          {
+            path: "~/.codex/config.toml",
+            isNew: false,
+            deleted: false,
+            summary: `Plan for ${id}`,
+            lines: ["@@ -1,1 +1,2 @@", "+[mcp_servers.conveno]"],
+          },
+        ],
+      }),
+      ...actions,
+    } as AppActions,
+    layout: "normal",
+    rows: 30,
+    columns: 100,
+    active: true,
+    setKeys: (k) => calls.keys.push(k),
+    setCommands: () => undefined,
+    go: (...a) => calls.go.push(a),
+    toast: (t) => calls.toast.push(t),
+    setTyping: () => undefined,
+    claimKeys: () => undefined,
+    ...extra,
+  };
+  return { p, calls };
+}
+
+const setup = {
+  clis: [
+    { cli: "claude", label: "Claude Code", version: "2.1.0", status: "ready" as const },
+    { cli: "codex", label: "Codex", status: "needs-update" as const, note: "press ⏎ to fix" },
+    { cli: "opencode", label: "OpenCode", status: "ready" as const },
+    {
+      cli: "cursor",
+      label: "Cursor CLI",
+      status: "not-installed" as const,
+      note: "install it, then press g",
+    },
+  ],
+  health: [
+    { level: "ok" as const, text: "Conveno is running" },
+    { level: "warn" as const, text: "Codex needs an update", fixId: "init:codex" },
+  ],
+};
+
+describe("new screen helpers", () => {
+  it("names a worker after its CLI and folder", () => {
+    expect(suggestName("codex", "~/code/My API/")).toBe("codex-my-api");
+    expect(suggestName("codex", "~")).toBe("codex-home");
+  });
+
+  it("writes the matching spawn command", () => {
+    expect(
+      spawnCommand({
+        cli: "codex",
+        folder: "~/api",
+        mode: "acp",
+        name: "codex-api",
+        task: "fix it",
+        auto: true,
+      }),
+    ).toEqual([
+      "conveno spawn codex --cwd ~/api --name codex-api --acp --task 'fix it'",
+      "conveno auto on codex-api",
+    ]);
+    expect(
+      spawnCommand({
+        cli: "claude",
+        folder: "~/a",
+        mode: "headless",
+        name: "c",
+        task: "",
+        auto: false,
+      })[0],
+    ).toBe("conveno spawn claude --cwd ~/a --name c --headless --one-shot");
+  });
+
+  it("completes folders", () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "conveno-tui-")));
+    mkdirSync(join(root, "alpha-one"));
+    mkdirSync(join(root, "alpha-two"));
+    mkdirSync(join(root, "beta"));
+    expect(completeDir(`${root}/be`, "/h", root)).toBe(`${root}/beta/`);
+    expect(completeDir(`${root}/al`, "/h", root)).toBe(`${root}/alpha-`);
+    expect(completeDir(`${root}/zz`, "/h", root)).toBe(`${root}/zz`);
+  });
+});
+
+describe("new screen", () => {
+  it("offers Always on only for CLIs with ACP, and starts a worker", async () => {
+    const spawn = vi.fn(async () => ({ sessionId: "s1" }));
+    const { p, calls } = props({ setup }, { spawn });
+    const r = render(<NewScreen {...p} layout="wide" />);
+    await wait();
+    let out = r.lastFrame() ?? "";
+    expect(out).toContain("Claude Code");
+    expect(out).not.toContain("Cursor CLI");
+    expect(out).toContain("Always on");
+    expect(out).toContain("AFTER YOU PRESS");
+    expect(out).toContain("conveno spawn claude");
+
+    // CLI: down to Codex, Tab to folder, down to mode, Tab to name, down to task.
+    r.stdin.write("\u001B[B");
+    await wait();
+    r.stdin.write("\t");
+    await wait();
+    r.stdin.write("\u001B[B");
+    await wait();
+    r.stdin.write("\t");
+    await wait();
+    r.stdin.write("\u001B[B");
+    await wait();
+    r.stdin.write("fix the build");
+    await wait();
+    r.stdin.write("\r");
+    await wait(60);
+    expect(spawn).toHaveBeenCalledTimes(1);
+    const arg = (spawn.mock.calls[0] as unknown as [Record<string, unknown>])[0];
+    expect(arg).toMatchObject({
+      cli: "codex",
+      mode: "visible",
+      prompt: "fix the build",
+      auto: false,
+    });
+    expect(String(arg.name)).toMatch(/^codex-/);
+    expect(calls.go).toEqual([["sessions", "s1"]]);
+    out = r.lastFrame() ?? "";
+    r.unmount();
+  });
+
+  it("hides Always on for a CLI without ACP, and asks for a task in One task", async () => {
+    const spawn = vi.fn(async () => ({}));
+    const { p } = props(
+      { setup: { clis: [{ cli: "mystery", label: "Mystery CLI", status: "ready" }], health: [] } },
+      { spawn },
+    );
+    const r = render(<NewScreen {...p} />);
+    await wait();
+    const out = r.lastFrame() ?? "";
+    expect(out).not.toContain("Always on");
+    expect(out).toContain("In a new window");
+    expect(out).toContain("One task");
+    r.unmount();
+  });
+});
+
+describe("setup screen", () => {
+  it("lists the CLIs in plain words and the checkup", async () => {
+    const { p } = props({ setup });
+    const r = render(<SetupScreen {...p} />);
+    await wait();
+    const out = r.lastFrame() ?? "";
+    expect(out).toContain("needs update");
+    expect(out).toContain("not installed");
+    expect(out).toContain("Codex needs an update");
+    expect(out).toContain("Ask me before risky commands (beta)");
+    expect(out).toContain("[x] Get the Claude and Codex helpers when needed");
+    expect(out).toContain("We back up each file first");
+    r.unmount();
+  });
+
+  it("shows the changes, asks once, then applies", async () => {
+    const applyFix = vi.fn(async () => undefined);
+    const refreshSetup = vi.fn(async () => undefined);
+    const { p, calls } = props({ setup }, { applyFix, refreshSetup });
+    const r = render(<SetupScreen {...p} />);
+    await wait();
+    r.stdin.write("\u001B[B"); // Codex
+    await wait();
+    r.stdin.write("\r");
+    await wait(60);
+    const out = r.lastFrame() ?? "";
+    expect(out).toContain("~/.codex/config.toml");
+    expect(out).toContain("+[mcp_servers.conveno]");
+    expect(out).toContain("Apply? y/n");
+    expect(applyFix).not.toHaveBeenCalled();
+    r.stdin.write("y");
+    await wait(60);
+    expect(applyFix).toHaveBeenCalledWith("init:codex");
+    expect(calls.toast.join(" ")).toContain("Done");
+    r.unmount();
+  });
+
+  it("n closes without changing anything", async () => {
+    const applyFix = vi.fn(async () => undefined);
+    const { p } = props({ setup }, { applyFix });
+    const r = render(<SetupScreen {...p} />);
+    await wait();
+    r.stdin.write("\u001B[B");
+    await wait();
+    r.stdin.write("\r");
+    await wait(60);
+    r.stdin.write("n");
+    await wait();
+    expect(applyFix).not.toHaveBeenCalled();
+    expect(r.lastFrame()).toContain("YOUR CLIS");
+    r.unmount();
+  });
+
+  it("uninstall goes through the same review", async () => {
+    const { p } = props({ setup });
+    const r = render(<SetupScreen {...p} />);
+    await wait();
+    r.stdin.write("u");
+    await wait(60);
+    expect(r.lastFrame()).toContain("Remove Conveno from Claude Code");
+    r.unmount();
+  });
+
+  it("picks the rows to fix, and skips ones that cannot be", () => {
+    expect(idsFor(setup.clis, new Set(["codex", "cursor"]), "claude")).toEqual({
+      ids: ["init:codex"],
+      skipped: undefined,
+    });
+    expect(idsFor(setup.clis, new Set(), "cursor").skipped).toContain("Install Cursor CLI first");
+  });
+});
+
+describe("devices screen", () => {
+  const devices = {
+    devices: [
+      {
+        deviceId: "d2",
+        name: "laptop",
+        fingerprint: "f",
+        self: false,
+        online: false,
+        sessions: 2,
+        addedAt: "2026-11-01T00:00:00Z",
+      },
+      { deviceId: "d1", name: "desktop", fingerprint: "g", self: true, online: true, sessions: 0 },
+    ],
+    revoked: [],
+  } as never;
+  const relay = {
+    state: "connected",
+    relayUrl: "x",
+    device: { deviceId: "d1", name: "desktop", fingerprint: "g" },
+    peers: [],
+  } as never;
+
+  it("lists this machine first, with the privacy line", async () => {
+    const { p } = props({
+      devices,
+      relay,
+      account: { signedIn: true, plan: "pro", trialDaysLeft: 12 },
+    });
+    const r = render(<DevicesScreen {...p} />);
+    await wait();
+    const out = r.lastFrame() ?? "";
+    expect(out.indexOf("desktop")).toBeLessThan(out.indexOf("laptop"));
+    expect(out).toContain("Pro trial, 12 days left (u to manage)");
+    expect(out).toContain("Never what's inside.");
+    expect(out).toContain("Lost a machine? r removes it.");
+    r.unmount();
+  });
+
+  it("removes a machine after asking", async () => {
+    const revokeDevice = vi.fn(async () => undefined);
+    const { p } = props(
+      { devices, relay, account: { signedIn: true, plan: "pro" } },
+      { revokeDevice },
+    );
+    const r = render(<DevicesScreen {...p} />);
+    await wait();
+    r.stdin.write("\u001B[B"); // laptop
+    await wait();
+    r.stdin.write("r");
+    await wait();
+    expect(r.lastFrame()).toContain("Remove laptop?");
+    r.stdin.write("y");
+    await wait(60);
+    expect(revokeDevice).toHaveBeenCalledWith("d2");
+    r.unmount();
+  });
+
+  it("will not remove this machine", async () => {
+    const revokeDevice = vi.fn(async () => undefined);
+    const { p, calls } = props({ devices, relay, account: { signedIn: true } }, { revokeDevice });
+    const r = render(<DevicesScreen {...p} />);
+    await wait();
+    r.stdin.write("r");
+    await wait();
+    expect(revokeDevice).not.toHaveBeenCalled();
+    expect(calls.toast.join(" ")).toContain("this machine");
+    r.unmount();
+  });
+
+  it("pairs: shows the code, takes the other machine's code, then says linked", async () => {
+    const confirmPair = vi.fn(async () => undefined);
+    const pair = vi.fn(async () => ({
+      words: ["1234", "5678"],
+      expiresAt: new Date(Date.now() + 300_000).toISOString(),
+    }));
+    const { p, calls } = props({ devices, relay, account: { signedIn: true, plan: "pro" } }, {
+      pair,
+      confirmPair,
+      pairStatus: async () => undefined,
+      cancelPair: async () => undefined,
+    } as never);
+    const r = render(<DevicesScreen {...p} />);
+    await wait();
+    r.stdin.write("p");
+    await wait(60);
+    const out = r.lastFrame() ?? "";
+    expect(out).toContain("1234");
+    expect(out).toContain("5678");
+    expect(out).toContain("Esc and nothing gets linked");
+    r.stdin.write("9999 0000");
+    await wait();
+    r.stdin.write("\r");
+    await wait(60);
+    expect(confirmPair).toHaveBeenCalledWith("9999 0000");
+    expect(calls.toast).toEqual([]);
+    r.unmount();
+  });
+
+  it("pitches Pro when signed out", async () => {
+    const { p } = props({ account: { signedIn: false } });
+    const r = render(<DevicesScreen {...p} />);
+    await wait();
+    const out = r.lastFrame() ?? "";
+    expect(out).toContain("Pro links your machines");
+    expect(out).toContain("Press u to sign in.");
+    r.unmount();
+  });
+
+  it("pure helpers", () => {
+    expect(accountLine({ signedIn: true, plan: "pro", trialDaysLeft: 1 })).toBe(
+      "Signed in · Pro trial, 1 day left (u to manage)",
+    );
+    expect(accountLine(undefined)).toBe("Not signed in");
+    expect(machinesOf({ devices: undefined, relay }).map((d) => d.name)).toEqual(["desktop"]);
+  });
+});

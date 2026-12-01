@@ -1,0 +1,417 @@
+/** Screen 5: Setup. Your CLIs, extras and the checkup. */
+import { Box, Text, useInput } from "ink";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { CliCheck, Extras, FixFile, HealthItem, ScreenProps } from "../contract.js";
+import { Card, Chip, Ell, Label, ScrollList, useTheme } from "../ui.js";
+import { useMarks } from "./kit.js";
+
+const STATUS_WORD: Record<CliCheck["status"], string> = {
+  ready: "ready",
+  "needs-update": "needs update",
+  "not-set-up": "not set up",
+  blocked: "blocked",
+  "not-installed": "not installed",
+};
+
+interface Review {
+  title: string;
+  ids: string[];
+  files: FixFile[];
+  error?: string;
+  scroll: number;
+  busy: boolean;
+}
+
+/** `init:<cli>` ids for the picked rows, or the row under the cursor. Pure, for tests. */
+export function idsFor(
+  clis: CliCheck[],
+  picked: ReadonlySet<string>,
+  cursorCli: string | undefined,
+): { ids: string[]; skipped: string | undefined } {
+  const wanted =
+    picked.size > 0
+      ? clis.filter((c) => picked.has(c.cli))
+      : clis.filter((c) => c.cli === cursorCli);
+  const ids = wanted
+    .filter((c) => c.status !== "not-installed" && c.status !== "blocked")
+    .map((c) => `init:${c.cli}`);
+  if (ids.length > 0) return { ids, skipped: undefined };
+  const first = wanted[0];
+  if (!first) return { ids, skipped: "Nothing to set up here." };
+  return {
+    ids,
+    skipped:
+      first.status === "not-installed"
+        ? `Install ${first.label} first, then press g.`
+        : `${first.label} is blocked: ${first.note ?? "see the note"}.`,
+  };
+}
+
+function HealthLine({ item, width }: { item: HealthItem; width: number }) {
+  const { c } = useTheme();
+  const m = useMarks();
+  const mark =
+    item.level === "ok"
+      ? m.ok
+      : item.level === "warn"
+        ? m.warn
+        : item.level === "error"
+          ? m.error
+          : m.info;
+  const color =
+    item.level === "ok"
+      ? c.ok
+      : item.level === "warn"
+        ? c.warn
+        : item.level === "error"
+          ? c.error
+          : c.quiet;
+  return (
+    <Box>
+      <Text {...(color ? { color } : {})}>{`${mark} `}</Text>
+      <Ell width={width - 2}>{item.text}</Ell>
+    </Box>
+  );
+}
+
+function ReviewBox({ review, rows, width }: { review: Review; rows: number; width: number }) {
+  const { c } = useTheme();
+  const body: { text: string; kind: "path" | "note" | "add" | "del" | "hunk" | "plain" }[] = [];
+  for (const f of review.files) {
+    body.push({
+      text: `${f.path}${f.isNew ? "  (new file)" : f.deleted ? "  (deleted)" : ""}`,
+      kind: "path",
+    });
+    body.push({ text: f.summary, kind: "note" });
+    for (const l of f.lines) {
+      body.push({
+        text: l,
+        kind: l.startsWith("@@")
+          ? "hunk"
+          : l.startsWith("+")
+            ? "add"
+            : l.startsWith("-")
+              ? "del"
+              : "plain",
+      });
+    }
+    body.push({ text: "", kind: "plain" });
+  }
+  const room = Math.max(3, rows - 8);
+  const start = Math.min(review.scroll, Math.max(0, body.length - room));
+  const shown = body.map((l, id) => ({ ...l, id })).slice(start, start + room);
+  const hidden = body.length - start - shown.length;
+  const inner = width - 4;
+  return (
+    <Card accent={c.warn} width={width}>
+      <Text bold>{review.title}</Text>
+      {review.error ? (
+        <Text
+          {...(c.error ? { color: c.error } : {})}
+        >{`We can't plan this: ${review.error}`}</Text>
+      ) : review.files.length === 0 ? (
+        <Text>Nothing to change. It is already how it should be.</Text>
+      ) : (
+        <Box flexDirection="column">
+          {shown.map((l) => (
+            <Ell
+              key={l.id}
+              width={inner}
+              bold={l.kind === "path"}
+              dim={l.kind === "note" || l.kind === "hunk"}
+              color={l.kind === "add" ? c.ok : l.kind === "del" ? c.error : undefined}
+            >
+              {l.text === "" ? " " : l.text}
+            </Ell>
+          ))}
+          {hidden > 0 ? <Text dimColor>{`… ${hidden} more lines (↑↓ to scroll)`}</Text> : null}
+        </Box>
+      )}
+      <Text> </Text>
+      {review.busy ? (
+        <Text>Working…</Text>
+      ) : review.error || review.files.length === 0 ? (
+        <Text dimColor>Press n or Esc to close.</Text>
+      ) : (
+        <Text>
+          <Text bold>Apply? y/n</Text>
+          <Text dimColor> We back up each file first.</Text>
+        </Text>
+      )}
+    </Card>
+  );
+}
+
+export default function SetupScreen(props: ScreenProps) {
+  const { state, actions, layout, rows, columns, active, setKeys, setCommands, toast, go } = props;
+  const { c } = useTheme();
+  const m = useMarks();
+  const clis = state.setup?.clis ?? [];
+  const health = state.setup?.health ?? [];
+  const [cursor, setCursor] = useState(0);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [review, setReview] = useState<Review | undefined>();
+  const [extras, setExtras] = useState<Extras>({ helpers: false, askBeforeRisky: false });
+  const asked = useRef(false);
+
+  const total = clis.length + 2;
+  const at = Math.min(cursor, Math.max(0, total - 1));
+  const onCli = at < clis.length ? clis[at] : undefined;
+  const extraRow = at >= clis.length ? at - clis.length : -1;
+
+  const loadExtras = useCallback(() => {
+    actions
+      .getExtras()
+      .then(setExtras)
+      .catch(() => undefined);
+  }, [actions]);
+
+  const refresh = useCallback(async () => {
+    try {
+      await actions.refreshSetup();
+      loadExtras();
+    } catch {
+      toast("Could not check your CLIs. Try g again.", "error");
+    }
+  }, [actions, loadExtras, toast]);
+
+  useEffect(() => {
+    if (asked.current) return;
+    asked.current = true;
+    if (!state.setup) void refresh();
+    else loadExtras();
+  }, [state.setup, refresh, loadExtras]);
+
+  const open = useCallback(
+    async (ids: string[], title: string) => {
+      setReview({ title, ids, files: [], scroll: 0, busy: true });
+      const files: FixFile[] = [];
+      let error: string | undefined;
+      for (const id of ids) {
+        const plan = await actions.planFix(id).catch((e: unknown) => ({
+          files: [] as FixFile[],
+          error: e instanceof Error ? e.message : String(e),
+        }));
+        files.push(...plan.files);
+        error ??= plan.error;
+      }
+      setReview({ title, ids, files, ...(error ? { error } : {}), scroll: 0, busy: false });
+    },
+    [actions],
+  );
+
+  const setUp = useCallback(() => {
+    if (extraRow === 0) {
+      const next = !extras.helpers;
+      actions.setHelpers(next).then(
+        () => {
+          setExtras({ ...extras, helpers: next });
+          toast(
+            next ? "Workers may get the helpers when needed." : "Workers won't fetch helpers.",
+            "ok",
+          );
+        },
+        () => toast("Couldn't change that. Try again.", "error"),
+      );
+      return;
+    }
+    if (extraRow === 1) {
+      if (extras.askBeforeRisky) {
+        return toast("Already on. Each worker stays off until you turn it on for it.", "ok");
+      }
+      void open(["relay:on"], "Ask me before risky commands (beta)");
+      return;
+    }
+    const { ids, skipped } = idsFor(clis, picked, onCli?.cli);
+    if (ids.length === 0) return toast(skipped ?? "Nothing to set up here.", "warn");
+    const names = clis.filter((x) => ids.includes(`init:${x.cli}`)).map((x) => x.label);
+    void open(ids, `Set up ${names.join(", ")}`);
+  }, [extraRow, extras, clis, picked, onCli, open, toast, actions]);
+
+  const remove = useCallback(() => {
+    if (!onCli) return toast("Pick a CLI in the list first.", "warn");
+    if (onCli.status === "not-installed") return toast(`${onCli.label} is not installed.`, "warn");
+    void open([`uninstall:${onCli.cli}`], `Remove Conveno from ${onCli.label}`);
+  }, [onCli, open, toast]);
+
+  const apply = useCallback(async () => {
+    if (!review) return;
+    setReview({ ...review, busy: true });
+    try {
+      for (const id of review.ids) await actions.applyFix(id);
+      toast("Done. Restart open sessions to pick it up.", "ok");
+      setReview(undefined);
+      setPicked(new Set());
+      await refresh();
+    } catch (e) {
+      setReview(undefined);
+      toast(e instanceof Error ? e.message : "That did not work.", "error");
+    }
+  }, [review, actions, toast, refresh]);
+
+  useEffect(() => {
+    if (review) {
+      setKeys([
+        { key: "y", label: "apply" },
+        { key: "n", label: "cancel" },
+        { key: "↑↓", label: "scroll" },
+      ]);
+    } else {
+      setKeys([
+        { key: "Space", label: "pick" },
+        { key: m.enter, label: "set up · fix" },
+        { key: "u", label: "remove" },
+        { key: "g", label: "refresh" },
+      ]);
+    }
+  }, [review, setKeys, m.enter]);
+
+  useEffect(() => {
+    setCommands([
+      { id: "setup.refresh", label: "Check my CLIs again", key: "g", run: () => void refresh() },
+      {
+        id: "setup.all",
+        label: "Set up every CLI that needs it",
+        rank: 5,
+        run: () => {
+          const ids = clis
+            .filter((x) => x.status === "needs-update" || x.status === "not-set-up")
+            .map((x) => `init:${x.cli}`);
+          if (ids.length === 0) return toast("Everything is already set up.", "ok");
+          go("setup");
+          void open(ids, "Set up every CLI that needs it");
+        },
+      },
+    ]);
+  }, [setCommands, refresh, clis, open, go, toast]);
+
+  useInput(
+    (input, key) => {
+      if (review) {
+        if (review.busy) return;
+        if (key.upArrow) return setReview({ ...review, scroll: Math.max(0, review.scroll - 1) });
+        if (key.downArrow) return setReview({ ...review, scroll: review.scroll + 1 });
+        const closed = review.error || review.files.length === 0;
+        if (input === "n" || key.escape || (closed && (key.return || input === "y")))
+          return setReview(undefined);
+        if (input === "y" && !closed) void apply();
+        return;
+      }
+      if (key.escape) return setPicked(new Set());
+      if (key.upArrow) return setCursor(Math.max(0, at - 1));
+      if (key.downArrow) return setCursor(Math.min(total - 1, at + 1));
+      if (input === " ") {
+        if (onCli) {
+          const next = new Set(picked);
+          if (next.has(onCli.cli)) next.delete(onCli.cli);
+          else next.add(onCli.cli);
+          setPicked(next);
+        } else setUp();
+        return;
+      }
+      if (key.return) return setUp();
+      if (input === "u") return remove();
+      if (input === "g") return void refresh();
+    },
+    { isActive: active },
+  );
+
+  const wide = layout === "wide";
+  const sideWidth = wide ? 40 : 0;
+  const mainWidth = Math.max(30, columns - sideWidth - (wide ? 3 : 2));
+  const listHeight = Math.max(3, rows - 10);
+  // Room for "GitHub Copilot" and "not installed", plus a space after each.
+  const labelW = mainWidth >= 60 ? 20 : 14;
+  const statusW = 15;
+  const noteW = Math.max(0, mainWidth - 4 - 3 - labelW - statusW - 2);
+
+  const colourOf = (s: CliCheck["status"]): string | undefined =>
+    s === "ready"
+      ? c.ok
+      : s === "needs-update" || s === "not-set-up"
+        ? c.warn
+        : s === "blocked"
+          ? c.error
+          : c.quiet;
+
+  const cliRows = useMemo(() => clis, [clis]);
+
+  if (review) {
+    return <ReviewBox review={review} rows={rows} width={Math.min(columns - 2, 100)} />;
+  }
+
+  const box = (on: boolean) => (on ? "[x]" : "[ ]");
+  const cursorMark = (on: boolean) => (on ? m.cursor : " ");
+
+  return (
+    <Box flexDirection="row" gap={2}>
+      <Box flexDirection="column" width={mainWidth}>
+        <Label>Your CLIs</Label>
+        {!state.setup ? (
+          <Text dimColor>Looking for your CLIs{m.ellipsis}</Text>
+        ) : cliRows.length === 0 ? (
+          <Text dimColor>No supported CLI found. Install one, then press g.</Text>
+        ) : (
+          <ScrollList
+            items={cliRows}
+            selected={Math.min(at, cliRows.length - 1)}
+            height={listHeight}
+            keyOf={(x) => x.cli}
+            renderItem={(x, sel) => (
+              <Box>
+                <Text>{`${cursorMark(sel && at < clis.length)} ${box(picked.has(x.cli))} `}</Text>
+                <Chip cli={x.cli} />
+                <Text> </Text>
+                <Box width={labelW}>
+                  <Ell
+                    width={labelW - 1}
+                    bold={sel}
+                    {...(x.status === "not-installed" ? { dim: true } : {})}
+                  >
+                    {x.label}
+                  </Ell>
+                </Box>
+                <Box width={statusW}>
+                  <Ell width={statusW} color={colourOf(x.status)}>
+                    {STATUS_WORD[x.status]}
+                  </Ell>
+                </Box>
+                {noteW > 4 ? (
+                  <Ell width={noteW} dim>
+                    {x.note ?? (x.version ? x.version : "")}
+                  </Ell>
+                ) : null}
+              </Box>
+            )}
+          />
+        )}
+        <Text> </Text>
+        <Label>Extras</Label>
+        <Text>{`${cursorMark(extraRow === 0)} ${box(extras.helpers)} Get the Claude and Codex helpers when needed`}</Text>
+        <Text>{`${cursorMark(extraRow === 1)} ${box(extras.askBeforeRisky)} Ask me before risky commands (beta)`}</Text>
+        {!wide && health.length > 0 && rows >= 22 ? (
+          <Box flexDirection="column" marginTop={1}>
+            <Label>Checkup</Label>
+            {health.slice(0, 4).map((h) => (
+              <HealthLine key={h.text} item={h} width={mainWidth} />
+            ))}
+          </Box>
+        ) : null}
+        <Text> </Text>
+        <Text dimColor>You see every change before it happens. We back up each file first.</Text>
+      </Box>
+      {wide ? (
+        <Box flexDirection="column" width={sideWidth}>
+          <Label>Checkup</Label>
+          {health.length === 0 ? <Text dimColor>Checking{m.ellipsis}</Text> : null}
+          {health.map((h) => (
+            <HealthLine key={h.text} item={h} width={sideWidth} />
+          ))}
+          {health.some((h) => h.fixId) ? (
+            <Text dimColor>{`Press ${m.enter} on a CLI to fix it.`}</Text>
+          ) : null}
+        </Box>
+      ) : null}
+    </Box>
+  );
+}

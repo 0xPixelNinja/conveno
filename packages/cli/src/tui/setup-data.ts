@@ -1,0 +1,256 @@
+/**
+ * What the Setup screen reads and does. Same facts as `conveno doctor`, in plain words, and the
+ * same code path as `conveno init` / `conveno uninstall` for changing files.
+ *
+ * No Ink or React in here: the store imports it.
+ */
+import { type Adapter, compatStatus, dataPaths, readSettings, writeSettings } from "@conveno/core";
+import { applyChanges, type PlannedChange, StaleError } from "../apply.js";
+import { adapterEnv, type Ctx, connectOpts } from "../ctx.js";
+import { daemonProblem } from "../daemonError.js";
+import { unifiedDiff } from "../diff.js";
+import { inspect, type Row } from "../doctor.js";
+import { plainError, tilde } from "../fmt.js";
+import { collectPlans } from "../init.js";
+import type { CliCheck, Extras, FixFile, FixPlan, HealthItem } from "./contract.js";
+
+/* ---------- reading ---------- */
+
+const ready = (r: Row): boolean => r.mcp === "ok" && (r.hooks === null || r.hooks === "ok");
+
+/** One CLI's row, from what `conveno doctor` found. Exported for tests. */
+export function checkFromRow(r: Row, compat: Parameters<typeof compatStatus>[2]): CliCheck {
+  const { adapter, detection } = r;
+  const base = { cli: adapter.cli, label: adapter.displayName };
+  const version = detection.version;
+  const withVersion = version ? { version } : {};
+  if (!detection.installed) {
+    return { ...base, status: "not-installed", note: "install it, then press g" };
+  }
+  const c = compatStatus(adapter.cli, version, compat);
+  if (r.planError) {
+    return {
+      ...base,
+      ...withVersion,
+      status: "blocked",
+      note: "we can't read its settings file",
+    };
+  }
+  if (c.kind === "older") {
+    return {
+      ...base,
+      ...withVersion,
+      status: "blocked",
+      note: `too old, update it first (needs ${c.minimum} or newer)`,
+    };
+  }
+  if (ready(r)) {
+    return {
+      ...base,
+      ...withVersion,
+      status: "ready",
+      ...(c.kind === "newer" && c.minor
+        ? { note: "a bit newer than we tested, should be fine" }
+        : {}),
+    };
+  }
+  const parts = [r.mcp, r.hooks].filter((p) => p !== null);
+  const allMissing = parts.every((p) => p === "missing");
+  return {
+    ...base,
+    ...withVersion,
+    status: allMissing ? "not-set-up" : "needs-update",
+    note: "press ⏎ to fix",
+  };
+}
+
+/** The checkup list. Exported for tests. */
+export function healthFrom(input: {
+  daemon: "running" | "stopped" | "unreachable";
+  sync?: "online" | "offline";
+  clis: CliCheck[];
+}): HealthItem[] {
+  const out: HealthItem[] = [];
+  out.push(
+    input.daemon === "running"
+      ? { level: "ok", text: "Conveno is running" }
+      : input.daemon === "stopped"
+        ? { level: "warn", text: "Conveno is not running yet. It starts with your first session." }
+        : { level: "error", text: "Conveno can't be reached" },
+  );
+  const installed = input.clis.filter((c) => c.status !== "not-installed");
+  const good = installed.filter((c) => c.status === "ready").length;
+  out.push(
+    installed.length === 0
+      ? { level: "warn", text: "No supported CLI found on this machine" }
+      : {
+          level: good === installed.length ? "ok" : "info",
+          text: `${good} of ${installed.length} CLIs ready`,
+        },
+  );
+  let fixes = 0;
+  for (const c of installed) {
+    if (c.status === "needs-update") {
+      fixes++;
+      out.push({ level: "warn", text: `${c.label} needs an update`, fixId: `init:${c.cli}` });
+    } else if (c.status === "not-set-up") {
+      fixes++;
+      out.push({ level: "warn", text: `${c.label} is not set up yet`, fixId: `init:${c.cli}` });
+    } else if (c.status === "blocked") {
+      out.push({ level: "error", text: `${c.label} is blocked: ${c.note ?? "see Setup"}` });
+    }
+  }
+  if (input.sync === "online") out.push({ level: "ok", text: "Sync is online" });
+  else if (input.sync === "offline") {
+    out.push({ level: "warn", text: "Sync is offline, it keeps trying" });
+  }
+  if (fixes === 0) out.push({ level: "ok", text: "Up to date" });
+  return out;
+}
+
+/** The same facts as `conveno doctor`, as friendly rows. Never throws. */
+export async function loadSetup(ctx: Ctx): Promise<{ clis: CliCheck[]; health: HealthItem[] }> {
+  const rows = await Promise.all(ctx.adapters.map((a) => inspect(ctx, a)));
+  const clis = rows.map((r) => checkFromRow(r, ctx.compat));
+
+  let daemon: "running" | "stopped" | "unreachable" = "stopped";
+  let sync: "online" | "offline" | undefined;
+  try {
+    const client = await ctx.connect(connectOpts(ctx, false));
+    try {
+      await client["session.list"]({ includeOffline: true });
+      daemon = "running";
+      const relay = await client["relay.status"]({}).catch(() => undefined);
+      if (relay) {
+        if (relay.state === "connected") sync = "online";
+        else if (relay.state === "connecting" || relay.state === "disconnected") sync = "offline";
+      }
+    } finally {
+      await client.close().catch(() => undefined);
+    }
+  } catch (e) {
+    daemon = daemonProblem(ctx.theme, e).notRunning ? "stopped" : "unreachable";
+  }
+  return { clis, health: healthFrom({ daemon, ...(sync ? { sync } : {}), clis }) };
+}
+
+/* ---------- changing ---------- */
+
+/** `init:<cli>` sets a CLI up or fixes it. `uninstall:<cli>` removes Conveno from it. `relay:on` adds the permission hook. */
+export type FixKind = "init" | "uninstall" | "relay";
+
+export function parseFixId(fixId: string): { kind: FixKind; cli?: string } | undefined {
+  const [kind, cli] = fixId.split(":");
+  if (kind === "init" && cli) return { kind, cli };
+  if (kind === "uninstall" && cli) return { kind, cli };
+  if (kind === "relay") return { kind };
+  return undefined;
+}
+
+async function planFor(
+  ctx: Ctx,
+  fixId: string,
+): Promise<{ items: PlannedChange[]; error?: string }> {
+  const parsed = parseFixId(fixId);
+  if (!parsed) return { items: [], error: "We don't know that fix." };
+  let adapters: Adapter[];
+  if (parsed.kind === "relay") {
+    adapters = ctx.adapters.filter((a) => a.permissionHookInstalled);
+  } else {
+    const a = ctx.adapters.find((x) => x.cli === parsed.cli);
+    if (!a) return { items: [], error: "We don't know that CLI." };
+    adapters = [a];
+  }
+  const env = adapterEnv(ctx);
+  const found = [];
+  for (const adapter of adapters) {
+    const detection = await adapter
+      .detect(env)
+      .catch(() => ({ installed: false, configPaths: [] }));
+    if (detection.installed) found.push({ adapter, detection });
+  }
+  if (found.length === 0) return { items: [], error: "It isn't installed." };
+  if (parsed.kind === "relay") {
+    const todo = [];
+    for (const f of found) {
+      if (!(await f.adapter.permissionHookInstalled?.(env).catch(() => false))) todo.push(f);
+    }
+    const { items, failures } = await collectPlans(ctx, todo, "plan", undefined, {
+      permissionRelay: true,
+    });
+    return {
+      items: items.filter((i) => i.change.component === "hooks"),
+      ...(failures[0] ? { error: failures[0].message } : {}),
+    };
+  }
+  const { items, failures } = await collectPlans(
+    ctx,
+    found,
+    parsed.kind === "init" ? "plan" : "uninstallPlan",
+  );
+  return { items, ...(failures[0] ? { error: failures[0].message } : {}) };
+}
+
+/** Cap on diff lines kept per file, so one big file cannot fill the overlay. */
+const MAX_DIFF_LINES = 60;
+
+/** What `applyFix` would change, without changing anything. */
+export async function planFix(ctx: Ctx, fixId: string): Promise<FixPlan> {
+  const { items, error } = await planFor(ctx, fixId);
+  const files = items.map(({ change }): FixFile => {
+    const lines = unifiedDiff(change.before, change.after);
+    return {
+      path: tilde(change.path, ctx.home),
+      isNew: change.before === null,
+      deleted: Boolean(change.deleteFile),
+      summary: change.description,
+      lines: lines.length > MAX_DIFF_LINES ? lines.slice(0, MAX_DIFF_LINES) : lines,
+    };
+  });
+  return { files, ...(error ? { error } : {}) };
+}
+
+/**
+ * Make the change `planFix` showed: back up each file, then write. Same code path as
+ * `conveno init` (and `conveno uninstall` without a backup on record). Throws a friendly error.
+ */
+export async function applyFix(ctx: Ctx, fixId: string): Promise<void> {
+  const { items, error } = await planFor(ctx, fixId);
+  if (error) throw new Error(error);
+  if (items.length === 0) return;
+  try {
+    await applyChanges(
+      ctx,
+      items,
+      parseFixId(fixId)?.kind === "uninstall" ? { markRestored: true } : {},
+    );
+  } catch (e) {
+    if (e instanceof StaleError) {
+      throw new Error("A settings file changed while we waited. Press g, then try again.");
+    }
+    throw new Error(plainError(e));
+  }
+}
+
+/* ---------- extras ---------- */
+
+export async function getExtras(ctx: Ctx): Promise<Extras> {
+  const helpers =
+    readSettings(dataPaths(ctx.platform, ctx.dataDir).settings).acpAdapterNpx === true;
+  const env = adapterEnv(ctx);
+  let any = false;
+  let all = true;
+  for (const a of ctx.adapters) {
+    if (!a.permissionHookInstalled) continue;
+    const det = await a.detect(env).catch(() => ({ installed: false }));
+    if (!det.installed) continue;
+    any = true;
+    if (!(await a.permissionHookInstalled(env).catch(() => false))) all = false;
+  }
+  return { helpers, askBeforeRisky: any && all };
+}
+
+/** Same answer as `conveno init --acp-adapters` / `--no-acp-adapters`. */
+export function setHelpers(ctx: Ctx, on: boolean): void {
+  writeSettings(dataPaths(ctx.platform, ctx.dataDir).settings, { acpAdapterNpx: on });
+}

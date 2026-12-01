@@ -51,7 +51,9 @@
     "@noble/ciphers": "2.4.0",
     "@noble/curves": "2.4.0",
     "@noble/hashes": "2.4.0",
+    "ink": "8.0.0",
     "jsonc-parser": "3.3.1",
+    "react": "19.3.1",
     "ulid": "3.0.2",
     "zod": "4.6.7"
   },
@@ -69,6 +71,8 @@
     "@conveno/core": "workspace:*",
     "@conveno/daemon": "workspace:*",
     "@conveno/mcp": "workspace:*",
-    "@conveno/protocol": "workspace:*"
+    "@conveno/protocol": "workspace:*",
+    "@types/react": "19.3.0",
+    "ink-testing-library": "4.0.0"
   }
 }
