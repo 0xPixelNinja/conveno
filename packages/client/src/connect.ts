@@ -69,6 +69,7 @@ const CLIENT_METHODS = [
   "daemon.shutdown",
   "session.list",
   "orchestrator.claim",
+  "orchestrator.clear",
   "message.send",
   "message.inbox",
   "message.deliver",

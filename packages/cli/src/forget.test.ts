@@ -289,7 +289,7 @@ describe("conveno forget", () => {
     const c = await testCtx();
     ctxs.push(c);
     expect(await main(["forget", "--offline", "--yes"], c)).toBe(1);
-    expect(c.errText()).toContain("The Conveno daemon is not running");
+    expect(c.errText()).toContain("Conveno's background service is not running");
     expect(c.errText()).toContain("conveno daemon start");
   });
 

@@ -176,7 +176,9 @@ async function hub(
 ): Promise<Hub> {
   const dir = o.dir ?? mkdtempSync(join(tmpdir(), "conveno-hub-"));
   const paths = relayPaths(join, dir);
-  const self = loadOrCreateIdentity(paths.identity);
+  // The key file's ACL is state.test.ts's business. On Windows it costs two icacls runs for each
+  // hub, which is what made this file's tests slow there.
+  const self = loadOrCreateIdentity(paths.identity, { restrict: () => {}, restrictDir: () => {} });
   const pub = publicRecord(self, "laptop");
   const list = chain(self, pub);
   if (list) {

@@ -118,6 +118,20 @@ describe("message format", () => {
 
 describe("formatContinuation", () => {
   const orch = newSessionId();
+  it("frames an owner message as the user's own, never as a task or a peer message", () => {
+    const m = textMessage("stop", { from: OWNER_SESSION_ID, fromName: "you" });
+    const out = formatContinuation([m], orch);
+    expect(out).toContain("from the user, through Conveno");
+    expect(out).toContain(FROM_USER_NOTICE);
+    expect(out).not.toContain(NOT_FROM_USER_NOTICE);
+    expect(out).not.toContain("Task from the orchestrator");
+    expect(out).not.toContain("(system)");
+  });
+  it("treats a sender named `you` as the owner whatever its stored id", () => {
+    const m = textMessage("hi", { from: newSessionId(), fromName: "you" });
+    expect(formatFramedMessage(m)).toContain(FROM_USER_NOTICE);
+    expect(formatHookContext([m])).toContain("from the user, through Conveno");
+  });
   it("is empty with no messages", () => {
     expect(formatContinuation([], orch)).toBe("");
   });

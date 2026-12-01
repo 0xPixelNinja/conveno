@@ -11,6 +11,7 @@ import {
   baseName,
   ConvenoError,
   claimOrchestrator,
+  clearOrchestrator,
   clientProof,
   createWmiWalker,
   daemonProof,
@@ -431,6 +432,8 @@ class Daemon {
         return { ok: true as const };
       case "orchestrator.claim":
         return this.claim(req.params.sessionId);
+      case "orchestrator.clear":
+        return this.clearLead(conn);
       case "message.send":
         return this.sendMessage(req.params);
       case "message.history":
@@ -993,6 +996,36 @@ class Daemon {
       for (const m of sent) this.emitMessage(m, m.to as SessionId);
     }
     return { orchestrator: res.orchestrator, previous: res.previous };
+  }
+
+  private clearLead(conn: Conn) {
+    this.requireCli(conn, "clear the lead");
+    const holder = this.store.holder();
+    const res = clearOrchestrator(holder, this.named(this.store.allSessions()));
+    const at = this.iso();
+    const sent: Message[] = [];
+    this.store.tx(() => {
+      this.store.setHolder(null);
+      for (const n of res.notices) {
+        const m: Message = {
+          id: newMessageId(),
+          from: DAEMON_SENDER_ID,
+          to: n.to,
+          kind: "system",
+          body: { event: n.event, detail: n.detail },
+          urgent: false,
+          createdAt: at,
+        };
+        this.store.insertMessage(m, n.to, at);
+        sent.push(m);
+      }
+    });
+    if (holder !== null) {
+      this.emit({ event: "orchestrator.changed", data: { orchestrator: null, previous: holder } });
+      if (res.previous) this.emitSession(res.previous, "updated");
+      for (const m of sent) this.emitMessage(m, m.to as SessionId);
+    }
+    return { previous: res.previous };
   }
 
   /* ---- messages ---- */

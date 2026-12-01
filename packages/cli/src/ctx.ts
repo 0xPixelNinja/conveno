@@ -58,7 +58,7 @@ export interface Ctx {
   runMcp(opts: { cli: CliKind; daemonEntry?: string }): Promise<void>;
   /** Run a hook within this many ms or give up. */
   hookTimeoutMs: number;
-  /** Budget of a permission hook, which may wait for the orchestrator. Default: core's. */
+  /** Budget of a permission hook, which may wait for the lead. Default: core's. */
   permissionHookTimeoutMs?: number;
 }
 

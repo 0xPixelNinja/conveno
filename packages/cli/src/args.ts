@@ -104,12 +104,13 @@ export const COMMANDS: CommandSpec[] = [
   },
   {
     name: "lead",
-    usage: "conveno lead <session>",
-    summary: "Make a session the lead",
-    flags: {},
+    usage: "conveno lead <session> | conveno lead --clear",
+    summary: "Make a session the lead, or clear the lead",
+    flags: { clear: { type: "boolean", help: "Make no session the lead" } },
     notes: [
       "The lead gets the questions workers ask and the messages sent to lead.",
       "<session> is a name or id. The old lead is told.",
+      "--clear leaves no lead. Workers' questions then wait until you pick one again.",
     ],
     positionals: true,
   },
@@ -127,7 +128,7 @@ export const COMMANDS: CommandSpec[] = [
   {
     name: "permissions",
     usage: "conveno permissions [relay on|off [session]]",
-    summary: "Experimental: let the orchestrator answer a worker's permission prompts",
+    summary: "Experimental: let the lead answer a worker's permission prompts",
     flags: { yes: { type: "boolean", short: "y", help: "Add the CLI hook without asking" } },
     notes: [
       "EXPERIMENTAL and off by default. It lets one agent approve another agent's tool calls.",
@@ -241,7 +242,7 @@ export const COMMANDS: CommandSpec[] = [
       "In auto mode, waiting messages become the session's next prompt when a turn ends, and an",
       "idle Claude Code or OpenCode session is woken. Off: they arrive at the next prompt you type.",
       "Limit: 20 automatic turns per hour, and chains of sessions answering each other stop after 20.",
-      "resume lifts a pause by the limit; on also lifts it. The orchestrator may resume once per hour.",
+      "resume lifts a pause by the limit; on also lifts it. The lead may resume once per hour.",
       "conveno auto limit <n|default> [<session>] changes the limit for one session.",
       "Without a session name it changes the session it runs in, such as `! conveno auto on` in Claude Code.",
       "Without arguments it lists the sessions with their auto state.",
@@ -298,9 +299,13 @@ export const COMMANDS: CommandSpec[] = [
   },
   {
     name: "doctor",
-    usage: "conveno doctor [--cli <list>]",
+    usage: "conveno doctor [--cli <list>] [--verbose]",
     summary: "Check each CLI and the daemon",
     flags: {
+      verbose: {
+        type: "boolean",
+        help: "Also list each piece Conveno adds to a CLI (MCP server, hooks, plugin) as ok, missing or old",
+      },
       cli: {
         type: "string",
         value: "<list>",

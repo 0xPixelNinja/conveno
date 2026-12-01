@@ -185,6 +185,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
     changes.push({
       component: "mcp",
       kind: servers[SERVER_NAME] === undefined ? "add" : "update",
+      parts: [{ name: "MCP server", kind: servers[SERVER_NAME] === undefined ? "add" : "update" }],
       path: p.mcp,
       before: mcpFile.raw,
       after: editJson(mcpFile, [{ path: ["mcpServers", SERVER_NAME], value: want }]),
@@ -217,6 +218,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
     changes.push({
       component: "mcp",
       kind: "add",
+      parts: [{ name: "tools permission", kind: "add" }],
       path: p.cliConfig,
       before: cfgFile.raw,
       after: editJson(cfgFile, edits),
@@ -237,6 +239,10 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
     changes.push({
       component: "hooks",
       kind: installed ? "update" : "add",
+      parts: missing.map((e) => ({
+        name: `${e} hook`,
+        kind: entriesOf(hooks, e).some(isOurEntry) ? "update" : "add",
+      })),
       path: p.hooks,
       before: hookFile.raw,
       after: editJson(hookFile, edits),

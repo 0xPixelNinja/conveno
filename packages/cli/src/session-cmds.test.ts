@@ -139,4 +139,30 @@ describe("conveno lead", () => {
       expect(await main(["lead"], c)).toBe(2);
     });
   });
+
+  it("--clear leaves no lead, tells the old lead, and is harmless when there is none", async () => {
+    await withSessions(async ({ c, client, boss }) => {
+      expect(await main(["lead", "--clear"], c)).toBe(0);
+      expect(c.outText()).toContain("No session is the lead now.");
+      const { sessions } = await client["session.list"]({});
+      expect(sessions.some((s) => s.isOrchestrator)).toBe(false);
+      const { messages } = await client["message.inbox"]({ sessionId: boss as never });
+      expect(JSON.stringify(messages)).toContain("No session is the lead now");
+      expect(await main(["lead", "--clear"], c)).toBe(0);
+      expect(c.outText()).toContain("No session was the lead.");
+      expect(await main(["lead", "--clear", "worker"], c)).toBe(2);
+    });
+  });
+
+  it("tells a person, not an agent, when there is no lead or no such session", async () => {
+    await withSessions(async ({ c }) => {
+      expect(await main(["lead", "--clear"], c)).toBe(0);
+      expect(await main(["send", "lead", "hello"], c)).toBe(1);
+      expect(c.errText()).toContain("No session is the lead yet. Run conveno lead <session>.");
+      expect(c.errText()).not.toMatch(/orchestrate|list_sessions/);
+      expect(await main(["send", "nobody", "hello"], c)).toBe(1);
+      expect(c.errText()).toContain('No session named "nobody".');
+      expect(c.errText()).not.toContain("list_sessions");
+    });
+  });
 });

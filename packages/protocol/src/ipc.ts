@@ -402,6 +402,11 @@ export const ipcMethods = {
     params: z.object(sid),
     result: z.object({ orchestrator: SessionId, previous: SessionId.nullable() }),
   },
+  // The owner clears the lead: no session holds the role afterwards.
+  "orchestrator.clear": {
+    params: z.object({}),
+    result: z.object({ previous: SessionId.nullable() }),
+  },
   "message.send": {
     params: SendParams,
     result: SendResult,

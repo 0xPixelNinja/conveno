@@ -48,6 +48,7 @@ describe("method table", () => {
         "daemon.shutdown",
         "message.deliver",
         "orchestrator.claim",
+        "orchestrator.clear",
         "message.send",
         "message.inbox",
         "message.ack",

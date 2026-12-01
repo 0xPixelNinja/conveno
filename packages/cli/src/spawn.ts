@@ -146,7 +146,7 @@ export async function runSpawn(ctx: Ctx, argv: string[]): Promise<number> {
   } catch (e) {
     const problem = daemonProblem(t, e);
     return fail(ctx, {
-      what: "The Conveno daemon cannot be reached",
+      what: "Conveno's background service cannot be reached",
       detail: [problem.why],
       fix: problem.fix,
       exit: 1,

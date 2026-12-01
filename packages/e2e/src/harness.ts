@@ -57,6 +57,9 @@ export async function makeEnv(): Promise<TestEnv> {
     // The Windows pipe name is derived from the user name.
     USERNAME: user,
     USER: user,
+    // Running these tests from inside a `claude -p` session sets this, and the idle-wake listener
+    // then exits at once (there is no idle state to wake in a one-shot run).
+    CLAUDE_CODE_ENTRYPOINT: "",
   };
   const merged = { ...process.env, ...env } as Record<string, string>;
   return {

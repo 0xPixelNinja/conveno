@@ -4,6 +4,7 @@ import {
   type AdapterEnv,
   type Baseline,
   type ConfigChange,
+  type ConfigPart,
   type DeliveryCapabilities,
   type Detection,
   dropFromList,
@@ -163,6 +164,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
     changes.push({
       component: "mcp",
       kind: servers[SERVER_NAME] === undefined ? "add" : "update",
+      parts: [{ name: "MCP server", kind: servers[SERVER_NAME] === undefined ? "add" : "update" }],
       path: p.mcp,
       before: mcpFile.raw,
       after: editJson(mcpFile, [{ path: ["mcpServers", SERVER_NAME], value: wantServer }]),
@@ -182,6 +184,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
     changes.push({
       component: "mcp",
       kind: "add",
+      parts: [{ name: "tools permission", kind: "add" }],
       path: p.settings,
       before: setFile.raw,
       after: editJson(setFile, [edit]),
@@ -192,16 +195,20 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
   const hooksFile = await loadJson(p.hooks);
   const entry = ourHookEntry(hooksFile.value, p.hooks);
   const edits: JsonEdit[] = [];
+  const parts: ConfigPart[] = [];
   for (const e of HOOK_EVENTS) {
     const want = desiredHandlers(env, e);
-    if (!sameJson(entry ? handlersOf(entry, e) : undefined, want)) {
+    const have = entry ? handlersOf(entry, e) : undefined;
+    if (!sameJson(have, want)) {
       edits.push({ path: [HOOK_NAME, e], value: want });
+      parts.push({ name: `${e} hook`, kind: have === undefined ? "add" : "update" });
     }
   }
   if (edits.length > 0) {
     changes.push({
       component: "hooks",
       kind: entry ? "update" : "add",
+      parts,
       path: p.hooks,
       before: hooksFile.raw,
       after: editJson(hooksFile, edits),

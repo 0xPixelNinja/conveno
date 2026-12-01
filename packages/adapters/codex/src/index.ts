@@ -4,6 +4,7 @@ import {
   type Adapter,
   type AdapterEnv,
   type ConfigChange,
+  type ConfigPart,
   type DeliveryCapabilities,
   type Detection,
   endTurnContinuation,
@@ -144,6 +145,16 @@ async function planHooks(env: AdapterEnv): Promise<ConfigChange[]> {
     ];
   }
   if (!changed) return [];
+  const partKind = (event: HookEvent): "add" | "update" =>
+    asArray(hooks[event]).some((g) => handlersOf(g).some((h) => isOurs(asObject(h).command, event)))
+      ? "update"
+      : "add";
+  const parts: ConfigPart[] = [];
+  for (const event of env.permissionRelay ? ALL_HOOK_EVENTS : HOOK_EVENTS) {
+    if (!hasOurs(asArray(hooks[event]), hookCommand(env, event))) {
+      parts.push({ name: `${event} hook`, kind: partKind(event) });
+    }
+  }
   const installed = ALL_HOOK_EVENTS.some((event) =>
     asArray(hooks[event]).some((g) =>
       handlersOf(g).some((h) => isOurs(asObject(h).command, event)),
@@ -153,6 +164,7 @@ async function planHooks(env: AdapterEnv): Promise<ConfigChange[]> {
     {
       component: "hooks",
       kind: installed ? "update" : "add",
+      parts,
       path,
       before,
       after: json({ ...doc, hooks: next }),
@@ -215,6 +227,7 @@ async function planMcp(env: AdapterEnv): Promise<ConfigChange[]> {
     {
       component: "mcp",
       kind: existing ? "update" : "add",
+      parts: [{ name: "MCP server", kind: existing ? "update" : "add" }],
       path,
       before,
       after: addServer(path, before ?? "", spec),

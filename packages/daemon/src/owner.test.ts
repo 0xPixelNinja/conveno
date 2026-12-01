@@ -1,5 +1,12 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+  FROM_USER_NOTICE,
+  formatContinuation,
+  formatHookContext,
+  formatInbox,
+  NOT_FROM_USER_NOTICE,
+} from "@conveno/core";
 import { OWNER_SESSION_ID, RpcErrorCode } from "@conveno/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { bodyOf, type Harness, type RawClient, register, startHarness } from "./test-utils.js";
@@ -164,6 +171,40 @@ describe("owner.send", () => {
     const app = await h.authed("cli");
     const r = await app.rpc("owner.send", { to: "laptop:you", text: "x" });
     expect(r.error?.code).toBe(RpcErrorCode.NotFound);
+  });
+});
+
+describe("how a session reads an owner message", () => {
+  const expectFromUser = (t: string) => {
+    expect(t).toContain("Message from the user (the person at this computer)");
+    expect(t).toContain(FROM_USER_NOTICE);
+    expect(t).not.toContain(NOT_FROM_USER_NOTICE);
+    expect(t).not.toContain("Task from the orchestrator");
+    expect(t).not.toContain("Message from you (system)");
+  };
+
+  it("is framed as the user's own on every delivery path", async () => {
+    const app = await h.authed("cli");
+    const lead = await peer("boss");
+    await lead.c.call("orchestrator.claim", { sessionId: lead.id }).catch(() => undefined);
+    const a = await peer("alpha", { auto: true });
+    const b = await peer("beta");
+
+    // Hook next-turn delivery and the inbox tool.
+    await app.call("owner.send", { to: "beta", text: "from the shell" });
+    const inbox = await b.c.call("message.inbox", { sessionId: b.id, unreadOnly: true });
+    expectFromUser(formatInbox(inbox.messages, inbox.unreadCount));
+    await app.call("owner.send", { to: "beta", text: "again" });
+    const delivered = await b.c.call("message.deliver", { sessionId: b.id });
+    expectFromUser(formatHookContext(delivered.messages));
+
+    // End-of-turn continuation and idle wake in auto mode.
+    await app.call("owner.send", { to: "alpha", text: "one" });
+    const woke = await a.c.call("turn.wake", { sessionId: a.id, listenerId: "listener-1" });
+    expectFromUser(formatContinuation(woke.messages, woke.orchestrator, woke.remaining));
+    await app.call("owner.send", { to: "alpha", text: "two" });
+    const ended = await a.c.call("turn.end", { sessionId: a.id });
+    expectFromUser(formatContinuation(ended.messages, ended.orchestrator, ended.remaining));
   });
 });
 

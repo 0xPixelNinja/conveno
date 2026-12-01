@@ -135,6 +135,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
     changes.push({
       component: "mcp",
       kind: server ? "update" : "add",
+      parts: [{ name: "MCP server", kind: server ? "update" : "add" }],
       path,
       before,
       after: addConfig(path, before ?? "", spec),
@@ -154,6 +155,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
     changes.push({
       component: "hooks",
       kind: stop?.some(isOurGroup) ? "update" : "add",
+      parts: [{ name: `${HOOK_EVENT} hook`, kind: stop?.some(isOurGroup) ? "update" : "add" }],
       path: hp,
       before: hookFile.raw,
       after: editJson(hookFile, edits),

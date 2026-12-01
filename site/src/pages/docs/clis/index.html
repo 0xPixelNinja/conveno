@@ -38,6 +38,28 @@ description: Which AI coding CLIs Conveno supports, how each receives messages, 
 </div>
 <p>The two adapters are not part of the CLIs and Conveno does not bundle them. <a href="/docs/spawn/#over-acp">Spawn</a> says how they are found and fetched. <a href="/docs/peek/">Peek</a> says what each reader opens.</p>
 
+<h2>What Conveno adds to each CLI</h2>
+<p>Besides the MCP server entry, <code>conveno init</code> writes these. Every hook runs <code>conveno hook &lt;cli&gt; &lt;event&gt;</code> with a 5-second timeout. <code>conveno doctor --verbose</code> lists each piece below as <code>ok</code>, <code>missing</code> or <code>old</code>.</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th scope="col">CLI</th><th scope="col">Files written</th><th scope="col">MCP server entry</th><th scope="col">Hooks and what they are for</th><th scope="col">Anything else</th></tr></thead>
+<tbody>
+<tr><td>Claude Code</td><td><code>~/.claude.json</code>, <code>~/.claude/settings.json</code></td><td><code>mcpServers.conveno</code>, user scope</td><td><code>SessionStart</code>: register the session and hand over waiting messages. <code>UserPromptSubmit</code>: mark the turn started and deliver waiting messages at the next prompt. <code>Stop</code>: in auto mode, continue the turn with waiting messages.</td><td>A background listener on <code>SessionStart</code> and <code>Stop</code> (up to 24 hours): wake an idle session in auto mode.</td></tr>
+<tr><td>Codex</td><td><code>~/.codex/config.toml</code>, <code>~/.codex/hooks.json</code></td><td><code>[mcp_servers.conveno]</code></td><td><code>SessionStart</code>, <code>UserPromptSubmit</code> and <code>Stop</code>, for the same jobs as in Claude Code.</td><td>The MCP entry sets <code>default_tools_approval_mode = "approve"</code> for this server only. Codex asks you to trust the hooks (<code>/hooks</code>). No idle wake.</td></tr>
+<tr><td>OpenCode</td><td><code>opencode.json</code> or <code>.jsonc</code>, <code>plugins/conveno.js</code> in the config folder</td><td><code>mcp.conveno</code> (1.x) or <code>mcp.servers.conveno</code> (2.x)</td><td>None.</td><td>The plugin file (1.x or 2.x source, by version): in auto mode, hand waiting messages to a session when its turn ends or while it is idle.</td></tr>
+<tr><td>Cursor CLI</td><td><code>~/.cursor/mcp.json</code>, <code>~/.cursor/hooks.json</code>, <code>cli-config.json</code></td><td><code>mcpServers.conveno</code></td><td><code>sessionStart</code>: register the session. <code>postToolUse</code>: deliver waiting messages after the next tool call. <code>stop</code>: in auto mode, continue at the end of a turn.</td><td>Adds <code>Mcp(conveno:*)</code> to <code>permissions.allow</code> in <code>cli-config.json</code>, so the agent can use Conveno's tools without asking.</td></tr>
+<tr><td>GitHub Copilot CLI</td><td><code>~/.copilot/mcp-config.json</code>, <code>~/.copilot/hooks/conveno.json</code></td><td><code>mcpServers.conveno</code></td><td><code>sessionStart</code>: register the session. <code>userPromptSubmitted</code>: deliver at the next prompt. <code>agentStop</code>: in auto mode, continue at the end of a turn.</td><td>No permission entry. Copilot asks before the first use of a Conveno tool.</td></tr>
+<tr><td>Antigravity</td><td><code>~/.gemini/config/mcp_config.json</code>, <code>~/.gemini/config/hooks.json</code>, <code>~/.gemini/antigravity-cli/settings.json</code></td><td><code>mcpServers.conveno</code></td><td><code>SessionStart</code>: register the session. <code>PreInvocation</code>: deliver before the next model call. <code>Stop</code>: in auto mode, continue at the end of a turn.</td><td>Adds <code>mcp(conveno/*)</code> to <code>permissions.allow</code> in <code>settings.json</code>.</td></tr>
+<tr><td>Grok</td><td><code>~/.grok/config.toml</code>, <code>~/.grok/hooks/conveno.json</code></td><td><code>[mcp_servers.conveno]</code></td><td><code>Stop</code>: in auto mode, continue the agent with waiting messages at the end of a turn.</td><td>Adds the permission rule <code>MCPTool(conveno__*)</code> to <code>config.toml</code>.</td></tr>
+</tbody>
+</table>
+</div>
+<ul>
+<li>With <code>conveno init --with-permission-relay</code> (Claude Code and Codex), a <code>PermissionRequest</code> hook is added too. It does nothing until a session turns the relay on.</li>
+<li>At the end of <code>init</code>, Claude Code and Codex users are offered the third-party ACP adapters for <code>spawn --acp</code>. Nothing is installed unless you say yes, and the answer is kept in Conveno's own settings.</li>
+<li>Paths shown are the defaults. Each CLI page names the variables that move them.</li>
+</ul>
+
 <h2>How to read the table</h2>
 <ul>
 <li><strong>Works today</strong> means the adapter is in the released package and <code>conveno init</code> sets it up.</li>

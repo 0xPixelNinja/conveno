@@ -4,7 +4,7 @@ import { daemonProblem } from "./daemonError.js";
 import { cmd, fail, plainError } from "./fmt.js";
 import { findSession } from "./pick.js";
 
-/** `conveno lead <session>`: make that session the lead. */
+/** `conveno lead <session>`: make that session the lead. `--clear` leaves no lead. */
 export async function runLead(ctx: Ctx, argv: string[]): Promise<number> {
   const t = ctx.theme;
   const spec = COMMANDS.find((c) => c.name === "lead");
@@ -12,10 +12,13 @@ export async function runLead(ctx: Ctx, argv: string[]): Promise<number> {
   const parsed = parseFlags(ctx, spec, argv);
   if (typeof parsed === "number") return parsed;
   const [session, ...extra] = parsed.positionals;
-  if (!session || extra.length > 0) {
+  const clear = parsed.values.clear === true;
+  if (clear ? session !== undefined : !session || extra.length > 0) {
     return fail(ctx, {
-      what: "conveno lead needs one session",
-      fix: `For example ${cmd(t, "conveno lead planner")}. ${cmd(t, "conveno status")} lists the names.`,
+      what: clear
+        ? "conveno lead --clear takes no session"
+        : "conveno lead needs one session, or --clear",
+      fix: `For example ${cmd(t, "conveno lead planner")}, or ${cmd(t, "conveno lead --clear")}. ${cmd(t, "conveno status")} lists the names.`,
       exit: 2,
       ref: "e_usage",
     });
@@ -27,8 +30,8 @@ export async function runLead(ctx: Ctx, argv: string[]): Promise<number> {
     const problem = daemonProblem(t, e);
     return fail(ctx, {
       what: problem.notRunning
-        ? "The Conveno daemon is not running"
-        : "The Conveno daemon cannot be reached",
+        ? "Conveno's background service is not running"
+        : "Conveno's background service cannot be reached",
       detail: [problem.notRunning ? "There are no sessions to pick from." : problem.why],
       fix: problem.notRunning ? `Run ${cmd(t, "conveno daemon start")}.` : problem.fix,
       exit: 1,
@@ -36,7 +39,16 @@ export async function runLead(ctx: Ctx, argv: string[]): Promise<number> {
     });
   }
   try {
-    const found = await findSession(client, session);
+    if (clear) {
+      const res = await client["orchestrator.clear"]({});
+      ctx.out(
+        res.previous
+          ? `${t.status("ok")} No session is the lead now.\n`
+          : `${t.status("info")} No session was the lead.\n`,
+      );
+      return 0;
+    }
+    const found = await findSession(client, session as string);
     if (!found) {
       return fail(ctx, {
         what: `No session "${session}"`,

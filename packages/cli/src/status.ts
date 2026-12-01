@@ -93,7 +93,7 @@ export function renderSessions(ctx: Ctx, sessions: Session[]): string {
         autoText(t, s),
         s.unreadCount ? String(s.unreadCount) : q("0"),
         t.paint("quiet", stamp(s.lastSeenAt, now)),
-        ...(s.isOrchestrator ? [t.paint("entry", "orchestrator")] : []),
+        ...(s.isOrchestrator ? [t.paint("entry", "lead")] : []),
         ...(s.spawned || s.spawnedBy ? [t.paint("quiet", "spawned")] : []),
       ];
     });
@@ -148,11 +148,11 @@ export async function runStatus(ctx: Ctx, argv: string[] = []): Promise<number> 
       problem.notRunning
         ? warnBlock(
             t,
-            "The Conveno daemon is not running.",
+            "Conveno's background service is not running.",
             `Run ${cmd(t, "conveno daemon start")}, or open a supported CLI after ${cmd(t, "conveno init")}.`,
             "Sessions are listed by the daemon, and nothing is listening on its socket.",
           )
-        : warnBlock(t, "The Conveno daemon cannot be reached.", problem.fix, problem.why),
+        : warnBlock(t, "Conveno's background service cannot be reached.", problem.fix, problem.why),
     );
     return 0;
   }
@@ -186,7 +186,7 @@ export async function runStatus(ctx: Ctx, argv: string[] = []): Promise<number> 
         warnBlock(
           t,
           `Auto mode for ${s.name} is paused by limit.`,
-          `Run ${cmd(t, `conveno auto resume ${s.name}`)}, or let the orchestrator resume it (once per hour).`,
+          `Run ${cmd(t, `conveno auto resume ${s.name}`)}, or let the lead resume it (once per hour).`,
           "It took as many automatic turns as its limit allows in the window, or a message reached it after that many automatic turns with no person in between (sessions answering each other). Its messages still arrive at the next prompt.",
         ),
       );

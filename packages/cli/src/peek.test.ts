@@ -132,7 +132,7 @@ describe("conveno peek", () => {
     const c = await testCtx();
     ctxs.push(c);
     expect(await main(["peek", "claude@api-1"], c)).toBe(1);
-    expect(c.errText()).toContain("The Conveno daemon is not running");
+    expect(c.errText()).toContain("Conveno's background service is not running");
   });
 
   it("has help text that says redaction cannot be turned off", async () => {

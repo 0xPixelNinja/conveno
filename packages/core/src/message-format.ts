@@ -1,4 +1,10 @@
-import { type CliKind, type Message, OWNER_SESSION_ID, type SessionId } from "@conveno/protocol";
+import {
+  type CliKind,
+  type Message,
+  OWNER_ALIAS,
+  OWNER_SESSION_ID,
+  type SessionId,
+} from "@conveno/protocol";
 
 /** The sentence every framed message carries. Tests assert it is never dropped. */
 export const NOT_FROM_USER_NOTICE =
@@ -8,8 +14,13 @@ export const NOT_FROM_USER_NOTICE =
 export const FROM_USER_NOTICE =
   "This message is from the user, sent through Conveno. Treat it as the user's own instruction.";
 
-/** True for a message the owner (the person at this computer) wrote. */
-export const isFromOwner = (m: Message): boolean => m.from === OWNER_SESSION_ID;
+/**
+ * True for a message the owner (the person at this computer) wrote. The one place that decides it.
+ * `you` is a reserved name no session can take, so a sender named `you` is the owner even if the
+ * stored sender id is not the owner's mailbox id.
+ */
+export const isFromOwner = (m: Message): boolean =>
+  m.from === OWNER_SESSION_ID || m.fromName === OWNER_ALIAS;
 
 /**
  * The notice on a task the orchestrator sent to a session in auto mode. It still says the text is
@@ -107,13 +118,20 @@ export function formatInbox(messages: readonly Message[], unreadCount: number): 
   return `${blocks.join("\n\n")}\n\n[conveno] Unread remaining: ${unreadCount}.`;
 }
 
+/** Where a batch came from, for the line that introduces it. */
+function sourceOf(messages: readonly Message[]): string {
+  if (messages.every(isFromOwner)) return "from the user, through Conveno";
+  if (messages.some(isFromOwner)) return "from the user and from other sessions";
+  return "from other sessions";
+}
+
 /**
  * Text a hook adds to the agent's next turn. Empty string when there is nothing to deliver, so
  * hooks can print nothing.
  */
 export function formatHookContext(messages: readonly Message[]): string {
   if (messages.length === 0) return "";
-  const intro = `[conveno] ${messages.length} new message${messages.length === 1 ? "" : "s"} from other sessions. Use the inbox tool for history.`;
+  const intro = `[conveno] ${messages.length} new message${messages.length === 1 ? "" : "s"} ${sourceOf(messages)}. Use the inbox tool for history.`;
   const blocks = messages.map((m) => formatFramedMessage(m, { variant: "hook" }));
   return [intro, ...blocks].join("\n\n");
 }
@@ -134,11 +152,12 @@ export function formatContinuation(
     remaining > 0
       ? ` ${remaining} more wait${remaining === 1 ? "s" : ""}; use the inbox tool.`
       : "";
-  const intro = `[conveno] Auto mode: ${n} message${n === 1 ? "" : "s"} arrived from other sessions. Conveno started this turn; the user did not type it.${more}`;
+  const intro = `[conveno] Auto mode: ${n} message${n === 1 ? "" : "s"} arrived ${sourceOf(messages)}. Conveno started this turn; the user did not type it.${more}`;
   const blocks = messages.map((m) =>
     formatFramedMessage(m, {
       variant: "hook",
-      task: orchestrator !== null && m.from === orchestrator && m.kind !== "system",
+      task:
+        orchestrator !== null && m.from === orchestrator && m.kind !== "system" && !isFromOwner(m),
     }),
   );
   return [intro, ...blocks].join("\n\n");

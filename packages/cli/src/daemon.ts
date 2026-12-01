@@ -83,7 +83,7 @@ async function stopDaemon(ctx: Ctx): Promise<number> {
     } catch (e) {
       await client.close().catch(() => undefined);
       return fail(ctx, {
-        what: `The daemon${named} did not accept the stop request`,
+        what: `The background service${named} did not accept the stop request`,
         detail: [plainError(e)],
         fix: `${pid === null ? "Stop the process that owns the daemon socket yourself" : `Stop pid ${pid} yourself`}, ${STOP_FIX(t)}.`,
         exit: 1,
@@ -100,7 +100,7 @@ async function stopDaemon(ctx: Ctx): Promise<number> {
     );
     if (!gone) {
       return fail(ctx, {
-        what: `The daemon${named} is still running after ${Math.round(ctx.stopTimeoutMs / 1000)}s`,
+        what: `The background service${named} is still running after ${Math.round(ctx.stopTimeoutMs / 1000)}s`,
         detail: [
           "It accepted the stop request, but its process, socket or lock file is still there.",
         ],
@@ -116,7 +116,7 @@ async function stopDaemon(ctx: Ctx): Promise<number> {
   // Nothing answers the Conveno handshake. The lock file may be stale, and its pid may have been
   // reused by an unrelated process, so a process is ended only when it is shown to be the daemon.
   if (pid === null) {
-    ctx.out(`${t.status("info")} The daemon is not running. Nothing to stop.\n`);
+    ctx.out(`${t.status("info")} Conveno's background service is not running. Nothing to stop.\n`);
     return 0;
   }
   const stale = async (): Promise<number> => {
@@ -130,7 +130,7 @@ async function stopDaemon(ctx: Ctx): Promise<number> {
   const commandLine = await ctx.commandLineOf(pid);
   if (commandLine === null) {
     return fail(ctx, {
-      what: `The daemon did not answer, and pid ${pid} could not be checked`,
+      what: `The background service did not answer, and pid ${pid} could not be checked`,
       detail: [
         "Conveno could not read that process's command line, so it cannot tell whether it is the daemon. It stopped nothing.",
       ],
@@ -154,7 +154,7 @@ async function stopDaemon(ctx: Ctx): Promise<number> {
   }
   if (!(await waitFor(() => !ctx.isAlive(pid), ctx.stopTimeoutMs))) {
     return fail(ctx, {
-      what: `The daemon (pid ${pid}) is still running after ${Math.round(ctx.stopTimeoutMs / 1000)}s`,
+      what: `The background service (pid ${pid}) is still running after ${Math.round(ctx.stopTimeoutMs / 1000)}s`,
       detail: ["It did not answer, was ended, and has not exited."],
       fix: `Stop that process yourself, ${STOP_FIX(t)}.`,
       exit: 1,
@@ -209,7 +209,9 @@ export async function runDaemon(ctx: Ctx, argv: string[]): Promise<number> {
         ctx.out(`${t.glyph("offline")} daemon not running\n`);
       } else {
         ctx.out(`${t.status("error")} daemon cannot be reached\n`);
-        ctx.err(warnBlock(t, "The Conveno daemon cannot be reached.", problem.fix, problem.why));
+        ctx.err(
+          warnBlock(t, "Conveno's background service cannot be reached.", problem.fix, problem.why),
+        );
       }
       return 1;
     }

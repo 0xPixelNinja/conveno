@@ -7,7 +7,7 @@ import { confirmAndApply } from "./init.js";
 import { connectRunning } from "./tickets.js";
 
 export const RELAY_WARNING =
-  "EXPERIMENTAL: while the relay is on, the orchestrator can allow or deny this session's tool calls. Calls outside its repo, network and credential access always stay with you. See SECURITY.md.";
+  "EXPERIMENTAL: while the relay is on, the lead can allow or deny this session's tool calls. Calls outside its repo, network and credential access always stay with you. See SECURITY.md.";
 
 /**
  * The relay needs the CLI's PermissionRequest hook. Add it the first time, with the same diff,

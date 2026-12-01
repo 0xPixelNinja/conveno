@@ -138,7 +138,17 @@ export function plainError(e: unknown): string {
     return "Conveno hit an internal error.";
   }
   // Library hints about options a user of this command cannot set.
-  return e.message.replace(/,? or enable autoStart\.?/i, ".").replace(/\.\.$/, ".");
+  // Some daemon and client errors are worded for an AI agent; say the same thing to a person.
+  return e.message
+    .replace(/,? or enable autoStart\.?/i, ".")
+    .replace(/No session holds the orchestrator role/, "No session is the lead yet")
+    .replace(/Run orchestrate in the session you want to use/, "Run conveno lead <session>")
+    .replace(/ Run list_sessions to see who is available\./, "")
+    .replace(
+      /^No Conveno daemon is listening at /,
+      "Conveno's background service is not listening at ",
+    )
+    .replace(/\.\.$/, ".");
 }
 
 export function warnBlock(theme: Theme, what: string, fix: string, why?: string): string {

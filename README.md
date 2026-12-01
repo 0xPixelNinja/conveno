@@ -135,7 +135,7 @@ To build from source instead, see [CONTRIBUTING](CONTRIBUTING.md).
 | `conveno auto on\|off\|resume [<session>]` | Auto mode: waiting messages become the session's next prompt when its turn ends, and idle Claude Code and OpenCode sessions are woken. On by default for sessions the lead gives work. |
 | `conveno peek <session> [-n 10] [--raw-json]` | Read the last turns of another session on this machine (Claude Code, Codex, OpenCode, Copilot, Grok). Secrets are redacted on a best-effort basis. |
 | `conveno peek on\|off [session]` | Let other sessions read yours, or stop them. Without a session it covers every session online now. |
-| `conveno doctor [--cli <list>]` | Check each CLI and the daemon, and say how to fix what is wrong. `--cli claude,codex` checks only those CLIs. |
+| `conveno doctor [--cli <list>] [--verbose]` | Check each CLI and the daemon, and say how to fix what is wrong. `--cli claude,codex` checks only those CLIs. `--verbose` lists each piece Conveno added to each CLI as ok, missing or old. |
 | `conveno devices [pair\|join\|revoke\|rename\|accept\|reset]` | Pro. List your devices, or pair a new machine (`pair` on one, `join` on the other, then type the 8-digit codes). `revoke` removes a device for good. Needs a Pro login on both. |
 | `conveno relay status` | Show the relay connection. |
 | `conveno login [--no-browser]` | Sign in to your Conveno account for Pro. Shows a code and a link, opens the browser, and waits for you to approve the code. The tokens go to `account.json` in the data dir, readable by you only. The local mesh does not need an account. |
@@ -156,6 +156,22 @@ To build from source instead, see [CONTRIBUTING](CONTRIBUTING.md).
 | <picture><source media="(prefers-color-scheme: dark)" srcset="brand/icons/svg-ink/dark/cli-cu.svg"><source media="(prefers-color-scheme: light)" srcset="brand/icons/svg-ink/light/cli-cu.svg"><img alt="" src="brand/icons/svg-ink/light/cli-cu.svg" width="20" height="20"></picture> | **Cursor** | After the next tool call (hook); in auto mode also end of turn; or `inbox` | Works today. The Cursor CLI (`cursor-agent`), not the editor. |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="brand/icons/svg-ink/dark/cli-cp.svg"><source media="(prefers-color-scheme: light)" srcset="brand/icons/svg-ink/light/cli-cp.svg"><img alt="" src="brand/icons/svg-ink/light/cli-cp.svg" width="20" height="20"></picture> | **Copilot** | Next turn (hook); in auto mode also end of turn; or `inbox` | Works today. GitHub Copilot CLI (`copilot`). It asks before the first use of a Conveno tool. |
 | | **Grok** | `inbox`; in auto mode also end of turn (hook) | Works today. xAI's official `grok` (grok-build). Its hooks cannot add text to a prompt, so there is no next-turn hook. |
+
+### What Conveno adds to each CLI
+
+`conveno init` shows each change as a diff and asks first. Besides the MCP server it writes:
+
+| CLI | Hooks (all run `conveno hook <cli> <event>`) | Other |
+|---|---|---|
+| Claude Code | `SessionStart`: register the session. `UserPromptSubmit`: deliver waiting messages at the next prompt. `Stop`: continue with waiting messages at the end of a turn (auto mode). Listener on start and stop: wake an idle session. | Hooks in `~/.claude/settings.json`, MCP entry in `~/.claude.json`. |
+| Codex | `SessionStart`, `UserPromptSubmit`, `Stop`, as for Claude Code, with no idle wake. | `~/.codex/hooks.json`. MCP entry in `config.toml` lets Codex call Conveno's tools without asking. Codex asks you to trust the hooks. |
+| OpenCode | None. A plugin file `plugins/conveno.js` hands waiting messages over at the end of a turn and when idle (auto mode). | MCP entry in `opencode.json`. |
+| Copilot | `sessionStart`: register the session. `userPromptSubmitted`: next-prompt delivery. `agentStop`: end of turn (auto mode). | `~/.copilot/hooks/conveno.json`. |
+| Cursor | `sessionStart`: register the session. `postToolUse`: deliver after the next tool call. `stop`: end of turn (auto mode). | `~/.cursor/hooks.json`. Allows the `conveno` tools in `cli-config.json`. |
+| Antigravity | `SessionStart`: register the session. `PreInvocation`: deliver before the next model call. `Stop`: end of turn (auto mode). | `~/.gemini/config/hooks.json`. Allows the `conveno` tools in `antigravity-cli/settings.json`. |
+| Grok | `Stop`: end of turn (auto mode). | `~/.grok/hooks/conveno.json`. The MCP rule in `config.toml` allows the `conveno` tools. |
+
+Only with `--with-permission-relay` (Claude Code, Codex): a `PermissionRequest` hook, inert until a session turns the relay on. At the end of `init`, Claude Code and Codex users are offered the third-party ACP adapters for `spawn --acp`; nothing is installed until you say yes. `conveno doctor --verbose` lists each piece as ok, missing or old.
 
 ## Compatibility
 

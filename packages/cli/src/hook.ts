@@ -101,7 +101,7 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
     if (hostPid === undefined) return NOTHING;
     return adapter.hook(event, input, { client, hostPid, cli: adapter.cli, isAlive: ctx.isAlive });
   })();
-  // A permission request may wait for the orchestrator; every other hook keeps the short budget.
+  // A permission request may wait for the lead; every other hook keeps the short budget.
   const budget = isPermissionHook(cli, event)
     ? (ctx.permissionHookTimeoutMs ?? PERMISSION_HOOK_BUDGET_MS)
     : ctx.hookTimeoutMs;

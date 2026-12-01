@@ -122,6 +122,19 @@ function hasExactHook(hooks: JsonObject, event: string, handler: JsonObject): bo
 const eventComplete = (env: AdapterEnv, hooks: JsonObject, event: HookEvent): boolean =>
   HANDLERS[event].every((arg) => hasExactHook(hooks, event, handlerFor(env, arg)));
 
+/** The name `conveno doctor --verbose` shows for one event. Start and Stop also arm the listener. */
+const hookPartName = (e: HookEvent): string =>
+  e === PERMISSION_EVENT
+    ? "PermissionRequest hook"
+    : HANDLERS[e].includes(LISTEN_EVENT)
+      ? `${e} hook and listener`
+      : `${e} hook`;
+
+const hasOurHandler = (g: unknown): boolean =>
+  isObject(g) &&
+  Array.isArray(g.hooks) &&
+  g.hooks.some((h) => isObject(h) && isOurHookCommand(h.command));
+
 /** Drop our hook handlers (and groups left empty by that). */
 function stripOurHooks(groups: unknown[]): unknown[] {
   const out: unknown[] = [];
@@ -191,6 +204,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
       path: p.mcp,
       before: mcpFile.raw,
       after,
+      parts: [{ name: "MCP server", kind: servers[SERVER_NAME] === undefined ? "add" : "update" }],
       description: `Register the "${SERVER_NAME}" MCP server at user scope (conveno mcp --cli claude).`,
       viaCommand: ["claude", "mcp", "add", "--scope", "user", SERVER_NAME, "--", ...mcpArgs(env)],
     });
@@ -219,6 +233,10 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
     changes.push({
       component: "hooks",
       kind: installed ? "update" : "add",
+      parts: missing.map((e) => ({
+        name: hookPartName(e),
+        kind: groupsOf(hooks, e).some(hasOurHandler) ? "update" : "add",
+      })),
       path: p.settings,
       before: setFile.raw,
       after: editJson(
