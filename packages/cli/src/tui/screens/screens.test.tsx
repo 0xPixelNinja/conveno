@@ -299,8 +299,7 @@ describe("devices screen", () => {
     const r = render(<DevicesScreen {...p} />);
     await wait();
     const out = r.lastFrame() ?? "";
-    if (process.env.DUMP_FRAMES) console.log(out);
-    const head = out.split("\n").find((l) => l.includes("MACHINE")) ?? "";
+    const head = out.split("\n").find((l) => l.includes("SESSIONS")) ?? "";
     for (const w of ["MACHINE", "STATUS", "ADDED", "SESSIONS"]) expect(head).toContain(w);
     expect(out).toMatch(/laptop +offline +added/);
     // The panel starts right after the capped table, not at the far right.
