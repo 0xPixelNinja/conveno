@@ -42,7 +42,7 @@ describe("status and offline sessions", () => {
       expect(out).toContain("claude@live-1");
       expect(out).not.toContain("old-1");
       expect(out).not.toContain("old-2");
-      expect(out).toContain("1 session in 1 repo");
+      expect(out).toContain("1 session in 1 project");
     });
   });
 

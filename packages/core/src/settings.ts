@@ -1,5 +1,6 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { CLI_KINDS, type CliKind } from "@conveno/protocol";
 
 /**
  * Choices the user made, kept in `<data dir>/settings.json` (`dataPaths(...).settings`). A key
@@ -11,6 +12,10 @@ export interface Settings {
    * Set by `conveno init`.
    */
   acpAdapterNpx?: boolean;
+  /**
+   * The CLI that should be the lead when it starts and nobody leads. Set by `conveno setup --lead`.
+   */
+  leadCli?: CliKind;
 }
 
 /** Read the settings. A missing, unreadable or malformed file gives no settings. */
@@ -21,6 +26,9 @@ export function readSettings(path: string): Settings {
     const o = v as Record<string, unknown>;
     return {
       ...(typeof o.acpAdapterNpx === "boolean" ? { acpAdapterNpx: o.acpAdapterNpx } : {}),
+      ...(typeof o.leadCli === "string" && (CLI_KINDS as readonly string[]).includes(o.leadCli)
+        ? { leadCli: o.leadCli as CliKind }
+        : {}),
     };
   } catch {
     return {};

@@ -9,7 +9,8 @@ import { createMouseInput } from "./mouse.js";
 import { createStore } from "./store.js";
 import { uiThemeFrom } from "./ui.js";
 
-export async function runTui(ctx: Ctx): Promise<number> {
+// TODO: open the onboarding when `opts.start` is "setup". The onboarding screen is not built yet.
+export async function runTui(ctx: Ctx, _opts: { start?: "setup" } = {}): Promise<number> {
   // Start the daemon the way other commands do, before taking over the screen, so a failure is
   // a normal message in the normal terminal.
   let first: Awaited<ReturnType<Ctx["connect"]>>;

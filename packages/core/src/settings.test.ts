@@ -22,6 +22,14 @@ describe("settings", () => {
     if (process.platform !== "win32") expect(statSync(p).mode & 0o077).toBe(0);
   });
 
+  it("keeps a known lead CLI and drops an unknown one", () => {
+    const p = join(dir, "settings.json");
+    writeSettings(p, { leadCli: "codex" });
+    expect(readSettings(p)).toEqual({ leadCli: "codex" });
+    writeFileSync(p, '{"leadCli":"nope"}');
+    expect(readSettings(p)).toEqual({});
+  });
+
   it("keeps keys it does not know, and ignores a malformed file", () => {
     const p = join(dir, "settings.json");
     writeFileSync(p, '{"other":1}');
