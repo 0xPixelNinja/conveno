@@ -87,7 +87,11 @@ async function inspect(ctx: Ctx, adapter: Adapter): Promise<Row> {
   }
 }
 
-/** A note for a CLI outside the tested range. Newer is a warning, older than the minimum a problem. */
+/**
+ * A note for a CLI outside the tested range. Older than the minimum is a problem. Past the tested
+ * major or minor version is a warning. A patch release ahead gets only the short table note: CLIs
+ * like Claude Code ship patches almost daily, and they rarely change config or hook formats.
+ */
 function versionBlock(
   t: Ctx["theme"],
   adapter: Adapter,
@@ -107,7 +111,7 @@ function versionBlock(
       }),
     };
   }
-  if (status.kind === "newer") {
+  if (status.kind === "newer" && status.minor) {
     return {
       problem: false,
       text: warnBlock(
@@ -244,7 +248,7 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
     const glyph =
       compat.kind === "older"
         ? t.status("error")
-        : good && compat.kind !== "newer"
+        : good && !(compat.kind === "newer" && compat.minor)
           ? t.status("ok")
           : t.status("warn");
     table.push([
@@ -268,7 +272,7 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
         }),
       );
     } else if (good) {
-      if (compat.kind === "ok" || compat.kind === "unknown") ok++;
+      if (compat.kind !== "older" && !(compat.kind === "newer" && compat.minor)) ok++;
     } else {
       warnings++;
       const named = [

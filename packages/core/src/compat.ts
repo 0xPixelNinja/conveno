@@ -40,8 +40,11 @@ export function compareVersions(a: string, b: string): number | undefined {
 
 export type CompatStatus =
   | { kind: "ok" }
-  /** The installed version is newer than the highest one checked. */
-  | { kind: "newer"; verified: string }
+  /**
+   * The installed version is newer than the highest one checked. `minor` is true when it is past
+   * the tested major or minor version; a patch release ahead is false.
+   */
+  | { kind: "newer"; verified: string; minor: boolean }
   /** The installed version is older than the minimum. */
   | { kind: "older"; minimum: string }
   /** Nothing to compare: the version is unknown or unparseable, or the CLI is not listed. */
@@ -59,7 +62,11 @@ export function compatStatus(
   const vsVerified = compareVersions(version, entry.verified);
   if (vsMin === undefined || vsVerified === undefined) return { kind: "unknown" };
   if (vsMin < 0) return { kind: "older", minimum: entry.minimum };
-  if (vsVerified > 0) return { kind: "newer", verified: entry.verified };
+  if (vsVerified > 0) {
+    const [ma = 0, mi = 0] = versionParts(version) ?? [];
+    const [vma = 0, vmi = 0] = versionParts(entry.verified) ?? [];
+    return { kind: "newer", verified: entry.verified, minor: ma !== vma || mi !== vmi };
+  }
   return { kind: "ok" };
 }
 

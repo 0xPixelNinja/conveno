@@ -45,8 +45,21 @@ describe("compatStatus", () => {
   });
 
   it("is newer above the verified version", () => {
-    expect(compatStatus("codex", "0.172.1", table)).toEqual({ kind: "newer", verified: "0.172.0" });
-    expect(compatStatus("codex", "1.0.0", table)).toEqual({ kind: "newer", verified: "0.172.0" });
+    expect(compatStatus("codex", "0.172.1", table)).toEqual({
+      kind: "newer",
+      verified: "0.172.0",
+      minor: false,
+    });
+    expect(compatStatus("codex", "0.173.0", table)).toEqual({
+      kind: "newer",
+      verified: "0.172.0",
+      minor: true,
+    });
+    expect(compatStatus("codex", "1.0.0", table)).toEqual({
+      kind: "newer",
+      verified: "0.172.0",
+      minor: true,
+    });
   });
 
   it("is older below the minimum", () => {
