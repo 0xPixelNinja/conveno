@@ -286,6 +286,31 @@ describe("maxChars and deadline", () => {
   });
 });
 
+describe("the runner's deadline", () => {
+  it("wins over a later one the adapter set", async () => {
+    const session = { id: newSessionId() };
+    const m = textMessage("late");
+    const requeue = vi.fn(async (_p: unknown) => ({ requeued: 1 }));
+    let now = 1_000;
+    const spy = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      const client = {
+        "session.byHost": async () => ({ session }) as never,
+        "message.deliver": async () => {
+          now = 2_500;
+          return { messages: [m], remaining: 0 };
+        },
+        "message.requeue": requeue,
+      } as unknown as ConvenoClient;
+      const ctx = { ...ctxWith(client), deadline: 2_000 };
+      expect(await pendingHookContext(ctx, { deadline: 3_000 })).toBeNull();
+      expect(requeue).toHaveBeenCalledWith({ sessionId: session.id, ids: [m.id] });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
 describe("requeueOwnMessages", () => {
   it("finds the session even if it just went offline and puts the ids back", async () => {
     const session = { id: newSessionId() };

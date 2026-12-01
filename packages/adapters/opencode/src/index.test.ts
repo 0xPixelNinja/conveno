@@ -417,6 +417,7 @@ describe("plugin (OpenCode 1.x)", () => {
     const on = { nextTurn: false, endOfTurn: true, idleWake: true };
     expect(tiers("1.19.6")).toEqual(on);
     expect(tiers("2.4.3")).toEqual(on);
+    expect(tiers("2.3.2")).toEqual({ nextTurn: false, endOfTurn: false, idleWake: false });
     expect(tiers()).toEqual({ nextTurn: false, endOfTurn: false, idleWake: false });
   });
 

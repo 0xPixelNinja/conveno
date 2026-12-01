@@ -46,10 +46,10 @@ export interface DeliverOptions {
 const budget = (opts: DeliverOptions): { maxChars?: number } =>
   opts.maxChars === undefined ? {} : { maxChars: opts.maxChars };
 
-/** Past `opts.deadline`, or else the hook runner's own (`HookContext.deadline`). */
+/** Past `opts.deadline` or the hook runner's own (`HookContext.deadline`), whichever is first. */
 const late = (ctx: HookContext, opts: DeliverOptions): boolean => {
-  const d = opts.deadline ?? ctx.deadline;
-  return d !== undefined && Date.now() > d;
+  const d = Math.min(opts.deadline ?? Infinity, ctx.deadline ?? Infinity);
+  return Date.now() > d;
 };
 
 /** `message.deliver` for `session`, framed for a hook; null when nothing or too late. */

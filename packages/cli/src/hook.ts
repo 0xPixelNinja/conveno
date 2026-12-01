@@ -60,6 +60,9 @@ async function findHostPid(
  * the message on stderr (Claude Code's `asyncRewake`). They stop on their own when the host CLI
  * exits, the session goes offline, or a newer listener replaces them.
  */
+/** After a timeout, the hook gets this many more timeouts' worth of time to finish recording. */
+const FINISH_GRACE_FACTOR = 2;
+
 /** How long before the hook's timeout its messages count as too late to print. */
 const DEADLINE_MARGIN_MS = 300;
 
@@ -114,6 +117,16 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
   let code = 0;
   try {
     const out = await Promise.race([work, timeout]);
+    if (out === NOTHING && !listener) {
+      // Timed out (or nothing to say). The hook may still be recording the turn's start or end
+      // (a slow process query on Windows); cutting it off leaves the session marked busy and
+      // unwakeable. Let it finish for a while longer. Its output is dropped, and messages it takes
+      // now are past its deadline, so the delivery helpers put them back to queued.
+      await Promise.race([
+        work.catch(() => undefined),
+        new Promise((r) => setTimeout(r, ctx.hookTimeoutMs * FINISH_GRACE_FACTOR)),
+      ]);
+    }
     if (out.stdout) ctx.out(out.stdout.endsWith("\n") ? out.stdout : `${out.stdout}\n`);
     if (listener && out.stderr) ctx.err(out.stderr.endsWith("\n") ? out.stderr : `${out.stderr}\n`);
     if (listener) code = out.exitCode;
