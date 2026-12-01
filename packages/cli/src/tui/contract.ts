@@ -69,6 +69,26 @@ export interface PairProgress {
   error?: string;
 }
 
+/** One line of the activity list under the board. */
+export interface ActivityEntry {
+  id: number;
+  /** When it happened, in epoch milliseconds. */
+  at: number;
+  /** Plain words: `Claude Code → Codex "run the tests"`, `Codex woke up`, `Grok Build joined`. */
+  text: string;
+}
+
+/** The latest message between two sessions, so the board can run a dot from sender to recipient. */
+export interface MessageEvent {
+  /** The message id. A new one starts a new dot. */
+  id: string;
+  /** Session id of the sender, or `you` for the owner. */
+  from: string;
+  /** Session id of the recipient when it is a session on the board. */
+  to?: string;
+  at: number;
+}
+
 /** Everything the screens read. Kept up to date by the store from `events.subscribe`. */
 export interface AppState {
   connection: "connecting" | "ready" | "daemon-down" | "error";
@@ -79,6 +99,10 @@ export interface AppState {
   devices?: DeviceList;
   account?: { signedIn: boolean; plan?: string; trialDaysLeft?: number };
   setup?: { clis: CliCheck[]; health: HealthItem[] };
+  /** The last 50 things that happened, oldest first. */
+  activity: ActivityEntry[];
+  /** The latest message between two sessions. */
+  lastMessage?: MessageEvent;
 }
 
 /** Everything the screens can do. Each returns when the daemon has answered. */
@@ -113,6 +137,8 @@ export interface AppActions {
   cancelPair(): Promise<void>;
   revokeDevice(deviceId: string): Promise<void>;
   openAccountPage(): Promise<void>;
+  /** Read the account and the other computers again, such as after signing in or out. */
+  refreshAccount(): Promise<void>;
 }
 
 export interface Store {
@@ -120,70 +146,4 @@ export interface Store {
   subscribe(listener: () => void): () => void;
   actions: AppActions;
   close(): Promise<void>;
-}
-
-/* ---------- layout ---------- */
-
-/** wide ≥ 120 columns: list plus side panel. normal 80–119: list only. tiny < 60: asks to widen. */
-export type Layout = "wide" | "normal" | "narrow" | "tiny";
-
-export function layoutFor(columns: number): Layout {
-  if (columns >= 120) return "wide";
-  if (columns >= 80) return "normal";
-  if (columns >= 60) return "narrow";
-  return "tiny";
-}
-
-/* ---------- screens ---------- */
-
-export type ScreenId = "sessions" | "new" | "devices" | "setup";
-
-export const SCREENS: { id: ScreenId; key: string; title: string }[] = [
-  { id: "sessions", key: "1", title: "Sessions" },
-  { id: "new", key: "2", title: "New" },
-  { id: "devices", key: "3", title: "Devices" },
-  { id: "setup", key: "4", title: "Setup" },
-];
-
-/** One key the key bar shows and `?` lists. */
-export interface KeyHint {
-  key: string;
-  label: string;
-}
-
-/** A row in the command palette. */
-export interface Command {
-  id: string;
-  label: string;
-  key?: string;
-  /** Lower ranks show first. */
-  rank?: number;
-  run(): void | Promise<void>;
-}
-
-export interface ScreenProps {
-  state: AppState;
-  actions: AppActions;
-  layout: Layout;
-  /** Rows available for the screen body (terminal rows minus top bar, tabs and key bar). */
-  rows: number;
-  columns: number;
-  /** False while the palette or help owns the keyboard. A screen's own text box is its business: it calls `setTyping`. */
-  active: boolean;
-  /** The item `go(screen, focus)` asked to focus (a session id), if any. */
-  focus?: string | undefined;
-  /** Tell the shell which keys to show in the key bar (5–7 main ones). */
-  setKeys(keys: KeyHint[]): void;
-  /** Add commands to the palette while this screen is shown. */
-  setCommands(cmds: Command[]): void;
-  /** Switch screen, optionally focusing an item (a session id). */
-  go(screen: ScreenId, focus?: string): void;
-  /** Short message in the key bar, such as "Sent to codex-fix". Clears itself. */
-  toast(text: string, level?: "ok" | "warn" | "error"): void;
-  /** Screens with a text box call this so every global key (1–4, q, /) stops while typing. */
-  setTyping(typing: boolean): void;
-  /**
-   * Keys this screen uses itself right now, such as `y`/`n` for a confirmation. The shell skips only these. Call with `[]` to release them.
-   */
-  claimKeys(keys: string[]): void;
 }

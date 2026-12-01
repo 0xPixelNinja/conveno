@@ -1,0 +1,34 @@
+/** How the app names tools and sessions on screen. No Ink or React in here: the store uses it. */
+import type { Session } from "@conveno/protocol";
+
+export const TOOL_NAMES: Record<string, string> = {
+  claude: "Claude Code",
+  codex: "Codex",
+  copilot: "GitHub Copilot",
+  opencode: "OpenCode",
+  antigravity: "Antigravity",
+  grok: "Grok Build",
+  cursor: "Cursor",
+};
+
+/** "Claude Code" for `claude`. An unknown id shows as it is. */
+export const toolName = (cli: string): string => TOOL_NAMES[cli] ?? cli;
+
+/** The session's own name without the computer it runs on (`laptop:api-fix` is `api-fix`). */
+export function shortName(name: string): string {
+  const i = name.indexOf(":");
+  return i >= 0 ? name.slice(i + 1) : name;
+}
+
+/**
+ * What to call a session: its tool's name, and its short name too when another open session uses
+ * the same tool (`Codex (api-fix)`).
+ */
+export function sessionLabel(
+  s: Pick<Session, "id" | "cli" | "name">,
+  all: readonly Pick<Session, "id" | "cli">[],
+): string {
+  const tool = toolName(s.cli);
+  const twin = all.some((o) => o.id !== s.id && o.cli === s.cli);
+  return twin ? `${tool} (${shortName(s.name)})` : tool;
+}
