@@ -130,3 +130,16 @@ on timers, so it leaves even when motion is off. `onDone` fires once when it has
 `harness.tsx` has `Kit` (theme and ticker in one wrapper: `ascii`, `colour`, `motion`, `ticker`)
 and `testTheme`. Motion is off unless a test passes `motion` with a manual ticker. After
 `ticker.step()`, `await flush()` from `../test-helpers.js` before reading the frame.
+
+## Bus
+
+One vertical trunk with wires joining it from the side: the lead's wire from the left edge (`leftAt`)
+or from a card above (`topIn`), and one branch per row in `branches` toward the right edge. Corners and
+T joins are picked from what meets in each cell (ASCII: `+ - |`). `dot` puts the entry-blue point on
+one `[row, column]` cell. `busPath(geometry, from, to)` lists the cells between two nodes (`"lead"` or a
+branch index), going through the lead's junction between two branches, so `useTravel(id, path.length)`
+can walk a point along it. The switchboard is built on it.
+
+```tsx
+<Bus width={11} height={10} trunkX={5} top={2} bottom={7} leftAt={4} branches={[2, 7]} dot={[4, 1]} />
+```

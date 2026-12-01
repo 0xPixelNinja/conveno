@@ -1,5 +1,13 @@
 /** The visual kit. Presentational only: no daemon, no store, no screens. */
 
+export {
+  Bus,
+  type BusGeometry,
+  type BusNode,
+  type BusProps,
+  busCells,
+  busPath,
+} from "./bus.js";
 export { type ButtonItem, Buttons, type ButtonsProps } from "./buttons.js";
 export { type ChoiceItem, Choices, type ChoicesProps } from "./choices.js";
 export {
