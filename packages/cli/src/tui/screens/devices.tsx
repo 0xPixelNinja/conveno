@@ -3,7 +3,20 @@ import type { IpcResult } from "@conveno/protocol";
 import { Box, Text, useInput } from "ink";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AppState, ScreenProps } from "../contract.js";
-import { Card, Ell, Label, relTime, ScrollList, TextBox, useTheme } from "../ui.js";
+import {
+  Card,
+  Cell,
+  HeaderRow,
+  Label,
+  Pane,
+  paneInner,
+  Row,
+  relTime,
+  ScrollList,
+  splitWidths,
+  TextBox,
+  useTheme,
+} from "../ui.js";
 import { clock, Spinner, useMarks, useTick } from "./kit.js";
 
 type Device = IpcResult<"devices.list">["devices"][number];
@@ -260,8 +273,9 @@ export default function DevicesScreen(props: ScreenProps) {
 
   // While a code box has focus: Esc stops, ⏎ sends (the TextBox handles both).
   const wide = layout === "wide";
-  const sideW = wide ? 48 : 0;
-  const mainW = Math.max(30, columns - sideW - (wide ? 3 : 2));
+  const split = splitWidths(columns, wide, { panelW: 50, maxMain: 100 });
+  const sideW = paneInner(split.panelW);
+  const mainW = wide ? split.mainW - 2 : Math.min(columns, 100);
   const quiet = c.quiet ? { color: c.quiet } : { dimColor: true };
 
   const pairPanel = (width: number) => (
@@ -357,7 +371,14 @@ export default function DevicesScreen(props: ScreenProps) {
     );
   }
 
-  const nameW = Math.max(10, Math.min(24, mainW - 38));
+  const longest = machines.reduce(
+    (n, d) => Math.max(n, [...(d.self ? `${d.name} (this one)` : d.name)].length),
+    0,
+  );
+  const nameW = Math.max(12, Math.min(40, longest + 1));
+  const statusW = 9;
+  const addedW = 20;
+  const sessionsW = Math.max(0, mainW - 2 - nameW - 2 - statusW - 2 - addedW - 2);
   const showPair = pairing || phase.k === "done" || phase.k === "failed";
   const table = (
     <Box flexDirection="column" width={mainW}>
@@ -375,35 +396,43 @@ export default function DevicesScreen(props: ScreenProps) {
       {machines.length === 0 ? (
         <Text {...quiet}>Only this machine so far. Press p to add another.</Text>
       ) : (
-        <ScrollList
-          items={machines}
-          selected={at}
-          height={Math.max(3, rows - 11)}
-          keyOf={(d) => d.deviceId}
-          renderItem={(d, isSel) => (
-            <Box>
-              <Text>{isSel ? `${m.cursor} ` : "  "}</Text>
-              <Box width={nameW}>
-                <Ell width={nameW} bold={isSel}>
+        <>
+          <HeaderRow
+            width={mainW}
+            cols={[
+              { w: 2, text: "", gap: 0 },
+              { w: nameW + 2, text: "Machine" },
+              { w: statusW + 2, text: "Status" },
+              { w: addedW + 2, text: "Added" },
+              { w: sessionsW, text: "Sessions", gap: 0 },
+            ]}
+          />
+          <ScrollList
+            items={machines}
+            selected={at}
+            height={Math.max(3, rows - 12)}
+            keyOf={(d) => d.deviceId}
+            renderItem={(d, isSel) => (
+              <Row width={mainW} selected={isSel}>
+                <Cell w={2} gap={0} color={c.entry}>
+                  {isSel ? `${m.cursor} ` : "  "}
+                </Cell>
+                <Cell w={nameW + 2} bold={isSel}>
                   {d.self ? `${d.name} (this one)` : d.name}
-                </Ell>
-              </Box>
-              <Box width={9}>
-                <Text {...(d.online ? (c.ok ? { color: c.ok } : {}) : quiet)}>
+                </Cell>
+                <Cell w={statusW + 2} color={d.online ? c.ok : c.quiet} dim={!d.online}>
                   {d.online ? "online" : "offline"}
-                </Text>
-              </Box>
-              <Box width={20}>
-                <Ell width={20} dim>
+                </Cell>
+                <Cell w={addedW + 2} color={c.quiet}>
                   {d.self ? "" : d.addedAt ? `added ${relTime(d.addedAt)}` : ""}
-                </Ell>
-              </Box>
-              <Text {...quiet}>
-                {d.self ? "" : `${d.sessions} ${d.sessions === 1 ? "session" : "sessions"}`}
-              </Text>
-            </Box>
-          )}
-        />
+                </Cell>
+                <Cell w={sessionsW} gap={0} color={c.quiet}>
+                  {d.self ? "" : `${d.sessions} ${d.sessions === 1 ? "session" : "sessions"}`}
+                </Cell>
+              </Row>
+            )}
+          />
+        </>
       )}
       {state.devices?.conflict ? (
         <Text {...(c.error ? { color: c.error } : {})} wrap="wrap">
@@ -432,9 +461,13 @@ export default function DevicesScreen(props: ScreenProps) {
 
   if (wide) {
     return (
-      <Box flexDirection="row" gap={2}>
-        {table}
-        {pairPanel(sideW)}
+      <Box flexDirection="row" height={rows}>
+        <Box width={split.mainW} flexShrink={0}>
+          {table}
+        </Box>
+        <Pane width={split.panelW} height={rows}>
+          {pairPanel(sideW)}
+        </Pane>
       </Box>
     );
   }

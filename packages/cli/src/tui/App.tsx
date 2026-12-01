@@ -13,7 +13,7 @@ import {
 } from "./contract.js";
 import { Help, Palette } from "./palette.js";
 import { SCREEN_COMPONENTS } from "./screens/index.js";
-import { DraftProvider, Ell, ThemeProvider, type UiTheme, useTheme } from "./ui.js";
+import { Band, DraftProvider, Ell, plain, ThemeProvider, type UiTheme, useTheme } from "./ui.js";
 
 type Overlay = "none" | "palette" | "help";
 interface Toast {
@@ -31,8 +31,10 @@ export const needYou = (s: AppState): number =>
 
 const SCREEN_LINE: Record<ScreenId, (s: AppState) => string> = {
   sessions: (s) => {
+    const total = s.sessions.length;
+    if (total === 0) return "No sessions yet";
     const live = s.sessions.filter((x) => x.status !== "offline").length;
-    return live === 1 ? "1 session running" : `${live} sessions running`;
+    return `${total} ${total === 1 ? "session" : "sessions"} · ${live} running`;
   },
   you: () => "Questions and messages for you",
   new: () => "Start something new",
@@ -55,10 +57,12 @@ function TopBar({ state, screen, width }: { state: AppState; screen: ScreenId; w
     line = state.connectionDetail ?? "Something went wrong.";
     lineColor = c.error;
   }
-  const brand = 10; // "c● conveno"
-  const room = Math.max(0, width - brand - right.length - 4);
+  if (ascii) line = line.replace(/·/g, "-");
+  const inner = width - 2;
+  const brand = 11; // "c● conveno" and a space
+  const room = Math.max(0, inner - brand - (right ? right.length + 2 : 0));
   return (
-    <Box width={width} height={1}>
+    <Band width={width}>
       <Text bold {...(c.ink ? { color: c.ink } : {})}>
         c
       </Text>
@@ -68,7 +72,7 @@ function TopBar({ state, screen, width }: { state: AppState; screen: ScreenId; w
         conveno
       </Text>
       <Text> </Text>
-      <Box width={room}>
+      <Box width={room} flexShrink={0}>
         <Ell width={room} color={lineColor}>
           {line}
         </Ell>
@@ -79,10 +83,11 @@ function TopBar({ state, screen, width }: { state: AppState; screen: ScreenId; w
           {right}
         </Text>
       ) : null}
-    </Box>
+    </Band>
   );
 }
 
+/** The tab row, and under it the rule with the active tab underlined in the entry colour. */
 function Tabs({
   screen,
   layout,
@@ -94,48 +99,88 @@ function Tabs({
   youCount: number;
   width: number;
 }) {
-  const { c } = useTheme();
+  const { c, ascii } = useTheme();
   const narrow = layout === "narrow";
+  const labels = SCREENS.map((s) => {
+    const on = s.id === screen;
+    const extra = s.id === "you" && youCount > 0 ? ` (${youCount})` : "";
+    return { id: s.id, on, text: narrow && !on ? s.key : `${s.key} ${s.title}${extra}` };
+  });
+  const gap = 2;
+  let at = 1; // the row has one column of padding
+  let from = 0;
+  let to = 0;
+  for (const l of labels) {
+    if (l.on) {
+      from = at;
+      to = at + l.text.length;
+    }
+    at += l.text.length + gap;
+  }
+  const thin = ascii ? "-" : "─";
+  const heavy = ascii ? "=" : "━";
+  const ruleColor = c.rule ? { color: c.rule } : { dimColor: true };
   return (
-    <Box width={width} height={1} gap={2}>
-      {SCREENS.map((s) => {
-        const on = s.id === screen;
-        const extra = s.id === "you" && youCount > 0 ? ` (${youCount})` : "";
-        const label = narrow && !on ? s.key : `${s.key} ${s.title}${extra}`;
-        return (
+    <>
+      <Box width={width} height={1} paddingX={1} gap={gap}>
+        {labels.map((l) => (
           <Text
-            key={s.id}
-            {...(on ? { bold: true, underline: true } : {})}
-            {...(on ? (c.ink ? { color: c.ink } : {}) : c.quiet ? { color: c.quiet } : {})}
+            key={l.id}
+            {...(l.on ? { bold: true } : {})}
+            {...(l.on ? (c.ink ? { color: c.ink } : {}) : c.quiet ? { color: c.quiet } : {})}
           >
-            {label}
+            {l.text}
           </Text>
-        );
-      })}
-    </Box>
+        ))}
+      </Box>
+      <Text>
+        <Text {...ruleColor}>{thin.repeat(from)}</Text>
+        <Text {...(c.entry ? { color: c.entry } : {})}>{heavy.repeat(to - from)}</Text>
+        <Text {...ruleColor}>{thin.repeat(Math.max(0, width - to))}</Text>
+      </Text>
+    </>
   );
 }
 
 function KeyBar({ keys, toast, width }: { keys: KeyHint[]; toast?: Toast; width: number }) {
-  const { c } = useTheme();
+  const { c, ascii } = useTheme();
+  const inner = width - 2;
   if (toast) {
     const color = toast.level === "ok" ? c.ok : toast.level === "warn" ? c.warn : c.error;
     const mark = toast.level === "ok" ? "" : toast.level === "warn" ? "! " : "x ";
     return (
-      <Box width={width} height={1}>
-        <Ell width={width} color={color}>
+      <Band width={width}>
+        <Ell width={inner} color={color}>
           {mark + toast.text}
         </Ell>
-      </Box>
+      </Band>
     );
   }
-  const text = [...keys.map((k) => `${k.key} ${k.label}`), "? all keys"].join("  ");
+  // As many keys as fit, then "? all keys" always.
+  const all: KeyHint = { key: "?", label: "all keys" };
+  const shown: KeyHint[] = [];
+  let used = all.key.length + 1 + all.label.length;
+  for (const k0 of keys) {
+    const k = { key: plain(k0.key, ascii), label: plain(k0.label, ascii) };
+    const w = k.key.length + 1 + k.label.length + 2;
+    if (used + w > inner) break;
+    used += w;
+    shown.push(k);
+  }
   return (
-    <Box width={width} height={1}>
-      <Ell width={width} color={c.quiet}>
-        {text}
-      </Ell>
-    </Box>
+    <Band width={width}>
+      <Text wrap="truncate">
+        {[...shown, all].map((k, i) => (
+          <Text key={`${k.key}-${k.label}`}>
+            {i > 0 ? "  " : ""}
+            <Text bold {...(c.ink ? { color: c.ink } : {})}>
+              {k.key}
+            </Text>
+            <Text {...(c.quiet ? { color: c.quiet } : {})}>{` ${k.label}`}</Text>
+          </Text>
+        ))}
+      </Text>
+    </Band>
   );
 }
 
@@ -341,30 +386,47 @@ function Shell({
   }
 
   const Screen = SCREEN_COMPONENTS[screen];
-  const bodyRows = Math.max(3, rows - 3);
-  const inner = columns - 2;
-  const overlayWidth = Math.min(inner, 72);
+  // Top bar, tabs, rule above; key bar below.
+  const bodyRows = Math.max(3, rows - 4);
+  // One column of left padding, so the side panel can run to the right edge.
+  const inner = columns - 1;
+  const overlayWidth = Math.min(inner - 2, 72);
   return (
     <DraftProvider value={draftCtx}>
-      <Box width={columns} height={rows} flexDirection="column" paddingX={1}>
-        <TopBar state={state} screen={screen} width={inner} />
-        <Tabs screen={screen} layout={layout} youCount={youCount} width={inner} />
-        <Box height={bodyRows} width={inner} flexDirection="column" overflow="hidden">
-          {overlay === "palette" ? (
-            <Palette
-              commands={commands}
-              width={overlayWidth}
+      <Box width={columns} height={rows} flexDirection="column">
+        <TopBar state={state} screen={screen} width={columns} />
+        <Tabs screen={screen} layout={layout} youCount={youCount} width={columns} />
+        <Box
+          height={bodyRows}
+          width={columns}
+          paddingLeft={1}
+          flexDirection="column"
+          overflow="hidden"
+        >
+          {overlay !== "none" ? (
+            <Box
               height={bodyRows}
-              onClose={() => setOverlay("none")}
-            />
-          ) : null}
-          {overlay === "help" ? (
-            <Help
-              screenTitle={SCREENS.find((s) => s.id === screen)?.title ?? ""}
-              screenKeys={keys}
-              width={overlayWidth}
-              onClose={() => setOverlay("none")}
-            />
+              width={inner}
+              justifyContent="center"
+              alignItems="flex-start"
+              paddingTop={1}
+            >
+              {overlay === "palette" ? (
+                <Palette
+                  commands={commands}
+                  width={overlayWidth}
+                  height={bodyRows}
+                  onClose={() => setOverlay("none")}
+                />
+              ) : (
+                <Help
+                  screenTitle={SCREENS.find((s) => s.id === screen)?.title ?? ""}
+                  screenKeys={keys}
+                  width={overlayWidth}
+                  onClose={() => setOverlay("none")}
+                />
+              )}
+            </Box>
           ) : null}
           <Box
             display={overlay === "none" ? "flex" : "none"}
@@ -389,7 +451,7 @@ function Shell({
             />
           </Box>
         </Box>
-        <KeyBar keys={keys} {...(toast ? { toast } : {})} width={inner} />
+        <KeyBar keys={keys} {...(toast ? { toast } : {})} width={columns} />
       </Box>
     </DraftProvider>
   );

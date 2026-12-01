@@ -2,7 +2,7 @@ import { render } from "ink-testing-library";
 import { describe, expect, it, vi } from "vitest";
 import type { AppActions, AppState, Layout, ScreenProps } from "../contract.js";
 import { makeUiTheme, ThemeProvider } from "../ui.js";
-import Sessions from "./sessions.js";
+import Sessions, { listColumns } from "./sessions.js";
 
 const wait = (ms = 40) => new Promise((r) => setTimeout(r, ms));
 const DOWN = "\u001B[B";
@@ -126,12 +126,33 @@ describe("Sessions", () => {
     expect(lastFrame()).toContain("No sessions yet.");
   });
 
-  it("drops folder and auto columns when narrow", async () => {
+  it("has a header row and keeps every column apart when narrow", async () => {
     const { lastFrame } = setup({ layout: "narrow", columns: 70 });
     await wait();
     const f = lastFrame() ?? "";
     expect(f).toContain("claude-orch");
-    expect(f).not.toContain("~/api");
+    const head = f.split("\n").find((l) => l.includes("NAME")) ?? "";
+    for (const w of ["NAME", "CLI", "FOLDER", "STATUS", "AUTO"]) expect(head).toContain(w);
+    expect(f).toContain("~/api");
+    // No line is wider than the screen, and two spaces always separate the columns.
+    for (const line of f.split("\n")) expect([...line].length).toBeLessThanOrEqual(70);
+    expect(f).toMatch(/claude-orch +\[cl\] {2}~\/api {2,}working/);
+  });
+
+  it("fits the offline status in its column and dims nothing into the next one", async () => {
+    const { lastFrame } = setup({ layout: "normal", columns: 90 });
+    await wait();
+    expect(lastFrame()).toMatch(/\[oc\] {2}~\/api {2,}offline 3m/);
+  });
+
+  it("works out the columns from the width", () => {
+    const wideList = listColumns(130, 26);
+    expect(wideList.name).toBe(27);
+    expect(wideList.folder).toBe(130 - 32 - 27);
+    expect(listColumns(60, 40).name).toBeGreaterThanOrEqual(8);
+    expect(listColumns(60, 40).folder).toBeGreaterThanOrEqual(10);
+    expect(listColumns(100, 3).name).toBe(12);
+    expect(listColumns(200, 80).name).toBe(32);
   });
 
   it("shows the side panel and loads history when wide", async () => {

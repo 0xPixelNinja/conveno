@@ -98,7 +98,7 @@ describe("App", () => {
     const { lastFrame } = await mount({ sessions: [session(1), session(2)] });
     const f = lastFrame() ?? "";
     expect(f).toContain("conveno");
-    expect(f).toContain("2 sessions running");
+    expect(f).toContain("2 sessions · 2 running");
     expect(f).toContain("1 Sessions");
     expect(f).toContain("5 Setup");
     expect(f).toContain("screen:sessions");
@@ -294,7 +294,7 @@ describe("App", () => {
 
   it("gives the screen the rows left after the bars", async () => {
     const { lastFrame } = await mount({}, { columns: 100, rows: 30 });
-    expect(lastFrame()).toContain("rows:27");
+    expect(lastFrame()).toContain("rows:26");
   });
 
   it("starts on Setup when no CLI is set up yet, and stays on Sessions when one is", async () => {

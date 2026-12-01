@@ -2,7 +2,7 @@
 import { Box, Text, useInput } from "ink";
 import { useMemo, useState } from "react";
 import type { Command, KeyHint } from "./contract.js";
-import { Card, Ell, Label, TextBox, useTheme } from "./ui.js";
+import { Card, Ell, Label, plain, TextBox, useTheme } from "./ui.js";
 
 /**
  * Subsequence match. Higher is better; undefined means no match. Starts of words and runs of
@@ -45,7 +45,7 @@ export function Palette({
   height: number;
   onClose(): void;
 }) {
-  const { c } = useTheme();
+  const { c, ascii } = useTheme();
   const [query, setQuery] = useState("");
   const [sel, setSel] = useState(0);
   const shown = useMemo(() => filterCommands(commands, query), [commands, query]);
@@ -66,7 +66,7 @@ export function Palette({
   const start = Math.max(0, Math.min(index - rowsMax + 1, shown.length - rowsMax));
   const view = shown.slice(start, start + rowsMax);
   return (
-    <Card {...(c.entry ? { accent: c.entry } : {})} width={width}>
+    <Card {...(c.entry ? { accent: c.entry } : {})} fill width={width}>
       <TextBox
         value={query}
         onChange={(v) => {
@@ -88,13 +88,19 @@ export function Palette({
             const on = cmd === shown[index];
             return (
               <Box key={cmd.id}>
-                <Text {...(on ? { inverse: true } : {})}>
-                  {on ? "› " : "  "}
+                <Text
+                  {...(on
+                    ? c.select
+                      ? { backgroundColor: c.select, bold: true }
+                      : { inverse: true }
+                    : {})}
+                >
+                  {on ? (ascii ? "> " : "› ") : "  "}
                   <Ell width={Math.max(4, inner - 12)}>{cmd.label}</Ell>
                 </Text>
                 <Box flexGrow={1} />
                 <Text {...(c.quiet ? { color: c.quiet } : { dimColor: true })}>
-                  {cmd.key ?? ""}
+                  {plain(cmd.key ?? "", ascii)}
                 </Text>
               </Box>
             );
@@ -103,7 +109,7 @@ export function Palette({
       </Box>
       <Box marginTop={1}>
         <Text {...(c.quiet ? { color: c.quiet } : { dimColor: true })}>
-          ↑↓ move · ⏎ run · Esc close
+          {plain("↑↓ move · ⏎ run · Esc close", ascii)}
         </Text>
       </Box>
     </Card>
@@ -121,7 +127,7 @@ export function Help({
   width: number;
   onClose(): void;
 }) {
-  const { c } = useTheme();
+  const { c, ascii } = useTheme();
   useInput((input, key) => {
     if (key.escape || input === "?" || input === "q" || key.return) onClose();
   });
@@ -137,14 +143,14 @@ export function Help({
     <Box key={`${k.key}-${k.label}`}>
       <Box width={14}>
         <Text bold {...(c.ink ? { color: c.ink } : {})}>
-          {k.key}
+          {plain(k.key, ascii)}
         </Text>
       </Box>
-      <Ell width={Math.max(8, width - 20)}>{k.label}</Ell>
+      <Ell width={Math.max(8, width - 20)}>{plain(k.label, ascii)}</Ell>
     </Box>
   );
   return (
-    <Card {...(c.entry ? { accent: c.entry } : {})} width={width}>
+    <Card {...(c.entry ? { accent: c.entry } : {})} fill width={width}>
       <Label>Everywhere</Label>
       {global.map(row)}
       <Box marginTop={1}>

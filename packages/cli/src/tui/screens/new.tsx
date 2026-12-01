@@ -4,9 +4,9 @@ import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { SPAWN_TABLE } from "@conveno/core";
 import { Box, Text, useInput } from "ink";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CliCheck, ScreenProps } from "../contract.js";
-import { Card, Ell, Label, TextBox, useTheme } from "../ui.js";
+import { Card, Ell, Label, Pane, paneInner, splitWidths, TextBox, useTheme } from "../ui.js";
 import { Spinner, useMarks, useTick } from "./kit.js";
 
 export type Mode = "acp" | "visible" | "headless";
@@ -244,8 +244,21 @@ export default function NewScreen(props: ScreenProps) {
   );
 
   const wide = layout === "wide";
-  const sideW = wide ? 46 : 0;
-  const mainW = Math.max(30, columns - sideW - (wide ? 3 : 2));
+  const split = splitWidths(columns, wide, { panelW: 46, maxMain: 100 });
+  const sideW = paneInner(split.panelW);
+  const mainW = wide ? split.mainW - 2 : Math.min(columns, 100);
+  // Text boxes get a field of their own: a surface-coloured strip, up to 72 columns.
+  const fieldW = Math.max(20, Math.min(72, mainW - 4));
+  const field_ = (node: ReactNode) => (
+    <Box
+      marginLeft={2}
+      width={fieldW}
+      paddingX={1}
+      {...(c.surface ? { backgroundColor: c.surface } : {})}
+    >
+      {node}
+    </Box>
+  );
   const label = (f: Field, text: string) => (
     <Text
       {...(field === f ? { bold: true } : {})}
@@ -267,8 +280,8 @@ export default function NewScreen(props: ScreenProps) {
     : [];
 
   return (
-    <Box flexDirection="row" gap={2}>
-      <Box flexDirection="column" width={mainW}>
+    <Box flexDirection="row" height={props.rows}>
+      <Box flexDirection="column" width={wide ? split.mainW : mainW} flexShrink={0}>
         {installed.length === 0 ? (
           <Text dimColor>
             {state.setup
@@ -291,7 +304,7 @@ export default function NewScreen(props: ScreenProps) {
               ))}
             </Box>
             {label("folder", "Folder")}
-            <Box marginLeft={2}>
+            {field_(
               <TextBox
                 key={folderKey}
                 value={folder}
@@ -299,8 +312,8 @@ export default function NewScreen(props: ScreenProps) {
                 onSubmit={() => move(1)}
                 focus={active && field === "folder"}
                 placeholder="~/code/my-project"
-              />
-            </Box>
+              />,
+            )}
             {label("mode", "How it runs")}
             <Box flexDirection="column" marginLeft={2}>
               {modes.map((x, i) => (
@@ -313,17 +326,17 @@ export default function NewScreen(props: ScreenProps) {
               ))}
             </Box>
             {label("name", "Name")}
-            <Box marginLeft={2}>
+            {field_(
               <TextBox
                 value={name}
                 onChange={setName}
                 onSubmit={() => move(1)}
                 focus={active && field === "name"}
                 placeholder={suggested}
-              />
-            </Box>
+              />,
+            )}
             {label("task", "Task")}
-            <Box marginLeft={2}>
+            {field_(
               <TextBox
                 value={task}
                 onChange={setTask}
@@ -333,8 +346,8 @@ export default function NewScreen(props: ScreenProps) {
                 placeholder={
                   mode === "headless" ? "What should it do?" : "What should it start on? (optional)"
                 }
-              />
-            </Box>
+              />,
+            )}
             {label("auto", "Auto")}
             <Box marginLeft={2}>
               <Text>{`${auto ? "[x]" : "[ ]"} reply on its own, without waiting for you`}</Text>
@@ -358,7 +371,7 @@ export default function NewScreen(props: ScreenProps) {
         )}
       </Box>
       {wide ? (
-        <Box flexDirection="column" width={sideW}>
+        <Pane width={split.panelW} height={props.rows}>
           <Label>After you press ⏎</Label>
           {steps.map((s, i) => (
             <Box key={s.text}>
@@ -378,7 +391,7 @@ export default function NewScreen(props: ScreenProps) {
               </Text>
             ))}
           </Card>
-        </Box>
+        </Pane>
       ) : null}
     </Box>
   );

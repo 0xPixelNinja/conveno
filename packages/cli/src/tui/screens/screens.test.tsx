@@ -290,6 +290,24 @@ describe("devices screen", () => {
     r.unmount();
   });
 
+  it("has a header row, and the side panel sits next to the table on a wide terminal", async () => {
+    const { p } = props(
+      { devices, relay, account: { signedIn: true, plan: "pro" } },
+      {},
+      { layout: "wide", columns: 250, rows: 40 },
+    );
+    const r = render(<DevicesScreen {...p} />);
+    await wait();
+    const out = r.lastFrame() ?? "";
+    if (process.env.DUMP_FRAMES) console.log(out);
+    const head = out.split("\n").find((l) => l.includes("MACHINE")) ?? "";
+    for (const w of ["MACHINE", "STATUS", "ADDED", "SESSIONS"]) expect(head).toContain(w);
+    expect(out).toMatch(/laptop +offline +added/);
+    // The panel starts right after the capped table, not at the far right.
+    expect(out.indexOf("ADD A MACHINE") % 250).toBeLessThan(130);
+    r.unmount();
+  });
+
   it("removes a machine after asking", async () => {
     const revokeDevice = vi.fn(async () => undefined);
     const { p } = props(

@@ -2,7 +2,22 @@
 import { Box, Text, useInput } from "ink";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CliCheck, Extras, FixFile, HealthItem, ScreenProps } from "../contract.js";
-import { Card, Chip, Ell, Label, ScrollList, useTheme } from "../ui.js";
+import {
+  Card,
+  Cell,
+  CHIP_WIDTH,
+  Chip,
+  Ell,
+  HeaderRow,
+  Label,
+  Pane,
+  paneInner,
+  plain,
+  Row,
+  ScrollList,
+  splitWidths,
+  useTheme,
+} from "../ui.js";
 import { useMarks } from "./kit.js";
 
 const STATUS_WORD: Record<CliCheck["status"], string> = {
@@ -144,7 +159,7 @@ function ReviewBox({ review, rows, width }: { review: Review; rows: number; widt
 
 export default function SetupScreen(props: ScreenProps) {
   const { state, actions, layout, rows, columns, active, setKeys, setCommands, toast, go } = props;
-  const { c } = useTheme();
+  const { c, ascii } = useTheme();
   const m = useMarks();
   const clis = state.setup?.clis ?? [];
   const health = state.setup?.health ?? [];
@@ -317,13 +332,15 @@ export default function SetupScreen(props: ScreenProps) {
   );
 
   const wide = layout === "wide";
-  const sideWidth = wide ? 40 : 0;
-  const mainWidth = Math.max(30, columns - sideWidth - (wide ? 3 : 2));
-  const listHeight = Math.max(3, rows - 10);
-  // Room for "GitHub Copilot" and "not installed", plus a space after each.
-  const labelW = mainWidth >= 60 ? 20 : 14;
-  const statusW = 15;
-  const noteW = Math.max(0, mainWidth - 4 - 3 - labelW - statusW - 2);
+  const split = splitWidths(columns, wide, { panelW: 44, maxMain: 110 });
+  const sideWidth = paneInner(split.panelW);
+  const mainWidth = wide ? split.mainW - 2 : Math.min(columns, 110);
+  const listHeight = Math.max(3, rows - 11);
+  // Marker 2, checkbox 4, chip, name (the longest plus one), status, then the note.
+  const longestLabel = clis.reduce((n, x) => Math.max(n, [...x.label].length), 0);
+  const labelW = Math.max(12, Math.min(24, longestLabel + 1));
+  const statusW = 13;
+  const noteW = Math.max(0, mainWidth - (2 + 4 + (CHIP_WIDTH + 1) + (labelW + 2) + (statusW + 2)));
 
   const colourOf = (s: CliCheck["status"]): string | undefined =>
     s === "ready"
@@ -344,46 +361,59 @@ export default function SetupScreen(props: ScreenProps) {
   const cursorMark = (on: boolean) => (on ? m.cursor : " ");
 
   return (
-    <Box flexDirection="row" gap={2}>
-      <Box flexDirection="column" width={mainWidth}>
+    <Box flexDirection="row" height={rows}>
+      <Box flexDirection="column" width={wide ? split.mainW : mainWidth} flexShrink={0}>
         <Label>Your CLIs</Label>
         {!state.setup ? (
           <Text dimColor>Looking for your CLIs{m.ellipsis}</Text>
         ) : cliRows.length === 0 ? (
           <Text dimColor>No supported CLI found. Install one, then press g.</Text>
         ) : (
-          <ScrollList
-            items={cliRows}
-            selected={Math.min(at, cliRows.length - 1)}
-            height={listHeight}
-            keyOf={(x) => x.cli}
-            renderItem={(x, sel) => (
-              <Box>
-                <Text>{`${cursorMark(sel && at < clis.length)} ${box(picked.has(x.cli))} `}</Text>
-                <Chip cli={x.cli} />
-                <Text> </Text>
-                <Box width={labelW}>
-                  <Ell
-                    width={labelW - 1}
-                    bold={sel}
-                    {...(x.status === "not-installed" ? { dim: true } : {})}
-                  >
-                    {x.label}
-                  </Ell>
-                </Box>
-                <Box width={statusW}>
-                  <Ell width={statusW} color={colourOf(x.status)}>
-                    {STATUS_WORD[x.status]}
-                  </Ell>
-                </Box>
-                {noteW > 4 ? (
-                  <Ell width={noteW} dim>
-                    {x.note ?? (x.version ? x.version : "")}
-                  </Ell>
-                ) : null}
-              </Box>
-            )}
-          />
+          <>
+            <HeaderRow
+              width={mainWidth}
+              cols={[
+                { w: 6, text: "", gap: 0 },
+                { w: CHIP_WIDTH + 1, text: "", gap: 0 },
+                { w: labelW + 2, text: "CLI" },
+                { w: statusW + 2, text: "Status" },
+                { w: noteW, text: noteW > 4 ? "Note" : "", gap: 0 },
+              ]}
+            />
+            <ScrollList
+              items={cliRows}
+              selected={Math.min(at, cliRows.length - 1)}
+              height={listHeight}
+              keyOf={(x) => x.cli}
+              renderItem={(x, sel) => {
+                const off = x.status === "not-installed";
+                return (
+                  <Row width={mainWidth} selected={sel && at < clis.length}>
+                    <Cell w={2} gap={0} color={c.entry}>
+                      {cursorMark(sel && at < clis.length)}
+                    </Cell>
+                    <Cell w={4} gap={0}>
+                      {`${box(picked.has(x.cli))} `}
+                    </Cell>
+                    <Box width={CHIP_WIDTH + 1} flexShrink={0}>
+                      <Chip cli={x.cli} dim={off} />
+                    </Box>
+                    <Cell w={labelW + 2} bold={sel} dim={off}>
+                      {x.label}
+                    </Cell>
+                    <Cell w={statusW + 2} color={colourOf(x.status)} dim={off}>
+                      {STATUS_WORD[x.status]}
+                    </Cell>
+                    {noteW > 4 ? (
+                      <Cell w={noteW} gap={0} color={c.quiet} dim={!c.quiet}>
+                        {plain(x.note ?? (x.version ? x.version : ""), ascii)}
+                      </Cell>
+                    ) : null}
+                  </Row>
+                );
+              }}
+            />
+          </>
         )}
         <Text> </Text>
         <Label>Extras</Label>
@@ -401,7 +431,7 @@ export default function SetupScreen(props: ScreenProps) {
         <Text dimColor>You see every change before it happens. We back up each file first.</Text>
       </Box>
       {wide ? (
-        <Box flexDirection="column" width={sideWidth}>
+        <Pane width={split.panelW} height={rows}>
           <Label>Checkup</Label>
           {health.length === 0 ? <Text dimColor>Checking{m.ellipsis}</Text> : null}
           {health.map((h) => (
@@ -410,7 +440,7 @@ export default function SetupScreen(props: ScreenProps) {
           {health.some((h) => h.fixId) ? (
             <Text dimColor>{`Press ${m.enter} on a CLI to fix it.`}</Text>
           ) : null}
-        </Box>
+        </Pane>
       ) : null}
     </Box>
   );
