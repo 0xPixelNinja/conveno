@@ -8,6 +8,8 @@ import {
   newMessageId,
   newTicketId,
   ORCHESTRATOR_ALIAS,
+  OWNER_ALIAS,
+  OWNER_SESSION_ID,
   PERMISSION_ANSWERS,
   RpcErrorCode,
   type SessionId,
@@ -25,6 +27,11 @@ export const MAX_OPEN_PERMISSION_TICKETS = 5;
 /** Open tickets one session may have asked. */
 export const MAX_OPEN_TICKETS_PER_SESSION = 50;
 
+/** Who a ticket or message is for: a session, or the owner (`you`, which has no session row). */
+export type Addressee = Pick<SessionRow, "id" | "name">;
+
+const OWNER: Addressee = { id: OWNER_SESSION_ID, name: OWNER_ALIAS };
+
 /** What the ticket service needs from the daemon. */
 export interface TicketHost {
   store: Store;
@@ -35,8 +42,8 @@ export interface TicketHost {
   /** The effective orchestrator, if any. */
   holder(): SessionId | null;
   /** Put a message in a mailbox and tell its subscriber. `limit` applies the unread cap. */
-  queue(message: Message, to: SessionRow, limit: boolean): void;
-  emit(payload: EventPayload, onlyTo?: SessionId): void;
+  queue(message: Message, to: Addressee, limit: boolean): void;
+  emit(payload: EventPayload, onlyTo?: SessionId | readonly SessionId[]): void;
   /** Sender id on messages that no session sent. */
   daemonSender: SessionId;
 }
@@ -62,7 +69,8 @@ export class TicketService {
 
   create(p: IpcParams<"ticket.create">): { ticket: Ticket } {
     const asker = this.requireOnline(p.sessionId);
-    const target = this.host.resolve(p.to ?? ORCHESTRATOR_ALIAS);
+    const toOwner = p.to === OWNER_ALIAS || p.to === OWNER_SESSION_ID;
+    const target: Addressee = toOwner ? OWNER : this.host.resolve(p.to ?? ORCHESTRATOR_ALIAS);
     if (target.id === asker.id) {
       fail(
         RpcErrorCode.InvalidParams,
@@ -75,14 +83,18 @@ export class TicketService {
       kind: "question",
       question: p.question,
       options: p.options,
-      toRef: p.to === undefined || p.to === ORCHESTRATOR_ALIAS ? ORCHESTRATOR_ALIAS : target.id,
+      toRef: toOwner
+        ? OWNER_ALIAS
+        : p.to === undefined || p.to === ORCHESTRATOR_ALIAS
+          ? ORCHESTRATOR_ALIAS
+          : target.id,
       ttlMs: TICKET_TTL_MS,
     });
   }
 
   private open(
     asker: SessionRow,
-    target: SessionRow,
+    target: Addressee,
     t: {
       kind: Ticket["kind"];
       question: string;
@@ -132,7 +144,8 @@ export class TicketService {
     this.host.store.tx(() => {
       this.store.insert(ticket, t.toRef);
       // The unread cap applies before anything is written, so a full mailbox leaves no ticket.
-      this.host.queue(message, target, true);
+      // A ticket to the owner is the ticket itself: no question message goes to the owner's mailbox.
+      if (target.id !== OWNER_SESSION_ID) this.host.queue(message, target, true);
     });
     this.host.emit({ event: "ticket.created", data: { ticket } }, target.id);
     return { ticket };
@@ -194,14 +207,15 @@ export class TicketService {
       if (ticket.kind === "question" && asker) {
         message = {
           id: newMessageId(),
-          from: me?.id ?? this.host.daemonSender,
+          // A person answering shows to the asker as `you`.
+          from: me?.id ?? OWNER_SESSION_ID,
           to: asker.id,
           kind: "answer",
           body: { ticketId: ticket.id, response },
           urgent: true,
           createdAt: at,
-          // A person has no session name; the message then shows as sent by Conveno.
-          ...(me ? { fromName: me.name, fromCli: me.cli } : {}),
+          fromName: me?.name ?? OWNER_ALIAS,
+          ...(me ? { fromCli: me.cli } : {}),
         } as Message;
         this.host.queue(message, asker, false);
         messageId = message.id;
@@ -210,10 +224,11 @@ export class TicketService {
     });
     const done = (this.store.get(ticket.id) as NonNullable<ReturnType<typeof this.store.get>>)
       .ticket;
-    this.host.emit({ event: "ticket.answered", data: { ticket: done } }, ticket.fromSession);
-    if (ticket.toSession !== ticket.fromSession) {
-      this.host.emit({ event: "ticket.answered", data: { ticket: done } }, ticket.toSession);
-    }
+    // One emit for both parties, so a subscriber to everything hears it once.
+    this.host.emit({ event: "ticket.answered", data: { ticket: done } }, [
+      ticket.fromSession,
+      ticket.toSession,
+    ]);
     return { ticket: done };
   }
 
@@ -274,7 +289,7 @@ export class TicketService {
               kind: "system",
               body: {
                 event: "ticket.expired",
-                detail: `Your question to ${target?.name ?? "the orchestrator"} (ticket ${ticket.id}) got no answer and has expired. Ask again, or decide yourself.`,
+                detail: `Your question to ${ticket.toSession === OWNER_SESSION_ID ? "the user" : (target?.name ?? "the orchestrator")} (ticket ${ticket.id}) got no answer and has expired. Ask again, or decide yourself.`,
               },
               urgent: false,
               createdAt: at,

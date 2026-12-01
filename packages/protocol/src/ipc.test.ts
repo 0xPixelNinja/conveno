@@ -51,6 +51,9 @@ describe("method table", () => {
         "message.send",
         "message.inbox",
         "message.ack",
+        "owner.inbox",
+        "owner.ack",
+        "owner.send",
         "ticket.create",
         "ticket.answer",
         "ticket.list",
@@ -550,6 +553,37 @@ describe("peek.request", () => {
   });
 });
 
+describe("the owner", () => {
+  it("owner.inbox takes optional filters with defaults", () => {
+    expect(okParams("owner.inbox", {})).toEqual({ unreadOnly: false, limit: 50 });
+    expect(req("owner.inbox", { unreadOnly: true, limit: 5 }).ok).toBe(true);
+    expect(req("owner.inbox", { limit: 0 }).ok).toBe(false);
+  });
+
+  it("owner.ack needs message ids", () => {
+    expect(req("owner.ack", { ids: [newMessageId()] }).ok).toBe(true);
+    expect(req("owner.ack", { ids: [] }).ok).toBe(false);
+  });
+
+  it("owner.send takes a recipient and text, and defaults urgent to false", () => {
+    expect(okParams("owner.send", { to: "worker", text: "hi" })).toEqual({
+      to: "worker",
+      text: "hi",
+      urgent: false,
+    });
+    expect(req("owner.send", { to: "you", text: "hi", replyTo: newMessageId() }).ok).toBe(true);
+    expect(req("owner.send", { to: "worker" }).ok).toBe(false);
+    expect(req("owner.send", { to: "Not A Name", text: "hi" }).ok).toBe(false);
+  });
+
+  it("message.send and ticket.create accept `you` as the recipient", () => {
+    expect(
+      req("message.send", { sessionId: sid, to: "you", kind: "text", body: { text: "x" } }).ok,
+    ).toBe(true);
+    expect(req("ticket.create", { sessionId: sid, question: "q?", to: "you" }).ok).toBe(true);
+  });
+});
+
 describe("events", () => {
   it("subscribe accepts known topics only", () => {
     expect(req("events.subscribe", { sessionId: sid }).ok).toBe(true);
@@ -559,6 +593,12 @@ describe("events", () => {
     ).toBe(true);
     expect(req("events.subscribe", { sessionId: sid, topics: ["nope"] }).ok).toBe(false);
     expect(req("events.subscribe", { sessionId: sid, topics: [] }).ok).toBe(false);
+  });
+
+  it("subscribe may leave out the session (the daemon allows it for cli connections only)", () => {
+    expect(req("events.subscribe", {}).ok).toBe(true);
+    expect(req("events.subscribe", { topics: ["ticket.created"] }).ok).toBe(true);
+    expect(req("events.subscribe", { sessionId: "nope" }).ok).toBe(false);
   });
 
   it("validates every notification type", () => {

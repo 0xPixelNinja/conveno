@@ -17,6 +17,8 @@ import {
   newMessageId,
   newSessionId,
   newTicketId,
+  OWNER_ALIAS,
+  OWNER_SESSION_ID,
   RpcErrorCode,
   type Session,
   type SessionId,
@@ -168,6 +170,25 @@ export class FakeDaemon {
       }),
       "message.send": rec("message.send", (p: Parameters<ConvenoClient["message.send"]>[0]) => {
         const from = this.need(p.sessionId as SessionId);
+        if (p.to === OWNER_ALIAS) {
+          // The owner has no session: the message is only recorded (see `calls`).
+          const message = {
+            kind: p.kind,
+            body: p.body,
+            id: newMessageId(),
+            from: from.id,
+            to: OWNER_ALIAS,
+            urgent: p.urgent ?? false,
+            createdAt: this.now(),
+            fromName: from.name,
+            fromCli: from.cli,
+          } as Message;
+          return {
+            message,
+            delivery: "inbox" as const,
+            deliveredTo: { id: OWNER_SESSION_ID, name: OWNER_ALIAS },
+          };
+        }
         const target = resolveRecipient(p.to, this.all(), this.holder);
         const message = {
           kind: p.kind,
@@ -205,6 +226,9 @@ export class FakeDaemon {
           return { messages: r.returned.map((e) => e.message), unreadCount: r.unreadCount };
         },
       ),
+      "owner.inbox": notImpl,
+      "owner.ack": notImpl,
+      "owner.send": notImpl,
       "message.deliver": notImpl,
       "message.ack": rec("message.ack", (p: { sessionId: SessionId; ids: Message["id"][] }) => {
         const r = ackEntries(this.mailboxes.get(p.sessionId) ?? [], p.ids, this.now());
@@ -218,7 +242,10 @@ export class FakeDaemon {
       ),
       "ticket.create": rec("ticket.create", (p: Parameters<ConvenoClient["ticket.create"]>[0]) => {
         const from = this.need(p.sessionId as SessionId);
-        const target = resolveRecipient(p.to ?? "orchestrator", this.all(), this.holder);
+        const toOwner = p.to === OWNER_ALIAS;
+        const target = toOwner
+          ? { id: OWNER_SESSION_ID }
+          : resolveRecipient(p.to ?? "orchestrator", this.all(), this.holder);
         const at = this.now();
         const ticket: Ticket = {
           id: newTicketId(),

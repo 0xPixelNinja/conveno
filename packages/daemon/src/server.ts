@@ -66,6 +66,8 @@ import {
   makeResult,
   newMessageId,
   newSessionId,
+  OWNER_ALIAS,
+  OWNER_SESSION_ID,
   type ParsedIpcRequest,
   type PeekTurn,
   PROTOCOL_VERSION,
@@ -105,6 +107,11 @@ export const MAX_UNREAD_PER_SESSION = 1000;
  * and a new run of the CLI registers as a new session. 24 h keeps a working day's history visible
  * without piling up months of test sessions. It applies only when nothing is waiting for it.
  */
+/** The owner's mailbox keeps this many newest messages, and read ones for this long. */
+export const OWNER_KEEP_MESSAGES = 500;
+export const OWNER_READ_KEEP_MS = 30 * 24 * 3_600_000;
+const OWNER_PRUNE_EVERY_MS = 3_600_000;
+
 export const PRUNE_OFFLINE_AFTER_MS = 24 * 3_600_000;
 /**
  * An offline session that a newer live session has replaced (same name, CLI and repo) is deleted
@@ -169,10 +176,16 @@ export interface DaemonHandle {
   close(): Promise<void>;
   /** Run one liveness and idle check now. Meant for tests with a fake clock. */
   sweep(): void;
+  /** Tests only: the daemon's side of the relay, and a way to put a stand-in relay in place. */
+  testRelay: {
+    host: () => ReturnType<Daemon["relayHost"]>;
+    set: (relay: Pick<RelayHub, "resolveRemote" | "stop"> | undefined) => void;
+  };
 }
 
 interface Subscription {
-  sessionId: SessionId;
+  /** Absent: the subscriber gets every event (a `cli` connection that gave no session). */
+  sessionId?: SessionId;
   topics: Set<EventName>;
 }
 
@@ -213,6 +226,7 @@ class Daemon {
   private readonly listeners = new Map<string, { current: string; retired: string[] }>();
   private idleSince: number;
   private readonly startedMs: number;
+  private ownerPrunedMs = 0;
   private readonly tickets: TicketService;
 
   constructor(
@@ -244,7 +258,7 @@ class Daemon {
       requireSession: (id) => this.requireSession(id),
       resolve: (to) => this.resolveOnline(to),
       holder: () => effectiveHolder(store.holder(), this.named(store.allSessions()))?.id ?? null,
-      queue: (message, row, limit) => this.queueMessage(message, row, limit),
+      queue: (message, to, limit) => this.queueMessage(message, to, limit),
       emit: (payload, onlyTo) => this.emit(payload, onlyTo),
       daemonSender: DAEMON_SENDER_ID,
     });
@@ -410,6 +424,12 @@ class Daemon {
         return this.claim(req.params.sessionId);
       case "message.send":
         return this.sendMessage(req.params);
+      case "owner.inbox":
+        return this.ownerInbox(conn, req.params);
+      case "owner.ack":
+        return this.ownerAck(conn, req.params);
+      case "owner.send":
+        return this.ownerSend(conn, req.params);
       case "message.inbox":
         return this.inbox(req.params);
       case "message.deliver":
@@ -531,8 +551,15 @@ class Daemon {
     return rows.find((r) => r.id === found.id) as SessionRow;
   }
 
-  /** Queue a message for a session and tell its subscriber. `limit` applies the unread cap. */
-  private queueMessage(message: Message, row: SessionRow, limit: boolean): void {
+  /**
+   * Queue a message for a session, or for the owner, and tell its subscriber. `limit` applies the
+   * unread cap.
+   */
+  private queueMessage(
+    message: Message,
+    row: Pick<SessionRow, "id" | "name">,
+    limit: boolean,
+  ): void {
     if (limit && this.store.unreadCount(row.id) >= MAX_UNREAD_PER_SESSION) {
       throw new ConvenoError(
         RpcErrorCode.LimitExceeded,
@@ -545,11 +572,15 @@ class Daemon {
 
   /* ---- events ---- */
 
-  private emit(payload: EventPayload, onlyTo?: SessionId): void {
+  private emit(payload: EventPayload, onlyTo?: SessionId | readonly SessionId[]): void {
+    const only = onlyTo === undefined || Array.isArray(onlyTo) ? onlyTo : [onlyTo];
     for (const c of this.conns) {
       const sub = c.sub;
       if (!sub?.topics.has(payload.event)) continue;
-      if (onlyTo !== undefined && sub.sessionId !== onlyTo) continue;
+      // A global subscriber (no session) gets everything, once, whoever it was addressed to.
+      if (only !== undefined && sub.sessionId !== undefined && !only.includes(sub.sessionId)) {
+        continue;
+      }
       this.send(c, makeEventNotification(payload));
     }
   }
@@ -969,13 +1000,75 @@ class Daemon {
         'Messages of kind "system" are made by the Conveno daemon only. Send kind "text" instead.',
       );
     }
+    return this.deliverFrom(
+      {
+        id: sender.id,
+        name: sender.name,
+        cli: sender.cli,
+        hops: sender.status === "busy" ? sender.turnHops : 0,
+      },
+      p,
+    );
+  }
+
+  /** The recipient names the owner: `you`, or the id of a message the owner sent. */
+  private isOwnerRecipient(to: string): boolean {
+    return to === OWNER_ALIAS || to === OWNER_SESSION_ID;
+  }
+
+  /**
+   * Route one message from `sender` (a session, or the owner) to a session, the owner, or a
+   * session on another device. The owner is not a session: a message to `you` waits in the owner's
+   * mailbox, which no hook or wake ever reads.
+   */
+  private deliverFrom(
+    sender: { id: SessionId; name: string; cli?: CliKind; hops: number },
+    p: {
+      to: string;
+      kind: Message["kind"];
+      body: Message["body"];
+      urgent: boolean;
+      replyTo?: Message["id"];
+    },
+  ) {
     if (p.replyTo !== undefined && !this.store.hasMessage(p.replyTo)) {
       throw new ConvenoError(
         RpcErrorCode.NotFound,
         `Message ${p.replyTo} does not exist, so it cannot be replied to. Check the message id.`,
       );
     }
+    const at = this.iso();
     const rows = this.store.allSessions();
+    const make = (to: string): Message =>
+      ({
+        id: newMessageId(),
+        from: sender.id,
+        to,
+        kind: p.kind,
+        body: p.body,
+        urgent: p.urgent,
+        createdAt: at,
+        fromName: sender.name,
+        ...(sender.cli !== undefined ? { fromCli: sender.cli } : {}),
+        ...(p.replyTo !== undefined ? { replyTo: p.replyTo } : {}),
+      }) as Message;
+    if (this.isOwnerRecipient(p.to)) {
+      if (sender.id === OWNER_SESSION_ID) {
+        throw new ConvenoError(
+          RpcErrorCode.InvalidParams,
+          "You cannot send a message to yourself.",
+        );
+      }
+      const message = make(OWNER_ALIAS);
+      this.store.tx(() =>
+        this.queueMessage(message, { id: OWNER_SESSION_ID, name: OWNER_ALIAS }, true),
+      );
+      return {
+        message,
+        delivery: "inbox" as const,
+        deliveredTo: { id: OWNER_SESSION_ID, name: OWNER_ALIAS },
+      };
+    }
     let target: NamedSession;
     try {
       target = resolveRecipient(p.to, this.named(rows), this.store.holder());
@@ -986,7 +1079,7 @@ class Daemon {
           ? this.relay?.resolveRemote(p.to)
           : undefined;
       if (!remote) throw e;
-      return this.sendToRemote(sender, remote, p);
+      return this.sendToRemote(make(p.to), remote);
     }
     const targetRow = rows.find((r) => r.id === target.id) as SessionRow;
     if (this.store.unreadCount(targetRow.id) >= MAX_UNREAD_PER_SESSION) {
@@ -995,29 +1088,15 @@ class Daemon {
         tooManyUnreadMessage(targetRow.name, MAX_UNREAD_PER_SESSION),
       );
     }
-    const at = this.iso();
-    const message = {
-      id: newMessageId(),
-      from: sender.id,
-      to: p.to,
-      kind: p.kind,
-      body: p.body,
-      urgent: p.urgent,
-      createdAt: at,
-      fromName: sender.name,
-      fromCli: sender.cli,
-      ...(p.replyTo !== undefined ? { replyTo: p.replyTo } : {}),
-    } as Message;
+    const message = make(p.to);
     // Work from the orchestrator turns auto mode on, unless the owner chose a setting for the
     // session with `conveno auto`.
     const fromOrchestrator =
       sender.id !== targetRow.id &&
       effectiveHolder(this.store.holder(), this.named(rows))?.id === sender.id;
     const enableAuto = fromOrchestrator && !targetRow.auto && !targetRow.autoExplicit;
-    // A message sent during a turn Conveno started carries that turn's hops (the limit counts them).
-    const hops = sender.status === "busy" ? sender.turnHops : 0;
     this.store.tx(() => {
-      this.store.insertMessage(message, targetRow.id, at, hops);
+      this.store.insertMessage(message, targetRow.id, at, sender.hops);
       if (enableAuto) this.store.updateSession(targetRow.id, { auto: true });
     });
     if (enableAuto) {
@@ -1030,6 +1109,56 @@ class Daemon {
       delivery: this.tierFor(targetRow),
       deliveredTo: { id: targetRow.id, name: targetRow.name },
     };
+  }
+
+  /* ---- the owner ---- */
+
+  private requireCli(conn: Conn, what: string): void {
+    if (conn.client !== "cli") {
+      throw new ConvenoError(
+        RpcErrorCode.Unauthorized,
+        `Only the conveno command and app can ${what}. A session cannot act as the owner.`,
+      );
+    }
+  }
+
+  private ownerInbox(conn: Conn, p: IpcParams<"owner.inbox">) {
+    this.requireCli(conn, "read the owner's messages");
+    return this.readInboxOf(OWNER_SESSION_ID, p.unreadOnly, p.limit, true);
+  }
+
+  private ownerAck(conn: Conn, p: IpcParams<"owner.ack">) {
+    this.requireCli(conn, "mark the owner's messages as handled");
+    return this.ackFor(OWNER_SESSION_ID, p.ids);
+  }
+
+  private ownerSend(conn: Conn, p: IpcParams<"owner.send">) {
+    this.requireCli(conn, "send as the owner");
+    // The owner is not published to other devices, so they would bounce the message.
+    if (!this.isOwnerRecipient(p.to) && this.relay?.resolveRemote(p.to)) {
+      let local = true;
+      try {
+        resolveRecipient(p.to, this.named(this.store.allSessions()), this.store.holder());
+      } catch {
+        local = false;
+      }
+      if (!local) {
+        throw new ConvenoError(
+          RpcErrorCode.InvalidParams,
+          "Sending to another machine from the app isn't supported yet. Message a session on this machine instead.",
+        );
+      }
+    }
+    return this.deliverFrom(
+      { id: OWNER_SESSION_ID, name: OWNER_ALIAS, hops: 0 },
+      {
+        to: p.to,
+        kind: "text",
+        body: { text: p.text },
+        urgent: p.urgent,
+        ...(p.replyTo !== undefined ? { replyTo: p.replyTo } : {}),
+      },
+    );
   }
 
   /** `live` for a session in auto mode whose CLI can be woken; otherwise the CLI's own tier. */
@@ -1242,17 +1371,21 @@ class Daemon {
 
   private inbox(p: IpcParams<"message.inbox">) {
     this.requireSession(p.sessionId);
+    return this.readInboxOf(p.sessionId, p.unreadOnly, p.limit);
+  }
+
+  /** A mailbox's messages, oldest first, marked read. The owner's mailbox has no session row. */
+  private readInboxOf(id: SessionId, unreadOnly: boolean, limit: number, newest = false) {
     const at = this.iso();
     return this.store.tx(() => {
-      const entries = this.store.entries(p.sessionId, p.unreadOnly ? { states: ["queued"] } : {});
+      const entries = this.store.entries(id, unreadOnly ? { states: ["queued"] } : {});
       const res = readInbox(
         entries,
-        { unreadOnly: p.unreadOnly, limit: p.limit, maxBytes: RESPONSE_BUDGET_BYTES },
+        { unreadOnly, limit, maxBytes: RESPONSE_BUDGET_BYTES, newest },
         at,
       );
       const changed = new Set(res.returned.map((e) => e.message.id));
-      for (const e of res.entries)
-        if (changed.has(e.message.id)) this.store.saveEntry(p.sessionId, e);
+      for (const e of res.entries) if (changed.has(e.message.id)) this.store.saveEntry(id, e);
       // With unreadOnly only unread entries were loaded, so unreadCount is complete either way.
       return { messages: res.returned.map((e) => e.message), unreadCount: res.unreadCount };
     });
@@ -1276,11 +1409,15 @@ class Daemon {
 
   private ack(p: IpcParams<"message.ack">) {
     this.requireSession(p.sessionId);
+    return this.ackFor(p.sessionId, p.ids);
+  }
+
+  private ackFor(id: SessionId, ids: Message["id"][]) {
     const at = this.iso();
     return this.store.tx(() => {
-      const entries: MailboxEntry[] = this.store.entries(p.sessionId, { ids: p.ids });
-      const res = ackEntries(entries, p.ids, at);
-      for (const e of res.entries) this.store.saveEntry(p.sessionId, e);
+      const entries: MailboxEntry[] = this.store.entries(id, { ids });
+      const res = ackEntries(entries, ids, at);
+      for (const e of res.entries) this.store.saveEntry(id, e);
       return { acked: res.acked };
     });
   }
@@ -1288,9 +1425,21 @@ class Daemon {
   /* ---- events ---- */
 
   private subscribe(conn: Conn, p: IpcParams<"events.subscribe">) {
-    this.requireSession(p.sessionId);
+    if (p.sessionId === undefined) {
+      if (conn.client !== "cli") {
+        throw new ConvenoError(
+          RpcErrorCode.Unauthorized,
+          "Pass sessionId to subscribe. Only the conveno command and app can subscribe to every event.",
+        );
+      }
+    } else {
+      this.requireSession(p.sessionId);
+    }
     const topics = p.topics ?? [...EVENT_NAMES];
-    conn.sub = { sessionId: p.sessionId, topics: new Set(topics) };
+    conn.sub = {
+      ...(p.sessionId !== undefined ? { sessionId: p.sessionId } : {}),
+      topics: new Set(topics),
+    };
     return { subscribed: topics };
   }
 
@@ -1325,19 +1474,7 @@ class Daemon {
     }
   }
 
-  private sendToRemote(sender: SessionRow, target: Session, p: IpcParams<"message.send">) {
-    const message = {
-      id: newMessageId(),
-      from: sender.id,
-      to: p.to,
-      kind: p.kind,
-      body: p.body,
-      urgent: p.urgent,
-      createdAt: this.iso(),
-      fromName: sender.name,
-      fromCli: sender.cli,
-      ...(p.replyTo !== undefined ? { replyTo: p.replyTo } : {}),
-    } as Message;
+  private sendToRemote(message: Message, target: Session) {
     (this.relay as RelayHub).sendRemote(target, message);
     return {
       message,
@@ -1367,7 +1504,8 @@ class Daemon {
         return undefined;
       },
       notify: (to: SessionId, event: string, detail: string): void => {
-        if (!this.store.getSession(to)) return;
+        // The owner has no session row; its mailbox still takes notices, so none is dropped.
+        if (to !== OWNER_SESSION_ID && !this.store.getSession(to)) return;
         const m: Message = {
           id: newMessageId(),
           from: DAEMON_SENDER_ID,
@@ -1412,6 +1550,14 @@ class Daemon {
   sweep(): void {
     this.tickets.sweep();
     const nowMs = this.now().getTime();
+    if (nowMs - this.ownerPrunedMs >= OWNER_PRUNE_EVERY_MS) {
+      this.ownerPrunedMs = nowMs;
+      this.store.pruneMailbox(
+        OWNER_SESSION_ID,
+        OWNER_KEEP_MESSAGES,
+        new Date(nowMs - OWNER_READ_KEEP_MS).toISOString(),
+      );
+    }
     let online = 0;
     const rows = this.store.allSessions();
     for (const row of rows) {
@@ -1537,7 +1683,17 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       return closing;
     }
 
-    return { socketPath, close, sweep: () => daemon.sweep() };
+    return {
+      socketPath,
+      close,
+      sweep: () => daemon.sweep(),
+      testRelay: {
+        host: () => daemon.relayHost(),
+        set: (relay) => {
+          daemon.relay = relay as RelayHub | undefined;
+        },
+      },
+    };
   } catch (e) {
     server?.close();
     store?.close();

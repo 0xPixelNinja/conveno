@@ -9,6 +9,12 @@ const ulid = (what: string) => z.string().regex(ULID_RE, `${what} must be a ULID
 export const SessionId = ulid("SessionId").brand<"SessionId">();
 export type SessionId = z.infer<typeof SessionId>;
 
+/**
+ * The owner's mailbox id, in `from` and `toSession` for the person at the computer. It is not a
+ * session: no row exists for it and `session.list` never shows it.
+ */
+export const OWNER_SESSION_ID = SessionId.parse("00000000000000000000000001");
+
 export const MessageId = ulid("MessageId").brand<"MessageId">();
 export type MessageId = z.infer<typeof MessageId>;
 

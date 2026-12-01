@@ -89,7 +89,15 @@ export interface InboxQuery {
   limit: number;
   /** Stop adding messages once their JSON would pass this many bytes. */
   maxBytes?: number;
+  /**
+   * Return the newest messages instead of urgent-first, oldest-first. The page is still ordered
+   * oldest first. For a mailbox a person reads as a feed, which never stops growing.
+   */
+  newest?: boolean;
 }
+
+const byIdAsc = (a: MailboxEntry, b: MailboxEntry): number =>
+  a.message.id < b.message.id ? -1 : a.message.id > b.message.id ? 1 : 0;
 
 /**
  * What `inbox` returns: filtered, ordered, limited, with the returned entries moved to `read`.
@@ -100,14 +108,14 @@ export function readInbox(
   query: InboxQuery,
   at: string,
 ): { returned: MailboxEntry[]; entries: MailboxEntry[]; unreadCount: number } {
-  const limited = orderEntries(entries.filter((e) => !query.unreadOnly || isUnread(e))).slice(
-    0,
-    Math.max(0, query.limit),
-  );
+  const wanted = entries.filter((e) => !query.unreadOnly || isUnread(e));
+  const ordered = query.newest ? wanted.sort((a, b) => byIdAsc(b, a)) : orderEntries(wanted);
+  const limited = ordered.slice(0, Math.max(0, query.limit));
   const picked = query.maxBytes === undefined ? limited : takeWithinBytes(limited, query.maxBytes);
   const ids = new Set(picked.map((e) => e.message.id));
   const updated = entries.map((e) => (ids.has(e.message.id) ? advanceEntry(e, "read", at) : e));
-  const returned = orderEntries(updated.filter((e) => ids.has(e.message.id)));
+  const back = updated.filter((e) => ids.has(e.message.id));
+  const returned = query.newest ? back.sort(byIdAsc) : orderEntries(back);
   return { returned, entries: updated, unreadCount: updated.filter(isUnread).length };
 }
 

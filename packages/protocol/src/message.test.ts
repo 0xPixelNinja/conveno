@@ -9,6 +9,7 @@ describe("Recipient", () => {
     expect(Recipient.safeParse(newSessionId()).success).toBe(true);
     expect(Recipient.safeParse("codex@repo-2").success).toBe(true);
     expect(Recipient.safeParse("orchestrator").success).toBe(true);
+    expect(Recipient.safeParse("you").success).toBe(true);
   });
   it("rejects garbage", () => {
     expect(Recipient.safeParse("Not A Name").success).toBe(false);

@@ -1,7 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ConvenoError } from "@conveno/core";
-import { type EventPayload, newSessionId, RpcErrorCode } from "@conveno/protocol";
+import { type EventPayload, newMessageId, newSessionId, RpcErrorCode } from "@conveno/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { ClientError, connect } from "./index.js";
 import {
@@ -137,6 +137,17 @@ describe("connect", () => {
     await c["events.subscribe"]({ sessionId: newSessionId() });
     await settle();
     expect(seen).toHaveLength(1);
+  });
+
+  it("calls the owner methods and subscribes to every event without a session", async () => {
+    const s = await setup();
+    const c = await client(s);
+    expect(await c["owner.inbox"]({})).toEqual({ messages: [], unreadCount: 0 });
+    expect(await c["owner.ack"]({ ids: [newMessageId()] })).toEqual({ acked: 1 });
+    await c["events.subscribe"]({});
+    expect(s.subscribes).toEqual([{}]);
+    // A server without the method answers MethodNotFound, which surfaces as an error.
+    await expect(c["owner.send"]({ to: "worker", text: "hi" })).rejects.toThrow(/Method not found/);
   });
 
   it("rejects calls after close", async () => {

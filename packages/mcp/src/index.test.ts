@@ -182,6 +182,21 @@ describe("tools", () => {
     expect(acked.text).toBe("Acknowledged 1 message.");
   });
 
+  it("send says `you` reaches the person at the computer, and passes it through", async () => {
+    const a = await startPeer(root);
+    const { tools } = await a.client.listTools();
+    expect(tools.find((t) => t.name === "send")?.description).toContain(
+      "`you` to message the person at the computer",
+    );
+    const sent = await a.text("send", { to: "you", text: "build is done" });
+    expect(sent.isError).toBe(false);
+    expect(sent.text).toMatch(/^Sent to you \(message id \w+\)\./);
+    const call = daemon.calls.find(
+      (c) => c.method === "message.send" && (c.params as { to: string }).to === "you",
+    );
+    expect(call).toBeDefined();
+  });
+
   it("turns daemon errors into tool errors with the plain message", async () => {
     const a = await startPeer(root);
     const r = await a.text("send", { to: "nobody", text: "hi" });
