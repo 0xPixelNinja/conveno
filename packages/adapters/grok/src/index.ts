@@ -31,6 +31,7 @@ import {
   hasAnyRule,
   hasRules,
   matchesSpec,
+  NARROW_TAIL,
   parseToml,
   RULE_PATTERN,
   removeConfig,
@@ -162,18 +163,20 @@ const watchBase = (env: AdapterEnv): string =>
   );
 
 /**
- * The allow rule's pattern: `watch` of this conveno with one session name. Grok matches parsed words
- * joined by single spaces, without quotes (user guide 22-permissions-and-safety.md, Rule Matching
- * Reference). Allow is checked per command: the script is split on ; && || | and every part must
- * match a rule (xai-grok-permission-rules policy/bash_commands.rs:58-104), and a script with `$(...)`
- * or backticks is not eligible for an allow (bash_permission_script.rs:58-64). So the `*` only spans
- * the rest of one command, and `[a-z0-9]` keeps the name from starting with `-`, `$` or a quote.
- * Monitor is checked as a Bash command (xai-grok-tools permission_access.rs:55).
+ * The allow rule's pattern: `watch` of this conveno with anything after it. Grok matches the parsed
+ * words of each command joined by single spaces: quotes are gone, so `"C:/Program Files/nodejs/node.exe"`
+ * is the words `C:/Program Files/nodejs/node.exe` (user guide 22-permissions-and-safety.md, Rule
+ * Matching Reference; shell_access.rs:910-939 dequotes, policy/bash_commands.rs:73-82 and
+ * policy.rs:365-368 join the words and match them). The pattern is the glob of those words, so the
+ * path is written unquoted with forward slashes. `*` stays inside one command: the script is split
+ * on ; && || | and every part must match (bash_commands.rs:58-104), and `$(...)` or backticks are
+ * not eligible for an allow (bash_permission_script.rs:58-64). Monitor is checked as a Bash command
+ * (xai-grok-tools permission_access.rs:55).
  */
 const watchPattern = (env: AdapterEnv): string => `${watchBase(env)}${WATCH_TAIL}`;
 
-/** What older Conveno wrote for this conveno: `watch *`. Uninstall still removes exactly that. */
-const legacyWatchPattern = (env: AdapterEnv): string => `${watchBase(env)} watch *`;
+/** What an earlier build wrote for this conveno: `watch [a-z0-9]*`. Uninstall still removes exactly that. */
+const legacyWatchPattern = (env: AdapterEnv): string => `${watchBase(env)}${NARROW_TAIL}`;
 
 const ownPatterns = (env: AdapterEnv): string[] => [watchPattern(env), legacyWatchPattern(env)];
 

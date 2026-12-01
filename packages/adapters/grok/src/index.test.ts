@@ -30,7 +30,7 @@ const stopGroup = (command = "conveno hook grok Stop") => ({
   hooks: [{ type: "command", command, timeout: 5 }],
 });
 const toolGroup = (command = "conveno hook grok PostToolUse") => stopGroup(command);
-const WATCH_RULE = { action: "allow", tool: "bash", pattern: "conveno watch [a-z0-9]*" };
+const WATCH_RULE = { action: "allow", tool: "bash", pattern: "conveno watch *" };
 const MCP_RULE = { action: "allow", tool: "mcp", pattern: "conveno__*" };
 const at = (changes: ConfigChange[], path: string) =>
   changes.find((c) => c.path === path) as ConfigChange;
@@ -145,7 +145,7 @@ describe("plan", () => {
         "[[permission.rules]]",
         'action = "allow"',
         'tool = "bash"',
-        'pattern = "conveno watch [a-z0-9]*"',
+        'pattern = "conveno watch *"',
         "",
       ].join("\n"),
     );
@@ -213,18 +213,70 @@ describe("plan", () => {
     expect((await toml()).permission.rules).toContainEqual({
       action: "allow",
       tool: "bash",
-      pattern: "C:/Program Files/nodejs/node.exe C:/Users/Dev/bin.js watch [a-z0-9]*",
+      pattern: "C:/Program Files/nodejs/node.exe C:/Users/Dev/bin.js watch *",
     });
     expect(await read(rulesFile())).toContain(
       '"C:/Program Files/nodejs/node.exe" C:/Users/Dev/bin.js watch <your session name>',
     );
   });
 
-  it("scopes the watch rule to one session name that starts with a letter or digit", async () => {
+  it("matches the exact monitor command a Windows npm install ran, and the plain form", async () => {
+    // Grok matches the parsed words of each command joined by single spaces, quotes removed
+    // (permission-rules policy/bash_commands.rs:73-82; shell_access.rs:910-939 dequotes).
+    const grokWords = (cmd: string): string =>
+      Array.from(cmd.matchAll(/"([^"]*)"|(\S+)/g))
+        .map((m) => m[1] ?? m[2])
+        .join(" ");
+    const globRe = (p: string): RegExp =>
+      new RegExp(`^${p.replace(/[.+^${}()|\\]/g, "\\$&").replace(/\*/g, ".*")}$`);
+    const win = env({
+      platform: "win32",
+      conveno: {
+        command: [
+          "C:\\Program Files\\nodejs\\node.exe",
+          "C:\\Users\\conveno\\AppData\\Roaming\\npm\\node_modules\\@conveno\\cli\\dist-grokfix\\bin.js",
+        ],
+      },
+    });
+    await apply(await grok.plan(win));
+    const winRule = String((await toml()).permission.rules.find((r) => r.tool === "bash")?.pattern);
+    const ran =
+      '"C:/Program Files/nodejs/node.exe" C:/Users/conveno/AppData/Roaming/npm/node_modules/@conveno/cli/dist-grokfix/bin.js watch grok@conveno-real-gks-15d1156d-1';
+    expect(globRe(winRule).test(grokWords(ran))).toBe(true);
+    expect(globRe(winRule).test(grokWords(`${ran.split(" watch ")[0]} status`))).toBe(false);
+    // The rules text tells the agent to run exactly this command shape.
+    expect(await read(rulesFile())).toContain(
+      `${ran.split(" watch ")[0]} watch <your session name>`,
+    );
+
+    await put(cfg(), "");
     await apply(await grok.plan(env()));
-    const rule = (await toml()).permission.rules.find((r) => r.tool === "bash");
-    expect(rule?.pattern).toBe("conveno watch [a-z0-9]*");
-    expect(rule?.pattern).not.toMatch(/watch \*$/);
+    const plain = String((await toml()).permission.rules.find((r) => r.tool === "bash")?.pattern);
+    expect(globRe(plain).test(grokWords("conveno watch grok@web-1"))).toBe(true);
+    expect(globRe(plain).test(grokWords("conveno hook grok Stop"))).toBe(false);
+  });
+
+  it("replaces the narrower rule of an earlier build, and uninstall removes it", async () => {
+    const narrow = {
+      action: "allow",
+      tool: "bash",
+      pattern: "/new/conveno watch [a-z0-9]*",
+    };
+    await put(
+      cfg(),
+      `[[permission.rules]]\naction = "allow"\ntool = "bash"\npattern = ${JSON.stringify(narrow.pattern)}\n`,
+    );
+    await apply(await grok.plan(env({ conveno: { command: ["/new/conveno"] } })));
+    expect((await toml()).permission.rules).toEqual([
+      MCP_RULE,
+      { action: "allow", tool: "bash", pattern: "/new/conveno watch *" },
+    ]);
+    await put(
+      cfg(),
+      `[[permission.rules]]\naction = "allow"\ntool = "bash"\npattern = ${JSON.stringify(narrow.pattern)}\n`,
+    );
+    await apply(await grok.uninstallPlan(env({ conveno: { command: ["/new/conveno"] } })));
+    expect((await toml()).permission).toBeUndefined();
   });
 
   it("replaces a stale conveno command instead of duplicating it", async () => {
@@ -237,7 +289,7 @@ describe("plan", () => {
     });
     expect(t.permission.rules).toEqual([
       MCP_RULE,
-      { action: "allow", tool: "bash", pattern: "/new/conveno watch [a-z0-9]*" },
+      { action: "allow", tool: "bash", pattern: "/new/conveno watch *" },
     ]);
   });
 
@@ -334,9 +386,9 @@ describe("uninstallPlan", () => {
     expect((await toml()).permission.rules).toEqual([mine]);
   });
 
-  it("keeps a user's rule for another conveno path, and removes this one's legacy rule", async () => {
-    const other = { action: "allow", tool: "bash", pattern: "/other/conveno watch [a-z0-9]*" };
-    const legacy = { action: "allow", tool: "bash", pattern: "conveno watch *" };
+  it("keeps a user's rule for another conveno path, and removes this one's narrower rule", async () => {
+    const other = { action: "allow", tool: "bash", pattern: "/other/conveno watch *" };
+    const legacy = { action: "allow", tool: "bash", pattern: "conveno watch [a-z0-9]*" };
     await put(
       cfg(),
       `[[permission.rules]]\naction = "allow"\ntool = "bash"\npattern = ${JSON.stringify(other.pattern)}\n\n[[permission.rules]]\naction = "allow"\ntool = "bash"\npattern = ${JSON.stringify(legacy.pattern)}\n`,
