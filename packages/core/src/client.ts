@@ -18,6 +18,7 @@ export type ClientMethodName =
   | "daemon.shutdown"
   | "session.list"
   | "orchestrator.claim"
+  | "orchestrator.clear"
   | "message.send"
   | "message.inbox"
   | "message.deliver"

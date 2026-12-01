@@ -407,6 +407,19 @@ describe("doctor", () => {
   });
 });
 
+describe("doctor --verbose", () => {
+  it("lists each piece as missing before init and ok after", async () => {
+    const c = await make({ exec: execFor({ claude: "2.1.4" }) });
+    expect(await main(["doctor", "--verbose"], c)).toBe(0);
+    expect(c.outText()).toMatchSnapshot("before init");
+    c.stdout.length = 0;
+    await main(["init", "--yes"], c);
+    c.stdout.length = 0;
+    expect(await main(["doctor", "--verbose"], c)).toBe(0);
+    expect(c.outText()).toMatchSnapshot("after init");
+  });
+});
+
 describe("daemon", () => {
   it("start connects with autoStart and the resolved daemon entry", async () => {
     const seen: unknown[] = [];

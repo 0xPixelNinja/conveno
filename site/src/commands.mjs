@@ -39,7 +39,7 @@ export const COMMANDS = [
   {
     name: "status",
     usage: "conveno status [--all]",
-    body: `<p>Online sessions grouped by repo, with the orchestrator marked. A footer says how many offline sessions are hidden.</p>`,
+    body: `<p>Online sessions grouped by repo, with the lead marked. A footer says how many offline sessions are hidden.</p>`,
     flags: [["--all", "Also list offline sessions."]],
   },
   {
@@ -61,8 +61,8 @@ export const COMMANDS = [
   },
   {
     name: "lead",
-    usage: "conveno lead <session>",
-    body: `<p>Makes a session the lead. The lead gets the questions workers ask and the messages sent to <code>lead</code>. The old lead is told.</p>`,
+    usage: "conveno lead <session> | conveno lead --clear",
+    body: `<p>Makes a session the lead, or with <code>--clear</code> leaves no lead (workers' questions then wait until you pick one). The lead gets the questions workers ask and the messages sent to <code>lead</code>. The old lead is told.</p>`,
   },
   {
     name: "answer",
@@ -72,7 +72,7 @@ export const COMMANDS = [
   {
     name: "permissions",
     usage: "conveno permissions [relay on|off [session]]",
-    body: `<p><strong>Experimental, off by default.</strong> Lets the orchestrator answer a worker's permission prompts. It works only for sessions started with <code>conveno spawn</code> or <code>spawn_session</code>, for Claude Code and Codex. Without arguments it lists the sessions with the relay on. The first <code>relay on</code> adds the CLI's PermissionRequest hook after showing the diff. Calls outside the worker's repo, network and credential access always stay with you, and the CLI's own prompt takes over when nobody answers in time. See <a href="/docs/tickets/#permission-relay">Tickets</a>.</p>`,
+    body: `<p><strong>Experimental, off by default.</strong> Lets the lead answer a worker's permission prompts. It works only for sessions started with <code>conveno spawn</code> or <code>spawn_session</code>, for Claude Code and Codex. Without arguments it lists the sessions with the relay on. The first <code>relay on</code> adds the CLI's PermissionRequest hook after showing the diff. Calls outside the worker's repo, network and credential access always stay with you, and the CLI's own prompt takes over when nobody answers in time. See <a href="/docs/tickets/#permission-relay">Tickets</a>.</p>`,
     flags: [["--yes, -y", "Add the CLI hook without asking."]],
   },
   {
@@ -166,8 +166,9 @@ export const COMMANDS = [
   },
   {
     name: "doctor",
-    usage: "conveno doctor [--cli <list>]",
-    body: `<p>Checks each CLI and the daemon, and says how to fix what is wrong. A part that exists but is out of date shows as <code>needs update</code>; run <code>conveno init</code> to change only the lines that differ. <code>--cli claude,codex</code> checks only those CLIs and ignores problems in the others.</p>`,
+    usage: "conveno doctor [--cli <list>] [--verbose]",
+    body: `<p>Checks each CLI and the daemon, and says how to fix what is wrong. A part that exists but is out of date shows as <code>needs update</code>; run <code>conveno init</code> to change only the lines that differ. <code>--cli claude,codex</code> checks only those CLIs and ignores problems in the others. <code>--verbose</code> also lists each piece Conveno added to each CLI (MCP server, each hook, plugin file) as <code>ok</code>, <code>missing</code> or <code>old</code>.</p>`,
+    flags: [["--verbose", "List each piece Conveno added to each CLI, with its state."]],
   },
   {
     name: "login",

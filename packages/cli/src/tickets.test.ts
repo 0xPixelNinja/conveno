@@ -105,11 +105,11 @@ describe("conveno tickets", () => {
     });
   });
 
-  it("fails plainly when the daemon is not running", async () => {
+  it("fails plainly when the background service is not running", async () => {
     const c = await testCtx();
     ctxs.push(c);
     expect(await main(["tickets"], c)).toBe(1);
-    expect(c.errText()).toContain("daemon is not running");
+    expect(c.errText()).toContain("background service is not running");
   });
 
   it("rejects an unknown option with a hint", async () => {

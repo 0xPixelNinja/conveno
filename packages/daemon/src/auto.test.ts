@@ -255,6 +255,29 @@ describe("turn.wake", () => {
     expect((await sessionOf(w.id))?.status).toBe("busy");
   });
 
+  it("marks the session busy when a wake hands out messages, and idle when its turn ends", async () => {
+    const a = (await register(c, { name: "a" })).session;
+    const w = (await register(c, { name: "w", auto: true })).session;
+    const app = await h.authed();
+    await app.call("events.subscribe", { sessionId: w.id, topics: ["session.updated"] });
+    expect((await sessionOf(w.id))?.status).toBe("idle");
+    // Nothing to hand out: stays idle.
+    const none = await c.call("turn.wake", { sessionId: w.id, listenerId: "listener-1" });
+    expect(none.messages).toEqual([]);
+    expect((await sessionOf(w.id))?.status).toBe("idle");
+    await send(a.id, "w");
+    const woke = await c.call("turn.wake", { sessionId: w.id, listenerId: "listener-1" });
+    expect(woke.messages).toHaveLength(1);
+    // No prompt hook runs for a woken turn, so this is the only place the session becomes busy.
+    expect((await sessionOf(w.id))?.status).toBe("busy");
+    const events = app.events.filter(
+      (e) => e.event === "session.updated" && e.data.session.status === "busy",
+    );
+    expect(events.length).toBeGreaterThan(0);
+    await c.call("turn.end", { sessionId: w.id, allowContinue: false });
+    expect((await sessionOf(w.id))?.status).toBe("idle");
+  });
+
   it("supersedes an older listener and tells it through an event", async () => {
     const w = (await register(c, { name: "w", auto: true })).session;
     const old = await h.authed();

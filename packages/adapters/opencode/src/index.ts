@@ -221,6 +221,7 @@ async function planPlugin(
     {
       component: "hooks",
       kind: before === null ? "add" : "update",
+      parts: [{ name: "plugin file", kind: before === null ? "add" : "update" }],
       path,
       before,
       after: want,
@@ -282,6 +283,12 @@ async function planMcp(
     {
       component: "mcp",
       kind: current !== undefined || other !== undefined ? "update" : "add",
+      parts: [
+        {
+          name: "MCP server",
+          kind: current !== undefined || other !== undefined ? "update" : "add",
+        },
+      ],
       path: file.path,
       before: file.text,
       after,

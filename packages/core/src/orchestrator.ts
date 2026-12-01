@@ -47,18 +47,38 @@ export function claimOrchestrator(
       to: claimer,
       event: "orchestrator.granted",
       detail: prev
-        ? `You are now the orchestrator. ${prev.name} held the role before you.`
-        : "You are now the orchestrator.",
+        ? `You are now the lead session (the orchestrator). ${prev.name} was the lead before you.`
+        : "You are now the lead session (the orchestrator).",
     },
   ];
   if (prev) {
     notices.push({
       to: prev.id,
       event: "orchestrator.revoked",
-      detail: `${me.name} took the orchestrator role from you.`,
+      detail: `${me.name} took the lead role (orchestrator) from you.`,
     });
   }
   return { orchestrator: claimer, previous: prev?.id ?? null, notices };
+}
+
+/** `conveno lead --clear`: nobody is the lead afterwards. The online holder is told. */
+export function clearOrchestrator(
+  holder: SessionId | null,
+  sessions: readonly NamedSession[],
+): { previous: SessionId | null; notices: SystemNotice[] } {
+  const prev = effectiveHolder(holder, sessions);
+  if (!prev) return { previous: null, notices: [] };
+  return {
+    previous: prev.id,
+    notices: [
+      {
+        to: prev.id,
+        event: "orchestrator.revoked",
+        detail:
+          "You are no longer the lead session (the orchestrator). No session is the lead now.",
+      },
+    ],
+  };
 }
 
 /** Holder after a session unregisters or goes offline: the role is vacated, never passed on. */

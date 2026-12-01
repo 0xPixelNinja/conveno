@@ -83,8 +83,8 @@ export async function runForget(ctx: Ctx, argv: string[]): Promise<number> {
     const problem = daemonProblem(t, e);
     return fail(ctx, {
       what: problem.notRunning
-        ? "The Conveno daemon is not running"
-        : "The Conveno daemon cannot be reached",
+        ? "Conveno's background service is not running"
+        : "Conveno's background service cannot be reached",
       detail: [
         problem.notRunning
           ? "Sessions live in the daemon, so there is nothing to forget until it runs."

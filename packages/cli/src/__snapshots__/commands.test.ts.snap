@@ -19,8 +19,8 @@ Adapters are third-party npm packages, fetched by npx on first use. They use the
 
 exports[`doctor > reports each CLI, the daemon and fixes when nothing is set up > stderr 1`] = `
 "
-! The Conveno daemon is not running.
-  why  No Conveno daemon is listening at <tmp>/d.sock. Run "conveno daemon start".
+! Conveno's background service is not running.
+  why  Conveno's background service is not listening at <tmp>/d.sock. Run "conveno daemon start".
   fix  Run conveno daemon start. It also starts when a CLI opens the Conveno MCP server.
 
 ! Claude Code is missing the MCP server and the hooks.
@@ -45,6 +45,51 @@ Adapters are third-party npm packages, fetched by npx on first use. They use the
 "
 `;
 
+exports[`doctor --verbose > lists each piece as missing before init and ok after > after init 1`] = `
+"  ! daemon  not running
+
+    CLI     NAME         VERSION  MCP  HOOKS  DELIVERY                           NOTE
+  ✓ claude  Claude Code  2.1.4    yes  yes    next turn, end of turn, idle wake  auto mode wakes idle sessions
+End of turn and idle wake apply to sessions in auto mode; see conveno auto.
+
+WHAT CONVENO ADDED
+  claude  MCP server                      ok
+  claude  SessionStart hook and listener  ok
+  claude  UserPromptSubmit hook           ok
+  claude  Stop hook and listener          ok
+
+ACP workers (conveno spawn <cli> --acp)
+  - claude  to enable, install the ACP adapter: npm i -g @agentclientprotocol/claude-agent-acp@0.110.0 (or run conveno init to fetch it with npx)
+Adapters are third-party npm packages, fetched by npx on first use. They use the CLI's own sign-in.
+
+  claude  permission relay: not installed (optional)
+
+1 ok, 1 warning, 0 problems
+"
+`;
+
+exports[`doctor --verbose > lists each piece as missing before init and ok after > before init 1`] = `
+"  ! daemon  not running
+
+    CLI     NAME         VERSION  MCP             HOOKS           DELIVERY  NOTE
+  ! claude  Claude Code  2.1.4    not configured  not configured  inbox     not fully configured
+
+WHAT CONVENO ADDED
+  claude  MCP server                      missing
+  claude  SessionStart hook and listener  missing
+  claude  UserPromptSubmit hook           missing
+  claude  Stop hook and listener          missing
+
+ACP workers (conveno spawn <cli> --acp)
+  - claude  to enable, install the ACP adapter: npm i -g @agentclientprotocol/claude-agent-acp@0.110.0 (or run conveno init to fetch it with npx)
+Adapters are third-party npm packages, fetched by npx on first use. They use the CLI's own sign-in.
+
+  claude  permission relay: not installed (optional)
+
+0 ok, 2 warnings, 0 problems
+"
+`;
+
 exports[`help, version, unknown > prints plain, short help 1`] = `
 "Conveno lets AI coding sessions on one machine find each other and exchange messages.
 
@@ -56,9 +101,9 @@ Usage: conveno <command> [options]
   questions [--open]                                                                                      List questions workers asked the lead
   send <to> <text...> [--urgent]                                                                          Send a message to a session as you
   rename <session> <new-name>                                                                             Give an online session a new name
-  lead <session>                                                                                          Make a session the lead
+  lead <session> | conveno lead --clear                                                                   Make a session the lead, or clear the lead
   answer <ticket> <text>                                                                                  Answer a worker's question yourself
-  permissions [relay on|off [session]]                                                                    Experimental: let the orchestrator answer a worker's permission prompts
+  permissions [relay on|off [session]]                                                                    Experimental: let the lead answer a worker's permission prompts
   forget [<name|pattern>...] [options]                                                                    Remove offline sessions from the list
   spawn <cli> [options]                                                                                   Start a worker session of any CLI
   stop <worker>                                                                                           Stop a background worker
@@ -67,7 +112,7 @@ Usage: conveno <command> [options]
   peek <session> [-n <turns>] [--raw-json]                                                                Read what another session did lately
   devices [pair|join|revoke|rename|accept|reset]                                                          Pair your machines over the relay (Pro)
   relay status                                                                                            Show the relay connection
-  doctor [--cli <list>]                                                                                   Check each CLI and the daemon
+  doctor [--cli <list>] [--verbose]                                                                       Check each CLI and the daemon
   login [--no-browser]                                                                                    Sign in to your Conveno account
   logout                                                                                                  Sign out and delete the saved tokens
   account                                                                                                 Show your plan and trial
@@ -461,7 +506,7 @@ exports[`status > groups sessions by repo and marks the orchestrator, against a 
 
   /work/api
     SESSION       CLI  TIER       STATE  AUTO  UNREAD  LAST SEEN
-  ● claude@api-1  cl   next turn  idle   off   1       14:02:11   orchestrator
+  ● claude@api-1  cl   next turn  idle   off   1       14:02:11   lead
   ○ codex@api-1   cx   next turn  idle   off   0       14:02:11
 
   /work/docs
@@ -480,7 +525,7 @@ No sessions yet. Open a supported CLI after conveno init and it appears here.
 `;
 
 exports[`status > warns with a fix when no daemon is running 1`] = `
-"! The Conveno daemon is not running.
+"! Conveno's background service is not running.
   why  Sessions are listed by the daemon, and nothing is listening on its socket.
   fix  Run conveno daemon start, or open a supported CLI after conveno init.
 "

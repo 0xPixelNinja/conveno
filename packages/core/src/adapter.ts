@@ -5,9 +5,19 @@ import type { TranscriptReader } from "./transcript.js";
 /** The part of a CLI's setup a change belongs to. */
 export type ConfigComponent = "mcp" | "hooks";
 
+/** One piece a change adds or fixes, such as one hook event or the plugin file. */
+export interface ConfigPart {
+  /** Plain name, such as "Stop hook". `conveno doctor --verbose` lists it. */
+  name: string;
+  /** `add`: not there yet. `update`: there, but from an older Conveno. */
+  kind: "add" | "update";
+}
+
 export interface ConfigChange {
   /** Which part of the setup this change adds or fixes. `conveno doctor` reads it. */
   component: ConfigComponent;
+  /** The pieces this change adds or fixes. Absent: the whole component. */
+  parts?: ConfigPart[];
   /**
    * `add` when nothing of that part is set up yet. `update` when Conveno's entry exists but is out
    * of date, such as an upgrade that adds a setting or a moved `conveno` command. `remove` is for

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fixed: a message from you (`conveno send`, the app) could read as "Message from you (system)" with the "not from the user" notice. A sender named `you` is now always shown as the user, and the end-of-turn and wake intros say "from the user, through Conveno". Sessions started before an update keep running the old code until restarted.
+- "Lead" everywhere a person or agent reads it (status, system messages); new `conveno lead --clear`; CLI errors written for agents now read for people; "background service" instead of "daemon" in messages.
+- New `conveno doctor --verbose` lists each piece Conveno added to each CLI (MCP server, each hook, plugin file) as ok, missing or old. README and site have a "What Conveno adds to each CLI" table.
+- Tests: the relay hub tests no longer run the Windows ACL step for every test identity, and the e2e harness clears `CLAUDE_CODE_ENTRYPOINT`.
 - New MCP tool `handoff`: pass work to another session (or `you`) with the goal, where it stands, next steps and files touched. It sends the existing `handoff` message kind.
 - `lead` is now a recipient alias for the session that routes work, next to `orchestrator`, and the new MCP tool `become_lead` is an alias of `orchestrate`. Old names keep working, and `lead` is a reserved session name.
 - New commands: `conveno send <to> <text...> [--urgent]` (message a session as you), `conveno rename <session> <new-name>`, `conveno lead <session>`, and `conveno questions` (the old `conveno tickets` still works).

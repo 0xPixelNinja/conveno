@@ -19,8 +19,8 @@ export async function connectRunning(
     return {
       exit: fail(ctx, {
         what: problem.notRunning
-          ? "The Conveno daemon is not running"
-          : "The Conveno daemon cannot be reached",
+          ? "Conveno's background service is not running"
+          : "Conveno's background service cannot be reached",
         detail: [problem.notRunning ? why : problem.why],
         fix: problem.notRunning ? `Run ${cmd(t, "conveno daemon start")}.` : problem.fix,
         exit: 1,

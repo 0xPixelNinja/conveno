@@ -27,8 +27,8 @@ export async function runRename(ctx: Ctx, argv: string[]): Promise<number> {
     const problem = daemonProblem(t, e);
     return fail(ctx, {
       what: problem.notRunning
-        ? "The Conveno daemon is not running"
-        : "The Conveno daemon cannot be reached",
+        ? "Conveno's background service is not running"
+        : "Conveno's background service cannot be reached",
       detail: [problem.notRunning ? "There are no sessions to rename." : problem.why],
       fix: problem.notRunning ? `Run ${cmd(t, "conveno daemon start")}.` : problem.fix,
       exit: 1,

@@ -25,7 +25,7 @@ async function withClient(
   } catch (e) {
     const problem = daemonProblem(t, e);
     return fail(ctx, {
-      what: "The Conveno daemon cannot be reached",
+      what: "Conveno's background service cannot be reached",
       detail: [problem.why],
       fix: problem.fix,
       exit: 1,
@@ -36,7 +36,7 @@ async function withClient(
     return await run(client);
   } catch (e) {
     return fail(ctx, {
-      what: "The daemon refused the request",
+      what: "The background service refused the request",
       detail: [plainError(e)],
       fix: `Run ${cmd(t, "conveno relay status")} to see the relay and login state.`,
       exit: 1,
