@@ -1,0 +1,54 @@
+/** Opens the app: connects to the daemon, draws the screen and puts the terminal back on exit. */
+import { render } from "ink";
+import type { Ctx } from "../ctx.js";
+import { connectOpts } from "../ctx.js";
+import { daemonProblem } from "../daemonError.js";
+import { cmd, fail } from "../fmt.js";
+import { App } from "./App.js";
+import { createStore } from "./store.js";
+import { uiThemeFrom } from "./ui.js";
+
+export async function runTui(ctx: Ctx): Promise<number> {
+  // Start the daemon the way other commands do, before taking over the screen, so a failure is
+  // a normal message in the normal terminal.
+  let first: Awaited<ReturnType<Ctx["connect"]>>;
+  try {
+    first = await ctx.connect(connectOpts(ctx, true));
+  } catch (e) {
+    const problem = daemonProblem(ctx.theme, e);
+    return fail(ctx, {
+      what: "Conveno can't start its background service",
+      detail: [problem.why],
+      fix: problem.fix,
+      exit: 1,
+      ref: "e_daemon",
+    });
+  }
+  let used = false;
+  const store = await createStore(ctx, {
+    connect: () => {
+      if (used) return ctx.connect(connectOpts(ctx, true));
+      used = true;
+      return Promise.resolve(first);
+    },
+  });
+  try {
+    const app = render(<App store={store} theme={uiThemeFrom(ctx.theme)} />, {
+      alternateScreen: true,
+      exitOnCtrlC: false,
+      patchConsole: true,
+    });
+    await app.waitUntilExit();
+    return 0;
+  } catch (e) {
+    return fail(ctx, {
+      what: "The Conveno app stopped",
+      detail: [e instanceof Error ? e.message : String(e)],
+      fix: `Run ${cmd(ctx.theme, "conveno doctor")}, or use the commands, such as ${cmd(ctx.theme, "conveno status")}.`,
+      exit: 1,
+      ref: "e_internal",
+    });
+  } finally {
+    await store.close();
+  }
+}

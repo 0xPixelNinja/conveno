@@ -74,6 +74,7 @@ describe("ask, tickets and answer", () => {
     const by = (n: string) => tools.find((t) => t.name === n)?.description ?? "";
     expect(by("ask")).toMatch(/instead of guessing/);
     expect(by("ask")).toContain("wait_seconds");
+    expect(by("ask")).toContain("`to: you` to ask the person at the computer");
     expect(by("ask")).toContain("Answer (ticket");
     expect(by("answer")).toMatch(/before you assign new work/);
     expect(by("answer")).toContain("`allow`");
@@ -183,6 +184,16 @@ describe("ask, tickets and answer", () => {
     const r = await worker.text("answer", { ticket_id: id, answer: "me" });
     expect(r.isError).toBe(true);
     expect(r.text).toContain("own ticket");
+  });
+});
+
+describe("ask to you", () => {
+  it("opens a ticket addressed to the person at the computer", async () => {
+    const worker = await startPeer();
+    const r = await worker.text("ask", { question: "Ship it?", to: "you" });
+    expect(r.isError).toBe(false);
+    const listed = await worker.text("tickets");
+    expect(listed.text).toContain("to the user");
   });
 });
 

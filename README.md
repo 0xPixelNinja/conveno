@@ -110,6 +110,8 @@ conveno init   # shows the diff for each CLI, then asks
 
 Open two CLI sessions, for example Claude Code and Codex. In one, ask it to run `list_sessions`, then to `send` a message to the other. Run `conveno status` to see both.
 
+Or just run `conveno`. It opens a full-screen app: every session live, a place where sessions can message you or ask you things (send to `you`), a form to start a new worker, your linked machines, and setup. `/` finds any action and `?` shows the keys. Scripts and pipes still get the help text.
+
 To build from source instead, see [CONTRIBUTING](CONTRIBUTING.md).
 
 ### Commands

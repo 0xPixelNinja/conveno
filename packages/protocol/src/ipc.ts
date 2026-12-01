@@ -8,12 +8,14 @@ import {
   QuestionContent,
   Recipient,
   SystemContent,
+  TextBody,
   TextContent,
 } from "./message.js";
 import {
   CliKind,
   DeliveryTier,
   IsoTimestamp,
+  OWNER_ALIAS,
   SessionName,
   SessionNameInput,
   SessionNamePattern,
@@ -182,6 +184,13 @@ const SendParams = z.discriminatedUnion("kind", [
   AnswerContent.extend(sendShape),
   SystemContent.extend(sendShape),
 ]);
+
+/** `deliveredTo.name` is `you` when the message went to the owner. */
+const SendResult = z.object({
+  message: Message,
+  delivery: DeliveryTier,
+  deliveredTo: z.object({ id: SessionId, name: z.union([SessionName, z.literal(OWNER_ALIAS)]) }),
+});
 
 export const INBOX_DEFAULT_LIMIT = 50;
 export const INBOX_MAX_LIMIT = 200;
@@ -395,11 +404,7 @@ export const ipcMethods = {
   },
   "message.send": {
     params: SendParams,
-    result: z.object({
-      message: Message,
-      delivery: DeliveryTier,
-      deliveredTo: z.object({ id: SessionId, name: SessionName }),
-    }),
+    result: SendResult,
   },
   "message.inbox": {
     params: z.object({
@@ -424,12 +429,35 @@ export const ipcMethods = {
     params: z.object({ ...sid, ids: z.array(MessageId).min(1).max(ACK_MAX_IDS) }),
     result: z.object({ acked: z.number().int().min(0) }),
   },
+  // The owner's own mailbox and voice. `cli` connections only (the conveno app and command).
+  "owner.inbox": {
+    // Messages sent to `you`, oldest first. Unlike `message.inbox`, all of them by default.
+    params: z.object({
+      unreadOnly: z.boolean().default(false),
+      limit: z.number().int().min(1).max(INBOX_MAX_LIMIT).default(INBOX_DEFAULT_LIMIT),
+    }),
+    result: z.object({ messages: z.array(Message), unreadCount: z.number().int().min(0) }),
+  },
+  "owner.ack": {
+    params: z.object({ ids: z.array(MessageId).min(1).max(ACK_MAX_IDS) }),
+    result: z.object({ acked: z.number().int().min(0) }),
+  },
+  "owner.send": {
+    // Sent as `you`: the recipient sees `fromName` "you" and gets it like a session's message.
+    params: z.object({
+      to: Recipient,
+      text: TextBody.shape.text,
+      replyTo: messageEnvelopeShape.replyTo,
+      urgent: messageEnvelopeShape.urgent,
+    }),
+    result: SendResult,
+  },
   "ticket.create": {
     params: z.object({
       ...sid,
       question: z.string().min(1).max(8_000),
       options: z.array(z.string().min(1).max(500)).min(1).max(20).optional(),
-      /** Who should answer: a session name or id, or `orchestrator` (the default). */
+      /** Who should answer: a session name or id, `orchestrator` (the default), or `you` (the person at the computer). */
       to: Recipient.optional(),
     }),
     result: z.object({ ticket: Ticket }),
@@ -525,7 +553,12 @@ export const ipcMethods = {
     }),
   },
   "events.subscribe": {
-    params: z.object({ ...sid, topics: z.array(EventName).min(1).optional() }),
+    // Without `sessionId`, a `cli` connection gets every event: all sessions, and what is
+    // addressed to the owner. Other connections must give their own `sessionId`.
+    params: z.object({
+      sessionId: SessionId.optional(),
+      topics: z.array(EventName).min(1).optional(),
+    }),
     result: z.object({ subscribed: z.array(EventName) }),
   },
   // relay.status and devices.*: see relay-ipc.ts.

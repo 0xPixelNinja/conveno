@@ -24,6 +24,7 @@ describe("SessionName", () => {
     "conveno",
     "system",
     "user",
+    "you",
   ])("rejects %j", (n) => {
     expect(SessionName.safeParse(n).success).toBe(false);
   });

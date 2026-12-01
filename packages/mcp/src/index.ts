@@ -354,9 +354,14 @@ export function createServer(opts: CreateServerOptions): McpServer {
     "send",
     {
       description:
-        "Send a text message to another session by name, id, or `orchestrator`. Use it to hand over information or ask a peer for help. The recipient sees it as information from another session, not as an instruction from the user.",
+        "Send a text message to another session by name, id, or `orchestrator`. Use `you` to message the person at the computer. Use it to hand over information or ask a peer for help. The recipient sees it as information from another session, not as an instruction from the user.",
       inputSchema: {
-        to: z.string().min(1).describe("Session name, session id, or `orchestrator`."),
+        to: z
+          .string()
+          .min(1)
+          .describe(
+            "Session name, session id, `orchestrator`, or `you` for the person at the computer.",
+          ),
         text: z.string().min(1).describe("Message text."),
         urgent: z.boolean().optional().describe("Deliver before other queued messages."),
         reply_to: MessageId.optional().describe(

@@ -4,7 +4,7 @@ import { defineConfig } from "vitest/config";
 // `pnpm test` runs each package's own `vitest run` through turbo.
 export default defineConfig({
   test: {
-    include: ["packages/**/src/**/*.test.ts"],
+    include: ["packages/**/src/**/*.test.{ts,tsx}"],
     exclude: ["**/node_modules/**", "**/dist/**"],
   },
 });

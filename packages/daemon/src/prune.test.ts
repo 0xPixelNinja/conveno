@@ -122,3 +122,52 @@ describe("pruning offline sessions", () => {
     expect(await ids()).toEqual([a.id]);
   });
 });
+
+describe("pruning the owner mailbox", () => {
+  it("keeps the newest N handled messages and every unread one", async () => {
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { newMessageId, OWNER_SESSION_ID } = await import("@conveno/protocol");
+    const { Store } = await import("./store.js");
+    const dir = mkdtempSync(join(tmpdir(), "owner-prune-"));
+    const store = new Store(join(dir, "d.db"));
+    try {
+      const at = "2026-11-01T00:00:00.000Z";
+      const mk = (state: "queued" | "read") => {
+        const id = newMessageId();
+        store.insertMessage(
+          {
+            id,
+            from: OWNER_SESSION_ID,
+            to: "you",
+            kind: "text",
+            body: { text: "x" },
+            urgent: false,
+            createdAt: at,
+          } as never,
+          OWNER_SESSION_ID,
+          at,
+        );
+        if (state === "read") {
+          const [e] = store.entries(OWNER_SESSION_ID, { ids: [id] });
+          if (e) store.saveEntry(OWNER_SESSION_ID, { ...e, state: "read", readAt: at });
+        }
+        return id;
+      };
+      const unreadOld = mk("queued");
+      for (let i = 0; i < 6; i++) mk("read");
+      const n = store.pruneMailbox(OWNER_SESSION_ID, 4, "2026-01-01T00:00:00.000Z");
+      // Newest 4 of 7 stay; the oldest unread is outside the window but unread, so it stays.
+      expect(n).toBe(2);
+      const left = store.entries(OWNER_SESSION_ID);
+      expect(left).toHaveLength(5);
+      expect(left.some((e) => e.message.id === unreadOld)).toBe(true);
+      expect(store.pruneMailbox(OWNER_SESSION_ID, 4, "2026-12-01T00:00:00.000Z")).toBe(4);
+      expect(store.entries(OWNER_SESSION_ID)).toHaveLength(1);
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

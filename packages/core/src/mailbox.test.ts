@@ -77,6 +77,14 @@ describe("inbox", () => {
     expect(r.unreadCount).toBe(2);
     expect(r.entries.filter((e) => e.state === "queued")).toHaveLength(2);
   });
+  it("with newest, returns the newest page oldest first, ignoring urgency", () => {
+    const r = readInbox(entries, { unreadOnly: false, limit: 2, newest: true }, T2);
+    expect(r.returned.map((e) => (e.message.kind === "text" ? e.message.body.text : ""))).toEqual([
+      "c",
+      "d",
+    ]);
+    expect(r.unreadCount).toBe(2);
+  });
   it("hides read messages when unreadOnly, shows them otherwise", () => {
     const first = readInbox(entries, { unreadOnly: true, limit: 20 }, T2);
     expect(readInbox(first.entries, { unreadOnly: true, limit: 20 }, T2).returned).toHaveLength(0);

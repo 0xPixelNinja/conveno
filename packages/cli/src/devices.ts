@@ -7,7 +7,7 @@ import { cmd, columns, fail, localStamp, plainError, plural } from "./fmt.js";
 
 /** How often a pairing in progress is polled, and how long it may take in total. */
 export const PAIR_POLL_MS = 400;
-const PAIR_TIMEOUT_MS = 5 * 60_000;
+export const PAIR_TIMEOUT_MS = 5 * 60_000;
 
 /**
  * Run `run` with a daemon client. Commands that change something start the daemon when needed;

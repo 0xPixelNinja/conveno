@@ -73,6 +73,9 @@ const CLIENT_METHODS = [
   "message.inbox",
   "message.deliver",
   "message.ack",
+  "owner.inbox",
+  "owner.ack",
+  "owner.send",
   "session.setCliInfo",
   "session.setPeekable",
   "session.peek",
@@ -100,6 +103,7 @@ const CLIENT_METHODS = [
  */
 const NOT_REPLAYABLE = new Set<string>([
   "message.send",
+  "owner.send",
   "session.register",
   "daemon.shutdown",
   // These hand messages over and mark them delivered: a replay would hand over a different set.

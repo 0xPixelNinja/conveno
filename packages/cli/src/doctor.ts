@@ -15,9 +15,9 @@ import { cmd, columns, errorBlock, fail, plainError, plural, warnBlock } from ".
 import { parseCliList } from "./init.js";
 
 /** `ok`: set up. `missing`: not set up. `outdated`: set up by an older Conveno and needs `init`. */
-type Part = "ok" | "missing" | "outdated";
+export type Part = "ok" | "missing" | "outdated";
 
-interface Row {
+export interface Row {
   adapter: Adapter;
   detection: Detection;
   mcp: Part | null;
@@ -58,7 +58,7 @@ export function activeTiers(row: Pick<Row, "adapter" | "detection" | "hooks">): 
   ];
 }
 
-async function inspect(ctx: Ctx, adapter: Adapter): Promise<Row> {
+export async function inspect(ctx: Ctx, adapter: Adapter): Promise<Row> {
   const env = adapterEnv(ctx);
   let detection: Detection;
   try {

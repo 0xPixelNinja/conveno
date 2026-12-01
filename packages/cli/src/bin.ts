@@ -11,7 +11,7 @@ import { join } from "node:path";
  * bundle and zod is most of the time a hook spends starting. Node checks each entry against the
  * file's contents and its own version, and a cache that cannot be written is ignored.
  */
-function useCompileCache(): void {
+function startCompileCache(): void {
   if (process.env.NODE_DISABLE_COMPILE_CACHE || process.env.NODE_COMPILE_CACHE) return;
   try {
     const env = process.env;
@@ -29,7 +29,7 @@ function useCompileCache(): void {
   }
 }
 
-useCompileCache();
+startCompileCache();
 
 const argv = process.argv.slice(2);
 const isHook = argv[0] === "hook";

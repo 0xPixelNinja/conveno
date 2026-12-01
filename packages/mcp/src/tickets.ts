@@ -1,6 +1,7 @@
 import { type ConvenoClient, NOT_FROM_USER_NOTICE } from "@conveno/core";
 import {
   HUMAN_ANSWERER,
+  OWNER_SESSION_ID,
   PERMISSION_ANSWERS,
   type Session,
   sanitizeLine,
@@ -63,7 +64,11 @@ export function formatTickets(
 ): string {
   if (tickets.length === 0) return `No tickets. Open tickets: ${openCount}.`;
   const who = (id: string): string =>
-    id === me.id ? "you" : id === HUMAN_ANSWERER ? "the user" : (names.get(id) ?? id);
+    id === me.id
+      ? "you"
+      : id === HUMAN_ANSWERER || id === OWNER_SESSION_ID
+        ? "the user"
+        : (names.get(id) ?? id);
   const blocks = tickets.map((t) => {
     const head = `Ticket ${t.id} [${t.status}${t.kind === "permission" ? ", permission request" : ""}] from ${who(t.fromSession)} to ${who(t.toSession)}, ${age(t.createdAt, nowMs)}.`;
     const lines = [t.question];
@@ -92,7 +97,7 @@ export function registerTicketTools(deps: TicketToolDeps): void {
     "ask",
     {
       description:
-        "Ask the orchestrator (or the session named in `to`) a question only they can settle, and get the answer without the user relaying it. " +
+        "Ask the orchestrator (or the session named in `to`) a question only they can settle, and get the answer without the user relaying it. Use `to: you` to ask the person at the computer. " +
         "Use it instead of guessing when a decision is ambiguous, risky or outside your task: which of two designs, whether to delete or overwrite something, a requirement that is missing. " +
         "Do not ask what you can find in the code or by running a command, and do not ask for approval of routine steps of your task. " +
         "Give `choices` when the answer is one of a few options. " +
@@ -117,7 +122,9 @@ export function registerTicketTools(deps: TicketToolDeps): void {
           .string()
           .min(1)
           .optional()
-          .describe("Session name or id to ask. Default: the orchestrator."),
+          .describe(
+            "Session name or id to ask, or `you` for the person at the computer. Default: the orchestrator.",
+          ),
         wait_seconds: z
           .number()
           .int()

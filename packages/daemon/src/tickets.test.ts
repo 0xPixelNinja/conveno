@@ -134,7 +134,7 @@ describe("ticket.answer", () => {
     const inbox = await w.c.call("message.inbox", { sessionId: w.id });
     const answer = inbox.messages.find((x) => x.kind === "answer");
     expect(bodyOf(answer).response).toBe("do it");
-    expect(answer?.fromName).toBeUndefined();
+    expect(answer?.fromName).toBe("you");
   });
 
   it("refuses a session that is not the target, and the asker itself", async () => {

@@ -537,6 +537,25 @@ export class Store {
     this.run("DELETE FROM sessions WHERE id = ?", id);
   }
 
+  /**
+   * Trim a mailbox nobody else cleans up: delete handled entries (anything but queued) that are
+   * beyond the newest `keep` entries or were last touched before `olderThanIso`. Queued entries
+   * stay. Returns how many were deleted.
+   */
+  pruneMailbox(sessionId: SessionId, keep: number, olderThanIso: string): number {
+    const res = this.db
+      .prepare(
+        `DELETE FROM mailbox WHERE session_id = ? AND state <> 'queued' AND (
+           message_id NOT IN (SELECT message_id FROM mailbox WHERE session_id = ?
+                              ORDER BY message_id DESC LIMIT ?)
+           OR COALESCE(read_at, delivered_at, queued_at) < ?)`,
+      )
+      .run(sessionId, sessionId, keep, olderThanIso);
+    const n = Number(res.changes);
+    if (n > 0) this.run("DELETE FROM messages WHERE id NOT IN (SELECT message_id FROM mailbox)");
+    return n;
+  }
+
   /** Mailbox entries of one session, optionally limited to the given states or message ids. */
   entries(
     sessionId: SessionId,
