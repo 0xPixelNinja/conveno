@@ -208,8 +208,17 @@ describe("doctor: CLI versions against compat.json", () => {
     expect(c.outText()).toMatch(/1 ok, 1 warning, 0 problems/);
   });
 
-  it("warns, without failing, about a version newer than the tested one", async () => {
+  it("notes a patch release ahead of the tested one without a warning", async () => {
     const newer = "0.172.1";
+    const c = await make({ compat, adapters: [codexAt(newer)] });
+    expect(await main(["doctor"], c)).toBe(0);
+    expect(c.outText()).toContain(`newer than tested (${tested})`);
+    expect(c.errText()).not.toContain("is newer than the");
+    expect(c.outText()).toMatch(/1 ok, 1 warning, 0 problems/);
+  });
+
+  it("warns, without failing, about a minor version newer than the tested one", async () => {
+    const newer = "0.173.0";
     const c = await make({ compat, adapters: [codexAt(newer)] });
     expect(await main(["doctor"], c)).toBe(0);
     expect(c.outText()).toContain(`newer than tested (${tested})`);
