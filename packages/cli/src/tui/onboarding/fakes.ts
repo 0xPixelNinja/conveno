@@ -1,0 +1,81 @@
+// Fake side effects for the onboarding's tests and its preview script. Nothing here touches the
+// machine. Every call is recorded in `calls`.
+import type { CliKind } from "@conveno/protocol";
+import { toolName } from "./copy.js";
+import type { OnboardingDeps, SignInResult, StepIo, StepResult, ToolInfo } from "./deps.js";
+
+/** A tool as `detect` reports it: installed and not connected, unless `over` says otherwise. */
+export function tool(cli: CliKind, over: Partial<ToolInfo> = {}): ToolInfo {
+  const installed = over.installed ?? true;
+  return {
+    cli,
+    name: toolName(cli),
+    installed,
+    connected: false,
+    installable: cli !== "cursor",
+    ...(cli === "cursor"
+      ? { installHint: "Install Cursor's CLI from cursor.com, then run conveno setup again." }
+      : {}),
+    options: [],
+    ...over,
+    ...(installed ? {} : { connected: false }),
+  };
+}
+
+export interface FakeOptions {
+  tools?: ToolInfo[];
+  signedIn?: boolean;
+  running?: CliKind[];
+  /** Results by `install:<cli>`, `update:<cli>`, `connect:<cli>`, `disconnect:<cli>`. Default ok. */
+  results?: Record<string, StepResult | (() => StepResult | Promise<StepResult>)>;
+  /** Lines each step reports while it runs. */
+  lines?: Record<string, string[]>;
+  signIn?: (opts: {
+    signal: AbortSignal;
+    onCode(info: { url: string; code: string }): void;
+  }) => Promise<SignInResult>;
+}
+
+export interface FakeDeps extends OnboardingDeps {
+  /** `install:codex`, `connect:claude:copilot-idle-wake`, `setLead:codex`, ... in call order. */
+  calls: string[];
+}
+
+export function fakeDeps(opts: FakeOptions = {}): FakeDeps {
+  const calls: string[] = [];
+  const run = async (key: string, io: StepIo): Promise<StepResult> => {
+    for (const l of opts.lines?.[key] ?? []) io.line(l);
+    const r = opts.results?.[key];
+    if (typeof r === "function") return r();
+    return r ?? { ok: true };
+  };
+  return {
+    calls,
+    detect: async () => opts.tools ?? [tool("claude")],
+    install: async (cli, io) => {
+      calls.push(`install:${cli}`);
+      return run(`install:${cli}`, io);
+    },
+    update: async (cli, io) => {
+      calls.push(`update:${cli}`);
+      return run(`update:${cli}`, io);
+    },
+    connect: async (cli, accept, io) => {
+      calls.push(accept.length > 0 ? `connect:${cli}:${accept.join(",")}` : `connect:${cli}`);
+      return run(`connect:${cli}`, io);
+    },
+    disconnect: async (cli, io) => {
+      calls.push(`disconnect:${cli}`);
+      return run(`disconnect:${cli}`, io);
+    },
+    setLead: async (cli) => {
+      calls.push(`setLead:${cli}`);
+    },
+    signedIn: async () => opts.signedIn ?? false,
+    signIn: async (o) => {
+      calls.push("signIn");
+      return opts.signIn ? opts.signIn(o) : { ok: true };
+    },
+    running: async (clis) => clis.filter((c) => opts.running?.includes(c)),
+  };
+}

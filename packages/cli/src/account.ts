@@ -33,7 +33,7 @@ const accountIo = (ctx: Ctx, io: AccountCommandIo): AccountIo => ({
 const tokenFile = (ctx: Ctx): string => dataPaths(ctx.platform, ctx.dataDir).account;
 
 /** Show the code as ABCD-1234, the way the page asks for it. */
-const showCode = (code: string): string =>
+export const showCode = (code: string): string =>
   /^[A-Za-z0-9]{8}$/.test(code) ? `${code.slice(0, 4)}-${code.slice(4)}` : code;
 
 /** Open a page with the system's own opener. No shell is involved, so the URL is one argument. */

@@ -1,0 +1,467 @@
+// The onboarding's state and its reducer. Pure: the screens dispatch, the runner in the component
+// does the work through OnboardingDeps and dispatches what happened.
+import type { CliKind } from "@conveno/protocol";
+import { friendlyQuestion, installQuestion, updateQuestion } from "./copy.js";
+import type { StepResult, ToolInfo } from "./deps.js";
+
+export type Step =
+  | "welcome"
+  | "tools"
+  | "remove"
+  | "lead"
+  | "question"
+  | "working"
+  | "account"
+  | "finish";
+
+export type RowState = "waiting" | "working" | "done" | "failed" | "skipped";
+
+export interface Question {
+  id: string;
+  cli: CliKind;
+  kind: "install" | "update" | "option";
+  optionId?: string;
+  title: string;
+  text: string;
+  defaultYes: boolean;
+}
+
+export interface Row {
+  cli: CliKind;
+  name: string;
+  /** `setup`: connect it (after an install or update). `remove`: take Conveno out. */
+  kind: "setup" | "remove";
+  state: RowState;
+  note?: string;
+  /** Still to do before connecting. */
+  install: boolean;
+  update: boolean;
+  accept: string[];
+  installedNow: boolean;
+  /** Everything the details view shows. */
+  log: string[];
+  /** Why it failed, in full. */
+  reason?: string;
+}
+
+export interface State {
+  step: Step;
+  start: "welcome" | "tools";
+  tools: ToolInfo[] | null;
+  signedIn: boolean;
+  picked: CliKind[];
+  lead?: CliKind;
+  /** Tools left out because the person said no to installing them. */
+  dropped: CliKind[];
+  questions: Question[];
+  qIndex: number;
+  answers: Record<string, boolean>;
+  rows: Row[];
+  showDetails: boolean;
+  signIn: "idle" | "waiting";
+  signInCode?: { url: string; code: string };
+  /** One quiet line for the current screen. */
+  notice?: string;
+  signedInNow: boolean;
+  runningTools: CliKind[];
+}
+
+export type Action =
+  | { type: "loaded"; tools: ToolInfo[]; signedIn: boolean }
+  | { type: "begin" }
+  | { type: "pick"; ids: CliKind[] }
+  | { type: "submitTools" }
+  | { type: "confirmRemove"; yes: boolean }
+  | { type: "chooseLead"; cli: CliKind }
+  | { type: "answer"; yes: boolean }
+  | { type: "back" }
+  | { type: "rowStart"; cli: CliKind }
+  | { type: "rowLine"; cli: CliKind; line: string }
+  | { type: "rowInstalled"; cli: CliKind }
+  | { type: "rowUpdated"; cli: CliKind }
+  | { type: "rowDone"; cli: CliKind; result: StepResult }
+  | { type: "retry" }
+  | { type: "skip" }
+  | { type: "toggleDetails" }
+  | { type: "continue" }
+  | { type: "signInStart" }
+  | { type: "signInCode"; info: { url: string; code: string } }
+  | { type: "signInFailed"; reason: string }
+  | { type: "signInDone" }
+  | { type: "signInCancel" }
+  | { type: "later" }
+  | { type: "running"; clis: CliKind[] };
+
+export const initialState = (start: "welcome" | "tools"): State => ({
+  step: start,
+  start,
+  tools: null,
+  signedIn: false,
+  picked: [],
+  dropped: [],
+  questions: [],
+  qIndex: 0,
+  answers: {},
+  rows: [],
+  showDetails: false,
+  signIn: "idle",
+  signedInNow: false,
+  runningTools: [],
+});
+
+/* ---------- derived ---------- */
+
+export const toolOf = (s: State, cli: CliKind): ToolInfo | undefined =>
+  s.tools?.find((t) => t.cli === cli);
+
+/** Can Conveno do anything for this tool: it is here, or it can be installed. */
+const usable = (t: ToolInfo | undefined): boolean => Boolean(t && (t.installed || t.installable));
+
+/** The picked tools that are going to be set up, in list order. */
+export function activeTools(s: State): ToolInfo[] {
+  return (s.tools ?? []).filter(
+    (t) => s.picked.includes(t.cli) && usable(t) && !s.dropped.includes(t.cli),
+  );
+}
+
+/** Connected tools the person unticked. */
+export function removedTools(s: State): ToolInfo[] {
+  return (s.tools ?? []).filter((t) => t.connected && !s.picked.includes(t.cli));
+}
+
+/** The tools that ended up connected. */
+export function connectedRows(s: State): Row[] {
+  return s.rows.filter((r) => r.kind === "setup" && r.state === "done");
+}
+
+export const settled = (s: State): boolean =>
+  s.rows.every((r) => r.state === "done" || r.state === "skipped");
+
+export const hasFailed = (s: State): boolean => s.rows.some((r) => r.state === "failed");
+
+export const isBusy = (s: State): boolean =>
+  s.rows.some((r) => r.state === "working" || r.state === "waiting");
+
+export function buildQuestions(s: State): Question[] {
+  const tools = activeTools(s);
+  const out: Question[] = [];
+  for (const t of tools) {
+    if (!t.installed) {
+      out.push({
+        id: `install:${t.cli}`,
+        cli: t.cli,
+        kind: "install",
+        title: `Install ${t.name}?`,
+        text: installQuestion(t.name),
+        defaultYes: true,
+      });
+    }
+  }
+  for (const t of tools) {
+    if (t.installed && t.update) {
+      out.push({
+        id: `update:${t.cli}`,
+        cli: t.cli,
+        kind: "update",
+        title: `Update ${t.name}?`,
+        text: updateQuestion(t.name, t.update.major),
+        defaultYes: !t.update.major,
+      });
+    }
+  }
+  for (const t of tools) {
+    for (const o of t.options) {
+      out.push({
+        id: `option:${t.cli}:${o.id}`,
+        cli: t.cli,
+        kind: "option",
+        optionId: o.id,
+        title: `One more thing about ${t.name}`,
+        text: friendlyQuestion(o.id, o.question),
+        defaultYes: false,
+      });
+    }
+  }
+  return out;
+}
+
+const SKIP_NOTE = "can't be set up here";
+
+function buildRows(s: State): Row[] {
+  const rows: Row[] = [];
+  const blank = {
+    accept: [] as string[],
+    installedNow: false,
+    log: [] as string[],
+  };
+  for (const cli of s.picked) {
+    const t = toolOf(s, cli);
+    if (!t || s.dropped.includes(cli)) continue;
+    if (!usable(t)) {
+      rows.push({
+        cli,
+        name: t.name,
+        kind: "setup",
+        state: "skipped",
+        note: t.installHint ?? SKIP_NOTE,
+        install: false,
+        update: false,
+        ...blank,
+      });
+      continue;
+    }
+    rows.push({
+      cli,
+      name: t.name,
+      kind: "setup",
+      state: "waiting",
+      install: !t.installed,
+      update: Boolean(t.installed && t.update && s.answers[`update:${cli}`]),
+      ...blank,
+      accept: t.options.filter((o) => s.answers[`option:${cli}:${o.id}`]).map((o) => o.id),
+    });
+  }
+  for (const t of removedTools(s)) {
+    rows.push({
+      cli: t.cli,
+      name: t.name,
+      kind: "remove",
+      state: "waiting",
+      install: false,
+      update: false,
+      ...blank,
+    });
+  }
+  return rows;
+}
+
+/** Leave the questions: set up the rows, or send the person back when nothing is left to do. */
+function startWorking(s: State): State {
+  const active = activeTools(s);
+  // A lead exists only when the person was asked. If their pick was dropped, the first one left leads.
+  const lead = s.lead && active.some((t) => t.cli === s.lead) ? s.lead : s.lead && active[0]?.cli;
+  const next = { ...s, ...(lead ? { lead } : {}) };
+  const rows = buildRows(next);
+  if (rows.length === 0) {
+    return { ...s, step: "tools", notice: "Nothing is left to set up. Pick a tool to go on." };
+  }
+  const { notice: _n, ...rest } = next;
+  return { ...rest, step: "working", rows, showDetails: false };
+}
+
+function toQuestions(s: State): State {
+  const questions = buildQuestions(s);
+  const { notice: _n, ...rest } = s;
+  if (questions.length === 0) return startWorking({ ...rest, questions, qIndex: 0 });
+  return { ...rest, step: "question", questions, qIndex: 0 };
+}
+
+function afterTools(s: State): State {
+  const active = activeTools(s);
+  if (active.length >= 2) {
+    const lead =
+      s.lead && active.some((t) => t.cli === s.lead)
+        ? s.lead
+        : (active.find((t) => t.cli === "claude") ?? active[0])?.cli;
+    const { notice: _n, ...rest } = s;
+    return { ...rest, step: "lead", ...(lead ? { lead } : {}) };
+  }
+  const { lead: _l, ...rest } = s;
+  return toQuestions(rest);
+}
+
+const patchRow = (s: State, cli: CliKind, f: (r: Row) => Row): State => ({
+  ...s,
+  rows: s.rows.map((r) => (r.cli === cli ? f(r) : r)),
+});
+
+const LOG_MAX = 200;
+const pushLog = (r: Row, lines: string[]): Row => ({
+  ...r,
+  log: [...r.log, ...lines].slice(-LOG_MAX),
+});
+
+export function reduce(s: State, a: Action): State {
+  switch (a.type) {
+    case "loaded": {
+      const installed = a.tools.filter((t) => t.installed);
+      const connected = a.tools.filter((t) => t.connected);
+      const initial = s.start === "tools" && connected.length > 0 ? connected : installed;
+      return {
+        ...s,
+        tools: a.tools,
+        signedIn: a.signedIn,
+        picked: initial.map((t) => t.cli),
+      };
+    }
+    case "begin":
+      return s.step === "welcome" && s.tools ? { ...s, step: "tools" } : s;
+    case "pick": {
+      const { notice: _n, ...rest } = s;
+      return { ...rest, picked: a.ids };
+    }
+    case "submitTools": {
+      if (s.picked.length === 0) return { ...s, notice: "Pick at least one." };
+      const { notice: _n, ...rest } = s;
+      if (removedTools(rest).length > 0) return { ...rest, step: "remove" };
+      return afterTools({ ...rest, dropped: [], answers: {} });
+    }
+    case "confirmRemove":
+      return a.yes ? afterTools({ ...s, dropped: [], answers: {} }) : { ...s, step: "tools" };
+    case "chooseLead":
+      return toQuestions({ ...s, lead: a.cli, dropped: [], answers: {} });
+    case "answer": {
+      const q = s.questions[s.qIndex];
+      if (!q) return s;
+      let next: State = { ...s, answers: { ...s.answers, [q.id]: a.yes } };
+      if (q.kind === "install" && !a.yes) {
+        next = {
+          ...next,
+          dropped: [...s.dropped, q.cli],
+          questions: s.questions.filter((x, i) => i <= s.qIndex || x.cli !== q.cli),
+        };
+      }
+      const qIndex = s.qIndex + 1;
+      next = { ...next, qIndex };
+      if (qIndex >= next.questions.length) return startWorking(next);
+      return next;
+    }
+    case "back": {
+      const { notice: _n, ...rest } = s;
+      switch (s.step) {
+        case "tools":
+          return s.start === "welcome" ? { ...rest, step: "welcome" } : s;
+        case "remove":
+          return { ...rest, step: "tools" };
+        case "lead":
+          return { ...rest, step: "tools" };
+        case "question": {
+          if (s.qIndex > 0) {
+            // A "no" to an install drops its tool and its questions; going back asks again.
+            return toQuestionsAt(rest, s.qIndex - 1);
+          }
+          return activeTools(rest).length >= 2
+            ? { ...rest, step: "lead" }
+            : { ...rest, step: "tools" };
+        }
+        default:
+          return s;
+      }
+    }
+    case "rowStart":
+      return patchRow(s, a.cli, (r) => ({
+        ...r,
+        state: "working",
+        note: r.install
+          ? "installing…"
+          : r.update
+            ? "updating…"
+            : r.kind === "remove"
+              ? "removing…"
+              : "connecting…",
+      }));
+    case "rowLine":
+      return patchRow(s, a.cli, (r) => pushLog(r, [a.line]));
+    case "rowInstalled":
+      return patchRow(s, a.cli, (r) => ({
+        ...r,
+        install: false,
+        installedNow: true,
+        note: r.update ? "updating…" : "connecting…",
+      }));
+    case "rowUpdated":
+      return patchRow(s, a.cli, (r) => ({ ...r, update: false, note: "connecting…" }));
+    case "rowDone":
+      return patchRow(s, a.cli, (r) => {
+        const withLog = pushLog(r, a.result.details ?? []);
+        if (!a.result.ok) {
+          const { note: _n, ...rest } = withLog;
+          return {
+            ...rest,
+            state: "failed",
+            reason: a.result.reason,
+            note: r.kind === "remove" ? "couldn't remove" : "couldn't connect",
+          };
+        }
+        const { reason: _r, ...rest } = withLog;
+        return {
+          ...rest,
+          state: "done",
+          note:
+            a.result.note ??
+            (r.kind === "remove"
+              ? "removed"
+              : r.installedNow
+                ? "installed and connected"
+                : "connected"),
+        };
+      });
+    case "retry":
+      return {
+        ...s,
+        rows: s.rows.map((r) => {
+          if (r.state !== "failed") return r;
+          const { reason: _r, ...rest } = r;
+          return { ...rest, state: "waiting", note: "waiting" };
+        }),
+      };
+    case "skip":
+      return {
+        ...s,
+        rows: s.rows.map((r) => {
+          if (r.state !== "failed") return r;
+          const { reason: _r, ...rest } = r;
+          return { ...rest, state: "skipped", note: "skipped" };
+        }),
+      };
+    case "toggleDetails":
+      return { ...s, showDetails: !s.showDetails };
+    case "continue": {
+      if (s.step !== "working" || !settled(s)) return s;
+      return { ...s, step: s.signedIn ? "finish" : "account", showDetails: false };
+    }
+    case "signInStart": {
+      const { notice: _n, signInCode: _c, ...rest } = s;
+      return { ...rest, signIn: "waiting" };
+    }
+    case "signInCode":
+      return { ...s, signInCode: a.info };
+    case "signInFailed": {
+      const { signInCode: _c, ...rest } = s;
+      return { ...rest, signIn: "idle", notice: a.reason };
+    }
+    case "signInDone": {
+      const { signInCode: _c, notice: _n, ...rest } = s;
+      return { ...rest, signIn: "idle", signedIn: true, signedInNow: true, step: "finish" };
+    }
+    case "signInCancel": {
+      const { signInCode: _c, ...rest } = s;
+      return { ...rest, signIn: "idle" };
+    }
+    case "later": {
+      const { notice: _n, ...rest } = s;
+      return { ...rest, step: "finish" };
+    }
+    case "running":
+      return { ...s, runningTools: a.clis };
+  }
+}
+
+/** Show question `index` again, forgetting the answers from there on. */
+function toQuestionsAt(s: State, index: number): State {
+  const answers: Record<string, boolean> = {};
+  const all = buildQuestions({ ...s, dropped: [] });
+  const keep = new Set(all.slice(0, index).map((q) => q.id));
+  for (const [k, v] of Object.entries(s.answers)) if (keep.has(k)) answers[k] = v;
+  const dropped = s.dropped.filter((c) => answers[`install:${c}`] === false);
+  const next = { ...s, answers, dropped };
+  const questions = buildQuestions(next);
+  return { ...next, step: "question", questions, qIndex: Math.min(index, questions.length - 1) };
+}
+
+/** Text of the finish screen's "try this" line. */
+export function lastLead(s: State): CliKind | undefined {
+  const done = connectedRows(s).map((r) => r.cli);
+  if (s.lead && done.includes(s.lead)) return s.lead;
+  return done[0];
+}

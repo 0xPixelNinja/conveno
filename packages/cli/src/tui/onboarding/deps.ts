@@ -1,0 +1,307 @@
+// What the onboarding does to the outside world, as one injectable object. The real one reuses
+// the same code `conveno setup`, `uninstall` and `login` run; tests pass fakes.
+import { basename } from "node:path";
+import {
+  ACCOUNT_API,
+  AccountError,
+  type AccountIo,
+  completeLogin,
+  dataPaths,
+  pollDeviceCode,
+  readAccountTokens,
+  requestDeviceCode,
+  writeSettings,
+} from "@conveno/core";
+import type { CliKind } from "@conveno/protocol";
+import { openInBrowser, showCode } from "../../account.js";
+import { adapterEnv, type Ctx } from "../../ctx.js";
+import { plainError, tilde } from "../../fmt.js";
+import { detectAll } from "../../init.js";
+import {
+  findAfterInstall,
+  type InstallCli,
+  installPlan,
+  realInstallDeps,
+  runInstall,
+  runSteps,
+  updatePlan,
+} from "../../installers.js";
+import { applyFix, fixIdWith, planFix } from "../setup-data.js";
+import { TOOL_ORDER, toolName } from "./copy.js";
+
+/** An optional setup a tool offers that is still off. `question` is the adapter's own text. */
+export interface ToolOption {
+  id: string;
+  question: string;
+}
+
+export interface ToolInfo {
+  cli: CliKind;
+  /** "Claude Code", "Codex", ... */
+  name: string;
+  installed: boolean;
+  version?: string;
+  /** Conveno's setup is already in place. */
+  connected: boolean;
+  /** An update is available. `major`: it replaces the version the person has. */
+  update?: { major: boolean };
+  /** Conveno can install it for them. */
+  installable: boolean;
+  /** When not installable: what the person should do instead. */
+  installHint?: string;
+  options: ToolOption[];
+}
+
+/** Hands a step's output lines to the Details view while it runs. */
+export interface StepIo {
+  line(text: string): void;
+}
+
+export type StepResult =
+  | { ok: true; note?: string; details?: string[] }
+  | { ok: false; reason: string; details?: string[] };
+
+export type SignInResult = { ok: true } | { ok: false; reason: string };
+
+/** Everything the onboarding does to the outside world. */
+export interface OnboardingDeps {
+  /** What is on this computer, in display order. Never rejects. */
+  detect(): Promise<ToolInfo[]>;
+  install(cli: CliKind, io: StepIo): Promise<StepResult>;
+  update(cli: CliKind, io: StepIo): Promise<StepResult>;
+  /** Plan and apply the setup, with the optional ids the person said yes to. */
+  connect(cli: CliKind, accept: string[], io: StepIo): Promise<StepResult>;
+  /** Take Conveno out of one tool. */
+  disconnect(cli: CliKind, io: StepIo): Promise<StepResult>;
+  /** Save the preferred lead. */
+  setLead(cli: CliKind): Promise<void>;
+  signedIn(): Promise<boolean>;
+  /** Browser sign-in. `onCode` gets the page and the code to check. Aborting cancels. */
+  signIn(opts: {
+    signal: AbortSignal;
+    onCode(info: { url: string; code: string }): void;
+  }): Promise<SignInResult>;
+  /** Which of these tools are running right now. */
+  running(clis: CliKind[]): Promise<CliKind[]>;
+}
+
+/* ---------- reading ---------- */
+
+const KNOWN = new Set<string>(TOOL_ORDER);
+
+/** True when no adapter reports Conveno's setup in place: `conveno` then opens the onboarding. */
+export async function needsOnboarding(ctx: Ctx): Promise<boolean> {
+  const env = adapterEnv(ctx);
+  for (const { adapter, detection } of await detectAll(ctx)) {
+    if (!detection.installed) continue;
+    try {
+      if ((await adapter.plan(env, {})).length === 0) return false;
+    } catch {
+      // Unreadable settings: not set up.
+    }
+  }
+  return true;
+}
+
+async function detectTools(ctx: Ctx): Promise<ToolInfo[]> {
+  const env = adapterEnv(ctx);
+  const tools = await Promise.all(
+    (await detectAll(ctx)).map(async ({ adapter, detection }): Promise<ToolInfo> => {
+      const cli = adapter.cli;
+      const known = KNOWN.has(cli);
+      const route = known
+        ? installPlan(cli as InstallCli, ctx.platform, process.versions.node)
+        : ({ installable: false, hint: "" } as const);
+      const up = known
+        ? updatePlan(cli as InstallCli, detection.version)
+        : ({ available: false } as const);
+      const options: ToolOption[] = [];
+      for (const o of adapter.optional ?? []) {
+        if (await o.enabled(env).catch(() => true)) continue;
+        options.push({ id: o.id, question: o.question });
+      }
+      let connected = false;
+      if (detection.installed) {
+        connected = await adapter
+          .plan(env, {})
+          .then((p) => p.length === 0)
+          .catch(() => false);
+      }
+      const major = Number.parseInt((detection.version ?? "").replace(/^v/i, ""), 10) < 2;
+      return {
+        cli,
+        name: toolName(cli, adapter.displayName),
+        installed: detection.installed,
+        ...(detection.version ? { version: detection.version } : {}),
+        connected,
+        ...(detection.installed && up.available ? { update: { major } } : {}),
+        installable: route.installable,
+        ...(!route.installable && route.hint ? { installHint: route.hint } : {}),
+        options,
+      };
+    }),
+  );
+  const rank = (c: CliKind): number => {
+    const i = TOOL_ORDER.indexOf(c);
+    return i < 0 ? TOOL_ORDER.length : i;
+  };
+  return tools.sort((a, b) => rank(a.cli) - rank(b.cli));
+}
+
+/* ---------- changing ---------- */
+
+const installIo = (ctx: Ctx) => ({
+  ...realInstallDeps(),
+  platform: ctx.platform,
+  env: ctx.env,
+  home: ctx.home,
+});
+
+async function installTool(ctx: Ctx, cli: CliKind, io: StepIo): Promise<StepResult> {
+  const name = toolName(cli);
+  const plan = installPlan(cli as InstallCli, ctx.platform, process.versions.node);
+  if (!plan.installable) return { ok: false, reason: plan.hint };
+  for (const s of plan.steps) io.line(`$ ${s.display}`);
+  const deps = installIo(ctx);
+  const r = await runInstall(cli as InstallCli, deps, (l) => io.line(l));
+  if (!r.ok) return { ok: false, reason: `Couldn't install ${name}. ${r.reason}` };
+  const where = await findAfterInstall(cli as InstallCli, deps);
+  if (!where) {
+    return {
+      ok: false,
+      reason: `${name} is installed, but this window can't find it yet. Open a new terminal window and run conveno setup again.`,
+    };
+  }
+  io.line(`Found it at ${tilde(where, ctx.home)}`);
+  return { ok: true };
+}
+
+async function updateTool(ctx: Ctx, cli: CliKind, io: StepIo): Promise<StepResult> {
+  const name = toolName(cli);
+  const found = (
+    await detectAll(
+      ctx,
+      ctx.adapters.filter((a) => a.cli === cli),
+    )
+  )[0];
+  const plan = updatePlan(cli as InstallCli, found?.detection.version);
+  if (!plan.available) return { ok: true };
+  for (const s of plan.steps) io.line(`$ ${s.display}`);
+  const r = await runSteps(plan.steps, installIo(ctx), (l) => io.line(l));
+  return r.ok ? { ok: true } : { ok: false, reason: `Couldn't update ${name}. ${r.reason}` };
+}
+
+async function changeTool(
+  ctx: Ctx,
+  cli: CliKind,
+  fixId: string,
+  failed: string,
+  io: StepIo,
+): Promise<StepResult> {
+  const name = toolName(cli);
+  const plan = await planFix(ctx, fixId).catch(() => undefined);
+  const files = (plan?.files ?? []).map(
+    (f) => `${f.deleted ? "removes" : f.isNew ? "creates" : "changes"} ${f.path}: ${f.summary}`,
+  );
+  for (const f of files) io.line(f);
+  if (files.length > 0) {
+    io.line(
+      `Backups go to ${tilde(dataPaths(ctx.platform, ctx.dataDir).backups, ctx.home)}/<timestamp>/`,
+    );
+  }
+  try {
+    await applyFix(ctx, fixId);
+    return { ok: true, ...(files.length === 0 ? { note: "already connected" } : {}) };
+  } catch (e) {
+    const msg = plainError(e);
+    io.line(msg);
+    return {
+      ok: false,
+      reason: `Couldn't ${failed} ${name}. ${msg} Close ${name} and press r to try again.`,
+    };
+  }
+}
+
+/* ---------- sign in, running tools ---------- */
+
+const tokenFile = (ctx: Ctx): string => dataPaths(ctx.platform, ctx.dataDir).account;
+
+const accountIo = (ctx: Ctx): AccountIo => ({
+  apiBase: ctx.env.CONVENO_API_URL || ACCOUNT_API,
+  now: () => ctx.now().getTime(),
+});
+
+const PROCESS_NAMES: Record<CliKind, string> = {
+  claude: "claude",
+  codex: "codex",
+  copilot: "copilot",
+  opencode: "opencode",
+  antigravity: "agy",
+  grok: "grok",
+  cursor: "cursor-agent",
+};
+
+/** Names of the programs running now, lowercase, without folders or `.exe`. */
+async function runningNames(ctx: Ctx): Promise<Set<string>> {
+  try {
+    const win = ctx.platform === "win32";
+    const r = await (win
+      ? ctx.exec("tasklist", ["/FO", "CSV", "/NH"])
+      : ctx.exec("ps", ["-A", "-o", "comm="]));
+    if (r.code !== 0) return new Set();
+    return new Set(
+      r.stdout
+        .split(/\r?\n/)
+        .map((l) => (win ? (l.split('","')[0] ?? "").replace(/^"/, "") : l.trim()))
+        .filter(Boolean)
+        .map((n) =>
+          basename(n.replaceAll("\\", "/"))
+            .replace(/\.exe$/i, "")
+            .toLowerCase(),
+        ),
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+const SIGN_IN_FAILED = "Couldn't sign you in. You can try again any time with conveno login.";
+
+/** The real side effects for `ctx`. */
+export function createOnboardingDeps(ctx: Ctx): OnboardingDeps {
+  return {
+    detect: () => detectTools(ctx).catch(() => []),
+    install: (cli, io) => installTool(ctx, cli, io),
+    update: (cli, io) => updateTool(ctx, cli, io),
+    connect: (cli, accept, io) => changeTool(ctx, cli, fixIdWith(cli, accept), "connect", io),
+    disconnect: (cli, io) => changeTool(ctx, cli, `uninstall:${cli}`, "remove Conveno from", io),
+    setLead: async (cli) => {
+      writeSettings(dataPaths(ctx.platform, ctx.dataDir).settings, { leadCli: cli });
+    },
+    signedIn: async () => (await readAccountTokens(tokenFile(ctx)).catch(() => null)) !== null,
+    signIn: async ({ signal, onCode }) => {
+      const io = accountIo(ctx);
+      try {
+        const code = await requestDeviceCode(io);
+        onCode({ url: code.verificationUriComplete, code: showCode(code.userCode) });
+        openInBrowser(ctx.platform, code.verificationUriComplete);
+        const session = await pollDeviceCode(code, { ...io, signal });
+        if (signal.aborted) return { ok: false, reason: "Sign-in was cancelled." };
+        await completeLogin(tokenFile(ctx), session, io);
+        return { ok: true };
+      } catch (e) {
+        if (e instanceof AccountError && e.code === "network") {
+          return {
+            ok: false,
+            reason: "Couldn't reach Conveno. Check your connection, or sign in later.",
+          };
+        }
+        return { ok: false, reason: SIGN_IN_FAILED };
+      }
+    },
+    running: async (clis) => {
+      const names = await runningNames(ctx);
+      return clis.filter((c) => names.has(PROCESS_NAMES[c]));
+    },
+  };
+}
