@@ -828,7 +828,7 @@ console.log(
   "2. Start two real sessions per pair in temporary git repos, send a message, check the daemon database.",
 );
 console.log(
-  `3. ${runAuto ? "Auto delivery: a message sent mid-turn must arrive at the end of the turn." : "(auto-delivery steps skipped)"}`,
+  `3. ${!autoSkip ? "Waking: a message sent mid-turn must arrive at the end of the turn." : "(auto-delivery steps skipped)"}`,
 );
 console.log(
   `4. ${flag("--keep-installed") ? "Leave Conveno installed." : "conveno uninstall --yes   (restores the config files)"}`,
