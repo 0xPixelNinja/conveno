@@ -186,7 +186,13 @@ export function realInstallDeps(): InstallDeps {
         kill: () => {
           try {
             if (platform !== "win32" && child.pid) process.kill(-child.pid, "SIGKILL");
-            else child.kill();
+            else if (child.pid) {
+              // Killing PowerShell alone leaves the installer it started running: end the tree.
+              spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
+                stdio: "ignore",
+                windowsHide: true,
+              }).on("error", () => child.kill());
+            } else child.kill();
           } catch {
             child.kill();
           }
