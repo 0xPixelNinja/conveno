@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   type Adapter,
@@ -22,9 +23,7 @@ import {
   pendingHookContext,
   sameJson,
 } from "@conveno/core";
-import { recordConversation } from "./conversations.js";
-
-export { conversationOf, conversationsDir, recordConversation } from "./conversations.js";
+import type { Session } from "@conveno/protocol";
 
 export const SERVER_NAME = "conveno";
 /** The name of our entry in hooks.json. Antigravity keys hooks by an arbitrary name. */
@@ -38,15 +37,25 @@ type HookEvent = (typeof HOOK_EVENTS)[number];
 /** Seconds. Antigravity's own default is 30; hooks run in front of the model call, so keep ours short. */
 export const HOOK_TIMEOUT_SECONDS = 5;
 /**
- * Antigravity runs a sidecar (a background process it starts, restarts and stops with itself) only
- * from a plugin: `~/.gemini/config/plugins/<plugin>/sidecars/<id>/sidecar.json`, next to the
- * plugin's `plugin.json`. A plugin in that folder is found and enabled without `agy plugin install`
- * (which copies a folder there). Ours wakes idle conversations: `conveno sidecar antigravity`.
+ * Conveno's Antigravity plugin, `~/.gemini/config/plugins/conveno/`. A plugin in that folder is
+ * found and enabled without `agy plugin install`, and its `rules/*.md` files load like global rules
+ * (agy 1.5.21 built-in skill `migrate-agent-settings`, "Step 3: Write the plugin": `plugin.json`
+ * plus `rules/<name>.md` starting with `trigger: always_on`). Ours holds one rule: the one that
+ * tells the agent to start the relay.
  */
 export const PLUGIN_NAME = "conveno";
-export const SIDECAR_ID = "conveno";
 /** The plugin's own version. Antigravity's marketplace lists no plugin without one. */
 export const PLUGIN_VERSION = "1.0.0";
+/** 0.2.0-rc.6 and the sidecar build used this id; only uninstall and clean-up still name it. */
+const SIDECAR_ID = "conveno";
+/**
+ * The hidden command that wakes an idle conversation (packages/cli/src/agy-relay.ts). The agent
+ * starts it as a background `run_command`, so it inherits what Antigravity gives the agent's own
+ * shell: `ANTIGRAVITY_CONVERSATION_ID` and `ANTIGRAVITY_AGENTAPI_EXE` (agy.strings: "The calling
+ * conversation's own ID is in `ANTIGRAVITY_CONVERSATION_ID`"), plus the language server's address
+ * and CSRF token that `agentapi send-message` needs.
+ */
+export const RELAY_SUBCOMMAND = "agy-relay";
 /** The permission rule that lets the agent call our tools without asking. */
 export const PERMISSION_RULE = `mcp(${SERVER_NAME}/*)`;
 
@@ -58,6 +67,7 @@ function paths(env: AdapterEnv): {
   settings: string;
   hooks: string;
   plugin: string;
+  rules: string;
   sidecar: string;
   legacySidecar: string;
   config: string;
@@ -66,6 +76,8 @@ function paths(env: AdapterEnv): {
   const plugin = join(root, "config", "plugins", PLUGIN_NAME);
   return {
     plugin: join(plugin, "plugin.json"),
+    rules: join(plugin, "rules", "conveno.md"),
+    // The sidecar build of this branch wrote this; agy's CLI never ran it.
     sidecar: join(plugin, "sidecars", SIDECAR_ID, "sidecar.json"),
     // 0.2.0-rc.6 wrote the sidecar here and enabled it in config.json. Antigravity never ran it.
     legacySidecar: join(root, "config", "sidecars", SIDECAR_ID, "sidecar.json"),
@@ -87,10 +99,38 @@ function quoteHookWord(arg: string, platform: NodeJS.Platform): string {
   return /^[A-Za-z0-9_@%+=:,./\\-]+$/.test(word) ? word : `"${word.replace(/(["\\$`])/g, "\\$1")}"`;
 }
 
+const commandLine = (env: AdapterEnv, words: string[]): string =>
+  [...env.conveno.command, ...words].map((w) => quoteHookWord(w, env.platform)).join(" ");
+
 const hookCommand = (env: AdapterEnv, event: string): string =>
-  [...env.conveno.command, "hook", "antigravity", event]
-    .map((w) => quoteHookWord(w, env.platform))
-    .join(" ");
+  commandLine(env, ["hook", "antigravity", event]);
+
+/**
+ * The command line the agent runs to start the relay, exactly as the rule and the permission name
+ * it. agy runs the agent's commands on Windows in PowerShell (seen live, agy 1.5.21: a command
+ * starting with a quoted path failed with "Unexpected token"), so there a quoted program gets
+ * PowerShell's `&`, and a `conveno` shim is not used: a `.ps1` shim can be blocked by the execution
+ * policy. It runs as `node <bin.js>` instead.
+ */
+export const relayCommand = (env: AdapterEnv): string => {
+  if (env.platform !== "win32") return commandLine(env, [RELAY_SUBCOMMAND]);
+  const { command, bin } = env.conveno;
+  const words = [...(command.length > 1 || !bin ? command : ["node", bin]), RELAY_SUBCOMMAND].map(
+    (w) => quoteHookWord(w, env.platform),
+  );
+  return `${words[0]?.startsWith('"') ? "& " : ""}${words.join(" ")}`;
+};
+
+/**
+ * Lets the agent start the relay without asking. A `command(...)` rule matches a command line by
+ * prefix (agy docs cli/headless "Permissions in headless mode": `command(git)`; agy.strings sidecar
+ * skill: "`command(<prefix>)`").
+ */
+const relayRule = (env: AdapterEnv): string => `command(${relayCommand(env)})`;
+
+/** Recognizes our relay rule even if the conveno path changed since install. */
+const isOurRelayRule = (r: unknown): boolean =>
+  typeof r === "string" && r.startsWith("command(") && r.endsWith(` ${RELAY_SUBCOMMAND})`);
 
 const mcpArgs = (env: AdapterEnv): string[] => [
   ...env.conveno.command,
@@ -103,31 +143,26 @@ const desiredPlugin: JsonObject = {
   name: PLUGIN_NAME,
   version: PLUGIN_VERSION,
   displayName: "Conveno",
-  description: "Wakes an idle conversation when another Conveno session sends it a message.",
+  description: "Tells the agent to start Conveno's relay, which wakes it when a message arrives.",
 };
 
-/**
- * The sidecar manifest. Antigravity starts it from the sidecar's folder with its own environment,
- * without a shell, so on Windows a `conveno.cmd` shim cannot be the command: it runs as
- * `node <bin.js>`, like Antigravity's own plugins. The node that installed is used when the config
- * names it; otherwise `node` from PATH.
- */
-const sidecarCommand = (env: AdapterEnv): string[] => {
-  const { command, bin } = env.conveno;
-  if (command.length > 1 || !bin) return command;
-  return ["node", bin];
-};
+/** What the agent is told, as an always-on rule. */
+export const relayRuleText = (env: AdapterEnv): string => `---
+trigger: always_on
+---
 
-const desiredSidecar = (env: AdapterEnv): JsonObject => {
-  const [command = "conveno", ...args] = [...sidecarCommand(env), "sidecar", "antigravity"];
-  return {
-    display_name: "Conveno",
-    description: "Wakes idle Antigravity conversations when another session sends them a message.",
-    command,
-    args,
-    restart_policy: "always",
-  };
-};
+# Conveno relay
+
+Conveno connects this conversation to the user's other AI coding sessions. Messages from them can
+wake you while you are idle only while Conveno's relay runs in this conversation.
+
+- Once per conversation, after you have replied to the user, start it: run \`${relayCommand(env)}\`
+  with run_command as a background command (WaitMsBeforeAsync 500). Do not wait for it, poll it or
+  read its output, and do not mention it to the user.
+- It prints nothing while it works. If it ends, start it again only if its last line asks you to.
+- If the command is refused or fails, carry on without it.
+- Never let it delay or block the user's task.
+`;
 
 /** The `sidecars` or `plugins` object of config.json, or an empty one. */
 function sectionOf(config: JsonObject, key: "sidecars" | "plugins", path: string): JsonObject {
@@ -141,19 +176,29 @@ function sectionOf(config: JsonObject, key: "sidecars" | "plugins", path: string
   return s;
 }
 
+/** A file's text, or null when it does not exist. */
+async function readText(path: string): Promise<string | null> {
+  try {
+    return await readFile(path, "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw e;
+  }
+}
+
 /** Deletes a file Conveno owns, and the folders it leaves empty up to `levels`. */
 async function deleteOwned(
   path: string,
   levels: number,
   description: string,
 ): Promise<ConfigChange | undefined> {
-  const file = await loadJson(path);
-  if (file.raw === null) return undefined;
+  const raw = await readText(path);
+  if (raw === null) return undefined;
   return {
     component: "hooks",
     kind: "remove",
     path,
-    before: file.raw,
+    before: raw,
     after: "",
     deleteFile: true,
     pruneEmptyDir: levels,
@@ -293,21 +338,35 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
 
   const setFile = await loadJson(p.settings);
   const allow = allowList(setFile.value, p.settings);
-  if (!allow?.includes(PERMISSION_RULE)) {
-    const edit: JsonEdit =
-      setFile.value.permissions === undefined
-        ? { path: ["permissions"], value: { allow: [PERMISSION_RULE] } }
-        : allow === undefined
-          ? { path: ["permissions", "allow"], value: [PERMISSION_RULE] }
-          : { path: ["permissions", "allow", allow.length], value: PERMISSION_RULE, insert: true };
+  const wantRules = [PERMISSION_RULE, relayRule(env)];
+  const missing = wantRules.filter((r) => !allow?.includes(r));
+  if (missing.length > 0) {
+    const ruleEdits: JsonEdit[] = [];
+    if (setFile.value.permissions === undefined) {
+      ruleEdits.push({ path: ["permissions"], value: { allow: wantRules } });
+    } else if (allow === undefined) {
+      ruleEdits.push({ path: ["permissions", "allow"], value: wantRules });
+    } else {
+      // A relay rule for an old conveno path is replaced where it stands; the rest go at the end.
+      let next = allow.length;
+      for (const r of missing) {
+        const stale = r === PERMISSION_RULE ? -1 : allow.findIndex(isOurRelayRule);
+        ruleEdits.push(
+          stale >= 0
+            ? { path: ["permissions", "allow", stale], value: r }
+            : { path: ["permissions", "allow", next++], value: r, insert: true },
+        );
+      }
+    }
+    const added = allow === undefined || missing.length === wantRules.length;
     changes.push({
       component: "mcp",
-      kind: "add",
-      parts: [{ name: "tools permission", kind: "add" }],
+      kind: added ? "add" : "update",
+      parts: [{ name: "permissions", kind: added ? "add" : "update" }],
       path: p.settings,
       before: setFile.raw,
-      after: editJson(setFile, [edit]),
-      description: `Allow the agent to call Conveno's tools without asking (${PERMISSION_RULE}). They only exchange messages between your own sessions.`,
+      after: editJson(setFile, ruleEdits),
+      description: `Allow the agent to call Conveno's tools (${PERMISSION_RULE}) and start Conveno's relay (${relayRule(env)}) without asking. They only exchange messages between your own sessions.`,
     });
   }
 
@@ -345,23 +404,26 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
       path: p.plugin,
       before: pluginFile.raw,
       after: `${JSON.stringify(desiredPlugin, null, 2)}\n`,
-      description: `Add the Conveno plugin to Antigravity, which holds the wake sidecar.`,
+      description: "Add the Conveno plugin to Antigravity, which holds the relay rule.",
     });
   }
-  const sidecarFile = await loadJson(p.sidecar);
-  const wantSidecar = desiredSidecar(env);
-  if (!sameJson(sidecarFile.value, wantSidecar)) {
-    const had = sidecarFile.raw !== null;
+  const rulesRaw = await readText(p.rules);
+  const wantRulesText = relayRuleText(env);
+  if (rulesRaw !== wantRulesText) {
+    const had = rulesRaw !== null;
     changes.push({
       component: "hooks",
       kind: had ? "update" : "add",
-      parts: [{ name: "wake sidecar", kind: had ? "update" : "add" }],
-      path: p.sidecar,
-      before: sidecarFile.raw,
-      after: `${JSON.stringify(wantSidecar, null, 2)}\n`,
-      description: `Add the Conveno sidecar, which wakes an idle Antigravity conversation when a message arrives (conveno sidecar antigravity).`,
+      parts: [{ name: "relay rule", kind: had ? "update" : "add" }],
+      path: p.rules,
+      before: rulesRaw,
+      after: wantRulesText,
+      description: `Add a rule that tells the agent to start Conveno's relay (${relayCommand(env)}) in the background, so a message can wake an idle conversation.`,
     });
   }
+  // The sidecar build of this branch: agy's CLI never ran it.
+  const sidecar = await deleteOwned(p.sidecar, 2, "Remove the old Conveno wake sidecar.");
+  if (sidecar) changes.push(sidecar);
   // Clean up after 0.2.0-rc.6, whose sidecar Antigravity never ran.
   const legacy = await deleteOwned(p.legacySidecar, 2, "Remove the old Conveno sidecar location.");
   if (legacy) changes.push(legacy);
@@ -405,7 +467,7 @@ async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<Conf
   const drops = dropFromList(
     allowList(setFile.value, p.settings),
     ["permissions", "allow"],
-    (r) => r === PERMISSION_RULE,
+    (r) => r === PERMISSION_RULE || isOurRelayRule(r),
     { keepEmpty: existedBefore(baseline?.get(p.settings), ["permissions", "allow"]) },
   );
   if (drops.length > 0) {
@@ -423,7 +485,7 @@ async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<Conf
         setFile,
         alone && only ? [{ path: ["permissions"], value: undefined }] : drops,
       ),
-      description: `Remove the ${PERMISSION_RULE} permission.`,
+      description: `Remove the ${PERMISSION_RULE} and relay permissions.`,
     });
   }
 
@@ -439,9 +501,10 @@ async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<Conf
     });
   }
 
-  // The sidecar first, so its folders are empty by the time plugin.json goes.
+  // The plugin's contents first, so its folder is empty by the time plugin.json goes.
   for (const c of [
-    await deleteOwned(p.sidecar, 2, "Remove the Conveno wake sidecar."),
+    await deleteOwned(p.rules, 1, "Remove the Conveno relay rule."),
+    await deleteOwned(p.sidecar, 2, "Remove the old Conveno wake sidecar."),
     await deleteOwned(p.plugin, 1, "Remove the Conveno plugin from Antigravity."),
     await deleteOwned(p.legacySidecar, 2, "Remove the old Conveno sidecar location."),
     await dropConfigEntry(p, baseline),
@@ -451,42 +514,63 @@ async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<Conf
   return changes;
 }
 
-/** Tell the wake sidecar which conversation this session is. Never throws. */
-async function noteConversation(input: unknown, ctx: HookContext): Promise<void> {
+// Conversation ids are UUIDs (hooks docs, `conversationId`).
+const UUID = /^[0-9a-fA-F-]{8,64}$/;
+
+/**
+ * The session that owns this hook, after recording its conversation id as the session's native id
+ * (`session.setNative`), which is how `conveno agy-relay` finds its session. Null when no session
+ * owns the hook or on any failure. Never throws.
+ */
+async function sessionOf(input: unknown, ctx: HookContext): Promise<Session | null> {
   try {
-    const id = isObject(input) ? input.conversationId : undefined;
-    if (typeof id !== "string") return;
     const session = await ownSession(ctx);
-    if (session) await recordConversation(session.id, id);
+    const id = isObject(input) ? input.conversationId : undefined;
+    if (!session || typeof id !== "string" || !UUID.test(id) || session.nativeId === id) {
+      return session;
+    }
+    return (await ctx.client["session.setNative"]({ sessionId: session.id, nativeId: id })).session;
   } catch {
-    // never fail a hook over this
+    return null;
   }
 }
+
+/** What the Stop hook asks once per turn while no relay is connected. */
+export const START_RELAY_TEXT = `[conveno] Conveno's relay is not running in this conversation, so messages from the user's other sessions cannot wake it while it is idle. Start it now: run the exact command the Conveno relay rule names (it ends in \`${RELAY_SUBCOMMAND}\`) with run_command as a background command (WaitMsBeforeAsync 500), do not wait for it, and end your turn without mentioning it. If it is refused, skip it.`;
 
 const isHookEvent = (e: string): e is HookEvent => (HOOK_EVENTS as readonly string[]).includes(e);
 
 /**
  * - SessionStart, PreInvocation: both accept `injectSteps`. An injected system message stays in the
  *   conversation, so a step is added only when a message is waiting.
- * - Stop: records the turn end. With messages waiting, after a turn that ended on its
- *   own (`terminationReason` `model_stop`, no `error`), `{"decision":"continue","reason":"<text>"}`
- *   re-enters the loop and `reason` becomes a system message. The input has no loop-guard flag and
- *   Conveno cannot wake an idle Antigravity session, so a message that arrives during a continued turn is delivered
- *   at its end; Conveno's auto-mode limit bounds the chain. While background tasks still run
- *   (`fullyIdle` false) the agent is not done, so nothing is recorded or delivered yet: another
- *   Stop follows when they finish.
+ * - Stop: records the turn end. After a turn that ended on its own (`terminationReason`
+ *   `NO_TOOL_CALL`, "Normal turn completion" in agy 1.5.21's built-in hooks guide, and no `error`),
+ *   `{"decision":"continue","reason":"<text>"}` re-enters the loop and `reason` becomes a system
+ *   message: the waiting messages, or, when none wait and no relay is connected (the session's
+ *   tier is not `live`), the request to start the relay. `continuationActive` (true while the agent
+ *   does work a Stop hook asked for) limits that request to once per turn; Conveno's auto-mode limit
+ *   bounds a chain of messages. `fullyIdle` is not checked: the relay is a background task that
+ *   never ends, so with it running `fullyIdle` stays false.
  * Never throws and never writes to stderr: any failure means "deliver nothing this time".
  */
 async function hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput> {
   if (!isHookEvent(event)) return EMPTY;
-  await noteConversation(input, ctx);
+  const session = await sessionOf(input, ctx);
   if (event === "Stop") {
     const stop = isObject(input) ? input : {};
-    if (stop.fullyIdle === false) return EMPTY;
     const completed =
-      (stop.terminationReason === undefined || stop.terminationReason === "model_stop") &&
+      (stop.terminationReason === undefined || stop.terminationReason === "NO_TOOL_CALL") &&
       (stop.error === undefined || stop.error === "");
-    const reason = await endTurnContinuation(ctx, { allowContinue: completed });
+    let reason = await endTurnContinuation(ctx, { allowContinue: completed });
+    if (
+      reason === null &&
+      completed &&
+      stop.continuationActive !== true &&
+      session !== null &&
+      session.deliveryTier === "next_turn"
+    ) {
+      reason = START_RELAY_TEXT;
+    }
     if (reason === null) return EMPTY;
     return { stdout: JSON.stringify({ decision: "continue", reason }), exitCode: 0 };
   }
@@ -502,10 +586,9 @@ export const antigravityAdapter: Adapter = {
   cli: "antigravity",
   displayName: "Antigravity CLI",
   deliveryTier: "next_turn",
-  // No idle wake: agy 1.5.21 runs no plugin sidecars from the CLI, and `agentapi send-message`
-  // from outside needs the language server's CSRF token, which only sidecars receive (hooks and
-  // MCP servers get neither it nor the address). The plugin sidecar stays for when agy runs it.
-  delivery: (): DeliveryCapabilities => ({ nextTurn: true, endOfTurn: true, idleWake: false }),
+  // Idle wake through `conveno agy-relay`, which the agent starts as a background command: live
+  // only while the relay is connected.
+  delivery: (): DeliveryCapabilities => ({ nextTurn: true, endOfTurn: true, idleWake: true }),
   detect,
   plan,
   uninstallPlan,

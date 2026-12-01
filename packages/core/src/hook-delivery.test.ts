@@ -7,6 +7,7 @@ import {
   pendingHookContext,
   startTurnContext,
   waitForWork,
+  waitForWorkBatch,
 } from "./hook-delivery.js";
 import { textMessage } from "./test-utils.js";
 
@@ -261,5 +262,87 @@ describe("waitForWork", () => {
   it("gives up after maxMs", async () => {
     const f = eventClient(() => ({ ...turn(), superseded: false }));
     expect(await waitForWork(ctxWith(f.client), { maxMs: 20, hostCheckMs: 5 })).toBeNull();
+  });
+
+  describe("with reconnectMs", () => {
+    /**
+     * A daemon that stops while the listener waits and comes back knowing the session under a new
+     * id (its MCP server registered again). Calls throw while it is down, as the client does.
+     */
+    function restartingDaemon() {
+      const before = newSessionId();
+      const after = newSessionId();
+      let up = true;
+      let restarted = false;
+      const down = (): never => {
+        throw new Error("Connection to the Conveno daemon closed.");
+      };
+      const wakes: { sessionId: string; listenerId: string }[] = [];
+      const client = {
+        "session.byHost": async () =>
+          up ? { session: { id: restarted ? after : before } } : down(),
+        "events.subscribe": async () => (up ? { subscribed: [] } : down()),
+        "turn.wake": async (p: { sessionId: string; listenerId: string }) => {
+          if (!up) return down();
+          wakes.push(p);
+          if (!restarted) {
+            up = false;
+            return down();
+          }
+          return { ...turn({ messages: [textMessage("after restart")] }), superseded: false };
+        },
+        onEvent: () => () => undefined,
+      } as unknown as Partial<ConvenoClient>;
+      return {
+        client,
+        after,
+        wakes,
+        restart: () => {
+          up = true;
+          restarted = true;
+        },
+      };
+    }
+
+    it("goes on listening after a daemon restart, under the session's new id", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "setInterval", "Date"] });
+      try {
+        const d = restartingDaemon();
+        const pending = waitForWorkBatch(ctxWith(d.client), { reconnectMs: 1_000 });
+        await vi.advanceTimersByTimeAsync(2_500);
+        d.restart();
+        await vi.advanceTimersByTimeAsync(5_000);
+        const r = await pending;
+        expect(r?.sessionId).toBe(d.after);
+        expect(r?.batch.text).toContain("after restart");
+        // The same listener id every round: going round again never retires a newer listener.
+        expect(new Set(d.wakes.map((w) => w.listenerId)).size).toBe(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("still stops when the host exits while the daemon is down", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "setInterval", "Date"] });
+      try {
+        const d = restartingDaemon();
+        let alive = true;
+        const pending = waitForWorkBatch(
+          { ...ctxWith(d.client), isAlive: () => alive },
+          { reconnectMs: 1_000, hostCheckMs: 100 },
+        );
+        await vi.advanceTimersByTimeAsync(500);
+        alive = false;
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(await pending).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("returns null on a lost connection without it", async () => {
+      const d = restartingDaemon();
+      expect(await waitForWorkBatch(ctxWith(d.client))).toBeNull();
+    });
   });
 });

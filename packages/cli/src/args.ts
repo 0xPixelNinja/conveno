@@ -38,6 +38,11 @@ export const COMMANDS: CommandSpec[] = [
         value: "<list>",
         help: "Only these CLIs, separated by commas or spaces, such as claude,codex",
       },
+      accept: {
+        type: "string",
+        value: "<ids>",
+        help: "Say yes to these optional setups without asking, such as copilot-idle-wake",
+      },
       "acp-adapters": {
         type: "boolean",
         help: "Let ACP workers fetch the Codex and Claude adapters with npx, without asking",
@@ -50,6 +55,7 @@ export const COMMANDS: CommandSpec[] = [
     notes: [
       "init shows every file it will change, with a diff, and asks first.",
       "Without a terminal it needs --yes, and exits 2 without it.",
+      "Optional setups, such as Copilot idle wake (it turns on Copilot's experimental mode), are asked as yes/no, default no. --yes answers no; pass --accept <id> to say yes.",
       "When Codex or Claude Code is installed without its ACP adapter, init asks once whether npx may fetch it (third-party npm packages, pinned versions). The answer is kept; the two adapter flags change it.",
     ],
   },

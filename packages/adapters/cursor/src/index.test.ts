@@ -268,7 +268,7 @@ describe("plan", () => {
     expect(srv.args).toEqual(["/srv/c li/cli.js", "mcp", "--cli", "cursor"]);
   });
 
-  it("writes Windows hook commands for PowerShell: & call, single quotes, forward slashes", async () => {
+  it("writes Windows hook commands for Git Bash: POSIX single quotes, forward slashes, no call operator", async () => {
     const e = env({
       platform: "win32",
       conveno: {
@@ -282,7 +282,7 @@ describe("plan", () => {
     const hooks = at(changes, hooksPath()) as ConfigChange;
     const command = JSON.parse(hooks.after).hooks.postToolUse[0].command;
     expect(command).toBe(
-      "& 'C:/Program Files/nodejs/node.exe' 'C:/Users/Dev User/AppData/Roaming/npm/node_modules/@conveno/cli/dist/bin.js' hook cursor postToolUse",
+      "'C:/Program Files/nodejs/node.exe' 'C:/Users/Dev User/AppData/Roaming/npm/node_modules/@conveno/cli/dist/bin.js' hook cursor postToolUse",
     );
     expect(command).not.toContain("\\");
     // The MCP entry is not run through a shell and keeps native paths.
@@ -311,7 +311,7 @@ describe("plan", () => {
     });
     const hk = JSON.parse((at(await cursorAdapter.plan(e), hooksPath()) as ConfigChange).after);
     expect(hk.hooks.sessionStart[0].command).toBe(
-      "& 'C:/Users/O''Neil/node.exe' C:/c/bin.js hook cursor sessionStart",
+      "'C:/Users/O'\\''Neil/node.exe' C:/c/bin.js hook cursor sessionStart",
     );
   });
 
@@ -623,6 +623,39 @@ describe("hook", () => {
     }
     expect(client["session.byHost"]).toHaveBeenCalledWith({ pid: 4242 });
     expect(client["message.deliver"]).toHaveBeenCalledWith({ sessionId: me.id });
+  });
+
+  it("records the hook's conversation_id as the session's native id, once", async () => {
+    const me = sess("cursor@web");
+    const setNative = vi.fn(async () => ({ session: me }));
+    const client = clientWith({
+      "session.byHost": vi.fn(async () => ({ session: me })),
+      "session.setNative": setNative,
+    });
+    await cursorAdapter.hook("postToolUse", postToolInput, { client, hostPid: 4242 });
+    expect(setNative).toHaveBeenCalledWith({ sessionId: me.id, nativeId: "conv-1" });
+    // The lookup stays by process: a new chat's first hook holds an id the daemon has not seen.
+    expect(client["session.byHost"]).toHaveBeenCalledWith({ pid: 4242 });
+
+    // Already recorded: no second call.
+    setNative.mockClear();
+    const known = clientWith({
+      "session.byHost": vi.fn(async () => ({ session: { ...me, nativeId: "conv-1" } })),
+      "session.setNative": setNative,
+    });
+    await cursorAdapter.hook("postToolUse", postToolInput, { client: known, hostPid: 4242 });
+    expect(setNative).not.toHaveBeenCalled();
+
+    // A failing daemon call never breaks the hook.
+    const broken = clientWith({
+      "session.byHost": vi.fn(async () => ({ session: me })),
+      "session.setNative": async () => {
+        throw new Error("old daemon");
+      },
+    });
+    expect(
+      await cursorAdapter.hook("postToolUse", postToolInput, { client: broken, hostPid: 4242 }),
+    ).toEqual({ stdout: "", exitCode: 0 });
   });
 
   it("prints nothing without a session, without messages, or on other events", async () => {

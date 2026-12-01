@@ -35,7 +35,11 @@ interface ServerEntry {
 
 type Shape = "v1" | "v2";
 
-/** First OpenCode release that reads `mcp.servers`. There were no 2.0.x or 2.1.x releases. */
+/**
+ * First OpenCode release that reads `mcp.servers` and gets the 2.x plugin. UNVERIFIED below 2.4.3: the
+ * 2.x plugin feature-detects `experimental.idle`, `delivery` and the execution events itself.
+ * There were no 2.0.x or 2.1.x releases.
+ */
 const V2_MIN: readonly [number, number, number] = [2, 2, 0];
 
 /** `$XDG_CONFIG_HOME/opencode` when XDG_CONFIG_HOME is an absolute path, else `~/.config/opencode`. */

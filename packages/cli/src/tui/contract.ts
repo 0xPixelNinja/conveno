@@ -40,8 +40,19 @@ export interface FixFile {
   lines: string[];
 }
 
+/** An optional yes/no setup init would ask about; off unless the user ticks it. */
+export interface FixOption {
+  /** The CLI it belongs to, as in `init:<cli>`. */
+  cli: string;
+  id: string;
+  /** The same one-line question `conveno init` asks. */
+  question: string;
+}
+
 export interface FixPlan {
   files: FixFile[];
+  /** Optional setups not turned on yet. Tick one by adding its id to the fix id: `init:<cli>:<id>`. */
+  options?: FixOption[];
   /** Set when the plan could not be made. The screen shows it instead of asking. */
   error?: string;
 }

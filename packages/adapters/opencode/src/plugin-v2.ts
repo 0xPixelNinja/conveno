@@ -28,7 +28,14 @@ import { PLUGIN_MARKER_PREFIX, runHelper } from "./plugin.js";
  * - When a session is deleted (`session.deleted`) it runs `Deleted`, which releases the Conveno
  *   session so it goes offline at once instead of waiting for the MCP server to lapse it.
  *
- * `session.status` and `session.idle` are not used: 2.4.3 does not deliver them to plugins.
+ * A prompt sent while the session is busy (between `session.execution.started` and the end event)
+ * uses `delivery: "steer"`, which reaches the agent before its next model call
+ * (`packages/schema/src/session-inbox.ts` at v2.4.3); an idle session gets `"queue"`.
+ *
+ * `session.idle` (deprecated) and `session.status` are not used: 2.4.3 does not deliver them to
+ * plugins (README, "Events"); the durable `session.execution.*` events replace them. Of the APIs
+ * used here, `experimental.idle`, `delivery` and the execution events are feature-detected at run
+ * time; the first 2.x release that has all three is UNVERIFIED.
  */
 
 /** First line of the 2.x plugin. */
@@ -46,6 +53,8 @@ export default {
   setup(ctx) {
     const controller = new AbortController();
     let listener;
+    // Sessions with a running execution, from the execution events.
+    const busy = new Set();
 
     const stop = () => {
       if (!listener) return;
@@ -53,11 +62,19 @@ export default {
       listener = undefined;
     };
 
-    const prompt = async (sessionID, out) => {
+    const prompt = async (sessionID, out, forceQueue) => {
       const { ids, text } = split(out);
+      // "steer" reaches a busy agent before its next model call; "queue" waits for it to finish.
+      // The idle hook runs while the execution is still open but about to end, so it queues.
+      const delivery = !forceQueue && busy.has(sessionID) ? "steer" : "queue";
       try {
-        // "queue" waits for the agent's current work and never cuts into a running turn.
-        await ctx.session.prompt({ sessionID, text, delivery: "queue" });
+        try {
+          await ctx.session.prompt({ sessionID, text, delivery });
+        } catch (err) {
+          // A server that does not know \`delivery\` rejects it; send without it (the server's default).
+          if (!/delivery/i.test(String(err?.message ?? err))) throw err;
+          await ctx.session.prompt({ sessionID, text });
+        }
       } catch {
         // The session is gone or busy again: hand the messages back so the next turn gets them.
         if (ids.length > 0) await run("Requeue", sessionID, ctx.location.directory, { ids }).done;
@@ -95,7 +112,7 @@ export default {
         .hook("experimental.idle", async ({ sessionID }) => {
           if (!(await ours(sessionID))) return;
           const now = await run("Idle", sessionID, ctx.location.directory).done;
-          if (now) await prompt(sessionID, now);
+          if (now) await prompt(sessionID, now, true);
         })
         .catch(() => {});
     }
@@ -115,6 +132,7 @@ export default {
 
     void (async () => {
       try {
+        if (typeof ctx.event?.subscribe !== "function") return;
         for await (const event of ctx.event.subscribe({
           types: [
             "session.execution.started",
@@ -126,6 +144,8 @@ export default {
           signal: controller.signal,
         })) {
           const { sessionID } = event.data;
+          if (event.type === "session.execution.started") busy.add(sessionID);
+          else busy.delete(sessionID);
           if (event.type === "session.deleted") {
             // The session is gone: release its Conveno session so it goes offline now.
             if (sessionID === listener?.sessionID) stop();

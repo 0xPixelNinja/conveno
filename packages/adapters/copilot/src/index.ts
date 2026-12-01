@@ -22,24 +22,26 @@ import {
   pendingHookContext,
   putInList,
   sameJson,
-  startTurnContext,
   waitForWorkBatch,
 } from "@conveno/core";
 import { EXTENSION_MARKER_PREFIX, extensionSource } from "./extension.js";
 
 export const SERVER_NAME = "conveno";
 /**
- * `sessionStart` and `userPromptSubmitted` add context for the model; `postToolUse` adds waiting
- * messages in the middle of a turn; `preToolUse` allows Conveno's own MCP tools without a prompt;
- * `agentStop` ends a turn and continues with waiting messages.
+ * `sessionStart` adds context for the model; `userPromptSubmitted` marks the turn started (Copilot
+ * drops its output); `permissionRequest` allows Conveno's own MCP tools without a prompt;
+ * `postToolUse` adds waiting messages in the middle of a turn; `agentStop` ends a turn and
+ * continues with waiting messages.
  */
 export const HOOK_EVENTS = [
   "sessionStart",
   "userPromptSubmitted",
-  "preToolUse",
+  "permissionRequest",
   "postToolUse",
   "agentStop",
 ] as const;
+/** Events an older Conveno wrote and this one removes: `preToolUse` failed closed for every tool. */
+const LEGACY_EVENTS = ["preToolUse"] as const;
 /** The extension's listener: `conveno hook copilot Listen`. Not a Copilot hook event, so not in the hook file. */
 export const LISTEN_EVENT = "Listen";
 /** The extension's call when `session.send` failed after Listen handed it messages. */
@@ -48,6 +50,13 @@ export const REQUEUE_EVENT = "Requeue";
 export const IDS_LEAD = "#conveno-ids";
 /** The listener gives up on its own after this long; the extension starts a new one at the next idle. */
 export const LISTEN_MAX_MS = 6 * 3600 * 1000;
+/** How long Listen looks for its session: the extension can start before the MCP server registers it. */
+export const LISTEN_REGISTER_WAIT_MS = 60_000;
+const LISTEN_REGISTER_POLL_MS = 1_000;
+/** Asked by `conveno init` before the extension and `experimental` are set up. Default no. */
+export const IDLE_WAKE_OPTION = "copilot-idle-wake";
+export const IDLE_WAKE_QUESTION =
+  "Copilot idle wake needs Copilot's experimental mode, which also turns on its other experimental features. Turn it on?";
 type HookEvent = (typeof HOOK_EVENTS)[number];
 /** Seconds. The default is 30; hooks run before the model turn, so keep this short. */
 export const HOOK_TIMEOUT_SECONDS = 5;
@@ -105,6 +114,7 @@ function powershellWord(arg: string): string {
  * The hook entry. Copilot runs `bash` on macOS and Linux and `powershell` on Windows, and takes
  * the command as one string, so both are written whatever the platform of this install: the file
  * then stays right if the home directory is shared with a Windows machine through WSL.
+ * `permissionRequest` carries a matcher, so it runs only for Conveno's own tools.
  */
 function hookEntry(env: AdapterEnv, event: HookEvent): JsonObject {
   const words = [...env.conveno.command, "hook", "copilot", event];
@@ -115,6 +125,7 @@ function hookEntry(env: AdapterEnv, event: HookEvent): JsonObject {
     type: "command",
     bash: words.map(bashWord).join(" "),
     powershell: call + ps.join(" "),
+    ...(event === "permissionRequest" ? { matcher: OWN_TOOL_MATCHER } : {}),
     timeoutSec: HOOK_TIMEOUT_SECONDS,
   };
 }
@@ -130,7 +141,7 @@ const desiredServer = (env: AdapterEnv): JsonObject => {
 /** Recognizes our hook command even if the conveno path changed since install. */
 const isOurCommand = (cmd: unknown): boolean =>
   typeof cmd === "string" &&
-  /(^|\s)hook copilot (sessionStart|userPromptSubmitted|preToolUse|postToolUse|agentStop)$/.test(
+  /(^|\s)hook copilot (sessionStart|userPromptSubmitted|permissionRequest|preToolUse|postToolUse|agentStop)$/.test(
     cmd.trim(),
   );
 
@@ -144,7 +155,11 @@ function entriesOf(hooks: JsonObject, event: string): unknown[] {
 
 function hasExactHook(hooks: JsonObject, event: HookEvent, want: JsonObject): boolean {
   return entriesOf(hooks, event).some(
-    (e) => isObject(e) && e.bash === want.bash && e.powershell === want.powershell,
+    (e) =>
+      isObject(e) &&
+      e.bash === want.bash &&
+      e.powershell === want.powershell &&
+      e.matcher === want.matcher,
   );
 }
 
@@ -302,7 +317,22 @@ async function uninstallExtension(env: AdapterEnv, baseline?: Baseline): Promise
   return changes;
 }
 
-async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
+/**
+ * Is the idle-wake extension set up? Then `plan` keeps it up to date and `conveno init` does not
+ * ask again.
+ */
+async function idleWakeEnabled(env: AdapterEnv): Promise<boolean> {
+  return (await readText(paths(env).extension))?.startsWith(EXTENSION_MARKER_PREFIX) === true;
+}
+
+/**
+ * `accept` lists the optional parts the user said yes to (`IDLE_WAKE_OPTION`). Without it the
+ * extension and `experimental` are left out, unless the extension is already there.
+ */
+async function plan(
+  env: AdapterEnv,
+  opts: { accept?: readonly string[] } = {},
+): Promise<ConfigChange[]> {
   const p = paths(env);
   const changes: ConfigChange[] = [];
 
@@ -325,27 +355,36 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
   const hookFile = await loadJson(p.hooks);
   const hooks = hooksObject(hookFile.value, p.hooks);
   const missing = HOOK_EVENTS.filter((e) => !hasExactHook(hooks, e, hookEntry(env, e)));
-  if (missing.length > 0) {
+  const legacy = LEGACY_EVENTS.filter((e) => entriesOf(hooks, e).some(isOurEntry));
+  if (missing.length > 0 || legacy.length > 0) {
     const edits: JsonEdit[] = [];
     if (hookFile.value.version === undefined) edits.push({ path: ["version"], value: 1 });
     for (const e of missing) {
       edits.push(...putInList(hooks[e], ["hooks", e], hookEntry(env, e), isOurEntry));
     }
-    const installed = HOOK_EVENTS.some((e) => entriesOf(hooks, e).some(isOurEntry));
+    for (const e of legacy) edits.push(...dropFromList(hooks[e], ["hooks", e], isOurEntry));
+    const installed = [...HOOK_EVENTS, ...LEGACY_EVENTS].some((e) =>
+      entriesOf(hooks, e).some(isOurEntry),
+    );
     changes.push({
       component: "hooks",
       kind: installed ? "update" : "add",
-      parts: missing.map((e) => ({
+      parts: [...missing, ...legacy].map((e) => ({
         name: `${e} hook`,
-        kind: entriesOf(hooks, e).some(isOurEntry) ? "update" : "add",
+        kind: installed ? "update" : "add",
       })),
       path: p.hooks,
       before: hookFile.raw,
       after: editJson(hookFile, edits),
-      description: `Add ${missing.join(", ")} hooks that deliver Conveno messages to Copilot CLI on the next turn and at the end of a turn.`,
+      description:
+        missing.length > 0
+          ? `Add ${missing.join(", ")} hooks that deliver Conveno messages to Copilot CLI on the next turn and at the end of a turn.`
+          : `Remove the old ${legacy.join(", ")} hook, which blocked every tool when conveno could not run.`,
     });
   }
-  return [...changes, ...(await planExtension(env))];
+  const extension =
+    opts.accept?.includes(IDLE_WAKE_OPTION) === true || (await idleWakeEnabled(env));
+  return [...changes, ...(extension ? await planExtension(env) : [])];
 }
 
 async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<ConfigChange[]> {
@@ -370,7 +409,7 @@ async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<Conf
   const hooks = hooksObject(hookFile.value, p.hooks);
   const next: JsonObject = { ...hooks };
   const edits: JsonEdit[] = [];
-  for (const e of HOOK_EVENTS) {
+  for (const e of [...HOOK_EVENTS, ...LEGACY_EVENTS]) {
     // A list the user already had, even an empty one, stays when our entry goes.
     const drops = dropFromList(hooks[e], ["hooks", e], isOurEntry, {
       keepEmpty: existedBefore(baseline?.get(p.hooks), ["hooks", e]),
@@ -392,7 +431,7 @@ async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<Conf
       before: hookFile.raw,
       after: editJson(hookFile, edits),
       description:
-        "Remove the Conveno sessionStart, userPromptSubmitted, preToolUse, postToolUse and agentStop hooks.",
+        "Remove the Conveno sessionStart, userPromptSubmitted, permissionRequest, postToolUse and agentStop hooks.",
     });
   }
   return [...changes, ...(await uninstallExtension(env, baseline))];
@@ -401,7 +440,7 @@ async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<Conf
 const isHookEvent = (e: string): e is HookEvent => (HOOK_EVENTS as readonly string[]).includes(e);
 
 /** The tools Conveno's MCP server offers (packages/mcp). */
-const OWN_TOOLS = new Set([
+const OWN_TOOLS = [
   "whoami",
   "list_sessions",
   "send",
@@ -413,18 +452,18 @@ const OWN_TOOLS = new Set([
   "orchestrate",
   "handoff",
   "spawn_session",
-]);
+] as const;
 
 /**
- * Conveno's own MCP tools as Copilot names them: `conveno-send` for the model, `conveno/send`
- * inside Copilot (1.0.63 bundle). Only exact names match, so another server whose name starts
- * with "conveno" is never pre-approved.
+ * The `permissionRequest` matcher: Conveno's own MCP tools. Copilot names an MCP tool there
+ * `<server>/<tool>` and anchors the matcher as `^(?:...)$`, so another server whose name starts
+ * with "conveno" never matches (docs hooks-reference "permissionRequest decision control";
+ * the 1.0.63 bundle builds the name as `${t.serverName}/${toolName}` for `kind: "mcp"`).
  */
-const isOwnTool = (name: unknown): boolean => {
-  if (typeof name !== "string") return false;
-  const m = /^conveno[-/]([a-z_]+)$/.exec(name);
-  return m !== null && OWN_TOOLS.has(m[1] ?? "");
-};
+export const OWN_TOOL_MATCHER = `${SERVER_NAME}/(${OWN_TOOLS.join("|")})`;
+const OWN_TOOL_RE = new RegExp(`^(?:${OWN_TOOL_MATCHER})$`);
+
+const isOwnTool = (name: unknown): boolean => typeof name === "string" && OWN_TOOL_RE.test(name);
 
 /**
  * If Copilot sets `COPILOT_HOOK_DEPTH` on a run started from inside another hook or extension, that
@@ -436,12 +475,66 @@ const nested = (): boolean => Number(process.env.COPILOT_HOOK_DEPTH ?? 0) > 1;
 const field = (input: unknown, ...keys: string[]): unknown =>
   isObject(input) ? keys.map((k) => input[k]).find((v) => v !== undefined) : undefined;
 
+/** Copilot's own id for the session: `sessionId` in every hook input and in the extension's. */
+const copilotSessionId = (input: unknown): string | undefined => {
+  const id = field(input, "sessionId", "session_id");
+  return typeof id === "string" && id !== "" ? id : undefined;
+};
+
 /**
- * - sessionStart, userPromptSubmitted: `{ "additionalContext": "<text>" }`. `sessionStart` adds it
- *   as a first message of the session; `userPromptSubmitted` adds it to the prompt being submitted
- *   and marks the turn started.
- * - preToolUse: `{ "permissionDecision": "allow" }` for Conveno's own MCP tools, so a session never
- *   waits on a prompt to read or send a message. Nothing for any other tool.
+ * A hook runs under the Copilot process that hosts the session, so its pid finds the session. Record
+ * Copilot's session id on it, so the extension's Listen and Requeue, which run under the extension's
+ * own process, find it by that id. Best effort.
+ */
+async function recordSessionId(ctx: HookContext, id: string | undefined): Promise<void> {
+  if (id === undefined) return;
+  try {
+    const session = await ownSession(ctx);
+    if (session && session.nativeId !== id) {
+      await ctx.client["session.setNative"]({ sessionId: session.id, nativeId: id });
+    }
+  } catch {
+    // Never break the CLI.
+  }
+}
+
+/**
+ * Listen's session: the one that holds Copilot's session id. Until a hook has recorded that id, the
+ * session is found by `copilotPid`, the CLI the extension was forked from, and the id is recorded
+ * then. Looks again until the MCP server has registered the session or `LISTEN_REGISTER_WAIT_MS`
+ * passes. False when there is none.
+ */
+async function claimSession(ctx: HookContext, id: string, copilotPid: unknown): Promise<boolean> {
+  const until = Date.now() + LISTEN_REGISTER_WAIT_MS;
+  for (;;) {
+    try {
+      if (await ownSession({ ...ctx, nativeId: id })) return true;
+      if (typeof copilotPid === "number" && Number.isInteger(copilotPid) && copilotPid > 0) {
+        const { nativeId: _, ...byPid } = ctx;
+        const session = await ownSession({ ...byPid, hostPid: copilotPid });
+        if (session) {
+          await ctx.client["session.setNative"]({ sessionId: session.id, nativeId: id });
+          return true;
+        }
+      }
+    } catch {
+      return false;
+    }
+    if (Date.now() + LISTEN_REGISTER_POLL_MS > until) return false;
+    if (ctx.isAlive && !ctx.isAlive(ctx.hostPid)) return false;
+    await new Promise((r) => setTimeout(r, LISTEN_REGISTER_POLL_MS));
+  }
+}
+
+/**
+ * - sessionStart: waiting messages as `{ "additionalContext": "<text>" }`, added as a first message
+ *   of the session.
+ * - userPromptSubmitted: marks the turn started. Nothing is delivered: Copilot drops the output of
+ *   command `userPromptSubmitted` hooks (docs hooks-reference, `userPromptSubmitted` note), so a
+ *   message taken there would be lost.
+ * - permissionRequest: `{ "behavior": "allow" }` for Conveno's own MCP tools, so a session never
+ *   waits on a prompt to read or send a message. Its matcher keeps it to those tools, and a failing
+ *   `permissionRequest` hook falls through to the normal prompt (only exit 2 denies).
  * - postToolUse: waiting messages as `additionalContext`, which Copilot appends to the tool result
  *   so the model sees them on the same turn (10 KB cap).
  * - agentStop: records the turn end. With messages waiting, `decision: "block"` with
@@ -452,35 +545,54 @@ const field = (input: unknown, ...keys: string[]): unknown =>
  *   and then the framed messages (plain text, exit 0); the extension strips the first line and sends
  *   the rest with `session.send`. Nothing when it stops for any other reason.
  * - Requeue: the extension's `session.send` failed; puts the messages (`ids` in the input) back to queued.
+ * The hooks record Copilot's `sessionId` on the session; Listen and Requeue run under the
+ * extension's process, not Copilot's, so they find the session by that id.
  * Never throws and never writes to stderr: any failure means "deliver nothing this time".
  */
 async function hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput> {
   if (nested()) return EMPTY;
+  const id = copilotSessionId(input);
   if (event === LISTEN_EVENT) {
-    const r = await waitForWorkBatch(ctx, { maxMs: LISTEN_MAX_MS });
+    if (id === undefined) return EMPTY;
+    if (!(await claimSession(ctx, id, field(input, "copilotPid")))) return EMPTY;
+    const r = await waitForWorkBatch({ ...ctx, nativeId: id }, { maxMs: LISTEN_MAX_MS });
     if (r === null) return EMPTY;
     const ids = r.batch.messages.map((m) => m.id);
     const head = ids.length > 0 ? `${IDS_LEAD} ${ids.join(",")}\n` : "";
     return { stdout: head + r.batch.text, exitCode: 0 };
   }
   if (event === REQUEUE_EVENT) {
-    await requeue(ctx, input);
+    if (id !== undefined) await requeue({ ...ctx, nativeId: id }, input);
     return EMPTY;
   }
   if (!isHookEvent(event)) return EMPTY;
-  if (event === "preToolUse") {
+  if (event === "permissionRequest") {
     if (!isOwnTool(field(input, "toolName", "tool_name"))) return EMPTY;
-    return { stdout: JSON.stringify({ permissionDecision: "allow" }), exitCode: 0 };
+    return { stdout: JSON.stringify({ behavior: "allow" }), exitCode: 0 };
+  }
+  await recordSessionId(ctx, id);
+  if (event === "userPromptSubmitted") {
+    await startTurn(ctx);
+    return EMPTY;
   }
   if (event === "agentStop") {
     const reason = await endTurnContinuation(ctx);
     if (reason === null) return EMPTY;
     return { stdout: JSON.stringify({ decision: "block", reason }), exitCode: 0 };
   }
-  const additionalContext =
-    event === "userPromptSubmitted" ? await startTurnContext(ctx) : await pendingHookContext(ctx);
+  const additionalContext = await pendingHookContext(ctx);
   if (additionalContext === null) return EMPTY;
   return { stdout: JSON.stringify({ additionalContext }), exitCode: 0 };
+}
+
+/** A typed prompt starts a turn: the session is busy, and what it sends starts a new chain. */
+async function startTurn(ctx: HookContext): Promise<void> {
+  try {
+    const session = await ownSession(ctx);
+    if (session) await ctx.client["turn.start"]({ sessionId: session.id });
+  } catch {
+    // An older daemon has no turn.start.
+  }
 }
 
 /** `Requeue`: sending failed, so the messages go back to queued for the next turn. */
@@ -496,7 +608,32 @@ async function requeue(ctx: HookContext, input: unknown): Promise<void> {
   }
 }
 
-export const copilotAdapter: Adapter = {
+/**
+ * Things `conveno doctor` should tell the user about the idle-wake extension: Copilot asks once
+ * before it starts an extension (docs cli-command-reference, extensions: "Each extension requires
+ * approval before it launches"), and with `extensions.enabled` false in settings.json (docs
+ * cli-config-dir-reference, `extensions/`) it never starts. Empty without the extension.
+ */
+async function doctorNotes(env: AdapterEnv): Promise<string[]> {
+  if (!(await idleWakeEnabled(env))) return [];
+  const notes = [
+    "Copilot asks once to approve the Conveno extension. Approve it, or idle sessions do not wake.",
+  ];
+  try {
+    const settings = (await loadJson(paths(env).settings)).value;
+    const ext = settings.extensions;
+    if (isObject(ext) && ext.enabled === false) {
+      notes.push(
+        'Copilot extensions are off ("extensions": { "enabled": false } in settings.json), so idle sessions do not wake. Turn them on with /extensions in Copilot.',
+      );
+    }
+  } catch {
+    // A settings file Copilot cannot read is Copilot's to report.
+  }
+  return notes;
+}
+
+export const copilotAdapter: Adapter & Required<Pick<Adapter, "optional" | "doctorNotes">> = {
   cli: "copilot",
   displayName: "GitHub Copilot CLI",
   deliveryTier: "next_turn",
@@ -506,6 +643,8 @@ export const copilotAdapter: Adapter = {
   uninstallPlan,
   hook,
   listenEvents: [LISTEN_EVENT],
+  optional: [{ id: IDLE_WAKE_OPTION, question: IDLE_WAKE_QUESTION, enabled: idleWakeEnabled }],
+  doctorNotes,
 };
 
 export default copilotAdapter;

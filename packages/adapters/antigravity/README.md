@@ -1,16 +1,18 @@
 # @conveno/adapter-antigravity
 
-Conveno adapter for Google's Antigravity CLI (`agy`). Exports `antigravityAdapter` (also the default export), an `Adapter` from `@conveno/core`. Delivery tier: `next_turn`; in auto mode also end of turn.
+Conveno adapter for Google's Antigravity CLI (`agy`). Exports `antigravityAdapter` (also the default export), an `Adapter` from `@conveno/core`. Delivery tier: `next_turn`; in auto mode also end of turn; `live` (idle wake) while `conveno agy-relay` runs in the conversation.
 
 ## What it configures
 
 | Piece | Where | Content |
 | --- | --- | --- |
 | MCP server | `~/.gemini/config/mcp_config.json` | `mcpServers.conveno` with `command` and `args` (`[..., "mcp", "--cli", "antigravity"]`) |
-| Permission | `~/.gemini/antigravity-cli/settings.json` | `"mcp(conveno/*)"` added to `permissions.allow`, so the agent can call Conveno's tools without asking |
+| Permissions | `~/.gemini/antigravity-cli/settings.json` | `"mcp(conveno/*)"` and `"command(<conveno command> agy-relay)"` added to `permissions.allow`, so the agent can call Conveno's tools and start the relay without asking |
 | Hooks | `~/.gemini/config/hooks.json` | One hook named `conveno` with `SessionStart`, `PreInvocation` and `Stop` command handlers running `<conveno command> hook antigravity <event>`, `timeout` 5 (seconds) |
+| Plugin | `~/.gemini/config/plugins/conveno/plugin.json` and `rules/conveno.md` | An always-on rule telling the agent to start the relay once per conversation, in the background |
 
-- The three files are separate changes. MCP and permission changes both have `component: "mcp"`; the hook change has `component: "hooks"`.
+- Each file is a separate change. MCP and permission changes have `component: "mcp"`; hooks, plugin and rule have `component: "hooks"`.
+- Install and uninstall also remove what earlier builds wrote: 0.2.0-rc.6's `~/.gemini/config/sidecars/conveno/sidecar.json` with its `sidecars.conveno` entry in `config.json`, and the plugin sidecar `plugins/conveno/sidecars/conveno/sidecar.json`. Uninstall also drops the `plugins.conveno` entry `agy plugin enable/disable` writes.
 - Files are edited in place with `loadJson` and `editJson` from `@conveno/core`: only the touched keys change, and uninstall gives back the original bytes. The `enabled` flag of the hook is never touched, so a user who disabled it keeps it disabled. `agy` itself reads `mcp_config.json` as strict JSON (seen live: a `//` comment makes `agy mcp list` fail with "failed to parse JSON config"), so a comment there is already an error for the CLI; the editor keeps comments in files that have them rather than rejecting the file.
 - No `viaCommand`. `agy mcp add` writes the same entry with `"disabled": false` added and reformats the file; the adapter writes only what it needs.
 - `uninstallPlan(env, baseline)` takes the files as they were before the install when `conveno uninstall` still has the backup. A `permissions.allow` list or `permissions` object that was already there stays, even when empty, once our rule is gone. Without a baseline an emptied list is taken to be Conveno's own and goes.
@@ -21,7 +23,7 @@ Conveno adapter for Google's Antigravity CLI (`agy`). Exports `antigravityAdapte
 
 ## Hook contract
 
-Antigravity runs the command with a JSON object on stdin (`conversationId`, `workspacePaths`, `transcriptPath`, `modelName`, `lastUserInput`, and for `PreInvocation` `invocationNum` and `initialNumSteps`). The adapter finds the session by the CLI process above the hook (`session.byHost`).
+Antigravity runs the command with a JSON object on stdin (`conversationId`, `workspacePaths`, `transcriptPath`, `modelName`, `lastUserInput`, and for `PreInvocation` `invocationNum` and `initialNumSteps`). The adapter finds the session by the CLI process above the hook (`session.byHost`), and records `conversationId` as the session's native id (`session.setNative`), which is how the relay finds its session.
 
 `SessionStart` and `PreInvocation` take undelivered messages (`message.deliver`) and print:
 
@@ -31,39 +33,43 @@ Antigravity runs the command with a JSON object on stdin (`conversationId`, `wor
 
 `PreInvocation` runs before every model call, not once per user prompt, so a message that arrives during a long tool loop is delivered at the next step. An injected system message stays in the conversation history, which is why a step is added only when a message is waiting.
 
-`Stop` is the end-of-turn hook, see below. Every event prints nothing and exits 0 when there is no session, no messages, an unknown event, or any error.
+Every event prints nothing and exits 0 when there is no session, nothing to say, an unknown event, or any error.
 
-## End-of-turn and idle delivery
+## End of turn: `Stop`
 
-Read from the docs (https://antigravity.google/docs/hooks); the `agy` binary installs and runs without sign-in, but a model turn needs one, so no hook payload was captured live.
+Stdin has the common fields plus `executionNum`, `terminationReason`, an optional `error`, `fullyIdle` and `continuationActive`. `terminationReason` is the `ExecutorTerminationReason` name without its prefix; `NO_TOOL_CALL` is a normal turn end, the others are `MAX_INVOCATIONS`, `MAX_FORCED_INVOCATIONS`, `MAX_TOKEN_BUDGET_EXCEEDED`, `ERROR`, `USER_CANCELED`, `TERMINAL_STEP_TYPE`, `TERMINAL_CUSTOM_HOOK` and `INJECTED_RESPONSE` (agy 1.5.21's built-in hooks guide, the `Stop` contract). `{"decision":"continue","reason":"<text>"}` re-enters the loop with `reason` as a system message.
 
-**End of turn: built, `Stop` hook.** A `Stop` handler in `hooks.json` runs when the agent loop is about to stop. Stdin has the common fields plus `executionNum`, `terminationReason` (`model_stop`, `max_steps_exceeded`, `error`), an optional `error`, and the boolean `fullyIdle` (true when no background command or task is still running). To keep the agent going the handler prints:
+The hook always records the end of the turn (`turn.end`, the session is idle). After a turn that ended with `NO_TOOL_CALL` and no `error`:
 
-```json
-{"decision":"continue","reason":"<text for the agent>"}
-```
+1. With messages waiting (auto mode), it continues with them, through the shared `endTurnContinuation`, so the daemon's auto-mode limit bounds the chain.
+2. Otherwise, when no relay is connected (the session's tier is `next_turn`, not `live`) and `continuationActive` is false, it continues once with a request to start the relay. `continuationActive` is true while the agent does work a `Stop` hook asked for, so this happens at most once per turn.
 
-`decision: "continue"` prevents the stop and re-enters the loop; `reason` is injected as a system message, so it becomes what the agent works on next. Any other `decision` allows the stop. The adapter prints that when, in auto mode, messages are waiting and the turn completed: `terminationReason` is `model_stop` (or absent) and there is no `error`. It goes through the shared `endTurnContinuation` helper, like Cursor and Copilot, so the daemon's single auto-mode limit bounds the chain and the session is marked idle at each end. For a turn that ended another way (`max_steps_exceeded`, `error`) it only records the end. When `fullyIdle` is false the agent is not done: background work will start another turn and another `Stop` follows, so the hook does nothing.
+`fullyIdle` is not checked. The relay is a background command that never ends, so while it runs `fullyIdle` stays false; waiting for it would mean never recording the turn end.
 
-The payload has no field like Claude Code's `stop_hook_active`, and `agy` has no idle wake, so the hook cannot tell a continued turn from a first one and does not try: it relies on Conveno's own limit, and a message that arrives during a continued turn is delivered when that turn ends. The docs do not give exit-code semantics, so the hook prints the JSON and exits 0.
+## Idle wake: `conveno agy-relay`
 
-Two other places can add work without `Stop`: `PostInvocation` can print `{"terminationBehavior":"force_continue","injectSteps":[...]}`, and every `injectSteps` item also accepts `userMessage` (a plain string) in place of `systemMessage`. Both are documented, neither is used by this adapter.
+agy gives the agent's own shell (`run_command`) `ANTIGRAVITY_CONVERSATION_ID`, `ANTIGRAVITY_AGENTAPI_EXE` (agy itself) and the language server's address and CSRF token; hooks and MCP servers get none of them. `<agy> agentapi send-message <conversation id> <text>` from that shell starts a turn in an idle conversation. So the agent starts the relay as a background command, told to by the plugin's rule and, when it did not, by the `Stop` hook.
 
-**Idle wake: not available locally.** Nothing documented lets a local process start a turn in an idle session. Hooks only run when the agent loop runs. `agy` has two other entry points, and neither is a local wake path:
+The relay (packages/cli/src/agy-relay.ts):
 
-- Remote Control (`agy --remote-control`, `/remote-control`, `agy remote-control start`) opens a tunnel for the web and desktop apps of the same Google account; prompts typed there stream into the terminal. The docs describe no local socket or API.
-- `agy acp` serves the Agent Client Protocol over stdio for the editor that started it, so only that parent process can send prompts.
+- exits with one line when those variables are missing, when agy is not an `.exe` on Windows, or under a one-shot `agy -p` run;
+- finds the Conveno session whose native id is its conversation, waiting while the hooks have not set it yet (10 minutes at most);
+- runs the shared waker, so the session's tier is `live` while it is connected, and sends each batch with `agentapi send-message`, running agy directly, never through a shell, so the text stays one argument. A batch longer than 16000 characters is announced in one line and read with the `inbox` tool;
+- reconnects quietly when the daemon restarts, exits quietly when agy exits, and exits with one line when another relay for the same conversation takes over.
 
-So an idle session falls back to the next prompt (`PreInvocation`) or the `inbox` tool.
+agy tells the agent when a background command prints or ends, so the relay prints nothing while it works.
+
+On Windows agy runs the agent's commands in PowerShell. The rule and the permission name the relay as `node <bin.js> agy-relay` (a `conveno.ps1` shim could be blocked by the execution policy), with PowerShell's `&` in front when the node path is quoted. The `command(...)` permission matches the command line by prefix.
 
 ## Hook command quoting on Windows
 
-The hooks page does not say which shell runs a hook command, and it was not run on Windows. When `conveno` on PATH is this install the command is plain `conveno hook antigravity PreInvocation` and no quoting applies. Otherwise on Windows the words with spaces are put in double quotes and paths use forward slashes (`"C:/Program Files/nodejs/node.exe" "C:/Users/x/AppData/Roaming/npm/node_modules/@conveno/cli/dist/bin.js" hook antigravity PreInvocation`), which bash, `cmd.exe` and Node all read the same way. Windows PowerShell would need a leading `&` before a quoted program path; use `conveno` on PATH there.
+The hooks page does not say which shell runs a hook command. On Windows (agy 1.5.21) the quoted form below ran live: the `PreInvocation` and `Stop` hooks worked with a quoted `node.exe` path, so hooks do not go through PowerShell the way the agent's own commands do. When `conveno` on PATH is this install the command is plain `conveno hook antigravity PreInvocation` and no quoting applies. Otherwise on Windows the words with spaces are put in double quotes and paths use forward slashes (`"C:/Program Files/nodejs/node.exe" "C:/Users/x/AppData/Roaming/npm/node_modules/@conveno/cli/dist/bin.js" hook antigravity PreInvocation`), which bash, `cmd.exe` and Node all read the same way.
 
 ## Sources
 
-- Hooks: https://antigravity.google/docs/hooks (locations, structure, events, stdin fields, `injectSteps`, `Stop` decision, `timeout` in seconds, CLI does not load hooks from `settings.json`)
+- Hooks: https://antigravity.google/docs/hooks (locations, structure, events, stdin fields, `injectSteps`, `Stop` decision, `timeout` in seconds, CLI does not load hooks from `settings.json`); agy 1.5.21's built-in hooks guide for `terminationReason` values and `continuationActive`.
+- Rules in a plugin: agy 1.5.21's built-in `migrate-agent-settings` skill ("Step 3: Write the plugin": `plugin.json` plus `rules/<name>.md` starting with `trigger: always_on`).
+- Permissions: https://antigravity.google/docs/cli/headless ("Permissions in headless mode", `command(...)` rules in `permissions.allow`).
 - MCP: https://antigravity.google/docs/mcp (`~/.gemini/config/mcp_config.json`, `.agents/mcp_config.json`)
 - CLI: https://antigravity.google/docs/cli/using, https://antigravity.google/docs/cli/headless, https://antigravity.google/docs/cli/acp
-- Remote Control: https://antigravity.google/docs/remote-control
-- Seen live with `agy` 1.5.20 under a throwaway `HOME`: `agy --version`, `conveno init` wrote the three files; `agy mcp list` shows the `conveno` server next to the user's own; `hooks.json` and `permissions.allow` load without error; `conveno uninstall` restores all three byte for byte. A model turn needs a sign-in, so the hook payloads and the `Stop` behaviour are from the docs only.
+- Seen live with agy 1.5.21 on Windows (signed in, interactive, default permission mode): the plugin rule loads and the agent started the relay from it; a command starting with a quoted path fails in agy's PowerShell; the `command(...)` rule let the relay start without a prompt; `conveno agy-relay` woke the idle conversation about 1 s after `conveno send`, twice in a row; the session went back to idle after each turn; the relay was gone within 8 s of agy exiting.

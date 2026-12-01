@@ -109,6 +109,8 @@ const HOST_OF_TIMEOUT_MS = 1_500;
 const DAEMON_WAKE_BYTES = 16_000;
 /** First wait before a daemon wake is tried again; doubles up to the max. */
 const WAKE_RETRY_MS = 15_000;
+/** A wake still not a turn after this long counts as unread in status (see `stalledWoken`). */
+const WOKEN_STALL_MS = 30_000;
 const WAKE_RETRY_MAX_MS = 5 * 60_000;
 
 /** Sender id on `system` messages made by the daemon itself (no session sent them). */
@@ -220,8 +222,14 @@ class Daemon {
   private readonly wakeRetry = new Map<string, { atMs: number; delayMs: number }>();
   /** Set when the daemon shuts down: closing connections must not touch the store any more. */
   stopping = false;
-  /** CLIs whose daemon waker answered `unsupported`: not asked again while the daemon runs. */
-  private readonly wakersOff = new Set<CliKind>();
+  /**
+   * Sessions whose daemon waker answered \`unsupported\` (no \`queue\` in that binary, an ephemeral
+   * thread): not asked again for them while the daemon runs, so a new daemon checks afresh. Other
+   * sessions of the same CLI are still woken.
+   */
+  private readonly wakersOff = new Set<string>();
+  /** When each session's last daemon wake was handed over, to tell a wake that never became a turn. */
+  private readonly wokenAt = new Map<string, number>();
   private idleSince: number;
   private readonly startedMs: number;
   /** When each session went offline, for the removal grace. In memory only. */
@@ -504,7 +512,7 @@ class Daemon {
     return toSession(
       { ...row, deliveryTier: this.tierFor(row) },
       holder?.id === row.id,
-      this.store.unreadCount(row.id),
+      this.store.unreadCount(row.id) + this.stalledWoken(row.id),
     );
   }
 
@@ -777,6 +785,8 @@ class Daemon {
     for (const r of gone) {
       this.listeners.delete(r.id);
       this.woken.delete(r.id);
+      this.wokenAt.delete(r.id);
+      this.wakersOff.delete(r.id);
       this.offlineSince.delete(r.id);
     }
   }
@@ -1007,7 +1017,7 @@ class Daemon {
   }
 
   private daemonWakerFor(row: SessionRow): DaemonWake | undefined {
-    if (row.nativeId === undefined || this.wakersOff.has(row.cli)) return undefined;
+    if (row.nativeId === undefined || this.wakersOff.has(row.id)) return undefined;
     return this.wakers[row.cli];
   }
 
@@ -1059,7 +1069,7 @@ class Daemon {
       }
       if (outcome === "unsupported") {
         this.wakeRetry.delete(id);
-        this.wakersOff.add(row.cli);
+        this.wakersOff.add(row.id);
         this.relay?.sessionsChanged();
       }
       if (this.store.getSession(id)?.status === "offline") {
@@ -1092,6 +1102,18 @@ class Daemon {
 
   private markWoken(id: string, messages: readonly Message[]): void {
     this.woken.set(id, new Set(messages.map((m) => m.id)));
+    this.wokenAt.set(id, this.now().getTime());
+  }
+
+  /**
+   * Messages a wake handed over that no turn took up: the CLI accepted them but the turn never
+   * started (Codex keeps queued input while a turn is interrupted). Counted as unread so status
+   * shows them. A turn start or end clears \`woken\`.
+   */
+  private stalledWoken(id: string): number {
+    const at = this.wokenAt.get(id);
+    if (at === undefined || this.now().getTime() - at < WOKEN_STALL_MS) return 0;
+    return this.woken.get(id)?.size ?? 0;
   }
 
   /**

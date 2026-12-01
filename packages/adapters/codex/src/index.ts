@@ -315,7 +315,7 @@ async function recordThreadId(input: unknown, ctx: HookContext): Promise<void> {
   }
 }
 
-/** How long `codex queue` may take (it starts or finds the shared app-server) before we give up. */
+/** How long `codex queue` may take (it probes the shared local app-server) before we give up. */
 const QUEUE_TIMEOUT_MS = 20_000;
 
 /**
@@ -327,8 +327,8 @@ export const MAX_QUEUE_TEXT = 24_000;
 const CUT_NOTE =
   "\n\n[Cut to fit a command line. Read the full messages with the conveno inbox tool.]";
 
-/** What came of one `codex queue` run: its exit code, or why it has none. */
-export type QueueRunResult = number | "timeout" | "missing";
+/** What came of one `codex queue` run: success (0), a failed run with its stderr, or why it has no exit code. */
+export type QueueRunResult = 0 | { code: number; stderr: string } | "timeout" | "missing";
 
 export interface CodexWakeArgs {
   /** The Codex thread id (the hook's `session_id`). */
@@ -348,17 +348,38 @@ export interface CodexWakeArgs {
 const runProcess: NonNullable<CodexWakeArgs["run"]> = (file, args, opts) =>
   new Promise((resolve) => {
     try {
-      execFile(file, args, { timeout: QUEUE_TIMEOUT_MS, windowsHide: true, ...opts }, (err) => {
-        if (!err) return resolve(0);
-        const e = err as NodeJS.ErrnoException & { code?: unknown; killed?: boolean };
-        if (e.code === "ENOENT") return resolve("missing");
-        if (e.killed) return resolve("timeout");
-        resolve(typeof e.code === "number" ? e.code : 1);
-      });
+      execFile(
+        file,
+        args,
+        { timeout: QUEUE_TIMEOUT_MS, windowsHide: true, ...opts },
+        (err, _out, stderr) => {
+          if (!err) return resolve(0);
+          const e = err as NodeJS.ErrnoException & { code?: unknown; killed?: boolean };
+          if (e.code === "ENOENT") return resolve("missing");
+          if (e.killed) return resolve("timeout");
+          resolve({ code: typeof e.code === "number" ? e.code : 1, stderr: String(stderr ?? "") });
+        },
+      );
     } catch {
-      resolve(1);
+      resolve({ code: 1, stderr: "" });
     }
   });
+
+/**
+ * Stderr texts of `codex queue` that mean it cannot wake this thread, as opposed to a failure that
+ * may pass. A Codex without the subcommand reads `queue` as its prompt and then rejects the flag:
+ * "error: unexpected argument '--thread' found" (seen from codex-cli 0.172.0 with an unknown word in
+ * place of `queue`); "unrecognized subcommand" is kept for builds without a prompt argument. A running app-server too old
+ * for it: `session_queue_commands.rs` ("does not support thread/queue/add"). An ephemeral thread:
+ * `thread_queue_processor.rs` `require_thread` ("ephemeral thread does not support queued
+ * submissions"). Exit 2 alone is not enough: clap also uses it for an ArgumentConflict.
+ */
+const UNSUPPORTED_STDERR = [
+  /unexpected argument '--thread' found/i,
+  /unrecognized subcommand '?queue'?/i,
+  /does not support thread\/queue\/add/i,
+  /ephemeral thread does not support queued submissions/i,
+];
 
 const readText = (path: string): string | undefined => {
   try {
@@ -386,7 +407,7 @@ export function fitQueueText(text: string): string {
 }
 
 /**
- * Wake an idle Codex session: `codex queue --thread <thread id> --message <text>`. Codex starts a
+ * Wake an idle Codex session: `codex queue --thread <thread id> --message=<text>`. Codex starts a
  * queued message as a turn when the thread is idle and keeps it until the turn ends when it is
  * busy, so the message lands like one the user typed. No `--resume`: a thread nobody has open
  * stays queued and runs when it is resumed.
@@ -397,7 +418,12 @@ export function fitQueueText(text: string): string {
  * the script it names with node. Any other `.cmd` gives `unsupported`.
  *
  * `queued`: codex took it. `unknown`: it timed out, so it may have been queued. `unsupported`:
- * no codex, or one too old for `queue` (a usage error). `failed`: anything else.
+ * no codex, a codex without `queue`, or a thread that cannot be queued to (ephemeral); the
+ * daemon stops asking for that session only. `failed`: anything else (including a usage
+ * conflict), tried again later.
+ *
+ * `queued` means Codex stored the message, not that a turn runs: a thread whose turn was
+ * interrupted keeps it until the user continues it (`ext/queue/src/service.rs`).
  */
 export async function wakeCodexThread(args: CodexWakeArgs): Promise<WakeOutcome> {
   if (!args.nativeId) return "unsupported";
@@ -406,7 +432,8 @@ export async function wakeCodexThread(args: CodexWakeArgs): Promise<WakeOutcome>
   const env = args.env ?? process.env;
   const program = findOnPath("codex", env, platform, args.isFile);
   if (!program) return "unsupported";
-  const argv = ["queue", "--thread", args.nativeId, "--message", fitQueueText(args.text)];
+  // `--message=<text>`: one argument, so text that starts with `-` is never read as a flag.
+  const argv = ["queue", "--thread", args.nativeId, `--message=${fitQueueText(args.text)}`];
   let plan: SpawnPlan;
   try {
     plan = planProgram(program, argv, {
@@ -425,9 +452,8 @@ export async function wakeCodexThread(args: CodexWakeArgs): Promise<WakeOutcome>
   const result = await (args.run ?? runProcess)(plan.file, plan.args, { env: { ...env } });
   if (result === 0) return "queued";
   if (result === "timeout") return "unknown";
-  // clap exits 2 on a usage error: a codex without `queue`.
-  if (result === "missing" || result === 2) return "unsupported";
-  return "failed";
+  if (result === "missing") return "unsupported";
+  return UNSUPPORTED_STDERR.some((re) => re.test(result.stderr)) ? "unsupported" : "failed";
 }
 
 /** The daemon calls this when a message arrives for an idle Codex session (see WAKE-NOTES). */

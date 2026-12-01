@@ -67,11 +67,14 @@ async function startPeer(
 }
 
 beforeEach(async () => {
+  // The tests may run inside Claude Code, which sets this for its own session.
+  vi.stubEnv("CLAUDE_CODE_SESSION_ID", "");
   daemon = new FakeDaemon();
   root = await mkdtemp(join(tmpdir(), "conveno-mcp-"));
 });
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   vi.useRealTimers();
   for (const p of peers.splice(0)) await p.mcp.close().catch(() => undefined);
   await rm(root, { recursive: true, force: true });
@@ -308,6 +311,20 @@ describe("OpenCode sessions in one process", () => {
     const got = await other.text("inbox");
     expect(got.text).toContain("from a");
     expect(got.text).toContain(aName);
+  });
+
+  it("records Claude Code's session id for the hooks", async () => {
+    vi.stubEnv("CLAUDE_CODE_SESSION_ID", "cc-session-1");
+    const p = await startPeer(root, "claude");
+    await p.text("whoami");
+    const natives = daemon.calls
+      .filter((c) => c.method === "session.setNative")
+      .map((c) => (c.params as { nativeId: string }).nativeId);
+    expect(natives).toEqual(["cc-session-1"]);
+    // Only Claude Code sets it; another CLI's server ignores a stray value.
+    const other = await startPeer(root, "codex");
+    await other.text("whoami");
+    expect(daemon.calls.filter((c) => c.method === "session.setNative")).toHaveLength(1);
   });
 
   it("keeps today's behaviour without _meta", async () => {

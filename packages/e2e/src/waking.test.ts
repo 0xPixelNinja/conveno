@@ -25,7 +25,14 @@ const CLI_BIN = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "cli",
 interface StopJson {
   decision?: string;
   reason?: string;
+  hookSpecificOutput?: { hookEventName?: string; additionalContext?: string };
 }
+
+/** Claude Code continues the turn on Stop `additionalContext` (hooks reference, Stop decision control). */
+const claudeContinue = (json: StopJson): string => {
+  expect(json.hookSpecificOutput?.hookEventName).toBe("Stop");
+  return json.hookSpecificOutput?.additionalContext ?? "";
+};
 
 describe("waking: the lead hands work to workers", () => {
   let t: TestEnv;
@@ -61,11 +68,10 @@ describe("waking: the lead hands work to workers", () => {
     expect(sent.text).toContain(name);
 
     const out = await claudeAdapter.hook("Stop", { stop_hook_active: false }, ctx);
-    const json = JSON.parse(out.stdout) as StopJson;
-    expect(json.decision).toBe("block");
-    expect(json.reason).toContain("run the parser tests");
-    expect(json.reason).toContain(ORCHESTRATOR_TASK_NOTICE);
-    expect(json.reason).toContain("Conveno started this turn");
+    const text = claudeContinue(JSON.parse(out.stdout) as StopJson);
+    expect(text).toContain("run the parser tests");
+    expect(text).toContain(ORCHESTRATOR_TASK_NOTICE);
+    expect(text).toContain("Conveno started this turn");
 
     // Nothing left: the next Stop lets the turn end.
     expect((await claudeAdapter.hook("Stop", { stop_hook_active: true }, ctx)).stdout).toBe("");
@@ -93,9 +99,9 @@ describe("waking: the lead hands work to workers", () => {
       await claudeAdapter.hook("UserPromptSubmit", {}, ctx);
       await peer.call("send", { to: name, text: "fyi only" });
       const json = JSON.parse((await claudeAdapter.hook("Stop", {}, ctx)).stdout) as StopJson;
-      expect(json.decision).toBe("block");
-      expect(json.reason).toContain("fyi only");
-      expect(json.reason).not.toContain(ORCHESTRATOR_TASK_NOTICE);
+      const text = claudeContinue(json);
+      expect(text).toContain("fyi only");
+      expect(text).not.toContain(ORCHESTRATOR_TASK_NOTICE);
     } finally {
       await Promise.all([peer.close(), other.close()]);
     }

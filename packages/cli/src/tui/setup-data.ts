@@ -11,8 +11,8 @@ import { daemonProblem } from "../daemonError.js";
 import { unifiedDiff } from "../diff.js";
 import { inspect, type Row } from "../doctor.js";
 import { plainError, tilde } from "../fmt.js";
-import { collectPlans } from "../init.js";
-import type { CliCheck, Extras, FixFile, FixPlan, HealthItem } from "./contract.js";
+import { collectPlans, pendingOptions } from "../init.js";
+import type { CliCheck, Extras, FixFile, FixOption, FixPlan, HealthItem } from "./contract.js";
 
 /* ---------- reading ---------- */
 
@@ -136,15 +136,25 @@ export async function loadSetup(ctx: Ctx): Promise<{ clis: CliCheck[]; health: H
 
 /* ---------- changing ---------- */
 
-/** `init:<cli>` sets a CLI up or fixes it. `uninstall:<cli>` removes Conveno from it. */
+/**
+ * `init:<cli>` sets a CLI up or fixes it. `init:<cli>:<id>,<id>` also says yes to those optional
+ * setups (`Adapter.optional`), as `conveno init --accept` does. `uninstall:<cli>` removes Conveno.
+ */
 export type FixKind = "init" | "uninstall";
 
-export function parseFixId(fixId: string): { kind: FixKind; cli?: string } | undefined {
-  const [kind, cli] = fixId.split(":");
-  if (kind === "init" && cli) return { kind, cli };
-  if (kind === "uninstall" && cli) return { kind, cli };
+export function parseFixId(
+  fixId: string,
+): { kind: FixKind; cli?: string; accept: string[] } | undefined {
+  const [kind, cli, accept] = fixId.split(":");
+  const ids = accept ? accept.split(",").filter(Boolean) : [];
+  if (kind === "init" && cli) return { kind, cli, accept: ids };
+  if (kind === "uninstall" && cli) return { kind, cli, accept: [] };
   return undefined;
 }
+
+/** The fix id that says yes to these optional setups. */
+export const fixIdWith = (cli: string, accept: readonly string[]): string =>
+  accept.length > 0 ? `init:${cli}:${accept.join(",")}` : `init:${cli}`;
 
 async function planFor(
   ctx: Ctx,
@@ -168,6 +178,8 @@ async function planFor(
     ctx,
     found,
     parsed.kind === "init" ? "plan" : "uninstallPlan",
+    undefined,
+    parsed.accept,
   );
   return { items, ...(failures[0] ? { error: failures[0].message } : {}) };
 }
@@ -178,6 +190,10 @@ const MAX_DIFF_LINES = 60;
 /** What `applyFix` would change, without changing anything. */
 export async function planFix(ctx: Ctx, fixId: string): Promise<FixPlan> {
   const { items, error } = await planFor(ctx, fixId);
+  const parsed = parseFixId(fixId);
+  const adapter = parsed && ctx.adapters.find((x) => x.cli === parsed.cli);
+  const options: FixOption[] =
+    parsed?.kind === "init" && adapter ? await pendingOptions(ctx, [adapter]) : [];
   const files = items.map(({ change }): FixFile => {
     const lines = unifiedDiff(change.before, change.after);
     return {
@@ -188,7 +204,7 @@ export async function planFix(ctx: Ctx, fixId: string): Promise<FixPlan> {
       lines: lines.length > MAX_DIFF_LINES ? lines.slice(0, MAX_DIFF_LINES) : lines,
     };
   });
-  return { files, ...(error ? { error } : {}) };
+  return { files, ...(options.length > 0 ? { options } : {}), ...(error ? { error } : {}) };
 }
 
 /**

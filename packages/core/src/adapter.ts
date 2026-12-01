@@ -115,13 +115,29 @@ export interface DeliveryCapabilities {
  */
 export type Baseline = ReadonlyMap<string, string | null>;
 
+/**
+ * A yes/no question `conveno init` asks before planning. `plan` takes the ids answered yes in
+ * `opts.accept`. An adapter whose idle wake depends on one reports idle wake only once it is on.
+ */
+export interface OptionalSetup {
+  id: string;
+  /** One plain line, asked as yes/no. Default no. */
+  question: string;
+  /** Already set up: init does not ask, and `plan` keeps it up to date. */
+  enabled(env: AdapterEnv): Promise<boolean>;
+}
+
 export interface Adapter {
   cli: CliKind;
   displayName: string;
   deliveryTier: "next_turn" | "inbox";
   detect(env: AdapterEnv): Promise<Detection>;
-  /** Idempotent: empty when already installed. */
-  plan(env: AdapterEnv): Promise<ConfigChange[]>;
+  /** Idempotent: empty when already installed. `accept`: ids of `optional` entries answered yes. */
+  plan(env: AdapterEnv, opts?: { accept?: readonly string[] }): Promise<ConfigChange[]>;
+  /** Questions init asks for parts that are off unless the user says yes. */
+  optional?: readonly OptionalSetup[];
+  /** Plain lines `conveno doctor` prints under this CLI, such as a one-time approval it asks for. */
+  doctorNotes?(env: AdapterEnv): Promise<string[]>;
   /**
    * `baseline` is the files as they were before the install, when `conveno uninstall` still has
    * the backup. Without it an emptied list or object is taken to be Conveno's and goes.

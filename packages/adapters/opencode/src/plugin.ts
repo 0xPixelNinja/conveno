@@ -10,6 +10,10 @@
  *   that prints the continuation prompt, and the plugin sends it with `client.session.promptAsync`.
  * - Otherwise it starts `Listen`, which waits in the background and prints a prompt when work
  *   arrives while the session is idle; the plugin sends that the same way.
+ * - `promptAsync` always answers 204, so a prompt that cannot run shows up later as a `session.error`
+ *   event. The plugin remembers the ids it just sent and hands them back with `Requeue` if that
+ *   event arrives before the session turns busy. (The event shape is `{ sessionID?, error }`,
+ *   `packages/schema/src/v1/session.ts` at v2.4.3; that it comes before `busy` is UNVERIFIED.)
  * - When the session turns busy, the plugin is disposed, or a newer listener starts, the listener
  *   is stopped. It also stops by itself when OpenCode exits.
  */
@@ -77,9 +81,17 @@ export const ConvenoPlugin = async ({ client }) => {
     listener = undefined;
   };
 
+  // Ids of the batch just sent to a session, until it turns busy. A session.error before that means
+  // the prompt did not run. An idle event does not clear it: a cancel with no runner can publish one
+  // before the error.
+  const sent = new Map();
+  const requeue = (sessionID, ids) =>
+    ids.length > 0 ? run("Requeue", sessionID, undefined, { ids }).done : undefined;
+
   const prompt = async (sessionID, out) => {
     const { ids, text } = split(out);
     try {
+      if (ids.length > 0) sent.set(sessionID, ids);
       const res = await client.session.promptAsync({
         path: { id: sessionID },
         body: { parts: [{ type: "text", text }] },
@@ -87,7 +99,8 @@ export const ConvenoPlugin = async ({ client }) => {
       if (res?.error) throw new Error("prompt failed");
     } catch {
       // The session is gone or busy again: hand the messages back so the next turn gets them.
-      if (ids.length > 0) await run("Requeue", sessionID, undefined, { ids }).done;
+      sent.delete(sessionID);
+      await requeue(sessionID, ids);
     }
   };
 
@@ -128,12 +141,16 @@ export const ConvenoPlugin = async ({ client }) => {
   return {
     event: async ({ event }) => {
       if (event.type === "session.idle") void onIdle(event.properties.sessionID);
-      else if (
-        event.type === "session.status" &&
-        event.properties.status?.type === "busy" &&
-        event.properties.sessionID === listener?.sessionID
-      ) {
-        stop();
+      else if (event.type === "session.error") {
+        const id = event.properties?.sessionID;
+        const ids = id && sent.get(id);
+        if (ids) {
+          sent.delete(id);
+          await requeue(id, ids);
+        }
+      } else if (event.type === "session.status" && event.properties.status?.type === "busy") {
+        sent.delete(event.properties.sessionID);
+        if (event.properties.sessionID === listener?.sessionID) stop();
       }
     },
     dispose: async () => stop(),
