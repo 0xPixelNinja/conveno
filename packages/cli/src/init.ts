@@ -36,15 +36,17 @@ export async function detectAll(ctx: Ctx, adapters: Adapter[] = ctx.adapters): P
   );
 }
 
+/** The `--cli` example in error fixes: every CLI this version supports. */
+export const cliListExample = (ctx: Ctx): string =>
+  `--cli ${ctx.adapters.map((a) => a.cli).join(",")}`;
+
 export function parseCliList(
   raw: string | undefined,
   ctx: Ctx,
 ): Adapter[] | { message: string; suggestion?: string } {
   if (raw === undefined) return ctx.adapters;
-  const names = raw
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
+  // Commas, spaces or both: PowerShell hands an unquoted `claude,codex` over as "claude codex".
+  const names = raw.split(/[\s,]+/).filter(Boolean);
   const out: Adapter[] = [];
   for (const n of names) {
     if (!(CLI_KINDS as readonly string[]).includes(n)) {
@@ -253,7 +255,7 @@ async function initSetup(ctx: Ctx, argv: string[], outcome: InitOutcome): Promis
   if (!Array.isArray(chosen)) {
     return fail(ctx, {
       what: chosen.message,
-      fix: `Pass ${cmd(t, "--cli claude,codex,opencode")} or leave it out.`,
+      fix: `Pass ${cmd(t, cliListExample(ctx))} or leave it out.`,
       ...(chosen.suggestion ? { didYouMean: chosen.suggestion } : {}),
       exit: 2,
       ref: "e_usage",

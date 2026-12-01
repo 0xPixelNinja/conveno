@@ -36,7 +36,7 @@ export const COMMANDS: CommandSpec[] = [
       cli: {
         type: "string",
         value: "<list>",
-        help: "Only these CLIs, comma separated, such as claude,codex",
+        help: "Only these CLIs, separated by commas or spaces, such as claude,codex",
       },
       "acp-adapters": {
         type: "boolean",
@@ -177,7 +177,7 @@ export const COMMANDS: CommandSpec[] = [
       cli: {
         type: "string",
         value: "<list>",
-        help: "Only these CLIs, comma separated, such as claude,codex",
+        help: "Only these CLIs, separated by commas or spaces, such as claude,codex",
       },
     },
   },
@@ -216,7 +216,9 @@ export const COMMANDS: CommandSpec[] = [
     name: "mcp",
     usage: "conveno mcp --cli <cli>",
     summary: "MCP server on stdio (CLIs launch this)",
-    flags: { cli: { type: "string", value: "<cli>", help: "claude, codex or opencode" } },
+    flags: {
+      cli: { type: "string", value: "<cli>", help: "The CLI that starts it, such as claude" },
+    },
   },
   {
     name: "hook",
