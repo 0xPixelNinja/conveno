@@ -89,7 +89,7 @@ import { createDaemonLog, type DaemonLog } from "./log.js";
 import { RelayHub, type RelayHubOptions } from "./relay/hub.js";
 import { type SessionRow, Store, toSession } from "./store.js";
 
-export const DAEMON_VERSION = "0.2.0-rc.5";
+export const DAEMON_VERSION = "0.2.0-rc.6";
 export const DEFAULT_IDLE_EXIT_MS = 10 * 60_000;
 export const SWEEP_INTERVAL_MS = 15_000;
 /** A connection that has not finished the handshake by then is closed. */
