@@ -1,5 +1,5 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "jsx": "react-jsx" },
-  "include": ["src", "tsdown.config.ts"]
+  "include": ["src", "scripts", "tsdown.config.ts"]
 }
