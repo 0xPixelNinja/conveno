@@ -2,7 +2,16 @@ import type { ConvenoClient, WakeBatch } from "@conveno/core";
 import type { Message, SessionId } from "@conveno/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type TestCtx, testCtx } from "./test-utils.js";
-import { BODY_CHARS, MAX_LINES, oneLine, type RunWaker, runWatch, watchLines } from "./watch.js";
+import {
+  BODY_CHARS,
+  isOneShotGrok,
+  MAX_LINES,
+  ONE_SHOT_TEXT,
+  oneLine,
+  type RunWaker,
+  runWatch,
+  watchLines,
+} from "./watch.js";
 
 const ctxs: TestCtx[] = [];
 afterEach(async () => {
@@ -138,7 +147,40 @@ const batchOf = (messages: Message[], orchestrator: SessionId | null): WakeBatch
   orchestrator,
 });
 
+describe("isOneShotGrok", () => {
+  it("knows grok's one-shot flags", () => {
+    for (const c of [
+      'grok -p "hi" --max-turns 12',
+      "grok --print hi",
+      "grok --single=hi",
+      "grok --prompt-file x.md",
+      "grok --prompt-json {}",
+      '"C:\\Program Files\\grok.exe" -p "x"',
+    ]) {
+      expect(isOneShotGrok(c), c).toBe(true);
+    }
+  });
+
+  it("leaves interactive runs alone", () => {
+    for (const c of [undefined, "", "grok", "grok --model x", "grok --plan --no-memory"]) {
+      expect(isOneShotGrok(c), String(c)).toBe(false);
+    }
+  });
+});
+
 describe("conveno watch", () => {
+  it("exits at once, without connecting, when its Grok host is a one-shot run", async () => {
+    const { c } = await fixture([me], { connectFails: true });
+    c.ancestry = async () => ({
+      entries: [{ pid: 7, command: 'grok -p "hi" --max-turns 12' }],
+      pids: [7],
+      hostPid: 7,
+      complete: true,
+    });
+    expect(await runWatch(c, ["grok@web"])).toBe(0);
+    expect(c.outText()).toBe(`${ONE_SHOT_TEXT}\n`);
+  });
+
   it("prints the lines of each batch the waker hands over and exits quietly when stopped", async () => {
     const { c, close } = await fixture([me]);
     const run: RunWaker = async (o) => {

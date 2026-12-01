@@ -89,6 +89,24 @@ export function watchLines(messages: readonly Message[], orchestrator: SessionId
   return lines;
 }
 
+/**
+ * Grok's one-shot flags: `-p` (long `--single`, alias `--print`), `--prompt-json` and `--prompt-file`
+ * (grok-build xai-grok-pager app/cli.rs:462-496). They start the headless runner.
+ */
+const ONE_SHOT = /^(?:-p|--single|--print|--prompt-json|--prompt-file)(?:=|$)/;
+
+/** True when `command` (a Grok command line) is a one-shot run. */
+export function isOneShotGrok(command: string | undefined): boolean {
+  if (!command) return false;
+  return Array.from(command.matchAll(/"([^"]*)"|(\S+)/g)).some((m) =>
+    ONE_SHOT.test(m[1] ?? m[2] ?? ""),
+  );
+}
+
+/** The one line a watcher prints in a one-shot run. The rules file tells the agent not to restart it. */
+export const ONE_SHOT_TEXT =
+  "[conveno] watch ended: this Grok run is one-shot (grok -p), so nothing wakes it. Do not start the watcher again.";
+
 const USAGE = "[conveno] watch needs a session name. The conveno whoami tool gives it.";
 
 /** Reasons the waker stops that are not a failure of the watcher. */
@@ -111,6 +129,15 @@ export async function runWatch(ctx: Ctx, argv: string[], deps: WatchDeps = {}): 
   if (!name || extra.length > 0) {
     ctx.out(`${USAGE}\n`);
     return 2;
+  }
+  // A one-shot run (`grok -p`) waits for every persistent monitor until its 600 s background wait
+  // runs out (headless.rs:1209-1233, cli.rs:688-699), and nobody is there to wake. Say so and exit,
+  // before touching the daemon.
+  const ancestry = await ctx.ancestry(2_000).catch(() => undefined);
+  const host = ancestry?.entries.find((e) => e.pid === ancestry.hostPid);
+  if (isOneShotGrok(host?.command)) {
+    ctx.out(`${ONE_SHOT_TEXT}\n`);
+    return 0;
   }
   const end = (why: string, code: number): number => {
     ctx.out(`[conveno] watch ended: ${why}.\n`);

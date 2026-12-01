@@ -44,22 +44,38 @@ export const isMcpRule = (r: unknown): boolean =>
   r.pattern === RULE_PATTERN &&
   Object.keys(r).length === 3;
 
-/** Tail of the watch rule Conveno writes: one session name starting with a letter or digit. */
-export const WATCH_TAIL = " watch [a-z0-9]*";
+/** Tail of the watch rule Conveno writes. Grok splits chains and refuses `$(...)` before it matches. */
+export const WATCH_TAIL = " watch *";
+
+/** Tail of the narrower rule an earlier build wrote; it never matched a quoted Windows command. */
+export const NARROW_TAIL = " watch [a-z0-9]*";
+
+/** The last word of a conveno command: the `conveno` launcher or a script such as `.../bin.js`. */
+const CONVENO_WORD = /(?:^|[/\\ ])(?:conveno(?:\.cmd|\.ps1|\.exe)?|bin\.[cm]?js)$/;
 
 /**
  * True for an allow rule that lets Conveno's `watch` command run without a prompt: a bash rule
- * whose pattern is `<conveno command> watch [a-z0-9]*` (or, with `pattern`, any exact
- * string, such as the older `... watch *`). Without `pattern`, any conveno path, which only install
- * uses to replace a stale rule after a move; uninstall always passes exact patterns (`isOurRule`).
+ * whose pattern is `<conveno command> watch *` (or, with `pattern`, any exact string, such as the
+ * narrower `... watch [a-z0-9]*` of an earlier build). Without `pattern`, any conveno path, which
+ * only install uses to replace a stale rule after a move: the word before `watch` must be a conveno
+ * launcher or script, so a user's own `/x/conveno-tools watch *` is never taken for ours.
+ * Uninstall always passes exact patterns (`isOurRule`).
  */
-export const isWatchRule = (r: unknown, pattern?: string): boolean =>
-  isTable(r) &&
-  r.action === "allow" &&
-  r.tool === "bash" &&
-  typeof r.pattern === "string" &&
-  Object.keys(r).length === 3 &&
-  (pattern === undefined ? r.pattern.endsWith(WATCH_TAIL) : r.pattern === pattern);
+export const isWatchRule = (r: unknown, pattern?: string): boolean => {
+  if (
+    !(isTable(r) && r.action === "allow" && r.tool === "bash") ||
+    typeof r.pattern !== "string" ||
+    Object.keys(r).length !== 3
+  ) {
+    return false;
+  }
+  if (pattern !== undefined) return r.pattern === pattern;
+  if (r.pattern.endsWith(NARROW_TAIL)) return true;
+  return (
+    r.pattern.endsWith(WATCH_TAIL) &&
+    CONVENO_WORD.test(r.pattern.slice(0, -WATCH_TAIL.length).replace(/"/g, ""))
+  );
+};
 
 /** Either of the allow rules Conveno wrote, the watch one only if its pattern is one of `watchPatterns`. */
 export const isOurRule = (r: unknown, watchPatterns: string[]): boolean =>

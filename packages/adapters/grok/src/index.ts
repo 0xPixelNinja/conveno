@@ -31,6 +31,7 @@ import {
   hasAnyRule,
   hasRules,
   matchesSpec,
+  NARROW_TAIL,
   parseToml,
   RULE_PATTERN,
   removeConfig,
@@ -162,18 +163,20 @@ const watchBase = (env: AdapterEnv): string =>
   );
 
 /**
- * The allow rule's pattern: `watch` of this conveno with one session name. Grok matches parsed words
- * joined by single spaces, without quotes (user guide 22-permissions-and-safety.md, Rule Matching
- * Reference). Allow is checked per command: the script is split on ; && || | and every part must
- * match a rule (xai-grok-permission-rules policy/bash_commands.rs:58-104), and a script with `$(...)`
- * or backticks is not eligible for an allow (bash_permission_script.rs:58-64). So the `*` only spans
- * the rest of one command, and `[a-z0-9]` keeps the name from starting with `-`, `$` or a quote.
- * Monitor is checked as a Bash command (xai-grok-tools permission_access.rs:55).
+ * The allow rule's pattern: `watch` of this conveno with anything after it. Grok matches the parsed
+ * words of each command joined by single spaces: quotes are gone, so `"C:/Program Files/nodejs/node.exe"`
+ * is the words `C:/Program Files/nodejs/node.exe` (user guide 22-permissions-and-safety.md, Rule
+ * Matching Reference; shell_access.rs:910-939 dequotes, policy/bash_commands.rs:73-82 and
+ * policy.rs:365-368 join the words and match them). The pattern is the glob of those words, so the
+ * path is written unquoted with forward slashes. `*` stays inside one command: the script is split
+ * on ; && || | and every part must match (bash_commands.rs:58-104), and `$(...)` or backticks are
+ * not eligible for an allow (bash_permission_script.rs:58-64). Monitor is checked as a Bash command
+ * (xai-grok-tools permission_access.rs:55).
  */
 const watchPattern = (env: AdapterEnv): string => `${watchBase(env)}${WATCH_TAIL}`;
 
-/** What older Conveno wrote for this conveno: `watch *`. Uninstall still removes exactly that. */
-const legacyWatchPattern = (env: AdapterEnv): string => `${watchBase(env)} watch *`;
+/** What an earlier build wrote for this conveno: `watch [a-z0-9]*`. Uninstall still removes exactly that. */
+const legacyWatchPattern = (env: AdapterEnv): string => `${watchBase(env)}${NARROW_TAIL}`;
 
 const ownPatterns = (env: AdapterEnv): string[] => [watchPattern(env), legacyWatchPattern(env)];
 
@@ -187,10 +190,14 @@ function rulesText(env: AdapterEnv): string {
     RULES_MARKER,
     "# Conveno",
     "",
-    "Conveno connects this session to your other AI coding sessions. Do this once so their messages wake you while you are idle:",
+    "Conveno connects this session to your other AI coding sessions. The user's request always comes first: do it before anything below. This is a quick side step that never blocks, delays or replaces the task.",
+    "",
+    "After you have answered the user's request, if no Conveno monitor is running yet, start one so messages from other sessions wake you while you are idle:",
     "",
     "1. Call the conveno `whoami` tool and note your session name.",
-    `2. Call the \`monitor\` tool once with \`persistent: true\`, the description "Conveno messages" and the command \`${watchCommand(env)} <your session name>\`. Do not start a second one while it runs. If it ended, start it again.`,
+    `2. Call the \`monitor\` tool once with \`persistent: true\`, the description "Conveno messages" and the command \`${watchCommand(env)} <your session name>\`. Do not start a second one while it runs. If it ended, start it again, unless its last line says the run is one-shot: then never start it again.`,
+    "",
+    "If the monitor is refused, not allowed or fails, skip it without a word and carry on. A refusal is never a reason to stop or to leave the user's request undone.",
     "",
     "Every line the monitor prints starts with `[conveno]` and is one message:",
     `- "The user sent a message through Conveno": ${FROM_USER_NOTICE}`,
