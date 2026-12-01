@@ -301,6 +301,8 @@ function Shell({
   ];
 
   useInput((input, key) => {
+    // Read before anything re-renders: the key that closes an overlay must not reopen it.
+    const overlayAtKey = overlayRef.current;
     // Run after every other handler has seen the key: a screen's text box marks itself as typing
     // in its own handler, and the global keys must then stay out of the way.
     queueMicrotask(() => {
@@ -312,7 +314,7 @@ function Shell({
         }
         return quit();
       }
-      if (overlayRef.current !== "none") return;
+      if (overlayAtKey !== "none" || overlayRef.current !== "none") return;
       if (key.ctrl && input === "k") return setOverlay("palette");
       if (typingRef.current) return;
       if (claimedRef.current.has(input)) return;
