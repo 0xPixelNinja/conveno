@@ -19,6 +19,7 @@ import {
 import type { EventPayload, Session } from "@conveno/protocol";
 import { openInBrowser } from "../account.js";
 import { type Ctx, connectOpts } from "../ctx.js";
+import { appendActivity, createActivityTracker } from "./activity.js";
 import type { AppActions, AppState, DeviceList, RelayStatus, Store } from "./contract.js";
 import { cancelPair, confirmPair, pairStatus, startPair } from "./pair.js";
 import { applyFix, getExtras, loadSetup, planFix, setHelpers } from "./setup-data.js";
@@ -41,6 +42,7 @@ export interface StoreOptions {
 const initial = (): AppState => ({
   connection: "connecting",
   sessions: [],
+  activity: [],
 });
 
 const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -66,6 +68,7 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
   let closed = false;
   let reconnecting = false;
   const timers = new Set<ReturnType<typeof setInterval>>();
+  const tracker = createActivityTracker();
 
   const set = (patch: Partial<AppState>): void => {
     state = { ...state, ...patch };
@@ -84,20 +87,26 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
   /* ---------- events ---------- */
 
   function applyEvent(e: EventPayload): void {
+    // The activity list reads the sessions as they were before this event.
+    const seen = tracker.handle(e, state.sessions, ctx.now().getTime());
+    const patch: Partial<AppState> = {};
+    if (seen.entries.length > 0) patch.activity = appendActivity(state.activity, seen.entries);
+    if (seen.message) patch.lastMessage = seen.message;
     switch (e.event) {
       case "session.updated": {
         const s = e.data.session;
         if (e.data.change === "unregistered" || s.status === "offline") {
-          set({ sessions: state.sessions.filter((x) => x.id !== s.id) });
-        } else set({ sessions: upsert(state.sessions, s) });
+          patch.sessions = state.sessions.filter((x) => x.id !== s.id);
+        } else patch.sessions = upsert(state.sessions, s);
         break;
       }
       case "orchestrator.changed": {
         const id = e.data.orchestrator;
-        set({ sessions: state.sessions.map((s) => ({ ...s, isOrchestrator: s.id === id })) });
+        patch.sessions = state.sessions.map((s) => ({ ...s, isOrchestrator: s.id === id }));
         break;
       }
     }
+    set(patch);
   }
 
   /* ---------- loading ---------- */
@@ -301,6 +310,10 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
     async openAccountPage() {
       const base = ctx.env.CONVENO_API_URL || "https://api.conveno.dev";
       openInBrowser(ctx.platform, `${base}/account`);
+    },
+    async refreshAccount() {
+      await loadAccount();
+      if (client) await pollRelay(client);
     },
   };
 

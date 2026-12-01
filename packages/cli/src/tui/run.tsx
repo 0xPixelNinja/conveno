@@ -5,12 +5,13 @@ import { connectOpts } from "../ctx.js";
 import { daemonProblem } from "../daemonError.js";
 import { cmd, fail } from "../fmt.js";
 import { App } from "./App.js";
+import { chooseStart } from "./entry.js";
 import { createMouseInput } from "./mouse.js";
 import { createStore } from "./store.js";
 import { uiThemeFrom } from "./ui.js";
 
-// TODO: open the onboarding when `opts.start` is "setup". The onboarding screen is not built yet.
-export async function runTui(ctx: Ctx, _opts: { start?: "setup" } = {}): Promise<number> {
+/** `start: "setup"` opens the onboarding at the tool list; otherwise it picks onboarding or home. */
+export async function runTui(ctx: Ctx, opts: { start?: "setup" } = {}): Promise<number> {
   // Start the daemon the way other commands do, before taking over the screen, so a failure is
   // a normal message in the normal terminal.
   let first: Awaited<ReturnType<Ctx["connect"]>>;
@@ -37,13 +38,27 @@ export async function runTui(ctx: Ctx, _opts: { start?: "setup" } = {}): Promise
   // Mouse reports are taken out of the input before Ink reads it. Without a terminal this hands
   // back the plain stdin and a hub that is off.
   const input = createMouseInput(ctx);
+  let farewell: string | undefined;
   try {
-    const app = render(<App store={store} theme={uiThemeFrom(ctx.theme)} mouse={input.hub} />, {
-      stdin: input.stdin,
-      alternateScreen: true,
-      exitOnCtrlC: false,
-      patchConsole: true,
-    });
+    const start = await chooseStart(ctx, opts);
+    const app = render(
+      <App
+        ctx={ctx}
+        store={store}
+        start={start}
+        theme={uiThemeFrom(ctx.theme)}
+        mouse={input.hub}
+        onQuit={(line) => {
+          farewell = line;
+        }}
+      />,
+      {
+        stdin: input.stdin,
+        alternateScreen: true,
+        exitOnCtrlC: false,
+        patchConsole: true,
+      },
+    );
     await app.waitUntilExit();
     return 0;
   } catch (e) {
@@ -57,5 +72,7 @@ export async function runTui(ctx: Ctx, _opts: { start?: "setup" } = {}): Promise
   } finally {
     input.dispose();
     await store.close();
+    // The screen is gone by now, so this stays in the terminal.
+    if (farewell) ctx.out(`${farewell}\n`);
   }
 }
