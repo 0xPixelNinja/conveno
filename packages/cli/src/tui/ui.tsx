@@ -2,6 +2,8 @@
  * Small building blocks every screen shares. Colours come from the brand tokens; with NO_COLOR or
  * a terminal without colour every colour is undefined and state is carried by words.
  */
+
+import { homedir } from "node:os";
 import {
   type ColorLevel,
   detectColorLevel,
@@ -27,6 +29,8 @@ export interface Colours {
   warn?: string;
   error?: string;
   info?: string;
+  /** Background of the selected row. Not a brand token: a step lighter than `surface`. */
+  select?: string;
 }
 
 export interface UiTheme {
@@ -36,6 +40,9 @@ export interface UiTheme {
   /** False when there is no colour at all. */
   colour: boolean;
 }
+
+/** The selected-row highlight from the approved mockup. */
+const SELECT_BG = "#1B2A40";
 
 const NAMES = [
   "ground",
@@ -65,7 +72,10 @@ export function makeUiTheme(
   const level = opts.colourLevel ?? detectColorLevel(ctx);
   const unicode = opts.unicode ?? detectUnicode(ctx);
   const c: Colours = {};
-  if (level > 0) for (const n of NAMES) c[n] = tokens.color.dark[n];
+  if (level > 0) {
+    for (const n of NAMES) c[n] = tokens.color.dark[n];
+    c.select = SELECT_BG;
+  }
   return { c, ascii: !unicode, colour: level > 0 };
 }
 
@@ -99,6 +109,17 @@ export function cut(text: string, width: number, ascii = false): string {
   return chars.slice(0, width - dots.length).join("") + dots;
 }
 
+/** Swap the few Unicode glyphs the app uses for plain ones, when the terminal needs that. */
+export function plain(text: string, ascii: boolean): string {
+  if (!ascii) return text;
+  return text
+    .replace(/·/g, "-")
+    .replace(/⏎/g, "Enter")
+    .replace(/↑↓/g, "Up/Down")
+    .replace(/›/g, ">")
+    .replace(/…/g, "...");
+}
+
 /** One line of text, cut with `…`. Never wraps. */
 export function Ell({
   width,
@@ -117,6 +138,7 @@ export function Ell({
   const one = children.replace(/\s*\n\s*/g, " ");
   return (
     <Text
+      wrap="truncate"
       {...(color ? { color } : {})}
       {...(bold ? { bold } : {})}
       {...(dim ? { dimColor: dim } : {})}
@@ -141,16 +163,30 @@ export function chipText(cli: string): string {
   return CHIPS[cli] ?? cli.slice(0, 2).toLowerCase();
 }
 
-export function Chip({ cli }: { cli: string }) {
+/** A CLI chip, always 4 columns: ` ag ` on the surface colour, or `[ag]` without colour. */
+export const CHIP_WIDTH = 4;
+
+export function Chip({ cli, dim }: { cli: string; dim?: boolean }) {
   const { c } = useTheme();
-  return <Text {...(c.quiet ? { color: c.quiet } : {})}>{chipText(cli)}</Text>;
+  const text = chipText(cli).padEnd(2).slice(0, 2);
+  if (!c.surface) return <Text {...(dim ? { dimColor: true } : {})}>{`[${text}]`}</Text>;
+  return (
+    <Text
+      bold
+      backgroundColor={c.surface}
+      {...(c.entry ? { color: c.entry } : {})}
+      {...(dim ? { dimColor: true } : {})}
+    >{` ${text} `}</Text>
+  );
 }
 
 /** A small, dim, uppercase section label. */
 export function Label({ children }: { children: string }) {
-  const { c } = useTheme();
+  const { c, ascii } = useTheme();
   return (
-    <Text {...(c.quiet ? { color: c.quiet } : { dimColor: true })}>{children.toUpperCase()}</Text>
+    <Text {...(c.quiet ? { color: c.quiet } : { dimColor: true })}>
+      {plain(children.toUpperCase(), ascii)}
+    </Text>
   );
 }
 
@@ -171,10 +207,13 @@ export function Keycap({ k, label }: { k: string; label?: string }) {
 export function Card({
   accent,
   width,
+  fill,
   children,
 }: {
   accent?: string | undefined;
   width?: number | string;
+  /** Paint the inside with the surface colour, so an overlay stands out. */
+  fill?: boolean;
   children: ReactNode;
 }) {
   const { c, ascii } = useTheme();
@@ -185,6 +224,7 @@ export function Card({
       borderStyle={ascii ? "classic" : "round"}
       {...(color ? { borderColor: color } : {})}
       paddingX={1}
+      {...(fill && c.surface ? { backgroundColor: c.surface } : {})}
       {...(width !== undefined ? { width } : {})}
     >
       {children}
@@ -206,6 +246,225 @@ export function relTime(iso: string, now: number = Date.now()): string {
   if (h < 24) return `${h}h`;
   const d = Math.floor(h / 24);
   return d === 1 ? "1 day ago" : `${d} days ago`;
+}
+
+/** "now", "3m", "2h", "4d": always short enough for a narrow column. */
+export function relCompact(iso: string, now: number = Date.now()): string {
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return "";
+  const m = Math.floor(Math.max(0, now - t) / 60_000);
+  if (m < 1) return "now";
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h`;
+  return `${Math.floor(h / 24)}d`;
+}
+
+/* ---------- paths ---------- */
+
+/**
+ * The home folder as `~`. Knows this machine's home and the usual homes of other machines:
+ * `/home/x`, `/Users/x`, and `C:\Users\x` or `C:/Users/x` in any case. Separators stay as given.
+ */
+export function homePath(path: string, home: string = homedir()): string {
+  const h = home.replace(/[\\/]+$/, "");
+  if (h !== "" && path.length >= h.length) {
+    const head = path.slice(0, h.length);
+    const next = path[h.length];
+    const same = /^[A-Za-z]:/.test(h) ? head.toLowerCase() === h.toLowerCase() : head === h;
+    if (same && (next === undefined || next === "/" || next === "\\")) {
+      return `~${path.slice(h.length)}`;
+    }
+  }
+  return path.replace(
+    /^(?:\/home\/[^/]+|\/Users\/[^/]+|[A-Za-z]:[\\/]Users[\\/][^\\/]+)(?=[\\/]|$)/i,
+    "~",
+  );
+}
+
+/**
+ * A folder for a column `width` wide: home as `~`, and when it is too long, cut from the left so
+ * the end stays: `…/NOV-2026/win-trouble`. Separators are kept as the path has them.
+ */
+export function shortPath(path: string, width: number, ascii = false, home?: string): string {
+  const dots = ascii ? "..." : "…";
+  const p = homePath(path, home);
+  if (width <= 0) return "";
+  if ([...p].length <= width) return p;
+  const sep = p.lastIndexOf("\\") > p.lastIndexOf("/") ? "\\" : "/";
+  const parts = p.split(/[\\/]+/).filter((x) => x !== "");
+  const kept: string[] = [];
+  let used = dots.length + 1;
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const part = parts[i] ?? "";
+    const add = [...part].length + (kept.length > 0 ? 1 : 0);
+    if (used + add > width) break;
+    used += add;
+    kept.unshift(part);
+  }
+  if (kept.length > 0) return `${dots}${sep}${kept.join(sep)}`;
+  const last = [...(parts[parts.length - 1] ?? p)];
+  return dots + last.slice(Math.max(0, last.length - (width - dots.length))).join("");
+}
+
+/* ---------- frame ---------- */
+
+/** A full-width bar on the surface colour. */
+export function Band({ width, children }: { width: number; children: ReactNode }) {
+  const { c } = useTheme();
+  return (
+    <Box
+      width={width}
+      height={1}
+      flexShrink={0}
+      paddingX={1}
+      {...(c.surface ? { backgroundColor: c.surface } : {})}
+    >
+      {children}
+    </Box>
+  );
+}
+
+/** A horizontal rule. */
+export function Rule({ width }: { width: number }) {
+  const { c, ascii } = useTheme();
+  return (
+    <Text {...(c.rule ? { color: c.rule } : { dimColor: true })}>
+      {(ascii ? "-" : "─").repeat(Math.max(0, width))}
+    </Text>
+  );
+}
+
+/**
+ * The side panel: sunken colour, a vertical rule on its left. `width` includes the rule and one
+ * column of padding each side, so the text inside gets `width - 3`.
+ */
+export const paneInner = (width: number): number => Math.max(4, width - 3);
+
+export function Pane({
+  width,
+  height,
+  children,
+}: {
+  width: number;
+  height?: number;
+  children: ReactNode;
+}) {
+  const { c, ascii } = useTheme();
+  return (
+    <Box
+      width={width}
+      flexShrink={0}
+      flexDirection="column"
+      overflow="hidden"
+      borderStyle={ascii ? "classic" : "single"}
+      borderTop={false}
+      borderRight={false}
+      borderBottom={false}
+      {...(c.rule ? { borderColor: c.rule } : { borderDimColor: true })}
+      {...(c.sunken ? { backgroundColor: c.sunken, borderLeftBackgroundColor: c.sunken } : {})}
+      paddingX={1}
+      {...(height !== undefined ? { height } : {})}
+    >
+      {children}
+    </Box>
+  );
+}
+
+/** Widest the main part of a screen gets before the rest stays empty. */
+export const MAX_MAIN = 130;
+
+/**
+ * Split a screen into main part and side panel. On very wide terminals the main part stops at
+ * `maxMain` and the panel sits right after it. Without a panel, main is capped alone.
+ */
+export function splitWidths(
+  columns: number,
+  panel: boolean,
+  opts: { panelW?: number; maxMain?: number } = {},
+): { mainW: number; panelW: number } {
+  const maxMain = opts.maxMain ?? MAX_MAIN;
+  if (!panel) return { mainW: Math.min(columns, maxMain), panelW: 0 };
+  const panelW = opts.panelW ?? (columns >= 160 ? 40 : 36);
+  return { mainW: Math.min(maxMain, Math.max(30, columns - panelW)), panelW };
+}
+
+/** One cell of a table row: `w` columns wide, the last `gap` of them empty. Never overflows. */
+export function Cell({
+  w,
+  gap = 2,
+  color,
+  bold,
+  dim,
+  children,
+}: {
+  w: number;
+  gap?: number;
+  color?: string | undefined;
+  bold?: boolean;
+  dim?: boolean;
+  children: string;
+}) {
+  return (
+    <Box width={w} flexShrink={0}>
+      <Ell
+        width={Math.max(0, w - gap)}
+        color={color}
+        {...(bold ? { bold } : {})}
+        {...(dim ? { dim } : {})}
+      >
+        {children}
+      </Ell>
+    </Box>
+  );
+}
+
+/** A table row. The selected one gets the highlight across the whole width. */
+export function Row({
+  width,
+  selected,
+  children,
+}: {
+  width: number;
+  selected?: boolean;
+  children: ReactNode;
+}) {
+  const { c } = useTheme();
+  return (
+    <Box
+      width={width}
+      flexShrink={0}
+      {...(selected && c.select ? { backgroundColor: c.select } : {})}
+    >
+      {children}
+    </Box>
+  );
+}
+
+/** The header row of a table: small, dim capitals. */
+export function HeaderRow({
+  width,
+  cols,
+}: {
+  width: number;
+  cols: { w: number; text: string; gap?: number }[];
+}) {
+  const { c } = useTheme();
+  return (
+    <Box width={width} flexShrink={0}>
+      {cols.map((col) => (
+        <Cell
+          key={col.text || col.w}
+          w={col.w}
+          {...(col.gap !== undefined ? { gap: col.gap } : {})}
+          color={c.quiet}
+          dim={!c.quiet}
+        >
+          {col.text.toUpperCase()}
+        </Cell>
+      ))}
+    </Box>
+  );
 }
 
 /* ---------- lists ---------- */

@@ -3,7 +3,23 @@ import type { Session } from "@conveno/protocol";
 import { Box, Text, useInput } from "ink";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Command, KeyHint, ScreenProps } from "../contract.js";
-import { Chip, Ell, Label, ScrollList, useTheme } from "../ui.js";
+import {
+  Cell,
+  CHIP_WIDTH,
+  Chip,
+  Ell,
+  HeaderRow,
+  Label,
+  Pane,
+  paneInner,
+  plain,
+  Rule,
+  ScrollList,
+  shortPath,
+  splitWidths,
+  Row as TableRow,
+  useTheme,
+} from "../ui.js";
 import {
   agoText,
   clockTime,
@@ -12,11 +28,25 @@ import {
   SessionView,
   statusColor,
   statusWord,
-  tildePath,
+  wrapLines,
 } from "./session-view.js";
 
-const PANEL_WIDTH = 34;
-const STATUS_WIDTH = 11;
+const STATUS_WIDTH = 12;
+const AUTO_WIDTH = 4;
+const GAP = 2;
+
+/** Column widths for the list. The name takes what it needs, the folder takes the rest. */
+export function listColumns(width: number, longestName: number): { name: number; folder: number } {
+  // marker 2, lead 2, chip, status, auto, and a gap after every column but the last.
+  const fixed = 2 + 2 + (CHIP_WIDTH + GAP) + (STATUS_WIDTH + GAP) + AUTO_WIDTH + 2 * GAP;
+  let name = Math.max(12, Math.min(32, longestName + 1));
+  let folder = width - fixed - name;
+  if (folder < 10) {
+    name = Math.max(8, name - (10 - folder));
+    folder = width - fixed - name;
+  }
+  return { name, folder: Math.max(0, folder) };
+}
 /** Letters that are keys on this screen. A word starting with one of them needs `f` first. */
 const BOUND = new Set(["m", "n", "a", "x", "q", "f"]);
 
@@ -72,7 +102,6 @@ export default function Sessions(props: ScreenProps) {
   } = props;
   const { c, ascii } = useTheme();
   const wide = layout === "wide";
-  const narrow = layout === "narrow";
 
   const [selectedId, setSelectedId] = useState<string | undefined>(props.focus);
   const [filter, setFilter] = useState<string | undefined>(undefined);
@@ -273,22 +302,21 @@ export default function Sessions(props: ScreenProps) {
     );
   }
 
-  const listW = wide ? columns - PANEL_WIDTH - 2 : columns;
-  const listH = Math.max(2, rows - 2);
+  const { mainW, panelW } = splitWidths(columns, wide);
+  const listW = wide ? mainW - 2 : columns;
+  const bodyH = Math.max(3, rows - 2);
+  const listH = Math.max(2, bodyH - 1);
   const dot = ascii ? "*" : "◆";
   const mid = ascii ? "-" : "·";
 
-  // Column widths. The name takes what is left.
-  const folderW = narrow ? 0 : listW >= 100 ? 24 : 18;
-  const autoW = narrow ? 0 : 5;
-  const fixed = 2 + 2 + 3 + STATUS_WIDTH + (folderW ? folderW + 1 : 0) + autoW;
-  const nameW = Math.max(6, Math.min(28, listW - fixed));
+  const longest = flat.reduce((n, s) => Math.max(n, [...s.name].length), 0);
+  const { name: nameW, folder: folderW } = listColumns(listW, longest);
 
   const renderRow = (r: Row, isSel: boolean) => {
     if (r.t === "head") {
       return (
         <Box width={listW}>
-          <Label>{r.text}</Label>
+          <Label>{plain(r.text, ascii)}</Label>
           {r.synced ? <Text {...quiet(c)}>{`  synced`}</Text> : null}
         </Box>
       );
@@ -297,44 +325,32 @@ export default function Sessions(props: ScreenProps) {
     const st = statusWord(s);
     const off = st.kind === "offline";
     const tone = off ? c.quiet : undefined;
-    const sc = statusColor(st.kind, c);
+    const sc = off ? c.quiet : statusColor(st.kind, c);
+    const lead = s.isOrchestrator;
     return (
-      <Box width={listW}>
-        <Text {...(c.entry ? { color: c.entry } : {})}>{isSel ? (ascii ? "> " : "▸ ") : "  "}</Text>
-        <Text {...(s.isOrchestrator && c.entry && !off ? { color: c.entry } : quiet(c))}>
-          {s.isOrchestrator ? dot : mid}{" "}
-        </Text>
-        <Box width={nameW}>
-          <Ell width={nameW} bold={isSel} color={tone}>
-            {s.name}
-          </Ell>
+      <TableRow width={listW} selected={isSel}>
+        <Cell w={2} gap={0} color={c.entry}>
+          {isSel ? (ascii ? "> " : "▸ ") : "  "}
+        </Cell>
+        <Cell w={2} gap={0} color={lead && !off ? c.entry : c.quiet} dim={off}>
+          {lead ? `${dot} ` : `${mid} `}
+        </Cell>
+        <Cell w={nameW + GAP} bold={isSel} color={tone} dim={off}>
+          {s.name}
+        </Cell>
+        <Box width={CHIP_WIDTH + GAP} flexShrink={0}>
+          <Chip cli={s.cli} dim={off} />
         </Box>
-        <Box width={3} marginLeft={0}>
-          <Text {...(off ? quiet(c) : {})}>
-            {" "}
-            <Chip cli={s.cli} />
-          </Text>
-        </Box>
-        {folderW ? (
-          <Box width={folderW + 1} paddingLeft={1}>
-            <Ell width={folderW} color={c.quiet}>
-              {tildePath(s.cwd)}
-            </Ell>
-          </Box>
-        ) : null}
-        <Box width={STATUS_WIDTH}>
-          <Ell width={STATUS_WIDTH - 1} bold={st.kind === "new"} color={sc}>
-            {st.text}
-          </Ell>
-        </Box>
-        {autoW ? (
-          <Box width={autoW}>
-            <Ell width={autoW} color={c.quiet}>
-              {off ? "" : s.auto ? "on" : "off"}
-            </Ell>
-          </Box>
-        ) : null}
-      </Box>
+        <Cell w={folderW + GAP} color={c.quiet} dim={off}>
+          {shortPath(s.cwd, folderW - GAP, ascii)}
+        </Cell>
+        <Cell w={STATUS_WIDTH + GAP} bold={st.kind === "new"} color={sc} dim={off}>
+          {st.text}
+        </Cell>
+        <Cell w={AUTO_WIDTH} gap={0} color={c.quiet} dim={off}>
+          {off ? "" : s.auto ? "on" : "off"}
+        </Cell>
+      </TableRow>
     );
   };
 
@@ -369,26 +385,49 @@ export default function Sessions(props: ScreenProps) {
       </Text>
     );
   } else {
+    const n = unreadTotal > 0 ? `${unreadTotal} new` : "N new";
+    const variants = [
+      `${dot} lead session   working = busy right now   ${n} = unread messages   type to filter`,
+      `${dot} lead   working = busy   ${n} = unread   type to filter`,
+      `${dot} lead   ${n} = unread   type to filter`,
+    ];
+    const legend = variants.find((v) => [...v].length <= columns) ?? variants[2] ?? "";
     bottom = (
-      <Ell width={listW} color={c.quiet}>
-        {`${dot} lead session   working busy right now   ${unreadTotal > 0 ? unreadTotal : "N"} new unread messages   type to filter`}
+      <Ell width={columns} color={c.quiet}>
+        {legend}
       </Ell>
     );
   }
 
   return (
-    <Box width={columns}>
-      <Box flexDirection="column" width={listW} height={rows}>
-        <Box flexDirection="column" height={rows - 1}>
+    <Box flexDirection="column" width={columns}>
+      <Box height={bodyH}>
+        <Box flexDirection="column" width={wide ? mainW : columns} flexShrink={0}>
+          <HeaderRow
+            width={listW}
+            cols={[
+              { w: 4, text: "", gap: 0 },
+              { w: nameW + GAP, text: "Name" },
+              { w: CHIP_WIDTH + GAP, text: "CLI" },
+              { w: folderW + GAP, text: "Folder" },
+              { w: STATUS_WIDTH + GAP, text: "Status" },
+              { w: AUTO_WIDTH, text: "Auto", gap: 0 },
+            ]}
+          />
           {list}
         </Box>
-        {bottom}
+        {wide ? (
+          <Pane width={panelW} height={bodyH}>
+            {selected ? (
+              <SidePanel session={selected} state={state} width={paneInner(panelW)} />
+            ) : null}
+          </Pane>
+        ) : null}
       </Box>
-      {wide ? (
-        <Box width={PANEL_WIDTH} marginLeft={2} flexDirection="column">
-          {selected ? <SidePanel session={selected} state={state} width={PANEL_WIDTH} /> : null}
-        </Box>
-      ) : null}
+      <Box marginLeft={-1}>
+        <Rule width={columns + 1} />
+      </Box>
+      <Box height={1}>{bottom}</Box>
     </Box>
   );
 }
@@ -407,19 +446,29 @@ function SidePanel({
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
     .slice(-3);
   const role = session.isOrchestrator ? "lead" : "worker";
-  const sub = `${role} ${ascii ? "-" : "·"} ${tildePath(session.cwd)} ${ascii ? "-" : "·"} started ${agoText(session.startedAt)}`;
+  const sep = ascii ? "-" : "·";
+  const started = `started ${agoText(session.startedAt)}`;
+  const whole = `${role} ${sep} ${shortPath(session.cwd, 200, ascii)} ${sep} ${started}`;
+  // One line when it fits; otherwise the folder gets a line of its own.
+  const sub =
+    [...whole].length <= width
+      ? [whole]
+      : [`${role} ${sep} ${started}`, shortPath(session.cwd, width, ascii)];
+  const status = session.statusText ?? "No update yet.";
   return (
     <Box flexDirection="column" width={width}>
       <Box>
-        <Ell width={width - 4} bold>
+        <Ell width={width - CHIP_WIDTH - 1} bold>
           {session.name}
         </Ell>
         <Text> </Text>
         <Chip cli={session.cli} />
       </Box>
-      <Ell width={width} color={c.quiet}>
-        {sub}
-      </Ell>
+      {sub.map((l) => (
+        <Ell key={l} width={width} color={c.quiet}>
+          {l}
+        </Ell>
+      ))}
       <Box marginTop={1}>
         <Label>Latest</Label>
       </Box>
@@ -431,14 +480,28 @@ function SidePanel({
             <Ell width={width} color={isFromOwner(m) ? c.entry : c.quiet}>
               {`${clockTime(m.createdAt)} ${isFromOwner(m) ? "you" : (m.fromName ?? session.name)}`}
             </Ell>
-            <Ell width={width}>{messageText(m)}</Ell>
+            {wrapLines(messageText(m), width)
+              .slice(0, 2)
+              .map((l, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: static wrapped lines
+                <Ell key={i} width={width}>
+                  {l === "" ? " " : l}
+                </Ell>
+              ))}
           </Box>
         ))
       )}
       <Box marginTop={1}>
         <Label>Right now</Label>
       </Box>
-      <Ell width={width}>{session.statusText ?? "No update yet."}</Ell>
+      {wrapLines(status, width)
+        .slice(0, 3)
+        .map((l, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: static wrapped lines
+          <Ell key={i} width={width}>
+            {l === "" ? " " : l}
+          </Ell>
+        ))}
     </Box>
   );
 }

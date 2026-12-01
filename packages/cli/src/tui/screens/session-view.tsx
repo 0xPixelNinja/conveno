@@ -1,28 +1,27 @@
 /** One session, opened from the Sessions screen: Chat, Live view and Info. */
 
-import { homedir } from "node:os";
 import { type DeliveryTier, type Message, OWNER_SESSION_ID, type Session } from "@conveno/protocol";
 import { Box, Text, useInput } from "ink";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AppActions, AppState, Layout, PeekResult } from "../contract.js";
-import { type Colours, chipText, Ell, Label, relTime, TextBox, useTheme } from "../ui.js";
+import {
+  type Colours,
+  chipText,
+  Ell,
+  Label,
+  Pane,
+  paneInner,
+  plain,
+  Rule,
+  relCompact,
+  relTime,
+  shortPath,
+  splitWidths,
+  TextBox,
+  useTheme,
+} from "../ui.js";
 
 /* ---------- helpers other screens share ---------- */
-
-/** Home folder as `~`. Handles this machine's home and the usual homes of other machines. */
-export function tildePath(cwd: string): string {
-  let p = cwd;
-  const home = homedir();
-  if (home && home !== "/" && (p === home || p.startsWith(`${home}/`))) {
-    p = `~${p.slice(home.length)}`;
-  } else {
-    p = p.replace(
-      /^(\/home\/[^/]+|\/Users\/[^/]+|[A-Za-z]:[\\/]Users[\\/][^\\/]+)(?=[\\/]|$)/,
-      "~",
-    );
-  }
-  return p.replace(/\\/g, "/");
-}
 
 /** `10:41` in local time. */
 export function clockTime(iso: string): string {
@@ -114,7 +113,7 @@ const TABS: { id: Tab; title: string }[] = [
   { id: "info", title: "Info" },
 ];
 
-const PANEL_WIDTH = 42;
+const PANEL_WIDTH = 44;
 
 export interface SessionViewProps {
   session: Session;
@@ -194,11 +193,18 @@ export function SessionView(props: SessionViewProps) {
   const status = statusWord(session);
   const sep = ascii ? " - " : " › ";
   const right = `auto ${session.auto ? "on" : "off"}  ${status.text}`;
-  const left = `Sessions${sep}${session.name} ${chipText(session.cli)} · ${tildePath(session.cwd)} · ${where} · started by ${starter}`;
-  const headWidth = Math.max(10, columns - right.length - 2);
+  const left = plain(
+    `Sessions${sep}${session.name} ${chipText(session.cli)} · ${shortPath(session.cwd, 40, ascii)} · ${where} · started by ${starter}`,
+    ascii,
+  );
 
-  const panelW = wide ? PANEL_WIDTH : 0;
-  const mainW = wide ? columns - panelW - 2 : columns;
+  const split = splitWidths(columns, wide, { panelW: PANEL_WIDTH });
+  // The header spans the chat and the panel, and stops where they stop on a very wide terminal.
+  const frameW = wide ? split.mainW + split.panelW : Math.min(columns, 130);
+  const headWidth = Math.max(10, frameW - right.length - 2);
+  const panelW = split.panelW;
+  // The chat keeps a gap before the panel's rule.
+  const mainW = wide ? split.mainW - 2 : Math.min(columns, 130);
 
   const boxLines = Math.max(1, Math.min(4, draft.split("\n").length));
   const chrome = 1 + (wide ? 0 : 1) + 1 + boxLines + (note ? 1 : 0);
@@ -212,7 +218,7 @@ export function SessionView(props: SessionViewProps) {
         width={mainW}
         height={chatH}
       />
-      <Text {...quiet(c)}>{(ascii ? "-" : "─").repeat(mainW)}</Text>
+      <Rule width={mainW} />
       <Box>
         <Text {...(c.entry ? { color: c.entry } : {})}>{ascii ? "> " : "› "}</Text>
         <Box width={Math.max(4, mainW - 2)}>
@@ -239,7 +245,7 @@ export function SessionView(props: SessionViewProps) {
   const bodyH = rows - 2;
   return (
     <Box flexDirection="column" width={columns}>
-      <Box width={columns}>
+      <Box width={frameW}>
         <Box width={headWidth}>
           <Ell width={headWidth} bold>
             {left}
@@ -252,19 +258,21 @@ export function SessionView(props: SessionViewProps) {
       </Box>
       {wide ? (
         <Box>
-          {chat}
-          <Box flexDirection="column" width={panelW} marginLeft={2}>
+          <Box width={split.mainW} flexShrink={0}>
+            {chat}
+          </Box>
+          <Pane width={panelW} height={rows - 1}>
             <LiveView
               session={session}
               actions={actions}
               active={active}
-              width={panelW}
+              width={paneInner(panelW)}
               height={Math.max(4, Math.floor(bodyH / 2))}
             />
             <Box marginTop={1} flexDirection="column">
-              <InfoPanel session={session} width={panelW} />
+              <InfoPanel session={session} width={paneInner(panelW)} />
             </Box>
-          </Box>
+          </Pane>
         </Box>
       ) : (
         <>
@@ -305,7 +313,7 @@ export type StatusKind = "new" | "working" | "asking" | "waiting" | "offline";
 /** The word for a session's state. State is always in the word, never in colour alone. */
 export function statusWord(s: Session): { text: string; kind: StatusKind } {
   if (s.status === "offline") {
-    const r = relTime(s.lastSeenAt);
+    const r = relCompact(s.lastSeenAt);
     return { text: r === "" || r === "now" ? "offline" : `offline ${r}`, kind: "offline" };
   }
   if ((s.unreadCount ?? 0) > 0) return { text: `${s.unreadCount} new`, kind: "new" };
@@ -461,7 +469,7 @@ function LiveView({
 /* ---------- info ---------- */
 
 function InfoPanel({ session, width }: { session: Session; width: number }) {
-  const { c } = useTheme();
+  const { c, ascii } = useTheme();
   const row = (label: string, value: string) => (
     <Box key={label}>
       <Box width={12}>
@@ -476,7 +484,7 @@ function InfoPanel({ session, width }: { session: Session; width: number }) {
   ];
   if (session.autoPausedAt) rowsOut.push(row("Paused", "it hit its auto limit"));
   if (session.autoLimit) rowsOut.push(row("Auto limit", `${session.autoLimit} turns`));
-  rowsOut.push(row("Folder", tildePath(session.cwd)));
+  rowsOut.push(row("Folder", shortPath(session.cwd, Math.max(4, width - 12), ascii)));
   rowsOut.push(row("Started", agoText(session.startedAt)));
   return (
     <Box flexDirection="column" width={width}>

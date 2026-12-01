@@ -3,10 +3,22 @@ import type { Message, Ticket } from "@conveno/protocol";
 import { Box, Text, useInput } from "ink";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyHint, ScreenProps } from "../contract.js";
-import { Card, Ell, Label, TextBox, useTheme } from "../ui.js";
+import {
+  Card,
+  Ell,
+  Label,
+  Pane,
+  paneInner,
+  plain,
+  Row,
+  splitWidths,
+  TextBox,
+  useTheme,
+} from "../ui.js";
 import { clockTime, isFromOwner, messageText, wrapLines } from "./session-view.js";
 
-const PANEL_WIDTH = 34;
+/** Cards stop growing here, so they stay readable on a very wide terminal. */
+const MAX_MAIN = 110;
 
 const quiet = (c: { quiet?: string | undefined }) =>
   c.quiet ? { color: c.quiet } : { dimColor: true };
@@ -214,7 +226,8 @@ export default function You(props: ScreenProps) {
     { isActive: active },
   );
 
-  const listW = wide ? columns - PANEL_WIDTH - 2 : columns;
+  const split = splitWidths(columns, wide, { maxMain: MAX_MAIN });
+  const listW = wide ? split.mainW - 2 : Math.min(columns, MAX_MAIN);
   const inner = listW - 4; // card border and padding
   const dot = ascii ? "!" : "⚑";
 
@@ -237,7 +250,7 @@ export default function You(props: ScreenProps) {
   const items: Item[] = [];
   const head = (text: string, first: boolean): ReactNode => (
     <Box marginTop={first ? 0 : 1}>
-      <Label>{text}</Label>
+      <Label>{plain(text, ascii)}</Label>
     </Box>
   );
   if (open.length === 0) {
@@ -285,7 +298,7 @@ export default function You(props: ScreenProps) {
       const q = wrapLines(t.question, inner).slice(0, 3);
       lines.push(
         <Ell key="t" width={inner} bold color={c.stamp}>
-          {`${mark}? Question from ${who} · ${clockTime(t.createdAt)}`}
+          {plain(`${mark}? Question from ${who} · ${clockTime(t.createdAt)}`, ascii)}
         </Ell>,
         ...q.map((l, j) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: static wrapped lines
@@ -330,9 +343,11 @@ export default function You(props: ScreenProps) {
       node: (
         <Box flexDirection="column">
           {i === 0 ? head(`Messages · ${inbox.length}`, false) : null}
-          <Ell width={listW} bold={isSel}>
-            {line}
-          </Ell>
+          <Row width={listW} selected={isSel}>
+            <Ell width={listW} bold={isSel}>
+              {line}
+            </Ell>
+          </Row>
           {editing ? <Box paddingLeft={2}>{textBox(`Reply to ${who}…`)}</Box> : null}
         </Box>
       ),
@@ -368,13 +383,17 @@ export default function You(props: ScreenProps) {
   }
 
   return (
-    <Box width={columns}>
-      <Box flexDirection="column" width={listW}>
+    <Box width={columns} height={rows}>
+      <Box flexDirection="column" width={wide ? split.mainW : listW} flexShrink={0}>
         {shown.map((it) => (
           <Box key={it.key}>{it.node}</Box>
         ))}
       </Box>
-      {wide ? <SidePanel state={state} width={PANEL_WIDTH} now={now} nameOf={nameOf} /> : null}
+      {wide ? (
+        <Pane width={split.panelW} height={rows}>
+          <SidePanel state={state} width={paneInner(split.panelW)} now={now} nameOf={nameOf} />
+        </Pane>
+      ) : null}
     </Box>
   );
 }
@@ -397,7 +416,7 @@ function SidePanel({
   );
   const tick = ascii ? "ok" : "✓";
   return (
-    <Box width={width} marginLeft={2} flexDirection="column">
+    <Box width={width} flexDirection="column">
       <Label>{`Open · ${open.length}`}</Label>
       {open.length === 0 ? <Text {...quiet(c)}>Nothing open.</Text> : null}
       {open.slice(0, 6).map((t) => (
