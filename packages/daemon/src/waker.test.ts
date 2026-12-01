@@ -10,7 +10,7 @@ afterEach(async () => {
 });
 
 type WakeArgs = { session: { id: string }; text: string; messages: Message[]; nativeId?: string };
-type Outcome = "queued" | "unsupported" | "failed";
+type Outcome = "queued" | "unknown" | "unsupported" | "failed";
 
 /** A daemon waker the test answers by hand: each call waits for `answer`. */
 function fakeWaker() {
@@ -179,6 +179,77 @@ describe("daemon wakers", () => {
     // The listener's connection is open: the daemon leaves the wake to it.
     expect((await sessionOf(c, cx.id))?.unreadCount).toBe(1);
     expect(waker.calls).toHaveLength(0);
+  });
+
+  it("keeps the messages delivered when the wake timed out (unknown): no second copy", async () => {
+    const waker = fakeWaker();
+    const c = await setup({ codex: waker.wake });
+    const { peer, cx } = await codexSession(c, "thread-1");
+    await send(c, peer.id, "cx");
+    await waker.called(1);
+    waker.answer("unknown");
+    await new Promise((r) => setTimeout(r, 20));
+    const s = await sessionOf(c, cx.id);
+    expect(s?.unreadCount).toBe(0);
+    expect(s?.status).toBe("busy");
+    if (h) h.clock.ms += 60_000;
+    h?.daemon.sweep();
+    expect(waker.calls).toHaveLength(1);
+  });
+
+  it("tries a failed wake again from the sweep, without a new message", async () => {
+    const waker = fakeWaker();
+    const c = await setup({ codex: waker.wake });
+    const { peer, cx } = await codexSession(c, "thread-1");
+    await send(c, peer.id, "cx", "one");
+    await waker.called(1);
+    waker.answer("failed");
+    await expect.poll(async () => (await sessionOf(c, cx.id))?.unreadCount).toBe(1);
+    h?.daemon.sweep();
+    expect(waker.calls).toHaveLength(1);
+    if (h) h.clock.ms += 16_000;
+    h?.daemon.sweep();
+    await waker.called(2);
+    expect(waker.calls[1]?.messages.map((m) => bodyOf(m).text)).toEqual(["one"]);
+    waker.answer("queued");
+    await expect.poll(async () => (await sessionOf(c, cx.id))?.unreadCount).toBe(0);
+  });
+
+  it("tries again once the wake limit lets it", async () => {
+    const waker = fakeWaker();
+    h = await startHarness({
+      autoLimits: { limit: 1, windowMs: 10_000 },
+      wakers: { codex: waker.wake },
+    });
+    const c = await h.authed();
+    const { peer, cx } = await codexSession(c, "thread-1");
+    await send(c, peer.id, "cx", "one");
+    await waker.called(1);
+    waker.answer("queued");
+    await c.call("turn.end", { sessionId: cx.id, allowContinue: false });
+    // Over the limit: the message waits, and nothing would wake the session again.
+    await send(c, peer.id, "cx", "two");
+    expect((await sessionOf(c, cx.id))?.unreadCount).toBe(1);
+    expect(waker.calls).toHaveLength(1);
+    h.clock.ms += 16_000;
+    h.daemon.sweep();
+    await waker.called(2);
+    expect(waker.calls[1]?.messages.map((m) => bodyOf(m).text)).toEqual(["two"]);
+    waker.answer("queued");
+  });
+
+  it("hands one wake no more than fits a command line", async () => {
+    const waker = fakeWaker();
+    const c = await setup({ codex: waker.wake });
+    const { peer, cx } = await codexSession(c);
+    const big = "y".repeat(10_000);
+    for (let i = 0; i < 3; i++) await send(c, peer.id, "cx", big);
+    await c.call("session.setNative", { sessionId: cx.id, nativeId: "thread-1" });
+    await send(c, peer.id, "cx", "last");
+    await waker.called(1);
+    expect(waker.calls[0]?.messages).toHaveLength(1);
+    expect(waker.calls[0]?.text.length).toBeLessThan(24_000);
+    waker.answer("queued");
   });
 
   it("requeues when the waker throws", async () => {

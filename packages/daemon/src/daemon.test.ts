@@ -436,6 +436,23 @@ describe("sessions", () => {
       expect(await byHost(c, 820)).toBeNull();
     });
 
+    describe("with a nativeId", () => {
+      it("matches the session holding the id, and nothing when none does (no pid+cwd guess)", async () => {
+        const c = await h.authed();
+        const a = (await register(c, { hostPid: 800, cwd: "/work/a" })).session;
+        const b = (await register(c, { hostPid: 800, cwd: "/work/b" })).session;
+        await c.call("session.setNative", { sessionId: a.id, nativeId: "ses_a" });
+        const by = async (nativeId: string, cwd: string) =>
+          (await c.call("session.byHost", { pid: 800, cwd, nativeId })).session as {
+            id: string;
+          } | null;
+        expect((await by("ses_a", "/work/b"))?.id).toBe(a.id);
+        // b is alone in its folder, but the CLI named another session: not b's.
+        expect(await by("ses_unknown", "/work/b")).toBeNull();
+        expect(b.id).not.toBe(a.id);
+      });
+    });
+
     describe("with a cwd", () => {
       const withCwd = async (c: RawClient, pid: number, cwd: string) =>
         (await c.call("session.byHost", { pid, cwd })).session as { id: string } | null;

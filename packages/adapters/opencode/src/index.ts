@@ -334,6 +334,7 @@ const EMPTY: HookOutput = { stdout: "", exitCode: 0 };
  * - Stopped: the turn failed or the user interrupted it. Records the end and never continues.
  * - Listen: the background listener. Waits for work while the session is idle.
  * - Requeue: the plugin could not send the prompt; puts the messages (`ids` in the input) back to queued.
+ * - Deleted: the OpenCode session was deleted; unregisters its Conveno session.
  * - Title: prints the session's Conveno name, which the plugin sets as the OpenCode session title.
  */
 async function hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput> {
@@ -344,6 +345,16 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
       ? (input as { directory?: unknown }).directory
       : undefined;
   if (typeof dir === "string" && dir !== "") ctx = { ...ctx, cwd: dir };
+  // The plugin names the OpenCode session; the daemon matches it to the right Conveno session.
+  const native =
+    typeof input === "object" && input !== null
+      ? (input as { sessionID?: unknown }).sessionID
+      : undefined;
+  if (typeof native === "string" && native !== "") ctx = { ...ctx, nativeId: native };
+  if (event === "Deleted") {
+    await release(ctx, input);
+    return EMPTY;
+  }
   if (event === "Requeue") {
     await requeue(ctx, input);
     return EMPTY;
@@ -374,6 +385,20 @@ function recordIds(client: ConvenoClient, ids: string[]): ConvenoClient {
       };
     },
   });
+}
+
+/** `Deleted`: the OpenCode session is gone, so its Conveno session goes offline now. */
+async function release(ctx: HookContext, input: unknown): Promise<void> {
+  try {
+    const id = (input as { sessionID?: unknown })?.sessionID;
+    // Without the OpenCode session id the owner is ambiguous; never guess which one to remove.
+    if (typeof id !== "string" || id === "") return;
+    const session = await ownSession(ctx);
+    if (!session) return;
+    await ctx.client["session.unregister"]({ sessionId: session.id });
+  } catch {
+    // The MCP server's lapse timer covers a session that could not be released here.
+  }
 }
 
 /** `Requeue`: sending the prompt failed, so the messages go back to queued for the next turn. */

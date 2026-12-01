@@ -42,6 +42,7 @@ import {
   tooManyUnreadMessage,
   turnHops,
   validateRename,
+  type WakeOutcome,
 } from "@conveno/core";
 import {
   type BounceReason,
@@ -104,6 +105,11 @@ export const OFFLINE_GRACE_MS = 60_000;
 
 /** Time the daemon spends reading the process table for one `session.hostOf`. */
 const HOST_OF_TIMEOUT_MS = 1_500;
+/** Message bytes one daemon wake hands over: the text goes on a command line (\`codex queue\`). */
+const DAEMON_WAKE_BYTES = 16_000;
+/** First wait before a daemon wake is tried again; doubles up to the max. */
+const WAKE_RETRY_MS = 15_000;
+const WAKE_RETRY_MAX_MS = 5 * 60_000;
 
 /** Sender id on `system` messages made by the daemon itself (no session sent them). */
 export const DAEMON_SENDER_ID = SessionId.parse("0".repeat(26));
@@ -210,6 +216,8 @@ class Daemon {
   private readonly woken = new Map<string, Set<string>>();
   /** Sessions a daemon waker is working on, so one session gets one wake at a time. */
   private readonly daemonWaking = new Set<string>();
+  /** Daemon wakes to try again (after \`failed\` or the wake limit), by session. In memory only. */
+  private readonly wakeRetry = new Map<string, { atMs: number; delayMs: number }>();
   /** Set when the daemon shuts down: closing connections must not touch the store any more. */
   stopping = false;
   /** CLIs whose daemon waker answered `unsupported`: not asked again while the daemon runs. */
@@ -691,10 +699,12 @@ class Daemon {
    */
   private byHost(pid: number, cwd?: string, nativeId?: string) {
     if (nativeId !== undefined) {
+      // The CLI named its own session: a miss means no session of this CLI owns that id yet, and a
+      // guess by pid and folder could hand its messages to another session of the same host.
       const own = this.store
         .allSessions()
         .find((r) => r.status !== "offline" && r.nativeId === nativeId);
-      if (own) return { session: this.view(own) };
+      return { session: own ? this.view(own) : null };
     }
     const holders = this.store
       .allSessions()
@@ -1004,23 +1014,33 @@ class Daemon {
   /**
    * A message landed for \`id\`. When its CLI has a daemon waker, no listener is connected and the
    * session is idle, hand the waiting messages to the waker (under the wake limit, like
-   * \`turn.wake\`). \`queued\` keeps them delivered; anything else puts them back. One wake per
-   * session at a time.
+   * \`turn.wake\`, and under \`DAEMON_WAKE_BYTES\`, since they go on a command line). \`queued\`
+   * and \`unknown\` keep them delivered (a wake that timed out may have landed: a requeue could
+   * deliver them twice). \`failed\` and \`unsupported\` put them back; after \`failed\` or the wake
+   * limit, the sweep tries again with a growing delay. One wake per session at a time.
    */
   private daemonWake(id: SessionId): void {
     if (this.daemonWaking.has(id)) return;
     const row = this.store.getSession(id);
-    if (row?.status !== "idle" || this.listenerConnected(id)) return;
-    const wake = this.daemonWakerFor(row);
-    if (!wake) return;
-    const d = this.continueWith(row, true, false);
-    if (d.messages.length === 0) return;
+    const wake = row?.status === "idle" && !this.listenerConnected(id) && this.daemonWakerFor(row);
+    if (!row || !wake) {
+      this.wakeRetry.delete(id);
+      return;
+    }
+    const d = this.continueWith(row, true, false, DAEMON_WAKE_BYTES);
+    if (d.messages.length === 0) {
+      // Over the wake limit: try again once the window slides. Nothing that may wake: stop.
+      const queued = this.store.entries(id, { states: ["queued"] });
+      if (autoCandidates(queued, id).length > 0) this.scheduleWakeRetry(id);
+      else this.wakeRetry.delete(id);
+      return;
+    }
     this.markWoken(id, d.messages);
     this.daemonWaking.add(id);
     const text = formatContinuation(d.messages, d.orchestrator, d.remaining);
     const session = this.view(this.requireSession(id));
     void (async () => {
-      let outcome: "queued" | "unsupported" | "failed";
+      let outcome: WakeOutcome;
       try {
         outcome = await wake({
           session,
@@ -1033,17 +1053,41 @@ class Daemon {
         outcome = "failed";
       }
       this.daemonWaking.delete(id);
-      if (outcome === "queued" || this.stopping) return;
+      if (outcome === "queued" || outcome === "unknown" || this.stopping) {
+        this.wakeRetry.delete(id);
+        return;
+      }
       if (outcome === "unsupported") {
+        this.wakeRetry.delete(id);
         this.wakersOff.add(row.cli);
         this.relay?.sessionsChanged();
       }
-      if (this.store.getSession(id)?.status === "offline") return;
+      if (this.store.getSession(id)?.status === "offline") {
+        this.wakeRetry.delete(id);
+        return;
+      }
       this.requeueFor(
         id,
         d.messages.map((m) => m.id),
       );
+      if (outcome === "failed") this.scheduleWakeRetry(id);
     })();
+  }
+
+  /** Try a daemon wake of \`id\` again later, each time waiting twice as long, up to a cap. */
+  private scheduleWakeRetry(id: SessionId): void {
+    const delayMs = Math.min(
+      (this.wakeRetry.get(id)?.delayMs ?? 0) * 2 || WAKE_RETRY_MS,
+      WAKE_RETRY_MAX_MS,
+    );
+    this.wakeRetry.set(id, { atMs: this.now().getTime() + delayMs, delayMs });
+  }
+
+  /** Run the daemon wakes whose retry is due. Called by the sweep. */
+  private retryDaemonWakes(nowMs: number): void {
+    for (const [id, r] of [...this.wakeRetry]) {
+      if (r.atMs <= nowMs) this.daemonWake(id as SessionId);
+    }
   }
 
   private markWoken(id: string, messages: readonly Message[]): void {
@@ -1088,9 +1132,16 @@ class Daemon {
    * The user typed a prompt: the session is busy, and messages it sends start a new chain (0 hops).
    */
   private turnStart(sessionId: SessionId) {
-    this.requireOnline(sessionId);
+    const row = this.requireOnline(sessionId);
+    // A wake that a CLI runs as a user-looking turn (codex queue, Copilot send) fires this hook
+    // too. That turn is a continuation of the chain, so it keeps its hops; only a prompt on a
+    // session that no wake is working on starts a new chain.
+    const fromWake = this.woken.has(sessionId) && row.status === "busy";
     this.woken.delete(sessionId);
-    this.store.updateSession(sessionId, { status: "busy", turnHops: 0 });
+    this.store.updateSession(
+      sessionId,
+      fromWake ? { status: "busy" } : { status: "busy", turnHops: 0 },
+    );
     this.emitSession(sessionId, "updated");
     return { session: this.view(this.requireSession(sessionId)) };
   }
@@ -1100,7 +1151,12 @@ class Daemon {
    * On a hand-over the session is busy and its turn carries the hops. With `endOfTurn`, nothing
    * handed over means the session is now idle. One transaction.
    */
-  private continueWith(row: SessionRow, allow: boolean, endOfTurn: boolean): TurnDelivery {
+  private continueWith(
+    row: SessionRow,
+    allow: boolean,
+    endOfTurn: boolean,
+    maxBytes = RESPONSE_BUDGET_BYTES,
+  ): TurnDelivery {
     const nowMs = this.now().getTime();
     const at = this.iso();
     const orchestrator = this.orchestratorNow();
@@ -1114,10 +1170,7 @@ class Daemon {
         this.autoLimits,
       );
       if (decision.continue) {
-        const taken = takeWithinBytes(
-          candidates.slice(0, DELIVER_DEFAULT_LIMIT),
-          RESPONSE_BUDGET_BYTES,
-        );
+        const taken = takeWithinBytes(candidates.slice(0, DELIVER_DEFAULT_LIMIT), maxBytes);
         const updated = markDelivered(
           taken,
           taken.map((e) => e.message.id),
@@ -1347,6 +1400,7 @@ class Daemon {
   sweep(): void {
     const nowMs = this.now().getTime();
     this.removeOffline(OFFLINE_GRACE_MS);
+    this.retryDaemonWakes(nowMs);
     let online = 0;
     const rows = this.store.allSessions();
     for (const row of rows) {

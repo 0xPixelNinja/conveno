@@ -327,6 +327,39 @@ describe("OpenCode sessions in one process", () => {
   });
 });
 
+describe("OpenCode session release", () => {
+  const oc = (id: string) => ({ "ai.opencode/sessionID": id });
+
+  it("keeps an idle extra session online, and releases it once the daemon drops it", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      const p = await startPeer(root, "claude");
+      await p.text("whoami", {}, oc("ses_a"));
+      const b = await p.text("whoami", {}, oc("ses_b"));
+      const bId = /Session id: (\S+)/.exec(b.text)?.[1];
+      const beatsFor = () =>
+        daemon.calls.filter(
+          (c) =>
+            c.method === "session.heartbeat" &&
+            (c.params as { sessionId: string }).sessionId === bId,
+        ).length;
+      // An idle session (its listener still waiting) outlives any quiet period.
+      await vi.advanceTimersByTimeAsync(2 * 60 * 60_000);
+      expect(daemon.calls.filter((c) => c.method === "session.unregister")).toHaveLength(0);
+      const during = beatsFor();
+      expect(during).toBeGreaterThan(0);
+      // Once the daemon no longer knows it (the OpenCode session was deleted), beating stops.
+      if (bId) daemon.sessions.delete(bId as never);
+      await vi.advanceTimersByTimeAsync(HEARTBEAT_INTERVAL_MS * 2);
+      const after = beatsFor();
+      await vi.advanceTimersByTimeAsync(HEARTBEAT_INTERVAL_MS * 5);
+      expect(beatsFor()).toBe(after);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("session recovery", () => {
   it("registers again and retries once when the daemon lost the session", async () => {
     const a = await startPeer(root);

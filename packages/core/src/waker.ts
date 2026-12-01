@@ -62,17 +62,23 @@ export interface RunWakerOptions extends WaitForWakeOptions {
 }
 
 /**
+ * What came of a daemon wake. `queued`: the CLI took the text, the messages stay delivered.
+ * `unknown`: no answer in time, so the CLI may have taken it; the messages stay delivered rather
+ * than risk a second copy. `unsupported`: this CLI cannot be woken this way (missing or too old),
+ * so the daemon stops asking. `failed`: the daemon tries again later.
+ */
+export type WakeOutcome = "queued" | "unknown" | "unsupported" | "failed";
+
+/**
  * What runs a CLI's idle wake from inside the daemon, for a CLI woken by running a command (Codex
- * `codex queue`). `queued`: the CLI took the text, the messages stay delivered. `unsupported`:
- * this CLI cannot be woken this way (too old), so the daemon stops asking. `failed`: try again
- * with a later message. On `unsupported`, `failed` or a throw the daemon requeues the messages.
+ * `codex queue`). On `unsupported`, `failed` or a throw the daemon requeues the messages.
  */
 export type DaemonWake = (a: {
   session: Session;
   text: string;
   messages: Message[];
   nativeId?: string;
-}) => Promise<"queued" | "unsupported" | "failed">;
+}) => Promise<WakeOutcome>;
 
 const DEFAULT_POLL_MS = 30_000;
 const DEFAULT_HOST_CHECK_MS = 2_000;

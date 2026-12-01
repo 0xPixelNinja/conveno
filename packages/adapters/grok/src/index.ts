@@ -37,6 +37,7 @@ import {
   SERVER_NAME,
   type ServerSpec,
   serverOf,
+  WATCH_TAIL,
 } from "./toml.js";
 
 /** `$GROK_HOME`, else `~/.grok` (`%USERPROFILE%\.grok` on Windows). */
@@ -155,18 +156,26 @@ const RULES_MARKER = "<!-- Written by Conveno. `conveno uninstall` removes this 
 const watchCommand = (env: AdapterEnv): string =>
   [...env.conveno.command, "watch"].map((w) => quoteHookWord(w, env.platform)).join(" ");
 
+const watchBase = (env: AdapterEnv): string =>
+  [...env.conveno.command.map((w) => (env.platform === "win32" ? w.replace(/\\/g, "/") : w))].join(
+    " ",
+  );
+
 /**
- * The allow rule's pattern: any `watch` of this conveno. Grok matches parsed words joined by single
- * spaces, without quotes (user guide 22-permissions-and-safety.md, Rule Matching Reference), and the
- * trailing ` *` makes the prefix whole words. Monitor is checked as a Bash command
- * (xai-grok-tools permission_access.rs:55), so this one rule covers it.
+ * The allow rule's pattern: `watch` of this conveno with one session name. Grok matches parsed words
+ * joined by single spaces, without quotes (user guide 22-permissions-and-safety.md, Rule Matching
+ * Reference). Allow is checked per command: the script is split on ; && || | and every part must
+ * match a rule (xai-grok-permission-rules policy/bash_commands.rs:58-104), and a script with `$(...)`
+ * or backticks is not eligible for an allow (bash_permission_script.rs:58-64). So the `*` only spans
+ * the rest of one command, and `[a-z0-9]` keeps the name from starting with `-`, `$` or a quote.
+ * Monitor is checked as a Bash command (xai-grok-tools permission_access.rs:55).
  */
-const watchPattern = (env: AdapterEnv): string =>
-  [
-    ...env.conveno.command.map((w) => (env.platform === "win32" ? w.replace(/\\/g, "/") : w)),
-    "watch",
-    "*",
-  ].join(" ");
+const watchPattern = (env: AdapterEnv): string => `${watchBase(env)}${WATCH_TAIL}`;
+
+/** What older Conveno wrote for this conveno: `watch *`. Uninstall still removes exactly that. */
+const legacyWatchPattern = (env: AdapterEnv): string => `${watchBase(env)} watch *`;
+
+const ownPatterns = (env: AdapterEnv): string[] => [watchPattern(env), legacyWatchPattern(env)];
 
 /**
  * What the Grok agent is told once, in a rules file Grok loads for every project. Idle wake needs
@@ -269,13 +278,13 @@ async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<Conf
   const before = await readIfExists(path);
   if (before !== null) {
     const doc = parseToml(path, before);
-    if (serverOf(doc) || hasAnyRule(doc)) {
+    if (serverOf(doc) || hasAnyRule(doc, ownPatterns(env))) {
       changes.push({
         component: "mcp",
         kind: "remove",
         path,
         before,
-        after: removeConfig(path, before),
+        after: removeConfig(path, before, ownPatterns(env)),
         description: `Remove the "${SERVER_NAME}" MCP server and its permission rules.`,
       });
     }

@@ -44,10 +44,14 @@ export const isMcpRule = (r: unknown): boolean =>
   r.pattern === RULE_PATTERN &&
   Object.keys(r).length === 3;
 
+/** Tail of the watch rule Conveno writes: one session name starting with a letter or digit. */
+export const WATCH_TAIL = " watch [a-z0-9]*";
+
 /**
  * True for an allow rule that lets Conveno's `watch` command run without a prompt: a bash rule
- * whose pattern is `<conveno command> watch *`. With `pattern`, only that exact one; without, any
- * conveno path, so a rule from before a move is still recognized as ours.
+ * whose pattern is `<conveno command> watch [a-z0-9]*` (or, with `pattern`, any exact
+ * string, such as the older `... watch *`). Without `pattern`, any conveno path, which only install
+ * uses to replace a stale rule after a move; uninstall always passes exact patterns (`isOurRule`).
  */
 export const isWatchRule = (r: unknown, pattern?: string): boolean =>
   isTable(r) &&
@@ -55,12 +59,11 @@ export const isWatchRule = (r: unknown, pattern?: string): boolean =>
   r.tool === "bash" &&
   typeof r.pattern === "string" &&
   Object.keys(r).length === 3 &&
-  (pattern === undefined
-    ? /conveno/i.test(r.pattern) && r.pattern.endsWith(" watch *")
-    : r.pattern === pattern);
+  (pattern === undefined ? r.pattern.endsWith(WATCH_TAIL) : r.pattern === pattern);
 
-/** Either of the allow rules Conveno writes. */
-export const isOurRule = (r: unknown): boolean => isMcpRule(r) || isWatchRule(r);
+/** Either of the allow rules Conveno wrote, the watch one only if its pattern is one of `watchPatterns`. */
+export const isOurRule = (r: unknown, watchPatterns: string[]): boolean =>
+  isMcpRule(r) || watchPatterns.some((p) => isWatchRule(r, p));
 
 export function rulesOf(doc: Table): unknown[] | undefined {
   const rules = isTable(doc.permission) ? doc.permission.rules : undefined;
@@ -73,8 +76,9 @@ export const hasRules = (doc: Table, watchPattern: string): boolean => {
   return rules.some(isMcpRule) && rules.some((r) => isWatchRule(r, watchPattern));
 };
 
-/** True when any rule of ours is there, whatever conveno path its watch pattern names. */
-export const hasAnyRule = (doc: Table): boolean => rulesOf(doc)?.some(isOurRule) ?? false;
+/** True when any rule of ours is there (the watch rule only with one of `watchPatterns`). */
+export const hasAnyRule = (doc: Table, watchPatterns: string[]): boolean =>
+  rulesOf(doc)?.some((r) => isOurRule(r, watchPatterns)) ?? false;
 
 const eolOf = (text: string): string => (text.includes("\r\n") ? "\r\n" : "\n");
 
@@ -220,20 +224,20 @@ function removeServerText(text: string): string {
   return dropSections(text, [`mcp_servers.${SERVER_NAME}`], () => true);
 }
 
-/** Remove our server table (and its subtables) and our allow rule. Everything else stays byte for byte. */
-export function removeConfig(path: string, before: string): string {
+/** Remove our server table (and its subtables) and the allow rules Conveno wrote, matched exactly. Everything else stays byte for byte. */
+export function removeConfig(path: string, before: string, watchPatterns: string[]): string {
   const doc = parseToml(path, before);
   const expected = structuredClone(doc);
   if (isTable(expected.mcp_servers)) delete expected.mcp_servers[SERVER_NAME];
   const rules = rulesOf(expected);
   if (rules && isTable(expected.permission)) {
-    expected.permission.rules = rules.filter((r) => !isOurRule(r));
+    expected.permission.rules = rules.filter((r) => !isOurRule(r, watchPatterns));
   }
 
   const text = dropSections(removeServerText(before), ["permission.rules"], (section) => {
     try {
       const rule = (parse(section) as { permission?: { rules?: unknown[] } }).permission?.rules;
-      return rule?.length === 1 && isOurRule(rule[0]);
+      return rule?.length === 1 && isOurRule(rule[0], watchPatterns);
     } catch {
       return false;
     }

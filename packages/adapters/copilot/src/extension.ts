@@ -25,13 +25,44 @@ export function extensionSource(command: readonly string[]): string {
 // Conveno extension for GitHub Copilot CLI. Written by \`conveno init\`; \`conveno uninstall\` removes it.
 // It wakes an idle session when a Conveno message arrives. See https://conveno.dev.
 import { spawn } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { joinSession } from "@github/copilot-sdk/extension";
 
 const COMMAND = ${JSON.stringify(command)};
-// A bare \`conveno\` on Windows is a .cmd shim, which only a shell can start. Every argument is a plain word.
-const SHELL = process.platform === "win32" && !/\\.exe$/i.test(COMMAND[0]);
 // A listener that ends without a message (daemon not up yet, superseded) is retried after this long.
 const RETRY_MS = 30000;
+
+// A bare \`conveno\` on Windows is an npm .cmd shim. Run its node entry directly, so no shell is involved
+// and killing the child kills the listener. Only if the shim cannot be read is a shell used.
+const resolveCommand = () => {
+  const [file, ...args] = COMMAND;
+  if (process.platform !== "win32" || /\\.exe$/i.test(file)) return { file, args, shell: false };
+  try {
+    const dirs = /[\\/]/.test(file) ? [""] : (process.env.PATH ?? "").split(";");
+    for (const dir of dirs) {
+      const shim = join(dir, /\\.cmd$/i.test(file) ? file : file + ".cmd");
+      if (!existsSync(shim)) continue;
+      const m = /"%(?:~dp0|dp0%)\\?([^"%]*\\.[cm]?js)"/i.exec(readFileSync(shim, "utf8"));
+      if (m) return { file: process.execPath, args: [join(dirname(shim), m[1]), ...args], shell: false };
+    }
+  } catch {}
+  return { file, args, shell: true };
+};
+const RESOLVED = resolveCommand();
+
+const run = (extra, stdio) =>
+  spawn(RESOLVED.file, [...RESOLVED.args, ...extra], { stdio, shell: RESOLVED.shell, windowsHide: true });
+
+// With a shell on Windows, child.kill() only ends cmd.exe and orphans the listener: kill the whole tree.
+const kill = (child) => {
+  if (process.platform === "win32" && RESOLVED.shell && child.pid) {
+    const t = spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+    t.once("error", () => child.kill());
+    return;
+  }
+  child.kill();
+};
 
 const session = await joinSession({});
 
@@ -45,12 +76,7 @@ const split = (out) => {
 const requeue = (ids) =>
   new Promise((resolve) => {
     if (ids.length === 0) return resolve();
-    const [file, ...args] = COMMAND;
-    const child = spawn(file, [...args, "hook", "copilot", "Requeue"], {
-      stdio: ["pipe", "ignore", "ignore"],
-      shell: SHELL,
-      windowsHide: true,
-    });
+    const child = run(["hook", "copilot", "Requeue"], ["pipe", "ignore", "ignore"]);
     child.once("error", () => resolve());
     child.once("close", () => resolve());
     child.stdin.on("error", () => {});
@@ -67,7 +93,7 @@ const stop = () => {
   if (!listener) return;
   const child = listener;
   listener = undefined;
-  child.kill();
+  kill(child);
 };
 
 const send = async (text) => {
@@ -84,14 +110,10 @@ const send = async (text) => {
 
 const arm = () => {
   if (busy || listener) return;
-  const [file, ...args] = COMMAND;
-  const child = spawn(file, [...args, "hook", "copilot", "Listen"], {
-    stdio: ["pipe", "pipe", "ignore"],
-    shell: SHELL,
-    windowsHide: true,
-  });
+  const child = run(["hook", "copilot", "Listen"], ["pipe", "pipe", "ignore"]);
   listener = child;
   let out = "";
+  let ended = false;
   child.stdout.setEncoding("utf8");
   child.stdout.on("data", (chunk) => {
     out += chunk;
@@ -99,17 +121,22 @@ const arm = () => {
   child.stdin.on("error", () => {});
   child.stdin.end(JSON.stringify({ hook_event_name: "Listen", sessionId: session.sessionId }));
   const finish = async (code) => {
-    if (listener !== child) return;
-    listener = undefined;
-    const { ids, text } = split(code === 0 ? out : "");
-    if (text) {
-      busy = true;
-      if (!(await send(text))) {
-        await requeue(ids);
-        busy = false;
-        retry = setTimeout(arm, RETRY_MS);
-      }
-    } else if (!busy) {
+    if (ended) return;
+    ended = true;
+    const current = listener === child;
+    if (current) listener = undefined;
+    const { ids, text } = split(out);
+    // Whenever the output is not sent (stopped by a user turn, failed exit, busy), the daemon has
+    // already handed these messages over, so put them back.
+    if (!current || code !== 0 || !text || busy) {
+      await requeue(ids);
+      if (current && !busy && !listener) retry = setTimeout(arm, RETRY_MS);
+      return;
+    }
+    busy = true;
+    if (!(await send(text))) {
+      await requeue(ids);
+      busy = false;
       retry = setTimeout(arm, RETRY_MS);
     }
   };

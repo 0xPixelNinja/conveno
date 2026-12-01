@@ -212,7 +212,15 @@ export function createServer(opts: CreateServerOptions): McpServer {
   const extraBeats = new Map<SessionId, ReturnType<typeof setInterval>>();
   let baseOwner: string | undefined;
 
-  const register = async (extra = false): Promise<Session> => {
+  /** Stop an extra session's heartbeat and forget it, so a closed OpenCode session goes offline. */
+  const release = (ocId: string, id: SessionId): void => {
+    const beat = extraBeats.get(id);
+    if (beat) clearInterval(beat);
+    extraBeats.delete(id);
+    byOpencode.delete(ocId);
+  };
+
+  const register = async (extra = false, ocId?: string): Promise<Session> => {
     const repo = await detectRepo(cwd, { exists: pathExists });
     const cliVersion = process.env.CONVENO_CLI_VERSION?.trim().slice(0, 64);
     const { hostPid, hostPids } = await host;
@@ -246,8 +254,10 @@ export function createServer(opts: CreateServerOptions): McpServer {
       : client["session.register"](params));
     const id = res.session.id;
     const beat = setInterval(() => {
-      client["session.heartbeat"]({ sessionId: id }).catch(() => {
-        // The daemon may be restarting; the next tick retries.
+      client["session.heartbeat"]({ sessionId: id }).catch((err) => {
+        // The daemon may be restarting; the next tick retries. A session it released (the
+        // OpenCode session was deleted) is gone for good: stop beating for it.
+        if (extra && ocId !== undefined && isSessionGone(err)) release(ocId, id);
       });
     }, HEARTBEAT_INTERVAL_MS);
     beat.unref();
@@ -317,10 +327,12 @@ export function createServer(opts: CreateServerOptions): McpServer {
     if (!p) {
       const takeBase = baseOwner === undefined;
       if (takeBase) baseOwner = ocId;
-      const made: Promise<Session> = (takeBase ? ensure() : register(true)).then(async (s) => {
-        await client["session.setNative"]({ sessionId: s.id, nativeId: ocId });
-        return s;
-      });
+      const made: Promise<Session> = (takeBase ? ensure() : register(true, ocId)).then(
+        async (s) => {
+          await client["session.setNative"]({ sessionId: s.id, nativeId: ocId });
+          return s;
+        },
+      );
       p = made;
       byOpencode.set(ocId, made);
       made.catch(() => {

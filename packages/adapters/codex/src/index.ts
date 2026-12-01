@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { readFileSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -9,13 +10,16 @@ import {
   type DeliveryCapabilities,
   type Detection,
   endTurnContinuation,
+  findOnPath,
   type HookContext,
   type HookOutput,
   ownSession,
   parseCliVersion,
   pendingHookContext,
-  planSpawn,
+  planProgram,
+  type SpawnPlan,
   startTurnContext,
+  type WakeOutcome,
 } from "@conveno/core";
 import {
   APPROVAL_MODE,
@@ -314,6 +318,18 @@ async function recordThreadId(input: unknown, ctx: HookContext): Promise<void> {
 /** How long `codex queue` may take (it starts or finds the shared app-server) before we give up. */
 const QUEUE_TIMEOUT_MS = 20_000;
 
+/**
+ * Longest message text handed to `codex queue`, in UTF-16 units. A Windows command line holds
+ * 32,767 characters, node and script paths included; Linux caps one argument at 128 KiB. Longer
+ * text is cut, with a pointer to the inbox tool, which still has the whole messages.
+ */
+export const MAX_QUEUE_TEXT = 24_000;
+const CUT_NOTE =
+  "\n\n[Cut to fit a command line. Read the full messages with the conveno inbox tool.]";
+
+/** What came of one `codex queue` run: its exit code, or why it has none. */
+export type QueueRunResult = number | "timeout" | "missing";
+
 export interface CodexWakeArgs {
   /** The Codex thread id (the hook's `session_id`). */
   nativeId: string | undefined;
@@ -321,14 +337,12 @@ export interface CodexWakeArgs {
   text: string;
   platform?: NodeJS.Platform;
   env?: Readonly<Record<string, string | undefined>>;
-  /** Test seam: is this path a file (Windows command lookup). */
+  /** Test seam: is this path a file (command lookup). */
   isFile?: (path: string) => boolean;
-  /** Test seam: runs the process and gives its exit code. */
-  run?: (
-    file: string,
-    args: string[],
-    opts: { windowsVerbatimArguments?: true; env: NodeJS.ProcessEnv },
-  ) => Promise<number>;
+  /** Test seam: read a Windows `.cmd` shim to find the script it starts. */
+  readFile?: (path: string) => string | undefined;
+  /** Test seam: runs the process. Never gets a cmd.exe command line. */
+  run?: (file: string, args: string[], opts: { env: NodeJS.ProcessEnv }) => Promise<QueueRunResult>;
 }
 
 const runProcess: NonNullable<CodexWakeArgs["run"]> = (file, args, opts) =>
@@ -336,54 +350,89 @@ const runProcess: NonNullable<CodexWakeArgs["run"]> = (file, args, opts) =>
     try {
       execFile(file, args, { timeout: QUEUE_TIMEOUT_MS, windowsHide: true, ...opts }, (err) => {
         if (!err) return resolve(0);
-        const code = (err as NodeJS.ErrnoException & { code?: unknown }).code;
-        resolve(typeof code === "number" ? code : 1);
+        const e = err as NodeJS.ErrnoException & { code?: unknown; killed?: boolean };
+        if (e.code === "ENOENT") return resolve("missing");
+        if (e.killed) return resolve("timeout");
+        resolve(typeof e.code === "number" ? e.code : 1);
       });
     } catch {
       resolve(1);
     }
   });
 
+const readText = (path: string): string | undefined => {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return undefined;
+  }
+};
+
+const isFileSync = (path: string): boolean => {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+};
+
+/** `text`, cut to `MAX_QUEUE_TEXT` with a note when longer. */
+export function fitQueueText(text: string): string {
+  if (text.length <= MAX_QUEUE_TEXT) return text;
+  let head = text.slice(0, MAX_QUEUE_TEXT - CUT_NOTE.length);
+  // Do not leave half of a surrogate pair at the cut.
+  if (/[\uD800-\uDBFF]$/.test(head)) head = head.slice(0, -1);
+  return head + CUT_NOTE;
+}
+
 /**
  * Wake an idle Codex session: `codex queue --thread <thread id> --message <text>`. Codex starts a
  * queued message as a turn when the thread is idle and keeps it until the turn ends when it is
  * busy, so the message lands like one the user typed. No `--resume`: a thread nobody has open
- * stays queued and runs when it is resumed. A Codex too old for `queue`, a daemon that does not
- * support it, or any failure gives `false` and the caller keeps the messages for the next hook.
+ * stays queued and runs when it is resumed.
+ *
+ * `codex queue` takes the text only as an argument (no stdin, no file), so on Windows the text
+ * must never reach a cmd.exe command line, where `"`, `&`, `%VAR%` and line breaks are parsed
+ * again by the shim. A `codex.exe` runs directly; an npm `codex.cmd` shim is bypassed by running
+ * the script it names with node. Any other `.cmd` gives `unsupported`.
+ *
+ * `queued`: codex took it. `unknown`: it timed out, so it may have been queued. `unsupported`:
+ * no codex, or one too old for `queue` (a usage error). `failed`: anything else.
  */
-export async function wakeCodexThread(args: CodexWakeArgs): Promise<boolean> {
-  if (!args.nativeId || args.text.trim() === "") return false;
+export async function wakeCodexThread(args: CodexWakeArgs): Promise<WakeOutcome> {
+  if (!args.nativeId) return "unsupported";
+  if (args.text.trim() === "") return "failed";
   const platform = args.platform ?? process.platform;
   const env = args.env ?? process.env;
-  const base = ["queue", "--thread", args.nativeId, "--message"];
-  let plan = planSpawn("codex", [...base, args.text], {
-    platform,
-    env,
-    ...(args.isFile ? { isFile: args.isFile } : {}),
-  });
-  // A .cmd shim runs through cmd.exe, whose command line cannot carry a line break.
-  if (plan.windowsVerbatimArguments) {
-    plan = planSpawn("codex", [...base, args.text.replace(/\r?\n/g, " \u23CE ")], {
+  const program = findOnPath("codex", env, platform, args.isFile);
+  if (!program) return "unsupported";
+  const argv = ["queue", "--thread", args.nativeId, "--message", fitQueueText(args.text)];
+  let plan: SpawnPlan;
+  try {
+    plan = planProgram(program, argv, {
       platform,
       env,
-      ...(args.isFile ? { isFile: args.isFile } : {}),
+      io: {
+        isFile: args.isFile ?? isFileSync,
+        readFile: args.readFile ?? readText,
+      },
     });
+  } catch {
+    return "unsupported";
   }
-  const final = plan;
-  const code = await (args.run ?? runProcess)(final.file, final.args, {
-    env: { ...env },
-    ...(final.windowsVerbatimArguments ? { windowsVerbatimArguments: true as const } : {}),
-  });
-  return code === 0;
+  // A .cmd that is not a node shim would run through cmd.exe: never with message text.
+  if (plan.windowsVerbatimArguments) return "unsupported";
+  const result = await (args.run ?? runProcess)(plan.file, plan.args, { env: { ...env } });
+  if (result === 0) return "queued";
+  if (result === "timeout") return "unknown";
+  // clap exits 2 on a usage error: a codex without `queue`.
+  if (result === "missing" || result === 2) return "unsupported";
+  return "failed";
 }
 
 /** The daemon calls this when a message arrives for an idle Codex session (see WAKE-NOTES). */
-async function daemonWake(a: {
-  nativeId?: string;
-  text: string;
-}): Promise<"queued" | "unsupported" | "failed"> {
-  if (!a.nativeId) return "unsupported";
-  return (await wakeCodexThread({ nativeId: a.nativeId, text: a.text })) ? "queued" : "failed";
+async function daemonWake(a: { nativeId?: string; text: string }): Promise<WakeOutcome> {
+  return wakeCodexThread({ nativeId: a.nativeId, text: a.text });
 }
 
 /** Idle wake goes through `codex queue`; on a Codex without it the message waits for the next hook. */

@@ -12,6 +12,7 @@ export async function ownSession(ctx: HookContext): Promise<Session | null> {
   const { session } = await ctx.client["session.byHost"]({
     pid: ctx.hostPid,
     ...(ctx.cwd === undefined ? {} : { cwd: ctx.cwd }),
+    ...(ctx.nativeId === undefined ? {} : { nativeId: ctx.nativeId }),
   });
   if (session && ctx.cli !== undefined && session.cli !== ctx.cli) return null;
   return session;

@@ -25,6 +25,9 @@ import { PLUGIN_MARKER_PREFIX, runHelper } from "./plugin.js";
  *   while the session is idle; the plugin sends that the same way.
  * - `session.execution.started`, a newer listener, or unloading the plugin stops the listener.
  *
+ * - When a session is deleted (`session.deleted`) it runs `Deleted`, which releases the Conveno
+ *   session so it goes offline at once instead of waiting for the MCP server to lapse it.
+ *
  * `session.status` and `session.idle` are not used: 2.4.3 does not deliver them to plugins.
  */
 
@@ -118,11 +121,16 @@ export default {
             "session.execution.succeeded",
             "session.execution.failed",
             "session.execution.interrupted",
+            "session.deleted",
           ],
           signal: controller.signal,
         })) {
           const { sessionID } = event.data;
-          if (event.type === "session.execution.started") {
+          if (event.type === "session.deleted") {
+            // The session is gone: release its Conveno session so it goes offline now.
+            if (sessionID === listener?.sessionID) stop();
+            void run("Deleted", sessionID, ctx.location.directory).done;
+          } else if (event.type === "session.execution.started") {
             if (sessionID === listener?.sessionID) stop();
           } else if (event.type === "session.execution.succeeded") {
             void onEnd(sessionID, "Idle");

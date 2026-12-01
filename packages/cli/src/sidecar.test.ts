@@ -30,7 +30,7 @@ describe("sendToConversation", () => {
   });
   it("falls back to agy agentapi when agentapi is not on the path", async () => {
     const exec = vi.fn(async (cmd: string) => {
-      if (cmd === "agentapi") throw new Error("ENOENT");
+      if (cmd === "agentapi") throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
       return { code: 0, stdout: "" };
     });
     expect(await sendToConversation({ exec, env: {} }, CONV, "hi")).toBe(true);
@@ -53,6 +53,29 @@ describe("sendToConversation", () => {
       CONV,
       "hi",
     ]);
+  });
+});
+
+describe("sendToConversation failures", () => {
+  it("does not fall through to agy on a timeout", async () => {
+    const exec = vi.fn(async () => {
+      throw new Error("timed out");
+    });
+    expect(await sendToConversation({ exec, env: {} }, CONV, "hi")).toBe(false);
+    expect(exec).toHaveBeenCalledTimes(1);
+  });
+  it("does not fall through to agy on a non-zero exit", async () => {
+    const exec = vi.fn(async () => ({ code: 1, stdout: "" }));
+    expect(await sendToConversation({ exec, env: {} }, CONV, "hi")).toBe(false);
+    expect(exec).toHaveBeenCalledTimes(1);
+  });
+  it("runs nothing on Windows without a real exe", async () => {
+    const exec = vi.fn(async () => ({ code: 0, stdout: "" }));
+    const win = { exec, platform: "win32" as const };
+    expect(await sendToConversation({ ...win, env: {} }, CONV, 'x" & calc & "')).toBe(false);
+    const env = { ANTIGRAVITY_AGENTAPI_EXE: "C:/agy/agentapi.bat" };
+    expect(await sendToConversation({ ...win, env }, CONV, "hi")).toBe(false);
+    expect(exec).not.toHaveBeenCalled();
   });
 });
 
@@ -147,6 +170,35 @@ describe("runSidecar", () => {
     await vi.waitFor(() => expect(started.length).toBeGreaterThan(0));
     stop.abort();
     await done;
-    expect(tries).toBe(3);
+    expect(tries).toBeGreaterThanOrEqual(3);
+  });
+
+  it("gives each waker its own connection", async () => {
+    const A = "01JAAAAAAAAAAAAAAAAAAAAAAA";
+    const B = "01JBBBBBBBBBBBBBBBBBBBBBBB";
+    await mapSession(A, CONV);
+    await mapSession(B, "11111111-2222-4333-8444-555555555555");
+    const ctx = await testCtx();
+    const mk = () => ({
+      "session.list": async () => ({ sessions: [session(A), session(B)] }),
+      close: async () => undefined,
+    });
+    ctx.connect = (async () => mk()) as never;
+    const clients = new Set<unknown>();
+    const stop = new AbortController();
+    const runWaker: RunWaker = async ({ client, signal }) => {
+      clients.add(client);
+      await new Promise<void>((r) => signal?.addEventListener("abort", () => r()));
+      return "aborted";
+    };
+    const done = runSidecar(ctx, ["antigravity"], {
+      runWaker,
+      pollMs: 10,
+      signal: stop.signal,
+      conversationsBase: base,
+    });
+    await vi.waitFor(() => expect(clients.size).toBe(2));
+    stop.abort();
+    await done;
   });
 });

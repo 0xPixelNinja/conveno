@@ -764,6 +764,128 @@ describe("extension and experimental setting", () => {
     expect(split("plain")).toEqual({ ids: [], text: "plain" });
   });
 
+  describe("extension runtime", () => {
+    type Fake = {
+      args: string[];
+      opts: { shell?: boolean };
+      stdout: { setEncoding(): void; on(e: string, f: (c: string) => void): void };
+      stdin: { on(): void; end(d: string): void; written: string };
+      killed: boolean;
+      pid: number;
+      kill(): void;
+      once(e: string, f: (c?: number) => void): void;
+      emit(e: string, c?: number): void;
+      out(s: string): void;
+    };
+
+    const boot = async () => {
+      const ext = at(await copilotAdapter.plan(env()), extensionPath()) as ConfigChange;
+      const body = ext.after
+        .split("\n")
+        .filter((l) => !l.startsWith("import "))
+        .join("\n");
+      const children: Fake[] = [];
+      const handlers = new Map<string, () => void>();
+      const spawn = (_f: string, args: string[], opts: { shell?: boolean }) => {
+        const dataH: ((c: string) => void)[] = [];
+        const onceH = new Map<string, (c?: number) => void>();
+        const c: Fake = {
+          args,
+          opts,
+          pid: 100 + children.length,
+          killed: false,
+          stdout: { setEncoding() {}, on: (_e, f) => void dataH.push(f) },
+          stdin: {
+            on() {},
+            written: "",
+            end(d: string) {
+              c.stdin.written = d;
+            },
+          },
+          kill() {
+            c.killed = true;
+          },
+          once: (e, f) => void onceH.set(e, f),
+          emit: (e, code) => void onceH.get(e)?.(code),
+          out: (s) => {
+            for (const f of dataH) f(s);
+          },
+        };
+        children.push(c);
+        return c;
+      };
+      const send = vi.fn(async (_: unknown) => {});
+      const session = {
+        sessionId: "s1",
+        send,
+        on: (e: string, f: () => void) => void handlers.set(e, f),
+      };
+      const AsyncFn = Object.getPrototypeOf(async () => {}).constructor as new (
+        ...a: string[]
+      ) => (...a: unknown[]) => Promise<void>;
+      const fn = new AsyncFn(
+        "spawn",
+        "existsSync",
+        "readFileSync",
+        "dirname",
+        "join",
+        "joinSession",
+        "process",
+        body,
+      );
+      const proc = { platform: "linux", env: {}, execPath: "node", once() {}, exit() {} };
+      await fn(
+        spawn,
+        () => false,
+        () => "",
+        dirname,
+        join,
+        async () => session,
+        proc,
+      );
+      return { children, handlers, send };
+    };
+    const listens = (c: Fake[]) => c.filter((x) => x.args.includes("Listen"));
+    const requeues = (c: Fake[]) => c.filter((x) => x.args.includes("Requeue"));
+
+    it("requeues the ids when a user message kills a listener that already printed them", async () => {
+      const { children, handlers } = await boot();
+      const l = listens(children)[0] as Fake;
+      l.out("#conveno-ids a,b\nhello\n");
+      handlers.get("user.message")?.();
+      expect(l.killed).toBe(true);
+      l.emit("close", null as unknown as number);
+      await Promise.resolve();
+      const r = requeues(children);
+      expect(r).toHaveLength(1);
+      expect(JSON.parse((r[0] as Fake).stdin.written).ids).toEqual(["a", "b"]);
+    });
+
+    it("sends the prompt when the listener finishes normally", async () => {
+      const { children, send } = await boot();
+      const l = listens(children)[0] as Fake;
+      l.out("#conveno-ids a\nhello\n");
+      l.emit("close", 0);
+      await new Promise((r) => setTimeout(r, 0));
+      expect(send).toHaveBeenCalledWith({ prompt: "hello", mode: "enqueue" });
+      expect(requeues(children)).toHaveLength(0);
+    });
+
+    it("requeues when the listener exits non-zero after printing ids", async () => {
+      const { children } = await boot();
+      const l = listens(children)[0] as Fake;
+      l.out("#conveno-ids z\nhi\n");
+      l.emit("close", 1);
+      await Promise.resolve();
+      expect(JSON.parse((requeues(children)[0] as Fake).stdin.written).ids).toEqual(["z"]);
+    });
+
+    it("spawns without a shell on non-Windows", async () => {
+      const { children } = await boot();
+      expect(children[0]?.opts.shell).toBe(false);
+    });
+  });
+
   it("uninstall asks to remove the extensions/conveno folder once it is empty", async () => {
     await apply(await copilotAdapter.plan(env()));
     const changes = await copilotAdapter.uninstallPlan(env(), new Map([[settingsPath(), null]]));

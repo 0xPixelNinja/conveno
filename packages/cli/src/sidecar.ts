@@ -20,16 +20,20 @@ export interface SidecarDeps {
  * Send text into an Antigravity conversation as the user: the same as typing it, and it starts a
  * turn even when the conversation is idle. `--as-user` is only allowed for sidecars. Antigravity
  * hands a sidecar `ANTIGRAVITY_LS_ADDRESS` and `ANTIGRAVITY_CSRF_TOKEN` (the child inherits them)
- * and puts `agentapi` on its PATH; on Windows `ANTIGRAVITY_AGENTAPI_EXE` names the real exe, since
- * the `.bat` shim cannot take a long argument safely.
+ * and puts `agentapi` on its PATH; on Windows `ANTIGRAVITY_AGENTAPI_EXE` must name the real exe, since
+ * the `.bat` shim would re-parse the text (command injection); without one nothing is sent.
  */
 export async function sendToConversation(
-  ctx: Pick<Ctx, "exec" | "env">,
+  ctx: Pick<Ctx, "exec" | "env"> & { platform?: NodeJS.Platform },
   conversationId: string,
   text: string,
 ): Promise<boolean> {
   const tail = ["send-message", "--as-user", conversationId, text];
   const exe = ctx.env.ANTIGRAVITY_AGENTAPI_EXE;
+  const win = (ctx.platform ?? process.platform) === "win32";
+  // Message text must never go through a .cmd/.bat shim: cmd.exe re-parses it. On Windows only a
+  // real exe is run.
+  if (win && !(exe && /\.exe$/i.test(exe))) return false;
   const attempts: [string, string[]][] = exe
     ? [[exe, tail]]
     : [
@@ -38,9 +42,10 @@ export async function sendToConversation(
       ];
   for (const [cmd, args] of attempts) {
     try {
-      if ((await ctx.exec(cmd, args)).code === 0) return true;
-    } catch {
-      // not found: try the next way to run it
+      return (await ctx.exec(cmd, args)).code === 0;
+    } catch (e) {
+      // Only "not found" tries the next way; a timeout may have sent it already.
+      if ((e as NodeJS.ErrnoException | undefined)?.code !== "ENOENT") return false;
     }
   }
   return false;
@@ -107,7 +112,8 @@ export async function runSidecar(
         if (have?.conversationId === conversationId) continue;
         await stop(s.id);
         const abort = new AbortController();
-        const c = client;
+        // One connection per waker: they would overwrite each other's event subscription.
+        const c = await ctx.connect(connectOpts(ctx, false));
         const done = runWaker({
           client: c,
           sessionId: s.id,

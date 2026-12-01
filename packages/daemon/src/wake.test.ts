@@ -154,6 +154,69 @@ describe("turn.end", () => {
   });
 });
 
+describe("wakes that fire turn.start", () => {
+  it("stops two sessions answering each other through woken turns that call turn.start", async () => {
+    const a = (await register(c, { name: "a" })).session;
+    const b = (await register(c, { name: "b" })).session;
+    // A person starts it in a (codex queue / Copilot send then run each wake as a prompt).
+    await c.call("turn.start", { sessionId: a.id });
+    await send(a.id, "b", "ping");
+    await c.call("turn.end", { sessionId: a.id, allowContinue: false });
+    const ring = [b, a];
+    let woken = 0;
+    for (let i = 0; i < 20; i++) {
+      const me = ring[i % 2] as typeof a;
+      const other = ring[(i + 1) % 2] as typeof a;
+      // Slow enough that only the hop limit, not the wake window, can stop the chain.
+      h.clock.ms += 61_000;
+      const r = await c.call("turn.wake", { sessionId: me.id, listenerId: `l-${me.id}` });
+      if (r.messages.length === 0) break;
+      woken++;
+      // The woken turn reaches the CLI as a prompt, so its hook calls turn.start.
+      await c.call("turn.start", { sessionId: me.id });
+      await send(me.id, other.name, `pong ${woken}`);
+      await c.call("turn.end", { sessionId: me.id, allowContinue: false });
+    }
+    expect(woken).toBeGreaterThan(0);
+    expect(woken).toBeLessThan(10);
+  });
+
+  it("still resets the hops for a prompt a person types on an idle, un-woken session", async () => {
+    const a = (await register(c, { name: "a" })).session;
+    const b = (await register(c, { name: "b" })).session;
+    const ring = [b, a];
+    const run = async (): Promise<number> => {
+      let woken = 0;
+      for (let i = 0; i < 20; i++) {
+        const me = ring[i % 2] as typeof a;
+        const other = ring[(i + 1) % 2] as typeof a;
+        h.clock.ms += 61_000;
+        const r = await c.call("turn.wake", { sessionId: me.id, listenerId: `l-${me.id}` });
+        if (r.messages.length === 0) break;
+        woken++;
+        await c.call("turn.start", { sessionId: me.id });
+        await send(me.id, other.name, `pong ${woken}`);
+        await c.call("turn.end", { sessionId: me.id, allowContinue: false });
+      }
+      return woken;
+    };
+    await c.call("turn.start", { sessionId: a.id });
+    await send(a.id, "b", "ping");
+    await c.call("turn.end", { sessionId: a.id, allowContinue: false });
+    const first = await run();
+    expect(first).toBeGreaterThan(0);
+    // The chain stopped at the limit. A person types in the idle, un-woken a: a new chain.
+    h.clock.ms += 120_000;
+    // The message that hit the limit is read by the person's prompt; its old hops go with it.
+    await c.call("turn.start", { sessionId: a.id });
+    await c.call("message.deliver", { sessionId: a.id });
+    await c.call("message.deliver", { sessionId: b.id });
+    await send(a.id, "b", "again");
+    await c.call("turn.end", { sessionId: a.id, allowContinue: false });
+    expect(await run()).toBe(first);
+  });
+});
+
 describe("turn.wake", () => {
   it("wakes an idle session, not a busy one", async () => {
     const a = (await register(c, { name: "a" })).session;
