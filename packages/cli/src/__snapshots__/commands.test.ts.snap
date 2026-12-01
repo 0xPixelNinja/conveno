@@ -43,34 +43,25 @@ Adapters are third-party npm packages, fetched by npx on first use. They use the
 exports[`help, version, unknown > prints plain, short help 1`] = `
 "Conveno lets AI coding sessions on one machine find each other and exchange messages.
 
-Usage: conveno <command> [options]
+Usage: conveno [command]
 
-  init [--yes] [--dry-run] [--cli <list>] [--acp-adapters | --no-acp-adapters]  Set up every supported CLI that is installed
-  uninstall [--yes]                                                             Undo what init changed
-  status                                                                        List online sessions by repo
-  send <to> <text...> [--urgent]                                                Send a message to a session as you
-  rename <session> <new-name>                                                   Give an online session a new name
-  lead <session> | conveno lead --clear                                         Make a session the lead, or clear the lead
-  spawn <cli> [options]                                                         Start a worker session of any CLI
-  stop <worker>                                                                 Stop a background worker
-  devices [pair|join|revoke|rename|accept|reset]                                Pair your machines over the relay (Pro)
-  relay status                                                                  Show the relay connection
-  doctor [--cli <list>]                                                         Check each CLI and the daemon
-  login [--no-browser]                                                          Sign in to your Conveno account
-  logout                                                                        Sign out and delete the saved tokens
-  account                                                                       Show your plan and trial
-  mcp --cli <cli>                                                               MCP server on stdio (CLIs launch this)
-  hook <cli> <event>                                                            Hook entry (CLIs launch this)
-  --version                                                                     Print the version
+  conveno              Open the Conveno app
+  setup                Connect Conveno to your AI tools
+  uninstall            Remove Conveno from your AI tools
+  status               See which AI sessions are running
+  send <to> <text...>  Send a message to a running session
+  --help               Show this help
+  --version            Show the version
 
-Run conveno <command> --help for the options of one command.
+New here? Run conveno setup to connect your AI tools.
+Run conveno <command> --help for more about one command.
 conveno 0.2.0-rc.7
 "
 `;
 
 exports[`help, version, unknown > rejects an unknown command with exit 2 and a fix 1`] = `
 "x Unknown command "frobnicate"
-  conveno 0.2.0-rc.7 has: init, uninstall, status, send, rename, lead, spawn, stop, devices, relay, doctor, login, logout, account, mcp, hook.
+  conveno 0.2.0-rc.7 has: setup, uninstall, status, send.
   fix  Run conveno --help to see usage.
 
 exit 2 · ref e_usage
@@ -78,7 +69,7 @@ exit 2 · ref e_usage
 `;
 
 exports[`init > --dry-run prints the plan and diffs, exits 0 and writes nothing 1`] = `
-"Looking for AI coding CLIs on this machine
+"Looking for AI tools on this machine
   ✓ claude  Claude Code  2.1.4  ~/.claude.json
 
 Conveno would change 2 files. Nothing else is touched.
@@ -219,7 +210,7 @@ exit 2 · ref e_no_tty
 `;
 
 exports[`init > prints the plan and exits 2 without a terminal or --yes, changing nothing > stdout 1`] = `
-"Looking for AI coding CLIs on this machine
+"Looking for AI tools on this machine
   ✓ claude  Claude Code  2.1.4  ~/.claude.json
 
 Conveno will change 2 files. Nothing else is touched.
@@ -362,7 +353,7 @@ exit 1 · ref e_plan
 `;
 
 exports[`init > with --yes backs up, writes files, records a manifest and notes the Codex trust step 1`] = `
-"Looking for AI coding CLIs on this machine
+"Looking for AI tools on this machine
   ✓ claude  Claude Code  2.1.4   ~/.claude.json
   ✓ codex   Codex        0.46.0  ~/.codex/config.toml
 
@@ -550,7 +541,7 @@ Conveno will change 4 files. Nothing else is touched.
 ✓ Done. 0.0s
   Backups are in ~/.conveno-data/backups/2026-11-27T14-02-11.
   Restart open sessions so they pick up Conveno.
-i Codex asks you to trust new hooks once: run /hooks inside Codex.
+i Codex asks you to approve Conveno once: run /hooks inside Codex.
   Next: conveno status lists your sessions.
 
 ACP workers let conveno spawn <cli> drive a worker over the Agent Client Protocol.
@@ -567,32 +558,32 @@ i Not asked. Run conveno init --acp-adapters to allow npx, or install by hand:
 `;
 
 exports[`status > groups sessions by repo and marks the orchestrator, against a real daemon 1`] = `
-"daemon up · relay: off (local only) · 3 sessions
+"✓ Conveno is running. 3 sessions online.
 
   /work/api
-    SESSION       CLI  TIER       STATE  UNREAD  LAST SEEN
-  ● claude@api-1  cl   next turn  idle   1       14:02:11   lead
-  ○ codex@api-1   cx   next turn  idle   0       14:02:11
+    SESSION            AI TOOL      STATE  WAITING
+  ● claude@api-1 lead  Claude Code  idle   1
+  ○ codex@api-1        codex        idle   none
 
   /work/docs
-    SESSION          CLI  TIER   STATE  UNREAD  LAST SEEN
-  ○ opencode@docs-1  oc   inbox  idle   0       14:02:11
+    SESSION          AI TOOL   STATE  WAITING
+  ○ opencode@docs-1  opencode  idle   none
 
-3 sessions in 2 repos
+3 sessions in 2 projects
 "
 `;
 
 exports[`status > says when there are no sessions 1`] = `
-"daemon up · relay: off (local only) · 0 sessions
+"✓ Conveno is running. 0 sessions online.
 
-No sessions yet. Open a supported CLI after conveno init and it appears here.
+No sessions yet. Open an AI tool you have connected with conveno setup and it appears here.
 "
 `;
 
 exports[`status > warns with a fix when no daemon is running 1`] = `
-"! Conveno's background service is not running.
-  why  Sessions are listed by the daemon, and nothing is listening on its socket.
-  fix  Run conveno daemon start, or open a supported CLI after conveno init.
+"! Conveno is not running right now.
+  why  Sessions are listed by Conveno's background service, and it is not running.
+  fix  Open one of your AI tools and it starts by itself. If you have not connected your AI tools yet, run conveno setup.
 "
 `;
 
@@ -605,7 +596,7 @@ exports[`uninstall > restores files byte for byte from the latest manifest and r
   ~/.codex/hooks.json      removed, it did not exist before
 
 ✓ Done. 0.0s
-  Restored 4 files to how init found them.
+  Restored 4 files to how they were before setup.
   Restart open sessions to drop Conveno.
 "
 `;

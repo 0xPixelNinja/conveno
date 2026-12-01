@@ -35,7 +35,7 @@ export interface Row {
 }
 
 /** What the plan says about one part: nothing to do, an addition, or an update to what is there. */
-function partState(changes: ConfigChange[], component: ConfigComponent): Part {
+export function partState(changes: ConfigChange[], component: ConfigComponent): Part {
   const mine = changes.filter((c) => c.component === component);
   if (mine.length === 0) return "ok";
   return mine.some((c) => c.kind === "add") ? "missing" : "outdated";

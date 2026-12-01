@@ -1,6 +1,6 @@
 import { CLI_KINDS, type CliKind } from "@conveno/protocol";
 import { runAccount, runLogin, runLogout } from "./account.js";
-import { COMMAND_NAMES, COMMANDS, commandHelp, parseFlags } from "./args.js";
+import { ALL_COMMAND_NAMES, COMMAND_NAMES, COMMANDS, commandHelp, parseFlags } from "./args.js";
 import type { Ctx } from "./ctx.js";
 import { runDaemon } from "./daemon.js";
 import { daemonProblem } from "./daemonError.js";
@@ -9,7 +9,7 @@ import { runDoctor } from "./doctor.js";
 import { rawMessage, writeErrorLog } from "./errorLog.js";
 import { closest, cmd, fail, tilde } from "./fmt.js";
 import { runHook } from "./hook.js";
-import { runInit } from "./init.js";
+import { runInit, runSetup } from "./init.js";
 import { runLead } from "./lead.js";
 import { runRename } from "./rename.js";
 import { runSend } from "./send.js";
@@ -23,20 +23,29 @@ export const DESCRIPTION =
 
 export function helpText(ctx: Ctx): string {
   const t = ctx.theme;
-  const rows = COMMANDS.filter((c) => !c.hidden).map(
-    (c) => [c.usage.replace(/^conveno /, ""), c.summary] as const,
-  );
-  const width = Math.max(...rows.map(([u]) => u.length), "--version".length) + 2;
+  // The name and its arguments, without the options: "send <to> <text...>", not every flag.
+  const label = (usage: string) =>
+    usage
+      .replace(/^conveno /, "")
+      .split(/\s+[[|]/)[0]
+      ?.trim() ?? usage;
+  const rows = [
+    ["conveno", "Open the Conveno app"] as const,
+    ...COMMANDS.filter((c) => !c.hidden).map((c) => [label(c.usage), c.summary] as const),
+    ["--help", "Show this help"] as const,
+    ["--version", "Show the version"] as const,
+  ];
+  const width = Math.max(...rows.map(([u]) => u.length)) + 2;
   const row = (c: string, d: string) => `  ${t.bold(c.padEnd(width))}${d}`;
   return [
     DESCRIPTION,
     "",
-    "Usage: conveno <command> [options]",
+    "Usage: conveno [command]",
     "",
     ...rows.map(([u, d]) => row(u, d)),
-    row("--version", "Print the version"),
     "",
-    `Run ${cmd(t, "conveno <command> --help")} for the options of one command.`,
+    `New here? Run ${cmd(t, "conveno setup")} to connect your AI tools.`,
+    `Run ${cmd(t, "conveno <command> --help")} for more about one command.`,
     `conveno ${t.paint("info", VERSION)}`,
     "",
   ].join("\n");
@@ -53,7 +62,7 @@ async function runMcp(ctx: Ctx, argv: string[]): Promise<number> {
     return fail(ctx, {
       what: "conveno mcp needs a CLI name",
       detail: [`Got ${cli ? `"${cli}"` : "none"}. Known: ${CLI_KINDS.join(", ")}.`],
-      fix: `Run ${cmd(t, "conveno mcp --cli claude")}, or let ${cmd(t, "conveno init")} write the config.`,
+      fix: `Run ${cmd(t, "conveno mcp --cli claude")}, or let ${cmd(t, "conveno setup")} write the config.`,
       exit: 2,
       ref: "e_usage",
     });
@@ -86,6 +95,9 @@ async function dispatch(name: string, rest: string[], ctx: Ctx): Promise<number>
     return 0;
   }
   switch (command) {
+    case "setup":
+      return runSetup(ctx, rest);
+    // The older name for setup. Scripts call it, so it stays; it is not in the help.
     case "init":
       return runInit(ctx, rest);
     case "uninstall":
@@ -132,7 +144,7 @@ async function dispatch(name: string, rest: string[], ctx: Ctx): Promise<number>
     case "hook":
       return runHook(ctx, rest);
     default: {
-      const suggestion = closest(command, COMMAND_NAMES);
+      const suggestion = closest(command, ALL_COMMAND_NAMES);
       return fail(ctx, {
         what: `Unknown command "${command}"`,
         detail: [`conveno ${VERSION} has: ${COMMAND_NAMES.join(", ")}.`],

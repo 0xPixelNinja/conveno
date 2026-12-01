@@ -136,7 +136,7 @@ describe("init", () => {
       "codex",
     ]);
     expect(c.outText()).toContain(
-      "Codex asks you to trust new hooks once: run /hooks inside Codex.",
+      "Codex asks you to approve Conveno once: run /hooks inside Codex.",
     );
   });
 
@@ -217,7 +217,7 @@ describe("init", () => {
   it("fails with exit 1 and a fix when no CLI is installed", async () => {
     const c = await make({ exec: execFor({}) });
     expect(await main(["init", "--yes"], c)).toBe(1);
-    expect(c.errText()).toContain("No supported AI coding CLI was found");
+    expect(c.errText()).toContain("No supported AI tool was found");
   });
 
   it("rejects an unknown --cli value with exit 2", async () => {

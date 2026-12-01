@@ -8,7 +8,7 @@ describe("conveno with no arguments", () => {
     try {
       // Under test, stdin and stdout are pipes.
       expect(await main([], ctx)).toBe(0);
-      expect(ctx.outText()).toContain("Usage: conveno <command> [options]");
+      expect(ctx.outText()).toContain("Usage: conveno [command]");
     } finally {
       await ctx.cleanup();
     }
@@ -18,7 +18,7 @@ describe("conveno with no arguments", () => {
     const ctx = await testCtx();
     try {
       expect(await main(["--help"], ctx)).toBe(0);
-      expect(ctx.outText()).toContain("Usage: conveno <command> [options]");
+      expect(ctx.outText()).toContain("Usage: conveno [command]");
     } finally {
       await ctx.cleanup();
     }

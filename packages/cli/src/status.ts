@@ -1,55 +1,26 @@
 import type { Theme } from "@conveno/brand";
-import type { DeliveryTier, IpcResult, Session } from "@conveno/protocol";
+import type { IpcResult, Session } from "@conveno/protocol";
 import { COMMANDS, parseFlags } from "./args.js";
 import { type Ctx, connectOpts } from "./ctx.js";
 import { daemonProblem } from "./daemonError.js";
 import { cmd, columns, plural, tilde, warnBlock } from "./fmt.js";
 
-const CLI_SHORT: Record<string, string> = {
-  claude: "cl",
-  codex: "cx",
-  opencode: "oc",
-  antigravity: "ag",
-  cursor: "cu",
-  copilot: "cp",
-  grok: "gk",
-};
-
-const pad2 = (n: number): string => String(n).padStart(2, "0");
-
-/** Local `HH:MM:SS`, with the date in front when it is not today. */
-export function stamp(iso: string, now: Date): string {
-  const d = new Date(iso);
-  const time = `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
-  const day = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-  const today = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
-  return day === today ? time : `${day} ${time}`;
-}
-
-export function tierText(theme: Theme, tier: DeliveryTier): string {
-  switch (tier) {
-    case "live":
-      return theme.paint("entry", "live");
-    case "next_turn":
-      return "next turn";
-    case "acp":
-      return "ACP";
-    case "inbox":
-      return theme.paint("quiet", "inbox");
-  }
-}
-
 function stateCell(theme: Theme, s: Session): { glyph: string; word: string } {
-  if (s.isOrchestrator) return { glyph: theme.status("orchestrator"), word: s.status };
+  if (s.isOrchestrator) {
+    return { glyph: theme.status("orchestrator"), word: s.status === "busy" ? "working" : "idle" };
+  }
   // Busy is the terminal's own ink, so the glyph is not painted.
-  if (s.status === "busy") return { glyph: theme.glyph("busy"), word: "busy" };
+  if (s.status === "busy") return { glyph: theme.glyph("busy"), word: "working" };
   return { glyph: theme.status("idle"), word: "idle" };
 }
 
-/** Sessions grouped by repository, the way brand/components/terminal.md lays them out. */
+/** Sessions grouped by project folder, the way brand/components/terminal.md lays them out. */
 export function renderSessions(ctx: Ctx, sessions: Session[]): string {
   const t = ctx.theme;
-  const now = ctx.now();
+  const q = (w: string) => t.paint("quiet", w);
+  const toolName = (cli: string) => ctx.adapters.find((a) => a.cli === cli)?.displayName ?? cli;
+  const waiting = sessions.some((s) => (s.unreadCount ?? 0) > 0);
+  const doing = sessions.some((s) => s.statusText);
   const groups = new Map<string, Session[]>();
   // Sessions on other devices group by device and path; their paths are on that machine.
   const keyOf = (s: Session) =>
@@ -61,26 +32,25 @@ export function renderSessions(ctx: Ctx, sessions: Session[]): string {
   const blocks: string[] = [];
   for (const key of [...groups.keys()].sort()) {
     const list = (groups.get(key) ?? []).sort((a, b) => a.name.localeCompare(b.name));
-    const q = (w: string) => t.paint("quiet", w);
     const head = [
       `  ${q("SESSION")}`,
-      q("CLI"),
-      q("TIER"),
+      q("AI TOOL"),
       q("STATE"),
-      q("UNREAD"),
-      q("LAST SEEN"),
+      ...(waiting ? [q("WAITING")] : []),
+      ...(doing ? [q("WORKING ON")] : []),
     ];
     const rows = list.map((s) => {
       const st = stateCell(t, s);
-      return [
-        `${st.glyph} ${t.bold(s.name)}`,
-        CLI_SHORT[s.cli] ?? s.cli,
-        tierText(t, s.deliveryTier),
-        st.word,
-        s.unreadCount ? String(s.unreadCount) : q("0"),
-        t.paint("quiet", stamp(s.lastSeenAt, now)),
+      const tags = [
         ...(s.isOrchestrator ? [t.paint("entry", "lead")] : []),
-        ...(s.spawned || s.spawnedBy ? [t.paint("quiet", "spawned")] : []),
+        ...(s.spawned || s.spawnedBy ? [q("spawned")] : []),
+      ];
+      return [
+        `${st.glyph} ${t.bold(s.name)}${tags.length > 0 ? ` ${tags.join(" ")}` : ""}`,
+        toolName(s.cli),
+        st.word,
+        ...(waiting ? [s.unreadCount ? String(s.unreadCount) : q("none")] : []),
+        ...(doing ? [s.statusText ?? ""] : []),
       ];
     });
     const lines = columns([head, ...rows]);
@@ -89,7 +59,7 @@ export function renderSessions(ctx: Ctx, sessions: Session[]): string {
     const title =
       device === undefined
         ? t.bold(tilde(key, ctx.home))
-        : `${t.bold(path ?? "")} ${t.paint("quiet", `on ${device || "another device"}`)}`;
+        : `${t.bold(path ?? "")} ${q(`on ${device || "another device"}`)}`;
     blocks.push([`  ${title}`, `  ${headLine}`, ...rowLines.map((l) => `  ${l}`)].join("\n"));
   }
   return blocks.join("\n\n");
@@ -97,22 +67,22 @@ export function renderSessions(ctx: Ctx, sessions: Session[]): string {
 
 /** The relay part of the status header line. */
 export function relaySummary(r: IpcResult<"relay.status"> | undefined): string {
-  if (!r) return "off (local only)";
+  if (!r) return "off";
   switch (r.state) {
     case "connected": {
       const online = r.peers.filter((p) => p.online).length;
-      return `connected (${plural(online, "other device")} online)`;
+      return `connected, ${plural(online, "other device")} online`;
     }
     case "connecting":
       return "connecting";
     case "disconnected":
-      return "disconnected, retrying";
+      return "not connected, trying again";
     case "revoked":
-      return "off (this device was revoked)";
+      return "off, this device was removed";
     case "unpaired":
-      return "off (no paired devices)";
+      return "off, no paired devices";
     default:
-      return "off (local only)";
+      return "off";
   }
 }
 
@@ -132,9 +102,9 @@ export async function runStatus(ctx: Ctx, argv: string[] = []): Promise<number> 
       problem.notRunning
         ? warnBlock(
             t,
-            "Conveno's background service is not running.",
-            `Run ${cmd(t, "conveno daemon start")}, or open a supported CLI after ${cmd(t, "conveno init")}.`,
-            "Sessions are listed by the daemon, and nothing is listening on its socket.",
+            "Conveno is not running right now.",
+            `Open one of your AI tools and it starts by itself. If you have not connected your AI tools yet, run ${cmd(t, "conveno setup")}.`,
+            "Sessions are listed by Conveno's background service, and it is not running.",
           )
         : warnBlock(t, "Conveno's background service cannot be reached.", problem.fix, problem.why),
     );
@@ -142,20 +112,23 @@ export async function runStatus(ctx: Ctx, argv: string[] = []): Promise<number> 
   }
   try {
     const sessions = (await client["session.list"]({})).sessions;
-    const repos = new Set(sessions.map((s) => s.repo?.root ?? s.cwd)).size;
+    const projects = new Set(sessions.map((s) => s.repo?.root ?? s.cwd)).size;
     // An older daemon (or a test double) may not know relay.status: then the relay is off.
     const relay = await (async () => client["relay.status"]({}))().catch(() => undefined);
     ctx.out(
-      `daemon up ${t.status("bullet")} relay: ${relaySummary(relay)} ${t.status("bullet")} ${plural(sessions.length, "session")}\n`,
+      `${t.status("ok")} Conveno is running. ${plural(sessions.length, "session")} online.\n`,
     );
+    if (relay && ["connected", "connecting", "disconnected"].includes(relay.state)) {
+      ctx.out(`  Your other devices: ${relaySummary(relay)}\n`);
+    }
     if (sessions.length === 0) {
       ctx.out(
-        `\nNo sessions yet. Open a supported CLI after ${cmd(t, "conveno init")} and it appears here.\n`,
+        `\nNo sessions yet. Open an AI tool you have connected with ${cmd(t, "conveno setup")} and it appears here.\n`,
       );
       return 0;
     }
     ctx.out(`\n${renderSessions(ctx, sessions)}\n\n`);
-    ctx.out(`${plural(sessions.length, "session")} in ${plural(repos, "repo")}\n`);
+    ctx.out(`${plural(sessions.length, "session")} in ${plural(projects, "project")}\n`);
     return 0;
   } finally {
     await client.close().catch(() => undefined);

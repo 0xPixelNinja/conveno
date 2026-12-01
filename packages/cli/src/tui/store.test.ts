@@ -162,3 +162,76 @@ describe("store: the daemon goes away", () => {
     await expect(store.actions.send("x", "y")).rejects.toThrow(/not running/);
   });
 });
+
+describe("store: activity", () => {
+  const msg = (from: string, to: string, body: string) =>
+    ({
+      event: "message.received",
+      data: {
+        message: {
+          id: `01${"M".padEnd(24, "0")}`,
+          from,
+          to,
+          kind: "text",
+          body: { text: body },
+          urgent: false,
+          createdAt: "2026-11-27T14:00:00.000Z",
+        },
+      },
+    }) as never;
+
+  it("starts empty and logs joined and left", async () => {
+    const { store, client } = await make();
+    expect(store.getState().activity).toEqual([]);
+    client.emit({
+      event: "session.updated",
+      data: { session: session(1, { cli: "codex" }), change: "registered" },
+    });
+    client.emit({
+      event: "session.updated",
+      data: { session: session(1, { cli: "codex" }), change: "unregistered" },
+    });
+    expect(store.getState().activity.map((a) => a.text)).toEqual(["Codex joined", "Codex left"]);
+  });
+
+  it("logs a message and keeps it as the latest, for the dot", async () => {
+    const client = fakeClient({
+      sessions: [session(1, { cli: "claude" }), session(2, { cli: "codex" })],
+    });
+    const { store } = await make(client);
+    client.emit(msg(ID(1), ID(2), "run the tests\nplease"));
+    const s = store.getState();
+    expect(s.activity.map((a) => a.text)).toEqual(['Claude Code → Codex "run the tests"']);
+    expect(s.lastMessage).toMatchObject({ from: ID(1), to: ID(2) });
+  });
+
+  it("logs a wake-up after a message, and who is in charge", async () => {
+    const client = fakeClient({
+      sessions: [session(1, { cli: "claude" }), session(2, { cli: "codex" })],
+    });
+    const { store } = await make(client);
+    client.emit(msg(ID(1), ID(2), "go"));
+    client.emit({
+      event: "session.updated",
+      data: { session: session(2, { cli: "codex", status: "busy" }), change: "updated" },
+    });
+    client.emit({
+      event: "orchestrator.changed",
+      data: { orchestrator: ID(2), previous: null },
+    } as never);
+    expect(store.getState().activity.map((a) => a.text)).toEqual([
+      'Claude Code → Codex "go"',
+      "Codex woke up",
+      "Codex is now in charge",
+    ]);
+  });
+
+  it("keeps only the last 50", async () => {
+    const client = fakeClient({ sessions: [session(1), session(2, { cli: "codex" })] });
+    const { store } = await make(client);
+    for (let i = 0; i < 60; i++) client.emit(msg(ID(1), ID(2), `m${i}`));
+    const list = store.getState().activity;
+    expect(list).toHaveLength(50);
+    expect(list[49]?.text).toContain("m59");
+  });
+});

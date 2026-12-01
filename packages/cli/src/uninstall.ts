@@ -16,13 +16,14 @@ import {
 } from "./apply.js";
 import { COMMANDS, parseFlags } from "./args.js";
 import type { Ctx } from "./ctx.js";
+import { stopDaemonIfRunning } from "./daemon.js";
 import { cmd, columns, fail, localStamp, plainError, plural, seconds, tilde } from "./fmt.js";
 import { collectPlans, confirmAndApply, detectAll, reportFailures, staleFailure } from "./init.js";
 
 const NOTE: Record<EntryAction, string> = {
   restore: "restored byte for byte",
   remove: "removed, it did not exist before",
-  edit: "edited since init, so only Conveno's entries are removed",
+  edit: "edited since setup, so only Conveno's entries are removed",
   gone: "already gone, left as it is",
 };
 
@@ -130,6 +131,8 @@ export async function runUninstall(ctx: Ctx, argv: string[]): Promise<number> {
         return 0;
       }
     }
+    const stopped = await stopDaemonIfRunning(ctx);
+    if (stopped !== 0) return stopped;
     let result: Awaited<ReturnType<typeof restoreAll>>;
     try {
       result = await restoreAll(ctx, manifests);
@@ -147,10 +150,12 @@ export async function runUninstall(ctx: Ctx, argv: string[]): Promise<number> {
       });
     }
     ctx.out(`${t.status("ok")} ${t.bold("Done.")} ${seconds(started, ctx.now())}\n`);
-    ctx.out(`  Restored ${plural(result.restored.length, "file")} to how init found them.\n`);
+    ctx.out(
+      `  Restored ${plural(result.restored.length, "file")} to how they were before setup.\n`,
+    );
     if (result.edited.length > 0) {
       ctx.out(
-        `  Edited, not restored, because they changed since init: ${result.edited.map((p) => tilde(p, ctx.home)).join(", ")}. Only Conveno's entries were removed.\n`,
+        `  Edited, not restored, because they changed since setup: ${result.edited.map((p) => tilde(p, ctx.home)).join(", ")}. Only Conveno's entries were removed.\n`,
       );
     }
     ctx.out("  Restart open sessions to drop Conveno.\n");
@@ -178,6 +183,7 @@ export async function runUninstall(ctx: Ctx, argv: string[]): Promise<number> {
     verb: "Remove",
     rerun: "conveno uninstall",
     markRestored: true,
+    beforeApply: () => stopDaemonIfRunning(ctx),
   });
   if ("exit" in result) return result.exit;
   ctx.out(`${t.status("ok")} ${t.bold("Done.")} ${seconds(started, ctx.now())}\n`);

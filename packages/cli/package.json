@@ -42,6 +42,9 @@
     "build": "tsdown",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
+    "kit-preview": "tsdown -c false scripts/kit-preview.tsx -d node_modules/.kit-preview --platform node --target node24 --no-dts --clean && node node_modules/.kit-preview/kit-preview.js",
+    "onboarding-preview": "tsdown -c false scripts/onboarding-preview.tsx -d node_modules/.onboarding-preview --platform node --target node24 --no-dts --clean && node node_modules/.onboarding-preview/onboarding-preview.js",
+    "home-preview": "tsdown -c false scripts/home-preview.tsx -d node_modules/.home-preview --platform node --target node24 --no-dts --clean && node node_modules/.home-preview/home-preview.js",
     "prepack": "node ../../scripts/copy-legal.mjs"
   },
   "dependencies": {

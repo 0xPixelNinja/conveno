@@ -581,7 +581,7 @@ async function autoDelivery(cli, tag) {
       () => {
         const line = statusLine(name).replace(/\s+/g, " ").trim();
         if (timeline.at(-1)?.[1] !== line) timeline.push([Date.now() - t0, line]);
-        return /\bbusy\b/.test(line);
+        return /\b(busy|working)\b/.test(line);
       },
       120_000,
       { every: 500, giveUp: () => recv.exited() },
@@ -975,7 +975,7 @@ try {
     const stale = () =>
       conveno("status")
         .out.split("\n")
-        .filter((l) => l.includes("conveno-real-") && /idle|busy|waiting/i.test(l));
+        .filter((l) => l.includes("conveno-real-") && /idle|busy|working|waiting/i.test(l));
     // The daemon checks liveness on a timer, so a session whose CLI exited a moment ago can still
     // show for a short while. It must be gone within the window.
     const gone = await poll(() => stale().length === 0, 90_000, { every: 3000 });

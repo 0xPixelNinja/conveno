@@ -25,60 +25,83 @@ export interface CommandSpec {
 
 const YES: FlagSpec = { type: "boolean", short: "y", help: "Apply without asking" };
 
+const SETUP_FLAGS: Record<string, FlagSpec> = {
+  yes: YES,
+  "dry-run": { type: "boolean", help: "Show the changes and write nothing" },
+  cli: {
+    type: "string",
+    value: "<list>",
+    help: "Only these AI tools, separated by commas or spaces, such as claude,codex",
+  },
+  accept: {
+    type: "string",
+    value: "<ids>",
+    help: "Say yes to these extras without asking, such as copilot-idle-wake",
+  },
+  "acp-adapters": {
+    type: "boolean",
+    help: "Let ACP workers fetch the Codex and Claude adapters with npx, without asking",
+  },
+  "no-acp-adapters": {
+    type: "boolean",
+    help: "Do not let ACP workers fetch adapters; print how to install them",
+  },
+};
+
 export const COMMANDS: CommandSpec[] = [
   {
-    name: "init",
-    usage: "conveno init [--yes] [--dry-run] [--cli <list>] [--acp-adapters | --no-acp-adapters]",
-    summary: "Set up every supported CLI that is installed",
+    name: "setup",
+    usage: "conveno setup [--yes] [--dry-run] [--cli <list>] [--lead <cli>]",
+    summary: "Connect Conveno to your AI tools",
     flags: {
-      yes: YES,
-      "dry-run": { type: "boolean", help: "Show the changes and write nothing" },
-      cli: {
+      ...SETUP_FLAGS,
+      lead: {
         type: "string",
-        value: "<list>",
-        help: "Only these CLIs, separated by commas or spaces, such as claude,codex",
-      },
-      accept: {
-        type: "string",
-        value: "<ids>",
-        help: "Say yes to these optional setups without asking, such as copilot-idle-wake",
-      },
-      "acp-adapters": {
-        type: "boolean",
-        help: "Let ACP workers fetch the Codex and Claude adapters with npx, without asking",
-      },
-      "no-acp-adapters": {
-        type: "boolean",
-        help: "Do not let ACP workers fetch adapters; print how to install them",
+        value: "<cli>",
+        help: "The AI tool that should lead when it starts, such as claude",
       },
     },
     notes: [
-      "init shows every file it will change, with a diff, and asks first.",
+      "In a terminal, setup walks you through it. With --yes, or without a terminal, it applies the changes without a walk-through.",
+      "Setup shows every file it will change and asks first. Without a terminal it needs --yes, and exits 2 without it.",
+      "Extras, such as Copilot idle wake (it turns on Copilot's experimental mode), are asked as yes/no, default no. --yes answers no; pass --accept <id> to say yes.",
+      "Undo any time with conveno uninstall.",
+    ],
+  },
+  {
+    name: "init",
+    usage: "conveno init [--yes] [--dry-run] [--cli <list>] [--acp-adapters | --no-acp-adapters]",
+    summary: "Set up every supported AI tool that is installed",
+    flags: SETUP_FLAGS,
+    notes: [
+      "init is the older name for setup. It shows every file it will change, with a diff, and asks first.",
       "Without a terminal it needs --yes, and exits 2 without it.",
       "Optional setups, such as Copilot idle wake (it turns on Copilot's experimental mode), are asked as yes/no, default no. --yes answers no; pass --accept <id> to say yes.",
       "When Codex or Claude Code is installed without its ACP adapter, init asks once whether npx may fetch it (third-party npm packages, pinned versions). The answer is kept; the two adapter flags change it.",
     ],
+    hidden: true,
   },
   {
     name: "uninstall",
     usage: "conveno uninstall [--yes]",
-    summary: "Undo what init changed",
-    flags: { yes: { type: "boolean", short: "y", help: "Restore without asking" } },
+    summary: "Remove Conveno from your AI tools",
+    flags: { yes: { type: "boolean", short: "y", help: "Go ahead without asking" } },
     notes: [
-      "Files that still match what init wrote are restored byte for byte.",
-      "Files you or the CLI edited since lose only Conveno's own entries.",
+      "Stops Conveno's background service first, then puts your AI tools back the way they were.",
+      "Files that are still as setup left them are restored exactly.",
+      "Files you or the AI tool changed since lose only Conveno's own entries.",
     ],
   },
   {
     name: "status",
     usage: "conveno status",
-    summary: "List online sessions by repo",
+    summary: "See which AI sessions are running",
     flags: {},
   },
   {
     name: "send",
     usage: "conveno send <to> <text...> [--urgent]",
-    summary: "Send a message to a session as you",
+    summary: "Send a message to a running session",
     flags: { urgent: { type: "boolean", help: "Mark the message urgent" } },
     notes: [
       "<to> is a session name or id, lead, or device:name for a session on another device.",
@@ -94,6 +117,7 @@ export const COMMANDS: CommandSpec[] = [
     flags: {},
     notes: ["<session> is a name or id. Names use lowercase letters, digits and . _ @ -."],
     positionals: true,
+    hidden: true,
   },
   {
     name: "lead",
@@ -106,6 +130,7 @@ export const COMMANDS: CommandSpec[] = [
       "--clear leaves no lead.",
     ],
     positionals: true,
+    hidden: true,
   },
   {
     name: "spawn",
@@ -138,6 +163,7 @@ export const COMMANDS: CommandSpec[] = [
       "At most 8 spawned sessions run at once; CONVENO_SPAWN_MAX changes that.",
     ],
     positionals: true,
+    hidden: true,
   },
   {
     name: "stop",
@@ -149,6 +175,7 @@ export const COMMANDS: CommandSpec[] = [
       "A worker in a terminal window is yours to close.",
     ],
     positionals: true,
+    hidden: true,
   },
   {
     name: "devices",
@@ -167,6 +194,7 @@ export const COMMANDS: CommandSpec[] = [
       "Needs a Conveno Pro login on both devices.",
     ],
     positionals: true,
+    hidden: true,
   },
   {
     name: "relay",
@@ -174,6 +202,7 @@ export const COMMANDS: CommandSpec[] = [
     summary: "Show the relay connection",
     flags: {},
     positionals: true,
+    hidden: true,
   },
   {
     name: "doctor",
@@ -183,9 +212,10 @@ export const COMMANDS: CommandSpec[] = [
       cli: {
         type: "string",
         value: "<list>",
-        help: "Only these CLIs, separated by commas or spaces, such as claude,codex",
+        help: "Only these AI tools, separated by commas or spaces, such as claude,codex",
       },
     },
+    hidden: true,
   },
   {
     name: "login",
@@ -197,18 +227,21 @@ export const COMMANDS: CommandSpec[] = [
       "The account is only for Conveno Pro. Everything on this machine works without one.",
       "The tokens are kept in the data dir, in account.json, readable by you only.",
     ],
+    hidden: true,
   },
   {
     name: "logout",
     usage: "conveno logout",
     summary: "Sign out and delete the saved tokens",
     flags: {},
+    hidden: true,
   },
   {
     name: "account",
     usage: "conveno account",
     summary: "Show your plan and trial",
     flags: {},
+    hidden: true,
   },
   {
     name: "daemon",
@@ -225,6 +258,7 @@ export const COMMANDS: CommandSpec[] = [
     flags: {
       cli: { type: "string", value: "<cli>", help: "The CLI that starts it, such as claude" },
     },
+    hidden: true,
   },
   {
     name: "hook",
@@ -232,10 +266,13 @@ export const COMMANDS: CommandSpec[] = [
     summary: "Hook entry (CLIs launch this)",
     flags: {},
     positionals: true,
+    hidden: true,
   },
 ];
 
 export const COMMAND_NAMES = COMMANDS.filter((c) => !c.hidden).map((c) => c.name);
+/** Every command that works, shown in help or not. Used for "Did you mean". */
+export const ALL_COMMAND_NAMES = COMMANDS.map((c) => c.name);
 
 /** `conveno <command> --help`. */
 export function commandHelp(ctx: Ctx, spec: CommandSpec): string {
