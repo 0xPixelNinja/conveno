@@ -15,10 +15,10 @@ const make = async (over: Parameters<typeof testCtx>[0] = {}): Promise<TestCtx> 
 };
 
 describe("conveno spawn: usage", () => {
-  it("is listed in the help with its options", async () => {
+  it("is hidden from the help but has its own options", async () => {
     const c = await make();
     expect(await main(["--help"], c)).toBe(0);
-    expect(c.outText()).toContain("spawn <cli> [options]");
+    expect(c.outText()).not.toContain("spawn");
     c.stdout.length = 0;
     expect(await main(["spawn", "--help"], c)).toBe(0);
     const help = c.outText();

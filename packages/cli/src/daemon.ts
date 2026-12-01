@@ -64,7 +64,7 @@ const STOP_FIX = (t: Ctx["theme"]) => `then run ${cmd(t, "conveno daemon status"
  * tool, so it works for a normal user in a Windows SSH session. Only when the daemon does not answer,
  * and its lock pid is verified to be the daemon, is the process ended directly.
  */
-async function stopDaemon(ctx: Ctx): Promise<number> {
+async function stopDaemon(ctx: Ctx, plain = false): Promise<number> {
   const t = ctx.theme;
   const lock = dataPaths(ctx.platform, ctx.dataDir).lock;
   const pid = await lockPid(ctx);
@@ -109,7 +109,9 @@ async function stopDaemon(ctx: Ctx): Promise<number> {
         ref: "e_daemon_stop",
       });
     }
-    ctx.out(`${t.status("ok")} Stopped the daemon${named}.\n`);
+    ctx.out(
+      `${t.status("ok")} Stopped ${plain ? "Conveno's background service" : "the daemon"}${named}.\n`,
+    );
     return 0;
   }
 
@@ -164,9 +166,22 @@ async function stopDaemon(ctx: Ctx): Promise<number> {
   // An ended daemon cannot clean up after itself (TerminateProcess gives it no chance).
   await rm(lock, { force: true }).catch(() => undefined);
   ctx.out(
-    `${t.status("ok")} Stopped the daemon (pid ${pid}). It was not answering, so it was ended directly.\n`,
+    `${t.status("ok")} Stopped ${plain ? "Conveno's background service" : "the daemon"} (pid ${pid}). It was not answering, so it was ended directly.\n`,
   );
   return 0;
+}
+
+/**
+ * Stop the daemon if one is running, and say nothing when none is. Used before `conveno uninstall`
+ * changes any file, because a running daemon keeps files open (on Windows that blocks removing them).
+ * Returns 0 when nothing is left running, else the exit code of the failed stop.
+ */
+export async function stopDaemonIfRunning(ctx: Ctx): Promise<number> {
+  if (!(await reachable(ctx))) {
+    const pid = await lockPid(ctx);
+    if (pid === null || !ctx.isAlive(pid)) return 0;
+  }
+  return stopDaemon(ctx, true);
 }
 
 const SUBCOMMANDS = ["start", "stop", "status"];

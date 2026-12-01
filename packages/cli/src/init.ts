@@ -1,4 +1,10 @@
-import { type Adapter, type Baseline, type Detection, dataPaths } from "@conveno/core";
+import {
+  type Adapter,
+  type Baseline,
+  type Detection,
+  dataPaths,
+  writeSettings,
+} from "@conveno/core";
 import { CLI_KINDS, type CliKind } from "@conveno/protocol";
 import { offerAcpAdapters } from "./acp-offer.js";
 import {
@@ -13,9 +19,9 @@ import { COMMANDS, parseFlags } from "./args.js";
 import { adapterEnv, type Ctx } from "./ctx.js";
 import { closest, cmd, columns, fail, plainError, plural, seconds, tilde } from "./fmt.js";
 
-export const CODEX_NOTE = "Codex asks you to trust new hooks once: run /hooks inside Codex.";
+export const CODEX_NOTE = "Codex asks you to approve Conveno once: run /hooks inside Codex.";
 export const CURSOR_NOTE =
-  "Cursor CLI can ask to approve the Conveno MCP server when you start it in your home folder. Approve it once there with: cursor-agent mcp enable conveno";
+  "Cursor can ask you to approve Conveno when you start it in your home folder. Approve it once there with: cursor-agent mcp enable conveno";
 
 export interface Found {
   adapter: Adapter;
@@ -72,7 +78,7 @@ export function parseCliList(
 
 function printDetections(ctx: Ctx, found: Found[]): void {
   const t = ctx.theme;
-  ctx.out(`${t.bold("Looking for AI coding CLIs on this machine")}\n`);
+  ctx.out(`${t.bold("Looking for AI tools on this machine")}\n`);
   const rows = found.map(({ adapter, detection }) =>
     detection.installed
       ? [
@@ -144,7 +150,14 @@ export const staleFailure = (ctx: Ctx, e: StaleError, rerun: string): number =>
 export async function confirmAndApply(
   ctx: Ctx,
   items: PlannedChange[],
-  opts: { yes: boolean; verb: string; rerun: string; markRestored?: boolean },
+  opts: {
+    yes: boolean;
+    verb: string;
+    rerun: string;
+    markRestored?: boolean;
+    /** Runs once the changes are confirmed, just before they are written. A non-zero return stops. */
+    beforeApply?: () => Promise<number>;
+  },
 ): Promise<{ applied: Applied } | { exit: number }> {
   const t = ctx.theme;
   const files = new Set(items.map((i) => i.change.path)).size;
@@ -176,6 +189,10 @@ export async function confirmAndApply(
     }
   }
 
+  if (opts.beforeApply) {
+    const code = await opts.beforeApply();
+    if (code !== 0) return { exit: code };
+  }
   try {
     return {
       applied: await applyChanges(ctx, items, opts.markRestored ? { markRestored: true } : {}),
@@ -242,11 +259,35 @@ interface InitOutcome {
   offer?: Adapter[];
 }
 
-export async function runInit(ctx: Ctx, argv: string[]): Promise<number> {
+export type SetupName = "init" | "setup";
+
+/** `conveno setup` and its older name `conveno init`. Both end here. */
+export async function runInit(ctx: Ctx, argv: string[], name: SetupName = "init"): Promise<number> {
+  const first = COMMANDS.find((c) => c.name === name);
+  const early = first ? parseFlags(ctx, first, argv) : undefined;
+  if (typeof early === "number") return early;
+  const lead = early?.values.lead;
+  if (typeof lead === "string" && !(CLI_KINDS as readonly string[]).includes(lead)) {
+    const suggestion = closest(lead, [...CLI_KINDS]);
+    return fail(ctx, {
+      what: `Unknown AI tool "${lead}" for --lead`,
+      detail: [`Known AI tools: ${CLI_KINDS.join(", ")}.`],
+      fix: `Pass ${cmd(ctx.theme, `--lead ${CLI_KINDS[0]}`)} or leave it out.`,
+      ...(suggestion ? { didYouMean: `Did you mean ${suggestion}?` } : {}),
+      exit: 2,
+      ref: "e_usage",
+    });
+  }
   const outcome: InitOutcome = {};
-  const code = await initSetup(ctx, argv, outcome);
-  if (code !== 0 || !outcome.offer) return code;
-  const spec = COMMANDS.find((c) => c.name === "init");
+  const code = await initSetup(ctx, argv, outcome, name);
+  if (code !== 0) return code;
+  if (typeof lead === "string" && early?.values["dry-run"] !== true) {
+    writeSettings(dataPaths(ctx.platform, ctx.dataDir).settings, { leadCli: lead as CliKind });
+    const shown = ctx.adapters.find((a) => a.cli === lead)?.displayName ?? lead;
+    ctx.out(`${ctx.theme.status("ok")} ${shown} will lead when it starts and nobody else leads.\n`);
+  }
+  if (!outcome.offer) return code;
+  const spec = COMMANDS.find((c) => c.name === name);
   const parsed = spec ? parseFlags(ctx, spec, argv) : undefined;
   const values = typeof parsed === "object" ? parsed.values : {};
   await offerAcpAdapters(ctx, {
@@ -262,10 +303,15 @@ export async function runInit(ctx: Ctx, argv: string[]): Promise<number> {
   return 0;
 }
 
-async function initSetup(ctx: Ctx, argv: string[], outcome: InitOutcome): Promise<number> {
+async function initSetup(
+  ctx: Ctx,
+  argv: string[],
+  outcome: InitOutcome,
+  name: SetupName,
+): Promise<number> {
   const t = ctx.theme;
   const started = ctx.now();
-  const spec = COMMANDS.find((c) => c.name === "init");
+  const spec = COMMANDS.find((c) => c.name === name);
   if (!spec) return 2;
   const parsed = parseFlags(ctx, spec, argv);
   if (typeof parsed === "number") return parsed;
@@ -273,7 +319,7 @@ async function initSetup(ctx: Ctx, argv: string[], outcome: InitOutcome): Promis
   if (values["acp-adapters"] === true && values["no-acp-adapters"] === true) {
     return fail(ctx, {
       what: "Use --acp-adapters or --no-acp-adapters, not both",
-      fix: `Run ${cmd(t, "conveno init --help")} to see the options.`,
+      fix: `Run ${cmd(t, `conveno ${name} --help`)} to see the options.`,
       exit: 2,
       ref: "e_usage",
     });
@@ -294,9 +340,9 @@ async function initSetup(ctx: Ctx, argv: string[], outcome: InitOutcome): Promis
   const installed = found.filter((f) => f.detection.installed);
   if (installed.length === 0) {
     return fail(ctx, {
-      what: "No supported AI coding CLI was found",
+      what: "No supported AI tool was found",
       detail: [`Looked for ${chosen.map((a) => a.displayName).join(", ")} on PATH.`],
-      fix: "Install one of them, then run conveno init again.",
+      fix: `Install one of them, then run conveno ${name} again.`,
       exit: 1,
       ref: "e_no_cli",
     });
@@ -311,7 +357,7 @@ async function initSetup(ctx: Ctx, argv: string[], outcome: InitOutcome): Promis
         return fail(ctx, {
           what: `Unknown option "${id}" for --accept`,
           detail: [known.size > 0 ? `Known: ${[...known].join(", ")}.` : "There are none."],
-          fix: `Run ${cmd(t, "conveno init --help")} to see the options.`,
+          fix: `Run ${cmd(t, `conveno ${name} --help`)} to see the options.`,
           exit: 2,
           ref: "e_usage",
         });
@@ -334,7 +380,7 @@ async function initSetup(ctx: Ctx, argv: string[], outcome: InitOutcome): Promis
 
   const { items, failures } = await collectPlans(ctx, installed, "plan", undefined, [...accepted]);
   if (failures.length > 0) {
-    reportFailures(ctx, failures, "conveno init --cli <others>");
+    reportFailures(ctx, failures, `conveno ${name} --cli <others>`);
     return 1;
   }
   // Dry run: what each "no" answer would change if it were "yes".
@@ -368,7 +414,7 @@ async function initSetup(ctx: Ctx, argv: string[], outcome: InitOutcome): Promis
       presentChanges(ctx, x.items);
     }
     ctx.out(
-      `${t.status("info")} Dry run: nothing was written. Run ${cmd(t, "conveno init")} to apply.\n`,
+      `${t.status("info")} Dry run: nothing was written. Run ${cmd(t, `conveno ${name}`)} to apply.\n`,
     );
     return 0;
   }
@@ -376,7 +422,7 @@ async function initSetup(ctx: Ctx, argv: string[], outcome: InitOutcome): Promis
   const result = await confirmAndApply(ctx, items, {
     yes: values.yes === true,
     verb: "Apply",
-    rerun: "conveno init",
+    rerun: `conveno ${name}`,
   });
   if ("exit" in result) return result.exit;
 
@@ -386,7 +432,7 @@ async function initSetup(ctx: Ctx, argv: string[], outcome: InitOutcome): Promis
   }
   const rows = [...byCli].map(([cli, vias]) => [
     `  ${t.status("ok")} ${cli}`,
-    vias.every((v) => v === "command") ? "configured with the CLI's own command" : "configured",
+    vias.every((v) => v === "command") ? "set up with its own command" : "configured",
   ]);
   ctx.out(`${columns(rows).join("\n")}\n\n`);
   ctx.out(`${t.status("ok")} ${t.bold("Done.")} ${seconds(started, ctx.now())}\n`);
@@ -397,4 +443,21 @@ async function initSetup(ctx: Ctx, argv: string[], outcome: InitOutcome): Promis
   ctx.out(`  Next: ${cmd(t, "conveno status")} lists your sessions.\n`);
   outcome.offer = installed.map((f) => f.adapter);
   return 0;
+}
+
+/**
+ * `conveno setup`. In a terminal with no --yes it opens the onboarding in the app. Anywhere else
+ * it does what `conveno init` does, and also saves --lead.
+ */
+export async function runSetup(ctx: Ctx, argv: string[]): Promise<number> {
+  const spec = COMMANDS.find((c) => c.name === "setup");
+  if (!spec) return 2;
+  const parsed = parseFlags(ctx, spec, argv);
+  if (typeof parsed === "number") return parsed;
+  const v = parsed.values;
+  if (ctx.interactive && v.yes !== true && v["dry-run"] !== true) {
+    // Loaded here and nowhere else: Ink and React stay out of the command modules.
+    return (await import("./tui/run.js")).runTui(ctx, { start: "setup" });
+  }
+  return runInit(ctx, argv, "setup");
 }

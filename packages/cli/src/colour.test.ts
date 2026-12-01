@@ -59,7 +59,7 @@ describe("every command in a colour terminal", () => {
       expect(await main(["status"], c)).toBe(0);
       expect(c.errText()).toBe("");
       expect(c.outText()).toContain(ESC);
-      expect(c.outText()).toContain("daemon up");
+      expect(c.outText()).toContain("Conveno is running");
     } finally {
       await client.close();
       await d.stop();
