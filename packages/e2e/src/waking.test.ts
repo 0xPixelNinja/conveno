@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { claudeAdapter } from "@conveno/adapter-claude";
 import { codexAdapter } from "@conveno/adapter-codex";
-import { type ConvenoClient, NOT_FROM_USER_NOTICE, ORCHESTRATOR_TASK_NOTICE } from "@conveno/core";
+import { type ConvenoClient, ORCHESTRATOR_TASK_NOTICE } from "@conveno/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   cliClient,
@@ -27,7 +27,7 @@ interface StopJson {
   reason?: string;
 }
 
-describe("auto mode: an orchestrator hands work to workers", () => {
+describe("waking: the lead hands work to workers", () => {
   let t: TestEnv;
   let daemon: DaemonProc;
   let orch: FakeSession;
@@ -58,7 +58,7 @@ describe("auto mode: an orchestrator hands work to workers", () => {
     // A person typed a prompt: the worker is busy.
     expect((await claudeAdapter.hook("UserPromptSubmit", {}, ctx)).stdout).toBe("");
     const sent = await orch.call("send", { to: name, text: "run the parser tests" });
-    expect(sent.text).toContain("Auto mode is on for them");
+    expect(sent.text).toContain(name);
 
     const out = await claudeAdapter.hook("Stop", { stop_hook_active: false }, ctx);
     const json = JSON.parse(out.stdout) as StopJson;
@@ -70,7 +70,7 @@ describe("auto mode: an orchestrator hands work to workers", () => {
     // Nothing left: the next Stop lets the turn end.
     expect((await claudeAdapter.hook("Stop", { stop_hook_active: true }, ctx)).stdout).toBe("");
     const listed = await orch.call("list_sessions");
-    expect(listed.text).toMatch(new RegExp(`${name}\\s.*idle.*\\son\\s+0`));
+    expect(listed.text).toMatch(new RegExp(`${name}\\s.*idle`));
   });
 
   it("a Codex worker continues at the end of its turn, even with stop_hook_active", async () => {
@@ -84,7 +84,7 @@ describe("auto mode: an orchestrator hands work to workers", () => {
     expect(json.reason).toContain("codex task");
   });
 
-  it("a peer's message does not switch auto mode on and keeps the not-from-user framing", async () => {
+  it("a peer's message also continues the turn, framed as information and not from the user", async () => {
     const peer = await startFakeSession(t, "claude", makeRepo(t, "peer"));
     const other = await startFakeSession(t, "claude", makeRepo(t, "other"));
     try {
@@ -92,10 +92,10 @@ describe("auto mode: an orchestrator hands work to workers", () => {
       const ctx = { client, hostPid: other.hostPid };
       await claudeAdapter.hook("UserPromptSubmit", {}, ctx);
       await peer.call("send", { to: name, text: "fyi only" });
-      expect((await claudeAdapter.hook("Stop", {}, ctx)).stdout).toBe("");
-      const next = await claudeAdapter.hook("UserPromptSubmit", {}, ctx);
-      expect(next.stdout).toContain("fyi only");
-      expect(next.stdout).toContain(NOT_FROM_USER_NOTICE);
+      const json = JSON.parse((await claudeAdapter.hook("Stop", {}, ctx)).stdout) as StopJson;
+      expect(json.decision).toBe("block");
+      expect(json.reason).toContain("fyi only");
+      expect(json.reason).not.toContain(ORCHESTRATOR_TASK_NOTICE);
     } finally {
       await Promise.all([peer.close(), other.close()]);
     }

@@ -90,9 +90,8 @@ export async function collectPlans(
   found: Found[],
   which: "plan" | "uninstallPlan",
   baseline?: Baseline,
-  opts: { permissionRelay?: boolean } = {},
 ): Promise<{ items: PlannedChange[]; failures: { cli: CliKind; message: string }[] }> {
-  const env = adapterEnv(ctx, opts);
+  const env = adapterEnv(ctx);
   const items: PlannedChange[] = [];
   const failures: { cli: CliKind; message: string }[] = [];
   for (const { adapter, detection } of found) {
@@ -274,10 +273,7 @@ async function initSetup(ctx: Ctx, argv: string[], outcome: InitOutcome): Promis
     });
   }
 
-  const withRelay = values["with-permission-relay"] === true;
-  const { items, failures } = await collectPlans(ctx, installed, "plan", undefined, {
-    permissionRelay: withRelay,
-  });
+  const { items, failures } = await collectPlans(ctx, installed, "plan");
   if (failures.length > 0) {
     reportFailures(ctx, failures, "conveno init --cli <others>");
     return 1;
@@ -305,7 +301,7 @@ async function initSetup(ctx: Ctx, argv: string[], outcome: InitOutcome): Promis
   const result = await confirmAndApply(ctx, items, {
     yes: values.yes === true,
     verb: "Apply",
-    rerun: withRelay ? "conveno init --with-permission-relay" : "conveno init",
+    rerun: "conveno init",
   });
   if ("exit" in result) return result.exit;
 

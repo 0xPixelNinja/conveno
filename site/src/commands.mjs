@@ -5,20 +5,15 @@
 export const COMMANDS = [
   {
     name: "init",
-    usage:
-      "conveno init [--yes] [--dry-run] [--cli <list>] [--with-permission-relay] [--acp-adapters | --no-acp-adapters]",
+    usage: "conveno init [--yes] [--dry-run] [--cli <list>] [--acp-adapters | --no-acp-adapters]",
     body: `<p>Finds the supported CLIs on this machine and shows a diff of every config file it would change. It asks before it writes and backs each file up first. Without a terminal it needs <code>--yes</code> and exits 2 without it.</p>
-<p>When Codex or Claude Code is installed and its ACP adapter is not on PATH, <code>init</code> then asks once whether <code>conveno spawn --acp</code> may fetch the adapter with <code>npx</code> at a pinned version (see <a href="/docs/spawn/">Spawn</a>). The answer is kept in <code>settings.json</code> in the data folder and not asked again. With <code>--yes</code> or without a terminal nothing is asked or saved.</p>`,
+<p>When Codex or Claude Code is installed and its ACP adapter is not on PATH, <code>init</code> then asks once whether <code>conveno spawn</code> may fetch the adapter with <code>npx</code> at a pinned version (see <a href="/docs/spawn/">Spawn</a>). The answer is kept in <code>settings.json</code> in the data folder and not asked again. With <code>--yes</code> or without a terminal nothing is asked or saved.</p>`,
     flags: [
       ["--yes, -y", "Apply without asking."],
       ["--dry-run", "Show the changes and write nothing."],
       [
         "--cli &lt;list&gt;",
         "Only these CLIs, comma separated, such as <code>claude,codex</code>.",
-      ],
-      [
-        "--with-permission-relay",
-        "Experimental. Also add the PermissionRequest hook of Claude Code and Codex. It does nothing until you turn the relay on for a session.",
       ],
       [
         "--acp-adapters",
@@ -38,15 +33,8 @@ export const COMMANDS = [
   },
   {
     name: "status",
-    usage: "conveno status [--all]",
-    body: `<p>Online sessions grouped by repo, with the lead marked. A footer says how many offline sessions are hidden.</p>`,
-    flags: [["--all", "Also list offline sessions."]],
-  },
-  {
-    name: "questions",
-    usage: "conveno questions [--open]",
-    body: `<p>Lists the questions workers asked the lead, with the asker, the target, the status and the question. The old name, <code>conveno tickets</code>, still works. See <a href="/docs/tickets/">Questions</a>.</p>`,
-    flags: [["--open", "Only questions that still wait for an answer."]],
+    usage: "conveno status",
+    body: `<p>Online sessions grouped by repo, with the lead marked.</p>`,
   },
   {
     name: "send",
@@ -62,42 +50,16 @@ export const COMMANDS = [
   {
     name: "lead",
     usage: "conveno lead <session> | conveno lead --clear",
-    body: `<p>Makes a session the lead, or with <code>--clear</code> leaves no lead (workers' questions then wait until you pick one). The lead gets the questions workers ask and the messages sent to <code>lead</code>. The old lead is told.</p>`,
-  },
-  {
-    name: "answer",
-    usage: "conveno answer <ticket> <text>",
-    body: `<p>Answers a ticket yourself. The ticket is a full id, or the end or start of one with at least 6 characters. The worker gets the answer as a message. For a permission request the answer is <code>allow</code> or <code>deny</code>.</p>`,
-  },
-  {
-    name: "permissions",
-    usage: "conveno permissions [relay on|off [session]]",
-    body: `<p><strong>Experimental, off by default.</strong> Lets the lead answer a worker's permission prompts. It works only for sessions started with <code>conveno spawn</code> or <code>spawn_session</code>, for Claude Code and Codex. Without arguments it lists the sessions with the relay on. The first <code>relay on</code> adds the CLI's PermissionRequest hook after showing the diff. Calls outside the worker's repo, network and credential access always stay with you, and the CLI's own prompt takes over when nobody answers in time. See <a href="/docs/tickets/#permission-relay">Tickets</a>.</p>`,
-    flags: [["--yes, -y", "Add the CLI hook without asking."]],
-  },
-  {
-    name: "forget",
-    usage: "conveno forget [<name|pattern>...] [options]",
-    body: `<p>Removes offline sessions from the list, for example the leftovers of deleted test repos. A name is exact, or a pattern where <code>*</code> matches any run of characters. Quote a pattern so the shell leaves it alone: <code>conveno forget 'conveno-real-*'</code>.</p>
-<p>It lists what it will remove and asks. A running session that matches is listed as skipped and never removed. Forgetting deletes the queued messages of the session; messages it sent stay with the receivers. Without a terminal it exits 2 unless you pass <code>--yes</code>. The daemon also forgets offline sessions whose folder has been missing for 5 minutes and that have no unread messages.</p>`,
-    flags: [
-      ["--offline", "Every offline session, when no name is given."],
-      [
-        "--older-than &lt;duration&gt;",
-        "Only sessions last seen this long ago, such as <code>30m</code>, <code>24h</code> or <code>7d</code>.",
-      ],
-      ["--dry-run", "List the sessions and change nothing."],
-      ["--yes, -y", "Forget without asking."],
-    ],
+    body: `<p>Makes a session the lead, or with <code>--clear</code> leaves no lead. Messages sent to <code>lead</code> go to the lead. The old lead is told.</p>`,
   },
   {
     name: "spawn",
     usage: "conveno spawn <cli> [options]",
-    body: `<p>Starts a worker session of <code>claude</code>, <code>codex</code>, <code>opencode</code>, <code>cursor</code>, <code>copilot</code>, <code>antigravity</code> or <code>grok</code> and prints its name once it registers. The CLI must be installed. See <a href="/docs/spawn/">Spawn</a> for terminals, limits and the agent-side tool.</p>`,
+    body: `<p>Starts a worker session of <code>claude</code>, <code>codex</code>, <code>opencode</code>, <code>cursor</code>, <code>copilot</code>, <code>antigravity</code> or <code>grok</code> and prints its name once it registers. The CLI must be installed. By default the worker runs in the background and stays alive: each message sent to it becomes its next prompt. See <a href="/docs/spawn/">Spawn</a> for windows, limits and the agent-side tool.</p>`,
     flags: [
       [
-        "--mode &lt;window|background|once&gt;",
-        "<code>window</code> opens a terminal you can watch (default). <code>background</code> keeps it running over ACP. <code>once</code> runs one task and ends. Wins over <code>--headless</code>, <code>--acp</code> and <code>--one-shot</code>.",
+        "--window",
+        "Open the real CLI in a terminal window you can watch and take over. Without it the worker runs in the background.",
       ],
       [
         "--cwd &lt;dir&gt;",
@@ -107,17 +69,8 @@ export const COMMANDS = [
       ["--task &lt;text&gt;", "The first task, at most 16000 characters."],
       ["--task-file &lt;path&gt;", "Read the first task from a file."],
       [
-        "--headless",
-        "Run in the background: over ACP when the CLI's ACP server is installed, otherwise the CLI's one-shot mode, which needs a task, runs it and exits.",
-      ],
-      [
-        "--acp",
-        "Drive the CLI through its Agent Client Protocol server in the background. It keeps running, and each message becomes its next prompt.",
-      ],
-      ["--one-shot", "With --headless: use the one-shot mode even when the CLI has ACP."],
-      [
         "--allow &lt;kinds&gt;",
-        "ACP: tool calls to approve without asking, such as <code>read,search</code> or <code>execute:npm test*</code>. Default: none.",
+        "Background: tool calls to approve without asking, such as <code>read,search</code> or <code>execute:npm test*</code>. Default: none.",
       ],
       ["--yes, -y", "Start without asking."],
     ],
@@ -125,32 +78,7 @@ export const COMMANDS = [
   {
     name: "stop",
     usage: "conveno stop <worker>",
-    body: `<p>Stops a background worker. An ACP worker cancels its current turn, ends its CLI and everything it started, tells the session that spawned it, and goes offline. A one-shot <code>--headless</code> run is ended. A worker in a terminal is yours to close.</p>`,
-  },
-  {
-    name: "attach",
-    usage: "conveno attach <worker> [options]",
-    body: `<p>Prints an ACP worker's recent prompts, answers, tool calls and permission answers, and follows new ones until it stops or you press Ctrl+C. Read-only: message the worker to give it work.</p>`,
-    flags: [
-      ["--lines &lt;n&gt;", "Recent entries to print first. Default 20."],
-      ["--no-follow", "Print the recent entries and exit."],
-    ],
-  },
-  {
-    name: "auto",
-    usage: "conveno auto [on|off|resume] [<session>]",
-    body: `<p>Turns <a href="/docs/delivery/#auto-mode">auto mode</a> on or off for a session. In auto mode, waiting messages become the session's next prompt when a turn ends, and an idle Claude Code or OpenCode session is woken. Off, they arrive at the next prompt you type.</p>
-<p>Without a session name it changes the session it runs in, such as <code>! conveno auto on</code> in Claude Code. Without arguments it lists the sessions with their auto state. <code>resume</code> lifts a pause by the limit, and <code>on</code> also lifts it. <code>conveno auto limit &lt;n|default&gt; [&lt;session&gt;]</code> changes the limit for one session.</p>`,
-  },
-  {
-    name: "peek",
-    usage: "conveno peek <session> [-n <turns>] [--raw-json]",
-    body: `<p>Reads the last prompts, replies and tool calls of another session on this machine, with secrets redacted. Redaction cannot be turned off and is best effort. See <a href="/docs/peek/">peek</a>.</p>
-<p><code>conveno peek on|off [session]</code> allows or stops other sessions reading yours. Without a session it covers every session online now.</p>`,
-    flags: [
-      ["-n &lt;turns&gt;", "How many recent turns, 1 to 50 (default 10)."],
-      ["--raw-json", "Print the daemon's answer as JSON."],
-    ],
+    body: `<p>Stops a background worker. It cancels its current turn, ends its CLI and everything it started, tells the session that spawned it, and goes offline. A worker in a window is yours to close.</p>`,
   },
   {
     name: "devices",
@@ -166,9 +94,8 @@ export const COMMANDS = [
   },
   {
     name: "doctor",
-    usage: "conveno doctor [--cli <list>] [--verbose]",
-    body: `<p>Checks each CLI and the daemon, and says how to fix what is wrong. A part that exists but is out of date shows as <code>needs update</code>; run <code>conveno init</code> to change only the lines that differ. <code>--cli claude,codex</code> checks only those CLIs and ignores problems in the others. <code>--verbose</code> also lists each piece Conveno added to each CLI (MCP server, each hook, plugin file) as <code>ok</code>, <code>missing</code> or <code>old</code>.</p>`,
-    flags: [["--verbose", "List each piece Conveno added to each CLI, with its state."]],
+    usage: "conveno doctor [--cli <list>]",
+    body: `<p>Checks each CLI and the daemon, and says how to fix what is wrong. A part that exists but is out of date shows as <code>needs update</code>; run <code>conveno init</code> to change only the lines that differ. <code>--cli claude,codex</code> checks only those CLIs and ignores problems in the others.</p>`,
   },
   {
     name: "login",
@@ -189,7 +116,7 @@ export const COMMANDS = [
   {
     name: "daemon",
     usage: "conveno daemon start|stop|status",
-    body: `<p>Controls the local daemon. It also starts when a CLI opens the Conveno MCP server, and exits when no session has been online for a while. Only <code>daemon start</code> and the MCP server start it; <code>status</code>, <code>doctor</code>, <code>init</code> and the other commands never do.</p>`,
+    body: `<p>Hidden from the help, and it keeps working. Controls the local daemon. It also starts when a CLI opens the Conveno MCP server, and exits when no session has been online for a while. Only <code>daemon start</code> and the MCP server start it; <code>status</code>, <code>doctor</code>, <code>init</code> and the other commands never do.</p>`,
   },
   {
     name: "mcp",
@@ -202,7 +129,7 @@ export const COMMANDS = [
     usage: "conveno hook <cli> <event>",
     body: `<p>The hook entry the CLIs call to deliver waiting messages.</p>`,
     hidden:
-      "The CLIs launch this. You do not run it yourself. The same goes for <code>spawn-run</code>, which a spawned terminal runs, and <code>acp-host</code>, which <code>conveno spawn --acp</code> runs.",
+      "The CLIs launch this. You do not run it yourself. The same goes for <code>spawn-run</code>, which a spawned terminal runs, and <code>acp-host</code>, which <code>conveno spawn</code> runs.",
   },
 ];
 

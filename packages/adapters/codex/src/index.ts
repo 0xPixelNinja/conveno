@@ -12,10 +12,8 @@ import {
   type HookOutput,
   parseCliVersion,
   pendingHookContext,
-  recordCliInfo,
   startTurnContext,
 } from "@conveno/core";
-import { PERMISSION_EVENT, PERMISSION_TIMEOUT_SECONDS, permissionHook } from "./permissions.js";
 import {
   APPROVAL_MODE,
   addServer,
@@ -26,16 +24,11 @@ import {
   SERVER_NAME,
   serverOf,
 } from "./toml.js";
-import { codexTranscript } from "./transcript.js";
 
 const HOOK_EVENTS = ["SessionStart", "UserPromptSubmit", "Stop"] as const;
-/**
- * PermissionRequest is the experimental permission relay. It is planned only when asked for
- * (`conveno init --with-permission-relay`, or the first `conveno permissions relay on`), and does
- * nothing until a session turns the relay on. Uninstall always knows it.
- */
-const ALL_HOOK_EVENTS = [...HOOK_EVENTS, PERMISSION_EVENT] as const;
-type HookEvent = (typeof ALL_HOOK_EVENTS)[number];
+/** Older versions also installed a PermissionRequest hook; uninstall still removes it. */
+const LEGACY_HOOK_EVENTS = ["PermissionRequest"] as const;
+type HookEvent = (typeof HOOK_EVENTS)[number] | (typeof LEGACY_HOOK_EVENTS)[number];
 /** Seconds. The hook gives up after 2 s on its own; this leaves room for Node startup. Same as Claude. */
 const HOOK_TIMEOUT_SECONDS = 5;
 
@@ -125,7 +118,7 @@ async function planHooks(env: AdapterEnv): Promise<ConfigChange[]> {
   const hooks = asObject(doc.hooks);
   let changed = false;
   const next: Json = { ...hooks };
-  for (const event of env.permissionRelay ? ALL_HOOK_EVENTS : HOOK_EVENTS) {
+  for (const event of HOOK_EVENTS) {
     const groups = asArray(hooks[event]);
     const command = hookCommand(env, event);
     if (hasOurs(groups, command)) continue;
@@ -137,8 +130,7 @@ async function planHooks(env: AdapterEnv): Promise<ConfigChange[]> {
           {
             type: "command",
             command,
-            // The permission hook may wait for the orchestrator, so it gets longer.
-            timeout: event === PERMISSION_EVENT ? PERMISSION_TIMEOUT_SECONDS : HOOK_TIMEOUT_SECONDS,
+            timeout: HOOK_TIMEOUT_SECONDS,
           },
         ],
       },
@@ -150,12 +142,12 @@ async function planHooks(env: AdapterEnv): Promise<ConfigChange[]> {
       ? "update"
       : "add";
   const parts: ConfigPart[] = [];
-  for (const event of env.permissionRelay ? ALL_HOOK_EVENTS : HOOK_EVENTS) {
+  for (const event of HOOK_EVENTS) {
     if (!hasOurs(asArray(hooks[event]), hookCommand(env, event))) {
       parts.push({ name: `${event} hook`, kind: partKind(event) });
     }
   }
-  const installed = ALL_HOOK_EVENTS.some((event) =>
+  const installed = [...HOOK_EVENTS, ...LEGACY_HOOK_EVENTS].some((event) =>
     asArray(hooks[event]).some((g) =>
       handlersOf(g).some((h) => isOurs(asObject(h).command, event)),
     ),
@@ -168,7 +160,7 @@ async function planHooks(env: AdapterEnv): Promise<ConfigChange[]> {
       path,
       before,
       after: json({ ...doc, hooks: next }),
-      description: `Add ${env.permissionRelay ? "a PermissionRequest hook for the experimental permission relay (it does nothing until you turn the relay on for a session) and, if missing, " : ""}SessionStart, UserPromptSubmit and Stop hooks that deliver Conveno messages on the next turn and, in auto mode, at the end of a turn. Codex asks you to trust new hooks: review them with /hooks.`,
+      description: `Add SessionStart, UserPromptSubmit and Stop hooks that deliver Conveno messages on the next turn and at the end of a turn. Codex asks you to trust new hooks: review them with /hooks.`,
     },
   ];
 }
@@ -181,7 +173,7 @@ async function uninstallHooks(env: AdapterEnv): Promise<ConfigChange[]> {
   const hooks = asObject(doc.hooks);
   const next: Json = { ...hooks };
   let changed = false;
-  for (const event of ALL_HOOK_EVENTS) {
+  for (const event of [...HOOK_EVENTS, ...LEGACY_HOOK_EVENTS]) {
     const groups = asArray(hooks[event]);
     const kept = withoutOurs(groups, event);
     if (JSON.stringify(kept) === JSON.stringify(groups)) continue;
@@ -199,8 +191,7 @@ async function uninstallHooks(env: AdapterEnv): Promise<ConfigChange[]> {
       path,
       before,
       after: json(after),
-      description:
-        "Remove the Conveno SessionStart, UserPromptSubmit, Stop and PermissionRequest hooks.",
+      description: "Remove the Conveno SessionStart, UserPromptSubmit, and Stop hooks.",
     },
   ];
 }
@@ -270,24 +261,21 @@ const EMPTY: HookOutput = { stdout: "", exitCode: 0 };
 /**
  * - SessionStart, UserPromptSubmit: waiting messages as `additionalContext` (UserPromptSubmit also
  *   marks the turn started).
- * - Stop: in auto mode with messages waiting, `decision: "block"` with the framed messages as
+ * - Stop: with messages waiting, `decision: "block"` with the framed messages as
  *   `reason`, which Codex turns into a continuation prompt in the same turn. This also happens when
  *   `stop_hook_active` is set: Codex has no idle wake, so a message that arrives during a
- *   continuation would otherwise wait for the user. Conveno's auto-mode limit bounds the chain.
+ *   continuation would otherwise wait for the user. Conveno's wake limit bounds the chain.
  */
-async function hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput> {
-  if (event === PERMISSION_EVENT) return permissionHook(input, ctx);
+async function hook(event: string, _input: unknown, ctx: HookContext): Promise<HookOutput> {
   if (event === "Stop") {
     const reason = await endTurnContinuation(ctx);
     if (reason === null) return EMPTY;
     return { stdout: `${JSON.stringify({ decision: "block", reason })}\n`, exitCode: 0 };
   }
   if (event !== "SessionStart" && event !== "UserPromptSubmit") return EMPTY;
-  // Recording the CLI session id runs beside the delivery, so it adds no round trip.
-  const [additionalContext] = await Promise.all([
-    event === "SessionStart" ? pendingHookContext(ctx) : startTurnContext(ctx),
-    recordCliInfo(ctx, input),
-  ]);
+  const additionalContext = await (event === "SessionStart"
+    ? pendingHookContext(ctx)
+    : startTurnContext(ctx));
   if (additionalContext === null) return EMPTY;
   return {
     stdout: `${JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext } })}\n`,
@@ -295,16 +283,7 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
   };
 }
 
-/** Is our PermissionRequest hook in hooks.json. */
-async function permissionHookInstalled(env: AdapterEnv): Promise<boolean> {
-  const path = hooksPath(env);
-  const doc = parseHooksJson(path, await readIfExists(path));
-  return asArray(asObject(doc.hooks)[PERMISSION_EVENT]).some((g) =>
-    handlersOf(g).some((h) => isOurs(asObject(h).command, PERMISSION_EVENT)),
-  );
-}
-
-/** No idle wake: a Codex session in auto mode gets waiting messages when its current turn ends. */
+/** No idle wake: a Codex session gets waiting messages when its current turn ends. */
 const delivery = (): DeliveryCapabilities => ({ nextTurn: true, endOfTurn: true, idleWake: false });
 
 export const codexAdapter: Adapter = {
@@ -319,11 +298,7 @@ export const codexAdapter: Adapter = {
     return [...(await uninstallMcp(env)), ...(await uninstallHooks(env))];
   },
   hook,
-  permissionHookInstalled,
   delivery,
-  transcript: codexTranscript,
 };
 
 export default codexAdapter;
-
-export { codexTranscript } from "./transcript.js";

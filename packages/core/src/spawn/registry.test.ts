@@ -23,7 +23,6 @@ const rec = (name: string, over: Partial<SpawnRecord> = {}): SpawnRecord => ({
   name,
   cli: "claude",
   startedAt: new Date(1_000_000).toISOString(),
-  headless: false,
   ...over,
 });
 const put = (r: SpawnRecord): string => {

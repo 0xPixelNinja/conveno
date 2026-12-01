@@ -36,11 +36,9 @@ The site claims only what is on `main`, or marks it with `<span class="tag soon"
 
 Each item is built on a branch and written up from its pull request. Search the pages for `coming soon`.
 
-- [x] Auto mode (PR #11): `docs/delivery.html`, landing step 2 and CLI table, `docs/clis/*` auto mode sections, `docs/commands.html` (`auto`, `CONVENO_AUTO_*`), `docs/concepts.html` (`resume_auto`). Re-check the per-CLI end-of-turn and idle-wake claims against what merged.
-- [x] Peek and redaction (PR #14): `docs/peek.html`, landing step 3 and local-first card, `docs/security.html`, `docs/commands.html` (`peek`), `privacy.html`. Re-check the supported-CLI list for peek.
-- [x] Tickets and the experimental permission relay (PR #16): `docs/tickets.html`, landing step 4, `docs/commands.html` (`tickets`, `answer`, `permissions`, `init --with-permission-relay`), pricing line.
-- [x] ACP workers and adapters (PRs #21, #29): `docs/spawn.html`, `docs/clis/index.html` (ACP and peek table), `docs/clis/claude-code.html`, `docs/clis/codex.html`, `docs/security.html`, `docs/commands.html` (`CONVENO_ACP_<CLI>_CMD`), `docs/troubleshooting.html`, `src/commands.mjs` (`spawn`, `stop`, `attach`, `init`).
+- [x] Background workers and ACP adapters: `docs/spawn.html`, `docs/clis/index.html` (ACP table), `docs/clis/claude-code.html`, `docs/clis/codex.html`, `docs/security.html`, `docs/commands.html` (`CONVENO_ACP_<CLI>_CMD`), `docs/troubleshooting.html`, `src/commands.mjs` (`spawn`, `stop`, `init`).
 - [x] OpenCode 2.x plugin (PR #24): `docs/clis/opencode.html`, `docs/delivery.html`, landing and `docs/clis/index.html` tables.
+- [ ] Idle wake for Codex, Cursor, Copilot, Antigravity and Grok: the pages say "coming in the next release". Flip them in `docs/delivery.html`, `docs/clis/*`, and the landing and `docs/clis/index.html` tables when it ships.
 - [ ] Relay and Pro (PR #12 and the account server). Remove the preview and test-mode wording only when the final 0.2.0 ships with Stripe live.
   - [x] Text matches the merged code: `privacy.html` (tables, tokens, reset devices, deletion order), `pricing.html` (price, trial, renewal, refunds).
   - [x] Checked against `main` while api.conveno.dev and relay.conveno.dev run with Stripe in test mode: `docs/pro.html`, `docs/security.html` relay section, `security.html`, landing pricing card and FAQ, `docs/commands.html` (`login`, `logout`, `account`, `devices`, `relay`), `docs/getting-started.html`, `docs/index.html`.

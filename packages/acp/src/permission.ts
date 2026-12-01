@@ -1,5 +1,5 @@
 // Answers to `session/request_permission` (reference/src/acp/docs/protocol/v1/tool-calls.mdx,
-// "Requesting Permission"). Nobody watches a worker Conveno drives, so the default answer is no.
+// "Requesting Permission"). A worker with an allow list is denied what the list does not cover.
 import { type AllowRule, isAllowed } from "@conveno/core";
 
 /** The option kinds of ACP's `PermissionOption`. */
@@ -25,9 +25,8 @@ export interface PermissionDecision {
 }
 
 /**
- * Decides one permission request. The default is `AllowListPolicy`. A policy that asks a person
- * (for example a ticket relayed to the owner's phone) plugs in here: it may take as long as it
- * needs, and gets `signal` aborted when the prompt turn is cancelled.
+ * Decides one permission request. The default is `AllowListPolicy`; `signal` is aborted when the
+ * prompt turn is cancelled.
  */
 export interface PermissionPolicy {
   decide(ask: PermissionAsk, signal: AbortSignal): Promise<PermissionDecision>;
@@ -52,18 +51,18 @@ export class AllowListPolicy implements PermissionPolicy {
     if (isAllowed(this.rules, { kind: ask.kind, title: ask.title })) {
       const outcome = answer(ask, true);
       if (outcome.outcome === "selected") {
-        return { allowed: true, outcome, reason: `allowed ${what} by --allow` };
+        return { allowed: true, outcome, reason: `allowed ${what} by the allow list` };
       }
       return {
         allowed: false,
         outcome: answer(ask, false),
-        reason: `denied ${what}: allowed by --allow, but the agent offered no allow-once option`,
+        reason: `denied ${what}: allowed by the allow list, but the agent offered no allow-once option`,
       };
     }
     return {
       allowed: false,
       outcome: answer(ask, false),
-      reason: `denied ${what}: nobody watches this worker, and --allow does not cover it`,
+      reason: `denied ${what}: the allow list does not cover it`,
     };
   }
 }

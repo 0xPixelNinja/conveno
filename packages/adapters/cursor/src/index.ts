@@ -26,7 +26,7 @@ export const SERVER_NAME = "conveno";
 /**
  * Hooks that can add context to the conversation: `sessionStart` for a new chat and `postToolUse`
  * after each tool call. `beforeSubmitPrompt` is not here because it can only allow or block a
- * prompt, never add to it. `stop` ends a turn and, in auto mode, continues with waiting messages.
+ * prompt, never add to it. `stop` ends a turn and, continues with waiting messages.
  */
 export const HOOK_EVENTS = ["sessionStart", "postToolUse", "stop"] as const;
 type HookEvent = (typeof HOOK_EVENTS)[number];
@@ -84,7 +84,7 @@ function hookCommand(env: AdapterEnv, event: HookEvent): string {
 }
 
 /**
- * `stop` sets `loop_limit: null`: Cursor's own cap (5 follow-ups by default) would end auto mode
+ * `stop` sets `loop_limit: null`: Cursor's own cap (5 follow-ups by default) would end the loop
  * for the conversation, and Conveno's own auto-mode limit already bounds it.
  */
 const hookEntry = (env: AdapterEnv, event: HookEvent): JsonObject => ({
@@ -246,7 +246,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
       path: p.hooks,
       before: hookFile.raw,
       after: editJson(hookFile, edits),
-      description: `Add ${missing.join(", ")} hooks that deliver Conveno messages to the Cursor CLI on the next turn and, in auto mode, at the end of a turn.`,
+      description: `Add ${missing.join(", ")} hooks that deliver Conveno messages to the Cursor CLI on the next turn and at the end of a turn.`,
     });
   }
   return changes;
@@ -323,7 +323,7 @@ const isHookEvent = (e: string): e is HookEvent => (HOOK_EVENTS as readonly stri
 /**
  * - sessionStart, postToolUse: `{ "additional_context": "<text>" }`, added to the chat's initial
  *   context or to the conversation after the tool result.
- * - stop: records the turn end. In auto mode with messages waiting, after a turn that `completed`,
+ * - stop: records the turn end. With messages waiting, after a turn that `completed`,
  *   `{ "followup_message": "<text>" }`, which Cursor submits as the next user message. An aborted
  *   or failed turn never continues. Like Codex, Cursor has no idle wake, so this also runs on a
  *   turn that was itself a follow-up; Conveno's auto-mode limit bounds the chain.

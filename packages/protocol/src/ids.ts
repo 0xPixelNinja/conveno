@@ -18,9 +18,6 @@ export const OWNER_SESSION_ID = SessionId.parse("00000000000000000000000001");
 export const MessageId = ulid("MessageId").brand<"MessageId">();
 export type MessageId = z.infer<typeof MessageId>;
 
-export const TicketId = ulid("TicketId").brand<"TicketId">();
-export type TicketId = z.infer<typeof TicketId>;
-
 export const DeviceId = ulid("DeviceId").brand<"DeviceId">();
 export type DeviceId = z.infer<typeof DeviceId>;
 
@@ -32,6 +29,5 @@ const next = monotonicFactory();
 
 export const newSessionId = (): SessionId => SessionId.parse(next());
 export const newMessageId = (): MessageId => MessageId.parse(next());
-export const newTicketId = (): TicketId => TicketId.parse(next());
 export const newDeviceId = (): DeviceId => DeviceId.parse(next());
 export const newAccountId = (): AccountId => AccountId.parse(next());

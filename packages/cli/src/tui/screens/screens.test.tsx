@@ -9,6 +9,7 @@ import DevicesScreen, { accountLine, machinesOf } from "./devices.js";
 import NewScreen, { completeDir, spawnCommand, suggestName } from "./new.js";
 import SetupScreen, { idsFor } from "./setup.js";
 
+const DOWN = "\u001B[B";
 const wait = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 
 function props(
@@ -21,17 +22,12 @@ function props(
     state: {
       connection: "ready",
       sessions: [],
-      inbox: [],
-      unread: 0,
-      tickets: [],
-      history: {},
-      historyMore: {},
       ...over,
     },
     actions: {
       refreshSetup: async () => undefined,
       applyFix: async () => undefined,
-      getExtras: async () => ({ helpers: true, askBeforeRisky: false }),
+      getExtras: async () => ({ helpers: true }),
       setHelpers: async () => undefined,
       planFix: async (id: string) => ({
         files: [
@@ -90,25 +86,14 @@ describe("new screen helpers", () => {
       spawnCommand({
         cli: "codex",
         folder: "~/api",
-        mode: "acp",
+        window: false,
         name: "codex-api",
         task: "fix it",
-        auto: true,
       }),
-    ).toEqual([
-      "conveno spawn codex --cwd ~/api --name codex-api --acp --task 'fix it'",
-      "conveno auto on codex-api",
-    ]);
+    ).toEqual(["conveno spawn codex --cwd ~/api --name codex-api --task 'fix it'"]);
     expect(
-      spawnCommand({
-        cli: "claude",
-        folder: "~/a",
-        mode: "headless",
-        name: "c",
-        task: "",
-        auto: false,
-      })[0],
-    ).toBe("conveno spawn claude --cwd ~/a --name c --headless --one-shot");
+      spawnCommand({ cli: "claude", folder: "~/a", window: true, name: "c", task: "" })[0],
+    ).toBe("conveno spawn claude --cwd ~/a --name c --window");
   });
 
   it("completes folders", () => {
@@ -123,59 +108,54 @@ describe("new screen helpers", () => {
 });
 
 describe("new screen", () => {
-  it("offers Always on only for CLIs with ACP, and starts a worker", async () => {
+  it("is one form, and starts a worker in the background", async () => {
     const spawn = vi.fn(async () => ({ sessionId: "s1" }));
     const { p, calls } = props({ setup }, { spawn });
     const r = render(<NewScreen {...p} layout="wide" />);
-    await wait();
-    let out = r.lastFrame() ?? "";
-    expect(out).toContain("Claude Code");
+    await vi.waitFor(() => expect(r.lastFrame()).toContain("Claude Code"));
+    const out = r.lastFrame() ?? "";
     expect(out).not.toContain("Cursor CLI");
-    expect(out).toContain("Always on");
+    expect(out).not.toContain("Always on");
+    expect(out).not.toContain("One task");
+    expect(out).toContain("in a window");
     expect(out).toContain("AFTER YOU PRESS");
     expect(out).toContain("conveno spawn claude");
 
-    // CLI: down to Codex, Tab to folder, down to mode, Tab to name, down to task.
-    r.stdin.write("\u001B[B");
-    await wait();
-    r.stdin.write("\t");
-    await wait();
-    r.stdin.write("\u001B[B");
-    await wait();
-    r.stdin.write("\t");
-    await wait();
-    r.stdin.write("\u001B[B");
-    await wait();
-    r.stdin.write("fix the build");
-    await wait();
+    // CLI: down to Codex, then Tab to the folder, down to the name, Tab to the task.
+    await pressUntil(r.stdin, DOWN, () => expect(r.lastFrame()).toContain("(*) Codex"));
+    await pressUntil(r.stdin, "\t", () => expect(r.lastFrame()).toContain("> FOLDER"));
+    await pressUntil(r.stdin, DOWN, () => expect(r.lastFrame()).toContain("> NAME"));
+    await pressUntil(r.stdin, "\t", () => expect(r.lastFrame()).toContain("> TASK"));
+    await pressUntil(r.stdin, "fix the build", () =>
+      expect(r.lastFrame()).toContain("fix the build"),
+    );
     r.stdin.write("\r");
-    await wait(60);
-    expect(spawn).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(spawn).toHaveBeenCalledTimes(1));
     const arg = (spawn.mock.calls[0] as unknown as [Record<string, unknown>])[0];
-    expect(arg).toMatchObject({
-      cli: "codex",
-      mode: "visible",
-      prompt: "fix the build",
-      auto: false,
-    });
+    expect(arg).toMatchObject({ cli: "codex", window: false, prompt: "fix the build" });
+    expect(arg).not.toHaveProperty("mode");
     expect(String(arg.name)).toMatch(/^codex-/);
-    expect(calls.go).toEqual([["sessions", "s1"]]);
-    out = r.lastFrame() ?? "";
+    await vi.waitFor(() => expect(calls.go).toEqual([["sessions", "s1"]]));
     r.unmount();
   });
 
-  it("hides Always on for a CLI without ACP, and asks for a task in One task", async () => {
+  it("opens a window when the box is ticked", async () => {
     const spawn = vi.fn(async () => ({}));
     const { p } = props(
-      { setup: { clis: [{ cli: "mystery", label: "Mystery CLI", status: "ready" }], health: [] } },
+      { setup: { clis: [{ cli: "claude", label: "Claude Code", status: "ready" }], health: [] } },
       { spawn },
     );
     const r = render(<NewScreen {...p} />);
-    await wait();
-    const out = r.lastFrame() ?? "";
-    expect(out).not.toContain("Always on");
-    expect(out).toContain("In a new window");
-    expect(out).toContain("One task");
+    await vi.waitFor(() => expect(r.lastFrame()).toContain("[ ] in a window"));
+    // Tab in the folder box completes the path, so arrow down leaves it.
+    await pressUntil(r.stdin, "\t", () => expect(r.lastFrame()).toContain("> FOLDER"));
+    await pressUntil(r.stdin, DOWN, () => expect(r.lastFrame()).toContain("> NAME"));
+    await pressUntil(r.stdin, "\t", () => expect(r.lastFrame()).toContain("> TASK"));
+    await pressUntil(r.stdin, "\t", () => expect(r.lastFrame()).toContain("> WHERE"));
+    await pressUntil(r.stdin, " ", () => expect(r.lastFrame()).toContain("[x] in a window"));
+    r.stdin.write("\r");
+    await vi.waitFor(() => expect(spawn).toHaveBeenCalledTimes(1));
+    expect(spawn.mock.calls[0]).toMatchObject([{ window: true }]);
     r.unmount();
   });
 });
@@ -189,7 +169,9 @@ describe("setup screen", () => {
     expect(out).toContain("needs update");
     expect(out).toContain("not installed");
     expect(out).toContain("Codex needs an update");
-    expect(out).toContain("Ask me before risky commands (beta)");
+    expect(out).not.toContain("risky");
+    expect(out).not.toContain("desktop");
+    expect(out).toContain("Click and scroll with the mouse");
     expect(out).toContain("[x] Get the Claude and Codex helpers when needed");
     expect(out).toContain("We back up each file first");
     r.unmount();

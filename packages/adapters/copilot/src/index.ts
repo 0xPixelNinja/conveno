@@ -26,7 +26,7 @@ import {
 export const SERVER_NAME = "conveno";
 /**
  * `sessionStart` and `userPromptSubmitted` add context for the model; `agentStop` ends a turn and,
- * in auto mode, continues with waiting messages.
+ * continues with waiting messages.
  */
 export const HOOK_EVENTS = ["sessionStart", "userPromptSubmitted", "agentStop"] as const;
 type HookEvent = (typeof HOOK_EVENTS)[number];
@@ -184,7 +184,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
       path: p.hooks,
       before: hookFile.raw,
       after: editJson(hookFile, edits),
-      description: `Add ${missing.join(", ")} hooks that deliver Conveno messages to Copilot CLI on the next turn and, in auto mode, at the end of a turn.`,
+      description: `Add ${missing.join(", ")} hooks that deliver Conveno messages to Copilot CLI on the next turn and at the end of a turn.`,
     });
   }
   return changes;
@@ -245,7 +245,7 @@ const isHookEvent = (e: string): e is HookEvent => (HOOK_EVENTS as readonly stri
  * - sessionStart, userPromptSubmitted: `{ "additionalContext": "<text>" }`. `sessionStart` adds it
  *   as a first message of the session; `userPromptSubmitted` adds it to the prompt being submitted
  *   and marks the turn started.
- * - agentStop: records the turn end. In auto mode with messages waiting, `decision: "block"` with
+ * - agentStop: records the turn end. With messages waiting, `decision: "block"` with
  *   the framed messages as `reason`, which Copilot runs as another turn. Like Codex, Copilot has no
  *   idle wake, so this also happens when `stop_hook_active` is set; Copilot ends the chain after 8
  *   blocks in a row, and Conveno's auto-mode limit bounds it before that.

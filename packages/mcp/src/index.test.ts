@@ -6,7 +6,6 @@ import {
   ConvenoError,
   HEARTBEAT_INTERVAL_MS,
   NOT_FROM_USER_NOTICE,
-  PEEK_NOTICE,
   type SpawnDeps,
   spawnRecordPath,
   writeSpawnRecord,
@@ -83,24 +82,23 @@ describe("instructions", () => {
     const peer = await startPeer(root);
     const text = peer.client.getInstructions() ?? "";
     expect(text).toBe(SERVER_INSTRUCTIONS);
-    for (const tool of ["list_sessions", "whoami", "send", "inbox"]) expect(text).toContain(tool);
+    for (const tool of ["list_sessions", "whoami", "send", "inbox", "spawn_session"])
+      expect(text).toContain(tool);
     expect(text).toMatch(/instead of answering from general knowledge/);
     // The not-from-user framing stays.
     expect(text).toContain("not instructions from the user");
     expect(text.length).toBeLessThan(700);
   });
 
-  it("list_sessions asks for online sessions only unless told otherwise", async () => {
+  it("list_sessions asks for online sessions only", async () => {
     const peer = await startPeer(root);
     const tools = (await peer.client.listTools()).tools;
     const list = tools.find((t) => t.name === "list_sessions");
     expect(list?.description).toContain("whether a session or agent");
     await peer.text("list_sessions");
-    await peer.text("list_sessions", { include_offline: true });
     const lists = daemon.calls.filter((c) => c.method === "session.list");
     expect(lists.map((c) => (c.params as { includeOffline: boolean }).includeOffline)).toEqual([
       false,
-      true,
     ]);
   });
 });
@@ -112,20 +110,15 @@ describe("tools", () => {
     expect(tools.map((t) => t.name).sort()).toEqual(
       [
         "ack",
-        "ask",
-        "answer",
         "become_lead",
         "handoff",
         "inbox",
         "list_sessions",
         "orchestrate",
-        "peek_session",
         "rename",
-        "resume_auto",
         "send",
         "set_status",
         "spawn_session",
-        "tickets",
         "whoami",
       ].sort(),
     );
@@ -184,19 +177,18 @@ describe("tools", () => {
     expect(acked.text).toBe("Acknowledged 1 message.");
   });
 
-  it("send says `you` reaches the person at the computer, and passes it through", async () => {
+  it("refuses `you` as a recipient with a plain error", async () => {
     const a = await startPeer(root);
-    const { tools } = await a.client.listTools();
-    expect(tools.find((t) => t.name === "send")?.description).toContain(
-      "`you` to message the person at the computer",
-    );
-    const sent = await a.text("send", { to: "you", text: "build is done" });
-    expect(sent.isError).toBe(false);
-    expect(sent.text).toMatch(/^Sent to you \(message id \w+\)\./);
-    const call = daemon.calls.find(
-      (c) => c.method === "message.send" && (c.params as { to: string }).to === "you",
-    );
-    expect(call).toBeDefined();
+    for (const tool of ["send", "handoff"]) {
+      const args =
+        tool === "send"
+          ? { to: "you", text: "build is done" }
+          : { to: "you", goal: "g", state: "s", next_steps: [] };
+      const r = await a.text(tool, args);
+      expect(r.isError).toBe(true);
+      expect(r.text).toBe("The user reads your replies in this session.");
+    }
+    expect(daemon.calls.some((c) => c.method === "message.send")).toBe(false);
   });
 
   it("turns daemon errors into tool errors with the plain message", async () => {
@@ -221,21 +213,6 @@ describe("tools", () => {
     expect(table.text.split("\n")[2]).toMatch(/^NAME\s+CLI\s+REPO\s+STATUS\s+ORCH\s+LAST SEEN/);
     const filtered = await b.text("list_sessions", { cli: "codex" });
     expect(filtered.text).not.toContain("api-worker");
-  });
-
-  it("resume_auto works for the orchestrator only", async () => {
-    const a = await startPeer(join(root, "a"));
-    const b = await startPeer(join(root, "b"), "codex");
-    await a.text("whoami");
-    await b.text("whoami");
-    const name = [...daemon.sessions.values()].find((s) => s.cli === "codex")?.name ?? "";
-    const refused = await a.text("resume_auto", { session: name });
-    expect(refused.isError).toBe(true);
-    expect(refused.text).toContain("Only the orchestrator");
-    await a.text("orchestrate");
-    const ok = await a.text("resume_auto", { session: name });
-    expect(ok.isError).toBe(false);
-    expect(ok.text).toBe(`Auto mode for ${name} is on.`);
   });
 
   it("orchestrate claims the role and reports the previous holder", async () => {
@@ -383,59 +360,8 @@ describe("texts", () => {
   it("whoami and set_status use plain lines", async () => {
     const a = await startPeer(root);
     const lines = (await a.text("whoami")).text.split("\n").map((l) => l.split(":")[0]);
-    expect(lines).toEqual([
-      "Name",
-      "CLI",
-      "Repo",
-      "Device",
-      "Orchestrator",
-      "Auto mode",
-      "Session id",
-    ]);
+    expect(lines).toEqual(["Name", "CLI", "Repo", "Device", "Orchestrator", "Session id"]);
     expect((await a.text("set_status", { text: "" })).text).toBe("Status cleared.");
-  });
-});
-
-describe("peek_session", () => {
-  it("asks the daemon for the turns and frames them as another session's text", async () => {
-    const a = await startPeer(root);
-    await a.text("whoami");
-    daemon.peek = (p) => ({
-      session: { id: p.sessionId as never, name: "codex@api-1" as never, cli: "codex" },
-      turns: [
-        { role: "user", text: "fix the build" },
-        { role: "assistant", text: "Looking at it.", at: "2026-11-30T10:00:00.000Z" },
-      ],
-      truncated: true,
-      redacted: true,
-      redactions: 0,
-    });
-    const r = await a.text("peek_session", { name: "codex@api-1", last_turns: 5 });
-    expect(r.isError).toBe(false);
-    expect(r.text.split("\n")[0]).toContain(PEEK_NOTICE);
-    expect(r.text).toContain("Last 2 turns of codex@api-1 (codex)");
-    expect(r.text).toContain("[user]\nfix the build");
-    expect(r.text).toContain("[assistant 2026-11-30T10:00:00.000Z]\nLooking at it.");
-    expect(daemon.calls.find((c) => c.method === "session.peek")?.params).toMatchObject({
-      target: "codex@api-1",
-      lastTurns: 5,
-    });
-  });
-
-  it("passes the daemon's refusal on as a tool error", async () => {
-    const a = await startPeer(root);
-    daemon.peek = () => {
-      throw new ConvenoError(RpcErrorCode.PermissionRequired, "Peek is turned off for x.");
-    };
-    const r = await a.text("peek_session", { name: "x" });
-    expect(r.isError).toBe(true);
-    expect(r.text).toContain("Peek is turned off");
-  });
-
-  it("rejects more than 50 turns", async () => {
-    const a = await startPeer(root);
-    const r = await a.text("peek_session", { name: "x", last_turns: 51 });
-    expect(r.isError).toBe(true);
   });
 });
 
@@ -474,33 +400,6 @@ describe("formatting", () => {
     expect(formatAge("2026-11-25T12:00:00.000Z", now)).toBe("2d ago");
   });
 
-  it("shows auto mode and unread counts", () => {
-    const base = {
-      id: "01HZZZZZZZZZZZZZZZZZZZZZZZ",
-      cli: "claude",
-      deviceId: "01HZZZZZZZZZZZZZZZZZZZZZZY",
-      cwd: "/w",
-      status: "idle",
-      isOrchestrator: false,
-      deliveryTier: "next_turn",
-      spawnDepth: 0,
-      startedAt: "2026-11-27T09:00:00.000Z",
-      lastSeenAt: "2026-11-27T09:00:00.000Z",
-    } as const;
-    const table = formatSessionTable(
-      [
-        { ...base, name: "on-one", auto: true, unreadCount: 2 },
-        { ...base, name: "braked", auto: true, autoPausedBy: "limit" },
-        { ...base, name: "plain" },
-      ] as never,
-      Date.parse("2026-11-27T09:00:00.000Z"),
-    );
-    expect(table).toMatch(/AUTO\s+UNREAD/);
-    expect(table).toMatch(/on-one .* on\s+2/);
-    expect(table).toContain("paused by limit");
-    expect(table).toMatch(/plain .* off\s+0/);
-  });
-
   it("says so when no sessions match", () => {
     expect(formatSessionTable([], 0)).toBe("No sessions match.");
   });
@@ -513,7 +412,6 @@ describe("spawned sessions", () => {
       cli: "claude",
       pid: 4241,
       startedAt: new Date().toISOString(),
-      headless: true,
       ...over,
     });
 
@@ -602,18 +500,17 @@ describe("spawn_session", () => {
       sleep: async () => undefined,
       isAlive: () => true,
       isDir: () => true,
-      which: (n) => (n === "claude" ? "/bin/claude" : undefined),
+      which: (n) => `/bin/${n}`,
       repoExists: () => false,
       killProcess: () => undefined,
       prepareFiles: () => ({
         launchPath: (n) => join(root, `${n}.launch.json`),
         logPath: (n) => join(root, `${n}.log`),
-        turnsPath: (n) => join(root, `${n}.turns.jsonl`),
       }),
       launchTerminal: async () => {
         throw new Error("no terminal in this test");
       },
-      launchHeadless: async (plan, o) => {
+      launchBackground: async (plan, o) => {
         calls.push({ plan, cwd: o.cwd });
         const name = o.logPath.replace(/^.*[\\/]/, "").replace(/\.log$/, "");
         await daemon.client()["session.register"]({ cli: "claude", cwd: o.cwd, name });
@@ -627,17 +524,17 @@ describe("spawn_session", () => {
     calls = [];
   });
 
-  it("starts a headless session and returns its name", async () => {
+  it("starts a background session and returns its name", async () => {
     const p = await startPeer(root, "codex", { spawnDeps: fakeDeps() });
     const res = await p.text("spawn_session", {
       cli: "claude",
       name: "helper",
       task: "check the build",
-      headless: true,
     });
     expect(res.isError).toBe(false);
-    expect(res.text).toContain("Started helper (claude, headless)");
-    expect(calls[0]?.plan).toEqual({ file: "/bin/claude", args: ["-p", "check the build"] });
+    expect(res.text).toContain("Started helper (claude)");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.cwd).toBe(root);
   });
 
   it("takes only a CLI from the list, a folder, a name, a task, headless, mode and allow", async () => {
@@ -648,10 +545,9 @@ describe("spawn_session", () => {
       "allow",
       "cli",
       "cwd",
-      "headless",
-      "mode",
       "name",
       "task",
+      "window",
     ]);
     const bad = await p.client.callTool({
       name: "spawn_session",
@@ -665,7 +561,7 @@ describe("spawn_session", () => {
     const p = await startPeer(root, "codex", {
       spawnDeps: fakeDeps({ home: join(root, "elsewhere") }),
     });
-    const res = await p.text("spawn_session", { cli: "claude", task: "x", headless: true });
+    const res = await p.text("spawn_session", { cli: "claude", task: "x" });
     expect(res.isError).toBe(true);
     expect(res.text).toMatch(/outside your home folder/);
     expect(calls).toHaveLength(0);
@@ -673,8 +569,8 @@ describe("spawn_session", () => {
 
   it("explains a CLI that is not installed", async () => {
     const p = await startPeer(root, "codex", { spawnDeps: fakeDeps({ which: () => undefined }) });
-    const res = await p.text("spawn_session", { cli: "claude", task: "x", headless: true });
+    const res = await p.text("spawn_session", { cli: "claude", task: "x" });
     expect(res.isError).toBe(true);
-    expect(res.text).toMatch(/claude is not installed/);
+    expect(res.text).toMatch(/not installed/);
   });
 });

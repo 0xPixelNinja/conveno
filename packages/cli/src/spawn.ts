@@ -76,36 +76,7 @@ export async function runSpawn(ctx: Ctx, argv: string[]): Promise<number> {
     if (typeof text === "number") return text;
     task = text;
   }
-  // --mode wins over the older --headless, --acp and --one-shot flags.
-  const mode = str("mode");
-  if (mode !== undefined && !["window", "background", "once"].includes(mode)) {
-    return fail(ctx, {
-      what: `"${mode}" is not a spawn mode`,
-      detail: [
-        "Modes: window (a terminal you can watch), background, once (one task, then it ends).",
-      ],
-      fix: help,
-      exit: 2,
-      ref: "e_usage",
-    });
-  }
-  const acpFlag = mode === undefined ? parsed.values.acp === true : mode === "background";
-  const oneShot = mode === undefined ? parsed.values["one-shot"] === true : mode === "once";
-  if (acpFlag && oneShot) {
-    return fail(ctx, {
-      what: "Use --acp or --one-shot, not both",
-      fix: help,
-      exit: 2,
-      ref: "e_usage",
-    });
-  }
-  const headless =
-    mode === undefined ? parsed.values.headless === true || acpFlag || oneShot : mode !== "window";
-  const acp = acpFlag
-    ? ("require" as const)
-    : headless && !oneShot
-      ? ("prefer" as const)
-      : undefined;
+  const window = parsed.values.window === true;
   const allowFlag = str("allow");
   const allow = allowFlag === undefined ? undefined : [allowFlag];
   const yes = parsed.values.yes === true;
@@ -133,7 +104,7 @@ export async function runSpawn(ctx: Ctx, argv: string[]): Promise<number> {
       });
     }
     const where = tilde(resolve(ctx.cwd, str("cwd") ?? "."), ctx.home);
-    const question = `Start ${cli} in ${where}${headless ? " in the background" : ""}${task ? " with a first task" : ""}?`;
+    const question = `Start ${cli} in ${where}${window ? "" : " in the background"}${task ? " with a first task" : ""}?`;
     if (!(await ctx.confirm(question, true))) {
       ctx.out(`${t.status("info")} Nothing was started.\n`);
       return 0;
@@ -177,29 +148,21 @@ export async function runSpawn(ctx: Ctx, argv: string[]): Promise<number> {
       cwd: str("cwd"),
       name: str("name"),
       task,
-      headless,
-      acp,
+      window,
       allow,
       requester,
       confineToHome: false,
       onProgress: (line) => ctx.err(`${t.paint("quiet", line)}\n`),
     });
-    const how =
-      res.mode === "acp"
-        ? "over ACP, background"
-        : res.mode === "headless"
-          ? "background"
-          : (res.terminal ?? "terminal");
+    const how = res.window ? (res.terminal ?? "terminal") : "background";
     ctx.out(
       `${t.status("ok")} ${t.bold(`Started ${res.name}`)} ${t.paint("quiet", `(${res.cli}, ${how}) in ${tilde(res.cwd, ctx.home)}`)}\n`,
     );
     if (res.task === "message") {
       ctx.out(`  The first task was sent to it as a Conveno message.\n`);
     }
-    if (res.mode === "acp") {
-      ctx.out(
-        `  Follow it with ${cmd(t, `conveno attach ${res.name}`)}; end it with ${cmd(t, `conveno stop ${res.name}`)}.\n`,
-      );
+    if (!res.window) {
+      ctx.out(`  End it with ${cmd(t, `conveno stop ${res.name}`)}.\n`);
       if (res.adapter) ctx.out(`  ${t.paint("quiet", `Adapter: ${res.adapter}`)}\n`);
     }
     if (res.logPath) ctx.out(`  Output: ${tilde(res.logPath, ctx.home)}\n`);

@@ -1,6 +1,3 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import {
   type Adapter,
   type CompatStatus,
@@ -28,67 +25,6 @@ export interface Row {
   planError?: string;
   /** What `plan` returned. Unset when the CLI is not installed or the plan failed. */
   changes?: ConfigChange[];
-}
-
-/** One piece Conveno installs into a CLI, for `conveno doctor --verbose`. */
-export interface Piece {
-  name: string;
-  state: Part;
-}
-
-/** `old` is what the table calls "needs update". */
-const pieceWord = (s: Part): string => (s === "outdated" ? "old" : s);
-
-/**
- * Every piece of a CLI's setup with its state. The full list is what the adapter plans for an empty
- * home, so it is always the adapter's real plan. A piece is missing or old when the real plan
- * still has it, and ok when it does not.
- */
-export async function pieces(ctx: Ctx, row: Row): Promise<Piece[]> {
-  const { adapter } = row;
-  const kinds = new Map<string, "add" | "update">();
-  const order: { name: string; component: ConfigComponent }[] = [];
-  const note = (c: ConfigChange, into?: Map<string, "add" | "update">) => {
-    for (const p of c.parts ?? [
-      {
-        name: c.component === "mcp" ? "MCP server" : "hooks",
-        kind: c.kind === "add" ? "add" : "update",
-      },
-    ]) {
-      if (into) into.set(p.name, p.kind);
-      else if (!order.some((o) => o.name === p.name))
-        order.push({ name: p.name, component: c.component });
-    }
-  };
-  const dir = await mkdtemp(join(tmpdir(), "conveno-doctor-"));
-  try {
-    const blank = await adapter.plan({ ...adapterEnv(ctx), home: dir, env: {} });
-    for (const c of blank) note(c);
-  } catch {
-    // The real plan below still names what it can.
-  } finally {
-    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
-  }
-  for (const c of row.changes ?? []) {
-    note(c, kinds);
-    note(c);
-  }
-  const hasHooks = row.hooks !== null;
-  return order
-    .filter((o) => o.component === "mcp" || hasHooks)
-    .map((o) => {
-      const k = kinds.get(o.name);
-      return {
-        name: o.name,
-        state: row.planError
-          ? "missing"
-          : k === undefined
-            ? "ok"
-            : k === "add"
-              ? "missing"
-              : "outdated",
-      };
-    });
 }
 
 /** What the plan says about one part: nothing to do, an addition, or an update to what is there. */
@@ -196,7 +132,6 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
   const t = ctx.theme;
   const spec = COMMANDS.find((c) => c.name === "doctor");
   let adapters = ctx.adapters;
-  let verbose = false;
   if (spec) {
     const parsed = parseFlags(ctx, spec, argv);
     if (typeof parsed === "number") return parsed;
@@ -214,7 +149,6 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
       });
     }
     adapters = chosen;
-    verbose = parsed.values.verbose === true;
   }
   let ok = 0;
   let warnings = 0;
@@ -226,7 +160,7 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
   try {
     const client = await ctx.connect(connectOpts(ctx, false));
     try {
-      const { sessions } = await client["session.list"]({ includeOffline: true });
+      const { sessions } = await client["session.list"]({});
       daemonLine = [`  ${t.status("ok")} daemon`, `running, ${plural(sessions.length, "session")}`];
       ok++;
     } finally {
@@ -301,9 +235,9 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
     const compat = compatStatus(adapter.cli, detection.version, ctx.compat);
     const tiers = activeTiers(r);
     let note = tiers.includes("idle wake")
-      ? "auto mode wakes idle sessions"
+      ? "wakes idle sessions"
       : tiers.includes("end of turn")
-        ? "auto mode: at the end of a turn, no idle wake"
+        ? "wakes at the end of a turn, no idle wake"
         : tiers.includes("next turn")
           ? "delivered at the next prompt"
           : "read through the inbox tool";
@@ -384,49 +318,11 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
     }
   }
   ctx.out(`${columns(table).join("\n")}\n`);
-  if (
-    rows.some(
-      (r) =>
-        r.detection.installed && activeTiers(r).some((t) => t !== "next turn" && t !== "inbox"),
-    )
-  ) {
-    ctx.out(
-      `${q("End of turn and idle wake apply to sessions in auto mode; see conveno auto.")}\n`,
-    );
-  }
-  if (verbose) {
-    const lines: string[][] = [];
-    for (const r of rows.filter((x) => x.detection.installed)) {
-      for (const p of await pieces(ctx, r)) {
-        lines.push([
-          `  ${r.adapter.cli}`,
-          p.name,
-          p.state === "ok" ? "ok" : t.paint("warn", pieceWord(p.state)),
-        ]);
-      }
-    }
-    if (lines.length > 0) ctx.out(`\n${q("WHAT CONVENO ADDED")}\n${columns(lines).join("\n")}\n`);
-  }
   const acpLines = acpDoctorLines(
     ctx,
     rows.filter((r) => r.detection.installed).map((r) => r.adapter.cli),
   );
   if (acpLines.length > 0) ctx.out(`${acpLines.join("\n")}\n`);
-  // Optional, so never a warning: the experimental permission relay hook.
-  const relayRows: string[][] = [];
-  for (const r of rows) {
-    if (!r.detection.installed || !r.adapter.permissionHookInstalled || r.planError) continue;
-    const installed = await r.adapter.permissionHookInstalled(adapterEnv(ctx)).catch(() => false);
-    relayRows.push([
-      `  ${r.adapter.cli}`,
-      q(
-        installed
-          ? "permission relay: hook installed (off until turned on per session)"
-          : "permission relay: not installed (optional)",
-      ),
-    ]);
-  }
-  if (relayRows.length > 0) ctx.out(`\n${columns(relayRows).join("\n")}\n`);
   if (!rows.some((r) => r.detection.installed)) {
     notes.push(
       warnBlock(

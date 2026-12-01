@@ -1,10 +1,4 @@
-import {
-  type Ancestry,
-  type ConvenoClient,
-  type HookOutput,
-  isPermissionHook,
-  PERMISSION_HOOK_BUDGET_MS,
-} from "@conveno/core";
+import type { Ancestry, ConvenoClient, HookOutput } from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
 import { type Ctx, connectOpts } from "./ctx.js";
 
@@ -32,7 +26,6 @@ export type HookCtx = Pick<
   | "out"
   | "err"
   | "hookTimeoutMs"
-  | "permissionHookTimeoutMs"
 >;
 
 /**
@@ -101,14 +94,10 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
     if (hostPid === undefined) return NOTHING;
     return adapter.hook(event, input, { client, hostPid, cli: adapter.cli, isAlive: ctx.isAlive });
   })();
-  // A permission request may wait for the lead; every other hook keeps the short budget.
-  const budget = isPermissionHook(cli, event)
-    ? (ctx.permissionHookTimeoutMs ?? PERMISSION_HOOK_BUDGET_MS)
-    : ctx.hookTimeoutMs;
   const timeout = listener
     ? new Promise<HookOutput>(() => undefined)
     : new Promise<HookOutput>((resolve) => {
-        timer = setTimeout(() => resolve(NOTHING), budget);
+        timer = setTimeout(() => resolve(NOTHING), ctx.hookTimeoutMs);
       });
 
   let code = 0;

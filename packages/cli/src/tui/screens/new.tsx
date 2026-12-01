@@ -1,15 +1,12 @@
-/** Screen 3: Start a new worker. */
+/** Screen 2: Start a new worker. */
 import { readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { SPAWN_TABLE } from "@conveno/core";
 import { Box, Text, useInput } from "ink";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CliCheck, ScreenProps } from "../contract.js";
 import { Card, Ell, Label, Pane, paneInner, splitWidths, TextBox, useTheme } from "../ui.js";
 import { Hit, Spinner, useMarks, useTick } from "./kit.js";
-
-export type Mode = "acp" | "visible" | "headless";
 
 /* ---------- pure helpers (tested) ---------- */
 
@@ -77,33 +74,19 @@ const quote = (s: string): string =>
 export function spawnCommand(p: {
   cli: string;
   folder: string;
-  mode: Mode;
+  window: boolean;
   name: string;
   task: string;
-  auto: boolean;
 }): string[] {
   const parts = ["conveno", "spawn", p.cli, "--cwd", quote(p.folder)];
   if (p.name) parts.push("--name", quote(p.name));
-  if (p.mode === "acp") parts.push("--acp");
-  if (p.mode === "headless") parts.push("--headless", "--one-shot");
+  if (p.window) parts.push("--window");
   if (p.task.trim()) parts.push("--task", quote(p.task.trim().replace(/\s*\n\s*/g, " ")));
-  const lines = [parts.join(" ")];
-  if (p.auto) lines.push(`conveno auto on ${p.name || "<name>"}`);
-  return lines;
+  return [parts.join(" ")];
 }
 
-/** Can this CLI be driven in the background and kept running (the ACP route)? */
-export const supportsAlwaysOn = (cli: string): boolean => Boolean(SPAWN_TABLE[cli]?.acp);
-const needsHelper = (cli: string): boolean => Boolean(SPAWN_TABLE[cli]?.acp?.adapterPackage);
-
-const MODES: { id: Mode; title: string; hint: string }[] = [
-  { id: "acp", title: "Always on", hint: "wakes up whenever it gets a message" },
-  { id: "visible", title: "In a new window", hint: "you can watch it work" },
-  { id: "headless", title: "One task", hint: "does the job, then stops" },
-];
-
-type Field = "cli" | "folder" | "mode" | "name" | "task" | "auto";
-const ORDER: Field[] = ["cli", "folder", "mode", "name", "task", "auto"];
+type Field = "cli" | "folder" | "name" | "task" | "window";
+const ORDER: Field[] = ["cli", "folder", "name", "task", "window"];
 const TEXT_FIELDS: Field[] = ["folder", "name", "task"];
 
 type Step = { text: string };
@@ -124,20 +107,14 @@ export default function NewScreen(props: ScreenProps) {
   const [cliIx, setCliIx] = useState(0);
   const [folder, setFolder] = useState(shortPath(cwd, home));
   const [folderKey, setFolderKey] = useState(0);
-  const [modeIx, setModeIx] = useState(1);
   const [name, setName] = useState("");
   const [task, setTask] = useState("");
-  const [auto, setAuto] = useState(false);
+  const [inWindow, setInWindow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const asked = useRef(false);
 
   const cli: CliCheck | undefined = installed[Math.min(cliIx, installed.length - 1)];
-  const modes = useMemo(
-    () => MODES.filter((x) => x.id !== "acp" || (cli ? supportsAlwaysOn(cli.cli) : false)),
-    [cli],
-  );
-  const mode = modes[Math.min(modeIx, modes.length - 1)]?.id ?? "visible";
   const suggested = cli ? suggestName(cli.cli, folder) : "";
   const finalName = name.trim() || suggested;
   const typing = TEXT_FIELDS.includes(field);
@@ -158,7 +135,7 @@ export default function NewScreen(props: ScreenProps) {
   useEffect(() => {
     setKeys([
       { key: "Tab", label: "next" },
-      { key: "Space", label: "choose" },
+      { key: "Space", label: "tick" },
       { key: m.enter, label: "start" },
       { key: "Esc", label: "cancel" },
     ]);
@@ -166,21 +143,16 @@ export default function NewScreen(props: ScreenProps) {
 
   const start = useCallback(async () => {
     if (busy) return;
-    if (!cli) return setError("No CLI found yet. Set one up on screen 5.");
-    if (mode === "headless" && !task.trim()) {
-      setField("task");
-      return setError("Say what the task is. A one-task worker stops when it's done.");
-    }
+    if (!cli) return setError("No CLI found yet. Set one up on screen 4.");
     setError(undefined);
     setBusy(true);
     try {
       const res = await actions.spawn({
         cli: cli.cli,
         cwd: expandPath(folder, home, cwd),
-        mode,
+        window: inWindow,
         name: finalName,
         prompt: task.trim(),
-        auto,
       });
       toast(`Started ${finalName}`, "ok");
       if (res.sessionId) go("sessions", res.sessionId);
@@ -189,7 +161,7 @@ export default function NewScreen(props: ScreenProps) {
       setBusy(false);
       setError(e instanceof Error ? e.message : "It did not start.");
     }
-  }, [busy, cli, mode, task, actions, folder, home, cwd, finalName, auto, toast, go]);
+  }, [busy, cli, task, actions, folder, home, cwd, finalName, inWindow, toast, go]);
 
   useEffect(() => {
     setCommands([
@@ -225,14 +197,8 @@ export default function NewScreen(props: ScreenProps) {
         if (key.return) return move(1);
         return;
       }
-      if (field === "mode") {
-        if (key.upArrow) return setModeIx(Math.max(0, modeIx - 1));
-        if (key.downArrow) return setModeIx(Math.min(modes.length - 1, modeIx + 1));
-        if (key.return) return move(1);
-        return;
-      }
-      if (field === "auto") {
-        if (input === " ") return setAuto(!auto);
+      if (field === "window") {
+        if (input === " ") return setInWindow(!inWindow);
         if (key.upArrow) return move(-1);
         if (key.return) return void start();
         return;
@@ -275,14 +241,11 @@ export default function NewScreen(props: ScreenProps) {
   );
 
   const steps: Step[] = [
-    ...(mode === "acp" && cli && needsHelper(cli.cli)
-      ? [{ text: `getting the ${cli.label} helper (first time only)` }]
-      : []),
     { text: `${finalName || "your worker"} is ready` },
     { text: "waiting for its first reply" },
   ];
   const cmdLines = cli
-    ? spawnCommand({ cli: cli.cli, folder, mode, name: finalName, task, auto })
+    ? spawnCommand({ cli: cli.cli, folder, window: inWindow, name: finalName, task })
     : [];
 
   return (
@@ -291,7 +254,7 @@ export default function NewScreen(props: ScreenProps) {
         {installed.length === 0 ? (
           <Text dimColor>
             {state.setup
-              ? "No CLI found. Set one up on screen 5 first."
+              ? "No CLI found. Set one up on screen 4 first."
               : `Looking for your CLIs${m.ellipsis}`}
           </Text>
         ) : (
@@ -328,26 +291,6 @@ export default function NewScreen(props: ScreenProps) {
                 placeholder="~/code/my-project"
               />,
             )}
-            {label("mode", "How it runs")}
-            <Box flexDirection="column" marginLeft={2}>
-              {modes.map((x, i) => (
-                <Hit
-                  key={x.id}
-                  onClick={() => {
-                    if (busy) return;
-                    setModeIx(i);
-                    setField("mode");
-                  }}
-                >
-                  <Text wrap="truncate-end">
-                    <Text {...(i === modeIx && field === "mode" ? { bold: true } : {})}>
-                      {`${i === modeIx ? m.radioOn : m.radioOff} ${x.title}`}
-                    </Text>
-                    <Text dimColor>{`  ${x.hint}`}</Text>
-                  </Text>
-                </Hit>
-              ))}
-            </Box>
             {label("name", "Name")}
             {field_(
               "name",
@@ -368,21 +311,19 @@ export default function NewScreen(props: ScreenProps) {
                 onSubmit={() => void start()}
                 focus={active && field === "task"}
                 multiline
-                placeholder={
-                  mode === "headless" ? "What should it do?" : "What should it start on? (optional)"
-                }
+                placeholder="What should it start on? (optional)"
               />,
             )}
-            {label("auto", "Auto")}
+            {label("window", "Where")}
             <Hit
               marginLeft={2}
               onClick={() => {
                 if (busy) return;
-                setField("auto");
-                setAuto(!auto);
+                setField("window");
+                setInWindow(!inWindow);
               }}
             >
-              <Text>{`${auto ? "[x]" : "[ ]"} reply on its own, without waiting for you`}</Text>
+              <Text>{`${inWindow ? "[x]" : "[ ]"} in a window, so you can watch it`}</Text>
             </Hit>
             <Text> </Text>
             {busy ? (

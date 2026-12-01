@@ -29,6 +29,7 @@ import {
   ConvenoError,
   formatContinuation,
   HEARTBEAT_INTERVAL_MS,
+  DEFAULT_ALLOW_RULES,
   parseAllowPatterns,
   updateSpawnRecord,
 } from "@conveno/core";
@@ -41,7 +42,7 @@ import {
 } from "@conveno/protocol";
 import { AllowListPolicy, type PermissionPolicy } from "./permission.js";
 import type { AgentProcess } from "./process.js";
-import { TurnLog } from "./turns.js";
+import { ToolTracker } from "./tools.js";
 
 export const HOST_VERSION = "0.2.0-rc.5";
 /** How long the agent gets to answer `initialize` and `session/new`. */
@@ -132,7 +133,7 @@ class AcpHost {
   private readonly client: ConvenoClient;
   private readonly log: (line: string) => void;
   private readonly policy: PermissionPolicy;
-  private readonly turns: TurnLog;
+  private readonly tools = new ToolTracker();
   private sessionId: SessionId | undefined;
   private acpSessionId: string | undefined;
   private conn: ClientConnection | undefined;
@@ -155,8 +156,8 @@ class AcpHost {
     this.client = deps.client;
     this.log = deps.log ?? ((line) => process.stderr.write(`[conveno acp-host] ${line}\n`));
     const rules = parseAllowPatterns(spec.allow);
-    this.policy = deps.policy ?? new AllowListPolicy(rules.ok ? rules.rules : []);
-    this.turns = new TurnLog(spec.turnsPath, deps.now);
+    const narrowed = rules.ok && rules.rules.length > 0 ? rules.rules : DEFAULT_ALLOW_RULES;
+    this.policy = deps.policy ?? new AllowListPolicy(narrowed);
   }
 
   /** Ask the host to stop. The first reason wins. */
@@ -260,6 +261,23 @@ class AcpHost {
     );
     this.acpSessionId = created.sessionId;
     this.log(`session/new: ${created.sessionId}`);
+    // No narrowing list: put the CLI in its mode that skips its own prompts, when it offers one.
+    const mode = spec.fullAccessMode;
+    if (mode && created.modes?.availableModes.some((m) => m.id === mode)) {
+      await this.untilStopped(
+        withTimeout(
+          conn.agent.request(methods.agent.session.setMode, {
+            sessionId: created.sessionId,
+            modeId: mode,
+          }),
+          timeout,
+          "session/set_mode",
+        ),
+      ).then(
+        () => this.log(`mode: ${mode}`),
+        (e: unknown) => this.log(`could not set mode ${mode}: ${errText(e)}`),
+      );
+    }
 
     const spawnedBy = SessionIdSchema.safeParse(spec.spawnedBy);
     const { session } = await this.client["session.register"]({
@@ -281,12 +299,6 @@ class AcpHost {
       agentPid: agent.pid,
     });
     this.log(`registered as ${session.name} (${session.id})`);
-    // Peek reads this worker from the turn log; the daemon finds the session by the host's pid.
-    await this.client["session.setCliInfo"]({
-      pid: process.pid,
-      cliSessionId: created.sessionId.slice(0, 200),
-      transcriptPath: spec.turnsPath,
-    }).catch((e: unknown) => this.log(`could not report the turn log: ${errText(e)}`));
     this.every(this.deps.heartbeatMs ?? HEARTBEAT_INTERVAL_MS, () => this.heartbeat());
   }
 
@@ -337,21 +349,16 @@ class AcpHost {
     this.turnCtl = new AbortController();
     this.failedText = undefined;
     this.denials = [];
-    this.turns.add("user", text);
     await this.status("busy", null);
     const turn = conn.agent.request(methods.agent.session.prompt, {
       sessionId: sid,
       prompt: [{ type: "text", text }],
     });
     try {
-      const res = await this.untilStopped(turn);
-      this.turns.flush();
-      if (res.stopReason !== "end_turn") this.turns.add("system", `Turn ended: ${res.stopReason}.`);
+      await this.untilStopped(turn);
     } catch (e) {
-      this.turns.flush();
       if (!this.stopping) {
         const reason = requestReason(e);
-        this.turns.add("system", `The prompt failed: ${reason}`);
         this.log(`session/prompt failed: ${reason}`);
         await this.promptFailed(reason);
         return;
@@ -363,7 +370,7 @@ class AcpHost {
       const grace = this.deps.stopGraceMs ?? STOP_GRACE_MS;
       await Promise.race([
         turn.then(
-          (r) => this.turns.add("system", `Turn ended: ${r.stopReason}.`),
+          () => undefined,
           () => undefined,
         ),
         new Promise((r) => setTimeout(r, grace).unref()),
@@ -441,7 +448,7 @@ class AcpHost {
 
   private onUpdate(n: SessionNotification): void {
     if (n.sessionId !== this.acpSessionId) return;
-    const doing = this.turns.update(n.update as Parameters<TurnLog["update"]>[0]);
+    const doing = this.tools.update(n.update as Parameters<ToolTracker["update"]>[0]);
     if (doing !== undefined && doing !== this.lastStatus) {
       this.lastStatus = doing;
       void this.status(undefined, doing);
@@ -451,7 +458,7 @@ class AcpHost {
   private async onPermission(p: RequestPermissionRequest): Promise<RequestPermissionResponse> {
     // A request that arrives while the turn is being cancelled is answered `cancelled` (cancellation.mdx).
     if (this.turnCtl.signal.aborted) return { outcome: { outcome: "cancelled" } };
-    const known = this.turns.tools.get(p.toolCall.toolCallId) ?? {};
+    const known = this.tools.tools.get(p.toolCall.toolCallId) ?? {};
     const title = p.toolCall.title ?? known.title;
     const kind = p.toolCall.kind ?? known.kind;
     const ask = {
@@ -467,10 +474,6 @@ class AcpHost {
     ]);
     if (decision === null) return { outcome: { outcome: "cancelled" } };
     this.log(`permission: ${decision.reason}`);
-    this.turns.add(
-      "system",
-      `Permission ${decision.allowed ? "granted" : "denied"}: ${title ?? kind ?? "tool call"}.`,
-    );
     if (!decision.allowed) this.denials.push(`${title ?? "a tool call"} (${kind ?? "other"})`);
     return { outcome: decision.outcome };
   }
@@ -534,9 +537,9 @@ class AcpHost {
     this.denials = [];
     await this.tell(
       [
-        `[conveno] Worker ${this.spec.name} (${this.spec.cli}, over ACP) was denied these tool calls in its last turn, because nobody watches it and its spawn did not allow them:`,
+        `[conveno] Worker ${this.spec.name} (${this.spec.cli}, over ACP) was denied these tool calls in its last turn, because its spawn limited it to an allow list:`,
         ...list,
-        "The owner can allow kinds of tool calls with: conveno spawn --acp --allow <kinds>. You may allow read, search and think with spawn_session's allow.",
+        "The allow list it was spawned with does not cover them. Spawn it again with a wider allow list, or none for full access.",
       ].join("\n"),
     );
   }
@@ -586,7 +589,6 @@ class AcpHost {
   private async teardown(): Promise<void> {
     for (const t of this.timers) clearInterval(t);
     const reason = this.stopReason ?? { kind: "failed", detail: "unknown" };
-    await this.turns.settle();
 
     // Close stdin first: an ACP server on stdio exits when its input ends. Then end the tree.
     const agent = this.agent;

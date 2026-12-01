@@ -16,36 +16,13 @@ import {
   spawnRecordPath,
   spawnSession,
 } from "@conveno/core";
-import {
-  ACK_MAX_IDS,
-  type EventPayload,
-  isLeadAlias,
-  type Message,
-  OWNER_ALIAS,
-  OWNER_SESSION_ID,
-  PERMISSION_ANSWERS,
-  type Session,
-  type Ticket,
-} from "@conveno/protocol";
+import type { EventPayload, Session } from "@conveno/protocol";
 import { openInBrowser } from "../account.js";
 import { type Ctx, connectOpts } from "../ctx.js";
-import type {
-  AppActions,
-  AppState,
-  DeviceList,
-  PeekResult,
-  RelayStatus,
-  Store,
-} from "./contract.js";
+import type { AppActions, AppState, DeviceList, RelayStatus, Store } from "./contract.js";
 import { cancelPair, confirmPair, pairStatus, startPair } from "./pair.js";
-import { applyFix, getExtras, loadSetup, planFix, setHelpers, setNotify } from "./setup-data.js";
+import { applyFix, getExtras, loadSetup, planFix, setHelpers } from "./setup-data.js";
 
-/** How many messages the app keeps per session, and in the owner's inbox. */
-const KEEP = 100;
-/** How many messages the app holds in memory per session's chat. */
-export const HISTORY_KEEP = 1_000;
-/** Page size when loading a session's chat from the daemon. */
-const HISTORY_PAGE = 100;
 const POLL_MS = 15_000;
 const WATCH_MS = 5_000;
 const STOP_WAIT_MS = 10_000;
@@ -64,18 +41,9 @@ export interface StoreOptions {
 const initial = (): AppState => ({
   connection: "connecting",
   sessions: [],
-  inbox: [],
-  unread: 0,
-  tickets: [],
-  history: {},
-  historyMore: {},
 });
 
 const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-
-/** The tickets the owner can act on: addressed to them, or a permission request. */
-const forOwner = (t: Ticket): boolean =>
-  t.toSession === OWNER_SESSION_ID || t.kind === "permission";
 
 function upsert<T extends { id: string }>(list: T[], item: T): T[] {
   const i = list.findIndex((x) => x.id === item.id);
@@ -85,10 +53,8 @@ function upsert<T extends { id: string }>(list: T[], item: T): T[] {
   return next;
 }
 
-/** Time order; the id (a ULID) breaks ties. */
-const byTime = (a: Message, b: Message): number =>
-  a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
-const byCreated = (a: Message, b: Message): number => a.createdAt.localeCompare(b.createdAt);
+/** Only sessions that are online show in the app. */
+const online = (list: Session[]): Session[] => list.filter((s) => s.status !== "offline");
 
 export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<Store> {
   const open = opts.connect ?? (() => ctx.connect(connectOpts(ctx, true)));
@@ -117,64 +83,11 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
 
   /* ---------- events ---------- */
 
-  /** Which session a message belongs to in the chat view: the other side of the conversation. */
-  /** Every session whose chat shows this message: the sender and the recipient (not `you`). */
-  function historyKeys(m: Message): string[] {
-    const keys = new Set<string>();
-    if (m.from !== OWNER_SESSION_ID) keys.add(m.from);
-    const to = m.to as string;
-    const target = isLeadAlias(to)
-      ? state.sessions.find((s) => s.isOrchestrator)
-      : state.sessions.find((s) => s.id === to || s.name === to);
-    if (target) keys.add(target.id);
-    return [...keys];
-  }
-
-  /** Merge messages into a session's chat: no duplicates, oldest first, at most HISTORY_KEEP. */
-  function mergeHistory(cur: Message[], add: Message[], keep: "newest" | "oldest"): Message[] {
-    const seen = new Set(cur.map((x) => x.id));
-    const fresh = add.filter((x) => !seen.has(x.id));
-    if (fresh.length === 0) return cur;
-    const all = [...cur, ...fresh].sort(byTime);
-    if (all.length <= HISTORY_KEEP) return all;
-    return keep === "newest" ? all.slice(-HISTORY_KEEP) : all.slice(0, HISTORY_KEEP);
-  }
-
-  function addMessage(m: Message): void {
-    const patch: Partial<AppState> = {};
-    if ((m.to as string) === OWNER_ALIAS && !state.inbox.some((x) => x.id === m.id)) {
-      patch.inbox = [...state.inbox, m].sort(byCreated).slice(-KEEP);
-      patch.unread = state.unread + 1;
-    }
-    for (const key of historyKeys(m)) {
-      const cur = (patch.history ?? state.history)[key] ?? [];
-      if (cur.some((x) => x.id === m.id)) continue;
-      patch.history = {
-        ...(patch.history ?? state.history),
-        [key]: mergeHistory(cur, [m], "newest"),
-      };
-      // Dropping the oldest one means there is older history to load again.
-      if (cur.length >= HISTORY_KEEP) {
-        patch.historyMore = { ...(patch.historyMore ?? state.historyMore), [key]: true };
-      }
-    }
-    if (patch.inbox || patch.history) set(patch);
-  }
-
   function applyEvent(e: EventPayload): void {
     switch (e.event) {
-      case "message.received":
-        addMessage(e.data.message);
-        break;
-      case "ticket.created":
-      case "ticket.answered": {
-        const t = e.data.ticket;
-        if (forOwner(t)) set({ tickets: upsert(state.tickets, t) });
-        break;
-      }
       case "session.updated": {
         const s = e.data.session;
-        if (e.data.change === "unregistered") {
+        if (e.data.change === "unregistered" || s.status === "offline") {
           set({ sessions: state.sessions.filter((x) => x.id !== s.id) });
         } else set({ sessions: upsert(state.sessions, s) });
         break;
@@ -235,26 +148,8 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
 
   /** Everything the screens need, in one pass. Safe to call again after a reconnect. */
   async function load(c: ConvenoClient): Promise<void> {
-    const [sessions, inbox, open, answered] = await Promise.all([
-      c["session.list"]({ includeOffline: true }),
-      c["owner.inbox"]({ limit: 200 }),
-      c["ticket.list"]({ status: "open", limit: 200 }),
-      c["ticket.list"]({ status: "answered", limit: 50 }).catch(() => ({
-        tickets: [] as Ticket[],
-      })),
-    ]);
-    const tickets = [...open.tickets, ...answered.tickets].filter(forOwner);
-    const history: Record<string, Message[]> = { ...state.history };
-    for (const m of inbox.messages) {
-      history[m.from] = mergeHistory(history[m.from] ?? [], [m], "newest");
-    }
-    set({
-      sessions: sessions.sessions as Session[],
-      inbox: inbox.messages.slice(-KEEP),
-      unread: inbox.unreadCount,
-      tickets,
-      history,
-    });
+    const r = await c["session.list"]({});
+    set({ sessions: online(r.sessions as Session[]) });
   }
 
   async function attach(c: ConvenoClient): Promise<void> {
@@ -307,8 +202,8 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
     const c = client;
     if (!c || reconnecting || closed) return;
     try {
-      const r = await c["session.list"]({ includeOffline: true });
-      set({ sessions: r.sessions as Session[] });
+      const r = await c["session.list"]({});
+      set({ sessions: online(r.sessions as Session[]) });
     } catch {
       void reconnect();
     }
@@ -320,23 +215,15 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
 
   const actions: AppActions = {
     async send(to, text) {
-      const res = await live()["owner.send"]({ to, text });
-      addMessage(res.message);
+      await live()["owner.send"]({ to, text });
     },
-    async answerTicket(ticketId, response) {
-      const res = await live()["ticket.answer"]({ ticketId, response });
-      set({ tickets: upsert(state.tickets, res.ticket) });
+    async setLead(sessionId) {
+      await live()["orchestrator.claim"]({ sessionId: sessionId as never });
+      set({ sessions: state.sessions.map((s) => ({ ...s, isOrchestrator: s.id === sessionId })) });
     },
-    async decide(ticketId, allow) {
-      const res = await live()["ticket.answer"]({
-        ticketId,
-        response: allow ? PERMISSION_ANSWERS[0] : PERMISSION_ANSWERS[1],
-      });
-      set({ tickets: upsert(state.tickets, res.ticket) });
-    },
-    async setAuto(sessionId, on) {
-      const res = await live()["session.setAuto"]({ session: sessionId as never, auto: on });
-      set({ sessions: upsert(state.sessions, res.session as Session) });
+    async clearLead() {
+      await live()["orchestrator.clear"]({});
+      set({ sessions: state.sessions.map((s) => ({ ...s, isOrchestrator: false })) });
     },
     async stop(sessionId) {
       const name = nameOf(sessionId);
@@ -344,13 +231,11 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
       if (!name || !rec) {
         throw new Error("Only sessions started from Conveno on this machine can be stopped here.");
       }
-      if (!rec.headless) throw new Error(`${name} runs in a window. Close it there.`);
+      if (!rec.acp) throw new Error(`${name} runs in a window. Close it there.`);
       const alive = (): boolean => rec.pid !== undefined && ctx.isAlive(rec.pid);
-      if (rec.acp) {
-        writeFileSync(stopRequestPath(spawnRecordPath(ctx.dataDir, rec.name)), "", { mode: 0o600 });
-        const end = Date.now() + STOP_WAIT_MS;
-        while (alive() && Date.now() < end) await new Promise((r) => setTimeout(r, 100));
-      }
+      writeFileSync(stopRequestPath(spawnRecordPath(ctx.dataDir, rec.name)), "", { mode: 0o600 });
+      const end = Date.now() + STOP_WAIT_MS;
+      while (alive() && Date.now() < end) await new Promise((r) => setTimeout(r, 100));
       if (alive() && rec.pid !== undefined) killProcessTree(rec.pid, ctx.platform);
       if (rec.agentPid !== undefined && ctx.isAlive(rec.agentPid)) {
         killProcessTree(rec.agentPid, ctx.platform);
@@ -359,25 +244,6 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
     async rename(sessionId, name) {
       const res = await live()["session.rename"]({ sessionId: sessionId as never, name });
       set({ sessions: upsert(state.sessions, res.session as Session) });
-    },
-    async forget(sessionId) {
-      await live()["session.forget"]({ ids: [sessionId as never] });
-      set({ sessions: state.sessions.filter((s) => s.id !== sessionId) });
-    },
-    async peek(sessionId) {
-      const r = await live()["session.peek"]({ target: sessionId as never });
-      // Same data as `peek.request`, which is for sessions: only the turn field names differ.
-      return {
-        session: r.session.id,
-        mode: "recent",
-        turns: r.turns.map((t) => ({
-          role: t.role,
-          text: t.text,
-          ...(t.at ? { ts: t.at } : {}),
-        })),
-        truncated: r.truncated,
-        redacted: true,
-      } as PeekResult;
     },
     async spawn(p) {
       const c = live();
@@ -396,51 +262,10 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
         cwd: p.cwd,
         name: p.name,
         task: p.prompt,
-        headless: p.mode !== "visible",
-        acp: p.mode === "acp" ? "require" : undefined,
+        window: p.window,
         confineToHome: false,
       });
-      if (p.auto) {
-        await c["session.setAuto"]({ session: res.id, auto: true }).catch(() => undefined);
-      }
       return { sessionId: res.id };
-    },
-    async loadHistory(sessionId) {
-      const res = await live()["message.history"]({
-        session: sessionId as never,
-        limit: HISTORY_PAGE,
-      });
-      const cur = state.history[sessionId] ?? [];
-      set({
-        history: { ...state.history, [sessionId]: mergeHistory(cur, res.messages, "newest") },
-        // Anything older than this page is still on the daemon.
-        historyMore: { ...state.historyMore, [sessionId]: res.more },
-      });
-    },
-    async loadOlder(sessionId) {
-      const cur = state.history[sessionId] ?? [];
-      const oldest = cur[0];
-      if (!oldest) {
-        await actions.loadHistory(sessionId);
-        return (state.history[sessionId]?.length ?? 0) > 0;
-      }
-      // Holding the cap already: loading more would only drop what was just loaded.
-      if (state.historyMore[sessionId] === false || cur.length >= HISTORY_KEEP) return false;
-      const res = await live()["message.history"]({
-        session: sessionId as never,
-        limit: HISTORY_PAGE,
-        before: oldest.id,
-      });
-      const now = state.history[sessionId] ?? [];
-      const merged = mergeHistory(now, res.messages, "oldest");
-      set({
-        history: { ...state.history, [sessionId]: merged },
-        historyMore: {
-          ...state.historyMore,
-          [sessionId]: res.more && merged.length < HISTORY_KEEP,
-        },
-      });
-      return merged.length > now.length;
     },
     async refreshSetup() {
       await loadSetupData();
@@ -453,9 +278,6 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
     getExtras: () => getExtras(ctx),
     async setHelpers(on) {
       setHelpers(ctx, on);
-    },
-    async setNotify(on) {
-      setNotify(ctx, on);
     },
     pair: async () => {
       const r = await startPair(live());
@@ -471,15 +293,6 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
     },
     async cancelPair() {
       await cancelPair(live());
-    },
-    async markRead(ids) {
-      const c = live();
-      let acked = 0;
-      for (let i = 0; i < ids.length; i += ACK_MAX_IDS) {
-        const res = await c["owner.ack"]({ ids: ids.slice(i, i + ACK_MAX_IDS) as never });
-        acked += res.acked;
-      }
-      if (acked > 0) set({ unread: Math.max(0, state.unread - acked) });
     },
     async revokeDevice(deviceId) {
       await live()["devices.revoke"]({ device: deviceId });

@@ -4,14 +4,7 @@
  *
  * No Ink or React in here: the store imports it.
  */
-import {
-  type Adapter,
-  compatStatus,
-  dataPaths,
-  notifyForcedOff,
-  readSettings,
-  writeSettings,
-} from "@conveno/core";
+import { type Adapter, compatStatus, dataPaths, readSettings, writeSettings } from "@conveno/core";
 import { applyChanges, type PlannedChange, StaleError } from "../apply.js";
 import { adapterEnv, type Ctx, connectOpts } from "../ctx.js";
 import { daemonProblem } from "../daemonError.js";
@@ -125,7 +118,7 @@ export async function loadSetup(ctx: Ctx): Promise<{ clis: CliCheck[]; health: H
   try {
     const client = await ctx.connect(connectOpts(ctx, false));
     try {
-      await client["session.list"]({ includeOffline: true });
+      await client["session.list"]({});
       daemon = "running";
       const relay = await client["relay.status"]({}).catch(() => undefined);
       if (relay) {
@@ -143,14 +136,13 @@ export async function loadSetup(ctx: Ctx): Promise<{ clis: CliCheck[]; health: H
 
 /* ---------- changing ---------- */
 
-/** `init:<cli>` sets a CLI up or fixes it. `uninstall:<cli>` removes Conveno from it. `relay:on` adds the permission hook. */
-export type FixKind = "init" | "uninstall" | "relay";
+/** `init:<cli>` sets a CLI up or fixes it. `uninstall:<cli>` removes Conveno from it. */
+export type FixKind = "init" | "uninstall";
 
 export function parseFixId(fixId: string): { kind: FixKind; cli?: string } | undefined {
   const [kind, cli] = fixId.split(":");
   if (kind === "init" && cli) return { kind, cli };
   if (kind === "uninstall" && cli) return { kind, cli };
-  if (kind === "relay") return { kind };
   return undefined;
 }
 
@@ -160,14 +152,9 @@ async function planFor(
 ): Promise<{ items: PlannedChange[]; error?: string }> {
   const parsed = parseFixId(fixId);
   if (!parsed) return { items: [], error: "We don't know that fix." };
-  let adapters: Adapter[];
-  if (parsed.kind === "relay") {
-    adapters = ctx.adapters.filter((a) => a.permissionHookInstalled);
-  } else {
-    const a = ctx.adapters.find((x) => x.cli === parsed.cli);
-    if (!a) return { items: [], error: "We don't know that CLI." };
-    adapters = [a];
-  }
+  const a = ctx.adapters.find((x) => x.cli === parsed.cli);
+  if (!a) return { items: [], error: "We don't know that CLI." };
+  const adapters: Adapter[] = [a];
   const env = adapterEnv(ctx);
   const found = [];
   for (const adapter of adapters) {
@@ -177,19 +164,6 @@ async function planFor(
     if (detection.installed) found.push({ adapter, detection });
   }
   if (found.length === 0) return { items: [], error: "It isn't installed." };
-  if (parsed.kind === "relay") {
-    const todo = [];
-    for (const f of found) {
-      if (!(await f.adapter.permissionHookInstalled?.(env).catch(() => false))) todo.push(f);
-    }
-    const { items, failures } = await collectPlans(ctx, todo, "plan", undefined, {
-      permissionRelay: true,
-    });
-    return {
-      items: items.filter((i) => i.change.component === "hooks"),
-      ...(failures[0] ? { error: failures[0].message } : {}),
-    };
-  }
   const { items, failures } = await collectPlans(
     ctx,
     found,
@@ -244,31 +218,10 @@ export async function applyFix(ctx: Ctx, fixId: string): Promise<void> {
 export async function getExtras(ctx: Ctx): Promise<Extras> {
   const helpers =
     readSettings(dataPaths(ctx.platform, ctx.dataDir).settings).acpAdapterNpx === true;
-  const env = adapterEnv(ctx);
-  let any = false;
-  let all = true;
-  for (const a of ctx.adapters) {
-    if (!a.permissionHookInstalled) continue;
-    const det = await a.detect(env).catch(() => ({ installed: false }));
-    if (!det.installed) continue;
-    any = true;
-    if (!(await a.permissionHookInstalled(env).catch(() => false))) all = false;
-  }
-  return {
-    helpers,
-    askBeforeRisky: any && all,
-    notifyDesktop:
-      readSettings(dataPaths(ctx.platform, ctx.dataDir).settings).notifyDesktop !== false,
-    notifyForcedOff: notifyForcedOff(ctx.env),
-  };
+  return { helpers };
 }
 
 /** Same answer as `conveno init --acp-adapters` / `--no-acp-adapters`. */
 export function setHelpers(ctx: Ctx, on: boolean): void {
   writeSettings(dataPaths(ctx.platform, ctx.dataDir).settings, { acpAdapterNpx: on });
-}
-
-/** Save the desktop notification choice. The daemon reads it on its next notification. */
-export function setNotify(ctx: Ctx, on: boolean): void {
-  writeSettings(dataPaths(ctx.platform, ctx.dataDir).settings, { notifyDesktop: on });
 }

@@ -445,8 +445,6 @@ describe("Stop hook", () => {
     const turnEnd = vi.fn(async (p: { allowContinue: boolean }) => ({
       messages: p.allowContinue ? [message("next task")] : [],
       remaining: 0,
-      auto: true,
-      paused: false,
       orchestrator: null,
     }));
     const client = {
@@ -503,8 +501,6 @@ describe("Stop hook", () => {
       "turn.end": async () => ({
         messages: [],
         remaining: 3,
-        auto: false,
-        paused: false,
         orchestrator: null,
       }),
     } as unknown as ConvenoClient;

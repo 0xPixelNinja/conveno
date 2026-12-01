@@ -145,10 +145,6 @@ export async function startFakeServer(): Promise<FakeServer> {
           send(makeError(req.id, RpcErrorCode.Conflict, "Another session holds the role."));
         } else if (req.method === "session.unregister") {
           send(makeResult(req.id, { ok: "not-true" }));
-        } else if (req.method === "owner.inbox") {
-          send(makeResult(req.id, { messages: [], unreadCount: 0 }));
-        } else if (req.method === "owner.ack") {
-          send(makeResult(req.id, { acked: (req.params.ids as unknown[]).length }));
         } else if (req.method === "events.subscribe") {
           state.subscribes.push(req.params);
           send(makeResult(req.id, { subscribed: ["session.updated"] }));

@@ -575,8 +575,6 @@ describe("hook (run by the plugin)", () => {
   const turn = (messages: Message[]) => ({
     messages,
     remaining: 0,
-    auto: true,
-    paused: false,
     orchestrator: null,
   });
 

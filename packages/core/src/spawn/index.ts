@@ -1,7 +1,6 @@
 export * from "./acp-adapter.js";
 export * from "./acp-attach.js";
 export * from "./acp-launch.js";
-export * from "./acp-transcript.js";
 export * from "./allow.js";
 export * from "./command.js";
 export * from "./guards.js";

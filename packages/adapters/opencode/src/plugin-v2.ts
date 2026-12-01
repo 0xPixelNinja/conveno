@@ -12,7 +12,7 @@ import { PLUGIN_MARKER_PREFIX, runHelper } from "./plugin.js";
  * hook. It does no Conveno work itself:
  *
  * - When an execution of a top-level session in this plugin's directory ends
- *   (`session.execution.succeeded`) it runs `Idle`. In auto mode with messages waiting, that prints
+ *   (`session.execution.succeeded`) it runs `Idle`. With messages waiting, that prints
  *   the continuation prompt, and the plugin sends it with `ctx.session.prompt`
  *   (`POST /api/session/{id}/prompt`).
  * - After a failed or interrupted execution it runs `Stopped`, which records the end without
@@ -31,7 +31,7 @@ export const PLUGIN_MARKER_V2 = `${PLUGIN_MARKER_PREFIX} 2`;
 export function pluginSourceV2(command: readonly string[]): string {
   return `${PLUGIN_MARKER_V2}
 // Conveno plugin for OpenCode 2.x. Written by \`conveno init\`; \`conveno uninstall\` removes it.
-// It hands Conveno messages to an idle session in auto mode. See https://conveno.dev.
+// It hands Conveno messages to an idle session. See https://conveno.dev.
 ${runHelper(command)}
 
 export default {

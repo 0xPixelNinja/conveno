@@ -100,8 +100,6 @@ describe("pendingHookContext", () => {
 const turn = (over: Partial<TurnDelivery> = {}): TurnDelivery => ({
   messages: [],
   remaining: 0,
-  auto: true,
-  paused: false,
   orchestrator: null,
   ...over,
 });
@@ -155,7 +153,7 @@ describe("endTurnContinuation", () => {
       { allowContinue: false },
     );
     expect((asked[0] as { allowContinue: boolean }).allowContinue).toBe(false);
-    expect(text).toContain("Auto mode");
+    expect(text).toContain("Conveno started this turn");
     expect(text).toContain("next task");
   });
 

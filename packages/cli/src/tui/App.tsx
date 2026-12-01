@@ -38,38 +38,20 @@ interface Toast {
 const TOAST_MS = 3_000;
 const MIN_COLUMNS = 60;
 
-/** Questions and permission requests that wait for the owner, plus messages nobody has read. */
-export const needYou = (s: AppState): number =>
-  s.tickets.filter((t) => t.status === "open").length + s.unread;
-
 const SCREEN_LINE: Record<ScreenId, (s: AppState) => string> = {
   sessions: (s) => {
     const total = s.sessions.length;
-    if (total === 0) return "No sessions yet";
-    const live = s.sessions.filter((x) => x.status !== "offline").length;
-    return `${total} ${total === 1 ? "session" : "sessions"} · ${live} running`;
+    if (total === 0) return "Nothing is running";
+    return `${total} ${total === 1 ? "session" : "sessions"} running`;
   },
-  you: () => "Questions and messages for you",
   new: () => "Start something new",
   devices: () => "Your machines",
   setup: () => "Get your tools ready",
 };
 
-function TopBar({
-  state,
-  screen,
-  width,
-  onYou,
-}: {
-  state: AppState;
-  screen: ScreenId;
-  width: number;
-  onYou(): void;
-}) {
+function TopBar({ state, screen, width }: { state: AppState; screen: ScreenId; width: number }) {
   const { c, ascii } = useTheme();
-  const need = needYou(state);
   const dot = ascii ? "*" : "●";
-  const right = need > 0 ? `${dot} ${need} need you` : "";
   let line = SCREEN_LINE[screen](state);
   let lineColor = c.quiet;
   if (state.connection === "connecting") line = "Connecting…";
@@ -83,7 +65,7 @@ function TopBar({
   if (ascii) line = line.replace(/·/g, "-");
   const inner = width - 2;
   const brand = 11; // "c● conveno" and a space
-  const room = Math.max(0, inner - brand - (right ? right.length + 2 : 0));
+  const room = Math.max(0, inner - brand);
   return (
     <Band width={width}>
       <Text bold {...(c.ink ? { color: c.ink } : {})}>
@@ -100,14 +82,6 @@ function TopBar({
           {line}
         </Ell>
       </Box>
-      <Box flexGrow={1} />
-      {right ? (
-        <Clickable onClick={onYou}>
-          <Text bold {...(c.stamp ? { color: c.stamp } : {})}>
-            {right}
-          </Text>
-        </Clickable>
-      ) : null}
     </Band>
   );
 }
@@ -116,13 +90,11 @@ function TopBar({
 function Tabs({
   screen,
   layout,
-  youCount,
   width,
   onGo,
 }: {
   screen: ScreenId;
   layout: Layout;
-  youCount: number;
   width: number;
   onGo(to: ScreenId): void;
 }) {
@@ -130,8 +102,7 @@ function Tabs({
   const narrow = layout === "narrow";
   const labels = SCREENS.map((s) => {
     const on = s.id === screen;
-    const extra = s.id === "you" && youCount > 0 ? ` (${youCount})` : "";
-    return { id: s.id, on, text: narrow && !on ? s.key : `${s.key} ${s.title}${extra}` };
+    return { id: s.id, on, text: narrow && !on ? s.key : `${s.key} ${s.title}` };
   });
   const gap = 2;
   let at = 1; // the row has one column of padding
@@ -425,7 +396,6 @@ function Shell({
     if (!usable && state.setup.clis.length > 0) go("setup");
   }, [state.setup, go]);
 
-  const youCount = needYou(state);
   const draftCtx = useMemo(
     () => ({
       cleared: () => {
@@ -514,8 +484,8 @@ function Shell({
     <MouseProvider value={hub}>
       <DraftProvider value={draftCtx}>
         <Box width={columns} height={rows} flexDirection="column">
-          <TopBar state={state} screen={screen} width={columns} onYou={() => go("you")} />
-          <Tabs screen={screen} layout={layout} youCount={youCount} width={columns} onGo={go} />
+          <TopBar state={state} screen={screen} width={columns} />
+          <Tabs screen={screen} layout={layout} width={columns} onGo={go} />
           <Box
             height={bodyRows}
             width={columns}

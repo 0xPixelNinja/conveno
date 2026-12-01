@@ -3,7 +3,7 @@ title: Grok
 description: Set up Conveno with xAI's grok-build CLI. Messages arrive through the inbox tool because Grok hooks cannot add context to a prompt. What init changes, and why Grok's Claude hook compatibility is safe.
 -->
 <h1>Grok</h1>
-<p class="lede">Works today, for xAI's official <code>grok-build</code> CLI (binary <code>grok</code>). It is not the community <code>grok-cli</code>. Messages arrive when the agent calls <code>inbox</code> and, in auto mode, at the end of a turn.</p>
+<p class="lede">Works today, for xAI's official <code>grok-build</code> CLI (binary <code>grok</code>). It is not the community <code>grok-cli</code>. Messages arrive when the agent calls <code>inbox</code> and, at the end of a turn.</p>
 
 <h2>What <code>conveno init</code> changes</h2>
 <p>Two files. <code>$GROK_HOME/config.toml</code> (default <code>~/.grok/config.toml</code>, <code>%USERPROFILE%\.grok\config.toml</code> on Windows):</p>
@@ -20,8 +20,8 @@ description: Set up Conveno with xAI's grok-build CLI. Messages arrive through t
 <h2>Claude Code hooks in Grok</h2>
 <p>Grok also loads hooks from <code>~/.claude/settings.json</code> by default. With the Claude Code adapter installed, Grok therefore runs <code>conveno hook claude</code>. That is handled: a hook delivers only to a session of its own CLI, so a Claude hook that finds a Grok session prints nothing and takes no messages. They stay queued for Grok's <code>inbox</code>. This was read from the docs and source and has not run, because a Grok turn needs a sign-in.</p>
 
-<h2>Auto mode</h2>
-<p>In auto mode the <code>Stop</code> hook continues the turn with the waiting messages. It prints <code>{"decision":"block","reason":"..."}</code>, which Grok feeds to the model as a user message. It does this at a genuine turn end (<code>reason</code> <code>end_turn</code>); the extra fire at session end only records the end. Grok sets <code>stopHookActive</code> while it is continuing and ends the turn after 8 continuations; the hook still continues while it is set, because Grok has no idle wake and a message that arrives mid-turn can only be delivered at its end. Conveno's auto-mode limit bounds the chain. There is no supported idle wake: <code>--leader</code> mode lets a second client drive a shared session but is opt in and has no documented protocol. An idle session gets messages when it next calls <code>inbox</code>.</p>
+<h2>Waking</h2>
+<p>The <code>Stop</code> hook continues the turn with the waiting messages. It prints <code>{"decision":"block","reason":"..."}</code>, which Grok feeds to the model as a user message. It does this at a genuine turn end (<code>reason</code> <code>end_turn</code>); the extra fire at session end only records the end. Grok sets <code>stopHookActive</code> while it is continuing and ends the turn after 8 continuations; the hook still continues while it is set, because Grok has no idle wake and a message that arrives mid-turn can only be delivered at its end. Conveno's loop guard bounds the chain. There is no supported idle wake: <code>--leader</code> mode lets a second client drive a shared session but is opt in and has no documented protocol. An idle session gets messages when it next calls <code>inbox</code>.</p>
 
 <h2>What was checked</h2>
 <p><code>grok</code> 1.0.92 was installed without signing in. <code>init</code>, <code>doctor</code>, a second <code>init</code> (no change) and <code>uninstall</code> ran over a file with existing content, and <code>uninstall</code> restored it byte for byte. <code>grok mcp doctor</code> completed the handshake and listed 8 tools. <code>grok inspect</code> lists the hook file, also with <code>GROK_HOME</code> set, and <code>conveno doctor</code> shows Grok as end of turn. Hook payloads and Windows behaviour are from the docs and source and have not run.</p>

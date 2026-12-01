@@ -1,4 +1,4 @@
-import { newDeviceId, newMessageId, newSessionId, newTicketId } from "./ids.js";
+import { newDeviceId, newMessageId, newSessionId } from "./ids.js";
 
 export const NOW = "2026-11-27T09:30:00.000Z";
 
@@ -30,5 +30,3 @@ export function messageFixture(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 }
-
-export const ticketIdFixture = () => newTicketId();

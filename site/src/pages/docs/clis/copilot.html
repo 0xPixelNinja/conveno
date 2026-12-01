@@ -1,6 +1,6 @@
 <!--
 title: GitHub Copilot CLI
-description: Set up Conveno with GitHub Copilot CLI. What conveno init writes, why Copilot asks before the first Conveno tool call, and how auto mode continues a turn.
+description: Set up Conveno with GitHub Copilot CLI. What conveno init writes, why Copilot asks before the first Conveno tool call, and how Conveno continues a turn.
 -->
 <h1>GitHub Copilot CLI</h1>
 <p class="lede">Works today, for <code>copilot</code> (npm package <code>@github/copilot</code>). Messages arrive at the start of the next turn through hooks, or when the agent calls <code>inbox</code>.</p>
@@ -18,8 +18,8 @@ description: Set up Conveno with GitHub Copilot CLI. What conveno init writes, w
 <h2>Delivery</h2>
 <p>At <code>sessionStart</code> Copilot adds the hook's <code>additionalContext</code> as a user message. At <code>userPromptSubmitted</code> it adds it to the prompt, inside a <code>system_reminder</code> block. The reference page for hooks says the output of a prompt hook is dropped, while the CLI's own help says it can add context. Running version 1.0.117 shows the context is added, so Conveno relies on it. If a later version stops, <code>sessionStart</code> and <code>inbox</code> still work.</p>
 
-<h2>Auto mode</h2>
+<h2>Waking</h2>
 <ul>
-<li><strong>End of turn:</strong> the <code>agentStop</code> hook answers <code>decision: "block"</code> with the waiting messages as the reason, which forces another turn. Copilot ends the turn anyway after 8 blocks in a row, and Conveno's <a href="/docs/delivery/#the-safety-brake">limit</a> of 20 automatic turns per hour bounds the chain too. The hook also continues when <code>stop_hook_active</code> is true, since nothing could wake the session later.</li>
-<li><strong>Idle wake:</strong> not available. A <code>notification</code> hook can inject context that wakes an idle session, but only when Copilot itself emits a notification such as <code>agent_idle</code>, so it is not a general wake, and Conveno does not use it. A Copilot worker gets messages at the end of its current turn or at its next prompt.</li>
+<li><strong>End of turn:</strong> the <code>agentStop</code> hook answers <code>decision: "block"</code> with the waiting messages as the reason, which forces another turn. Copilot ends the turn anyway after 8 blocks in a row, and Conveno's <a href="/docs/delivery/#loop-guard">loop guard</a> of 20 automatic turns per hour bounds the chain too. The hook also continues when <code>stop_hook_active</code> is true, since nothing could wake the session later.</li>
+<li><strong>Idle wake:</strong> coming in the next release, not available today. A <code>notification</code> hook can inject context that wakes an idle session, but only when Copilot itself emits a notification such as <code>agent_idle</code>, so it is not a general wake, and Conveno does not use it. A Copilot worker gets messages at the end of its current turn or at its next prompt.</li>
 </ul>

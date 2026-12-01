@@ -212,7 +212,7 @@ export function blockedReason(cli: CliId, res: Pick<RunResult, "out" | "err">): 
 
 /**
  * Does a `--steps` / `--skip` entry name this step? An entry is the whole id (`pair-copilot-claude`),
- * its group (`pair`, `auto`, `acp`) or its CLI (`copilot`, the sender of a pair step).
+ * its group (`pair`, `auto`) or its CLI (`copilot`, the sender of a pair step).
  */
 export function stepMatches(entry: string, id: string): boolean {
   const [group, cli] = id.split("-");

@@ -1,7 +1,6 @@
 /** Fakes shared by the app's tests. */
 import type { ConvenoClient } from "@conveno/core";
-import type { EventPayload, Message, Session, Ticket } from "@conveno/protocol";
-import { OWNER_SESSION_ID } from "@conveno/protocol";
+import type { EventPayload, Session } from "@conveno/protocol";
 import { vi } from "vitest";
 
 export const ID = (n: number): string => `1${String(n).padStart(25, "0")}`;
@@ -25,33 +24,6 @@ export function session(n: number, over: Partial<Session> = {}): Session {
   } as unknown as Session;
 }
 
-export function ticket(n: number, over: Partial<Ticket> = {}): Ticket {
-  return {
-    id: ID(100 + n),
-    fromSession: ID(1),
-    toSession: OWNER_SESSION_ID,
-    kind: "question",
-    question: "Which branch?",
-    status: "open",
-    createdAt: ISO,
-    ...over,
-  } as unknown as Ticket;
-}
-
-export function message(n: number, over: Record<string, unknown> = {}): Message {
-  return {
-    id: ID(200 + n),
-    kind: "text",
-    from: ID(1),
-    fromName: "worker-1",
-    to: "you",
-    urgent: false,
-    createdAt: `2026-11-27T14:0${n}:00.000Z`,
-    body: { text: `hello ${n}` },
-    ...over,
-  } as unknown as Message;
-}
-
 export interface FakeClient extends ConvenoClient {
   emit(e: EventPayload): void;
   calls: Record<string, ReturnType<typeof vi.fn>>;
@@ -59,56 +31,23 @@ export interface FakeClient extends ConvenoClient {
 }
 
 /** A daemon client that answers from the lists it is given. */
-export function fakeClient(
-  data: {
-    sessions?: Session[];
-    inbox?: Message[];
-    tickets?: Ticket[];
-    relay?: boolean;
-    /** What the daemon has stored for `message.history`, oldest first. */
-    history?: Message[];
-  } = {},
-): FakeClient {
+export function fakeClient(data: { sessions?: Session[]; relay?: boolean } = {}): FakeClient {
   const handlers = new Set<(e: EventPayload) => void>();
   const calls: Record<string, ReturnType<typeof vi.fn>> = {};
   const answers: Record<string, (p: never) => unknown> = {
     "session.list": () => ({ sessions: data.sessions ?? [] }),
-    "owner.inbox": () => ({ messages: data.inbox ?? [], unreadCount: (data.inbox ?? []).length }),
-    "message.history": (p: { session: string; limit?: number; before?: string }) => {
-      const limit = p.limit ?? 50;
-      const mine = (data.history ?? []).filter(
-        (m) => (m.from as string) === p.session || (m.to as string) === p.session,
-      );
-      const older = p.before ? mine.filter((m) => m.id < (p.before as string)) : mine;
-      return { messages: older.slice(-limit), more: older.length > limit };
-    },
-    "ticket.list": (p: { status?: string }) => ({
-      tickets: (data.tickets ?? []).filter((t) => !p.status || t.status === p.status),
-      openCount: 0,
-    }),
-    "owner.ack": (p: { ids: string[] }) => ({ acked: p.ids.length }),
     "events.subscribe": () => ({ subscribed: [] }),
-    "owner.send": (p: { to: string; text: string }) => ({
-      message: message(9, {
-        from: OWNER_SESSION_ID,
-        fromName: "you",
-        to: p.to,
-        body: { text: p.text },
-      }),
+    "owner.send": (p: { to: string }) => ({
       delivery: "live",
       deliveredTo: { id: ID(1), name: p.to },
     }),
-    "ticket.answer": (p: { ticketId: string; response: string }) => ({
-      ticket: {
-        ...(data.tickets ?? []).find((t) => t.id === p.ticketId),
-        status: "answered",
-        answer: p.response,
-        answeredBy: "human",
-        answeredAt: ISO,
-      },
+    "orchestrator.claim": (p: { sessionId: string }) => ({
+      orchestrator: p.sessionId,
+      previous: null,
     }),
-    "session.setAuto": (p: { session: string; auto: boolean }) => ({
-      session: { ...(data.sessions ?? []).find((s) => s.id === p.session), auto: p.auto },
+    "orchestrator.clear": () => ({ previous: null }),
+    "session.rename": (p: { sessionId: string; name: string }) => ({
+      session: { ...(data.sessions ?? []).find((s) => s.id === p.sessionId), name: p.name },
     }),
   };
   const client = new Proxy(

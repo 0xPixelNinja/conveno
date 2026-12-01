@@ -159,7 +159,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
       path: hp,
       before: hookFile.raw,
       after: editJson(hookFile, edits),
-      description: `Add a ${HOOK_EVENT} hook that, in auto mode, continues the agent with waiting Conveno messages at the end of a turn.`,
+      description: `Add a ${HOOK_EVENT} hook that, continues the agent with waiting Conveno messages at the end of a turn.`,
     });
   }
   return changes;
@@ -224,9 +224,9 @@ async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<Conf
 
 /**
  * Grok has no hook that can add text to the next prompt: `UserPromptSubmit` and `SessionStart`
- * output cannot inject context. Messages reach a Grok session through the `inbox` tool, and in
- * auto mode at the end of a turn:
- * - Stop: records the turn end. In auto mode with messages waiting, after a genuine turn end
+ * output cannot inject context. Messages reach a Grok session through the `inbox` tool, and at
+ * the end of a turn:
+ * - Stop: records the turn end. With messages waiting, after a genuine turn end
  *   (`reason` `end_turn`), `{"decision":"block","reason":"<text>"}`, which Grok feeds to the model
  *   as a user message and runs another round. The session-end fire (`channel_closed`, `shutdown`)
  *   only records. Grok has no idle wake, so this also runs while `stopHookActive` is set; Grok

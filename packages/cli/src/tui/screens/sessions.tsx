@@ -1,7 +1,7 @@
-/** Screen 1, the home: every session on this machine and the owner's other machines. */
+/** Screen 1, the home: every session that is online, on this machine and the owner's others. */
 import type { Session } from "@conveno/protocol";
 import { Box, Text, useInput } from "ink";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Command, KeyHint, ScreenProps } from "../contract.js";
 import {
   Cell,
@@ -14,32 +14,23 @@ import {
   paneInner,
   plain,
   Rule,
+  relTime,
   ScrollList,
   shortPath,
   splitWidths,
   Row as TableRow,
+  TextBox,
   useTheme,
 } from "../ui.js";
 import { Hit } from "./kit.js";
-import {
-  agoText,
-  clockTime,
-  isFromOwner,
-  messageText,
-  SessionView,
-  statusColor,
-  statusWord,
-  wrapLines,
-} from "./session-view.js";
 
-const STATUS_WIDTH = 12;
-const AUTO_WIDTH = 4;
+const STATUS_WIDTH = 10;
 const GAP = 2;
 
 /** Column widths for the list. The name takes what it needs, the folder takes the rest. */
 export function listColumns(width: number, longestName: number): { name: number; folder: number } {
-  // marker 2, lead 2, chip, status, auto, and a gap after every column but the last.
-  const fixed = 2 + 2 + (CHIP_WIDTH + GAP) + (STATUS_WIDTH + GAP) + AUTO_WIDTH + 2 * GAP;
+  // marker 2, lead 2, chip, status, and a gap after every column but the last.
+  const fixed = 2 + 2 + (CHIP_WIDTH + GAP) + STATUS_WIDTH + 2 * GAP;
   let name = Math.max(12, Math.min(32, longestName + 1));
   let folder = width - fixed - name;
   if (folder < 10) {
@@ -49,12 +40,29 @@ export function listColumns(width: number, longestName: number): { name: number;
   return { name, folder: Math.max(0, folder) };
 }
 /** Letters that are keys on this screen. A word starting with one of them needs `f` first. */
-const BOUND = new Set(["m", "n", "a", "x", "q", "f"]);
+const BOUND = new Set(["m", "n", "l", "r", "x", "q", "f"]);
 
 type Row = { t: "head"; key: string; text: string; synced: boolean } | { t: "session"; s: Session };
 
+/** What the bottom line is doing: nothing, asking about a stop, or taking text. */
+type Mode =
+  | { kind: "stop"; s: Session }
+  | { kind: "message"; s: Session }
+  | { kind: "rename"; s: Session };
+
 const quiet = (c: { quiet?: string | undefined }) =>
   c.quiet ? { color: c.quiet } : { dimColor: true };
+
+/** `working` or `idle`. State is always in the word, never in colour alone. */
+export const statusWord = (s: Session): string => (s.status === "busy" ? "working" : "idle");
+
+/** "41m ago", "just now". */
+export function agoText(iso: string): string {
+  const r = relTime(iso);
+  if (r === "") return "";
+  if (r === "now") return "just now";
+  return r.endsWith("ago") ? r : `${r} ago`;
+}
 
 function matches(s: Session, q: string): boolean {
   const needle = q.toLowerCase();
@@ -106,12 +114,13 @@ export default function Sessions(props: ScreenProps) {
 
   const [selectedId, setSelectedId] = useState<string | undefined>(props.focus);
   const [filter, setFilter] = useState<string | undefined>(undefined);
-  const [confirm, setConfirm] = useState<Session | undefined>(undefined);
-  const [view, setView] = useState<{ id: string; focusBox: boolean } | undefined>(undefined);
+  const [mode, setMode] = useState<Mode | undefined>(undefined);
+  const [draft, setDraft] = useState("");
+  const sending = useRef(false);
 
   const groups = useMemo(() => {
-    const list = filter ? state.sessions.filter((s) => matches(s, filter)) : state.sessions;
-    return groupSessions(list);
+    const live = state.sessions.filter((s) => s.status !== "offline");
+    return groupSessions(filter ? live.filter((s) => matches(s, filter)) : live);
   }, [state.sessions, filter]);
   const flat = useMemo(() => groups.flatMap((g) => g.items), [groups]);
   const rowsList = useMemo<Row[]>(
@@ -131,59 +140,111 @@ export default function Sessions(props: ScreenProps) {
   const selIndex = Math.max(found, 0);
   const selected: Session | undefined = flat[selIndex];
   const selRow = rowsList.findIndex((r) => r.t === "session" && r.s.id === selected?.id);
-  const viewSession = view ? state.sessions.find((s) => s.id === view.id) : undefined;
   const filtering = filter !== undefined;
+  const taking = mode?.kind === "message" || mode?.kind === "rename";
 
-  // The side panel shows the latest messages, so fetch them for whoever is selected.
-  const selectedKey = selected?.id;
-  useEffect(() => {
-    if (!wide || !selectedKey) return;
-    void actions.loadHistory(selectedKey).catch(() => undefined);
-  }, [wide, selectedKey, actions]);
-
-  const typing = active && !viewSession && filtering;
+  const typing = active && (taking || filtering);
   useEffect(() => {
     setTyping(typing);
     return () => setTyping(false);
   }, [typing, setTyping]);
   // The stop question owns y and n, and nothing else.
-  const asking = active && !viewSession && confirm !== undefined;
+  const asking = active && mode?.kind === "stop";
   useEffect(() => {
     claimKeys(asking ? ["y", "n"] : []);
     return () => claimKeys([]);
   }, [asking, claimKeys]);
 
   useEffect(() => {
-    const keys: KeyHint[] = viewSession
+    const keys: KeyHint[] = taking
       ? [
           { key: "⏎", label: "send" },
-          { key: "Tab", label: "switch tab" },
-          { key: "Esc", label: "back" },
+          { key: "Esc", label: "cancel" },
         ]
       : [
           { key: "↑↓", label: "move" },
-          { key: "⏎", label: "open" },
+          { key: "l", label: "make lead" },
           { key: "m", label: "message" },
-          { key: "n", label: "new worker" },
-          { key: "a", label: "auto" },
+          { key: "r", label: "rename" },
           { key: "x", label: "stop" },
+          { key: "n", label: "new" },
           { key: "f", label: "filter" },
         ];
     setKeys(keys);
-  }, [setKeys, viewSession]);
+  }, [setKeys, taking]);
 
-  const setAuto = useCallback(
-    (s: Session) => {
-      const on = !s.auto;
-      actions.setAuto(s.id, on).then(
-        () => toast(`Auto ${on ? "on" : "off"} for ${s.name}`),
-        () => toast("Couldn't change auto. Try again.", "error"),
-      );
-    },
-    [actions, toast],
-  );
+  const local = (s: Session): boolean => {
+    if (!s.remote) return true;
+    toast("That session is on another machine. Change it there.", "warn");
+    return false;
+  };
 
-  const selAuto = selected?.auto ?? false;
+  function makeLead(s: Session) {
+    if (!local(s)) return;
+    const done = s.isOrchestrator ? actions.clearLead() : actions.setLead(s.id);
+    done.then(
+      () => toast(s.isOrchestrator ? "No lead now" : `${s.name} is the lead`),
+      () => toast("Couldn't change the lead. Try again.", "error"),
+    );
+  }
+
+  function askStop(s: Session) {
+    if (!local(s)) return;
+    if (!s.spawned) return toast("Conveno didn't start this one. Close it where it runs.", "warn");
+    setMode({ kind: "stop", s });
+  }
+
+  function startText(kind: "message" | "rename", s: Session) {
+    if (kind === "rename" && !local(s)) return;
+    setDraft(kind === "rename" ? s.name : "");
+    setMode({ kind, s });
+  }
+
+  function stop(s: Session) {
+    actions.stop(s.id).then(
+      () => toast(`Stopped ${s.name}`),
+      (e: unknown) => toast(e instanceof Error ? e.message : `Couldn't stop ${s.name}.`, "error"),
+    );
+  }
+
+  function submit(text: string) {
+    const t = text.trim();
+    if (!mode || t === "" || sending.current) return;
+    const { kind, s } = mode;
+    if (kind === "stop") return;
+    sending.current = true;
+    const done = kind === "message" ? actions.send(s.name, t) : actions.rename(s.id, t);
+    done
+      .then(
+        () => {
+          setMode(undefined);
+          setDraft("");
+          toast(
+            kind === "message"
+              ? s.status === "busy"
+                ? `Sent to ${s.name}. It gets this when it finishes its step.`
+                : `Sent to ${s.name}`
+              : `Renamed to ${t}`,
+          );
+        },
+        (e: unknown) =>
+          toast(
+            kind === "message"
+              ? "Couldn't send that. Try again."
+              : e instanceof Error
+                ? e.message
+                : "Couldn't rename it. Try again.",
+            "error",
+          ),
+      )
+      .finally(() => {
+        sending.current = false;
+      });
+  }
+
+  // The palette commands run the latest handlers without being rebuilt on every render.
+  const fn = useRef({ makeLead, askStop, startText });
+  fn.current = { makeLead, askStop, startText };
   useEffect(() => {
     const cmds: Command[] = [
       { id: "sessions-new", label: "Start a new worker", key: "n", run: () => go("new") },
@@ -192,25 +253,32 @@ export default function Sessions(props: ScreenProps) {
       const s = selected;
       cmds.push(
         {
-          id: "sessions-open",
-          label: `Open ${s.name}`,
-          key: "⏎",
-          run: () => setView({ id: s.id, focusBox: false }),
+          id: "sessions-lead",
+          label: s.isOrchestrator ? "Clear the lead" : `Make ${s.name} the lead`,
+          key: "l",
+          run: () => fn.current.makeLead(s),
         },
         {
           id: "sessions-message",
           label: `Message ${s.name}`,
           key: "m",
-          run: () => setView({ id: s.id, focusBox: true }),
+          run: () => fn.current.startText("message", s),
         },
         {
-          id: "sessions-auto",
-          label: `Turn auto ${selAuto ? "off" : "on"} for ${s.name}`,
-          key: "a",
-          run: () => setAuto(s),
+          id: "sessions-rename",
+          label: `Rename ${s.name}`,
+          key: "r",
+          run: () => fn.current.startText("rename", s),
         },
-        { id: "sessions-stop", label: `Stop ${s.name}`, key: "x", run: () => setConfirm(s) },
       );
+      if (s.spawned && !s.remote) {
+        cmds.push({
+          id: "sessions-stop",
+          label: `Stop ${s.name}`,
+          key: "x",
+          run: () => fn.current.askStop(s),
+        });
+      }
     }
     cmds.push({
       id: "sessions-filter",
@@ -219,14 +287,7 @@ export default function Sessions(props: ScreenProps) {
       run: () => setFilter(""),
     });
     setCommands(cmds);
-  }, [setCommands, go, selected, selAuto, setAuto]);
-
-  function stop(s: Session) {
-    actions.stop(s.id).then(
-      () => toast(`Stopped ${s.name}`),
-      () => toast(`Couldn't stop ${s.name}.`, "error"),
-    );
-  }
+  }, [setCommands, go, selected]);
 
   function move(delta: number) {
     if (flat.length === 0) return;
@@ -241,19 +302,16 @@ export default function Sessions(props: ScreenProps) {
 
   useInput(
     (input, key) => {
-      if (confirm) {
-        if (input === "y") stop(confirm);
-        setConfirm(undefined);
+      if (mode?.kind === "stop") {
+        if (input === "y") stop(mode.s);
+        setMode(undefined);
         return;
       }
       if (key.upArrow) return move(-1);
       if (key.downArrow) return move(1);
-      if (key.return) {
-        if (selected) setView({ id: selected.id, focusBox: false });
-        return;
-      }
       if (filtering) {
         if (key.escape) return setFilter(undefined);
+        if (key.return) return;
         if (key.backspace || key.delete) {
           return setFilter(
             filter && filter.length > 1 ? filter.slice(0, -1) : filter === "" ? undefined : "",
@@ -262,42 +320,28 @@ export default function Sessions(props: ScreenProps) {
         if (input && !key.ctrl && !key.meta && !key.tab) setFilter((f) => (f ?? "") + input);
         return;
       }
+      if (key.return) {
+        if (selected) startText("message", selected);
+        return;
+      }
       if (key.ctrl || key.meta || key.tab || key.escape || input.length !== 1) return;
-      if (input === "m" && selected) return setView({ id: selected.id, focusBox: true });
+      if (input === "m" && selected) return startText("message", selected);
+      if (input === "r" && selected) return startText("rename", selected);
+      if (input === "l" && selected) return makeLead(selected);
+      if (input === "x" && selected) return askStop(selected);
       if (input === "n") return go("new");
-      if (input === "a" && selected) return setAuto(selected);
-      if (input === "x" && selected) return setConfirm(selected);
       if (input === "f") return setFilter("");
       // Any other letter starts the filter. Digits, `/`, `?` and `q` stay global.
       if (/\p{L}/u.test(input) && !BOUND.has(input.toLowerCase())) setFilter(input);
     },
-    { isActive: active && !viewSession },
+    { isActive: active && !taking },
   );
-
-  if (viewSession) {
-    return (
-      <SessionView
-        session={viewSession}
-        state={state}
-        actions={actions}
-        layout={layout}
-        rows={rows}
-        columns={columns}
-        active={active}
-        focusBox={view?.focusBox ?? false}
-        setTyping={setTyping}
-        toast={toast}
-        onClose={() => setView(undefined)}
-      />
-    );
-  }
 
   if (state.sessions.length === 0) {
     return (
       <Box flexDirection="column" paddingTop={1}>
         <Text {...quiet(c)}>
-          No sessions yet. Open Claude Code, Codex or another CLI you set up, or press n to start
-          one.
+          Nothing is running yet. Open one of your CLIs, or press n to start one.
         </Text>
       </Box>
     );
@@ -314,11 +358,9 @@ export default function Sessions(props: ScreenProps) {
   const { name: nameW, folder: folderW } = listColumns(listW, longest);
 
   const clickRow = (s: Session, isSel: boolean, double: boolean) => {
-    setConfirm(undefined);
-    if (isSel || double) {
-      setSelectedId(s.id);
-      setView({ id: s.id, focusBox: false });
-    } else setSelectedId(s.id);
+    setMode(undefined);
+    setSelectedId(s.id);
+    if (isSel || double) startText("message", s);
   };
 
   const renderRow = (r: Row, isSel: boolean) => {
@@ -331,34 +373,27 @@ export default function Sessions(props: ScreenProps) {
       );
     }
     const s = r.s;
-    const st = statusWord(s);
-    const off = st.kind === "offline";
-    const tone = off ? c.quiet : undefined;
-    const sc = off ? c.quiet : statusColor(st.kind, c);
     const lead = s.isOrchestrator;
     return (
-      <Hit onClick={(e) => clickRow(s, isSel, e.double)} isActive={active}>
+      <Hit onClick={(e) => clickRow(s, isSel, e.double)} isActive={active && !taking}>
         <TableRow width={listW} selected={isSel}>
           <Cell w={2} gap={0} color={c.entry}>
             {isSel ? (ascii ? "> " : "▸ ") : "  "}
           </Cell>
-          <Cell w={2} gap={0} color={lead && !off ? c.entry : c.quiet} dim={off}>
+          <Cell w={2} gap={0} color={lead ? c.entry : c.quiet}>
             {lead ? `${dot} ` : `${mid} `}
           </Cell>
-          <Cell w={nameW + GAP} bold={isSel} color={tone} dim={off}>
+          <Cell w={nameW + GAP} bold={isSel}>
             {s.name}
           </Cell>
           <Box width={CHIP_WIDTH + GAP} flexShrink={0}>
-            <Chip cli={s.cli} dim={off} />
+            <Chip cli={s.cli} />
           </Box>
-          <Cell w={folderW + GAP} color={c.quiet} dim={off}>
+          <Cell w={folderW + GAP} color={c.quiet}>
             {shortPath(s.cwd, folderW - GAP, ascii)}
           </Cell>
-          <Cell w={STATUS_WIDTH + GAP} bold={st.kind === "new"} color={sc} dim={off}>
-            {st.text}
-          </Cell>
-          <Cell w={AUTO_WIDTH} gap={0} color={c.quiet} dim={off}>
-            {off ? "" : s.auto ? "on" : "off"}
+          <Cell w={STATUS_WIDTH} gap={0} color={s.status === "busy" ? c.info : c.quiet}>
+            {statusWord(s)}
           </Cell>
         </TableRow>
       </Hit>
@@ -378,18 +413,18 @@ export default function Sessions(props: ScreenProps) {
       />
     );
 
-  const unreadTotal = state.sessions.reduce((n, s) => n + (s.unreadCount ?? 0), 0);
   let bottom: React.ReactNode;
-  if (confirm) {
+  if (mode?.kind === "stop") {
+    const target = mode.s;
     bottom = (
       <Box>
         <Text bold {...(c.stamp ? { color: c.stamp } : {})}>
-          {`Stop ${confirm.name}? `}
+          {`Stop ${target.name}? `}
         </Text>
         <Hit
           onClick={() => {
-            stop(confirm);
-            setConfirm(undefined);
+            stop(target);
+            setMode(undefined);
           }}
           isActive={active}
         >
@@ -400,11 +435,31 @@ export default function Sessions(props: ScreenProps) {
         <Text bold {...(c.stamp ? { color: c.stamp } : {})}>
           /
         </Text>
-        <Hit onClick={() => setConfirm(undefined)} isActive={active}>
+        <Hit onClick={() => setMode(undefined)} isActive={active}>
           <Text bold {...(c.stamp ? { color: c.stamp } : {})}>
             n
           </Text>
         </Hit>
+      </Box>
+    );
+  } else if (mode) {
+    const label = mode.kind === "message" ? `Message ${mode.s.name}` : `Rename ${mode.s.name} to`;
+    bottom = (
+      <Box>
+        <Text {...quiet(c)}>{`${label} `}</Text>
+        <Box flexGrow={1}>
+          <TextBox
+            value={draft}
+            onChange={setDraft}
+            onSubmit={submit}
+            onCancel={() => {
+              setMode(undefined);
+              setDraft("");
+            }}
+            focus={active}
+            placeholder={mode.kind === "message" ? "Type, then Enter" : "A new name"}
+          />
+        </Box>
       </Box>
     );
   } else if (filtering) {
@@ -413,15 +468,14 @@ export default function Sessions(props: ScreenProps) {
         <Text {...quiet(c)}>Filter </Text>
         <Text bold>{filter}</Text>
         <Text inverse> </Text>
-        <Text {...quiet(c)}>{`   Esc clears   ⏎ opens`}</Text>
+        <Text {...quiet(c)}>{`   Esc clears`}</Text>
       </Text>
     );
   } else {
-    const n = unreadTotal > 0 ? `${unreadTotal} new` : "N new";
     const variants = [
-      `${dot} lead session   working = busy right now   ${n} = unread messages   type to filter`,
-      `${dot} lead   working = busy   ${n} = unread   type to filter`,
-      `${dot} lead   ${n} = unread   type to filter`,
+      `${dot} lead   working = busy right now   idle = ready for a message   type to filter`,
+      `${dot} lead   working = busy   type to filter`,
+      `${dot} lead   type to filter`,
     ];
     const legend = variants.find((v) => [...v].length <= columns) ?? variants[2] ?? "";
     const tail = "type to filter";
@@ -459,17 +513,14 @@ export default function Sessions(props: ScreenProps) {
               { w: nameW + GAP, text: "Name" },
               { w: CHIP_WIDTH + GAP, text: "CLI" },
               { w: folderW + GAP, text: "Folder" },
-              { w: STATUS_WIDTH + GAP, text: "Status" },
-              { w: AUTO_WIDTH, text: "Auto", gap: 0 },
+              { w: STATUS_WIDTH, text: "Status", gap: 0 },
             ]}
           />
           {list}
         </Hit>
         {wide ? (
           <Pane width={panelW} height={bodyH}>
-            {selected ? (
-              <SidePanel session={selected} state={state} width={paneInner(panelW)} />
-            ) : null}
+            {selected ? <SidePanel session={selected} width={paneInner(panelW)} /> : null}
           </Pane>
         ) : null}
       </Box>
@@ -481,19 +532,8 @@ export default function Sessions(props: ScreenProps) {
   );
 }
 
-function SidePanel({
-  session,
-  state,
-  width,
-}: {
-  session: Session;
-  state: ScreenProps["state"];
-  width: number;
-}) {
+function SidePanel({ session, width }: { session: Session; width: number }) {
   const { c, ascii } = useTheme();
-  const history = [...(state.history[session.id] ?? [])]
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-    .slice(-3);
   const role = session.isOrchestrator ? "lead" : "worker";
   const sep = ascii ? "-" : "·";
   const started = `started ${agoText(session.startedAt)}`;
@@ -519,38 +559,9 @@ function SidePanel({
         </Ell>
       ))}
       <Box marginTop={1}>
-        <Label>Latest</Label>
-      </Box>
-      {history.length === 0 ? (
-        <Text {...quiet(c)}>Nothing yet.</Text>
-      ) : (
-        history.map((m) => (
-          <Box key={m.id} flexDirection="column">
-            <Ell width={width} color={isFromOwner(m) ? c.entry : c.quiet}>
-              {`${clockTime(m.createdAt)} ${isFromOwner(m) ? "you" : (m.fromName ?? session.name)}`}
-            </Ell>
-            {wrapLines(messageText(m), width)
-              .slice(0, 2)
-              .map((l, i) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: static wrapped lines
-                <Ell key={i} width={width}>
-                  {l === "" ? " " : l}
-                </Ell>
-              ))}
-          </Box>
-        ))
-      )}
-      <Box marginTop={1}>
         <Label>Right now</Label>
       </Box>
-      {wrapLines(status, width)
-        .slice(0, 3)
-        .map((l, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: static wrapped lines
-          <Ell key={i} width={width}>
-            {l === "" ? " " : l}
-          </Ell>
-        ))}
+      <Text wrap="truncate-end">{status}</Text>
     </Box>
   );
 }

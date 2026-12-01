@@ -21,7 +21,7 @@ export {
   type PermissionPolicy,
 } from "./permission.js";
 export { type AgentProcess, killProcessTree, startAgentProcess } from "./process.js";
-export { parseTurns, TURNS_MAX, type TurnEntry, TurnLog } from "./turns.js";
+export { ToolTracker } from "./tools.js";
 
 /**
  * `conveno acp-host <launch file>`: read and delete the launch file, connect to the daemon and

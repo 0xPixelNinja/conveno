@@ -9,7 +9,7 @@ export interface DaemonLog {
   readonly path: string;
   /** Record an unexpected error with its stack. Never throws. */
   error(what: string, e: unknown): void;
-  /** Record one line of what happened, such as who peeked at a session. Never holds message text. Never throws. */
+  /** Record one line of what happened, such as a relay connection change. Never holds message text. Never throws. */
   note(line: string): void;
 }
 

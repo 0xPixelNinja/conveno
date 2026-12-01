@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -7,14 +7,12 @@ import {
   cliClient,
   type DaemonProc,
   type FakeSession,
-  idOf,
   makeEnv,
   nameOf,
   removeEnv,
   startDaemonProc,
   startFakeSession,
   type TestEnv,
-  waitFor,
 } from "./harness.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -71,7 +69,7 @@ describe("conveno spawn against the real daemon", () => {
   const sessions = async () => {
     const client = await cliClient(t);
     try {
-      return (await client["session.list"]({ includeOffline: true })).sessions;
+      return (await client["session.list"]({})).sessions;
     } finally {
       await client.close();
     }
@@ -101,95 +99,15 @@ describe("conveno spawn against the real daemon", () => {
     if (t) await removeEnv(t);
   });
 
-  it("starts a headless session that registers, with the task as its prompt and a private log", async () => {
-    const argsOut = join(t.root, "args-headless.json");
-    const task = "first line\nsecond line with 'quotes' and \"double\" and $HOME";
-    const ran = await conveno(
-      { FAKE_ARGS_OUT: argsOut },
-      "spawn",
-      "claude",
-      "--headless",
-      "--cwd",
-      work,
-      "--name",
-      "e2e-worker",
-      "--task",
-      task,
-      "--yes",
-    );
-    expect(ran.err).not.toContain("Could not");
-    expect(ran.code).toBe(0);
-    expect(ran.out).toContain("Started e2e-worker");
-
-    const all = await sessions();
-    const me = all.find((s) => s.name === "e2e-worker");
-    expect(me).toMatchObject({ cli: "claude", status: expect.stringMatching(/idle|busy/) });
-    if (me?.hostPid) hostPids.push(me.hostPid);
-
-    // Claude's documented one-shot form, with the task as one argument, line breaks intact.
-    const got = JSON.parse(readFileSync(argsOut, "utf8")) as { args: string[]; cwd: string };
-    expect(got.args).toEqual(["-p", task]);
-
-    const log = join(t.dataDir, "logs", "spawn", "e2e-worker.log");
-    await waitFor(
-      "the log to hold the CLI's output",
-      () =>
-        existsSync(log) && readFileSync(log, "utf8").includes("fake cli started with 2 arguments"),
-    );
-    if (process.platform !== "win32") expect(statSync(log).mode & 0o777).toBe(0o600);
-
-    const status = await conveno({}, "status");
-    expect(status.out).toContain("e2e-worker");
-  });
-
-  it("names the session the usual way when --name is not given", async () => {
-    const ran = await conveno(
-      {},
-      "spawn",
-      "claude",
-      "--headless",
-      "--cwd",
-      work,
-      "--task",
-      "go",
-      "--yes",
-    );
-    expect(ran.code).toBe(0);
-    const s = (await sessions()).find((x) => /^claude@proj-\d+$/.test(x.name));
-    expect(s).toBeDefined();
-    if (s?.hostPid) hostPids.push(s.hostPid);
-  });
-
-  it("lets an agent spawn through the spawn_session tool and records who spawned it", async () => {
-    const home = join(t.root, "home");
+  it("refuses a spawn_session folder outside the home folder", async () => {
     orchestrator = await startFakeSession(t, "codex", work, { PATH: env.PATH ?? "" });
-    const parent = idOf((await orchestrator.call("whoami")).text);
-
-    const res = await orchestrator.call("spawn_session", {
-      cli: "claude",
-      cwd: work,
-      name: "tool-worker",
-      task: "review the diff",
-      headless: true,
-    });
-    expect(res.isError).toBe(false);
-    expect(res.text).toContain("Started tool-worker");
-
-    const child = (await sessions()).find((s) => s.name === "tool-worker");
-    expect(child?.spawnedBy).toBe(parent);
-    expect(child?.spawnDepth).toBe(1);
-    if (child?.hostPid) hostPids.push(child.hostPid);
-
-    // An agent may not point the new session outside the home folder.
     const outside = await orchestrator.call("spawn_session", {
       cli: "claude",
       cwd: t.root,
       task: "x",
-      headless: true,
     });
     expect(outside.isError).toBe(true);
     expect(outside.text).toContain("outside your home folder");
-    expect(home.length).toBeGreaterThan(0);
     expect(nameOf((await orchestrator.call("whoami")).text)).not.toBe("");
   });
 
@@ -219,6 +137,7 @@ describe("conveno spawn against the real daemon", () => {
         { TMUX: info, FAKE_ARGS_OUT: argsOut },
         "spawn",
         "claude",
+        "--window",
         "--cwd",
         work,
         "--name",
@@ -258,7 +177,6 @@ describe("conveno spawn against the real daemon", () => {
       { PATH: onlyBin },
       "spawn",
       "grok",
-      "--headless",
       "--cwd",
       work,
       "--task",
@@ -271,48 +189,5 @@ describe("conveno spawn against the real daemon", () => {
     const unknown = await conveno({}, "spawn", "bash", "--yes");
     expect(unknown.code).toBe(2);
     expect(unknown.err).toContain("not a CLI Conveno can start");
-  });
-
-  it("stops at the concurrency limit", async () => {
-    const limited = await conveno(
-      { CONVENO_SPAWN_MAX: "1" },
-      "spawn",
-      "claude",
-      "--headless",
-      "--cwd",
-      work,
-      "--task",
-      "x",
-      "--yes",
-    );
-    expect(limited.code).toBe(1);
-    expect(limited.err).toContain("the limit is 1");
-  });
-
-  it("reports a CLI that exits before it registers, with the log path", async () => {
-    // Free the slots held by the sessions started above.
-    for (const pid of hostPids.splice(0)) {
-      try {
-        process.kill(pid, "SIGKILL");
-      } catch {
-        // Already gone.
-      }
-    }
-    const ran = await conveno(
-      { FAKE_EXIT_AT_START: "3" },
-      "spawn",
-      "claude",
-      "--headless",
-      "--cwd",
-      work,
-      "--name",
-      "dies-early",
-      "--task",
-      "x",
-      "--yes",
-    );
-    expect(ran.code).toBe(1);
-    expect(ran.err).toContain("exited (code 3) before it registered");
-    expect(ran.err).toContain("dies-early.log");
   });
 });

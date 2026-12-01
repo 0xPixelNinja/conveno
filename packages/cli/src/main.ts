@@ -1,7 +1,6 @@
 import { CLI_KINDS, type CliKind } from "@conveno/protocol";
 import { runAccount, runLogin, runLogout } from "./account.js";
 import { COMMAND_NAMES, COMMANDS, commandHelp, parseFlags } from "./args.js";
-import { runAuto } from "./auto.js";
 import type { Ctx } from "./ctx.js";
 import { runDaemon } from "./daemon.js";
 import { daemonProblem } from "./daemonError.js";
@@ -9,17 +8,13 @@ import { runDevices, runRelay } from "./devices.js";
 import { runDoctor } from "./doctor.js";
 import { rawMessage, writeErrorLog } from "./errorLog.js";
 import { closest, cmd, fail, tilde } from "./fmt.js";
-import { runForget } from "./forget.js";
 import { runHook } from "./hook.js";
 import { runInit } from "./init.js";
 import { runLead } from "./lead.js";
-import { runPeek } from "./peek.js";
-import { runPermissions } from "./permissions.js";
 import { runRename } from "./rename.js";
 import { runSend } from "./send.js";
 import { runSpawn, runSpawnRun } from "./spawn.js";
 import { runStatus } from "./status.js";
-import { runAnswer, runTickets } from "./tickets.js";
 import { runUninstall } from "./uninstall.js";
 import { VERSION } from "./version.js";
 
@@ -28,7 +23,9 @@ export const DESCRIPTION =
 
 export function helpText(ctx: Ctx): string {
   const t = ctx.theme;
-  const rows = COMMANDS.map((c) => [c.usage.replace(/^conveno /, ""), c.summary] as const);
+  const rows = COMMANDS.filter((c) => !c.hidden).map(
+    (c) => [c.usage.replace(/^conveno /, ""), c.summary] as const,
+  );
   const width = Math.max(...rows.map(([u]) => u.length), "--version".length) + 2;
   const row = (c: string, d: string) => `  ${t.bold(c.padEnd(width))}${d}`;
   return [
@@ -82,9 +79,7 @@ async function runMcp(ctx: Ctx, argv: string[]): Promise<number> {
 }
 
 async function dispatch(name: string, rest: string[], ctx: Ctx): Promise<number> {
-  let command = name;
-  // `tickets` is the old name of `questions`.
-  if (command === "tickets") command = "questions";
+  const command = name;
   const spec = COMMANDS.find((c) => c.name === command);
   if (spec && (rest.includes("--help") || rest.includes("-h")) && command !== "hook") {
     ctx.out(commandHelp(ctx, spec));
@@ -97,20 +92,12 @@ async function dispatch(name: string, rest: string[], ctx: Ctx): Promise<number>
       return runUninstall(ctx, rest);
     case "status":
       return runStatus(ctx, rest);
-    case "questions":
-      return runTickets(ctx, rest);
     case "send":
       return runSend(ctx, rest);
     case "rename":
       return runRename(ctx, rest);
     case "lead":
       return runLead(ctx, rest);
-    case "answer":
-      return runAnswer(ctx, rest);
-    case "permissions":
-      return runPermissions(ctx, rest);
-    case "forget":
-      return runForget(ctx, rest);
     case "spawn":
       return runSpawn(ctx, rest);
     // Loaded on demand: the ACP SDK is only needed here, and hooks start conveno on every turn.
@@ -118,14 +105,8 @@ async function dispatch(name: string, rest: string[], ctx: Ctx): Promise<number>
       return (await import("./acp.js")).runAcpHostCmd(ctx, rest);
     case "stop":
       return (await import("./acp.js")).runStop(ctx, rest);
-    case "attach":
-      return (await import("./acp.js")).runAttach(ctx, rest);
     case "spawn-run":
       return runSpawnRun(ctx, rest);
-    case "auto":
-      return runAuto(ctx, rest);
-    case "peek":
-      return runPeek(ctx, rest);
     case "devices":
       return runDevices(ctx, rest);
     case "relay":

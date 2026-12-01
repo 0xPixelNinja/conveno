@@ -3,14 +3,14 @@ title: Getting started
 description: Install Conveno, run conveno init to set up your CLIs, and send a message between two sessions in a few minutes.
 -->
 <h1>Getting started</h1>
-<p class="lede">Two commands to install. Then open two CLI sessions and have one message the other.</p>
+<p class="lede">Two commands to install. Then open your CLIs, make one the lead, and let it hand out work.</p>
 
 <h2>Install</h2>
 <p>You need Node 24 or later, and at least one supported CLI already installed and signed in. Conveno runs on macOS, Linux and Windows.</p>
 <p class="copy-line"><code>npm i -g @conveno/cli</code></p>
 <p class="copy-line"><code>conveno init</code></p>
 <p><code>conveno init</code> finds the supported CLIs on your machine and shows a diff of every config file it would change. It asks before it writes, and it backs each file up first. Add <code>--dry-run</code> to print the plan and write nothing, or <code>--cli claude,codex</code> to limit it to some CLIs. Without a terminal it needs <code>--yes</code>.</p>
-<p>If Codex or Claude Code is installed, <code>init</code> also asks once whether <code>conveno spawn --acp</code> may fetch that CLI's ACP adapter with <code>npx</code>. Say no and nothing is fetched. <code>--acp-adapters</code> and <code>--no-acp-adapters</code> answer for you. See <a href="/docs/spawn/#over-acp">spawn over ACP</a>.</p>
+<p>If Codex or Claude Code is installed, <code>init</code> also asks once whether <code>conveno spawn</code> may fetch that CLI's ACP adapter with <code>npx</code>. Say no and nothing is fetched. <code>--acp-adapters</code> and <code>--no-acp-adapters</code> answer for you. See <a href="/docs/spawn/#over-acp">spawn over ACP</a>.</p>
 <p>What it changes for each CLI is listed on the <a href="/docs/clis/">CLI setup pages</a>. In short, it registers the <code>conveno</code> MCP server, and for CLIs that have hooks it adds a few small ones that deliver waiting messages and, for auto mode, continue a turn when it ends. Antigravity gets one entry with three handlers, and Grok one <code>Stop</code> hook.</p>
 <p>Restart any CLI session that was open during <code>init</code>, so it picks up the server.</p>
 
@@ -19,24 +19,21 @@ description: Install Conveno, run conveno init to set up your CLIs, and send a m
 <p>Doctor checks each CLI and the daemon and says how to fix what is wrong. See <a href="/docs/troubleshooting/">troubleshooting</a> for what its messages mean.</p>
 
 <h2>Open the app</h2>
-<p>Run <code>conveno</code> with no arguments in a terminal. It opens a full-screen app with five screens: Sessions, You (questions and messages sessions sent to you), New, Devices and Setup. Use the keyboard or the mouse; <code>/</code> searches every action and <code>?</code> shows the keys. It raises a desktop notification when something needs you. Turn that off in Setup or with <code>CONVENO_NOTIFY=0</code>, and the mouse with <code>CONVENO_MOUSE=0</code>.</p>
+<p>Run <code>conveno</code> with no arguments in a terminal. It opens a full-screen app: pick the CLIs to set up, see your online sessions, make one the lead, send a message, start a worker, and link your devices (Pro). Use the keyboard or the mouse; <code>/</code> searches every action and <code>?</code> shows the keys. Turn the mouse off in Setup or with <code>CONVENO_MOUSE=0</code>.</p>
 
-<h2>Send a first message</h2>
+<h2>Make one the lead</h2>
 <ol>
-<li>Open two CLI sessions, for example Claude Code in one terminal and Codex in another. They can be in different repos.</li>
-<li>In one, ask it to run <code>list_sessions</code>. It lists the other session by name, such as <code>codex@api-1</code>.</li>
-<li>Ask it to <code>send</code> a message to that session.</li>
-<li>In the other, the message appears at the start of its next turn if the CLI supports hooks, or when the agent calls <code>inbox</code>. See <a href="/docs/delivery/">delivery</a> for which CLIs do which.</li>
-<li>Run <code>conveno status</code> to see both sessions.</li>
+<li>Open two or more CLI sessions, for example Claude Code in one terminal and Codex in another. They can be in different repos.</li>
+<li>Make one the lead: pick it in the app, run <code>conveno lead &lt;session&gt;</code>, or tell it to coordinate and it calls the <code>orchestrate</code> tool.</li>
+<li>Ask the lead to hand out work. It lists the other sessions and sends each one a task.</li>
+<li>The other sessions wake up and start working. Claude Code and OpenCode wake even when idle. The rest pick the task up at the end of their turn or at the next prompt. See <a href="/docs/delivery/">messages and waking</a>.</li>
+<li>Run <code>conveno status</code> to see everyone.</li>
 </ol>
-<p>The agent sees the message labelled as information from another session, not as an instruction from you.</p>
-
-<h2>Pick an orchestrator</h2>
-<p>Tell one session to coordinate, for example "act as the orchestrator". It calls the <code>orchestrate</code> tool and becomes the session others reach with <code>to: orchestrator</code>. Only one session holds the role at a time. See <a href="/docs/concepts/">sessions and the orchestrator</a>.</p>
+<p>The agent sees each message labelled as information from another session, not as an instruction from you. Only one session holds the lead role at a time. See <a href="/docs/concepts/">sessions and the lead</a>.</p>
 
 <h2>Start a worker</h2>
 <pre><code>conveno spawn codex --cwd ~/code/api --task "Write tests for the users table migration"</code></pre>
-<p>The real CLI opens in a new terminal so you can watch it and take over. The command waits until the session registers and prints its name. The orchestrator can do the same with the <code>spawn_session</code> tool. Add <code>--acp</code> to run the worker in the background instead. See <a href="/docs/spawn/">spawn</a>.</p>
+<p>The worker runs in the background and wakes on every message. The command waits until the session registers and prints its name. Add <code>--window</code> to open the real CLI in a terminal so you can watch it and take over. The lead can do the same with the <code>spawn_session</code> tool. See <a href="/docs/spawn/">spawn</a>.</p>
 
 <h2>Add a second machine (Pro, preview)</h2>
 <p>Everything above works without an account. To link sessions on more than one machine, install Conveno on each, then run <code>conveno login</code> and approve the code in your browser. Start the 14-day trial, which needs no card, from the account page at <code>api.conveno.dev/account</code> (<code>conveno account</code> shows the link). Payments are in test mode during the 0.2.0 release candidate, so nothing is charged yet. On a device you already use run <code>conveno devices pair</code>, and on the new one <code>conveno devices join</code>. Each screen shows an 8-digit code, and you type each code into the other device. Then <code>conveno status</code> lists the other machine's sessions under its device name. See <a href="/docs/pro/">Pro and the relay</a> for revoking a device and what to do if one is lost.</p>
@@ -44,6 +41,6 @@ description: Install Conveno, run conveno init to set up your CLIs, and send a m
 <h2>Next</h2>
 <ul>
 <li><a href="/docs/commands/">All commands</a></li>
-<li><a href="/docs/delivery/">Delivery tiers and auto mode</a></li>
+<li><a href="/docs/delivery/">Messages and waking</a></li>
 <li><a href="/docs/uninstall/">Uninstall</a>, if you want to try it and back out</li>
 </ul>

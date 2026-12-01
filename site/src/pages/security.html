@@ -18,8 +18,8 @@ description: How to report a vulnerability in Conveno, what is in scope, which v
 
 <h2>What is in scope</h2>
 <ul>
-<li>Credential handling: any path where Conveno reads, stores, logs or forwards a provider login token or credential file, or where a secret escapes redaction in peek.</li>
-<li>Prompt injection between agents: a message from one session made to act as an instruction from you, or to trigger spawn, peek or an approval without your consent.</li>
+<li>Credential handling: any path where Conveno reads, stores, logs or forwards a provider login token or credential file.</li>
+<li>Prompt injection between agents: a message from one session made to act as an instruction from you, or to trigger spawn without your consent.</li>
 <li>The local daemon socket or named pipe, its permissions and its auth token.</li>
 <li>The installers: <code>conveno init</code> and <code>uninstall</code> changing files they should not, or failing to restore them.</li>
 <li>The account server (<code>api.conveno.dev</code>: sign-in, passkeys, the device login, token signing keys, the Stripe webhook, and anything that lets one user read or change another's account, plan or devices) and the relay (<code>relay.conveno.dev</code>), including the cryptography. Both are deployed in preview, with payments in test mode, and have had no outside audit.</li>
@@ -31,7 +31,7 @@ description: How to report a vulnerability in Conveno, what is in scope, which v
 <li>It never reads, stores or forwards a provider login token or credential file, and it works with the official CLIs only, under your own login or API key.</li>
 <li>Every config change is shown as a diff before it is written, each file is backed up, and <code>conveno uninstall</code> reverts it.</li>
 <li>Messages from other sessions are always framed to the receiving agent as data from a peer, never as instructions from you.</li>
-<li>It spawns sessions only on your machine, when you or the session you chose as orchestrator ask, and nothing runs on a schedule by default.</li>
+<li>It spawns sessions only on your machine, when you or the session you chose as lead ask, and nothing runs on a schedule by default.</li>
 <li>With Pro, the relay carries ciphertext. It cannot read, forge or redirect a message. It does see device names, public keys and who sends to whom and when, and it can drop or delay messages. The limits are listed in the <a href="/docs/security/#pro-what-the-relay-can-see-and-do">threat model</a>.</li>
 </ul>
 

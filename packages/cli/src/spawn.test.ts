@@ -22,7 +22,7 @@ describe("conveno spawn: usage", () => {
     c.stdout.length = 0;
     expect(await main(["spawn", "--help"], c)).toBe(0);
     const help = c.outText();
-    for (const flag of ["--cwd", "--name", "--task", "--task-file", "--headless", "--yes"]) {
+    for (const flag of ["--cwd", "--name", "--task", "--task-file", "--window", "--yes"]) {
       expect(help).toContain(flag);
     }
   });
@@ -55,8 +55,8 @@ describe("conveno spawn: usage", () => {
 
   it("suggests the right flag for a typo", async () => {
     const c = await make();
-    expect(await main(["spawn", "claude", "--headles"], c)).toBe(2);
-    expect(c.errText()).toContain("Did you mean --headless?");
+    expect(await main(["spawn", "claude", "--windo"], c)).toBe(2);
+    expect(c.errText()).toContain("Did you mean --window?");
   });
 });
 
@@ -83,8 +83,10 @@ describe("conveno spawn: guards", () => {
         return false;
       },
     });
-    await main(["spawn", "claude", "--headless", "--task", "x"], c);
+    await main(["spawn", "claude", "--task", "x"], c);
     expect(asked).toBe("Start claude in ~ in the background with a first task?");
+    await main(["spawn", "claude", "--window", "--task", "x"], c);
+    expect(asked).toBe("Start claude in ~ with a first task?");
   });
 
   it("stops when the adapter says the CLI is not installed", async () => {
@@ -97,7 +99,7 @@ describe("conveno spawn: guards", () => {
         }),
       ],
     });
-    expect(await main(["spawn", "claude", "--headless", "--task", "x", "--yes"], c)).toBe(1);
+    expect(await main(["spawn", "claude", "--task", "x", "--yes"], c)).toBe(1);
     expect(c.errText()).toContain("Claude Code is not installed");
   });
 
@@ -131,29 +133,19 @@ describe("conveno spawn-run", () => {
   });
 });
 
-describe("conveno spawn --mode", () => {
-  it("is the first option in the help", async () => {
+describe("conveno spawn --window", () => {
+  it("is in the help, and the old mode flags are gone", async () => {
     const c = await make();
     expect(await main(["spawn", "--help"], c)).toBe(0);
     const help = c.outText();
-    expect(help).toContain("--mode window|background|once");
-    expect(help.indexOf("--mode")).toBeLessThan(help.indexOf("--cwd"));
+    expect(help).toContain("--window");
+    for (const old of ["--mode", "--headless", "--acp", "--one-shot"]) {
+      expect(help).not.toContain(old);
+    }
   });
 
-  it("refuses an unknown mode", async () => {
+  it("refuses the removed flags", async () => {
     const c = await make();
-    expect(await main(["spawn", "claude", "--mode", "loud", "--yes"], c)).toBe(2);
-    expect(c.errText()).toContain('"loud" is not a spawn mode');
-  });
-
-  it("wins over the old flags", async () => {
-    const c = await make();
-    // --acp with --one-shot is an error on its own; with --mode window it is ignored and the run
-    // goes on to the next check (the CLI is not installed in the test context).
-    c.exec = async () => ({ code: 1, stdout: "" });
-    expect(
-      await main(["spawn", "claude", "--mode", "window", "--acp", "--one-shot", "--yes"], c),
-    ).toBe(1);
-    expect(c.errText()).not.toContain("not both");
+    expect(await main(["spawn", "claude", "--mode", "once", "--yes"], c)).toBe(2);
   });
 });

@@ -4,14 +4,11 @@ exports[`doctor > is green after init with a daemon up 1`] = `
 "  ✓ daemon  running, 0 sessions
 
     CLI     NAME         VERSION  MCP  HOOKS  DELIVERY                           NOTE
-  ✓ claude  Claude Code  2.1.4    yes  yes    next turn, end of turn, idle wake  auto mode wakes idle sessions
-End of turn and idle wake apply to sessions in auto mode; see conveno auto.
+  ✓ claude  Claude Code  2.1.4    yes  yes    next turn, end of turn, idle wake  wakes idle sessions
 
-ACP workers (conveno spawn <cli> --acp)
+ACP workers (conveno spawn <cli>)
   - claude  to enable, install the ACP adapter: npm i -g @agentclientprotocol/claude-agent-acp@0.110.0 (or run conveno init to fetch it with npx)
 Adapters are third-party npm packages, fetched by npx on first use. They use the CLI's own sign-in.
-
-  claude  permission relay: not installed (optional)
 
 2 ok, 0 warnings, 0 problems
 "
@@ -35,56 +32,9 @@ exports[`doctor > reports each CLI, the daemon and fixes when nothing is set up 
   ! claude  Claude Code  2.1.4    not configured  not configured  inbox     not fully configured
   - codex   Codex                                                           not found on PATH
 
-ACP workers (conveno spawn <cli> --acp)
+ACP workers (conveno spawn <cli>)
   - claude  to enable, install the ACP adapter: npm i -g @agentclientprotocol/claude-agent-acp@0.110.0 (or run conveno init to fetch it with npx)
 Adapters are third-party npm packages, fetched by npx on first use. They use the CLI's own sign-in.
-
-  claude  permission relay: not installed (optional)
-
-0 ok, 2 warnings, 0 problems
-"
-`;
-
-exports[`doctor --verbose > lists each piece as missing before init and ok after > after init 1`] = `
-"  ! daemon  not running
-
-    CLI     NAME         VERSION  MCP  HOOKS  DELIVERY                           NOTE
-  ✓ claude  Claude Code  2.1.4    yes  yes    next turn, end of turn, idle wake  auto mode wakes idle sessions
-End of turn and idle wake apply to sessions in auto mode; see conveno auto.
-
-WHAT CONVENO ADDED
-  claude  MCP server                      ok
-  claude  SessionStart hook and listener  ok
-  claude  UserPromptSubmit hook           ok
-  claude  Stop hook and listener          ok
-
-ACP workers (conveno spawn <cli> --acp)
-  - claude  to enable, install the ACP adapter: npm i -g @agentclientprotocol/claude-agent-acp@0.110.0 (or run conveno init to fetch it with npx)
-Adapters are third-party npm packages, fetched by npx on first use. They use the CLI's own sign-in.
-
-  claude  permission relay: not installed (optional)
-
-1 ok, 1 warning, 0 problems
-"
-`;
-
-exports[`doctor --verbose > lists each piece as missing before init and ok after > before init 1`] = `
-"  ! daemon  not running
-
-    CLI     NAME         VERSION  MCP             HOOKS           DELIVERY  NOTE
-  ! claude  Claude Code  2.1.4    not configured  not configured  inbox     not fully configured
-
-WHAT CONVENO ADDED
-  claude  MCP server                      missing
-  claude  SessionStart hook and listener  missing
-  claude  UserPromptSubmit hook           missing
-  claude  Stop hook and listener          missing
-
-ACP workers (conveno spawn <cli> --acp)
-  - claude  to enable, install the ACP adapter: npm i -g @agentclientprotocol/claude-agent-acp@0.110.0 (or run conveno init to fetch it with npx)
-Adapters are third-party npm packages, fetched by npx on first use. They use the CLI's own sign-in.
-
-  claude  permission relay: not installed (optional)
 
 0 ok, 2 warnings, 0 problems
 "
@@ -95,31 +45,23 @@ exports[`help, version, unknown > prints plain, short help 1`] = `
 
 Usage: conveno <command> [options]
 
-  init [--yes] [--dry-run] [--cli <list>] [--with-permission-relay] [--acp-adapters | --no-acp-adapters]  Set up every supported CLI that is installed
-  uninstall [--yes]                                                                                       Undo what init changed
-  status [--all]                                                                                          List online sessions by repo
-  questions [--open]                                                                                      List questions workers asked the lead
-  send <to> <text...> [--urgent]                                                                          Send a message to a session as you
-  rename <session> <new-name>                                                                             Give an online session a new name
-  lead <session> | conveno lead --clear                                                                   Make a session the lead, or clear the lead
-  answer <ticket> <text>                                                                                  Answer a worker's question yourself
-  permissions [relay on|off [session]]                                                                    Experimental: let the lead answer a worker's permission prompts
-  forget [<name|pattern>...] [options]                                                                    Remove offline sessions from the list
-  spawn <cli> [options]                                                                                   Start a worker session of any CLI
-  stop <worker>                                                                                           Stop a background worker
-  attach <worker> [options]                                                                               Follow an ACP worker's turns (read-only)
-  auto [on|off|resume] [<session>]                                                                        Turn auto mode on or off for a session
-  peek <session> [-n <turns>] [--raw-json]                                                                Read what another session did lately
-  devices [pair|join|revoke|rename|accept|reset]                                                          Pair your machines over the relay (Pro)
-  relay status                                                                                            Show the relay connection
-  doctor [--cli <list>] [--verbose]                                                                       Check each CLI and the daemon
-  login [--no-browser]                                                                                    Sign in to your Conveno account
-  logout                                                                                                  Sign out and delete the saved tokens
-  account                                                                                                 Show your plan and trial
-  daemon start|stop|status                                                                                Manage the background daemon
-  mcp --cli <cli>                                                                                         MCP server on stdio (CLIs launch this)
-  hook <cli> <event>                                                                                      Hook entry (CLIs launch this)
-  --version                                                                                               Print the version
+  init [--yes] [--dry-run] [--cli <list>] [--acp-adapters | --no-acp-adapters]  Set up every supported CLI that is installed
+  uninstall [--yes]                                                             Undo what init changed
+  status                                                                        List online sessions by repo
+  send <to> <text...> [--urgent]                                                Send a message to a session as you
+  rename <session> <new-name>                                                   Give an online session a new name
+  lead <session> | conveno lead --clear                                         Make a session the lead, or clear the lead
+  spawn <cli> [options]                                                         Start a worker session of any CLI
+  stop <worker>                                                                 Stop a background worker
+  devices [pair|join|revoke|rename|accept|reset]                                Pair your machines over the relay (Pro)
+  relay status                                                                  Show the relay connection
+  doctor [--cli <list>]                                                         Check each CLI and the daemon
+  login [--no-browser]                                                          Sign in to your Conveno account
+  logout                                                                        Sign out and delete the saved tokens
+  account                                                                       Show your plan and trial
+  mcp --cli <cli>                                                               MCP server on stdio (CLIs launch this)
+  hook <cli> <event>                                                            Hook entry (CLIs launch this)
+  --version                                                                     Print the version
 
 Run conveno <command> --help for the options of one command.
 conveno 0.2.0-rc.5
@@ -128,7 +70,7 @@ conveno 0.2.0-rc.5
 
 exports[`help, version, unknown > rejects an unknown command with exit 2 and a fix 1`] = `
 "x Unknown command "frobnicate"
-  conveno 0.2.0-rc.5 has: init, uninstall, status, questions, send, rename, lead, answer, permissions, forget, spawn, stop, attach, auto, peek, devices, relay, doctor, login, logout, account, daemon, mcp, hook.
+  conveno 0.2.0-rc.5 has: init, uninstall, status, send, rename, lead, spawn, stop, devices, relay, doctor, login, logout, account, mcp, hook.
   fix  Run conveno --help to see usage.
 
 exit 2 · ref e_usage
@@ -162,7 +104,7 @@ Conveno would change 2 files. Nothing else is touched.
     +}
 
   ~/.claude/settings.json  (new file)
-    Add Conveno's SessionStart, UserPromptSubmit and Stop hooks to Claude Code. They deliver messages at the next prompt and, in auto mode, at the end of a turn or by waking an idle session through a background listener.
+    Add Conveno's SessionStart, UserPromptSubmit and Stop hooks to Claude Code. They deliver messages at the next prompt and, at the end of a turn or by waking an idle session through a background listener.
     @@ -0,0 +1,57 @@
     +{
     +  "hooks": {
@@ -262,7 +204,7 @@ Conveno will change 2 files. Nothing else is touched.
     +}
 
   ~/.claude/settings.json  (new file)
-    Add Conveno's SessionStart, UserPromptSubmit and Stop hooks to Claude Code. They deliver messages at the next prompt and, in auto mode, at the end of a turn or by waking an idle session through a background listener.
+    Add Conveno's SessionStart, UserPromptSubmit and Stop hooks to Claude Code. They deliver messages at the next prompt and, at the end of a turn or by waking an idle session through a background listener.
     @@ -0,0 +1,57 @@
     +{
     +  "hooks": {
@@ -367,7 +309,7 @@ Conveno will change 4 files. Nothing else is touched.
      }
 
   ~/.claude/settings.json  (new file)
-    Add Conveno's SessionStart, UserPromptSubmit and Stop hooks to Claude Code. They deliver messages at the next prompt and, in auto mode, at the end of a turn or by waking an idle session through a background listener.
+    Add Conveno's SessionStart, UserPromptSubmit and Stop hooks to Claude Code. They deliver messages at the next prompt and, at the end of a turn or by waking an idle session through a background listener.
     @@ -0,0 +1,57 @@
     +{
     +  "hooks": {
@@ -436,7 +378,7 @@ Conveno will change 4 files. Nothing else is touched.
     +default_tools_approval_mode = "approve"
 
   ~/.codex/hooks.json  (new file)
-    Add SessionStart, UserPromptSubmit and Stop hooks that deliver Conveno messages on the next turn and, in auto mode, at the end of a turn. Codex asks you to trust new hooks: review them with /hooks.
+    Add SessionStart, UserPromptSubmit and Stop hooks that deliver Conveno messages on the next turn and at the end of a turn. Codex asks you to trust new hooks: review them with /hooks.
     @@ -0,0 +1,37 @@
     +{
     +  "hooks": {
@@ -488,7 +430,7 @@ Conveno will change 4 files. Nothing else is touched.
 i Codex asks you to trust new hooks once: run /hooks inside Codex.
   Next: conveno status lists your sessions.
 
-ACP workers let conveno spawn <cli> --acp drive a worker over the Agent Client Protocol.
+ACP workers let conveno spawn <cli> drive a worker over the Agent Client Protocol.
   Claude Code and Codex need a separate adapter for that. Adapters are third-party npm packages
   (Apache-2.0). Conveno does not bundle them; npx would download these on first use:
     @agentclientprotocol/claude-agent-acp@0.110.0
@@ -505,13 +447,13 @@ exports[`status > groups sessions by repo and marks the orchestrator, against a 
 "daemon up · relay: off (local only) · 3 sessions
 
   /work/api
-    SESSION       CLI  TIER       STATE  AUTO  UNREAD  LAST SEEN
-  ● claude@api-1  cl   next turn  idle   off   1       14:02:11   lead
-  ○ codex@api-1   cx   next turn  idle   off   0       14:02:11
+    SESSION       CLI  TIER       STATE  UNREAD  LAST SEEN
+  ● claude@api-1  cl   next turn  idle   1       14:02:11   lead
+  ○ codex@api-1   cx   next turn  idle   0       14:02:11
 
   /work/docs
-    SESSION          CLI  TIER   STATE  AUTO  UNREAD  LAST SEEN
-  ○ opencode@docs-1  oc   inbox  idle   off   0       14:02:11
+    SESSION          CLI  TIER   STATE  UNREAD  LAST SEEN
+  ○ opencode@docs-1  oc   inbox  idle   0       14:02:11
 
 3 sessions in 2 repos
 "

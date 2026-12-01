@@ -1,26 +1,24 @@
 <!--
 title: Documentation
-description: Documentation for Conveno, which lets AI coding CLI sessions on your machine find each other, message each other and hand out work.
+description: Documentation for Conveno, which connects your AI coding CLI sessions. Make one the lead, hand out work, and the others wake up and start.
 -->
 <h1>Documentation</h1>
-<p class="lede">Conveno lets the AI coding CLI sessions on your machine find each other, send messages and route work to the one session you pick as the orchestrator.</p>
+<p class="lede">Conveno connects your AI coding CLI sessions. Open your CLIs, make one the lead, and it hands out work. The others wake up and start working. Pro does the same across computers and servers.</p>
 
-<p class="note"><strong>Preview.</strong> This is the 0.2.0 release candidate. The local mesh works today: sessions, messages, the orchestrator, <code>spawn</code> (including ACP workers), auto mode, <code>peek</code>, tickets, <code>doctor</code>, <code>init</code> and <code>uninstall</code>. Pro and the relay are deployed and in preview: Stripe is in test mode during the release candidate, so nothing is charged, and real payments start with the final 0.2.0.</p>
+<p class="note"><strong>Preview.</strong> This is the 0.2.0 release candidate. The local mesh works today: sessions, messages, the lead, <code>spawn</code>, waking, <code>doctor</code>, <code>init</code> and <code>uninstall</code>. Pro and the relay are deployed and in preview: Stripe is in test mode during the release candidate, so nothing is charged, and real payments start with the final 0.2.0.</p>
 
 <h2>Start here</h2>
 <ul>
-<li><a href="/docs/getting-started/">Getting started</a>: install, run <code>conveno init</code>, and send your first message between two sessions.</li>
+<li><a href="/docs/getting-started/">Getting started</a>: install, run <code>conveno init</code>, and make your first lead.</li>
 <li><a href="/docs/commands/">Commands</a>: every <code>conveno</code> command and its options.</li>
-<li><a href="/docs/clis/">Supported CLIs</a>: setup and delivery notes for each CLI.</li>
+<li><a href="/docs/clis/">Supported CLIs</a>: setup and waking notes for each CLI.</li>
 </ul>
 
 <h2>How it works</h2>
 <ul>
-<li><a href="/docs/concepts/">Sessions and the orchestrator</a>: what a session is, what the orchestrator does, how messages are framed.</li>
-<li><a href="/docs/delivery/">Delivery and auto mode</a>: when a message reaches an agent, and how workers pick up their next task.</li>
+<li><a href="/docs/concepts/">Sessions and the lead</a>: what a session is, what the lead does, how messages are framed.</li>
+<li><a href="/docs/delivery/">Messages and waking</a>: when a message reaches an agent, and which CLIs wake when idle.</li>
 <li><a href="/docs/spawn/">Spawn</a>: start a worker of any CLI with a first task.</li>
-<li><a href="/docs/peek/">Peek</a>: read another session's recent turns with secrets redacted.</li>
-<li><a href="/docs/tickets/">Tickets</a>: questions from a worker to the orchestrator.</li>
 </ul>
 
 <h2>Reference</h2>

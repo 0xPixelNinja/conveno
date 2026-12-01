@@ -54,7 +54,6 @@ describe("runLaunchFile", () => {
       name: "w",
       cli: "claude",
       startedAt: new Date().toISOString(),
-      headless: false,
     });
     const script = `require("fs").writeFileSync(process.argv[1], JSON.stringify({args: process.argv.slice(2), cwd: process.cwd()})); process.exit(5)`;
     const launch = join(dir, "launch.json");
