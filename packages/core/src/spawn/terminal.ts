@@ -30,7 +30,7 @@ export interface TerminalInput {
 export type TerminalResult = { ok: true; plan: TerminalPlan } | { ok: false; message: string };
 
 const NO_TERMINAL_FIX =
-  "Run the session without a window with --headless, or start the CLI yourself.";
+  "Run the session in the background (drop --window), or start the CLI yourself.";
 
 /** Linux terminals, in the order tried. Each says how to run a program in a directory. */
 const LINUX_TERMINALS: readonly {

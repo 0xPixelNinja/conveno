@@ -108,14 +108,6 @@ describe("conveno rename", () => {
     });
   });
 
-  it("refuses an offline session", async () => {
-    await withSessions(async ({ c, client, worker }) => {
-      await client["session.unregister"]({ sessionId: worker as never });
-      expect(await main(["rename", "worker", "planner"], c)).toBe(1);
-      expect(c.errText()).toContain("offline");
-    });
-  });
-
   it("needs two names", async () => {
     const c = await testCtx();
     ctxs.push(c);

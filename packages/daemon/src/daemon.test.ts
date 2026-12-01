@@ -15,7 +15,7 @@ import { clientProof, daemonProof, newAuthNonce } from "@conveno/core";
 import { PROTOCOL_VERSION, RpcErrorCode } from "@conveno/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DaemonAlreadyRunningError } from "./lifecycle.js";
-import { DAEMON_VERSION, startDaemon } from "./server.js";
+import { DAEMON_VERSION, OFFLINE_GRACE_MS, startDaemon } from "./server.js";
 import { MIGRATIONS, Store } from "./store.js";
 import { bodyOf, type Harness, RawClient, register, startHarness } from "./test-utils.js";
 
@@ -116,7 +116,7 @@ describe("handshake and auth", () => {
       ["session.list", {}],
       ["session.register", { cli: "claude", cwd: "/x" }],
       ["no.such.method", {}],
-      ["ticket.create", {}],
+      ["owner.send", { to: "x", text: "y" }],
     ] as const) {
       const r = await c.rpc(method, params);
       expect(r.error?.code, method).toBe(RpcErrorCode.Unauthorized);
@@ -166,13 +166,16 @@ describe("protocol errors", () => {
     expect((await c.rpc("nope", {})).error?.code).toBe(RpcErrorCode.MethodNotFound);
   });
 
-  it("returns MethodNotFound for spawn and peek methods", async () => {
+  it("returns MethodNotFound for spawn and removed methods", async () => {
     const c = await h.authed();
     const { session } = await register(c);
     const sid = session.id;
     const calls: [string, Record<string, unknown>][] = [
       ["spawn.request", { sessionId: sid, cli: "claude", prompt: "go" }],
-      ["peek.request", { sessionId: sid, session: "claude@proj-1", mode: "recent" }],
+      ["session.peek", { sessionId: sid, target: "claude@proj-1" }],
+      ["ticket.create", { sessionId: sid }],
+      ["owner.inbox", {}],
+      ["session.forget", {}],
     ];
     for (const [m, p] of calls) {
       expect((await c.rpc(m, p)).error?.code, m).toBe(RpcErrorCode.MethodNotFound);
@@ -347,7 +350,7 @@ describe("sessions", () => {
     },
   );
 
-  it("lists with repo, cli and includeOffline filters", async () => {
+  it("lists online sessions with repo and cli filters", async () => {
     const c = await h.authed();
     const a = (await register(c, { cwd: join(tmpdir(), "one") })).session;
     await register(c, { cwd: join(tmpdir(), "two"), cli: "codex" });
@@ -359,7 +362,6 @@ describe("sessions", () => {
     expect(await names({ repo: "one" })).toEqual([a.name]);
     expect(await names({ repo: join(tmpdir(), "two") })).toEqual([]);
     expect(await names({ cli: "codex" })).toEqual(["codex@two-1"]);
-    expect(await names({ includeOffline: true })).toHaveLength(3);
   });
 
   describe("session.hostOf", () => {
@@ -473,7 +475,7 @@ describe("sessions", () => {
 
       it("compares folders without case or separator differences on Windows", async () => {
         const win = await startHarness({
-          transcriptEnv: { home: "C:\\Users\\x", platform: "win32", env: {} },
+          platform: "win32",
         });
         try {
           const c = await win.authed();
@@ -486,10 +488,10 @@ describe("sessions", () => {
       });
 
       it("is case sensitive off Windows", async () => {
-        // The daemon compares with its transcript environment's platform; pin it so the test
+        // The daemon compares with its platform option; pin it so the test
         // means the same on every runner.
         const posix = await startHarness({
-          transcriptEnv: { home: "/home/x", platform: "linux", env: {} },
+          platform: "linux",
         });
         try {
           const c = await posix.authed();
@@ -572,8 +574,7 @@ describe("sessions", () => {
     const { session } = await register(c);
     expect(await c.call("session.unregister", { sessionId: session.id })).toEqual({ ok: true });
     expect(await c.call("session.unregister", { sessionId: session.id })).toEqual({ ok: true });
-    const all = (await c.call("session.list", { includeOffline: true })).sessions;
-    expect(all[0]?.status).toBe("offline");
+    expect((await c.call("session.list", {})).sessions).toEqual([]);
   });
 });
 
@@ -711,7 +712,7 @@ describe("messages", () => {
     const b = (await register(c, { name: "beta" })).session;
     const byName = await c.call("message.send", text("beta", a.id, "hello", { urgent: true }));
     expect(byName.deliveredTo).toEqual({ id: b.id, name: "beta" });
-    expect(byName.delivery).toBe("next_turn");
+    expect(byName.delivery).toBe("live");
     expect(byName.message).toMatchObject({
       from: a.id,
       to: "beta",
@@ -952,13 +953,7 @@ describe("events", () => {
     const actor = await h.authed();
     const w = (await register(watcher)).session;
     const sub = await watcher.call("events.subscribe", { sessionId: w.id });
-    expect(sub.subscribed).toEqual([
-      "message.received",
-      "ticket.created",
-      "ticket.answered",
-      "session.updated",
-      "orchestrator.changed",
-    ]);
+    expect(sub.subscribed).toEqual(["message.received", "session.updated", "orchestrator.changed"]);
     const x = (await register(actor)).session;
     await actor.call("message.send", text(w.name, x.id, "ping"));
     await actor.call("orchestrator.claim", { sessionId: x.id });
@@ -1054,8 +1049,9 @@ describe("liveness", () => {
     h.clock.ms += 1_000;
     h.daemon.sweep();
     expect((await c.call("session.list", {})).sessions).toHaveLength(0);
-    const all = (await c.call("session.list", { includeOffline: true })).sessions;
-    expect(all[0]).toMatchObject({ id: session.id, status: "offline" });
+    // Still stored for the grace: a heartbeat brings it back while its host runs.
+    expect((await c.call("session.heartbeat", { sessionId: session.id })).lastSeenAt).toBeDefined();
+    expect((await c.call("session.list", {})).sessions.map((s) => s.id)).toEqual([session.id]);
   });
 
   it("heartbeats keep a session online", async () => {
@@ -1136,7 +1132,7 @@ describe("liveness", () => {
     );
   });
 
-  it("deletes sessions offline for 7 days, with their messages, and keeps newer ones", async () => {
+  it("removes an offline session after the grace, with its messages, and keeps the others", async () => {
     const c = await h.authed();
     const a = (await register(c)).session;
     const b = (await register(c, { name: "keeper" })).session;
@@ -1144,18 +1140,16 @@ describe("liveness", () => {
     await c.call("message.send", text("gone", a.id, "to gone"));
     await c.call("message.send", text("keeper", a.id, "to keeper"));
     await c.call("session.unregister", { sessionId: d.id });
-    h.clock.ms += 6 * 24 * 3_600_000;
-    h.daemon.sweep();
-    expect(
-      (await c.call("session.list", { includeOffline: true })).sessions.map((s) => s.name),
-    ).toContain("gone");
-    h.clock.ms += 25 * 3_600_000;
+    h.clock.ms += OFFLINE_GRACE_MS - 1_000;
     await c.call("session.heartbeat", { sessionId: a.id });
     await c.call("session.heartbeat", { sessionId: b.id });
     h.daemon.sweep();
-    const names = (await c.call("session.list", { includeOffline: true })).sessions.map(
-      (s) => s.name,
-    );
+    expect((await c.rpc("message.inbox", { sessionId: d.id })).error).toBeUndefined();
+    h.clock.ms += 2_000;
+    await c.call("session.heartbeat", { sessionId: a.id });
+    await c.call("session.heartbeat", { sessionId: b.id });
+    h.daemon.sweep();
+    const names = (await c.call("session.list", {})).sessions.map((s) => s.name);
     expect(names).not.toContain("gone");
     expect(names).toContain("keeper");
     const mine = await c.call("message.inbox", { sessionId: b.id });
@@ -1420,9 +1414,7 @@ describe("daemon.shutdown", () => {
     // The store was closed cleanly: a new daemon takes the lock and sees the same session.
     await h.restart();
     const again = await h.authed();
-    const names = (await again.call("session.list", { includeOffline: true })).sessions.map(
-      (s) => s.name,
-    );
+    const names = (await again.call("session.list", {})).sessions.map((s) => s.name);
     expect(names).toEqual([a.name]);
   });
 
@@ -1496,20 +1488,26 @@ describe("store migrations", () => {
         "003_spawned",
         "004_auto_mode",
         "005_peek_metadata",
-        "006_tickets",
+        "006_cleanup",
       ]);
-      // The ticket tables exist and are empty.
-      expect(store.tickets.relays()).toEqual([]);
       expect(store.getSession("S1")).toMatchObject({
         hostPids: [4321],
-        auto: false,
-        autoExplicit: false,
         autoRuns: [],
         turnHops: 0,
       });
       expect(store.getSession("S1")?.spawned ?? false).toBe(false);
-      // The peek columns exist with their defaults: peekable, no CLI session id, no transcript.
-      expect(store.getSession("S1")?.peekable ?? true).toBe(true);
+      // The cleanup dropped the ticket tables and the columns only the removed features used.
+      const raw0 = new DatabaseSync(path);
+      const cols = raw0
+        .prepare("SELECT name FROM pragma_table_info('sessions')")
+        .all()
+        .map((r) => (r as { name: string }).name);
+      expect(cols).not.toContain("auto");
+      expect(cols).not.toContain("peekable");
+      expect(raw0.prepare("SELECT name FROM sqlite_master WHERE name = 'tickets'").all()).toEqual(
+        [],
+      );
+      raw0.close();
       store.close();
       // Reopening applies nothing twice; the queued entry kept its row and got 0 hops.
       const again = new Store(path);

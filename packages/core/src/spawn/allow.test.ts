@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { beyondAgentReach, formatAllowRule, isAllowed, parseAllowPatterns } from "./allow.js";
+import { DEFAULT_ALLOW_RULES, formatAllowRule, isAllowed, parseAllowPatterns } from "./allow.js";
 
 const rules = (...p: string[]) => {
   const r = parseAllowPatterns(p);
@@ -37,8 +37,8 @@ describe("--allow patterns", () => {
     expect(isAllowed(rules("execute:a.b"), { kind: "execute", title: "axb" })).toBe(false);
   });
 
-  it("names the rules an agent may not grant", () => {
-    expect(beyondAgentReach(rules("read,search,think"))).toEqual([]);
-    expect(beyondAgentReach(rules("read,edit,*")).map(formatAllowRule)).toEqual(["edit", "*"]);
+  it("allows every kind by default", () => {
+    expect(isAllowed(DEFAULT_ALLOW_RULES, { kind: "execute", title: "rm -rf build" })).toBe(true);
+    expect(isAllowed(DEFAULT_ALLOW_RULES, {})).toBe(true);
   });
 });

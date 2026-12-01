@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { acpTurnsPath, spawnRecordPath, writeSpawnRecord } from "@conveno/core";
+import { spawnRecordPath, writeSpawnRecord } from "@conveno/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { main } from "./main.js";
 import { type TestCtx, testCtx } from "./test-utils.js";
@@ -20,25 +20,10 @@ const record = (c: TestCtx, name: string, over: Record<string, unknown> = {}) =>
     name,
     cli: "opencode",
     startedAt: new Date().toISOString(),
-    headless: true,
     acp: true,
     pid: 999_999,
     ...over,
   });
-
-describe("conveno spawn --acp: usage", () => {
-  it("lists the ACP options", async () => {
-    const c = await make();
-    expect(await main(["spawn", "--help"], c)).toBe(0);
-    for (const flag of ["--acp", "--allow", "--one-shot"]) expect(c.outText()).toContain(flag);
-  });
-
-  it("refuses --acp with --one-shot", async () => {
-    const c = await make();
-    expect(await main(["spawn", "opencode", "--acp", "--one-shot", "--yes"], c)).toBe(2);
-    expect(c.errText()).toContain("not both");
-  });
-});
 
 describe("conveno stop", () => {
   it("needs the name of a running worker", async () => {
@@ -49,7 +34,7 @@ describe("conveno stop", () => {
 
   it("leaves a worker in a terminal to the user", async () => {
     const c = await make();
-    record(c, "vis", { headless: false, acp: undefined });
+    record(c, "vis", { acp: undefined });
     expect(await main(["stop", "vis"], c)).toBe(1);
     expect(c.errText()).toContain("runs in a terminal");
   });
@@ -61,33 +46,5 @@ describe("conveno stop", () => {
     expect(await main(["stop", "w1"], c)).toBe(0);
     expect(existsSync(join(c.dataDir, "spawn", "w1.stop"))).toBe(true);
     expect(c.outText()).toContain("Stopped w1");
-  });
-});
-
-describe("conveno attach", () => {
-  it("prints the recent turns of an ACP worker", async () => {
-    const c = await make();
-    record(c, "w2");
-    const path = acpTurnsPath(c.dataDir, "w2");
-    mkdirSync(join(path, ".."), { recursive: true });
-    writeFileSync(
-      path,
-      [
-        { seq: 1, role: "user", text: "fix the test", at: "2026-11-27T14:00:00.000Z" },
-        { seq: 2, role: "assistant", text: "Done.", at: "2026-11-27T14:00:05.000Z" },
-      ]
-        .map((e) => `${JSON.stringify(e)}\n`)
-        .join(""),
-    );
-    expect(await main(["attach", "w2", "--no-follow", "--lines", "1"], c)).toBe(0);
-    expect(c.outText()).toContain("Done.");
-    expect(c.outText()).not.toContain("fix the test");
-  });
-
-  it("refuses a worker that is not driven over ACP", async () => {
-    const c = await make();
-    record(c, "h1", { acp: undefined });
-    expect(await main(["attach", "h1", "--no-follow"], c)).toBe(1);
-    expect(c.errText()).toContain("not driven over ACP");
   });
 });

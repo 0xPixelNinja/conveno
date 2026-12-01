@@ -27,7 +27,7 @@ export const SERVER_NAME = "conveno";
 export const HOOK_NAME = "conveno";
 /**
  * SessionStart fires when a conversation starts; PreInvocation before every model call; Stop when
- * the agent loop is about to stop, where in auto mode a waiting message continues it.
+ * the agent loop is about to stop, where a waiting message continues it.
  */
 export const HOOK_EVENTS = ["SessionStart", "PreInvocation", "Stop"] as const;
 type HookEvent = (typeof HOOK_EVENTS)[number];
@@ -212,7 +212,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
       path: p.hooks,
       before: hooksFile.raw,
       after: editJson(hooksFile, edits),
-      description: `Add ${listOf(HOOK_EVENTS)} hooks that deliver Conveno messages to Antigravity on the next prompt and, in auto mode, at the end of a turn.`,
+      description: `Add ${listOf(HOOK_EVENTS)} hooks that deliver Conveno messages to Antigravity on the next prompt and at the end of a turn.`,
     });
   }
   return changes;
@@ -279,7 +279,7 @@ const isHookEvent = (e: string): e is HookEvent => (HOOK_EVENTS as readonly stri
 /**
  * - SessionStart, PreInvocation: both accept `injectSteps`. An injected system message stays in the
  *   conversation, so a step is added only when a message is waiting.
- * - Stop: records the turn end. In auto mode with messages waiting, after a turn that ended on its
+ * - Stop: records the turn end. With messages waiting, after a turn that ended on its
  *   own (`terminationReason` `model_stop`, no `error`), `{"decision":"continue","reason":"<text>"}`
  *   re-enters the loop and `reason` becomes a system message. The input has no loop-guard flag and
  *   Antigravity has no idle wake, so a message that arrives during a continued turn is delivered

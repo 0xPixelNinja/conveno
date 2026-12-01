@@ -5,7 +5,6 @@ import { dirname, join } from "node:path";
 import {
   type AutoLimits,
   ackEntries,
-  acpTranscript,
   autoCandidates,
   autoLimitsFromEnv,
   baseName,
@@ -27,27 +26,21 @@ import {
   type MailboxEntry,
   markDelivered,
   type NamedSession,
-  nameMatchesPattern,
   newAuthNonce,
   type ProcessIo,
-  pauseLabel,
   pendingForInjection,
   proofsMatch,
   RESPONSE_BUDGET_BYTES,
   readAncestry,
   readInbox,
   resolveRecipient,
-  samePath,
   statusAfterLiveness,
-  type TranscriptEnv,
-  type TranscriptReader,
   takeWithinBytes,
   tooManyUnreadMessage,
   turnHops,
   validateRename,
 } from "@conveno/core";
 import {
-  type AutoPauseReason,
   type BounceReason,
   type ClientKind,
   type CliKind,
@@ -70,7 +63,6 @@ import {
   OWNER_ALIAS,
   OWNER_SESSION_ID,
   type ParsedIpcRequest,
-  type PeekTurn,
   PROTOCOL_VERSION,
   parseIpcRequest,
   RpcErrorCode,
@@ -90,11 +82,8 @@ import {
   loadOrCreateToken,
 } from "./lifecycle.js";
 import { createDaemonLog, type DaemonLog } from "./log.js";
-import { createNotifier, type Notifier, noopNotifier, ownerNoticeText } from "./notify.js";
-import { preparePeek } from "./peek.js";
 import { RelayHub, type RelayHubOptions } from "./relay/hub.js";
 import { type SessionRow, Store, toSession } from "./store.js";
-import { TicketService } from "./tickets.js";
 
 export const DAEMON_VERSION = "0.2.0-rc.5";
 export const DEFAULT_IDLE_EXIT_MS = 10 * 60_000;
@@ -104,33 +93,11 @@ export const AUTH_TIMEOUT_MS = 5_000;
 /** Unread messages one session may hold. */
 export const MAX_UNREAD_PER_SESSION = 1000;
 /**
- * How long an offline session stays listed (`conveno status --all`) before the sweep deletes it.
- * A closed session does not come back after a day: it returns only while its host process is alive,
- * and a new run of the CLI registers as a new session. 24 h keeps a working day's history visible
- * without piling up months of test sessions. It applies only when nothing is waiting for it.
+ * An offline session is removed this long after it went offline. The grace lets a session whose
+ * host process is still alive come back with a heartbeat. Sessions already offline when the daemon
+ * starts are removed at once.
  */
-/** The owner's mailbox keeps this many newest messages, and read ones for this long. */
-export const OWNER_KEEP_MESSAGES = 500;
-export const OWNER_READ_KEEP_MS = 30 * 24 * 3_600_000;
-const OWNER_PRUNE_EVERY_MS = 3_600_000;
-
-export const PRUNE_OFFLINE_AFTER_MS = 24 * 3_600_000;
-/**
- * An offline session that a newer live session has replaced (same name, CLI and repo) is deleted
- * after this grace. It cannot come back: a heartbeat is refused while another live session holds
- * its name.
- */
-export const PRUNE_SUPERSEDED_AFTER_MS = 5 * 60_000;
-/**
- * An offline session with unread (queued) messages keeps them this long, whatever the other rules
- * say, so mail sent to a closed session survives a weekend. Then the session and its mailbox go.
- */
-export const PRUNE_UNREAD_AFTER_MS = 7 * 24 * 3_600_000;
-/**
- * An offline session whose folder is missing is forgotten after this grace, not at once, so a
- * drive or network share that is briefly unavailable does not wipe its sessions.
- */
-export const PRUNE_MISSING_FOLDER_AFTER_MS = 5 * 60_000;
+export const OFFLINE_GRACE_MS = 60_000;
 
 /** Time the daemon spends reading the process table for one `session.hostOf`. */
 const HOST_OF_TIMEOUT_MS = 1_500;
@@ -153,24 +120,18 @@ export interface DaemonOptions {
   onShutdown?: () => void;
   /** Close connections that have not finished the handshake after this long. Default 5 s. */
   authTimeoutMs?: number;
-  /** Does a path exist on disk. Default `existsSync`. The sweep uses it to forget sessions whose folder is gone. */
-  pathExists?: (path: string) => boolean;
   /**
-   * The auto-mode limit. Default: `CONVENO_AUTO_LIMIT` and `CONVENO_AUTO_WINDOW_MINUTES` from the
+   * The wake limit. Default: `CONVENO_AUTO_LIMIT` and `CONVENO_AUTO_WINDOW_MINUTES` from the
    * daemon's environment, else 20 automatic turns per hour and per chain.
    */
   autoLimits?: AutoLimits;
-  /** Where each CLI's transcript is read for `session.peek`. Default: none, so peek answers "not supported". */
-  transcripts?: Partial<Record<CliKind, TranscriptReader>>;
-  /** Home directory, platform and environment the transcript readers use. Default: this process's. */
-  transcriptEnv?: TranscriptEnv;
   /**
    * How `session.hostOf` reads the process table. Default: the OS, with a long-lived query helper
    * on Windows.
    */
   processIo?: ProcessIo;
-  /** Desktop notifications for the owner. Default: the OS notifier (off under CI and tests). */
-  notifier?: Notifier;
+  /** The platform whose path rules `session.byHost` uses to compare folders. Default: this process's. */
+  platform?: NodeJS.Platform;
   /** Relay client options (tests replace the connection and the login). `false` disables it. */
   relay?: false | Omit<RelayHubOptions, "dataDir" | "host">;
 }
@@ -198,7 +159,7 @@ interface Conn {
   /** Set once `hello` has succeeded: the challenge the client must sign in `auth`. */
   challenge?: string;
   authed: boolean;
-  /** What the client said it is in `hello`. Ticket answers by a person need `cli`. */
+  /** What the client said it is in `hello`. */
   client?: ClientKind;
   sub?: Subscription;
   /** What the client said it is in `hello`. */
@@ -214,8 +175,8 @@ const CLI_TIER: Record<string, DeliveryTier> = {
   antigravity: "next_turn",
 };
 /**
- * CLIs whose adapter can wake an idle session in auto mode (Claude Code's asyncRewake listener,
- * the OpenCode plugin). A message to such a session in auto mode is reported as `live`.
+ * CLIs whose adapter can wake an idle session (Claude Code's asyncRewake listener, the OpenCode
+ * plugin). A message to such a session is reported as `live`.
  */
 const CLI_WAKE = new Set<string>(["claude", "opencode"]);
 /** Retired listener ids remembered per session, so an old listener learns it was replaced. */
@@ -230,8 +191,8 @@ class Daemon {
   private readonly listeners = new Map<string, { current: string; retired: string[] }>();
   private idleSince: number;
   private readonly startedMs: number;
-  private ownerPrunedMs = 0;
-  private readonly tickets: TicketService;
+  /** When each session went offline, for the removal grace. In memory only. */
+  private readonly offlineSince = new Map<string, number>();
 
   constructor(
     readonly store: Store,
@@ -243,38 +204,16 @@ class Daemon {
     private readonly requestShutdown: () => void,
     private readonly log: DaemonLog,
     private readonly authTimeoutMs: number = AUTH_TIMEOUT_MS,
-    private readonly pathExists: (path: string) => boolean = existsSync,
     private readonly autoLimits: AutoLimits = autoLimitsFromEnv({}),
-    private readonly transcripts: Partial<Record<CliKind, TranscriptReader>> = {},
-    private readonly transcriptEnv: TranscriptEnv = {
-      home: homedir(),
-      platform: process.platform,
-      env: process.env,
-    },
     private readonly processIo: ProcessIo = defaultProcessIo,
-    private readonly notifier: Notifier = noopNotifier,
+    private readonly platform: NodeJS.Platform = process.platform,
   ) {
     this.deviceId = store.deviceId();
     this.startedMs = now().getTime();
     this.idleSince = this.startedMs;
-    this.tickets = new TicketService({
-      store,
-      iso: () => this.iso(),
-      requireSession: (id) => this.requireSession(id),
-      resolve: (to) => this.resolveOnline(to),
-      holder: () => effectiveHolder(store.holder(), this.named(store.allSessions()))?.id ?? null,
-      queue: (message, to, limit) => this.queueMessage(message, to, limit),
-      emit: (payload, onlyTo) => this.emit(payload, onlyTo),
-      daemonSender: DAEMON_SENDER_ID,
-      notify: (item) => this.notifier.notify(item),
-    });
   }
 
   private iso = () => this.now().toISOString();
-
-  closeNotifier(): void {
-    this.notifier.close();
-  }
 
   /* ---- connection handling ---- */
 
@@ -412,22 +351,12 @@ class Daemon {
         return this.byHost(req.params.pid, req.params.cwd);
       case "session.hostOf":
         return this.hostOf(req.params);
-      case "session.forget":
-        return this.forget(req.params);
-      case "session.setAuto":
-        return this.setAuto(req.params);
       case "turn.start":
         return this.turnStart(req.params.sessionId);
       case "turn.end":
         return this.turnEnd(req.params);
       case "turn.wake":
         return this.turnWake(req.params);
-      case "session.setCliInfo":
-        return this.setCliInfo(req.params);
-      case "session.setPeekable":
-        return this.setPeekable(req.params);
-      case "session.peek":
-        return this.peek(conn, req.params);
       case "daemon.shutdown":
         return { ok: true as const };
       case "orchestrator.claim":
@@ -436,12 +365,6 @@ class Daemon {
         return this.clearLead(conn);
       case "message.send":
         return this.sendMessage(req.params);
-      case "message.history":
-        return this.messageHistory(conn, req.params);
-      case "owner.inbox":
-        return this.ownerInbox(conn, req.params);
-      case "owner.ack":
-        return this.ownerAck(conn, req.params);
       case "owner.send":
         return this.ownerSend(conn, req.params);
       case "message.inbox":
@@ -452,18 +375,6 @@ class Daemon {
         return this.ack(req.params);
       case "events.subscribe":
         return this.subscribe(conn, req.params);
-      case "ticket.create":
-        return this.tickets.create(req.params);
-      case "ticket.answer":
-        return this.tickets.answer(req.params, conn.client);
-      case "ticket.list":
-        return this.tickets.list(req.params, conn.client);
-      case "ticket.cancel":
-        return this.tickets.cancel(req.params, conn.client);
-      case "permission.relay":
-        return this.tickets.relay(req.params, conn.client);
-      case "permission.request":
-        return this.tickets.request(req.params);
       case "relay.status":
       case "devices.list":
       case "devices.pair":
@@ -558,32 +469,6 @@ class Daemon {
     return effectiveHolder(this.store.holder(), this.named(this.store.allSessions()))?.id ?? null;
   }
 
-  /** The online session a recipient names (`orchestrator`, a name or an id). */
-  private resolveOnline(to: string): SessionRow {
-    const rows = this.store.allSessions();
-    const found = resolveRecipient(to, this.named(rows), this.store.holder());
-    return rows.find((r) => r.id === found.id) as SessionRow;
-  }
-
-  /**
-   * Queue a message for a session, or for the owner, and tell its subscriber. `limit` applies the
-   * unread cap.
-   */
-  private queueMessage(
-    message: Message,
-    row: Pick<SessionRow, "id" | "name">,
-    limit: boolean,
-  ): void {
-    if (limit && this.store.unreadCount(row.id) >= MAX_UNREAD_PER_SESSION) {
-      throw new ConvenoError(
-        RpcErrorCode.LimitExceeded,
-        tooManyUnreadMessage(row.name, MAX_UNREAD_PER_SESSION),
-      );
-    }
-    this.store.insertMessage(message, row.id, message.createdAt);
-    this.emitMessage(message, row.id);
-  }
-
   /* ---- events ---- */
 
   private emit(payload: EventPayload, onlyTo?: SessionId | readonly SessionId[]): void {
@@ -638,9 +523,6 @@ class Daemon {
         deliveryTier: p.acp ? "acp" : (CLI_TIER[p.cli] ?? "inbox"),
         spawned: p.spawned,
         spawnDepth: parent ? parent.spawnDepth + 1 : 0,
-        // A session Conveno spawned takes work by default; one a person opened does not.
-        auto: p.auto ?? (p.spawned || p.spawnedBy !== undefined),
-        autoExplicit: false,
         autoRuns: [],
         turnHops: 0,
         startedAt: at,
@@ -683,6 +565,7 @@ class Daemon {
       );
     }
     this.store.updateSession(sessionId, { status: "idle", lastSeenAt: at });
+    this.offlineSince.delete(sessionId);
     this.emitSession(sessionId, "updated");
     return { lastSeenAt: at };
   }
@@ -695,6 +578,7 @@ class Daemon {
       if (after !== before) this.store.setHolder(after);
     });
     this.listeners.delete(sessionId);
+    this.offlineSince.set(sessionId, this.now().getTime());
     this.emitSession(sessionId, change);
     if (after !== before) {
       this.emit({
@@ -748,7 +632,7 @@ class Daemon {
 
   private list(p: IpcParams<"session.list">) {
     const rows = this.store.allSessions().filter((r) => {
-      if (!p.includeOffline && r.status === "offline") return false;
+      if (r.status === "offline" && !p.includeOffline) return false;
       if (p.cli && r.cli !== p.cli) return false;
       if (p.repo && r.repoRoot !== p.repo && baseName(r.repoRoot ?? r.cwd) !== p.repo) return false;
       return true;
@@ -762,7 +646,7 @@ class Daemon {
    * Exact equality only, with no walk to farther ancestors, so a hook from a CLI that has no
    * session matches nothing. Two sessions under one CLI process are ambiguous, so the result is
    * null; the daemon never guesses. With `cwd`, the sessions that share the pid are narrowed to
-   * those registered in the same folder (same comparison as peek: separators, trailing slash, case
+   * those registered in the same folder (separators, trailing slash, case
    * on Windows), so several folders on one OpenCode 2.x server stay apart. Two sessions in one
    * folder still match nothing.
    */
@@ -773,7 +657,7 @@ class Daemon {
         (r) =>
           r.status !== "offline" &&
           r.hostPid === pid &&
-          (cwd === undefined || samePath(r.cwd, cwd, this.transcriptEnv.platform)),
+          (cwd === undefined || samePath(r.cwd, cwd, this.platform)),
       );
     const only = holders.length === 1 ? holders[0] : undefined;
     return { session: only ? this.view(only) : null };
@@ -802,163 +686,22 @@ class Daemon {
     };
   }
 
-  /**
-   * Remove offline sessions on the owner's request. Selection: with `ids` or `names` the
-   * candidates are the sessions matching either; with neither, every session. `olderThanMs` then
-   * keeps only sessions last seen at least that long ago. Online candidates are never removed:
-   * those picked by `ids` or `names` come back in `skippedOnline`, and with `olderThanMs` alone
-   * they are ignored, since the caller asked for offline sessions. A removed session takes its
-   * mailbox with it, in one transaction.
-   */
-  private forget(p: IpcParams<"session.forget">) {
+  /** Delete offline sessions and their mail. \`graceMs\` 0 removes every one at once. */
+  private removeOffline(graceMs: number): void {
     const nowMs = this.now().getTime();
-    const explicit = p.ids !== undefined || p.names !== undefined;
-    const ids = new Set<string>(p.ids ?? []);
-    const names = p.names ?? [];
-    const matched = this.store.allSessions().filter((r) => {
-      if (explicit && !ids.has(r.id) && !names.some((n) => nameMatchesPattern(n, r.name))) {
-        return false;
-      }
-      return p.olderThanMs === undefined || nowMs - Date.parse(r.lastSeenAt) >= p.olderThanMs;
+    const gone = this.store.allSessions().filter((r) => {
+      if (r.status !== "offline") return false;
+      const since = this.offlineSince.get(r.id) ?? Date.parse(r.lastSeenAt);
+      return nowMs - since >= graceMs;
     });
-    const brief = (r: SessionRow) => ({ id: r.id, name: r.name as Session["name"] });
-    const offline = matched.filter((r) => r.status === "offline");
-    const skippedOnline = explicit ? matched.filter((r) => r.status !== "offline") : [];
-    if (!p.dryRun) this.forgetRows(offline);
-    return { forgotten: offline.map(brief), skippedOnline: skippedOnline.map(brief) };
-  }
-
-  /* ---- peek ---- */
-
-  /**
-   * A hook reports the CLI's own session id and transcript file. The session is the one online
-   * session whose `hostPid` equals `pid`, as in `byHost`; no unique match changes nothing. A new
-   * CLI session id with no path drops the old path, which belonged to the previous conversation.
-   */
-  private setCliInfo(p: IpcParams<"session.setCliInfo">) {
-    const holders = this.store
-      .allSessions()
-      .filter((r) => r.status !== "offline" && r.hostPid === p.pid);
-    const row = holders.length === 1 ? holders[0] : undefined;
-    if (!row) return { updated: false };
-    const fields: { cliSessionId?: string; transcriptPath?: string | null } = {};
-    if (p.cliSessionId !== undefined) fields.cliSessionId = p.cliSessionId;
-    if (p.transcriptPath !== undefined) fields.transcriptPath = p.transcriptPath;
-    else if (p.cliSessionId !== undefined && p.cliSessionId !== row.cliSessionId) {
-      fields.transcriptPath = null;
-    }
-    this.store.updateSession(row.id, fields);
-    return { updated: true };
-  }
-
-  /** The owner's switch. With no `session`, every online session on this device. */
-  private setPeekable(p: IpcParams<"session.setPeekable">) {
-    const rows = this.store.allSessions();
-    const targets =
-      p.session === undefined
-        ? rows.filter((r) => r.status !== "offline")
-        : rows.filter(
-            (r) => r.id === p.session || (r.name === p.session && r.status !== "offline"),
-          );
-    if (p.session !== undefined && targets.length === 0) {
-      throw new ConvenoError(
-        RpcErrorCode.NotFound,
-        `No online session "${p.session}". Run "conveno status" to see the names.`,
-      );
-    }
-    for (const r of targets) this.store.updateSession(r.id, { peekable: p.peekable });
-    return {
-      sessions: targets.map((r) => ({
-        id: r.id,
-        name: r.name as Session["name"],
-        peekable: p.peekable,
-      })),
-    };
-  }
-
-  /**
-   * Read the recent turns of another session's transcript on this device. Redaction is always on.
-   * The target's owner can see every peek in the daemon log (who looked at whom and how many
-   * turns, never the content), and can turn peek off for a session.
-   */
-  private async peek(conn: Conn, p: IpcParams<"session.peek">) {
-    if (p.sessionId === undefined && conn.kind !== "cli") {
-      throw new ConvenoError(
-        RpcErrorCode.InvalidParams,
-        "A session must give its own sessionId to peek. Only the conveno command may peek without one.",
-      );
-    }
-    const caller = p.sessionId !== undefined ? this.requireSession(p.sessionId) : undefined;
-    const target = this.store.getSession(
-      resolveRecipient(p.target, this.named(this.store.allSessions()), this.store.holder()).id,
-    ) as SessionRow;
-    const by = caller ? `${caller.name} (${caller.id})` : "the conveno command";
-    const who = `${by} -> ${target.name} (${target.id}, ${target.cli})`;
-    if (target.peekable === false) {
-      this.log.note(`peek refused, peek is off: ${who}`);
-      throw new ConvenoError(
-        RpcErrorCode.PermissionRequired,
-        `Peek is turned off for ${target.name}. Its owner can run "conveno peek on ${target.name}" to allow it.`,
-      );
-    }
-    // A worker driven over ACP is read from its host's turn log, whatever the CLI (PROTOCOL.md 6.8).
-    const reader = target.deliveryTier === "acp" ? acpTranscript : this.transcripts[target.cli];
-    if (!reader) {
-      throw new ConvenoError(
-        RpcErrorCode.InvalidParams,
-        `peek not supported for ${target.cli} yet.`,
-      );
-    }
-    const res = await reader.read(
-      {
-        cwd: target.cwd,
-        startedAt: target.startedAt,
-        lastTurns: p.lastTurns,
-        ...(target.cliSessionId !== undefined ? { cliSessionId: target.cliSessionId } : {}),
-        ...(target.transcriptPath !== undefined ? { transcriptPath: target.transcriptPath } : {}),
-        ...(target.hostPid !== undefined ? { hostPid: target.hostPid } : {}),
-      },
-      this.transcriptEnv,
-    );
-    if (!res.ok) {
-      this.log.note(`peek found nothing (${res.reason}): ${who}`);
-      throw new ConvenoError(
-        res.reason === "unsupported" ? RpcErrorCode.InvalidParams : RpcErrorCode.NotFound,
-        res.message,
-      );
-    }
-    const out = preparePeek(res.entries, res.more, p.maxChars);
-    this.log.note(`peek: ${who}, ${out.turns.length} turns, ${out.redactions} redactions`);
-    return {
-      session: { id: target.id, name: target.name as Session["name"], cli: target.cli },
-      turns: out.turns as PeekTurn[],
-      truncated: out.truncated,
-      redacted: true as const,
-      redactions: out.redactions,
-    };
-  }
-
-  private forgetRows(rows: SessionRow[]): void {
-    if (rows.length === 0) return;
+    if (gone.length === 0) return;
     this.store.tx(() => {
-      for (const r of rows) this.store.deleteSession(r.id);
+      for (const r of gone) this.store.deleteSession(r.id);
     });
-    for (const r of rows) this.listeners.delete(r.id);
-  }
-
-  /**
-   * An offline session whose working folder (or repository root) has been missing for
-   * PRUNE_MISSING_FOLDER_AFTER_MS is forgotten. One with unread messages is left to the unread
-   * rule, so queued mail is never dropped early. One whose host process still runs is kept,
-   * because it can come back with a heartbeat.
-   */
-  private workspaceGone(row: SessionRow, nowMs: number): boolean {
-    if (nowMs - Date.parse(row.lastSeenAt) < PRUNE_MISSING_FOLDER_AFTER_MS) return false;
-    if (this.store.unreadCount(row.id) > 0) return false;
-    if (row.hostPid !== undefined && this.isAlive(row.hostPid)) return false;
-    return (
-      !this.pathExists(row.cwd) || (row.repoRoot !== undefined && !this.pathExists(row.repoRoot))
-    );
+    for (const r of gone) {
+      this.listeners.delete(r.id);
+      this.offlineSince.delete(r.id);
+    }
   }
 
   /* ---- orchestrator ---- */
@@ -1061,9 +804,8 @@ class Daemon {
   }
 
   /**
-   * Route one message from `sender` (a session, or the owner) to a session, the owner, or a
-   * session on another device. The owner is not a session: a message to `you` waits in the owner's
-   * mailbox, which no hook or wake ever reads.
+   * Route one message from \`sender\` (a session, or the owner) to a session, or to a session on
+   * another device. The owner is not a session and has no inbox: a session cannot message \`you\`.
    */
   private deliverFrom(
     sender: { id: SessionId; name: string; cli?: CliKind; hops: number },
@@ -1097,26 +839,12 @@ class Daemon {
         ...(p.replyTo !== undefined ? { replyTo: p.replyTo } : {}),
       }) as Message;
     if (this.isOwnerRecipient(p.to)) {
-      if (sender.id === OWNER_SESSION_ID) {
-        throw new ConvenoError(
-          RpcErrorCode.InvalidParams,
-          "You cannot send a message to yourself.",
-        );
-      }
-      const message = make(OWNER_ALIAS);
-      this.store.tx(() =>
-        this.queueMessage(message, { id: OWNER_SESSION_ID, name: OWNER_ALIAS }, true),
+      throw new ConvenoError(
+        RpcErrorCode.InvalidParams,
+        sender.id === OWNER_SESSION_ID
+          ? "You cannot send a message to yourself."
+          : "The user reads your replies in this session. Answer there instead of sending a message.",
       );
-      this.notifier.notify({
-        from: sender.name,
-        text: ownerNoticeText(message.body),
-        kind: "message",
-      });
-      return {
-        message,
-        delivery: "inbox" as const,
-        deliveredTo: { id: OWNER_SESSION_ID, name: OWNER_ALIAS },
-      };
     }
     let target: NamedSession;
     try {
@@ -1138,20 +866,7 @@ class Daemon {
       );
     }
     const message = make(p.to);
-    // Work from the orchestrator turns auto mode on, unless the owner chose a setting for the
-    // session with `conveno auto`.
-    const fromOrchestrator =
-      sender.id !== targetRow.id &&
-      effectiveHolder(this.store.holder(), this.named(rows))?.id === sender.id;
-    const enableAuto = fromOrchestrator && !targetRow.auto && !targetRow.autoExplicit;
-    this.store.tx(() => {
-      this.store.insertMessage(message, targetRow.id, at, sender.hops);
-      if (enableAuto) this.store.updateSession(targetRow.id, { auto: true });
-    });
-    if (enableAuto) {
-      targetRow.auto = true;
-      this.emitSession(targetRow.id, "updated");
-    }
+    this.store.insertMessage(message, targetRow.id, at, sender.hops);
     this.emitMessage(message, targetRow.id);
     return {
       message,
@@ -1169,31 +884,6 @@ class Daemon {
         `Only the conveno command and app can ${what}. A session cannot act as the owner.`,
       );
     }
-  }
-
-  private ownerInbox(conn: Conn, p: IpcParams<"owner.inbox">) {
-    this.requireCli(conn, "read the owner's messages");
-    return this.readInboxOf(OWNER_SESSION_ID, p.unreadOnly, p.limit, true);
-  }
-
-  private messageHistory(conn: Conn, p: IpcParams<"message.history">) {
-    this.requireCli(conn, "read a session's message history");
-    const known =
-      p.session === OWNER_SESSION_ID ||
-      this.store.getSession(p.session) !== undefined ||
-      (this.relay?.remoteSessions?.() ?? []).some((s) => s.id === p.session);
-    if (!known) {
-      throw new ConvenoError(RpcErrorCode.NotFound, `No session with id ${p.session}.`);
-    }
-    const rows = this.store.messagesOf(p.session, p.limit + 1, p.before);
-    const more = rows.length > p.limit;
-    // The query returns newest first; the page is the newest `limit`, shown oldest first.
-    return { messages: rows.slice(0, p.limit).reverse(), more };
-  }
-
-  private ownerAck(conn: Conn, p: IpcParams<"owner.ack">) {
-    this.requireCli(conn, "mark the owner's messages as handled");
-    return this.ackFor(OWNER_SESSION_ID, p.ids);
   }
 
   private ownerSend(conn: Conn, p: IpcParams<"owner.send">) {
@@ -1225,86 +915,17 @@ class Daemon {
     );
   }
 
-  /** `live` for a session in auto mode whose CLI can be woken; otherwise the CLI's own tier. */
+  /** \`live\` for a session whose CLI can be woken; \`acp\` for an ACP host; otherwise the CLI's own tier. */
   private tierFor(row: SessionRow): DeliveryTier {
-    const running = row.auto && row.autoPausedBy === undefined;
-    // An ACP host prompts its session with the message itself; paused or off, it waits in the inbox.
-    if (row.deliveryTier === "acp") return running ? "acp" : "inbox";
-    if (running && CLI_WAKE.has(row.cli)) return "live";
+    if (row.deliveryTier === "acp") return "acp";
+    if (CLI_WAKE.has(row.cli)) return "live";
     return row.deliveryTier;
   }
 
-  /* ---- auto mode and turns ---- */
-
-  /**
-   * Change auto mode. The owner (no `sessionId`) may do anything. A session may only resume a paused
-   * session, only while it is the orchestrator, and only once per window for that session, so two
-   * agents cannot keep each other going without the owner.
-   */
-  private setAuto(p: IpcParams<"session.setAuto">) {
-    // A name is reused once its session goes offline, so a name means the online session that has
-    // it; only when none is online does it fall back to the newest offline one.
-    const all = this.store.allSessions();
-    const row =
-      all.find((r) => r.id === p.session) ??
-      all.find((r) => r.name === p.session && r.status !== "offline") ??
-      all.findLast((r) => r.name === p.session);
-    if (!row) {
-      throw new ConvenoError(
-        RpcErrorCode.NotFound,
-        `No session named "${p.session}". Run conveno status to see the sessions.`,
-      );
-    }
-    const at = this.iso();
-    const byOrchestrator = p.sessionId !== undefined;
-    if (p.sessionId !== undefined) {
-      const caller = this.requireOnline(p.sessionId);
-      if (this.orchestratorNow() !== caller.id) {
-        throw new ConvenoError(
-          RpcErrorCode.PermissionRequired,
-          "Only the orchestrator can resume auto mode for another session. The owner can run: conveno auto resume <session>",
-        );
-      }
-      if (p.auto !== undefined || p.limit !== undefined) {
-        throw new ConvenoError(
-          RpcErrorCode.PermissionRequired,
-          "A session can only resume auto mode. Turning it on or off and changing the limit is up to the owner: conveno auto",
-        );
-      }
-      if (row.autoPausedBy === undefined) {
-        throw new ConvenoError(
-          RpcErrorCode.PermissionRequired,
-          `Auto mode for "${row.name}" is not paused.`,
-        );
-      }
-      const last = row.autoOrchResumedAt ? Date.parse(row.autoOrchResumedAt) : Number.NaN;
-      if (this.now().getTime() - last < this.autoLimits.windowMs) {
-        const minutes = Math.round(this.autoLimits.windowMs / 60_000);
-        throw new ConvenoError(
-          RpcErrorCode.PermissionRequired,
-          `The orchestrator already resumed auto mode for "${row.name}" within the last ${minutes} minutes. Only the owner can resume it now: conveno auto resume ${row.name}`,
-        );
-      }
-    }
-    // Turning auto mode on, or resuming it, lifts a pause: a fresh window, and the queued messages
-    // start a new chain, or the same message would pause the session again at once.
-    const lift = p.resume === true || p.auto === true;
-    this.store.tx(() => {
-      this.store.updateSession(row.id, {
-        ...(p.auto !== undefined ? { auto: p.auto, autoExplicit: true } : {}),
-        ...(p.limit !== undefined ? { autoLimit: p.limit } : {}),
-        ...(lift ? { autoPausedAt: null, autoPausedBy: null, autoRuns: [] } : {}),
-        ...(byOrchestrator ? { autoOrchResumedAt: at } : {}),
-      });
-      if (lift) this.store.resetQueuedHops(row.id);
-    });
-    this.emitSession(row.id, "updated");
-    return { session: this.view(this.requireSession(row.id)) };
-  }
+  /* ---- waking and turns ---- */
 
   /**
    * The user typed a prompt: the session is busy, and messages it sends start a new chain (0 hops).
-   * A pause stays until the owner or the orchestrator resumes it.
    */
   private turnStart(sessionId: SessionId) {
     this.requireOnline(sessionId);
@@ -1313,24 +934,8 @@ class Daemon {
     return { session: this.view(this.requireSession(sessionId)) };
   }
 
-  /** The notice a session gets when its auto mode pauses. It waits for the next prompt. */
-  private pauseNotice(row: SessionRow, reason: AutoPauseReason, at: string): Message {
-    const minutes = Math.round(this.autoLimits.windowMs / 60_000);
-    const limit = row.autoLimit ?? this.autoLimits.limit;
-    const detail = `Conveno paused auto mode for this session (${pauseLabel(reason)}): ${limit} automatic turns within ${minutes} minutes, or a message that ${limit} automatic turns led to with no person in between (sessions answering each other). Messages still arrive at the next prompt. The owner can resume it with: conveno auto resume ${row.name}; the orchestrator can once per ${minutes} minutes.`;
-    return {
-      id: newMessageId(),
-      from: DAEMON_SENDER_ID,
-      to: row.id,
-      kind: "system",
-      body: { event: "auto.paused", detail },
-      urgent: false,
-      createdAt: at,
-    };
-  }
-
   /**
-   * Hand the session its waiting messages to continue with, if auto mode and its limit allow it.
+   * Hand the session its waiting messages to continue with, if the wake limit allows it.
    * On a hand-over the session is busy and its turn carries the hops. With `endOfTurn`, nothing
    * handed over means the session is now idle. One transaction.
    */
@@ -1338,18 +943,11 @@ class Daemon {
     const nowMs = this.now().getTime();
     const at = this.iso();
     const orchestrator = this.orchestratorNow();
-    let pausedBy = row.autoPausedBy;
-    let notice: Message | undefined;
     const res = this.store.tx(() => {
       const queued = this.store.entries(row.id, { states: ["queued"] });
       const candidates = allow ? autoCandidates(queued, row.id) : [];
       const decision = decideAutoContinue(
-        {
-          auto: row.auto,
-          ...(row.autoPausedBy !== undefined ? { pausedBy: row.autoPausedBy } : {}),
-          ...(row.autoLimit !== undefined ? { limit: row.autoLimit } : {}),
-          runs: row.autoRuns,
-        },
+        { runs: row.autoRuns },
         candidates,
         nowMs,
         this.autoLimits,
@@ -1372,26 +970,15 @@ class Daemon {
         });
         return { messages: updated.map((e) => e.message), remaining: queued.length - taken.length };
       }
-      if (decision.pause !== undefined) {
-        pausedBy = decision.pause;
-        notice = this.pauseNotice(row, decision.pause, at);
-        this.store.insertMessage(notice, row.id, at);
-        this.store.updateSession(row.id, { autoPausedAt: at, autoPausedBy: decision.pause });
-      }
+      // Over the limit: the messages stay queued. The window slides on its own, so the next wake
+      // or end of turn tries again; a message at the hop limit waits for the next prompt a person types.
       if (endOfTurn) this.store.updateSession(row.id, { status: "idle", turnHops: 0 });
-      return { messages: [] as Message[], remaining: queued.length + (notice ? 1 : 0) };
+      return { messages: [] as Message[], remaining: queued.length };
     });
-    if (notice) this.emitMessage(notice, row.id);
     const statusChanged =
       res.messages.length > 0 ? row.status !== "busy" : endOfTurn && row.status !== "idle";
-    if (statusChanged || notice) this.emitSession(row.id, "updated");
-    return {
-      ...res,
-      auto: row.auto,
-      paused: pausedBy !== undefined,
-      ...(pausedBy !== undefined ? { pausedBy } : {}),
-      orchestrator,
-    };
+    if (statusChanged) this.emitSession(row.id, "updated");
+    return { ...res, orchestrator };
   }
 
   private turnEnd(p: IpcParams<"turn.end">): TurnDelivery {
@@ -1412,9 +999,6 @@ class Daemon {
       return {
         messages: [],
         remaining: this.store.unreadCount(row.id),
-        auto: row.auto,
-        paused: row.autoPausedBy !== undefined,
-        ...(row.autoPausedBy !== undefined ? { pausedBy: row.autoPausedBy } : {}),
         orchestrator: this.orchestratorNow(),
         superseded: true,
       };
@@ -1438,16 +1022,12 @@ class Daemon {
     return this.readInboxOf(p.sessionId, p.unreadOnly, p.limit);
   }
 
-  /** A mailbox's messages, oldest first, marked read. The owner's mailbox has no session row. */
-  private readInboxOf(id: SessionId, unreadOnly: boolean, limit: number, newest = false) {
+  /** A mailbox's messages, oldest first, marked read. */
+  private readInboxOf(id: SessionId, unreadOnly: boolean, limit: number) {
     const at = this.iso();
     return this.store.tx(() => {
       const entries = this.store.entries(id, unreadOnly ? { states: ["queued"] } : {});
-      const res = readInbox(
-        entries,
-        { unreadOnly, limit, maxBytes: RESPONSE_BUDGET_BYTES, newest },
-        at,
-      );
+      const res = readInbox(entries, { unreadOnly, limit, maxBytes: RESPONSE_BUDGET_BYTES }, at);
       const changed = new Set(res.returned.map((e) => e.message.id));
       for (const e of res.entries) if (changed.has(e.message.id)) this.store.saveEntry(id, e);
       // With unreadOnly only unread entries were loaded, so unreadCount is complete either way.
@@ -1568,8 +1148,7 @@ class Daemon {
         return undefined;
       },
       notify: (to: SessionId, event: string, detail: string): void => {
-        // The owner has no session row; its mailbox still takes notices, so none is dropped.
-        if (to !== OWNER_SESSION_ID && !this.store.getSession(to)) return;
+        if (!this.store.getSession(to)) return;
         const m: Message = {
           id: newMessageId(),
           from: DAEMON_SENDER_ID,
@@ -1587,50 +1166,18 @@ class Daemon {
 
   /* ---- liveness and idle ---- */
 
-  /**
-   * Prune rules for an offline session, in order:
-   * 1. With unread messages waiting, keep it for PRUNE_UNREAD_AFTER_MS, then delete it and its mail.
-   * 2. Replaced by a newer live session with the same name, CLI and repo: delete after
-   *    PRUNE_SUPERSEDED_AFTER_MS.
-   * 3. Otherwise delete after PRUNE_OFFLINE_AFTER_MS.
-   * Besides these rules, `workspaceGone` forgets an offline session whose folder has been gone a while.
-   */
-  private shouldPrune(row: SessionRow, all: SessionRow[], nowMs: number): boolean {
-    const offlineMs = nowMs - Date.parse(row.lastSeenAt);
-    if (this.store.unreadCount(row.id) > 0) return offlineMs >= PRUNE_UNREAD_AFTER_MS;
-    const place = (r: SessionRow) => r.repoRoot ?? r.cwd;
-    const superseded = all.some(
-      (o) =>
-        o.id !== row.id &&
-        o.status !== "offline" &&
-        o.name === row.name &&
-        o.cli === row.cli &&
-        place(o) === place(row) &&
-        Date.parse(o.startedAt) > Date.parse(row.startedAt),
-    );
-    return offlineMs >= (superseded ? PRUNE_SUPERSEDED_AFTER_MS : PRUNE_OFFLINE_AFTER_MS);
+  /** Remove every offline session at once. The daemon does this when it starts. */
+  removeAllOffline(): void {
+    this.removeOffline(0);
   }
 
   sweep(): void {
-    this.tickets.sweep();
     const nowMs = this.now().getTime();
-    if (nowMs - this.ownerPrunedMs >= OWNER_PRUNE_EVERY_MS) {
-      this.ownerPrunedMs = nowMs;
-      this.store.pruneMailbox(
-        OWNER_SESSION_ID,
-        OWNER_KEEP_MESSAGES,
-        new Date(nowMs - OWNER_READ_KEEP_MS).toISOString(),
-      );
-    }
+    this.removeOffline(OFFLINE_GRACE_MS);
     let online = 0;
     const rows = this.store.allSessions();
     for (const row of rows) {
-      if (row.status === "offline") {
-        if (this.shouldPrune(row, rows, nowMs) || this.workspaceGone(row, nowMs)) {
-          this.forgetRows([row]);
-        }
-        continue;
-      }
+      if (row.status === "offline") continue;
       // Sessions that outlived a daemon restart get one full window to heartbeat again.
       const lastSeenMs = Math.max(Date.parse(row.lastSeenAt), this.startedMs);
       const verdict = evaluateLiveness({ lastSeenMs, hostPid: row.hostPid }, nowMs, this.isAlive);
@@ -1643,6 +1190,15 @@ class Daemon {
       this.requestIdleExit();
     }
   }
+}
+
+/** Do two directory paths name the same place, ignoring trailing separators (and case on Windows)? */
+function samePath(a: string, b: string, platform: NodeJS.Platform): boolean {
+  const norm = (p: string): string => {
+    const s = p.replace(/[\\/]+$/, "");
+    return platform === "win32" ? s.replace(/\\/g, "/").toLowerCase() : s;
+  };
+  return norm(a) === norm(b);
 }
 
 const unauthorizedMessage =
@@ -1708,17 +1264,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       },
       daemonLog,
       opts.authTimeoutMs ?? AUTH_TIMEOUT_MS,
-      opts.pathExists ?? existsSync,
       opts.autoLimits ?? autoLimitsFromEnv(process.env),
-      opts.transcripts,
-      opts.transcriptEnv,
       processIo,
-      opts.notifier ??
-        createNotifier({
-          settingsPath: paths.settings,
-          onError: (what, e) => daemonLog.error(`notify: ${what}`, e),
-        }),
+      opts.platform,
     );
+    daemon.removeAllOffline();
 
     const srv = createServer((socket) => daemon.attach(socket));
     server = srv;
@@ -1740,7 +1290,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       closing ??= (async () => {
         if (timer) clearInterval(timer);
         walker?.close();
-        daemon.closeNotifier();
         daemon.relay?.stop();
         // Stop accepting first, then drop the open connections, then let go of the files.
         const stopped = new Promise<void>((resolve) => srv.close(() => resolve()));

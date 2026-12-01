@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newMessageId, newSessionId, newTicketId } from "./ids.js";
+import { newMessageId, newSessionId } from "./ids.js";
 import {
   EVENT_NAMES,
   EventNotification,
@@ -10,7 +10,7 @@ import {
   parseIpcRequest,
 } from "./ipc.js";
 import { makeRequest, RpcErrorCode, RpcResponse } from "./rpc.js";
-import { messageFixture, NOW, sessionFixture } from "./test-utils.js";
+import { messageFixture, sessionFixture } from "./test-utils.js";
 import { PROTOCOL_VERSION } from "./version.js";
 
 const sid = newSessionId();
@@ -37,11 +37,6 @@ describe("method table", () => {
         "session.list",
         "session.byHost",
         "session.hostOf",
-        "session.setCliInfo",
-        "session.setPeekable",
-        "session.peek",
-        "session.forget",
-        "session.setAuto",
         "turn.start",
         "turn.end",
         "turn.wake",
@@ -52,18 +47,8 @@ describe("method table", () => {
         "message.send",
         "message.inbox",
         "message.ack",
-        "owner.inbox",
-        "owner.ack",
         "owner.send",
-        "message.history",
-        "ticket.create",
-        "ticket.answer",
-        "ticket.list",
-        "ticket.cancel",
-        "permission.relay",
-        "permission.request",
         "spawn.request",
-        "peek.request",
         "events.subscribe",
         "relay.status",
         "devices.list",
@@ -244,12 +229,9 @@ describe("message.*", () => {
   });
 
   it("send: every kind", () => {
-    const ticketId = newTicketId();
     const bodies: [string, unknown][] = [
       ["text", { text: "t" }],
       ["handoff", { goal: "g", state: "s", nextSteps: [], filesTouched: [] }],
-      ["question", { ticketId, question: "q" }],
-      ["answer", { ticketId, response: "r" }],
       ["system", { event: "e" }],
     ];
     for (const [kind, body] of bodies) {
@@ -344,20 +326,6 @@ describe("message.*", () => {
     expect(r.safeParse({ online: true }).success).toBe(false);
   });
 
-  it("setAuto: takes a session id or name and a boolean", () => {
-    expect(req("session.setAuto", { session: sid, auto: true }).ok).toBe(true);
-    expect(req("session.setAuto", { session: "api-worker", auto: false }).ok).toBe(true);
-    expect(req("session.setAuto", { session: "api-worker" }).ok).toBe(false);
-    expect(req("session.setAuto", { session: "api-worker", resume: true }).ok).toBe(true);
-    expect(req("session.setAuto", { session: "api-worker", resume: false }).ok).toBe(false);
-    expect(req("session.setAuto", { session: "api-worker", limit: null }).ok).toBe(true);
-    expect(req("session.setAuto", { session: "api-worker", limit: 0 }).ok).toBe(false);
-    expect(req("session.setAuto", { session: "api-worker", resume: true, sessionId: sid }).ok).toBe(
-      true,
-    );
-    expect(req("session.setAuto", { session: "Not A Name", auto: true }).ok).toBe(false);
-  });
-
   it("turns: end defaults allowContinue, wake needs a listener id", () => {
     expect(okParams("turn.end", { sessionId: sid })).toMatchObject({ allowContinue: true });
     expect(req("turn.start", { sessionId: sid }).ok).toBe(true);
@@ -369,54 +337,22 @@ describe("message.*", () => {
       r.safeParse({
         messages: [],
         remaining: 0,
-        auto: true,
-        paused: false,
         orchestrator: null,
         superseded: false,
       }).success,
     ).toBe(true);
   });
 
-  it("register: auto is optional; sessions carry auto state", () => {
-    expect(req("session.register", { cli: "claude", cwd: "/r", auto: true }).ok).toBe(true);
-    expect(req("session.register", { cli: "claude", cwd: "/r", auto: "yes" }).ok).toBe(false);
+  it("sessions carry an unread count", () => {
     const r = ipcMethods["session.byHost"].result;
     expect(
       r.safeParse({
         session: sessionFixture({
-          auto: true,
-          autoPausedAt: NOW,
-          autoPausedBy: "limit",
-          autoLimit: 5,
           unreadCount: 3,
         }),
       }).success,
     ).toBe(true);
     expect(r.safeParse({ session: sessionFixture({ unreadCount: -1 }) }).success).toBe(false);
-  });
-
-  it("forget: needs a selector, accepts globs, defaults dryRun to false", () => {
-    expect(req("session.forget", {}).ok).toBe(false);
-    expect(req("session.forget", { dryRun: true }).ok).toBe(false);
-    expect(req("session.forget", { ids: [] }).ok).toBe(false);
-    expect(req("session.forget", { names: [] }).ok).toBe(false);
-    expect(req("session.forget", { ids: [sid] }).ok).toBe(true);
-    expect(req("session.forget", { names: ["conveno-real-*", "claude@repo-1"] }).ok).toBe(true);
-    expect(req("session.forget", { olderThanMs: 0 }).ok).toBe(true);
-    expect(req("session.forget", { olderThanMs: -1 }).ok).toBe(false);
-    expect(req("session.forget", { olderThanMs: 1.5 }).ok).toBe(false);
-    expect(req("session.forget", { names: ["Has Space"] }).ok).toBe(false);
-    expect(req("session.forget", { names: ["a?"] }).ok).toBe(false);
-    expect(req("session.forget", { ids: ["not-an-id"] }).ok).toBe(false);
-    expect(okParams("session.forget", { olderThanMs: 1000 }).dryRun).toBe(false);
-    const r = ipcMethods["session.forget"].result;
-    expect(
-      r.safeParse({
-        forgotten: [{ id: sid, name: "claude@repo-1" }],
-        skippedOnline: [],
-      }).success,
-    ).toBe(true);
-    expect(r.safeParse({ forgotten: [] }).success).toBe(false);
   });
 
   it("daemon.shutdown: takes no params and answers ok", () => {
@@ -458,115 +394,33 @@ describe("message.*", () => {
   });
 });
 
-describe("ticket.*", () => {
-  it("create and answer", () => {
-    expect(req("ticket.create", { sessionId: sid, question: "ok?", options: ["y", "n"] }).ok).toBe(
-      true,
-    );
-    expect(req("ticket.create", { sessionId: sid, question: "ok?", to: "orchestrator" }).ok).toBe(
-      true,
-    );
-    expect(req("ticket.create", { sessionId: sid, question: "" }).ok).toBe(false);
-    expect(
-      req("ticket.answer", { sessionId: sid, ticketId: newTicketId(), response: "y" }).ok,
-    ).toBe(true);
-    // The person at the terminal answers without a session.
-    expect(req("ticket.answer", { ticketId: newTicketId(), response: "y" }).ok).toBe(true);
-    expect(req("ticket.answer", { sessionId: sid, ticketId: "bad", response: "y" }).ok).toBe(false);
-    expect(req("ticket.answer", { sessionId: sid, ticketId: newTicketId(), response: "" }).ok).toBe(
+describe("spawn.request", () => {
+  it("defaults window to false", () => {
+    expect(okParams("spawn.request", { sessionId: sid, cli: "codex", prompt: "do x" }).window).toBe(
       false,
     );
   });
 
-  it("list and cancel", () => {
-    expect(req("ticket.list", {}).ok).toBe(true);
-    expect(req("ticket.list", { sessionId: sid, status: "open", limit: 10 }).ok).toBe(true);
-    expect(req("ticket.list", { status: "nope" }).ok).toBe(false);
-    expect(req("ticket.list", { limit: 0 }).ok).toBe(false);
-    expect(req("ticket.cancel", { sessionId: sid, ticketId: newTicketId() }).ok).toBe(true);
-    expect(req("ticket.cancel", { sessionId: sid }).ok).toBe(false);
-  });
-
-  it("permission relay and request", () => {
-    expect(req("permission.relay", {}).ok).toBe(true);
-    expect(req("permission.relay", { target: sid, enabled: true }).ok).toBe(true);
-    expect(req("permission.relay", { target: "x" }).ok).toBe(false);
-    expect(req("permission.request", { sessionId: sid, tool: "Bash", command: "ls" }).ok).toBe(
-      true,
-    );
-    expect(req("permission.request", { sessionId: sid, tool: "" }).ok).toBe(false);
-  });
-});
-
-describe("spawn.request", () => {
-  it("defaults mode to visible", () => {
-    expect(okParams("spawn.request", { sessionId: sid, cli: "codex", prompt: "do x" }).mode).toBe(
-      "visible",
-    );
-  });
-
-  it("accepts headless with cwd and name; rejects bad input", () => {
+  it("accepts window with cwd and name; rejects bad input", () => {
     expect(
       req("spawn.request", {
         sessionId: sid,
         cli: "claude",
         prompt: "p",
-        mode: "headless",
+        window: true,
         cwd: "/r",
         name: "w-1",
       }).ok,
     ).toBe(true);
     expect(req("spawn.request", { sessionId: sid, cli: "claude", prompt: "" }).ok).toBe(false);
     expect(
-      req("spawn.request", { sessionId: sid, cli: "claude", prompt: "p", mode: "background" }).ok,
+      req("spawn.request", { sessionId: sid, cli: "claude", prompt: "p", window: "yes" }).ok,
     ).toBe(false);
     expect(req("spawn.request", { sessionId: sid, cli: "nano", prompt: "p" }).ok).toBe(false);
   });
 });
 
-describe("peek.request", () => {
-  it("accepts all modes and either id or name as target", () => {
-    for (const mode of ["recent", "full", "summary"]) {
-      expect(req("peek.request", { sessionId: sid, session: "codex-1", mode }).ok, mode).toBe(true);
-    }
-    expect(
-      req("peek.request", { sessionId: sid, session: newSessionId(), mode: "recent", n: 20 }).ok,
-    ).toBe(true);
-  });
-
-  it("rejects bad mode, n and target", () => {
-    expect(req("peek.request", { sessionId: sid, session: "x", mode: "tail" }).ok).toBe(false);
-    expect(req("peek.request", { sessionId: sid, session: "x", mode: "recent", n: 0 }).ok).toBe(
-      false,
-    );
-    expect(req("peek.request", { sessionId: sid, session: "X Y", mode: "recent" }).ok).toBe(false);
-  });
-
-  it("result must be flagged redacted", () => {
-    const schema = ipcMethods["peek.request"].result;
-    const base = {
-      session: sid,
-      mode: "recent",
-      turns: [{ role: "user", text: "hi" }],
-      truncated: false,
-    };
-    expect(schema.safeParse({ ...base, redacted: true }).success).toBe(true);
-    expect(schema.safeParse({ ...base, redacted: false }).success).toBe(false);
-  });
-});
-
 describe("the owner", () => {
-  it("owner.inbox takes optional filters with defaults", () => {
-    expect(okParams("owner.inbox", {})).toEqual({ unreadOnly: false, limit: 50 });
-    expect(req("owner.inbox", { unreadOnly: true, limit: 5 }).ok).toBe(true);
-    expect(req("owner.inbox", { limit: 0 }).ok).toBe(false);
-  });
-
-  it("owner.ack needs message ids", () => {
-    expect(req("owner.ack", { ids: [newMessageId()] }).ok).toBe(true);
-    expect(req("owner.ack", { ids: [] }).ok).toBe(false);
-  });
-
   it("owner.send takes a recipient and text, and defaults urgent to false", () => {
     expect(okParams("owner.send", { to: "worker", text: "hi" })).toEqual({
       to: "worker",
@@ -578,11 +432,10 @@ describe("the owner", () => {
     expect(req("owner.send", { to: "Not A Name", text: "hi" }).ok).toBe(false);
   });
 
-  it("message.send and ticket.create accept `you` as the recipient", () => {
+  it("message.send accepts `you` as the recipient", () => {
     expect(
       req("message.send", { sessionId: sid, to: "you", kind: "text", body: { text: "x" } }).ok,
     ).toBe(true);
-    expect(req("ticket.create", { sessionId: sid, question: "q?", to: "you" }).ok).toBe(true);
   });
 });
 
@@ -590,7 +443,7 @@ describe("events", () => {
   it("subscribe accepts known topics only", () => {
     expect(req("events.subscribe", { sessionId: sid }).ok).toBe(true);
     expect(
-      req("events.subscribe", { sessionId: sid, topics: ["message.received", "ticket.created"] })
+      req("events.subscribe", { sessionId: sid, topics: ["message.received", "session.updated"] })
         .ok,
     ).toBe(true);
     expect(req("events.subscribe", { sessionId: sid, topics: ["nope"] }).ok).toBe(false);
@@ -599,28 +452,13 @@ describe("events", () => {
 
   it("subscribe may leave out the session (the daemon allows it for cli connections only)", () => {
     expect(req("events.subscribe", {}).ok).toBe(true);
-    expect(req("events.subscribe", { topics: ["ticket.created"] }).ok).toBe(true);
+    expect(req("events.subscribe", { topics: ["session.updated"] }).ok).toBe(true);
     expect(req("events.subscribe", { sessionId: "nope" }).ok).toBe(false);
   });
 
   it("validates every notification type", () => {
-    const ticket = {
-      id: newTicketId(),
-      fromSession: sid,
-      toSession: sid,
-      question: "q",
-      status: "open",
-      createdAt: NOW,
-    };
     const payloads = [
       { event: "message.received", data: { message: messageFixture() } },
-      { event: "ticket.created", data: { ticket } },
-      {
-        event: "ticket.answered",
-        data: {
-          ticket: { ...ticket, status: "answered", answer: "a", answeredBy: sid, answeredAt: NOW },
-        },
-      },
       { event: "session.updated", data: { session: sessionFixture(), change: "registered" } },
       { event: "orchestrator.changed", data: { orchestrator: sid, previous: null } },
     ];
@@ -637,7 +475,7 @@ describe("events", () => {
       EventNotification.safeParse({
         jsonrpc: "2.0",
         method: "event",
-        params: { event: "ticket.created", data: { message: messageFixture() } },
+        params: { event: "session.updated", data: { message: messageFixture() } },
       }).success,
     ).toBe(false);
     expect(
@@ -647,50 +485,5 @@ describe("events", () => {
         params: { event: "x", data: {} },
       }).success,
     ).toBe(false);
-  });
-});
-
-describe("session.peek and its helpers", () => {
-  it("defaults the window and accepts an id or a name as the target", () => {
-    expect(okParams("session.peek", { sessionId: sid, target: "codex@api-2" })).toMatchObject({
-      target: "codex@api-2",
-      lastTurns: 10,
-      maxChars: 20_000,
-    });
-    expect(req("session.peek", { sessionId: sid, target: newSessionId() }).ok).toBe(true);
-  });
-
-  it("bounds lastTurns and maxChars", () => {
-    const ok = (extra: Record<string, unknown>) =>
-      req("session.peek", { sessionId: sid, target: "a", ...extra }).ok;
-    expect(ok({ lastTurns: 0 })).toBe(false);
-    expect(ok({ lastTurns: 51 })).toBe(false);
-    expect(ok({ lastTurns: 50 })).toBe(true);
-    expect(ok({ maxChars: 100 })).toBe(false);
-    expect(ok({ maxChars: 100_001 })).toBe(false);
-  });
-
-  it("session.setCliInfo needs a pid and one of the two fields", () => {
-    expect(req("session.setCliInfo", { pid: 5 }).ok).toBe(false);
-    expect(req("session.setCliInfo", { pid: 5, cliSessionId: "abc" }).ok).toBe(true);
-    expect(req("session.setCliInfo", { cliSessionId: "abc" }).ok).toBe(false);
-  });
-
-  it("session.setPeekable takes an optional session", () => {
-    expect(req("session.setPeekable", { peekable: false }).ok).toBe(true);
-    expect(req("session.setPeekable", { peekable: true, session: "claude@repo-1" }).ok).toBe(true);
-    expect(req("session.setPeekable", {}).ok).toBe(false);
-  });
-
-  it("the peek result marks redaction as always on", () => {
-    const shape = ipcMethods["session.peek"].result;
-    const base = {
-      session: { id: sid, name: "a", cli: "claude" },
-      turns: [{ role: "user", text: "hi" }],
-      truncated: false,
-      redactions: 0,
-    };
-    expect(shape.safeParse({ ...base, redacted: true }).success).toBe(true);
-    expect(shape.safeParse({ ...base, redacted: false }).success).toBe(false);
   });
 });

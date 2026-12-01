@@ -1,6 +1,5 @@
 import type { CliKind } from "@conveno/protocol";
 import type { ConvenoClient } from "./client.js";
-import type { TranscriptReader } from "./transcript.js";
 
 /** The part of a CLI's setup a change belongs to. */
 export type ConfigComponent = "mcp" | "hooks";
@@ -59,8 +58,6 @@ export interface AdapterEnv {
   conveno: { command: string[] };
   /** Process environment as the caller sees it. Adapters read env vars from here, never from process.env. */
   env: Readonly<Record<string, string | undefined>>;
-  /** Plan the experimental permission relay hook too. Off unless the person asked for it. */
-  permissionRelay?: boolean;
 }
 
 export interface HookContext {
@@ -86,8 +83,8 @@ export interface HookContext {
 /**
  * The ways a CLI's adapter can put a message in front of the agent, best last:
  * - `nextTurn`: added to the next prompt the user types.
- * - `endOfTurn`: in auto mode, the waiting messages become the next prompt when a turn ends.
- * - `idleWake`: in auto mode, a session that is already idle is woken when a message arrives.
+ * - `endOfTurn`: the waiting messages become the next prompt when a turn ends.
+ * - `idleWake`: a session that is already idle is woken when a message arrives.
  */
 export interface DeliveryCapabilities {
   nextTurn: boolean;
@@ -125,8 +122,4 @@ export interface Adapter {
    * what `deliveryTier` says.
    */
   delivery?(detection: Detection): DeliveryCapabilities;
-  /** Reads the CLI's own transcript for `conveno peek`. Absent when peek is not supported for this CLI yet. */
-  transcript?: TranscriptReader;
-  /** Is the experimental permission relay hook in the CLI's config. Absent: the CLI has none. */
-  permissionHookInstalled?(env: AdapterEnv): Promise<boolean>;
 }

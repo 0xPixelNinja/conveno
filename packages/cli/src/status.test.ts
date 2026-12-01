@@ -8,7 +8,7 @@ afterEach(async () => {
   for (const c of ctxs.splice(0)) await c.cleanup();
 });
 
-/** A daemon with one online session and two that have gone offline. */
+/** A daemon with one online session and two that have gone away. */
 async function withSessions(run: (c: TestCtx) => Promise<void>): Promise<void> {
   const c = await testCtx();
   ctxs.push(c);
@@ -35,7 +35,7 @@ async function withSessions(run: (c: TestCtx) => Promise<void>): Promise<void> {
 }
 
 describe("status and offline sessions", () => {
-  it("lists only online sessions by default and says how many are hidden", async () => {
+  it("lists only online sessions", async () => {
     await withSessions(async (c) => {
       expect(await main(["status"], c)).toBe(0);
       const out = c.outText();
@@ -43,7 +43,6 @@ describe("status and offline sessions", () => {
       expect(out).not.toContain("old-1");
       expect(out).not.toContain("old-2");
       expect(out).toContain("1 session in 1 repo");
-      expect(out).toContain("2 offline hidden, conveno status --all shows them");
     });
   });
 
@@ -75,18 +74,7 @@ describe("status and offline sessions", () => {
     }
   });
 
-  it("--all lists offline sessions too, and hides nothing", async () => {
-    await withSessions(async (c) => {
-      expect(await main(["status", "--all"], c)).toBe(0);
-      const out = c.outText();
-      expect(out).toContain("claude@old-1-1");
-      expect(out).toContain("claude@old-2-1");
-      expect(out).toContain("offline");
-      expect(out).not.toContain("hidden");
-    });
-  });
-
-  it("says so when everything is offline", async () => {
+  it("says so when no session is online", async () => {
     const c = await testCtx();
     ctxs.push(c);
     const d = await startTestDaemon(c);
@@ -100,7 +88,7 @@ describe("status and offline sessions", () => {
       const a = await client["session.register"]({ cli: "claude", cwd: "/work/x" } as never);
       await client["session.unregister"]({ sessionId: a.session.id });
       expect(await main(["status"], c)).toBe(0);
-      expect(c.outText()).toContain("No sessions online. 1 offline hidden");
+      expect(c.outText()).toContain("No sessions yet");
     } finally {
       await client.close();
       await d.stop();

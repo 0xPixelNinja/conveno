@@ -535,13 +535,11 @@ describe("hook", () => {
     expect(turnStart).toHaveBeenCalledWith({ sessionId: me.id });
   });
 
-  it("agentStop: blocks with the waiting messages in auto mode, also after a block", async () => {
+  it("agentStop: blocks with the waiting messages, also after a block", async () => {
     const me = sess("copilot@web");
     const turnEnd = vi.fn(async () => ({
       messages: [textMessage("next task")],
       remaining: 0,
-      auto: true,
-      paused: false,
       orchestrator: null,
     }));
     const client = clientWith({

@@ -11,12 +11,11 @@ export interface SpawnRecord {
   cli: string;
   /** Session id of the requester, when an agent asked for this session. */
   spawnedBy?: string;
-  /** The process whose descendants the new session is: the terminal runner, or the headless CLI. */
+  /** The process whose descendants the new session is: the terminal runner, or the ACP host. */
   pid?: number;
   startedAt: string;
-  headless: boolean;
   /**
-   * Conveno drives this session over ACP: `pid` is the `conveno acp-host` process, which registers
+   * A background worker: Conveno drives this session over ACP, `pid` is the `conveno acp-host` process, which registers
    * the session itself. The CLI's own Conveno MCP server then acts as that session (`sessionId`)
    * instead of registering another one.
    */
@@ -39,11 +38,6 @@ export const spawnDir = (dataDir: string): string => join(dataDir, "spawn");
 export const spawnRecordPath = (dataDir: string, name: string): string =>
   join(spawnDir(dataDir), `${name}.json`);
 
-/** Where the ACP host of each worker keeps its recent turns, one JSON line per turn. */
-export const acpTurnsDir = (dataDir: string): string => join(dataDir, "acp");
-export const acpTurnsPath = (dataDir: string, name: string): string =>
-  join(acpTurnsDir(dataDir), `${name}.turns.jsonl`);
-
 export function writeSpawnRecord(path: string, rec: SpawnRecord): void {
   mkdirSync(join(path, ".."), { recursive: true, mode: 0o700 });
   writeFileSync(path, `${JSON.stringify(rec)}\n`, { mode: 0o600 });
@@ -65,7 +59,6 @@ export function readSpawnRecord(path: string): SpawnRecord | undefined {
       name: o.name,
       cli: o.cli,
       startedAt: o.startedAt,
-      headless: o.headless === true,
       ...(typeof o.spawnedBy === "string" ? { spawnedBy: o.spawnedBy } : {}),
       ...(typeof o.pid === "number" ? { pid: o.pid } : {}),
       ...(o.acp === true ? { acp: true } : {}),

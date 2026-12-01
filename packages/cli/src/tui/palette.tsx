@@ -145,7 +145,7 @@ export function Help({
     if (key.escape || input === "?" || input === "q" || key.return) onClose();
   });
   const global: KeyHint[] = [
-    { key: "1-5", label: "go to a screen" },
+    { key: "1-4", label: "go to a screen" },
     { key: "/ or Ctrl+K", label: "find anything to do" },
     { key: "?", label: "this list" },
     { key: "Esc", label: "back" },

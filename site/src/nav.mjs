@@ -19,11 +19,9 @@ export const DOCS_NAV = [
   {
     title: "Concepts",
     items: [
-      { href: "/docs/concepts/", title: "Sessions and the orchestrator" },
-      { href: "/docs/delivery/", title: "Delivery and auto mode" },
+      { href: "/docs/concepts/", title: "Sessions and the lead" },
+      { href: "/docs/delivery/", title: "Messages and waking" },
       { href: "/docs/spawn/", title: "Spawn" },
-      { href: "/docs/peek/", title: "Peek" },
-      { href: "/docs/tickets/", title: "Tickets" },
     ],
   },
   {

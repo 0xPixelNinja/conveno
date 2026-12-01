@@ -4,14 +4,12 @@ import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { AppActions, AppState, Layout, ScreenProps } from "../contract.js";
 import { MouseHub, MouseParser } from "../mouse.js";
-import { flush, pressUntil } from "../test-helpers.js";
+import { pressUntil } from "../test-helpers.js";
 import { MouseProvider, makeUiTheme, ThemeProvider } from "../ui.js";
 import DevicesScreen from "./devices.js";
 import NewScreen from "./new.js";
-import { SessionView } from "./session-view.js";
 import Sessions from "./sessions.js";
 import SetupScreen from "./setup.js";
-import You from "./you.js";
 
 const theme = makeUiTheme({}, { colourLevel: 0, unicode: true });
 const iso = (minsAgo: number) => new Date(Date.now() - minsAgo * 60_000).toISOString();
@@ -109,11 +107,6 @@ function baseState(over: Partial<AppState> = {}): AppState {
   return {
     connection: "ready",
     sessions: [],
-    inbox: [],
-    unread: 0,
-    tickets: [],
-    history: {},
-    historyMore: {},
     ...over,
   };
 }
@@ -146,41 +139,37 @@ function screenProps(
 
 describe("Sessions with the mouse", () => {
   const sessions = [
-    session({ name: "claude-orch", isOrchestrator: true, status: "busy" }),
+    session({ name: "claude-orch", isOrchestrator: true, status: "busy", spawned: true }),
     session({ name: "codex-fix", cli: "codex" }),
     session({ name: "opencode-ui", cli: "opencode" }),
   ];
   const mk = () => {
     const actions = {
       stop: vi.fn(async () => undefined),
-      setAuto: vi.fn(async () => undefined),
       send: vi.fn(async () => undefined),
-      loadHistory: vi.fn(async () => undefined),
-      loadOlder: vi.fn(async () => false),
-      peek: vi.fn(async () => ({ session: "x", mode: "recent", turns: [], truncated: false })),
+      rename: vi.fn(async () => undefined),
     };
     const { p } = screenProps(baseState({ sessions }), actions as never, { rows: 20 });
     return { actions, h: harness(<Sessions {...p} />) };
   };
 
-  it("click selects a row, a second click opens it", async () => {
-    const { actions, h } = mk();
+  it("click selects a row, a second click opens the message box", async () => {
+    const { h } = mk();
     await vi.waitFor(() => expect(h.frame()).toMatch(/▸ .*claude-orch/));
     await h.click("codex-fix");
     await vi.waitFor(() => expect(h.frame()).toMatch(/▸ .*codex-fix/));
-    await vi.waitFor(() => expect(h.frame()).not.toContain("Sessions ›"));
+    await vi.waitFor(() => expect(h.frame()).not.toContain("Message codex-fix"));
     await h.click("codex-fix");
-    await vi.waitFor(() => expect(h.frame()).toContain("Sessions › codex-fix"));
-    await vi.waitFor(() => expect(actions.loadHistory).toHaveBeenCalledWith("codex-fix"));
+    await vi.waitFor(() => expect(h.frame()).toContain("Message codex-fix"));
     h.unmount();
   });
 
-  it("double-click opens a row at once", async () => {
+  it("double-click opens the message box at once", async () => {
     const { h } = mk();
     const p = await h.at("opencode-ui");
     h.clickAt(p.col, p.row);
     h.clickAt(p.col, p.row);
-    await vi.waitFor(() => expect(h.frame()).toContain("Sessions › opencode-ui"));
+    await vi.waitFor(() => expect(h.frame()).toContain("Message opencode-ui"));
     h.unmount();
   });
 
@@ -194,304 +183,32 @@ describe("Sessions with the mouse", () => {
     const header = await vi.waitFor(() => h.pos("THIS PC"));
     h.clickAt(header.col, header.row);
     await vi.waitFor(() => expect(h.frame()).toMatch(/▸ .*claude-orch/));
-    await vi.waitFor(() => expect(h.frame()).not.toContain("Sessions ›"));
+    await vi.waitFor(() => expect(h.frame()).not.toContain("Message claude-orch"));
     h.unmount();
   });
 
-  it("the legend starts the filter, and y/n answer the stop question", async () => {
-    const { actions, h } = mk();
+  it("the legend starts the filter", async () => {
+    const { h } = mk();
     await h.click("type to filter");
     await vi.waitFor(() => expect(h.frame()).toContain("Esc clears"));
     h.unmount();
+  });
 
-    const second = mk();
-    second.h.send("\x1b[<0;1;1M"); // empty cell, nothing happens
-    second.h.send("\x1b[<0;1;1m");
-    second.h.hub.press("x");
-    // Keys come from stdin in the app; here the stop question is opened with x on stdin.
-    await pressUntil(second.h.stdin, "x", () =>
-      expect(second.h.frame()).toContain("Stop claude-orch? y/n"),
-    );
-    await second.h.click("y/n");
-    await vi.waitFor(() => expect(second.actions.stop).toHaveBeenCalledWith("claude-orch"));
-    await vi.waitFor(() => expect(second.h.frame()).not.toContain("Stop claude-orch?"));
-    await vi.waitFor(() => expect(actions.stop).not.toHaveBeenCalled());
-    second.h.unmount();
+  it("y answers the stop question", async () => {
+    const { actions, h } = mk();
+    await pressUntil(h.stdin, "x", () => expect(h.frame()).toContain("Stop claude-orch? y/n"));
+    await h.click("y/n");
+    await vi.waitFor(() => expect(actions.stop).toHaveBeenCalledWith("claude-orch"));
+    await vi.waitFor(() => expect(h.frame()).not.toContain("Stop claude-orch?"));
+    h.unmount();
   });
 
   it("n on the stop question cancels", async () => {
     const { actions, h } = mk();
     await pressUntil(h.stdin, "x", () => expect(h.frame()).toContain("Stop claude-orch? y/n"));
     await h.click("y/n", 2);
-    await vi.waitFor(() => expect(actions.stop).not.toHaveBeenCalled());
     await vi.waitFor(() => expect(h.frame()).not.toContain("Stop claude-orch?"));
-    h.unmount();
-  });
-});
-
-/* ---------- Session view: tabs, chat, scrollback ---------- */
-
-describe("Session view with the mouse", () => {
-  const msg = (n: number, over: Record<string, unknown> = {}) => ({
-    id: `m${String(n).padStart(3, "0")}`,
-    kind: "text",
-    from: "w1",
-    fromName: "worker",
-    to: "you",
-    urgent: false,
-    createdAt: new Date(Date.UTC(2026, 10, 27, 12, 0, n)).toISOString(),
-    body: { text: `message ${n}` },
-    ...over,
-  });
-  const many = (from: number, to: number) =>
-    Array.from({ length: to - from + 1 }, (_, i) => msg(from + i)) as never[];
-  const s = session({ id: "w1", name: "worker" }) as never;
-
-  function view(history: never[], more: boolean, actions: Partial<AppActions> = {}) {
-    const state = baseState({ sessions: [s], history: { w1: history }, historyMore: { w1: more } });
-    const acts = {
-      loadHistory: vi.fn(async () => undefined),
-      loadOlder: vi.fn(async () => false),
-      send: vi.fn(async () => undefined),
-      peek: vi.fn(async () => ({ session: "w1", mode: "recent", turns: [], truncated: false })),
-      ...actions,
-    } as unknown as AppActions;
-    const el = (st: AppState) => (
-      <SessionView
-        session={s}
-        state={st}
-        actions={acts}
-        layout="normal"
-        rows={20}
-        columns={100}
-        active
-        focusBox={false}
-        setTyping={vi.fn()}
-        toast={vi.fn()}
-        onClose={vi.fn()}
-      />
-    );
-    return { acts, state, el };
-  }
-
-  it("loads history on open and shows the newest messages", async () => {
-    const v = view(many(1, 60), true);
-    const h = harness(v.el(v.state));
-    await vi.waitFor(() => expect(v.acts.loadHistory).toHaveBeenCalledWith("w1"));
-    await vi.waitFor(() => expect(h.frame()).toContain("message 60"));
-    await vi.waitFor(() => expect(h.frame()).not.toContain("message 1\n"));
-    h.unmount();
-  });
-
-  it("tabs are clickable", async () => {
-    const v = view(many(1, 3), false);
-    const h = harness(v.el(v.state));
-    await h.click("Info");
-    await vi.waitFor(() => expect(h.frame()).toContain("Wakes up"));
-    await h.click("Live view");
-    await vi.waitFor(() => expect(h.frame()).toContain("LIVE VIEW"));
-    await h.click("Chat");
-    await vi.waitFor(() => expect(h.frame()).toContain("message 3"));
-    h.unmount();
-  });
-
-  it("the wheel scrolls back, and reaching the top loads older messages once", async () => {
-    const v = view(many(1, 60), true);
-    const h = harness(v.el(v.state));
-    await h.wheel("message 60", "up", 3);
-    await vi.waitFor(() => expect(h.frame()).not.toContain("message 60"));
-    await vi.waitFor(() => expect(v.acts.loadOlder).not.toHaveBeenCalled());
-    await h.wheel("message 5", "up", 60);
-    await vi.waitFor(() => expect(h.frame()).toContain("Scroll up for older messages"));
-    await vi.waitFor(() => expect(v.acts.loadOlder).toHaveBeenCalledWith("w1"));
-    await vi.waitFor(() => expect(v.acts.loadOlder).toHaveBeenCalledTimes(1));
-    h.unmount();
-  });
-
-  it("does not ask for older messages when there are none", async () => {
-    const v = view(many(1, 60), false);
-    const h = harness(v.el(v.state));
-    await h.wheel("message 60", "up", 60);
-    await vi.waitFor(() => expect(h.frame()).toContain("message 1"));
-    await vi.waitFor(() => expect(v.acts.loadOlder).not.toHaveBeenCalled());
-    h.unmount();
-  });
-
-  it("PgUp, Home and End scroll the chat", async () => {
-    const v = view(many(1, 60), true);
-    const h = harness(v.el(v.state));
-    const frame = () => h.frame();
-    await vi.waitFor(() => expect(frame()).toContain("message 60"));
-    await pressUntil(h.stdin, "\x1b[5~", () => expect(frame()).not.toContain("message 60"));
-    await pressUntil(h.stdin, "\x1b[F", () => expect(frame()).toContain("message 60"));
-    await pressUntil(h.stdin, "\x1b[H", () => expect(v.acts.loadOlder).toHaveBeenCalledWith("w1"));
-    h.unmount();
-  });
-
-  it("shows ↓ N new when you are scrolled up, and a click jumps to the newest", async () => {
-    const v = view(many(1, 30), false);
-    const h = harness(v.el(v.state));
-    await h.wheel("message 30", "up", 3);
-    await vi.waitFor(() => expect(h.frame()).not.toContain("message 30"));
-    const more = { ...v.state, history: { w1: many(1, 32) } };
-    h.rerender(v.el(more));
-    await vi.waitFor(() => expect(h.frame()).toContain("↓ 2 new"));
-    await vi.waitFor(() => expect(h.frame()).not.toContain("message 32"));
-    await h.click("↓ 2 new");
-    await vi.waitFor(() => expect(h.frame()).toContain("message 32"));
-    await vi.waitFor(() => expect(h.frame()).not.toContain("↓"));
-    h.unmount();
-  });
-
-  it("End also jumps to the newest, and at the bottom new messages just follow", async () => {
-    const v = view(many(1, 30), false);
-    const h = harness(v.el(v.state));
-    h.rerender(v.el({ ...v.state, history: { w1: many(1, 31) } }));
-    await vi.waitFor(() => expect(h.frame()).toContain("message 31"));
-    await vi.waitFor(() => expect(h.frame()).not.toContain("new"));
-    await h.wheel("message 31", "up", 3);
-    await vi.waitFor(() => expect(h.frame()).not.toContain("message 31"));
-    h.rerender(v.el({ ...v.state, history: { w1: many(1, 32) } }));
-    await vi.waitFor(() => expect(h.frame()).toContain("↓ 1 new"));
-    await pressUntil(h.stdin, "\x1b[F", () => expect(h.frame()).toContain("message 32"));
-    h.unmount();
-  });
-
-  it("older messages that arrive keep the same line on screen", async () => {
-    const v = view(many(31, 60), true);
-    const h = harness(v.el(v.state));
-    await h.wheel("message 60", "up", 60);
-    await vi.waitFor(() => expect(h.frame()).toContain("Scroll up for older messages"));
-    expect(h.frame()).toContain("message 31");
-    // The chat learns it left the bottom one render after the frame shows it. Older messages
-    // really arrive a network round trip later, so let that render finish first.
-    await flush();
-    h.rerender(v.el({ ...v.state, history: { w1: many(1, 60) }, historyMore: { w1: false } }));
-    // The new page is drawn first, then the view moves down by the lines that were added above.
-    // It ends on message 31, not at the start of the new page.
-    await vi.waitFor(() => expect(h.frame()).not.toContain("Scroll up for older messages"));
-    await vi.waitFor(() => expect(h.frame()).toContain("message 31"));
-    expect(h.frame()).not.toContain("message 1\n");
-    h.unmount();
-  });
-
-  it("a click on the message box focuses it", async () => {
-    const v = view(many(1, 3), false);
-    const h = harness(v.el(v.state));
-    await vi.waitFor(() => expect(h.frame()).toContain("Press Enter to message worker"));
-    await h.click("Press Enter to message worker");
-    await vi.waitFor(() => expect(h.frame()).toContain("Message worker…"));
-    h.unmount();
-  });
-
-  it("long messages wrap in the chat", async () => {
-    const words = Array.from({ length: 60 }, (_, i) => `word${i}`).join(" ");
-    const v = view([msg(1, { body: { text: `${words} THE-END` } })] as never[], false);
-    const h = harness(v.el(v.state));
-    await vi.waitFor(() => expect(h.frame()).toContain("word0 word1"));
-    await vi.waitFor(() => expect(h.frame()).toContain("THE-END"));
-    for (const line of h.frame().split("\n")) expect([...line].length).toBeLessThanOrEqual(100);
-    h.unmount();
-  });
-});
-
-/* ---------- You ---------- */
-
-describe("You with the mouse", () => {
-  const question = {
-    id: "t1",
-    fromSession: "s1",
-    toSession: "owner",
-    kind: "question",
-    question: "Ship the migration now?",
-    options: ["ship now", "wait for review"],
-    status: "open",
-    createdAt: iso(5),
-  };
-  const permission = {
-    id: "t2",
-    fromSession: "s2",
-    toSession: "owner",
-    kind: "permission",
-    question: "pnpm test --filter api",
-    status: "open",
-    createdAt: iso(4),
-    expiresAt: new Date(Date.now() + 290_000).toISOString(),
-  };
-  const message = {
-    id: "m1",
-    kind: "text",
-    from: "s2",
-    fromName: "opencode-ui",
-    to: "you",
-    body: { text: "Header is done, take a look" },
-    createdAt: iso(10),
-  };
-  const mk = (layout: Layout = "normal", columns = 100) => {
-    const actions = {
-      send: vi.fn(async () => undefined),
-      answerTicket: vi.fn(async () => undefined),
-      decide: vi.fn(async () => undefined),
-      markRead: vi.fn(async () => undefined),
-    };
-    const state = baseState({
-      sessions: [
-        { id: "s1", name: "claude-orch" },
-        { id: "s2", name: "codex-fix" },
-      ] as never,
-      unread: 1,
-      inbox: [message as never],
-      tickets: [question as never, permission as never],
-    });
-    const { p } = screenProps(state, actions as never, { layout, columns, rows: 24 });
-    return { actions, h: harness(<You {...p} />) };
-  };
-
-  it("click selects a card", async () => {
-    const { h } = mk();
-    await vi.waitFor(() => expect(h.frame()).toMatch(/▸ \? Question/));
-    await h.click("Wants to run a command");
-    await vi.waitFor(() => expect(h.frame()).toMatch(/▸ ⚑ Wants to run/));
-    h.unmount();
-  });
-
-  it("clicking an option answers the question", async () => {
-    const { actions, h } = mk();
-    await h.click("[2] wait for review");
-    await vi.waitFor(() =>
-      expect(actions.answerTicket).toHaveBeenCalledWith("t1", "wait for review"),
-    );
-    h.unmount();
-  });
-
-  it("clicking allow once or deny decides", async () => {
-    const a = mk();
-    await a.h.click("y allow once");
-    await vi.waitFor(() => expect(a.actions.decide).toHaveBeenCalledWith("t2", true));
-    a.h.unmount();
-    const b = mk();
-    await b.h.click("n deny");
-    await vi.waitFor(() => expect(b.actions.decide).toHaveBeenCalledWith("t2", false));
-    b.h.unmount();
-  });
-
-  it("clicking a message opens the reply box, and the wheel moves the selection", async () => {
-    const { actions, h } = mk();
-    await h.wheel("Ship the migration now?", "down");
-    await vi.waitFor(() => expect(h.frame()).toMatch(/▸ ⚑ Wants to run/));
-    await h.click("Header is done");
-    await vi.waitFor(() => expect(h.frame()).toContain("Reply to opencode-ui…"));
-    await pressUntil(h.stdin, "on it", () => expect(h.frame()).toContain("on it"));
-    h.stdin.write("\r");
-    await vi.waitFor(() => expect(actions.send).toHaveBeenCalledWith("opencode-ui", "on it"));
-    h.unmount();
-  });
-
-  it("the side list on a wide terminal selects", async () => {
-    const { h } = mk("wide", 100);
-    await vi.waitFor(() => expect(h.frame()).toMatch(/▸ \? Question/));
-    await h.click("codex-fix  pnpm test");
-    await vi.waitFor(() => expect(h.frame()).toMatch(/▸ ⚑ Wants to run/));
+    expect(actions.stop).not.toHaveBeenCalled();
     h.unmount();
   });
 });
@@ -514,15 +231,13 @@ describe("New with the mouse", () => {
     return { spawn, calls, h: harness(<NewScreen {...p} />) };
   };
 
-  it("picks a CLI, a way to run, and the auto box", async () => {
+  it("picks a CLI and ticks the window box", async () => {
     const { h } = mk();
     await h.click("OpenCode");
     await vi.waitFor(() => expect(h.frame()).toMatch(/◉ OpenCode/));
-    await h.click("One task");
-    await vi.waitFor(() => expect(h.frame()).toMatch(/◉ One task/));
-    await vi.waitFor(() => expect(h.frame()).toMatch(/▸ HOW IT RUNS/));
-    await h.click("reply on its own");
-    await vi.waitFor(() => expect(h.frame()).toContain("[x] reply on its own"));
+    await h.click("in a window");
+    await vi.waitFor(() => expect(h.frame()).toContain("[x] in a window"));
+    await vi.waitFor(() => expect(h.frame()).toMatch(/▸ WHERE/));
     h.unmount();
   });
 
@@ -636,7 +351,7 @@ describe("Setup with the mouse", () => {
     const actions = {
       refreshSetup: vi.fn(async () => undefined),
       applyFix: vi.fn(async () => undefined),
-      getExtras: vi.fn(async () => ({ helpers: true, askBeforeRisky: false })),
+      getExtras: vi.fn(async () => ({ helpers: true })),
       setHelpers: vi.fn(async () => undefined),
       planFix: vi.fn(async (id: string) => ({
         files: [

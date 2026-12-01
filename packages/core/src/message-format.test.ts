@@ -30,20 +30,6 @@ const kinds: Message[] = [
   { ...base, kind: "system", body: { event: "ping" } },
   {
     ...base,
-    kind: "question",
-    body: {
-      ticketId: "01HZZZZZZZZZZZZZZZZZZZZZZZ" as never,
-      question: "which?",
-      options: ["a", "b"],
-    },
-  },
-  {
-    ...base,
-    kind: "answer",
-    body: { ticketId: "01HZZZZZZZZZZZZZZZZZZZZZZZ" as never, response: "a" },
-  },
-  {
-    ...base,
     kind: "handoff",
     body: { goal: "g", state: "s", nextSteps: ["one"], filesTouched: ["a.ts"] },
   },

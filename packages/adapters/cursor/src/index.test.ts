@@ -645,14 +645,12 @@ describe("hook", () => {
     }
   });
 
-  it("stop: continues with followup_message in auto mode, only after a completed turn", async () => {
+  it("stop: continues with followup_message only after a completed turn", async () => {
     const me = sess("cursor@web");
     const messages = [textMessage("next task")];
     const turnEnd = vi.fn(async (p: { allowContinue: boolean }) => ({
       messages: p.allowContinue ? messages : [],
       remaining: 0,
-      auto: true,
-      paused: false,
       orchestrator: null,
     }));
     const client = clientWith({
@@ -690,8 +688,6 @@ describe("hook", () => {
           "turn.end": async () => ({
             messages: [],
             remaining: 2,
-            auto: false,
-            paused: false,
             orchestrator: null,
           }),
         }),

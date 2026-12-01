@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Removed
+
+Conveno is a connector again: open your CLIs, make one the lead, it hands out work, and the others wake up and start. These parts are gone, and the earlier entries below that describe them no longer apply.
+
+- Tickets and questions: the `ask`, `answer` and `tickets` MCP tools, `conveno questions` (and `conveno tickets`), `conveno answer`, and the ticket methods and message kinds.
+- The permission relay: `conveno permissions`, `conveno init --with-permission-relay`, and the `PermissionRequest` hooks. Conveno's own allow rules for its MCP tools in each CLI, and `--allow` for background workers, stay.
+- Peek: `conveno peek`, the `peek_session` MCP tool, and the transcript readers behind them.
+- `conveno attach`.
+- `conveno forget`. The list shows online sessions only, and the daemon removes offline ones by itself.
+- `conveno auto` and the auto mode switch, the `resume_auto` tool, and "paused by limit". Waking is always on for every session. A loop guard (a hop limit per message chain, and a per-session rate window that recovers by itself) stops two agents answering each other forever.
+- The owner inbox, message history and desktop notifications: the You screen and the history view in the app, `CONVENO_NOTIFY`, and the notification setting. `conveno send` and replies from you stay. Messaging `you` from a session now returns a plain error: you read replies in your own session.
+- `conveno doctor --verbose`.
+- Spawn modes: `--mode`, `--headless`, `--acp` and `--one-shot`. A worker now runs in the background by default and stays alive. `--window` opens a visible terminal instead. The `spawn_session` tool takes an optional `window` flag in place of `mode`.
+- `conveno daemon` is hidden from the help. It still works.
+
 - Fixed: a message from you (`conveno send`, the app) could read as "Message from you (system)" with the "not from the user" notice. A sender named `you` is now always shown as the user, and the end-of-turn and wake intros say "from the user, through Conveno". Sessions started before an update keep running the old code until restarted.
 - "Lead" everywhere a person or agent reads it (status, system messages); new `conveno lead --clear`; CLI errors written for agents now read for people; "background service" instead of "daemon" in messages.
 - New `conveno doctor --verbose` lists each piece Conveno added to each CLI (MCP server, each hook, plugin file) as ok, missing or old. README and site have a "What Conveno adds to each CLI" table.

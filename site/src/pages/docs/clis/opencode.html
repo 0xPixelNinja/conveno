@@ -1,13 +1,13 @@
 <!--
 title: OpenCode
-description: Set up Conveno with OpenCode. Messages reach OpenCode through the inbox tool. How the 1.x and 2.x config shapes differ and what auto mode does on each.
+description: Set up Conveno with OpenCode. Messages reach OpenCode through the inbox tool. How the 1.x and 2.x config shapes differ and what the plugin does on each.
 -->
 <h1>OpenCode</h1>
-<p class="lede">Works today through the <code>inbox</code> tool, on OpenCode 1.x and 2.x. OpenCode has no hook that adds text to a prompt, so the agent reads its messages when it calls <code>inbox</code>. In auto mode a plugin also sends waiting messages and wakes idle sessions.</p>
+<p class="lede">Works today through the <code>inbox</code> tool, on OpenCode 1.x and 2.x. OpenCode has no hook that adds text to a prompt, so the agent reads its messages when it calls <code>inbox</code>. A plugin also sends waiting messages and wakes idle sessions.</p>
 
 <h2>What <code>conveno init</code> changes</h2>
 <p>It adds a local MCP server named <code>conveno</code>, running <code>conveno mcp --cli opencode</code>, to the global config. The file is <code>~/.config/opencode/opencode.jsonc</code> if it exists, else <code>opencode.json</code>, else a new <code>opencode.json</code>. Edits keep comments and trailing commas. A file that does not parse is left untouched and the error says where.</p>
-<p>It also writes a plugin, <code>conveno.js</code>, in the global <code>plugins</code> folder next to the config, for auto mode. The plugin differs between 1.x and 2.x, and <code>init</code> writes the one for the installed version. Where it looks: <code>OPENCODE_CONFIG</code> if set (that one file only), else <code>$XDG_CONFIG_HOME/opencode/</code> when it is an absolute path, else <code>~/.config/opencode/</code>.</p>
+<p>It also writes a plugin, <code>conveno.js</code>, in the global <code>plugins</code> folder next to the config. The plugin differs between 1.x and 2.x, and <code>init</code> writes the one for the installed version. Where it looks: <code>OPENCODE_CONFIG</code> if set (that one file only), else <code>$XDG_CONFIG_HOME/opencode/</code> when it is an absolute path, else <code>~/.config/opencode/</code>.</p>
 
 <h2>1.x and 2.x</h2>
 <p>OpenCode 2.x puts servers under <code>mcp.servers</code> and 1.x puts them directly under <code>mcp</code> with an <code>enabled</code> field. Conveno runs <code>opencode --version</code> and writes the shape that version reads. Below 2.2.0 it writes the 1.x shape. From 2.2.0 it writes the 2.x shape. With an unknown version it writes 2.x only if the config already has <code>mcp.servers</code>, and writes no plugin. It removes its own entry from the other shape, and <code>uninstall</code> removes it from both. Entries you wrote directly under <code>mcp</code> are left alone and keep working. <code>conveno doctor</code> shows the version it found.</p>
@@ -21,10 +21,10 @@ description: Set up Conveno with OpenCode. Messages reach OpenCode through the i
 <p>OpenCode 2.x runs every session of every terminal in one background server, and that server is the process that starts Conveno's MCP server. Conveno finds a hook's session by that process and by the folder the plugin runs in, so sessions in different folders get their own messages even though they share the server.</p>
 <p>Two OpenCode sessions in the same folder stay ambiguous: the MCP server starts once per folder, not per session, so Conveno cannot tell them apart. When that happens the plugin's hooks match no session, nothing is delivered to the wrong one, and the messages wait in the inbox, read with <code>inbox</code>. Use a separate folder (or a git worktree) for each session you want Conveno to treat separately.</p>
 
-<h2>Auto mode</h2>
+<h2>Waking</h2>
 <ul>
 <li><strong>OpenCode 1.x:</strong> a plugin reacts to <code>session.idle</code> and sends the waiting messages with the SDK's <code>session.promptAsync</code>, and runs the same background listener for idle wake.</li>
 <li><strong>OpenCode 2.x:</strong> a plugin runs inside the server. When a session's execution ends (<code>session.execution.succeeded</code>) it sends the waiting messages with <code>ctx.session.prompt</code> (<code>POST /api/session/{id}/prompt</code>), and it runs the listener for idle wake. After a failed or interrupted execution it records the end and does not continue. <code>session.status</code> and <code>session.idle</code> are not delivered to 2.x plugins, so it does not use them.</li>
 <li><code>uninstall</code> deletes the plugin file, and only when it carries Conveno's marker line.</li>
-<li>Checked live on OpenCode 2.4.3: a message sent to an idle session in auto mode woke it, and a message sent during a turn became the next prompt when the turn ended. The 1.x plugin is tested against the real daemon with a stand-in host and has not run inside a real OpenCode 1.x session.</li>
+<li>Checked live on OpenCode 2.4.3: a message sent to an idle session woke it, and a message sent during a turn became the next prompt when the turn ended. The 1.x plugin is tested against the real daemon with a stand-in host and has not run inside a real OpenCode 1.x session.</li>
 </ul>

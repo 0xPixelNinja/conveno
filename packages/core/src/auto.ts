@@ -1,17 +1,18 @@
-import type { AutoPauseReason, Message, SessionId } from "@conveno/protocol";
+import type { Message, SessionId } from "@conveno/protocol";
 import type { MailboxEntry } from "./mailbox.js";
 import { pendingForInjection } from "./mailbox.js";
 
 /**
- * The one limit on auto mode: at most `limit` automatic turns, counted two ways.
+ * Waking is always on. The loop guard is one limit, `limit`, counted two ways.
  *
- * - Per session: no more than `limit` automatic turns in any rolling `windowMs`.
+ * - Per session: no more than `limit` automatic turns in any rolling `windowMs`. Old runs fall out
+ *   of the window by themselves, so there is nothing to resume.
  * - Per chain: every queued message carries its hops, the number of automatic turns behind it with
  *   no person in between. A session never continues with a message of `limit` hops or more, so
- *   sessions answering each other stop after `limit` rounds, however many of them take part.
+ *   sessions answering each other stop after `limit` rounds, however many of them take part. A
+ *   turn the user types resets the chain.
  *
- * Either one pauses auto mode ("paused by limit") until the owner resumes it, or the orchestrator
- * does (once per window per session). A session can carry its own limit.
+ * Messages held back this way stay queued and arrive with the next prompt.
  */
 export interface AutoLimits {
   limit: number;
@@ -42,24 +43,17 @@ export function autoLimitsFromEnv(env: Readonly<Record<string, string | undefine
 }
 
 export interface AutoState {
-  auto: boolean;
-  /** Set while auto mode is paused. */
-  pausedBy?: AutoPauseReason;
   /** ISO times of recent automatic turns, oldest first. */
   runs: string[];
-  /** The session's own limit, if it has one. */
-  limit?: number;
 }
 
 export type AutoDecision =
   | { continue: true; runs: string[] }
-  | { continue: false; reason: "off" | "paused" | "nothing"; pause?: undefined }
-  /** This call reached the limit: pause auto mode. */
-  | { continue: false; reason: "pause"; pause: AutoPauseReason };
+  | { continue: false; reason: "nothing" | "limit" };
 
 /**
  * Should a session continue automatically with `candidates` waiting? Pure: the caller stores the
- * new `runs` or the pause.
+ * new `runs`.
  */
 export function decideAutoContinue(
   state: AutoState,
@@ -67,13 +61,11 @@ export function decideAutoContinue(
   nowMs: number,
   limits: AutoLimits,
 ): AutoDecision {
-  if (!state.auto) return { continue: false, reason: "off" };
-  if (state.pausedBy !== undefined) return { continue: false, reason: "paused" };
   if (candidates.length === 0) return { continue: false, reason: "nothing" };
-  const limit = state.limit ?? limits.limit;
+  const { limit } = limits;
   const recent = state.runs.filter((t) => nowMs - Date.parse(t) < limits.windowMs);
   if (recent.length >= limit || candidates.some((c) => (c.hops ?? 0) >= limit)) {
-    return { continue: false, reason: "pause", pause: "limit" };
+    return { continue: false, reason: "limit" };
   }
   return { continue: true, runs: [...recent, new Date(nowMs).toISOString()] };
 }
@@ -96,6 +88,3 @@ export const turnHops = (entries: readonly Pick<MailboxEntry, "hops">[]): number
 /** Is this message a task from the current orchestrator? */
 export const isOrchestratorTask = (m: Message, orchestrator: SessionId | null): boolean =>
   orchestrator !== null && m.from === orchestrator && m.kind !== "system";
-
-/** How a pause reads for people: in `conveno status`, list_sessions and the notice to the session. */
-export const pauseLabel = (_reason: AutoPauseReason): string => "paused by limit";

@@ -42,7 +42,7 @@ let root: string;
 let sessions: Session[];
 let sent: unknown[];
 let opened: TerminalPlan[];
-let headless: { plan: unknown; cwd: string; logPath: string }[];
+let background: { plan: unknown; cwd: string; logPath: string }[];
 /** Names the fake CLI registers under when it is started, in order of appearance. */
 let registerAs: (name: string) => void;
 
@@ -65,7 +65,10 @@ function deps(over: Partial<SpawnDeps> = {}): SpawnDeps {
     sleep: async () => undefined,
     isAlive: () => true,
     isDir: () => true,
-    which: (n) => (n === "claude" || n === "agy" ? `/bin/${n}` : undefined),
+    which: (n) =>
+      n === "claude" || n === "agy" || n === "claude-agent-acp" || n === "opencode"
+        ? `/bin/${n}`
+        : undefined,
     repoExists: () => false,
     killProcess: vi.fn(),
     prepareFiles: () => {
@@ -73,15 +76,14 @@ function deps(over: Partial<SpawnDeps> = {}): SpawnDeps {
       return {
         launchPath: (n) => join(root, "launch", `${n}.json`),
         logPath: (n) => join(root, `${n}.log`),
-        turnsPath: (n) => join(root, `${n}.turns.jsonl`),
       };
     },
     launchTerminal: async (plan) => {
       opened.push(plan);
       for (const f of readdirSync(join(root, "launch"))) registerAs(f.replace(/\.json$/, ""));
     },
-    launchHeadless: async (plan, o) => {
-      headless.push({ plan, ...o });
+    launchBackground: async (plan, o) => {
+      background.push({ plan, ...o });
       registerAs(o.logPath.replace(/^.*[\\/]/, "").replace(/\.log$/, ""));
       return { pid: 4321, exit: new Promise(() => undefined) };
     },
@@ -92,7 +94,6 @@ function deps(over: Partial<SpawnDeps> = {}): SpawnDeps {
 const req = (over: Partial<SpawnRequest> = {}): SpawnRequest => ({
   cli: "claude",
   callerCwd: "/home/u/p",
-  headless: false,
   confineToHome: false,
   ...over,
 });
@@ -102,7 +103,7 @@ beforeEach(() => {
   sessions = [];
   sent = [];
   opened = [];
-  headless = [];
+  background = [];
   registerAs = (name) => sessions.push(session(name));
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
@@ -114,12 +115,12 @@ describe("spawnSession", () => {
         env: { TMUX: "1" },
         which: (n) => (n === "claude" ? "/bin/claude" : n === "tmux" ? "/bin/tmux" : undefined),
       }),
-      req({ name: "api-worker", task: "fix it\nplease" }),
+      req({ window: true, name: "api-worker", task: "fix it\nplease" }),
     );
     expect(res).toMatchObject({
       name: "api-worker",
       cli: "claude",
-      mode: "visible",
+      window: true,
       task: "argument",
     });
     expect(opened).toHaveLength(1);
@@ -133,19 +134,27 @@ describe("spawnSession", () => {
       title: "api-worker",
     });
     const rec = readSpawnRecord(spawnRecordPath(join(root, "data"), "api-worker"));
-    expect(rec).toMatchObject({ name: "api-worker", cli: "claude", headless: false });
+    expect(rec).toMatchObject({ name: "api-worker", cli: "claude" });
+    expect(rec?.acp).toBeUndefined();
   });
 
-  it("starts a headless session with the one-shot arguments and a log", async () => {
-    const res = await spawnSession(deps(), req({ headless: true, name: "bg", task: "go" }));
-    expect(res).toMatchObject({ name: "bg", mode: "headless", task: "argument" });
+  it("starts a background worker by default: an ACP host with a log, the task in its launch file", async () => {
+    const res = await spawnSession(deps(), req({ name: "bg", task: "go" }));
+    expect(res).toMatchObject({ name: "bg", window: false, task: "prompt" });
     expect(res.logPath).toBe(join(root, "bg.log"));
-    expect(headless[0]?.plan).toEqual({ file: "/bin/claude", args: ["-p", "go"] });
-    expect(readSpawnRecord(spawnRecordPath(join(root, "data"), "bg"))?.pid).toBe(4321);
+    expect(background[0]?.plan).toMatchObject({
+      file: "/node",
+      args: ["/conveno.js", "acp-host", expect.stringMatching(/bg\.json$/)],
+    });
+    expect(opened).toHaveLength(0);
+    expect(readSpawnRecord(spawnRecordPath(join(root, "data"), "bg"))).toMatchObject({
+      acp: true,
+      pid: 4321,
+    });
   });
 
   it("uses the usual naming when no name is given", async () => {
-    const res = await spawnSession(deps(), req({ headless: true, task: "go" }));
+    const res = await spawnSession(deps(), req({ task: "go" }));
     expect(res.name).toBe("claude@p-1");
   });
 
@@ -155,25 +164,24 @@ describe("spawnSession", () => {
       name: "claude@p-2",
       cli: "claude",
       startedAt: new Date().toISOString(),
-      headless: true,
     });
-    const res = await spawnSession(deps(), req({ headless: true, task: "go" }));
+    const res = await spawnSession(deps(), req({ task: "go" }));
     expect(res.name).toBe("claude@p-3");
   });
 
   it("refuses a name that is taken or reserved", async () => {
     sessions.push(session("taken"));
-    await expect(
-      spawnSession(deps(), req({ headless: true, task: "x", name: "taken" })),
-    ).rejects.toThrow(/already used/);
-    await expect(
-      spawnSession(deps(), req({ headless: true, task: "x", name: "orchestrator" })),
-    ).rejects.toThrow(/reserved/);
+    await expect(spawnSession(deps(), req({ task: "x", name: "taken" }))).rejects.toThrow(
+      /already used/,
+    );
+    await expect(spawnSession(deps(), req({ task: "x", name: "orchestrator" }))).rejects.toThrow(
+      /reserved/,
+    );
   });
 
   it("records who asked", async () => {
     const parent = session("boss");
-    await spawnSession(deps(), req({ headless: true, task: "go", name: "kid", requester: parent }));
+    await spawnSession(deps(), req({ task: "go", name: "kid", requester: parent }));
     expect(readSpawnRecord(spawnRecordPath(join(root, "data"), "kid"))?.spawnedBy).toBe(parent.id);
   });
 
@@ -185,7 +193,7 @@ describe("spawnSession", () => {
         env: { DISPLAY: ":0" },
         which: (n) => (n === "agy" || n === "xterm" ? `/bin/${n}` : undefined),
       }),
-      req({ cli: "antigravity", task: "do it", requester: parent, name: "ag" }),
+      req({ window: true, cli: "antigravity", task: "do it", requester: parent, name: "ag" }),
     );
     expect(res.task).toBe("message");
     expect(sent).toHaveLength(1);
@@ -207,25 +215,24 @@ describe("spawnSession", () => {
     });
 
     it("refuses a CLI that is not installed", async () => {
-      await expect(fails({ cli: "codex", task: "x" })).rejects.toThrow(/codex is not installed/);
+      await expect(fails({ window: true, cli: "codex", task: "x" })).rejects.toThrow(
+        /codex is not installed/,
+      );
     });
 
-    it("refuses a headless run with no task, and a task that is too long", async () => {
-      await expect(fails({ headless: true })).rejects.toThrow(/needs a task/);
+    it("refuses a task that is too long", async () => {
       await expect(fails({ task: "x".repeat(16_001) })).rejects.toThrow(/limit is 16000/);
     });
 
     it("refuses a first task for a CLI with no prompt argument when nobody asked", async () => {
-      await expect(fails({ cli: "antigravity", task: "x" })).rejects.toThrow(
+      await expect(fails({ window: true, cli: "antigravity", task: "x" })).rejects.toThrow(
         /nobody to send it from/,
       );
     });
 
     it("refuses a spawn chain that is too deep", async () => {
       const deep = session("deep", { spawnDepth: 3 });
-      await expect(fails({ headless: true, task: "x", requester: deep })).rejects.toThrow(
-        /3 spawns deep/,
-      );
+      await expect(fails({ task: "x", requester: deep })).rejects.toThrow(/3 spawns deep/);
     });
 
     it("refuses when the concurrency limit is reached", async () => {
@@ -235,12 +242,11 @@ describe("spawnSession", () => {
           cli: "claude",
           pid: 10,
           startedAt: at,
-          headless: true,
         });
       }
-      await expect(
-        fails({ headless: true, task: "x" }, { env: { CONVENO_SPAWN_MAX: "2" } }),
-      ).rejects.toThrow(/2 spawned sessions are already running; the limit is 2/);
+      await expect(fails({ task: "x" }, { env: { CONVENO_SPAWN_MAX: "2" } })).rejects.toThrow(
+        /2 spawned sessions are already running; the limit is 2/,
+      );
     });
 
     it("does not count a spawn whose process has ended", async () => {
@@ -249,30 +255,23 @@ describe("spawnSession", () => {
         cli: "claude",
         pid: 10,
         startedAt: at,
-        headless: true,
       });
       const res = await fails(
-        { headless: true, task: "x" },
+        { task: "x" },
         { env: { CONVENO_SPAWN_MAX: "1" }, isAlive: () => false },
       );
-      expect(res.mode).toBe("headless");
+      expect(res.window).toBe(false);
     });
 
     it("refuses a folder outside home when none was named", async () => {
-      await expect(fails({ headless: true, task: "x", callerCwd: "/etc" })).rejects.toThrow(
-        /outside your home/,
-      );
+      await expect(fails({ task: "x", callerCwd: "/etc" })).rejects.toThrow(/outside your home/);
     });
 
     it("has no way to run a program other than the table's", async () => {
-      await spawnSession(
-        deps(),
-        req({ headless: true, task: "rm -rf / ; echo $(id)", name: "inj" }),
-      );
-      expect(headless[0]?.plan).toEqual({
-        file: "/bin/claude",
-        args: ["-p", "rm -rf / ; echo $(id)"],
-      });
+      await spawnSession(deps(), req({ task: "rm -rf / ; echo $(id)", name: "inj" }));
+      // The host command line carries a path only; the task sits in the launch file.
+      expect(JSON.stringify(background[0]?.plan)).not.toContain("rm -rf");
+      expect(background[0]?.plan).toMatchObject({ file: "/node" });
     });
   });
 
@@ -287,7 +286,7 @@ describe("spawnSession", () => {
             which: (n) => (n === "claude" || n === "tmux" ? `/bin/${n}` : undefined),
             now: () => (t += 20_000),
           }),
-          req({ name: "slow", task: "x", timeoutMs: 30_000 }),
+          req({ window: true, name: "slow", task: "x", timeoutMs: 30_000 }),
         ),
       ).rejects.toThrow(/did not register within 30 s.*waiting for you/);
       // The failed spawn leaves no record behind to count against the limit.
@@ -310,19 +309,19 @@ describe("spawnSession", () => {
               updateSpawnRecord(spawnRecordPath(join(root, "data"), "stray"), { pid: 555 });
             },
           }),
-          req({ name: "stray", task: "x", timeoutMs: 30_000 }),
+          req({ window: true, name: "stray", task: "x", timeoutMs: 30_000 }),
         ),
       ).rejects.toThrow(/Conveno closed it/);
       expect(kill).toHaveBeenCalledWith(555);
     });
 
-    it("stops a headless CLI that never registers and points at its log", async () => {
+    it("stops a background worker that never registers and points at its log", async () => {
       registerAs = () => undefined;
       const kill = vi.fn();
       let t = 0;
       const err = await spawnSession(
         deps({ killProcess: kill, now: () => (t += 20_000) }),
-        req({ headless: true, name: "mute", task: "x", timeoutMs: 30_000 }),
+        req({ name: "mute", task: "x", timeoutMs: 30_000 }),
       ).catch((e: unknown) => e);
       expect(err).toBeInstanceOf(SpawnError);
       expect((err as SpawnError).fix).toContain("mute.log");
@@ -333,7 +332,7 @@ describe("spawnSession", () => {
       registerAs = () => undefined;
       const err = await spawnSession(
         deps({
-          launchHeadless: async (_plan, opts) => {
+          launchBackground: async (_plan, opts) => {
             writeFileSync(
               opts.logPath,
               "[conveno acp-host] stopped: it failed: Authentication required\n",
@@ -341,7 +340,7 @@ describe("spawnSession", () => {
             return { pid: 7, exit: Promise.resolve(1) };
           },
         }),
-        req({ headless: true, name: "noauth", task: "x" }),
+        req({ name: "noauth", task: "x" }),
       ).catch((e: unknown) => e);
       expect((err as Error).message).toContain("It failed: Authentication required.");
       expect((err as SpawnError).fix).toMatch(/Sign in to .* then spawn again/);
@@ -353,23 +352,23 @@ describe("spawnSession", () => {
       writeFileSync(join(root, "again.log"), "stopped: it failed: Authentication required\n");
       const err = await spawnSession(
         deps({
-          launchHeadless: async (_plan, opts) => {
+          launchBackground: async (_plan, opts) => {
             appendFileSync(opts.logPath, "Not inside a trusted directory\n");
             return { pid: 7, exit: Promise.resolve(1) };
           },
         }),
-        req({ headless: true, name: "again", task: "x" }),
+        req({ name: "again", task: "x" }),
       ).catch((e: unknown) => e);
       expect((err as Error).message).toContain("Its last output: Not inside a trusted directory");
       expect((err as Error).message).not.toContain("Authentication");
       expect((err as SpawnError).fix).not.toMatch(/Sign in/);
     });
 
-    it("reports a headless CLI that exits first", async () => {
+    it("reports a background worker that exits first", async () => {
       registerAs = () => undefined;
       const err = await spawnSession(
-        deps({ launchHeadless: async () => ({ pid: 7, exit: Promise.resolve(2) }) }),
-        req({ headless: true, name: "quit", task: "x" }),
+        deps({ launchBackground: async () => ({ pid: 7, exit: Promise.resolve(2) }) }),
+        req({ name: "quit", task: "x" }),
       ).catch((e: unknown) => e);
       expect((err as Error).message).toMatch(/exited \(code 2\) before it registered/);
     });
@@ -381,27 +380,28 @@ describe("spawnSession", () => {
   });
 });
 
-describe("spawnSession over ACP", () => {
+describe("spawnSession in the background", () => {
   const withAcp = (n: string) =>
     n === "claude" || n === "claude-agent-acp" || n === "opencode" ? `/bin/${n}` : undefined;
+  const noAdapter = (n: string) => (n === "claude" ? `/bin/${n}` : undefined);
 
   it("starts conveno acp-host with a launch file naming the ACP server, the task and the MCP command", async () => {
     let launch: Record<string, unknown> | undefined;
     const res = await spawnSession(
       deps({
         which: withAcp,
-        launchHeadless: async (plan, o) => {
-          headless.push({ plan, ...o });
+        launchBackground: async (plan, o) => {
+          background.push({ plan, ...o });
           const path = plan.args[2] as string;
           launch = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
           registerAs("w1");
           return { pid: 99, exit: new Promise(() => undefined) };
         },
       }),
-      req({ name: "w1", acp: "require", task: "do it", allow: ["read", "execute:npm test*"] }),
+      req({ name: "w1", task: "do it", allow: ["read", "execute:npm test*"] }),
     );
-    expect(res).toMatchObject({ name: "w1", mode: "acp", task: "prompt" });
-    expect(headless[0]?.plan).toMatchObject({
+    expect(res).toMatchObject({ name: "w1", window: false, task: "prompt" });
+    expect(background[0]?.plan).toMatchObject({
       file: "/node",
       args: ["/conveno.js", "acp-host", expect.stringMatching(/w1\.json$/)],
     });
@@ -416,34 +416,20 @@ describe("spawnSession over ACP", () => {
       mcp: { command: "/node", args: ["/conveno.js", "mcp", "--cli", "claude"] },
     });
     const rec = readSpawnRecord(spawnRecordPath(join(root, "data"), "w1"));
-    expect(rec).toMatchObject({ acp: true, pid: 99, headless: true });
+    expect(rec).toMatchObject({ acp: true, pid: 99 });
   });
 
   it("needs no task: an ACP worker waits for messages", async () => {
     registerAs = (name) => sessions.push(session(name, { cli: "opencode" }));
     const res = await spawnSession(
       deps({ which: withAcp }),
-      req({ cli: "opencode", name: "idle", acp: "require" }),
+      req({ cli: "opencode", name: "idle" }),
     );
-    expect(res).toMatchObject({ mode: "acp", task: "none" });
-  });
-
-  it("prefers ACP for --headless and falls back to the one-shot mode when the server is missing", async () => {
-    const a = await spawnSession(
-      deps({ which: withAcp }),
-      req({ name: "h1", headless: true, acp: "prefer", task: "x" }),
-    );
-    expect(a.mode).toBe("acp");
-    const b = await spawnSession(
-      deps(),
-      req({ name: "h2", headless: true, acp: "prefer", task: "x" }),
-    );
-    expect(b.mode).toBe("headless");
-    expect(headless[1]?.plan).toEqual({ file: "/bin/claude", args: ["-p", "x"] });
+    expect(res).toMatchObject({ task: "none" });
   });
 
   it("explains a missing ACP server when ACP is required", async () => {
-    const err = await spawnSession(deps(), req({ name: "m", acp: "require" })).catch(
+    const err = await spawnSession(deps({ which: noAdapter }), req({ name: "m" })).catch(
       (e: unknown) => e,
     );
     expect((err as SpawnError).message).toMatch(/claude-agent-acp/);
@@ -457,14 +443,14 @@ describe("spawnSession over ACP", () => {
       deps({
         which: (n) => (n === "claude" || n === "npx" ? `/bin/${n}` : undefined),
         acpNpxConsent: () => true,
-        launchHeadless: async (p, o) => {
-          headless.push({ plan: p, ...o });
+        launchBackground: async (p, o) => {
+          background.push({ plan: p, ...o });
           plan = JSON.parse(readFileSync(p.args[2] as string, "utf8"));
           registerAs("n1");
           return { pid: 5, exit: new Promise(() => undefined) };
         },
       }),
-      req({ name: "n1", acp: "require", onProgress: (l) => progress.push(l) }),
+      req({ name: "n1", onProgress: (l) => progress.push(l) }),
     );
     expect(progress.join("\n")).toMatch(/Fetching the claude adapter with npx/);
     expect(plan).toMatchObject({
@@ -481,14 +467,14 @@ describe("spawnSession over ACP", () => {
     await spawnSession(
       deps({
         which: withAcp,
-        launchHeadless: async (plan, o) => {
-          headless.push({ plan, ...o });
+        launchBackground: async (plan, o) => {
+          background.push({ plan, ...o });
           spec = JSON.parse(readFileSync(plan.args[2] as string, "utf8"));
           registerAs("t1");
           return { pid: 6, exit: new Promise(() => undefined) };
         },
       }),
-      req({ name: "t1", acp: "require" }),
+      req({ name: "t1" }),
     );
     expect(spec?.setupTimeoutMs).toBeUndefined();
   });
@@ -496,7 +482,7 @@ describe("spawnSession over ACP", () => {
   it("records an adapter found on PATH", async () => {
     const res = await spawnSession(
       deps({ which: withAcp, acpNpxConsent: () => true }),
-      req({ name: "p1", acp: "require" }),
+      req({ name: "p1" }),
     );
     expect(res.adapter).toBe("path:claude-agent-acp");
     expect(readSpawnRecord(spawnRecordPath(join(root, "data"), "p1"))?.adapter).toBe(
@@ -506,42 +492,55 @@ describe("spawnSession over ACP", () => {
 
   it("says npx is missing when it was allowed and is not on PATH", async () => {
     const err = await spawnSession(
-      deps({ acpNpxConsent: () => true }),
-      req({ name: "x1", acp: "require" }),
+      deps({ which: noAdapter, acpNpxConsent: () => true }),
+      req({ name: "x1" }),
     ).catch((e: unknown) => e);
     expect((err as SpawnError).message).toMatch(/npx was not found/);
   });
 
   it("points at conveno init and the manual commands when nothing may run", async () => {
-    const err = await spawnSession(deps(), req({ name: "x2", acp: "require" })).catch(
+    const err = await spawnSession(deps({ which: noAdapter }), req({ name: "x2" })).catch(
       (e: unknown) => e,
     );
     expect((err as SpawnError).fix).toMatch(/conveno init/);
     expect((err as SpawnError).fix).toMatch(/npx -y @agentclientprotocol\/claude-agent-acp@/);
   });
 
-  it("refuses --allow without ACP, and bad patterns", async () => {
-    await expect(spawnSession(deps(), req({ name: "a", allow: ["read"] }))).rejects.toThrow(
-      /only applies to a session driven over ACP/,
-    );
+  it("refuses --allow for a window, and bad patterns", async () => {
     await expect(
-      spawnSession(deps({ which: withAcp }), req({ name: "b", acp: "require", allow: ["root"] })),
+      spawnSession(deps(), req({ window: true, name: "a", allow: ["read"] })),
+    ).rejects.toThrow(/only applies to a background worker/);
+    await expect(
+      spawnSession(deps({ which: withAcp }), req({ name: "b", allow: ["root"] })),
     ).rejects.toThrow(/not a tool kind/);
   });
 
-  it("lets an agent allow only read, search and think", async () => {
+  it("lets an agent narrow a worker with any allow list", async () => {
     const requester = session("boss");
     sessions.push(requester);
-    await expect(
-      spawnSession(
-        deps({ which: withAcp }),
-        req({ name: "c", acp: "require", allow: ["execute"], requester }),
-      ),
-    ).rejects.toThrow(/needs the user/);
     const ok = await spawnSession(
       deps({ which: withAcp }),
-      req({ name: "d", acp: "require", allow: ["read,search"], requester, task: "t" }),
+      req({ name: "d", allow: ["execute:npm test*"], requester, task: "t" }),
     );
-    expect(ok.mode).toBe("acp");
+    expect(ok.window).toBe(false);
+  });
+
+  it("asks for the CLI's full-access mode only when no allow list is given", async () => {
+    const modeOf = async (name: string, allow?: string[]) => {
+      let spec: Record<string, unknown> | undefined;
+      await spawnSession(
+        deps({
+          launchBackground: async (plan, o) => {
+            spec = JSON.parse(readFileSync(plan.args[2] as string, "utf8"));
+            registerAs(name);
+            return { pid: 1, exit: new Promise(() => undefined), ...o } as never;
+          },
+        }),
+        req({ name, ...(allow ? { allow } : {}) }),
+      );
+      return spec?.fullAccessMode;
+    };
+    expect(await modeOf("fa1")).toBe("bypassPermissions");
+    expect(await modeOf("fa2", ["read"])).toBeUndefined();
   });
 });

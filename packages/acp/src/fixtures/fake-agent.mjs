@@ -6,7 +6,8 @@
 //   AUTHFAIL, FAIL       refuse the prompt, as an agent that is not signed in or is rate limited would
 // With FAKE_AGENT_FAIL_NEW set, session/new fails as an agent that is not signed in would.
 // Every turn answers with an agent message "echo: <first line of the prompt>". With FAKE_AGENT_LOG
-// set, each request it receives is appended to that file as one JSON line.
+// set, each request it receives is appended to that file as one JSON line, and so is each agent
+// message it sends (method `said`).
 import { appendFileSync } from "node:fs";
 import { Readable, Writable } from "node:stream";
 import { agent, methods, ndJsonStream, PROTOCOL_VERSION } from "@agentclientprotocol/sdk";
@@ -32,7 +33,22 @@ const app = agent({ name: "fake-agent" })
     record("session/new", params);
     if (process.env.FAKE_AGENT_FAIL_NEW) throw new Error("Authentication required");
     n += 1;
-    return { sessionId: `fake-${n}` };
+    const modes = process.env.FAKE_AGENT_MODES;
+    return {
+      sessionId: `fake-${n}`,
+      ...(modes
+        ? {
+            modes: {
+              currentModeId: "default",
+              availableModes: modes.split(",").map((id) => ({ id, name: id })),
+            },
+          }
+        : {}),
+    };
+  })
+  .onRequest(methods.agent.session.setMode, ({ params }) => {
+    record("session/set_mode", params);
+    return {};
   })
   .onNotification(methods.agent.session.cancel, ({ params }) => {
     record("session/cancel", params);
@@ -41,11 +57,13 @@ const app = agent({ name: "fake-agent" })
   .onRequest(methods.agent.session.prompt, async ({ params, client }) => {
     record("session/prompt", params);
     const text = params.prompt.map((b) => (b.type === "text" ? b.text : "")).join("\n");
-    const say = (t) =>
-      client.notify(methods.client.session.update, {
+    const say = (t) => {
+      record("said", { text: t });
+      return client.notify(methods.client.session.update, {
         sessionId: params.sessionId,
         update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: t } },
       });
+    };
 
     let cancelled = false;
     let wake = () => undefined;

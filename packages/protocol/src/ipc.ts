@@ -1,11 +1,9 @@
 import { z } from "zod";
-import { MessageId, SessionId, TicketId } from "./ids.js";
+import { MessageId, SessionId } from "./ids.js";
 import {
-  AnswerContent,
   HandoffContent,
   Message,
   messageEnvelopeShape,
-  QuestionContent,
   Recipient,
   SystemContent,
   TextBody,
@@ -18,22 +16,13 @@ import {
   OWNER_ALIAS,
   SessionName,
   SessionNameInput,
-  SessionNamePattern,
   SessionStatus,
   Sha256Hex,
 } from "./primitives.js";
 import { relayIpcMethods } from "./relay-ipc.js";
 import type { RpcErrorObject } from "./rpc.js";
 import { makeError, RpcErrorCode, RpcId, RpcRequestEnvelope } from "./rpc.js";
-import {
-  AUTO_LIMIT_MAX,
-  AutoPauseReason,
-  HostPids,
-  RepoInfo,
-  Session,
-  STATUS_TEXT_MAX,
-} from "./session.js";
-import { Ticket, TicketStatus } from "./ticket.js";
+import { HostPids, RepoInfo, Session, STATUS_TEXT_MAX } from "./session.js";
 import { PROTOCOL_VERSION } from "./version.js";
 
 /* ---------- handshake ---------- */
@@ -85,11 +74,6 @@ const RegisterParams = z.object({
   /** The session's MCP server matched a spawn record: a worker, whoever asked for it. */
   spawned: z.boolean().default(false),
   /**
-   * Start in auto mode. A session Conveno spawned (`spawned` or `spawnedBy`) starts in auto mode
-   * anyway; `false` turns that off. Omitted: off, until the orchestrator sends the session work.
-   */
-  auto: z.boolean().optional(),
-  /**
    * A `conveno acp-host` registers the session it drives over the Agent Client Protocol: the
    * session's delivery tier is `acp`, and its host prompts it with waiting messages (section 6.8).
    */
@@ -110,60 +94,18 @@ const SetStatusParams = z
 const ListParams = z.object({
   repo: z.string().min(1).optional(),
   cli: CliKind.optional(),
+  /** Internal: also return sessions in the short grace before an offline row is removed. */
   includeOffline: z.boolean().default(false),
 });
 
-export const FORGET_MAX_SELECTORS = 100;
-
-const ForgetParams = z
-  .object({
-    /** Sessions to forget, by id. */
-    ids: z.array(SessionId).min(1).max(FORGET_MAX_SELECTORS).optional(),
-    /** Exact names or `*` globs. A name or id selector is joined with `ids` by OR. */
-    names: z.array(SessionNamePattern).min(1).max(FORGET_MAX_SELECTORS).optional(),
-    /** Only sessions last seen at least this long ago. With no `ids` or `names`, every offline session this old. */
-    olderThanMs: z.number().int().min(0).optional(),
-    /** Report what would be forgotten and change nothing. */
-    dryRun: z.boolean().default(false),
-  })
-  .refine((p) => p.ids !== undefined || p.names !== undefined || p.olderThanMs !== undefined, {
-    message: "provide ids, names and/or olderThanMs",
-  });
-
-const ForgottenSession = z.object({ id: SessionId, name: SessionName });
-
-const SetAutoParams = z
-  .object({
-    /** The session to change, by id or name. */
-    session: z.union([SessionId, SessionName]),
-    /** Turn auto mode on or off. On also lifts a pause. */
-    auto: z.boolean().optional(),
-    /** Lift a pause: a fresh window, and the queued messages start a new chain. */
-    resume: z.literal(true).optional(),
-    /** This session's limit (automatic turns per window and per chain); `null`: the daemon's. */
-    limit: z.number().int().min(1).max(AUTO_LIMIT_MAX).nullable().optional(),
-    /**
-     * The calling session, when a session (not the owner's `conveno` command) asks. Only the
-     * orchestrator may ask, only to resume a paused session, and once per window per session.
-     */
-    sessionId: SessionId.optional(),
-  })
-  .refine((p) => p.auto !== undefined || p.resume !== undefined || p.limit !== undefined, {
-    message: "provide auto, resume and/or limit",
-  });
-
 /* ---------- turns ---------- */
 
-/** What a turn hook gets back: messages to continue with, if any, and the auto-mode state behind the answer. */
+/** What a turn hook gets back: messages to continue with, if any. */
 export const TurnDelivery = z.object({
   /** Messages to put in front of the agent now, marked delivered. Empty means: let the turn end. */
   messages: z.array(Message),
   /** Messages still queued after this answer. */
   remaining: z.number().int().min(0),
-  auto: z.boolean(),
-  /** True while auto mode is paused by its limit. */
-  paused: z.boolean(),
-  pausedBy: AutoPauseReason.optional(),
   /** The current orchestrator, so the framing can tell its tasks apart from other messages. */
   orchestrator: SessionId.nullable(),
 });
@@ -180,8 +122,6 @@ const sendShape = {
 const SendParams = z.discriminatedUnion("kind", [
   TextContent.extend(sendShape),
   HandoffContent.extend(sendShape),
-  QuestionContent.extend(sendShape),
-  AnswerContent.extend(sendShape),
   SystemContent.extend(sendShape),
 ]);
 
@@ -196,56 +136,10 @@ export const INBOX_DEFAULT_LIMIT = 50;
 export const INBOX_MAX_LIMIT = 200;
 export const DELIVER_DEFAULT_LIMIT = 20;
 export const ACK_MAX_IDS = 100;
-export const TICKET_DEFAULT_LIMIT = 50;
-export const TICKET_MAX_LIMIT = 200;
-
-/* ---------- peek ---------- */
-
-export const PEEK_MODES = ["recent", "full", "summary"] as const;
-export const PeekMode = z.enum(PEEK_MODES);
-export type PeekMode = z.infer<typeof PeekMode>;
-
-export const Turn = z.object({
-  role: z.enum(["user", "assistant", "tool", "system"]),
-  text: z.string(),
-  ts: IsoTimestamp.optional(),
-});
-export type Turn = z.infer<typeof Turn>;
-
-export const PEEK_DEFAULT_TURNS = 10;
-export const PEEK_MAX_TURNS = 50;
-export const PEEK_DEFAULT_CHARS = 20_000;
-export const PEEK_MIN_CHARS = 200;
-export const PEEK_MAX_CHARS = 100_000;
-export const CLI_SESSION_ID_MAX = 200;
-export const TRANSCRIPT_PATH_MAX = 4096;
-
-/** One entry of another session's transcript, redacted. `at` is when the CLI recorded it, if it does. */
-export const PeekTurn = z.object({
-  role: z.enum(["user", "assistant", "tool"]),
-  text: z.string(),
-  at: IsoTimestamp.optional(),
-});
-export type PeekTurn = z.infer<typeof PeekTurn>;
-
-/** A session named by id or by name. */
-const SessionRef = z.union([SessionId, SessionNameInput]);
-
-/* ---------- spawn ---------- */
-
-export const SPAWN_MODES = ["visible", "headless"] as const;
-export const SpawnMode = z.enum(SPAWN_MODES);
-export type SpawnMode = z.infer<typeof SpawnMode>;
 
 /* ---------- events ---------- */
 
-export const EVENT_NAMES = [
-  "message.received",
-  "ticket.created",
-  "ticket.answered",
-  "session.updated",
-  "orchestrator.changed",
-] as const;
+export const EVENT_NAMES = ["message.received", "session.updated", "orchestrator.changed"] as const;
 export const EventName = z.enum(EVENT_NAMES);
 export type EventName = z.infer<typeof EventName>;
 
@@ -254,8 +148,6 @@ export const EVENT_NOTIFICATION_METHOD = "event";
 
 export const EventPayload = z.discriminatedUnion("event", [
   z.object({ event: z.literal("message.received"), data: z.object({ message: Message }) }),
-  z.object({ event: z.literal("ticket.created"), data: z.object({ ticket: Ticket }) }),
-  z.object({ event: z.literal("ticket.answered"), data: z.object({ ticket: Ticket }) }),
   z.object({
     event: z.literal("session.updated"),
     data: z.object({
@@ -322,16 +214,6 @@ export const ipcMethods = {
       hostPid: z.number().int().positive().optional(),
     }),
   },
-  "session.forget": {
-    params: ForgetParams,
-    // `forgotten` lists what was removed (or, with `dryRun`, what would be). Online sessions that
-    // matched an `ids` or `names` selector are never removed and come back in `skippedOnline`.
-    result: z.object({
-      forgotten: z.array(ForgottenSession),
-      skippedOnline: z.array(ForgottenSession),
-    }),
-  },
-  "session.setAuto": { params: SetAutoParams, result: SessionResult },
   "turn.start": { params: z.object(sid), result: SessionResult },
   "turn.end": {
     params: z.object({
@@ -348,53 +230,6 @@ export const ipcMethods = {
       listenerId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/, "invalid listener id"),
     }),
     result: TurnDelivery.extend({ superseded: z.boolean() }),
-  },
-  "session.setCliInfo": {
-    // A hook reports the CLI's own session id and transcript file. The session is found like
-    // `session.byHost`: by the hook's host pid. No unique match changes nothing.
-    params: z
-      .object({
-        pid: z.number().int().positive(),
-        cliSessionId: z.string().min(1).max(CLI_SESSION_ID_MAX).optional(),
-        transcriptPath: z.string().min(1).max(TRANSCRIPT_PATH_MAX).optional(),
-      })
-      .refine((p) => p.cliSessionId !== undefined || p.transcriptPath !== undefined, {
-        message: "provide cliSessionId and/or transcriptPath",
-      }),
-    result: z.object({ updated: z.boolean() }),
-  },
-  "session.setPeekable": {
-    // The owner's switch (`conveno peek on|off`). Without `session` it applies to every session on this device.
-    params: z.object({ session: SessionRef.optional(), peekable: z.boolean() }),
-    result: z.object({
-      sessions: z.array(z.object({ id: SessionId, name: SessionName, peekable: z.boolean() })),
-    }),
-  },
-  "session.peek": {
-    params: z.object({
-      /** The asking session. Only the `conveno` command (a `cli` client) may leave it out: a person is asking. */
-      sessionId: SessionId.optional(),
-      /** The session to read, by id or name. */
-      target: SessionRef,
-      lastTurns: z.number().int().min(1).max(PEEK_MAX_TURNS).default(PEEK_DEFAULT_TURNS),
-      /** Cap on the total characters of text returned; the oldest turns are dropped first. */
-      maxChars: z
-        .number()
-        .int()
-        .min(PEEK_MIN_CHARS)
-        .max(PEEK_MAX_CHARS)
-        .default(PEEK_DEFAULT_CHARS),
-    }),
-    result: z.object({
-      session: z.object({ id: SessionId, name: SessionName, cli: CliKind }),
-      turns: z.array(PeekTurn),
-      /** True when earlier turns exist than the ones returned, or text was clipped. */
-      truncated: z.boolean(),
-      /** Always true on the wire: redaction is mandatory and not configurable per request. */
-      redacted: z.literal(true),
-      /** How many secrets were replaced. */
-      redactions: z.number().int().min(0),
-    }),
   },
   "daemon.shutdown": { params: z.object({}), result: z.object({ ok: z.literal(true) }) },
   "session.list": { params: ListParams, result: z.object({ sessions: z.array(Session) }) },
@@ -434,19 +269,7 @@ export const ipcMethods = {
     params: z.object({ ...sid, ids: z.array(MessageId).min(1).max(ACK_MAX_IDS) }),
     result: z.object({ acked: z.number().int().min(0) }),
   },
-  // The owner's own mailbox and voice. `cli` connections only (the conveno app and command).
-  "owner.inbox": {
-    // Messages sent to `you`, oldest first. Unlike `message.inbox`, all of them by default.
-    params: z.object({
-      unreadOnly: z.boolean().default(false),
-      limit: z.number().int().min(1).max(INBOX_MAX_LIMIT).default(INBOX_DEFAULT_LIMIT),
-    }),
-    result: z.object({ messages: z.array(Message), unreadCount: z.number().int().min(0) }),
-  },
-  "owner.ack": {
-    params: z.object({ ids: z.array(MessageId).min(1).max(ACK_MAX_IDS) }),
-    result: z.object({ acked: z.number().int().min(0) }),
-  },
+  // The owner's voice, `cli` connections only (the conveno app and command).
   "owner.send": {
     // Sent as `you`: the recipient sees `fromName` "you" and gets it like a session's message.
     params: z.object({
@@ -457,115 +280,20 @@ export const ipcMethods = {
     }),
     result: SendResult,
   },
-  "message.history": {
-    // Every message a session sent or received (including to and from `you`), oldest first.
-    // `cli` connections only. `before` is a message id: only older messages are returned.
-    params: z.object({
-      session: SessionId,
-      limit: z.number().int().min(1).max(INBOX_MAX_LIMIT).default(INBOX_DEFAULT_LIMIT),
-      before: MessageId.optional(),
-    }),
-    // `more`: there are older messages than the ones returned.
-    result: z.object({ messages: z.array(Message), more: z.boolean() }),
-  },
-  "ticket.create": {
-    params: z.object({
-      ...sid,
-      question: z.string().min(1).max(8_000),
-      options: z.array(z.string().min(1).max(500)).min(1).max(20).optional(),
-      /** Who should answer: a session name or id, `orchestrator` (the default), or `you` (the person at the computer). */
-      to: Recipient.optional(),
-    }),
-    result: z.object({ ticket: Ticket }),
-  },
-  "ticket.answer": {
-    params: z.object({
-      /** The answering session. Absent: the person at the terminal, over a `cli` connection. */
-      sessionId: SessionId.optional(),
-      ticketId: TicketId,
-      response: z.string().min(1).max(65_536),
-    }),
-    result: z.object({ ticket: Ticket }),
-  },
-  "ticket.list": {
-    params: z.object({
-      /** Tickets addressed to this session or asked by it. Absent: every ticket, `cli` connections only. */
-      sessionId: SessionId.optional(),
-      status: TicketStatus.optional(),
-      ticketId: TicketId.optional(),
-      limit: z.number().int().min(1).max(TICKET_MAX_LIMIT).default(TICKET_DEFAULT_LIMIT),
-    }),
-    // `openCount` counts every open ticket in the same scope, whatever `status` and `limit` say.
-    result: z.object({ tickets: z.array(Ticket), openCount: z.number().int().min(0) }),
-  },
-  "ticket.cancel": {
-    params: z.object({ sessionId: SessionId.optional(), ticketId: TicketId }),
-    result: z.object({ ticket: Ticket }),
-  },
-  "permission.relay": {
-    // `cli` connections only. With `enabled` the relay of `target` is switched; without it the
-    // call only lists. Turning it on binds the relay to the session that holds the orchestrator
-    // role at that moment (`approver`): only that session can answer the worker's permission
-    // tickets, even if the role moves later. `relays` is every session with the relay on.
-    params: z.object({ target: SessionId.optional(), enabled: z.boolean().optional() }),
-    result: z.object({
-      relays: z.array(z.object({ session: SessionId, approver: SessionId })),
-    }),
-  },
-  "permission.request": {
-    params: z.object({
-      ...sid,
-      /** The tool the CLI wants to run, as the CLI names it (`Bash`, `apply_patch`, `Edit`). */
-      tool: z.string().min(1).max(200),
-      /** The shell command, for shell tools. */
-      command: z.string().max(8_000).optional(),
-      /** Files the call touches, when the CLI says which. */
-      paths: z.array(z.string().min(1).max(1_024)).max(50).optional(),
-      /** The CLI's own reason for asking. Shown as plain text. */
-      description: z.string().max(1_000).optional(),
-      /** Working folder of the call. */
-      cwd: z.string().min(1).max(1_024).optional(),
-    }),
-    // `relay: false` says why the request stays with the CLI's own prompt. With `relay: true` the
-    // ticket is open and the hook polls `ticket.list` for it.
-    result: z.object({
-      relay: z.boolean(),
-      reason: z.string().optional(),
-      ticket: Ticket.optional(),
-    }),
-  },
   "spawn.request": {
     params: z.object({
       ...sid,
       cli: CliKind,
       prompt: z.string().min(1).max(65_536),
       cwd: z.string().min(1).optional(),
-      mode: SpawnMode.default("visible"),
+      /** Open a visible terminal window instead of a background session. */
+      window: z.boolean().default(false),
       name: SessionNameInput.optional(),
     }),
     // The new session registers itself later; `sessionId` is present only once it has.
     result: z.object({
       requestId: z.string().min(1),
-      mode: SpawnMode,
       sessionId: SessionId.optional(),
-    }),
-  },
-  "peek.request": {
-    params: z.object({
-      ...sid,
-      session: z.union([SessionId, SessionName]),
-      mode: PeekMode,
-      n: z.number().int().min(1).max(500).optional(),
-    }),
-    result: z.object({
-      session: SessionId,
-      mode: PeekMode,
-      turns: z.array(Turn),
-      /** Present for `summary` mode when the target produced one. */
-      summary: z.string().optional(),
-      truncated: z.boolean(),
-      /** Always true on the wire: redaction is mandatory and not configurable per request. */
-      redacted: z.literal(true),
     }),
   },
   "events.subscribe": {

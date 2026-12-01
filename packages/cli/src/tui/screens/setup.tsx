@@ -1,4 +1,4 @@
-/** Screen 5: Setup. Your CLIs, extras and the checkup. */
+/** Screen 4: Setup. Your CLIs, extras and the checkup. */
 import { Box, Text, useInput } from "ink";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CliCheck, Extras, FixFile, HealthItem, ScreenProps } from "../contract.js";
@@ -194,12 +194,12 @@ export default function SetupScreen(props: ScreenProps) {
   const [cursor, setCursor] = useState(0);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [review, setReview] = useState<Review | undefined>();
-  const [extras, setExtras] = useState<Extras>({ helpers: false, askBeforeRisky: false });
+  const [extras, setExtras] = useState<Extras>({ helpers: false });
   const mouse = useMouseControl();
   const mouseOn = mouse.enabled;
   const asked = useRef(false);
 
-  const total = clis.length + 4;
+  const total = clis.length + 2;
   const at = Math.min(cursor, Math.max(0, total - 1));
   const onCli = at < clis.length ? clis[at] : undefined;
   const extraRow = at >= clis.length ? at - clis.length : -1;
@@ -227,6 +227,22 @@ export default function SetupScreen(props: ScreenProps) {
     else loadExtras();
   }, [state.setup, refresh, loadExtras]);
 
+  // The first time, when nothing is ready yet, start with every CLI that needs it ticked.
+  const preset = useRef(false);
+  useEffect(() => {
+    if (preset.current || !state.setup || state.setup.clis.length === 0) return;
+    preset.current = true;
+    const all = state.setup.clis;
+    if (all.some((x) => x.status === "ready")) return;
+    setPicked(
+      new Set(
+        all
+          .filter((x) => x.status === "not-set-up" || x.status === "needs-update")
+          .map((x) => x.cli),
+      ),
+    );
+  }, [state.setup]);
+
   const open = useCallback(
     async (ids: string[], title: string) => {
       setReview({ title, ids, files: [], scroll: 0, busy: true });
@@ -250,7 +266,7 @@ export default function SetupScreen(props: ScreenProps) {
     (target?: { cli?: CliCheck; extra?: number }) => {
       const row = target ? (target.extra ?? -1) : extraRow;
       const cur = target ? target.cli : onCli;
-      if (row === 2) {
+      if (row === 1) {
         if (mouse.forcedOff) {
           toast("The mouse is off because CONVENO_MOUSE=0 is set.", "warn");
           return;
@@ -262,21 +278,6 @@ export default function SetupScreen(props: ScreenProps) {
         const next = !mouseOn;
         mouse.set(next);
         toast(next ? "Mouse is on." : "Mouse is off.", "ok");
-        return;
-      }
-      if (row === 3) {
-        if (extras.notifyForcedOff) {
-          toast("Desktop alerts are off because CONVENO_NOTIFY=0 is set.", "warn");
-          return;
-        }
-        const next = extras.notifyDesktop === false;
-        actions.setNotify(next).then(
-          () => {
-            setExtras({ ...extras, notifyDesktop: next });
-            toast(next ? "I'll tell you on the desktop." : "No desktop alerts.", "ok");
-          },
-          () => toast("Couldn't change that. Try again.", "error"),
-        );
         return;
       }
       if (row === 0) {
@@ -291,13 +292,6 @@ export default function SetupScreen(props: ScreenProps) {
           },
           () => toast("Couldn't change that. Try again.", "error"),
         );
-        return;
-      }
-      if (row === 1) {
-        if (extras.askBeforeRisky) {
-          return toast("Already on. Each worker stays off until you turn it on for it.", "ok");
-        }
-        void open(["relay:on"], "Ask me before risky commands (beta)");
         return;
       }
       const { ids, skipped } = idsFor(clis, picked, cur?.cli);
@@ -547,25 +541,7 @@ export default function SetupScreen(props: ScreenProps) {
           }}
           isActive={active}
         >
-          <Text>{`${cursorMark(extraRow === 1)} ${box(extras.askBeforeRisky)} Ask me before risky commands (beta)`}</Text>
-        </Hit>
-        <Hit
-          onClick={() => {
-            setCursor(clis.length + 2);
-            setUp({ extra: 2 });
-          }}
-          isActive={active}
-        >
-          <Text>{`${cursorMark(extraRow === 2)} ${box(mouseOn)} Click and scroll with the mouse`}</Text>
-        </Hit>
-        <Hit
-          onClick={() => {
-            setCursor(clis.length + 3);
-            setUp({ extra: 3 });
-          }}
-          isActive={active}
-        >
-          <Text>{`${cursorMark(extraRow === 3)} ${box(extras.notifyDesktop !== false && !extras.notifyForcedOff)} Tell me on the desktop when something needs me`}</Text>
+          <Text>{`${cursorMark(extraRow === 1)} ${box(mouseOn)} Click and scroll with the mouse`}</Text>
         </Hit>
         {!wide && health.length > 0 && rows >= 22 ? (
           <Box flexDirection="column" marginTop={1}>

@@ -19,14 +19,14 @@ description: Set up Conveno with the OpenAI Codex CLI. What conveno init changes
 <h2>Delivery</h2>
 <p>The hook asks the daemon for waiting messages and prints them as <code>additionalContext</code> for both events. It prints nothing and exits 0 when there is no session, no messages or any error.</p>
 
-<h2>Auto mode</h2>
+<h2>Waking</h2>
 <ul>
-<li><strong>End of turn:</strong> a <code>Stop</code> hook with <code>decision: "block"</code> continues the turn with the waiting messages. Codex keeps continuing while <code>stop_hook_active</code> is true, since nothing could wake it later, and the limit of 20 automatic turns per hour bounds it.</li>
-<li><strong>Idle wake:</strong> not available. The only way would be a <code>Stop</code> hook that waits for a message, which leaves the turn "running" and stops you typing. A Codex worker gets messages at the end of its current turn or at its next prompt.</li>
+<li><strong>End of turn:</strong> a <code>Stop</code> hook with <code>decision: "block"</code> continues the turn with the waiting messages. Codex keeps continuing while <code>stop_hook_active</code> is true, since nothing could wake it later, and the loop guard bounds it.</li>
+<li><strong>Idle wake:</strong> coming in the next release, not available today. The only way would be a <code>Stop</code> hook that waits for a message, which leaves the turn "running" and stops you typing. A Codex worker gets messages at the end of its current turn or at its next prompt.</li>
 </ul>
 
-<h2>Background workers and the permission relay</h2>
-<p>Codex has no ACP server. <code>conveno spawn codex --acp</code> needs the third-party <code>codex-acp</code> adapter, which <code>conveno init</code> can offer to fetch with <code>npx</code>. An ACP worker is woken the moment a message arrives, which the hooks cannot do for Codex. See <a href="/docs/spawn/#over-acp">spawn</a>. <code>conveno init --with-permission-relay</code> adds a <code>PermissionRequest</code> hook for the experimental <a href="/docs/tickets/#permission-relay">permission relay</a>, which does nothing until you turn it on for a spawned session.</p>
+<h2>Background workers</h2>
+<p>Codex has no ACP server. <code>conveno spawn codex</code> needs the third-party <code>codex-acp</code> adapter, which <code>conveno init</code> can offer to fetch with <code>npx</code>. A background worker is woken the moment a message arrives, which the hooks cannot do for Codex yet. See <a href="/docs/spawn/#over-acp">spawn</a>.</p>
 
 <h2>Windows</h2>
 <p>Codex runs hook commands through <code>%COMSPEC% /C</code>. When <code>conveno</code> on your PATH is this install the command is plain. Otherwise it is written for cmd.exe with forward slashes and quotes around words with spaces. Read from the docs and source, not run on Windows.</p>

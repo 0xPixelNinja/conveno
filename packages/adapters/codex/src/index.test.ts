@@ -341,8 +341,6 @@ describe("hook", () => {
   const turn = (texts: string[]) => ({
     messages: texts.map((t) => textMessage(t)),
     remaining: 0,
-    auto: true,
-    paused: false,
     orchestrator: null,
   });
   it("Stop blocks with a continuation prompt when the daemon hands work over", async () => {

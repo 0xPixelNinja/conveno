@@ -400,8 +400,6 @@ describe("hook", () => {
       const turnEnd = vi.fn(async (p: { allowContinue: boolean }) => ({
         messages: p.allowContinue ? [textMessage("next task")] : [],
         remaining: 0,
-        auto: true,
-        paused: false,
         orchestrator: null,
       }));
       const client = clientWith({
@@ -465,8 +463,6 @@ describe("hook", () => {
         "turn.end": async () => ({
           messages: [],
           remaining: 2,
-          auto: false,
-          paused: false,
           orchestrator: null,
         }),
       });

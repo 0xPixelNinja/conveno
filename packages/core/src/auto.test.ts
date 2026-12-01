@@ -6,7 +6,6 @@ import {
   DEFAULT_AUTO_LIMITS,
   decideAutoContinue,
   isOrchestratorTask,
-  pauseLabel,
   turnHops,
 } from "./auto.js";
 import { createEntry } from "./mailbox.js";
@@ -18,54 +17,33 @@ const limits = { limit: 3, windowMs: 60_000 };
 const one = [{ hops: 0 }];
 
 describe("decideAutoContinue", () => {
-  it("continues when on, not paused and something waits, and records the run", () => {
-    const d = decideAutoContinue({ auto: true, runs: [] }, one, T0, limits);
+  it("continues when something waits, and records the run", () => {
+    const d = decideAutoContinue({ runs: [] }, one, T0, limits);
     expect(d).toEqual({ continue: true, runs: [iso(T0)] });
   });
-  it("does nothing when off, paused, or with nothing waiting", () => {
-    expect(decideAutoContinue({ auto: false, runs: [] }, one, T0, limits)).toEqual({
-      continue: false,
-      reason: "off",
-    });
-    expect(
-      decideAutoContinue({ auto: true, pausedBy: "limit", runs: [] }, one, T0, limits),
-    ).toEqual({ continue: false, reason: "paused" });
-    expect(decideAutoContinue({ auto: true, runs: [] }, [], T0, limits)).toEqual({
+  it("does nothing with nothing waiting", () => {
+    expect(decideAutoContinue({ runs: [] }, [], T0, limits)).toEqual({
       continue: false,
       reason: "nothing",
     });
   });
-  it("pauses at the limit within the window and forgets runs outside it", () => {
+  it("holds back at the limit within the window and recovers once runs fall out of it", () => {
     const runs = [iso(T0 - 50_000), iso(T0 - 40_000), iso(T0 - 30_000)];
-    expect(decideAutoContinue({ auto: true, runs }, one, T0, limits)).toEqual({
+    expect(decideAutoContinue({ runs }, one, T0, limits)).toEqual({
       continue: false,
-      reason: "pause",
-      pause: "limit",
+      reason: "limit",
     });
-    const later = decideAutoContinue({ auto: true, runs }, one, T0 + 15_000, limits);
+    const later = decideAutoContinue({ runs }, one, T0 + 15_000, limits);
     expect(later.continue).toBe(true);
     if (later.continue) expect(later.runs).toHaveLength(3);
   });
-  it("uses a session's own limit over the default, for runs and for hops", () => {
-    const runs = [iso(T0 - 1_000)];
-    expect(decideAutoContinue({ auto: true, runs, limit: 1 }, one, T0, limits)).toMatchObject({
-      pause: "limit",
-    });
-    expect(decideAutoContinue({ auto: true, runs, limit: 50 }, one, T0, limits).continue).toBe(
-      true,
-    );
-    expect(
-      decideAutoContinue({ auto: true, runs: [], limit: 5 }, [{ hops: 4 }], T0, limits).continue,
-    ).toBe(true);
-  });
   it("counts a chain of automatic turns against the same limit", () => {
     // A fresh session (no runs of its own) still stops a message 3 automatic turns deep.
-    expect(
-      decideAutoContinue({ auto: true, runs: [] }, [{ hops: 1 }, { hops: 3 }], T0, limits),
-    ).toEqual({ continue: false, reason: "pause", pause: "limit" });
-    expect(decideAutoContinue({ auto: true, runs: [] }, [{ hops: 2 }], T0, limits).continue).toBe(
-      true,
-    );
+    expect(decideAutoContinue({ runs: [] }, [{ hops: 1 }, { hops: 3 }], T0, limits)).toEqual({
+      continue: false,
+      reason: "limit",
+    });
+    expect(decideAutoContinue({ runs: [] }, [{ hops: 2 }], T0, limits).continue).toBe(true);
   });
 });
 
@@ -106,14 +84,11 @@ describe("autoCandidates and turnHops", () => {
   });
 });
 
-describe("isOrchestratorTask and pauseLabel", () => {
+describe("isOrchestratorTask", () => {
   it("is true only for a non-system message from the current orchestrator", () => {
     const orch = newSessionId();
     expect(isOrchestratorTask(textMessage("x", { from: orch }), orch)).toBe(true);
     expect(isOrchestratorTask(textMessage("x"), orch)).toBe(false);
     expect(isOrchestratorTask(textMessage("x", { from: orch }), null)).toBe(false);
-  });
-  it("names the pause", () => {
-    expect(pauseLabel("limit")).toBe("paused by limit");
   });
 });

@@ -48,39 +48,16 @@ SIGINT or SIGTERM after closing cleanly.
 - Limits: a recipient may hold 1000 unread messages (`-32004` beyond that). One `message.inbox` or
   `message.deliver` response carries at most about 900 KB of messages; the rest stay unread for the
   next call.
-- Pruning: the sweep deletes an offline session, with its mailbox, by these rules in order. (1) A
-  session with unread (queued) messages is kept for 7 days offline, so mail sent to a closed session
-  survives a weekend; after that it and its mail are deleted. (2) A session replaced by a newer live
-  session with the same name, CLI and repo is deleted 5 minutes after it went offline. It cannot come
-  back, because a heartbeat is refused while another live session holds its name. (3) Any other
-  offline session is deleted after 24 hours: it returns only while its host process lives, and a new
-  run of the CLI registers as a new session. (4) An offline session whose recorded working directory, or
-  repository root when it has one, has been missing from disk for 5 minutes is deleted, unless it
-  has unread messages (rule 1 applies instead) or its host process still runs (it can come back
-  with a heartbeat). The grace keeps a briefly unmounted drive or share from wiping its sessions. This clears the sessions of deleted temp repos and old checkouts. Online
-  sessions are never deleted.
-- Forget: `session.forget` removes offline sessions on request (`conveno forget`), by id, by name or
-  `*` glob, and by how long ago they were last seen. It never removes an online session and reports
-  those it skipped. A removed session's mailbox goes with it in one transaction; messages it sent to
-  others stay. `dryRun` reports without changing anything.
+- Offline cleanup: a session that goes offline is deleted, with its mailbox, 60 seconds later. A
+  heartbeat inside that window brings it back. At start the daemon deletes every offline row.
+  `session.list` returns online sessions; `includeOffline` (internal) also returns rows in the grace.
 - Status text is reduced to one line: control characters become spaces and whitespace collapses.
 - Clients cannot send `system` messages, and `conveno`, `orchestrator`, `system` and `user` are
   reserved session names. Binding a session to the connection that registered it is planned.
 - Idle exit: after `idleExitMs` with no online sessions.
 - `session.unregister` marks the session offline (the row stays so old messages keep their sender).
 - `session.list` `repo` matches the repo root path or its basename.
-- Peek: `session.peek` reads the last turns of another session's transcript on this machine through
-  the adapter's `transcript` reader (`transcripts` option; `convenod` wires Claude Code, Codex,
-  OpenCode, Copilot and Grok, and Cursor and Antigravity answer "not supported"). The daemon redacts
-  every turn with `@conveno/redact`, cuts each to 4000 characters, fits the newest turns in
-  `maxChars`, and writes a line to `logs/daemon.log` for each peek, refusal and miss (never the
-  text). `session.setPeekable` is the owner's switch (stored per session, default on) and
-  `session.setCliInfo` stores the CLI session id and transcript path a hook reports, matched by
-  host pid like `session.byHost`. Migration `005_peek_metadata` adds the three columns.
-- `spawn.*` and `peek.request` return `-32601` because they are not implemented yet. Starting sessions (`conveno spawn`) does not go through the daemon; see `packages/protocol/PROTOCOL.md` section 6.6.
-
-- Tickets: `ticket.create`, `ticket.answer`, `ticket.list` and `ticket.cancel` route a worker's question to the orchestrator (or a named session) and the answer back. They live in the `tickets` table (migration `006_tickets`) and survive a restart. A question expires after 24 hours and tells the asker; the sweep does it. Forgetting a session deletes the tickets it asked and closes those addressed to it. `permission.relay` and `permission.request` are the experimental permission relay; its state is the `permission_relay` table. Both are in `packages/protocol/PROTOCOL.md` sections 5, 6.4.1 and 6.8.
-- `spawn.*` and `peek.*` return `-32601` because they are not implemented yet. Starting sessions (`conveno spawn`) does not go through the daemon; see `packages/protocol/PROTOCOL.md` section 6.6.
+- `spawn.*` is not served by the daemon. Starting sessions (`conveno spawn`) does not go through it; see `packages/protocol/PROTOCOL.md` section 6.6.
 
 Known gap, planned: there is no socket backpressure. A client that stops reading can make the
 daemon buffer its pending writes in memory.

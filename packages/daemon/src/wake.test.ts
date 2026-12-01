@@ -1,0 +1,195 @@
+import { RpcErrorCode } from "@conveno/protocol";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { bodyOf, type Harness, type RawClient, register, startHarness } from "./test-utils.js";
+
+let h: Harness;
+let c: RawClient;
+beforeEach(async () => {
+  h = await startHarness({ autoLimits: { limit: 3, windowMs: 60_000 } });
+  c = await h.authed();
+});
+afterEach(async () => {
+  await h.stop();
+});
+
+const send = (from: string, to: string, body = "do it") =>
+  c.call("message.send", { sessionId: from, to, kind: "text", body: { text: body } });
+
+const sessionOf = async (id: string) =>
+  (await c.call("session.list", {})).sessions.find((s) => s.id === id);
+
+describe("delivery tier", () => {
+  it("reports a wakeable CLI as live, an ACP host as acp, and others by their own tier", async () => {
+    const peer = (await register(c, { name: "peer" })).session;
+    await register(c, { name: "claude-w" });
+    await register(c, { name: "codex-w", cli: "codex" });
+    await register(c, { name: "acp-w", cli: "codex", spawned: true, acp: true });
+    expect((await send(peer.id, "claude-w")).delivery).toBe("live");
+    expect((await send(peer.id, "codex-w")).delivery).toBe("next_turn");
+    expect((await send(peer.id, "acp-w")).delivery).toBe("acp");
+  });
+
+  it("reports the unread count on sessions", async () => {
+    const a = (await register(c, { name: "a" })).session;
+    const b = (await register(c, { name: "b" })).session;
+    await send(a.id, "b");
+    await send(a.id, "b");
+    expect((await sessionOf(b.id))?.unreadCount).toBe(2);
+  });
+});
+
+describe("turn.end", () => {
+  it("continues a session with waiting messages and keeps it busy", async () => {
+    const orch = (await register(c, { name: "orch" })).session;
+    const w = (await register(c, { name: "w" })).session;
+    await c.call("orchestrator.claim", { sessionId: orch.id });
+    await c.call("turn.start", { sessionId: w.id });
+    await send(orch.id, "w", "task one");
+    const r = await c.call("turn.end", { sessionId: w.id });
+    expect(r.messages.map((m) => bodyOf(m).text)).toEqual(["task one"]);
+    expect(r.orchestrator).toBe(orch.id);
+    expect((await sessionOf(w.id))?.status).toBe("busy");
+    // Handed over means delivered: not again.
+    const again = await c.call("turn.end", { sessionId: w.id });
+    expect(again.messages).toEqual([]);
+    expect((await sessionOf(w.id))?.status).toBe("idle");
+  });
+
+  it("does not continue with allowContinue false", async () => {
+    const a = (await register(c, { name: "a" })).session;
+    const b = (await register(c, { name: "b" })).session;
+    await send(a.id, "b");
+    const r = await c.call("turn.end", { sessionId: b.id, allowContinue: false });
+    expect(r.messages).toEqual([]);
+    expect(r.remaining).toBe(1);
+  });
+
+  it("never wakes a session with its own messages or daemon notices", async () => {
+    const a = (await register(c, { name: "a" })).session;
+    await send(a.id, "a", "note to self");
+    await c.call("orchestrator.claim", { sessionId: a.id }); // a system notice to a
+    const r = await c.call("turn.end", { sessionId: a.id });
+    expect(r.messages).toEqual([]);
+    expect(r.remaining).toBe(2);
+  });
+
+  it("stops at the rate limit, keeps the messages, and recovers when the window passes", async () => {
+    const a = (await register(c, { name: "a" })).session;
+    const b = (await register(c, { name: "b" })).session;
+    for (let i = 0; i < 3; i++) {
+      await send(b.id, "a", `task ${i}`);
+      expect((await c.call("turn.end", { sessionId: a.id })).messages).toHaveLength(1);
+      h.clock.ms += 1_000;
+    }
+    await send(b.id, "a", "task 3");
+    const tripped = await c.call("turn.end", { sessionId: a.id });
+    expect(tripped.messages).toEqual([]);
+    expect(tripped.remaining).toBe(1);
+    expect((await sessionOf(a.id))?.status).toBe("idle");
+    // No notice and no pause: nothing to resume. The window slides and the same message goes out.
+    h.clock.ms += 60_000;
+    const later = await c.call("turn.end", { sessionId: a.id });
+    expect(later.messages.map((m) => bodyOf(m).text)).toEqual(["task 3"]);
+  });
+
+  it("counts a chain of automatic turns across sessions against the same limit", async () => {
+    const a = (await register(c, { name: "a" })).session;
+    const b = (await register(c, { name: "b" })).session;
+    const d = (await register(c, { name: "d" })).session;
+    // A person starts it in a; then b, d and a answer each other in a circle.
+    await c.call("turn.start", { sessionId: a.id });
+    await send(a.id, "b", "ping");
+    await c.call("turn.end", { sessionId: a.id });
+    const ring = [b, d, a];
+    let turns = 0;
+    for (let i = 0; ; i++) {
+      const me = ring[i % 3] as typeof a;
+      const next = ring[(i + 1) % 3] as typeof a;
+      const r = await c.call("turn.end", { sessionId: me.id });
+      if (r.messages.length === 0) {
+        // Each session took only one automatic turn: the chain, not the window, stopped it.
+        expect(me.id).toBe(b.id);
+        expect(r.remaining).toBe(1);
+        break;
+      }
+      turns++;
+      await send(me.id, next.name, `pong ${turns}`);
+      expect(turns).toBeLessThan(10);
+    }
+    expect(turns).toBe(3);
+    // The waiting message is never lost: a prompt a person types delivers it.
+    await c.call("turn.start", { sessionId: b.id });
+    const delivered = await c.call("message.deliver", { sessionId: b.id });
+    expect(delivered.messages.map((m) => bodyOf(m).text)).toEqual(["pong 3"]);
+  });
+
+  it("lets the window slide: continuations older than the window do not count", async () => {
+    const a = (await register(c, { name: "a" })).session;
+    const b = (await register(c, { name: "b" })).session;
+    for (let i = 0; i < 6; i++) {
+      await send(b.id, "a", `t${i}`);
+      expect((await c.call("turn.end", { sessionId: a.id })).messages).toHaveLength(1);
+      h.clock.ms += 30_000;
+    }
+  });
+
+  it("refuses an offline session", async () => {
+    const a = (await register(c, { name: "a" })).session;
+    await c.call("session.unregister", { sessionId: a.id });
+    expect((await c.rpc("turn.end", { sessionId: a.id })).error?.code).toBe(RpcErrorCode.NotFound);
+  });
+});
+
+describe("turn.wake", () => {
+  it("wakes an idle session, not a busy one", async () => {
+    const a = (await register(c, { name: "a" })).session;
+    const w = (await register(c, { name: "w" })).session;
+    await c.call("turn.start", { sessionId: w.id });
+    await send(a.id, "w");
+    const busy = await c.call("turn.wake", { sessionId: w.id, listenerId: "listener-1" });
+    expect(busy.messages).toEqual([]);
+    expect(busy.superseded).toBe(false);
+    await c.call("turn.end", { sessionId: w.id, allowContinue: false });
+    const idle = await c.call("turn.wake", { sessionId: w.id, listenerId: "listener-1" });
+    expect(idle.messages).toHaveLength(1);
+    expect((await sessionOf(w.id))?.status).toBe("busy");
+  });
+
+  it("marks the session busy when a wake hands out messages, and idle when its turn ends", async () => {
+    const a = (await register(c, { name: "a" })).session;
+    const w = (await register(c, { name: "w" })).session;
+    const app = await h.authed();
+    await app.call("events.subscribe", { sessionId: w.id, topics: ["session.updated"] });
+    expect((await sessionOf(w.id))?.status).toBe("idle");
+    // Nothing to hand out: stays idle.
+    const none = await c.call("turn.wake", { sessionId: w.id, listenerId: "listener-1" });
+    expect(none.messages).toEqual([]);
+    expect((await sessionOf(w.id))?.status).toBe("idle");
+    await send(a.id, "w");
+    const woke = await c.call("turn.wake", { sessionId: w.id, listenerId: "listener-1" });
+    expect(woke.messages).toHaveLength(1);
+    // No prompt hook runs for a woken turn, so this is the only place the session becomes busy.
+    expect((await sessionOf(w.id))?.status).toBe("busy");
+    const events = app.events.filter(
+      (e) => e.event === "session.updated" && e.data.session.status === "busy",
+    );
+    expect(events.length).toBeGreaterThan(0);
+    await c.call("turn.end", { sessionId: w.id, allowContinue: false });
+    expect((await sessionOf(w.id))?.status).toBe("idle");
+  });
+
+  it("supersedes an older listener and tells it through an event", async () => {
+    const w = (await register(c, { name: "w" })).session;
+    const old = await h.authed();
+    await old.call("events.subscribe", { sessionId: w.id, topics: ["session.updated"] });
+    await c.call("turn.wake", { sessionId: w.id, listenerId: "listener-old" });
+    await c.call("turn.wake", { sessionId: w.id, listenerId: "listener-new" });
+    const events = await old.waitForEvents(1);
+    expect(events[0]?.event).toBe("session.updated");
+    const r = await c.call("turn.wake", { sessionId: w.id, listenerId: "listener-old" });
+    expect(r.superseded).toBe(true);
+    expect(
+      (await c.call("turn.wake", { sessionId: w.id, listenerId: "listener-new" })).superseded,
+    ).toBe(false);
+  });
+});

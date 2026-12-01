@@ -15,7 +15,6 @@ import {
 import { applyEdits, modify, type ParseError, parse, printParseErrorCode } from "jsonc-parser";
 import { PLUGIN_MARKER_PREFIX, pluginSource } from "./plugin.js";
 import { pluginSourceV2 } from "./plugin-v2.js";
-import { openCodeTranscript } from "./transcript.js";
 
 const SERVER_NAME = "conveno";
 const FORMAT = { insertSpaces: true, tabSize: 2, eol: "\n" } as const;
@@ -225,7 +224,7 @@ async function planPlugin(
       path,
       before,
       after: want,
-      description: `${before === null ? "Add" : "Update"} the Conveno plugin for OpenCode ${version && isV2OrLater(version) ? "2.x" : "1.x"}. In auto mode it hands waiting messages to a session when its turn ends or while it is idle.`,
+      description: `${before === null ? "Add" : "Update"} the Conveno plugin for OpenCode ${version && isV2OrLater(version) ? "2.x" : "1.x"}. It hands waiting messages to a session when its turn ends or while it is idle.`,
     },
   ];
 }
@@ -329,7 +328,7 @@ const EMPTY: HookOutput = { stdout: "", exitCode: 0 };
 /**
  * Run by the plugin, never by OpenCode itself. Each prints the prompt to send as plain text, which
  * the plugin sends to the session (1.x `client.session.promptAsync`, 2.x `ctx.session.prompt`).
- * - Idle: the session's turn ended. In auto mode with messages waiting, the prompt to continue with.
+ * - Idle: the session's turn ended. With messages waiting, the prompt to continue with.
  * - Stopped: the turn failed or the user interrupted it. Records the end and never continues.
  * - Listen: the background listener. Waits for work while the session is idle.
  */
@@ -365,9 +364,6 @@ export const opencodeAdapter: Adapter = {
   hook,
   listenEvents: ["Listen"],
   delivery,
-  transcript: openCodeTranscript,
 };
 
 export default opencodeAdapter;
-
-export { openCodeTranscript } from "./transcript.js";

@@ -26,10 +26,6 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
-    },
-    "./transcript": {
-      "types": "./dist/transcript.d.ts",
-      "import": "./dist/transcript.js"
     }
   },
   "engines": {

@@ -20,8 +20,13 @@ export interface AcpLaunchSpec {
   spawnedBy?: string;
   /** Name of who asked, for framing the first task: a session name, or "the user". */
   from: string;
-  /** Permission patterns this worker may be granted without asking (see `parseAllowPatterns`). */
+  /**
+   * Narrowing list: the only tool calls this worker may make (see `parseAllowPatterns`). Empty:
+   * everything is allowed.
+   */
   allow: string[];
+  /** Session mode that skips the CLI's own prompts; set when the agent offers it and `allow` is empty. */
+  fullAccessMode?: string;
   /**
    * The command that runs Conveno's MCP server, passed to the agent in `session/new` so the worker
    * can use send, inbox and the other tools even when the CLI's own config does not load it.
@@ -29,8 +34,6 @@ export interface AcpLaunchSpec {
   mcp?: { command: string; args: string[] };
   /** How long the agent gets to answer `initialize` and `session/new`. Longer for a cold npx fetch. */
   setupTimeoutMs?: number;
-  /** Where the host keeps the worker's recent turns (`conveno attach`, peek). */
-  turnsPath: string;
 }
 
 export const encodeAcpLaunchSpec = (s: AcpLaunchSpec): string => `${JSON.stringify(s)}\n`;
@@ -62,13 +65,15 @@ export function decodeAcpLaunchSpec(text: string): AcpLaunchSpec {
     ...(typeof o.spawnedBy === "string" ? { spawnedBy: o.spawnedBy } : {}),
     from: str("from"),
     allow: o.allow,
+    ...(typeof o.fullAccessMode === "string" && o.fullAccessMode !== ""
+      ? { fullAccessMode: o.fullAccessMode }
+      : {}),
     ...(mcp && typeof mcp.command === "string" && strings(mcp.args)
       ? { mcp: { command: mcp.command, args: mcp.args } }
       : {}),
     ...(typeof o.setupTimeoutMs === "number" && o.setupTimeoutMs > 0
       ? { setupTimeoutMs: o.setupTimeoutMs }
       : {}),
-    turnsPath: str("turnsPath"),
   };
 }
 

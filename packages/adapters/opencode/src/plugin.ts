@@ -6,7 +6,7 @@
  * The plugin does no Conveno work itself; it runs `conveno hook opencode <event>`, which finds the
  * session by its host process (this OpenCode process) like every other hook:
  *
- * - On `session.idle` of a top-level session it runs `Idle`. In auto mode with messages waiting,
+ * - On `session.idle` of a top-level session it runs `Idle`. With messages waiting,
  *   that prints the continuation prompt, and the plugin sends it with `client.session.promptAsync`.
  * - Otherwise it starts `Listen`, which waits in the background and prints a prompt when work
  *   arrives while the session is idle; the plugin sends that the same way.
@@ -57,7 +57,7 @@ function run(event, sessionID, directory) {
 export function pluginSource(command: readonly string[]): string {
   return `${PLUGIN_MARKER}
 // Conveno plugin for OpenCode. Written by \`conveno init\`; \`conveno uninstall\` removes it.
-// It hands Conveno messages to an idle session in auto mode. See https://conveno.dev.
+// It hands Conveno messages to an idle session. See https://conveno.dev.
 ${runHelper(command)}
 
 export const ConvenoPlugin = async ({ client }) => {

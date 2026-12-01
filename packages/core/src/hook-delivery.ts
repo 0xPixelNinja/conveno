@@ -57,7 +57,7 @@ export async function startTurnContext(ctx: HookContext): Promise<string | null>
 }
 
 /**
- * A turn ended. In auto mode with messages waiting (and the limit not reached), returns the
+ * A turn ended. With messages waiting (and the limit not reached), returns the
  * prompt the CLI should continue with. Otherwise records that the session is idle and returns null.
  * `allowContinue: false` only records the end. Never throws.
  */
@@ -95,7 +95,7 @@ const DEFAULT_HOST_CHECK_MS = 2_000;
 
 /**
  * The idle-wake listener. Waits until the daemon hands this session messages through `turn.wake`
- * (auto mode on, guard not tripped, session idle), then returns the prompt to wake the CLI with.
+ * (guard not tripped, session idle), then returns the prompt to wake the CLI with.
  * Returns null, without waking anything, when: no session owns the host, a newer listener for the
  * same session started, the session went offline or was forgotten, the host CLI exited, the
  * connection to the daemon broke, or `maxMs` passed. Never throws.

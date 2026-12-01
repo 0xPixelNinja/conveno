@@ -1,5 +1,6 @@
-// The permission policy of a worker Conveno drives over ACP. Nobody watches such a worker, so a
-// `session/request_permission` is denied unless the spawner allowed that kind of tool call.
+// The permission policy of a worker Conveno drives over ACP. By default a worker may do anything
+// (`*`); a narrowing list from the owner or the lead limits it to the kinds named, and
+// `session/request_permission` for anything else is denied.
 // Tool kinds are ACP's `ToolKind` (reference/src/acp/docs/protocol/v1/tool-calls.mdx).
 
 export const ACP_TOOL_KINDS = [
@@ -15,12 +16,6 @@ export const ACP_TOOL_KINDS = [
   "other",
 ] as const;
 export type AcpToolKind = (typeof ACP_TOOL_KINDS)[number];
-
-/**
- * Kinds an agent may allow for a worker it spawns. They read and change nothing outside the agent's
- * own reasoning. Anything wider needs the owner's `conveno spawn --allow`.
- */
-export const AGENT_ALLOWABLE_KINDS: readonly AcpToolKind[] = ["read", "search", "think"];
 
 /** One allow rule: a tool kind (or `*` for any), and optionally a glob on the tool call's title. */
 export interface AllowRule {
@@ -60,13 +55,6 @@ export function parseAllowPatterns(input: readonly string[]): AllowParse {
   return { ok: true, rules };
 }
 
-/** Patterns an agent may not grant: any rule whose kind is outside `AGENT_ALLOWABLE_KINDS`. */
-export function beyondAgentReach(rules: readonly AllowRule[]): AllowRule[] {
-  return rules.filter(
-    (r) => r.kind === "*" || !(AGENT_ALLOWABLE_KINDS as readonly string[]).includes(r.kind),
-  );
-}
-
 export const formatAllowRule = (r: AllowRule): string =>
   r.title === undefined ? r.kind : `${r.kind}:${r.title}`;
 
@@ -93,3 +81,6 @@ export function isAllowed(
       (r.kind === "*" || r.kind === kind) && (r.title === undefined || globMatch(r.title, title)),
   );
 }
+
+/** The allow rules a worker gets when none were given: every kind of tool call. */
+export const DEFAULT_ALLOW_RULES: readonly AllowRule[] = [{ kind: "*" }];

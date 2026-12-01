@@ -1,5 +1,4 @@
 import type { Theme } from "@conveno/brand";
-import { pauseLabel } from "@conveno/core";
 import type { DeliveryTier, IpcResult, Session } from "@conveno/protocol";
 import { COMMANDS, parseFlags } from "./args.js";
 import { type Ctx, connectOpts } from "./ctx.js";
@@ -41,21 +40,10 @@ export function tierText(theme: Theme, tier: DeliveryTier): string {
 }
 
 function stateCell(theme: Theme, s: Session): { glyph: string; word: string } {
-  if (s.status === "offline") return { glyph: theme.status("offline"), word: "offline" };
-  if (s.status === "waiting_on_question")
-    return { glyph: theme.status("waiting"), word: "waiting" };
   if (s.isOrchestrator) return { glyph: theme.status("orchestrator"), word: s.status };
   // Busy is the terminal's own ink, so the glyph is not painted.
   if (s.status === "busy") return { glyph: theme.glyph("busy"), word: "busy" };
   return { glyph: theme.status("idle"), word: "idle" };
-}
-
-/** `on`, `off` or `paused by limit`. */
-export function autoText(theme: Theme, s: Session): string {
-  if (s.auto === true && s.autoPausedBy !== undefined) {
-    return theme.paint("warn", pauseLabel(s.autoPausedBy));
-  }
-  return s.auto === true ? "on" : theme.paint("quiet", "off");
 }
 
 /** Sessions grouped by repository, the way brand/components/terminal.md lays them out. */
@@ -79,7 +67,6 @@ export function renderSessions(ctx: Ctx, sessions: Session[]): string {
       q("CLI"),
       q("TIER"),
       q("STATE"),
-      q("AUTO"),
       q("UNREAD"),
       q("LAST SEEN"),
     ];
@@ -90,7 +77,6 @@ export function renderSessions(ctx: Ctx, sessions: Session[]): string {
         CLI_SHORT[s.cli] ?? s.cli,
         tierText(t, s.deliveryTier),
         st.word,
-        autoText(t, s),
         s.unreadCount ? String(s.unreadCount) : q("0"),
         t.paint("quiet", stamp(s.lastSeenAt, now)),
         ...(s.isOrchestrator ? [t.paint("entry", "lead")] : []),
@@ -133,11 +119,9 @@ export function relaySummary(r: IpcResult<"relay.status"> | undefined): string {
 export async function runStatus(ctx: Ctx, argv: string[] = []): Promise<number> {
   const t = ctx.theme;
   const spec = COMMANDS.find((c) => c.name === "status");
-  let all = false;
   if (spec) {
     const parsed = parseFlags(ctx, spec, argv);
     if (typeof parsed === "number") return parsed;
-    all = parsed.values.all === true;
   }
   let client: Awaited<ReturnType<Ctx["connect"]>>;
   try {
@@ -157,12 +141,8 @@ export async function runStatus(ctx: Ctx, argv: string[] = []): Promise<number> 
     return 0;
   }
   try {
-    const everyone = (await client["session.list"]({ includeOffline: true })).sessions;
-    const sessions = all ? everyone : everyone.filter((s) => s.status !== "offline");
-    const hidden = everyone.length - sessions.length;
+    const sessions = (await client["session.list"]({})).sessions;
     const repos = new Set(sessions.map((s) => s.repo?.root ?? s.cwd)).size;
-    const hint =
-      hidden > 0 ? `${hidden} offline hidden, ${cmd(t, "conveno status --all")} shows them` : "";
     // An older daemon (or a test double) may not know relay.status: then the relay is off.
     const relay = await (async () => client["relay.status"]({}))().catch(() => undefined);
     ctx.out(
@@ -170,34 +150,12 @@ export async function runStatus(ctx: Ctx, argv: string[] = []): Promise<number> 
     );
     if (sessions.length === 0) {
       ctx.out(
-        hidden > 0
-          ? `\nNo sessions online. ${hint}.\n`
-          : `\nNo sessions yet. Open a supported CLI after ${cmd(t, "conveno init")} and it appears here.\n`,
+        `\nNo sessions yet. Open a supported CLI after ${cmd(t, "conveno init")} and it appears here.\n`,
       );
       return 0;
     }
     ctx.out(`\n${renderSessions(ctx, sessions)}\n\n`);
-    ctx.out(
-      `${plural(sessions.length, "session")} in ${plural(repos, "repo")}${hint ? ` ${t.status("bullet")} ${hint}` : ""}\n`,
-    );
-    const paused = sessions.filter((s) => s.auto === true && s.autoPausedBy !== undefined);
-    for (const s of paused) {
-      ctx.err(
-        warnBlock(
-          t,
-          `Auto mode for ${s.name} is paused by limit.`,
-          `Run ${cmd(t, `conveno auto resume ${s.name}`)}, or let the lead resume it (once per hour).`,
-          "It took as many automatic turns as its limit allows in the window, or a message reached it after that many automatic turns with no person in between (sessions answering each other). Its messages still arrive at the next prompt.",
-        ),
-      );
-    }
-    // An older daemon has no tickets; then there is nothing to add.
-    const open = await client["ticket.list"]({ status: "open", limit: 1 }).catch(() => undefined);
-    if (open && open.openCount > 0) {
-      ctx.out(
-        `${t.paint("entry", plural(open.openCount, "open ticket"))} waiting for an answer ${t.status("bullet")} ${cmd(t, "conveno tickets --open")}\n`,
-      );
-    }
+    ctx.out(`${plural(sessions.length, "session")} in ${plural(repos, "repo")}\n`);
     return 0;
   } finally {
     await client.close().catch(() => undefined);

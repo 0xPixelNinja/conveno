@@ -70,65 +70,39 @@ describe("events.subscribe without a session", () => {
 });
 
 describe("messages to you", () => {
-  it("stores a message for the owner and tells a global subscriber", async () => {
-    const app = await h.authed("cli");
-    await app.call("events.subscribe", { topics: ["message.received"] });
+  it("are refused with a plain error, since the owner has no inbox", async () => {
     const a = await peer("alpha");
-    const sent = await a.c.call("message.send", { sessionId: a.id, to: "you", ...text("done") });
-    expect(sent.deliveredTo).toEqual({ id: OWNER_SESSION_ID, name: "you" });
-    expect(sent.delivery).toBe("inbox");
-    await app.waitForEvents(1);
-
-    const inbox = await app.call("owner.inbox", {});
-    expect(inbox.unreadCount).toBe(0);
-    expect(inbox.messages).toHaveLength(1);
-    expect(inbox.messages[0]).toMatchObject({ fromName: "alpha", to: "you" });
-    expect(bodyOf(inbox.messages[0]).text).toBe("done");
-
-    // `you` never shows in the session list.
-    const list = await app.call("session.list", { includeOffline: true });
-    expect(list.sessions.map((s) => s.name)).toEqual(["alpha"]);
+    const r = await a.c.rpc("message.send", { sessionId: a.id, to: "you", ...text("done") });
+    expect(r.error?.code).toBe(RpcErrorCode.InvalidParams);
+    expect(r.error?.message).toContain("The user reads your replies in this session");
   });
 
-  it("counts unread, filters with unreadOnly, and acks", async () => {
-    const app = await h.authed("cli");
-    const a = await peer("alpha");
-    await a.c.call("message.send", { sessionId: a.id, to: "you", ...text("one") });
-    await a.c.call("message.send", { sessionId: a.id, to: "you", ...text("two") });
-    const first = await app.call("owner.inbox", { unreadOnly: true, limit: 1 });
-    expect(first.messages.map((m) => bodyOf(m).text)).toEqual(["two"]);
-    expect(first.unreadCount).toBe(1);
-    const all = await app.call("owner.inbox", {});
-    expect(all.messages.map((m) => bodyOf(m).text)).toEqual(["one", "two"]);
-    const ids = all.messages.map((m) => m.id);
-    expect(await app.call("owner.ack", { ids })).toEqual({ acked: 2 });
-    expect(await app.call("owner.ack", { ids })).toEqual({ acked: 0 });
-    expect((await app.call("owner.inbox", { unreadOnly: true })).messages).toEqual([]);
-  });
-
-  it("answers a reply to the owner's message id too", async () => {
+  it("are refused when replying to the owner's message id too", async () => {
     const app = await h.authed("cli");
     const a = await peer("alpha");
     const sent = await app.call("owner.send", { to: "alpha", text: "hello" });
-    const reply = await a.c.call("message.send", {
+    const r = await a.c.rpc("message.send", {
       sessionId: a.id,
       to: sent.message.from,
       ...text("hi back"),
     });
-    expect(reply.deliveredTo.name).toBe("you");
-    expect((await app.call("owner.inbox", {})).messages).toHaveLength(1);
+    expect(r.error?.code).toBe(RpcErrorCode.InvalidParams);
   });
 
-  it("keeps the owner's mailbox to cli connections", async () => {
+  it("never show `you` in the session list", async () => {
+    const app = await h.authed("cli");
+    await h.authed("cli");
+    const a = await peer("alpha");
+    await app.call("owner.send", { to: "alpha", text: "hi" });
+    const list = await app.call("session.list", {});
+    expect(list.sessions.map((s) => s.name)).toEqual(["alpha"]);
+    expect(a.id).toBeDefined();
+  });
+
+  it("keep owner.send to cli connections", async () => {
     const mcp = await h.authed("mcp");
-    for (const [method, params] of [
-      ["owner.inbox", {}],
-      ["owner.ack", { ids: ["01ARZ3NDEKTSV4RRFFQ69G5FAV"] }],
-      ["owner.send", { to: "alpha", text: "x" }],
-    ] as const) {
-      const r = await mcp.rpc(method, params);
-      expect(r.error?.code).toBe(RpcErrorCode.Unauthorized);
-    }
+    const r = await mcp.rpc("owner.send", { to: "alpha", text: "x" });
+    expect(r.error?.code).toBe(RpcErrorCode.Unauthorized);
   });
 });
 
@@ -151,9 +125,9 @@ describe("owner.send", () => {
     expect(bodyOf(inbox.messages[0]).text).toBe("status?");
   });
 
-  it("starts an automatic turn in an auto-mode session", async () => {
+  it("starts an automatic turn in an idle session", async () => {
     const app = await h.authed("cli");
-    const a = await peer("alpha", { auto: true });
+    const a = await peer("alpha");
     await app.call("owner.send", { to: "alpha", text: "go" });
     const turn = await a.c.call("turn.end", { sessionId: a.id });
     expect(turn.messages.map((m) => bodyOf(m).text)).toEqual(["go"]);
@@ -187,7 +161,7 @@ describe("how a session reads an owner message", () => {
     const app = await h.authed("cli");
     const lead = await peer("boss");
     await lead.c.call("orchestrator.claim", { sessionId: lead.id }).catch(() => undefined);
-    const a = await peer("alpha", { auto: true });
+    const a = await peer("alpha");
     const b = await peer("beta");
 
     // Hook next-turn delivery and the inbox tool.
@@ -198,7 +172,7 @@ describe("how a session reads an owner message", () => {
     const delivered = await b.c.call("message.deliver", { sessionId: b.id });
     expectFromUser(formatHookContext(delivered.messages));
 
-    // End-of-turn continuation and idle wake in auto mode.
+    // End-of-turn continuation and idle wake .
     await app.call("owner.send", { to: "alpha", text: "one" });
     const woke = await a.c.call("turn.wake", { sessionId: a.id, listenerId: "listener-1" });
     expectFromUser(formatContinuation(woke.messages, woke.orchestrator, woke.remaining));
@@ -217,141 +191,6 @@ describe("the name `you`", () => {
     const rename = await a.c.rpc("session.rename", { sessionId: a.id, name: "you" });
     expect(rename.error?.code).toBe(RpcErrorCode.InvalidParams);
     expect(rename.error?.message).toContain("reserved");
-  });
-});
-
-describe("tickets to you", () => {
-  it("opens a ticket for the owner, who answers it from a cli connection", async () => {
-    const app = await h.authed("cli");
-    await app.call("events.subscribe", {});
-    const w = await peer("worker");
-    const { ticket } = await w.c.call("ticket.create", {
-      sessionId: w.id,
-      question: "Delete the old table?",
-      options: ["yes", "no"],
-      to: "you",
-    });
-    expect(ticket).toMatchObject({ status: "open", toSession: OWNER_SESSION_ID });
-    await app.waitForEvents(2);
-    expect(app.events.some((e) => e.event === "ticket.created")).toBe(true);
-
-    const open = await app.call("ticket.list", { status: "open" });
-    expect(open.tickets.map((t) => t.id)).toEqual([ticket.id]);
-
-    const done = await app.call("ticket.answer", { ticketId: ticket.id, response: "no" });
-    expect(done.ticket).toMatchObject({ status: "answered", answeredBy: "human", answer: "no" });
-    const inbox = await w.c.call("message.inbox", { sessionId: w.id });
-    const answer = inbox.messages.find((m) => m.kind === "answer");
-    expect(answer).toMatchObject({ fromName: "you", from: OWNER_SESSION_ID });
-    expect(bodyOf(answer).response).toBe("no");
-    // Told once, though the asker and the owner are both parties.
-    await app.waitForEvents(3);
-    expect(app.events.filter((e) => e.event === "ticket.answered")).toHaveLength(1);
-  });
-
-  it("does not let another session answer the owner's ticket", async () => {
-    const w = await peer("worker");
-    const other = await peer("other");
-    const { ticket } = await w.c.call("ticket.create", {
-      sessionId: w.id,
-      question: "q?",
-      to: "you",
-    });
-    const r = await other.c.rpc("ticket.answer", {
-      sessionId: other.id,
-      ticketId: ticket.id,
-      response: "x",
-    });
-    expect(r.error?.code).toBe(RpcErrorCode.Unauthorized);
-  });
-
-  it("lets the owner allow or deny a permission ticket bound to the orchestrator", async () => {
-    const boss = await peer("boss");
-    await boss.c.call("orchestrator.claim", { sessionId: boss.id });
-    const w = await peer("worker", { spawned: true });
-    const app = await h.authed("cli");
-    await app.call("events.subscribe", {});
-    await app.call("permission.relay", { target: w.id, enabled: true });
-    const r = await w.c.call("permission.request", {
-      sessionId: w.id,
-      tool: "Bash",
-      command: "pnpm test",
-      cwd: repoDir,
-    });
-    expect(r.relay).toBe(true);
-    // Other events (the relay switch, the worker's status) can arrive first.
-    while (!app.events.some((e) => e.event === "ticket.created")) {
-      await app.waitForEvents(app.events.length + 1);
-    }
-    const done = await app.call("ticket.answer", {
-      ticketId: r.ticket?.id,
-      response: "deny",
-    });
-    expect(done.ticket).toMatchObject({ answer: "deny", answeredBy: "human" });
-  });
-});
-
-describe("owner mailbox size", () => {
-  const fill = async (n: number, from: { c: RawClient; id: string }) => {
-    for (let i = 0; i < n; i++) {
-      await from.c.call("message.send", { sessionId: from.id, to: "you", ...text(`m${i}`) });
-    }
-  };
-
-  it("returns the newest messages, oldest first, and the newest unread", async () => {
-    const app = await h.authed("cli");
-    const a = await peer("alpha");
-    await fill(5, a);
-    // An older urgent message must not crowd out the newest ones.
-    await a.c.call("message.send", {
-      sessionId: a.id,
-      to: "you",
-      urgent: true,
-      ...text("late urgent"),
-    });
-    const page = await app.call("owner.inbox", { unreadOnly: true, limit: 3 });
-    expect(page.messages.map((m) => (m.kind === "text" ? m.body.text : ""))).toEqual([
-      "m3",
-      "m4",
-      "late urgent",
-    ]);
-    expect(page.unreadCount).toBe(3);
-    const all = await app.call("owner.inbox", { limit: 2 });
-    expect(all.messages.map((m) => (m.kind === "text" ? m.body.text : ""))).toEqual([
-      "m4",
-      "late urgent",
-    ]);
-  });
-
-  it("prunes read mail beyond the newest 500 and read mail older than 30 days, never unread", async () => {
-    const { OWNER_KEEP_MESSAGES, OWNER_READ_KEEP_MS } = await import("./server.js");
-    const app = await h.authed("cli");
-    const a = await peer("alpha");
-    await fill(3, a);
-    await app.call("owner.inbox", {});
-    await a.c.call("message.send", { sessionId: a.id, to: "you", ...text("unread old") });
-    h.clock.ms += OWNER_READ_KEEP_MS + 1_000;
-    await a.c.call("message.send", { sessionId: a.id, to: "you", ...text("fresh") });
-    h.daemon.sweep();
-    const left = await app.call("owner.inbox", { limit: 50 });
-    expect(left.messages.map((m) => (m.kind === "text" ? m.body.text : ""))).toEqual([
-      "unread old",
-      "fresh",
-    ]);
-    expect(OWNER_KEEP_MESSAGES).toBe(500);
-  });
-
-  it("pages through a long mailbox newest first and keeps unreadCount exact", async () => {
-    const app = await h.authed("cli");
-    const a = await peer("alpha");
-    await fill(12, a);
-    const p1 = await app.call("owner.inbox", { unreadOnly: true, limit: 5 });
-    expect(p1.unreadCount).toBe(7);
-    const p2 = await app.call("owner.inbox", { unreadOnly: true, limit: 5 });
-    const names = (r: typeof p1) => r.messages.map((m) => (m.kind === "text" ? m.body.text : ""));
-    expect(names(p1)).toEqual(["m7", "m8", "m9", "m10", "m11"]);
-    expect(names(p2)).toEqual(["m2", "m3", "m4", "m5", "m6"]);
-    expect(p2.unreadCount).toBe(2);
   });
 });
 
@@ -378,15 +217,5 @@ describe("owner.send to another machine", () => {
     });
     const res = await app.call("owner.send", { to: "alpha", text: "hi" });
     expect(res.deliveredTo.id).toBe(a.id);
-  });
-
-  it("puts a bounce notice for the owner into the owner's mailbox", async () => {
-    const app = await h.authed("cli");
-    h.daemon.testRelay
-      .host()
-      .notify(OWNER_SESSION_ID, "message.bounced", "No session by that name.");
-    const inbox = await app.call("owner.inbox", {});
-    expect(inbox.messages).toHaveLength(1);
-    expect(inbox.messages[0]).toMatchObject({ kind: "system", body: { event: "message.bounced" } });
   });
 });

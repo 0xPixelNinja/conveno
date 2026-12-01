@@ -1,7 +1,6 @@
 # @conveno/redact
 
-Removes secrets from a session's transcript text before another session reads it. The daemon runs
-it on every `session.peek`; it cannot be turned off. Pure TypeScript, no dependencies, not published.
+Removes secrets from text before it is shown or shared. Pure TypeScript, no dependencies, not published.
 
 ```ts
 import { redact, redactWithReport } from "@conveno/redact";

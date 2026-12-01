@@ -1,6 +1,6 @@
 <!--
 title: Spawn
-description: Start a worker session of Claude Code, Codex, OpenCode, Cursor, Copilot, Antigravity or Grok with a first task, from the command line or as an agent. Terminals, limits and guards.
+description: Start a worker session of Claude Code, Codex, OpenCode, Cursor, Copilot, Antigravity or Grok with a first task. Background by default, or in a window. Limits and guards.
 -->
 <h1>Spawn</h1>
 <p class="lede">Start a worker session of any supported CLI with a first task, and get its name back once it registers.</p>
@@ -8,32 +8,30 @@ description: Start a worker session of Claude Code, Codex, OpenCode, Cursor, Cop
 <h2>From the command line</h2>
 <pre><code>conveno spawn codex --cwd ~/code/api --task "Write tests for the users migration"
 conveno spawn claude --task-file tasks/schema.md
-conveno spawn opencode --headless --task "Summarise the open TODOs"</code></pre>
+conveno spawn opencode --window --task "Summarise the open TODOs"</code></pre>
 <p>The CLI argument is one of <code>claude</code>, <code>codex</code>, <code>opencode</code>, <code>cursor</code>, <code>copilot</code>, <code>antigravity</code> or <code>grok</code>, and the CLI must be installed. It asks before starting unless you pass <code>--yes</code>.</p>
 <p>The new session registers like any other, shows in <code>conveno status</code> marked <code>spawned</code>, and takes messages by name. Pass <code>--name</code> to choose the name, otherwise the usual <code>&lt;cli&gt;@&lt;repo&gt;-&lt;n&gt;</code> is used.</p>
 
-<h2>Terminal or background</h2>
-<p>By default the real CLI opens in a new terminal, so you can watch it and take over:</p>
+<h2>Background by default</h2>
+<p>A worker runs in the background and stays alive after its first task. The task is optional. Every message sent to it becomes its next prompt: at once when it is idle, Codex included, or as soon as its current turn ends. Stop it with <code>conveno stop &lt;worker&gt;</code>, which cancels its current turn, ends the CLI and everything it started, and tells the session that spawned it. A worker whose CLI exits or crashes does the same on its own.</p>
+<p>A background worker has full access in its folder by default. Where the CLI offers a mode that skips its own approval prompts, Conveno sets it (Claude Code and Codex today; other CLIs keep their own mode). To narrow a worker, pass <code>--allow</code>: ACP tool kinds such as <code>read,search</code>, or a kind with a title pattern such as <code>execute:npm test*</code>. Calls outside the list are denied, and the session that spawned the worker gets a note listing what was denied.</p>
+<p>The first task is the CLI's initial prompt argument. For a CLI with none, such as Antigravity, it is sent as a Conveno message once the session registers, which needs the command to run inside an agent session.</p>
+
+<h2 id="window">In a window</h2>
+<p>Add <code>--window</code> to open the real CLI in a new terminal, so you can watch it and take over:</p>
 <ul>
 <li>Windows: Windows Terminal (<code>wt -w 0 new-tab</code>), otherwise a new console window.</li>
 <li>macOS: Terminal.app, or iTerm2 when it is your terminal.</li>
 <li>Linux: a new tmux window when you are inside tmux, otherwise the first of <code>x-terminal-emulator</code>, <code>gnome-terminal</code>, <code>konsole</code>, <code>kitty</code>, <code>wezterm</code>, <code>alacritty</code> and <code>xterm</code>.</li>
 </ul>
-<p>With none of those, the command exits 1 and suggests <code>--headless</code>. Headless runs over ACP (below) when the CLI's ACP server is installed. Otherwise, or with <code>--one-shot</code>, it runs the CLI's documented one-shot mode (<code>claude -p</code>, <code>codex exec</code>, <code>opencode run</code>, <code>agy -p</code> and so on) detached. That needs a task, runs it and exits. Outside a git repository, Codex's one-shot mode is started with <code>--skip-git-repo-check</code>, which turns off Codex's own check that the folder is a repository. Spawning there is your choice of folder, and Conveno changes nothing else about Codex's trust settings. The output goes to <code>&lt;data dir&gt;/logs/spawn/&lt;name&gt;.log</code>, readable by you only, and the session still registers and shows in <code>conveno status</code>.</p>
+<p>With none of those, the command exits 1 and tells you to leave out <code>--window</code>. The task travels in a launch file that the new terminal deletes as it starts, so it never appears on a command line. You close a window yourself.</p>
 
-<h2 id="over-acp">Over ACP</h2>
-<pre><code>conveno spawn opencode --acp --task "Fix the failing test in api/"
-conveno spawn codex --acp --allow read,search
-conveno attach codex@api-1
-conveno stop codex@api-1</code></pre>
-<p><code>--acp</code> runs the worker in the background through the CLI's Agent Client Protocol server: <code>opencode acp</code>, <code>copilot --acp --stdio</code>, <code>agy acp</code>, <code>agent acp</code> for Cursor and <code>grok agent stdio</code>. Claude Code and Codex have no ACP server of their own, so they need an adapter: <code>@agentclientprotocol/claude-agent-acp</code> or <code>@agentclientprotocol/codex-acp</code>. When one is missing, <code>conveno init</code> asks once whether Conveno may run it with <code>npx -y &lt;package&gt;@&lt;pinned version&gt;</code> on first use. If an adapter is already on PATH it is used instead, and if you say no, <code>init</code> prints <code>npm i -g</code> for the pinned version. <code>CONVENO_ACP_CODEX_CMD</code> and <code>CONVENO_ACP_CLAUDE_CMD</code> replace the command. The adapters use the CLI's own sign-in; Conveno never reads it. A small <code>conveno acp-host</code> process drives each worker.</p>
+<h2 id="over-acp">How background workers run</h2>
+<p>Conveno drives the worker through the CLI's Agent Client Protocol (ACP) server: <code>opencode acp</code>, <code>copilot --acp --stdio</code>, <code>agy acp</code>, <code>agent acp</code> for Cursor and <code>grok agent stdio</code>. Claude Code and Codex have no ACP server of their own, so they need an adapter: <code>@agentclientprotocol/claude-agent-acp</code> or <code>@agentclientprotocol/codex-acp</code>. When one is missing, <code>conveno init</code> asks once whether Conveno may run it with <code>npx -y &lt;package&gt;@&lt;pinned version&gt;</code> on first use. If an adapter is already on PATH it is used instead, and if you say no, <code>init</code> prints <code>npm i -g</code> for the pinned version. <code>CONVENO_ACP_CODEX_CMD</code> and <code>CONVENO_ACP_CLAUDE_CMD</code> replace the command. The adapters use the CLI's own sign-in; Conveno never reads it. A small <code>conveno acp-host</code> process drives each worker.</p>
 <p>The adapters are third-party packages from the Agent Client Protocol project, fetched from npm at a pinned version and licensed Apache-2.0. Conveno does not bundle or install them. <code>@agentclientprotocol/claude-agent-acp</code> depends on Anthropic's Claude Agent SDK, which you use under Anthropic's terms. The first start through npx downloads the package (the Codex adapter pulls <code>@openai/codex</code>) and can take minutes; Conveno allows up to six minutes for it. <code>conveno doctor</code> shows how each worker would start, and <code>conveno spawn</code> prints the adapter it used.</p>
-<p>The worker keeps running after its first task, and the task is optional. Every message sent to it becomes its next prompt: at once when it is idle, Codex included, or as soon as its current turn ends. Auto mode and its limit apply as for any spawned session. Tool calls that need approval are denied, because nobody watches the worker, unless <code>--allow</code> covers them: ACP tool kinds such as <code>read,search</code>, or a kind with a title pattern such as <code>execute:npm test*</code>. Allowed calls are approved once, never always. The session that spawned the worker gets a note listing what was denied.</p>
-<p><code>conveno attach</code> follows the worker's prompts, answers and tool calls, read-only. <code>conveno stop</code> cancels its current turn, ends the CLI and everything it started, and tells the session that spawned it. A worker whose CLI exits or crashes does the same on its own.</p>
-<p>The first task is the CLI's initial prompt argument. For a CLI with none, such as Antigravity, it is sent as a Conveno message once the session registers, which needs the command to run inside an agent session. The task travels in a launch file that the new terminal deletes as it starts, so it never appears on a command line.</p>
 
 <h2>From an agent</h2>
-<p>The <code>spawn_session</code> tool does the same for an agent. It takes a CLI from the fixed list, a folder inside your home folder, a name, a task, a <code>mode</code> (<code>visible</code>, <code>headless</code> or <code>acp</code>) and, for ACP, <code>allow</code>, and nothing else. An agent may only allow <code>read</code>, <code>search</code> and <code>think</code>; anything wider needs you. It returns the new session's name once it registers. The new session records which session asked as <code>spawnedBy</code>, which is how Conveno tells a worker from a session you started yourself.</p>
+<p>The <code>spawn_session</code> tool does the same for an agent. It takes a CLI from the fixed list, a folder inside your home folder, a name, a task, an optional <code>window</code> flag and, for background workers, an optional <code>allow</code> list to narrow it, and nothing else. It returns the new session's name once it registers. The new session records which session asked as <code>spawnedBy</code>, which is how Conveno tells a worker from a session you started yourself.</p>
 
 <h2>Guards</h2>
 <ul>
@@ -42,6 +40,6 @@ conveno stop codex@api-1</code></pre>
 <li>At most 8 spawned sessions run at once. <code>CONVENO_SPAWN_MAX</code> changes that.</li>
 <li>A spawned session cannot spawn more than 3 levels deep.</li>
 <li>A task is at most 16,000 characters.</li>
-<li>Spawning happens only on your machine, and only when you or a session you set as orchestrator asks. Nothing runs on a schedule.</li>
+<li>Spawning happens only on your machine, and only when you or the lead session asks. Nothing runs on a schedule.</li>
 <li>For heavy or unattended spawning, use an API key rather than a subscription login. Check each CLI's terms.</li>
 </ul>

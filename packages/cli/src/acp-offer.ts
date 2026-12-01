@@ -85,7 +85,7 @@ export async function offerAcpAdapters(ctx: Ctx, opts: AcpOfferOptions): Promise
 
   const who = missing.map((m) => m.cli).join(" and ");
   ctx.out(
-    `\n${t.bold("ACP workers")} let conveno spawn <cli> --acp drive a worker over the Agent Client Protocol.\n` +
+    `\n${t.bold("ACP workers")} let conveno spawn <cli> drive a worker over the Agent Client Protocol.\n` +
       `  ${who} ${missing.length > 1 ? "need" : "needs"} a separate adapter for that. Adapters are third-party npm packages\n` +
       "  (Apache-2.0). Conveno does not bundle them; npx would download these on first use:\n" +
       `${missing.map((m) => `    ${pinnedAdapter(m.pkg) ?? m.pkg}\n`).join("")}`,

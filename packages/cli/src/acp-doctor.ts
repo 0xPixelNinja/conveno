@@ -1,4 +1,4 @@
-// The "ACP workers" part of `conveno doctor`: for each installed CLI, whether `conveno spawn --acp`
+// The "ACP workers" part of `conveno doctor`: for each installed CLI, whether `conveno spawn`
 // can drive it, and for Claude Code and Codex, how the adapter will run. Conveno installs nothing:
 // with the user's consent (conveno init) it runs a pinned adapter with npx, on first use.
 import {
@@ -16,7 +16,7 @@ import { columns } from "./fmt.js";
 
 export interface AcpReadiness {
   cli: string;
-  /** What `conveno spawn --acp` will run, when something can: `codex-acp`, `npx -y <pkg>@<ver>`. */
+  /** What `conveno spawn` will run, when something can: `codex-acp`, `npx -y <pkg>@<ver>`. */
   command?: string;
   /** Where that comes from: `path:<bin>`, `npx:<pkg>@<version>` or `override:<command>`. */
   adapter?: string;
@@ -90,7 +90,7 @@ export function acpDoctorLines(ctx: Ctx, clis: readonly string[]): string[] {
   ]);
   return [
     "",
-    `ACP workers ${q("(conveno spawn <cli> --acp)")}`,
+    `ACP workers ${q("(conveno spawn <cli>)")}`,
     ...columns(table),
     ...(rows.some((r) => r.install || r.onDemand)
       ? [

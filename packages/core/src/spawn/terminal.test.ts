@@ -90,18 +90,18 @@ describe("planTerminal on Linux", () => {
     expect(r).toMatchObject({ ok: true, plan: { terminal: "gnome-terminal" } });
   });
 
-  it("explains a missing display and suggests --headless", () => {
+  it("explains a missing display and suggests the background", () => {
     const r = planTerminal(base({ which: have("xterm") }));
     if (r.ok) throw new Error("expected an error");
     expect(r.message).toMatch(/no graphical display/);
-    expect(r.message).toMatch(/--headless/);
+    expect(r.message).toMatch(/background/);
   });
 
   it("explains a display with no terminal program", () => {
     const r = planTerminal(base({ env: { DISPLAY: ":0" } }));
     if (r.ok) throw new Error("expected an error");
     expect(r.message).toMatch(/No terminal program was found/);
-    expect(r.message).toMatch(/--headless/);
+    expect(r.message).toMatch(/background/);
   });
 });
 

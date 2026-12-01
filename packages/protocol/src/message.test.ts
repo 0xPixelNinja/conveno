@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { newMessageId, newSessionId } from "./ids.js";
 import { Message, Recipient, TEXT_MAX_BYTES } from "./message.js";
 import { parseMessage } from "./parse.js";
-import { messageFixture, ticketIdFixture } from "./test-utils.js";
+import { messageFixture } from "./test-utils.js";
 
 describe("Recipient", () => {
   it("accepts a session id, a name, and the orchestrator alias", () => {
@@ -76,42 +76,6 @@ describe("Message", () => {
     ).toBe(false);
     expect(
       Message.safeParse(messageFixture({ kind: "handoff", body: { goal: "x" } })).success,
-    ).toBe(false);
-  });
-
-  it("parses a question with and without options", () => {
-    const ticketId = ticketIdFixture();
-    expect(
-      Message.safeParse(messageFixture({ kind: "question", body: { ticketId, question: "ok?" } }))
-        .success,
-    ).toBe(true);
-    expect(
-      Message.safeParse(
-        messageFixture({
-          kind: "question",
-          body: { ticketId, question: "ok?", options: ["y", "n"] },
-        }),
-      ).success,
-    ).toBe(true);
-    expect(
-      Message.safeParse(
-        messageFixture({ kind: "question", body: { ticketId, question: "ok?", options: [] } }),
-      ).success,
-    ).toBe(false);
-    expect(
-      Message.safeParse(messageFixture({ kind: "question", body: { question: "ok?" } })).success,
-    ).toBe(false);
-  });
-
-  it("parses an answer", () => {
-    const ticketId = ticketIdFixture();
-    expect(
-      Message.safeParse(messageFixture({ kind: "answer", body: { ticketId, response: "yes" } }))
-        .success,
-    ).toBe(true);
-    expect(
-      Message.safeParse(messageFixture({ kind: "answer", body: { ticketId, response: "" } }))
-        .success,
     ).toBe(false);
   });
 

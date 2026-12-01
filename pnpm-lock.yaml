@@ -468,21 +468,6 @@ importers:
 
   packages/daemon:
     dependencies:
-      '@conveno/adapter-claude':
-        specifier: workspace:*
-        version: link:../adapters/claude
-      '@conveno/adapter-codex':
-        specifier: workspace:*
-        version: link:../adapters/codex
-      '@conveno/adapter-copilot':
-        specifier: workspace:*
-        version: link:../adapters/copilot
-      '@conveno/adapter-grok':
-        specifier: workspace:*
-        version: link:../adapters/grok
-      '@conveno/adapter-opencode':
-        specifier: workspace:*
-        version: link:../adapters/opencode
       '@conveno/core':
         specifier: workspace:*
         version: link:../core
@@ -492,9 +477,6 @@ importers:
       '@conveno/protocol':
         specifier: workspace:*
         version: link:../protocol
-      '@conveno/redact':
-        specifier: workspace:*
-        version: link:../redact
 
   packages/e2e:
     dependencies:

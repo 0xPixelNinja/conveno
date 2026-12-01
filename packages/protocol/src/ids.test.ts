@@ -1,19 +1,11 @@
 import { describe, expect, it } from "vitest";
-import {
-  DeviceId,
-  MessageId,
-  newMessageId,
-  newSessionId,
-  newTicketId,
-  SessionId,
-  TicketId,
-} from "./ids.js";
+import { DeviceId, MessageId, newMessageId, newSessionId, SessionId } from "./ids.js";
 
 describe("ids", () => {
   it("generates valid 26-char ULIDs accepted by every id schema", () => {
     const id = newSessionId();
     expect(id).toHaveLength(26);
-    for (const schema of [SessionId, MessageId, TicketId, DeviceId]) {
+    for (const schema of [SessionId, MessageId, DeviceId]) {
       expect(schema.safeParse(id).success).toBe(true);
     }
   });
@@ -37,14 +29,9 @@ describe("ids", () => {
     ];
     for (const b of bad) expect(SessionId.safeParse(b).success, b).toBe(false);
     expect(SessionId.safeParse(123).success).toBe(false);
-    expect(TicketId.safeParse(undefined).success).toBe(false);
   });
 
   it("accepts a known-good ULID", () => {
     expect(SessionId.safeParse("01ARZ3NDEKTSV4RRFFQ69G5FAV").success).toBe(true);
-  });
-
-  it("creates ticket ids", () => {
-    expect(TicketId.safeParse(newTicketId()).success).toBe(true);
   });
 });

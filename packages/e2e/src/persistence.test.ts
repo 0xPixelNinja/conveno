@@ -42,7 +42,7 @@ describe("daemon restart", () => {
 
     const client = await cliClient(t);
     try {
-      const { sessions } = await client["session.list"]({ includeOffline: true });
+      const { sessions } = await client["session.list"]({});
       const names = sessions.map((s) => s.name).sort();
       expect(names).toEqual([nameA, nameB].sort());
       const holder = sessions.find((s) => s.name === nameB);

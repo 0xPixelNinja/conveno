@@ -10,24 +10,17 @@ import {
   type HookOutput,
   parseCliVersion,
   pendingHookContext,
-  recordCliInfo,
   startTurnContext,
   waitForWork,
 } from "@conveno/core";
 import { editJson, isObject, type JsonEdit, type JsonObject, loadJson } from "./json-file.js";
-import { PERMISSION_EVENT, PERMISSION_TIMEOUT_SECONDS, permissionHook } from "./permissions.js";
-import { claudeTranscript } from "./transcript.js";
 
 export const SERVER_NAME = "conveno";
 /** Claude Code events Conveno installs hooks for. */
 export const HOOK_EVENTS = ["SessionStart", "UserPromptSubmit", "Stop"] as const;
-/**
- * PermissionRequest is the experimental permission relay. It is planned only when asked for
- * (`conveno init --with-permission-relay`, or the first `conveno permissions relay on`), and does
- * nothing until a session turns the relay on. Uninstall always knows it.
- */
-const ALL_HOOK_EVENTS = [...HOOK_EVENTS, PERMISSION_EVENT] as const;
-type HookEvent = (typeof ALL_HOOK_EVENTS)[number];
+type HookEvent = (typeof HOOK_EVENTS)[number];
+/** Older versions also installed a PermissionRequest hook; uninstall still removes it. */
+const LEGACY_HOOK_EVENTS = ["PermissionRequest"] as const;
 /** Seconds. Hooks run before the model turn, so keep this short. */
 export const HOOK_TIMEOUT_SECONDS = 5;
 /** The background listener's `conveno hook claude <arg>`. It is armed on SessionStart and Stop. */
@@ -46,7 +39,6 @@ const HANDLERS: Record<HookEvent, readonly string[]> = {
   SessionStart: ["SessionStart", LISTEN_EVENT],
   UserPromptSubmit: ["UserPromptSubmit"],
   Stop: ["Stop", LISTEN_EVENT],
-  [PERMISSION_EVENT]: [PERMISSION_EVENT],
 };
 
 const EMPTY: HookOutput = { stdout: "", exitCode: 0 };
@@ -86,8 +78,7 @@ function handlerFor(env: AdapterEnv, arg: string): JsonObject {
     : {
         type: "command",
         command,
-        // The permission hook may wait for the orchestrator, so it gets longer.
-        timeout: arg === PERMISSION_EVENT ? PERMISSION_TIMEOUT_SECONDS : HOOK_TIMEOUT_SECONDS,
+        timeout: HOOK_TIMEOUT_SECONDS,
       };
 }
 
@@ -124,11 +115,7 @@ const eventComplete = (env: AdapterEnv, hooks: JsonObject, event: HookEvent): bo
 
 /** The name `conveno doctor --verbose` shows for one event. Start and Stop also arm the listener. */
 const hookPartName = (e: HookEvent): string =>
-  e === PERMISSION_EVENT
-    ? "PermissionRequest hook"
-    : HANDLERS[e].includes(LISTEN_EVENT)
-      ? `${e} hook and listener`
-      : `${e} hook`;
+  HANDLERS[e].includes(LISTEN_EVENT) ? `${e} hook and listener` : `${e} hook`;
 
 const hasOurHandler = (g: unknown): boolean =>
   isObject(g) &&
@@ -212,8 +199,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
 
   const setFile = await loadJson(p.settings);
   const hooks = hooksObject(setFile.value, p.settings);
-  const wanted = env.permissionRelay ? ALL_HOOK_EVENTS : HOOK_EVENTS;
-  const missing = wanted.filter((e) => !eventComplete(env, hooks, e));
+  const missing = HOOK_EVENTS.filter((e) => !eventComplete(env, hooks, e));
   if (missing.length > 0) {
     const next: JsonObject = { ...hooks };
     for (const e of missing) {
@@ -222,7 +208,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
         ...HANDLERS[e].map((arg) => ({ hooks: [handlerFor(env, arg)] })),
       ];
     }
-    const installed = ALL_HOOK_EVENTS.some((e) =>
+    const installed = [...HOOK_EVENTS, ...LEGACY_HOOK_EVENTS].some((e) =>
       groupsOf(hooks, e).some(
         (g) =>
           isObject(g) &&
@@ -243,7 +229,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
         setFile,
         missing.map((e) => ({ path: ["hooks", e], value: next[e] })),
       ),
-      description: `Add Conveno's ${listed(missing)} hooks to Claude Code. They deliver messages at the next prompt and, in auto mode, at the end of a turn or by waking an idle session through a background listener.${missing.includes(PERMISSION_EVENT) ? " PermissionRequest is the experimental permission relay and does nothing until you turn it on for a session." : ""}`,
+      description: `Add Conveno's ${listed(missing)} hooks to Claude Code. They deliver messages at the next prompt and, at the end of a turn or by waking an idle session through a background listener.`,
     });
   }
   return changes;
@@ -271,7 +257,7 @@ async function uninstallPlan(env: AdapterEnv): Promise<ConfigChange[]> {
   const hooks = hooksObject(setFile.value, p.settings);
   const next: JsonObject = { ...hooks };
   const edits: JsonEdit[] = [];
-  for (const e of ALL_HOOK_EVENTS) {
+  for (const e of [...HOOK_EVENTS, ...LEGACY_HOOK_EVENTS]) {
     const groups = groupsOf(hooks, e);
     const stripped = stripOurHooks(groups);
     if (sameJson(groups, stripped)) continue;
@@ -289,7 +275,7 @@ async function uninstallPlan(env: AdapterEnv): Promise<ConfigChange[]> {
       before: setFile.raw,
       after: editJson(setFile, edits),
       description:
-        "Remove the Conveno SessionStart, UserPromptSubmit, Stop and PermissionRequest hooks and the listener.",
+        "Remove the Conveno SessionStart, UserPromptSubmit, and Stop hooks and the listener.",
     });
   }
   return changes;
@@ -304,7 +290,7 @@ const stopHookActive = (input: unknown): boolean =>
  *
  * - SessionStart: waiting messages as `additionalContext`.
  * - UserPromptSubmit: the turn starts (the session is busy), waiting messages as `additionalContext`.
- * - Stop: in auto mode with messages waiting, `decision: "block"` with the framed messages as
+ * - Stop: with messages waiting, `decision: "block"` with the framed messages as
  *   `reason`, so Claude continues with them. When `stop_hook_active` is set (Claude is already
  *   continuing because of a Stop hook) it never blocks; it only records that the turn ended, and the
  *   listener armed on this Stop wakes the session with what waits, as a new turn.
@@ -316,11 +302,9 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
   switch (event) {
     case "SessionStart":
     case "UserPromptSubmit": {
-      // Recording the CLI session id runs beside the delivery, so it adds no round trip.
-      const [additionalContext] = await Promise.all([
-        event === "SessionStart" ? pendingHookContext(ctx) : startTurnContext(ctx),
-        recordCliInfo(ctx, input),
-      ]);
+      const additionalContext = await (event === "SessionStart"
+        ? pendingHookContext(ctx)
+        : startTurnContext(ctx));
       if (additionalContext === null) return EMPTY;
       const stdout = JSON.stringify({
         hookSpecificOutput: { hookEventName: event, additionalContext },
@@ -332,8 +316,6 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
       if (reason === null) return EMPTY;
       return { stdout: JSON.stringify({ decision: "block", reason }), exitCode: 0 };
     }
-    case PERMISSION_EVENT:
-      return permissionHook(input, ctx);
     case LISTEN_EVENT: {
       // `claude -p` waits for its background hooks before it exits, so a listener there keeps a
       // one-shot run (a pair receiver, `conveno spawn --headless`) alive until its timeout. A
@@ -347,18 +329,6 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
   }
 }
 
-/** Is our PermissionRequest hook in settings.json. */
-async function permissionHookInstalled(env: AdapterEnv): Promise<boolean> {
-  const file = await loadJson(paths(env).settings);
-  const hooks = isObject(file.value.hooks) ? file.value.hooks : {};
-  return groupsOf(hooks, PERMISSION_EVENT).some(
-    (g) =>
-      isObject(g) &&
-      Array.isArray(g.hooks) &&
-      g.hooks.some((h) => isObject(h) && isOurHookCommand(h.command)),
-  );
-}
-
 const delivery = (): DeliveryCapabilities => ({ nextTurn: true, endOfTurn: true, idleWake: true });
 
 export const claudeAdapter: Adapter = {
@@ -369,12 +339,8 @@ export const claudeAdapter: Adapter = {
   plan,
   uninstallPlan,
   hook,
-  permissionHookInstalled,
   listenEvents: [LISTEN_EVENT],
   delivery,
-  transcript: claudeTranscript,
 };
 
 export default claudeAdapter;
-
-export { claudeTranscript } from "./transcript.js";

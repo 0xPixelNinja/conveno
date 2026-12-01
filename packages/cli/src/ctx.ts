@@ -58,18 +58,15 @@ export interface Ctx {
   runMcp(opts: { cli: CliKind; daemonEntry?: string }): Promise<void>;
   /** Run a hook within this many ms or give up. */
   hookTimeoutMs: number;
-  /** Budget of a permission hook, which may wait for the lead. Default: core's. */
-  permissionHookTimeoutMs?: number;
 }
 
-export const adapterEnv = (ctx: Ctx, opts: { permissionRelay?: boolean } = {}): AdapterEnv => ({
+export const adapterEnv = (ctx: Ctx): AdapterEnv => ({
   home: ctx.home,
   platform: ctx.platform,
   cwd: ctx.cwd,
   exec: ctx.exec,
   conveno: ctx.conveno,
   env: ctx.env,
-  ...(opts.permissionRelay ? { permissionRelay: true } : {}),
 });
 
 export const connectOpts = (

@@ -6,15 +6,7 @@ import { testCtx } from "../test-utils.js";
 import { App } from "./App.js";
 import type { ScreenProps, Store } from "./contract.js";
 import { createStore } from "./store.js";
-import {
-  clickUntil,
-  fakeClient,
-  flush,
-  message,
-  pressUntil,
-  session,
-  ticket,
-} from "./test-helpers.js";
+import { clickUntil, fakeClient, flush, pressUntil, session } from "./test-helpers.js";
 import { makeUiTheme, TextBox } from "./ui.js";
 
 // The real screens are other files' business. These stand in: each one shows its name, and the
@@ -59,7 +51,6 @@ vi.mock("./screens/index.js", async () => {
   return {
     SCREEN_COMPONENTS: {
       sessions: mk("sessions"),
-      you: mk("you"),
       new: mk("new"),
       devices: mk("devices"),
       setup: mk("setup"),
@@ -106,56 +97,27 @@ describe("App", () => {
     const { lastFrame } = await mount({ sessions: [session(1), session(2)] });
     const f = lastFrame() ?? "";
     expect(f).toContain("conveno");
-    expect(f).toContain("2 sessions · 2 running");
+    expect(f).toContain("2 sessions running");
     expect(f).toContain("1 Sessions");
-    expect(f).toContain("5 Setup");
+    expect(f).toContain("4 Setup");
     expect(f).toContain("screen:sessions");
     expect(f).toContain("t type");
     expect(f).toContain("? all keys");
   });
 
-  it("switches screens with 1 to 5", async () => {
+  it("switches screens with 1 to 4", async () => {
     const { lastFrame, stdin } = await mount();
-    stdin.write("4");
+    stdin.write("3");
     await vi.waitFor(() => {
       expect(lastFrame()).toContain("screen:devices");
     });
     stdin.write("2");
     await vi.waitFor(() => {
-      expect(lastFrame()).toContain("screen:you");
+      expect(lastFrame()).toContain("screen:new");
     });
     stdin.write("1");
     await vi.waitFor(() => {
       expect(lastFrame()).toContain("screen:sessions");
-    });
-  });
-
-  it("counts what needs you, in the top bar and on the You tab", async () => {
-    const { lastFrame, client } = await mount({
-      tickets: [ticket(1), ticket(2, { kind: "permission" })],
-    });
-    expect(lastFrame()).toContain("● 2 need you");
-    expect(lastFrame()).toContain("2 You (2)");
-    client.emit({
-      event: "ticket.answered",
-      data: { ticket: ticket(1, { status: "answered", answer: "x", answeredBy: "human" }) },
-    });
-    await vi.waitFor(() => {
-      expect(lastFrame()).toContain("● 1 need you");
-    });
-  });
-
-  it("shows unread messages on the You tab until they are marked read", async () => {
-    const { lastFrame, client, store } = await mount();
-    expect(lastFrame()).not.toContain("You (");
-    client.emit({ event: "message.received", data: { message: message(1) } });
-    await vi.waitFor(() => {
-      expect(lastFrame()).toContain("2 You (1)");
-    });
-    // Looking at the tab is not reading: only the daemon's count moves the badge.
-    await store.actions.markRead([message(1).id]);
-    await vi.waitFor(() => {
-      expect(lastFrame()).not.toContain("You (");
     });
   });
 
@@ -169,7 +131,7 @@ describe("App", () => {
     });
     stdin.write("4");
     await vi.waitFor(() => {
-      expect(lastFrame()).toContain("screen:devices");
+      expect(lastFrame()).toContain("screen:setup");
     });
   });
 
@@ -227,8 +189,8 @@ describe("App", () => {
     await tick();
     stdin.write("\r");
     await tick();
-    // The second "Go to" row is You (Sessions is first).
-    expect(lastFrame()).toContain("screen:you");
+    // The second "Go to" row is New (Sessions is first).
+    expect(lastFrame()).toContain("screen:new");
     stdin.write("/");
     await tick();
     stdin.write("\u001b");
@@ -262,7 +224,7 @@ describe("App", () => {
     // Esc ends typing, and the keys work again.
     stdin.write("\u001b");
     await tick(60);
-    stdin.write("3");
+    stdin.write("2");
     await vi.waitFor(() => {
       expect(lastFrame()).toContain("screen:new");
     });
@@ -310,11 +272,6 @@ describe("App", () => {
       const state = {
         connection: "ready" as const,
         sessions: [],
-        inbox: [],
-        unread: 0,
-        tickets: [],
-        history: {},
-        historyMore: {},
         setup: { clis: [{ cli: "claude", label: "Claude Code", status }], health: [] },
       };
       return {
@@ -359,7 +316,7 @@ describe("App", () => {
 
     it("switches screens when a tab is clicked", async () => {
       const { lastFrame, stdin } = await mount();
-      await clickUntil(stdin, lastFrame, "4 Devices", see(lastFrame, "screen:devices"), { dx: 1 });
+      await clickUntil(stdin, lastFrame, "3 Devices", see(lastFrame, "screen:devices"), { dx: 1 });
       await clickUntil(stdin, lastFrame, "1 Sessions", see(lastFrame, "screen:sessions"), {
         dx: 1,
       });
@@ -373,12 +330,6 @@ describe("App", () => {
       await pressUntil(stdin, "z", see(lastFrame, "z"));
       expect(lastFrame()).not.toContain("<0;50");
       expect(lastFrame()).not.toContain("[<");
-    });
-
-    it("opens You from the count in the top bar", async () => {
-      const { lastFrame, stdin } = await mount({ tickets: [ticket(1)] });
-      await vi.waitFor(see(lastFrame, "1 need you"));
-      await clickUntil(stdin, lastFrame, "1 need you", see(lastFrame, "screen:you"), { dx: 1 });
     });
 
     it("runs a key bar item like its key, and opens help from ? all keys", async () => {
