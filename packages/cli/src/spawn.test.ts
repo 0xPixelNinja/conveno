@@ -130,3 +130,30 @@ describe("conveno spawn-run", () => {
     expect(c.errText()).toContain("Could not read the launch file");
   });
 });
+
+describe("conveno spawn --mode", () => {
+  it("is the first option in the help", async () => {
+    const c = await make();
+    expect(await main(["spawn", "--help"], c)).toBe(0);
+    const help = c.outText();
+    expect(help).toContain("--mode window|background|once");
+    expect(help.indexOf("--mode")).toBeLessThan(help.indexOf("--cwd"));
+  });
+
+  it("refuses an unknown mode", async () => {
+    const c = await make();
+    expect(await main(["spawn", "claude", "--mode", "loud", "--yes"], c)).toBe(2);
+    expect(c.errText()).toContain('"loud" is not a spawn mode');
+  });
+
+  it("wins over the old flags", async () => {
+    const c = await make();
+    // --acp with --one-shot is an error on its own; with --mode window it is ignored and the run
+    // goes on to the next check (the CLI is not installed in the test context).
+    c.exec = async () => ({ code: 1, stdout: "" });
+    expect(
+      await main(["spawn", "claude", "--mode", "window", "--acp", "--one-shot", "--yes"], c),
+    ).toBe(1);
+    expect(c.errText()).not.toContain("not both");
+  });
+});

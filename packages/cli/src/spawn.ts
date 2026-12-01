@@ -76,8 +76,21 @@ export async function runSpawn(ctx: Ctx, argv: string[]): Promise<number> {
     if (typeof text === "number") return text;
     task = text;
   }
-  const acpFlag = parsed.values.acp === true;
-  const oneShot = parsed.values["one-shot"] === true;
+  // --mode wins over the older --headless, --acp and --one-shot flags.
+  const mode = str("mode");
+  if (mode !== undefined && !["window", "background", "once"].includes(mode)) {
+    return fail(ctx, {
+      what: `"${mode}" is not a spawn mode`,
+      detail: [
+        "Modes: window (a terminal you can watch), background, once (one task, then it ends).",
+      ],
+      fix: help,
+      exit: 2,
+      ref: "e_usage",
+    });
+  }
+  const acpFlag = mode === undefined ? parsed.values.acp === true : mode === "background";
+  const oneShot = mode === undefined ? parsed.values["one-shot"] === true : mode === "once";
   if (acpFlag && oneShot) {
     return fail(ctx, {
       what: "Use --acp or --one-shot, not both",
@@ -86,7 +99,8 @@ export async function runSpawn(ctx: Ctx, argv: string[]): Promise<number> {
       ref: "e_usage",
     });
   }
-  const headless = parsed.values.headless === true || acpFlag || oneShot;
+  const headless =
+    mode === undefined ? parsed.values.headless === true || acpFlag || oneShot : mode !== "window";
   const acp = acpFlag
     ? ("require" as const)
     : headless && !oneShot

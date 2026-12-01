@@ -65,7 +65,7 @@ async function withTickets(run: (f: Fixture) => Promise<void>): Promise<void> {
 
 describe("commands exist", () => {
   it("lists tickets, answer and permissions", () => {
-    for (const n of ["tickets", "answer", "permissions"]) expect(COMMAND_NAMES).toContain(n);
+    for (const n of ["questions", "answer", "permissions"]) expect(COMMAND_NAMES).toContain(n);
   });
 });
 
@@ -73,7 +73,7 @@ describe("conveno tickets", () => {
   it("says so when there are none", async () => {
     await withTickets(async ({ c }) => {
       expect(await main(["tickets"], c)).toBe(0);
-      expect(c.outText()).toContain("No tickets yet.");
+      expect(c.outText()).toContain("No questions yet.");
     });
   });
 
@@ -89,7 +89,7 @@ describe("conveno tickets", () => {
       expect(out).toContain("worker");
       expect(out).toContain("boss");
       expect(out).toContain("answered");
-      expect(out).toContain("1 open ticket.");
+      expect(out).toContain("1 open question.");
       expect(out).toContain("conveno answer <ticket> <text>");
     });
   });
@@ -455,5 +455,23 @@ describe("conveno init --with-permission-relay and doctor", () => {
     expect(await readFile(settings, "utf8")).toContain("hook claude PermissionRequest");
     await main(["doctor"], c);
     expect(c.outText()).toContain("permission relay: hook installed");
+  });
+});
+
+describe("conveno questions", () => {
+  it("lists the same as tickets, which still works", async () => {
+    await withTickets(async ({ c, ask }) => {
+      await ask("Which db?");
+      expect(await main(["questions", "--open"], c)).toBe(0);
+      const out = c.outText();
+      expect(out).toContain("Which db?");
+      expect(out).toContain("1 open question.");
+      c.stdout.length = 0;
+      expect(await main(["tickets", "--open"], c)).toBe(0);
+      expect(c.outText()).toBe(out);
+      c.stdout.length = 0;
+      expect(await main(["tickets", "--help"], c)).toBe(0);
+      expect(c.outText()).toContain("conveno questions [--open]");
+    });
   });
 });
