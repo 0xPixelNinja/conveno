@@ -436,6 +436,23 @@ describe("sessions", () => {
       expect(await byHost(c, 820)).toBeNull();
     });
 
+    describe("with a nativeId", () => {
+      it("matches the session holding the id, and nothing when none does (no pid+cwd guess)", async () => {
+        const c = await h.authed();
+        const a = (await register(c, { hostPid: 800, cwd: "/work/a" })).session;
+        const b = (await register(c, { hostPid: 800, cwd: "/work/b" })).session;
+        await c.call("session.setNative", { sessionId: a.id, nativeId: "ses_a" });
+        const by = async (nativeId: string, cwd: string) =>
+          (await c.call("session.byHost", { pid: 800, cwd, nativeId })).session as {
+            id: string;
+          } | null;
+        expect((await by("ses_a", "/work/b"))?.id).toBe(a.id);
+        // b is alone in its folder, but the CLI named another session: not b's.
+        expect(await by("ses_unknown", "/work/b")).toBeNull();
+        expect(b.id).not.toBe(a.id);
+      });
+    });
+
     describe("with a cwd", () => {
       const withCwd = async (c: RawClient, pid: number, cwd: string) =>
         (await c.call("session.byHost", { pid, cwd })).session as { id: string } | null;
@@ -712,7 +729,8 @@ describe("messages", () => {
     const b = (await register(c, { name: "beta" })).session;
     const byName = await c.call("message.send", text("beta", a.id, "hello", { urgent: true }));
     expect(byName.deliveredTo).toEqual({ id: b.id, name: "beta" });
-    expect(byName.delivery).toBe("live");
+    // No listener waits for beta, so the message waits for its next turn.
+    expect(byName.delivery).toBe("next_turn");
     expect(byName.message).toMatchObject({
       from: a.id,
       to: "beta",
@@ -1489,6 +1507,7 @@ describe("store migrations", () => {
         "004_auto_mode",
         "005_peek_metadata",
         "006_cleanup",
+        "007_native_id",
       ]);
       expect(store.getSession("S1")).toMatchObject({
         hostPids: [4321],

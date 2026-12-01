@@ -1,11 +1,16 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AdapterEnv, ConfigChange, ConvenoClient } from "@conveno/core";
 import { type Message, newMessageId, newSessionId } from "@conveno/protocol";
 import { parse } from "@decimalturn/toml-patch";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import codexAdapter, { codexAdapter as named } from "./index.js";
+import codexAdapter, {
+  fitQueueText,
+  MAX_QUEUE_TEXT,
+  codexAdapter as named,
+  wakeCodexThread,
+} from "./index.js";
 
 let home: string;
 beforeEach(async () => {
@@ -367,11 +372,11 @@ describe("hook", () => {
       exitCode: 0,
     });
   });
-  it("reports end-of-turn delivery but no idle wake", () => {
+  it("reports end-of-turn delivery and idle wake", () => {
     expect(named.delivery?.({ installed: true, configPaths: [] })).toEqual({
       nextTurn: true,
       endOfTurn: true,
-      idleWake: false,
+      idleWake: true,
     });
   });
   it("passes the host pid to session.byHost and the session id to deliver", async () => {
@@ -474,5 +479,172 @@ describe("change component and kind", () => {
       ["mcp", "remove"],
       ["hooks", "remove"],
     ]);
+  });
+});
+
+describe("idle wake through codex queue", () => {
+  /** A fake `codex` that logs its argv (one arg per line) and exits with `code`. */
+  const fakeCodex = async (code: number): Promise<{ bin: string; log: string }> => {
+    const bin = join(home, "bin");
+    const log = join(home, "argv.log");
+    await mkdir(bin, { recursive: true });
+    await writeFile(
+      join(bin, "codex"),
+      `#!/bin/sh\nfor a in "$@"; do printf '%s\\n' "$a" >> "${log}"; done\nexit ${code}\n`,
+    );
+    await chmod(join(bin, "codex"), 0o755);
+    return { bin, log };
+  };
+  const PATH = (bin: string) => `${bin}:${process.env.PATH ?? ""}`;
+  // These run a POSIX shell script as the fake codex. The Windows program and arguments are
+  // covered by the plan tests below, which need no real process.
+  const posixIt = it.skipIf(process.platform === "win32");
+
+  posixIt("runs `codex queue --thread <id> --message <text>` and reports queued", async () => {
+    const { bin, log } = await fakeCodex(0);
+    const out = await wakeCodexThread({
+      nativeId: "019a-thread",
+      text: "line one\nline two",
+      platform: "linux",
+      env: { PATH: PATH(bin) },
+    });
+    expect(out).toBe("queued");
+    expect((await readFile(log, "utf8")).split("\n")).toEqual([
+      "queue",
+      "--thread",
+      "019a-thread",
+      "--message",
+      "line one",
+      "line two",
+      "",
+    ]);
+  });
+  posixIt("maps a failure to failed, a usage error or no codex to unsupported", async () => {
+    const base = { text: "hi", platform: "linux" as const };
+    const failing = await fakeCodex(1);
+    expect(
+      await wakeCodexThread({ ...base, nativeId: "t", env: { PATH: PATH(failing.bin) } }),
+    ).toBe("failed");
+    const old = await fakeCodex(2);
+    expect(await wakeCodexThread({ ...base, nativeId: "t", env: { PATH: PATH(old.bin) } })).toBe(
+      "unsupported",
+    );
+    expect(
+      await wakeCodexThread({ ...base, nativeId: "t", env: { PATH: join(home, "none") } }),
+    ).toBe("unsupported");
+    expect(
+      await wakeCodexThread({ ...base, nativeId: undefined, env: { PATH: PATH(old.bin) } }),
+    ).toBe("unsupported");
+  });
+  it("reports a timeout as unknown and a vanished program as unsupported", async () => {
+    const base = {
+      nativeId: "t",
+      text: "hi",
+      platform: "linux" as const,
+      env: { PATH: "/bin" },
+      isFile: () => true,
+    };
+    expect(await wakeCodexThread({ ...base, run: async () => "timeout" as const })).toBe("unknown");
+    expect(await wakeCodexThread({ ...base, run: async () => "missing" as const })).toBe(
+      "unsupported",
+    );
+  });
+  it("cuts text too long for a command line and says where the rest is", async () => {
+    let seen: string[] = [];
+    await wakeCodexThread({
+      nativeId: "t",
+      text: "x".repeat(MAX_QUEUE_TEXT * 2),
+      platform: "linux",
+      env: { PATH: "/bin" },
+      isFile: () => true,
+      run: async (_f, args) => {
+        seen = args;
+        return 0;
+      },
+    });
+    const msg = seen[seen.length - 1] ?? "";
+    expect(msg.length).toBe(MAX_QUEUE_TEXT);
+    expect(msg.endsWith("inbox tool.]")).toBe(true);
+    expect(fitQueueText("short")).toBe("short");
+  });
+
+  describe("on Windows the message never reaches a cmd.exe command line", () => {
+    const PAYLOADS = ['x" & echo PWNED & "', "%PATH%", "a\rb", "a\nb", '^"|<>()!'];
+    const npmShim =
+      '@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n"%_prog%"  "%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js" %*\r\n';
+    const winRun = (files: Record<string, string>, text: string) => {
+      const calls: { file: string; args: string[] }[] = [];
+      const lower = Object.fromEntries(Object.entries(files).map(([k, v]) => [k.toLowerCase(), v]));
+      const promise = wakeCodexThread({
+        nativeId: "thread-1",
+        text,
+        platform: "win32",
+        env: { PATH: "C:\\npm;C:\\node", ComSpec: "C:\\Windows\\system32\\cmd.exe" },
+        isFile: (p) => p.toLowerCase() in lower,
+        readFile: (p) => lower[p.toLowerCase()],
+        run: async (file, args) => {
+          calls.push({ file, args });
+          return 0;
+        },
+      });
+      return { calls, promise };
+    };
+
+    it.each(PAYLOADS)(
+      "npm shim: runs the script with node, text as one argument: %j",
+      async (t) => {
+        const { calls, promise } = winRun(
+          { "C:\\npm\\codex.cmd": npmShim, "C:\\node\\node.exe": "" },
+          t,
+        );
+        expect(await promise).toBe("queued");
+        expect(calls).toHaveLength(1);
+        const call = calls[0];
+        expect(call?.file.toLowerCase()).toBe("c:\\node\\node.exe");
+        expect(call?.file).not.toMatch(/cmd\.exe$/i);
+        expect(call?.args).toEqual([
+          "C:\\npm\\node_modules\\@openai\\codex\\bin\\codex.js",
+          "queue",
+          "--thread",
+          "thread-1",
+          "--message",
+          t,
+        ]);
+      },
+    );
+
+    it.each(PAYLOADS)("codex.exe: runs it directly: %j", async (t) => {
+      const { calls, promise } = winRun({ "C:\\npm\\codex.exe": "" }, t);
+      expect(await promise).toBe("queued");
+      expect(calls[0]?.file.toLowerCase()).toBe("c:\\npm\\codex.exe");
+      expect(calls[0]?.args.at(-1)).toBe(t);
+    });
+
+    it.each(PAYLOADS)("a .cmd that is not a node shim is refused, nothing runs: %j", async (t) => {
+      const { calls, promise } = winRun(
+        { "C:\\npm\\codex.cmd": "@echo off\r\ncodex-real %*\r\n" },
+        t,
+      );
+      expect(await promise).toBe("unsupported");
+      expect(calls).toEqual([]);
+    });
+  });
+
+  it("daemonWake needs a thread id", async () => {
+    expect(await named.daemonWake({ text: "x" })).toBe("unsupported");
+  });
+  it("hook records the thread id with the daemon when it supports it", async () => {
+    const calls: unknown[] = [];
+    const sid = newSessionId();
+    const client = {
+      "session.byHost": async () => ({ session: { id: sid, cli: "codex" } }),
+      "session.setNative": async (p: unknown) => {
+        calls.push(p);
+        return {};
+      },
+      "turn.end": async () => ({ messages: [], orchestrator: null, remaining: 0 }),
+    } as unknown as ConvenoClient;
+    await named.hook("Stop", { session_id: "thread-9" }, { client, hostPid: 1, cli: "codex" });
+    expect(calls).toEqual([{ sessionId: sid, nativeId: "thread-9" }]);
   });
 });

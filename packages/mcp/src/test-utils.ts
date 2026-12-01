@@ -121,6 +121,14 @@ export class FakeDaemon {
         const holders = this.all().filter((s) => s.hostPid === p.pid && s.status !== "offline");
         return { session: holders.length === 1 ? (holders[0] ?? null) : null };
       }),
+      "session.setNative": rec(
+        "session.setNative",
+        (p: { sessionId: SessionId; nativeId: string }) => {
+          const next: Session = { ...this.need(p.sessionId), nativeId: p.nativeId };
+          this.sessions.set(next.id, next);
+          return { session: this.withOrch(next) };
+        },
+      ),
       "daemon.shutdown": rec("daemon.shutdown", () => ({ ok: true as const })),
       "session.list": rec(
         "session.list",

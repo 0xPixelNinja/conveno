@@ -45,6 +45,18 @@ describe("pendingHookContext", () => {
     expect(asked).toEqual([{ pid: 4242, cwd: "/work/a" }]);
   });
 
+  it("passes the CLI's own session id so a shared host process tells sessions apart", async () => {
+    const asked: unknown[] = [];
+    const client = {
+      "session.byHost": async (p: unknown) => {
+        asked.push(p);
+        return { session: null } as never;
+      },
+    };
+    await pendingHookContext({ ...ctxWith(client), cwd: "/work/a", nativeId: "ses_1" });
+    expect(asked).toEqual([{ pid: 4242, cwd: "/work/a", nativeId: "ses_1" }]);
+  });
+
   it("takes nothing when the host's session belongs to another CLI", async () => {
     // Grok loads ~/.claude/settings.json, so `conveno hook claude ...` runs inside a Grok session.
     const deliver = vi.fn(async () => ({ messages: [textMessage("for grok")], remaining: 0 }));

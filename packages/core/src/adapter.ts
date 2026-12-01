@@ -1,5 +1,6 @@
 import type { CliKind } from "@conveno/protocol";
 import type { ConvenoClient } from "./client.js";
+import type { DaemonWake } from "./waker.js";
 
 /** The part of a CLI's setup a change belongs to. */
 export type ConfigComponent = "mcp" | "hooks";
@@ -33,6 +34,8 @@ export interface ConfigChange {
    * OpenCode plugin. `after` is then the empty string.
    */
   deleteFile?: true;
+  /** With `deleteFile`: also remove the file's folder when nothing else is left in it. */
+  pruneEmptyDir?: true;
 }
 
 export interface Detection {
@@ -69,6 +72,12 @@ export interface HookContext {
    * (OpenCode 2.x). Passed to `session.byHost` to tell those sessions apart. Unset elsewhere.
    */
   cwd?: string;
+  /**
+   * The CLI's own id for the session the hook runs in (OpenCode's `sessionID`), when the hook input
+   * carries one. Passed to `session.byHost`: the session that holds it owns the hook, and with no
+   * such session nothing does (no guess by pid and folder).
+   */
+  nativeId?: string;
   /**
    * The CLI whose hook this is (`conveno hook <cli> ...`). A CLI can load another CLI's hook file:
    * Grok reads `~/.claude/settings.json`, so Claude's hooks run inside Grok sessions. When the
@@ -122,4 +131,9 @@ export interface Adapter {
    * what `deliveryTier` says.
    */
   delivery?(detection: Detection): DeliveryCapabilities;
+  /**
+   * Wakes an idle session from inside the daemon by running a command (Codex `codex queue`).
+   * The daemon entry passes it in `DaemonOptions.wakers`. Absent: the CLI wakes through a listener.
+   */
+  daemonWake?: DaemonWake;
 }

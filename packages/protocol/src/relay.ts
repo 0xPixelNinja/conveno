@@ -185,7 +185,12 @@ export type RelayErrorCode = (typeof RELAY_ERROR_CODES)[number];
 export const RELAY_MAX_PUBLISHED_SESSIONS = 200;
 
 /** A session as published to the owner's other devices. Process ids stay on their machine. */
-export const PublishedSession = Session.omit({ pid: true, hostPid: true, hostPids: true }).extend({
+export const PublishedSession = Session.omit({
+  pid: true,
+  hostPid: true,
+  hostPids: true,
+  nativeId: true,
+}).extend({
   name: SessionName,
 });
 export type PublishedSession = z.infer<typeof PublishedSession>;
@@ -213,7 +218,14 @@ export const RelayPayload = z.discriminatedUnion("type", [
     sessions: z.array(PublishedSession).max(RELAY_MAX_PUBLISHED_SESSIONS),
   }),
   /** A session-to-session message for one of the recipient device's sessions. */
-  z.object({ type: z.literal("message"), toSession: SessionId, message: Message }),
+  // `hops`: automatic turns behind the message on the sending device, so the wake limit holds
+  // across devices. Absent from older daemons: 0.
+  z.object({
+    type: z.literal("message"),
+    toSession: SessionId,
+    message: Message,
+    hops: z.number().int().min(0).max(1_000).optional(),
+  }),
   /** A message the recipient device could not deliver. */
   z.object({
     type: z.literal("bounce"),

@@ -195,17 +195,24 @@ describe("the name `you`", () => {
 });
 
 describe("owner.send to another machine", () => {
-  it("is refused with a plain error", async () => {
+  it("goes through the relay as the owner", async () => {
     const app = await h.authed("cli");
+    const sent: { to: string; from: string; fromName?: string }[] = [];
     h.daemon.testRelay.set({
-      resolveRemote: (to) => (to === "far" ? ({ id: "x", name: "far" } as never) : undefined),
+      resolveRemote: (to) =>
+        to === "far" ? ({ id: "x", name: "far", deliveryTier: "live" } as never) : undefined,
+      sendRemote: (target, m) => {
+        sent.push({
+          to: target.name,
+          from: m.from,
+          ...(m.fromName ? { fromName: m.fromName } : {}),
+        });
+      },
       stop: () => undefined,
     });
-    const r = await app.rpc("owner.send", { to: "far", text: "hi" });
-    expect(r.error?.code).toBe(RpcErrorCode.InvalidParams);
-    expect(r.error?.message).toBe(
-      "Sending to another machine from the app isn't supported yet. Message a session on this machine instead.",
-    );
+    const r = await app.call("owner.send", { to: "far", text: "hi" });
+    expect(r.delivery).toBe("live");
+    expect(sent).toEqual([{ to: "far", from: OWNER_SESSION_ID, fromName: "you" }]);
   });
 
   it("still sends to a local session that shares a name with a remote one", async () => {

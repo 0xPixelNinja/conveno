@@ -20,4 +20,5 @@ export * from "./repo.js";
 export * from "./settings.js";
 export * from "./shim-target.js";
 export * from "./spawn/index.js";
+export * from "./waker.js";
 export * from "./win-spawn.js";

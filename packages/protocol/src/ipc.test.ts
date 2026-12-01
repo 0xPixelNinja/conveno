@@ -37,6 +37,7 @@ describe("method table", () => {
         "session.list",
         "session.byHost",
         "session.hostOf",
+        "session.setNative",
         "turn.start",
         "turn.end",
         "turn.wake",
@@ -47,6 +48,7 @@ describe("method table", () => {
         "message.send",
         "message.inbox",
         "message.ack",
+        "message.requeue",
         "owner.send",
         "spawn.request",
         "events.subscribe",
@@ -485,5 +487,50 @@ describe("events", () => {
         params: { event: "x", data: {} },
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("wake methods", () => {
+  const sessionId = newSessionId();
+  const messageId = newMessageId();
+  it("validates message.requeue ids", () => {
+    const ok = parseIpcRequest({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "message.requeue",
+      params: { sessionId, ids: [messageId] },
+    });
+    expect(ok.ok).toBe(true);
+    const empty = parseIpcRequest({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "message.requeue",
+      params: { sessionId, ids: [] },
+    });
+    expect(empty.ok).toBe(false);
+  });
+
+  it("takes the CLI's own id on session.setNative and session.byHost", () => {
+    const set = parseIpcRequest({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "session.setNative",
+      params: { sessionId, nativeId: "019a-thread" },
+    });
+    expect(set.ok).toBe(true);
+    const tooLong = parseIpcRequest({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "session.setNative",
+      params: { sessionId, nativeId: "x".repeat(257) },
+    });
+    expect(tooLong.ok).toBe(false);
+    const by = parseIpcRequest({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "session.byHost",
+      params: { pid: 7, nativeId: "019a-thread" },
+    });
+    expect(by.ok && by.request.params).toEqual({ pid: 7, nativeId: "019a-thread" });
   });
 });

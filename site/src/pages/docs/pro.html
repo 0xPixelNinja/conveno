@@ -9,7 +9,7 @@ description: How Conveno Pro connects your machines through an end-to-end encryp
 <h2>What you get</h2>
 <ul>
 <li>Sessions on your other machines appear in <code>conveno status</code>, grouped under the device they run on, and in <code>list_sessions</code>.</li>
-<li><code>send</code> routes to a session on another machine, and the message arrives in its mailbox like a local one. Messages of kind <code>system</code> are not carried between devices.</li>
+<li>A session's <code>send</code> routes to a session on another machine, and the message arrives in its mailbox like a local one and wakes it the same way. <code>conveno send</code> from the command line and the app reaches this machine's sessions only, and <code>spawn</code> starts workers on this machine only. Messages of kind <code>system</code> are not carried between devices.</li>
 <li>Price: $6 a month or $60 a year, with a 14-day trial and no card. See <a href="/pricing/">pricing</a>.</li>
 </ul>
 <p>The relay carries messages between your own sessions only. It never calls a model provider and never runs agents. Without a login, or after a plan ends, the free local mesh on each machine keeps working.</p>

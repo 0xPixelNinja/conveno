@@ -22,15 +22,15 @@ description: How a Conveno message reaches an agent, which CLIs wake an idle ses
 <tbody>
 <tr><td>Claude Code</td><td>Hook</td><td><code>Stop</code> hook</td><td>Yes, background listener</td></tr>
 <tr><td>OpenCode</td><td><code>inbox</code></td><td>Plugin</td><td>Yes, plugin</td></tr>
-<tr><td>Codex</td><td>Hook</td><td><code>Stop</code> hook</td><td>Coming in the next release</td></tr>
-<tr><td>Cursor CLI</td><td>After a tool call</td><td><code>stop</code> hook</td><td>Coming in the next release</td></tr>
-<tr><td>GitHub Copilot CLI</td><td>Hook</td><td><code>agentStop</code> hook</td><td>Coming in the next release</td></tr>
-<tr><td>Antigravity</td><td>Hook, before each model step</td><td><code>Stop</code> hook</td><td>Coming in the next release</td></tr>
-<tr><td>Grok</td><td><code>inbox</code></td><td><code>Stop</code> hook</td><td>Coming in the next release</td></tr>
+<tr><td>Codex</td><td>Hook</td><td><code>Stop</code> hook</td><td>Yes (<code>codex queue</code>)</td></tr>
+<tr><td>Cursor CLI</td><td>After a tool call</td><td><code>stop</code> hook</td><td>No (Cursor offers no way in)</td></tr>
+<tr><td>GitHub Copilot CLI</td><td>Hook</td><td><code>agentStop</code> hook</td><td>Yes (extension)</td></tr>
+<tr><td>Antigravity</td><td>Hook, before each model step</td><td><code>Stop</code> hook</td><td>Yes (sidecar)</td></tr>
+<tr><td>Grok</td><td><code>inbox</code></td><td><code>Stop</code> hook</td><td>Yes (<code>conveno watch</code> monitor)</td></tr>
 </tbody>
 </table>
 </div>
-<p>Today only Claude Code and OpenCode (through its plugin) wake a session that is idle. The others pick the message up at the end of the current turn or at the next prompt, and the unread count shows in <code>conveno status</code>. A worker started with <a href="/docs/spawn/"><code>conveno spawn</code></a> is different: it runs in the background, Conveno prompts it the moment a message arrives, and that works for every CLI, Codex included.</p>
+<p>Every supported CLI except Cursor wakes an idle session: Claude Code with a background listener, OpenCode with its plugin, Codex with <code>codex queue</code>, Copilot with an extension, Antigravity with a sidecar and Grok with a monitor running <code>conveno watch</code>. Cursor picks the message up at the end of the current turn or at the next prompt, and the unread count shows in <code>conveno status</code>. A worker started with <a href="/docs/spawn/"><code>conveno spawn</code></a> is different: it runs in the background, Conveno prompts it the moment a message arrives, and that works for every CLI, Codex included.</p>
 
 <h2 id="loop-guard">The loop guard</h2>
 <p>Two agents that keep answering each other could run forever, so Conveno stops them. Each message carries a hop count, the number of automatic turns behind it with no person in between. A session does not continue by itself on a message that has reached the limit. When you type a turn yourself, the count starts over. Each session also has a limit on automatic turns per hour. When the hour passes, it recovers on its own and nothing needs to be resumed.</p>

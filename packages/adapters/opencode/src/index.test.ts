@@ -496,7 +496,7 @@ describe("plugin (OpenCode 2.x)", () => {
     await writeFile(file, pluginSourceV2([process.execPath, script]));
     const mod = await import(file);
 
-    const prompts: Array<{ sessionID: string; text: string }> = [];
+    const prompts: Array<{ sessionID: string; text: string; delivery?: string }> = [];
     let push: (e: unknown) => void = () => undefined;
     let subscribed: { types?: string[] } | undefined;
     const ctx = {
@@ -507,7 +507,7 @@ describe("plugin (OpenCode 2.x)", () => {
           ...(sessionID === "sub" ? { parentID: "ses_main" } : {}),
           location: { directory: sessionID === "elsewhere" ? "/other" : "/here" },
         }),
-        prompt: async (p: { sessionID: string; text: string }) => {
+        prompt: async (p: { sessionID: string; text: string; delivery?: string }) => {
           prompts.push(p);
         },
       },
@@ -538,6 +538,7 @@ describe("plugin (OpenCode 2.x)", () => {
       "session.execution.succeeded",
       "session.execution.failed",
       "session.execution.interrupted",
+      "session.deleted",
     ]);
     const ended = (sessionID: string) => ({
       type: "session.execution.succeeded",
@@ -549,7 +550,9 @@ describe("plugin (OpenCode 2.x)", () => {
     for (let i = 0; i < 100 && prompts.length === 0; i++) {
       await new Promise((r) => setTimeout(r, 50));
     }
-    expect(prompts).toEqual([{ sessionID: "ses_main", text: "CONTINUE ses_main /here" }]);
+    expect(prompts).toEqual([
+      { sessionID: "ses_main", text: "CONTINUE ses_main /here", delivery: "queue" },
+    ]);
     cleanup();
     await rm(dir, { recursive: true, force: true });
   });
@@ -600,6 +603,27 @@ describe("hook (run by the plugin)", () => {
     await opencodeAdapter.hook("Idle", { directory: "/work/a" }, { client, hostPid: 9 });
     await opencodeAdapter.hook("Idle", {}, { client, hostPid: 9 });
     expect(asked).toEqual([{ pid: 9, cwd: "/work/a" }, { pid: 9 }]);
+  });
+
+  it("passes the plugin's session id as nativeId and releases the session on Deleted", async () => {
+    const asked: unknown[] = [];
+    const gone: unknown[] = [];
+    const client = {
+      "session.byHost": async (p: unknown) => {
+        asked.push(p);
+        return { session };
+      },
+      "session.unregister": async (p: unknown) => {
+        gone.push(p);
+        return {};
+      },
+    } as unknown as ConvenoClient;
+    await opencodeAdapter.hook("Deleted", { sessionID: "ses_x" }, { client, hostPid: 9 });
+    expect(asked).toEqual([{ pid: 9, nativeId: "ses_x" }]);
+    expect(gone).toEqual([{ sessionId: session.id }]);
+    // Without the OpenCode id the owner is unknown: nothing is released.
+    await opencodeAdapter.hook("Deleted", {}, { client, hostPid: 9 });
+    expect(gone).toHaveLength(1);
   });
 
   it("Stopped records the end without continuing", async () => {

@@ -44,6 +44,8 @@ import {
   type MessageId,
   newDeviceId,
   newMessageId,
+  OWNER_ALIAS,
+  OWNER_SESSION_ID,
   type PairStatus,
   type PublishedSession,
   RELAY_FRAME_VERSION,
@@ -74,7 +76,7 @@ export interface RelayHost {
    * (the local alias of the sending session), `fromName` (`<device>:<name>`) and `fromCli` from
    * the sending device's verified sessions. Returns why it was refused, if it was.
    */
-  deliverLocal(message: Message, toSession: SessionId): BounceReason | undefined;
+  deliverLocal(message: Message, toSession: SessionId, hops?: number): BounceReason | undefined;
   /** A daemon-made `system` message to a local session. */
   notify(toSession: SessionId, event: string, detail: string): void;
   log: DaemonLog;
@@ -798,8 +800,12 @@ export class RelayHub {
       this.state.hold(id, from, p, since);
       return;
     }
-    const sender = r.sessions.find((s) => s.id === p.message.from);
-    if (!sender) {
+    // The owner (the user, typing on a paired device) is the same person on every paired device.
+    // The envelope is signed by a device in the verified device list (openEnvelope), so a device
+    // outside the pairing cannot reach this point.
+    const isOwner = p.message.from === OWNER_SESSION_ID;
+    const sender = isOwner ? undefined : r.sessions.find((s) => s.id === p.message.from);
+    if (!isOwner && !sender) {
       this.bounce(from, p, "unknown_sender");
       return;
     }
@@ -808,14 +814,19 @@ export class RelayHub {
       return;
     }
     const device = this.chainState?.members.get(from)?.name ?? r.deviceName;
-    const message = {
-      ...p.message,
-      from: this.state.alias(from, sender.id),
-      to: p.toSession,
-      fromName: remoteSessionName(sender.name, device),
-      fromCli: sender.cli,
-    } as Message;
-    const reason = this.o.host.deliverLocal(message, p.toSession);
+    const { fromCli: _c, ...rest } = p.message;
+    const message = (
+      sender
+        ? {
+            ...p.message,
+            from: this.state.alias(from, sender.id),
+            to: p.toSession,
+            fromName: remoteSessionName(sender.name, device),
+            fromCli: sender.cli,
+          }
+        : { ...rest, from: OWNER_SESSION_ID, to: p.toSession, fromName: OWNER_ALIAS }
+    ) as Message;
+    const reason = this.o.host.deliverLocal(message, p.toSession, p.hops ?? 0);
     if (reason !== undefined) this.bounce(from, p, reason);
   }
 
@@ -914,7 +925,7 @@ export class RelayHub {
   }
 
   /** Send a message to a session on another device. Throws when that cannot be done now. */
-  sendRemote(target: Session, message: Message): void {
+  sendRemote(target: Session, message: Message, hops = 0): void {
     if (this.conflict) {
       throw new ConvenoError(
         RpcErrorCode.Conflict,
@@ -927,6 +938,7 @@ export class RelayHub {
       type: "message",
       toSession: real.remote,
       message,
+      ...(hops > 0 ? { hops } : {}),
     });
     if (!ok) {
       throw new ConvenoError(

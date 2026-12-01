@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { homedir } from "node:os";
+import { codexAdapter } from "@conveno/adapter-codex";
 import { dataDir } from "@conveno/core";
 import { DaemonAlreadyRunningError } from "./lifecycle.js";
 import { startDaemon } from "./server.js";
@@ -7,6 +8,8 @@ import { startDaemon } from "./server.js";
 async function main(): Promise<void> {
   const handle = await startDaemon({
     dataDir: dataDir(process.platform, process.env, homedir()),
+    // CLIs the daemon wakes by running a command. The others wake through their own listener.
+    wakers: { codex: codexAdapter.daemonWake },
     onIdleExit: () => {
       process.stderr.write("convenod: no sessions for a while, exiting.\n");
       process.exit(0);

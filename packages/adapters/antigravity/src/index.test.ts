@@ -9,7 +9,7 @@ import {
 } from "@conveno/core";
 import { type Message, newMessageId, newSessionId } from "@conveno/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import agyDefault, { antigravityAdapter as agy } from "./index.js";
+import agyDefault, { antigravityAdapter as agy, conversationOf } from "./index.js";
 
 let home: string;
 
@@ -38,6 +38,8 @@ const env = (over: Partial<AdapterEnv> = {}): AdapterEnv => ({
 
 const mcpPath = () => join(home, ".gemini", "config", "mcp_config.json");
 const hooksPath = () => join(home, ".gemini", "config", "hooks.json");
+const sidecarPath = () => join(home, ".gemini", "config", "sidecars", "conveno", "sidecar.json");
+const configPath = () => join(home, ".gemini", "config", "config.json");
 const settingsPath = () => join(home, ".gemini", "antigravity-cli", "settings.json");
 
 async function put(path: string, text: string) {
@@ -47,6 +49,10 @@ async function put(path: string, text: string) {
 
 async function apply(changes: ConfigChange[]) {
   for (const c of changes) {
+    if (c.deleteFile) {
+      await rm(c.path, { force: true });
+      continue;
+    }
     await mkdir(dirname(c.path), { recursive: true });
     await writeFile(c.path, c.after);
   }
@@ -98,9 +104,25 @@ describe("detect", () => {
 });
 
 describe("plan", () => {
-  it("creates the three files from nothing", async () => {
+  it("creates the files from nothing", async () => {
     const changes = await agy.plan(env());
-    expect(changes.map((c) => c.path)).toEqual([mcpPath(), settingsPath(), hooksPath()]);
+    expect(changes.map((c) => c.path)).toEqual([
+      mcpPath(),
+      settingsPath(),
+      hooksPath(),
+      sidecarPath(),
+      configPath(),
+    ]);
+    expect(JSON.parse(at(changes, sidecarPath()).after)).toEqual({
+      display_name: "Conveno",
+      description: expect.any(String),
+      command: "conveno",
+      args: ["sidecar", "antigravity"],
+      restart_policy: "always",
+    });
+    expect(JSON.parse(at(changes, configPath()).after)).toEqual({
+      sidecars: { conveno: { enabled: true } },
+    });
     expect(changes.every((c) => c.before === null)).toBe(true);
     expect(JSON.parse(at(changes, mcpPath()).after)).toEqual({
       mcpServers: { conveno: { command: "conveno", args: ["mcp", "--cli", "antigravity"] } },
@@ -316,6 +338,26 @@ describe("uninstallPlan", () => {
     expect(await agy.uninstallPlan(env())).toEqual([]);
   });
 
+  it("keeps the user's sidecars and settings, and their own projectId", async () => {
+    await put(
+      configPath(),
+      JSON.stringify(
+        { sidecars: { mine: { enabled: true }, conveno: { projectId: "p" } } },
+        null,
+        2,
+      ),
+    );
+    const changes = await agy.plan(env());
+    expect(JSON.parse(at(changes, configPath()).after)).toEqual({
+      sidecars: { mine: { enabled: true }, conveno: { projectId: "p", enabled: true } },
+    });
+    await apply(changes);
+    expect(await agy.plan(env())).toEqual([]);
+    await apply(await agy.uninstallPlan(env()));
+    expect(await readJson(configPath())).toEqual({ sidecars: { mine: { enabled: true } } });
+    await expect(read(sidecarPath())).rejects.toThrow();
+  });
+
   it("removes only what we added", async () => {
     await put(mcpPath(), JSON.stringify({ mcpServers: { other: { command: "x" } } }, null, 2));
     await put(settingsPath(), JSON.stringify({ permissions: { allow: ["command(ls)"] } }, null, 2));
@@ -332,6 +374,7 @@ describe("uninstallPlan", () => {
     await apply(await agy.plan(env({ conveno: { command: ["/old/conveno"] } })));
     await apply(await agy.uninstallPlan(env()));
     expect(await readJson(hooksPath())).toEqual({});
+    expect(await readJson(configPath())).toEqual({});
     expect(await readJson(mcpPath())).toEqual({ mcpServers: {} });
     expect(await readJson(settingsPath())).toEqual({});
   });
@@ -372,6 +415,23 @@ describe("hook", () => {
     }
     expect(client["session.byHost"]).toHaveBeenCalledWith({ pid: 4242 });
     expect(client["message.deliver"]).toHaveBeenCalledWith({ sessionId: me.id });
+  });
+
+  it("records the conversation of its session for the wake sidecar", async () => {
+    const me = { id: newSessionId(), name: "agy@web" };
+    const client = clientWith({ "session.byHost": vi.fn(async () => ({ session: me })) });
+    vi.stubEnv("HOME", home);
+    vi.stubEnv("XDG_DATA_HOME", join(home, "data"));
+    try {
+      const id = "ec33ebf9-0cba-4100-8142-c61503f6c587";
+      await agy.hook("PreInvocation", { ...input, conversationId: id }, { client, hostPid: 1 });
+      expect(await conversationOf(me.id)).toBe(id);
+      // an id that is not a UUID is not recorded
+      await agy.hook("PreInvocation", { ...input, conversationId: "--x" }, { client, hostPid: 1 });
+      expect(await conversationOf(me.id)).toBe(id);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("prints nothing without a session, without messages, or on other events", async () => {
@@ -492,11 +552,11 @@ describe("hook", () => {
     });
   });
 
-  it("reports end-of-turn delivery with next-turn delivery, and no idle wake", () => {
+  it("reports end-of-turn delivery with next-turn delivery and idle wake", () => {
     expect(agy.delivery?.({ installed: true, configPaths: [] })).toEqual({
       nextTurn: true,
       endOfTurn: true,
-      idleWake: false,
+      idleWake: true,
     });
   });
 
@@ -522,6 +582,8 @@ describe("change component and kind", () => {
       ["mcp", "add"],
       ["mcp", "add"],
       ["hooks", "add"],
+      ["hooks", "add"],
+      ["hooks", "add"],
     ]);
   });
   it("marks a moved conveno command as updates", async () => {
@@ -530,6 +592,7 @@ describe("change component and kind", () => {
     expect(changes.map((c) => [c.component, c.kind])).toEqual([
       ["mcp", "update"],
       ["hooks", "update"],
+      ["hooks", "update"],
     ]);
   });
   it("marks uninstall changes as removals", async () => {
@@ -537,6 +600,8 @@ describe("change component and kind", () => {
     expect((await agy.uninstallPlan(env())).map((c) => [c.component, c.kind])).toEqual([
       ["mcp", "remove"],
       ["mcp", "remove"],
+      ["hooks", "remove"],
+      ["hooks", "remove"],
       ["hooks", "remove"],
     ]);
   });

@@ -22,6 +22,6 @@ description: Set up Conveno with the Cursor CLI (cursor-agent). Messages arrive 
 <h2>Waking</h2>
 <ul>
 <li><strong>End of turn:</strong> the <code>stop</code> hook answers with a <code>followup_message</code> carrying the waiting messages, which Cursor submits as the next message. Only a turn whose status is <code>completed</code> continues. An aborted or failed turn does not. The hook also continues after a turn that was itself a follow-up, since nothing could wake the session later.</li>
-<li><strong>Idle wake:</strong> coming in the next release, not available today. Nothing documented wakes an idle interactive session: <code>cursor-agent --resume</code> starts a separate headless turn, and <code>cursor-agent acp</code> serves a client that owns the session. A Cursor worker gets messages at the end of its current turn or at its next prompt.</li>
+<li><strong>Idle wake:</strong> not supported. Nothing documented wakes an idle interactive session: <code>cursor-agent --resume</code> starts a separate headless turn, and <code>cursor-agent acp</code> serves a client that owns the session. A Cursor worker gets messages at the end of its current turn or at its next prompt.</li>
 <li>The <a href="/docs/delivery/#loop-guard">loop guard</a> applies. No hook marks a turn you type as started, so <code>conveno status</code> shows the session as idle during such a turn.</li>
 </ul>

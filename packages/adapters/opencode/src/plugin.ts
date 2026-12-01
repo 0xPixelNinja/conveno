@@ -31,7 +31,15 @@ const COMMAND = ${JSON.stringify(command)};
 // A bare \`conveno\` on Windows is a .cmd shim, which only a shell can start. Every argument is a plain word.
 const SHELL = process.platform === "win32" && !/\\.exe$/i.test(COMMAND[0]);
 
-function run(event, sessionID, directory) {
+// A hook that hands messages over starts its output with "#conveno-ids <id>,<id>" and the prompt
+// follows. If sending the prompt fails, the plugin hands those ids back with \`Requeue\`.
+function split(out) {
+  const m = /^#conveno-ids ([^\\n]*)\\n/.exec(out);
+  if (!m) return { ids: [], text: out };
+  return { ids: m[1].split(",").filter(Boolean), text: out.slice(m[0].length).trim() };
+}
+
+function run(event, sessionID, directory, extra) {
   const [file, ...args] = COMMAND;
   const child = spawn(file, [...args, "hook", "opencode", event], {
     stdio: ["pipe", "pipe", "ignore"],
@@ -48,7 +56,7 @@ function run(event, sessionID, directory) {
     child.once("close", (code) => resolve(code === 0 ? out.trim() : ""));
   });
   child.stdin.on("error", () => {});
-  child.stdin.end(JSON.stringify({ hook_event_name: event, sessionID, directory }));
+  child.stdin.end(JSON.stringify({ hook_event_name: event, sessionID, directory, ...extra }));
   return { child, done };
 }`;
 }
@@ -69,14 +77,29 @@ export const ConvenoPlugin = async ({ client }) => {
     listener = undefined;
   };
 
-  const prompt = async (sessionID, text) => {
+  const prompt = async (sessionID, out) => {
+    const { ids, text } = split(out);
     try {
-      await client.session.promptAsync({
+      const res = await client.session.promptAsync({
         path: { id: sessionID },
         body: { parts: [{ type: "text", text }] },
       });
+      if (res?.error) throw new Error("prompt failed");
     } catch {
-      // The session is gone or busy again: the messages stay in the Conveno inbox.
+      // The session is gone or busy again: hand the messages back so the next turn gets them.
+      if (ids.length > 0) await run("Requeue", sessionID, undefined, { ids }).done;
+    }
+  };
+
+  const titles = new Map();
+  const retitle = async (sessionID) => {
+    try {
+      const name = await run("Title", sessionID).done;
+      if (!name || titles.get(sessionID) === name) return;
+      await client.session.update({ path: { id: sessionID }, body: { title: name } });
+      titles.set(sessionID, name);
+    } catch {
+      // The title is cosmetic.
     }
   };
 
@@ -92,6 +115,7 @@ export const ConvenoPlugin = async ({ client }) => {
   const onIdle = async (sessionID) => {
     if (!(await topLevel(sessionID))) return;
     stop();
+    void retitle(sessionID);
     const now = await run("Idle", sessionID).done;
     if (now) return prompt(sessionID, now);
     const current = { ...run("Listen", sessionID), sessionID };
