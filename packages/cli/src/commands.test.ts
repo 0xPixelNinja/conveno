@@ -1105,6 +1105,29 @@ describe("hook", () => {
     expect(c.errText()).toBe("");
   });
 
+  it("lets a hook past its timeout finish recording, but prints nothing", async () => {
+    let recorded = false;
+    const adapter = fakeAdapter({
+      cli: "claude",
+      hook: async () => {
+        await new Promise((r) => setTimeout(r, 80));
+        recorded = true;
+        return { stdout: "too late", exitCode: 0 };
+      },
+    });
+    const c = await make({
+      adapters: [adapter],
+      hookTimeoutMs: 50,
+      connect: (async () => ({
+        close: async () => undefined,
+        "session.byHost": async () => ({ session: { id: "s" } }),
+      })) as never,
+    });
+    expect(await main(["hook", "claude", "Stop"], c)).toBe(0);
+    expect(recorded).toBe(true);
+    expect(c.outText()).toBe("");
+  });
+
   it("gives up after the timeout when the adapter hangs", async () => {
     const adapter = fakeAdapter({ cli: "claude", hook: () => new Promise(() => undefined) });
     const c = await make({
