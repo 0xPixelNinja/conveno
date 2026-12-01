@@ -25,7 +25,9 @@ async function mapSession(id: string, conversationId: string) {
 describe("sendToConversation", () => {
   it("sends as the user through agentapi", async () => {
     const exec = vi.fn(async () => ({ code: 0, stdout: "" }));
-    expect(await sendToConversation({ exec, env: {} }, CONV, "hello")).toBe(true);
+    expect(await sendToConversation({ exec, env: {}, platform: "linux" }, CONV, "hello")).toBe(
+      true,
+    );
     expect(exec).toHaveBeenCalledWith("agentapi", ["send-message", "--as-user", CONV, "hello"]);
   });
   it("falls back to agy agentapi when agentapi is not on the path", async () => {
@@ -33,7 +35,7 @@ describe("sendToConversation", () => {
       if (cmd === "agentapi") throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
       return { code: 0, stdout: "" };
     });
-    expect(await sendToConversation({ exec, env: {} }, CONV, "hi")).toBe(true);
+    expect(await sendToConversation({ exec, env: {}, platform: "linux" }, CONV, "hi")).toBe(true);
     expect(exec).toHaveBeenLastCalledWith("agy", [
       "agentapi",
       "send-message",
@@ -45,7 +47,7 @@ describe("sendToConversation", () => {
   it("uses the exe Antigravity names, and nothing else, on Windows", async () => {
     const exec = vi.fn(async () => ({ code: 1, stdout: "" }));
     const env = { ANTIGRAVITY_AGENTAPI_EXE: "C:/agy/agentapi.exe" };
-    expect(await sendToConversation({ exec, env }, CONV, "hi")).toBe(false);
+    expect(await sendToConversation({ exec, env, platform: "linux" }, CONV, "hi")).toBe(false);
     expect(exec).toHaveBeenCalledTimes(1);
     expect(exec).toHaveBeenCalledWith("C:/agy/agentapi.exe", [
       "send-message",
@@ -61,12 +63,12 @@ describe("sendToConversation failures", () => {
     const exec = vi.fn(async () => {
       throw new Error("timed out");
     });
-    expect(await sendToConversation({ exec, env: {} }, CONV, "hi")).toBe(false);
+    expect(await sendToConversation({ exec, env: {}, platform: "linux" }, CONV, "hi")).toBe(false);
     expect(exec).toHaveBeenCalledTimes(1);
   });
   it("does not fall through to agy on a non-zero exit", async () => {
     const exec = vi.fn(async () => ({ code: 1, stdout: "" }));
-    expect(await sendToConversation({ exec, env: {} }, CONV, "hi")).toBe(false);
+    expect(await sendToConversation({ exec, env: {}, platform: "linux" }, CONV, "hi")).toBe(false);
     expect(exec).toHaveBeenCalledTimes(1);
   });
   it("runs nothing on Windows without a real exe", async () => {
