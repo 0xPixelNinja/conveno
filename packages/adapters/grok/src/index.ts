@@ -190,7 +190,7 @@ function rulesText(env: AdapterEnv): string {
     "Conveno connects this session to your other AI coding sessions. Do this once so their messages wake you while you are idle:",
     "",
     "1. Call the conveno `whoami` tool and note your session name.",
-    `2. Call the \`monitor\` tool once with \`persistent: true\`, the description "Conveno messages" and the command \`${watchCommand(env)} <your session name>\`. Do not start a second one while it runs. If it ended, start it again.`,
+    `2. Call the \`monitor\` tool once with \`persistent: true\`, the description "Conveno messages" and the command \`${watchCommand(env)} <your session name>\`. Do not start a second one while it runs. If it ended, start it again, unless its last line says the run is one-shot: then never start it again.`,
     "",
     "Every line the monitor prints starts with `[conveno]` and is one message:",
     `- "The user sent a message through Conveno": ${FROM_USER_NOTICE}`,
