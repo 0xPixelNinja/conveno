@@ -27,9 +27,9 @@ import {
   type AcpLaunchSpec,
   type ConvenoClient,
   ConvenoError,
+  DEFAULT_ALLOW_RULES,
   formatContinuation,
   HEARTBEAT_INTERVAL_MS,
-  DEFAULT_ALLOW_RULES,
   parseAllowPatterns,
   updateSpawnRecord,
 } from "@conveno/core";
