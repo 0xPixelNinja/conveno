@@ -471,7 +471,7 @@ const isHookEvent = (e: string): e is HookEvent => (HOOK_EVENTS as readonly stri
  * - Stop: records the turn end. With messages waiting, after a turn that ended on its
  *   own (`terminationReason` `model_stop`, no `error`), `{"decision":"continue","reason":"<text>"}`
  *   re-enters the loop and `reason` becomes a system message. The input has no loop-guard flag and
- *   Antigravity has no idle wake, so a message that arrives during a continued turn is delivered
+ *   Conveno cannot wake an idle Antigravity session, so a message that arrives during a continued turn is delivered
  *   at its end; Conveno's auto-mode limit bounds the chain. While background tasks still run
  *   (`fullyIdle` false) the agent is not done, so nothing is recorded or delivered yet: another
  *   Stop follows when they finish.
@@ -502,7 +502,10 @@ export const antigravityAdapter: Adapter = {
   cli: "antigravity",
   displayName: "Antigravity CLI",
   deliveryTier: "next_turn",
-  delivery: (): DeliveryCapabilities => ({ nextTurn: true, endOfTurn: true, idleWake: true }),
+  // No idle wake: agy 1.5.21 runs no plugin sidecars from the CLI, and `agentapi send-message`
+  // from outside needs the language server's CSRF token, which only sidecars receive (hooks and
+  // MCP servers get neither it nor the address). The plugin sidecar stays for when agy runs it.
+  delivery: (): DeliveryCapabilities => ({ nextTurn: true, endOfTurn: true, idleWake: false }),
   detect,
   plan,
   uninstallPlan,

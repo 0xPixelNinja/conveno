@@ -602,11 +602,11 @@ describe("hook", () => {
     });
   });
 
-  it("reports end-of-turn delivery with next-turn delivery and idle wake", () => {
+  it("reports next-turn and end-of-turn delivery, and no idle wake", () => {
     expect(agy.delivery?.({ installed: true, configPaths: [] })).toEqual({
       nextTurn: true,
       endOfTurn: true,
-      idleWake: true,
+      idleWake: false,
     });
   });
 
