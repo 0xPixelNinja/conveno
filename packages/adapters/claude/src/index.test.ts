@@ -13,6 +13,7 @@ import claudeDefault, {
   claudeAdapter,
   LISTEN_MAX_MS,
   LISTEN_TIMEOUT_SECONDS,
+  OUTPUT_MAX_CHARS,
   WAKE_LEAD,
 } from "./index.js";
 
@@ -459,7 +460,10 @@ describe("hook", () => {
     }
     // Claude Code's own session id from the input (CLAUDE_CODE_SESSION_ID is unset here).
     expect(client["session.byHost"]).toHaveBeenCalledWith({ pid: 4242, nativeId: "abc123" });
-    expect(client["message.deliver"]).toHaveBeenCalledWith({ sessionId: me.id });
+    expect(client["message.deliver"]).toHaveBeenCalledWith({
+      sessionId: me.id,
+      maxChars: OUTPUT_MAX_CHARS,
+    });
   });
 
   it("prints nothing without a session, without messages, or on unknown events", async () => {
@@ -513,7 +517,11 @@ describe("hook", () => {
     expect(printed.hookSpecificOutput.hookEventName).toBe("Stop");
     expect(printed.hookSpecificOutput.additionalContext).toContain("next task");
     expect(printed.hookSpecificOutput.additionalContext).toContain("Conveno started this turn");
-    expect(end).toHaveBeenCalledWith({ sessionId: me.id, allowContinue: true });
+    expect(end).toHaveBeenCalledWith({
+      sessionId: me.id,
+      allowContinue: true,
+      maxChars: OUTPUT_MAX_CHARS,
+    });
   });
 
   it("Stop never blocks while stop_hook_active is set, and lets the turn end quietly", async () => {
@@ -526,7 +534,11 @@ describe("hook", () => {
       { client, hostPid: 1 },
     );
     expect(out).toEqual({ stdout: "", exitCode: 0 });
-    expect(end).toHaveBeenCalledWith({ sessionId: me.id, allowContinue: false });
+    expect(end).toHaveBeenCalledWith({
+      sessionId: me.id,
+      allowContinue: false,
+      maxChars: OUTPUT_MAX_CHARS,
+    });
   });
 
   it("Listen exits 2 with the framed messages on stderr when work arrives", async () => {
@@ -544,6 +556,27 @@ describe("hook", () => {
     // Claude Code puts "Stop hook blocking error" in front: the first line says it is not one.
     expect(out.stderr?.startsWith(`${WAKE_LEAD}\n\n[conveno] 1 message arrived`)).toBe(true);
     expect(claudeAdapter.listenEvents).toEqual(["Listen"]);
+  });
+
+  it("keeps everything it prints under Claude Code's 10,000-character hook cap", async () => {
+    // Claude Code saves longer hook output to a file and shows Claude only a 2,000-character preview.
+    expect(OUTPUT_MAX_CHARS).toBeLessThan(10_000);
+    const me = sess("claude@web");
+    const wake = vi.fn(async (p: { maxChars?: number }) => {
+      // What a budget-aware daemon hands back: framed, it fits in maxChars.
+      const ms = [textMessage("x".repeat((p.maxChars ?? 0) - 1_000))];
+      return { ...turn(ms), superseded: false };
+    });
+    const client = clientWith({
+      "session.byHost": async () => ({ session: me }),
+      "events.subscribe": async () => ({ subscribed: [] }),
+      "turn.wake": wake,
+      onEvent: () => () => undefined,
+    });
+    const out = await claudeAdapter.hook("Listen", {}, { client, hostPid: 1 });
+    const asked = wake.mock.calls[0]?.[0].maxChars ?? Infinity;
+    expect(asked + WAKE_LEAD.length + 2).toBeLessThanOrEqual(OUTPUT_MAX_CHARS);
+    expect(out.stderr?.length ?? 0).toBeLessThanOrEqual(OUTPUT_MAX_CHARS);
   });
 
   it("Listen waits for its session to register before it listens", async () => {
@@ -690,7 +723,10 @@ describe("hook", () => {
     const client = clientWith({ "session.byHost": byHost });
     await claudeAdapter.hook("UserPromptSubmit", promptInput, { client, hostPid: 4242 });
     expect(byHost).toHaveBeenLastCalledWith({ pid: 4242, nativeId: "c1d2" });
-    expect(client["message.deliver"]).toHaveBeenCalledWith({ sessionId: me.id });
+    expect(client["message.deliver"]).toHaveBeenCalledWith({
+      sessionId: me.id,
+      maxChars: OUTPUT_MAX_CHARS,
+    });
   });
 
   it("falls back to the host pid and records the new id after /clear", async () => {
@@ -708,7 +744,10 @@ describe("hook", () => {
     const client = clientWith({ "session.byHost": byHost, "session.setNative": setNative });
     await claudeAdapter.hook("UserPromptSubmit", promptInput, { client, hostPid: 4242 });
     expect(setNative).toHaveBeenCalledWith({ sessionId: me.id, nativeId: "after-clear" });
-    expect(client["message.deliver"]).toHaveBeenCalledWith({ sessionId: me.id });
+    expect(client["message.deliver"]).toHaveBeenCalledWith({
+      sessionId: me.id,
+      maxChars: OUTPUT_MAX_CHARS,
+    });
   });
 
   it("Listen exits 0 silently when it is replaced", async () => {

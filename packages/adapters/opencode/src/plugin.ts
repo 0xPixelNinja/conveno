@@ -81,9 +81,11 @@ export const ConvenoPlugin = async ({ client }) => {
     listener = undefined;
   };
 
-  // Ids of the batch just sent to a session, until it turns busy. A session.error before that means
-  // the prompt did not run. An idle event does not clear it: a cancel with no runner can publish one
-  // before the error.
+  // Ids of the batch just sent to a session, until it turns busy, the next prompt replaces it, or
+  // SENT_TTL_MS pass. A session.error before that means the prompt did not run. An idle event does
+  // not clear it: a cancel with no runner can publish one before the error. The TTL stops a much
+  // later error (of a turn that did run) from requeueing messages that were delivered.
+  const SENT_TTL_MS = 30000;
   const sent = new Map();
   const requeue = (sessionID, ids) =>
     ids.length > 0 ? run("Requeue", sessionID, undefined, { ids }).done : undefined;
@@ -91,7 +93,8 @@ export const ConvenoPlugin = async ({ client }) => {
   const prompt = async (sessionID, out) => {
     const { ids, text } = split(out);
     try {
-      if (ids.length > 0) sent.set(sessionID, ids);
+      sent.delete(sessionID);
+      if (ids.length > 0) sent.set(sessionID, { ids, at: Date.now() });
       const res = await client.session.promptAsync({
         path: { id: sessionID },
         body: { parts: [{ type: "text", text }] },
@@ -143,10 +146,10 @@ export const ConvenoPlugin = async ({ client }) => {
       if (event.type === "session.idle") void onIdle(event.properties.sessionID);
       else if (event.type === "session.error") {
         const id = event.properties?.sessionID;
-        const ids = id && sent.get(id);
-        if (ids) {
+        const entry = id && sent.get(id);
+        if (entry) {
           sent.delete(id);
-          await requeue(id, ids);
+          if (Date.now() - entry.at <= SENT_TTL_MS) await requeue(id, entry.ids);
         }
       } else if (event.type === "session.status" && event.properties.status?.type === "busy") {
         sent.delete(event.properties.sessionID);

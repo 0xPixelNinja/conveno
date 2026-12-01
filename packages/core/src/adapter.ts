@@ -94,6 +94,12 @@ export interface HookContext {
   cli?: CliKind;
   /** Is a process running. Listeners use it to stop when their CLI has exited. */
   isAlive?: (pid: number) => boolean;
+  /**
+   * Epoch ms by which a short hook must have its output, set by the hook runner from its own
+   * timeout. The delivery helpers put messages handed over later back to queued. Unset for
+   * listeners, which have no such limit.
+   */
+  deadline?: number;
 }
 
 /**

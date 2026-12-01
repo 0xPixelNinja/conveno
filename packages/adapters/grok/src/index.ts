@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
@@ -10,6 +10,7 @@ import {
   type DeliveryCapabilities,
   type Detection,
   dataDir,
+  defaultProcessIo,
   dropFromList,
   editJson,
   endTurnContinuation,
@@ -410,6 +411,9 @@ function hasWatchMonitor(input: JsonObject): boolean {
  */
 const ONE_SHOT = /^(?:-p|--single|--print|--prompt-json|--prompt-file)(?:=|$)/;
 
+/** How long the Stop hook waits for the host's command line before skipping the ask. */
+const ASK_READ_TIMEOUT_MS = 1_500;
+
 /** True when `command` (a Grok command line) is a one-shot run. */
 export function isOneShotGrok(command: string | undefined): boolean {
   if (!command) return false;
@@ -435,12 +439,32 @@ async function wasAsked(sessionId: string): Promise<boolean> {
   }
 }
 
+/** Markers older than this belong to sessions that are long gone. */
+export const ASKED_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Best effort: deletes the markers in `dir` not touched for `ASKED_MAX_AGE_MS`. */
+export async function pruneAsked(dir: string, now = Date.now()): Promise<void> {
+  try {
+    for (const name of await readdir(dir)) {
+      try {
+        const f = join(dir, name);
+        if (now - (await stat(f)).mtimeMs > ASKED_MAX_AGE_MS) await rm(f, { force: true });
+      } catch {
+        // Skip a marker that cannot be read or removed.
+      }
+    }
+  } catch {
+    // No directory yet.
+  }
+}
+
 /** Best effort: when it fails the ask can repeat, which is only a nag. */
 async function markAsked(sessionId: string): Promise<void> {
   try {
     const f = askedFile(sessionId);
     await mkdir(join(f, ".."), { recursive: true });
     await writeFile(f, "");
+    await pruneAsked(join(f, ".."));
   } catch {
     // ignore
   }
@@ -484,7 +508,8 @@ async function stopHook(input: JsonObject, ctx: HookContext): Promise<HookOutput
       if (session !== null && session.deliveryTier !== "live" && !(await wasAsked(session.id))) {
         // A one-shot run (`grok -p`) has nobody to wake: no ask. An unknown command line is
         // treated the same, because a needless ask costs a model turn.
-        const command = await readCommandLine(ctx.hostPid);
+        // Capped: the Stop hook must not stall a turn end on a slow process query (Windows).
+        const command = await readCommandLine(ctx.hostPid, defaultProcessIo, ASK_READ_TIMEOUT_MS);
         ask = command !== null && !isOneShotGrok(command);
         if (ask) await markAsked(session.id);
       }
@@ -524,6 +549,8 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
   const data = asInput(input);
   switch (event) {
     case MID_TURN_EVENT: {
+      // A subagent's tool calls are not the session's turn: its messages wait for the main agent.
+      if (inSubagent(data)) return EMPTY;
       const text = await pendingHookContext(ctx);
       return text === null ? EMPTY : context(MID_TURN_EVENT, text);
     }

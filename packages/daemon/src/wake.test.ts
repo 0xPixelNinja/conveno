@@ -1,3 +1,4 @@
+import { formatContinuation, formatHookContext } from "@conveno/core";
 import { RpcErrorCode } from "@conveno/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { bodyOf, type Harness, type RawClient, register, startHarness } from "./test-utils.js";
@@ -268,5 +269,68 @@ describe("turn.wake", () => {
     expect(
       (await c.call("turn.wake", { sessionId: w.id, listenerId: "listener-new" })).superseded,
     ).toBe(false);
+  });
+});
+
+describe("maxChars", () => {
+  const big = (n: number, ch: string) => ch.repeat(n);
+
+  it("message.deliver hands only what fits once framed; the rest stays queued", async () => {
+    const a = (await register(c, { name: "a" })).session;
+    const b = (await register(c, { name: "b" })).session;
+    for (const ch of ["x", "y", "z"]) await send(a.id, "b", big(3_000, ch));
+    const d = await c.call("message.deliver", { sessionId: b.id, maxChars: 9_000 });
+    expect(d.messages.length).toBe(2);
+    expect(formatHookContext(d.messages).length).toBeLessThanOrEqual(9_000);
+    expect(d.remaining).toBe(1);
+    const rest = await c.call("message.deliver", { sessionId: b.id, maxChars: 9_000 });
+    expect(rest.messages.map((m) => bodyOf(m).text)).toEqual([big(3_000, "z")]);
+    // Without a budget the old behaviour holds: everything that fits a response.
+    await send(a.id, "b", big(20_000, "w"));
+    expect((await c.call("message.deliver", { sessionId: b.id })).messages).toHaveLength(1);
+  });
+
+  it("a message over the budget on its own stays queued and comes back as a cut preview", async () => {
+    const a = (await register(c, { name: "a" })).session;
+    const b = (await register(c, { name: "b" })).session;
+    await send(a.id, "b", big(30_000, "q"));
+    const d = await c.call("message.deliver", { sessionId: b.id, maxChars: 9_000 });
+    expect(d.messages).toHaveLength(1);
+    const text = formatHookContext(d.messages);
+    expect(text.length).toBeLessThanOrEqual(9_000);
+    expect(text).toContain("30000 characters");
+    expect(text).toContain("inbox tool");
+    expect(d.remaining).toBe(1);
+    // Still unread: the inbox shows it in full, and then it is gone from delivery.
+    const inbox = await c.call("message.inbox", { sessionId: b.id });
+    expect(inbox.messages.map((m) => bodyOf(m).text)).toEqual([big(30_000, "q")]);
+    expect(
+      (await c.call("message.deliver", { sessionId: b.id, maxChars: 9_000 })).messages,
+    ).toEqual([]);
+  });
+
+  it("turn.end and turn.wake keep the continuation within the budget", async () => {
+    const a = (await register(c, { name: "a" })).session;
+    const w = (await register(c, { name: "w" })).session;
+    for (const ch of ["x", "y", "z"]) await send(a.id, "w", big(4_000, ch));
+    await c.call("turn.start", { sessionId: w.id });
+    const r = await c.call("turn.end", { sessionId: w.id, maxChars: 9_000 });
+    expect(r.messages.map((m) => bodyOf(m).text)).toEqual([big(4_000, "x"), big(4_000, "y")]);
+    expect(formatContinuation(r.messages, r.orchestrator, r.remaining).length).toBeLessThanOrEqual(
+      9_000,
+    );
+    expect(r.remaining).toBe(1);
+    await c.call("turn.end", { sessionId: w.id, allowContinue: false });
+    await send(a.id, "w", big(30_000, "q"));
+    const woke = await c.call("turn.wake", {
+      sessionId: w.id,
+      listenerId: "listener-1",
+      maxChars: 2_000,
+    });
+    expect(woke.messages).toHaveLength(1);
+    const text = formatContinuation(woke.messages, woke.orchestrator, woke.remaining);
+    expect(text.length).toBeLessThanOrEqual(2_000);
+    expect(woke.messages.map((m) => bodyOf(m).text).join("")).toContain("[conveno] Cut:");
+    expect((await sessionOf(w.id))?.status).toBe("busy");
   });
 });

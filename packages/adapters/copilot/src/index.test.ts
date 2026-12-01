@@ -713,7 +713,7 @@ describe("hook", () => {
     expect(out.exitCode).toBe(0);
     expect(JSON.parse(out.stdout)).toEqual({ additionalContext: formatHookContext(messages) });
     expect(client["session.byHost"]).toHaveBeenCalledWith({ pid: 4242 });
-    expect(client["message.deliver"]).toHaveBeenCalledWith({ sessionId: me.id });
+    expect(client["message.deliver"]).toHaveBeenCalledWith({ sessionId: me.id, maxChars: 4_500 });
   });
 
   it("userPromptSubmitted takes no messages: Copilot drops its output", async () => {

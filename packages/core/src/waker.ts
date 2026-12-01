@@ -47,6 +47,11 @@ export interface WaitForWakeOptions {
   isHostAlive?: () => boolean;
   /** Default 2 s. */
   hostCheckMs?: number;
+  /**
+   * Character budget of the batch's `text`, for a CLI that caps what it shows (`turn.wake`'s
+   * `maxChars`). The rest stays queued for the next batch. Default: no budget.
+   */
+  maxChars?: number;
 }
 
 export interface RunWakerOptions extends WaitForWakeOptions {
@@ -157,7 +162,11 @@ function openWatch(o: WaitForWakeOptions) {
         const s = stopped();
         if (s) return { ok: false, reason: s };
         dirty = false;
-        const r = await client["turn.wake"]({ sessionId: id, listenerId });
+        const r = await client["turn.wake"]({
+          sessionId: id,
+          listenerId,
+          ...(o.maxChars === undefined ? {} : { maxChars: o.maxChars }),
+        });
         if (r.superseded) return { ok: false, reason: "superseded" };
         if (r.messages.length > 0) {
           return {

@@ -132,7 +132,7 @@ describe("plan", () => {
       mcpServers: { conveno: { command: "conveno", args: ["mcp", "--cli", "antigravity"] } },
     });
     expect(JSON.parse(at(changes, settingsPath()).after)).toEqual({
-      permissions: { allow: ["mcp(conveno/*)", "command(conveno agy-relay)"] },
+      permissions: { allow: ["mcp(conveno/*)"] },
     });
     expect(JSON.parse(at(changes, hooksPath()).after)).toEqual({
       conveno: {
@@ -171,7 +171,7 @@ describe("plan", () => {
     expect(st.after.endsWith("}")).toBe(true);
     expect(JSON.parse(st.after).theme).toBe("dark");
     expect(JSON.parse(st.after).permissions).toEqual({
-      allow: ["command(ls)", "mcp(conveno/*)", "command(conveno agy-relay)"],
+      allow: ["command(ls)", "mcp(conveno/*)"],
       deny: ["command(rm)"],
     });
     const hooks = at(changes, hooksPath());
@@ -212,10 +212,7 @@ describe("plan", () => {
       { type: "command", command: "/new/conveno hook antigravity SessionStart", timeout: 5 },
     ]);
     expect((await readJson(mcpPath())).mcpServers.conveno.command).toBe("/new/conveno");
-    expect((await readJson(settingsPath())).permissions.allow).toEqual([
-      "mcp(conveno/*)",
-      "command(/new/conveno agy-relay)",
-    ]);
+    expect((await readJson(settingsPath())).permissions.allow).toEqual(["mcp(conveno/*)"]);
     expect(await read(rulesPath())).toContain("run `/new/conveno agy-relay`");
   });
 
@@ -233,21 +230,103 @@ describe("plan", () => {
 
   it("writes a relay command PowerShell runs on Windows: node and the script, & before a quoted path", async () => {
     const bin = "C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules\\@conveno\\cli\\dist\\bin.js";
-    const allowOf = async (e: AdapterEnv) =>
-      JSON.parse(at(await agy.plan(e), settingsPath()).after).permissions.allow[1];
-    expect(await allowOf(env({ platform: "win32", conveno: { command: ["conveno"], bin } }))).toBe(
-      "command(node C:/Users/me/AppData/Roaming/npm/node_modules/@conveno/cli/dist/bin.js agy-relay)",
+    const ruleOf = async (e: AdapterEnv) => at(await agy.plan(e), rulesPath()).after;
+    expect(
+      await ruleOf(env({ platform: "win32", conveno: { command: ["conveno"], bin } })),
+    ).toContain(
+      "run `node C:/Users/me/AppData/Roaming/npm/node_modules/@conveno/cli/dist/bin.js agy-relay`",
     );
     const direct = env({
       platform: "win32",
       conveno: { command: ["C:\\Program Files\\nodejs\\node.exe", bin], bin },
     });
-    expect(await allowOf(direct)).toBe(
-      'command(& "C:/Program Files/nodejs/node.exe" C:/Users/me/AppData/Roaming/npm/node_modules/@conveno/cli/dist/bin.js agy-relay)',
+    expect(await ruleOf(direct)).toContain(
+      'run `& "C:/Program Files/nodejs/node.exe" C:/Users/me/AppData/Roaming/npm/node_modules/@conveno/cli/dist/bin.js agy-relay`',
     );
-    expect(at(await agy.plan(direct), rulesPath()).after).toContain(
-      'run `& "C:/Program Files/nodejs/node.exe" C:/Users/me/',
+  });
+
+  // agy splits a POSIX command line into statements and matches each by prefix; only since 1.5.8
+  // does it require an exact match on Windows (agy.strings changelog). A rule naming the relay is
+  // not provably exact, so the user approves the relay once instead.
+  it("writes no allow rule for the relay on any platform, and tells the agent a refusal is fine", async () => {
+    for (const platform of ["linux", "darwin", "win32"] as const) {
+      const changes = await agy.plan(env({ platform }));
+      expect(JSON.parse(at(changes, settingsPath()).after).permissions.allow).toEqual([
+        "mcp(conveno/*)",
+      ]);
+      expect(at(changes, rulesPath()).after).toMatch(/refused or fails, that is fine/);
+    }
+  });
+
+  it("removes the relay rule an earlier version wrote, where it stood, and keeps the user's", async () => {
+    await put(
+      settingsPath(),
+      JSON.stringify({
+        permissions: {
+          allow: [
+            "command(ls)",
+            "mcp(conveno/*)",
+            "command(/old/conveno agy-relay)",
+            "command(git)",
+          ],
+        },
+      }),
     );
+    const changes = await agy.plan(env());
+    expect(at(changes, settingsPath())).toMatchObject({ component: "mcp", kind: "update" });
+    await apply(changes);
+    expect((await readJson(settingsPath())).permissions.allow).toEqual([
+      "command(ls)",
+      "mcp(conveno/*)",
+      "command(git)",
+    ]);
+    expect(await agy.plan(env())).toEqual([]);
+
+    // Without the tools rule, it takes the old relay rule's place.
+    await put(
+      settingsPath(),
+      JSON.stringify({ permissions: { allow: ["command(conveno agy-relay)", "command(ls)"] } }),
+    );
+    await apply(await agy.plan(env()));
+    expect((await readJson(settingsPath())).permissions.allow).toEqual([
+      "mcp(conveno/*)",
+      "command(ls)",
+    ]);
+  });
+
+  it("uninstall removes a relay rule an earlier version wrote", async () => {
+    await put(
+      settingsPath(),
+      JSON.stringify({
+        permissions: { allow: ["mcp(conveno/*)", "command(conveno agy-relay)", "command(ls)"] },
+      }),
+    );
+    await apply(await agy.uninstallPlan(env()));
+    expect((await readJson(settingsPath())).permissions.allow).toEqual(["command(ls)"]);
+  });
+
+  it("removes the conversation records 0.2.0-rc.6 left in Conveno's data folder, on install and uninstall", async () => {
+    const dir = join(home, ".local", "share", "conveno", "antigravity", "conversations");
+    const old = [join(dir, "01JDEF0123456789ABCDEFGHJK.json"), join(dir, "01JDEF.json.4242.tmp")];
+    const mine = join(dir, "notes.txt");
+    const fill = async () => {
+      for (const f of old) await put(f, '{"conversationId":"x"}\n');
+    };
+    await fill();
+    await put(mine, "keep");
+    const changes = await agy.plan(env());
+    for (const f of old) {
+      expect(at(changes, f)).toMatchObject({ kind: "remove", deleteFile: true, pruneEmptyDir: 2 });
+    }
+    expect(changes.find((c) => c.path === mine)).toBeUndefined();
+    await apply(changes);
+    for (const f of old) await expect(read(f)).rejects.toThrow();
+    expect(await read(mine)).toBe("keep");
+    expect(await agy.plan(env())).toEqual([]);
+
+    await fill();
+    const un = await agy.uninstallPlan(env());
+    for (const f of old) expect(at(un, f)).toMatchObject({ deleteFile: true });
   });
 
   it("removes the wake sidecar the plugin build wrote, on install", async () => {
@@ -695,7 +774,6 @@ describe("change component and kind", () => {
     await apply(await agy.plan(env()));
     const changes = await agy.plan(env({ conveno: { command: ["/new/conveno"] } }));
     expect(changes.map((c) => [c.component, c.kind])).toEqual([
-      ["mcp", "update"],
       ["mcp", "update"],
       ["hooks", "update"],
       ["hooks", "update"],

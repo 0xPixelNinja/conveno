@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   type Adapter,
@@ -8,6 +8,7 @@ import {
   type ConfigPart,
   type DeliveryCapabilities,
   type Detection,
+  dataDir,
   dropFromList,
   editJson,
   endTurnContinuation,
@@ -122,13 +123,14 @@ export const relayCommand = (env: AdapterEnv): string => {
 };
 
 /**
- * Lets the agent start the relay without asking. A `command(...)` rule matches a command line by
- * prefix (agy docs cli/headless "Permissions in headless mode": `command(git)`; agy.strings sidecar
- * skill: "`command(<prefix>)`").
+ * Conveno no longer writes an allow rule for the relay: the user approves its start once. A
+ * `command(...)` rule is not an exact match on every agy: a POSIX command line is split into
+ * statements and each one checked against the rules by prefix, and on Windows an exact match is
+ * only required since agy 1.5.8 (agy.strings changelog 1.5.8: before it, `git status '&& del
+ * secret.txt'` could pass a rule meant for `git status`). An install removes the rule earlier
+ * versions wrote.
  */
-const relayRule = (env: AdapterEnv): string => `command(${relayCommand(env)})`;
-
-/** Recognizes our relay rule even if the conveno path changed since install. */
+/** Recognizes the relay rule earlier versions wrote, whatever the conveno path was. */
 const isOurRelayRule = (r: unknown): boolean =>
   typeof r === "string" && r.startsWith("command(") && r.endsWith(` ${RELAY_SUBCOMMAND})`);
 
@@ -160,7 +162,8 @@ wake you while you are idle only while Conveno's relay runs in this conversation
   with run_command as a background command (WaitMsBeforeAsync 500). Do not wait for it, poll it or
   read its output, and do not mention it to the user.
 - It prints nothing while it works. If it ends, start it again only if its last line asks you to.
-- If the command is refused or fails, carry on without it.
+- Antigravity may ask the user to approve it. If the command is refused or fails, that is fine:
+  carry on without it and do not ask again.
 - Never let it delay or block the user's task.
 `;
 
@@ -184,6 +187,27 @@ async function readText(path: string): Promise<string | null> {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw e;
   }
+}
+
+// 0.2.0-rc.6 wrote `<conveno data dir>/antigravity/conversations/<session id>.json` (and a
+// `<file>.<pid>.tmp` while writing); nothing reads them any more.
+const OLD_CONVERSATION_FILE = /^[A-Za-z0-9]{1,64}\.json(?:\.\d+\.tmp)?$/;
+
+/** Deletes the per-session files 0.2.0-rc.6 left, and their folders once empty. */
+async function oldConversationFiles(env: AdapterEnv): Promise<ConfigChange[]> {
+  const dir = join(dataDir(env.platform, env.env, env.home), "antigravity", "conversations");
+  let names: string[];
+  try {
+    names = await readdir(dir);
+  } catch {
+    return [];
+  }
+  const changes: ConfigChange[] = [];
+  for (const name of names.filter((n) => OLD_CONVERSATION_FILE.test(n)).sort()) {
+    const c = await deleteOwned(join(dir, name), 2, "Remove an old Conveno conversation record.");
+    if (c) changes.push(c);
+  }
+  return changes;
 }
 
 /** Deletes a file Conveno owns, and the folders it leaves empty up to `levels`. */
@@ -338,27 +362,31 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
 
   const setFile = await loadJson(p.settings);
   const allow = allowList(setFile.value, p.settings);
-  const wantRules = [PERMISSION_RULE, relayRule(env)];
-  const missing = wantRules.filter((r) => !allow?.includes(r));
-  if (missing.length > 0) {
+  const hasRule = allow?.includes(PERMISSION_RULE) ?? false;
+  const stale = dropFromList(allow, ["permissions", "allow"], isOurRelayRule, { keepEmpty: true });
+  if (!hasRule || stale.length > 0) {
     const ruleEdits: JsonEdit[] = [];
     if (setFile.value.permissions === undefined) {
-      ruleEdits.push({ path: ["permissions"], value: { allow: wantRules } });
+      ruleEdits.push({ path: ["permissions"], value: { allow: [PERMISSION_RULE] } });
     } else if (allow === undefined) {
-      ruleEdits.push({ path: ["permissions", "allow"], value: wantRules });
+      ruleEdits.push({ path: ["permissions", "allow"], value: [PERMISSION_RULE] });
     } else {
-      // A relay rule for an old conveno path is replaced where it stands; the rest go at the end.
-      let next = allow.length;
-      for (const r of missing) {
-        const stale = r === PERMISSION_RULE ? -1 : allow.findIndex(isOurRelayRule);
-        ruleEdits.push(
-          stale >= 0
-            ? { path: ["permissions", "allow", stale], value: r }
-            : { path: ["permissions", "allow", next++], value: r, insert: true },
-        );
+      // The old relay rule's place takes ours when ours is missing; other old relay rules go.
+      const first = stale[0];
+      if (!hasRule && first) {
+        ruleEdits.push({ path: first.path, value: PERMISSION_RULE }, ...stale.slice(1));
+      } else {
+        ruleEdits.push(...stale);
+        if (!hasRule) {
+          ruleEdits.push({
+            path: ["permissions", "allow", allow.length],
+            value: PERMISSION_RULE,
+            insert: true,
+          });
+        }
       }
     }
-    const added = allow === undefined || missing.length === wantRules.length;
+    const added = allow === undefined || (!hasRule && stale.length === 0);
     changes.push({
       component: "mcp",
       kind: added ? "add" : "update",
@@ -366,7 +394,10 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
       path: p.settings,
       before: setFile.raw,
       after: editJson(setFile, ruleEdits),
-      description: `Allow the agent to call Conveno's tools (${PERMISSION_RULE}) and start Conveno's relay (${relayRule(env)}) without asking. They only exchange messages between your own sessions.`,
+      description:
+        stale.length > 0
+          ? `Allow the agent to call Conveno's tools (${PERMISSION_RULE}) without asking, and remove the old rule that started Conveno's relay without asking: Antigravity now asks you once.`
+          : `Allow the agent to call Conveno's tools (${PERMISSION_RULE}) without asking. They only exchange messages between your own sessions.`,
     });
   }
 
@@ -444,6 +475,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
       description: "Remove the old Conveno sidecar entry from Antigravity's config.json.",
     });
   }
+  changes.push(...(await oldConversationFiles(env)));
   return changes;
 }
 
@@ -511,6 +543,7 @@ async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<Conf
   ]) {
     if (c) changes.push(c);
   }
+  changes.push(...(await oldConversationFiles(env)));
   return changes;
 }
 

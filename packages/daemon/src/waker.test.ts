@@ -100,8 +100,17 @@ describe("session.setNative", () => {
     // A resumed thread in another session takes the id with it.
     await c.call("session.setNative", { sessionId: one.id, nativeId: "thread-b" });
     expect((await sessionOf(c, two.id))?.nativeId).toBeUndefined();
+    expect((await c.call("session.byHost", { pid: 4242, nativeId: "thread-b" })).session?.id).toBe(
+      one.id,
+    );
+    // A process that holds no session of its own still finds the holder by the id.
     expect((await c.call("session.byHost", { pid: 1, nativeId: "thread-b" })).session?.id).toBe(
       one.id,
+    );
+    // One that holds its own session (the same thread resumed elsewhere) gets that one.
+    const three = (await register(c, { name: "three", cli: "codex", hostPid: 5151 })).session;
+    expect((await c.call("session.byHost", { pid: 5151, nativeId: "thread-b" })).session?.id).toBe(
+      three.id,
     );
   });
 });

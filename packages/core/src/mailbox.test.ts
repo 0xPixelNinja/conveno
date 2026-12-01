@@ -8,9 +8,12 @@ import {
   markDelivered,
   orderEntries,
   pendingForInjection,
+  previewOf,
   readInbox,
   takeWithinBytes,
+  takeWithinChars,
 } from "./mailbox.js";
+import { formatHookContext, renderBody } from "./message-format.js";
 import { rng, textMessage } from "./test-utils.js";
 
 const T1 = "2026-11-27T10:00:00.000Z";
@@ -138,5 +141,41 @@ describe("injection and ack", () => {
     const first = ackEntries(entries, ids, T2);
     expect(first.acked).toBe(1);
     expect(ackEntries(first.entries, ids, T2).acked).toBe(0);
+  });
+});
+
+describe("takeWithinChars", () => {
+  const at = "2026-01-01T00:00:00.000Z";
+  const entry = (text: string) => createEntry(textMessage(text), at);
+  const render = (ms: Parameters<typeof formatHookContext>[0]) => formatHookContext(ms);
+
+  it("takes the longest prefix whose framed text fits", () => {
+    const all = ["a", "b", "c"].map((ch) => entry(ch.repeat(3_000)));
+    const r = takeWithinChars(all, 9_000, render);
+    expect(r.taken).toHaveLength(2);
+    expect(r.preview).toBeUndefined();
+    expect(render(r.taken.map((e) => e.message)).length).toBeLessThanOrEqual(9_000);
+    expect(takeWithinChars(all, 1_000_000, render).taken).toHaveLength(3);
+    expect(takeWithinChars([], 9_000, render)).toEqual({ taken: [] });
+  });
+
+  it("previews a first message that alone does not fit, taking nothing", () => {
+    const first = entry("q".repeat(30_000));
+    const r = takeWithinChars([first, entry("small")], 9_000, render);
+    expect(r.taken).toEqual([]);
+    const preview = r.preview;
+    if (!preview) throw new Error("no preview");
+    expect(preview.id).toBe(first.message.id);
+    const text = render([preview]);
+    expect(text.length).toBeLessThanOrEqual(9_000);
+    expect(text.length).toBeGreaterThan(8_000);
+    expect(renderBody(preview)).toContain("30000 characters");
+  });
+
+  it("fits a preview whose body is full of backticks, which widen the fence", () => {
+    const m = textMessage(`${"`".repeat(50)}${"z".repeat(20_000)}`);
+    for (const max of [1_000, 2_000, 9_000]) {
+      expect(render([previewOf(m, max, render)]).length).toBeLessThanOrEqual(max);
+    }
   });
 });

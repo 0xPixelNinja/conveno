@@ -293,6 +293,36 @@ if(e==="Requeue")fs.writeFileSync(${JSON.stringify(join(dir, "requeued.json"))},
   });
 });
 
+describe("OpenCode 1.x plugin: stale sent ids", () => {
+  it("does not requeue on a session.error long after the prompt was sent", async () => {
+    const script = await fakeConveno({ wake: true });
+    const file = join(dir, "conveno1ttl.mjs");
+    await writeFile(file, pluginSource([process.execPath, script]));
+    const mod = await import(`${file}?${Math.random()}`);
+    const prompts: unknown[] = [];
+    const client = {
+      session: {
+        get: async () => ({ data: {} }),
+        update: async () => undefined,
+        promptAsync: async (a: unknown) => void prompts.push(a),
+      },
+    };
+    const hooks = await mod.ConvenoPlugin({ client });
+    await hooks.event({ event: { type: "session.idle", properties: { sessionID: "s1" } } });
+    await until(() => prompts.length > 0);
+    const real = Date.now;
+    Date.now = () => real() + 120000;
+    try {
+      await hooks.event({ event: { type: "session.error", properties: { sessionID: "s1" } } });
+    } finally {
+      Date.now = real;
+    }
+    await new Promise((r) => setTimeout(r, 300));
+    expect(existsSync(join(dir, "requeued.json"))).toBe(false);
+    await hooks.dispose();
+  });
+});
+
 describe("hook Title event", () => {
   it("prints the Conveno name of the session and nothing without one", async () => {
     const named = {

@@ -5,6 +5,9 @@ import {
   type RunWaker,
   relayText,
   runAgyRelay,
+  runSend,
+  SEND_TIMEOUT_MS,
+  type SendRun,
   sendToConversation,
 } from "./agy-relay.js";
 import { startTestDaemon, type TestCtx, testCtx } from "./test-utils.js";
@@ -25,26 +28,47 @@ async function make(over: Parameters<typeof testCtx>[0] = {}): Promise<TestCtx> 
 
 describe("sendToConversation", () => {
   it("runs agy.exe agentapi send-message with the text as one argument", async () => {
-    const exec = vi.fn(async () => ({ code: 0, stdout: "" }));
+    const run = vi.fn<SendRun>(async () => "sent");
     const text = 'x" & calc & "';
-    expect(await sendToConversation({ exec, platform: "win32" }, EXE, CONV, text)).toBe(true);
-    expect(exec).toHaveBeenCalledWith(EXE, ["agentapi", "send-message", CONV, text]);
+    expect(await sendToConversation({ run, platform: "win32" }, EXE, CONV, text)).toBe(true);
+    expect(run).toHaveBeenCalledWith(
+      EXE,
+      ["agentapi", "send-message", CONV, text],
+      SEND_TIMEOUT_MS,
+    );
   });
   it("runs no .cmd or .bat shim on Windows, and reports a failed send", async () => {
-    const exec = vi.fn(async () => ({ code: 1, stdout: "" }));
-    expect(await sendToConversation({ exec, platform: "win32" }, "C:/agy.cmd", CONV, "x")).toBe(
+    const run = vi.fn<SendRun>(async () => "failed");
+    expect(await sendToConversation({ run, platform: "win32" }, "C:/agy.cmd", CONV, "x")).toBe(
       false,
     );
-    expect(exec).not.toHaveBeenCalled();
-    expect(await sendToConversation({ exec, platform: "linux" }, "/opt/agy", CONV, "x")).toBe(
-      false,
-    );
-    const boom = vi.fn(async () => {
-      throw new Error("timed out");
+    expect(run).not.toHaveBeenCalled();
+    expect(await sendToConversation({ run, platform: "linux" }, "/opt/agy", CONV, "x")).toBe(false);
+    const boom = vi.fn<SendRun>(async () => {
+      throw new Error("spawn failed");
     });
-    expect(await sendToConversation({ exec: boom, platform: "linux" }, "/agy", CONV, "x")).toBe(
+    expect(await sendToConversation({ run: boom, platform: "linux" }, "/agy", CONV, "x")).toBe(
       false,
     );
+  });
+  it("counts a send killed at the time limit as sent, so the waker does not requeue and send it twice", async () => {
+    const run = vi.fn<SendRun>(async () => "unknown");
+    expect(await sendToConversation({ run, platform: "linux" }, "/agy", CONV, "x")).toBe(true);
+  });
+  it("gives a slow send far longer than the old 15 s", () => {
+    expect(SEND_TIMEOUT_MS).toBeGreaterThanOrEqual(60_000);
+  });
+});
+
+describe("runSend", () => {
+  const node = process.execPath;
+  it("tells a send that exited 0 from one that failed or could not start", async () => {
+    expect(await runSend(node, ["-e", "process.exit(0)"], 10_000)).toBe("sent");
+    expect(await runSend(node, ["-e", "process.exit(3)"], 10_000)).toBe("failed");
+    expect(await runSend("/no/such/agy-binary", [], 10_000)).toBe("failed");
+  });
+  it("reports a run killed at the time limit as unknown, not failed", async () => {
+    expect(await runSend(node, ["-e", "setTimeout(() => {}, 30000)"], 300)).toBe("unknown");
   });
 });
 
@@ -95,8 +119,8 @@ describe("runAgyRelay", () => {
   });
 
   it("wakes its conversation through agentapi when a message arrives for the session that holds its id", async () => {
-    const exec = vi.fn(async () => ({ code: 0, stdout: "" }));
-    const c = await make({ exec });
+    const exec = vi.fn<SendRun>(async () => "sent");
+    const c = await make();
     const d = await startTestDaemon(c);
     const client = await connect({
       kind: "mcp",
@@ -112,7 +136,7 @@ describe("runAgyRelay", () => {
       // Another Antigravity session, not holding the id: the relay must not pick it.
       await reg("antigravity", "/work/other");
       const peer = await reg("claude", "/work/peer");
-      const relay = runAgyRelay(c, [], { signal: stop.signal, pollMs: 10 });
+      const relay = runAgyRelay(c, [], { signal: stop.signal, pollMs: 10, run: exec });
       // The hook records the conversation id after the relay started looking.
       await new Promise((r) => setTimeout(r, 30));
       await client["session.setNative"]({ sessionId: me.session.id, nativeId: CONV });

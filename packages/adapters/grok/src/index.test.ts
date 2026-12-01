@@ -569,7 +569,8 @@ describe("the Stop hook file", () => {
   });
 });
 
-describe("Stop hook", () => {
+// Windows reads a command line through WSH or PowerShell, which is slow on CI runners.
+describe("Stop hook", { timeout: 30_000 }, () => {
   const sessionId = "ses_grok1";
   const me = { id: sessionId, name: "grok@web", cli: "grok" };
   const message = (text: string) => ({
@@ -690,7 +691,7 @@ describe("Stop hook", () => {
   });
 });
 
-describe("the watcher request at the end of a turn", () => {
+describe("the watcher request at the end of a turn", { timeout: 30_000 }, () => {
   const sessionId = "ses_grok1";
   const base = { id: sessionId, name: "grok@web", cli: "grok" };
   const stopInput = { reason: "end_turn", stopHookActive: false, backgroundTasks: [] };
@@ -705,10 +706,16 @@ describe("the watcher request at the end of a turn", () => {
     return c.pid as number;
   };
   let pid: number;
-  const saved = { xdg: process.env.XDG_DATA_HOME, local: process.env.LOCALAPPDATA };
+  const saved = {
+    xdg: process.env.XDG_DATA_HOME,
+    local: process.env.LOCALAPPDATA,
+    home: process.env.HOME,
+  };
   beforeEach(async () => {
+    // macOS keeps the data dir under $HOME and ignores XDG, so point all three at the temp home.
     process.env.XDG_DATA_HOME = join(home, "data");
     process.env.LOCALAPPDATA = join(home, "data");
+    process.env.HOME = home;
     pid = await host("--interactive");
   });
   afterEach(() => {
@@ -717,6 +724,8 @@ describe("the watcher request at the end of a turn", () => {
     else process.env.XDG_DATA_HOME = saved.xdg;
     if (saved.local === undefined) delete process.env.LOCALAPPDATA;
     else process.env.LOCALAPPDATA = saved.local;
+    if (saved.home === undefined) delete process.env.HOME;
+    else process.env.HOME = saved.home;
   });
   const setup = (session: Record<string, unknown>) => {
     const turnEnd = vi.fn(async () => ({ messages: [], remaining: 0, orchestrator: null }));
@@ -922,6 +931,21 @@ describe("PostToolUse hook", () => {
     expect(deliver).toHaveBeenCalledWith({ sessionId: me.id });
   });
 
+  it("delivers nothing inside a subagent", async () => {
+    const deliver = vi.fn(async () => ({ messages: [message] }));
+    const client = {
+      "session.byHost": async () => ({ session: me }),
+      "message.deliver": deliver,
+    } as unknown as ConvenoClient;
+    const out = await grok.hook(
+      "PostToolUse",
+      { subagentType: "explore" },
+      { client, hostPid: 7, cli: "grok" },
+    );
+    expect(out).toEqual({ stdout: "", exitCode: 0 });
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
   it("prints nothing with no messages, another CLI's session, or the daemon down", async () => {
     const none = {
       "session.byHost": async () => ({ session: me }),
@@ -965,5 +989,30 @@ describe("the wake instructions file", () => {
     const c = at(await grok.plan(env({ conveno: { command: ["/new/conveno"] } })), rulesFile());
     expect(c.kind).toBe("update");
     expect(c.after).toContain("`/new/conveno watch <your session name>`");
+  });
+});
+
+describe("pruneAsked", () => {
+  it("removes watch-ask markers older than a week and keeps newer ones", async () => {
+    const {
+      mkdtemp,
+      writeFile: wf,
+      utimes,
+      readdir: rd,
+      rm: rmf,
+    } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { join: j } = await import("node:path");
+    const d = await mkdtemp(j(tmpdir(), "asked-"));
+    try {
+      await wf(j(d, "old"), "");
+      await wf(j(d, "new"), "");
+      const old = new Date(Date.now() - 8 * 24 * 3600 * 1000);
+      await utimes(j(d, "old"), old, old);
+      await (await import("./index.js")).pruneAsked(d);
+      expect(await rd(d)).toEqual(["new"]);
+    } finally {
+      await rmf(d, { recursive: true, force: true });
+    }
   });
 });

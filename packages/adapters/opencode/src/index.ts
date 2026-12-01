@@ -36,11 +36,16 @@ interface ServerEntry {
 type Shape = "v1" | "v2";
 
 /**
- * First OpenCode release that reads `mcp.servers` and gets the 2.x plugin. UNVERIFIED below 2.4.3: the
- * 2.x plugin feature-detects `experimental.idle`, `delivery` and the execution events itself.
- * There were no 2.0.x or 2.1.x releases.
+ * First OpenCode release that reads `mcp.servers` and gets the 2.x plugin. There were no 2.0.x or
+ * 2.1.x releases.
  */
 const V2_MIN: readonly [number, number, number] = [2, 2, 0];
+
+/**
+ * The 2.x release Conveno is checked against (the 2.4.3 source). Older 2.x still gets the right
+ * config, but waking is only supported from here; doctor says so.
+ */
+const V2_SUPPORTED: readonly [number, number, number] = [2, 4, 0];
 
 /** `$XDG_CONFIG_HOME/opencode` when XDG_CONFIG_HOME is an absolute path, else `~/.config/opencode`. */
 function configDir(env: AdapterEnv): string {
@@ -107,11 +112,24 @@ function parseVersion(text: string): [number, number, number] | undefined {
   return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : undefined;
 }
 
-function isV2OrLater(v: [number, number, number]): boolean {
+function atLeast(v: readonly [number, number, number], min: readonly [number, number, number]) {
   for (let i = 0; i < 3; i++) {
-    if ((v[i] as number) !== (V2_MIN[i] as number)) return (v[i] as number) > (V2_MIN[i] as number);
+    if ((v[i] as number) !== (min[i] as number)) return (v[i] as number) > (min[i] as number);
   }
   return true;
+}
+
+function isV2OrLater(v: [number, number, number]): boolean {
+  return atLeast(v, V2_MIN);
+}
+
+/** One line for `conveno doctor` when this OpenCode is a 2.x release older than the supported one. */
+export async function opencodeDoctorNotes(env: AdapterEnv): Promise<string[]> {
+  const v = await installedVersion(env);
+  if (!v || !isV2OrLater(v) || atLeast(v, V2_SUPPORTED)) return [];
+  return [
+    `OpenCode ${v.join(".")} is older than 2.4, the oldest 2.x Conveno supports. Update OpenCode so waking works.`,
+  ];
 }
 
 async function installedVersion(env: AdapterEnv): Promise<[number, number, number] | undefined> {
@@ -435,6 +453,7 @@ function delivery(detection: Detection): DeliveryCapabilities {
 }
 
 export const opencodeAdapter: Adapter = {
+  doctorNotes: opencodeDoctorNotes,
   cli: "opencode",
   displayName: "OpenCode",
   deliveryTier: "inbox",

@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { RELAY_SUBCOMMAND } from "@conveno/adapter-antigravity";
 import { type ConvenoClient, runWaker as sharedWaker, type WakeStop } from "@conveno/core";
 import type { Session } from "@conveno/protocol";
@@ -30,7 +31,33 @@ export interface AgyRelayDeps {
   findMs?: number;
   /** First wait after a failed connection; doubles up to 60 s. Default 2 s. */
   retryMs?: number;
+  /** Replaces the process runner of `agentapi send-message`, for tests. */
+  run?: SendRun;
 }
+
+/**
+ * How a run of `agentapi send-message` ended. `sent`: exit 0. `failed`: it could not start or
+ * exited non-zero, so no turn started. `unknown`: it was killed at the time limit, after agy may
+ * already have taken the text.
+ */
+export type SendResult = "sent" | "failed" | "unknown";
+export type SendRun = (file: string, args: string[], timeoutMs: number) => Promise<SendResult>;
+
+/**
+ * Time limit of one `agentapi send-message`. It normally answers within about a second; the limit
+ * only stops a hung run. It is long so a slow send that succeeds is not taken for a failure.
+ */
+export const SEND_TIMEOUT_MS = 120_000;
+
+/** Runs the file directly, never through a shell, so every argument stays one argument. */
+export const runSend: SendRun = (file, args, timeoutMs) =>
+  new Promise((resolve) => {
+    execFile(file, args, { timeout: timeoutMs, windowsHide: true, encoding: "utf8" }, (err) => {
+      if (!err) return resolve("sent");
+      // Killed by the time limit (or for too much output): it ran, and may have sent.
+      resolve((err as { killed?: boolean }).killed ? "unknown" : "failed");
+    });
+  });
 
 // Conversation ids are UUIDs; the value becomes an argument of agy.
 const UUID = /^[0-9a-fA-F-]{8,64}$/;
@@ -49,17 +76,24 @@ export function relayText(text: string, count: number): string {
 /**
  * Run `<agy> agentapi send-message <conversation> <text>`. The executable is run directly, never
  * through a shell, so the text stays one argument; on Windows only a real `.exe` is run, because a
- * `.cmd` or `.bat` shim would have cmd.exe parse the text.
+ * `.cmd` or `.bat` shim would have cmd.exe parse the text. False only when no turn started: a send
+ * killed at the time limit counts as sent, so the waker does not requeue messages agy may already
+ * have taken and send them twice (they stay readable with the inbox tool).
  */
 export async function sendToConversation(
-  ctx: Pick<Ctx, "exec" | "platform">,
+  io: { platform: NodeJS.Platform; run?: SendRun },
   exe: string,
   conversationId: string,
   text: string,
 ): Promise<boolean> {
-  if (ctx.platform === "win32" && !/\.exe$/i.test(exe)) return false;
+  if (io.platform === "win32" && !/\.exe$/i.test(exe)) return false;
   try {
-    return (await ctx.exec(exe, ["agentapi", "send-message", conversationId, text])).code === 0;
+    const r = await (io.run ?? runSend)(
+      exe,
+      ["agentapi", "send-message", conversationId, text],
+      SEND_TIMEOUT_MS,
+    );
+    return r !== "failed";
   } catch {
     return false;
   }
@@ -164,7 +198,12 @@ export async function runAgyRelay(
         signal,
         ...(hostPid ? { isHostAlive: () => ctx.isAlive(hostPid) } : {}),
         inject: (text, messages) =>
-          sendToConversation(ctx, exe, conversationId, relayText(text, messages.length)),
+          sendToConversation(
+            { platform: ctx.platform, ...(deps.run ? { run: deps.run } : {}) },
+            exe,
+            conversationId,
+            relayText(text, messages.length),
+          ),
       });
       if (reason === "aborted" || reason === "host_exited") return 0;
       if (reason === "superseded") return end(END.superseded as string);

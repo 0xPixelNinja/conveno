@@ -21,6 +21,7 @@ import {
   parseCliVersion,
   pendingHookContext,
   putInList,
+  requeueOwnMessages,
   sameJson,
   waitForWorkBatch,
 } from "@conveno/core";
@@ -549,6 +550,13 @@ async function claimSession(ctx: HookContext, id: string, copilotPid: unknown): 
  * extension's process, not Copilot's, so they find the session by that id.
  * Never throws and never writes to stderr: any failure means "deliver nothing this time".
  */
+/**
+ * Copilot caps a hook's `additionalContext` at 10 KB (docs hooks-reference, `postToolUse`). The
+ * budget counts characters, so 4,500 keeps text of up to two UTF-8 bytes a character under it.
+ * Messages past it stay queued for the next tool call or turn end.
+ */
+const CONTEXT_MAX_CHARS = 4_500;
+
 async function hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput> {
   if (nested()) return EMPTY;
   const id = copilotSessionId(input);
@@ -580,7 +588,7 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
     if (reason === null) return EMPTY;
     return { stdout: JSON.stringify({ decision: "block", reason }), exitCode: 0 };
   }
-  const additionalContext = await pendingHookContext(ctx);
+  const additionalContext = await pendingHookContext(ctx, { maxChars: CONTEXT_MAX_CHARS });
   if (additionalContext === null) return EMPTY;
   return { stdout: JSON.stringify({ additionalContext }), exitCode: 0 };
 }
@@ -595,17 +603,14 @@ async function startTurn(ctx: HookContext): Promise<void> {
   }
 }
 
-/** `Requeue`: sending failed, so the messages go back to queued for the next turn. */
+/**
+ * `Requeue`: sending failed, so the messages go back to queued for the next turn. Copilot may be
+ * exiting and have unregistered the session already, so a session that just went offline counts.
+ */
 async function requeue(ctx: HookContext, input: unknown): Promise<void> {
-  try {
-    const ids = field(input, "ids");
-    if (!Array.isArray(ids) || ids.length === 0) return;
-    const session = await ownSession(ctx);
-    if (!session) return;
-    await ctx.client["message.requeue"]({ sessionId: session.id, ids: ids as never });
-  } catch {
-    // Nothing more to do; the daemon's own recovery covers a stuck message.
-  }
+  const ids = field(input, "ids");
+  if (!Array.isArray(ids) || !ids.every((i) => typeof i === "string")) return;
+  await requeueOwnMessages(ctx, ids as never);
 }
 
 /**

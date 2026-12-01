@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
-import type { Session } from "@conveno/protocol";
+import { ACK_MAX_IDS, type Message, type Session } from "@conveno/protocol";
 import type { HookContext } from "./adapter.js";
 import { formatContinuation, formatHookContext } from "./message-format.js";
-import { type WakeBatch, waitForWake } from "./waker.js";
+import { requeueMessages, type WakeBatch, waitForWake } from "./waker.js";
 
 /** Longest wait between two tries to reach the daemon again (`reconnectMs`). */
 const MAX_RECONNECT_MS = 60_000;
@@ -10,16 +10,65 @@ const MAX_RECONNECT_MS = 60_000;
 /**
  * The session that owns the hook's host process, when it is a session of the hook's own CLI. Every
  * helper below goes through here before taking messages, so a hook running inside another CLI
- * (which would print a format that CLI discards) never marks anything delivered.
+ * (which would print a format that CLI discards) never marks anything delivered. With
+ * `includeOffline`, a session that just went offline (still in the daemon's removal grace) counts.
  */
-export async function ownSession(ctx: HookContext): Promise<Session | null> {
+export async function ownSession(
+  ctx: HookContext,
+  opts: { includeOffline?: boolean } = {},
+): Promise<Session | null> {
   const { session } = await ctx.client["session.byHost"]({
     pid: ctx.hostPid,
     ...(ctx.cwd === undefined ? {} : { cwd: ctx.cwd }),
     ...(ctx.nativeId === undefined ? {} : { nativeId: ctx.nativeId }),
+    ...(opts.includeOffline ? { includeOffline: true } : {}),
   });
   if (session && ctx.cli !== undefined && session.cli !== ctx.cli) return null;
   return session;
+}
+
+/** Options of the helpers that hand a hook messages to print. */
+export interface DeliverOptions {
+  /**
+   * Character budget of the returned text, for a CLI that caps what a hook prints (Claude Code:
+   * 10,000). Messages past it stay queued for the next delivery; a first message that alone is
+   * over it stays queued and comes back as a cut preview. Default: no budget.
+   */
+  maxChars?: number;
+  /**
+   * Epoch ms by which the hook must have its output. Messages the daemon hands over later are put
+   * back to queued and nothing is returned, so a hook its runner already gave up on never marks
+   * messages delivered that it will not print. Default: no deadline.
+   */
+  deadline?: number;
+}
+
+const budget = (opts: DeliverOptions): { maxChars?: number } =>
+  opts.maxChars === undefined ? {} : { maxChars: opts.maxChars };
+
+/** Past `opts.deadline`, or else the hook runner's own (`HookContext.deadline`). */
+const late = (ctx: HookContext, opts: DeliverOptions): boolean => {
+  const d = opts.deadline ?? ctx.deadline;
+  return d !== undefined && Date.now() > d;
+};
+
+/** `message.deliver` for `session`, framed for a hook; null when nothing or too late. */
+async function deliverFramed(
+  ctx: HookContext,
+  session: Session,
+  opts: DeliverOptions,
+): Promise<string | null> {
+  if (late(ctx, opts)) return null;
+  const { messages } = await ctx.client["message.deliver"]({
+    sessionId: session.id,
+    ...budget(opts),
+  });
+  if (late(ctx, opts)) {
+    await requeueMessages(ctx.client, session.id, messages);
+    return null;
+  }
+  const text = formatHookContext(messages);
+  return text === "" ? null : text;
 }
 
 /**
@@ -27,13 +76,14 @@ export async function ownSession(ctx: HookContext): Promise<Session | null> {
  * hook's host process, framed as data from peers. Null when there is nothing to add, when no
  * session owns the process, or on any failure. It never throws, so a hook can never break the CLI.
  */
-export async function pendingHookContext(ctx: HookContext): Promise<string | null> {
+export async function pendingHookContext(
+  ctx: HookContext,
+  opts: DeliverOptions = {},
+): Promise<string | null> {
   try {
     const session = await ownSession(ctx);
     if (!session) return null;
-    const { messages } = await ctx.client["message.deliver"]({ sessionId: session.id });
-    const text = formatHookContext(messages);
-    return text === "" ? null : text;
+    return await deliverFramed(ctx, session, opts);
   } catch {
     return null;
   }
@@ -44,7 +94,10 @@ export async function pendingHookContext(ctx: HookContext): Promise<string | nul
  * chain (0 hops). Then the waiting messages go into the turn as in `pendingHookContext`.
  * Never throws.
  */
-export async function startTurnContext(ctx: HookContext): Promise<string | null> {
+export async function startTurnContext(
+  ctx: HookContext,
+  opts: DeliverOptions = {},
+): Promise<string | null> {
   try {
     const session = await ownSession(ctx);
     if (!session) return null;
@@ -53,9 +106,7 @@ export async function startTurnContext(ctx: HookContext): Promise<string | null>
     } catch {
       // An older daemon has no turn.start; the messages still go into the turn.
     }
-    const { messages } = await ctx.client["message.deliver"]({ sessionId: session.id });
-    const text = formatHookContext(messages);
-    return text === "" ? null : text;
+    return await deliverFramed(ctx, session, opts);
   } catch {
     return null;
   }
@@ -64,23 +115,58 @@ export async function startTurnContext(ctx: HookContext): Promise<string | null>
 /**
  * A turn ended. With messages waiting (and the limit not reached), returns the
  * prompt the CLI should continue with. Otherwise records that the session is idle and returns null.
- * `allowContinue: false` only records the end. Never throws.
+ * `allowContinue: false` only records the end. Past `deadline`, handed messages go back to queued
+ * and the end is recorded again without continuing, so the session is idle. Never throws.
  */
 export async function endTurnContinuation(
   ctx: HookContext,
-  opts: { allowContinue?: boolean } = {},
+  opts: DeliverOptions & { allowContinue?: boolean } = {},
 ): Promise<string | null> {
   try {
     const session = await ownSession(ctx);
     if (!session) return null;
+    const allowContinue = (opts.allowContinue ?? true) && !late(ctx, opts);
     const r = await ctx.client["turn.end"]({
       sessionId: session.id,
-      allowContinue: opts.allowContinue ?? true,
+      allowContinue,
+      ...budget(opts),
     });
+    if (r.messages.length > 0 && late(ctx, opts)) {
+      await requeueMessages(ctx.client, session.id, r.messages);
+      await ctx.client["turn.end"]({ sessionId: session.id, allowContinue: false });
+      return null;
+    }
     const text = formatContinuation(r.messages, r.orchestrator, r.remaining);
     return text === "" ? null : text;
   } catch {
     return null;
+  }
+}
+
+/**
+ * Put messages the hook took back to queued, for a hook that learns its CLI will not show them
+ * (Copilot stopping). Finds the session even when it went offline a moment ago, as a CLI that is
+ * exiting often unregisters it first. Returns how many went back; 0 on any failure.
+ */
+export async function requeueOwnMessages(
+  ctx: HookContext,
+  ids: readonly Message["id"][],
+): Promise<number> {
+  try {
+    if (ids.length === 0) return 0;
+    const session = await ownSession(ctx, { includeOffline: true });
+    if (!session) return 0;
+    let n = 0;
+    for (let i = 0; i < ids.length; i += ACK_MAX_IDS) {
+      const r = await ctx.client["message.requeue"]({
+        sessionId: session.id,
+        ids: ids.slice(i, i + ACK_MAX_IDS),
+      });
+      n += r.requeued;
+    }
+    return n;
+  } catch {
+    return 0;
   }
 }
 
@@ -111,6 +197,8 @@ export interface ListenOptions {
    * connection returns null.
    */
   reconnectMs?: number;
+  /** Character budget of the batch's text (`WaitForWakeOptions.maxChars`). Default: none. */
+  maxChars?: number;
 }
 
 const DEFAULT_REGISTER_POLL_MS = 1_000;
@@ -214,6 +302,7 @@ export async function waitForWorkBatch(
       ...(opts.hostCheckMs !== undefined ? { hostCheckMs: opts.hostCheckMs } : {}),
       ...(deadline !== Infinity ? { maxMs: Math.max(0, deadline - Date.now()) } : {}),
       ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
+      ...(opts.maxChars !== undefined ? { maxChars: opts.maxChars } : {}),
       ...(isAlive ? { isHostAlive: () => isAlive(hostPid) } : {}),
     });
     if (r.ok) return { sessionId: session.id, batch: r.batch };

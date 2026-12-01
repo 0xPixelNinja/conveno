@@ -451,6 +451,44 @@ describe("sessions", () => {
         expect(await by("ses_unknown", "/work/b")).toBeNull();
         expect(b.id).not.toBe(a.id);
       });
+
+      it("gives a pid that holds its own session that session; one that holds none the id holder", async () => {
+        const c = await h.authed();
+        // One Claude session resumed in two terminals: B's MCP server took the id last.
+        const a = (await register(c, { hostPid: 800, hostPids: [900, 800, 700] })).session;
+        const b = (await register(c, { hostPid: 810, hostPids: [910, 810, 710] })).session;
+        await c.call("session.setNative", { sessionId: b.id, nativeId: "ses_x" });
+        const by = async (pid: number) =>
+          (await c.call("session.byHost", { pid, nativeId: "ses_x" })).session as {
+            id: string;
+          } | null;
+        expect((await by(810))?.id).toBe(b.id);
+        expect((await by(800))?.id).toBe(a.id);
+        // A process with no session of its own (Copilot's extension) finds the session by the id.
+        expect((await by(820))?.id).toBe(b.id);
+      });
+
+      it("keeps matching an id holder with no host pid recorded", async () => {
+        const c = await h.authed();
+        const a = (await register(c)).session;
+        await c.call("session.setNative", { sessionId: a.id, nativeId: "ses_y" });
+        const r = await c.call("session.byHost", { pid: 800, nativeId: "ses_y" });
+        expect((r.session as { id: string } | null)?.id).toBe(a.id);
+      });
+    });
+
+    it("with includeOffline, finds a session that just went offline, online ones first", async () => {
+      const c = await h.authed();
+      const old = (await register(c, { hostPid: 800 })).session;
+      await c.call("session.unregister", { sessionId: old.id });
+      const by = async () =>
+        (await c.call("session.byHost", { pid: 800, includeOffline: true })).session as {
+          id: string;
+        } | null;
+      expect(await byHost(c, 800)).toBeNull();
+      expect((await by())?.id).toBe(old.id);
+      const live = (await register(c, { hostPid: 800 })).session;
+      expect((await by())?.id).toBe(live.id);
     });
 
     describe("with a cwd", () => {

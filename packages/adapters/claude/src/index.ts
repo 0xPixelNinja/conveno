@@ -60,6 +60,22 @@ const NON_INTERACTIVE_ENTRYPOINTS: ReadonlySet<string> = new Set(["sdk-cli", "sd
 export const WAKE_LEAD =
   "Conveno messages for this session follow. This is not an error and no hook failed: Claude Code labels every wake from a background hook this way.";
 
+/**
+ * Characters a hook prints at most. Claude Code caps a hook's `additionalContext` and plain stdout
+ * at 10,000 characters; past that it saves the text to a file and shows Claude a 2,000-character
+ * preview without asking it to read the rest (docs, hooks: "capped at 10,000 characters"). Kept
+ * under the cap with room to spare; messages past it stay queued for the next delivery.
+ */
+export const OUTPUT_MAX_CHARS = 9_000;
+/** The listener's framed batch, after `WAKE_LEAD` and a blank line, within `OUTPUT_MAX_CHARS`. */
+const WAKE_MAX_CHARS = OUTPUT_MAX_CHARS - WAKE_LEAD.length - 2;
+/**
+ * Milliseconds from the start of a hook by which it must have its messages: `conveno hook` gives up
+ * after 2 s, counted from before it connected and found the host, and a hook that has given up
+ * prints nothing. Messages the daemon hands over later are put back to queued.
+ */
+export const DELIVER_DEADLINE_MS = 1_200;
+
 /** The handlers Conveno wants on each event, in order: the hook itself, then a listener where one is armed. */
 const HANDLERS: Record<HookEvent, readonly string[]> = {
   SessionStart: ["SessionStart", LISTEN_EVENT],
@@ -361,7 +377,8 @@ async function withSessionId(ctx: HookContext, input: unknown): Promise<HookCont
 }
 
 /**
- * Never throws: any failure means "deliver nothing this time".
+ * Never throws: any failure means "deliver nothing this time". What a hook prints stays within
+ * `OUTPUT_MAX_CHARS`, and messages handed over after `DELIVER_DEADLINE_MS` go back to queued.
  *
  * - SessionStart: waiting messages as `additionalContext`.
  * - UserPromptSubmit: the turn starts (the session is busy), waiting messages as `additionalContext`.
@@ -380,16 +397,18 @@ async function withSessionId(ctx: HookContext, input: unknown): Promise<HookCont
  *   Code exited is requeued.
  */
 async function hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput> {
+  const opts = { maxChars: OUTPUT_MAX_CHARS, deadline: Date.now() + DELIVER_DEADLINE_MS };
   switch (event) {
     case "SessionStart":
-      return contextOutput(event, await pendingHookContext(await withSessionId(ctx, input)));
+      return contextOutput(event, await pendingHookContext(await withSessionId(ctx, input), opts));
     case "UserPromptSubmit":
-      return contextOutput(event, await startTurnContext(await withSessionId(ctx, input)));
+      return contextOutput(event, await startTurnContext(await withSessionId(ctx, input), opts));
     case "PostToolUse":
       if (inSubagent(input)) return EMPTY;
-      return contextOutput(event, await pendingHookContext(await withSessionId(ctx, input)));
+      return contextOutput(event, await pendingHookContext(await withSessionId(ctx, input), opts));
     case "Stop": {
       const reason = await endTurnContinuation(await withSessionId(ctx, input), {
+        ...opts,
         allowContinue: !stopHookActive(input),
       });
       return contextOutput(event, reason);
@@ -408,6 +427,7 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
         maxMs: LISTEN_MAX_MS,
         registerWaitMs: LISTEN_REGISTER_WAIT_MS,
         reconnectMs: LISTEN_RECONNECT_MS,
+        maxChars: WAKE_MAX_CHARS,
       });
       if (r === null) return EMPTY;
       // Claude Code exited while the batch was on its way: nothing would show it. Put it back.
