@@ -14,9 +14,9 @@ import {
   setMouseSetting,
   sgrEvent,
 } from "./mouse.js";
+import { hubReady, pressUntil } from "./test-helpers.js";
 import { Clickable, MouseProvider, ScrollList, ScrollView, type ScrollViewHandle } from "./ui.js";
 
-const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 const press = (x: number, y: number, button: "left" | "right" = "left") =>
   ({ kind: "press", button, x, y, delta: 0, shift: false, alt: false, ctrl: false }) as const;
 const wheel = (x: number, y: number, delta: number) =>
@@ -131,8 +131,7 @@ describe("FilteredStdin", () => {
     expect(written).toEqual([ENABLE_SEQ]);
     real.emit("data", "hi\x1b[<0;4;");
     real.emit("data", "2Mthere");
-    await tick();
-    expect(got.join("")).toBe("hithere");
+    await vi.waitFor(() => expect(got.join("")).toBe("hithere"));
     expect(seen).toEqual([[3, 1]]);
     hub.setEnabled(false);
     expect(written.at(-1)).toBe(DISABLE_SEQ);
@@ -151,8 +150,7 @@ describe("FilteredStdin", () => {
     const got: string[] = [];
     s.on("data", (d: string) => got.push(String(d)));
     real.emit("data", "\x1b");
-    await tick(80);
-    expect(got.join("")).toBe("\x1b");
+    await vi.waitFor(() => expect(got.join("")).toBe("\x1b"));
     s.close();
   });
 });
@@ -175,7 +173,7 @@ function Pad({ hitRef, onClick }: { hitRef?: RefObject<null>; onClick: (e: unkno
 }
 
 describe("hit testing", () => {
-  it("finds a box inside padding and a border, by screen cell", () => {
+  it("finds a box inside padding and a border, by screen cell", async () => {
     const hub = new MouseHub();
     const onClick = vi.fn();
     render(
@@ -184,6 +182,7 @@ describe("hit testing", () => {
       </MouseProvider>,
     );
     // border 1 + padding 2 = column 3; border 1 + padding 1 = row 2.
+    await hubReady(hub, "click", 3, 2);
     hub.dispatch(press(3, 2));
     expect(onClick).toHaveBeenCalledTimes(1);
     expect(onClick.mock.calls[0]?.[0]).toMatchObject({ x: 0, y: 0, button: "left", double: false });
@@ -195,7 +194,7 @@ describe("hit testing", () => {
     expect(onClick).toHaveBeenCalledTimes(2);
   });
 
-  it("gives the event to the innermost box", () => {
+  it("gives the event to the innermost box", async () => {
     const hub = new MouseHub();
     const outer = vi.fn();
     const inner = vi.fn();
@@ -210,6 +209,7 @@ describe("hit testing", () => {
         </Clickable>
       </MouseProvider>,
     );
+    await hubReady(hub, "click", 0, 0);
     hub.dispatch(press(0, 0));
     expect(inner).toHaveBeenCalledTimes(1);
     expect(outer).not.toHaveBeenCalled();
@@ -248,7 +248,7 @@ describe("hit testing", () => {
     expect(onClick).not.toHaveBeenCalled();
   });
 
-  it("calls two presses on one cell within 400 ms a double-click", () => {
+  it("calls two presses on one cell within 400 ms a double-click", async () => {
     let t = 1000;
     const hub = new MouseHub({ now: () => t });
     const onClick = vi.fn();
@@ -259,6 +259,7 @@ describe("hit testing", () => {
         </Clickable>
       </MouseProvider>,
     );
+    await hubReady(hub, "click", 1, 0);
     hub.dispatch(press(1, 0));
     t += 300;
     hub.dispatch(press(1, 0));
@@ -305,12 +306,14 @@ function List({
 }
 
 describe("ScrollList mouse", () => {
-  it("selects a row, activates the selected one, and the wheel moves the selection", () => {
+  it("selects a row, activates the selected one, and the wheel moves the selection", async () => {
     hubRef.current = new MouseHub();
     const hub = hubRef.current;
     const onSelect = vi.fn();
     const onActivate = vi.fn();
     render(<List onSelect={onSelect} onActivate={onActivate} />);
+    await hubReady(hub, "click", 0, 4);
+    await hubReady(hub, "wheel", 0, 3);
     hub.dispatch(press(0, 4)); // row "c"
     expect(onSelect).toHaveBeenCalledWith(2);
     expect(onActivate).not.toHaveBeenCalled();
@@ -349,37 +352,32 @@ describe("ScrollView", () => {
     const { lastFrame, hub, atBottom } = mountView();
     expect(lastFrame()).toContain("line 0");
     expect(lastFrame()).not.toContain("line 5");
+    await hubReady(hub, "wheel", 0, 1);
     hub.dispatch(wheel(0, 1, 1));
     await vi.waitFor(() => expect(lastFrame()).not.toContain("line 0"));
     expect(lastFrame()).toContain("line 3");
-    expect(atBottom).toHaveBeenLastCalledWith(false);
-    hub.dispatch(wheel(0, 1, 1));
-    hub.dispatch(wheel(0, 1, 1));
-    hub.dispatch(wheel(0, 1, 1));
-    hub.dispatch(wheel(0, 1, 1));
-    hub.dispatch(wheel(0, 1, 1));
+    // The report comes from an effect after the frame, so wait for it.
+    await vi.waitFor(() => expect(atBottom).toHaveBeenLastCalledWith(false));
+    for (let i = 0; i < 5; i++) hub.dispatch(wheel(0, 1, 1));
     await vi.waitFor(() => expect(lastFrame()).toContain("line 19"));
-    expect(atBottom).toHaveBeenLastCalledWith(true);
+    await vi.waitFor(() => expect(atBottom).toHaveBeenLastCalledWith(true));
   });
 
   it("pages and jumps with PgUp, PgDn, Home and End", async () => {
     const { lastFrame, stdin } = mountView();
-    stdin.write("\x1b[6~");
-    await vi.waitFor(() => expect(lastFrame()).toContain("line 8"));
-    stdin.write("\x1b[F");
-    await vi.waitFor(() => expect(lastFrame()).toContain("line 19"));
-    stdin.write("\x1b[5~");
-    await vi.waitFor(() => expect(lastFrame()).toContain("line 11"));
-    stdin.write("\x1b[H");
-    await vi.waitFor(() => expect(lastFrame()).toContain("line 0"));
+    await pressUntil(stdin, "\x1b[6~", () => expect(lastFrame()).toContain("line 8"));
+    await pressUntil(stdin, "\x1b[F", () => expect(lastFrame()).toContain("line 19"));
+    await pressUntil(stdin, "\x1b[5~", () => expect(lastFrame()).toContain("line 11"));
+    await pressUntil(stdin, "\x1b[H", () => expect(lastFrame()).toContain("line 0"));
   });
 
   it("follows new lines at the bottom, stays when scrolled up, and jumps back on request", async () => {
-    const { lastFrame, hub, handle, atBottom, rerender, el } = mountView({ stickToBottom: true });
+    const { lastFrame, hub, handle, atBottom, rerender } = mountView({ stickToBottom: true });
     expect(lastFrame()).toContain("line 19");
+    await hubReady(hub, "wheel", 0, 1);
     hub.dispatch(wheel(0, 1, -1));
     await vi.waitFor(() => expect(lastFrame()).toContain("line 13"));
-    expect(atBottom).toHaveBeenLastCalledWith(false);
+    await vi.waitFor(() => expect(atBottom).toHaveBeenLastCalledWith(false));
     const more = Array.from({ length: 24 }, (_, i) => `row ${i}`);
     rerender(
       <MouseProvider value={hub}>
@@ -392,12 +390,13 @@ describe("ScrollView", () => {
         />
       </MouseProvider>,
     );
-    await tick();
-    expect(lastFrame()).toContain("row 13");
+    // Scrolled up, so the new lines do not move the view: it still shows what it showed.
+    await vi.waitFor(() => expect(lastFrame()).toContain("row 13"));
+    expect(lastFrame()).not.toContain("row 23");
+    expect(atBottom).toHaveBeenLastCalledWith(false);
     handle.current?.scrollToBottom();
     await vi.waitFor(() => expect(lastFrame()).toContain("row 23"));
-    expect(atBottom).toHaveBeenLastCalledWith(true);
-    void el;
+    await vi.waitFor(() => expect(atBottom).toHaveBeenLastCalledWith(true));
   });
 
   it("stays at the bottom when new lines arrive and you never left", async () => {
@@ -419,16 +418,15 @@ describe("ScrollView", () => {
         <ScrollView lines={lines} height={5} stickToBottom onReachTop={onReachTop} />
       </MouseProvider>,
     );
+    await hubReady(hub, "wheel", 0, 1);
     hub.dispatch(wheel(0, 1, -1));
     expect(onReachTop).not.toHaveBeenCalled();
     for (let i = 0; i < 4; i++) hub.dispatch(wheel(0, 1, -1));
     await vi.waitFor(() => expect(onReachTop).toHaveBeenCalledTimes(1));
     hub.dispatch(wheel(0, 1, -1));
-    expect(onReachTop).toHaveBeenCalledTimes(2);
-    stdin.write("\x1b[6~");
-    await tick();
-    stdin.write("\x1b[H");
-    await vi.waitFor(() => expect(onReachTop).toHaveBeenCalledTimes(3));
+    await vi.waitFor(() => expect(onReachTop).toHaveBeenCalledTimes(2));
+    // Home at the top counts too. Key handlers attach after the frame, so retry until it lands.
+    await pressUntil(stdin, "\x1b[H", () => expect(onReachTop).toHaveBeenCalledTimes(3));
   });
 
   it("scrollBy keeps a line in place after lines are added above", async () => {
@@ -441,7 +439,7 @@ describe("ScrollView", () => {
       </MouseProvider>,
     );
     handle.current?.scrollBy(0);
-    await tick();
+    await vi.waitFor(() => expect(lastFrame()).toContain("n0"));
     rerender(
       <MouseProvider value={hub}>
         <ScrollView lines={mk(30)} height={5} handleRef={handle} />

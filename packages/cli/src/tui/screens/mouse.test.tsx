@@ -4,6 +4,7 @@ import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { AppActions, AppState, Layout, ScreenProps } from "../contract.js";
 import { MouseHub, MouseParser } from "../mouse.js";
+import { flush, pressUntil } from "../test-helpers.js";
 import { MouseProvider, makeUiTheme, ThemeProvider } from "../ui.js";
 import DevicesScreen from "./devices.js";
 import NewScreen from "./new.js";
@@ -12,7 +13,6 @@ import Sessions from "./sessions.js";
 import SetupScreen from "./setup.js";
 import You from "./you.js";
 
-const wait = (ms = 40) => new Promise((r) => setTimeout(r, ms));
 const theme = makeUiTheme({}, { colourLevel: 0, unicode: true });
 const iso = (minsAgo: number) => new Date(Date.now() - minsAgo * 60_000).toISOString();
 
@@ -49,17 +49,29 @@ function harness(node: ReactElement, hub = new MouseHub()) {
     send(`\x1b[<0;${col + 1};${row + 1}M`);
     send(`\x1b[<0;${col + 1};${row + 1}m`);
   };
-  /** Click on the text itself, `dx` columns in. */
+  /**
+   * Wait until `text` is on screen and a target of `kind` is registered and laid out under it, and
+   * return where it is. Ink registers a box in an effect after the frame is drawn, so a click sent
+   * the moment the text appears can reach nothing. Nothing is sent here, so nothing is sent twice.
+   */
+  const at = async (text: string, nth = 0, dx = 0, kind: "click" | "wheel" = "click") =>
+    vi.waitFor(
+      () => {
+        const p = pos(text, nth);
+        expect(hub.hit(kind, p.col + dx, p.row), `no ${kind} target under "${text}"`).toBeDefined();
+        return p;
+      },
+      { timeout: 4000, interval: 10 },
+    );
+  /** Click on the text itself, `dx` columns in. Check the effect with `vi.waitFor`. */
   const click = async (text: string, dx = 0, nth = 0) => {
-    const p = pos(text, nth);
+    const p = await at(text, nth, dx);
     clickAt(p.col + dx, p.row);
-    await wait();
   };
   const wheel = async (text: string, dir: "up" | "down", times = 1) => {
-    const p = pos(text);
+    const p = await at(text, 0, 0, "wheel");
     for (let i = 0; i < times; i++)
       send(`\x1b[<${dir === "up" ? 64 : 65};${p.col + 1};${p.row + 1}M`);
-    await wait();
   };
   return {
     ...r,
@@ -67,6 +79,7 @@ function harness(node: ReactElement, hub = new MouseHub()) {
     send,
     frame,
     pos,
+    at,
     click,
     clickAt,
     wheel,
@@ -152,72 +165,66 @@ describe("Sessions with the mouse", () => {
 
   it("click selects a row, a second click opens it", async () => {
     const { actions, h } = mk();
-    await wait();
-    expect(h.frame()).toMatch(/▸ .*claude-orch/);
+    await vi.waitFor(() => expect(h.frame()).toMatch(/▸ .*claude-orch/));
     await h.click("codex-fix");
-    expect(h.frame()).toMatch(/▸ .*codex-fix/);
-    expect(h.frame()).not.toContain("Sessions ›");
+    await vi.waitFor(() => expect(h.frame()).toMatch(/▸ .*codex-fix/));
+    await vi.waitFor(() => expect(h.frame()).not.toContain("Sessions ›"));
     await h.click("codex-fix");
-    expect(h.frame()).toContain("Sessions › codex-fix");
-    expect(actions.loadHistory).toHaveBeenCalledWith("codex-fix");
+    await vi.waitFor(() => expect(h.frame()).toContain("Sessions › codex-fix"));
+    await vi.waitFor(() => expect(actions.loadHistory).toHaveBeenCalledWith("codex-fix"));
     h.unmount();
   });
 
   it("double-click opens a row at once", async () => {
     const { h } = mk();
-    await wait();
-    const p = h.pos("opencode-ui");
+    const p = await h.at("opencode-ui");
     h.clickAt(p.col, p.row);
     h.clickAt(p.col, p.row);
-    await wait();
-    expect(h.frame()).toContain("Sessions › opencode-ui");
+    await vi.waitFor(() => expect(h.frame()).toContain("Sessions › opencode-ui"));
     h.unmount();
   });
 
   it("the wheel moves the selection and a group header does nothing", async () => {
     const { h } = mk();
-    await wait();
     await h.wheel("codex-fix", "down");
-    expect(h.frame()).toMatch(/▸ .*codex-fix/);
+    await vi.waitFor(() => expect(h.frame()).toMatch(/▸ .*codex-fix/));
     await h.wheel("codex-fix", "up");
-    expect(h.frame()).toMatch(/▸ .*claude-orch/);
-    await h.click("THIS PC");
-    expect(h.frame()).toMatch(/▸ .*claude-orch/);
-    expect(h.frame()).not.toContain("Sessions ›");
+    await vi.waitFor(() => expect(h.frame()).toMatch(/▸ .*claude-orch/));
+    // A group header is not a click target, so this is a click on nothing.
+    const header = await vi.waitFor(() => h.pos("THIS PC"));
+    h.clickAt(header.col, header.row);
+    await vi.waitFor(() => expect(h.frame()).toMatch(/▸ .*claude-orch/));
+    await vi.waitFor(() => expect(h.frame()).not.toContain("Sessions ›"));
     h.unmount();
   });
 
   it("the legend starts the filter, and y/n answer the stop question", async () => {
     const { actions, h } = mk();
-    await wait();
     await h.click("type to filter");
-    expect(h.frame()).toContain("Esc clears");
+    await vi.waitFor(() => expect(h.frame()).toContain("Esc clears"));
     h.unmount();
 
     const second = mk();
-    await wait();
     second.h.send("\x1b[<0;1;1M"); // empty cell, nothing happens
     second.h.send("\x1b[<0;1;1m");
     second.h.hub.press("x");
     // Keys come from stdin in the app; here the stop question is opened with x on stdin.
-    second.h.stdin.write("x");
-    await wait();
-    expect(second.h.frame()).toContain("Stop claude-orch? y/n");
+    await pressUntil(second.h.stdin, "x", () =>
+      expect(second.h.frame()).toContain("Stop claude-orch? y/n"),
+    );
     await second.h.click("y/n");
-    expect(second.actions.stop).toHaveBeenCalledWith("claude-orch");
-    expect(second.h.frame()).not.toContain("Stop claude-orch?");
-    expect(actions.stop).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(second.actions.stop).toHaveBeenCalledWith("claude-orch"));
+    await vi.waitFor(() => expect(second.h.frame()).not.toContain("Stop claude-orch?"));
+    await vi.waitFor(() => expect(actions.stop).not.toHaveBeenCalled());
     second.h.unmount();
   });
 
   it("n on the stop question cancels", async () => {
     const { actions, h } = mk();
-    await wait();
-    h.stdin.write("x");
-    await wait();
+    await pressUntil(h.stdin, "x", () => expect(h.frame()).toContain("Stop claude-orch? y/n"));
     await h.click("y/n", 2);
-    expect(actions.stop).not.toHaveBeenCalled();
-    expect(h.frame()).not.toContain("Stop claude-orch?");
+    await vi.waitFor(() => expect(actions.stop).not.toHaveBeenCalled());
+    await vi.waitFor(() => expect(h.frame()).not.toContain("Stop claude-orch?"));
     h.unmount();
   });
 });
@@ -270,121 +277,110 @@ describe("Session view with the mouse", () => {
   it("loads history on open and shows the newest messages", async () => {
     const v = view(many(1, 60), true);
     const h = harness(v.el(v.state));
-    await wait();
-    expect(v.acts.loadHistory).toHaveBeenCalledWith("w1");
-    expect(h.frame()).toContain("message 60");
-    expect(h.frame()).not.toContain("message 1\n");
+    await vi.waitFor(() => expect(v.acts.loadHistory).toHaveBeenCalledWith("w1"));
+    await vi.waitFor(() => expect(h.frame()).toContain("message 60"));
+    await vi.waitFor(() => expect(h.frame()).not.toContain("message 1\n"));
     h.unmount();
   });
 
   it("tabs are clickable", async () => {
     const v = view(many(1, 3), false);
     const h = harness(v.el(v.state));
-    await wait();
     await h.click("Info");
-    expect(h.frame()).toContain("Wakes up");
+    await vi.waitFor(() => expect(h.frame()).toContain("Wakes up"));
     await h.click("Live view");
-    expect(h.frame()).toContain("LIVE VIEW");
+    await vi.waitFor(() => expect(h.frame()).toContain("LIVE VIEW"));
     await h.click("Chat");
-    expect(h.frame()).toContain("message 3");
+    await vi.waitFor(() => expect(h.frame()).toContain("message 3"));
     h.unmount();
   });
 
   it("the wheel scrolls back, and reaching the top loads older messages once", async () => {
     const v = view(many(1, 60), true);
     const h = harness(v.el(v.state));
-    await wait();
     await h.wheel("message 60", "up", 3);
-    expect(h.frame()).not.toContain("message 60");
-    expect(v.acts.loadOlder).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(h.frame()).not.toContain("message 60"));
+    await vi.waitFor(() => expect(v.acts.loadOlder).not.toHaveBeenCalled());
     await h.wheel("message 5", "up", 60);
-    expect(h.frame()).toContain("Scroll up for older messages");
-    expect(v.acts.loadOlder).toHaveBeenCalledWith("w1");
-    expect(v.acts.loadOlder).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(h.frame()).toContain("Scroll up for older messages"));
+    await vi.waitFor(() => expect(v.acts.loadOlder).toHaveBeenCalledWith("w1"));
+    await vi.waitFor(() => expect(v.acts.loadOlder).toHaveBeenCalledTimes(1));
     h.unmount();
   });
 
   it("does not ask for older messages when there are none", async () => {
     const v = view(many(1, 60), false);
     const h = harness(v.el(v.state));
-    await wait();
     await h.wheel("message 60", "up", 60);
-    expect(h.frame()).toContain("message 1");
-    expect(v.acts.loadOlder).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(h.frame()).toContain("message 1"));
+    await vi.waitFor(() => expect(v.acts.loadOlder).not.toHaveBeenCalled());
     h.unmount();
   });
 
   it("PgUp, Home and End scroll the chat", async () => {
     const v = view(many(1, 60), true);
     const h = harness(v.el(v.state));
-    await wait();
-    h.stdin.write("\x1b[5~");
-    await wait();
-    expect(h.frame()).not.toContain("message 60");
-    h.stdin.write("\x1b[F");
-    await wait();
-    expect(h.frame()).toContain("message 60");
-    h.stdin.write("\x1b[H");
-    await wait();
-    expect(v.acts.loadOlder).toHaveBeenCalledWith("w1");
+    const frame = () => h.frame();
+    await vi.waitFor(() => expect(frame()).toContain("message 60"));
+    await pressUntil(h.stdin, "\x1b[5~", () => expect(frame()).not.toContain("message 60"));
+    await pressUntil(h.stdin, "\x1b[F", () => expect(frame()).toContain("message 60"));
+    await pressUntil(h.stdin, "\x1b[H", () => expect(v.acts.loadOlder).toHaveBeenCalledWith("w1"));
     h.unmount();
   });
 
   it("shows ↓ N new when you are scrolled up, and a click jumps to the newest", async () => {
     const v = view(many(1, 30), false);
     const h = harness(v.el(v.state));
-    await wait();
     await h.wheel("message 30", "up", 3);
+    await vi.waitFor(() => expect(h.frame()).not.toContain("message 30"));
     const more = { ...v.state, history: { w1: many(1, 32) } };
     h.rerender(v.el(more));
-    await wait();
-    expect(h.frame()).toContain("↓ 2 new");
-    expect(h.frame()).not.toContain("message 32");
+    await vi.waitFor(() => expect(h.frame()).toContain("↓ 2 new"));
+    await vi.waitFor(() => expect(h.frame()).not.toContain("message 32"));
     await h.click("↓ 2 new");
-    expect(h.frame()).toContain("message 32");
-    expect(h.frame()).not.toContain("↓");
+    await vi.waitFor(() => expect(h.frame()).toContain("message 32"));
+    await vi.waitFor(() => expect(h.frame()).not.toContain("↓"));
     h.unmount();
   });
 
   it("End also jumps to the newest, and at the bottom new messages just follow", async () => {
     const v = view(many(1, 30), false);
     const h = harness(v.el(v.state));
-    await wait();
     h.rerender(v.el({ ...v.state, history: { w1: many(1, 31) } }));
-    await wait();
-    expect(h.frame()).toContain("message 31");
-    expect(h.frame()).not.toContain("new");
+    await vi.waitFor(() => expect(h.frame()).toContain("message 31"));
+    await vi.waitFor(() => expect(h.frame()).not.toContain("new"));
     await h.wheel("message 31", "up", 3);
+    await vi.waitFor(() => expect(h.frame()).not.toContain("message 31"));
     h.rerender(v.el({ ...v.state, history: { w1: many(1, 32) } }));
-    await wait();
-    expect(h.frame()).toContain("↓ 1 new");
-    h.stdin.write("\x1b[F");
-    await wait();
-    expect(h.frame()).toContain("message 32");
+    await vi.waitFor(() => expect(h.frame()).toContain("↓ 1 new"));
+    await pressUntil(h.stdin, "\x1b[F", () => expect(h.frame()).toContain("message 32"));
     h.unmount();
   });
 
   it("older messages that arrive keep the same line on screen", async () => {
     const v = view(many(31, 60), true);
     const h = harness(v.el(v.state));
-    await wait();
     await h.wheel("message 60", "up", 60);
-    const before = h.frame();
-    expect(before).toContain("message 31");
-    h.rerender(v.el({ ...v.state, history: { w1: many(1, 60) }, historyMore: { w1: false } }));
-    await wait();
-    // Still reading message 31, not thrown to the start of the new page.
+    await vi.waitFor(() => expect(h.frame()).toContain("Scroll up for older messages"));
     expect(h.frame()).toContain("message 31");
+    // The chat learns it left the bottom one render after the frame shows it. Older messages
+    // really arrive a network round trip later, so let that render finish first.
+    await flush();
+    h.rerender(v.el({ ...v.state, history: { w1: many(1, 60) }, historyMore: { w1: false } }));
+    // The new page is drawn first, then the view moves down by the lines that were added above.
+    // It ends on message 31, not at the start of the new page.
+    await vi.waitFor(() => expect(h.frame()).not.toContain("Scroll up for older messages"));
+    await vi.waitFor(() => expect(h.frame()).toContain("message 31"));
+    expect(h.frame()).not.toContain("message 1\n");
     h.unmount();
   });
 
   it("a click on the message box focuses it", async () => {
     const v = view(many(1, 3), false);
     const h = harness(v.el(v.state));
-    await wait();
-    expect(h.frame()).toContain("Press Enter to message worker");
+    await vi.waitFor(() => expect(h.frame()).toContain("Press Enter to message worker"));
     await h.click("Press Enter to message worker");
-    expect(h.frame()).toContain("Message worker…");
+    await vi.waitFor(() => expect(h.frame()).toContain("Message worker…"));
     h.unmount();
   });
 
@@ -392,9 +388,8 @@ describe("Session view with the mouse", () => {
     const words = Array.from({ length: 60 }, (_, i) => `word${i}`).join(" ");
     const v = view([msg(1, { body: { text: `${words} THE-END` } })] as never[], false);
     const h = harness(v.el(v.state));
-    await wait();
-    expect(h.frame()).toContain("word0 word1");
-    expect(h.frame()).toContain("THE-END");
+    await vi.waitFor(() => expect(h.frame()).toContain("word0 word1"));
+    await vi.waitFor(() => expect(h.frame()).toContain("THE-END"));
     for (const line of h.frame().split("\n")) expect([...line].length).toBeLessThanOrEqual(100);
     h.unmount();
   });
@@ -454,55 +449,49 @@ describe("You with the mouse", () => {
 
   it("click selects a card", async () => {
     const { h } = mk();
-    await wait();
-    expect(h.frame()).toMatch(/▸ \? Question/);
+    await vi.waitFor(() => expect(h.frame()).toMatch(/▸ \? Question/));
     await h.click("Wants to run a command");
-    expect(h.frame()).toMatch(/▸ ⚑ Wants to run/);
+    await vi.waitFor(() => expect(h.frame()).toMatch(/▸ ⚑ Wants to run/));
     h.unmount();
   });
 
   it("clicking an option answers the question", async () => {
     const { actions, h } = mk();
-    await wait();
     await h.click("[2] wait for review");
-    expect(actions.answerTicket).toHaveBeenCalledWith("t1", "wait for review");
+    await vi.waitFor(() =>
+      expect(actions.answerTicket).toHaveBeenCalledWith("t1", "wait for review"),
+    );
     h.unmount();
   });
 
   it("clicking allow once or deny decides", async () => {
     const a = mk();
-    await wait();
     await a.h.click("y allow once");
-    expect(a.actions.decide).toHaveBeenCalledWith("t2", true);
+    await vi.waitFor(() => expect(a.actions.decide).toHaveBeenCalledWith("t2", true));
     a.h.unmount();
     const b = mk();
-    await wait();
     await b.h.click("n deny");
-    expect(b.actions.decide).toHaveBeenCalledWith("t2", false);
+    await vi.waitFor(() => expect(b.actions.decide).toHaveBeenCalledWith("t2", false));
     b.h.unmount();
   });
 
   it("clicking a message opens the reply box, and the wheel moves the selection", async () => {
     const { actions, h } = mk();
-    await wait();
     await h.wheel("Ship the migration now?", "down");
-    expect(h.frame()).toMatch(/▸ ⚑ Wants to run/);
+    await vi.waitFor(() => expect(h.frame()).toMatch(/▸ ⚑ Wants to run/));
     await h.click("Header is done");
-    expect(h.frame()).toContain("Reply to opencode-ui…");
-    h.stdin.write("on it");
-    await wait();
+    await vi.waitFor(() => expect(h.frame()).toContain("Reply to opencode-ui…"));
+    await pressUntil(h.stdin, "on it", () => expect(h.frame()).toContain("on it"));
     h.stdin.write("\r");
-    await wait(60);
-    expect(actions.send).toHaveBeenCalledWith("opencode-ui", "on it");
+    await vi.waitFor(() => expect(actions.send).toHaveBeenCalledWith("opencode-ui", "on it"));
     h.unmount();
   });
 
   it("the side list on a wide terminal selects", async () => {
     const { h } = mk("wide", 100);
-    await wait();
-    expect(h.frame()).toMatch(/▸ \? Question/);
+    await vi.waitFor(() => expect(h.frame()).toMatch(/▸ \? Question/));
     await h.click("codex-fix  pnpm test");
-    expect(h.frame()).toMatch(/▸ ⚑ Wants to run/);
+    await vi.waitFor(() => expect(h.frame()).toMatch(/▸ ⚑ Wants to run/));
     h.unmount();
   });
 });
@@ -527,40 +516,35 @@ describe("New with the mouse", () => {
 
   it("picks a CLI, a way to run, and the auto box", async () => {
     const { h } = mk();
-    await wait();
     await h.click("OpenCode");
-    expect(h.frame()).toMatch(/◉ OpenCode/);
+    await vi.waitFor(() => expect(h.frame()).toMatch(/◉ OpenCode/));
     await h.click("One task");
-    expect(h.frame()).toMatch(/◉ One task/);
-    expect(h.frame()).toMatch(/▸ HOW IT RUNS/);
+    await vi.waitFor(() => expect(h.frame()).toMatch(/◉ One task/));
+    await vi.waitFor(() => expect(h.frame()).toMatch(/▸ HOW IT RUNS/));
     await h.click("reply on its own");
-    expect(h.frame()).toContain("[x] reply on its own");
+    await vi.waitFor(() => expect(h.frame()).toContain("[x] reply on its own"));
     h.unmount();
   });
 
   it("clicking a field focuses it", async () => {
     const { h } = mk();
-    await wait();
     await h.click("Press Enter to").catch(() => undefined);
     await h.click("What should it start on?");
-    expect(h.frame()).toMatch(/▸ TASK/);
+    await vi.waitFor(() => expect(h.frame()).toMatch(/▸ TASK/));
     h.unmount();
   });
 
   it("⏎ Start and Esc cancel are buttons", async () => {
     const { spawn, calls, h } = mk();
-    await wait();
     await h.click("Start");
-    await wait(60);
-    expect(spawn).toHaveBeenCalled();
-    expect(calls.go.at(-1)).toEqual(["sessions", "s1"]);
+    await vi.waitFor(() => expect(spawn).toHaveBeenCalled());
+    await vi.waitFor(() => expect(calls.go.at(-1)).toEqual(["sessions", "s1"]));
     h.unmount();
 
     const second = mk();
-    await wait();
     await second.h.click("Esc cancel");
-    expect(second.calls.go.at(-1)).toEqual(["sessions"]);
-    expect(second.spawn).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(second.calls.go.at(-1)).toEqual(["sessions"]));
+    await vi.waitFor(() => expect(second.spawn).not.toHaveBeenCalled());
     second.h.unmount();
   });
 });
@@ -606,39 +590,33 @@ describe("Devices with the mouse", () => {
 
   it("click a machine, then remove it with the clickable question", async () => {
     const { actions, h } = mk();
-    await wait();
     await h.click("laptop");
-    expect(h.frame()).toMatch(/▸ laptop/);
+    await vi.waitFor(() => expect(h.frame()).toMatch(/▸ laptop/));
     await h.click("r removes it");
-    expect(h.frame()).toContain("Remove laptop?");
+    await vi.waitFor(() => expect(h.frame()).toContain("Remove laptop?"));
     await h.click("y/n");
-    await wait(60);
-    expect(actions.revokeDevice).toHaveBeenCalledWith("d2");
+    await vi.waitFor(() => expect(actions.revokeDevice).toHaveBeenCalledWith("d2"));
     h.unmount();
   });
 
   it("n says no, and the wheel moves the selection", async () => {
     const { actions, h } = mk();
-    await wait();
     await h.wheel("laptop", "down");
-    expect(h.frame()).toMatch(/▸ laptop/);
+    await vi.waitFor(() => expect(h.frame()).toMatch(/▸ laptop/));
     await h.click("r removes it");
     await h.click("y/n", 2);
+    await vi.waitFor(() => expect(h.frame()).not.toContain("Remove laptop?"));
     expect(actions.revokeDevice).not.toHaveBeenCalled();
-    expect(h.frame()).not.toContain("Remove laptop?");
     h.unmount();
   });
 
   it("p adds a machine starts pairing, and Esc stops is a button", async () => {
     const { actions, h } = mk();
-    await wait();
     await h.click("p adds a machine");
-    await wait();
-    expect(actions.pair).toHaveBeenCalled();
-    expect(h.frame()).toContain("conveno devices join");
+    await vi.waitFor(() => expect(actions.pair).toHaveBeenCalled());
+    await vi.waitFor(() => expect(h.frame()).toContain("conveno devices join"));
     await h.click("Esc stops");
-    await wait();
-    expect(actions.cancelPair).toHaveBeenCalled();
+    await vi.waitFor(() => expect(actions.cancelPair).toHaveBeenCalled());
     h.unmount();
   });
 });
@@ -678,48 +656,42 @@ describe("Setup with the mouse", () => {
 
   it("the checkbox picks, a row selects, the selected row runs", async () => {
     const { actions, h } = mk();
-    await wait();
     await h.click("[ ] ", 1);
-    expect(h.frame()).toMatch(/\[x\] .*Claude Code/);
+    await vi.waitFor(() => expect(h.frame()).toMatch(/\[x\] .*Claude Code/));
     await h.click("OpenCode");
-    expect(h.frame()).toMatch(/▸ .*OpenCode/);
+    await vi.waitFor(() => expect(h.frame()).toMatch(/▸ .*OpenCode/));
     await h.click("Codex");
+    await vi.waitFor(() => expect(h.frame()).toMatch(/▸ .*Codex/));
     await h.click("Codex");
-    await wait(60);
-    expect(h.frame()).toContain("Apply? y/n");
+    await vi.waitFor(() => expect(h.frame()).toContain("Apply? y/n"));
     // Claude is picked, so the picked row is what gets set up.
-    expect(actions.planFix).toHaveBeenCalledWith("init:claude");
+    await vi.waitFor(() => expect(actions.planFix).toHaveBeenCalledWith("init:claude"));
     h.unmount();
   });
 
   it("the fix target runs it, and the review answers with y or n", async () => {
     const { actions, h } = mk();
-    await wait();
     await h.click("needs update");
-    await wait(60);
-    expect(actions.planFix).toHaveBeenCalledWith("init:codex");
+    await vi.waitFor(() => expect(actions.planFix).toHaveBeenCalledWith("init:codex"));
     await h.click("y/n", 2);
-    await wait();
-    expect(actions.applyFix).not.toHaveBeenCalled();
-    expect(h.frame()).toContain("YOUR CLIS");
+    await vi.waitFor(() => expect(actions.applyFix).not.toHaveBeenCalled());
+    await vi.waitFor(() => expect(h.frame()).toContain("YOUR CLIS"));
     await h.click("needs update");
-    await wait(60);
     await h.click("y/n");
-    await wait(60);
-    expect(actions.applyFix).toHaveBeenCalledWith("init:codex");
+    await vi.waitFor(() => expect(actions.applyFix).toHaveBeenCalledWith("init:codex"));
     h.unmount();
   });
 
   it("the extras are checkboxes, and one turns the mouse off", async () => {
     const { actions, h } = mk();
-    await wait();
-    expect(h.frame()).toContain("[x] Click and scroll with the mouse");
+    await vi.waitFor(() => expect(h.frame()).toContain("[x] Click and scroll with the mouse"));
+    // The extras load after the first frame; a click before that would flip the default.
+    await vi.waitFor(() => expect(h.frame()).toContain("[x] Get the Claude and Codex helpers"));
     await h.click("Get the Claude and Codex helpers");
-    await wait(60);
-    expect(actions.setHelpers).toHaveBeenCalledWith(false);
+    await vi.waitFor(() => expect(actions.setHelpers).toHaveBeenCalledWith(false));
     await h.click("Click and scroll with the mouse");
-    expect(h.hub.enabled).toBe(false);
-    expect(h.frame()).toContain("[ ] Click and scroll with the mouse");
+    await vi.waitFor(() => expect(h.hub.enabled).toBe(false));
+    await vi.waitFor(() => expect(h.frame()).toContain("[ ] Click and scroll with the mouse"));
     h.unmount();
   });
 });

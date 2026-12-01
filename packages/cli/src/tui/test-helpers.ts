@@ -166,3 +166,76 @@ export async function pressUntil(
     }
   }
 }
+
+/**
+ * Let React finish what is queued: effects after the last frame and the state updates they cause.
+ * These run as tasks, so a few turns of the event loop drain them in order whatever the load.
+ */
+export async function flush(turns = 5): Promise<void> {
+  for (let i = 0; i < turns; i++) await new Promise((r) => setImmediate(r));
+}
+
+/** The place `text` first shows in `frame`, zero-based. Throws when it is not there. */
+function findText(frame: string | undefined, text: string): { col: number; row: number } {
+  const lines = (frame ?? "").split("\n");
+  const row = lines.findIndex((l) => l.includes(text));
+  if (row < 0) throw new Error(`"${text}" is not on screen:\n${frame}`);
+  return { col: (lines[row] as string).indexOf(text), row };
+}
+
+/**
+ * Click until `check` passes, the mouse twin of `pressUntil`. A mouse target is registered and
+ * measured after the frame that shows it, so on a slow runner a click sent right then can hit
+ * nothing. `where` is the text to click, found again in the current frame on every try (the layout
+ * may have moved), or a fixed cell. A click that was handled changes what `check` sees, so it is
+ * never sent twice.
+ */
+export async function clickUntil(
+  stdin: { write(data: string): void },
+  frame: () => string | undefined,
+  where: string | { col: number; row: number },
+  check: () => void,
+  opts: { code?: number; dx?: number; tries?: number } = {},
+): Promise<void> {
+  const { code = 0, dx = 0, tries = 10 } = opts;
+  for (let i = 0; ; i++) {
+    // Targets register in effects after the frame. Let those run, or the click can land on
+    // whatever is under the box that is not registered yet (an overlay's "outside" handler).
+    await flush();
+    let at: { col: number; row: number } | undefined;
+    try {
+      at = typeof where === "string" ? findText(frame(), where) : where;
+    } catch (e) {
+      // The text is not drawn yet: wait for it rather than counting a try.
+      if (i >= tries) throw e;
+      await new Promise((r) => setTimeout(r, 50));
+      continue;
+    }
+    stdin.write(`\x1b[<${code};${at.col + dx + 1};${at.row + 1}M`);
+    try {
+      await vi.waitFor(check, { timeout: 500, interval: 10 });
+      return;
+    } catch (e) {
+      if (i >= tries) throw e;
+    }
+  }
+}
+
+/**
+ * Wait until a mouse target of `kind` is registered and laid out under cell (x, y). Targets are
+ * registered in an effect and measured after layout, so an event dispatched right after a frame
+ * can find nothing. Nothing is dispatched here, so nothing can be sent twice.
+ */
+export async function hubReady(
+  hub: { hit(kind: "click" | "wheel", x: number, y: number): unknown },
+  kind: "click" | "wheel",
+  x: number,
+  y: number,
+): Promise<void> {
+  await vi.waitFor(
+    () => {
+      if (!hub.hit(kind, x, y)) throw new Error(`no ${kind} target at ${x},${y}`);
+    },
+    { timeout: 4000, interval: 10 },
+  );
+}
