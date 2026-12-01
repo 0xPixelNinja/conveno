@@ -161,6 +161,8 @@ describe("plan", () => {
     expect(r.after).toContain("`monitor` tool once with `persistent: true`");
     expect(r.after).toContain("`conveno watch <your session name>`");
     expect(r.after).toContain("unless its last line says the run is one-shot");
+    expect(r.after).toContain("The user's request always comes first");
+    expect(r.after).toContain("A refusal is never a reason to stop");
   });
 
   it("appends to an existing file without touching a byte of it", async () => {
