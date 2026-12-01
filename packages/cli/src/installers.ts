@@ -103,7 +103,7 @@ export function installPlan(cli: InstallCli, platform: string, nodeVersion: stri
     case "cursor":
       return {
         installable: false,
-        hint: "Install Cursor's CLI from cursor.com, then run conveno setup again.",
+        hint: "Install it from cursor.com, then run conveno setup.",
       };
   }
 }
@@ -270,15 +270,15 @@ const CURL_FAILED = /curl: \((\d+)\)/;
 /** One friendly line for a failed run, picked from what the process printed. */
 export function friendlyReason(log: string, code: number | null): string {
   if (OLD_NODE.test(log)) {
-    return "This tool needs a newer version of Node. Update Node from nodejs.org, then run conveno setup again.";
+    return "Needs a newer Node. Get it from nodejs.org, then try again.";
   }
   if (PERMISSION.test(log)) {
-    return `npm is not allowed to install here. Fix npm's folder permissions (do not use sudo): ${NPM_DOCS_EACCES}`;
+    return `npm can't install here. Fix its permissions (no sudo): ${NPM_DOCS_EACCES}`;
   }
   if (NETWORK.test(log)) {
-    return "Could not reach the internet. Check your connection and try again.";
+    return "No internet. Check your connection and try again.";
   }
-  if (code === null) return "The installer did not finish.";
+  if (code === null) return "The installer didn't finish.";
   return `The installer failed (exit code ${code}).`;
 }
 

@@ -243,7 +243,7 @@ function startWorking(s: State): State {
   const next = { ...s, ...(lead ? { lead } : {}) };
   const rows = buildRows(next);
   if (rows.length === 0) {
-    return { ...s, step: "tools", notice: "Nothing is left to set up. Pick a tool to go on." };
+    return { ...s, step: "tools", notice: "Pick a tool to go on." };
   }
   const { notice: _n, ...rest } = next;
   return { ...rest, step: "working", rows, showDetails: false };

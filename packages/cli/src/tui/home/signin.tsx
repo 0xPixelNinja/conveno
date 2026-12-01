@@ -53,7 +53,7 @@ export function SignIn({ deps, onSignedIn, onCancel }: SignInProps) {
   }
   return (
     <Box flexDirection="column">
-      <Spinner label="Waiting for you to approve it in your browser" />
+      <Spinner label="Approve in your browser" />
       {code ? (
         <>
           <Text> </Text>
@@ -65,7 +65,7 @@ export function SignIn({ deps, onSignedIn, onCancel }: SignInProps) {
             {". Approve only if the page shows the same one."}
           </Text>
           <Text wrap="truncate" {...k.quiet}>
-            {`If the page did not open, go to ${code.url}`}
+            {`Didn't open? Go to ${code.url}`}
           </Text>
         </>
       ) : null}

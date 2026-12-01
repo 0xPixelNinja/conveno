@@ -141,7 +141,7 @@ describe("installPlan", () => {
   it("cursor has no installer", () => {
     expect(installPlan("cursor", "linux", "24.0.0")).toEqual({
       installable: false,
-      hint: "Install Cursor's CLI from cursor.com, then run conveno setup again.",
+      hint: "Install it from cursor.com, then run conveno setup.",
     });
   });
 });
@@ -203,7 +203,7 @@ describe("runInstall", () => {
     expect(r.ok).toBe(false);
     if (!r.ok) {
       expect(r.reason).toContain("docs.npmjs.com/resolving-eacces-permissions-errors");
-      expect(r.reason).toContain("do not use sudo");
+      expect(r.reason).toContain("no sudo");
       expect(r.log).toContain("EACCES");
     }
   });
@@ -213,7 +213,7 @@ describe("runInstall", () => {
       { chunks: ["npm error code ENOTFOUND\nnpm error network request failed\n"], code: 1 },
     ]);
     const r = await runInstall("codex", deps, () => {});
-    expect(r).toMatchObject({ ok: false, reason: expect.stringMatching(/reach the internet/) });
+    expect(r).toMatchObject({ ok: false, reason: expect.stringMatching(/No internet/) });
   });
 
   it("treats exit 0 with a curl error as a failure", async () => {
@@ -221,7 +221,7 @@ describe("runInstall", () => {
       { chunks: ["curl: (6) Could not resolve host: claude.ai\n"], code: 0 },
     ]);
     const r = await runInstall("claude", deps, () => {});
-    expect(r).toMatchObject({ ok: false, reason: expect.stringMatching(/reach the internet/) });
+    expect(r).toMatchObject({ ok: false, reason: expect.stringMatching(/No internet/) });
     const { deps: d2 } = fakeDeps([
       { chunks: ["curl: (22) The requested URL returned error: 404\n"] },
     ]);
@@ -232,7 +232,7 @@ describe("runInstall", () => {
   it("maps an engine error to old Node", async () => {
     const { deps } = fakeDeps([{ chunks: ["npm warn EBADENGINE Unsupported engine\n"], code: 1 }]);
     const r = await runInstall("codex", deps, () => {});
-    expect(r).toMatchObject({ ok: false, reason: expect.stringMatching(/newer version of Node/) });
+    expect(r).toMatchObject({ ok: false, reason: expect.stringMatching(/newer Node/) });
   });
 
   it("refuses copilot on old Node without spawning", async () => {

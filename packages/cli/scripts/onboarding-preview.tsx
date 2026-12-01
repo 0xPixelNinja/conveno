@@ -101,8 +101,7 @@ const failed = play(
     cli: "codex",
     result: {
       ok: false,
-      reason:
-        "Couldn't connect Codex. Its settings file is locked by another program. Close Codex and press r to try again.",
+      reason: "Codex's settings file is locked. Close Codex and press r.",
     },
   },
   { type: "rowStart", cli: "opencode" },

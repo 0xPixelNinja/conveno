@@ -112,7 +112,7 @@ function ToolsStep({ s, dispatch }: { s: State; dispatch(a: Action): void }) {
   return (
     <Frame
       title="Which AI tools do you use?"
-      subtitle="Pick as many as you like. You can change this later."
+      subtitle="Pick any. You can change this later."
       keys={keys}
     >
       <Choices
@@ -144,7 +144,7 @@ function RemoveStep({ s, dispatch }: { s: State; dispatch(a: Action): void }) {
         { k: "esc", label: "back" },
       ]}
     >
-      <Body>{`You unticked ${names}. Conveno will stop connecting ${removedTools(s).length > 1 ? "them" : "it"}. ${removedTools(s).length > 1 ? "They keep" : "It keeps"} working as before.`}</Body>
+      <Body>{`Conveno will disconnect ${names}. ${removedTools(s).length > 1 ? "They keep" : "It keeps"} working as before.`}</Body>
       <Gap />
       <Buttons
         items={[
@@ -171,7 +171,7 @@ function LeadStep({ s, dispatch }: { s: State; dispatch(a: Action): void }) {
   return (
     <Frame
       title="Who's in charge?"
-      subtitle="Who should hand out the work? You can change this any time."
+      subtitle="Who hands out the work? You can change this later."
       keys={[
         { k: "↑↓", label: "move" },
         { k: "enter", label: "choose" },
@@ -311,16 +311,12 @@ function AccountStep({ s, signIn, later }: { s: State; signIn(): void; later(): 
             ]
       }
     >
-      <Body>
-        Got another computer or a server? Sign in to Conveno and their AI tools join the same team.
-      </Body>
+      <Body>Have another computer? Sign in and its tools join your team.</Body>
       <Gap />
       {waiting ? (
         <>
-          <Spinner label="Waiting for you in your browser" />
-          {s.signInCode ? (
-            <Quiet>{`The page should show the code ${s.signInCode.code}. Approve only if it matches.`}</Quiet>
-          ) : null}
+          <Spinner label="Approve in your browser" />
+          {s.signInCode ? <Quiet>{`Check the code matches: ${s.signInCode.code}`}</Quiet> : null}
         </>
       ) : (
         <Buttons
@@ -351,15 +347,15 @@ function AccountStep({ s, signIn, later }: { s: State; signIn(): void; later(): 
 export function tryLine(s: State): string {
   const rows = connectedRows(s);
   const lead = lastLead(s);
-  if (!lead) return "Nothing was connected this time. Run conveno setup to try again.";
+  if (!lead) return "Nothing was connected. Run conveno setup to try again.";
   const name = toolName(lead);
   const other = rows.find((r) => r.cli !== lead);
   if (other) {
-    return `Open ${name} like you normally do and try: "ask ${SHORT_NAMES[other.cli]} to ${SAMPLE_TASK}"`;
+    return `Open ${name} as usual and try: "ask ${SHORT_NAMES[other.cli]} to ${SAMPLE_TASK}"`;
   }
   return s.signedIn
-    ? `Open ${name} like you normally do. It can now talk to sessions on your other computers.`
-    : `Open ${name} like you normally do. Add another AI tool with conveno setup and it joins the team.`;
+    ? `Open ${name} as usual. It can now reach your other computers.`
+    : `Open ${name} as usual. Add more tools any time with conveno setup.`;
 }
 
 function FinishStep({ s }: { s: State }) {
@@ -380,7 +376,7 @@ function FinishStep({ s }: { s: State }) {
       {open.length > 0 ? <Gap /> : null}
       {open.map((r) => (
         <Line key={r.cli} tone="warn">
-          {`${r.name} is already open. Close it and open it again so it picks up Conveno.`}
+          {`${r.name} is open. Restart it to pick up Conveno.`}
         </Line>
       ))}
       <Gap />

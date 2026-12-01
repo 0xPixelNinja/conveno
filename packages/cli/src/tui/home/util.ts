@@ -62,12 +62,11 @@ export function problemsOf(setup: AppState["setup"]): Problem[] {
   return out;
 }
 
-/** "Codex needs a quick fix. Press f to fix it." */
+/** "Codex needs a quick fix. Press f." */
 export function problemLine(problems: readonly Problem[]): string {
   const [a, b] = problems;
   if (!a) return "";
-  if (!b) return `${a.label} needs a quick fix. Press f to fix it.`;
-  if (problems.length === 2)
-    return `${a.label} and ${b.label} need a quick fix. Press f to fix them.`;
-  return `${problems.length} tools need a quick fix. Press f to fix them.`;
+  if (!b) return `${a.label} needs a quick fix. Press f.`;
+  if (problems.length === 2) return `${a.label} and ${b.label} need a quick fix. Press f.`;
+  return `${problems.length} tools need a quick fix. Press f.`;
 }

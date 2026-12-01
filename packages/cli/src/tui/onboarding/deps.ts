@@ -169,7 +169,7 @@ async function installTool(ctx: Ctx, cli: CliKind, io: StepIo): Promise<StepResu
   if (!where) {
     return {
       ok: false,
-      reason: `${name} is installed, but this window can't find it yet. Open a new terminal window and run conveno setup again.`,
+      reason: `${name} is installed. Open a new terminal and run conveno setup again.`,
     };
   }
   io.line(`Found it at ${tilde(where, ctx.home)}`);
@@ -293,7 +293,7 @@ export function createOnboardingDeps(ctx: Ctx): OnboardingDeps {
         if (e instanceof AccountError && e.code === "network") {
           return {
             ok: false,
-            reason: "Couldn't reach Conveno. Check your connection, or sign in later.",
+            reason: "Can't reach Conveno. Try again later.",
           };
         }
         return { ok: false, reason: SIGN_IN_FAILED };

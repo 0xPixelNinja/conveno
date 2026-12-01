@@ -6,8 +6,7 @@ import { useKit } from "../kit/util.js";
 import type { HomeDeps } from "./deps.js";
 import { reasonOf } from "./util.js";
 
-export const GOODBYE =
-  "Conveno is removed from your AI tools. Restart any that are open so they let go of it. Bye!";
+export const GOODBYE = "Conveno is removed. Restart any open tools to finish. Bye!";
 const EXIT_MS = 900;
 
 export interface UninstallProps {
@@ -81,10 +80,7 @@ export function UninstallScreen({ deps, beforeRun, onBack, onFinish }: Uninstall
           { k: "esc", label: "back" },
         ]}
       >
-        <Text {...k.ink}>
-          This removes Conveno from all your AI tools and stops it. Your tools keep working as
-          before.
-        </Text>
+        <Text {...k.ink}>Remove Conveno from all your AI tools? They keep working as before.</Text>
         <Text> </Text>
         <Buttons
           items={[

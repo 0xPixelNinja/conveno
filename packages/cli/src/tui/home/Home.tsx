@@ -64,7 +64,7 @@ function Activity({
   if (entries.length === 0) {
     return (
       <Text wrap="truncate" {...k.quiet}>
-        {cut("Nothing yet. What your tools say to each other shows up here.", width, k.ascii)}
+        {cut("Messages between your tools show up here.", width, k.ascii)}
       </Text>
     );
   }
@@ -139,7 +139,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     const label = sessionLabel(who, state.sessions);
     if (who.isOrchestrator) return say(`${label} is already in charge.`, "info");
     if (who.remote) {
-      return say("That one is on another computer. Pick one on this computer.", "warn");
+      return say("That one's on another computer. Pick one here.", "warn");
     }
     try {
       await actions.setLead(who.id);
@@ -153,7 +153,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     const who = target();
     if (!who) return;
     if (who.remote) {
-      say("That one is on another computer. Rename it there.", "warn");
+      say("That one's on another computer. Rename it there.", "warn");
       return;
     }
     setDraft(shortName(who.name));
@@ -166,10 +166,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     setMode("board");
     if (!who || !name || name === who.name) return;
     if (!SESSION_NAME_PATTERN.test(name)) {
-      say(
-        "Use lowercase letters, numbers, dots or dashes, and start with a letter or number.",
-        "warn",
-      );
+      say("Use lowercase letters, numbers, dots or dashes.", "warn");
       return;
     }
     try {
@@ -366,15 +363,13 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
             <Text {...strong(k)} {...k.ink}>
               No AI tools open yet.
             </Text>
-            <Text {...k.quiet}>
-              Open Claude Code (or any tool you connected) and it shows up here.
-            </Text>
+            <Text {...k.quiet}>Open any connected tool and it shows up here.</Text>
           </Box>
         ) : (
           <>
             {hint ? (
               <Text wrap="truncate" {...k.quiet}>
-                {cut("No one is in charge yet. Press l on a card to pick one.", width, k.ascii)}
+                {cut("No one's in charge. Press l to pick one.", width, k.ascii)}
               </Text>
             ) : null}
             <Box ref={boardRef} flexDirection="column">

@@ -69,7 +69,7 @@ describe("home: the board", () => {
   it("shows an empty state with no sessions", () => {
     const { frame } = mount();
     expect(frame()).toContain("No AI tools open yet.");
-    expect(frame()).toContain("Open Claude Code (or any tool you connected) and it shows up here.");
+    expect(frame()).toContain("Open any connected tool and it shows up here.");
     expect(frame()).toContain("this computer · 0 open");
     expect(frame()).not.toContain("╭─");
   });
@@ -81,7 +81,7 @@ describe("home: the board", () => {
     expect(frame()).toContain("Codex");
     expect(frame()).toContain("api");
     expect(frame()).toContain("idle");
-    expect(frame()).toContain("No one is in charge yet. Press l on a card to pick one.");
+    expect(frame()).toContain("No one's in charge. Press l to pick one.");
     expect(frame()).not.toContain("◆");
   });
 
@@ -464,12 +464,12 @@ describe("home: problems and the fix", () => {
   it("words the problems line", () => {
     const p = problemsOf(setup());
     expect(p).toEqual([{ fixId: "init:codex", label: "Codex" }]);
-    expect(problemLine(p)).toBe("Codex needs a quick fix. Press f to fix it.");
+    expect(problemLine(p)).toBe("Codex needs a quick fix. Press f.");
     expect(problemLine([...p, { fixId: "init:grok", label: "Grok Build" }])).toBe(
-      "Codex and Grok Build need a quick fix. Press f to fix them.",
+      "Codex and Grok Build need a quick fix. Press f.",
     );
     expect(problemLine([...p, { fixId: "a", label: "A" }, { fixId: "b", label: "B" }])).toBe(
-      "3 tools need a quick fix. Press f to fix them.",
+      "3 tools need a quick fix. Press f.",
     );
     expect(problemLine([])).toBe("");
     expect(problemsOf(undefined)).toEqual([]);
@@ -478,7 +478,7 @@ describe("home: problems and the fix", () => {
   it("shows one line above the board", () => {
     const { frame } = mount({ state: { sessions: three(), setup: setup() } });
     const lines = frame().split("\n");
-    const at = lines.findIndex((l) => l.includes("Codex needs a quick fix. Press f to fix it."));
+    const at = lines.findIndex((l) => l.includes("Codex needs a quick fix. Press f."));
     expect(at).toBeGreaterThan(0);
     expect(at).toBeLessThan(lines.findIndex((l) => l.includes("Claude Code")));
   });
@@ -514,7 +514,7 @@ describe("home: problems and the fix", () => {
     await m.press("f", () => expect(m.frame()).toContain("Fixing things"));
     await vi.waitFor(() => expect(m.frame()).toContain("Its settings file is locked."));
     expect(m.frame()).toContain("✗");
-    expect(m.frame()).toContain("Some things could not be fixed.");
+    expect(m.frame()).toContain("Some fixes failed.");
   });
 
   it("says all is in order when f has nothing to do", async () => {
@@ -537,7 +537,7 @@ describe("home: uninstall", () => {
     const stopService = vi.fn(async () => undefined);
     const m = await toConfirm({ deps: fakeDeps({ stopService }) });
     expect(m.frame().replace(/\s+/g, " ")).toContain(
-      "This removes Conveno from all your AI tools and stops it. Your tools keep working as before.",
+      "Remove Conveno from all your AI tools? They keep working as before.",
     );
     expect(m.frame()).toContain("[ Keep Conveno ]");
     // The default does nothing and goes back.
@@ -574,7 +574,7 @@ describe("home: uninstall", () => {
     expect(m.onQuit).not.toHaveBeenCalled();
     release();
     await vi.waitFor(() => expect(m.onQuit).toHaveBeenCalled(), { timeout: 3000 });
-    expect(m.onQuit.mock.calls[0]?.[0]).toContain("Conveno is removed from your AI tools");
+    expect(m.onQuit.mock.calls[0]?.[0]).toContain("Conveno is removed.");
     expect(m.frame()).toContain("Bye!");
   });
 

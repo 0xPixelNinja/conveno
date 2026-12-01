@@ -51,8 +51,8 @@ export function FixScreen({ problems, actions, onBack }: FixProps) {
       {finished ? (
         <Text {...(failed ? { color: k.c.warn } : { color: k.c.ok })}>
           {failed
-            ? "Some things could not be fixed. Close the tool and try again."
-            : "All fixed. Restart a tool that is open so it picks this up."}
+            ? "Some fixes failed. Close the tool and try again."
+            : "All fixed. Restart open tools to apply it."}
         </Text>
       ) : null}
     </Frame>

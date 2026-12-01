@@ -93,10 +93,8 @@ describe("other computers", () => {
       },
     );
     const f = m.frame().replace(/\s+/g, " ");
-    expect(f).toContain(
-      "Got another computer or a server? Sign in to Conveno and their AI tools join this team.",
-    );
-    expect(f).toContain("We only see computer names and message sizes.");
+    expect(f).toContain("Have another computer? Sign in and its tools join your team.");
+    expect(f).toContain("We only see computer names and message sizes");
     expect(f).toContain("[ Sign in ]");
     expect(f).not.toContain("this one");
   });
@@ -138,7 +136,7 @@ describe("other computers", () => {
       { refreshAccount },
     );
     await m.press("\r", () => expect(m.frame()).toContain("ABCD-1234"));
-    expect(m.frame()).toContain("Waiting for you to approve it in your browser");
+    expect(m.frame()).toContain("Approve in your browser");
     finish();
     await vi.waitFor(() => expect(refreshAccount).toHaveBeenCalled());
     await vi.waitFor(() => expect(m.frame()).toContain("Other computers"));
@@ -147,7 +145,7 @@ describe("other computers", () => {
   it("says why signing in failed and tries again on enter", async () => {
     const signIn = vi
       .fn<HomeDeps["signIn"]>()
-      .mockRejectedValueOnce(new Error("Could not reach the Conveno account server."))
+      .mockRejectedValueOnce(new Error("Can't reach Conveno. Check your internet."))
       .mockImplementation((onCode) => {
         onCode({ url: "https://example.test", code: "WXYZ-0000" });
         return new Promise(() => undefined);
@@ -159,7 +157,7 @@ describe("other computers", () => {
       },
     );
     await m.press("\r", () =>
-      expect(m.frame()).toContain("Could not reach the Conveno account server."),
+      expect(m.frame()).toContain("Can't reach Conveno. Check your internet."),
     );
     await m.press("\r", () => expect(m.frame()).toContain("WXYZ-0000"));
     expect(signIn).toHaveBeenCalledTimes(2);

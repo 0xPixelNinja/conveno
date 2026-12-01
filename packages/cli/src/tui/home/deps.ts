@@ -63,7 +63,7 @@ export function createHomeDeps(ctx: Ctx): HomeDeps {
     },
     async stopService() {
       const code = await stopDaemonIfRunning(silent(ctx).ctx);
-      if (code !== 0) throw new Error("Conveno would not stop. Close your AI tools and try again.");
+      if (code !== 0) throw new Error("Conveno wouldn't stop. Close your AI tools and try again.");
     },
     async removeSetup() {
       const quiet = silent(ctx);

@@ -14,7 +14,7 @@ export function tool(cli: CliKind, over: Partial<ToolInfo> = {}): ToolInfo {
     connected: false,
     installable: cli !== "cursor",
     ...(cli === "cursor"
-      ? { installHint: "Install Cursor's CLI from cursor.com, then run conveno setup again." }
+      ? { installHint: "Install it from cursor.com, then run conveno setup." }
       : {}),
     options: [],
     ...over,

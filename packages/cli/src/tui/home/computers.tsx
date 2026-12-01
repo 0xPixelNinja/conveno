@@ -61,7 +61,7 @@ type Phase =
   | { k: "failed"; error: string };
 
 const MAX_TIMER = 2_147_483_647;
-const EXPIRED = "The words ran out. Start again on both computers.";
+const EXPIRED = "Time ran out. Start again on both computers.";
 
 export interface ComputersProps {
   store: Store;
@@ -238,10 +238,8 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
           { k: "esc", label: "back" },
         ]}
       >
-        <Text {...k.ink}>
-          Got another computer or a server? Sign in to Conveno and their AI tools join this team.
-        </Text>
-        <Text {...k.quiet}>We only see computer names and message sizes. Never what's inside.</Text>
+        <Text {...k.ink}>Have another computer? Sign in and its tools join your team.</Text>
+        <Text {...k.quiet}>We only see computer names and message sizes, never the content.</Text>
         <Text> </Text>
         <Buttons
           items={[
@@ -381,7 +379,7 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
       ) : note ? (
         <Text color={note.ok ? k.c.ok : k.c.error}>{note.text}</Text>
       ) : (
-        <Text {...k.quiet}>We only see computer names and message sizes. Never what's inside.</Text>
+        <Text {...k.quiet}>We only see computer names and message sizes, never the content.</Text>
       )}
     </Frame>
   );

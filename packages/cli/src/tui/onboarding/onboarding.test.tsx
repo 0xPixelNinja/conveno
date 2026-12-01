@@ -89,7 +89,7 @@ describe("happy path", () => {
     await t.see("Other computers");
     await t.press(ENTER); // Maybe later
     await t.see("You're all set.");
-    expect(t.frame()).toContain("Open Claude Code like you normally do.");
+    expect(t.frame()).toContain("Open Claude Code as usual.");
     expect(t.frame()).toContain("Run conveno any time to see your team.");
     expect(t.deps.calls).toEqual(["connect:claude"]);
     await t.press(ENTER);
@@ -107,7 +107,7 @@ describe("happy path", () => {
     await through(t);
     await t.press(ENTER);
     await t.see("You're all set.");
-    expect(t.frame()).toContain('Open Claude Code like you normally do and try: "ask codex to');
+    expect(t.frame()).toContain('Open Claude Code as usual and try: "ask codex to');
     expect(t.deps.calls).toEqual([
       "setLead:claude",
       "connect:claude",
@@ -125,7 +125,7 @@ describe("happy path", () => {
     await t.press(ENTER);
     await through(t);
     await t.press(ENTER);
-    await t.see('Open Codex like you normally do and try: "ask claude to');
+    await t.see('Open Codex as usual and try: "ask claude to');
     expect(t.deps.calls[0]).toBe("setLead:codex");
   });
 
@@ -154,7 +154,7 @@ describe("questions", () => {
     const t = start({ tools: codexMissing });
     await pickCodex(t);
     await t.press(ENTER); // lead: Claude Code
-    await t.see("Codex isn't on this computer yet. Install it for you? It takes about a minute.");
+    await t.see("Codex isn't installed. Install it now? It takes about a minute.");
     expect(t.frame()).toContain("[ Yes ]");
     await t.press(ENTER);
     await t.see("installed and connected");
@@ -172,7 +172,7 @@ describe("questions", () => {
     const t = start({ tools: codexMissing });
     await pickCodex(t);
     await t.press(ENTER);
-    await t.see("Install it for you?");
+    await t.see("Install it now?");
     await t.press(RIGHT);
     await t.see("[ No ]");
     await t.press(ENTER);
@@ -195,7 +195,7 @@ describe("questions", () => {
     await toTools(t);
     await t.press(ENTER);
     await t.see(
-      "Copilot can only be woken up when its experimental features are on. Turn them on?",
+      "Let Conveno wake Copilot when it's idle? This turns on Copilot's experimental features.",
     );
     expect(t.frame()).toContain("[ No ]");
     await t.press(ENTER);
@@ -230,7 +230,7 @@ describe("questions", () => {
     await toTools(t);
     expect(t.frame()).toContain("needs an update");
     await t.press(ENTER);
-    await t.see("That replaces the version you have now.");
+    await t.see("This replaces your current version.");
     expect(t.frame()).toContain("[ No ]");
     await t.press(ENTER);
     await through(t);
@@ -315,7 +315,7 @@ describe("working", () => {
     await t.press(ENTER);
     await t.see("You're all set.");
     expect(t.deps.calls).not.toContain("connect:codex");
-    expect(t.frame()).toContain("Open Claude Code like you normally do.");
+    expect(t.frame()).toContain("Open Claude Code as usual.");
   });
 
   it("retrying an install failure installs again, then connects", async () => {
@@ -330,7 +330,7 @@ describe("working", () => {
     await toTools(t);
     await t.press(" ");
     await t.press(ENTER);
-    await t.see("Install it for you?");
+    await t.see("Install it now?");
     await t.press(ENTER);
     await t.see("Couldn't install Codex.");
     await t.press("r");
@@ -447,7 +447,7 @@ describe("sign in", () => {
     await t.press(RIGHT);
     await t.see("[ Sign in ]");
     await t.press(ENTER);
-    await t.see("Waiting for you in your browser");
+    await t.see("Approve in your browser");
     await t.see("ABCD-1234");
     approve?.();
     await t.see("You're all set.");
@@ -458,13 +458,13 @@ describe("sign in", () => {
     const t = start({
       signIn: async () => ({
         ok: false,
-        reason: "Couldn't reach Conveno. Check your connection, or sign in later.",
+        reason: "Can't reach Conveno. Try again later.",
       }),
     });
     await toAccount(t);
     await t.press(RIGHT);
     await t.press(ENTER);
-    await t.see("Couldn't reach Conveno.");
+    await t.see("Can't reach Conveno.");
     expect(t.frame()).toContain("[ Maybe later ]");
     await t.press(ENTER);
     await t.see("You're all set.");
@@ -481,7 +481,7 @@ describe("sign in", () => {
     await toAccount(t);
     await t.press(RIGHT);
     await t.press(ENTER);
-    await t.see("Waiting for you in your browser");
+    await t.see("Approve in your browser");
     await t.press(ESC);
     await t.see("[ Maybe later ]");
     expect(signal?.aborted).toBe(true);
@@ -493,7 +493,7 @@ describe("sign in", () => {
     await t.press(ENTER);
     await through(t);
     await t.see("You're all set.");
-    expect(squash(t.frame())).toContain("It can now talk to sessions on your other computers.");
+    expect(squash(t.frame())).toContain("It can now reach your other computers.");
   });
 });
 
@@ -506,7 +506,7 @@ describe("finish", () => {
     await through(t);
     await t.press(ENTER);
     await t.see("You're all set.");
-    await t.see("Claude Code is already open. Close it and open it again so it picks up Conveno.");
+    await t.see("Claude Code is open. Restart it to pick up Conveno.");
     expect(t.frame()).not.toContain("Codex is already open");
     await t.press("q");
     expect(t.done).toEqual(["quit"]);
@@ -522,7 +522,7 @@ describe("cursor", () => {
     await t.press(ENTER);
     await t.see("enter continue");
     expect(t.frame()).toContain("Cursor");
-    expect(t.frame()).toContain("Install Cursor's");
+    expect(t.frame()).toContain("Install it from cursor.com");
     expect(t.deps.calls).toEqual(["connect:claude"]);
   });
 });

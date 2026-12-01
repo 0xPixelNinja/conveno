@@ -40,7 +40,7 @@ export const toolName = (cli: CliKind, fallback?: string): string =>
 /** Friendly wording for optional setups, by the adapter's option id. Unknown ids use the adapter's text. */
 export const FRIENDLY_OPTIONS: Record<string, string> = {
   "copilot-idle-wake":
-    "Copilot can only be woken up when its experimental features are on. Turn them on?",
+    "Let Conveno wake Copilot when it's idle? This turns on Copilot's experimental features.",
 };
 
 export const friendlyQuestion = (id: string, adapterText: string): string =>
@@ -48,15 +48,15 @@ export const friendlyQuestion = (id: string, adapterText: string): string =>
 
 export const WELCOME_LINES = [
   "Your AI coding tools, working as one team.",
-  "Claude Code hands out work, the others pick it up, and idle ones wake up when something arrives.",
+  "One leads, the others pick up the work, even when idle.",
 ];
 
 export const installQuestion = (name: string): string =>
-  `${name} isn't on this computer yet. Install it for you? It takes about a minute.`;
+  `${name} isn't installed. Install it now? It takes about a minute.`;
 
 export const updateQuestion = (name: string, major: boolean): string =>
   major
-    ? `${name} needs to move up to version 2 to work with Conveno. That replaces the version you have now. Update it?`
-    : `${name} needs an update to work with Conveno. Update it now?`;
+    ? `${name} needs version 2 to work with Conveno. This replaces your current version. Update?`
+    : `${name} needs an update to work with Conveno. Update now?`;
 
 export const SAMPLE_TASK = "write tests for the login page";
