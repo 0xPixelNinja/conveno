@@ -1,8 +1,9 @@
+import type { Message } from "@conveno/protocol";
 import { OWNER_SESSION_ID } from "@conveno/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { testCtx } from "../test-utils.js";
 import type { Store } from "./contract.js";
-import { createStore } from "./store.js";
+import { createStore, HISTORY_KEEP } from "./store.js";
 import { fakeClient, ID, message, session, ticket } from "./test-helpers.js";
 
 const stores: Store[] = [];
@@ -75,6 +76,20 @@ describe("store: events", () => {
     // The same message again changes nothing.
     client.emit({ event: "message.received", data: { message: message(3) } });
     expect(store.getState().inbox).toHaveLength(1);
+  });
+
+  it("shows a message between two sessions in both of their chats", async () => {
+    const { store, client } = await make(fakeClient({ sessions: [session(1), session(2)] }));
+    const byName = message(4, { to: session(2).name });
+    const toLead = message(5, { to: "orchestrator" });
+    client.emit({ event: "message.received", data: { message: byName } });
+    const h = store.getState().history;
+    expect(h[ID(1)]?.map((m) => m.id)).toEqual([byName.id]);
+    expect(h[ID(2)]?.map((m) => m.id)).toEqual([byName.id]);
+    // No lead: only the sender's chat.
+    client.emit({ event: "message.received", data: { message: toLead } });
+    expect(store.getState().history[ID(1)]).toHaveLength(2);
+    expect(store.getState().history[ID(2)]).toHaveLength(1);
   });
 
   it("keeps only tickets the owner can answer, and updates them when answered", async () => {
@@ -211,3 +226,69 @@ async function waitFor(cond: () => boolean, ms = 2_000): Promise<void> {
     await new Promise((r) => setTimeout(r, 5));
   }
 }
+
+describe("store: history", () => {
+  // n messages between session 1 and the owner, oldest first.
+  const chat = (n: number): Message[] =>
+    Array.from({ length: n }, (_, i) =>
+      message(0, {
+        id: ID(1000 + i),
+        createdAt: new Date(Date.UTC(2026, 10, 27, 12, 0, i)).toISOString(),
+        body: { text: `m${i}` },
+      }),
+    );
+  const texts = (ms: Message[] | undefined) =>
+    (ms ?? []).map((m) => (m.body as { text: string }).text);
+
+  it("loads the newest page, then older pages, until there is no more", async () => {
+    const client = fakeClient({ sessions: [session(1)], history: chat(250) });
+    const { store } = await make(client);
+    await store.actions.loadHistory(ID(1));
+    let s = store.getState();
+    expect(s.history[ID(1)]).toHaveLength(100);
+    expect(texts(s.history[ID(1)]).at(-1)).toBe("m249");
+    expect(s.historyMore[ID(1)]).toBe(true);
+
+    expect(await store.actions.loadOlder(ID(1))).toBe(true);
+    s = store.getState();
+    expect(s.history[ID(1)]).toHaveLength(200);
+    expect(texts(s.history[ID(1)])[0]).toBe("m50");
+    expect(s.historyMore[ID(1)]).toBe(true);
+
+    expect(await store.actions.loadOlder(ID(1))).toBe(true);
+    s = store.getState();
+    expect(s.history[ID(1)]).toHaveLength(250);
+    expect(s.historyMore[ID(1)]).toBe(false);
+    expect(await store.actions.loadOlder(ID(1))).toBe(false);
+    expect(texts(s.history[ID(1)])).toEqual(
+      chat(250).map((m) => (m.body as { text: string }).text),
+    );
+  });
+
+  it("merges live messages without duplicates and keeps the order", async () => {
+    const all = chat(5);
+    const client = fakeClient({ sessions: [session(1)], history: all });
+    const { store } = await make(client);
+    const live = all[4] as Message;
+    client.emit({ event: "message.received", data: { message: live } });
+    await store.actions.loadHistory(ID(1));
+    expect(texts(store.getState().history[ID(1)])).toEqual(["m0", "m1", "m2", "m3", "m4"]);
+    // A live message again, after loading, changes nothing.
+    client.emit({ event: "message.received", data: { message: live } });
+    expect(store.getState().history[ID(1)]).toHaveLength(5);
+    expect(store.getState().historyMore[ID(1)]).toBe(false);
+  });
+
+  it("holds at most HISTORY_KEEP messages and says there is more when it drops some", async () => {
+    const all = chat(HISTORY_KEEP + 1);
+    const client = fakeClient({ sessions: [session(1)], history: all.slice(0, HISTORY_KEEP) });
+    const { store } = await make(client);
+    for (let i = 0; i < 10; i++) await store.actions.loadOlder(ID(1));
+    expect(store.getState().history[ID(1)]).toHaveLength(HISTORY_KEEP);
+    client.emit({ event: "message.received", data: { message: all[HISTORY_KEEP] as Message } });
+    const s = store.getState();
+    expect(s.history[ID(1)]).toHaveLength(HISTORY_KEEP);
+    expect(texts(s.history[ID(1)])[0]).toBe("m1");
+    expect(s.historyMore[ID(1)]).toBe(true);
+  });
+});

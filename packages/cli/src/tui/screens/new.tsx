@@ -7,7 +7,7 @@ import { Box, Text, useInput } from "ink";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CliCheck, ScreenProps } from "../contract.js";
 import { Card, Ell, Label, Pane, paneInner, splitWidths, TextBox, useTheme } from "../ui.js";
-import { Spinner, useMarks, useTick } from "./kit.js";
+import { Hit, Spinner, useMarks, useTick } from "./kit.js";
 
 export type Mode = "acp" | "visible" | "headless";
 
@@ -249,23 +249,29 @@ export default function NewScreen(props: ScreenProps) {
   const mainW = wide ? split.mainW - 2 : Math.min(columns, 100);
   // Text boxes get a field of their own: a surface-coloured strip, up to 72 columns.
   const fieldW = Math.max(20, Math.min(72, mainW - 4));
-  const field_ = (node: ReactNode) => (
-    <Box
+  const focusField = (f: Field) => {
+    if (!busy) setField(f);
+  };
+  const field_ = (f: Field, node: ReactNode) => (
+    <Hit
+      onClick={() => focusField(f)}
       marginLeft={2}
       width={fieldW}
       paddingX={1}
       {...(c.surface ? { backgroundColor: c.surface } : {})}
     >
       {node}
-    </Box>
+    </Hit>
   );
   const label = (f: Field, text: string) => (
-    <Text
-      {...(field === f ? { bold: true } : {})}
-      {...(c.quiet && field !== f ? { color: c.quiet } : {})}
-    >
-      {`${field === f ? m.cursor : " "} ${text.toUpperCase()}`}
-    </Text>
+    <Hit onClick={() => focusField(f)}>
+      <Text
+        {...(field === f ? { bold: true } : {})}
+        {...(c.quiet && field !== f ? { color: c.quiet } : {})}
+      >
+        {`${field === f ? m.cursor : " "} ${text.toUpperCase()}`}
+      </Text>
+    </Hit>
   );
 
   const steps: Step[] = [
@@ -293,18 +299,26 @@ export default function NewScreen(props: ScreenProps) {
             {label("cli", "CLI")}
             <Box flexDirection="column" marginLeft={2}>
               {installed.map((x, i) => (
-                <Box key={x.cli}>
+                <Hit
+                  key={x.cli}
+                  onClick={() => {
+                    if (busy) return;
+                    setCliIx(i);
+                    setField("cli");
+                  }}
+                >
                   <Text>{`${i === cliIx ? m.radioOn : m.radioOff} ${x.label}`}</Text>
                   {x.status === "not-set-up" || x.status === "needs-update" ? (
                     <Text
                       dimColor
                     >{`  ${x.status === "not-set-up" ? "not set up yet" : "needs update"}`}</Text>
                   ) : null}
-                </Box>
+                </Hit>
               ))}
             </Box>
             {label("folder", "Folder")}
             {field_(
+              "folder",
               <TextBox
                 key={folderKey}
                 value={folder}
@@ -317,16 +331,26 @@ export default function NewScreen(props: ScreenProps) {
             {label("mode", "How it runs")}
             <Box flexDirection="column" marginLeft={2}>
               {modes.map((x, i) => (
-                <Text key={x.id} wrap="truncate-end">
-                  <Text {...(i === modeIx && field === "mode" ? { bold: true } : {})}>
-                    {`${i === modeIx ? m.radioOn : m.radioOff} ${x.title}`}
+                <Hit
+                  key={x.id}
+                  onClick={() => {
+                    if (busy) return;
+                    setModeIx(i);
+                    setField("mode");
+                  }}
+                >
+                  <Text wrap="truncate-end">
+                    <Text {...(i === modeIx && field === "mode" ? { bold: true } : {})}>
+                      {`${i === modeIx ? m.radioOn : m.radioOff} ${x.title}`}
+                    </Text>
+                    <Text dimColor>{`  ${x.hint}`}</Text>
                   </Text>
-                  <Text dimColor>{`  ${x.hint}`}</Text>
-                </Text>
+                </Hit>
               ))}
             </Box>
             {label("name", "Name")}
             {field_(
+              "name",
               <TextBox
                 value={name}
                 onChange={setName}
@@ -337,6 +361,7 @@ export default function NewScreen(props: ScreenProps) {
             )}
             {label("task", "Task")}
             {field_(
+              "task",
               <TextBox
                 value={task}
                 onChange={setTask}
@@ -349,9 +374,16 @@ export default function NewScreen(props: ScreenProps) {
               />,
             )}
             {label("auto", "Auto")}
-            <Box marginLeft={2}>
+            <Hit
+              marginLeft={2}
+              onClick={() => {
+                if (busy) return;
+                setField("auto");
+                setAuto(!auto);
+              }}
+            >
               <Text>{`${auto ? "[x]" : "[ ]"} reply on its own, without waiting for you`}</Text>
-            </Box>
+            </Hit>
             <Text> </Text>
             {busy ? (
               <Text>
@@ -359,10 +391,15 @@ export default function NewScreen(props: ScreenProps) {
                 {` Starting ${finalName}${m.ellipsis}`}
               </Text>
             ) : (
-              <Text>
-                <Text bold>{`${m.enter} Start`}</Text>
-                <Text dimColor>{"   Tab next   Esc cancel"}</Text>
-              </Text>
+              <Box>
+                <Hit onClick={() => void start()}>
+                  <Text bold>{`${m.enter} Start`}</Text>
+                </Hit>
+                <Text dimColor>{"   Tab next   "}</Text>
+                <Hit onClick={() => go("sessions")}>
+                  <Text dimColor>{"Esc cancel"}</Text>
+                </Hit>
+              </Box>
             )}
             {error ? (
               <Text {...(c.error ? { color: c.error } : {})}>{`${m.error} ${error}`}</Text>

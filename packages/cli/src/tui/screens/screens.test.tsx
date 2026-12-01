@@ -25,6 +25,7 @@ function props(
       unread: 0,
       tickets: [],
       history: {},
+      historyMore: {},
       ...over,
     },
     actions: {

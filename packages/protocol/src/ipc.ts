@@ -452,6 +452,17 @@ export const ipcMethods = {
     }),
     result: SendResult,
   },
+  "message.history": {
+    // Every message a session sent or received (including to and from `you`), oldest first.
+    // `cli` connections only. `before` is a message id: only older messages are returned.
+    params: z.object({
+      session: SessionId,
+      limit: z.number().int().min(1).max(INBOX_MAX_LIMIT).default(INBOX_DEFAULT_LIMIT),
+      before: MessageId.optional(),
+    }),
+    // `more`: there are older messages than the ones returned.
+    result: z.object({ messages: z.array(Message), more: z.boolean() }),
+  },
   "ticket.create": {
     params: z.object({
       ...sid,

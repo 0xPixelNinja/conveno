@@ -556,6 +556,22 @@ export class Store {
     return n;
   }
 
+  /**
+   * Messages a session received (it has a mailbox entry) or sent, newest first, optionally only
+   * those older than `before`. Message ids are ULIDs, so id order is time order.
+   */
+  messagesOf(sessionId: SessionId, limit: number, before?: MessageId): Message[] {
+    const rows = this.all(
+      `SELECT m.json FROM messages m
+       WHERE (m.id IN (SELECT message_id FROM mailbox WHERE session_id = ?)
+              OR json_extract(m.json, '$.from') = ?)
+         ${before ? "AND m.id < ?" : ""}
+       ORDER BY m.id DESC LIMIT ?`,
+      ...(before ? [sessionId, sessionId, before, limit] : [sessionId, sessionId, limit]),
+    );
+    return rows.map((r) => Message.parse(JSON.parse(r.json as string)));
+  }
+
   /** Mailbox entries of one session, optionally limited to the given states or message ids. */
   entries(
     sessionId: SessionId,

@@ -20,6 +20,7 @@ import {
   ACK_MAX_IDS,
   type EventPayload,
   type Message,
+  ORCHESTRATOR_ALIAS,
   OWNER_ALIAS,
   OWNER_SESSION_ID,
   PERMISSION_ANSWERS,
@@ -41,6 +42,10 @@ import { applyFix, getExtras, loadSetup, planFix, setHelpers } from "./setup-dat
 
 /** How many messages the app keeps per session, and in the owner's inbox. */
 const KEEP = 100;
+/** How many messages the app holds in memory per session's chat. */
+export const HISTORY_KEEP = 1_000;
+/** Page size when loading a session's chat from the daemon. */
+const HISTORY_PAGE = 100;
 const POLL_MS = 15_000;
 const WATCH_MS = 5_000;
 const STOP_WAIT_MS = 10_000;
@@ -63,6 +68,7 @@ const initial = (): AppState => ({
   unread: 0,
   tickets: [],
   history: {},
+  historyMore: {},
 });
 
 const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -79,6 +85,9 @@ function upsert<T extends { id: string }>(list: T[], item: T): T[] {
   return next;
 }
 
+/** Time order; the id (a ULID) breaks ties. */
+const byTime = (a: Message, b: Message): number =>
+  a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
 const byCreated = (a: Message, b: Message): number => a.createdAt.localeCompare(b.createdAt);
 
 export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<Store> {
@@ -109,10 +118,27 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
   /* ---------- events ---------- */
 
   /** Which session a message belongs to in the chat view: the other side of the conversation. */
-  function historyKey(m: Message): string | undefined {
-    if (m.from !== OWNER_SESSION_ID) return m.from;
+  /** Every session whose chat shows this message: the sender and the recipient (not `you`). */
+  function historyKeys(m: Message): string[] {
+    const keys = new Set<string>();
+    if (m.from !== OWNER_SESSION_ID) keys.add(m.from);
     const to = m.to as string;
-    return state.sessions.find((s) => s.id === to || s.name === to)?.id;
+    const target =
+      to === ORCHESTRATOR_ALIAS
+        ? state.sessions.find((s) => s.isOrchestrator)
+        : state.sessions.find((s) => s.id === to || s.name === to);
+    if (target) keys.add(target.id);
+    return [...keys];
+  }
+
+  /** Merge messages into a session's chat: no duplicates, oldest first, at most HISTORY_KEEP. */
+  function mergeHistory(cur: Message[], add: Message[], keep: "newest" | "oldest"): Message[] {
+    const seen = new Set(cur.map((x) => x.id));
+    const fresh = add.filter((x) => !seen.has(x.id));
+    if (fresh.length === 0) return cur;
+    const all = [...cur, ...fresh].sort(byTime);
+    if (all.length <= HISTORY_KEEP) return all;
+    return keep === "newest" ? all.slice(-HISTORY_KEEP) : all.slice(0, HISTORY_KEEP);
   }
 
   function addMessage(m: Message): void {
@@ -121,14 +147,16 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
       patch.inbox = [...state.inbox, m].sort(byCreated).slice(-KEEP);
       patch.unread = state.unread + 1;
     }
-    const key = historyKey(m);
-    if (key) {
-      const cur = state.history[key] ?? [];
-      if (!cur.some((x) => x.id === m.id)) {
-        patch.history = {
-          ...state.history,
-          [key]: [...cur, m].sort(byCreated).slice(-KEEP),
-        };
+    for (const key of historyKeys(m)) {
+      const cur = (patch.history ?? state.history)[key] ?? [];
+      if (cur.some((x) => x.id === m.id)) continue;
+      patch.history = {
+        ...(patch.history ?? state.history),
+        [key]: mergeHistory(cur, [m], "newest"),
+      };
+      // Dropping the oldest one means there is older history to load again.
+      if (cur.length >= HISTORY_KEEP) {
+        patch.historyMore = { ...(patch.historyMore ?? state.historyMore), [key]: true };
       }
     }
     if (patch.inbox || patch.history) set(patch);
@@ -219,9 +247,7 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
     const tickets = [...open.tickets, ...answered.tickets].filter(forOwner);
     const history: Record<string, Message[]> = { ...state.history };
     for (const m of inbox.messages) {
-      const cur = history[m.from] ?? [];
-      if (!cur.some((x) => x.id === m.id))
-        history[m.from] = [...cur, m].sort(byCreated).slice(-KEEP);
+      history[m.from] = mergeHistory(history[m.from] ?? [], [m], "newest");
     }
     set({
       sessions: sessions.sessions as Session[],
@@ -380,9 +406,43 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
       }
       return { sessionId: res.id };
     },
-    // The daemon has no call that lists one session's past messages, so the chat shows what
-    // arrived since the app started (plus the owner's inbox). Nothing more to load.
-    async loadHistory() {},
+    async loadHistory(sessionId) {
+      const res = await live()["message.history"]({
+        session: sessionId as never,
+        limit: HISTORY_PAGE,
+      });
+      const cur = state.history[sessionId] ?? [];
+      set({
+        history: { ...state.history, [sessionId]: mergeHistory(cur, res.messages, "newest") },
+        // Anything older than this page is still on the daemon.
+        historyMore: { ...state.historyMore, [sessionId]: res.more },
+      });
+    },
+    async loadOlder(sessionId) {
+      const cur = state.history[sessionId] ?? [];
+      const oldest = cur[0];
+      if (!oldest) {
+        await actions.loadHistory(sessionId);
+        return (state.history[sessionId]?.length ?? 0) > 0;
+      }
+      // Holding the cap already: loading more would only drop what was just loaded.
+      if (state.historyMore[sessionId] === false || cur.length >= HISTORY_KEEP) return false;
+      const res = await live()["message.history"]({
+        session: sessionId as never,
+        limit: HISTORY_PAGE,
+        before: oldest.id,
+      });
+      const now = state.history[sessionId] ?? [];
+      const merged = mergeHistory(now, res.messages, "oldest");
+      set({
+        history: { ...state.history, [sessionId]: merged },
+        historyMore: {
+          ...state.historyMore,
+          [sessionId]: res.more && merged.length < HISTORY_KEEP,
+        },
+      });
+      return merged.length > now.length;
+    },
     async refreshSetup() {
       await loadSetupData();
     },

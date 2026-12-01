@@ -6,7 +6,15 @@ import { testCtx } from "../test-utils.js";
 import { App } from "./App.js";
 import type { ScreenProps, Store } from "./contract.js";
 import { createStore } from "./store.js";
-import { fakeClient, message, pressUntil, session, ticket } from "./test-helpers.js";
+import {
+  clickUntil,
+  fakeClient,
+  flush,
+  message,
+  pressUntil,
+  session,
+  ticket,
+} from "./test-helpers.js";
 import { makeUiTheme, TextBox } from "./ui.js";
 
 // The real screens are other files' business. These stand in: each one shows its name, and the
@@ -306,6 +314,7 @@ describe("App", () => {
         unread: 0,
         tickets: [],
         history: {},
+        historyMore: {},
         setup: { clis: [{ cli: "claude", label: "Claude Code", status }], health: [] },
       };
       return {
@@ -340,6 +349,90 @@ describe("App", () => {
     const r = render(<App store={store} theme={theme} size={{ columns: 100, rows: 24 }} />);
     await vi.waitFor(() => {
       expect(r.lastFrame()).toContain("Can't reach the background service");
+    });
+  });
+
+  describe("mouse", () => {
+    const see = (f: () => string | undefined, text: string) => () => expect(f()).toContain(text);
+    const gone = (f: () => string | undefined, text: string) => () =>
+      expect(f()).not.toContain(text);
+
+    it("switches screens when a tab is clicked", async () => {
+      const { lastFrame, stdin } = await mount();
+      await clickUntil(stdin, lastFrame, "4 Devices", see(lastFrame, "screen:devices"), { dx: 1 });
+      await clickUntil(stdin, lastFrame, "1 Sessions", see(lastFrame, "screen:sessions"), {
+        dx: 1,
+      });
+    });
+
+    it("never lets Ink read a mouse report as typed text", async () => {
+      const { lastFrame, stdin } = await mount();
+      await pressUntil(stdin, "t", see(lastFrame, "TYPING"));
+      stdin.write("\x1b[<0;50;10M");
+      // Keys arrive in order, so once this one is typed the report before it has been read.
+      await pressUntil(stdin, "z", see(lastFrame, "z"));
+      expect(lastFrame()).not.toContain("<0;50");
+      expect(lastFrame()).not.toContain("[<");
+    });
+
+    it("opens You from the count in the top bar", async () => {
+      const { lastFrame, stdin } = await mount({ tickets: [ticket(1)] });
+      await vi.waitFor(see(lastFrame, "1 need you"));
+      await clickUntil(stdin, lastFrame, "1 need you", see(lastFrame, "screen:you"), { dx: 1 });
+    });
+
+    it("runs a key bar item like its key, and opens help from ? all keys", async () => {
+      const { lastFrame, stdin } = await mount();
+      await clickUntil(stdin, lastFrame, "t type", see(lastFrame, "TYPING"), { dx: 1 });
+      await pressUntil(stdin, "\x1b", gone(lastFrame, "TYPING"));
+      await clickUntil(stdin, lastFrame, "all keys", see(lastFrame, "EVERYWHERE"), { dx: 1 });
+    });
+
+    it("closes help on a click outside it, and a click inside it keeps it open", async () => {
+      const { lastFrame, stdin } = await mount();
+      await pressUntil(stdin, "?", see(lastFrame, "EVERYWHERE"));
+      // Let the overlay register its click target first, so this click is really taken by it.
+      await flush();
+      const inside = (lastFrame() ?? "").split("\n");
+      const row = inside.findIndex((l) => l.includes("go to a screen"));
+      const col = (inside[row] ?? "").indexOf("go to a screen");
+      stdin.write(`\x1b[<0;${col + 2};${row + 1}M`);
+      await flush();
+      expect(lastFrame()).toContain("EVERYWHERE");
+      await clickUntil(stdin, lastFrame, { col: 1, row: 19 }, gone(lastFrame, "EVERYWHERE"));
+    });
+
+    it("runs a palette row when it is clicked", async () => {
+      const { lastFrame, stdin } = await mount();
+      await pressUntil(stdin, "\x0b", see(lastFrame, "Go to Devices"));
+      await clickUntil(stdin, lastFrame, "Go to Devices", see(lastFrame, "screen:devices"), {
+        dx: 1,
+      });
+      await vi.waitFor(gone(lastFrame, "Go to Devices"));
+    });
+
+    it("does not let clicks reach the screen under the palette", async () => {
+      const { lastFrame, stdin } = await mount();
+      await pressUntil(stdin, "\x0b", see(lastFrame, "Go to Devices"));
+      // The screen text is hidden while the palette is open; a click there closes the palette.
+      await clickUntil(stdin, lastFrame, { col: 1, row: 21 }, gone(lastFrame, "Go to Devices"));
+      expect(lastFrame()).toContain("screen:sessions");
+    });
+
+    it("dismisses a toast on click", async () => {
+      const { lastFrame, stdin } = await mount();
+      await pressUntil(stdin, "t", see(lastFrame, "TYPING"));
+      await pressUntil(stdin, "hi", see(lastFrame, "hi"));
+      await pressUntil(stdin, "\x03", see(lastFrame, "Press Ctrl+C again to quit"));
+      await clickUntil(
+        stdin,
+        lastFrame,
+        "Press Ctrl+C again",
+        gone(lastFrame, "Press Ctrl+C again"),
+        {
+          dx: 1,
+        },
+      );
     });
   });
 });

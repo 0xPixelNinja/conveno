@@ -2,7 +2,7 @@
 
 import { type DeliveryTier, type Message, OWNER_SESSION_ID, type Session } from "@conveno/protocol";
 import { Box, Text, useInput } from "ink";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AppActions, AppState, Layout, PeekResult } from "../contract.js";
 import {
   type Colours,
@@ -15,11 +15,15 @@ import {
   Rule,
   relCompact,
   relTime,
+  ScrollView,
+  type ScrollViewHandle,
   shortPath,
   splitWidths,
   TextBox,
+  useMouseEnabled,
   useTheme,
 } from "../ui.js";
+import { Hit } from "./kit.js";
 
 /* ---------- helpers other screens share ---------- */
 
@@ -217,6 +221,9 @@ export function SessionView(props: SessionViewProps) {
         messages={state.history[session.id] ?? []}
         width={mainW}
         height={chatH}
+        active={active && tab === "chat"}
+        more={state.historyMore[session.id] === true}
+        loadOlder={() => actions.loadOlder(session.id)}
       />
       <Rule width={mainW} />
       <Box>
@@ -227,6 +234,7 @@ export function SessionView(props: SessionViewProps) {
             onChange={setDraft}
             onSubmit={send}
             focus={active && tab === "chat" && boxFocus}
+            onFocusRequest={() => setBoxFocus(true)}
             multiline
             placeholder={
               boxFocus ? `Message ${session.name}…` : `Press Enter to message ${session.name}`
@@ -278,14 +286,15 @@ export function SessionView(props: SessionViewProps) {
         <>
           <Box gap={2}>
             {TABS.map((t) => (
-              <Text
-                key={t.id}
-                {...(t.id === tab
-                  ? { bold: true, underline: true, ...(c.ink ? { color: c.ink } : {}) }
-                  : quiet(c))}
-              >
-                {t.title}
-              </Text>
+              <Hit key={t.id} onClick={() => setTab(t.id)} isActive={active}>
+                <Text
+                  {...(t.id === tab
+                    ? { bold: true, underline: true, ...(c.ink ? { color: c.ink } : {}) }
+                    : quiet(c))}
+                >
+                  {t.title}
+                </Text>
+              </Hit>
             ))}
             <Text {...quiet(c)}>Tab switches</Text>
           </Box>
@@ -330,25 +339,52 @@ export function statusColor(kind: StatusKind, c: Colours): string | undefined {
 
 /* ---------- chat ---------- */
 
+interface ChatLine {
+  key: string;
+  text: string;
+  own: boolean;
+  head?: boolean;
+  tail?: boolean;
+  marker?: boolean;
+}
+
 function ChatLines({
   session,
   messages,
   width,
   height,
+  active,
+  more,
+  loadOlder,
 }: {
   session: Session;
   messages: Message[];
   width: number;
   height: number;
+  /** PgUp/PgDn/Home/End scroll the chat while true. */
+  active: boolean;
+  /** There are older messages than the ones held. */
+  more: boolean;
+  loadOlder(): Promise<boolean>;
 }) {
   const { c, ascii } = useTheme();
-  const lines = useMemo(() => {
+  const mouse = useMouseEnabled();
+  const handle = useRef<ScrollViewHandle>(null);
+  const [atBottom, setAtBottom] = useState(true);
+  const atBottomRef = useRef(true);
+  atBottomRef.current = atBottom;
+  const [seen, setSeen] = useState<string | undefined>(undefined);
+
+  const { lines, sorted } = useMemo(() => {
     const sorted = [...messages].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     let lastMine = -1;
     sorted.forEach((m, i) => {
       if (isFromOwner(m)) lastMine = i;
     });
-    const out: { key: string; text: string; own: boolean; head?: boolean; tail?: boolean }[] = [];
+    const out: ChatLine[] = [];
+    if (more && sorted.length > 0) {
+      out.push({ key: "more", text: "Scroll up for older messages", own: false, marker: true });
+    }
     sorted.forEach((m, i) => {
       const own = isFromOwner(m);
       const who = own ? "you" : (m.fromName ?? session.name);
@@ -360,8 +396,46 @@ function ChatLines({
         out.push({ key: `${m.id}s`, text: `${ascii ? "ok" : "✓"} seen`, own: false, tail: true });
       }
     });
-    return out;
-  }, [messages, session.name, session.unreadCount, width, ascii]);
+    return { lines: out, sorted };
+  }, [messages, more, session.name, session.unreadCount, width, ascii]);
+
+  // What arrived since you scrolled up. Your own messages jump you to the bottom instead.
+  const newest = sorted[sorted.length - 1];
+  useEffect(() => {
+    if (atBottom) setSeen(newest?.id);
+  }, [atBottom, newest?.id]);
+  useEffect(() => {
+    if (newest && isFromOwner(newest)) handle.current?.scrollToBottom();
+  }, [newest?.id, newest]);
+  const seenAt = seen === undefined ? -1 : sorted.findIndex((m) => m.id === seen);
+  const fresh =
+    atBottom || seenAt < 0 ? 0 : sorted.slice(seenAt + 1).filter((m) => !isFromOwner(m)).length;
+
+  // Older messages land above what you are reading: keep the same line on screen.
+  const first = useRef<{ key: string; at: number } | undefined>(undefined);
+  useEffect(() => {
+    const real = lines.find((l) => !l.marker);
+    const prev = first.current;
+    if (!real) {
+      first.current = undefined;
+      return;
+    }
+    first.current = { key: real.key, at: lines.indexOf(real) };
+    if (!prev || prev.key === real.key || atBottomRef.current) return;
+    const was = lines.findIndex((l) => l.key === prev.key);
+    if (was > prev.at) handle.current?.scrollBy(was - prev.at);
+  }, [lines]);
+
+  const loading = useRef(false);
+  const reachTop = useCallback(() => {
+    if (!more || loading.current) return;
+    loading.current = true;
+    loadOlder()
+      .catch(() => false)
+      .finally(() => {
+        loading.current = false;
+      });
+  }, [more, loadOlder]);
 
   if (lines.length === 0) {
     return (
@@ -370,19 +444,44 @@ function ChatLines({
       </Box>
     );
   }
-  const shown = lines.slice(-height);
+  const room = fresh > 0 ? Math.max(1, height - 1) : height;
+  const rows: ReactNode[] = lines.map((l) => (
+    <Ell
+      key={l.key}
+      width={width}
+      color={l.own ? c.entry : l.head || l.tail || l.marker ? c.quiet : undefined}
+      {...(l.head || l.tail || l.marker ? { dim: !c.quiet } : {})}
+    >
+      {l.text === "" ? " " : l.text}
+    </Ell>
+  ));
+  // A short chat sits at the bottom, as before.
+  const padded: ReactNode[] = [
+    ...Array.from({ length: Math.max(0, room - rows.length) }, (_, i) => (
+      // biome-ignore lint/suspicious/noArrayIndexKey: blank filler rows
+      <Text key={`pad${i}`}> </Text>
+    )),
+    ...rows,
+  ];
   return (
-    <Box flexDirection="column" height={height} justifyContent="flex-end">
-      {shown.map((l) => (
-        <Ell
-          key={l.key}
-          width={width}
-          color={l.own ? c.entry : l.head || l.tail ? c.quiet : undefined}
-          {...(l.head || l.tail ? { dim: !c.quiet } : {})}
-        >
-          {l.text === "" ? " " : l.text}
-        </Ell>
-      ))}
+    <Box flexDirection="column" height={height}>
+      <ScrollView
+        lines={padded}
+        height={room}
+        stickToBottom
+        isActive={active}
+        onAtBottomChange={setAtBottom}
+        handleRef={handle}
+        onReachTop={reachTop}
+      />
+      {fresh > 0 ? (
+        <Hit onClick={() => handle.current?.scrollToBottom()} isActive={active}>
+          <Text bold {...(c.stamp ? { color: c.stamp } : {})}>
+            {`${ascii ? "v" : "↓"} ${fresh} new`}
+          </Text>
+          <Text {...quiet(c)}>{mouse ? "  click or End" : "  End"}</Text>
+        </Hit>
+      ) : null}
     </Box>
   );
 }

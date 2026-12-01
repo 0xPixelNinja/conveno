@@ -20,6 +20,7 @@ import {
   Row as TableRow,
   useTheme,
 } from "../ui.js";
+import { Hit } from "./kit.js";
 import {
   agoText,
   clockTime,
@@ -312,6 +313,14 @@ export default function Sessions(props: ScreenProps) {
   const longest = flat.reduce((n, s) => Math.max(n, [...s.name].length), 0);
   const { name: nameW, folder: folderW } = listColumns(listW, longest);
 
+  const clickRow = (s: Session, isSel: boolean, double: boolean) => {
+    setConfirm(undefined);
+    if (isSel || double) {
+      setSelectedId(s.id);
+      setView({ id: s.id, focusBox: false });
+    } else setSelectedId(s.id);
+  };
+
   const renderRow = (r: Row, isSel: boolean) => {
     if (r.t === "head") {
       return (
@@ -328,29 +337,31 @@ export default function Sessions(props: ScreenProps) {
     const sc = off ? c.quiet : statusColor(st.kind, c);
     const lead = s.isOrchestrator;
     return (
-      <TableRow width={listW} selected={isSel}>
-        <Cell w={2} gap={0} color={c.entry}>
-          {isSel ? (ascii ? "> " : "▸ ") : "  "}
-        </Cell>
-        <Cell w={2} gap={0} color={lead && !off ? c.entry : c.quiet} dim={off}>
-          {lead ? `${dot} ` : `${mid} `}
-        </Cell>
-        <Cell w={nameW + GAP} bold={isSel} color={tone} dim={off}>
-          {s.name}
-        </Cell>
-        <Box width={CHIP_WIDTH + GAP} flexShrink={0}>
-          <Chip cli={s.cli} dim={off} />
-        </Box>
-        <Cell w={folderW + GAP} color={c.quiet} dim={off}>
-          {shortPath(s.cwd, folderW - GAP, ascii)}
-        </Cell>
-        <Cell w={STATUS_WIDTH + GAP} bold={st.kind === "new"} color={sc} dim={off}>
-          {st.text}
-        </Cell>
-        <Cell w={AUTO_WIDTH} gap={0} color={c.quiet} dim={off}>
-          {off ? "" : s.auto ? "on" : "off"}
-        </Cell>
-      </TableRow>
+      <Hit onClick={(e) => clickRow(s, isSel, e.double)} isActive={active}>
+        <TableRow width={listW} selected={isSel}>
+          <Cell w={2} gap={0} color={c.entry}>
+            {isSel ? (ascii ? "> " : "▸ ") : "  "}
+          </Cell>
+          <Cell w={2} gap={0} color={lead && !off ? c.entry : c.quiet} dim={off}>
+            {lead ? `${dot} ` : `${mid} `}
+          </Cell>
+          <Cell w={nameW + GAP} bold={isSel} color={tone} dim={off}>
+            {s.name}
+          </Cell>
+          <Box width={CHIP_WIDTH + GAP} flexShrink={0}>
+            <Chip cli={s.cli} dim={off} />
+          </Box>
+          <Cell w={folderW + GAP} color={c.quiet} dim={off}>
+            {shortPath(s.cwd, folderW - GAP, ascii)}
+          </Cell>
+          <Cell w={STATUS_WIDTH + GAP} bold={st.kind === "new"} color={sc} dim={off}>
+            {st.text}
+          </Cell>
+          <Cell w={AUTO_WIDTH} gap={0} color={c.quiet} dim={off}>
+            {off ? "" : s.auto ? "on" : "off"}
+          </Cell>
+        </TableRow>
+      </Hit>
     );
   };
 
@@ -371,9 +382,30 @@ export default function Sessions(props: ScreenProps) {
   let bottom: React.ReactNode;
   if (confirm) {
     bottom = (
-      <Text bold {...(c.stamp ? { color: c.stamp } : {})}>
-        {`Stop ${confirm.name}? y/n`}
-      </Text>
+      <Box>
+        <Text bold {...(c.stamp ? { color: c.stamp } : {})}>
+          {`Stop ${confirm.name}? `}
+        </Text>
+        <Hit
+          onClick={() => {
+            stop(confirm);
+            setConfirm(undefined);
+          }}
+          isActive={active}
+        >
+          <Text bold {...(c.stamp ? { color: c.stamp } : {})}>
+            y
+          </Text>
+        </Hit>
+        <Text bold {...(c.stamp ? { color: c.stamp } : {})}>
+          /
+        </Text>
+        <Hit onClick={() => setConfirm(undefined)} isActive={active}>
+          <Text bold {...(c.stamp ? { color: c.stamp } : {})}>
+            n
+          </Text>
+        </Hit>
+      </Box>
     );
   } else if (filtering) {
     bottom = (
@@ -392,17 +424,34 @@ export default function Sessions(props: ScreenProps) {
       `${dot} lead   ${n} = unread   type to filter`,
     ];
     const legend = variants.find((v) => [...v].length <= columns) ?? variants[2] ?? "";
+    const tail = "type to filter";
+    const head = legend.endsWith(tail) ? legend.slice(0, -tail.length) : legend;
     bottom = (
-      <Ell width={columns} color={c.quiet}>
-        {legend}
-      </Ell>
+      <Box>
+        <Ell width={Math.min([...head].length, Math.max(0, columns - tail.length))} color={c.quiet}>
+          {head}
+        </Ell>
+        {legend.endsWith(tail) ? (
+          <Hit onClick={() => setFilter((f) => f ?? "")} isActive={active}>
+            <Ell width={tail.length} color={c.quiet}>
+              {tail}
+            </Ell>
+          </Hit>
+        ) : null}
+      </Box>
     );
   }
 
   return (
     <Box flexDirection="column" width={columns}>
       <Box height={bodyH}>
-        <Box flexDirection="column" width={wide ? mainW : columns} flexShrink={0}>
+        <Hit
+          flexDirection="column"
+          width={wide ? mainW : columns}
+          flexShrink={0}
+          onWheel={(d) => move(d < 0 ? -1 : 1)}
+          isActive={active}
+        >
           <HeaderRow
             width={listW}
             cols={[
@@ -415,7 +464,7 @@ export default function Sessions(props: ScreenProps) {
             ]}
           />
           {list}
-        </Box>
+        </Hit>
         {wide ? (
           <Pane width={panelW} height={bodyH}>
             {selected ? (

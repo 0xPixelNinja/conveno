@@ -1,5 +1,5 @@
 /** The app shell: top bar, tabs, one screen, key bar, and the palette and help overlays. */
-import { Box, Text, useApp, useInput, useWindowSize } from "ink";
+import { Box, Text, useApp, useInput, useStdin, useWindowSize } from "ink";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   type AppState,
@@ -11,15 +11,28 @@ import {
   type ScreenId,
   type Store,
 } from "./contract.js";
+import { MouseHub, MouseParser } from "./mouse.js";
 import { Help, Palette } from "./palette.js";
 import { SCREEN_COMPONENTS } from "./screens/index.js";
-import { Band, DraftProvider, Ell, plain, ThemeProvider, type UiTheme, useTheme } from "./ui.js";
+import {
+  Band,
+  Clickable,
+  DraftProvider,
+  Ell,
+  MouseProvider,
+  MouseScope,
+  plain,
+  ThemeProvider,
+  type UiTheme,
+  useTheme,
+} from "./ui.js";
 
 type Overlay = "none" | "palette" | "help";
 interface Toast {
   id: number;
   text: string;
   level: "ok" | "warn" | "error";
+  ms: number;
 }
 
 const TOAST_MS = 3_000;
@@ -42,7 +55,17 @@ const SCREEN_LINE: Record<ScreenId, (s: AppState) => string> = {
   setup: () => "Get your tools ready",
 };
 
-function TopBar({ state, screen, width }: { state: AppState; screen: ScreenId; width: number }) {
+function TopBar({
+  state,
+  screen,
+  width,
+  onYou,
+}: {
+  state: AppState;
+  screen: ScreenId;
+  width: number;
+  onYou(): void;
+}) {
   const { c, ascii } = useTheme();
   const need = needYou(state);
   const dot = ascii ? "*" : "●";
@@ -79,9 +102,11 @@ function TopBar({ state, screen, width }: { state: AppState; screen: ScreenId; w
       </Box>
       <Box flexGrow={1} />
       {right ? (
-        <Text bold {...(c.stamp ? { color: c.stamp } : {})}>
-          {right}
-        </Text>
+        <Clickable onClick={onYou}>
+          <Text bold {...(c.stamp ? { color: c.stamp } : {})}>
+            {right}
+          </Text>
+        </Clickable>
       ) : null}
     </Band>
   );
@@ -93,11 +118,13 @@ function Tabs({
   layout,
   youCount,
   width,
+  onGo,
 }: {
   screen: ScreenId;
   layout: Layout;
   youCount: number;
   width: number;
+  onGo(to: ScreenId): void;
 }) {
   const { c, ascii } = useTheme();
   const narrow = layout === "narrow";
@@ -124,13 +151,14 @@ function Tabs({
     <>
       <Box width={width} height={1} paddingX={1} gap={gap}>
         {labels.map((l) => (
-          <Text
-            key={l.id}
-            {...(l.on ? { bold: true } : {})}
-            {...(l.on ? (c.ink ? { color: c.ink } : {}) : c.quiet ? { color: c.quiet } : {})}
-          >
-            {l.text}
-          </Text>
+          <Clickable key={l.id} onClick={() => onGo(l.id)}>
+            <Text
+              {...(l.on ? { bold: true } : {})}
+              {...(l.on ? (c.ink ? { color: c.ink } : {}) : c.quiet ? { color: c.quiet } : {})}
+            >
+              {l.text}
+            </Text>
+          </Clickable>
         ))}
       </Box>
       <Text>
@@ -142,7 +170,43 @@ function Tabs({
   );
 }
 
-function KeyBar({ keys, toast, width }: { keys: KeyHint[]; toast?: Toast; width: number }) {
+/** The bytes a key hint stands for, or undefined when it is not one single key. */
+export function keySequence(key: string): string | undefined {
+  const named: Record<string, string> = {
+    "⏎": "\r",
+    Enter: "\r",
+    Esc: "\x1b",
+    Tab: "\t",
+    Space: " ",
+    "↑": "\x1b[A",
+    "↓": "\x1b[B",
+    "→": "\x1b[C",
+    "←": "\x1b[D",
+    PgUp: "\x1b[5~",
+    PgDn: "\x1b[6~",
+  };
+  const n = named[key];
+  if (n) return n;
+  const ctrl = /^Ctrl\+([A-Za-z])$/.exec(key);
+  if (ctrl) return String.fromCharCode((ctrl[1] as string).toUpperCase().charCodeAt(0) - 64);
+  return [...key].length === 1 ? key : undefined;
+}
+
+function KeyBar({
+  keys,
+  toast,
+  width,
+  onKey,
+  onHelp,
+  onDismiss,
+}: {
+  keys: KeyHint[];
+  toast?: Toast;
+  width: number;
+  onKey(seq: string): void;
+  onHelp(): void;
+  onDismiss(): void;
+}) {
   const { c, ascii } = useTheme();
   const inner = width - 2;
   if (toast) {
@@ -150,9 +214,11 @@ function KeyBar({ keys, toast, width }: { keys: KeyHint[]; toast?: Toast; width:
     const mark = toast.level === "ok" ? "" : toast.level === "warn" ? "! " : "x ";
     return (
       <Band width={width}>
-        <Ell width={inner} color={color}>
-          {mark + toast.text}
-        </Ell>
+        <Clickable onClick={onDismiss}>
+          <Ell width={inner} color={color}>
+            {mark + toast.text}
+          </Ell>
+        </Clickable>
       </Band>
     );
   }
@@ -161,7 +227,7 @@ function KeyBar({ keys, toast, width }: { keys: KeyHint[]; toast?: Toast; width:
   const shown: KeyHint[] = [];
   let used = all.key.length + 1 + all.label.length;
   for (const k0 of keys) {
-    const k = { key: plain(k0.key, ascii), label: plain(k0.label, ascii) };
+    const k = { key: plain(k0.key, ascii), label: plain(k0.label, ascii), raw: k0.key };
     const w = k.key.length + 1 + k.label.length + 2;
     if (used + w > inner) break;
     used += w;
@@ -169,17 +235,24 @@ function KeyBar({ keys, toast, width }: { keys: KeyHint[]; toast?: Toast; width:
   }
   return (
     <Band width={width}>
-      <Text wrap="truncate">
-        {[...shown, all].map((k, i) => (
-          <Text key={`${k.key}-${k.label}`}>
-            {i > 0 ? "  " : ""}
-            <Text bold {...(c.ink ? { color: c.ink } : {})}>
-              {k.key}
+      {[...shown, all].map((k, i) => {
+        const seq = k === all ? undefined : keySequence((k as { raw?: string }).raw ?? k.key);
+        return (
+          <Clickable
+            key={`${k.key}-${k.label}`}
+            isActive={k === all || seq !== undefined}
+            onClick={() => (k === all ? onHelp() : seq && onKey(seq))}
+          >
+            <Text wrap="truncate">
+              {i > 0 ? "  " : ""}
+              <Text bold {...(c.ink ? { color: c.ink } : {})}>
+                {k.key}
+              </Text>
+              <Text {...(c.quiet ? { color: c.quiet } : {})}>{` ${k.label}`}</Text>
             </Text>
-            <Text {...(c.quiet ? { color: c.quiet } : {})}>{` ${k.label}`}</Text>
-          </Text>
-        ))}
-      </Text>
+          </Clickable>
+        );
+      })}
     </Band>
   );
 }
@@ -191,12 +264,14 @@ export interface AppProps {
   onQuit?: () => void;
   /** Fixed size for tests; otherwise the terminal's. */
   size?: { columns: number; rows: number };
+  /** The mouse hub fed by the stream in front of Ink. Without it the app makes its own. */
+  mouse?: MouseHub;
 }
 
-export function App({ store, theme, onQuit, size }: AppProps) {
+export function App({ store, theme, onQuit, size, mouse }: AppProps) {
   return (
     <ThemeProvider {...(theme ? { theme } : {})}>
-      <Shell store={store} onQuit={onQuit} size={size} />
+      <Shell store={store} onQuit={onQuit} size={size} mouse={mouse} />
     </ThemeProvider>
   );
 }
@@ -205,12 +280,36 @@ function Shell({
   store,
   onQuit,
   size,
+  mouse,
 }: {
   store: Store;
   onQuit: (() => void) | undefined;
   size: { columns: number; rows: number } | undefined;
+  mouse: MouseHub | undefined;
 }) {
   const { exit } = useApp();
+  const { stdin } = useStdin();
+  const stdinRef = useRef(stdin);
+  stdinRef.current = stdin;
+  // Without a hub from outside (tests), read mouse reports from the same stream Ink reads.
+  const [hub] = useState(
+    () =>
+      mouse ??
+      new MouseHub({
+        inject: (k) => (stdinRef.current as unknown as { write?: (d: string) => void }).write?.(k),
+      }),
+  );
+  useEffect(() => {
+    if (mouse) return;
+    const parser = new MouseParser();
+    const onData = (chunk: string | Buffer): void => {
+      for (const e of parser.push(String(chunk)).events) hub.dispatch(e);
+    };
+    stdin.on("data", onData);
+    return () => {
+      stdin.removeListener("data", onData);
+    };
+  }, [mouse, hub, stdin]);
   const win = useWindowSize();
   const columns = size?.columns ?? win.columns;
   const rows = size?.rows ?? win.rows;
@@ -280,16 +379,36 @@ function Shell({
     }
   }, []);
 
-  const showToast = useCallback((text: string, level: "ok" | "warn" | "error" = "ok") => {
-    toastId.current += 1;
-    setToast({ id: toastId.current, text, level });
-  }, []);
+  const showToast = useCallback(
+    (text: string, level: "ok" | "warn" | "error" = "ok", ms = TOAST_MS) => {
+      toastId.current += 1;
+      setToast({ id: toastId.current, text, level, ms });
+    },
+    [],
+  );
+
+  // The first time the mouse is on, say how to select text.
+  useEffect(() => {
+    if (!hub.showHint) return;
+    // Shown once ever, so leave it up long enough to read.
+    showToast("Mouse is on. Hold Shift to select text.", "ok", 10_000);
+    hub.hintShown();
+  }, [hub, showToast]);
+
+  // A click that lands on nothing closes an overlay.
+  useEffect(
+    () =>
+      hub.onUnhandled(() => {
+        if (overlayRef.current !== "none") setOverlay("none");
+      }),
+    [hub],
+  );
 
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(
       () => setToast((cur) => (cur?.id === toast.id ? undefined : cur)),
-      TOAST_MS,
+      toast.ms,
     );
     return () => clearTimeout(t);
   }, [toast]);
@@ -392,67 +511,78 @@ function Shell({
   const inner = columns - 1;
   const overlayWidth = Math.min(inner - 2, 72);
   return (
-    <DraftProvider value={draftCtx}>
-      <Box width={columns} height={rows} flexDirection="column">
-        <TopBar state={state} screen={screen} width={columns} />
-        <Tabs screen={screen} layout={layout} youCount={youCount} width={columns} />
-        <Box
-          height={bodyRows}
-          width={columns}
-          paddingLeft={1}
-          flexDirection="column"
-          overflow="hidden"
-        >
-          {overlay !== "none" ? (
-            <Box
-              height={bodyRows}
-              width={inner}
-              justifyContent="center"
-              alignItems="flex-start"
-              paddingTop={1}
-            >
-              {overlay === "palette" ? (
-                <Palette
-                  commands={commands}
-                  width={overlayWidth}
-                  height={bodyRows}
-                  onClose={() => setOverlay("none")}
-                />
-              ) : (
-                <Help
-                  screenTitle={SCREENS.find((s) => s.id === screen)?.title ?? ""}
-                  screenKeys={keys}
-                  width={overlayWidth}
-                  onClose={() => setOverlay("none")}
-                />
-              )}
-            </Box>
-          ) : null}
+    <MouseProvider value={hub}>
+      <DraftProvider value={draftCtx}>
+        <Box width={columns} height={rows} flexDirection="column">
+          <TopBar state={state} screen={screen} width={columns} onYou={() => go("you")} />
+          <Tabs screen={screen} layout={layout} youCount={youCount} width={columns} onGo={go} />
           <Box
-            display={overlay === "none" ? "flex" : "none"}
-            flexDirection="column"
             height={bodyRows}
+            width={columns}
+            paddingLeft={1}
+            flexDirection="column"
+            overflow="hidden"
           >
-            <Screen
-              key={screen}
-              state={state}
-              actions={store.actions}
-              layout={layout}
-              rows={bodyRows}
-              columns={inner}
-              active={overlay === "none"}
-              focus={focus}
-              setKeys={setKeys}
-              setCommands={setCommands}
-              go={go}
-              toast={showToast}
-              setTyping={setTyping}
-              claimKeys={claimKeys}
-            />
+            {overlay !== "none" ? (
+              <Box
+                height={bodyRows}
+                width={inner}
+                justifyContent="center"
+                alignItems="flex-start"
+                paddingTop={1}
+              >
+                {overlay === "palette" ? (
+                  <Palette
+                    commands={commands}
+                    width={overlayWidth}
+                    height={bodyRows}
+                    onClose={() => setOverlay("none")}
+                  />
+                ) : (
+                  <Help
+                    screenTitle={SCREENS.find((s) => s.id === screen)?.title ?? ""}
+                    screenKeys={keys}
+                    width={overlayWidth}
+                    onClose={() => setOverlay("none")}
+                  />
+                )}
+              </Box>
+            ) : null}
+            <Box
+              display={overlay === "none" ? "flex" : "none"}
+              flexDirection="column"
+              height={bodyRows}
+            >
+              <MouseScope active={overlay === "none"}>
+                <Screen
+                  key={screen}
+                  state={state}
+                  actions={store.actions}
+                  layout={layout}
+                  rows={bodyRows}
+                  columns={inner}
+                  active={overlay === "none"}
+                  focus={focus}
+                  setKeys={setKeys}
+                  setCommands={setCommands}
+                  go={go}
+                  toast={showToast}
+                  setTyping={setTyping}
+                  claimKeys={claimKeys}
+                />
+              </MouseScope>
+            </Box>
           </Box>
+          <KeyBar
+            keys={keys}
+            {...(toast ? { toast } : {})}
+            width={columns}
+            onKey={(seq) => hub.press(seq)}
+            onHelp={() => setOverlay("help")}
+            onDismiss={() => setToast(undefined)}
+          />
         </Box>
-        <KeyBar keys={keys} {...(toast ? { toast } : {})} width={columns} />
-      </Box>
-    </DraftProvider>
+      </DraftProvider>
+    </MouseProvider>
   );
 }

@@ -15,6 +15,7 @@ import {
   TextBox,
   useTheme,
 } from "../ui.js";
+import { Hit } from "./kit.js";
 import { clockTime, isFromOwner, messageText, wrapLines } from "./session-view.js";
 
 /** Cards stop growing here, so they stay readable on a very wide terminal. */
@@ -190,6 +191,20 @@ export default function You(props: ScreenProps) {
     }
   };
 
+  const step = (d: number) =>
+    setSelKey((prev) => {
+      const at = Math.max(0, order.indexOf(prev ?? order[0] ?? ""));
+      return order[Math.max(0, Math.min(order.length - 1, at + d))];
+    });
+  // A click on an item selects it. Clicking while a text box is open closes the box first.
+  const pick = (key: string) => {
+    if (typed) {
+      setTyped(undefined);
+      setDraft("");
+    }
+    setSelKey(key);
+  };
+
   useInput(
     (input, key) => {
       if (typed) {
@@ -200,12 +215,7 @@ export default function You(props: ScreenProps) {
         return;
       }
       if (key.upArrow || key.downArrow) {
-        const d = key.upArrow ? -1 : 1;
-        setSelKey((prev) => {
-          const at = Math.max(0, order.indexOf(prev ?? order[0] ?? ""));
-          return order[Math.max(0, Math.min(order.length - 1, at + d))];
-        });
-        return;
+        return step(key.upArrow ? -1 : 1);
       }
       if (key.return) {
         if (curTicket && curTicket.kind !== "permission")
@@ -290,9 +300,18 @@ export default function You(props: ScreenProps) {
             </Ell>
           ))}
         </Box>,
-        <Ell key="k" width={inner} color={c.quiet}>
-          {`y allow once  n deny${left ? `  denied by itself in ${left}` : ""}`}
-        </Ell>,
+        <Box key="k" width={inner} height={1} overflow="hidden">
+          <Hit onClick={() => void decide(t, true)} flexShrink={0} isActive={active}>
+            <Text {...quiet(c)}>y allow once</Text>
+          </Hit>
+          <Text {...quiet(c)}>{"  "}</Text>
+          <Hit onClick={() => void decide(t, false)} flexShrink={0} isActive={active}>
+            <Text {...quiet(c)}>n deny</Text>
+          </Hit>
+          <Text {...quiet(c)} wrap="truncate">
+            {left ? `  denied by itself in ${left}` : ""}
+          </Text>
+        </Box>,
       );
     } else {
       const q = wrapLines(t.question, inner).slice(0, 3);
@@ -308,13 +327,31 @@ export default function You(props: ScreenProps) {
         )),
       );
       body = 2 + q.length + (editing ? draft.split("\n").length - 1 : 0);
-      const opts = (t.options ?? []).map((o, j) => `[${j + 1}] ${o}`).join(" ");
+      const options = t.options ?? [];
+      const typeOwn = () => {
+        setSelKey(key);
+        setDraft("");
+        setTyped({ kind: "answer", ticket: t });
+      };
       if (editing) lines.push(<Box key="b">{textBox("Type your answer…")}</Box>);
       else
         lines.push(
-          <Ell key="o" width={inner} color={c.quiet}>
-            {opts ? `${opts}   or type your own` : "Press Enter to type an answer"}
-          </Ell>,
+          <Box key="o" width={inner} height={1} overflow="hidden">
+            {options.map((o, j) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: options are positional
+              <Box key={j} flexShrink={0}>
+                <Hit onClick={() => void answer(t, o)} flexShrink={0} isActive={active}>
+                  <Text {...quiet(c)}>{`[${j + 1}] ${o}`}</Text>
+                </Hit>
+                <Text {...quiet(c)}> </Text>
+              </Box>
+            ))}
+            <Hit onClick={typeOwn} flexShrink={0} isActive={active}>
+              <Text {...quiet(c)} wrap="truncate">
+                {options.length > 0 ? "  or type your own" : "Press Enter to type an answer"}
+              </Text>
+            </Hit>
+          </Box>,
         );
     }
     const height = body + 2;
@@ -324,9 +361,11 @@ export default function You(props: ScreenProps) {
       node: (
         <Box flexDirection="column">
           {i === 0 ? head(`Needs you · ${open.length}`, true) : null}
-          <Card accent={accent} width={listW}>
-            {lines}
-          </Card>
+          <Hit onClick={() => pick(key)} isActive={active}>
+            <Card accent={accent} width={listW}>
+              {lines}
+            </Card>
+          </Hit>
         </Box>
       ),
     });
@@ -343,11 +382,20 @@ export default function You(props: ScreenProps) {
       node: (
         <Box flexDirection="column">
           {i === 0 ? head(`Messages · ${inbox.length}`, false) : null}
-          <Row width={listW} selected={isSel}>
-            <Ell width={listW} bold={isSel}>
-              {line}
-            </Ell>
-          </Row>
+          <Hit
+            onClick={() => {
+              setSelKey(key);
+              setDraft("");
+              setTyped({ kind: "reply", message: m });
+            }}
+            isActive={active}
+          >
+            <Row width={listW} selected={isSel}>
+              <Ell width={listW} bold={isSel}>
+                {line}
+              </Ell>
+            </Row>
+          </Hit>
           {editing ? <Box paddingLeft={2}>{textBox(`Reply to ${who}…`)}</Box> : null}
         </Box>
       ),
@@ -384,14 +432,29 @@ export default function You(props: ScreenProps) {
 
   return (
     <Box width={columns} height={rows}>
-      <Box flexDirection="column" width={wide ? split.mainW : listW} flexShrink={0}>
+      <Hit
+        flexDirection="column"
+        width={wide ? split.mainW : listW}
+        flexShrink={0}
+        onWheel={(d) => {
+          if (!typed) step(d < 0 ? -1 : 1);
+        }}
+        isActive={active}
+      >
         {shown.map((it) => (
           <Box key={it.key}>{it.node}</Box>
         ))}
-      </Box>
+      </Hit>
       {wide ? (
         <Pane width={split.panelW} height={rows}>
-          <SidePanel state={state} width={paneInner(split.panelW)} now={now} nameOf={nameOf} />
+          <SidePanel
+            state={state}
+            width={paneInner(split.panelW)}
+            now={now}
+            nameOf={nameOf}
+            active={active}
+            onPick={pick}
+          />
         </Pane>
       ) : null}
     </Box>
@@ -403,11 +466,15 @@ function SidePanel({
   width,
   now,
   nameOf,
+  active,
+  onPick,
 }: {
   state: ScreenProps["state"];
   width: number;
   now: number;
   nameOf(id: string): string;
+  active: boolean;
+  onPick(key: string): void;
 }) {
   const { c, ascii } = useTheme();
   const open = state.tickets.filter((t) => t.status === "open");
@@ -420,9 +487,11 @@ function SidePanel({
       <Label>{`Open · ${open.length}`}</Label>
       {open.length === 0 ? <Text {...quiet(c)}>Nothing open.</Text> : null}
       {open.slice(0, 6).map((t) => (
-        <Ell key={t.id} width={width} color={c.stamp}>
-          {`${t.kind === "permission" ? (ascii ? "!" : "⚑") : "?"} ${nameOf(t.fromSession)}  ${t.question}`}
-        </Ell>
+        <Hit key={t.id} onClick={() => onPick(`t:${t.id}`)} isActive={active}>
+          <Ell width={width} color={c.stamp}>
+            {`${t.kind === "permission" ? (ascii ? "!" : "⚑") : "?"} ${nameOf(t.fromSession)}  ${t.question}`}
+          </Ell>
+        </Hit>
       ))}
       <Box marginTop={1}>
         <Label>{`Done today · ${doneToday.length}`}</Label>

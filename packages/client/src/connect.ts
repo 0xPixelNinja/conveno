@@ -76,6 +76,7 @@ const CLIENT_METHODS = [
   "owner.inbox",
   "owner.ack",
   "owner.send",
+  "message.history",
   "session.setCliInfo",
   "session.setPeekable",
   "session.peek",
