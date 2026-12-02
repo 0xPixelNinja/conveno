@@ -101,6 +101,19 @@ describe("home: the board", () => {
     expect(f).toMatch(/╰─+│ {3}docs/);
   });
 
+  it("says a message waits for the next prompt when nothing can wake the session", () => {
+    const { frame } = mount({
+      state: {
+        sessions: [
+          fakeSession(1, { cli: "codex", name: "cold", unreadCount: 1, wakeable: false }),
+          fakeSession(2, { cli: "claude", name: "warm", unreadCount: 1, wakeable: true }),
+        ],
+      },
+    });
+    expect(frame()).toContain("on next prompt");
+    expect(frame()).toContain("waking up");
+  });
+
   it("uses the ASCII twins when the terminal needs them", () => {
     const { frame } = mount({ state: { sessions: three() }, ascii: true });
     expect(frame()).toContain("* Claude Code");

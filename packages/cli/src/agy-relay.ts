@@ -196,6 +196,8 @@ export async function runAgyRelay(
         client: c,
         sessionId: session.id,
         signal,
+        // A conversation switch moves the session; the relay of the old one is then superseded.
+        nativeId: conversationId,
         ...(hostPid ? { isHostAlive: () => ctx.isAlive(hostPid) } : {}),
         inject: (text, messages) =>
           sendToConversation(

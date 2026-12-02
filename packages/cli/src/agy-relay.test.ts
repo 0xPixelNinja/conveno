@@ -188,6 +188,24 @@ describe("runAgyRelay", () => {
     );
   });
 
+  it("serves its own conversation: the daemon supersedes it once the session moves on", async () => {
+    const c = await make();
+    c.connect = (async () => ({
+      "session.list": async () => ({
+        sessions: [{ id: "01JABCDEFGHJKMNPQRSTVWXYZ0", status: "idle", nativeId: CONV }],
+      }),
+      close: async () => undefined,
+    })) as never;
+    let seen: string | undefined;
+    const runWaker: RunWaker = async (o) => {
+      seen = o.nativeId;
+      return "superseded";
+    };
+    expect(await runAgyRelay(c, [], { runWaker })).toBe(0);
+    expect(seen).toBe(CONV);
+    expect(c.outText()).toContain("another relay for this conversation took over");
+  });
+
   it("gives up with one line when no session ever holds its conversation", async () => {
     const c = await make();
     c.connect = (async () => ({
