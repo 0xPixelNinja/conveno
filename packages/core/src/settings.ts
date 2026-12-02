@@ -22,6 +22,11 @@ export interface Settings {
    * choice was saved: the CLI then derives it from the tools that already have Conveno's setup.
    */
   tools?: CliKind[];
+  /**
+   * Claude Code only: arm the background listener when a window starts, so it can be woken before
+   * its first prompt. Default off: the listener is armed after the first turn.
+   */
+  wakeBeforeFirstPrompt?: boolean;
 }
 
 /** A change to the settings. `null` removes the key. */
@@ -49,6 +54,9 @@ export function readSettings(path: string): Settings {
               ),
             ],
           }
+        : {}),
+      ...(typeof o.wakeBeforeFirstPrompt === "boolean"
+        ? { wakeBeforeFirstPrompt: o.wakeBeforeFirstPrompt }
         : {}),
     };
   } catch {

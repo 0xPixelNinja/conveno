@@ -23,6 +23,16 @@ export async function pruneAsked(dir: string, now = Date.now()): Promise<void> {
 }
 
 /**
+ * The key of an ask that is made once per session and conversation: a window's session moves
+ * between conversations, and a helper started for one does not serve the next. Without a
+ * conversation id, the session alone.
+ */
+export const askedKey = (sessionId: string, conversationId?: string): string =>
+  conversationId === undefined || conversationId === ""
+    ? sessionId
+    : `${sessionId}_${conversationId}`;
+
+/**
  * "Asked once per session" for a Stop hook request: one empty file per Conveno session in
  * `<data dir>/<folder>`. Best effort both ways: a failure only means the request can repeat.
  */

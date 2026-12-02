@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import type { Session } from "@conveno/protocol";
+import { RpcErrorCode, type Session } from "@conveno/protocol";
 import type { HookContext } from "./adapter.js";
 import { formatContinuation, formatHookContext } from "./message-format.js";
 import { requeueMessages, type WakeBatch, waitForWake } from "./waker.js";
@@ -13,6 +13,23 @@ const MAX_RECONNECT_MS = 60_000;
  * (which would print a format that CLI discards) never marks anything delivered.
  */
 export async function ownSession(ctx: HookContext): Promise<Session | null> {
+  // The hook knows its conversation: the daemon binds it to the window's session (a turn start
+  // may move the window to it) or says no session owns it.
+  if (ctx.nativeId !== undefined && ctx.cli !== undefined) {
+    try {
+      const { session } = await ctx.client["session.bind"]({
+        cli: ctx.cli,
+        nativeId: ctx.nativeId,
+        hostPid: ctx.hostPid,
+        ...(ctx.cwd === undefined ? {} : { cwd: ctx.cwd }),
+        turnStart: ctx.turnStart === true,
+      });
+      return session && ctx.cli !== undefined && session.cli !== ctx.cli ? null : session;
+    } catch (e) {
+      // A daemon from before `session.bind` still finds sessions by the id.
+      if ((e as { code?: unknown } | null)?.code !== RpcErrorCode.MethodNotFound) throw e;
+    }
+  }
   const { session } = await ctx.client["session.byHost"]({
     pid: ctx.hostPid,
     ...(ctx.cwd === undefined ? {} : { cwd: ctx.cwd }),
@@ -198,15 +215,18 @@ async function awaitOwnSession(
   signal?: AbortSignal,
 ): Promise<Session | null | "disconnected"> {
   const until = Date.now() + waitMs;
+  let own = ctx;
   for (;;) {
     try {
-      const session = await ownSession(ctx);
+      const session = await ownSession(own);
       if (session) return session;
     } catch {
       return "disconnected";
     }
     if (Date.now() + pollMs > until || signal?.aborted) return null;
     if (ctx.isAlive && !ctx.isAlive(ctx.hostPid)) return null;
+    // Only the first look may move the window to the conversation; waiting must never take it back.
+    if (own.turnStart) own = { ...own, turnStart: false };
     await new Promise((r) => setTimeout(r, pollMs));
   }
 }
@@ -249,9 +269,10 @@ export async function waitForWorkBatch(
     delay = Math.min(delay * 2, Math.max(opts.reconnectMs ?? 0, MAX_RECONNECT_MS));
     return ok;
   };
+  let round = ctx;
   for (;;) {
     const session = await awaitOwnSession(
-      ctx,
+      round,
       opts.registerWaitMs ?? 0,
       opts.registerPollMs ?? DEFAULT_REGISTER_POLL_MS,
       opts.signal,
@@ -262,10 +283,12 @@ export async function waitForWorkBatch(
     }
     if (!session) return null;
     delay = opts.reconnectMs;
+    if (round.turnStart) round = { ...round, turnStart: false };
     const r = await waitForWake({
       client: ctx.client,
       sessionId: session.id,
       listenerId,
+      ...(ctx.nativeId !== undefined ? { nativeId: ctx.nativeId } : {}),
       ...(opts.pollMs !== undefined ? { pollMs: opts.pollMs } : {}),
       ...(opts.hostCheckMs !== undefined ? { hostCheckMs: opts.hostCheckMs } : {}),
       ...(deadline !== Infinity ? { maxMs: Math.max(0, deadline - Date.now()) } : {}),
