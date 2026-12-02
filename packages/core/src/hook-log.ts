@@ -7,11 +7,14 @@ export const HOOK_LOG_MAX_BYTES = 1_000_000;
 /** `<data dir>/logs/hooks.log`. */
 export const hookLogPath = (dataDir: string): string => join(dataDir, "logs", "hooks.log");
 
+/** `<data dir>/logs/lead.log`: one line per change of the lead (see `leadLogLine`). */
+export const leadLogPath = (dataDir: string): string => join(dataDir, "logs", "lead.log");
+
 export interface HookLogEntry {
   at?: Date;
   cli: string;
   event: string;
-  /** The CLI's own conversation id; only its first 8 characters are logged. */
+  /** The CLI's own conversation id; logged in full (UUIDv7 ids share their first characters). */
   conversationId?: string | undefined;
   /** The name of the session the hook resolved to. Absent: none did. */
   session?: string | undefined;
@@ -32,13 +35,24 @@ const num = (v: number | undefined): string =>
   v === undefined || !Number.isFinite(v) ? "-" : String(Math.max(0, Math.round(v)));
 
 /**
- * One line: `<iso time> cli=<cli> event=<event> conv=<first 8 of the conversation id> session=<name
+ * One line: `<iso time> cli=<cli> event=<event> conv=<the conversation id> session=<name
  * or none> result=<result> host_ms=<n or -> ms=<n or ->`. No message text and no tokens: only ids the CLI hands to hooks and the
  * session's name.
  */
 export function hookLogLine(e: HookLogEntry): string {
-  const conv = e.conversationId ? plain(e.conversationId, 8) : "-";
+  const conv = e.conversationId ? plain(e.conversationId, 64) : "-";
   return `${(e.at ?? new Date()).toISOString()} cli=${plain(e.cli, 16)} event=${plain(e.event, 32)} conv=${conv} session=${e.session ? plain(e.session, 64) : "none"} result=${plain(e.result, 40, " ")} host_ms=${num(e.hostMs)} ms=${num(e.ms)}\n`;
+}
+
+/** One line: `<iso time> lead=<name or none> previous=<name or none> via=<how>`. */
+export function leadLogLine(e: {
+  at?: Date;
+  lead: string | null;
+  previous: string | null;
+  via: string;
+}): string {
+  const name = (v: string | null): string => (v ? plain(v, 64) : "none");
+  return `${(e.at ?? new Date()).toISOString()} lead=${name(e.lead)} previous=${name(e.previous)} via=${plain(e.via, 16)}\n`;
 }
 
 /**

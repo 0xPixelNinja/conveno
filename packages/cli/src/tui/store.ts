@@ -228,7 +228,7 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
       await live()["owner.send"]({ to, text });
     },
     async setLead(sessionId) {
-      await live()["orchestrator.claim"]({ sessionId: sessionId as never });
+      await live()["orchestrator.claim"]({ sessionId: sessionId as never, via: "home" });
       set({ sessions: state.sessions.map((s) => ({ ...s, isOrchestrator: s.id === sessionId })) });
     },
     async clearLead() {

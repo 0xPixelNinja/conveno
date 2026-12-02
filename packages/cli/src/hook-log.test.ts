@@ -57,7 +57,7 @@ const callsClient =
   };
 
 describe("hook log", () => {
-  it("writes one line per hook: time, cli, event, short conversation, session, result", async () => {
+  it("writes one line per hook: time, cli, event, conversation id, session, result", async () => {
     const file = await logFile();
     const adapter = fakeAdapter({
       cli: "codex",
@@ -71,7 +71,7 @@ describe("hook log", () => {
     expect(await runHook(ctx, ["codex", "Stop"])).toBe(0);
     const line = (await readFile(file, "utf8")).trim();
     expect(line).toMatch(
-      /^\d{4}-\d\d-\d\dT[\d:.]+Z cli=codex event=Stop conv=019a1b2c session=codex@repo-1 result=idle host_ms=- ms=\d+$/,
+      /^\d{4}-\d\d-\d\dT[\d:.]+Z cli=codex event=Stop conv=019a1b2c-aaaa-bbbb session=codex@repo-1 result=idle host_ms=- ms=\d+$/,
     );
   });
 

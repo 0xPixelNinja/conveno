@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import {
   type AutoLimits,
   ackEntries,
+  appendHookLog,
   autoCandidates,
   autoLimitsFromEnv,
   baseName,
@@ -27,6 +28,8 @@ import {
   generateSessionName,
   holderAfterDeparture,
   isOnline,
+  leadLogLine,
+  leadLogPath,
   type MailboxEntry,
   markDelivered,
   type NamedSession,
@@ -287,6 +290,7 @@ class Daemon {
     private readonly platform: NodeJS.Platform = process.platform,
     private readonly wakers: Partial<Record<CliKind, DaemonWake>> = {},
     private readonly settingsPath?: string,
+    private readonly leadLog?: string,
   ) {
     this.deviceId = store.deviceId();
     this.startedMs = now().getTime();
@@ -449,7 +453,7 @@ class Daemon {
       case "daemon.shutdown":
         return { ok: true as const };
       case "orchestrator.claim":
-        return this.claim(req.params.sessionId);
+        return this.claim(req.params.sessionId, req.params.via ?? "unknown");
       case "orchestrator.clear":
         return this.clearLead(conn);
       case "permission.ask":
@@ -703,7 +707,7 @@ class Daemon {
     // A lead must be one of the tools the user chose.
     if (settings.tools && !settings.tools.includes(row.cli)) return;
     if (this.orchestratorNow() !== null) return;
-    this.claim(row.id);
+    this.claim(row.id, "preferred");
   }
 
   async registerAsync(p: IpcParams<"session.register">) {
@@ -740,10 +744,12 @@ class Daemon {
   private depart(sessionId: SessionId, change: "unregistered" | "offline"): void {
     const before = this.store.holder();
     const after = holderAfterDeparture(before, sessionId);
+    const prevName = this.leadName(before);
     this.store.tx(() => {
       this.store.updateSession(sessionId, { status: "offline" });
       if (after !== before) this.store.setHolder(after);
     });
+    this.logLead(prevName, before, after, "departed");
     this.listeners.delete(sessionId);
     this.woken.delete(sessionId);
     this.attached.delete(sessionId);
@@ -788,10 +794,12 @@ class Daemon {
     const shown = { ...this.view(row), status: "offline" as const };
     const before = this.store.holder();
     const after = holderAfterDeparture(before, sessionId);
+    const prevName = this.leadName(before);
     this.store.tx(() => {
       if (after !== before) this.store.setHolder(after);
       this.store.deleteSession(sessionId);
     });
+    this.logLead(prevName, before, after, "removed");
     this.listeners.delete(sessionId);
     this.woken.delete(sessionId);
     this.wokenAt.delete(sessionId);
@@ -1106,12 +1114,14 @@ class Daemon {
     if (pid !== undefined) pids.add(pid);
     const before = this.store.holder();
     const lead = before === from.id;
+    const prevName = this.leadName(before);
     this.store.tx(() => {
       this.store.moveMailbox(from.id, into.id);
       if (lead) this.store.setHolder(into.id);
       this.store.updateSession(into.id, { lastSeenAt: this.iso() });
       this.store.deleteSession(from.id);
     });
+    if (lead) this.logLead(prevName, before, into.id, "merged");
     this.listeners.delete(from.id);
     this.woken.delete(from.id);
     this.attached.delete(from.id);
@@ -1155,11 +1165,34 @@ class Daemon {
 
   /* ---- orchestrator ---- */
 
-  private claim(sessionId: SessionId) {
+  private leadName(id: SessionId | null): string | null {
+    return id ? (this.store.getSession(id)?.name ?? null) : null;
+  }
+
+  /** One line in `<dataDir>/logs/lead.log` when the holder changed. Never throws. */
+  private logLead(
+    previous: string | null,
+    before: SessionId | null,
+    after: SessionId | null,
+    via: string,
+  ): void {
+    if (before === after || !this.leadLog) return;
+    try {
+      appendHookLog(
+        this.leadLog,
+        leadLogLine({ at: this.now(), lead: this.leadName(after), previous, via }),
+      );
+    } catch {
+      // Ignored.
+    }
+  }
+
+  private claim(sessionId: SessionId, via: string) {
     this.requireSession(sessionId);
     const rows = this.store.allSessions();
     const holder = this.store.holder();
     const res = claimOrchestrator(holder, sessionId, this.named(rows));
+    const prevName = this.leadName(holder);
     const at = this.iso();
     const sent: Message[] = [];
     this.store.tx(() => {
@@ -1178,6 +1211,7 @@ class Daemon {
         sent.push(m);
       }
     });
+    this.logLead(prevName, holder, res.orchestrator, via);
     if (res.notices.length > 0) {
       this.emit({
         event: "orchestrator.changed",
@@ -1273,6 +1307,7 @@ class Daemon {
     this.requireCli(conn, "clear the lead");
     const holder = this.store.holder();
     const res = clearOrchestrator(holder, this.named(this.store.allSessions()));
+    const prevName = this.leadName(holder);
     const at = this.iso();
     const sent: Message[] = [];
     this.store.tx(() => {
@@ -1291,6 +1326,7 @@ class Daemon {
         sent.push(m);
       }
     });
+    this.logLead(prevName, holder, null, "clear");
     if (holder !== null) {
       this.emit({ event: "orchestrator.changed", data: { orchestrator: null, previous: holder } });
       if (res.previous) this.emitSession(res.previous, "updated");
@@ -2009,6 +2045,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       opts.platform,
       opts.wakers ?? {},
       paths.settings,
+      leadLogPath(opts.dataDir),
     );
     daemon.removeAllOffline();
 
