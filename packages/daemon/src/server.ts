@@ -30,6 +30,7 @@ import {
   markDelivered,
   type NamedSession,
   newAuthNonce,
+  oneWindowPerHost,
   type ProcessIo,
   pendingForInjection,
   proofsMatch,
@@ -105,6 +106,12 @@ export const MAX_UNREAD_PER_SESSION = 1000;
  * starts are removed at once.
  */
 export const OFFLINE_GRACE_MS = 60_000;
+
+/**
+ * A busy session whose hooks have said nothing for this long is set idle by the sweep: a turn the
+ * CLI never reported ending (cancelled mid-turn, a crash of the turn) must not keep it busy forever.
+ */
+export const STUCK_BUSY_MS = 30 * 60_000;
 
 /** Time the daemon spends reading the process table for one `session.hostOf`. */
 const HOST_OF_TIMEOUT_MS = 1_500;
@@ -235,6 +242,14 @@ class Daemon {
   private readonly startedMs: number;
   /** When each session went offline, for the removal grace. In memory only. */
   private readonly offlineSince = new Map<string, number>();
+  /**
+   * The MCP processes attached to each session (a window can have several: a reconnect, a thread's
+   * second server). In memory only: a daemon that restarted learns them again, because every
+   * process sends its pid with each heartbeat, and the session's own `pid` seeds the set.
+   */
+  private readonly attached = new Map<string, Set<number>>();
+  /** When a hook last touched each session (a turn start or end, a delivery, a bind). In memory only. */
+  private readonly hookAt = new Map<string, number>();
 
   constructor(
     readonly store: Store,
@@ -383,9 +398,9 @@ class Daemon {
       case "session.register":
         return this.registerAsync(req.params);
       case "session.heartbeat":
-        return this.heartbeat(req.params.sessionId);
+        return this.heartbeat(req.params.sessionId, req.params.pid);
       case "session.unregister":
-        return this.unregister(req.params.sessionId);
+        return this.unregister(req.params.sessionId, req.params.pid);
       case "session.rename":
         return this.rename(req.params);
       case "session.setStatus":
@@ -398,6 +413,8 @@ class Daemon {
         return this.hostOf(req.params);
       case "session.setNative":
         return this.setNative(req.params);
+      case "session.bind":
+        return this.bind(req.params);
       case "turn.start":
         return this.turnStart(req.params.sessionId);
       case "turn.end":
@@ -511,11 +528,15 @@ class Daemon {
   /** The wire view of a session. Its `deliveryTier` is the live one (`tierFor`). */
   private view(row: SessionRow): Session {
     const holder = effectiveHolder(this.store.holder(), this.named([row]));
-    return toSession(
-      { ...row, deliveryTier: this.tierFor(row) },
-      holder?.id === row.id,
-      this.store.unreadCount(row.id) + this.stalledWoken(row.id),
-    );
+    const tier = this.tierFor(row);
+    return {
+      ...toSession(
+        { ...row, deliveryTier: tier },
+        holder?.id === row.id,
+        this.store.unreadCount(row.id) + this.stalledWoken(row.id),
+      ),
+      wakeable: tier === "live" || tier === "acp",
+    };
   }
 
   /** The orchestrator as routing sees it: the holder, if it is online. */
@@ -558,7 +579,46 @@ class Daemon {
     return found.root ? { root: found.root } : undefined;
   }
 
+  /**
+   * The session an MCP server of a one-window-per-host CLI attaches to: the online, non-ACP
+   * session of the same CLI under the same host process (and in the same folder, for OpenCode,
+   * whose server hosts every folder).
+   */
+  private attachTarget(p: IpcParams<"session.register">): SessionRow | undefined {
+    if (p.acp || p.hostPid === undefined || !oneWindowPerHost(p.cli)) return undefined;
+    return this.store
+      .allSessions()
+      .find(
+        (r) =>
+          r.status !== "offline" &&
+          r.cli === p.cli &&
+          r.deliveryTier !== "acp" &&
+          r.hostPid === p.hostPid &&
+          (p.cli !== "opencode" || samePath(r.cwd, p.cwd, this.platform)),
+      );
+  }
+
+  /** The MCP pids attached to a session; seeded with the pid it registered with. */
+  private attachedOf(row: SessionRow): Set<number> {
+    let set = this.attached.get(row.id);
+    if (!set) {
+      set = new Set(row.pid === undefined ? [] : [row.pid]);
+      this.attached.set(row.id, set);
+    }
+    return set;
+  }
+
+  private touchHook(id: string): void {
+    this.hookAt.set(id, this.now().getTime());
+  }
+
   register(p: IpcParams<"session.register">, repo?: { root: string; remoteUrlHash?: string }) {
+    const window = this.attachTarget(p);
+    if (window) {
+      if (p.pid !== undefined) this.attachedOf(window).add(p.pid);
+      this.store.updateSession(window.id, { lastSeenAt: this.iso() });
+      return { session: this.view(this.store.getSession(window.id) ?? window) };
+    }
     const id = newSessionId();
     const at = this.iso();
     const row = this.store.tx(() => {
@@ -596,6 +656,7 @@ class Daemon {
       this.store.insertSession(r);
       return r;
     });
+    this.attachedOf(row);
     this.emitSession(row.id, "registered");
     this.claimPreferredLead(row);
     return { session: this.view(this.store.getSession(row.id) ?? row) };
@@ -619,10 +680,11 @@ class Daemon {
     return this.register(p, await this.detect(p));
   }
 
-  private heartbeat(sessionId: SessionId) {
+  private heartbeat(sessionId: SessionId, pid?: number) {
     const row = this.requireSession(sessionId);
     const at = this.iso();
     if (row.status !== "offline") {
+      if (pid !== undefined) this.attachedOf(row).add(pid);
       this.store.updateSession(sessionId, { lastSeenAt: at });
       return { lastSeenAt: at };
     }
@@ -636,6 +698,7 @@ class Daemon {
       );
     }
     this.store.updateSession(sessionId, { status: "idle", lastSeenAt: at });
+    if (pid !== undefined) this.attachedOf(row).add(pid);
     this.offlineSince.delete(sessionId);
     this.emitSession(sessionId, "updated");
     return { lastSeenAt: at };
@@ -650,6 +713,8 @@ class Daemon {
     });
     this.listeners.delete(sessionId);
     this.woken.delete(sessionId);
+    this.attached.delete(sessionId);
+    this.hookAt.delete(sessionId);
     this.offlineSince.set(sessionId, this.now().getTime());
     this.emitSession(sessionId, change);
     if (after !== before) {
@@ -660,9 +725,22 @@ class Daemon {
     }
   }
 
-  private unregister(sessionId: SessionId) {
+  /**
+   * With `pid`, that MCP process detaches and the session stays online while another is attached;
+   * the session departs with its last one. Without `pid` it departs at once.
+   */
+  private unregister(sessionId: SessionId, pid?: number) {
     const row = this.requireSession(sessionId);
-    if (row.status !== "offline") this.depart(sessionId, "unregistered");
+    if (row.status === "offline") return { ok: true as const };
+    if (pid !== undefined) {
+      const set = this.attachedOf(row);
+      set.delete(pid);
+      if (set.size > 0) {
+        if (row.pid === pid) this.store.updateSession(sessionId, { pid: [...set][0] as number });
+        return { ok: true as const };
+      }
+    }
+    this.depart(sessionId, "unregistered");
     return { ok: true as const };
   }
 
@@ -745,6 +823,7 @@ class Daemon {
     }
     const holders = this.pidHolders(rows, pid, cwd, live);
     const only = holders.length === 1 ? holders[0] : undefined;
+    if (only) this.touchHook(only.id);
     return { session: only ? this.view(only) : null };
   }
 
@@ -806,6 +885,115 @@ class Daemon {
     return { session: this.view(this.requireSession(row.id)) };
   }
 
+  /**
+   * The session of the window a hook runs in, among the online sessions of its CLI: the one under
+   * its host process (and in its folder, when the hook says which). Codex shares one host process
+   * between windows, so there it prefers a session that has no conversation yet, and takes a bound
+   * one only when it is the only one. Null when it is ambiguous or none matches.
+   */
+  private windowRow(rows: SessionRow[], p: IpcParams<"session.bind">): SessionRow | undefined {
+    if (p.hostPid === undefined) return undefined;
+    const { cwd } = p;
+    const cands = rows.filter(
+      (r) => r.hostPid === p.hostPid && (cwd === undefined || samePath(r.cwd, cwd, this.platform)),
+    );
+    if (oneWindowPerHost(p.cli)) return cands.length === 1 ? cands[0] : undefined;
+    const unbound = cands.filter((r) => r.nativeId === undefined);
+    if (unbound.length > 0) return unbound.length === 1 ? unbound[0] : undefined;
+    return cands.length === 1 ? cands[0] : undefined;
+  }
+
+  /**
+   * Bind a conversation to the window's session (see `session.bind` in the protocol). The session
+   * that holds the id wins; a caller with a session of its own is merged into it. Otherwise only a
+   * turn start moves the window to the conversation, and a conversation that is not the window's
+   * current one is ignored by every other hook. Replaces `setNative` for hooks and MCP servers.
+   */
+  private bind(p: IpcParams<"session.bind">) {
+    const caller = p.sessionId === undefined ? undefined : this.requireOnline(p.sessionId);
+    if (caller && caller.cli !== p.cli) return { session: null };
+    const rows = this.store.allSessions().filter((r) => r.status !== "offline" && r.cli === p.cli);
+    let holder = rows.find((r) => r.nativeId === p.nativeId);
+    if (holder && !caller && p.hostPid !== undefined) {
+      // The same conversation resumed in a second terminal: the id names the other terminal's
+      // session, and this hook's process holds a session of its own, which the id moves to.
+      const pids = [
+        ...(holder.hostPid === undefined ? [] : [holder.hostPid]),
+        ...(holder.hostPids ?? []),
+      ];
+      if (pids.length > 0 && !pids.includes(p.hostPid)) {
+        const mine = rows.filter((r) => r.hostPid === p.hostPid);
+        if (mine.length === 1 && mine[0]?.id !== holder.id) holder = undefined;
+      }
+    }
+    if (holder) {
+      if (caller && caller.id !== holder.id) return { session: this.merge(caller, holder, p.pid) };
+      if (!caller) this.touchHook(holder.id);
+      return { session: this.view(holder) };
+    }
+    const row = caller ?? this.windowRow(rows, p);
+    if (!row) return { session: null };
+    if (!caller) this.touchHook(row.id);
+    // An old conversation finishing (a Stop, an idle) must not change the window's state. A window
+    // that has no conversation yet has none to protect.
+    if (row.nativeId !== undefined && !p.turnStart) return { session: null };
+    const others = rows.filter((r) => r.id !== row.id && r.nativeId === p.nativeId);
+    const moved = row.nativeId !== undefined;
+    const stale = moved && row.status === "busy";
+    this.store.tx(() => {
+      for (const o of others) this.store.updateSession(o.id, { nativeId: null });
+      this.store.updateSession(row.id, {
+        nativeId: p.nativeId,
+        // A turn of the old conversation can no longer report its end.
+        ...(stale ? { status: "idle" as const, turnHops: 0 } : {}),
+      });
+    });
+    if (moved) {
+      // Listeners of the old conversation learn it on their next ask (`turn.wake` with a nativeId).
+      this.listeners.delete(row.id);
+      this.woken.delete(row.id);
+    }
+    for (const o of others) this.emitSession(o.id, "updated");
+    this.emitSession(row.id, "updated");
+    // Messages that waited while the daemon could not reach the session can go now.
+    this.daemonWake(row.id);
+    return { session: this.view(this.requireSession(row.id)) };
+  }
+
+  /**
+   * Fold the session of an MCP process into the session that holds its conversation: the process
+   * attaches to the survivor, the mail and the lead role move to it, and the caller's row goes.
+   */
+  private merge(from: SessionRow, into: SessionRow, pid: number | undefined): Session {
+    const pids = this.attachedOf(into);
+    for (const q of this.attachedOf(from)) pids.add(q);
+    if (pid !== undefined) pids.add(pid);
+    const before = this.store.holder();
+    const lead = before === from.id;
+    this.store.tx(() => {
+      this.store.moveMailbox(from.id, into.id);
+      if (lead) this.store.setHolder(into.id);
+      this.store.updateSession(into.id, { lastSeenAt: this.iso() });
+      this.store.deleteSession(from.id);
+    });
+    this.listeners.delete(from.id);
+    this.woken.delete(from.id);
+    this.attached.delete(from.id);
+    this.hookAt.delete(from.id);
+    this.offlineSince.delete(from.id);
+    this.relay?.sessionsChanged();
+    if (lead) {
+      this.emit({
+        event: "orchestrator.changed",
+        data: { orchestrator: into.id, previous: from.id },
+      });
+    }
+    this.emitSession(into.id, "updated");
+    // The moved mail may now wake the survivor.
+    this.daemonWake(into.id);
+    return this.view(this.requireSession(into.id));
+  }
+
   /** Delete offline sessions and their mail. \`graceMs\` 0 removes every one at once. */
   private removeOffline(graceMs: number): void {
     const nowMs = this.now().getTime();
@@ -824,6 +1012,8 @@ class Daemon {
       this.wokenAt.delete(r.id);
       this.wakersOff.delete(r.id);
       this.offlineSince.delete(r.id);
+      this.attached.delete(r.id);
+      this.hookAt.delete(r.id);
     }
   }
 
@@ -1191,6 +1381,7 @@ class Daemon {
    */
   private turnStart(sessionId: SessionId) {
     const row = this.requireOnline(sessionId);
+    this.touchHook(sessionId);
     // A wake that a CLI runs as a user-looking turn (codex queue) fires this hook
     // too. That turn is a continuation of the chain, so it keeps its hops; only a prompt on a
     // session that no wake is working on starts a new chain.
@@ -1256,6 +1447,7 @@ class Daemon {
       if (endOfTurn) this.store.updateSession(row.id, { status: "idle", turnHops: 0 });
       return { messages: [] as Message[], remaining: queued.length };
     });
+    if (res.messages.length > 0) this.touchHook(row.id);
     const statusChanged =
       res.messages.length > 0 ? row.status !== "busy" : endOfTurn && row.status !== "idle";
     if (statusChanged) this.emitSession(row.id, "updated");
@@ -1264,6 +1456,7 @@ class Daemon {
 
   private turnEnd(p: IpcParams<"turn.end">): TurnDelivery {
     const row = this.requireOnline(p.sessionId);
+    this.touchHook(p.sessionId);
     this.woken.delete(p.sessionId);
     // A session waiting on a question stays that way; only a busy turn ends.
     if (row.status === "waiting_on_question") return this.continueWith(row, false, false);
@@ -1276,6 +1469,15 @@ class Daemon {
    */
   private turnWake(conn: Conn, p: IpcParams<"turn.wake">) {
     const row = this.requireOnline(p.sessionId);
+    // The session moved to another conversation: this listener serves the old one and stops.
+    if (p.nativeId !== undefined && row.nativeId !== undefined && p.nativeId !== row.nativeId) {
+      return {
+        messages: [],
+        remaining: this.store.unreadCount(row.id),
+        orchestrator: this.orchestratorNow(),
+        superseded: true,
+      };
+    }
     const known = this.listeners.get(row.id);
     if (known?.retired.includes(p.listenerId)) {
       return {
@@ -1332,6 +1534,7 @@ class Daemon {
 
   private deliver(p: IpcParams<"message.deliver">) {
     this.requireSession(p.sessionId);
+    this.touchHook(p.sessionId);
     const at = this.iso();
     return this.store.tx(() => {
       const pending = pendingForInjection(this.store.entries(p.sessionId, { states: ["queued"] }));
@@ -1476,6 +1679,16 @@ class Daemon {
     this.removeOffline(0);
   }
 
+  /** A busy session no hook has touched for `STUCK_BUSY_MS` is idle: its turn end never came. */
+  private clearStuckBusy(row: SessionRow, nowMs: number): void {
+    if (row.status !== "busy") return;
+    const last = this.hookAt.get(row.id) ?? Math.max(Date.parse(row.startedAt), this.startedMs);
+    if (nowMs - last <= STUCK_BUSY_MS) return;
+    this.store.updateSession(row.id, { status: "idle", turnHops: 0 });
+    this.woken.delete(row.id);
+    this.emitSession(row.id, "updated");
+  }
+
   sweep(): void {
     const nowMs = this.now().getTime();
     this.removeOffline(OFFLINE_GRACE_MS);
@@ -1487,8 +1700,14 @@ class Daemon {
       // Sessions that outlived a daemon restart get one full window to heartbeat again.
       const lastSeenMs = Math.max(Date.parse(row.lastSeenAt), this.startedMs);
       const verdict = evaluateLiveness({ lastSeenMs, hostPid: row.hostPid }, nowMs, this.isAlive);
-      if (statusAfterLiveness(row.status, verdict) === "offline") this.depart(row.id, "offline");
-      else online++;
+      if (statusAfterLiveness(row.status, verdict) === "offline") {
+        this.depart(row.id, "offline");
+        continue;
+      }
+      online++;
+      const pids = this.attached.get(row.id);
+      if (pids) for (const q of [...pids]) if (!this.isAlive(q)) pids.delete(q);
+      this.clearStuckBusy(row, nowMs);
     }
     if (online > 0) {
       this.idleSince = nowMs;
