@@ -536,10 +536,9 @@ describe("home: the menu", () => {
     const m = mount({ state: { sessions: three() }, actions: { setWorkerAccess } });
     await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
     await type(m, "worker");
-    m.r.stdin.write("\r");
-    await vi.waitFor(() => expect(m.frame()).toContain("What may background workers do?"));
-    m.r.stdin.write("\r"); // the default, edit
-    await vi.waitFor(() => expect(m.frame()).toContain("Wait for an answer"));
+    await m.press("\r", () => expect(m.frame()).toContain("What may background workers do?"));
+    // The default, edit.
+    await m.press("\r", () => expect(m.frame()).toContain("Wait for an answer"));
     await m.press(ESC, () => expect(m.frame()).toContain("What may background workers do?"));
     await m.press(DOWN, () => expect(m.frame()).toMatch(/› Everything/));
     m.r.stdin.write("\r");
