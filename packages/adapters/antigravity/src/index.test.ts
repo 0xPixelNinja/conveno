@@ -458,17 +458,18 @@ describe("plan", () => {
       // The rule was accepted while `conveno` was the command; now the launcher is.
       await apply(await agy.plan(env(), { accept: ["antigravity-allow-relay"] }));
       const launcher = {
-        path: join(home, "bin", "conveno"),
+        path: "/d/bin/conveno",
         text: "",
         onPath: false,
         cmdShim: false,
       };
       const moved = env({ conveno: { command: ["node", "/x/bin.js"], launcher } });
       expect(await opt().enabled(moved)).toBe(false);
-      await apply(await agy.plan(moved));
+      // Only the settings change: the launcher file itself is not under test here.
+      await apply((await agy.plan(moved)).filter((c) => c.path === settingsPath()));
       expect((await readJson(settingsPath())).permissions.allow).toEqual([
         "mcp(conveno/*)",
-        `command(${join(home, "bin", "conveno")} agy-relay)`,
+        "command(/d/bin/conveno agy-relay)",
       ]);
     });
 
