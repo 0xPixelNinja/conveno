@@ -45,7 +45,7 @@ export type FramingVariant = "inbox" | "hook";
 
 export interface FrameOptions {
   variant?: FramingVariant;
-  /** Frame the message as a task from the orchestrator. */
+  /** The message is from the orchestrator: a new message is a task, a reply is a plain reply. */
   task?: boolean;
 }
 
@@ -93,9 +93,16 @@ export function formatFramedMessage(message: Message, options: FrameOptions = {}
   const sender = senderOf(message);
   const reply = message.replyTo ? ` Reply to message ${message.replyTo}.` : "";
   const when = formatClock(message.createdAt);
+  const lead = options.task === true;
+  const asTask = lead && !message.replyTo;
+  const label = asTask
+    ? "Task from the orchestrator"
+    : lead
+      ? "Reply from the orchestrator"
+      : "Message from";
   const header = isFromOwner(message)
     ? `[conveno] Message from the user (the person at this computer) at ${when}.${reply} ${FROM_USER_NOTICE}`
-    : `[conveno] ${options.task ? "Task from the orchestrator" : "Message from"} ${sender.name} (${sender.cli}) at ${when}.${reply} ${options.task ? ORCHESTRATOR_TASK_NOTICE : NOT_FROM_USER_NOTICE}`;
+    : `[conveno] ${label} ${sender.name} (${sender.cli}) at ${when}.${reply} ${asTask ? ORCHESTRATOR_TASK_NOTICE : NOT_FROM_USER_NOTICE}`;
   const meta = [`Message id: ${message.id}`];
   if (message.urgent) meta.push("Marked urgent by the sender.");
   const body = renderBody(message);
@@ -130,8 +137,8 @@ export function formatHookContext(messages: readonly Message[]): string {
 
 /**
  * The prompt for a turn Conveno starts by itself (end of turn or idle wake). It says
- * that Conveno, not the user, started the turn. Tasks from the current orchestrator carry the task
- * notice; every other message keeps the not-from-user notice.
+ * that Conveno, not the user, started the turn. New messages from the current orchestrator carry the task
+ * notice (replies do not, so workers do not answer a reply); every other message keeps the not-from-user notice.
  */
 export function formatContinuation(
   messages: readonly Message[],

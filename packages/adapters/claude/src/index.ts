@@ -100,7 +100,7 @@ function paths(env: AdapterEnv): { mcp: string; settings: string } {
  * The program and arguments of one hook, in exec form: Claude Code spawns `command` with `args` and
  * no shell, so nothing is quoted and Git Bash, PowerShell and `sh` read it alike
  * (https://code.claude.com/docs/en/hooks, "Exec form and shell form"; `args` since Claude Code
- * 2.1.139, older than the 2.1.332 minimum). On Windows `command` must be a real executable, not an
+ * 2.1.139, the `minimum` in compat.json). On Windows `command` must be a real executable, not an
  * npm `.cmd` shim, so a bare `conveno` there becomes `node <conveno's script>`, the pattern the
  * docs give for npm tools.
  */

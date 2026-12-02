@@ -62,6 +62,11 @@ describe("compatStatus", () => {
     });
   });
 
+  it("is never older when the CLI has no minimum", () => {
+    expect(compatStatus("codex", "0.1.0", { codex: { verified: "0.172.0" } })).toEqual({
+      kind: "ok",
+    });
+  });
   it("is older below the minimum", () => {
     expect(compatStatus("codex", "0.149.9", table)).toEqual({ kind: "older", minimum: "0.150.0" });
   });
@@ -79,7 +84,9 @@ describe("compat.json", () => {
     for (const cli of shipped) {
       const entry = COMPAT[cli];
       expect(entry, cli).toBeDefined();
-      const order = compareVersions(entry?.verified ?? "", entry?.minimum ?? "");
+      expect(versionParts(entry?.verified ?? ""), `${cli} verified is a version`).toBeDefined();
+      if (entry?.minimum === undefined) continue;
+      const order = compareVersions(entry.verified, entry.minimum);
       expect(order, `${cli} verified and minimum are versions`).toBeDefined();
       expect(order ?? -1, `${cli} verified >= minimum`).toBeGreaterThanOrEqual(0);
     }

@@ -3,16 +3,18 @@ import data from "./compat.json" with { type: "json" };
 
 /** What Conveno knows about one CLI's versions. */
 export interface CliCompat {
-  /** The highest version the adapter was checked against (live, or by the nightly compat job). */
+  /** The highest version the adapter was checked against (live, or by the nightly compat job). Informational only. */
   verified: string;
-  /** The oldest version the adapter is known to work with. Older ones are not supported. */
-  minimum: string;
+  /**
+   * The oldest version known to have what Conveno needs. Older ones get a warning, never a block.
+   * Left out when no concrete requirement is known.
+   */
+  minimum?: string;
 }
 
 /**
  * Versions per CLI, from `compat.json`. The nightly compat workflow raises `verified` when a newer
- * release passes its checks. `minimum` changes only by hand, when a format change drops older
- * releases.
+ * release passes its checks. `minimum` changes only by hand, when Conveno starts to need a feature older releases lack.
  */
 export const COMPAT: Partial<Record<CliKind, CliCompat>> = data.clis;
 
@@ -58,10 +60,10 @@ export function compatStatus(
 ): CompatStatus {
   const entry = table[cli];
   if (!entry || !version) return { kind: "unknown" };
-  const vsMin = compareVersions(version, entry.minimum);
+  const vsMin = entry.minimum === undefined ? 0 : compareVersions(version, entry.minimum);
   const vsVerified = compareVersions(version, entry.verified);
   if (vsMin === undefined || vsVerified === undefined) return { kind: "unknown" };
-  if (vsMin < 0) return { kind: "older", minimum: entry.minimum };
+  if (vsMin < 0 && entry.minimum !== undefined) return { kind: "older", minimum: entry.minimum };
   if (vsVerified > 0) {
     const [ma = 0, mi = 0] = versionParts(version) ?? [];
     const [vma = 0, vmi = 0] = versionParts(entry.verified) ?? [];

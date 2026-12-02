@@ -10,7 +10,7 @@ description: Fix common Conveno problems. How to read conveno doctor, where the 
 <li><strong>ok:</strong> the part is installed and current.</li>
 <li><strong>not configured:</strong> the CLI is installed and that part, the MCP server or the hooks, is not set up. Run <code>conveno init</code>.</li>
 <li><strong>needs update:</strong> the entry exists and is out of date, for example after an upgrade added a new line. Run <code>conveno init</code>, which changes only the lines that differ.</li>
-<li><strong>newer than tested:</strong> the CLI is newer than the version Conveno was last checked against. A patch release ahead is only noted in the table. A newer minor or major version is a warning. Neither changes the exit code. A CLI older than the oldest supported version is a problem, and doctor exits 1 with a hint to upgrade.</li>
+<li><strong>older than a version Conveno needs:</strong> the CLI lacks something Conveno relies on, for example Claude Code before 2.1.139 has no exec-form hooks. This is a warning. Doctor never fails and never blocks <code>init</code> because of a version, and a newer CLI than the one Conveno was tested with is not flagged.</li>
 <li><strong>ACP workers:</strong> for each installed CLI, how <code>conveno spawn</code> would start it, or what is missing. A missing ACP server is information, not a warning.</li>
 <li><strong>The CLI is not listed:</strong> Conveno did not find it. Check that its command, such as <code>claude</code>, <code>codex</code>, <code>opencode</code>, <code>agy</code> or <code>grok</code>, runs in the same terminal.</li>
 </ul>
@@ -62,6 +62,7 @@ description: Fix common Conveno problems. How to read conveno doctor, where the 
 <li><strong>Codex:</strong> trust the new hooks in <code>/hooks</code>. Until then they do not run.</li>
 <li><strong>The session went offline:</strong> messages queue for up to 7 days and arrive when it is back, if it comes back as the same session.</li>
 <li>Run <code>conveno doctor</code> to see whether the hooks are in place.</li>
+<li><strong>Claude Code says "Stop hook blocking error" when Conveno wakes it:</strong> that label is Claude Code's own for every wake from a background hook. Nothing failed, and the message below it is the one Conveno sent.</li>
 </ul>
 
 <h2>An agent does not use Conveno when asked</h2>

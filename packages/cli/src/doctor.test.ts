@@ -208,36 +208,36 @@ describe("doctor: CLI versions against compat.json", () => {
     expect(c.outText()).toMatch(/1 ok, 1 warning, 0 problems/);
   });
 
-  it("notes a patch release ahead of the tested one without a warning", async () => {
-    const newer = "0.172.1";
-    const c = await make({ compat, adapters: [codexAt(newer)] });
-    expect(await main(["doctor"], c)).toBe(0);
-    expect(c.outText()).toContain(`newer than tested (${tested})`);
-    expect(c.errText()).not.toContain("is newer than the");
-    expect(c.outText()).toMatch(/1 ok, 1 warning, 0 problems/);
+  it("does not warn about a version newer than the tested one", async () => {
+    for (const newer of ["0.172.1", "0.173.0", "1.0.0"]) {
+      const c = await make({ compat, adapters: [codexAt(newer)] });
+      expect(await main(["doctor"], c)).toBe(0);
+      expect(c.errText()).not.toContain("newer than");
+      expect(c.outText()).not.toContain("newer than");
+      expect(c.outText()).toMatch(/1 ok, 1 warning, 0 problems/);
+    }
   });
 
-  it("warns, without failing, about a minor version newer than the tested one", async () => {
-    const newer = "0.173.0";
-    const c = await make({ compat, adapters: [codexAt(newer)] });
+  it("warns once, without failing, about a version older than a known-broken floor", async () => {
+    const older = "0.149.9";
+    const c = await make({ compat, adapters: [codexAt(older)] });
     expect(await main(["doctor"], c)).toBe(0);
-    expect(c.outText()).toContain(`newer than tested (${tested})`);
-    expect(c.errText()).toContain(
-      `Codex ${newer} is newer than the ${tested} Conveno was tested with.`,
-    );
+    expect(c.outText()).toContain(`older than ${minimum}, which Conveno needs`);
+    expect(c.errText()).toContain(`Codex ${older} is older than ${minimum}, which Conveno needs.`);
+    expect(c.errText()).toContain("Upgrade Codex");
+    // The daemon warning plus this one; no problem, so the exit code stays 0.
     expect(c.outText()).toMatch(/0 ok, 2 warnings, 0 problems/);
   });
 
-  it("reports a version older than the minimum as a problem, with an upgrade hint", async () => {
-    const older = "0.149.9";
-    const c = await make({ compat, adapters: [codexAt(older)] });
-    expect(await main(["doctor"], c)).toBe(1);
-    expect(c.outText()).toContain(`older than the minimum ${minimum}`);
-    expect(c.errText()).toContain(`Codex ${older} is older than Conveno supports`);
-    expect(c.errText()).toContain(`Conveno needs Codex ${minimum} or newer.`);
-    expect(c.errText()).toContain("Upgrade Codex");
-    expect(c.errText()).toContain("e_cli_old");
-    expect(c.outText()).toMatch(/1 problem/);
+  it("says nothing about an old version when the CLI has no minimum", async () => {
+    const c = await make({
+      compat: { codex: { verified: tested } },
+      adapters: [codexAt("0.1.0")],
+    });
+    expect(await main(["doctor"], c)).toBe(0);
+    expect(c.errText()).not.toContain("older than");
+    expect(c.outText()).not.toContain("older than");
+    expect(c.outText()).toMatch(/1 ok, 1 warning, 0 problems/);
   });
 
   it("says nothing when the CLI reports no version", async () => {

@@ -4,7 +4,7 @@ Conveno adapter for OpenCode. Exports `opencodeAdapter` (named and default).
 
 - Detect: runs `opencode --version`.
 - Install: adds a local MCP server named `conveno` that runs `<conveno command> mcp --cli opencode` to the global config.
-- Supported: the latest 1.x (1.19.x) and 2.4 or later. 2.2 and 2.3 still get a working config, but `conveno doctor` asks you to update for waking.
+- Supported: 1.x (1.19.x) and 2.x. Tested on 2.1 to 2.4; `conveno doctor` has no OpenCode version floor.
 - Install on a known OpenCode version (1.x or 2.x): also writes the Conveno plugin, `<config dir>/plugins/conveno.js`, in the form that version loads (see Plugin).
 - Uninstall: removes only our `conveno` entry, from `mcp.servers` and from `mcp`, and deletes the plugin file if it starts with Conveno's marker line (`// conveno-plugin:`, any version).
 - Delivery tier: `inbox`. With the plugin, sessions in auto mode also get end of turn and idle wake.

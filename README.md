@@ -147,19 +147,19 @@ At the end of `init`, Claude Code and Codex users are offered the third-party AC
 
 ## Compatibility
 
-Vendors change their config and hook formats without notice, so Conveno records which version of each CLI it was checked against. `packages/core/src/compat.json` lists, for every CLI, the highest version checked (`verified`) and the oldest it supports (`minimum`).
+Vendors change their config and hook formats without notice, so Conveno records which version of each CLI it was checked against. `packages/core/src/compat.json` lists, for every CLI, the highest version checked (`verified`, informational) and, where one is known, the oldest release that has what Conveno needs (`minimum`).
 
-| CLI | Checked up to | Oldest supported |
+| CLI | Checked up to | Known minimum |
 |---|---|---|
-| Claude Code | 2.1.332 | 2.1.332 |
-| Codex | 0.172.0 | 0.172.0 |
-| OpenCode | 2.4.3 | 1.19.6 |
-| Antigravity | 1.5.20 | 1.5.20 |
-| Grok | 1.0.92 | 1.0.92 |
+| Claude Code | 2.1.332 | 2.1.139 |
+| Codex | 0.172.0 | none |
+| OpenCode | 2.4.3 | none (1.x and 2.1 to 2.4 tested) |
+| Antigravity | 1.5.20 | 1.5.8 |
+| Grok | 1.0.92 | none |
 
-The minimum is the oldest release each adapter has been checked on. It is lowered when an older release is checked and works, and raised when a vendor change drops older ones.
+A minimum is set only for a concrete requirement, such as Claude Code's exec-form hook `args` (2.1.139) or Antigravity's exact-match relay rule (1.5.8). With none, an older CLI gets no warning.
 
-- `conveno doctor` shows each CLI's version. A version newer than the checked one is a warning with a short note, not an error. A version older than the minimum is a problem, with a hint to upgrade.
+- `conveno doctor` shows each CLI's version. A version newer than the checked one is not flagged. A version older than a known minimum is a warning with a hint to upgrade. A version never makes doctor exit 1.
 - Every night a workflow (`.github/workflows/compat.yml`) installs the latest release of each CLI on Linux, Windows and macOS the way its vendor documents. In a throwaway home folder it runs `conveno init`, asks the CLI itself to load the result (`claude mcp list`, `codex mcp list` and Codex's hook list, `agy mcp list`, `grok mcp doctor`, and `opencode debug config`), starts the CLI without a sign-in where that runs its hooks, and runs `conveno uninstall`. It never signs in, makes no model call and uses no secrets.
 - If a newer release passes everywhere, the job opens a pull request that raises `verified`. If a check fails, it opens or updates an issue titled `compat: <cli> <version> breaks <check>` with the output. Opening that pull request needs "Allow GitHub Actions to create and approve pull requests" in the repository's Actions settings. A pull request opened with the workflow token does not start the CI workflow (a GitHub rule): close and reopen it to run CI before merging.
 - Hooks are checked the way each CLI allows without a sign-in or a model: Claude Code runs them and reports bad entries when `claude -p` stops at "not logged in"; Codex lists them through its app server; Antigravity logs them when `agy -p` starts and waits for a sign-in that the job never gives. OpenCode and Grok get no hooks from Conveno.
