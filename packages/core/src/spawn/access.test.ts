@@ -24,22 +24,16 @@ describe("worker access", () => {
     expect(accessRules("full")).toEqual([{ kind: "*" }]);
   });
 
-  it("allows by preset, extra rules and safe commands", () => {
-    expect(accessAllows("read", [], { kind: "read" })).toBe(true);
-    expect(accessAllows("read", [], { kind: "edit" })).toBe(false);
-    expect(accessAllows("edit", [], { kind: "edit" })).toBe(true);
-    expect(accessAllows("edit", [], { kind: "delete" })).toBe(false);
-    expect(accessAllows("edit", [], { kind: "execute", title: "npm test" })).toBe(false);
-    expect(
-      accessAllows("edit", [{ kind: "execute", title: "npm test*" }], {
-        kind: "execute",
-        title: "npm test -w x",
-      }),
-    ).toBe(true);
-    expect(accessAllows("read", [], { kind: "execute", title: "ls -la" })).toBe(true);
-    expect(accessAllows("read", [], { kind: "other", title: "ls -la" })).toBe(false);
-    expect(accessAllows("full", [], { kind: "delete" })).toBe(true);
-    expect(accessAllows("edit", [], {})).toBe(false);
+  it("allows by preset and safe commands", () => {
+    expect(accessAllows("read", { kind: "read" })).toBe(true);
+    expect(accessAllows("read", { kind: "edit" })).toBe(false);
+    expect(accessAllows("edit", { kind: "edit" })).toBe(true);
+    expect(accessAllows("edit", { kind: "delete" })).toBe(false);
+    expect(accessAllows("edit", { kind: "execute", title: "npm test" })).toBe(false);
+    expect(accessAllows("read", { kind: "execute", title: "ls -la" })).toBe(true);
+    expect(accessAllows("read", { kind: "other", title: "ls -la" })).toBe(false);
+    expect(accessAllows("full", { kind: "delete" })).toBe(true);
+    expect(accessAllows("edit", {})).toBe(false);
   });
 });
 

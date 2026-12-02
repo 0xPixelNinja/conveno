@@ -23,8 +23,6 @@ export interface AcpLaunchSpec {
   from: string;
   /** The access preset: what the worker may do without asking. */
   access: WorkerAccess;
-  /** Extra allow rules on top of `access` (see `parseAllowPatterns`). */
-  allow: string[];
   /** The ACP session mode for `access`; set when the agent lists it. */
   mode?: string;
   /**
@@ -55,7 +53,6 @@ export function decodeAcpLaunchSpec(text: string): AcpLaunchSpec {
     return x;
   };
   if (!strings(o.args)) throw new Error('The ACP launch file has no "args".');
-  if (!strings(o.allow)) throw new Error('The ACP launch file has no "allow".');
   const mcp = o.mcp as { command?: unknown; args?: unknown } | undefined;
   return {
     file: str("file"),
@@ -71,7 +68,6 @@ export function decodeAcpLaunchSpec(text: string): AcpLaunchSpec {
     access:
       (typeof o.access === "string" ? parseWorkerAccess(o.access) : undefined) ??
       DEFAULT_WORKER_ACCESS,
-    allow: o.allow,
     ...(typeof o.mode === "string" && o.mode !== "" ? { mode: o.mode } : {}),
     ...(mcp && typeof mcp.command === "string" && strings(mcp.args)
       ? { mcp: { command: mcp.command, args: mcp.args } }

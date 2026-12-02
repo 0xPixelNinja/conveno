@@ -14,7 +14,7 @@ conveno spawn opencode --window --task "Summarise the open TODOs"</code></pre>
 
 <h2>Background by default</h2>
 <p>A worker runs in the background and stays alive after its first task. The task is optional. Every message sent to it becomes its next prompt: at once when it is idle, Codex included, or as soon as its current turn ends. Stop it with <code>conveno stop &lt;worker&gt;</code>, which cancels its current turn, ends the CLI and everything it started, and tells the session that spawned it. A worker whose CLI exits or crashes does the same on its own.</p>
-<p>What a background worker may do without asking is set by an access preset. A worker spawned without <code>--access</code> or <code>--allow</code> now gets <code>edit</code>, not <code>full</code>. This changed in this release.</p>
+<p>What a background worker may do without asking is set by an access preset. A worker spawned without <code>--access</code> now gets <code>edit</code>, not <code>full</code>. This changed in this release.</p>
 <p>The first task is the CLI's initial prompt argument. For a CLI with none, such as Antigravity, it is sent as a Conveno message once the session registers, which needs the command to run inside an agent session.</p>
 
 <h2 id="access">Worker access</h2>
@@ -48,7 +48,6 @@ conveno spawn opencode --window --task "Summarise the open TODOs"</code></pre>
 <li><code>conveno setup</code> asks once. <code>--worker-access read|edit|full</code> answers for you.</li>
 <li>On the home screen, open the menu with <code>/</code> and pick "Worker access".</li>
 <li>Per worker: <code>conveno spawn --access read|edit|full</code>, or the <code>access</code> field of the lead's <code>spawn_session</code> tool.</li>
-<li><code>--allow</code> adds tool kinds or patterns on top of the preset, such as <code>read,search</code> or <code>execute:npm test*</code>.</li>
 </ul>
 
 <h3 id="asking">When the worker asks</h3>
@@ -72,7 +71,7 @@ conveno spawn opencode --window --task "Summarise the open TODOs"</code></pre>
 <p>The adapters are third-party packages from the Agent Client Protocol project, fetched from npm at a pinned version and licensed Apache-2.0. Conveno does not bundle or install them. <code>@agentclientprotocol/claude-agent-acp</code> depends on Anthropic's Claude Agent SDK, which you use under Anthropic's terms. The first start through npx downloads the package (the Codex adapter pulls <code>@openai/codex</code>) and can take minutes; Conveno allows up to six minutes for it. <code>conveno doctor</code> shows how each worker would start, and <code>conveno spawn</code> prints the adapter it used.</p>
 
 <h2>From an agent</h2>
-<p>The <code>spawn_session</code> tool does the same for an agent. It takes a CLI from the fixed list, a folder inside your home folder, a name, a task, an optional <code>window</code> flag and, for background workers, an optional <code>access</code> preset and <code>allow</code> list, and nothing else. It returns the new session's name once it registers. The new session records which session asked as <code>spawnedBy</code>, which is how Conveno tells a worker from a session you started yourself.</p>
+<p>The <code>spawn_session</code> tool does the same for an agent. It takes a CLI from the fixed list, a folder inside your home folder, a name, a task, an optional <code>window</code> flag and, for background workers, an optional <code>access</code> preset, and nothing else. It returns the new session's name once it registers. The new session records which session asked as <code>spawnedBy</code>, which is how Conveno tells a worker from a session you started yourself.</p>
 
 <h2>Guards</h2>
 <ul>

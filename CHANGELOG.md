@@ -4,7 +4,8 @@
 
 ### Changed
 
-- A background worker spawned without `--allow` or `--access` now gets the `edit` preset instead of full access. Use `--access full` for the old behaviour. `--allow` now adds to the preset instead of replacing the default.
+- Removed: `conveno spawn --allow` and the `allow` option of `spawn_session`. Use `--access read`, `--access edit` or `--access full` (`access` on `spawn_session`). Passing `--allow` exits 2 with a message saying so.
+- A background worker spawned without `--access` now gets the `edit` preset instead of full access. Use `--access full` for the old behaviour.
 ### Added
 
 - When a background worker asks for a tool call it is not allowed to make, it now asks the session that spawned it. The spawner gets a "wants to run" notice and answers with the new `answer_permission` tool (allow, always or deny). The worker waits 2 minutes by default; set `workerAskTimeoutSec` to 60, 120 or 300 in the settings file to change it.
@@ -26,8 +27,7 @@
 - The hook log shows the whole conversation id (`conv=`), not its first 8 characters, which were the same for Codex and Grok.
 - `conveno` and `conveno setup` restart a background service left over from an older version after an upgrade; `conveno doctor` warns about it.
 - The setup finish screen no longer says Codex or OpenCode is open when only their background servers run, or when setup did not change their settings.
-- ACP workers can always use Conveno's own tools (such as `send`), whatever `--allow` says.
-- `conveno spawn --allow` accepts `read,search`, `read search` (what PowerShell passes) and a repeated flag.
+- ACP workers can always use Conveno's own tools (such as `send`), whatever the access preset says.
 - One CLI window is one Conveno session that follows its conversation. After `resume`, `/new`, `/clear` or a fork, the same session (id, name, lead role, unread mail) moves to the conversation now open in that window, in Claude Code, Codex, OpenCode, Antigravity and Grok. Before, one Codex window could become two sessions after `resume`, and OpenCode, Grok and Antigravity kept a row or a wake helper for the old conversation. A second MCP server in the same window attaches to its session. Wake helpers (the Claude listener, the Antigravity relay, the Grok watcher) stop when their conversation is no longer the window's. A session left busy by a turn that never reported its end is set idle after 30 minutes without hook activity, and Claude Code's new `SessionEnd` hook ends it at once (run `conveno init` to add it).
 - The home screen says "on next prompt" instead of "waking up" for a session nothing can wake yet.
 - Conveno follows the AI tools you chose in setup and no others. The choice is saved in the settings and changed only by setting up tools again. Home, `conveno doctor`, `conveno setup --yes`, the approval questions and the lead ignore tools you did not choose. The first setup ticks nothing and lists every supported CLI, and ticked rows show a clear `[x]`.
@@ -42,7 +42,7 @@
 
 ### Added
 
-- Worker access presets: `conveno spawn --access read|edit|full` (and an `access` option on the `spawn_session` tool, and a `workerAccess` setting) choose what a background worker may do without asking. `read` looks only, `edit` also changes files and fetches pages, `full` allows everything. Each preset also puts the CLI in its matching mode where it has one. Plain read-only commands such as `ls` and `cat` are allowed in every preset. `--allow` adds tool kinds or patterns on top.
+- Worker access presets: `conveno spawn --access read|edit|full` (and an `access` option on the `spawn_session` tool, and a `workerAccess` setting) choose what a background worker may do without asking. `read` looks only, `edit` also changes files and fetches pages, `full` allows everything. Each preset also puts the CLI in its matching mode where it has one. Plain read-only commands such as `ls` and `cat` are allowed in every preset.
 - You choose what background workers may do: read only (read and search files, list folders), read and edit (the default; commands are asked), or everything (no questions). Setup asks "What may background workers do?", `conveno setup --worker-access <read|edit|full>` sets it for scripts, and `conveno setup --yes` keeps what you chose before. On the home screen, "Worker access" in the menu changes it, how long a question waits for an answer (1, 2 or 5 minutes), and whether a question nobody answered is denied or allowed. `conveno status` and `conveno doctor` show it in one line.
 - `<data dir>/logs/lead.log`: one line each time the lead changes, with the new lead, the old one and how it changed (a tool, `conveno lead`, home, the preferred tool, cleared, gone offline, removed, or merged).
 - Setup gets the Codex and Claude Code worker adapters ready when you allowed on-demand adapters, so the first `conveno spawn` does not spend minutes downloading. It shows as a quiet "Getting workers ready" row and never fails setup.
@@ -64,7 +64,7 @@
 Conveno is a connector again: open your CLIs, make one the lead, it hands out work, and the others wake up and start. These parts are gone, and the earlier entries below that describe them no longer apply.
 
 - Tickets and questions: the `ask`, `answer` and `tickets` MCP tools, `conveno questions` (and `conveno tickets`), `conveno answer`, and the ticket methods and message kinds.
-- The permission relay: `conveno permissions`, `conveno init --with-permission-relay`, and the `PermissionRequest` hooks. Conveno's own allow rules for its MCP tools in each CLI, and `--allow` for background workers, stay.
+- The permission relay: `conveno permissions`, `conveno init --with-permission-relay`, and the `PermissionRequest` hooks. Conveno's own allow rules for its MCP tools in each CLI stay.
 - Peek: `conveno peek`, the `peek_session` MCP tool, and the transcript readers behind them.
 - `conveno attach`.
 - `conveno forget`. The list shows online sessions only, and the daemon removes offline ones by itself.
@@ -162,12 +162,12 @@ Conveno is a connector again: open your CLIs, make one the lead, it hands out wo
 - `conveno uninstall` keeps a list or object that was in a config file before the install. `dropFromList` took an empty `"stop": []` that the user already had for one Conveno made, and removed the key. When a file changed after `init`, uninstall now reads the backup, finds which lists and objects existed (`existedBefore`) and leaves them, empty if need be; adapters take the backup text as `uninstallPlan(env, baseline)`. Without a backup, an emptied list is still taken to be Conveno's own. Installing into an empty `[]` or `{}` no longer reflows the rest of a one-line file: the new item is written in the file's own layout.
 - A hook now delivers nothing when the session that owns its host process belongs to another CLI, and the messages stay queued. Grok loads `~/.claude/settings.json`, so Claude Code's hooks ran inside Grok sessions and took messages Grok then discarded.
 - New `conveno spawn <cli> --acp` drives a worker through the CLI's Agent Client Protocol server instead of hooks: `opencode acp`, `copilot --acp --stdio`, `agy acp`, `agent acp` (Cursor), `grok agent stdio`, and for Claude Code and Codex the ACP adapters `claude-agent-acp` and `codex-acp` (installed separately). A `conveno acp-host` process per worker sends the first task as a prompt, registers the worker as a normal session (`spawned`, `spawnedBy`, delivery tier `acp`), and prompts it with each message the moment it is idle, or right after the current turn, under the auto-mode limit. This wakes idle Codex workers too. The task is optional: a worker can start idle and wait for messages. Conveno's MCP server is passed to the agent in `session/new`, and acts as the host's session.
-- ACP workers deny tool calls that need approval unless `--allow` covers them (ACP tool kinds such as `read,search`, optionally with a title glob such as `execute:npm test*`); allowed calls are answered "allow once". An agent may only allow `read`, `search` and `think` through `spawn_session`. Denials are reported to the spawning session after the turn.
+- ACP workers deny tool calls that need approval unless the access preset covers them; allowed calls are answered "allow once". An agent may only allow `read`, `search` and `think` through `spawn_session`. Denials are reported to the spawning session after the turn.
 - `--headless` now uses ACP when the CLI's ACP server is installed, and the one-shot mode otherwise; `--one-shot` keeps the one-shot mode.
 - New `conveno attach <worker>` follows an ACP worker's prompts, answers, tool calls and permission answers (read-only), from a 200-entry log in `<data dir>/acp/<name>.turns.jsonl`. New `conveno stop <worker>` stops a background worker: an ACP worker sends `session/cancel`, ends its CLI's process tree, tells the spawner and goes offline. A worker whose ACP server exits or crashes does the same, and the message names the exit code.
 - `conveno peek` and `peek_session` work for every ACP worker, whatever its CLI: the host reports its turn log with `session.setCliInfo` and the daemon reads it. Turns are redacted with `@conveno/redact` before the host keeps or writes them, so `conveno attach` shows no secret either.
 - `conveno doctor` lists, for each installed CLI, whether `conveno spawn --acp` can drive it. For Claude Code and Codex it names the adapter to install (`@agentclientprotocol/claude-agent-acp`, `@agentclientprotocol/codex-acp`). Conveno installs nothing itself.
-- `spawn_session` takes `mode` (`visible`, `headless` or `acp`) and `allow`.
+- `spawn_session` takes `mode` (`visible`, `headless` or `acp`).
 - Protocol: `session.register` takes `acp`; section 6.8 of `packages/protocol/PROTOCOL.md` describes ACP workers. `conveno/1` stays.
 - New dependency of `@conveno/cli`: `@agentclientprotocol/sdk` 2.12.0 (Apache-2.0, the official ACP library; about 720 KB to download), loaded only by `acp-host`, `attach` and `stop`.
 - Conveno Pro: sessions on two or more of your machines see and message each other through an end-to-end encrypted relay. `list_sessions` and `conveno status` show the other machines' sessions with the device name, and `send` reaches them by name or id. The relay (`relay.conveno.dev`, a Cloudflare Worker with one Durable Object per account, `packages/relay`, AGPL-3.0) sees only ciphertext and routing metadata. It needs a Pro login (`<data dir>/account.json`, written by `conveno login`).

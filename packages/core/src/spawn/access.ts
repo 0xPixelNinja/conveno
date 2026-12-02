@@ -73,15 +73,14 @@ export function isSafeReadCommand(title: string): boolean {
   return SAFE_READ_COMMANDS.has(first.toLowerCase());
 }
 
-/** May a worker with this access, plus any `--allow` rules, make this tool call without asking? */
+/** May a worker with this access, make this tool call without asking? */
 export function accessAllows(
   access: WorkerAccess,
-  extra: readonly AllowRule[],
   call: { kind?: string | null | undefined; title?: string | null | undefined },
 ): boolean {
   if (access === "full") return true;
   return (
-    isAllowed([...accessRules(access), ...extra], call) ||
+    isAllowed(accessRules(access), call) ||
     (call.kind === "execute" && isSafeReadCommand(call.title ?? ""))
   );
 }

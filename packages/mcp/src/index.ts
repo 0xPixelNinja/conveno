@@ -717,13 +717,6 @@ export function createServer(opts: CreateServerOptions): McpServer {
           .boolean()
           .optional()
           .describe("Open it in a visible terminal window instead of the background."),
-        allow: z
-          .array(z.string().min(1))
-          .max(32)
-          .optional()
-          .describe(
-            "Optional. Extra tool kinds the worker may use without asking, on top of its access preset, such as execute:npm test*. Not for window workers.",
-          ),
         access: z
           .enum(["read", "edit", "full"])
           .optional()
@@ -741,7 +734,6 @@ export function createServer(opts: CreateServerOptions): McpServer {
           name?: string;
           task?: string;
           window?: boolean;
-          allow?: string[];
           access?: "read" | "edit" | "full";
         },
       ) => {
@@ -764,7 +756,6 @@ export function createServer(opts: CreateServerOptions): McpServer {
             name: a.name,
             task: a.task,
             window: a.window ?? false,
-            allow: a.allow,
             access: a.access,
             requester: me,
             // An agent does not get to start a CLI outside the user's home folder.

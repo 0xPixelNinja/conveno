@@ -30,7 +30,6 @@ import {
   ConvenoError,
   formatContinuation,
   HEARTBEAT_INTERVAL_MS,
-  parseAllowPatterns,
   updateSpawnRecord,
 } from "@conveno/core";
 import {
@@ -168,11 +167,9 @@ class AcpHost {
   ) {
     this.client = deps.client;
     this.log = deps.log ?? ((line) => process.stderr.write(`[conveno acp-host] ${line}\n`));
-    const parsed = parseAllowPatterns(spec.allow);
-    const extra = parsed.ok ? parsed.rules : [];
     this.policy =
       deps.policy ??
-      new AskSpawnerPolicy(new AllowListPolicy((call) => accessAllows(spec.access, extra, call)), {
+      new AskSpawnerPolicy(new AllowListPolicy((call) => accessAllows(spec.access, call)), {
         spawnerName: spec.from,
         unanswered: spec.unanswered ?? "deny",
         timeoutMs: deps.askTimeoutMs ?? spec.askTimeoutMs ?? ASK_TIMEOUT_MS,

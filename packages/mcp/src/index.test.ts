@@ -791,13 +791,12 @@ describe("spawn_session", () => {
     expect(calls[0]?.cwd).toBe(root);
   });
 
-  it("takes only a CLI from the list, a folder, a name, a task, headless, mode and allow", async () => {
+  it("takes only a CLI from the list, a folder, a name, a task, window and access", async () => {
     const p = await startPeer(root, "codex", { spawnDeps: fakeDeps() });
     const { tools } = await p.client.listTools();
     const tool = tools.find((t) => t.name === "spawn_session");
     expect(Object.keys(tool?.inputSchema.properties ?? {}).sort()).toEqual([
       "access",
-      "allow",
       "cli",
       "cwd",
       "name",

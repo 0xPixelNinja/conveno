@@ -398,7 +398,7 @@ describe("spawnSession in the background", () => {
           return { pid: 99, exit: new Promise(() => undefined) };
         },
       }),
-      req({ name: "w1", task: "do it", allow: ["read", "execute:npm test*"] }),
+      req({ name: "w1", task: "do it" }),
     );
     expect(res).toMatchObject({ name: "w1", window: false, task: "prompt" });
     expect(background[0]?.plan).toMatchObject({
@@ -412,7 +412,6 @@ describe("spawnSession in the background", () => {
       name: "w1",
       task: "do it",
       from: "the user",
-      allow: ["read", "execute:npm test*"],
       mcp: { command: "/node", args: ["/conveno.js", "mcp", "--cli", "claude"] },
     });
     const rec = readSpawnRecord(spawnRecordPath(join(root, "data"), "w1"));
@@ -506,25 +505,6 @@ describe("spawnSession in the background", () => {
     expect((err as SpawnError).fix).toMatch(/npx -y @agentclientprotocol\/claude-agent-acp@/);
   });
 
-  it("refuses --allow for a window, and bad patterns", async () => {
-    await expect(
-      spawnSession(deps(), req({ window: true, name: "a", allow: ["read"] })),
-    ).rejects.toThrow(/only applies to a background worker/);
-    await expect(
-      spawnSession(deps({ which: withAcp }), req({ name: "b", allow: ["root"] })),
-    ).rejects.toThrow(/not a tool kind/);
-  });
-
-  it("lets an agent narrow a worker with any allow list", async () => {
-    const requester = session("boss");
-    sessions.push(requester);
-    const ok = await spawnSession(
-      deps({ which: withAcp }),
-      req({ name: "d", allow: ["execute:npm test*"], requester, task: "t" }),
-    );
-    expect(ok.window).toBe(false);
-  });
-
   it("puts the access preset and its mode in the launch file", async () => {
     const launched = async (
       name: string,
@@ -562,10 +542,5 @@ describe("spawnSession in the background", () => {
     expect(await launched("ac5", { access: "full" }, { workerAccess: () => "read" })).toMatchObject(
       { access: "full" },
     );
-    // --allow adds on top of the preset, it does not replace it.
-    expect(await launched("ac6", { allow: ["execute:npm test*"] })).toMatchObject({
-      access: "edit",
-      allow: ["execute:npm test*"],
-    });
   });
 });

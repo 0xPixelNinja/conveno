@@ -102,10 +102,6 @@ export const COMMANDS = [
         "--access &lt;read|edit|full&gt;",
         'Background: what the worker may do without asking. <code>edit</code> is the default. See <a href="/docs/spawn/#access">worker access</a>.',
       ],
-      [
-        "--allow &lt;kinds&gt;",
-        "Background: tool kinds or patterns to approve on top of the preset, such as <code>read,search</code> or <code>execute:npm test*</code>.",
-      ],
       ["--yes, -y", "Start without asking."],
     ],
   },

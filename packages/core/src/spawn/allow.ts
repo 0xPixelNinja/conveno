@@ -24,40 +24,6 @@ export interface AllowRule {
   title?: string;
 }
 
-export type AllowParse = { ok: true; rules: AllowRule[] } | { ok: false; message: string };
-
-const MAX_RULES = 32;
-
-/**
- * Parse `--allow` patterns: comma separated, each `<kind>` or `<kind>:<title glob>`, where kind is
- * an ACP tool kind or `*`. Examples: `read,search`, `execute:npm test*`, `*`.
- */
-export function parseAllowPatterns(input: readonly string[]): AllowParse {
-  const rules: AllowRule[] = [];
-  for (const raw of input.flatMap((s) => s.split(","))) {
-    const item = raw.trim();
-    if (item === "") continue;
-    const colon = item.indexOf(":");
-    const kind = (colon === -1 ? item : item.slice(0, colon)).trim();
-    const title = colon === -1 ? undefined : item.slice(colon + 1).trim();
-    if (kind !== "*" && !(ACP_TOOL_KINDS as readonly string[]).includes(kind)) {
-      return {
-        ok: false,
-        message: `"${kind}" is not a tool kind. Use one of: ${ACP_TOOL_KINDS.join(", ")}, or *.`,
-      };
-    }
-    if (title === "") return { ok: false, message: `"${item}" has an empty title pattern.` };
-    rules.push({ kind: kind as AllowRule["kind"], ...(title !== undefined ? { title } : {}) });
-  }
-  if (rules.length > MAX_RULES) {
-    return { ok: false, message: `At most ${MAX_RULES} allow patterns.` };
-  }
-  return { ok: true, rules };
-}
-
-export const formatAllowRule = (r: AllowRule): string =>
-  r.title === undefined ? r.kind : `${r.kind}:${r.title}`;
-
 function globMatch(glob: string, text: string): boolean {
   const re = new RegExp(
     `^${glob
@@ -81,6 +47,3 @@ export function isAllowed(
       (r.kind === "*" || r.kind === kind) && (r.title === undefined || globMatch(r.title, title)),
   );
 }
-
-/** The allow rules a worker gets when none were given: every kind of tool call. */
-export const DEFAULT_ALLOW_RULES: readonly AllowRule[] = [{ kind: "*" }];

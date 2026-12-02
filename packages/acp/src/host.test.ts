@@ -114,7 +114,6 @@ async function start(
     spawnedBy: boss.id,
     from: boss.name,
     access: "edit",
-    allow: [],
     mcp: { command: process.execPath, args: ["/conveno.js", "mcp", "--cli", "opencode"] },
     ...over,
   };
@@ -251,8 +250,8 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
   });
 
-  it("denies what an allow list does not cover and tells the spawner", async () => {
-    const s = await start({ task: "TOOL:execute:rm -rf build", allow: ["read"] });
+  it("denies what the access preset does not cover and tells the spawner", async () => {
+    const s = await start({ task: "TOOL:execute:rm -rf build", access: "read" });
     await waitFor("the answer", () => said().some((x) => x.startsWith("permission no")));
     const note = await waitFor("the note", async () =>
       (await inboxOf(s)).find(
@@ -282,7 +281,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
 
   it("asks the spawner about a denied call, and allows it when told to", async () => {
     const s = await start(
-      { task: "TOOL:execute:rm -rf build", allow: ["read"] },
+      { task: "TOOL:execute:rm -rf build", access: "read" },
       {},
       { askTimeoutMs: 20_000 },
     );
@@ -293,7 +292,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
 
   it("denies a call the spawner says no to", async () => {
     const s = await start(
-      { task: "TOOL:execute:rm -rf build", allow: ["read"] },
+      { task: "TOOL:execute:rm -rf build", access: "read" },
       {},
       { askTimeoutMs: 20_000 },
     );
@@ -313,7 +312,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
   it("allows a call nobody answered when the setting says allow", async () => {
     const s = await start({
       task: "TOOL:execute:rm -rf build",
-      allow: ["read"],
+      access: "read",
       unanswered: "allow",
     });
     await waitFor("the answer", () => said().some((x) => x.startsWith("permission yes")));
@@ -336,7 +335,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
         name: "w2",
         record: join(dir, "spawn", "w2.json"),
         task: "TOOL:execute:rm -rf build",
-        allow: ["read"],
+        access: "read",
       },
       {
         client: hostClient,
@@ -364,8 +363,8 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
   });
 
-  it("always allows Conveno's own tools, whatever the allow list says", async () => {
-    const s = await start({ task: "TOOL:other:mcp_conveno_send", allow: ["read"] });
+  it("always allows Conveno's own tools, whatever the access preset says", async () => {
+    const s = await start({ task: "TOOL:other:mcp_conveno_send", access: "read" });
     await waitFor("the answer", () => said().some((x) => x.startsWith("permission yes")));
     const idle = await waitFor("idle", async () =>
       (await s.worker().catch(() => undefined))?.status === "idle" ? true : undefined,
@@ -392,7 +391,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
   });
 
   it("puts a silent turn and its denied calls in one note", async () => {
-    const s = await start({ task: "TOOL:execute:rm -rf build", allow: ["read"] });
+    const s = await start({ task: "TOOL:execute:rm -rf build", access: "read" });
     await waitFor("the note", async () =>
       (await inboxOf(s)).find((m) => m.kind === "text" && m.body.text.includes("not allowed")),
     );
@@ -494,12 +493,6 @@ describe("conveno acp-host with a fake ACP agent", () => {
     );
     await waitFor("the answer", () => said().includes("echo: x"));
     expect(agentRequests().some((r) => r.method === "session/set_mode")).toBe(false);
-    expect(await stop(s)).toBe(0);
-  });
-
-  it("allows what --allow covers, once", async () => {
-    const s = await start({ task: "TOOL:execute:npm test --silent", allow: ["execute:npm test*"] });
-    await waitFor("the answer", () => said().some((x) => x.startsWith("permission yes")));
     expect(await stop(s)).toBe(0);
   });
 
