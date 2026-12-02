@@ -357,7 +357,7 @@ exports[`init > with --yes backs up, writes files, records a manifest and notes 
   ✓ claude  Claude Code  2.1.4   ~/.claude.json
   ✓ codex   Codex        0.46.0  ~/.codex/config.toml
 
-Conveno will change 4 files. Nothing else is touched.
+Conveno will change 4 files.
 
   ~/.claude.json
     Register the "conveno" MCP server at user scope (conveno mcp --cli claude).
@@ -531,6 +531,8 @@ Conveno will change 4 files. Nothing else is touched.
     +    ]
     +  }
     +}
+
+  Also approves Conveno's hooks in Codex: Codex writes hooks.state in ~/.codex/config.toml
 
   Backups go to ~/.conveno-data/backups/<timestamp>/
   Undo any time with: conveno uninstall

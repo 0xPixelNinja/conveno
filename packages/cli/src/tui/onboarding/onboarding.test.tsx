@@ -182,7 +182,7 @@ describe("questions", () => {
     expect(t.deps.calls).toEqual(["setLead:claude", "connect:claude"]);
   });
 
-  it("asks an optional question in friendly words, default no", async () => {
+  it("asks an optional question with the adapter's text, default no", async () => {
     const copilot = tool("copilot", {
       options: [
         {
@@ -194,9 +194,7 @@ describe("questions", () => {
     const t = start({ tools: [copilot] });
     await toTools(t);
     await t.press(ENTER);
-    await t.see(
-      "Let Conveno wake Copilot when it's idle? This turns on Copilot's experimental features.",
-    );
+    await t.see("Copilot idle wake needs experimental mode. Turn it on?");
     expect(t.frame()).toContain("[ No ]");
     await t.press(ENTER);
     await through(t);
@@ -204,11 +202,13 @@ describe("questions", () => {
   });
 
   it("an optional question answered yes is passed on", async () => {
-    const copilot = tool("copilot", { options: [{ id: "copilot-idle-wake", question: "x" }] });
+    const copilot = tool("copilot", {
+      options: [{ id: "copilot-idle-wake", question: "Turn on idle wake?" }],
+    });
     const t = start({ tools: [copilot] });
     await toTools(t);
     await t.press(ENTER);
-    await t.see("experimental features");
+    await t.see("Turn on idle wake?");
     await t.press(RIGHT); // wraps to Yes
     await t.see("[ Yes ]");
     await t.press(ENTER);
@@ -216,7 +216,7 @@ describe("questions", () => {
     expect(t.deps.calls).toEqual(["connect:copilot:copilot-idle-wake"]);
   });
 
-  it("falls back to the adapter's own text for an unknown option", async () => {
+  it("shows the adapter's own text for any option", async () => {
     const t = start({
       tools: [tool("codex", { options: [{ id: "other", question: "Do the other thing?" }] })],
     });
@@ -523,7 +523,7 @@ describe("first-run approvals", () => {
     await t.press(ENTER);
     await t.see("You're all set.");
     await t.see("The first time you open them:");
-    expect(squash(t.frame())).toContain('choose "Trust all and continue"');
+    expect(squash(t.frame())).toContain('choose "Review hooks" and trust only the ones that run');
     expect(squash(t.frame())).toContain('"always allow"');
     expect(t.frame()).not.toContain("user:conveno");
   });
@@ -540,9 +540,13 @@ describe("first-run approvals", () => {
 });
 
 describe("approvals done by setup", () => {
-  const approve = { id: "codex-trust-hooks", question: "x", defaultYes: true };
+  const approve = {
+    id: "codex-trust-hooks",
+    question: "Approve Conveno in Codex now?",
+    defaultYes: true,
+  };
 
-  it("asks with Yes selected, in friendly words", async () => {
+  it("asks with Yes selected", async () => {
     const t = start({ tools: [tool("codex", { options: [approve] })] });
     await toTools(t);
     await t.press(ENTER);
@@ -565,7 +569,7 @@ describe("approvals done by setup", () => {
     await through(done);
     await done.press(ENTER);
     await done.see("You're all set.");
-    expect(squash(done.frame())).not.toContain("Trust all and continue");
+    expect(squash(done.frame())).not.toContain("Review hooks");
 
     const failed = start({
       tools: [tool("claude"), tool("codex", { options: [approve] })],
@@ -578,7 +582,7 @@ describe("approvals done by setup", () => {
     await through(failed);
     await failed.press(ENTER);
     await failed.see("You're all set.");
-    expect(squash(failed.frame())).toContain("Trust all and continue");
+    expect(squash(failed.frame())).toContain("Review hooks");
   });
 });
 

@@ -6,7 +6,7 @@ export const COMMANDS = [
   {
     name: "setup",
     usage: "conveno setup [--yes] [--dry-run] [--cli <list>] [--lead <cli>]",
-    body: `<p>In a terminal, walks you through connecting your AI tools: which ones you use, who is in charge, installing any that are missing, and an optional sign-in. Plain <code>conveno</code> does the same on a first run. With <code>--yes</code>, or without a terminal, it applies the changes without asking, like <code>init --yes</code>. Every file it changes is backed up first.</p>`,
+    body: `<p>In a terminal, walks you through connecting your AI tools: which ones you use, who is in charge, installing any that are missing, and an optional sign-in. Plain <code>conveno</code> does the same on a first run. With <code>--yes</code>, or without a terminal, it applies the changes without asking, like <code>init --yes</code>. Every file it changes is backed up first. Approving Conveno inside Codex and Antigravity is offered too, so they do not ask you the first time; it defaults to yes, and <code>--accept</code> limits which steps are taken.</p>`,
     flags: [
       ["--yes, -y", "Apply without asking."],
       ["--dry-run", "Show the changes and write nothing."],
@@ -18,12 +18,16 @@ export const COMMANDS = [
         "--lead &lt;cli&gt;",
         "The tool that should be in charge when it starts, such as <code>claude</code>.",
       ],
+      [
+        "--accept &lt;ids&gt;",
+        "Say yes to only these optional steps, comma separated, such as <code>copilot-idle-wake</code>. Without it, <code>--yes</code> takes each step's default.",
+      ],
     ],
   },
   {
     name: "init",
     usage: "conveno init [--yes] [--dry-run] [--cli <list>] [--acp-adapters | --no-acp-adapters]",
-    body: `<p>Finds the supported CLIs on this machine and shows a diff of every config file it would change. It asks before it writes and backs each file up first. Without a terminal it needs <code>--yes</code> and exits 2 without it.</p>
+    body: `<p>Finds the supported CLIs on this machine and shows a diff of every config file it would change. It asks before it writes and backs each file up first. Without a terminal it needs <code>--yes</code> and exits 2 without it. Approving Conveno inside Codex and Antigravity is offered too, so they do not ask you the first time; it defaults to yes, and <code>--accept</code> limits which steps are taken.</p>
 <p>When Codex or Claude Code is installed and its ACP adapter is not on PATH, <code>init</code> then asks once whether <code>conveno spawn</code> may fetch the adapter with <code>npx</code> at a pinned version (see <a href="/docs/spawn/">Spawn</a>). The answer is kept in <code>settings.json</code> in the data folder and not asked again. With <code>--yes</code> or without a terminal nothing is asked or saved.</p>`,
     flags: [
       ["--yes, -y", "Apply without asking."],
@@ -31,6 +35,10 @@ export const COMMANDS = [
       [
         "--cli &lt;list&gt;",
         "Only these CLIs, comma separated, such as <code>claude,codex</code>.",
+      ],
+      [
+        "--accept &lt;ids&gt;",
+        "Say yes to only these optional steps, comma separated, such as <code>copilot-idle-wake</code>. Without it, <code>--yes</code> takes each step's default.",
       ],
       [
         "--acp-adapters",

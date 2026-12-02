@@ -37,18 +37,6 @@ export const SHORT_NAMES: Record<CliKind, string> = {
 export const toolName = (cli: CliKind, fallback?: string): string =>
   TOOL_NAMES[cli] ?? fallback ?? cli;
 
-/** Friendly wording for optional setups, by the adapter's option id. Unknown ids use the adapter's text. */
-export const FRIENDLY_OPTIONS: Record<string, string> = {
-  "codex-trust-hooks": "Approve Conveno in Codex now, so it doesn't ask you the first time?",
-  "antigravity-allow-relay":
-    "Approve Conveno in Antigravity now, so it doesn't ask you the first time?",
-  "copilot-idle-wake":
-    "Let Conveno wake Copilot when it's idle? This turns on Copilot's experimental features.",
-};
-
-export const friendlyQuestion = (id: string, adapterText: string): string =>
-  FRIENDLY_OPTIONS[id] ?? adapterText;
-
 export const WELCOME_LINES = [
   "Your AI coding tools, working as one team.",
   "One leads, the others pick up the work, even when idle.",
@@ -70,7 +58,8 @@ export const SAMPLE_TASK = "write tests for the login page";
  * Copilot's extension prompt (asked once per folder) and Antigravity's command approval.
  */
 export const FIRST_RUN_APPROVALS: Partial<Record<CliKind, string>> = {
-  codex: 'Codex: when it says "Hooks need review", choose "Trust all and continue".',
+  codex:
+    'Codex: when it says "Hooks need review", choose "Review hooks" and trust only the ones that run `conveno hook codex`.',
   copilot:
     'Copilot: when it asks to launch "user:conveno", choose "Yes, and always allow". It asks once per folder.',
   antigravity:

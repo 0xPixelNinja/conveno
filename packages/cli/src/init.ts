@@ -1,3 +1,5 @@
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import {
   type Adapter,
   type Baseline,
@@ -14,6 +16,7 @@ import {
   type PlannedChange,
   presentChanges,
   StaleError,
+  sha256,
 } from "./apply.js";
 import { COMMANDS, parseFlags } from "./args.js";
 import { adapterEnv, type Ctx } from "./ctx.js";
@@ -160,14 +163,20 @@ export async function confirmAndApply(
     markRestored?: boolean;
     /** Runs once the changes are confirmed, just before they are written. A non-zero return stops. */
     beforeApply?: () => Promise<number>;
+    /** Lines for work done outside the plan, such as an approval a tool writes itself. */
+    notes?: string[];
+    /** Files to back up with the rest although the plan does not change them. */
+    backups?: PlannedChange[];
   },
 ): Promise<{ applied: Applied } | { exit: number }> {
   const t = ctx.theme;
   const files = new Set(items.map((i) => i.change.path)).size;
+  const notes = opts.notes ?? [];
   ctx.out(
-    `${t.bold(`Conveno will change ${plural(files, "file")}.`)} Nothing else is touched.\n\n`,
+    `${t.bold(`Conveno will change ${plural(files, "file")}.`)}${notes.length > 0 ? "" : " Nothing else is touched."}\n\n`,
   );
   presentChanges(ctx, items);
+  for (const n of notes) ctx.out(`  ${n}\n\n`);
   const paths = dataPaths(ctx.platform, ctx.dataDir);
   ctx.out(
     `  ${t.paint("quiet", `Backups go to ${tilde(paths.backups, ctx.home)}/<timestamp>/`)}\n`,
@@ -198,7 +207,11 @@ export async function confirmAndApply(
   }
   try {
     return {
-      applied: await applyChanges(ctx, items, opts.markRestored ? { markRestored: true } : {}),
+      applied: await applyChanges(
+        ctx,
+        [...items, ...(opts.backups ?? [])],
+        opts.markRestored ? { markRestored: true } : {},
+      ),
     };
   } catch (e) {
     if (e instanceof StaleError) return { exit: staleFailure(ctx, e, opts.rerun) };
@@ -297,6 +310,93 @@ export async function approvedBySetup(ctx: Ctx, adapter: Adapter): Promise<boole
     if (!(await o.enabled(env).catch(() => false))) return false;
   }
   return true;
+}
+
+/**
+ * Approval options that are already on for a tool this run changes. Codex calls a hook it has
+ * trusted "modified" once its command changes (a moved `conveno`), so the approval is given again.
+ */
+export async function renewedApprovals(
+  ctx: Ctx,
+  adapters: readonly Adapter[],
+  items: readonly PlannedChange[],
+): Promise<string[]> {
+  const env = adapterEnv(ctx);
+  const ids: string[] = [];
+  for (const a of adapters) {
+    if (!items.some((i) => i.cli === a.cli)) continue;
+    for (const o of a.optional ?? []) {
+      if (o.approval !== true || !o.apply) continue;
+      if (o.available && !(await o.available(env).catch(() => false))) continue;
+      if (await o.enabled(env).catch(() => false)) ids.push(o.id);
+    }
+  }
+  return ids;
+}
+
+/**
+ * What the options answered yes write outside the plan: a line for each, and the files as
+ * no-change entries so they are backed up with the rest (a file the plan already changes is not
+ * listed twice, and a file that does not exist has nothing to back up).
+ */
+export async function approvalWrites(
+  ctx: Ctx,
+  adapters: readonly Adapter[],
+  ids: ReadonlySet<string>,
+  items: readonly PlannedChange[],
+): Promise<{ notes: string[]; backups: PlannedChange[] }> {
+  const env = adapterEnv(ctx);
+  const notes: string[] = [];
+  const backups: PlannedChange[] = [];
+  for (const a of adapters) {
+    for (const o of a.optional ?? []) {
+      if (!ids.has(o.id) || !o.applyWrites) continue;
+      const w = o.applyWrites(env);
+      notes.push(w.note);
+      for (const path of w.paths) {
+        if ([...items, ...backups].some((i) => i.change.path === path)) continue;
+        const text = await readFile(path, "utf8").catch(() => null);
+        if (text === null) continue;
+        backups.push({
+          cli: a.cli,
+          installed: true,
+          change: {
+            component: "hooks",
+            kind: "update",
+            path,
+            before: text,
+            after: text,
+            description: `${a.displayName} approval of Conveno's hooks, written by ${a.displayName}.`,
+          },
+        });
+      }
+    }
+  }
+  return { notes, backups };
+}
+
+/**
+ * After a tool wrote its own approval into a backed-up file, record the file as it is now, so
+ * `conveno uninstall` still sees it as the one setup left and can restore the backup.
+ */
+export async function refreshManifest(backupDir: string, paths: readonly string[]): Promise<void> {
+  const file = join(backupDir, "manifest.json");
+  try {
+    const manifest = JSON.parse(await readFile(file, "utf8")) as {
+      entries: { path: string; afterSha256?: string }[];
+    };
+    let changed = false;
+    for (const e of manifest.entries) {
+      if (!paths.includes(e.path)) continue;
+      const now = await readFile(e.path).catch(() => null);
+      if (now === null) continue;
+      e.afterSha256 = sha256(now);
+      changed = true;
+    }
+    if (changed) await writeFile(file, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 });
+  } catch {
+    // The backup stays; uninstall then edits the file in place instead of restoring it.
+  }
 }
 
 /** The changes `with` has that `base` does not: a different file, or the same file with other text. */
@@ -437,6 +537,12 @@ async function initSetup(
     reportFailures(ctx, failures, `conveno ${name} --cli <others>`);
     return 1;
   }
+  const adapters = installed.map((f) => f.adapter);
+  // Approvals that are already on get given again after the hooks change (a moved `conveno`).
+  const applying = new Set([
+    ...accepted,
+    ...(dryRun ? [] : await renewedApprovals(ctx, adapters, items)),
+  ]);
   // Dry run: what each "no" answer would change if it were "yes".
   const extras: { option: PendingOption; items: PlannedChange[] }[] = [];
   if (dryRun) {
@@ -458,10 +564,17 @@ async function initSetup(
 
   if (dryRun) {
     const files = new Set(items.map((i) => i.change.path)).size;
+    const { notes } = await approvalWrites(
+      ctx,
+      installed.map((f) => f.adapter),
+      applying,
+      items,
+    );
     ctx.out(
-      `${t.bold(`Conveno would change ${plural(files, "file")}.`)} Nothing else is touched.\n\n`,
+      `${t.bold(`Conveno would change ${plural(files, "file")}.`)}${notes.length > 0 ? "" : " Nothing else is touched."}\n\n`,
     );
     presentChanges(ctx, items);
+    for (const n of notes) ctx.out(`  ${n}\n\n`);
     for (const x of extras) {
       ctx.out(
         `${t.bold(x.option.question)}\n  ${t.paint("quiet", `Not turned on. With --accept ${x.option.id} Conveno would also change:`)}\n\n`,
@@ -474,10 +587,13 @@ async function initSetup(
     return 0;
   }
 
+  const writes = await approvalWrites(ctx, adapters, applying, items);
   const result = await confirmAndApply(ctx, items, {
     yes: values.yes === true,
     verb: "Apply",
     rerun: `conveno ${name}`,
+    notes: writes.notes,
+    backups: writes.backups,
   });
   if ("exit" in result) return result.exit;
 
@@ -493,7 +609,13 @@ async function initSetup(
   ctx.out(`${t.status("ok")} ${t.bold("Done.")} ${seconds(started, ctx.now())}\n`);
   ctx.out(`  Backups are in ${tilde(result.applied.backupDir, ctx.home)}.\n`);
   ctx.out("  Restart open sessions so they pick up Conveno.\n");
-  const approved = await approveTools(ctx, installed, accepted, new Set(byCli.keys()));
+  const approved = await approveTools(
+    ctx,
+    installed,
+    applying,
+    new Set(byCli.keys()),
+    result.applied.backupDir,
+  );
   if (byCli.has("codex") && !approved.has("codex")) {
     ctx.out(`${t.status("info")} ${CODEX_NOTE}\n`);
   }
@@ -512,10 +634,21 @@ async function approveTools(
   installed: Found[],
   accepted: ReadonlySet<string>,
   touched: ReadonlySet<CliKind>,
+  backupDir?: string,
 ): Promise<Set<CliKind>> {
   const t = ctx.theme;
   const adapters = installed.map((f) => f.adapter);
   const { done, problems } = await applyOptions(ctx, adapters, accepted);
+  if (backupDir && done.length > 0) {
+    const env = adapterEnv(ctx);
+    const ids = new Set(done.map((d) => d.id));
+    const paths = adapters.flatMap((a) =>
+      (a.optional ?? []).flatMap((o) =>
+        ids.has(o.id) && o.applyWrites ? o.applyWrites(env).paths : [],
+      ),
+    );
+    await refreshManifest(backupDir, paths);
+  }
   for (const d of done) {
     const name = adapters.find((a) => a.cli === d.cli)?.displayName ?? d.cli;
     ctx.out(`${t.status("ok")} Approved Conveno in ${name}.\n`);

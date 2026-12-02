@@ -79,7 +79,7 @@ the Working step.
    - each picked tool that is not installed: "Codex isn't on this computer yet. Install it for
      you? It takes about a minute." (default yes; no = drop the tool).
    - each optional setup a picked adapter offers (`Adapter.optional`), with the adapter's
-     question, default no.
+     question. Approvals for Codex and Antigravity default to yes, other extras to no.
 5. **Setting up.** "Setting things up…" One row per tool: spinner → `✓ connected` /
    `✓ installed and connected` / `✗ couldn't connect`. Install runs first, then the setup plan is
    applied (backups as today). `d` shows the details (files changed, commands run, output). On a

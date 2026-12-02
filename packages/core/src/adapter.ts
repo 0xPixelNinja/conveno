@@ -146,6 +146,11 @@ export interface OptionalSetup {
    * said yes. A failure is reported to the user in one line and never fails the setup.
    */
   apply?(env: AdapterEnv): Promise<{ ok: true } | { ok: false; message: string }>;
+  /**
+   * Files `apply` changes through the tool itself, outside the plan, and one plain line saying
+   * so. Setup shows the line with the plan and backs the files up before anything is written.
+   */
+  applyWrites?(env: AdapterEnv): { paths: string[]; note: string };
 }
 
 export interface Adapter {
