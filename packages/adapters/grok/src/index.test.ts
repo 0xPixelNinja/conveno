@@ -854,9 +854,11 @@ describe("the watcher request at the end of a turn", { timeout: 30_000 }, () => 
         return { messages, remaining: 0, orchestrator: null };
       }),
     } as unknown as ConvenoClient;
-    // The model answers the message and may skip the request next to it.
-    expect(asked(await run(client, stopInput))).toBe(true);
-    // So the next quiet turn end asks again, on its own, and that one counts.
+    // Messages continue the turn on their own: no ask beside them, and no command-line read.
+    const first = await run(client, stopInput);
+    expect(first.stdout).toContain("do this");
+    expect(asked(first)).toBe(false);
+    // The next quiet turn end asks, on its own, and that one counts.
     expect(asked(await run(client, stopInput))).toBe(true);
     expect(await run(client, stopInput)).toEqual({ stdout: "", exitCode: 0 });
   });
@@ -874,6 +876,25 @@ describe("the watcher request at the end of a turn", { timeout: 30_000 }, () => 
     turnStart.mockClear();
     expect(await run(client, stopInput)).toEqual({ stdout: "", exitCode: 0 });
     expect(turnStart).not.toHaveBeenCalled();
+  });
+
+  it("past its deadline the ask is dropped, so it is not marked asked or busy", async () => {
+    const turnStart = vi.fn(async () => ({}));
+    const client = {
+      "session.byHost": async () => ({ session: { ...base, deliveryTier: "inbox" } }),
+      "turn.end": vi.fn(async () => ({ messages: [], remaining: 0, orchestrator: null })),
+      "turn.start": turnStart,
+    } as unknown as ConvenoClient;
+    const late = await grok.hook("Stop", stopInput, {
+      client,
+      hostPid: pid,
+      cli: "grok",
+      deadline: Date.now() - 1,
+    });
+    expect(late).toEqual({ stdout: "", exitCode: 0 });
+    expect(turnStart).not.toHaveBeenCalled();
+    // The ask was not used up: the next turn end in time asks.
+    expect(asked(await run(client, stopInput))).toBe(true);
   });
 
   it("does not use up the one ask on a stop where it did not ask", async () => {
@@ -1085,30 +1106,5 @@ describe("the wake instructions file", () => {
     const c = at(await grok.plan(env({ conveno: { command: ["/new/conveno"] } })), rulesFile());
     expect(c.kind).toBe("update");
     expect(c.after).toContain("`/new/conveno watch <your session name>`");
-  });
-});
-
-describe("pruneAsked", () => {
-  it("removes watch-ask markers older than a week and keeps newer ones", async () => {
-    const {
-      mkdtemp,
-      writeFile: wf,
-      utimes,
-      readdir: rd,
-      rm: rmf,
-    } = await import("node:fs/promises");
-    const { tmpdir } = await import("node:os");
-    const { join: j } = await import("node:path");
-    const d = await mkdtemp(j(tmpdir(), "asked-"));
-    try {
-      await wf(j(d, "old"), "");
-      await wf(j(d, "new"), "");
-      const old = new Date(Date.now() - 8 * 24 * 3600 * 1000);
-      await utimes(j(d, "old"), old, old);
-      await (await import("./index.js")).pruneAsked(d);
-      expect(await rd(d)).toEqual(["new"]);
-    } finally {
-      await rmf(d, { recursive: true, force: true });
-    }
   });
 });

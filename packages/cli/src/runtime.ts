@@ -18,6 +18,7 @@ import {
   type Launcher,
   launcherPath,
   launcherText,
+  needsQuoting,
   planSpawn,
   readAncestry,
   readCommandLine,
@@ -111,6 +112,8 @@ export function windowsShortPath(
   }
 }
 
+const isAscii = (s: string): boolean => /^[\x20-\x7e]*$/.test(s);
+
 /** The launcher script for this install, and how the PATH `conveno` relates to it. */
 export function convenoLauncher(
   env: Readonly<Record<string, string | undefined>>,
@@ -123,13 +126,26 @@ export function convenoLauncher(
   shortPath: (p: string) => string = windowsShortPath,
 ): Launcher {
   const onPath = pathConvenoIsThisInstall(env, binPath, platform, shimIo);
-  // Grok never auto-allows a quoted command, so the path must have no space.
+  // Grok never auto-allows a quoted command, so the path must need no quoting (no space, `(`,
+  // non-ASCII letter, ...). Windows tries the 8.3 short name first; `~` in it is fine unquoted.
+  const win = platform === "win32";
+  const plain = (p: string): boolean => !needsQuoting(win ? p.replace(/\\/g, "/") : p);
   let path = launcherPath(platform, dir, home);
-  if (path.includes(" ") && platform === "win32") path = shortPath(path);
+  if (win && !plain(path)) path = shortPath(path);
+  // cmd reads the .cmd file in the OEM code page, so it must be pure ASCII: short paths, or none.
+  let node = nodePath;
+  let bin = binPath;
+  let ascii = true;
+  if (win) {
+    const short = (p: string): string => (isAscii(p) ? p : shortPath(p));
+    node = short(node);
+    bin = short(bin);
+    ascii = isAscii(node) && isAscii(bin);
+  }
   return {
     path,
-    ...(path.includes(" ") ? { spaced: true } : {}),
-    text: launcherText(platform, nodePath, binPath),
+    ...(!plain(path) || !ascii ? { spaced: true } : {}),
+    text: launcherText(platform, node, bin),
     onPath,
     cmdShim: platform === "win32" && onPath && windowsCmdShimOnPath(env, shimIo),
   };

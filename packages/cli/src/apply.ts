@@ -37,6 +37,11 @@ export interface ManifestEntry {
    * has this hash. Missing in manifests written by older builds.
    */
   afterSha256?: string;
+  /**
+   * The change's `pruneEmptyDir`: when uninstall removes a file this setup created, it also
+   * removes the empty folders that held it, that many levels up and never further. Missing in manifests written by older builds, which prune nothing.
+   */
+  pruneEmptyDir?: true | number;
 }
 
 export interface Manifest {
@@ -174,6 +179,7 @@ export async function writeAtomic(
   path: string,
   data: string | Uint8Array,
   io: WriteIo = realIo,
+  wantMode?: number,
 ): Promise<void> {
   const target = await io.realpath(path).catch(() => path);
   await io.mkdir(dirname(target));
@@ -181,7 +187,7 @@ export async function writeAtomic(
     await io.overwrite(target, data);
     return;
   }
-  const mode = await io.mode(target);
+  const mode = wantMode ?? (await io.mode(target));
   const tmp = join(
     dirname(target),
     `.${basename(target)}.conveno-${randomBytes(6).toString("hex")}.tmp`,
@@ -272,6 +278,7 @@ export async function applyChanges(
       description: change.description,
       // A deleted file has no "after": uninstall then finds it gone and leaves it alone.
       ...(change.deleteFile ? {} : { afterSha256: sha256(change.after) }),
+      ...(change.pruneEmptyDir === undefined ? {} : { pruneEmptyDir: change.pruneEmptyDir }),
     });
   }
   const manifest: Manifest = {
@@ -311,21 +318,9 @@ export async function applyChanges(
         await currentIfUnchanged(change);
         if (change.deleteFile) {
           await io.rm(change.path);
-          // `rmdir` refuses a folder with anything in it, which is what we want.
-          let dir = dirname(change.path);
-          for (
-            let n = change.pruneEmptyDir === true ? 1 : (change.pruneEmptyDir ?? 0);
-            n > 0;
-            n--
-          ) {
-            const removed = await rmdir(dir).then(
-              () => true,
-              () => false,
-            );
-            if (!removed) break;
-            dir = dirname(dir);
-          }
-        } else await writeAtomic(change.path, change.after, io);
+          if (change.pruneEmptyDir !== undefined)
+            await pruneEmptyDirs(change.path, change.pruneEmptyDir);
+        } else await writeAtomic(change.path, change.after, io, change.mode);
       }
       how.push({ cli, path: change.path, via: done ? "command" : "file" });
     }
@@ -440,31 +435,27 @@ export async function previewRestore(
   return rows;
 }
 
-/** Restore one file as init found it, when it still matches. Returns the action taken. */
-/** After the launcher goes, drop the empty `bin` folder (and `~/.conveno`) it was made in. */
-async function pruneLauncherDirs(path: string): Promise<void> {
-  const parts = path.replace(/\\/g, "/").split("/");
-  const name = parts.pop();
-  if (!(name === "conveno" || name === "conveno.cmd") || parts.at(-1) !== "bin") return;
-  let dir = dirname(path);
-  for (let n = parts.at(-2) === ".conveno" ? 2 : 1; n > 0; n--) {
-    if (
-      !(await rmdir(dir).then(
-        () => true,
-        () => false,
-      ))
-    )
-      break;
+/** Remove up to `levels` empty folders above `file`, stopping at the first one with anything in it. */
+async function pruneEmptyDirs(file: string, levels: true | number): Promise<void> {
+  let dir = dirname(file);
+  for (let n = levels === true ? 1 : levels; n > 0; n--) {
+    // `rmdir` refuses a folder with anything in it, which is what we want.
+    const removed = await rmdir(dir).then(
+      () => true,
+      () => false,
+    );
+    if (!removed) break;
     dir = dirname(dir);
   }
 }
 
+/** Restore one file as init found it, when it still matches. Returns the action taken. */
 export async function restoreEntry(dir: string, entry: ManifestEntry): Promise<EntryAction> {
   const bytes = await readBytes(entry.path);
   const action = actionFor(entry, bytes === null ? null : sha256(bytes));
   if (action === "remove") {
     await rm(entry.path, { force: true });
-    await pruneLauncherDirs(entry.path);
+    if (entry.pruneEmptyDir !== undefined) await pruneEmptyDirs(entry.path, entry.pruneEmptyDir);
   } else if (action === "restore" && entry.backup !== null) {
     await writeAtomic(entry.path, await readFile(join(dir, entry.backup)));
   }

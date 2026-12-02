@@ -41,6 +41,9 @@ description: Fix common Conveno problems. How to read conveno doctor, where the 
 <tr><td><code>settings.json</code></td><td>Your answer to the ACP adapter question from <code>conveno init</code>.</td></tr>
 <tr><td><code>backups/</code></td><td>The copy of each config file taken before <code>init</code> changed it.</td></tr>
 <tr><td><code>install-manifest.json</code></td><td>What <code>init</code> changed, so <code>uninstall</code> can undo it.</td></tr>
+<tr><td><code>bin/conveno</code> (<code>conveno.cmd</code> on Windows)</td><td>A short launcher script that starts this install, written when <code>conveno</code> on PATH is not it. Grok and Antigravity run it. On macOS it is <code>~/.conveno/bin/conveno</code>, since the data folder there has a space.</td></tr>
+<tr><td><code>grok-watch-asked/</code></td><td>One empty file per Grok session that was already asked to start the watcher.</td></tr>
+<tr><td><code>agy-relay-asked/</code></td><td>One empty file per Antigravity conversation that was already asked to start the relay.</td></tr>
 <tr><td><code>account.json</code></td><td>Pro login tokens, only after <code>conveno login</code>.</td></tr>
 </tbody>
 </table>

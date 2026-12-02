@@ -353,6 +353,12 @@ describe("plan", () => {
     ]);
   });
 
+  it("marks the plugin files for pruning, so a manifest uninstall leaves no empty folders", async () => {
+    const changes = await agy.plan(env());
+    expect(at(changes, pluginPath()).pruneEmptyDir).toBe(1);
+    expect(at(changes, rulesPath()).pruneEmptyDir).toBe(2);
+  });
+
   describe("relay approval option", () => {
     const rule = "command(conveno agy-relay)";
     const opt = () => {
@@ -413,6 +419,58 @@ describe("plan", () => {
       await apply(await agy.plan(env(), { accept: ["antigravity-allow-relay"] }));
       await apply(await agy.plan(env(oldAgy)));
       expect((await readJson(settingsPath())).permissions.allow).toEqual(["mcp(conveno/*)"]);
+    });
+
+    it("treats a pre-release of 1.5.8 as older", async () => {
+      const beta = { exec: async () => ({ code: 0, stdout: "1.5.8-beta.2\n" }) };
+      expect(await opt().available?.(env(beta))).toBe(false);
+      const changes = await agy.plan(env(beta), { accept: ["antigravity-allow-relay"] });
+      expect(JSON.parse(at(changes, settingsPath()).after).permissions.allow).toEqual([
+        "mcp(conveno/*)",
+      ]);
+      expect(
+        await opt().available?.(env({ exec: async () => ({ code: 0, stdout: "1.5.9-beta\n" }) })),
+      ).toBe(true);
+    });
+
+    it("keeps the accepted rule when the agy version cannot be read", async () => {
+      await apply(await agy.plan(env(), { accept: ["antigravity-allow-relay"] }));
+      for (const exec of [
+        async () => ({ code: 1, stdout: "" }),
+        async () => ({ code: 0, stdout: "garbage" }),
+        async () => {
+          throw new Error("spawn agy ENOENT");
+        },
+      ]) {
+        expect(await agy.plan(env({ exec }))).toEqual([]);
+      }
+      // Nor is a rule added on a guess.
+      await rm(settingsPath());
+      const changes = await agy.plan(env({ exec: async () => ({ code: 1, stdout: "" }) }), {
+        accept: ["antigravity-allow-relay"],
+      });
+      expect(JSON.parse(at(changes, settingsPath()).after).permissions.allow).toEqual([
+        "mcp(conveno/*)",
+      ]);
+    });
+
+    it("replaces an accepted rule of an earlier command form with the new exact rule", async () => {
+      // The rule was accepted while `conveno` was the command; now the launcher is.
+      await apply(await agy.plan(env(), { accept: ["antigravity-allow-relay"] }));
+      const launcher = {
+        path: "/d/bin/conveno",
+        text: "",
+        onPath: false,
+        cmdShim: false,
+      };
+      const moved = env({ conveno: { command: ["node", "/x/bin.js"], launcher } });
+      expect(await opt().enabled(moved)).toBe(false);
+      // Only the settings change: the launcher file itself is not under test here.
+      await apply((await agy.plan(moved)).filter((c) => c.path === settingsPath()));
+      expect((await readJson(settingsPath())).permissions.allow).toEqual([
+        "mcp(conveno/*)",
+        "command(/d/bin/conveno agy-relay)",
+      ]);
     });
 
     it("adds both rules when the tools rule is missing and an old relay rule is there", async () => {
@@ -870,6 +928,33 @@ describe("hook", () => {
         stdout: "",
         exitCode: 0,
       });
+    });
+
+    it("marks the relay ask per conversation, marks the session busy, and drops a late ask", async () => {
+      const conv = (n: number) => `ec33ebf9-0cba-4100-8142-c61503f6c58${n}`;
+      const turnStart = vi.fn(async () => ({}));
+      const client = clientWith({
+        "session.byHost": async () => ({ session: { ...me, deliveryTier: "next_turn" } }),
+        "session.setNative": async () => ({ session: { ...me, deliveryTier: "next_turn" } }),
+        "turn.end": async () => ({ messages: [], remaining: 0, orchestrator: null }),
+        "turn.start": turnStart,
+      });
+      const stop = (n: number, extra: Record<string, unknown> = {}) =>
+        agy.hook(
+          "Stop",
+          { ...stopInput, conversationId: conv(n), ...extra },
+          { client, hostPid: 1, ...extra },
+        );
+      expect(JSON.parse((await stop(1)).stdout).reason).toBe(START_RELAY_TEXT);
+      expect(turnStart).toHaveBeenCalledWith({ sessionId: me.id });
+      // The same session in another conversation has no relay yet: it is asked again.
+      expect(JSON.parse((await stop(2)).stdout).reason).toBe(START_RELAY_TEXT);
+      expect(await stop(1)).toEqual({ stdout: "", exitCode: 0 });
+      // Past the hook's deadline the output is dropped: not marked asked, not marked busy.
+      turnStart.mockClear();
+      expect(await stop(3, { deadline: Date.now() - 1 })).toEqual({ stdout: "", exitCode: 0 });
+      expect(turnStart).not.toHaveBeenCalled();
+      expect(JSON.parse((await stop(3)).stdout).reason).toBe(START_RELAY_TEXT);
     });
 
     it("continues again on the next Stop: only Conveno's own limit ends the chain", async () => {

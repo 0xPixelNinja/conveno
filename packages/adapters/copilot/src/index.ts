@@ -232,6 +232,7 @@ async function planExtension(env: AdapterEnv): Promise<ConfigChange[]> {
       path: p.extension,
       before,
       after: want,
+      pruneEmptyDir: true,
       description: `${before === null ? "Add" : "Update"} the Conveno extension for Copilot CLI. It wakes an idle session when a message arrives.`,
     });
   }
@@ -257,6 +258,7 @@ async function planExtension(env: AdapterEnv): Promise<ConfigChange[]> {
         path: p.marker,
         before: null,
         after: MARKER_TEXT,
+        pruneEmptyDir: true,
         description:
           "Note that Conveno turned on experimental mode, so uninstall turns it off again.",
       });
