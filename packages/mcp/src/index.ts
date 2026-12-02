@@ -12,6 +12,7 @@ import {
   detectRepo,
   formatInbox,
   HEARTBEAT_INTERVAL_MS,
+  isAntigravityApp,
   NOT_FROM_USER_NOTICE,
   pendingTurn,
   readAncestry,
@@ -45,6 +46,8 @@ export interface HostInfo {
   hostPid?: number | undefined;
   /** The raw ancestor chain, nearest first. */
   hostPids: number[];
+  /** The ancestry runs through a desktop app of the CLI (the Antigravity app). */
+  variant?: "app" | undefined;
 }
 
 export interface CreateServerOptions {
@@ -219,7 +222,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
   const register = async (): Promise<Session> => {
     const repo = await detectRepo(cwd, { exists: pathExists });
     const cliVersion = process.env.CONVENO_CLI_VERSION?.trim().slice(0, 64);
-    const { hostPid, hostPids } = await host;
+    const { hostPid, hostPids, variant } = await host;
     // A session started by `conveno spawn` or the spawn_session tool registers under the name
     // chosen for it and records who spawned it. A taken name falls back to the usual naming.
     const record = claimSpawnRecord(spawnDataDir, cli, hostPids);
@@ -236,6 +239,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
       ...(hostPid !== undefined ? { hostPid } : {}),
       ...(hostPids.length > 0 ? { hostPids: hostPids.slice(0, HOST_PIDS_MAX) } : {}),
       ...(cliVersion ? { cliVersion } : {}),
+      ...(variant ? { variant } : {}),
       ...(repo.root ? { repo: { root: repo.root } } : {}),
       ...(spawnedBy.success ? { spawnedBy: spawnedBy.data } : {}),
       ...(record ? { spawned: true } : {}),
@@ -731,7 +735,13 @@ export async function runStdio(opts: { cli: CliKind; daemonEntry?: string }): Pr
   const host = readAncestry({
     timeoutMs: 30_000,
     launcherPaths: process.argv[1] ? [process.argv[1]] : [],
-  }).then((a): HostInfo => ({ hostPid: a.hostPid, hostPids: a.pids }));
+  }).then(
+    (a): HostInfo => ({
+      hostPid: a.hostPid,
+      hostPids: a.pids,
+      variant: opts.cli === "antigravity" && isAntigravityApp(a.entries) ? "app" : undefined,
+    }),
+  );
   const client = await connect({
     kind: "mcp",
     autoStart: true,

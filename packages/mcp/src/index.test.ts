@@ -138,6 +138,17 @@ describe("tools", () => {
     for (const t of tools) expect((t.description ?? "").length).toBeGreaterThan(20);
   });
 
+  it("registers as the app variant when its ancestry runs through the Antigravity app", async () => {
+    await startPeer(root, "antigravity", {
+      host: { hostPid: 4242, hostPids: [4242, 4241], variant: "app" },
+    });
+    await startPeer(root, "antigravity");
+    await vi.waitFor(() => expect(daemon.sessions.size).toBe(2), { timeout: 5000 });
+    const regs = daemon.calls.filter((c) => c.method === "session.register");
+    expect(regs[0]?.params).toMatchObject({ variant: "app" });
+    expect(regs[1]?.params).not.toHaveProperty("variant");
+  });
+
   it("registers on connect with cli, cwd, pid, host pid and repo", async () => {
     await mkdir(join(root, "myrepo", ".git"), { recursive: true });
     await mkdir(join(root, "myrepo", "src"));

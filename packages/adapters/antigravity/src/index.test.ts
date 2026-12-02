@@ -778,6 +778,41 @@ describe("hook", () => {
     return { "session.bind": vi.fn(async () => byHost()), ...base } as unknown as ConvenoClient;
   };
 
+  describe("the desktop app's workspace", () => {
+    const app = { id: newSessionId(), name: "a@x-1", cli: "antigravity", cwd: "/opt/Antigravity" };
+    const setCwd = vi.fn(async () => ({}));
+    const run = async (session: Record<string, unknown>, payload: Record<string, unknown>) => {
+      setCwd.mockClear();
+      const client = clientWith({
+        "session.byHost": vi.fn(async () => ({ session })),
+        "session.setCwd": setCwd,
+      });
+      await agy.hook("PreInvocation", { ...input, ...payload }, { client, hostPid: 1 });
+    };
+
+    it("moves an app row to the first workspace path", async () => {
+      await run({ ...app, variant: "app" }, { workspacePaths: ["/work/arp", "/other"] });
+      expect(setCwd).toHaveBeenCalledWith({ sessionId: app.id, cwd: "/work/arp" });
+    });
+
+    it("falls back to cwd, and does nothing when the row is already there", async () => {
+      await run({ ...app, variant: "app" }, { workspacePaths: [], cwd: "/work/b" });
+      expect(setCwd).toHaveBeenCalledWith({ sessionId: app.id, cwd: "/work/b" });
+      await run({ ...app, variant: "app" }, { workspacePaths: ["/opt/Antigravity"] });
+      expect(setCwd).not.toHaveBeenCalled();
+    });
+
+    it("marks a row the app's by its transcript folder", async () => {
+      await run(app, { transcriptPath: "/h/.gemini/antigravity/brain/c1/t.json" });
+      expect(setCwd).toHaveBeenCalledWith({ sessionId: app.id, cwd: "/w", variant: "app" });
+    });
+
+    it("leaves a CLI row alone", async () => {
+      await run(app, { cwd: "/elsewhere", transcriptPath: "/h/.gemini/antigravity-cli/t.json" });
+      expect(setCwd).not.toHaveBeenCalled();
+    });
+  });
+
   it("injects a system message step for both events", async () => {
     const me = { id: newSessionId(), name: "agy@web", cli: "antigravity" };
     const messages = [textMessage("ship it")];

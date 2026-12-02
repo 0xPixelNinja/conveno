@@ -12,6 +12,10 @@ export const TOOL_NAMES: Record<string, string> = {
 /** "Claude Code" for `claude`. An unknown id shows as it is. */
 export const toolName = (cli: string): string => TOOL_NAMES[cli] ?? cli;
 
+/** The tool a session runs in: "Antigravity app" for the desktop app, else `toolName`. */
+export const sessionTool = (s: Pick<Session, "cli" | "variant">): string =>
+  s.variant === "app" && s.cli === "antigravity" ? "Antigravity app" : toolName(s.cli);
+
 /** The session's own name without the computer it runs on (`laptop:api-fix` is `api-fix`). */
 export function shortName(name: string): string {
   const i = name.indexOf(":");
@@ -23,10 +27,10 @@ export function shortName(name: string): string {
  * the same tool (`Codex (api-fix)`).
  */
 export function sessionLabel(
-  s: Pick<Session, "id" | "cli" | "name">,
+  s: Pick<Session, "id" | "cli" | "name" | "variant">,
   all: readonly Pick<Session, "id" | "cli">[],
 ): string {
-  const tool = toolName(s.cli);
+  const tool = sessionTool(s);
   const twin = all.some((o) => o.id !== s.id && o.cli === s.cli);
   return twin ? `${tool} (${shortName(s.name)})` : tool;
 }

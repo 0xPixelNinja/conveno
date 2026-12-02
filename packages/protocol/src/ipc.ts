@@ -22,7 +22,14 @@ import {
 import { relayIpcMethods } from "./relay-ipc.js";
 import type { RpcErrorObject } from "./rpc.js";
 import { makeError, RpcErrorCode, RpcId, RpcRequestEnvelope } from "./rpc.js";
-import { HostPids, NATIVE_ID_MAX, RepoInfo, Session, STATUS_TEXT_MAX } from "./session.js";
+import {
+  HostPids,
+  NATIVE_ID_MAX,
+  RepoInfo,
+  Session,
+  SessionVariant,
+  STATUS_TEXT_MAX,
+} from "./session.js";
 import { PROTOCOL_VERSION } from "./version.js";
 
 /* ---------- handshake ---------- */
@@ -57,11 +64,22 @@ const AuthParams = z.object({
 const sid = { sessionId: SessionId };
 const SessionResult = z.object({ session: Session });
 
+/** An absolute path (POSIX, drive or UNC) without control characters. */
+const AbsolutePath = z
+  .string()
+  .min(1)
+  .max(1024)
+  .regex(/^(?:[A-Za-z]:[\\/]|\\\\|\/)/, "must be an absolute path")
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: rejecting control characters is the point
+  .regex(/^[^\u0000-\u001f\u007f]*$/, "must not contain control characters");
+
 const RegisterParams = z.object({
   /** Requested name. If omitted the daemon assigns one such as `claude@repo-1`. */
   name: SessionNameInput.optional(),
   cli: CliKind,
   cliVersion: z.string().min(1).max(64).optional(),
+  /** The session runs in a desktop app of `cli`. See `Session.variant`. */
+  variant: SessionVariant.optional(),
   cwd: z.string().min(1),
   repo: RepoInfo.optional(),
   pid: z.number().int().positive().optional(),
@@ -258,6 +276,13 @@ export const ipcMethods = {
         message: "provide sessionId or hostPid",
       }),
     result: z.object({ session: Session.nullable() }),
+  },
+  // A hook of a desktop app session says which workspace the app has open. The daemon moves the
+  // row there (cwd, repo, and a name made from the folder unless the user renamed it), and only for
+  // an app session: `variant` lets the hook mark one the MCP server could not tell from the CLI.
+  "session.setCwd": {
+    params: z.object({ ...sid, cwd: AbsolutePath, variant: SessionVariant.optional() }),
+    result: SessionResult,
   },
   "session.hostOf": {
     // The hook's own parent pid, for the daemon to walk upwards to the CLI process. It keeps the

@@ -40,6 +40,8 @@ export interface SessionRow {
   turnHops: number;
   /** The CLI's own id for the session (`Session.nativeId`). */
   nativeId?: string;
+  /** A desktop app of the CLI (`Session.variant`). */
+  variant?: "app";
   startedAt: string;
   lastSeenAt: string;
 }
@@ -159,6 +161,11 @@ export const MIGRATIONS: { name: string; sql: string }[] = [
       CREATE INDEX sessions_native_id ON sessions (native_id);
     `,
   },
+  {
+    // The Antigravity desktop app registers as its own kind of session.
+    name: "008_variant",
+    sql: "ALTER TABLE sessions ADD COLUMN variant TEXT;",
+  },
 ];
 
 type Row = Record<string, unknown>;
@@ -221,6 +228,7 @@ function toSessionRow(r: Row): SessionRow {
   if (spawnedBy !== undefined) row.spawnedBy = spawnedBy as SessionId;
   const nativeId = str(r.native_id);
   if (nativeId !== undefined) row.nativeId = nativeId;
+  if (r.variant === "app") row.variant = "app";
   return row;
 }
 
@@ -254,6 +262,7 @@ export function toSession(row: SessionRow, isOrchestrator: boolean, unreadCount?
   if (row.statusText !== undefined) s.statusText = row.statusText;
   if (row.spawnedBy !== undefined) s.spawnedBy = row.spawnedBy;
   if (row.nativeId !== undefined) s.nativeId = row.nativeId;
+  if (row.variant !== undefined) s.variant = row.variant;
   return s;
 }
 
@@ -348,8 +357,8 @@ export class Store {
     this.run(
       `INSERT INTO sessions (id, name, cli, cli_version, device_id, cwd, repo_root, repo_remote_hash,
         pid, host_pid, host_pids, status, status_text, delivery_tier, spawned_by, spawned, spawn_depth,
-        auto_runs, turn_hops, started_at, last_seen_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        auto_runs, turn_hops, started_at, last_seen_at, variant)
+       VALUES (?, ?, ?,?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       s.id,
       s.name,
       s.cli,
@@ -371,6 +380,7 @@ export class Store {
       s.turnHops,
       s.startedAt,
       s.lastSeenAt,
+      s.variant ?? null,
     );
   }
 
@@ -396,10 +406,26 @@ export class Store {
       /** `null` clears it. */
       nativeId?: string | null;
       pid?: number;
+      cwd?: string;
+      /** The repo moves with the folder: a new root, or `null` for none. Its remote hash is cleared. */
+      repoRoot?: string | null;
+      variant?: "app";
     },
   ): void {
     const sets: string[] = [];
     const vals: SQLInputValue[] = [];
+    if (fields.cwd !== undefined) {
+      sets.push("cwd = ?");
+      vals.push(fields.cwd);
+    }
+    if (fields.repoRoot !== undefined) {
+      sets.push("repo_root = ?", "repo_remote_hash = NULL");
+      vals.push(fields.repoRoot);
+    }
+    if (fields.variant !== undefined) {
+      sets.push("variant = ?");
+      vals.push(fields.variant);
+    }
     if (fields.pid !== undefined) {
       sets.push("pid = ?");
       vals.push(fields.pid);

@@ -67,6 +67,7 @@ export class FakeDaemon {
               ),
             cli: p.cli,
             ...(p.cliVersion ? { cliVersion: p.cliVersion } : {}),
+            ...(p.variant ? { variant: p.variant } : {}),
             deviceId: this.deviceId,
             cwd: p.cwd,
             ...(p.repo ? { repo: p.repo } : {}),
