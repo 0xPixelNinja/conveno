@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import claudeAdapter from "@conveno/adapter-claude";
 import codexWithApproval from "@conveno/adapter-codex";
@@ -40,7 +40,11 @@ async function make(answers: boolean[], over: Parameters<typeof testCtx>[0] = {}
   return { c, asked };
 }
 
-const settings = (c: TestCtx) => readSettings(dataPaths(c.platform, c.dataDir).settings);
+// The saved tool choice is not what these tests are about.
+const settings = (c: TestCtx) => {
+  const { tools: _tools, ...rest } = readSettings(dataPaths(c.platform, c.dataDir).settings);
+  return rest;
+};
 const OFFER = "Let ACP workers fetch these adapters with npx?";
 
 describe("init: offering the ACP adapters", () => {
@@ -100,7 +104,7 @@ describe("init: offering the ACP adapters", () => {
     const { c, asked } = await make([]);
     expect(await main(["init", "--yes"], c)).toBe(0);
     expect(asked).toEqual([]);
-    expect(existsSync(dataPaths(c.platform, c.dataDir).settings)).toBe(false);
+    expect(settings(c)).toEqual({});
     expect(c.outText()).toContain("conveno init --acp-adapters");
     expect(c.outText()).toMatch(/npm i -g @agentclientprotocol\/codex-acp@/);
   });
@@ -159,6 +163,6 @@ describe("init: offering the ACP adapters", () => {
     const { c, asked } = await make([]);
     expect(await main(["init", "--dry-run"], c)).toBe(0);
     expect(asked).toEqual([]);
-    expect(existsSync(dataPaths(c.platform, c.dataDir).settings)).toBe(false);
+    expect(settings(c)).toEqual({});
   });
 });

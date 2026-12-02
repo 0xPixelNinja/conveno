@@ -796,6 +796,17 @@ describe("preferred lead", () => {
   });
 });
 
+describe("preferred lead outside the chosen tools", () => {
+  it("does not lead when its tool is not among the chosen ones", async () => {
+    writeFileSync(
+      join(h.dir, "settings.json"),
+      JSON.stringify({ leadCli: "codex", tools: ["claude"] }),
+    );
+    const c = await h.authed();
+    expect((await register(c, { cli: "codex" })).session.isOrchestrator).toBe(false);
+  });
+});
+
 describe("messages", () => {
   it("sends by name and by id, stamping sender name and cli", async () => {
     const c = await h.authed();

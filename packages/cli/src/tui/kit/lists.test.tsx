@@ -149,7 +149,7 @@ describe("Choices", () => {
       </Kit>,
     );
     expect(u.lastFrame()).toBe(
-      ["› ○ Claude Code  ready", "  ● Codex", "  – Grok", "  ○ OpenCode"].join("\n"),
+      ["› [ ] Claude Code  ready", "  [x] Codex", "  [-] Grok", "  [ ] OpenCode"].join("\n"),
     );
     const a = render(
       <Kit ascii>
@@ -206,12 +206,12 @@ describe("Choices", () => {
       </Kit>,
     );
     await flush();
-    await pressUntil(r.stdin, DOWN, () => expect(r.lastFrame()).toContain("› ○ Codex"));
-    await pressUntil(r.stdin, "j", () => expect(r.lastFrame()).toContain("› ○ OpenCode"));
-    await pressUntil(r.stdin, "k", () => expect(r.lastFrame()).toContain("› ○ Codex"));
-    await pressUntil(r.stdin, UP, () => expect(r.lastFrame()).toContain("› ○ Claude Code"));
-    await pressUntil(r.stdin, " ", () => expect(r.lastFrame()).toContain("› ● Claude Code"));
-    await pressUntil(r.stdin, " ", () => expect(r.lastFrame()).toContain("› ○ Claude Code"));
+    await pressUntil(r.stdin, DOWN, () => expect(r.lastFrame()).toContain("› [ ] Codex"));
+    await pressUntil(r.stdin, "j", () => expect(r.lastFrame()).toContain("› [ ] OpenCode"));
+    await pressUntil(r.stdin, "k", () => expect(r.lastFrame()).toContain("› [ ] Codex"));
+    await pressUntil(r.stdin, UP, () => expect(r.lastFrame()).toContain("› [ ] Claude Code"));
+    await pressUntil(r.stdin, " ", () => expect(r.lastFrame()).toContain("› [x] Claude Code"));
+    await pressUntil(r.stdin, " ", () => expect(r.lastFrame()).toContain("› [ ] Claude Code"));
   });
 
   it("does not toggle a disabled row", async () => {
@@ -272,7 +272,7 @@ describe("Choices", () => {
         />
       </Kit>,
     );
-    expect(r.lastFrame()).toContain("› ○ OpenCode");
+    expect(r.lastFrame()).toContain("› [ ] OpenCode");
   });
 
   it("toggles a row on click in multi mode", async () => {
@@ -286,9 +286,9 @@ describe("Choices", () => {
     );
     await hubReady(hub, "click", 4, 1);
     hub.dispatch(press(4, 1));
-    await vi.waitFor(() => expect(r.lastFrame()).toContain("› ● Codex"));
+    await vi.waitFor(() => expect(r.lastFrame()).toContain("› [x] Codex"));
     hub.dispatch(press(4, 1));
-    await vi.waitFor(() => expect(r.lastFrame()).toContain("› ○ Codex"));
+    await vi.waitFor(() => expect(r.lastFrame()).toContain("› [ ] Codex"));
   });
 
   it("picks and submits on click in single mode, and ignores disabled rows", async () => {

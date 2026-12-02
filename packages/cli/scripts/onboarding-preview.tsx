@@ -46,7 +46,7 @@ const tools = [
   tool("grok", { installed: false }),
 ];
 const loaded = (start: "welcome" | "tools", list = tools): State =>
-  play(initialState(start), { type: "loaded", tools: list, signedIn: false });
+  play(initialState(start), { type: "loaded", tools: list, signedIn: false, chosen: [] });
 
 show("1. Welcome", loaded("welcome"));
 

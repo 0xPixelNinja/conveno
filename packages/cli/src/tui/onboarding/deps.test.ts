@@ -82,9 +82,11 @@ describe("createOnboardingDeps", () => {
       ["claude", "Claude Code", true, true],
       ["codex", "Codex", true, false],
       ["opencode", "OpenCode", true, true],
-      ["grok", "Grok Build", false, false],
+      // Its settings still carry Conveno's entry, so it counts as connected without its program.
+      ["grok", "Grok Build", false, true],
     ]);
-    expect(tools.find((t) => t.cli === "opencode")?.update).toEqual({ major: true });
+    // Any OpenCode 1.x or 2.x is fine, so no update is offered.
+    expect(tools.find((t) => t.cli === "opencode")?.update).toBeUndefined();
     expect(tools.find((t) => t.cli === "grok")?.installable).toBe(true);
   });
 

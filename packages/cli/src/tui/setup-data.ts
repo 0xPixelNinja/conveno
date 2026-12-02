@@ -20,6 +20,7 @@ import {
   refreshManifest,
   renewedApprovals,
 } from "../init.js";
+import { chosenTools, connectedTools } from "../tools.js";
 import type { CliCheck, Extras, FixFile, FixOption, FixPlan, HealthItem } from "./contract.js";
 
 /* ---------- reading ---------- */
@@ -86,15 +87,19 @@ export function healthFrom(input: {
         ? { level: "warn", text: "Conveno is not running yet. It starts with your first session." }
         : { level: "error", text: "Conveno can't be reached" },
   );
-  const installed = input.clis.filter((c) => c.status !== "not-installed");
-  const good = installed.filter((c) => c.status === "ready").length;
+  // Only the tools the user chose count. A connected tool whose program is gone still counts.
+  const mine = input.clis.filter((c) => c.chosen !== false);
+  const installed = mine.filter((c) => c.status !== "not-installed" || c.connected);
+  const good = installed.filter((c) => c.status === "ready" || c.status === "not-installed").length;
   out.push(
-    installed.length === 0
-      ? { level: "warn", text: "No supported CLI found on this machine" }
-      : {
-          level: good === installed.length ? "ok" : "info",
-          text: `${good} of ${installed.length} CLIs ready`,
-        },
+    mine.length === 0
+      ? { level: "warn", text: "No AI tools chosen yet" }
+      : installed.length === 0
+        ? { level: "warn", text: "No supported CLI found on this machine" }
+        : {
+            level: good === installed.length ? "ok" : "info",
+            text: `${good} of ${installed.length} CLIs ready`,
+          },
   );
   let fixes = 0;
   for (const c of installed) {
@@ -119,7 +124,19 @@ export function healthFrom(input: {
 /** The same facts as `conveno doctor`, as friendly rows. Never throws. */
 export async function loadSetup(ctx: Ctx): Promise<{ clis: CliCheck[]; health: HealthItem[] }> {
   const rows = await Promise.all(ctx.adapters.map((a) => inspect(ctx, a)));
-  const clis = rows.map((r) => checkFromRow(r, ctx.compat));
+  const chosen = new Set(await chosenTools(ctx));
+  const connected = new Set(await connectedTools(ctx));
+  const clis = rows.map((r): CliCheck => {
+    const check = checkFromRow(r, ctx.compat);
+    return {
+      ...check,
+      chosen: chosen.has(r.adapter.cli),
+      ...(connected.has(r.adapter.cli) ? { connected: true } : {}),
+      ...(check.status === "not-installed" && connected.has(r.adapter.cli)
+        ? { note: "connected, but the program is not on this computer" }
+        : {}),
+    };
+  });
 
   let daemon: "running" | "stopped" | "unreachable" = "stopped";
   let sync: "online" | "offline" | undefined;
@@ -179,7 +196,8 @@ async function planFor(
     const detection = await adapter
       .detect(env)
       .catch(() => ({ installed: false, configPaths: [] }));
-    if (detection.installed) found.push({ adapter, detection });
+    // Taking Conveno out never needs the program: its entries are plain files.
+    if (detection.installed || parsed.kind === "uninstall") found.push({ adapter, detection });
   }
   if (found.length === 0) return { items: [], error: "It isn't installed." };
   const { items, failures } = await collectPlans(

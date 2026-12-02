@@ -5,9 +5,17 @@ import { dirname, join } from "node:path";
 import claudeAdapter from "@conveno/adapter-claude";
 import { createTheme } from "@conveno/brand";
 import { connect } from "@conveno/client";
-import { type Adapter, type Ancestry, type ProcessIo, readAncestry } from "@conveno/core";
+import {
+  type Adapter,
+  type Ancestry,
+  type ProcessIo,
+  readAncestry,
+  writeSettings,
+} from "@conveno/core";
 import { type DaemonHandle, startDaemon } from "@conveno/daemon";
+import { CLI_KINDS, type CliKind } from "@conveno/protocol";
 import type { Ctx } from "./ctx.js";
+import { settingsFile } from "./tools.js";
 
 export const FIXED_NOW = new Date("2026-11-27T14:02:11.000Z");
 
@@ -30,7 +38,11 @@ const socketIn = (dir: string): string =>
     : join(dir, "d.sock");
 
 /** A context rooted in fresh temp directories, with every side effect captured. */
-export async function testCtx(over: Partial<Ctx> = {}): Promise<TestCtx> {
+export async function testCtx(
+  over: Partial<Ctx> = {},
+  /** The saved tool choice. Default: every supported tool. `null`: nothing saved yet. */
+  chosen?: CliKind[] | null,
+): Promise<TestCtx> {
   // Resolve symlinks and 8.3 short names (macOS /var, Windows RUNNER~1) so paths match what the code sees.
   const root = await realpath(await mkdtemp(join(tmpdir(), "conveno-cli-")));
   const home = join(root, "home");
@@ -97,6 +109,16 @@ export async function testCtx(over: Partial<Ctx> = {}): Promise<TestCtx> {
     root,
     cleanup: () => rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }),
   };
+  const file = settingsFile(ctx);
+  if (chosen !== null && file) {
+    try {
+      writeSettings(file, {
+        tools: chosen ?? [...CLI_KINDS],
+      });
+    } catch {
+      // A test that points the data folder somewhere unusable.
+    }
+  }
   return ctx;
 }
 

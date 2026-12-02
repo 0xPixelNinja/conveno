@@ -38,4 +38,21 @@ describe("settings", () => {
     writeFileSync(p, "not json");
     expect(readSettings(p)).toEqual({});
   });
+
+  it("keeps the chosen tools, drops unknown names and repeats, and ignores a non-list", () => {
+    const p = join(dir, "settings.json");
+    writeSettings(p, { tools: ["claude", "codex"] });
+    expect(readSettings(p)).toEqual({ tools: ["claude", "codex"] });
+    writeFileSync(p, '{"tools":["codex","nope","codex",3]}');
+    expect(readSettings(p)).toEqual({ tools: ["codex"] });
+    writeFileSync(p, '{"tools":"claude"}');
+    expect(readSettings(p)).toEqual({});
+  });
+
+  it("removes a key written as null", () => {
+    const p = join(dir, "settings.json");
+    writeSettings(p, { leadCli: "codex", tools: ["codex"] });
+    writeSettings(p, { leadCli: null });
+    expect(readSettings(p)).toEqual({ tools: ["codex"] });
+  });
 });

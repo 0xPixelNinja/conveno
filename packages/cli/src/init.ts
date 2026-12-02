@@ -21,6 +21,7 @@ import {
 import { COMMANDS, parseFlags } from "./args.js";
 import { adapterEnv, type Ctx } from "./ctx.js";
 import { closest, cmd, columns, fail, plainError, plural, seconds, tilde } from "./fmt.js";
+import { chosenTools, saveChoice } from "./tools.js";
 
 export const CODEX_NOTE = "Codex asks you to approve Conveno once: run /hooks inside Codex.";
 
@@ -75,6 +76,22 @@ export function parseCliList(
     out.push(a);
   }
   return out;
+}
+
+/**
+ * The tools to set up: `--cli` when given (it becomes the saved choice), else the saved choice.
+ * With neither there is nothing to go on, so the caller must ask for `--cli`.
+ */
+async function toolsToSet(
+  ctx: Ctx,
+  raw: string | undefined,
+): Promise<{ adapters: Adapter[]; explicit: boolean } | { message: string; suggestion?: string }> {
+  if (raw !== undefined) {
+    const list = parseCliList(raw, ctx);
+    return Array.isArray(list) ? { adapters: list, explicit: true } : list;
+  }
+  const saved = await chosenTools(ctx);
+  return { adapters: ctx.adapters.filter((a) => saved.includes(a.cli)), explicit: false };
 }
 
 function printDetections(ctx: Ctx, found: Found[]): void {
@@ -427,6 +444,19 @@ export async function runInit(ctx: Ctx, argv: string[], name: SetupName = "init"
       ref: "e_usage",
     });
   }
+  if (typeof lead === "string") {
+    const rawCli = early?.values.cli;
+    const picked = await toolsToSet(ctx, typeof rawCli === "string" ? rawCli : undefined);
+    if ("adapters" in picked && !picked.adapters.some((a) => a.cli === lead)) {
+      return fail(ctx, {
+        what: `${lead} is not one of the chosen AI tools, so it can't lead`,
+        detail: [`Chosen: ${picked.adapters.map((a) => a.cli).join(", ") || "none"}.`],
+        fix: `Pass ${cmd(ctx.theme, `--cli ${lead}`)} too, or pick a lead from the list above.`,
+        exit: 2,
+        ref: "e_usage",
+      });
+    }
+  }
   const outcome: InitOutcome = {};
   const code = await initSetup(ctx, argv, outcome, name);
   if (code !== 0) return code;
@@ -473,12 +503,22 @@ async function initSetup(
       ref: "e_usage",
     });
   }
-  const chosen = parseCliList(typeof values.cli === "string" ? values.cli : undefined, ctx);
-  if (!Array.isArray(chosen)) {
+  const picked = await toolsToSet(ctx, typeof values.cli === "string" ? values.cli : undefined);
+  if (!("adapters" in picked)) {
     return fail(ctx, {
-      what: chosen.message,
+      what: picked.message,
       fix: `Pass ${cmd(t, cliListExample(ctx))} or leave it out.`,
-      ...(chosen.suggestion ? { didYouMean: chosen.suggestion } : {}),
+      ...(picked.suggestion ? { didYouMean: picked.suggestion } : {}),
+      exit: 2,
+      ref: "e_usage",
+    });
+  }
+  const chosen = picked.adapters;
+  if (chosen.length === 0) {
+    return fail(ctx, {
+      what: "No AI tools are chosen yet",
+      detail: [`Choices: ${ctx.adapters.map((a) => a.cli).join(", ")}.`],
+      fix: `Pass ${cmd(t, cliListExample(ctx))}, or run ${cmd(t, "conveno setup")} in a terminal to pick.`,
       exit: 2,
       ref: "e_usage",
     });
@@ -555,7 +595,14 @@ async function initSetup(
     ctx.out(
       `${t.status("ok")} Conveno is already set up for ${installed.map((f) => f.adapter.cli).join(", ")}. Nothing to change.\n`,
     );
-    if (!dryRun) await approveTools(ctx, installed, accepted, new Set<CliKind>());
+    if (!dryRun) {
+      await approveTools(ctx, installed, accepted, new Set<CliKind>());
+      if (picked.explicit)
+        saveChoice(
+          ctx,
+          installed.map((f) => f.adapter.cli),
+        );
+    }
     outcome.offer = installed.map((f) => f.adapter);
     return 0;
   }
@@ -617,6 +664,11 @@ async function initSetup(
   if (byCli.has("codex") && !approved.has("codex")) {
     ctx.out(`${t.status("info")} ${CODEX_NOTE}\n`);
   }
+  if (picked.explicit)
+    saveChoice(
+      ctx,
+      installed.map((f) => f.adapter.cli),
+    );
   ctx.out(`  Next: ${cmd(t, "conveno status")} lists your sessions.\n`);
   outcome.offer = installed.map((f) => f.adapter);
   return 0;

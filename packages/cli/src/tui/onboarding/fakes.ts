@@ -15,12 +15,13 @@ export function tool(cli: CliKind, over: Partial<ToolInfo> = {}): ToolInfo {
     installable: true,
     options: [],
     ...over,
-    ...(installed ? {} : { connected: false }),
   };
 }
 
 export interface FakeOptions {
   tools?: ToolInfo[];
+  /** The tools saved from an earlier setup. Default none: the first setup. */
+  chosen?: CliKind[];
   signedIn?: boolean;
   running?: CliKind[];
   /** Results by `install:<cli>`, `update:<cli>`, `connect:<cli>`, `disconnect:<cli>`. Default ok. */
@@ -34,7 +35,7 @@ export interface FakeOptions {
 }
 
 export interface FakeDeps extends OnboardingDeps {
-  /** `install:codex`, `connect:claude:some-option`, `setLead:codex`, ... in call order. */
+  /** `install:codex`, `connect:claude:some-option`, `saveChoice:claude,codex:claude`, ... in call order. */
   calls: string[];
 }
 
@@ -65,8 +66,9 @@ export function fakeDeps(opts: FakeOptions = {}): FakeDeps {
       calls.push(`disconnect:${cli}`);
       return run(`disconnect:${cli}`, io);
     },
-    setLead: async (cli) => {
-      calls.push(`setLead:${cli}`);
+    chosen: async () => opts.chosen ?? [],
+    saveChoice: async (tools, lead) => {
+      calls.push(`saveChoice:${tools.join(",")}${lead ? `:${lead}` : ""}`);
     },
     signedIn: async () => opts.signedIn ?? false,
     signIn: async (o) => {
