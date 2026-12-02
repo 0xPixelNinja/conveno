@@ -59,9 +59,10 @@ const CONVENO_TOOLS = [
 ] as const;
 
 const CONVENO_TOOL_TITLE = new RegExp(
-  // The whole title: `mcp_conveno_send` (Antigravity), `mcp__conveno__send` (Claude's form),
-  // `conveno_send`, `conveno/send`, `Tool: conveno.send`, `conveno: send`.
-  `^(?:tool\\s*[:\\-]\\s*)?(?:mcp[_\\-.:/ ]{1,3})?conveno[_\\-.:/ ]{1,3}(${CONVENO_TOOLS.join("|")})$`,
+  // The whole title, with an optional leading verb: `mcp_conveno_send` (Antigravity),
+  // `Run mcp_conveno_whoami`, `mcp__conveno__send` (Claude's form), `conveno_send`,
+  // `conveno/send`, `Tool: conveno.send`, `conveno: send`.
+  `^(?:(?:running|run|calling|call|using|use|execute|invoke)\\s+)?(?:tool\\s*[:\\-]\\s*)?(?:mcp[_\\-.:/ ]{1,3})?conveno[_\\-.:/ ]{1,3}(${CONVENO_TOOLS.join("|")})$`,
   "i",
 );
 

@@ -24,9 +24,12 @@ describe("convenoToolOf", () => {
       "mcp:conveno:send",
       "Conveno: send",
       "MCP_CONVENO_SEND",
+      "Calling conveno/send",
+      "RUN mcp_conveno_send",
     ]) {
       expect(convenoToolOf({ title }), title).toBe("send");
     }
+    expect(convenoToolOf({ title: "Run mcp_conveno_whoami", kind: "other" })).toBe("whoami");
     expect(convenoToolOf({ title: "mcp_conveno_list_sessions", kind: "other" })).toBe(
       "list_sessions",
     );
@@ -45,6 +48,9 @@ describe("convenoToolOf", () => {
     expect(convenoToolOf({ title: "mcp_conveno_evil" })).toBeUndefined();
     expect(convenoToolOf({ title: "mcp_conveno-extras_send" })).toBeUndefined();
     expect(convenoToolOf({ title: "run mcp_conveno_send now" })).toBeUndefined();
+    expect(convenoToolOf({ title: "Run mcp_conveno_whoami", kind: "execute" })).toBeUndefined();
+    expect(convenoToolOf({ title: "rm -rf mcp_conveno_send" })).toBeUndefined();
+    expect(convenoToolOf({ title: "Run mcp_conveno_send && rm x" })).toBeUndefined();
     expect(convenoToolOf({})).toBeUndefined();
   });
 });

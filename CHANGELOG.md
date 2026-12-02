@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- ACP workers can use Conveno's own tools when the agent words the call as `Run mcp_conveno_whoami` or `Calling conveno/send`; before, Antigravity's `Run ...` form was denied.
+- A worker started by `conveno spawn` from an agent's shell keeps its spawner on Windows, so "finished without replying" and denial notes reach the lead. The lookup now waits up to 8 s, and the success line says who it was started for.
+- The "Starting the adapter with npx" message no longer claims a download or a wait of several minutes when the adapter is already cached.
 - `conveno` and `conveno setup` restart a background service left over from an older version after an upgrade; `conveno doctor` warns about it.
 - The setup finish screen no longer says Codex or OpenCode is open when only their background servers run, or when setup did not change their settings.
 - ACP workers can always use Conveno's own tools (such as `send`), whatever `--allow` says.

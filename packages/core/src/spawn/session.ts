@@ -311,9 +311,7 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
   );
   const viaNpx = !window && acpRun?.source.startsWith("npx:") === true;
   if (viaNpx) {
-    req.onProgress?.(
-      `Fetching the ${cli} adapter with npx (first run downloads it and can take a few minutes).`,
-    );
+    req.onProgress?.(`Starting the ${cli} adapter with npx (only the first run downloads it).`);
   }
   const session = await waitForRegistration(deps, {
     name,
