@@ -140,7 +140,30 @@ export { isOneShotGrok };
 export const ONE_SHOT_TEXT =
   "[conveno] watch ended: this Grok run is one-shot (grok -p), so nothing wakes it. Do not start the watcher again.";
 
-const USAGE = "[conveno] watch needs a session name. The conveno whoami tool gives it.";
+const USAGE =
+  "[conveno] watch needs a session name, and may take --conversation <id>. The conveno whoami tool gives the name.";
+
+/** The conversation id the agent was asked to pass: plain characters, short. */
+const CONVERSATION = /^[A-Za-z0-9_.:-]{1,128}$/;
+
+/**
+ * `<session name> [--conversation <id>]`. The id is the Grok conversation the watcher serves: once
+ * the window's session moves to another conversation the daemon calls the watcher superseded.
+ * Null for anything else.
+ */
+export function parseWatchArgs(argv: string[]): { name: string; conversation?: string } | null {
+  const [name, ...rest] = argv;
+  if (!name || name.startsWith("--")) return null;
+  if (rest.length === 0) return { name };
+  const [flag, value] = rest;
+  let id: string | undefined;
+  if (flag?.startsWith("--conversation=") && rest.length === 1) {
+    id = flag.slice("--conversation=".length);
+  } else if (flag === "--conversation" && rest.length === 2) {
+    id = value;
+  }
+  return id !== undefined && CONVERSATION.test(id) ? { name, conversation: id } : null;
+}
 
 /** Reasons the waker stops that are not a failure of the watcher. */
 const CLEAN_STOPS = new Set(["aborted", "superseded", "offline", "host_exited", "timeout"]);
@@ -158,11 +181,12 @@ const STOP_TEXT: Record<string, string> = {
  * nothing but `[conveno]` lines, on stdout, because Grok reads the monitor's stdout.
  */
 export async function runWatch(ctx: Ctx, argv: string[], deps: WatchDeps = {}): Promise<number> {
-  const [name, ...extra] = argv;
-  if (!name || extra.length > 0) {
+  const args = parseWatchArgs(argv);
+  if (!args) {
     ctx.out(`${USAGE}\n`);
     return 2;
   }
+  const { name, conversation } = args;
   // A one-shot run (`grok -p`) waits for every persistent monitor until its 600 s background wait
   // runs out (headless.rs:1209-1233, cli.rs:688-699), and nobody is there to wake. Say so and exit,
   // before touching the daemon.
@@ -212,6 +236,7 @@ export async function runWatch(ctx: Ctx, argv: string[], deps: WatchDeps = {}): 
       client,
       sessionId: session.id,
       signal: controller.signal,
+      ...(conversation === undefined ? {} : { nativeId: conversation }),
       inject: async (_text, messages, batch) => {
         const lines = watchLines(messages, batch?.orchestrator ?? null);
         if (lines.length === 0) return false;

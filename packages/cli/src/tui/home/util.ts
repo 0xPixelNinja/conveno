@@ -16,11 +16,16 @@ export function reasonOf(e: unknown, fallback = "That did not work."): string {
   return line ? line : fallback;
 }
 
-/** The state of a session in one or two words: working, idle, waking up, waiting for you. */
-export function stateWord(s: Pick<Session, "status" | "unreadCount">): string {
+/**
+ * The state of a session in one or two words: working, idle, waking up, on next prompt, waiting for
+ * you. A message waits for "waking up" only when something can wake the session; one that cannot
+ * (`wakeable` false, such as a window nothing listens in yet) gets it at its next prompt.
+ */
+export function stateWord(s: Pick<Session, "status" | "unreadCount" | "wakeable">): string {
   if (s.status === "busy") return "working";
   if (s.status === "waiting_on_question") return "waiting for you";
-  return (s.unreadCount ?? 0) > 0 ? "waking up" : "idle";
+  if ((s.unreadCount ?? 0) === 0) return "idle";
+  return s.wakeable === false ? "on next prompt" : "waking up";
 }
 
 /** What a card says on its last line: the state, and the computer for a remote session. */

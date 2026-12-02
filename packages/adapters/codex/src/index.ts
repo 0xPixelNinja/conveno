@@ -14,7 +14,6 @@ import {
   type HookContext,
   type HookOutput,
   type OptionalSetup,
-  ownSession,
   parseCliVersion,
   pendingHookContext,
   planProgram,
@@ -310,7 +309,7 @@ const EMPTY: HookOutput = { stdout: "", exitCode: 0 };
  *   continuation would otherwise wait for the user. Conveno's wake limit bounds the chain.
  */
 async function hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput> {
-  await recordThreadId(input, ctx);
+  ctx = withThread(input, ctx, event);
   if (event === "Stop") {
     const reason = await endTurnContinuation(ctx);
     if (reason === null) return EMPTY;
@@ -329,26 +328,21 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
 
 /**
  * The hook's `session_id` is the Codex thread id, the id `codex queue --thread` takes. Codex
- * sessions can share one app-server process, so the host pid alone may not tell them apart: tell
- * the daemon the thread id so it can wake this session by it. Best effort; an older daemon
- * without `session.setNative` just keeps the pid lookup.
+ * threads can share one app-server process, so the host pid alone may not tell windows apart: the
+ * daemon binds the thread to the window's session (`session.bind`), and wakes the session by it.
+ * A session start or a prompt may move the window to the thread; a Stop of any other thread than
+ * the session's current one is ignored. With several windows on one process the daemon may not
+ * know which one the hook is in; the thread's own MCP server binds it on its first tool call.
  */
-async function recordThreadId(input: unknown, ctx: HookContext): Promise<void> {
+function withThread(input: unknown, ctx: HookContext, event: string): HookContext {
   const threadId = asObject(input).session_id;
-  if (typeof threadId !== "string" || threadId === "") return;
-  try {
-    const session = await ownSession(ctx);
-    if (!session) return;
-    const call = (ctx.client as unknown as Record<string, unknown>)["session.setNative"];
-    if (typeof call === "function") {
-      await (call as (p: unknown) => Promise<unknown>)({
-        sessionId: session.id,
-        nativeId: threadId,
-      });
-    }
-  } catch {
-    // Never break the CLI.
-  }
+  if (typeof threadId !== "string" || threadId === "") return ctx;
+  return {
+    ...ctx,
+    cli: ctx.cli ?? "codex",
+    nativeId: threadId,
+    turnStart: event === "SessionStart" || event === "UserPromptSubmit",
+  };
 }
 
 /** How long `codex queue` may take (it probes the shared local app-server) before we give up. */

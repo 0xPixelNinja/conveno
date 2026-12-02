@@ -3,6 +3,22 @@ import type { ConvenoClient } from "./client.js";
 import type { Launcher } from "./launcher.js";
 import type { DaemonWake } from "./waker.js";
 
+/**
+ * CLIs whose window is one host process: a second MCP server under the same host process (a
+ * reconnect, Grok's new MCP per `/new`) belongs to the window's session, so it attaches to it
+ * instead of making a row. Codex runs every thread's MCP under one app-server process that several
+ * windows may share, so only the thread id tells its windows apart.
+ */
+const ONE_WINDOW_PER_HOST: Record<CliKind, boolean> = {
+  claude: true,
+  opencode: true,
+  antigravity: true,
+  grok: true,
+  codex: false,
+};
+
+export const oneWindowPerHost = (cli: CliKind): boolean => ONE_WINDOW_PER_HOST[cli];
+
 /** The part of a CLI's setup a change belongs to. */
 export type ConfigComponent = "mcp" | "hooks";
 
@@ -89,6 +105,12 @@ export interface HookContext {
    * such session nothing does (no guess by pid and folder).
    */
   nativeId?: string;
+  /**
+   * This hook starts a turn in the conversation `nativeId` names (a session start, a prompt, a
+   * model call), so the window's session may move to it (`session.bind`). Absent or false: a hook
+   * of any other conversation than the session's current one is ignored.
+   */
+  turnStart?: boolean;
   /**
    * The CLI whose hook this is (`conveno hook <cli> ...`). A CLI can load another CLI's hook file:
    * Grok reads `~/.claude/settings.json`, so Claude's hooks run inside Grok sessions. When the

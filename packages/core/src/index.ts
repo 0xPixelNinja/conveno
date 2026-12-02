@@ -8,6 +8,7 @@ export * from "./client.js";
 export * from "./compat.js";
 export * from "./errors.js";
 export * from "./hook-delivery.js";
+export * from "./hook-log.js";
 export * from "./json-file.js";
 export * from "./launcher.js";
 export * from "./liveness.js";

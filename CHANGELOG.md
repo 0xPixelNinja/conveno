@@ -2,8 +2,15 @@
 
 ## Unreleased
 
+### Fixed
+
+- One CLI window is one Conveno session that follows its conversation. After `resume`, `/new`, `/clear` or a fork, the same session (id, name, lead role, unread mail) moves to the conversation now open in that window, in Claude Code, Codex, OpenCode, Antigravity and Grok. Before, one Codex window could become two sessions after `resume`, and OpenCode, Grok and Antigravity kept a row or a wake helper for the old conversation. A second MCP server in the same window attaches to its session. Wake helpers (the Claude listener, the Antigravity relay, the Grok watcher) stop when their conversation is no longer the window's. A session left busy by a turn that never reported its end is set idle after 30 minutes without hook activity, and Claude Code's new `SessionEnd` hook ends it at once (run `conveno init` to add it).
+- The home screen says "on next prompt" instead of "waking up" for a session nothing can wake yet.
+
 ### Added
 
+- `<data dir>/logs/hooks.log`: one line per hook run with the time, CLI, event, the first 8 characters of the conversation id, the session it resolved to and what came of it. No message text. `CONVENO_HOOK_LOG=0` turns it off.
+- Setting `wakeBeforeFirstPrompt` (Claude Code only, default off): wake a window before its first prompt.
 - Idle wake in every supported CLI, on by default. A message to an idle session starts a turn as if you had typed it. Codex: `codex queue`, using the hook's thread id. Grok: a monitor running `conveno watch <session>`, with an allow rule for that command and a `~/.grok/rules/conveno.md` that starts it. Antigravity: a sidecar (`conveno sidecar antigravity`). OpenCode 2.x: queued prompts at idle. Claude Code: the listener is re-armed before the hook limit. A failed wake puts the messages back (`message.requeue`). Grok and Antigravity are written from docs and not yet run in a signed-in CLI.
 - Pro: a message from a session on one machine wakes the target session on another the same way as a local message. Tests cover the relay wake and a local idle wake for each CLI.
 - Docs: the per-CLI tables and pages describe how each CLI is woken. Sending to another machine's session works from a session; `conveno send` and spawning stay on this machine.

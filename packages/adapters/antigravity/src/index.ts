@@ -660,18 +660,21 @@ async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<Conf
 const UUID = /^[0-9a-fA-F-]{8,64}$/;
 
 /**
- * The session that owns this hook, after recording its conversation id as the session's native id
- * (`session.setNative`), which is how `conveno agy-relay` finds its session. Null when no session
- * owns the hook or on any failure. Never throws.
+ * The hook's context with its conversation id, which the daemon binds to the window's session
+ * (`session.bind`): that is how `conveno agy-relay` finds its session, and the window's session
+ * follows `/new` and `/resume`. A session start or a model call may move the window to the
+ * conversation; a Stop of any other conversation than the current one is ignored.
  */
-async function sessionOf(input: unknown, ctx: HookContext): Promise<Session | null> {
+function withConversation(input: unknown, ctx: HookContext, turnStart: boolean): HookContext {
+  const id = isObject(input) ? input.conversationId : undefined;
+  if (typeof id !== "string" || !UUID.test(id)) return ctx;
+  return { ...ctx, cli: ctx.cli ?? "antigravity", nativeId: id, turnStart };
+}
+
+/** The session that owns this hook, or null when none does or on any failure. Never throws. */
+async function sessionOf(ctx: HookContext): Promise<Session | null> {
   try {
-    const session = await ownSession(ctx);
-    const id = isObject(input) ? input.conversationId : undefined;
-    if (!session || typeof id !== "string" || !UUID.test(id) || session.nativeId === id) {
-      return session;
-    }
-    return (await ctx.client["session.setNative"]({ sessionId: session.id, nativeId: id })).session;
+    return await ownSession(ctx);
   } catch {
     return null;
   }
@@ -701,7 +704,8 @@ const isHookEvent = (e: string): e is HookEvent => (HOOK_EVENTS as readonly stri
  */
 async function hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput> {
   if (!isHookEvent(event)) return EMPTY;
-  const session = await sessionOf(input, ctx);
+  ctx = withConversation(input, ctx, event !== "Stop");
+  const session = await sessionOf(ctx);
   if (event === "Stop") {
     const stop = isObject(input) ? input : {};
     const completed =

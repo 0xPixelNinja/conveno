@@ -767,15 +767,19 @@ describe("hook", () => {
     invocationNum: 0,
     initialNumSteps: 0,
   };
-  const clientWith = (over: Record<string, unknown>) =>
-    ({
+  // `session.bind` answers like the `session.byHost` the test sets, unless it sets its own.
+  const clientWith = (over: Record<string, unknown>) => {
+    const base: Record<string, unknown> = {
       "session.byHost": vi.fn(async () => ({ session: null })),
       "message.deliver": vi.fn(async () => ({ messages: [], remaining: 0 })),
       ...over,
-    }) as unknown as ConvenoClient;
+    };
+    const byHost = base["session.byHost"] as () => Promise<unknown>;
+    return { "session.bind": vi.fn(async () => byHost()), ...base } as unknown as ConvenoClient;
+  };
 
   it("injects a system message step for both events", async () => {
-    const me = { id: newSessionId(), name: "agy@web" };
+    const me = { id: newSessionId(), name: "agy@web", cli: "antigravity" };
     const messages = [textMessage("ship it")];
     const client = clientWith({
       "session.byHost": vi.fn(async () => ({ session: me })),
@@ -800,7 +804,7 @@ describe("hook", () => {
       ["busy", false],
     ] as const) {
       turnStart.mockClear();
-      const me = { id: newSessionId(), name: "agy@web", status };
+      const me = { id: newSessionId(), name: "agy@web", cli: "antigravity", status };
       const client = clientWith({
         "session.byHost": vi.fn(async () => ({ session: me })),
         "message.deliver": deliver,
@@ -816,30 +820,63 @@ describe("hook", () => {
     }
   });
 
-  it("records the conversation id as the session's native id, for the relay", async () => {
+  it("binds the conversation id to the window's session, for the relay", async () => {
     const id = "ec33ebf9-0cba-4100-8142-c61503f6c587";
-    const me = { id: newSessionId(), name: "agy@web" };
-    const setNative = vi.fn(async () => ({ session: { ...me, nativeId: id } }));
-    const client = clientWith({
-      "session.byHost": vi.fn(async () => ({ session: me })),
-      "session.setNative": setNative,
-    });
+    const me = { id: newSessionId(), name: "agy@web", cli: "antigravity" };
+    const bind = vi.fn(async () => ({ session: { ...me, nativeId: id } }));
+    const client = clientWith({ "session.bind": bind });
     await agy.hook("PreInvocation", { ...input, conversationId: id }, { client, hostPid: 1 });
-    expect(setNative).toHaveBeenCalledWith({ sessionId: me.id, nativeId: id });
-    // Not again once the session holds it, and never for an id that is not a UUID.
-    const held = clientWith({
-      "session.byHost": vi.fn(async () => ({ session: { ...me, nativeId: id } })),
-      "session.setNative": setNative,
+    expect(bind).toHaveBeenCalledWith({
+      cli: "antigravity",
+      nativeId: id,
+      hostPid: 1,
+      turnStart: true,
     });
-    await agy.hook("PreInvocation", { ...input, conversationId: id }, { client: held, hostPid: 1 });
+    await agy.hook("SessionStart", { ...input, conversationId: id }, { client, hostPid: 1 });
+    expect(bind).toHaveBeenLastCalledWith({
+      cli: "antigravity",
+      nativeId: id,
+      hostPid: 1,
+      turnStart: true,
+    });
+    // A Stop only reaches the conversation the window is in.
+    await agy.hook(
+      "Stop",
+      { ...input, terminationReason: "NO_TOOL_CALL", conversationId: id },
+      { client, hostPid: 1 },
+    );
+    expect(bind).toHaveBeenLastCalledWith({
+      cli: "antigravity",
+      nativeId: id,
+      hostPid: 1,
+      turnStart: false,
+    });
+    // An id that is not a UUID is never sent: the host pid alone finds the session.
+    bind.mockClear();
     await agy.hook("PreInvocation", { ...input, conversationId: "--x" }, { client, hostPid: 1 });
-    expect(setNative).toHaveBeenCalledTimes(1);
+    expect(bind).not.toHaveBeenCalled();
+  });
+
+  it("a Stop of a conversation the window left delivers nothing", async () => {
+    const end = vi.fn(async () => ({ messages: [], remaining: 0, orchestrator: null }));
+    const client = clientWith({ "session.bind": async () => ({ session: null }), "turn.end": end });
+    const out = await agy.hook(
+      "Stop",
+      {
+        ...input,
+        terminationReason: "NO_TOOL_CALL",
+        conversationId: "ec33ebf9-0cba-4100-8142-c61503f6c587",
+      },
+      { client, hostPid: 1 },
+    );
+    expect(out).toEqual({ stdout: "", exitCode: 0 });
+    expect(end).not.toHaveBeenCalled();
   });
 
   it("prints nothing without a session, without messages, or on other events", async () => {
     const none = await agy.hook("PreInvocation", input, { client: clientWith({}), hostPid: 1 });
     expect(none).toEqual({ stdout: "", exitCode: 0 });
-    const me = { id: newSessionId(), name: "agy@web" };
+    const me = { id: newSessionId(), name: "agy@web", cli: "antigravity" };
     const empty = await agy.hook("SessionStart", input, {
       client: clientWith({ "session.byHost": async () => ({ session: me }) }),
       hostPid: 1,
@@ -850,7 +887,7 @@ describe("hook", () => {
   });
 
   describe("Stop", () => {
-    const me = { id: newSessionId(), name: "agy@web" };
+    const me = { id: newSessionId(), name: "agy@web", cli: "antigravity" };
     const stopInput = {
       ...input,
       executionNum: 1,

@@ -1,0 +1,75 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { appendHookLog, HOOK_LOG_MAX_BYTES, hookLogLine, hookLogPath } from "./hook-log.js";
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+const tmp = (): string => {
+  const d = mkdtempSync(join(tmpdir(), "cvn-hooklog-core-"));
+  dirs.push(d);
+  return d;
+};
+
+describe("hook log line", () => {
+  it("has the time, cli, event, the first 8 characters of the conversation, the session and the result", () => {
+    const line = hookLogLine({
+      at: new Date("2026-12-02T10:00:00.000Z"),
+      cli: "grok",
+      event: "SessionStart",
+      conversationId: "0123456789abcdef",
+      session: "grok@repo-1",
+      result: "delivered 2",
+    });
+    expect(line).toBe(
+      "2026-12-02T10:00:00.000Z cli=grok event=SessionStart conv=01234567 session=grok@repo-1 result=delivered 2\n",
+    );
+  });
+
+  it("says none for no session and keeps odd characters out of the line", () => {
+    const line = hookLogLine({
+      cli: "claude",
+      event: "Stop\nFAKE",
+      conversationId: "a\nb c",
+      result: "idle",
+    });
+    expect(line.trimEnd().split("\n")).toHaveLength(1);
+    expect(line).toContain("session=none");
+    expect(line).toContain("conv=a_b_c");
+  });
+
+  it("is under the data dir's logs folder", () => {
+    expect(hookLogPath(join("x", "d"))).toBe(join("x", "d", "logs", "hooks.log"));
+  });
+});
+
+describe("appendHookLog", () => {
+  it("creates the folder and appends", () => {
+    const path = join(tmp(), "logs", "hooks.log");
+    appendHookLog(path, "one\n");
+    appendHookLog(path, "two\n");
+    expect(readFileSync(path, "utf8")).toBe("one\ntwo\n");
+  });
+
+  it("rotates past the size limit and keeps one old file", () => {
+    const path = join(tmp(), "hooks.log");
+    writeFileSync(path, "x".repeat(HOOK_LOG_MAX_BYTES + 1));
+    appendHookLog(path, "new\n");
+    expect(readFileSync(path, "utf8")).toBe("new\n");
+    expect(readFileSync(`${path}.1`, "utf8")).toHaveLength(HOOK_LOG_MAX_BYTES + 1);
+    // A second rotation replaces the old file.
+    writeFileSync(path, "y".repeat(10));
+    appendHookLog(path, "z\n", 5);
+    expect(readFileSync(`${path}.1`, "utf8")).toBe("y".repeat(10));
+    expect(existsSync(`${path}.2`)).toBe(false);
+  });
+
+  it("never throws", () => {
+    const dir = tmp();
+    writeFileSync(join(dir, "file"), "");
+    expect(() => appendHookLog(join(dir, "file", "x", "hooks.log"), "a\n")).not.toThrow();
+  });
+});

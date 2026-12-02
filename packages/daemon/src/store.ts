@@ -395,10 +395,15 @@ export class Store {
       turnHops?: number;
       /** `null` clears it. */
       nativeId?: string | null;
+      pid?: number;
     },
   ): void {
     const sets: string[] = [];
     const vals: SQLInputValue[] = [];
+    if (fields.pid !== undefined) {
+      sets.push("pid = ?");
+      vals.push(fields.pid);
+    }
     if (fields.nativeId !== undefined) {
       sets.push("native_id = ?");
       vals.push(fields.nativeId);
@@ -467,6 +472,11 @@ export class Store {
 
   hasMessage(id: string): boolean {
     return this.all("SELECT 1 AS x FROM messages WHERE id = ?", id).length > 0;
+  }
+
+  /** Move every mailbox entry of `from` to `to`. An entry `to` already has stays as it is. */
+  moveMailbox(from: string, to: string): void {
+    this.run("UPDATE OR IGNORE mailbox SET session_id = ? WHERE session_id = ?", to, from);
   }
 
   /** Remove a session, its mailbox, and any message no mailbox refers to any more. */

@@ -38,6 +38,11 @@ export interface WaitForWakeOptions {
   sessionId: SessionId;
   /** Default: random. The newest listener of a session wins. */
   listenerId?: string;
+  /**
+   * The conversation this waker serves. Once the session has moved to another one, the daemon
+   * calls the waker superseded and it stops.
+   */
+  nativeId?: string;
   signal?: AbortSignal;
   /** Ask the daemon again this often even without an event. Default 30 s. */
   pollMs?: number;
@@ -165,6 +170,7 @@ function openWatch(o: WaitForWakeOptions) {
         const r = await client["turn.wake"]({
           sessionId: id,
           listenerId,
+          ...(o.nativeId === undefined ? {} : { nativeId: o.nativeId }),
           ...(o.maxChars === undefined ? {} : { maxChars: o.maxChars }),
         });
         if (r.superseded) return { ok: false, reason: "superseded" };

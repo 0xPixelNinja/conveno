@@ -40,6 +40,7 @@ describe("method table", () => {
         "session.byHost",
         "session.hostOf",
         "session.setNative",
+        "session.bind",
         "turn.start",
         "turn.end",
         "turn.wake",
@@ -541,6 +542,40 @@ describe("wake methods", () => {
       params: { pid: 7, includeOffline: true },
     });
     expect(offline.ok && offline.request.params).toEqual({ pid: 7, includeOffline: true });
+  });
+
+  it("session.bind takes a session or a host pid, a turn start flag and a listener id on turn.wake", () => {
+    const bind = (params: Record<string, unknown>) =>
+      parseIpcRequest({ jsonrpc: "2.0", id: 1, method: "session.bind", params });
+    const mcp = bind({ cli: "codex", nativeId: "thread-1", sessionId, pid: 9, turnStart: true });
+    expect(mcp.ok && mcp.request.params).toMatchObject({ sessionId, turnStart: true, pid: 9 });
+    const hook = bind({ cli: "grok", nativeId: "s-1", hostPid: 7, cwd: "/w" });
+    expect(hook.ok && (hook.request.params as { turnStart: boolean }).turnStart).toBe(false);
+    expect(bind({ cli: "grok", nativeId: "s-1" }).ok).toBe(false);
+    expect(bind({ cli: "grok", nativeId: "", hostPid: 7 }).ok).toBe(false);
+    expect(bind({ cli: "grok", nativeId: "x".repeat(257), hostPid: 7 }).ok).toBe(false);
+    expect(bind({ cli: "nope", nativeId: "s", hostPid: 7 }).ok).toBe(false);
+    const wake = parseIpcRequest({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "turn.wake",
+      params: { sessionId, listenerId: "abcdef0123", nativeId: "conv-1" },
+    });
+    expect(wake.ok && (wake.request.params as { nativeId?: string }).nativeId).toBe("conv-1");
+    const beat = parseIpcRequest({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "session.heartbeat",
+      params: { sessionId, pid: 12 },
+    });
+    expect(beat.ok).toBe(true);
+    const unreg = parseIpcRequest({
+      jsonrpc: "2.0",
+      id: 4,
+      method: "session.unregister",
+      params: { sessionId, pid: 12 },
+    });
+    expect(unreg.ok).toBe(true);
   });
 
   it("takes an optional character budget on deliver, turn.end and turn.wake, within bounds", () => {

@@ -66,6 +66,12 @@ export const Session = z.object({
    * `session.setNative`. Hooks of a CLI that runs many sessions in one process find theirs by it.
    */
   nativeId: z.string().min(1).max(NATIVE_ID_MAX).optional(),
+  /**
+   * Can something wake this session when it is idle right now (a connected listener, relay or
+   * watcher, a daemon waker with a conversation to wake, or an ACP host)? False: a message waits
+   * until the user's next prompt. Absent on a daemon or device that does not report it.
+   */
+  wakeable: z.boolean().optional(),
   /** Set on sessions of the owner's other devices, reached through the relay. */
   remote: z.literal(true).optional(),
   /** Display name of the device a remote session runs on. */

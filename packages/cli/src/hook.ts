@@ -1,5 +1,11 @@
 import { appendFileSync } from "node:fs";
-import type { Ancestry, ConvenoClient, HookOutput } from "@conveno/core";
+import {
+  type Ancestry,
+  appendHookLog,
+  type ConvenoClient,
+  type HookOutput,
+  hookLogLine,
+} from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
 import { type Ctx, connectOpts } from "./ctx.js";
 
@@ -33,6 +39,12 @@ export type HookCtx = Pick<
    * appended to. Unset means no clock reads and no file access.
    */
   timingLog?: string;
+  /**
+   * The file one line per hook is appended to (`<data dir>/logs/hooks.log`): which event ran, for
+   * which conversation, which session it resolved to and what came of it. Never message text.
+   * Unset: nothing is logged. `conveno hook` sets it unless `CONVENO_HOOK_LOG=0`.
+   */
+  hookLog?: string;
   /** Milliseconds since this process started, so the line also counts runtime start-up. */
   uptimeMs?: () => number;
 };
@@ -76,6 +88,64 @@ export function timingLine(
   } timeout=${timedOut ? "yes" : "no"}\n`;
 }
 
+/** What a hook did, read off the calls it made, for the hook log. */
+interface HookTrace {
+  session?: string;
+  delivered: number;
+  turn?: "busy" | "idle";
+  error?: string;
+}
+
+/**
+ * The client with its answers noted in `trace`: the session a lookup resolved to, the messages
+ * handed over, the turn state recorded. The hook sees the same client.
+ */
+function traced(client: ConvenoClient, trace: HookTrace): ConvenoClient {
+  return new Proxy(client, {
+    get(target, prop, receiver) {
+      const value = Reflect.get(target, prop, receiver);
+      // Only the daemon's methods (`session.bind`, ...): `onEvent` and `close` stay as they are.
+      if (typeof prop !== "string" || !prop.includes(".") || typeof value !== "function") {
+        return value;
+      }
+      return async (...args: unknown[]) => {
+        let r: unknown;
+        try {
+          r = await value.apply(target, args);
+        } catch (e) {
+          const code = (e as { code?: unknown } | null)?.code;
+          trace.error = `error ${typeof code === "number" || typeof code === "string" ? code : "unknown"}`;
+          throw e;
+        }
+        const out = r as { session?: { name?: string } | null; messages?: unknown[] } | undefined;
+        const count = Array.isArray(out?.messages) ? out.messages.length : 0;
+        if ((prop === "session.bind" || prop === "session.byHost") && out?.session?.name) {
+          trace.session = out.session.name;
+        } else if (prop === "turn.start") {
+          trace.turn = "busy";
+        } else if (prop === "turn.end") {
+          trace.delivered += count;
+          trace.turn = count > 0 ? "busy" : "idle";
+        } else if (prop === "message.deliver" || prop === "turn.wake") {
+          trace.delivered += count;
+        }
+        return r;
+      };
+    },
+  });
+}
+
+/** The CLI's own conversation id in a hook's input, whichever way that CLI spells it. */
+function conversationIn(input: unknown): string | undefined {
+  if (typeof input !== "object" || input === null) return undefined;
+  const o = input as Record<string, unknown>;
+  for (const key of ["session_id", "sessionId", "sessionID", "conversationId"]) {
+    const v = o[key];
+    if (typeof v === "string" && v !== "") return v;
+  }
+  return undefined;
+}
+
 /** After a timeout, the hook gets this many more timeouts' worth of time to finish recording. */
 const FINISH_GRACE_FACTOR = 2;
 
@@ -101,6 +171,8 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
   const deadline = listener ? undefined : Date.now() + ctx.hookTimeoutMs - DEADLINE_MARGIN_MS;
 
   const t0 = ctx.timingLog && !listener ? Date.now() : undefined;
+  const trace: HookTrace = { delivered: 0 };
+  let conversation: string | undefined;
   let timedOut = false;
   let client: ConvenoClient | undefined;
   let timer: NodeJS.Timeout | undefined;
@@ -120,7 +192,8 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
       readInput(),
       ctx.connect(connectOpts(ctx, false)),
     ]);
-    client = connected;
+    client = ctx.hookLog ? traced(connected, trace) : connected;
+    if (ctx.hookLog) conversation = conversationIn(input);
     const hostPid = await findHostPid(
       ctx,
       connected,
@@ -129,7 +202,7 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
     );
     if (hostPid === undefined) return NOTHING;
     return adapter.hook(event, input, {
-      client,
+      client: client as ConvenoClient,
       hostPid,
       cli: adapter.cli,
       isAlive: ctx.isAlive,
@@ -164,6 +237,22 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
   } catch {
     // no daemon, bad payload, adapter failure: deliver nothing
   } finally {
+    if (ctx.hookLog) {
+      const result = timedOut
+        ? "timeout"
+        : (trace.error ??
+          (trace.delivered > 0 ? `delivered ${trace.delivered}` : (trace.turn ?? "nothing")));
+      appendHookLog(
+        ctx.hookLog,
+        hookLogLine({
+          cli: adapter.cli,
+          event,
+          conversationId: conversation,
+          session: trace.session,
+          result,
+        }),
+      );
+    }
     if (t0 !== undefined && ctx.timingLog) {
       const up = ctx.uptimeMs?.();
       try {

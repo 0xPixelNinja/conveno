@@ -414,14 +414,15 @@ describe("sessions", () => {
       const c = await h.authed();
       expect(await byHost(c, 800)).toBeNull();
       // MCP server behind cmd.exe (900): the CLI is 800, its shell 700.
-      const claude = (await register(c, { hostPid: 800, hostPids: [900, 800, 700] })).session;
+      const claude = (await register(c, { cli: "codex", hostPid: 800, hostPids: [900, 800, 700] }))
+        .session;
       expect((await byHost(c, 800))?.id).toBe(claude.id);
       expect(await byHost(c, 555)).toBeNull();
     });
 
     it("never walks to ancestors: a pid that only appears in a raw chain does not match", async () => {
       const c = await h.authed();
-      await register(c, { hostPid: 800, hostPids: [900, 800, 700] });
+      await register(c, { cli: "codex", hostPid: 800, hostPids: [900, 800, 700] });
       // 700 is the shared shell and 900 the launcher. An unregistered CLI must match neither.
       expect(await byHost(c, 700)).toBeNull();
       expect(await byHost(c, 900)).toBeNull();
@@ -429,8 +430,10 @@ describe("sessions", () => {
 
     it("keeps two CLIs in one terminal apart", async () => {
       const c = await h.authed();
-      const a = (await register(c, { hostPid: 800, hostPids: [900, 800, 700] })).session;
-      const b = (await register(c, { hostPid: 810, hostPids: [910, 810, 700] })).session;
+      const a = (await register(c, { cli: "codex", hostPid: 800, hostPids: [900, 800, 700] }))
+        .session;
+      const b = (await register(c, { cli: "codex", hostPid: 810, hostPids: [910, 810, 700] }))
+        .session;
       expect((await byHost(c, 800))?.id).toBe(a.id);
       expect((await byHost(c, 810))?.id).toBe(b.id);
       expect(await byHost(c, 820)).toBeNull();
@@ -439,8 +442,8 @@ describe("sessions", () => {
     describe("with a nativeId", () => {
       it("matches the session holding the id, and nothing when none does (no pid+cwd guess)", async () => {
         const c = await h.authed();
-        const a = (await register(c, { hostPid: 800, cwd: "/work/a" })).session;
-        const b = (await register(c, { hostPid: 800, cwd: "/work/b" })).session;
+        const a = (await register(c, { cli: "codex", hostPid: 800, cwd: "/work/a" })).session;
+        const b = (await register(c, { cli: "codex", hostPid: 800, cwd: "/work/b" })).session;
         await c.call("session.setNative", { sessionId: a.id, nativeId: "ses_a" });
         const by = async (nativeId: string, cwd: string) =>
           (await c.call("session.byHost", { pid: 800, cwd, nativeId })).session as {
@@ -455,8 +458,10 @@ describe("sessions", () => {
       it("gives a pid that holds its own session that session; one that holds none the id holder", async () => {
         const c = await h.authed();
         // One Claude session resumed in two terminals: B's MCP server took the id last.
-        const a = (await register(c, { hostPid: 800, hostPids: [900, 800, 700] })).session;
-        const b = (await register(c, { hostPid: 810, hostPids: [910, 810, 710] })).session;
+        const a = (await register(c, { cli: "codex", hostPid: 800, hostPids: [900, 800, 700] }))
+          .session;
+        const b = (await register(c, { cli: "codex", hostPid: 810, hostPids: [910, 810, 710] }))
+          .session;
         await c.call("session.setNative", { sessionId: b.id, nativeId: "ses_x" });
         const by = async (pid: number) =>
           (await c.call("session.byHost", { pid, nativeId: "ses_x" })).session as {
@@ -479,7 +484,7 @@ describe("sessions", () => {
 
     it("with includeOffline, finds a session that just went offline, online ones first", async () => {
       const c = await h.authed();
-      const old = (await register(c, { hostPid: 800 })).session;
+      const old = (await register(c, { cli: "codex", hostPid: 800 })).session;
       await c.call("session.unregister", { sessionId: old.id });
       const by = async () =>
         (await c.call("session.byHost", { pid: 800, includeOffline: true })).session as {
@@ -487,7 +492,7 @@ describe("sessions", () => {
         } | null;
       expect(await byHost(c, 800)).toBeNull();
       expect((await by())?.id).toBe(old.id);
-      const live = (await register(c, { hostPid: 800 })).session;
+      const live = (await register(c, { cli: "codex", hostPid: 800 })).session;
       expect((await by())?.id).toBe(live.id);
     });
 
@@ -497,8 +502,8 @@ describe("sessions", () => {
 
       it("tells sessions of one host pid apart by folder, as OpenCode 2.x folders on one server", async () => {
         const c = await h.authed();
-        const a = (await register(c, { hostPid: 800, cwd: "/work/a" })).session;
-        const b = (await register(c, { hostPid: 800, cwd: "/work/b" })).session;
+        const a = (await register(c, { cli: "codex", hostPid: 800, cwd: "/work/a" })).session;
+        const b = (await register(c, { cli: "codex", hostPid: 800, cwd: "/work/b" })).session;
         expect((await withCwd(c, 800, "/work/a"))?.id).toBe(a.id);
         expect((await withCwd(c, 800, "/work/b/"))?.id).toBe(b.id);
         // Without a cwd the pid is still ambiguous.
@@ -507,24 +512,24 @@ describe("sessions", () => {
 
       it("matches nothing for a folder no session of that pid is in", async () => {
         const c = await h.authed();
-        await register(c, { hostPid: 800, cwd: "/work/a" });
-        await register(c, { hostPid: 800, cwd: "/work/b" });
+        await register(c, { cli: "codex", hostPid: 800, cwd: "/work/a" });
+        await register(c, { cli: "codex", hostPid: 800, cwd: "/work/b" });
         expect(await withCwd(c, 800, "/work/c")).toBeNull();
         expect(await withCwd(c, 801, "/work/a")).toBeNull();
       });
 
       it("still returns null for two sessions in the same folder", async () => {
         const c = await h.authed();
-        await register(c, { hostPid: 800, cwd: "/work/a" });
-        await register(c, { hostPid: 800, cwd: "/work/a" });
+        await register(c, { cli: "codex", hostPid: 800, cwd: "/work/a" });
+        await register(c, { cli: "codex", hostPid: 800, cwd: "/work/a" });
         expect(await withCwd(c, 800, "/work/a")).toBeNull();
       });
 
       it("ignores offline sessions in the folder", async () => {
         const c = await h.authed();
-        const old = (await register(c, { hostPid: 800, cwd: "/work/a" })).session;
+        const old = (await register(c, { cli: "codex", hostPid: 800, cwd: "/work/a" })).session;
         await c.call("session.unregister", { sessionId: old.id });
-        const now = (await register(c, { hostPid: 800, cwd: "/work/a" })).session;
+        const now = (await register(c, { cli: "codex", hostPid: 800, cwd: "/work/a" })).session;
         expect((await withCwd(c, 800, "/work/a"))?.id).toBe(now.id);
       });
 
@@ -534,8 +539,8 @@ describe("sessions", () => {
         });
         try {
           const c = await win.authed();
-          const a = (await register(c, { hostPid: 800, cwd: "C:\\Work\\A" })).session;
-          await register(c, { hostPid: 800, cwd: "C:\\Work\\B" });
+          const a = (await register(c, { cli: "codex", hostPid: 800, cwd: "C:\\Work\\A" })).session;
+          await register(c, { cli: "codex", hostPid: 800, cwd: "C:\\Work\\B" });
           expect((await withCwd(c, 800, "c:/work/a/"))?.id).toBe(a.id);
         } finally {
           await win.stop();
@@ -550,8 +555,8 @@ describe("sessions", () => {
         });
         try {
           const c = await posix.authed();
-          await register(c, { hostPid: 800, cwd: "/work/A" });
-          await register(c, { hostPid: 800, cwd: "/work/B" });
+          await register(c, { cli: "codex", hostPid: 800, cwd: "/work/A" });
+          await register(c, { cli: "codex", hostPid: 800, cwd: "/work/B" });
           expect(await withCwd(c, 800, "/work/a")).toBeNull();
         } finally {
           await posix.stop();
@@ -561,15 +566,15 @@ describe("sessions", () => {
 
     it("returns null when two sessions share one host pid, never guessing", async () => {
       const c = await h.authed();
-      await register(c, { hostPid: 800 });
-      await register(c, { hostPid: 800 });
+      await register(c, { cli: "codex", hostPid: 800 });
+      await register(c, { cli: "codex", hostPid: 800 });
       expect(await byHost(c, 800)).toBeNull();
     });
 
     it("ignores offline sessions, so a stale one does not make a match ambiguous", async () => {
       const c = await h.authed();
-      const old = (await register(c, { hostPid: 800 })).session;
-      const live = (await register(c, { hostPid: 800 })).session;
+      const old = (await register(c, { cli: "codex", hostPid: 800 })).session;
+      const live = (await register(c, { cli: "codex", hostPid: 800 })).session;
       expect(await byHost(c, 800)).toBeNull();
       await c.call("session.unregister", { sessionId: old.id });
       expect((await byHost(c, 800))?.id).toBe(live.id);
@@ -582,7 +587,8 @@ describe("sessions", () => {
       const none = (await register(c)).session;
       expect(none.hostPid).toBeUndefined();
       expect(none.hostPids).toBeUndefined();
-      const chained = (await register(c, { hostPid: 20, hostPids: [30, 20, 10] })).session;
+      const chained = (await register(c, { cli: "codex", hostPid: 20, hostPids: [30, 20, 10] }))
+        .session;
       expect(chained).toMatchObject({ hostPid: 20, hostPids: [30, 20, 10] });
       const listed = (await c.call("session.list", {})).sessions.find((s) => s.id === chained.id);
       expect(listed).toMatchObject({ hostPid: 20, hostPids: [30, 20, 10] });

@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   type Adapter,
@@ -5,11 +6,15 @@ import {
   type ConfigChange,
   type DeliveryCapabilities,
   type Detection,
+  dataDir,
+  dataPaths,
   endTurnContinuation,
   type HookContext,
   type HookOutput,
+  ownSession,
   parseCliVersion,
   pendingHookContext,
+  readSettings,
   requeueMessages,
   startTurnContext,
   waitForWorkBatch,
@@ -18,7 +23,13 @@ import { editJson, isObject, type JsonEdit, type JsonObject, loadJson } from "./
 
 export const SERVER_NAME = "conveno";
 /** Claude Code events Conveno installs hooks for. */
-export const HOOK_EVENTS = ["SessionStart", "UserPromptSubmit", "PostToolUse", "Stop"] as const;
+export const HOOK_EVENTS = [
+  "SessionStart",
+  "UserPromptSubmit",
+  "PostToolUse",
+  "Stop",
+  "SessionEnd",
+] as const;
 type HookEvent = (typeof HOOK_EVENTS)[number];
 /** Older versions also installed a PermissionRequest hook; uninstall still removes it. */
 const LEGACY_HOOK_EVENTS = ["PermissionRequest"] as const;
@@ -82,6 +93,7 @@ const HANDLERS: Record<HookEvent, readonly string[]> = {
   UserPromptSubmit: ["UserPromptSubmit"],
   PostToolUse: ["PostToolUse"],
   Stop: ["Stop", LISTEN_EVENT],
+  SessionEnd: ["SessionEnd"],
 };
 
 const EMPTY: HookOutput = { stdout: "", exitCode: 0 };
@@ -128,7 +140,8 @@ const desiredServer = (env: AdapterEnv): JsonObject => {
   return { type: "stdio", command, args, env: {} };
 };
 
-const OUR_EVENTS = /^(SessionStart|UserPromptSubmit|PostToolUse|Stop|Listen|PermissionRequest)$/;
+const OUR_EVENTS =
+  /^(SessionStart|UserPromptSubmit|PostToolUse|Stop|SessionEnd|Listen|PermissionRequest)$/;
 
 /**
  * Recognizes our hook handler even if the conveno path changed since install: exec form (`args`
@@ -318,7 +331,7 @@ async function uninstallPlan(env: AdapterEnv): Promise<ConfigChange[]> {
       before: setFile.raw,
       after: editJson(setFile, edits),
       description:
-        "Remove the Conveno SessionStart, UserPromptSubmit, PostToolUse and Stop hooks and the listener.",
+        "Remove the Conveno SessionStart, UserPromptSubmit, PostToolUse, Stop and SessionEnd hooks and the listener.",
     });
   }
   return changes;
@@ -353,27 +366,47 @@ function claudeSessionId(input: unknown): string | undefined {
 }
 
 /**
- * Finds the session by Claude Code's own session id where the daemon knows it, with the host pid as
- * the fallback. The MCP server records the id it was started with, but that id is not the hooks'
- * after `/clear`, and after `--continue` or `--resume` without an id it can be the startup one
- * (docs, `CLAUDE_CODE_SESSION_ID`). So on a miss the hook looks the session up by pid and, when that
- * finds this host's Claude session, records the hooks' id on it, so later hooks match it directly.
- * Never throws: on any failure the pid lookup of the helpers applies.
+ * The hook's context with Claude Code's own session id, which the daemon binds to the window's
+ * session (`session.bind`): `/clear`, `--resume` and `--continue` give a new id to the same window,
+ * and the window's session follows it. `turnStart` says whether this event may move the window to
+ * the id (a session start or a prompt); any other event of a session that is not the window's
+ * current one is ignored.
  */
-async function withSessionId(ctx: HookContext, input: unknown): Promise<HookContext> {
+function withSessionId(ctx: HookContext, input: unknown, turnStart: boolean): HookContext {
   const nativeId = claudeSessionId(input);
   if (nativeId === undefined || ctx.nativeId !== undefined) return ctx;
+  return { ...ctx, cli: ctx.cli ?? "claude", nativeId, turnStart };
+}
+
+/** `source` of a SessionStart input: startup, resume, clear, compact or fork. */
+const startSource = (input: unknown): string | undefined =>
+  isObject(input) && typeof input.source === "string" ? input.source : undefined;
+
+/**
+ * Whether a listener armed by this SessionStart may listen. A window that has just started is
+ * woken before its first prompt only when the user asked for it (`wakeBeforeFirstPrompt`) or the
+ * lead started it. Every other start (resume, clear, compact, fork) and every Stop listens.
+ */
+async function mayListen(ctx: HookContext, input: unknown): Promise<boolean> {
+  if (!isObject(input) || input.hook_event_name !== "SessionStart") return true;
+  if (startSource(input) !== "startup") return true;
   try {
-    const { client, hostPid: pid } = ctx;
-    const byId = await client["session.byHost"]({ pid, nativeId });
-    if (byId.session) return { ...ctx, nativeId };
-    const byPid = await client["session.byHost"]({ pid });
-    if (byPid.session?.cli !== "claude") return ctx;
-    await client["session.setNative"]({ sessionId: byPid.session.id, nativeId });
-    return { ...ctx, nativeId };
+    const settings = readSettings(
+      dataPaths(process.platform, dataDir(process.platform, process.env, homedir())).settings,
+    );
+    if (settings.wakeBeforeFirstPrompt === true) return true;
   } catch {
-    return ctx;
+    // Unreadable settings count as off.
   }
+  // A session the lead started is not left waiting for a first prompt. Its session may register
+  // a moment after this hook starts.
+  for (let i = 0; i < 20; i++) {
+    const session = await ownSession(ctx).catch(() => null);
+    if (session) return session.spawned;
+    if (ctx.isAlive && !ctx.isAlive(ctx.hostPid)) return false;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  return false;
 }
 
 /**
@@ -400,19 +433,24 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
   const opts = { maxChars: OUTPUT_MAX_CHARS, deadline: Date.now() + DELIVER_DEADLINE_MS };
   switch (event) {
     case "SessionStart":
-      return contextOutput(event, await pendingHookContext(await withSessionId(ctx, input), opts));
+      return contextOutput(event, await pendingHookContext(withSessionId(ctx, input, true), opts));
     case "UserPromptSubmit":
-      return contextOutput(event, await startTurnContext(await withSessionId(ctx, input), opts));
+      return contextOutput(event, await startTurnContext(withSessionId(ctx, input, true), opts));
     case "PostToolUse":
       if (inSubagent(input)) return EMPTY;
-      return contextOutput(event, await pendingHookContext(await withSessionId(ctx, input), opts));
+      return contextOutput(event, await pendingHookContext(withSessionId(ctx, input, false), opts));
     case "Stop": {
-      const reason = await endTurnContinuation(await withSessionId(ctx, input), {
+      const reason = await endTurnContinuation(withSessionId(ctx, input, false), {
         ...opts,
         allowContinue: !stopHookActive(input),
       });
       return contextOutput(event, reason);
     }
+    case "SessionEnd":
+      // The conversation ended (exit, /clear, resume into another): a turn that never reported its
+      // end must not leave the window busy. Records the end only; nothing is handed over.
+      await endTurnContinuation(withSessionId(ctx, input, false), { allowContinue: false });
+      return EMPTY;
     case LISTEN_EVENT: {
       // Claude Code runs an `asyncRewake` hook in the background only in an interactive session or
       // one with streamed input; otherwise it runs in the foreground (2.1.332 bundle:
@@ -422,7 +460,10 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
       // The hook input carries no sign of `-p`, so the entrypoint Claude Code exports is the check.
       const entry = process.env.CLAUDE_CODE_ENTRYPOINT;
       if (entry !== undefined && NON_INTERACTIVE_ENTRYPOINTS.has(entry)) return EMPTY;
-      const own = await withSessionId(ctx, input);
+      // The Listen armed by a SessionStart may move the window to its conversation, like the hook.
+      const armedByStart = isObject(input) && input.hook_event_name === "SessionStart";
+      const own = withSessionId(ctx, input, armedByStart);
+      if (!(await mayListen(own, input))) return EMPTY;
       const r = await waitForWorkBatch(own, {
         maxMs: LISTEN_MAX_MS,
         registerWaitMs: LISTEN_REGISTER_WAIT_MS,

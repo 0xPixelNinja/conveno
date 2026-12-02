@@ -10,7 +10,7 @@ import codexAdapter from "@conveno/adapter-codex";
 import grokAdapter from "@conveno/adapter-grok";
 import opencodeAdapter from "@conveno/adapter-opencode";
 import { connect } from "@conveno/client";
-import { dataDir, readAncestry } from "@conveno/core";
+import { dataDir, hookLogPath, readAncestry } from "@conveno/core";
 import { type HookCtx, runHook } from "./hook.js";
 
 export function readAllStdin(): Promise<string> {
@@ -38,8 +38,11 @@ export function isProcessAlive(pid: number): boolean {
 
 export function createHookCtx(): HookCtx {
   const launcherPaths = process.argv[1] ? [process.argv[1]] : [];
+  const data = dataDir(process.platform, process.env, homedir());
   return {
-    dataDir: dataDir(process.platform, process.env, homedir()),
+    dataDir: data,
+    // On by default; CONVENO_HOOK_LOG=0 turns it off.
+    ...(process.env.CONVENO_HOOK_LOG === "0" ? {} : { hookLog: hookLogPath(data) }),
     adapters: [claudeAdapter, codexAdapter, opencodeAdapter, antigravityAdapter, grokAdapter],
     out: (s) => void process.stdout.write(s),
     err: (s) => void process.stderr.write(s),

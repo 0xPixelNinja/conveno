@@ -1,0 +1,60 @@
+import { appendFileSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
+
+/** The log rotates once it passes this size; one old file is kept (`hooks.log.1`). */
+export const HOOK_LOG_MAX_BYTES = 1_000_000;
+
+/** `<data dir>/logs/hooks.log`. */
+export const hookLogPath = (dataDir: string): string => join(dataDir, "logs", "hooks.log");
+
+export interface HookLogEntry {
+  at?: Date;
+  cli: string;
+  event: string;
+  /** The CLI's own conversation id; only its first 8 characters are logged. */
+  conversationId?: string | undefined;
+  /** The name of the session the hook resolved to. Absent: none did. */
+  session?: string | undefined;
+  /** `delivered 2`, `idle`, `busy`, `error <code>`, `timeout`, `nothing`. Never message text. */
+  result: string;
+}
+
+/** Keep a logged word to plain characters, so one entry is one line and nothing is injected. */
+const plain = (v: string, max: number, extra = ""): string =>
+  v.replace(new RegExp(`[^A-Za-z0-9_.@:${extra}-]`, "g"), "_").slice(0, max);
+
+/**
+ * One line: `<iso time> cli=<cli> event=<event> conv=<first 8 of the conversation id> session=<name
+ * or none> result=<result>`. No message text and no tokens: only ids the CLI hands to hooks and the
+ * session's name.
+ */
+export function hookLogLine(e: HookLogEntry): string {
+  const conv = e.conversationId ? plain(e.conversationId, 8) : "-";
+  return `${(e.at ?? new Date()).toISOString()} cli=${plain(e.cli, 16)} event=${plain(e.event, 32)} conv=${conv} session=${e.session ? plain(e.session, 64) : "none"} result=${plain(e.result, 40, " ")}\n`;
+}
+
+/**
+ * Append one line to the hook log, rotating at `HOOK_LOG_MAX_BYTES`. Synchronous and tiny so a hook
+ * is not made slower, and it never throws: a log that cannot be written must not change a hook.
+ */
+export function appendHookLog(path: string, line: string, maxBytes = HOOK_LOG_MAX_BYTES): void {
+  try {
+    try {
+      if (statSync(path).size > maxBytes) {
+        rmSync(`${path}.1`, { force: true });
+        renameSync(path, `${path}.1`);
+      }
+    } catch {
+      // No file yet.
+    }
+    try {
+      appendFileSync(path, line, { mode: 0o600 });
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+      mkdirSync(dirname(path), { recursive: true });
+      appendFileSync(path, line, { mode: 0o600 });
+    }
+  } catch {
+    // Ignored.
+  }
+}

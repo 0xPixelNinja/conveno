@@ -95,8 +95,8 @@ Conveno would change 2 files. Nothing else is touched.
     +}
 
   ~/.claude/settings.json  (new file)
-    Add Conveno's SessionStart, UserPromptSubmit, PostToolUse and Stop hooks to Claude Code. They deliver messages at the next prompt, after a tool call, at the end of a turn, or by waking an idle session through a background listener.
-    @@ -0,0 +1,98 @@
+    Add Conveno's SessionStart, UserPromptSubmit, PostToolUse, Stop and SessionEnd hooks to Claude Code. They deliver messages at the next prompt, after a tool call, at the end of a turn, or by waking an idle session through a background listener.
+    @@ -0,0 +1,114 @@
     +{
     +  "hooks": {
     +    "SessionStart": [
@@ -189,6 +189,22 @@ Conveno would change 2 files. Nothing else is touched.
     +            ],
     +            "asyncRewake": true,
     +            "timeout": 1728000
+    +          }
+    +        ]
+    +      }
+    +    ],
+    +    "SessionEnd": [
+    +      {
+    +        "hooks": [
+    +          {
+    +            "type": "command",
+    +            "command": "conveno",
+    +            "args": [
+    +              "hook",
+    +              "claude",
+    +              "SessionEnd"
+    +            ],
+    +            "timeout": 5
     +          }
     +        ]
     +      }
@@ -236,8 +252,8 @@ Conveno will change 2 files. Nothing else is touched.
     +}
 
   ~/.claude/settings.json  (new file)
-    Add Conveno's SessionStart, UserPromptSubmit, PostToolUse and Stop hooks to Claude Code. They deliver messages at the next prompt, after a tool call, at the end of a turn, or by waking an idle session through a background listener.
-    @@ -0,0 +1,98 @@
+    Add Conveno's SessionStart, UserPromptSubmit, PostToolUse, Stop and SessionEnd hooks to Claude Code. They deliver messages at the next prompt, after a tool call, at the end of a turn, or by waking an idle session through a background listener.
+    @@ -0,0 +1,114 @@
     +{
     +  "hooks": {
     +    "SessionStart": [
@@ -330,6 +346,22 @@ Conveno will change 2 files. Nothing else is touched.
     +            ],
     +            "asyncRewake": true,
     +            "timeout": 1728000
+    +          }
+    +        ]
+    +      }
+    +    ],
+    +    "SessionEnd": [
+    +      {
+    +        "hooks": [
+    +          {
+    +            "type": "command",
+    +            "command": "conveno",
+    +            "args": [
+    +              "hook",
+    +              "claude",
+    +              "SessionEnd"
+    +            ],
+    +            "timeout": 5
     +          }
     +        ]
     +      }
@@ -382,8 +414,8 @@ Conveno will change 4 files.
      }
 
   ~/.claude/settings.json  (new file)
-    Add Conveno's SessionStart, UserPromptSubmit, PostToolUse and Stop hooks to Claude Code. They deliver messages at the next prompt, after a tool call, at the end of a turn, or by waking an idle session through a background listener.
-    @@ -0,0 +1,98 @@
+    Add Conveno's SessionStart, UserPromptSubmit, PostToolUse, Stop and SessionEnd hooks to Claude Code. They deliver messages at the next prompt, after a tool call, at the end of a turn, or by waking an idle session through a background listener.
+    @@ -0,0 +1,114 @@
     +{
     +  "hooks": {
     +    "SessionStart": [
@@ -476,6 +508,22 @@ Conveno will change 4 files.
     +            ],
     +            "asyncRewake": true,
     +            "timeout": 1728000
+    +          }
+    +        ]
+    +      }
+    +    ],
+    +    "SessionEnd": [
+    +      {
+    +        "hooks": [
+    +          {
+    +            "type": "command",
+    +            "command": "conveno",
+    +            "args": [
+    +              "hook",
+    +              "claude",
+    +              "SessionEnd"
+    +            ],
+    +            "timeout": 5
     +          }
     +        ]
     +      }

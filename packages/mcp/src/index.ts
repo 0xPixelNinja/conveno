@@ -204,29 +204,23 @@ export function createServer(opts: CreateServerOptions): McpServer {
   let attached = false;
 
   /**
-   * OpenCode 2.x serves several sessions from one MCP process. Each OpenCode session that calls a
-   * tool gets its own Conveno session; the first one takes over the session this process
-   * registered at start, the others register fresh and heartbeat on their own.
+   * The id Conveno acts as. It starts as the session this process registered, and changes to the
+   * surviving session when `session.bind` merges this process's session into the one that already
+   * holds its conversation (Codex runs one MCP server per thread, so a thread the window already
+   * has may be registered a second time). Heartbeats, tool calls and unregister all use it.
    */
-  const byOpencode = new Map<string, Promise<Session>>();
-  const extraBeats = new Map<SessionId, ReturnType<typeof setInterval>>();
-  let baseOwner: string | undefined;
+  let actingId: SessionId | undefined;
+  /** The conversation this process last bound, so a tool call binds only when it changes. */
+  let boundConversation: string | undefined;
+  let binding: Promise<unknown> = Promise.resolve();
 
-  /** Stop an extra session's heartbeat and forget it, so a closed OpenCode session goes offline. */
-  const release = (ocId: string, id: SessionId): void => {
-    const beat = extraBeats.get(id);
-    if (beat) clearInterval(beat);
-    extraBeats.delete(id);
-    byOpencode.delete(ocId);
-  };
-
-  const register = async (extra = false, ocId?: string): Promise<Session> => {
+  const register = async (): Promise<Session> => {
     const repo = await detectRepo(cwd, { exists: pathExists });
     const cliVersion = process.env.CONVENO_CLI_VERSION?.trim().slice(0, 64);
     const { hostPid, hostPids } = await host;
     // A session started by `conveno spawn` or the spawn_session tool registers under the name
     // chosen for it and records who spawned it. A taken name falls back to the usual naming.
-    const record = extra ? undefined : claimSpawnRecord(spawnDataDir, cli, hostPids);
+    const record = claimSpawnRecord(spawnDataDir, cli, hostPids);
     // In a worker Conveno drives over ACP the host owns the session; this server only acts as it.
     if (record?.acp) {
       attached = true;
@@ -252,28 +246,50 @@ export function createServer(opts: CreateServerOptions): McpServer {
           throw err;
         })
       : client["session.register"](params));
-    const id = res.session.id;
+    let session = res.session;
+    actingId = session.id;
+    boundConversation = session.nativeId;
     // Claude Code gives its MCP servers and hooks the same session id (CLAUDE_CODE_SESSION_ID), so
-    // hooks find this session by it. Best effort: the hooks fall back to the host process.
+    // hooks find this session by it. Only for a session of its own: one this process attached to
+    // already has its conversation, which the hooks keep current (this id can be an older one).
     const claudeId = cli === "claude" ? process.env.CLAUDE_CODE_SESSION_ID?.trim() : undefined;
-    if (!extra && claudeId) {
-      await client["session.setNative"]({ sessionId: id, nativeId: claudeId }).catch(() => {});
+    if (claudeId && session.nativeId === undefined) {
+      const bound = await bindTo(claudeId, session);
+      if (bound) session = bound;
     }
     const beat = setInterval(() => {
-      client["session.heartbeat"]({ sessionId: id }).catch((err) => {
-        // The daemon may be restarting; the next tick retries. A session it released (the
-        // OpenCode session was deleted) is gone for good: stop beating for it.
-        if (extra && ocId !== undefined && isSessionGone(err)) release(ocId, id);
-      });
+      // The daemon may be restarting; the next tick retries. A session it lost is registered again
+      // by the next tool call.
+      if (actingId)
+        client["session.heartbeat"]({ sessionId: actingId, pid: process.pid }).catch(() => {});
     }, HEARTBEAT_INTERVAL_MS);
     beat.unref();
-    if (extra) {
-      extraBeats.set(id, beat);
-    } else {
-      if (timer) clearInterval(timer);
-      timer = beat;
+    if (timer) clearInterval(timer);
+    timer = beat;
+    return session;
+  };
+
+  /**
+   * Bind this process's session to a conversation. The daemon may answer with another session, the
+   * one that already holds it; this process acts as that one from then on. Best effort: without
+   * the answer the session stays as it is.
+   */
+  const bindTo = async (conversation: string, me: Session): Promise<Session | undefined> => {
+    try {
+      const { session } = await client["session.bind"]({
+        cli,
+        nativeId: conversation,
+        sessionId: me.id,
+        pid: process.pid,
+        turnStart: true,
+      });
+      if (!session) return undefined;
+      boundConversation = conversation;
+      actingId = session.id;
+      return session;
+    } catch {
+      return undefined;
     }
-    return res.session;
   };
 
   const ensure = (): Promise<Session> => {
@@ -287,26 +303,16 @@ export function createServer(opts: CreateServerOptions): McpServer {
     return registering;
   };
 
-  /** Forget a dead session so the next ensure() registers again. Only drops `dead`, not a newer one. */
-  const forget = (dead: Promise<Session>): void => {
-    if (registering === dead) registering = undefined;
-  };
-
   const shutdown = (): Promise<void> => {
     shutting ??= (async () => {
       if (timer) clearInterval(timer);
       timer = undefined;
       const s = await registering?.catch(() => undefined);
-      if (s && !attached)
-        await client["session.unregister"]({ sessionId: s.id }).catch(() => undefined);
-      for (const beat of extraBeats.values()) clearInterval(beat);
-      extraBeats.clear();
-      const others = await Promise.all(
-        [...byOpencode.values()].map((p) => p.catch(() => undefined)),
-      );
-      for (const o of others) {
-        if (o && o.id !== s?.id)
-          await client["session.unregister"]({ sessionId: o.id }).catch(() => undefined);
+      if (s && !attached) {
+        // Only this process detaches; the session stays while another process is attached to it.
+        await client["session.unregister"]({ sessionId: actingId ?? s.id, pid: process.pid }).catch(
+          () => undefined,
+        );
       }
     })();
     return shutting;
@@ -326,48 +332,47 @@ export function createServer(opts: CreateServerOptions): McpServer {
     await shutdown();
   };
 
-  /** The Conveno session for an OpenCode session id; without one, this process's own session. */
-  const sessionFor = (ocId: string | undefined): Promise<Session> => {
-    if (!ocId) return ensure();
-    let p = byOpencode.get(ocId);
-    if (!p) {
-      const takeBase = baseOwner === undefined;
-      if (takeBase) baseOwner = ocId;
-      const made: Promise<Session> = (takeBase ? ensure() : register(true, ocId)).then(
-        async (s) => {
-          await client["session.setNative"]({ sessionId: s.id, nativeId: ocId });
-          return s;
-        },
-      );
-      p = made;
-      byOpencode.set(ocId, made);
-      made.catch(() => {
-        if (byOpencode.get(ocId) === made) byOpencode.delete(ocId);
-        if (takeBase && baseOwner === ocId) baseOwner = undefined;
-      });
-    }
-    return p;
+  /**
+   * The session a tool call acts as. A call that names its conversation (`_meta`) is a turn start
+   * in it: when it differs from the one this process last bound, the window's session moves to it
+   * (and a session of another process that already holds it takes this one over).
+   */
+  const sessionFor = async (conversation: string | undefined): Promise<Session> => {
+    const me = await ensure();
+    if (!conversation || attached || conversation === boundConversation) return me;
+    const turn = binding.then(async () => {
+      const current = await ensure();
+      if (conversation === boundConversation) return current;
+      const bound = await bindTo(conversation, current);
+      if (bound) registering = Promise.resolve(bound);
+      return bound ?? current;
+    });
+    binding = turn.catch(() => undefined);
+    return turn;
   };
 
   /** Drop a dead session so the next call registers again. */
-  const forgetFor = (ocId: string | undefined, dead: Promise<Session>): void => {
-    if (!ocId) {
-      forget(dead);
-      return;
-    }
-    const p = byOpencode.get(ocId);
-    if (p === dead) byOpencode.delete(ocId);
-    if (baseOwner === ocId) {
-      baseOwner = undefined;
-      registering = undefined;
-    }
+  const forgetSession = (): void => {
+    registering = undefined;
+    boundConversation = undefined;
+    actingId = undefined;
   };
 
-  /** OpenCode puts the calling session's id in the request's `_meta`. */
-  const opencodeId = (extra: unknown): string | undefined => {
-    const v = (extra as { _meta?: Record<string, unknown> } | undefined)?._meta?.[
-      "ai.opencode/sessionID"
-    ];
+  /**
+   * The conversation a tool call comes from, in the request's `_meta`: Codex `threadId`, OpenCode
+   * `ai.opencode/sessionID`, Antigravity `antigravity.google/root_conversation_id`.
+   */
+  const conversationOf = (extra: unknown): string | undefined => {
+    const meta = (extra as { _meta?: Record<string, unknown> } | undefined)?._meta;
+    const key =
+      cli === "codex"
+        ? "threadId"
+        : cli === "opencode"
+          ? "ai.opencode/sessionID"
+          : cli === "antigravity"
+            ? "antigravity.google/root_conversation_id"
+            : undefined;
+    const v = key === undefined ? undefined : meta?.[key];
     return typeof v === "string" && v.length > 0 && v.length <= 256 ? v : undefined;
   };
 
@@ -381,16 +386,15 @@ export function createServer(opts: CreateServerOptions): McpServer {
     async (...given: unknown[]): Promise<ToolResult> => {
       const extra = given.length > 1 ? given[given.length - 1] : undefined;
       const args = (given.length > 1 ? given[0] : {}) as A;
-      const oc = opencodeId(extra ?? given[0]);
-      const first = sessionFor(oc);
+      const conversation = conversationOf(extra ?? given[0]);
       try {
-        return ok(await body(await first, args));
+        return ok(await body(await sessionFor(conversation), args));
       } catch (err) {
         if (!isSessionGone(err)) return fail(err);
-        forgetFor(oc, first);
+        forgetSession();
       }
       try {
-        return ok(await body(await sessionFor(oc), args));
+        return ok(await body(await sessionFor(conversation), args));
       } catch (err) {
         return isSessionGone(err) ? fail(new Error(SESSION_LOST_TEXT)) : fail(err);
       }

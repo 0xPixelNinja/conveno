@@ -9,6 +9,7 @@ import {
   MAX_LINES,
   ONE_SHOT_TEXT,
   oneLine,
+  parseWatchArgs,
   type RunWaker,
   runWatch,
   watchLines,
@@ -222,6 +223,48 @@ describe("conveno watch", () => {
       "",
     ]);
     expect(close).toHaveBeenCalled();
+  });
+
+  it("takes the conversation it serves and hands it to the waker", async () => {
+    const { c } = await fixture([me]);
+    let seen: string | undefined;
+    const run: RunWaker = async (o) => {
+      seen = o.nativeId;
+      return "superseded";
+    };
+    expect(await runWatch(c, ["grok@web", "--conversation", "conv-1"], { runWaker: run })).toBe(0);
+    expect(seen).toBe("conv-1");
+    // The old conversation's watcher is told once, in one line, and never asked again.
+    expect(c.outText()).toBe(
+      "[conveno] watch ended: another watcher for this session started. Do not start the watcher again.\n",
+    );
+    seen = undefined;
+    const plain = await fixture([me]);
+    await runWatch(plain.c, ["grok@web"], { runWaker: run });
+    expect(seen).toBeUndefined();
+  });
+
+  it("parses the conversation flag in both spellings and refuses the rest", () => {
+    expect(parseWatchArgs(["grok@web"])).toEqual({ name: "grok@web" });
+    expect(parseWatchArgs(["grok@web", "--conversation", "a-1"])).toEqual({
+      name: "grok@web",
+      conversation: "a-1",
+    });
+    expect(parseWatchArgs(["grok@web", "--conversation=a-1"])).toEqual({
+      name: "grok@web",
+      conversation: "a-1",
+    });
+    for (const bad of [
+      [],
+      ["--conversation", "a"],
+      ["grok@web", "extra"],
+      ["grok@web", "--conversation"],
+      ["grok@web", "--conversation", "a b"],
+      ["grok@web", "--conversation", "a", "b"],
+      ["grok@web", "--other", "a"],
+    ]) {
+      expect(parseWatchArgs(bad)).toBeNull();
+    }
   });
 
   it("finds the session by id too, and stops when its signal aborts", async () => {
