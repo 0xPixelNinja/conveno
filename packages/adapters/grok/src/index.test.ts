@@ -811,6 +811,21 @@ describe("the watcher request at the end of a turn", { timeout: 30_000 }, () => 
     expect(await run(client, stopInput)).toEqual({ stdout: "", exitCode: 0 });
   });
 
+  it("keeps the session busy when the ask continues the turn", async () => {
+    const turnStart = vi.fn(async () => ({}));
+    const client = {
+      "session.byHost": async () => ({ session: { ...base, deliveryTier: "inbox" } }),
+      "turn.end": vi.fn(async () => ({ messages: [], remaining: 0, orchestrator: null })),
+      "turn.start": turnStart,
+    } as unknown as ConvenoClient;
+    expect(asked(await run(client, stopInput))).toBe(true);
+    expect(turnStart).toHaveBeenCalledWith({ sessionId: base.id });
+    // A turn end with nothing to ask stays idle.
+    turnStart.mockClear();
+    expect(await run(client, stopInput)).toEqual({ stdout: "", exitCode: 0 });
+    expect(turnStart).not.toHaveBeenCalled();
+  });
+
   it("does not use up the one ask on a stop where it did not ask", async () => {
     const { client } = setup({ ...base, deliveryTier: "inbox" });
     expect(await run(client, { ...stopInput, stopHookActive: true })).toEqual({
