@@ -134,7 +134,7 @@ describe("permission.ask and permission.answer", () => {
     expect(r).toEqual({ answer: "no_spawner" });
   });
 
-  it("resolves a waiting request as unanswered when the worker goes offline", async () => {
+  it("resolves a waiting request as worker_offline when the worker goes offline", async () => {
     const s = await setup();
     const waiting = s.workerC.call("permission.ask", {
       sessionId: s.worker.id,
@@ -144,7 +144,43 @@ describe("permission.ask and permission.answer", () => {
     await vi_waitFor(() => asked(s.bossC, s.boss.id).then((a) => a.id && a));
     const other = await h.authed();
     await other.call("session.unregister", { sessionId: s.worker.id });
-    expect(await waiting).toEqual({ answer: "unanswered" });
+    expect(await waiting).toEqual({ answer: "worker_offline" });
+  });
+
+  it("processes a heartbeat on the asking connection while the ask is pending", async () => {
+    const s = await setup();
+    // `call` is strictly one request at a time, so write the ask frame by hand.
+    s.workerC.raw(
+      `${JSON.stringify({
+        jsonrpc: "2.0",
+        id: 9000,
+        method: "permission.ask",
+        params: { sessionId: s.worker.id, title: "t", timeoutMs: 120_000 },
+      })}\n`,
+    );
+    const note = await vi_waitFor(() => asked(s.bossC, s.boss.id).then((a) => a.id && a));
+    const lastSeen = async () =>
+      (await s.bossC.call("session.list", {})).sessions.find((x) => x.id === s.worker.id)
+        ?.lastSeenAt;
+    const before = await lastSeen();
+    h.clock.ms += 30_000;
+    await s.workerC.call("session.heartbeat", { sessionId: s.worker.id });
+    expect(await lastSeen()).not.toBe(before);
+    h.clock.ms += 30_000;
+    await s.workerC.call("session.heartbeat", { sessionId: s.worker.id });
+    h.clock.ms += 30_000;
+    await s.bossC.call("session.heartbeat", { sessionId: s.boss.id });
+    h.daemon.sweep();
+    const stillThere = await s.bossC.call("session.list", {});
+    expect(stillThere.sessions.find((x) => x.id === s.worker.id)?.status).not.toBe("offline");
+    await s.bossC.call("permission.answer", {
+      sessionId: s.boss.id,
+      requestId: note.id as string,
+      answer: "allow_once",
+    });
+    const reply = await s.workerC.nextReply();
+    expect(reply.id).toBe(9000);
+    expect(reply.result).toMatchObject({ answer: "allow_once" });
   });
 
   it("an answered request resolves even if the asking connection dropped", async () => {

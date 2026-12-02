@@ -369,6 +369,13 @@ describe("message.*", () => {
     expect(r.safeParse({ session: sessionFixture({ unreadCount: -1 }) }).success).toBe(false);
   });
 
+  it("permission.ask: result accepts worker_offline and rejects unknown answers", () => {
+    const r = ipcMethods["permission.ask"].result;
+    expect(r.safeParse({ answer: "worker_offline" }).success).toBe(true);
+    expect(r.safeParse({ answer: "unanswered" }).success).toBe(true);
+    expect(r.safeParse({ answer: "gone" }).success).toBe(false);
+  });
+
   it("daemon.shutdown: takes no params and answers ok", () => {
     expect(req("daemon.shutdown").ok).toBe(true);
     expect(req("daemon.shutdown", {}).ok).toBe(true);

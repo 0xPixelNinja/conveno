@@ -135,7 +135,9 @@ export interface AskSpawnerDeps {
     kind?: string;
     timeoutMs: number;
     unanswered: "deny" | "allow";
-  }): Promise<{ answer: "allow_once" | "allow_always" | "deny" | "unanswered" | "no_spawner" }>;
+  }): Promise<{
+    answer: "allow_once" | "allow_always" | "deny" | "unanswered" | "worker_offline" | "no_spawner";
+  }>;
   /** Who is asked, for the reason of a denial. */
   spawnerName: string;
   /** What happens when nobody answers. */
@@ -204,11 +206,14 @@ export class AskSpawnerPolicy implements PermissionPolicy {
       case "deny":
         return this.deny(ask, what, `denied by ${deps.spawnerName}`);
       case "unanswered":
+      case "worker_offline":
       case "no_spawner": {
         const why =
           reply.answer === "unanswered"
             ? `no answer in ${waitText(timeoutMs)}`
-            : "no spawner to ask";
+            : reply.answer === "worker_offline"
+              ? "the worker went offline while waiting"
+              : "no spawner to ask";
         return deps.unanswered === "allow"
           ? this.allow(ask, what, `allowed ${what}: ${why}`)
           : this.deny(ask, what, why);

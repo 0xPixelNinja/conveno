@@ -365,7 +365,14 @@ export const ipcMethods = {
       unanswered: z.enum(["deny", "allow"]).optional(),
     }),
     result: z.object({
-      answer: z.enum(["allow_once", "allow_always", "deny", "unanswered", "no_spawner"]),
+      answer: z.enum([
+        "allow_once",
+        "allow_always",
+        "deny",
+        "unanswered",
+        "worker_offline",
+        "no_spawner",
+      ]),
       by: SessionId.optional(),
     }),
   },

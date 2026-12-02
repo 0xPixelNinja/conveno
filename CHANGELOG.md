@@ -29,6 +29,7 @@
 
 ### Fixed
 
+- A worker's permission request no longer gets cut off after about 45 seconds as "unanswered" with the worker briefly going offline. The daemon now keeps handling the worker's heartbeats while a request waits. If a request does end because the worker went offline, the worker is told "the worker went offline while waiting" instead of "no answer in 2 min".
 - A Grok worker's plain folder listing (shown as Execute `ls`) no longer asks the lead: the read and edit presets now recognise Grok's command titles.
 - ACP workers can use Conveno's own tools when the agent words the call as `Run mcp_conveno_whoami` or `Calling conveno/send`; before, Antigravity's `Run ...` form was denied.
 - A worker started by `conveno spawn` from an agent's shell keeps its spawner on Windows, so "finished without replying" and denial notes reach the lead. The lookup now waits up to 8 s, and the success line says who it was started for.

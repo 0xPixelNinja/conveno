@@ -385,6 +385,16 @@ class Daemon {
       this.send(conn, makeError(req.id, RpcErrorCode.Unauthorized, unauthorizedMessage));
       return;
     }
+    if (req.method === "permission.ask") {
+      // An ask stays open until answered, so it must not hold the connection's queue: the
+      // worker's heartbeats travel on the same connection and would stall behind it.
+      const started = (async () => this.dispatch(conn, req))();
+      started.then(
+        (result) => this.send(conn, makeResult(req.id, result)),
+        (e) => this.sendError(conn, req.id, req.method, e),
+      );
+      return;
+    }
     try {
       const result = await this.dispatch(conn, req);
       // The shutdown reply must reach the client before the connection is torn down.
@@ -1297,10 +1307,10 @@ class Daemon {
     ask.resolve(result);
   }
 
-  /** The worker left: its waiting requests end as unanswered. */
+  /** The worker left: its waiting requests end as `worker_offline`. */
   private settleAsksOf(worker: string): void {
     for (const [id, a] of this.asks)
-      if (a.worker === worker) this.settleAsk(id, { answer: "unanswered" });
+      if (a.worker === worker) this.settleAsk(id, { answer: "worker_offline" });
   }
 
   private clearLead(conn: Conn) {
