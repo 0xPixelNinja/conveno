@@ -71,6 +71,8 @@ describe("isSafeReadCommand", () => {
     "cmd /c dir C:\\x",
     'powershell -Command "Get-ChildItem"',
     "pwsh -c Get-Content a.txt",
+    "`ls -la`",
+    "`Get-ChildItem .`",
   ])("accepts %s", (c) => expect(isSafeReadCommand(c)).toBe(true));
 
   it.each([
@@ -98,5 +100,9 @@ describe("isSafeReadCommand", () => {
     "pwsh -c Remove-Item x",
     "bash -lc 'rm x'",
     `ls ${"a".repeat(500)}`,
+    "Get-Content (Remove-Item x)",
+    "Get-Item @(Remove-Item x)",
+    "`rm x`",
+    "`ls` `rm x`",
   ])("rejects %j", (c) => expect(isSafeReadCommand(c)).toBe(false));
 });

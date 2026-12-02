@@ -52,9 +52,12 @@ const SHELL_WRAPPER = /^(?:cmd\s+\/c|powershell\s+-command|pwsh\s+-c|bash\s+-lc|
  */
 export function isSafeReadCommand(title: string): boolean {
   if (title.length > MAX_COMMAND_CHARS) return false;
-  if (/[;&|><`\n\r]/.test(title) || title.includes("$(") || title.includes("${")) return false;
-  if (/-exec/i.test(title)) return false;
   let inner = title.trim();
+  // Some agents show a command as inline code: `ls -la`.
+  if (/^`[^`]+`$/.test(inner)) inner = inner.slice(1, -1).trim();
+  // Chaining, pipes, redirects, substitution, and PowerShell subexpressions such as `(Remove-Item x)`.
+  if (/[;&|><`()\n\r]/.test(inner) || inner.includes("${")) return false;
+  if (/-exec/i.test(inner)) return false;
   const wrapper = SHELL_WRAPPER.exec(inner);
   if (wrapper) {
     inner = inner.slice(wrapper[0].length).trim();
