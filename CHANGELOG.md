@@ -13,6 +13,12 @@
 - Conveno follows the AI tools you chose in setup and no others. The choice is saved in the settings and changed only by setting up tools again. Home, `conveno doctor`, `conveno setup --yes`, the approval questions and the lead ignore tools you did not choose. The first setup ticks nothing and lists every supported CLI, and ticked rows show a clear `[x]`.
 - A Claude Code window started with a prompt (as `conveno spawn` does) shows as busy during its first turn, even when the prompt came before its Conveno session registered.
 - `conveno uninstall` stops a running daemon even when there is nothing else to remove.
+- Hooks are faster, most of all on Windows. A hook that knows its conversation finds its session by that id and skips the process-tree lookup unless an idle conversation is starting a turn; on Windows hooks get 3.5 s instead of 2 s, and always end before the CLI's own 5 s limit.
+- A worker driven over ACP no longer runs Conveno's hooks (`CONVENO_ACP_WORKER`), so a worker started from the lead's terminal can no longer mark the lead busy or take its messages. A worker's session records its ACP conversation id.
+- Grok no longer runs Conveno's Claude Code hooks a second time (Grok imports `~/.claude/settings.json` hooks); `conveno hook claude` exits at once under Grok.
+- A closed Codex window goes offline: Codex's `SessionEnd` hook retires the session of the thread that ended (run `conveno setup` to add it), and Conveno's MCP server exits when the process that started it is gone, so an orphaned server cannot keep a session online.
+- The Antigravity desktop app, which shares the agy CLI's settings, shows as "Antigravity app" and is named after the folder it has open instead of its install folder.
+- The hook log shows how long each hook took (`ms=`) and how long finding its window took (`host_ms=`, `-` when skipped), and the real outcome of a hook that finished after its time limit (`idle late`).
 
 ### Added
 
