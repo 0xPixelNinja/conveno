@@ -54,6 +54,8 @@ conveno spawn opencode --window --task "Summarise the open TODOs"</code></pre>
 <p>A call the preset does not cover goes to the session that spawned the worker, as a "wants to run" notice. The lead answers with the <code>answer_permission</code> tool: <code>allow</code> (this once), <code>always</code> (the same call again from this worker, until it stops) or <code>deny</code>. Conveno's own tools are always allowed.</p>
 <p>If nobody answers, Conveno waits 1, 2 (the default) or 5 minutes, then denies the call (the default) or allows it. Both are set in the home menu under "Worker access".</p>
 <p>A worker you spawned from your own terminal has nobody to ask, so a call outside its preset is denied. The denial shows on its card on the home screen and in <code>conveno status</code>.</p>
+<p>A denial refuses only that call, and the worker carries on. Codex is the exception for a request to leave its sandbox: there it offers only "Yes" and "Cancel", so a denial ends its current turn.</p>
+<p>An agent should start workers with the <code>spawn_session</code> tool, which always knows who asked. <code>conveno spawn</code> run from an agent's shell finds the agent through the process tree. On Windows in Git Bash that tree breaks at npm's <code>conveno</code> script, so the worker starts without a spawner and has nobody to ask.</p>
 
 <p>The first task is the CLI's initial prompt argument. For a CLI with none, such as Antigravity, it is sent as a Conveno message once the session registers, which needs the command to run inside an agent session.</p>
 

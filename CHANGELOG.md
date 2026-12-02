@@ -30,7 +30,8 @@
 ### Fixed
 
 - A worker's permission request no longer gets cut off after about 45 seconds as "unanswered" with the worker briefly going offline. The daemon now keeps handling the worker's heartbeats while a request waits. If a request does end because the worker went offline, the worker is told "the worker went offline while waiting" instead of "no answer in 2 min".
-- Denying a Codex permission request no longer aborts its whole turn. Conveno now picks the "continue without running it" option instead of the one that tells Codex to do something else.
+- Denying a Codex permission request no longer aborts its whole turn. Conveno now picks the "continue without running it" option instead of the one that tells Codex to do something else. A request to leave Codex's sandbox has no such option, so denying it still ends the turn.
+- `conveno spawn` run from an agent's shell checks every parent process for a Conveno session, not only the nearest one, so the agent is recorded as spawner from PowerShell or cmd. In Git Bash on Windows the process tree breaks at npm's `conveno` script, so agents there should use the `spawn_session` tool.
 - An Antigravity worker no longer asks permission for the idle-wake relay. `conveno agy-relay` exits at once inside an ACP worker, and the relay command itself is allowed if it is asked anyway.
 - A worker that replied through Codex code mode or OpenCode is no longer reported as having "finished its turn without replying". The daemon now records when a session last sent a message, and the host checks that.
 - The "denied: ..." status of a worker nobody spawned now stays until its next turn, whatever the agent does after the denial, in every CLI.
