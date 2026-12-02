@@ -529,6 +529,20 @@ describe("daemon", () => {
       },
     );
 
+    it("stops a running daemon even when there is nothing to remove", async () => {
+      const c = await make({ exec: execFor({ claude: "2.1.4" }) });
+      const lock = dataPaths(c.platform, c.dataDir).lock;
+      try {
+        await seed(lock, JSON.stringify({ pid: 4242 }));
+        const state = fakeDaemon(c);
+        expect(await main(["uninstall", "--yes"], c)).toBe(0);
+        expect(c.outText()).toContain("Nothing to remove");
+        expect(state.shutdowns).toBe(1);
+      } finally {
+        await rm(lock, { force: true });
+      }
+    });
+
     it("waits for the daemon process to exit, not only for its socket and lock", async () => {
       const c = await make();
       const lock = dataPaths(c.platform, c.dataDir).lock;
