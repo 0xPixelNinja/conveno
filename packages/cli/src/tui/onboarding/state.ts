@@ -44,6 +44,8 @@ export interface Row {
   reason?: string;
   /** Setup approved Conveno inside the tool, so the tool will not ask on first run. */
   approved?: boolean;
+  /** Setup changed this tool's settings (false: it was already connected). Unset: assume it did. */
+  changed?: boolean;
 }
 
 export interface State {
@@ -388,6 +390,7 @@ export function reduce(s: State, a: Action): State {
         return {
           ...rest,
           ...(a.result.approved === undefined ? {} : { approved: a.result.approved }),
+          ...(a.result.changed === undefined ? {} : { changed: a.result.changed }),
           state: "done",
           note:
             a.result.note ??

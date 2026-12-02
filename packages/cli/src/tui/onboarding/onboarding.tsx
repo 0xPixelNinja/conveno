@@ -371,7 +371,10 @@ export function firstRunApprovals(s: State): string[] {
 }
 
 function FinishStep({ s }: { s: State }) {
-  const open = connectedRows(s).filter((r) => s.runningTools.includes(r.cli));
+  // Only a tool whose settings this setup changed has anything to reload.
+  const open = connectedRows(s).filter(
+    (r) => r.changed !== false && s.runningTools.includes(r.cli),
+  );
   const any = connectedRows(s).length > 0;
   const approvals = firstRunApprovals(s);
   return (

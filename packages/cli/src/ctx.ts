@@ -1,6 +1,6 @@
 import type { Theme } from "@conveno/brand";
 import type { connect } from "@conveno/client";
-import type { Adapter, AdapterEnv, Ancestry, CliCompat, Launcher } from "@conveno/core";
+import type { Adapter, AdapterEnv, Ancestry, CliCompat, Launcher, ProcessIo } from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
 
 /** Everything a command touches outside its own arguments. Tests build one with fakes. */
@@ -47,6 +47,8 @@ export interface Ctx {
    * drive `ancestry` leave it unset.
    */
   hostLookup?: { ppid: number; launcherPaths: string[] };
+  /** How the process table is read, for tests. Undefined: the real one. */
+  processIo?: ProcessIo;
   /** Is a process with this pid running. */
   isAlive(pid: number): boolean;
   /** Command line of a process, or null when the OS does not say. */
