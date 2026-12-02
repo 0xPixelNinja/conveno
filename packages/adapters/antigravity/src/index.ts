@@ -735,6 +735,15 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
     if (reason === null) return EMPTY;
     return { stdout: JSON.stringify({ decision: "continue", reason }), exitCode: 0 };
   }
+  // agy has no prompt hook: a model call while the session is not busy starts a turn nobody
+  // handed over (the user typed it), so mark it busy here. A turn Conveno started is busy already.
+  if (event === "PreInvocation" && session !== null && session.status !== "busy") {
+    try {
+      await ctx.client["turn.start"]({ sessionId: session.id });
+    } catch {
+      // An older daemon has no turn.start; the hook only delivers.
+    }
+  }
   const text = await pendingHookContext(ctx);
   if (text === null) return EMPTY;
   return {

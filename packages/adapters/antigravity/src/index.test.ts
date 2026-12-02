@@ -792,6 +792,30 @@ describe("hook", () => {
     expect(client["message.deliver"]).toHaveBeenCalledWith({ sessionId: me.id });
   });
 
+  it("marks the session busy when a model call starts a turn nobody handed over", async () => {
+    const turnStart = vi.fn(async () => ({}));
+    const deliver = vi.fn(async () => ({ messages: [], remaining: 0 }));
+    for (const [status, starts] of [
+      ["idle", true],
+      ["busy", false],
+    ] as const) {
+      turnStart.mockClear();
+      const me = { id: newSessionId(), name: "agy@web", status };
+      const client = clientWith({
+        "session.byHost": vi.fn(async () => ({ session: me })),
+        "message.deliver": deliver,
+        "turn.start": turnStart,
+      });
+      await agy.hook("PreInvocation", input, { client, hostPid: 1 });
+      if (starts) expect(turnStart).toHaveBeenCalledWith({ sessionId: me.id });
+      else expect(turnStart).not.toHaveBeenCalled();
+      // SessionStart is not a model call: it never marks busy.
+      turnStart.mockClear();
+      await agy.hook("SessionStart", input, { client, hostPid: 1 });
+      expect(turnStart).not.toHaveBeenCalled();
+    }
+  });
+
   it("records the conversation id as the session's native id, for the relay", async () => {
     const id = "ec33ebf9-0cba-4100-8142-c61503f6c587";
     const me = { id: newSessionId(), name: "agy@web" };
