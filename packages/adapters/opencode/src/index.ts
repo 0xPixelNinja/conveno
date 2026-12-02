@@ -41,12 +41,6 @@ type Shape = "v1" | "v2";
  */
 const V2_MIN: readonly [number, number, number] = [2, 2, 0];
 
-/**
- * The 2.x release Conveno is checked against (the 2.4.3 source). Older 2.x still gets the right
- * config, but waking is only supported from here; doctor says so.
- */
-const V2_SUPPORTED: readonly [number, number, number] = [2, 4, 0];
-
 /** `$XDG_CONFIG_HOME/opencode` when XDG_CONFIG_HOME is an absolute path, else `~/.config/opencode`. */
 function configDir(env: AdapterEnv): string {
   const xdg = env.env.XDG_CONFIG_HOME;
@@ -121,15 +115,6 @@ function atLeast(v: readonly [number, number, number], min: readonly [number, nu
 
 function isV2OrLater(v: [number, number, number]): boolean {
   return atLeast(v, V2_MIN);
-}
-
-/** One line for `conveno doctor` when this OpenCode is a 2.x release older than the supported one. */
-export async function opencodeDoctorNotes(env: AdapterEnv): Promise<string[]> {
-  const v = await installedVersion(env);
-  if (!v || !isV2OrLater(v) || atLeast(v, V2_SUPPORTED)) return [];
-  return [
-    `OpenCode ${v.join(".")} is older than 2.4, the oldest 2.x Conveno supports. Update OpenCode so waking works.`,
-  ];
 }
 
 async function installedVersion(env: AdapterEnv): Promise<[number, number, number] | undefined> {
@@ -445,18 +430,14 @@ async function sessionName(ctx: HookContext): Promise<string | null> {
   }
 }
 
-/**
- * Only the plugin delivers, on 1.x and 2.4+ alike; it adds nothing to a prompt the user types.
- * 2.0 to 2.3 are not supported (`opencodeDoctorNotes`), so doctor claims no waking for them.
- */
+/** Only the plugin delivers, on 1.x and 2.x alike; it adds nothing to a prompt the user types. */
 function delivery(detection: Detection): DeliveryCapabilities {
-  const v = detection.version === undefined ? undefined : parseVersion(detection.version);
-  const supported = v !== undefined && (!isV2OrLater(v) || atLeast(v, V2_SUPPORTED));
+  const supported =
+    detection.version !== undefined && parseVersion(detection.version) !== undefined;
   return { nextTurn: false, endOfTurn: supported, idleWake: supported };
 }
 
 export const opencodeAdapter: Adapter = {
-  doctorNotes: opencodeDoctorNotes,
   cli: "opencode",
   displayName: "OpenCode",
   deliveryTier: "inbox",

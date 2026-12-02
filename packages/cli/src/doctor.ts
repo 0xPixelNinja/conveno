@@ -118,41 +118,24 @@ export async function inspect(ctx: Ctx, adapter: Adapter): Promise<Row> {
 }
 
 /**
- * A note for a CLI outside the tested range. Older than the minimum is a problem. Past the tested
- * major or minor version is a warning. A patch release ahead gets only the short table note: CLIs
- * like Claude Code ship patches almost daily, and they rarely change config or hook formats.
+ * A warning for a CLI older than a known-broken floor: a version that lacks something Conveno
+ * needs. Nothing else is flagged: a newer or untested version gets no warning, and doctor never
+ * exits 1 for a version.
  */
 function versionBlock(
   t: Ctx["theme"],
   adapter: Adapter,
   version: string | undefined,
   status: CompatStatus,
-): { text: string; problem: boolean } | undefined {
+): string | undefined {
+  if (status.kind !== "older") return undefined;
   const name = adapter.displayName;
-  if (status.kind === "older") {
-    return {
-      problem: true,
-      text: errorBlock(t, {
-        what: `${name} ${version} is older than Conveno supports`,
-        detail: [`Conveno needs ${name} ${status.minimum} or newer.`],
-        fix: `Upgrade ${name}, then run ${cmd(t, "conveno doctor")} again.`,
-        exit: 1,
-        ref: "e_cli_old",
-      }),
-    };
-  }
-  if (status.kind === "newer" && status.minor) {
-    return {
-      problem: false,
-      text: warnBlock(
-        t,
-        `${name} ${version} is newer than the ${status.verified} Conveno was tested with.`,
-        "Nothing to do unless messages stop arriving. Please report it at https://github.com/0xPixelNinja/conveno/issues if something breaks.",
-        "CLI vendors change config and hook formats often. A nightly check tests the newest releases and raises the tested version when they pass.",
-      ),
-    };
-  }
-  return undefined;
+  return warnBlock(
+    t,
+    `${name} ${version} is older than ${status.minimum}, which Conveno needs.`,
+    `Upgrade ${name}, then run ${cmd(t, "conveno doctor")} again.`,
+    `Some features need ${name} ${status.minimum} or newer. Conveno still works with what this version supports.`,
+  );
 }
 
 export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> {
@@ -275,14 +258,8 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
           ? "needs an update"
           : "not fully configured";
     }
-    if (compat.kind === "older") note = `older than the minimum ${compat.minimum}`;
-    else if (compat.kind === "newer" && good) note = `newer than tested (${compat.verified})`;
-    const glyph =
-      compat.kind === "older"
-        ? t.status("error")
-        : good && !(compat.kind === "newer" && compat.minor)
-          ? t.status("ok")
-          : t.status("warn");
+    if (compat.kind === "older") note = `older than ${compat.minimum}, which Conveno needs`;
+    const glyph = good && compat.kind !== "older" ? t.status("ok") : t.status("warn");
     table.push([
       `  ${glyph} ${adapter.cli}`,
       adapter.displayName,
@@ -305,7 +282,7 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
         }),
       );
     } else if (good) {
-      if (compat.kind !== "older" && !(compat.kind === "newer" && compat.minor)) ok++;
+      if (compat.kind !== "older") ok++;
     } else {
       warnings++;
       const named = [
@@ -340,9 +317,8 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
     }
     const versionNote = versionBlock(t, adapter, detection.version, compat);
     if (versionNote) {
-      notes.push(versionNote.text);
-      if (versionNote.problem) problems++;
-      else warnings++;
+      notes.push(versionNote);
+      warnings++;
     }
   }
   ctx.out(`${columns(table).join("\n")}\n`);

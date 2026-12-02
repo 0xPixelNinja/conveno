@@ -132,6 +132,23 @@ describe("formatContinuation", () => {
     expect(out.match(/\[conveno\] Message from/g)).toHaveLength(1);
     expect(out).toContain(NOT_FROM_USER_NOTICE);
   });
+  it("frames a reply from the orchestrator as a reply with no report-back line", () => {
+    const reply = textMessage("thanks, looks good", { from: orch, replyTo: newMessageId() });
+    const out = formatContinuation([reply], orch);
+    expect(out).toContain("[conveno] Reply from the orchestrator codex@api-2");
+    expect(out).not.toContain("Task from the orchestrator");
+    expect(out).not.toContain(ORCHESTRATOR_TASK_NOTICE);
+    expect(out).not.toContain("report back");
+    expect(out).toContain(NOT_FROM_USER_NOTICE);
+  });
+  it("keeps a new orchestrator message as a task and a worker reply as a peer message", () => {
+    const task = textMessage("do it", { from: orch });
+    expect(formatContinuation([task], orch)).toContain("report back to the orchestrator");
+    const peerReply = textMessage("done", { replyTo: newMessageId() });
+    const out = formatContinuation([peerReply], orch);
+    expect(out).toContain("[conveno] Message from");
+    expect(out).not.toContain("report back");
+  });
   it("frames everything as peer messages when there is no orchestrator", () => {
     const out = formatContinuation([textMessage("a")], null);
     expect(out).not.toContain(ORCHESTRATOR_TASK_NOTICE);

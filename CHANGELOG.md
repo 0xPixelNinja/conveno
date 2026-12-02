@@ -8,6 +8,11 @@
 - Pro: a message from a session on one machine wakes the target session on another the same way as a local message. Tests cover the relay wake and a local idle wake for each CLI.
 - Docs: the per-CLI tables and pages describe how each CLI is woken. Sending to another machine's session works from a session; `conveno send` and spawning stay on this machine.
 
+### Changed
+
+- A reply from the lead (a message with `replyTo`) is framed as a plain reply with no "report back" line, so workers stop answering a "thanks" and ping-ponging. A new lead message is still a task.
+- `conveno doctor` never blocks on a version. It warns only when a CLI is older than a known requirement (Claude Code 2.1.139 for exec-form hooks, Antigravity 1.5.8 for the relay rule), the warning is counted once, and the exit code is not 1 for a version. A newer CLI is not flagged. The OpenCode 2.4 floor is gone: 1.x and 2.1 to 2.4 all work.
+
 ### Removed
 
 Conveno is a connector again: open your CLIs, make one the lead, it hands out work, and the others wake up and start. These parts are gone, and the earlier entries below that describe them no longer apply.

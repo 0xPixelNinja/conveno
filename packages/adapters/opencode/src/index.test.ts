@@ -417,7 +417,8 @@ describe("plugin (OpenCode 1.x)", () => {
     const on = { nextTurn: false, endOfTurn: true, idleWake: true };
     expect(tiers("1.19.6")).toEqual(on);
     expect(tiers("2.4.3")).toEqual(on);
-    expect(tiers("2.3.2")).toEqual({ nextTurn: false, endOfTurn: false, idleWake: false });
+    expect(tiers("2.1.0")).toEqual(on);
+    expect(tiers("2.3.2")).toEqual(on);
     expect(tiers()).toEqual({ nextTurn: false, endOfTurn: false, idleWake: false });
   });
 
@@ -672,19 +673,5 @@ describe("hook (run by the plugin)", () => {
     );
     expect(replaced).toEqual({ stdout: "", exitCode: 0 });
     expect(opencodeAdapter.listenEvents).toEqual(["Listen"]);
-  });
-});
-
-describe("doctor notes", () => {
-  const at = (version: string) => envFor(async () => ({ code: 0, stdout: `${version}\n` }));
-  it("asks to update a 2.x older than 2.4, and says nothing for 1.x or 2.4+", async () => {
-    expect(await opencodeAdapter.doctorNotes?.(at("2.3.9"))).toEqual([
-      "OpenCode 2.3.9 is older than 2.4, the oldest 2.x Conveno supports. Update OpenCode so waking works.",
-    ]);
-    expect(await opencodeAdapter.doctorNotes?.(at("2.4.3"))).toEqual([]);
-    expect(await opencodeAdapter.doctorNotes?.(at("1.19.6"))).toEqual([]);
-    expect(
-      await opencodeAdapter.doctorNotes?.(envFor(async () => ({ code: 1, stdout: "" }))),
-    ).toEqual([]);
   });
 });
