@@ -5,6 +5,8 @@ import {
   type AdapterEnv,
   type ConfigChange,
   type ConvenoClient,
+  dataDir,
+  dataPaths,
   formatHookContext,
 } from "@conveno/core";
 import { type Message, newMessageId, newSessionId } from "@conveno/protocol";
@@ -806,7 +808,11 @@ describe("hook", () => {
     };
     beforeEach(async () => {
       dataHome = await mkdtemp(join(tmpdir(), "conveno-claude-data-"));
+      // Every platform's data dir lands in the temp folder: XDG on Linux, HOME on macOS,
+      // LOCALAPPDATA on Windows.
       vi.stubEnv("XDG_DATA_HOME", dataHome);
+      vi.stubEnv("HOME", dataHome);
+      vi.stubEnv("LOCALAPPDATA", dataHome);
     });
     afterEach(async () => {
       await rm(dataHome, { recursive: true, force: true });
@@ -831,7 +837,10 @@ describe("hook", () => {
     });
 
     it("listens on a fresh start when the setting is on", async () => {
-      await put(join(dataHome, "conveno", "settings.json"), '{"wakeBeforeFirstPrompt":true}');
+      await put(
+        dataPaths(process.platform, dataDir(process.platform, process.env)).settings,
+        '{"wakeBeforeFirstPrompt":true}',
+      );
       const { client, wake } = listening();
       await claudeAdapter.hook("Listen", startup, { client, hostPid: 4242 });
       expect(wake).toHaveBeenCalled();
