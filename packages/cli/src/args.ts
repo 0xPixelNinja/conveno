@@ -148,7 +148,7 @@ export const COMMANDS: CommandSpec[] = [
       allow: {
         type: "string",
         value: "<kinds>",
-        help: "Background: tool calls to approve, such as read,search or execute:npm test*",
+        help: "Background: tool calls to approve, such as read,search or execute:npm test*. Comma or space separated; repeat the flag to add more",
       },
       yes: { type: "boolean", short: "y", help: "Start without asking" },
     },
@@ -157,6 +157,8 @@ export const COMMANDS: CommandSpec[] = [
       "it becomes its next prompt: right away when it is idle, else when its turn ends.",
       "--window opens the real CLI in a new terminal instead, so you can watch it and take over.",
       "In the background, tool calls that need approval are denied unless --allow covers them.",
+      "Example: --allow read,search (also --allow read search, or --allow read --allow search).",
+      "Conveno's own tools, such as send, are always allowed.",
       "claude and codex need an ACP adapter installed. End a worker with conveno stop.",
       "Waits until the session registers, then prints its name.",
       "Without a terminal of your own it needs --yes, and exits 2 without it.",
