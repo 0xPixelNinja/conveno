@@ -16,9 +16,9 @@ import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { DatabaseSync } from "node:sqlite";
+import { trustConvenoHooks, untrustHooks } from "../../adapters/codex/src/trust.ts";
 import { planSpawn, resolveWindowsCommand } from "../../core/src/win-spawn.ts";
 import { BIN, CLI_IDS, LABEL, parseCliList } from "./clis.ts";
-import { trustConvenoHooks, untrustHooks } from "./hooktrust.ts";
 import {
   cleanupStale,
   markerPath,

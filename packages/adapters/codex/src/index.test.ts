@@ -1,11 +1,14 @@
+import { EventEmitter } from "node:events";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
 import type { AdapterEnv, ConfigChange, ConvenoClient } from "@conveno/core";
 import { type Message, newMessageId, newSessionId } from "@conveno/protocol";
 import { parse } from "@decimalturn/toml-patch";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import codexAdapter, {
+  createCodexAdapter,
   fitQueueText,
   MAX_QUEUE_TEXT,
   codexAdapter as named,
@@ -659,5 +662,71 @@ describe("idle wake through codex queue", () => {
     } as unknown as ConvenoClient;
     await named.hook("Stop", { session_id: "thread-9" }, { client, hostPid: 1, cli: "codex" });
     expect(calls).toEqual([{ sessionId: sid, nativeId: "thread-9" }]);
+  });
+});
+
+describe("uninstall removes the trust Codex recorded", () => {
+  const trusted = `[hooks.state."/h/.codex/hooks.json:stop:0:0"]\ntrusted_hash = "sha256:1"\n\n[hooks.state."/other/hooks.json:stop:0:0"]\ntrusted_hash = "sha256:2"\n`;
+
+  const withServer = async (keys: string[]) => {
+    const spawnFn = (() => {
+      const child = new EventEmitter() as EventEmitter & Record<string, unknown>;
+      const stdin = new PassThrough();
+      const stdout = new PassThrough();
+      Object.assign(child, { stdin, stdout, stderr: new PassThrough(), kill: () => true });
+      stdin.on("data", (d) => {
+        for (const line of String(d).split("\n").filter(Boolean)) {
+          const m = JSON.parse(line);
+          if (typeof m.id !== "number") continue;
+          const result =
+            m.method === "hooks/list"
+              ? {
+                  data: [
+                    {
+                      hooks: keys.map((key) => ({
+                        key,
+                        command: "conveno hook codex Stop",
+                        currentHash: "h",
+                        trustStatus: "trusted",
+                      })),
+                    },
+                  ],
+                }
+              : {};
+          stdout.write(`${JSON.stringify({ id: m.id, result })}\n`);
+        }
+      });
+      return child;
+    }) as never;
+    return createCodexAdapter({ spawnFn });
+  };
+
+  it("drops Conveno's trust tables and no others, with the MCP entry in one change", async () => {
+    const adapter = await withServer(["/h/.codex/hooks.json:stop:0:0"]);
+    await apply(await named.plan(env()));
+    await write(cfg(), `${await readFile(cfg(), "utf8")}\n${trusted}`);
+    const changes = await adapter.uninstallPlan(env());
+    const toml = changes.filter((c) => c.path === cfg());
+    expect(toml).toHaveLength(1);
+    expect(toml[0]?.after).not.toContain("/h/.codex/hooks.json:stop:0:0");
+    expect(toml[0]?.after).toContain("/other/hooks.json:stop:0:0");
+    expect(toml[0]?.after).not.toContain("mcp_servers");
+  });
+
+  it("changes config.toml on its own when there is no MCP entry", async () => {
+    const adapter = await withServer(["/h/.codex/hooks.json:stop:0:0"]);
+    await apply((await named.plan(env())).filter((c) => c.component === "hooks"));
+    await write(cfg(), trusted);
+    const changes = await adapter.uninstallPlan(env());
+    const c = changes.find((x) => x.path === cfg());
+    expect(c).toMatchObject({ kind: "remove" });
+    expect(c?.after).not.toContain("/h/.codex/hooks.json:stop:0:0");
+    expect(c?.after).toContain("/other/hooks.json");
+  });
+
+  it("leaves the file alone when Conveno's hooks are not installed", async () => {
+    const adapter = await withServer(["/h/.codex/hooks.json:stop:0:0"]);
+    await write(cfg(), trusted);
+    expect((await adapter.uninstallPlan(env())).filter((c) => c.path === cfg())).toEqual([]);
   });
 });

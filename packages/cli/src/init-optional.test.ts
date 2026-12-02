@@ -128,6 +128,118 @@ describe("init: optional setups", () => {
   });
 });
 
+describe("init: options that default to yes", () => {
+  /** A Codex-like tool: one file edit option and one follow-up step that approves it in the tool. */
+  async function codexLike(
+    over: Parameters<typeof testCtx>[0] = {},
+    apply: () => Promise<{ ok: true } | { ok: false; message: string }> = async () => ({
+      ok: true,
+    }),
+  ) {
+    let approved = false;
+    const calls: string[] = [];
+    const made = await make(over, {
+      cli: "codex",
+      displayName: "Fake Codex",
+      optional: [
+        {
+          id: "trust",
+          question: "Approve Conveno in Codex now?",
+          defaultYes: true,
+          approval: true,
+          enabled: async () => approved,
+          apply: async () => {
+            calls.push("apply");
+            const r = await apply();
+            approved = r.ok;
+            return r;
+          },
+        },
+      ],
+    });
+    return { ...made, calls };
+  }
+
+  it("asks with yes as the default", async () => {
+    const asked: [string, boolean][] = [];
+    const { c, calls } = await codexLike({
+      interactive: true,
+      confirm: async (q, d) => {
+        asked.push([q, d]);
+        return true;
+      },
+    });
+    expect(await main(["init"], c)).toBe(0);
+    expect(asked[0]).toEqual(["Approve Conveno in Codex now?", true]);
+    expect(calls).toEqual(["apply"]);
+  });
+
+  it("--yes says yes to it without --accept, after the files are written", async () => {
+    const { c, base, calls } = await codexLike();
+    expect(await main(["init", "--yes"], c)).toBe(0);
+    expect(existsSync(base)).toBe(true);
+    expect(calls).toEqual(["apply"]);
+    expect(c.outText()).toContain("Approved Conveno in Fake Codex.");
+    expect(c.outText()).not.toContain("Codex asks you to approve Conveno once");
+  });
+
+  it("--accept names the wanted ones only", async () => {
+    const { c, calls } = await codexLike();
+    await main(["init", "--yes", "--accept", "trust"], c);
+    expect(calls).toEqual(["apply"]);
+    const none = await codexLike();
+    // An --accept that names another option leaves this one off.
+    none.c.adapters = [
+      optionalAdapter(join(none.c.home, "cfg"), {
+        cli: "codex",
+        optional: [
+          ...(none.c.adapters[0]?.optional ?? []),
+          { id: "other", question: "x", enabled: async () => false },
+        ],
+      }),
+    ];
+    await main(["init", "--yes", "--accept", "other"], none.c);
+    expect(none.calls).toEqual([]);
+    expect(none.c.outText()).toContain("Codex asks you to approve Conveno once");
+  });
+
+  it("a no changes nothing and keeps the finish note", async () => {
+    const { c, calls } = await codexLike({
+      interactive: true,
+      confirm: async (q) => !q.includes("Approve"),
+    });
+    expect(await main(["init"], c)).toBe(0);
+    expect(calls).toEqual([]);
+    expect(c.outText()).toContain("Codex asks you to approve Conveno once");
+  });
+
+  it("a failed approval is one friendly line, the note stays, and setup still succeeds", async () => {
+    const { c, base } = await codexLike({}, async () => ({
+      ok: false,
+      message: "Couldn't approve Conveno in Codex. It will ask you the first time.",
+    }));
+    expect(await main(["init", "--yes"], c)).toBe(0);
+    expect(existsSync(base)).toBe(true);
+    expect(c.outText()).toContain("Couldn't approve Conveno in Codex.");
+    expect(c.outText()).toContain("Codex asks you to approve Conveno once");
+  });
+
+  it("an approval that throws does not fail setup", async () => {
+    const { c } = await codexLike({}, async () => {
+      throw new Error("boom");
+    });
+    expect(await main(["init", "--yes"], c)).toBe(0);
+    expect(c.outText()).toContain("Codex asks you to approve Conveno once");
+  });
+
+  it("re-running when the files are in place still approves", async () => {
+    const { c, base, calls } = await codexLike();
+    await writeFile(base, "on\n");
+    expect(await main(["init", "--yes"], c)).toBe(0);
+    expect(calls).toEqual(["apply"]);
+  });
+});
+
 describe("doctor: optional setups", () => {
   it("reports idle wake only while the optional part is on", async () => {
     const { c, base, extra } = await make();

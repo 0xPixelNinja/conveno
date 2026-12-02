@@ -84,9 +84,11 @@ export async function inspect(ctx: Ctx, adapter: Adapter): Promise<Row> {
   if (!detection.installed) return { adapter, detection, mcp: null, hooks: null };
   const hasHooks = adapter.deliveryTier !== "inbox" || hasAny(adapter.delivery?.(detection));
   let idleWake: boolean | undefined;
-  if (adapter.optional && adapter.optional.length > 0) {
+  // First-run approvals are not part of idle wake.
+  const wakeOptions = (adapter.optional ?? []).filter((o) => o.approval !== true);
+  if (wakeOptions.length > 0) {
     idleWake = true;
-    for (const o of adapter.optional) {
+    for (const o of wakeOptions) {
       if (!(await o.enabled(env).catch(() => false))) idleWake = false;
     }
   }

@@ -11,7 +11,7 @@ import { daemonProblem } from "../daemonError.js";
 import { unifiedDiff } from "../diff.js";
 import { inspect, type Row } from "../doctor.js";
 import { plainError, tilde } from "../fmt.js";
-import { collectPlans, pendingOptions } from "../init.js";
+import { applyOptions, approvedBySetup, collectPlans, pendingOptions } from "../init.js";
 import type { CliCheck, Extras, FixFile, FixOption, FixPlan, HealthItem } from "./contract.js";
 
 /* ---------- reading ---------- */
@@ -193,7 +193,13 @@ export async function planFix(ctx: Ctx, fixId: string): Promise<FixPlan> {
   const parsed = parseFixId(fixId);
   const adapter = parsed && ctx.adapters.find((x) => x.cli === parsed.cli);
   const options: FixOption[] =
-    parsed?.kind === "init" && adapter ? await pendingOptions(ctx, [adapter]) : [];
+    parsed?.kind === "init" && adapter
+      ? (await pendingOptions(ctx, [adapter])).map(({ cli, id, question }) => ({
+          cli,
+          id,
+          question,
+        }))
+      : [];
   const files = items.map(({ change }): FixFile => {
     const lines = unifiedDiff(change.before, change.after);
     return {
@@ -211,22 +217,29 @@ export async function planFix(ctx: Ctx, fixId: string): Promise<FixPlan> {
  * Make the change `planFix` showed: back up each file, then write. Same code path as
  * `conveno init` (and `conveno uninstall` without a backup on record). Throws a friendly error.
  */
-export async function applyFix(ctx: Ctx, fixId: string): Promise<void> {
+export async function applyFix(
+  ctx: Ctx,
+  fixId: string,
+): Promise<{ approved?: boolean; problems: string[] }> {
   const { items, error } = await planFor(ctx, fixId);
   if (error) throw new Error(error);
-  if (items.length === 0) return;
-  try {
-    await applyChanges(
-      ctx,
-      items,
-      parseFixId(fixId)?.kind === "uninstall" ? { markRestored: true } : {},
-    );
-  } catch (e) {
-    if (e instanceof StaleError) {
-      throw new Error("A settings file changed while we waited. Press g, then try again.");
+  const parsed = parseFixId(fixId);
+  if (items.length > 0) {
+    try {
+      await applyChanges(ctx, items, parsed?.kind === "uninstall" ? { markRestored: true } : {});
+    } catch (e) {
+      if (e instanceof StaleError) {
+        throw new Error("A settings file changed while we waited. Press g, then try again.");
+      }
+      throw new Error(plainError(e));
     }
-    throw new Error(plainError(e));
   }
+  const adapter = parsed && ctx.adapters.find((x) => x.cli === parsed.cli);
+  if (parsed?.kind !== "init" || !adapter) return { problems: [] };
+  // Options that are not file edits (approving Conveno inside the tool) run after the files.
+  const { problems } = await applyOptions(ctx, [adapter], parsed.accept);
+  const approved = await approvedBySetup(ctx, adapter);
+  return { ...(approved === undefined ? {} : { approved }), problems };
 }
 
 /* ---------- extras ---------- */

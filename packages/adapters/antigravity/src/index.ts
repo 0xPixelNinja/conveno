@@ -6,6 +6,7 @@ import {
   type Baseline,
   type ConfigChange,
   type ConfigPart,
+  compareVersions,
   type DeliveryCapabilities,
   type Detection,
   dataDir,
@@ -19,6 +20,7 @@ import {
   type JsonEdit,
   type JsonObject,
   loadJson,
+  type OptionalSetup,
   ownSession,
   parseCliVersion,
   pendingHookContext,
@@ -123,13 +125,51 @@ export const relayCommand = (env: AdapterEnv): string => {
 };
 
 /**
- * Conveno no longer writes an allow rule for the relay: the user approves its start once. A
- * `command(...)` rule is not an exact match on every agy: a POSIX command line is split into
- * statements and each one checked against the rules by prefix, and on Windows an exact match is
- * only required since agy 1.5.8 (agy.strings changelog 1.5.8: before it, `git status '&& del
- * secret.txt'` could pass a rule meant for `git status`). An install removes the rule earlier
- * versions wrote.
+ * Conveno writes no allow rule for the relay unless the user says yes (`RELAY_OPTION`), and only
+ * for agy 1.5.8 or newer: a `command(...)` rule is not an exact match on every agy. A POSIX command
+ * line is split into statements and each one checked against the rules by prefix, and on Windows
+ * an exact match is only required since agy 1.5.8 (agy.strings changelog 1.5.8: before it, `git
+ * status '&& del secret.txt'` could pass a rule meant for `git status`). So the rule written is
+ * the exact current command, `command(<relayCommand>)`. An install removes every other relay rule
+ * earlier versions wrote, and keeps the exact one the user accepted.
  */
+export const RELAY_OPTION = "antigravity-allow-relay";
+export const RELAY_QUESTION =
+  "Allow Conveno's helper in Antigravity now, so it doesn't ask you the first time?";
+/** The first agy that matches a `command(...)` rule on Windows exactly. */
+export const RELAY_RULE_MIN_VERSION = "1.5.8";
+
+/** The rule that lets the agent start the relay without asking: the exact command line. */
+export const relayRule = (env: AdapterEnv): string => `command(${relayCommand(env)})`;
+
+/** Is the installed agy new enough for the exact relay rule. Unknown version: no. */
+async function relayRuleSupported(env: AdapterEnv): Promise<boolean> {
+  try {
+    const r = await env.exec("agy", ["--version"]);
+    if (r.code !== 0) return false;
+    const v = parseCliVersion(r.stdout);
+    const c = v ? compareVersions(v, RELAY_RULE_MIN_VERSION) : undefined;
+    return c !== undefined && c >= 0;
+  } catch {
+    return false;
+  }
+}
+
+async function relayRuleEnabled(env: AdapterEnv): Promise<boolean> {
+  const p = paths(env);
+  const file = await loadJson(p.settings);
+  return allowList(file.value, p.settings)?.includes(relayRule(env)) ?? false;
+}
+
+const relayOption: OptionalSetup = {
+  id: RELAY_OPTION,
+  question: RELAY_QUESTION,
+  defaultYes: true,
+  approval: true,
+  available: relayRuleSupported,
+  enabled: relayRuleEnabled,
+};
+
 /** Recognizes the relay rule earlier versions wrote, whatever the conveno path was. */
 const isOurRelayRule = (r: unknown): boolean =>
   typeof r === "string" && r.startsWith("command(") && r.endsWith(` ${RELAY_SUBCOMMAND})`);
@@ -341,7 +381,10 @@ async function detect(env: AdapterEnv): Promise<Detection> {
   }
 }
 
-async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
+async function plan(
+  env: AdapterEnv,
+  opts: { accept?: readonly string[] } = {},
+): Promise<ConfigChange[]> {
   const p = paths(env);
   const changes: ConfigChange[] = [];
 
@@ -363,30 +406,45 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
   const setFile = await loadJson(p.settings);
   const allow = allowList(setFile.value, p.settings);
   const hasRule = allow?.includes(PERMISSION_RULE) ?? false;
-  const stale = dropFromList(allow, ["permissions", "allow"], isOurRelayRule, { keepEmpty: true });
-  if (!hasRule || stale.length > 0) {
+  // The exact relay rule stays when the user accepted it (now, or on an earlier install), but only
+  // on an agy that matches it exactly.
+  const relay = relayRule(env);
+  const hadRelay = allow?.includes(relay) ?? false;
+  const wantRelay =
+    (opts.accept?.includes(RELAY_OPTION) === true || hadRelay) && (await relayRuleSupported(env));
+  const stale = dropFromList(
+    allow,
+    ["permissions", "allow"],
+    (r) => isOurRelayRule(r) && !(wantRelay && r === relay),
+    { keepEmpty: true },
+  );
+  const missing = [
+    ...(hasRule ? [] : [PERMISSION_RULE]),
+    ...(wantRelay && !hadRelay ? [relay] : []),
+  ];
+  if (missing.length > 0 || stale.length > 0) {
     const ruleEdits: JsonEdit[] = [];
     if (setFile.value.permissions === undefined) {
-      ruleEdits.push({ path: ["permissions"], value: { allow: [PERMISSION_RULE] } });
+      ruleEdits.push({ path: ["permissions"], value: { allow: missing } });
     } else if (allow === undefined) {
-      ruleEdits.push({ path: ["permissions", "allow"], value: [PERMISSION_RULE] });
+      ruleEdits.push({ path: ["permissions", "allow"], value: missing });
+    } else if (stale.length > 0 && missing.length > 1) {
+      const drop = new Set(stale.map((e) => JSON.stringify(e.path)));
+      const kept = allow.filter((_, i) => !drop.has(JSON.stringify(["permissions", "allow", i])));
+      ruleEdits.push({ path: ["permissions", "allow"], value: [...kept, ...missing] });
+    } else if (stale.length > 0) {
+      // The old relay rule's place takes the new rule when one is missing; other old relay rules go.
+      const [first, ...rest] = stale;
+      const next = missing[0];
+      if (first && next !== undefined) ruleEdits.push({ path: first.path, value: next }, ...rest);
+      else ruleEdits.push(...stale);
     } else {
-      // The old relay rule's place takes ours when ours is missing; other old relay rules go.
-      const first = stale[0];
-      if (!hasRule && first) {
-        ruleEdits.push({ path: first.path, value: PERMISSION_RULE }, ...stale.slice(1));
-      } else {
-        ruleEdits.push(...stale);
-        if (!hasRule) {
-          ruleEdits.push({
-            path: ["permissions", "allow", allow.length],
-            value: PERMISSION_RULE,
-            insert: true,
-          });
-        }
-      }
+      missing.forEach((value, i) => {
+        ruleEdits.push({ path: ["permissions", "allow", allow.length + i], value, insert: true });
+      });
     }
-    const added = allow === undefined || (!hasRule && stale.length === 0);
+    const added = allow === undefined || (missing.length > 0 && stale.length === 0);
+    const addsRelay = missing.includes(relay);
     changes.push({
       component: "mcp",
       kind: added ? "add" : "update",
@@ -394,10 +452,19 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
       path: p.settings,
       before: setFile.raw,
       after: editJson(setFile, ruleEdits),
-      description:
+      description: [
+        missing.includes(PERMISSION_RULE)
+          ? `Allow the agent to call Conveno's tools (${PERMISSION_RULE}) without asking. They only exchange messages between your own sessions.`
+          : undefined,
+        addsRelay
+          ? `Allow the agent to start Conveno's relay (${relay}) without asking, so it can wake an idle conversation.`
+          : undefined,
         stale.length > 0
-          ? `Allow the agent to call Conveno's tools (${PERMISSION_RULE}) without asking, and remove the old rule that started Conveno's relay without asking: Antigravity now asks you once.`
-          : `Allow the agent to call Conveno's tools (${PERMISSION_RULE}) without asking. They only exchange messages between your own sessions.`,
+          ? "Remove the old rule that started Conveno's relay without asking."
+          : undefined,
+      ]
+        .filter(Boolean)
+        .join(" "),
     });
   }
 
@@ -624,6 +691,7 @@ export const antigravityAdapter: Adapter = {
   delivery: (): DeliveryCapabilities => ({ nextTurn: true, endOfTurn: true, idleWake: true }),
   detect,
   plan,
+  optional: [relayOption],
   uninstallPlan,
   hook,
 };

@@ -233,19 +233,67 @@ export interface PendingOption {
   cli: CliKind;
   id: string;
   question: string;
+  /** Pre-selected to yes, and taken by `--yes`. */
+  defaultYes: boolean;
 }
 
-/** Every optional question for these CLIs that is not yet turned on. `enabled` throwing counts as on: nothing to offer. */
+/**
+ * Every optional question for these CLIs that is not yet turned on. `enabled` throwing counts as
+ * on: nothing to offer. So does an option the tool cannot take (`available` false).
+ */
 export async function pendingOptions(ctx: Ctx, adapters: Adapter[]): Promise<PendingOption[]> {
   const env = adapterEnv(ctx);
   const out: PendingOption[] = [];
   for (const a of adapters) {
     for (const o of a.optional ?? []) {
+      if (o.available && !(await o.available(env).catch(() => false))) continue;
       if (await o.enabled(env).catch(() => true)) continue;
-      out.push({ cli: a.cli, id: o.id, question: o.question });
+      out.push({ cli: a.cli, id: o.id, question: o.question, defaultYes: o.defaultYes === true });
     }
   }
   return out;
+}
+
+/**
+ * Run the follow-up step of the options answered yes, for options that are not file edits (they
+ * have `apply`). Each failure comes back as one friendly line and never stops the setup.
+ */
+export async function applyOptions(
+  ctx: Ctx,
+  adapters: readonly Adapter[],
+  accepted: Iterable<string>,
+): Promise<{ done: { cli: CliKind; id: string }[]; problems: string[] }> {
+  const env = adapterEnv(ctx);
+  const yes = new Set(accepted);
+  const done: { cli: CliKind; id: string }[] = [];
+  const problems: string[] = [];
+  for (const a of adapters) {
+    for (const o of a.optional ?? []) {
+      if (!yes.has(o.id) || !o.apply) continue;
+      try {
+        const r = await o.apply(env);
+        if (r.ok) done.push({ cli: a.cli, id: o.id });
+        else problems.push(r.message);
+      } catch {
+        problems.push(`Couldn't finish setting up ${a.displayName}.`);
+      }
+    }
+  }
+  return { done, problems };
+}
+
+/**
+ * Whether setup has taken care of a tool's first-run approvals: true when every approval option it
+ * has is in place. Undefined when the tool has none, so its note is unchanged.
+ */
+export async function approvedBySetup(ctx: Ctx, adapter: Adapter): Promise<boolean | undefined> {
+  const env = adapterEnv(ctx);
+  const approvals = (adapter.optional ?? []).filter((o) => o.approval === true);
+  if (approvals.length === 0) return undefined;
+  for (const o of approvals) {
+    if (!(await o.enabled(env).catch(() => false))) return false;
+  }
+  return true;
 }
 
 /** The changes `with` has that `base` does not: a different file, or the same file with other text. */
@@ -365,8 +413,8 @@ async function initSetup(
       accepted.add(id);
     }
   }
-  // Questions for parts that stay off unless the user says yes. Not asked with --yes, --dry-run or
-  // without a terminal: those answer no unless --accept says yes.
+  // Questions for parts that are off. Not asked with --yes, --dry-run or without a terminal: those
+  // answer yes to the ones that default to yes, unless --accept names the ones wanted.
   const pending = await pendingOptions(
     ctx,
     installed.map((f) => f.adapter),
@@ -374,8 +422,11 @@ async function initSetup(
   const dryRun = Boolean(values["dry-run"]);
   for (const o of pending) {
     if (accepted.has(o.id)) continue;
-    if (dryRun || values.yes === true || !ctx.interactive) continue;
-    if (await ctx.confirm(o.question, false)) accepted.add(o.id);
+    if (dryRun || values.yes === true || !ctx.interactive) {
+      if (acceptRaw === undefined && o.defaultYes) accepted.add(o.id);
+      continue;
+    }
+    if (await ctx.confirm(o.question, o.defaultYes)) accepted.add(o.id);
   }
 
   const { items, failures } = await collectPlans(ctx, installed, "plan", undefined, [...accepted]);
@@ -397,6 +448,7 @@ async function initSetup(
     ctx.out(
       `${t.status("ok")} Conveno is already set up for ${installed.map((f) => f.adapter.cli).join(", ")}. Nothing to change.\n`,
     );
+    if (!dryRun) await approveTools(ctx, installed, accepted, new Set<CliKind>());
     outcome.offer = installed.map((f) => f.adapter);
     return 0;
   }
@@ -438,11 +490,40 @@ async function initSetup(
   ctx.out(`${t.status("ok")} ${t.bold("Done.")} ${seconds(started, ctx.now())}\n`);
   ctx.out(`  Backups are in ${tilde(result.applied.backupDir, ctx.home)}.\n`);
   ctx.out("  Restart open sessions so they pick up Conveno.\n");
-  if (byCli.has("codex")) ctx.out(`${t.status("info")} ${CODEX_NOTE}\n`);
+  const approved = await approveTools(ctx, installed, accepted, new Set(byCli.keys()));
+  if (byCli.has("codex") && !approved.has("codex")) {
+    ctx.out(`${t.status("info")} ${CODEX_NOTE}\n`);
+  }
   if (byCli.has("cursor")) ctx.out(`${t.status("info")} ${CURSOR_NOTE}\n`);
   ctx.out(`  Next: ${cmd(t, "conveno status")} lists your sessions.\n`);
   outcome.offer = installed.map((f) => f.adapter);
   return 0;
+}
+
+/**
+ * Runs the follow-up of the options answered yes and says what it did. Returns the tools whose
+ * first-run approvals are now in place among `touched`, so their note is left out.
+ */
+async function approveTools(
+  ctx: Ctx,
+  installed: Found[],
+  accepted: ReadonlySet<string>,
+  touched: ReadonlySet<CliKind>,
+): Promise<Set<CliKind>> {
+  const t = ctx.theme;
+  const adapters = installed.map((f) => f.adapter);
+  const { done, problems } = await applyOptions(ctx, adapters, accepted);
+  for (const d of done) {
+    const name = adapters.find((a) => a.cli === d.cli)?.displayName ?? d.cli;
+    ctx.out(`${t.status("ok")} Approved Conveno in ${name}.\n`);
+  }
+  for (const p of problems) ctx.out(`${t.status("info")} ${p}\n`);
+  const approved = new Set<CliKind>();
+  for (const a of adapters) {
+    if (!touched.has(a.cli)) continue;
+    if ((await approvedBySetup(ctx, a)) === true) approved.add(a.cli);
+  }
+  return approved;
 }
 
 /**

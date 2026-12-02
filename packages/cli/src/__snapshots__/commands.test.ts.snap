@@ -541,6 +541,7 @@ Conveno will change 4 files. Nothing else is touched.
 ✓ Done. 0.0s
   Backups are in ~/.conveno-data/backups/2026-11-27T14-02-11.
   Restart open sessions so they pick up Conveno.
+i Couldn't approve Conveno in Codex. It will ask you the first time you open it.
 i Codex asks you to approve Conveno once: run /hooks inside Codex.
   Next: conveno status lists your sessions.
 

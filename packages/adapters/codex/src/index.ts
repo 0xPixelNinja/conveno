@@ -13,10 +13,12 @@ import {
   findOnPath,
   type HookContext,
   type HookOutput,
+  type OptionalSetup,
   ownSession,
   parseCliVersion,
   pendingHookContext,
   planProgram,
+  planSpawn,
   type SpawnPlan,
   startTurnContext,
   type WakeOutcome,
@@ -31,6 +33,7 @@ import {
   SERVER_NAME,
   serverOf,
 } from "./toml.js";
+import { convenoHooks, type SpawnFn, trustConvenoHooks, untrustHooks } from "./trust.js";
 
 const HOOK_EVENTS = ["SessionStart", "UserPromptSubmit", "Stop"] as const;
 /** Older versions also installed a PermissionRequest hook; uninstall still removes it. */
@@ -464,20 +467,141 @@ async function daemonWake(a: { nativeId?: string; text: string }): Promise<WakeO
 /** Idle wake goes through `codex queue`; on a Codex without it the message waits for the next hook. */
 const delivery = (): DeliveryCapabilities => ({ nextTurn: true, endOfTurn: true, idleWake: true });
 
-export const codexAdapter: Adapter & { daemonWake: typeof daemonWake } = {
-  cli: "codex",
-  displayName: "Codex",
-  deliveryTier: "next_turn",
-  detect,
-  async plan(env) {
-    return [...(await planMcp(env)), ...(await planHooks(env))];
-  },
-  async uninstallPlan(env) {
-    return [...(await uninstallMcp(env)), ...(await uninstallHooks(env))];
-  },
-  hook,
-  delivery,
-  daemonWake,
-};
+/** The option that has setup trust Conveno's hooks in Codex, so `/hooks` never has to be run. */
+export const TRUST_OPTION = "codex-trust-hooks";
+export const TRUST_QUESTION =
+  "Approve Conveno in Codex now, so it doesn't ask you the first time you open it?";
+/** hooks/list and config/batchWrite are quick; a stuck Codex should not hold setup for long. */
+const TRUST_TIMEOUT_MS = 15_000;
+
+interface TrustDeps {
+  spawnFn?: SpawnFn;
+}
+
+function appServerOpts(env: AdapterEnv, deps: TrustDeps) {
+  const plan = planSpawn("codex", ["app-server"], { platform: env.platform, env: env.env });
+  return {
+    file: plan.file,
+    args: plan.args,
+    cwd: env.cwd,
+    timeoutMs: TRUST_TIMEOUT_MS,
+    env: env.env,
+    ...(plan.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
+    ...(deps.spawnFn ? { spawnFn: deps.spawnFn } : {}),
+  };
+}
+
+function createTrustOption(deps: TrustDeps): OptionalSetup {
+  return {
+    id: TRUST_OPTION,
+    question: TRUST_QUESTION,
+    defaultYes: true,
+    approval: true,
+    // Trusted: Conveno's hooks are written and Codex has them all as trusted. Codex that cannot
+    // run, or hooks not written yet, count as not trusted.
+    async enabled(env) {
+      try {
+        const hooks = await convenoHooks(appServerOpts(env, deps));
+        return hooks.length > 0 && hooks.every((h) => h.trustStatus === "trusted");
+      } catch {
+        return false;
+      }
+    },
+    async apply(env) {
+      try {
+        const o = appServerOpts(env, deps);
+        await trustConvenoHooks(o.file, o.args, o.cwd, o.windowsVerbatimArguments, {
+          timeoutMs: o.timeoutMs,
+          env: o.env,
+          ...(o.spawnFn ? { spawnFn: o.spawnFn } : {}),
+        });
+        return { ok: true };
+      } catch {
+        return {
+          ok: false,
+          message: "Couldn't approve Conveno in Codex. It will ask you the first time you open it.",
+        };
+      }
+    },
+  };
+}
+
+/** Whether hooks.json has a Conveno handler. */
+async function hasConvenoHooks(env: AdapterEnv): Promise<boolean> {
+  try {
+    const doc = parseHooksJson(hooksPath(env), await readIfExists(hooksPath(env)));
+    const hooks = asObject(doc.hooks);
+    return [...HOOK_EVENTS, ...LEGACY_HOOK_EVENTS].some((e) =>
+      asArray(hooks[e]).some((g) => handlersOf(g).some((h) => isOurs(asObject(h).command, e))),
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Takes the trust entries Codex recorded for Conveno's hooks out of config.toml, found through
+ * Codex itself while the hooks still exist. Folded into the MCP removal when there is one, since
+ * both edit the same file. Nothing when Codex cannot run: the entries then stay, which is harmless.
+ */
+async function untrustChanges(
+  env: AdapterEnv,
+  deps: TrustDeps,
+  mcp: ConfigChange[],
+): Promise<ConfigChange[]> {
+  const path = configPath(env);
+  const before = await readIfExists(path);
+  if (before === null || !before.includes("hooks.state") || !(await hasConvenoHooks(env))) {
+    return mcp;
+  }
+  let keys: string[];
+  try {
+    keys = (await convenoHooks(appServerOpts(env, deps))).map((h) => h.key);
+  } catch {
+    return mcp;
+  }
+  const first = mcp[0];
+  const base = first ? first.after : before;
+  const after = untrustHooks(base, keys);
+  if (after === base) return mcp;
+  if (first) return [{ ...first, after }];
+  return [
+    {
+      component: "hooks",
+      kind: "remove",
+      path,
+      before,
+      after,
+      description: "Remove the approval of Conveno's hooks from Codex config.",
+    },
+  ];
+}
+
+export function createCodexAdapter(deps: TrustDeps = {}): Adapter & {
+  daemonWake: typeof daemonWake;
+  optional: readonly OptionalSetup[];
+} {
+  return {
+    cli: "codex",
+    displayName: "Codex",
+    deliveryTier: "next_turn",
+    detect,
+    async plan(env) {
+      return [...(await planMcp(env)), ...(await planHooks(env))];
+    },
+    optional: [createTrustOption(deps)],
+    async uninstallPlan(env) {
+      return [
+        ...(await untrustChanges(env, deps, await uninstallMcp(env))),
+        ...(await uninstallHooks(env)),
+      ];
+    },
+    hook,
+    delivery,
+    daemonWake,
+  };
+}
+
+export const codexAdapter = createCodexAdapter();
 
 export default codexAdapter;

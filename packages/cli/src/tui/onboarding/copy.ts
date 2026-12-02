@@ -39,6 +39,9 @@ export const toolName = (cli: CliKind, fallback?: string): string =>
 
 /** Friendly wording for optional setups, by the adapter's option id. Unknown ids use the adapter's text. */
 export const FRIENDLY_OPTIONS: Record<string, string> = {
+  "codex-trust-hooks": "Approve Conveno in Codex now, so it doesn't ask you the first time?",
+  "antigravity-allow-relay":
+    "Approve Conveno in Antigravity now, so it doesn't ask you the first time?",
   "copilot-idle-wake":
     "Let Conveno wake Copilot when it's idle? This turns on Copilot's experimental features.",
 };
