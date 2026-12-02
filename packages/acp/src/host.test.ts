@@ -369,6 +369,20 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
   });
 
+  it("sets the mode through a config option when the agent has no mode list", async () => {
+    const s = await start(
+      { task: "x", access: "read", mode: "plan" },
+      { FAKE_AGENT_CONFIG_MODES: "build,plan" },
+    );
+    await waitFor("the mode", () =>
+      agentRequests().find((r) => r.method === "session/set_config_option"),
+    );
+    expect(
+      agentRequests().find((r) => r.method === "session/set_config_option")?.params,
+    ).toMatchObject({ configId: "mode", value: "plan" });
+    expect(await stop(s)).toBe(0);
+  });
+
   it("leaves the mode alone when the agent does not list it", async () => {
     const s = await start(
       { task: "x", access: "full", mode: "bypassPermissions" },

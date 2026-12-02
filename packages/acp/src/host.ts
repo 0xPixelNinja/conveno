@@ -281,6 +281,25 @@ class AcpHost {
         () => this.log(`mode: ${mode}`),
         (e: unknown) => this.log(`could not set mode ${mode}: ${errText(e)}`),
       );
+    } else if (mode) {
+      // Some agents (OpenCode) offer the mode only as a session config option.
+      const configId = modeConfigId(created.configOptions, mode);
+      if (configId) {
+        await this.untilStopped(
+          withTimeout(
+            conn.agent.request(methods.agent.session.setConfigOption, {
+              sessionId: created.sessionId,
+              configId,
+              value: mode,
+            }),
+            timeout,
+            "session/set_config_option",
+          ),
+        ).then(
+          () => this.log(`mode: ${mode} (config option ${configId})`),
+          (e: unknown) => this.log(`could not set mode ${mode}: ${errText(e)}`),
+        );
+      }
     }
 
     const spawnedBy = SessionIdSchema.safeParse(spec.spawnedBy);
@@ -658,4 +677,21 @@ class AcpHost {
     rmSync(stopRequestPath(this.spec.record), { force: true });
     this.log(`stopped: ${describeStop(reason)}`);
   }
+}
+
+/**
+ * The id of a session config option in the `mode` category (or with id `mode`) that offers `value`,
+ * from `session/new`'s `configOptions`. Undefined when there is none.
+ */
+export function modeConfigId(options: unknown, value: string): string | undefined {
+  if (!Array.isArray(options)) return undefined;
+  for (const o of options as { id?: unknown; category?: unknown; options?: unknown }[]) {
+    if (o?.category !== "mode" && o?.id !== "mode") continue;
+    const values = (Array.isArray(o.options) ? o.options : []).flatMap((x: unknown) => {
+      const item = x as { value?: unknown; options?: unknown };
+      return Array.isArray(item?.options) ? (item.options as { value?: unknown }[]) : [item];
+    });
+    if (typeof o.id === "string" && values.some((v) => v?.value === value)) return o.id;
+  }
+  return undefined;
 }
