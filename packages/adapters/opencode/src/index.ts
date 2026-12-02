@@ -341,7 +341,8 @@ const EMPTY: HookOutput = { stdout: "", exitCode: 0 };
  * - Stopped: the turn failed or the user interrupted it. Records the end and never continues.
  * - Listen: the background listener. Waits for work while the session is idle.
  * - Requeue: the plugin could not send the prompt; puts the messages (`ids` in the input) back to queued.
- * - Deleted: the OpenCode session was deleted; unregisters its Conveno session.
+ * - Deleted: the OpenCode session was deleted; records that its turn is over. The window's Conveno
+ *   session stays: it follows whichever OpenCode session the user is in next.
  * - Title: prints the session's Conveno name, which the plugin sets as the OpenCode session title.
  */
 async function hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput> {
@@ -357,7 +358,17 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
     typeof input === "object" && input !== null
       ? (input as { sessionID?: unknown }).sessionID
       : undefined;
-  if (typeof native === "string" && native !== "") ctx = { ...ctx, nativeId: native };
+  // The window is one session that follows the conversation. A session that finished a turn
+  // (Idle, Stopped) is the one the user is in, so those may move the window to it; the rest only
+  // reach the session that already holds the conversation.
+  if (typeof native === "string" && native !== "") {
+    ctx = {
+      ...ctx,
+      cli: ctx.cli ?? "opencode",
+      nativeId: native,
+      turnStart: event === "Idle" || event === "Stopped",
+    };
+  }
   if (event === "Deleted") {
     await release(ctx, input);
     return EMPTY;
@@ -394,18 +405,15 @@ function recordIds(client: ConvenoClient, ids: string[]): ConvenoClient {
   });
 }
 
-/** `Deleted`: the OpenCode session is gone, so its Conveno session goes offline now. */
+/**
+ * `Deleted`: the OpenCode session is gone. If it is the one the window's session follows, its turn
+ * (if any) is over. The window itself lives on, so the Conveno session is not removed.
+ */
 async function release(ctx: HookContext, input: unknown): Promise<void> {
-  try {
-    const id = (input as { sessionID?: unknown })?.sessionID;
-    // Without the OpenCode session id the owner is ambiguous; never guess which one to remove.
-    if (typeof id !== "string" || id === "") return;
-    const session = await ownSession(ctx);
-    if (!session) return;
-    await ctx.client["session.unregister"]({ sessionId: session.id });
-  } catch {
-    // The MCP server's lapse timer covers a session that could not be released here.
-  }
+  const id = (input as { sessionID?: unknown })?.sessionID;
+  // Without the OpenCode session id the owner is ambiguous; never guess which one it was.
+  if (typeof id !== "string" || id === "") return;
+  await endTurnContinuation(ctx, { allowContinue: false });
 }
 
 /** `Requeue`: sending the prompt failed, so the messages go back to queued for the next turn. */

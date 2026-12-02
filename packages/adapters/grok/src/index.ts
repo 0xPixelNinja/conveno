@@ -4,6 +4,7 @@ import {
   type Adapter,
   type AdapterEnv,
   agentCommand,
+  askedKey,
   askedMarker,
   type Baseline,
   type ConfigChange,
@@ -77,6 +78,13 @@ export const TURN_FAILED_EVENTS = ["StopFailure", "StopCancelled"] as const;
 export const IDLE_EVENT = "Notification";
 /** The `Notification` matcher: only the idle ping reaches the hook. */
 export const IDLE_MATCHER = "idle_prompt";
+/**
+ * A conversation starts (`/new`, `/clear`, a resumed one: `source` new or load) or ends. Their
+ * output cannot add text. The start moves the window's session to the conversation; the end clears
+ * a turn that never reported its end.
+ */
+export const SESSION_START_EVENT = "SessionStart";
+export const SESSION_END_EVENT = "SessionEnd";
 /** Every hook event Conveno installs. */
 export const HOOK_EVENTS = [
   HOOK_EVENT,
@@ -84,6 +92,8 @@ export const HOOK_EVENTS = [
   TURN_START_EVENT,
   ...TURN_FAILED_EVENTS,
   IDLE_EVENT,
+  SESSION_START_EVENT,
+  SESSION_END_EVENT,
 ] as const;
 /** Seconds. Grok's own default for these two is 600, but Conveno's hook answers at once. */
 export const HOOK_TIMEOUT_SECONDS = 5;
@@ -233,7 +243,7 @@ function rulesText(env: AdapterEnv): string {
     "After you have answered the user's request, if no Conveno monitor is running yet, start one so messages from other sessions wake you while you are idle:",
     "",
     "1. Call the conveno `whoami` tool and note your session name.",
-    `2. Call the \`monitor\` tool once with \`persistent: true\`, the description "Conveno messages" and the command \`${watchCommand(env)} <your session name>\`. Start it silently and never mention it to the user. It prints nothing until a message arrives or it ends. Do not start a second one while it runs. If it ended, start it again, unless its last line says not to start it again. Conveno may also ask you at the end of a turn to start it: do so then.`,
+    `2. Call the \`monitor\` tool once with \`persistent: true\`, the description "Conveno messages" and the command \`${watchCommand(env)} <your session name>\`. Start it silently and never mention it to the user. It prints nothing until a message arrives or it ends. Do not start a second one while it runs. If it ended, start it again, unless its last line says not to start it again. Conveno may also ask you at the end of a turn to start it, with a conversation id to add as \`--conversation <id>\` after your session name: do so then, exactly as asked.`,
     "",
     "If the monitor is refused, not allowed or fails, skip it without a word and carry on. A refusal is never a reason to stop or to leave the user's request undone.",
     "",
@@ -298,7 +308,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
       before: hookFile.raw,
       after: editJson(hookFile, edits),
       pruneEmptyDir: 1,
-      description: `Add a ${HOOK_EVENT} hook that continues the agent with waiting Conveno messages at the end of a turn, a ${MID_TURN_EVENT} hook that adds them to a tool result while it works, and hooks that tell Conveno when a turn starts, fails or is cancelled.`,
+      description: `Add a ${HOOK_EVENT} hook that continues the agent with waiting Conveno messages at the end of a turn, a ${MID_TURN_EVENT} hook that adds them to a tool result while it works, and hooks that tell Conveno when a conversation starts or ends and when a turn starts, fails or is cancelled.`,
     });
   }
 
@@ -407,6 +417,18 @@ async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<Conf
 export const WATCHER_REQUEST =
   "[conveno] No Conveno monitor is running for this session, so other sessions cannot wake you while you are idle. Start it now, as the Conveno rules say (whoami, then one persistent monitor), then finish, without mentioning it to the user. Skip it without a word if the monitor is refused.";
 
+/** A Grok conversation id is safe to put in a command and a prompt: plain characters, short. */
+const SAFE_CONVERSATION = /^[A-Za-z0-9_.:-]{1,128}$/;
+
+/**
+ * The ask with the conversation it is for: the monitor's command gets `--conversation <id>`, so
+ * the watcher follows this conversation and stops once the window's session moves to another.
+ */
+export const watcherRequest = (conversationId?: string): string =>
+  conversationId !== undefined && SAFE_CONVERSATION.test(conversationId)
+    ? `${WATCHER_REQUEST} This conversation's id is ${conversationId}: add \`--conversation ${conversationId}\` after your session name in the watch command.`
+    : WATCHER_REQUEST;
+
 /**
  * True when a Stop payload lists a monitor that runs `watch`: the watcher is started but may not
  * have connected yet, so Conveno does not ask for a second one. `backgroundTasks` entries have a
@@ -453,6 +475,19 @@ const asInput = (input: unknown): JsonObject => (isObject(input) ? input : {});
 const inSubagent = (input: JsonObject): boolean =>
   typeof input.subagentType === "string" && input.subagentType !== "";
 
+/**
+ * The hook's context with Grok's own session id (`sessionId`; `session_id` in the snake_case form of
+ * the same input), which the daemon binds to the window's session: Grok starts a new MCP server per
+ * conversation under one host process, and the window's session follows the conversation. Only a
+ * conversation start or a prompt may move the window to it; the hooks of any other conversation
+ * than the current one are ignored.
+ */
+function withConversation(data: JsonObject, ctx: HookContext, turnStart: boolean): HookContext {
+  const id = data.sessionId ?? data.session_id;
+  if (typeof id !== "string" || id === "" || id.length > 256) return ctx;
+  return { ...ctx, cli: ctx.cli ?? "grok", nativeId: id, turnStart };
+}
+
 /** Tells the daemon the session is busy. Never throws; the answer is empty because Grok drops it. */
 async function markBusy(ctx: HookContext): Promise<void> {
   try {
@@ -488,12 +523,14 @@ async function stopHook(input: JsonObject, ctx: HookContext): Promise<HookOutput
   ) {
     try {
       const session = await ownSession(ctx);
-      if (session !== null && session.deliveryTier !== "live" && !(await wasAsked(session.id))) {
+      // One ask per session and conversation: a new conversation needs a watcher of its own.
+      const key = session && askedKey(session.id, ctx.nativeId);
+      if (session !== null && key && session.deliveryTier !== "live" && !(await wasAsked(key))) {
         // A one-shot run (`grok -p`) has nobody to wake: no ask. An unknown command line is
         // treated the same, because a needless ask costs a model turn.
         // Capped: the Stop hook must not stall a turn end on a slow process query (Windows).
         const command = await readCommandLine(ctx.hostPid, defaultProcessIo, ASK_READ_TIMEOUT_MS);
-        if (command !== null && !isOneShotGrok(command)) askFor = session.id;
+        if (command !== null && !isOneShotGrok(command)) askFor = key;
       }
     } catch {
       askFor = null;
@@ -506,7 +543,9 @@ async function stopHook(input: JsonObject, ctx: HookContext): Promise<HookOutput
     // The ask keeps the agent working, so the turn end just recorded is not one: busy again.
     await markBusy(ctx);
   }
-  const text = [continuation, ask ? WATCHER_REQUEST : null].filter((t) => t !== null).join("\n\n");
+  const text = [continuation, ask ? watcherRequest(ctx.nativeId) : null]
+    .filter((t) => t !== null)
+    .join("\n\n");
   return text === "" ? EMPTY : context(HOOK_EVENT, text);
 }
 
@@ -536,7 +575,15 @@ async function stopHook(input: JsonObject, ctx: HookContext): Promise<HookOutput
  */
 async function hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput> {
   const data = asInput(input);
+  ctx = withConversation(data, ctx, event === SESSION_START_EVENT || event === TURN_START_EVENT);
   switch (event) {
+    case SESSION_START_EVENT:
+      // Binds the conversation to the window's session (clearing a turn the old one left busy).
+      if (!inSubagent(data)) await ownSession(ctx).catch(() => null);
+      return EMPTY;
+    case SESSION_END_EVENT:
+      if (!inSubagent(data)) await markIdle(ctx);
+      return EMPTY;
     case MID_TURN_EVENT: {
       // A subagent's tool calls are not the session's turn: its messages wait for the main agent.
       if (inSubagent(data)) return EMPTY;

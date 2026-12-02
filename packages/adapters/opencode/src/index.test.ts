@@ -576,7 +576,7 @@ describe("hook (run by the plugin)", () => {
       fromName: "claude@web",
       fromCli: "claude",
     }) as Message;
-  const session = { id: ulid(8888) };
+  const session = { id: ulid(8888), cli: "opencode" };
   const turn = (messages: Message[]) => ({
     messages,
     remaining: 0,
@@ -607,25 +607,48 @@ describe("hook (run by the plugin)", () => {
     expect(asked).toEqual([{ pid: 9, cwd: "/work/a" }, { pid: 9 }]);
   });
 
-  it("passes the plugin's session id as nativeId and releases the session on Deleted", async () => {
-    const asked: unknown[] = [];
-    const gone: unknown[] = [];
+  it("binds the plugin's session id to the window's session, and moves it only on a finished turn", async () => {
+    const binds: Array<{ nativeId: string; turnStart: boolean; cwd?: string }> = [];
     const client = {
-      "session.byHost": async (p: unknown) => {
-        asked.push(p);
+      "session.bind": async (p: { nativeId: string; turnStart: boolean }) => {
+        binds.push(p);
         return { session };
       },
-      "session.unregister": async (p: unknown) => {
-        gone.push(p);
-        return {};
+      "turn.end": async () => turn([]),
+      "turn.wake": async () => ({ ...turn([]), superseded: true }),
+      "events.subscribe": async () => ({ subscribed: [] }),
+      onEvent: () => () => undefined,
+    } as unknown as ConvenoClient;
+    const ctx = { client, hostPid: 9 };
+    // No tool call was ever made in ses_2: the plugin's idle resolves the session itself.
+    await opencodeAdapter.hook("Idle", { sessionID: "ses_2", directory: "/work/a" }, ctx);
+    await opencodeAdapter.hook("Stopped", { sessionID: "ses_2" }, ctx);
+    await opencodeAdapter.hook("Title", { sessionID: "ses_2" }, ctx);
+    expect(binds.map((b) => [b.nativeId, b.turnStart])).toEqual([
+      ["ses_2", true],
+      ["ses_2", true],
+      ["ses_2", false],
+    ]);
+    expect(binds[0]).toMatchObject({ cli: "opencode", hostPid: 9, cwd: "/work/a" });
+  });
+
+  it("Deleted records the end of that session's turn and keeps the window's session", async () => {
+    const calls: string[] = [];
+    const client = {
+      "session.bind": async () => ({ session }),
+      "turn.end": async (p: unknown) => {
+        calls.push(JSON.stringify(p));
+        return turn([]);
+      },
+      "session.unregister": async () => {
+        throw new Error("the window's session must stay");
       },
     } as unknown as ConvenoClient;
     await opencodeAdapter.hook("Deleted", { sessionID: "ses_x" }, { client, hostPid: 9 });
-    expect(asked).toEqual([{ pid: 9, nativeId: "ses_x" }]);
-    expect(gone).toEqual([{ sessionId: session.id }]);
-    // Without the OpenCode id the owner is unknown: nothing is released.
+    expect(calls).toEqual([JSON.stringify({ sessionId: session.id, allowContinue: false })]);
+    // Without the OpenCode id the owner is unknown: nothing happens.
     await opencodeAdapter.hook("Deleted", {}, { client, hostPid: 9 });
-    expect(gone).toHaveLength(1);
+    expect(calls).toHaveLength(1);
   });
 
   it("Stopped records the end without continuing", async () => {

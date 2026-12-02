@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import type { AdapterEnv, ConfigChange, ConvenoClient } from "@conveno/core";
 import { parse } from "@decimalturn/toml-patch";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import grokDefault, { grokAdapter as grok, WATCHER_REQUEST } from "./index.js";
+import grokDefault, { grokAdapter as grok, WATCHER_REQUEST, watcherRequest } from "./index.js";
 
 interface Doc {
   mcp_servers: Record<string, { command: string; args: string[] }>;
@@ -39,6 +39,8 @@ const allHooks = (bin = "conveno") => ({
   StopFailure: [stopGroup(`${bin} hook grok StopFailure`)],
   StopCancelled: [stopGroup(`${bin} hook grok StopCancelled`)],
   Notification: [{ matcher: "idle_prompt", ...stopGroup(`${bin} hook grok Notification`) }],
+  SessionStart: [stopGroup(`${bin} hook grok SessionStart`)],
+  SessionEnd: [stopGroup(`${bin} hook grok SessionEnd`)],
 });
 const WATCH_RULE = { action: "allow", tool: "bash", pattern: "conveno watch *" };
 const MCP_RULE = { action: "allow", tool: "mcp", pattern: "conveno__*" };
@@ -503,12 +505,14 @@ describe("the Stop hook file", () => {
     }
   });
 
-  it("registers the five busy and idle events of the Grok hooks guide, and the tool hook", async () => {
+  it("registers the busy and idle events of the Grok hooks guide, the conversation start and end, and the tool hook", async () => {
     await apply(await grok.plan(env()));
     expect(Object.keys((await readJson(hooksFile())).hooks).sort()).toEqual(
       [
         "Notification",
         "PostToolUse",
+        "SessionEnd",
+        "SessionStart",
         "Stop",
         "StopCancelled",
         "StopFailure",
@@ -650,6 +654,7 @@ describe("Stop hook", { timeout: 30_000 }, () => {
     }));
     const client = {
       "session.byHost": vi.fn(async () => ({ session })),
+      "session.bind": vi.fn(async () => ({ session })),
       "turn.end": turnEnd,
     } as unknown as ConvenoClient;
     return { client, turnEnd };
@@ -666,7 +671,13 @@ describe("Stop hook", { timeout: 30_000 }, () => {
         additionalContext: expect.stringContaining("next task"),
       },
     });
-    expect(client["session.byHost"]).toHaveBeenCalledWith({ pid: 7 });
+    // Grok's own session id: a Stop reaches the conversation the window is in, and never moves it.
+    expect(client["session.bind"]).toHaveBeenCalledWith({
+      cli: "grok",
+      nativeId: "g1",
+      hostPid: 7,
+      turnStart: false,
+    });
     expect(turnEnd).toHaveBeenLastCalledWith({ sessionId, allowContinue: true });
   });
 
@@ -731,7 +742,7 @@ describe("Stop hook", { timeout: 30_000 }, () => {
 
   it("ignores events it does not use", async () => {
     const { client, turnEnd } = setup();
-    for (const event of ["SubagentStop", "stop", "SessionStart", "PreToolUse"]) {
+    for (const event of ["SubagentStop", "stop", "PreToolUse"]) {
       expect(await grok.hook(event, stopInput, { client, hostPid: 7, cli: "grok" })).toEqual({
         stdout: "",
         exitCode: 0,
@@ -1106,5 +1117,129 @@ describe("the wake instructions file", () => {
     const c = at(await grok.plan(env({ conveno: { command: ["/new/conveno"] } })), rulesFile());
     expect(c.kind).toBe("update");
     expect(c.after).toContain("`/new/conveno watch <your session name>`");
+  });
+});
+
+describe("one window, many conversations", () => {
+  const me = { id: "ses_grok1", name: "grok@web", cli: "grok", deliveryTier: "inbox" };
+  const NOTHING = { stdout: "", exitCode: 0 };
+  const clientFor = (bound: (p: { nativeId: string }) => unknown = () => me) => {
+    const bind = vi.fn(async (p: { nativeId: string }) => ({ session: bound(p) }));
+    const turnStart = vi.fn(async () => ({}));
+    const turnEnd = vi.fn(async () => ({ messages: [], remaining: 0, orchestrator: null }));
+    const deliver = vi.fn(async () => ({ messages: [] }));
+    const client = {
+      "session.bind": bind,
+      "turn.start": turnStart,
+      "turn.end": turnEnd,
+      "message.deliver": deliver,
+    } as unknown as ConvenoClient;
+    return { client, bind, turnStart, turnEnd, deliver };
+  };
+  const run = (client: ConvenoClient, event: string, input: unknown) =>
+    grok.hook(event, input, { client, hostPid: 7, cli: "grok" });
+
+  it("SessionStart moves the window to the new conversation and adds nothing", async () => {
+    const { client, bind, turnStart, deliver } = clientFor();
+    expect(await run(client, "SessionStart", { sessionId: "y", source: "new" })).toEqual(NOTHING);
+    expect(bind).toHaveBeenCalledWith({ cli: "grok", nativeId: "y", hostPid: 7, turnStart: true });
+    expect(turnStart).not.toHaveBeenCalled();
+    expect(deliver).not.toHaveBeenCalled();
+    // The snake_case spelling of the same input is read too.
+    await run(client, "SessionStart", { session_id: "z", source: "load" });
+    expect(bind).toHaveBeenLastCalledWith({
+      cli: "grok",
+      nativeId: "z",
+      hostPid: 7,
+      turnStart: true,
+    });
+  });
+
+  it("a prompt moves the window and marks it busy; other events never move it", async () => {
+    const { client, bind, turnStart } = clientFor();
+    await run(client, "UserPromptSubmit", { sessionId: "y" });
+    expect(bind).toHaveBeenLastCalledWith({
+      cli: "grok",
+      nativeId: "y",
+      hostPid: 7,
+      turnStart: true,
+    });
+    expect(turnStart).toHaveBeenCalledWith({ sessionId: me.id });
+    for (const event of ["PostToolUse", "Stop", "StopFailure", "StopCancelled", "Notification"]) {
+      await run(client, event, { sessionId: "y" });
+      expect(bind).toHaveBeenLastCalledWith({
+        cli: "grok",
+        nativeId: "y",
+        hostPid: 7,
+        turnStart: false,
+      });
+    }
+  });
+
+  it("SessionEnd clears the turn, and does nothing for a conversation the window left", async () => {
+    const { client, turnEnd } = clientFor();
+    expect(await run(client, "SessionEnd", { sessionId: "x" })).toEqual(NOTHING);
+    expect(turnEnd).toHaveBeenCalledWith({ sessionId: me.id, allowContinue: false });
+    const gone = clientFor(() => null);
+    await run(gone.client, "SessionEnd", { sessionId: "x" });
+    await run(gone.client, "Stop", { sessionId: "x", reason: "end_turn" });
+    await run(gone.client, "Notification", { sessionId: "x" });
+    expect(gone.turnEnd).not.toHaveBeenCalled();
+  });
+
+  describe("the watcher ask", () => {
+    const children: ChildProcess[] = [];
+    const saved = {
+      xdg: process.env.XDG_DATA_HOME,
+      local: process.env.LOCALAPPDATA,
+      home: process.env.HOME,
+    };
+    let pid: number;
+    beforeEach(async () => {
+      process.env.XDG_DATA_HOME = join(home, "data");
+      process.env.LOCALAPPDATA = join(home, "data");
+      process.env.HOME = home;
+      const c = spawn(process.execPath, ["-e", "setTimeout(()=>{},60000)", "--", "--interactive"], {
+        stdio: "ignore",
+      });
+      children.push(c);
+      await new Promise((r) => setTimeout(r, 100));
+      pid = c.pid as number;
+    });
+    afterEach(() => {
+      for (const c of children.splice(0)) c.kill();
+      if (saved.xdg === undefined) delete process.env.XDG_DATA_HOME;
+      else process.env.XDG_DATA_HOME = saved.xdg;
+      if (saved.local === undefined) delete process.env.LOCALAPPDATA;
+      else process.env.LOCALAPPDATA = saved.local;
+      if (saved.home === undefined) delete process.env.HOME;
+      else process.env.HOME = saved.home;
+    });
+    const stop = (client: ConvenoClient, sessionId: string) =>
+      grok.hook(
+        "Stop",
+        { sessionId, reason: "end_turn", stopHookActive: false, backgroundTasks: [] },
+        { client, hostPid: pid, cli: "grok" },
+      );
+    const text = (out: { stdout: string }) =>
+      out.stdout === "" ? "" : JSON.parse(out.stdout).hookSpecificOutput.additionalContext;
+
+    it("names the conversation, and asks again in a new one", async () => {
+      const { client } = clientFor();
+      const first = text(await stop(client, "conv-x"));
+      expect(first).toContain(WATCHER_REQUEST);
+      expect(first).toContain("--conversation conv-x");
+      // The same conversation is asked once.
+      expect(await stop(client, "conv-x")).toEqual(NOTHING);
+      // The window moved to another conversation: its monitor is a new one.
+      const second = text(await stop(client, "conv-y"));
+      expect(second).toContain("--conversation conv-y");
+      expect(await stop(client, "conv-y")).toEqual(NOTHING);
+    });
+
+    it("leaves the ask without an id when the conversation id is not plain text", () => {
+      expect(watcherRequest("a b; rm")).toBe(WATCHER_REQUEST);
+      expect(watcherRequest()).toBe(WATCHER_REQUEST);
+    });
   });
 });

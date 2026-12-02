@@ -6,7 +6,7 @@ import { PassThrough } from "node:stream";
 import type { AdapterEnv, ConfigChange, ConvenoClient } from "@conveno/core";
 import { type Message, newMessageId, newSessionId } from "@conveno/protocol";
 import { parse } from "@decimalturn/toml-patch";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import codexAdapter, {
   createCodexAdapter,
   fitQueueText,
@@ -649,19 +649,41 @@ describe("idle wake through codex queue", () => {
   it("daemonWake needs a thread id", async () => {
     expect(await named.daemonWake({ text: "x" })).toBe("unsupported");
   });
-  it("hook records the thread id with the daemon when it supports it", async () => {
-    const calls: unknown[] = [];
+  it("hook binds the thread to the window's session; only a start or a prompt may move it", async () => {
+    const binds: unknown[] = [];
     const sid = newSessionId();
     const client = {
-      "session.byHost": async () => ({ session: { id: sid, cli: "codex" } }),
-      "session.setNative": async (p: unknown) => {
-        calls.push(p);
-        return {};
+      "session.bind": async (p: unknown) => {
+        binds.push(p);
+        return { session: { id: sid, cli: "codex" } };
       },
+      "turn.start": async () => ({}),
+      "message.deliver": async () => ({ messages: [], remaining: 0 }),
       "turn.end": async () => ({ messages: [], orchestrator: null, remaining: 0 }),
     } as unknown as ConvenoClient;
-    await named.hook("Stop", { session_id: "thread-9" }, { client, hostPid: 1, cli: "codex" });
-    expect(calls).toEqual([{ sessionId: sid, nativeId: "thread-9" }]);
+    const ctx = { client, hostPid: 1, cli: "codex" as const };
+    await named.hook("UserPromptSubmit", { session_id: "thread-9" }, ctx);
+    await named.hook("SessionStart", { session_id: "thread-9" }, ctx);
+    await named.hook("Stop", { session_id: "thread-9" }, ctx);
+    expect(binds).toEqual([
+      { cli: "codex", nativeId: "thread-9", hostPid: 1, turnStart: true },
+      { cli: "codex", nativeId: "thread-9", hostPid: 1, turnStart: true },
+      { cli: "codex", nativeId: "thread-9", hostPid: 1, turnStart: false },
+    ]);
+  });
+  it("a Stop of a thread the window left delivers nothing", async () => {
+    const end = vi.fn(async () => ({ messages: [], orchestrator: null, remaining: 0 }));
+    const client = {
+      "session.bind": async () => ({ session: null }),
+      "turn.end": end,
+    } as unknown as ConvenoClient;
+    const out = await named.hook(
+      "Stop",
+      { session_id: "old" },
+      { client, hostPid: 1, cli: "codex" },
+    );
+    expect(out).toEqual({ stdout: "", exitCode: 0 });
+    expect(end).not.toHaveBeenCalled();
   });
 });
 
