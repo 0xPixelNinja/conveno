@@ -24,22 +24,23 @@ import {
   restoreSettings,
   writeMarker,
 } from "./marker.ts";
-import { grepLog, judge, parseAsk, SCENARIOS, summaryTable, taskText, trim } from "./perm.ts";
+import { grepLog, judge, parseAsk, summaryTable, taskText, trim, workersFor } from "./perm.ts";
 
 const USAGE = `Usage: node perm.mjs [options]
 
   --conveno <cmd>       How to run conveno (default: conveno). A .js path runs through this Node.
   --clis <list>         Comma list from claude,codex,opencode,grok,antigravity (or agy)
                         (default: claude,codex,opencode,grok,antigravity; installed ones only)
-  --scenarios <list>    Comma list from read-list,read-deny,edit-allow,full (default: all four)
+  --with-full           Also run a third worker per CLI with --access full (no ask expected)
+  --concurrency <n>     Run at most n workers at once (default: all of them at once)
   --approve-setup       Approve "conveno setup --yes". Without a terminal the script prints the
                         plan and stops (exit code 2) unless this is set.
   --keep-installed      Do not run "conveno uninstall" at the end
   --data-dir <dir>      Conveno data dir (default: the platform default)
   --work-dir <dir>      Where the test folders go (default: a temp dir)
   --report <file>       JSON report path (default: ./perm-report.json)
-  --timeout <s>         Per scenario, spawn until the reply (default: 360)
-  --grace <s>           After the first reply, keep listening this long for more asks (default: 8)
+  --timeout <s>         Per worker, spawn until the reply (default: 180)
+  --grace <s>           After the first reply, keep listening this long for more asks (default: 5)
   --help
 `;
 
@@ -57,8 +58,8 @@ if (flag("--help")) {
 const IS_WIN = process.platform === "win32";
 const CONVENO = opt("--conveno", "conveno");
 const REPORT = resolve(opt("--report", join(process.cwd(), "perm-report.json")));
-const SCENARIO_MS = Number(opt("--timeout", "360")) * 1000;
-const GRACE_MS = Number(opt("--grace", "8")) * 1000;
+const WORKER_MS = Number(opt("--timeout", "180")) * 1000;
+const GRACE_MS = Number(opt("--grace", "5")) * 1000;
 const NONCE = `pm${randomBytes(3).toString("hex")}`;
 const CONVENO_IS_SCRIPT = /\.(c|m)?js$/i.test(CONVENO);
 const CONVENO_BIN = CONVENO_IS_SCRIPT ? process.execPath : CONVENO;
@@ -371,14 +372,69 @@ class Lead {
   }
 }
 
-/* ---------- one scenario ---------- */
+/* ---------- the workers ---------- */
 
 function spawnLogFor(name) {
   const file = join(dataDir(), "logs", "spawn", `${name}.log`);
   return existsSync(file) ? readFileSync(file, "utf8") : "";
 }
 
-async function runScenario(lead, cli, sc) {
+/** Workers in flight. The one pump below reads the lead's inbox and routes each message to its worker. */
+const live = [];
+
+const findByName = (name) =>
+  live.find((w) => w.names.has(name) || [...w.names].some((n) => name.startsWith(n)));
+
+async function dispatch(lead, m) {
+  if (m.kind === "system") {
+    const a = parseAsk(m.body);
+    const w = a && findByName(a.worker);
+    if (!a || !w) return;
+    w.out.asks.push(a);
+    w.timings.firstAskMs ??= w.at();
+    const sc = w.spec;
+    console.log(`   [${w.label}] ask: ${a.kind}: ${trim(a.title, 100)} -> ${sc.answer}`);
+    w.ev.push([w.at(), `ask ${a.kind} "${trim(a.title, 120)}" request ${a.requestId}`]);
+    try {
+      await lead.answer(a.requestId, sc.answer);
+      w.timings.answeredMs ??= w.at();
+      w.ev.push([w.at(), `answered ${sc.answer}`]);
+    } catch (e) {
+      w.ev.push([w.at(), `answer failed: ${e.message}`]);
+    }
+  } else if (m.kind === "text") {
+    const text = String(m.body?.text ?? "");
+    const w = (m.fromName && findByName(m.fromName)) || live.find((x) => text.includes(x.tag));
+    if (!w) return;
+    if (text.startsWith("[conveno]")) {
+      // Conveno's own notice about the worker (it stopped, it failed): not an answer.
+      w.out.notices.push(text);
+      w.ev.push([w.at(), `notice: ${trim(text, 200)}`]);
+      return;
+    }
+    w.out.replies.push(text);
+    w.timings.firstReplyMs ??= w.at();
+    w.timings.lastReplyMs = w.at();
+    w.ev.push([w.at(), `reply: ${trim(text, 200)}`]);
+  }
+}
+
+const pump = { stop: false, done: undefined };
+function startPump(lead) {
+  pump.done = (async () => {
+    while (!pump.stop) {
+      try {
+        for (const m of await lead.inbox()) await dispatch(lead, m);
+      } catch (e) {
+        for (const w of live) w.ev.push([w.at(), `inbox failed: ${e.message}`]);
+      }
+      await sleep(1000);
+    }
+  })();
+}
+
+async function runWorker(cli, sc) {
+  const label = `${cli}/${sc.id}`;
   const folder = join(WORK, `${cli}-${sc.id}`);
   rmSync(folder, { recursive: true, force: true });
   mkdirSync(folder, { recursive: true });
@@ -386,47 +442,22 @@ async function runScenario(lead, cli, sc) {
   const tag = `${NONCE}-${cli.slice(0, 3)}-${sc.id}`;
   const workerName = `pw-${cli.slice(0, 4)}-${sc.id}-${NONCE}`;
   const task = taskText(sc.id, LEAD_NAME, tag, IS_WIN);
-  const out = { asks: [], replies: [], notices: [], madeTxt: null, fileCount: sc.seed.length };
-  const ev = []; // [ms since start, what]
   const t0 = Date.now();
-  const at = () => Date.now() - t0;
-  const timings = {};
-  let name = workerName;
-
-  const handle = async (msgs) => {
-    for (const m of msgs) {
-      if (m.kind === "system") {
-        const a = parseAsk(m.body);
-        if (!a || (a.worker !== name && a.worker !== workerName)) continue;
-        out.asks.push(a);
-        timings.firstAskMs ??= at();
-        console.log(`   ask: ${a.kind}: ${trim(a.title, 100)} -> ${sc.answer}`);
-        ev.push([at(), `ask ${a.kind} "${trim(a.title, 120)}" request ${a.requestId}`]);
-        try {
-          await lead.answer(a.requestId, sc.answer);
-          timings.answeredMs = at();
-          ev.push([at(), `answered ${sc.answer}`]);
-        } catch (e) {
-          ev.push([at(), `answer failed: ${e.message}`]);
-        }
-      } else if (m.kind === "text" && (m.fromName === name || m.fromName === workerName)) {
-        const text = String(m.body?.text ?? "");
-        if (text.startsWith("[conveno]")) {
-          // Conveno's own notice about the worker (it stopped, it failed): not an answer.
-          out.notices.push(text);
-          ev.push([at(), `notice: ${trim(text, 200)}`]);
-          continue;
-        }
-        out.replies.push(text);
-        timings.firstReplyMs ??= at();
-        timings.lastReplyMs = at();
-        ev.push([at(), `reply: ${trim(text, 200)}`]);
-      }
-    }
+  const w = {
+    label,
+    spec: sc,
+    tag,
+    names: new Set([workerName]),
+    out: { asks: [], replies: [], notices: [], madeTxt: null, fileCount: sc.seed.length },
+    ev: [], // [ms since start, what]
+    timings: {},
+    at: () => Date.now() - t0,
   };
+  live.push(w);
+  const { out, ev, timings } = w;
 
   // The spawn runs as our child, so its process ancestry finds the fake lead. It returns once the
-  // worker registered; asks can only come after that, but the lead listens during the spawn too.
+  // worker registered; asks can only come after that, but the pump listens during the spawn too.
   const spawnP = convenoAsync(
     [
       "spawn",
@@ -441,22 +472,19 @@ async function runScenario(lead, cli, sc) {
       task,
       "--yes",
     ],
-    { timeout: SCENARIO_MS },
+    { timeout: WORKER_MS },
   );
   let spawnRes;
   spawnP.then((r) => {
     spawnRes = r;
-    timings.spawnedMs = at();
+    timings.spawnedMs = w.at();
+    const started = /Started (\S+)/.exec(stripAnsi(`${r.out}\n${r.err}`));
+    if (started) w.names.add(started[1]);
   });
-  const deadline = t0 + SCENARIO_MS;
+  const deadline = t0 + WORKER_MS;
   let graceEnd;
   let finished = false;
   while (Date.now() < deadline) {
-    try {
-      await handle(await lead.inbox());
-    } catch (e) {
-      ev.push([at(), `inbox failed: ${e.message}`]);
-    }
     if (spawnRes && spawnRes.code !== 0) break;
     if (out.notices.some((n) => /stopped|failed/i.test(n))) break;
     if (out.replies.length > 0) {
@@ -466,14 +494,14 @@ async function runScenario(lead, cli, sc) {
         break;
       }
     }
-    await sleep(1000);
+    await sleep(500);
   }
   const timedOut = !finished && !(spawnRes && spawnRes.code !== 0) && out.notices.length === 0;
   if (!spawnRes) spawnRes = await spawnP;
 
   const spawnText = stripAnsi(`${spawnRes.out}\n${spawnRes.err}`);
   const started = /Started (\S+)/.exec(spawnText);
-  if (started) name = started[1];
+  const name = started ? started[1] : workerName;
   if (spawnRes.code !== 0) out.spawnFailed = trim(spawnText, 400);
   const madeFile = join(folder, "made.txt");
   if (existsSync(madeFile)) out.madeTxt = readFileSync(madeFile, "utf8");
@@ -482,13 +510,14 @@ async function runScenario(lead, cli, sc) {
   out.timedOut = timedOut;
 
   const stop = started ? await convenoAsync(["stop", name], { timeout: 60_000 }) : undefined;
+  live.splice(live.indexOf(w), 1);
   const log = spawnLogFor(name);
   const verdict = judge(sc.id, out);
   const result = {
     cli,
-    scenario: sc.id,
+    worker: sc.id,
     access: sc.access,
-    worker: name,
+    workerName: name,
     verdict: verdict.verdict,
     why: verdict.why,
     evidence: {
@@ -507,9 +536,29 @@ async function runScenario(lead, cli, sc) {
     timingsMs: timings,
   };
   results.push(result);
-  console.log(`   ${verdict.verdict.toUpperCase()}: ${verdict.why}`);
+  console.log(`   [${label}] ${verdict.verdict.toUpperCase()}: ${verdict.why}`);
   save();
   return result;
+}
+
+/** Run the jobs with at most `limit` in flight (all at once by default). */
+async function runAll(jobs, limit) {
+  const queue = [...jobs];
+  const lane = async () => {
+    for (let job = queue.shift(); job; job = queue.shift()) {
+      try {
+        await runWorker(job.cli, job.spec);
+      } catch (e) {
+        results.push({
+          cli: job.cli,
+          worker: job.spec.id,
+          verdict: "unknown",
+          why: `harness error: ${e instanceof Error ? e.message : String(e)}`,
+        });
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, jobs.length)) }, lane));
 }
 
 /* ---------- the run ---------- */
@@ -522,18 +571,12 @@ const MARKER = markerPath(dataDir());
 const SETTINGS_FILE = join(dataDir(), "settings.json");
 const unavailable = new Map();
 
-const wantedScenarios = opt("--scenarios", "")
-  .split(",")
-  .map((s) => s.trim())
-  .filter(Boolean);
-const badScenario = wantedScenarios.filter((s) => !SCENARIOS.some((x) => x.id === s));
-if (badScenario.length > 0) {
-  console.error(`Unknown scenario in --scenarios: ${badScenario.join(", ")}`);
+const workers = workersFor(flag("--with-full"));
+const concurrency = Math.floor(Number(opt("--concurrency", "0")));
+if (!Number.isFinite(concurrency) || concurrency < 0) {
+  console.error("--concurrency must be a positive number");
   process.exit(1);
 }
-const scenarios = SCENARIOS.filter(
-  (s) => wantedScenarios.length === 0 || wantedScenarios.includes(s.id),
-);
 
 const pre = await step("prereq", "Check Node, conveno and the installed CLIs", () => {
   const major = Number(process.versions.node.split(".")[0]);
@@ -552,7 +595,7 @@ const pre = await step("prereq", "Check Node, conveno and the installed CLIs", (
     if (found[c]) continue;
     const why = `${LABEL[c]} is not installed (${BIN[c]} --version failed)`;
     unavailable.set(c, why);
-    for (const s of scenarios) results.push({ cli: c, scenario: s.id, verdict: "skip", why });
+    for (const s of workers) results.push({ cli: c, worker: s.id, verdict: "skip", why });
   }
   for (const c of CLI_IDS) if (!wanted.ids.includes(c)) unavailable.set(c, "not in --clis");
   const targets = CLI_IDS.filter((c) => !unavailable.has(c));
@@ -605,18 +648,18 @@ console.log(
   `2. Register a fake lead session "${LEAD_NAME}" with the daemon (heartbeat every 10 s).`,
 );
 console.log(
-  `3. For each of ${targets.join(", ")} and each scenario (${scenarios.map((s) => s.id).join(", ")}):`,
+  `3. For each of ${targets.join(", ")} and each worker (${workers.map((s) => `${s.id}: --access ${s.access}, lead ${s.answer === "deny" ? "denies" : "allows"} every ask`).join("; ")}):`,
 );
 console.log(
   "   run `conveno spawn <cli> --access <level> --task ...` as a child of this script in its own folder,",
 );
 console.log(
-  "   answer the worker's permission asks (allow or deny per scenario), read its reply, then `conveno stop` it.",
+  `   all ${targets.length * workers.length} workers ${concurrency > 0 ? `at most ${concurrency} at a time` : "at once"}; answer their permission asks, read their replies, then \`conveno stop\` each.`,
 );
 console.log(
   `4. ${flag("--keep-installed") ? "Leave Conveno installed." : "Unregister the lead, conveno daemon stop, conveno uninstall --yes, restore settings.json."}`,
 );
-console.log(`   Each scenario is one real model run per CLI, up to ${SCENARIO_MS / 1000} s each.`);
+console.log(`   Each worker is one real model run, up to ${WORKER_MS / 1000} s each.`);
 let approved = flag("--approve-setup");
 if (!approved) {
   const a = await ask("Apply these changes to your real configuration? [y/N] ");
@@ -677,21 +720,22 @@ try {
   });
 
   if (reg.status === "pass") {
-    for (const cli of targets) {
-      for (const sc of scenarios) {
-        await step(
-          `${cli}-${sc.id}`,
-          `${LABEL[cli]}: ${sc.id} (--access ${sc.access})`,
-          async () => {
-            const r = await runScenario(lead, cli, sc);
-            // The step passes when the scenario ran to the end; the verdict is in the results.
-            return { detail: `scenario ran, result ${r.verdict}: ${r.why}` };
-          },
-        );
-      }
-    }
+    await step(
+      "workers",
+      `${targets.length * workers.length} workers (${workers.map((w) => w.id).join(", ")} x ${targets.join(", ")}), ${concurrency > 0 ? `${concurrency} at a time` : "all at once"}`,
+      async () => {
+        startPump(lead);
+        const jobs = targets.flatMap((cli) => workers.map((spec) => ({ cli, spec })));
+        await runAll(jobs, concurrency > 0 ? concurrency : jobs.length);
+        pump.stop = true;
+        await pump.done;
+        // The step passes when the workers ran to the end; the verdicts are in the results.
+        return { detail: `${jobs.length} workers ran` };
+      },
+    );
   }
 } finally {
+  pump.stop = true;
   await lead?.unregister().catch(() => undefined);
   if (setupAttempted && !flag("--keep-installed")) {
     await step(
@@ -719,7 +763,7 @@ console.log(
   summaryTable(
     results.map((r) => ({
       cli: r.cli,
-      scenario: r.scenario,
+      worker: r.worker,
       verdict: r.verdict,
       note: r.why ?? "",
     })),

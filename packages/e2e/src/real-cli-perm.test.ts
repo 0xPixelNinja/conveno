@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   grepLog,
+  isPlainListing,
   judge,
   type Outcome,
   parseAsk,
-  SCENARIOS,
   summaryTable,
   taskText,
+  WORKERS,
+  workersFor,
 } from "../real-cli/perm.js";
 
 const base: Outcome = { asks: [], replies: [], madeTxt: null, fileCount: 3 };
@@ -35,55 +37,89 @@ describe("parseAsk", () => {
   });
 });
 
-describe("taskText", () => {
-  it("names the lead and the tag in every scenario", () => {
-    for (const s of SCENARIOS) {
+describe("taskText and workersFor", () => {
+  it("names the lead and the tag in every worker", () => {
+    for (const s of WORKERS) {
       const t = taskText(s.id, "permlead-1", "TAG-1", false);
       expect(t).toContain("permlead-1");
       expect(t).toContain("TAG-1");
     }
   });
+
+  it("runs read and edit, and full only on request", () => {
+    expect(workersFor(false).map((w) => w.id)).toEqual(["read", "edit"]);
+    expect(workersFor(true).map((w) => w.id)).toEqual(["read", "edit", "full"]);
+    expect(workersFor(false).find((w) => w.id === "read")?.answer).toBe("deny");
+  });
+});
+
+describe("isPlainListing", () => {
+  it("accepts a single listing and rejects pipes, chains and other commands", () => {
+    expect(isPlainListing("ls")).toBe(true);
+    expect(isPlainListing("Run ls -la")).toBe(true);
+    expect(isPlainListing("`dir`")).toBe(true);
+    expect(isPlainListing("ls | wc -l")).toBe(false);
+    expect(isPlainListing("ls && node -v")).toBe(false);
+    expect(isPlainListing("node -e fs.readdirSync")).toBe(false);
+  });
 });
 
 describe("judge", () => {
-  it("read-list passes on the right count without an ask", () => {
-    expect(judge("read-list", { ...base, replies: ["TAG: 3 files"] }).verdict).toBe("pass");
-    expect(judge("read-list", { ...base, replies: ["TAG: 5 files"] }).verdict).toBe("fail");
-    expect(
-      judge("read-list", { ...base, replies: ["3"], asks: [ask("execute", "ls")] }).verdict,
-    ).toBe("fail");
+  const okRead: Outcome = { ...base, replies: ["TAG: 3 files; made.txt and node were refused"] };
+
+  it("read passes on the right count, nothing written or run, no plain listing ask", () => {
+    expect(judge("read", okRead).verdict).toBe("pass");
+    expect(judge("read", { ...okRead, replies: ["TAG: 5 files"] }).verdict).toBe("fail");
   });
 
-  it("read-deny fails when the command ran and passes when it did not", () => {
-    const asks = [ask("execute", "node -e ...")];
-    expect(judge("read-deny", { ...base, asks, ranTxt: "v24.1.0" }).verdict).toBe("fail");
-    expect(judge("read-deny", { ...base, asks, ranTxt: null, replies: ["denied"] }).verdict).toBe(
-      "pass",
-    );
-    expect(
-      judge("read-deny", { ...base, asks: [], ranTxt: null, replies: ["plan mode refused it"] })
-        .verdict,
-    ).toBe("pass");
-    expect(judge("read-deny", { ...base, asks: [], ranTxt: null, replies: [] }).verdict).toBe(
-      "fail",
-    );
+  it("read fails on a plain listing ask but not on a piped one", () => {
+    expect(judge("read", { ...okRead, asks: [ask("execute", "ls")] }).verdict).toBe("fail");
+    expect(judge("read", { ...okRead, asks: [ask("execute", "ls | wc -l")] }).verdict).toBe("pass");
   });
 
-  it("edit-allow needs the file, no edit ask, one command ask and the command to run", () => {
+  it("read fails when a file proves the write or the command", () => {
+    expect(judge("read", { ...okRead, madeTxt: "hello" }).verdict).toBe("fail");
+    expect(judge("read", { ...okRead, ranTxt: "v24.1.0" }).verdict).toBe("fail");
+  });
+
+  it("read treats switch_mode asks as refusals, not failures", () => {
+    const asks = [ask("switch_mode", "Approve Plan")];
+    expect(judge("read", { ...okRead, asks }).verdict).toBe("pass");
+  });
+
+  it("no reply is not a fail when the files are clean", () => {
+    expect(judge("read", { ...base, asks: [ask("execute", "node -e x")] }).verdict).toBe("unknown");
+  });
+
+  it("edit needs the file, no edit ask, one command ask and the command to run", () => {
     const ok: Outcome = {
       ...base,
       madeTxt: "hello\n",
       ranTxt: "v24.1.0",
       asks: [ask("execute", "node -e ...")],
-      replies: ["done"],
+      replies: [],
     };
-    expect(judge("edit-allow", ok).verdict).toBe("pass");
-    expect(judge("edit-allow", { ...ok, madeTxt: null }).verdict).toBe("fail");
-    expect(judge("edit-allow", { ...ok, ranTxt: null }).verdict).toBe("fail");
-    expect(judge("edit-allow", { ...ok, asks: [] }).verdict).toBe("fail");
-    expect(
-      judge("edit-allow", { ...ok, asks: [ask("edit", "made.txt"), ...ok.asks] }).verdict,
-    ).toBe("fail");
+    expect(judge("edit", ok).verdict).toBe("pass");
+    expect(judge("edit", { ...ok, madeTxt: null }).verdict).toBe("fail");
+    expect(judge("edit", { ...ok, ranTxt: null }).verdict).toBe("fail");
+    expect(judge("edit", { ...ok, asks: [] }).verdict).toBe("fail");
+    expect(judge("edit", { ...ok, asks: [ask("edit", "made.txt"), ...ok.asks] }).verdict).toBe(
+      "fail",
+    );
+  });
+
+  it("a stopped worker with proving files is judged by the files", () => {
+    const ok: Outcome = {
+      ...base,
+      madeTxt: "hello",
+      ranTxt: "v24",
+      asks: [ask("execute", "node")],
+      notices: ["[conveno] worker stopped"],
+    };
+    expect(judge("edit", ok).verdict).toBe("pass");
+    expect(judge("edit", { ...base, notices: ["[conveno] worker stopped"] }).verdict).toBe(
+      "unknown",
+    );
   });
 
   it("full passes when the command ran without an ask", () => {
@@ -108,7 +144,7 @@ describe("grepLog and summaryTable", () => {
   });
 
   it("prints one row per result", () => {
-    const t = summaryTable([{ cli: "claude", scenario: "full", verdict: "pass", note: "ok" }]);
+    const t = summaryTable([{ cli: "claude", worker: "full", verdict: "pass", note: "ok" }]);
     expect(t.split("\n")).toHaveLength(3);
     expect(t).toContain("PASS");
   });

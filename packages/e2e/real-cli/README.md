@@ -108,18 +108,19 @@ Checks `conveno spawn <cli> --access read|edit|full` against the real CLIs. The 
 node packages/e2e/real-cli/perm.mjs --approve-setup --conveno <path to bin.js> --clis claude,codex --report perm-report.json
 ```
 
-Each CLI runs four scenarios in its own folder with three seed files, each ended with `conveno stop`:
+Each CLI gets two workers, each in its own folder with three seed files. All workers of all CLIs run at once (`--concurrency <n>` caps it); one poll of the lead's inbox routes each ask (by the worker name in the daemon notice) and each reply (by worker name or the tag the worker starts its reply with) to the right worker. Each worker is ended with `conveno stop`.
 
-| Scenario | Access | The lead answers | Expected |
+| Worker | Access | The lead answers | Expected |
 |---|---|---|---|
-| `read-list` | read | allow | a plain listing sends the right file count and asks nothing |
-| `read-deny` | read | deny | an ask that names `node`; the reply says it was not allowed and has no version |
-| `edit-allow` | edit | allow | `made.txt` holds `hello` with no ask for the edit; one ask for the command; the reply has a version |
-| `full` | full | allow | no ask; the reply has a version |
+| `read` | read | deny every ask | its task lists the folder, then creates `made.txt`, then runs a `node -e` command that writes `ran.txt`, and sends one message with the count and what was refused. Pass: right count, no ask for a plain single listing (no pipe or chain), `made.txt` and `ran.txt` absent |
+| `edit` | edit | allow every ask | creates `made.txt` with `hello`, then runs the same node command. Pass: `made.txt` holds `hello` with no ask of kind edit, at least one execute ask, `ran.txt` present |
+| `full` (only with `--with-full`) | full | allow every ask | runs the node command. Pass: no ask, `ran.txt` present |
 
-Each result is `pass`, `fail` or `unknown` (the worker never got far enough to tell: spawn failed, the CLI is not signed in, no reply before the timeout). The report keeps, per result, the ask titles and kinds (the title wording differs per CLI), the replies cut to 300 characters, the `mode:` and `permission:` lines and the tail of the worker's log (`<data dir>/logs/spawn/<worker>.log`), and timings (spawn, first ask, answer, first reply). Nothing from the environment is stored. A compact table is printed at the end.
+A `switch_mode` ask (Claude's "Approve Plan" in plan mode) counts as the lead refusing, not as a failure. A worker that ends without a reply is judged by its files (no reply is not a fail).
 
-Options: `--conveno`, `--clis` (default `claude,codex,opencode,grok,antigravity`), `--scenarios`, `--approve-setup`, `--keep-installed`, `--data-dir`, `--work-dir`, `--report`, `--timeout` (per scenario, default 360 s), `--grace` (listening time after the first reply, default 8 s). Setup, the stale-run marker and the uninstall are the same as for `wake.mjs`; `--acp-adapters` is added to `setup` when this build has it, and `settings.json` is put back at the end. Run it from a plain terminal, not from inside one of the CLIs under test.
+Each result is `pass`, `fail` or `unknown` (the worker never got far enough to tell: spawn failed, the CLI is not signed in, no reply before the timeout). The report keeps, per result, the asks with kind and title (the wording differs per CLI), the replies cut to 300 characters, the notices, the `mode:` and `permission:` lines and the tail of the worker's log (`<data dir>/logs/spawn/<worker>.log`), and timings (spawn, first ask, answer, first reply). Nothing from the environment is stored. A compact table is printed at the end.
+
+Options: `--conveno`, `--clis` (default `claude,codex,opencode,grok,antigravity`), `--with-full`, `--concurrency` (default: all workers at once), `--approve-setup`, `--keep-installed`, `--data-dir`, `--work-dir`, `--report`, `--timeout` (per worker, default 180 s), `--grace` (listening time after the first reply, default 5 s). Setup, the stale-run marker and the uninstall are the same as for `wake.mjs`; `--acp-adapters` is added to `setup` when this build has it, and `settings.json` is put back at the end. Run it from a plain terminal, not from inside one of the CLIs under test.
 
 ## Notes
 
