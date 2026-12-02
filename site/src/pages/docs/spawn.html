@@ -14,7 +14,48 @@ conveno spawn opencode --window --task "Summarise the open TODOs"</code></pre>
 
 <h2>Background by default</h2>
 <p>A worker runs in the background and stays alive after its first task. The task is optional. Every message sent to it becomes its next prompt: at once when it is idle, Codex included, or as soon as its current turn ends. Stop it with <code>conveno stop &lt;worker&gt;</code>, which cancels its current turn, ends the CLI and everything it started, and tells the session that spawned it. A worker whose CLI exits or crashes does the same on its own.</p>
-<p>A background worker has full access in its folder by default. Where the CLI offers a mode that skips its own approval prompts, Conveno sets it (Claude Code and Codex today; other CLIs keep their own mode). To narrow a worker, pass <code>--allow</code>: ACP tool kinds such as <code>read,search</code>, or a kind with a title pattern such as <code>execute:npm test*</code>. Calls outside the list are denied, and the session that spawned the worker gets a note listing what was denied.</p>
+<p>What a background worker may do without asking is set by an access preset. A worker spawned without <code>--access</code> or <code>--allow</code> now gets <code>edit</code>, not <code>full</code>. This changed in this release.</p>
+<p>The first task is the CLI's initial prompt argument. For a CLI with none, such as Antigravity, it is sent as a Conveno message once the session registers, which needs the command to run inside an agent session.</p>
+
+<h2 id="access">Worker access</h2>
+<div class="table-wrap">
+<table>
+<thead><tr><th scope="col">Preset</th><th scope="col">What the worker may do without asking</th></tr></thead>
+<tbody>
+<tr><td><code>read</code></td><td>Read and search files, and list folders with simple commands such as <code>ls</code> or <code>cat</code>.</td></tr>
+<tr><td><code>edit</code> (default)</td><td>Everything in <code>read</code>, and edit and move files and fetch pages. Running commands is asked.</td></tr>
+<tr><td><code>full</code></td><td>Anything, with no questions.</td></tr>
+</tbody>
+</table>
+</div>
+<p>Each preset also sets the CLI's own mode where the CLI has one:</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th scope="col">CLI</th><th scope="col"><code>read</code></th><th scope="col"><code>edit</code></th><th scope="col"><code>full</code></th></tr></thead>
+<tbody>
+<tr><td>Claude Code</td><td>plan</td><td>acceptEdits</td><td>bypassPermissions</td></tr>
+<tr><td>Codex</td><td>read-only</td><td>workspace-write</td><td>agent-full-access</td></tr>
+<tr><td>OpenCode</td><td>plan</td><td>build</td><td>build</td></tr>
+<tr><td>Antigravity</td><td>plan</td><td>accept-edits</td><td>default</td></tr>
+<tr><td>Grok</td><td colspan="3">none; Conveno's own filter covers it</td></tr>
+</tbody>
+</table>
+</div>
+<p>The CLI's own rules decide what it asks about. For example, Claude Code treats some commands as read-only and runs them without asking, even in plan mode.</p>
+
+<h3>Where to set it</h3>
+<ul>
+<li><code>conveno setup</code> asks once. <code>--worker-access read|edit|full</code> answers for you.</li>
+<li>On the home screen, open the menu with <code>/</code> and pick "Worker access".</li>
+<li>Per worker: <code>conveno spawn --access read|edit|full</code>, or the <code>access</code> field of the lead's <code>spawn_session</code> tool.</li>
+<li><code>--allow</code> adds tool kinds or patterns on top of the preset, such as <code>read,search</code> or <code>execute:npm test*</code>.</li>
+</ul>
+
+<h3 id="asking">When the worker asks</h3>
+<p>A call the preset does not cover goes to the session that spawned the worker, as a "wants to run" notice. The lead answers with the <code>answer_permission</code> tool: <code>allow</code> (this once), <code>always</code> (for this worker) or <code>deny</code>. Conveno's own tools are always allowed.</p>
+<p>If nobody answers, Conveno waits 1, 2 (the default) or 5 minutes, then denies the call (the default) or allows it. Both are set in the home menu under "Worker access".</p>
+<p>A worker you spawned from your own terminal has nobody to ask, so a call outside its preset is denied. The denial shows on its card on the home screen and in <code>conveno status</code>.</p>
+
 <p>The first task is the CLI's initial prompt argument. For a CLI with none, such as Antigravity, it is sent as a Conveno message once the session registers, which needs the command to run inside an agent session.</p>
 
 <h2 id="window">In a window</h2>
@@ -31,7 +72,7 @@ conveno spawn opencode --window --task "Summarise the open TODOs"</code></pre>
 <p>The adapters are third-party packages from the Agent Client Protocol project, fetched from npm at a pinned version and licensed Apache-2.0. Conveno does not bundle or install them. <code>@agentclientprotocol/claude-agent-acp</code> depends on Anthropic's Claude Agent SDK, which you use under Anthropic's terms. The first start through npx downloads the package (the Codex adapter pulls <code>@openai/codex</code>) and can take minutes; Conveno allows up to six minutes for it. <code>conveno doctor</code> shows how each worker would start, and <code>conveno spawn</code> prints the adapter it used.</p>
 
 <h2>From an agent</h2>
-<p>The <code>spawn_session</code> tool does the same for an agent. It takes a CLI from the fixed list, a folder inside your home folder, a name, a task, an optional <code>window</code> flag and, for background workers, an optional <code>allow</code> list to narrow it, and nothing else. It returns the new session's name once it registers. The new session records which session asked as <code>spawnedBy</code>, which is how Conveno tells a worker from a session you started yourself.</p>
+<p>The <code>spawn_session</code> tool does the same for an agent. It takes a CLI from the fixed list, a folder inside your home folder, a name, a task, an optional <code>window</code> flag and, for background workers, an optional <code>access</code> preset and <code>allow</code> list, and nothing else. It returns the new session's name once it registers. The new session records which session asked as <code>spawnedBy</code>, which is how Conveno tells a worker from a session you started yourself.</p>
 
 <h2>Guards</h2>
 <ul>

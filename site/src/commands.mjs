@@ -5,7 +5,8 @@
 export const COMMANDS = [
   {
     name: "setup",
-    usage: "conveno setup [--yes] [--dry-run] [--cli <list>] [--lead <cli>]",
+    usage:
+      "conveno setup [--yes] [--dry-run] [--cli <list>] [--lead <cli>] [--worker-access <level>]",
     body: `<p>In a terminal, walks you through connecting your AI tools: which ones you use, who is in charge, installing any that are missing, and an optional sign-in. Plain <code>conveno</code> does the same on a first run. With <code>--yes</code>, or without a terminal, it applies the changes without asking, like <code>init --yes</code>. Every file it changes is backed up first. Approving Conveno inside Codex and Antigravity is offered too, so they do not ask you the first time; it defaults to yes, and <code>--accept</code> limits which steps are taken.</p>`,
     flags: [
       ["--yes, -y", "Apply without asking."],
@@ -17,6 +18,10 @@ export const COMMANDS = [
       [
         "--lead &lt;cli&gt;",
         "The tool that should be in charge when it starts, such as <code>claude</code>.",
+      ],
+      [
+        "--worker-access &lt;read|edit|full&gt;",
+        'What background workers may do without asking: <code>read</code>, <code>edit</code> (the default) or <code>full</code>. See <a href="/docs/spawn/#access">worker access</a>.',
       ],
       [
         "--accept &lt;ids&gt;",
@@ -75,12 +80,12 @@ export const COMMANDS = [
   {
     name: "lead",
     usage: "conveno lead <session> | conveno lead --clear",
-    body: `<p>Makes a session the lead, or with <code>--clear</code> leaves no lead. Messages sent to <code>lead</code> go to the lead. The old lead is told.</p>`,
+    body: `<p>Makes a session the lead, or with <code>--clear</code> leaves no lead. Messages sent to <code>lead</code> go to the lead. The old lead is told. Each change is logged in <code>logs/lead.log</code> in the data folder. On the home screen, <code>l</code> asks y/n first.</p>`,
   },
   {
     name: "spawn",
     usage: "conveno spawn <cli> [options]",
-    body: `<p>Starts a worker session of <code>claude</code>, <code>codex</code>, <code>opencode</code>, <code>antigravity</code> or <code>grok</code> and prints its name once it registers. The CLI must be installed. By default the worker runs in the background and stays alive: each message sent to it becomes its next prompt. See <a href="/docs/spawn/">Spawn</a> for windows, limits and the agent-side tool.</p>`,
+    body: `<p>Starts a worker session of <code>claude</code>, <code>codex</code>, <code>opencode</code>, <code>antigravity</code> or <code>grok</code> and prints its name once it registers. The CLI must be installed. By default the worker runs in the background and stays alive: each message sent to it becomes its next prompt. Calls the preset does not cover are asked of the session that spawned it, which answers with the <code>answer_permission</code> tool; the <code>spawn_session</code> tool takes the same <code>access</code> and <code>allow</code>. See <a href="/docs/spawn/">Spawn</a> for windows, limits and the agent-side tools.</p>`,
     flags: [
       [
         "--window",
@@ -94,8 +99,12 @@ export const COMMANDS = [
       ["--task &lt;text&gt;", "The first task, at most 16000 characters."],
       ["--task-file &lt;path&gt;", "Read the first task from a file."],
       [
+        "--access &lt;read|edit|full&gt;",
+        'Background: what the worker may do without asking. <code>edit</code> is the default. See <a href="/docs/spawn/#access">worker access</a>.',
+      ],
+      [
         "--allow &lt;kinds&gt;",
-        "Background: tool calls to approve without asking, such as <code>read,search</code> or <code>execute:npm test*</code>. Default: none.",
+        "Background: tool kinds or patterns to approve on top of the preset, such as <code>read,search</code> or <code>execute:npm test*</code>.",
       ],
       ["--yes, -y", "Start without asking."],
     ],
