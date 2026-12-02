@@ -95,6 +95,15 @@ describe("runAgyRelay", () => {
     }
   });
 
+  it("does nothing in an ACP worker", async () => {
+    const c = await make({
+      env: { ...agyEnv, CONVENO_ACP_WORKER: "1" },
+      connect: (async () => expect.unreachable()) as never,
+    });
+    expect(await runAgyRelay(c, [])).toBe(0);
+    expect(c.outText()).toBe("");
+  });
+
   it("refuses an agy that is not an .exe on Windows", async () => {
     const c = await make({ env: { ...agyEnv, ANTIGRAVITY_AGENTAPI_EXE: "C:/agy/agy.cmd" } });
     expect(await runAgyRelay(c, [])).toBe(0);

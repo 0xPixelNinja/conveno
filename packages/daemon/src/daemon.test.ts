@@ -1670,6 +1670,7 @@ describe("store migrations", () => {
         "006_cleanup",
         "007_native_id",
         "008_variant",
+        "009_last_sent",
       ]);
       expect(store.getSession("S1")).toMatchObject({
         hostPids: [4321],

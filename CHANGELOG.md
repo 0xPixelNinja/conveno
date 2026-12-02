@@ -30,6 +30,10 @@
 ### Fixed
 
 - A worker's permission request no longer gets cut off after about 45 seconds as "unanswered" with the worker briefly going offline. The daemon now keeps handling the worker's heartbeats while a request waits. If a request does end because the worker went offline, the worker is told "the worker went offline while waiting" instead of "no answer in 2 min".
+- Denying a Codex permission request no longer aborts its whole turn. Conveno now picks the "continue without running it" option instead of the one that tells Codex to do something else.
+- An Antigravity worker no longer asks permission for the idle-wake relay. `conveno agy-relay` exits at once inside an ACP worker, and the relay command itself is allowed if it is asked anyway.
+- A worker that replied through Codex code mode or OpenCode is no longer reported as having "finished its turn without replying". The daemon now records when a session last sent a message, and the host checks that.
+- The "denied: ..." status of a worker nobody spawned now stays until its next turn, whatever the agent does after the denial, in every CLI.
 - A Grok worker's plain folder listing (shown as Execute `ls`) no longer asks the lead: the read and edit presets now recognise Grok's command titles.
 - ACP workers can use Conveno's own tools when the agent words the call as `Run mcp_conveno_whoami` or `Calling conveno/send`; before, Antigravity's `Run ...` form was denied.
 - A worker started by `conveno spawn` from an agent's shell keeps its spawner on Windows, so "finished without replying" and denial notes reach the lead. The lookup now waits up to 8 s, and the success line says who it was started for.

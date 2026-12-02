@@ -40,7 +40,15 @@ export interface PermissionPolicy {
  */
 export function answer(ask: PermissionAsk, allow: boolean): PermissionOutcome {
   const want: PermissionOptionKind = allow ? "allow_once" : "reject_once";
-  const option = ask.options.find((o) => o.kind === want);
+  const candidates = ask.options.filter((o) => o.kind === want);
+  // Codex offers two reject_once options: "No, continue without running it" and "No, and tell Codex
+  // what to do differently", which aborts the whole turn. A denial should only refuse the call.
+  const option = allow
+    ? candidates[0]
+    : (candidates.find((o) => {
+        const text = `${o.optionId} ${o.name}`;
+        return /decline|continue/i.test(text) && !/cancel|abort|differently/i.test(text);
+      }) ?? candidates[0]);
   return option ? { outcome: "selected", optionId: option.optionId } : { outcome: "cancelled" };
 }
 
@@ -67,6 +75,37 @@ const CONVENO_TOOL_TITLE = new RegExp(
   `^(?:(?:running|run|calling|call|using|use|execute|invoke)\\s+)?(?:tool\\s*[:\\-]\\s*)?(?:mcp[_\\-.:/ ]{1,3})?conveno[_\\-.:/ ]{1,3}(${CONVENO_TOOLS.join("|")})$`,
   "i",
 );
+
+/** The hidden subcommand that starts Antigravity's idle-wake relay (`RELAY_SUBCOMMAND` of its adapter). */
+const RELAY_SUBCOMMAND = "agy-relay";
+
+/** One word of a command line: quoted (no quote, `$` or backtick inside), or bare without shell metacharacters. */
+const WORD = String.raw`"[^"'\r\n$\`]+"|'[^"'\r\n$\`]+'|[^\s"'\r\n$\`&|;<>()^%!*?{}]+`;
+const unquote = (w: string): string => (/^["']/.test(w) ? w.slice(1, -1) : w);
+const baseName = (w: string): string => unquote(w).split(/[\\/]/).pop() ?? "";
+
+const RELAY_TITLE = new RegExp(
+  // An optional verb and wrapping backticks, a PowerShell `& `, one or two words, `agy-relay`.
+  `^(?:(?:running|run|calling|call|using|use|execute|invoke)\\s+)?(\`?)(?:&\\s+)?(${WORD})(?:\\s+(${WORD}))?\\s+${RELAY_SUBCOMMAND}\\1$`,
+  "i",
+);
+
+/**
+ * Is this execute call exactly Conveno's relay command: `conveno agy-relay`, with a path, a
+ * `.cmd`, `.exe` or `.ps1` ending, or `node <path>/bin.js agy-relay`, and nothing chained after it.
+ */
+export function isRelayCommand(call: {
+  title?: string | null | undefined;
+  kind?: string | null | undefined;
+}): boolean {
+  if (call.kind !== "execute") return false;
+  const m = RELAY_TITLE.exec((call.title ?? "").trim());
+  if (!m) return false;
+  const first = m[2] ?? "";
+  const second = m[3];
+  if (second === undefined) return /^conveno(?:\.(?:cmd|exe|ps1))?$/i.test(baseName(first));
+  return /^node(?:\.exe)?$/i.test(baseName(first)) && /^bin\.js$/i.test(baseName(second));
+}
 
 /** Kinds whose title is a command line or a path, so a title that looks like a tool name is not one. */
 const COMMAND_OR_FILE_KINDS = new Set(["execute", "edit", "delete", "move"]);
@@ -97,7 +136,7 @@ export class AllowListPolicy implements PermissionPolicy {
   async decide(ask: PermissionAsk, _signal?: AbortSignal): Promise<PermissionDecision> {
     const what = `${ask.title ?? "a tool call"} (${ask.kind ?? "other"})`;
     // Conveno's own tools are how a worker reports back: the allow list never limits them.
-    const own = convenoToolOf(ask) !== undefined;
+    const own = convenoToolOf(ask) !== undefined || isRelayCommand(ask);
     if (own || this.allows({ kind: ask.kind, title: ask.title })) {
       const outcome = answer(ask, true);
       if (outcome.outcome === "selected") {
