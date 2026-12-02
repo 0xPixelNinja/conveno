@@ -247,3 +247,20 @@ describe("doctor: CLI versions against compat.json", () => {
     expect(c.errText()).not.toContain("older than");
   });
 });
+
+describe("doctor: daemon version", () => {
+  const fakeConnect = (version: string) =>
+    (async () => ({
+      daemonVersion: version,
+      close: async () => undefined,
+      "session.list": async () => ({ sessions: [] }),
+    })) as never;
+
+  it("warns when the running daemon is from another version, with the fix", async () => {
+    const c = await make({ adapters: [planned()], connect: fakeConnect("0.0.1") });
+    expect(await main(["doctor"], c)).toBe(0);
+    expect(c.outText()).toContain("running 0.0.1");
+    expect(c.errText()).toContain("background service is from an older version");
+    expect(c.errText()).toContain("conveno daemon stop");
+  });
+});

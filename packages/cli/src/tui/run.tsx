@@ -2,6 +2,7 @@
 import { render } from "ink";
 import type { Ctx } from "../ctx.js";
 import { connectOpts } from "../ctx.js";
+import { replaceStaleDaemon } from "../daemon.js";
 import { daemonProblem } from "../daemonError.js";
 import { cmd, fail } from "../fmt.js";
 import { App } from "./App.js";
@@ -15,6 +16,8 @@ export async function runTui(ctx: Ctx, opts: { start?: "setup" } = {}): Promise<
   // Start the daemon the way other commands do, before taking over the screen, so a failure is
   // a normal message in the normal terminal.
   let first: Awaited<ReturnType<Ctx["connect"]>>;
+  // An upgrade can leave the old daemon running: replace it before connecting.
+  const restarted = await replaceStaleDaemon(ctx);
   try {
     first = await ctx.connect(connectOpts(ctx, true));
   } catch (e) {
@@ -74,5 +77,6 @@ export async function runTui(ctx: Ctx, opts: { start?: "setup" } = {}): Promise<
     await store.close();
     // The screen is gone by now, so this stays in the terminal.
     if (farewell) ctx.out(`${farewell}\n`);
+    if (restarted) ctx.out(`${restarted}\n`);
   }
 }

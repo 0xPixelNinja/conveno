@@ -14,6 +14,7 @@ import { daemonProblem } from "./daemonError.js";
 import { cmd, columns, errorBlock, fail, plainError, plural, warnBlock } from "./fmt.js";
 import { cliListExample, parseCliList } from "./init.js";
 import { chosenTools } from "./tools.js";
+import { VERSION } from "./version.js";
 
 /** `ok`: set up. `missing`: not set up. `outdated`: set up by an older Conveno and needs `init`. */
 export type Part = "ok" | "missing" | "outdated";
@@ -176,8 +177,25 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
     const client = await ctx.connect(connectOpts(ctx, false));
     try {
       const { sessions } = await client["session.list"]({});
-      daemonLine = [`  ${t.status("ok")} daemon`, `running, ${plural(sessions.length, "session")}`];
-      ok++;
+      const running = client.daemonVersion;
+      if (running !== undefined && running !== VERSION) {
+        daemonLine = [`  ${t.status("warn")} daemon`, `running ${running}, this is ${VERSION}`];
+        warnings++;
+        notes.push(
+          warnBlock(
+            t,
+            "Conveno's background service is from an older version.",
+            `Run ${cmd(t, "conveno")} to restart it, or ${cmd(t, "conveno daemon stop")} and open your AI tools again.`,
+            `The service running now is ${running}; this install is ${VERSION}. ${cmd(t, "conveno")} and ${cmd(t, "conveno setup")} restart it for you.`,
+          ),
+        );
+      } else {
+        daemonLine = [
+          `  ${t.status("ok")} daemon`,
+          `running, ${plural(sessions.length, "session")}`,
+        ];
+        ok++;
+      }
     } finally {
       await client.close().catch(() => undefined);
     }

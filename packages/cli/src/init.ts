@@ -20,6 +20,7 @@ import {
 } from "./apply.js";
 import { COMMANDS, parseFlags } from "./args.js";
 import { adapterEnv, type Ctx } from "./ctx.js";
+import { replaceStaleDaemon } from "./daemon.js";
 import { closest, cmd, columns, fail, plainError, plural, seconds, tilde } from "./fmt.js";
 import { chosenTools, saveChoice } from "./tools.js";
 
@@ -456,6 +457,11 @@ export async function runInit(ctx: Ctx, argv: string[], name: SetupName = "init"
         ref: "e_usage",
       });
     }
+  }
+  if (early?.values["dry-run"] !== true) {
+    // An upgrade can leave the old daemon running: stop it, the next connect starts this one.
+    const restarted = await replaceStaleDaemon(ctx);
+    if (restarted) ctx.out(`${ctx.theme.status("info")} ${restarted}\n`);
   }
   const outcome: InitOutcome = {};
   const code = await initSetup(ctx, argv, outcome, name);

@@ -1,5 +1,58 @@
 import { describe, expect, it } from "vitest";
-import { isConvenoDaemonCommand } from "./daemon.js";
+import type { Ctx } from "./ctx.js";
+import { isConvenoDaemonCommand, replaceStaleDaemon } from "./daemon.js";
+import { testCtx } from "./test-utils.js";
+import { VERSION } from "./version.js";
+
+describe("replaceStaleDaemon", () => {
+  const fakeConnect = (version: string | undefined, calls: string[]) => {
+    let alive = true;
+    return (async () => {
+      if (!alive) throw new Error("ECONNREFUSED");
+      return {
+        daemonVersion: version,
+        close: async () => undefined,
+        "daemon.shutdown": async () => {
+          calls.push("shutdown");
+          alive = false;
+          return { ok: true };
+        },
+      };
+    }) as unknown as Ctx["connect"];
+  };
+
+  it("stops a daemon from another version, quietly", async () => {
+    const calls: string[] = [];
+    const ctx = await testCtx({ connect: fakeConnect("0.0.1", calls) });
+    const line = await replaceStaleDaemon(ctx);
+    expect(calls).toEqual(["shutdown"]);
+    expect(line).toContain("0.0.1");
+    expect(line).toContain(VERSION);
+    expect(ctx.outText()).toBe("");
+    await ctx.cleanup();
+  });
+
+  it("leaves a daemon of the same version alone", async () => {
+    const calls: string[] = [];
+    const ctx = await testCtx({ connect: fakeConnect(VERSION, calls) });
+    expect(await replaceStaleDaemon(ctx)).toBeNull();
+    expect(calls).toEqual([]);
+    await ctx.cleanup();
+  });
+
+  it("does nothing when no daemon runs, and never starts one", async () => {
+    const opts: boolean[] = [];
+    const ctx = await testCtx({
+      connect: (async (o: { autoStart?: boolean }) => {
+        opts.push(o.autoStart !== false);
+        throw new Error("ECONNREFUSED");
+      }) as unknown as Ctx["connect"],
+    });
+    expect(await replaceStaleDaemon(ctx)).toBeNull();
+    expect(opts).toEqual([false]);
+    await ctx.cleanup();
+  });
+});
 
 describe("isConvenoDaemonCommand", () => {
   it("accepts the daemon.js of an installed @conveno/cli on every OS", () => {
