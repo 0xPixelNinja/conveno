@@ -172,17 +172,14 @@ class AcpHost {
     const extra = parsed.ok ? parsed.rules : [];
     this.policy =
       deps.policy ??
-      new AskSpawnerPolicy(
-        new AllowListPolicy((call) => accessAllows(spec.access, extra, call)),
-        {
-          spawnerName: spec.from,
-          unanswered: spec.unanswered ?? "deny",
-          timeoutMs: deps.askTimeoutMs ?? spec.askTimeoutMs ?? ASK_TIMEOUT_MS,
-          ask: (p) => this.client["permission.ask"]({ sessionId: this.me, ...p }),
-          waiting: (title) => this.waitingFor(title),
-          log: this.log,
-        },
-      );
+      new AskSpawnerPolicy(new AllowListPolicy((call) => accessAllows(spec.access, extra, call)), {
+        spawnerName: spec.from,
+        unanswered: spec.unanswered ?? "deny",
+        timeoutMs: deps.askTimeoutMs ?? spec.askTimeoutMs ?? ASK_TIMEOUT_MS,
+        ask: (p) => this.client["permission.ask"]({ sessionId: this.me, ...p }),
+        waiting: (title) => this.waitingFor(title),
+        log: this.log,
+      });
   }
 
   /** Ask the host to stop. The first reason wins. */
