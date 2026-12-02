@@ -4,6 +4,7 @@ import type { HookContext } from "./adapter.js";
 import type { ConvenoClient } from "./client.js";
 import {
   endTurnContinuation,
+  ownSession,
   pendingHookContext,
   startTurnContext,
   waitForWork,
@@ -441,5 +442,62 @@ describe("waitForWork", () => {
       const d = restartingDaemon();
       expect(await waitForWorkBatch(ctxWith(d.client))).toBeNull();
     });
+  });
+});
+
+describe("ownSession without the host pid", () => {
+  const session = { id: newSessionId(), cli: "claude" };
+  const lazy = (
+    bind: (p: Record<string, unknown>) => Promise<unknown>,
+    walk = vi.fn(async () => 777 as number | undefined),
+  ) => ({
+    walk,
+    ctx: {
+      client: { "session.bind": bind } as unknown as ConvenoClient,
+      cli: "claude" as const,
+      nativeId: "cc-1",
+      turnStart: true,
+      ppid: 55,
+      resolveHostPid: walk,
+    } satisfies HookContext,
+  });
+
+  it("does not walk when the daemon answers from the parent pid", async () => {
+    const asked: unknown[] = [];
+    const { ctx, walk } = lazy(async (p) => {
+      asked.push(p);
+      return { session };
+    });
+    expect(await ownSession(ctx)).toBe(session);
+    expect(walk).not.toHaveBeenCalled();
+    expect(asked).toEqual([{ cli: "claude", nativeId: "cc-1", ppid: 55, turnStart: true }]);
+  });
+
+  it("walks once and asks again with the host pid when the daemon says needsHost", async () => {
+    const asked: Record<string, unknown>[] = [];
+    const { ctx, walk } = lazy(async (p) => {
+      asked.push(p);
+      return p.hostPid === undefined ? { session: null, needsHost: true } : { session };
+    });
+    expect(await ownSession(ctx)).toBe(session);
+    expect(walk).toHaveBeenCalledTimes(1);
+    expect(asked.map((p) => [p.ppid, p.hostPid])).toEqual([
+      [55, undefined],
+      [undefined, 777],
+    ]);
+  });
+
+  it("owns nothing when the walk finds no host, and walks when the daemon predates ppid", async () => {
+    const none = lazy(
+      async () => ({ session: null, needsHost: true }),
+      vi.fn(async () => undefined),
+    );
+    expect(await ownSession(none.ctx)).toBeNull();
+    const old = lazy(async (p) => {
+      if (p.ppid !== undefined) throw Object.assign(new Error("bad"), { code: -32602 });
+      return { session };
+    });
+    expect(await ownSession(old.ctx)).toBe(session);
+    expect(old.walk).toHaveBeenCalledTimes(1);
   });
 });

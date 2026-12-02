@@ -942,6 +942,39 @@ class Daemon {
   }
 
   /**
+   * `session.bind` from a hook that has only its parent pid. Answers without the hook walking the
+   * process tree when the conversation settles it: exactly one online session of the CLI holds the
+   * id, and the hook's parent is that session's host, or the hook starts no turn (a Stop or an
+   * idle never moves a window), or that session is already busy. A conversation no window could
+   * take (no session online, or a hook that is no turn start and every session has a
+   * conversation) answers none. Anything else needs the host pid: `needsHost`. So only the turn
+   * start of an idle conversation walks.
+   */
+  private bindWithoutHost(rows: SessionRow[], p: IpcParams<"session.bind">) {
+    if (rows.length === 0) return { session: null };
+    const holders = rows.filter((r) => r.nativeId === p.nativeId);
+    const [holder] = holders;
+    if (holders.length === 1 && holder) {
+      const pids = [
+        ...(holder.hostPid === undefined ? [] : [holder.hostPid]),
+        ...(holder.hostPids ?? []),
+      ];
+      const own = p.ppid !== undefined && pids.includes(p.ppid);
+      if (own || !p.turnStart || holder.status === "busy") {
+        this.touchHook(holder.id);
+        return { session: this.view(holder) };
+      }
+    } else if (
+      holders.length === 0 &&
+      !p.turnStart &&
+      rows.every((r) => r.nativeId !== undefined)
+    ) {
+      return { session: null };
+    }
+    return { session: null, needsHost: true };
+  }
+
+  /**
    * Bind a conversation to the window's session (see `session.bind` in the protocol). The session
    * that holds the id wins; a caller with a session of its own is merged into it. Otherwise only a
    * turn start moves the window to the conversation, and a conversation that is not the window's
@@ -951,6 +984,7 @@ class Daemon {
     const caller = p.sessionId === undefined ? undefined : this.requireOnline(p.sessionId);
     if (caller && caller.cli !== p.cli) return { session: null };
     const rows = this.store.allSessions().filter((r) => r.status !== "offline" && r.cli === p.cli);
+    if (!caller && p.hostPid === undefined) return this.bindWithoutHost(rows, p);
     let holder = rows.find((r) => r.nativeId === p.nativeId);
     if (holder && !caller && p.hostPid !== undefined) {
       // The same conversation resumed in a second terminal: the id names the other terminal's

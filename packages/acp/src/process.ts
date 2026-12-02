@@ -1,6 +1,9 @@
 import { spawn, spawnSync } from "node:child_process";
 import type { Readable, Writable } from "node:stream";
 
+/** Set on every agent the ACP host starts. `conveno hook` exits at once when it is set. */
+export const ACP_WORKER_ENV = "CONVENO_ACP_WORKER";
+
 /** The ACP server a host runs: its pipes, and a promise of its exit. */
 export interface AgentProcess {
   pid: number;
@@ -61,7 +64,9 @@ export function startAgentProcess(opts: StartAgentOptions): Promise<AgentProcess
       stdio: ["pipe", "pipe", "pipe"],
       detached: platform !== "win32",
       windowsHide: true,
-      env: opts.env ?? process.env,
+      // The marker tells Conveno's hooks inside this worker to stand down: the host drives turns
+      // and delivery itself, and a hook's process walk could reach a session that is not this one.
+      env: { ...(opts.env ?? process.env), [ACP_WORKER_ENV]: "1" },
       ...(opts.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
     });
     const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((r) => {

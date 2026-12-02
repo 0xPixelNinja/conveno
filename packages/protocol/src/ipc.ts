@@ -260,6 +260,10 @@ export const ipcMethods = {
   // Otherwise the window's session takes the id, but only on a turn start (`turnStart`): a hook
   // of a conversation that is not the window's current one changes nothing and gets null. A turn
   // start for a new conversation also clears a busy state left by the old one.
+  // A hook may send `ppid` instead of `hostPid`. When exactly one online session of the CLI holds
+  // `nativeId` and (`ppid` is one of its host pids, or this is not a turn start, or it is busy),
+  // that session answers with no process walk; a conversation no window could take answers null.
+  // Otherwise the answer is `needsHost: true` and the hook asks again with `hostPid`.
   "session.bind": {
     params: z
       .object({
@@ -269,13 +273,19 @@ export const ipcMethods = {
         /** The calling MCP process, attached to the surviving session on a merge. */
         pid: z.number().int().positive().optional(),
         hostPid: z.number().int().positive().optional(),
+        /**
+         * A hook's direct parent pid, in place of `hostPid`, so the hook skips the process walk
+         * when the daemon can tell without it. The answer is a session, none, or `needsHost`: the
+         * hook then walks and asks again with `hostPid`.
+         */
+        ppid: z.number().int().positive().optional(),
         cwd: z.string().min(1).optional(),
         turnStart: z.boolean().default(false),
       })
-      .refine((p) => p.sessionId !== undefined || p.hostPid !== undefined, {
-        message: "provide sessionId or hostPid",
+      .refine((p) => p.sessionId !== undefined || p.hostPid !== undefined || p.ppid !== undefined, {
+        message: "provide sessionId, hostPid or ppid",
       }),
-    result: z.object({ session: Session.nullable() }),
+    result: z.object({ session: Session.nullable(), needsHost: z.boolean().optional() }),
   },
   // A hook of a desktop app session says which workspace the app has open. The daemon moves the
   // row there (cwd, repo, and a name made from the folder unless the user renamed it), and only for

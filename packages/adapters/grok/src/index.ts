@@ -19,6 +19,7 @@ import {
   FROM_USER_NOTICE,
   type HookContext,
   type HookOutput,
+  hostPidOf,
   isObject,
   type JsonEdit,
   type JsonObject,
@@ -529,7 +530,11 @@ async function stopHook(input: JsonObject, ctx: HookContext): Promise<HookOutput
         // A one-shot run (`grok -p`) has nobody to wake: no ask. An unknown command line is
         // treated the same, because a needless ask costs a model turn.
         // Capped: the Stop hook must not stall a turn end on a slow process query (Windows).
-        const command = await readCommandLine(ctx.hostPid, defaultProcessIo, ASK_READ_TIMEOUT_MS);
+        const hostPid = await hostPidOf(ctx);
+        const command =
+          hostPid === undefined
+            ? null
+            : await readCommandLine(hostPid, defaultProcessIo, ASK_READ_TIMEOUT_MS);
         if (command !== null && !isOneShotGrok(command)) askFor = key;
       }
     } catch {

@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { HookContext } from "@conveno/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { type HookCtx, runHook } from "./hook.js";
 import { createHookCtx } from "./hook-entry.js";
@@ -70,7 +71,7 @@ describe("hook log", () => {
     expect(await runHook(ctx, ["codex", "Stop"])).toBe(0);
     const line = (await readFile(file, "utf8")).trim();
     expect(line).toMatch(
-      /^\d{4}-\d\d-\d\dT[\d:.]+Z cli=codex event=Stop conv=019a1b2c session=codex@repo-1 result=idle$/,
+      /^\d{4}-\d\d-\d\dT[\d:.]+Z cli=codex event=Stop conv=019a1b2c session=codex@repo-1 result=idle host_ms=- ms=\d+$/,
     );
   });
 
@@ -132,15 +133,67 @@ describe("hook log", () => {
         return { stdout: "", exitCode: 0 };
       },
     });
-    await runHook(base({ hookLog: file, adapters: [slow], hookTimeoutMs: 30 }), ["codex", "Stop"]);
+    await runHook(base({ hookLog: file, adapters: [slow], hookTimeoutMs: 20 }), ["codex", "Stop"]);
     const lines = (await readFile(file, "utf8")).trim().split("\n");
-    expect(lines.map((l) => /result=(.*)$/.exec(l)?.[1])).toEqual([
+    expect(lines.map((l) => /result=(.*?) host_ms=/.exec(l)?.[1])).toEqual([
       "busy",
       "nothing",
       "error -32001",
       "timeout",
     ]);
     expect(lines[1]).toContain("session=none");
+  });
+
+  it("logs the real outcome of a hook that finished after its budget as late", async () => {
+    const file = await logFile();
+    const late = fakeAdapter({
+      cli: "codex",
+      hook: async (_e: string, _i: unknown, ctx: never) => {
+        await new Promise((r) => setTimeout(r, 50));
+        await callsClient("turn.end", {})(ctx);
+        return { stdout: "", exitCode: 0 };
+      },
+    });
+    await runHook(base({ hookLog: file, adapters: [late], hookTimeoutMs: 20 }), ["codex", "Stop"]);
+    const text = await readFile(file, "utf8");
+    expect(text).toContain("result=idle late ");
+    expect(text).not.toContain("result=timeout");
+  });
+
+  it("logs host_ms only when the hook walked to its host, and the total in ms", async () => {
+    const file = await logFile();
+    const fast = fakeAdapter({ cli: "codex", hook: async () => ({ stdout: "", exitCode: 0 }) });
+    const walks = fakeAdapter({
+      cli: "codex",
+      hook: async (_e: string, _i: unknown, ctx: HookContext) => {
+        expect(await ctx.resolveHostPid?.()).toBe(1);
+        return { stdout: "", exitCode: 0 };
+      },
+    });
+    await runHook(base({ hookLog: file, adapters: [fast] }), ["codex", "Stop"]);
+    await runHook(base({ hookLog: file, adapters: [walks] }), ["codex", "Stop"]);
+    const [a, b] = (await readFile(file, "utf8")).trim().split("\n");
+    expect(a).toMatch(/ host_ms=- ms=\d+$/);
+    expect(b).toMatch(/ host_ms=\d+ ms=\d+$/);
+  });
+
+  it("hands the adapter its parent pid and no host pid until it asks", async () => {
+    let seen: { ppid?: number; hostPid?: number } = {};
+    const adapter = fakeAdapter({
+      cli: "codex",
+      hook: async (_e: string, _i: unknown, ctx: { ppid?: number; hostPid?: number }) => {
+        seen = {
+          ...(ctx.ppid === undefined ? {} : { ppid: ctx.ppid }),
+          ...(ctx.hostPid === undefined ? {} : { hostPid: ctx.hostPid }),
+        };
+        return { stdout: "", exitCode: 0 };
+      },
+    });
+    await runHook(base({ adapters: [adapter], hostLookup: { ppid: 77, launcherPaths: [] } }), [
+      "codex",
+      "Stop",
+    ]);
+    expect(seen).toEqual({ ppid: 77 });
   });
 
   it("writes nothing when the log is not set, and CONVENO_HOOK_LOG=0 leaves it unset", async () => {
@@ -168,12 +221,13 @@ describe("hook log", () => {
 });
 
 describe("no session online", () => {
-  it("lets the adapter note the event instead of running its hook", async () => {
+  it("lets the adapter note the event once its host lookup finds no session", async () => {
     const seen: string[] = [];
     const adapter = fakeAdapter({
       cli: "claude",
-      hook: async () => {
+      hook: async (_e: string, _i: unknown, ctx: HookContext) => {
         seen.push("hook");
+        await ctx.resolveHostPid?.();
         return { stdout: "", exitCode: 0 };
       },
       hookWithoutSession: async (event: string) => {
@@ -186,6 +240,6 @@ describe("no session online", () => {
     } as never;
     const ctx = base({ adapters: [adapter], connect: (async () => offline) as never });
     expect(await runHook(ctx, ["claude", "UserPromptSubmit"])).toBe(0);
-    expect(seen).toEqual(["without UserPromptSubmit"]);
+    expect(seen).toEqual(["hook", "without UserPromptSubmit"]);
   });
 });

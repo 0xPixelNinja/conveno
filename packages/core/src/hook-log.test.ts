@@ -25,8 +25,17 @@ describe("hook log line", () => {
       result: "delivered 2",
     });
     expect(line).toBe(
-      "2026-12-02T10:00:00.000Z cli=grok event=SessionStart conv=01234567 session=grok@repo-1 result=delivered 2\n",
+      "2026-12-02T10:00:00.000Z cli=grok event=SessionStart conv=01234567 session=grok@repo-1 result=delivered 2 host_ms=- ms=-\n",
     );
+  });
+
+  it("logs the time spent finding the host and the whole run, `-` when there is none", () => {
+    const at = new Date("2026-12-02T10:00:00.000Z");
+    const base = { at, cli: "codex", event: "Stop", result: "idle late" };
+    expect(hookLogLine({ ...base, hostMs: 812.4, ms: 2305 })).toContain(
+      "result=idle late host_ms=812 ms=2305\n",
+    );
+    expect(hookLogLine({ ...base, ms: 40 })).toContain("host_ms=- ms=40\n");
   });
 
   it("says none for no session and keeps odd characters out of the line", () => {

@@ -177,7 +177,11 @@ describe("conveno acp-host with a fake ACP agent", () => {
       deliveryTier: "acp",
       cliVersion: "1.2.3",
       hostPid: process.pid,
+      // The agent's session/new id, since its hooks are switched off.
+      nativeId: "fake-1",
     });
+    // The agent starts with the marker that silences Conveno's hooks inside the worker.
+    expect(agentRequests().find((r) => r.method === "env")?.params).toEqual({ acpWorker: "1" });
     expect(readSpawnRecord(s.spec.record)).toMatchObject({ sessionId: w.id });
     const created = agentRequests().find((r) => r.method === "session/new");
     expect(created?.params).toMatchObject({
