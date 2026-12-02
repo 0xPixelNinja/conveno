@@ -147,7 +147,8 @@ describe("setup --yes follows the choice", () => {
 });
 
 describe("a faked platform", () => {
-  it("never writes the settings to a path built for another platform", async () => {
+  // On a Windows host a faked win32 path is a real path, so there is nothing to guard against.
+  it.skipIf(process.platform === "win32")("never writes the settings to a path built for another platform", async () => {
     const c = await make({ platform: "win32", adapters: [tool("claude", true)] }, null);
     expect(await chosenTools(c)).toEqual(["claude"]);
     saveChoice(c, ["claude"], "claude");
