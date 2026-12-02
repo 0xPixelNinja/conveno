@@ -84,22 +84,11 @@ export function installPlan(cli: InstallCli, platform: string): InstallPlan {
 export type UpdatePlan = { available: true; steps: InstallStep[] } | { available: false };
 
 /**
- * Update route, only for opencode below 2.4. `opencode upgrade` moves within the installed major
- * version; OpenCode 1 needs `--major` to reach 2 (reference/src/opencode cmd/upgrade.ts). An
- * unreadable version gets no update.
+ * Update route. No tool needs one now: any OpenCode 1.x or 2.x works, so nothing is offered. Kept
+ * as the one place to add a route again if a tool ever gets a floor.
  */
-export function updatePlan(cli: InstallCli, installedVersion: string | undefined): UpdatePlan {
-  if (cli !== "opencode" || installedVersion === undefined) return { available: false };
-  const m = /^v?(\d+)\.(\d+)/.exec(installedVersion.trim());
-  if (!m) return { available: false };
-  const major = Number(m[1]);
-  const minor = Number(m[2]);
-  if (major > 2 || (major === 2 && minor >= 4)) return { available: false };
-  const args = major < 2 ? ["upgrade", "--major"] : ["upgrade"];
-  return {
-    available: true,
-    steps: [{ file: "opencode", args, display: `opencode ${args.join(" ")}` }],
-  };
+export function updatePlan(_cli: InstallCli, _installedVersion: string | undefined): UpdatePlan {
+  return { available: false };
 }
 
 // ---- runner -------------------------------------------------------------------------------
