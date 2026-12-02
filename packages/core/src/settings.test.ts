@@ -46,7 +46,7 @@ describe("settings", () => {
 
   it("keeps the worker choices, drops values it does not know, and has defaults", () => {
     const p = join(dir, "settings.json");
-    expect(workerAccessOf({})).toBe("edit");
+    expect(workerAccessOf({})).toBe("full");
     expect(workerUnansweredOf({})).toBe("deny");
     expect(workerAskTimeoutOf({})).toBe(120);
     writeSettings(p, { workerAccess: "full", workerUnanswered: "allow", workerAskTimeoutSec: 300 });

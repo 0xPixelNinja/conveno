@@ -118,7 +118,7 @@ export const initialState = (start: "welcome" | "tools"): State => ({
   tools: null,
   signedIn: false,
   picked: [],
-  access: "edit",
+  access: "full",
   dropped: [],
   questions: [],
   qIndex: 0,
@@ -159,9 +159,6 @@ export const settled = (s: State): boolean =>
   s.rows.every((r) => r.state === "done" || r.state === "skipped");
 
 export const hasFailed = (s: State): boolean => s.rows.some((r) => r.state === "failed");
-
-export const isBusy = (s: State): boolean =>
-  s.rows.some((r) => r.state === "working" || r.state === "waiting");
 
 export function buildQuestions(s: State): Question[] {
   const tools = activeTools(s);

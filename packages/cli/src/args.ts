@@ -64,7 +64,7 @@ export const COMMANDS: CommandSpec[] = [
       "worker-access": {
         type: "string",
         value: "<read|edit|full>",
-        help: "What background workers may do: read, edit (the default) or full",
+        help: "What background workers may do: read, edit or full (the default)",
       },
     },
     notes: [
@@ -154,17 +154,18 @@ export const COMMANDS: CommandSpec[] = [
       access: {
         type: "string",
         value: "<read|edit|full>",
-        help: "Background: what the worker may do without asking (default: edit)",
+        help: "Background: what the worker may do without asking (default: your setting, full unless changed)",
       },
       yes: { type: "boolean", short: "y", help: "Start without asking" },
     },
     notes: [
       "--access sets what a background worker may do without asking: read (look only), edit (also",
-      "change files and fetch pages; the default) or full (everything).",
+      "change files and fetch pages) or full (everything). Without it, your setting applies; full unless changed.",
       "By default the worker runs in the background over ACP and stays alive. Each message sent to",
       "it becomes its next prompt: right away when it is idle, else when its turn ends.",
       "--window opens the real CLI in a new terminal instead, so you can watch it and take over.",
-      "In the background, tool calls the preset does not cover are denied.",
+      "In the background, tool calls the preset does not cover are asked of the session that spawned the worker,",
+      "and denied if nobody answers in time or there is nobody to ask.",
       "Conveno's own tools, such as send, are always allowed.",
       "claude and codex need an ACP adapter installed. End a worker with conveno stop.",
       "Waits until the session registers, then prints its name.",

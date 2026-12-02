@@ -149,15 +149,6 @@ export async function runSpawn(ctx: Ctx, argv: string[]): Promise<number> {
     });
   }
   try {
-    // When an agent runs this command from its shell tool, its own session is the requester.
-    // Not a hook: spawn already takes seconds, and the Windows process walk alone takes ~2.2 s.
-    const { hostPid } = await ctx.ancestry(8_000);
-    const requester =
-      hostPid === undefined
-        ? undefined
-        : ((await client["session.byHost"]({ pid: hostPid }).catch(() => undefined))?.session ??
-          undefined);
-
     const runner = ctx.spawnRunner ?? [process.execPath, process.argv[1] ?? "conveno"];
     const deps = realSpawnDeps({
       platform: ctx.platform,
@@ -175,13 +166,12 @@ export async function runSpawn(ctx: Ctx, argv: string[]): Promise<number> {
       task,
       window,
       access,
-      requester,
       confineToHome: false,
       onProgress: (line) => ctx.err(`${t.paint("quiet", line)}\n`),
     });
     const how = res.window ? (res.terminal ?? "terminal") : "background";
     ctx.out(
-      `${t.status("ok")} ${t.bold(`Started ${res.name}`)} ${t.paint("quiet", `(${res.cli}, ${how}) in ${tilde(res.cwd, ctx.home)}${requester ? ` for ${requester.name}` : ""}`)}\n`,
+      `${t.status("ok")} ${t.bold(`Started ${res.name}`)} ${t.paint("quiet", `(${res.cli}, ${how}) in ${tilde(res.cwd, ctx.home)}`)}\n`,
     );
     if (res.task === "message") {
       ctx.out(`  The first task was sent to it as a Conveno message.\n`);

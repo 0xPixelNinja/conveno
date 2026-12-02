@@ -15,10 +15,10 @@ afterEach(async () => {
 });
 
 describe("worker access", () => {
-  it("defaults to edit, ask for 2 min, then deny", async () => {
+  it("defaults to full, no questions", async () => {
     const c = await make();
-    expect(readWorkerAccess(c)).toEqual({ access: "edit", unanswered: "deny", waitSec: 120 });
-    expect(workerAccessLine(c)).toBe("Workers: edit · asks wait 2 min, then deny");
+    expect(readWorkerAccess(c)).toEqual({ access: "full", unanswered: "deny", waitSec: 120 });
+    expect(workerAccessLine(c)).toBe("Workers: full · no questions");
   });
 
   it("says what is saved, and that full asks nothing", async () => {

@@ -6,7 +6,6 @@ import {
   adapterInstallCommand,
   dataPaths,
   findOnPath,
-  pinnedAdapter,
   readSettings,
   resolveAcpProgram,
   SPAWN_TABLE,
@@ -101,10 +100,3 @@ export function acpDoctorLines(ctx: Ctx, clis: readonly string[]): string[] {
       : []),
   ];
 }
-
-/** `<pkg>@<version>` for the adapters the given CLIs would use, for init's consent text. */
-export const adapterPackagesFor = (clis: readonly string[]): string[] =>
-  clis.flatMap((c) => {
-    const pkg = SPAWN_TABLE[c]?.acp?.adapterPackage;
-    return pkg ? [pinnedAdapter(pkg) ?? pkg] : [];
-  });

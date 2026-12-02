@@ -8,7 +8,7 @@
 - With no answer in time, or no spawner, a denied call stays denied. Set `workerUnanswered` to `"allow"` in the settings file to allow it instead.
 - A worker waiting for an answer shows "waiting for permission: ..." as its status, and a worker nobody spawned shows "denied: ..." after a denial.
 - Worker access presets: `conveno spawn --access read|edit|full` (and an `access` option on the `spawn_session` tool, and a `workerAccess` setting) choose what a background worker may do without asking. `read` looks only, `edit` also changes files and fetches pages, `full` allows everything. Each preset also puts the CLI in its matching mode where it has one. Plain read-only commands such as `ls` and `cat` are allowed in every preset.
-- You choose what background workers may do: read only (read and search files, list folders), read and edit (the default; commands are asked), or everything (no questions). Setup asks "What may background workers do?", `conveno setup --worker-access <read|edit|full>` sets it for scripts, and `conveno setup --yes` keeps what you chose before. On the home screen, "Worker access" in the menu changes it, how long a question waits for an answer (1, 2 or 5 minutes), and whether a question nobody answered is denied or allowed. `conveno status` and `conveno doctor` show it in one line.
+- You choose what background workers may do: read only (read and search files, list folders), read and edit (commands are asked), or everything (no questions). Setup asks "What may background workers do?", `conveno setup --worker-access <read|edit|full>` sets it for scripts, and `conveno setup --yes` keeps what you chose before. On the home screen, "Worker access" in the menu changes it, how long a question waits for an answer (1, 2 or 5 minutes), and whether a question nobody answered is denied or allowed. `conveno status` and `conveno doctor` show it in one line.
 - `<data dir>/logs/lead.log`: one line each time the lead changes, with the new lead, the old one and how it changed (a tool, `conveno lead`, home, the preferred tool, cleared, gone offline, removed, or merged).
 - Setup gets the Codex and Claude Code worker adapters ready when you allowed on-demand adapters, so the first `conveno spawn` does not spend minutes downloading. It shows as a quiet "Getting workers ready" row and never fails setup.
 - Home: press `x` on a card (or pick "Remove this session" in the menu) to take a dead session off the list. Its unread messages go too. A window that is still open comes back by itself.
@@ -22,16 +22,21 @@
 ### Changed
 
 - Removed: `conveno spawn --allow` and the `allow` option of `spawn_session`. Use `--access read`, `--access edit` or `--access full` (`access` on `spawn_session`). Passing `--allow` exits 2 with a message saying so.
-- A background worker spawned without `--access` now gets the `edit` preset instead of full access. Use `--access full` for the old behaviour.
+- The default for a background worker spawned without `--access` is `full` (unchanged from before); `read` and `edit` are opt-in.
+- `conveno spawn` no longer tries to find an agent that ran it from a shell: workers it starts belong to you. Agents start workers with the `spawn_session` tool.
 - The note about denied calls now says why each one was not allowed (denied by the spawner, no answer, or no spawner) instead of blaming the allow list.
 - A reply from the lead (a message with `replyTo`) is framed as a plain reply with no "report back" line, so workers stop answering a "thanks" and ping-ponging. A new lead message is still a task.
 - `conveno doctor` never blocks on a version. It warns only when a CLI is older than a known requirement (Claude Code 2.1.139 for exec-form hooks, Antigravity 1.5.8 for the relay rule), the warning is counted once, and the exit code is not 1 for a version. A newer CLI is not flagged. The OpenCode 2.4 floor is gone: 1.x and 2.1 to 2.4 all work.
 
 ### Fixed
 
+- A worker's permission request no longer gets cut off after about 45 seconds as "unanswered" with the worker briefly going offline. The daemon now keeps handling the worker's heartbeats while a request waits. If a request does end because the worker went offline, the worker is told "the worker went offline while waiting" instead of "no answer in 2 min".
+- Denying a Codex permission request no longer aborts its whole turn. Conveno now picks the "continue without running it" option instead of the one that tells Codex to do something else. A request to leave Codex's sandbox has no such option, so denying it still ends the turn.
+- An Antigravity worker no longer asks permission for the idle-wake relay. `conveno agy-relay` exits at once inside an ACP worker, and the relay command itself is allowed if it is asked anyway.
+- A worker that replied through Codex code mode or OpenCode is no longer reported as having "finished its turn without replying". The daemon now records when a session last sent a message, and the host checks that.
+- The "denied: ..." status of a worker nobody spawned now stays until its next turn, whatever the agent does after the denial, in every CLI.
 - A Grok worker's plain folder listing (shown as Execute `ls`) no longer asks the lead: the read and edit presets now recognise Grok's command titles.
 - ACP workers can use Conveno's own tools when the agent words the call as `Run mcp_conveno_whoami` or `Calling conveno/send`; before, Antigravity's `Run ...` form was denied.
-- A worker started by `conveno spawn` from an agent's shell keeps its spawner on Windows, so "finished without replying" and denial notes reach the lead. The lookup now waits up to 8 s, and the success line says who it was started for.
 - The "Starting the adapter with npx" message no longer claims a download or a wait of several minutes when the adapter is already cached.
 - Home asks "Make <name> the lead? y/n" before `l` or the menu changes the lead, like it does for removing a session.
 - Home lists `x remove` in its key bar, so removing a dead session no longer needs the help screen.

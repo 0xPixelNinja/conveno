@@ -14,7 +14,7 @@ describe("worker access", () => {
     expect(parseWorkerAccess("FULL")).toBe("full");
     expect(parseWorkerAccess("admin")).toBeUndefined();
     expect(parseWorkerAccess("")).toBeUndefined();
-    expect(DEFAULT_WORKER_ACCESS).toBe("edit");
+    expect(DEFAULT_WORKER_ACCESS).toBe("full");
   });
 
   it("has the rules of each preset", () => {

@@ -52,7 +52,7 @@ export interface SpawnDeps {
   which(name: string): string | undefined;
   /** The user allowed ACP workers to fetch the Codex and Claude adapters with npx. Default: no. */
   acpNpxConsent?(): boolean;
-  /** The user's default worker access (`workerAccess` in the settings). Default: edit. */
+  /** The user's default worker access (`workerAccess` in the settings). Default: full. */
   workerAccess?(): WorkerAccess | undefined;
   /** The `workerUnanswered` setting. Default: deny. */
   workerUnanswered?(): "deny" | "allow";
@@ -82,7 +82,7 @@ export interface SpawnRequest {
    * stays alive and starts a new turn on each message.
    */
   window?: boolean | undefined;
-  /** Background only: the access preset. Default: the settings' `workerAccess`, else edit. */
+  /** Background only: the access preset. Default: the settings' `workerAccess`, else full. */
   access?: WorkerAccess | undefined;
   /** The session that asked, when an agent did. It becomes the new session's `spawnedBy`. */
   requester?: Session | undefined;

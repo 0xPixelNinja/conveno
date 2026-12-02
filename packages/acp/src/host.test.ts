@@ -363,6 +363,78 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
   });
 
+  it("keeps the denied status when the agent goes on with other tool calls", async () => {
+    const s = await start({ task: "think about it" });
+    const hostClient = await client();
+    const { spawnedBy: _spawner, ...noSpawner } = s.spec;
+    writeSpawnRecord(join(dir, "spawn", "w3.json"), {
+      name: "w3",
+      cli: "claude",
+      startedAt: new Date().toISOString(),
+      acp: true,
+    });
+    const exit = runAcpHost(
+      {
+        ...noSpawner,
+        name: "w3",
+        cli: "claude",
+        record: join(dir, "spawn", "w3.json"),
+        task: "TOOL:switch_mode:Approve Plan\nAFTER:read:src/a.ts",
+        access: "read",
+      },
+      {
+        client: hostClient,
+        startAgent: (x) =>
+          startAgentProcess({
+            file: x.file,
+            args: x.args,
+            cwd: x.cwd,
+            env: { ...process.env, FAKE_AGENT_LOG: agentLog },
+          }),
+        log: () => undefined,
+        wakePollMs: 5_000,
+        stopPollMs: 50,
+        stopGraceMs: 1_000,
+      },
+    );
+    await waitFor("the end of the turn", () =>
+      said().includes("echo: TOOL:switch_mode:Approve Plan"),
+    );
+    const w3 = await waitFor("the status", async () => {
+      const { sessions } = await s.bossClient["session.list"]({ includeOffline: true });
+      const x = sessions.find((y) => y.name === "w3");
+      return x?.status === "idle" ? x : undefined;
+    });
+    expect(w3.statusText).toBe("denied: Approve Plan");
+    writeFileSync(stopRequestPath(join(dir, "spawn", "w3.json")), "");
+    await exit;
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("does not say the worker was silent when its session sent a message under another title", async () => {
+    const s = await start({ task: "SLOW:1000 work" });
+    const w = await waitFor("busy", async () => {
+      const x = await s.worker().catch(() => undefined);
+      return x?.status === "busy" ? x : undefined;
+    });
+    // As Codex's code mode or OpenCode would: the send is not a tool call the host can name.
+    await s.bossClient["message.send"]({
+      sessionId: w.id,
+      to: s.boss.name,
+      kind: "text",
+      body: { text: "done, here is the result" },
+    } as Parameters<ConvenoClient["message.send"]>[0]);
+    await waitFor("idle", async () => {
+      const x = await s.worker().catch(() => undefined);
+      return x?.status === "idle" ? x : undefined;
+    });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(
+      (await inboxOf(s)).filter((m) => m.kind === "text" && m.body.text.includes("[conveno]")),
+    ).toEqual([]);
+    expect(await stop(s)).toBe(0);
+  });
+
   it("always allows Conveno's own tools, whatever the access preset says", async () => {
     const s = await start({ task: "TOOL:other:mcp_conveno_send", access: "read" });
     await waitFor("the answer", () => said().some((x) => x.startsWith("permission yes")));

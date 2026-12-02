@@ -5,7 +5,7 @@ import { type AllowRule, isAllowed } from "./allow.js";
 
 export const WORKER_ACCESS = ["read", "edit", "full"] as const;
 export type WorkerAccess = (typeof WORKER_ACCESS)[number];
-export const DEFAULT_WORKER_ACCESS: WorkerAccess = "edit";
+export const DEFAULT_WORKER_ACCESS: WorkerAccess = "full";
 
 export function parseWorkerAccess(s: string): WorkerAccess | undefined {
   const v = s.trim().toLowerCase();

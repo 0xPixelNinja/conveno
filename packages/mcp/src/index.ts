@@ -41,7 +41,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 
-const SERVER_VERSION = "0.2.0-rc.14";
+const SERVER_VERSION = "0.2.0-rc.15";
 
 export interface HostInfo {
   /** The CLI process: the first ancestor that is not part of launching Conveno. */
@@ -721,7 +721,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
           .enum(["read", "edit", "full"])
           .optional()
           .describe(
-            "Optional. What the worker may do without asking: read (look only), edit (also change files; the default) or full (everything). Not for window workers.",
+            "Optional. What the worker may do without asking: read (look only), edit (also change files) or full (everything; the default unless the user changed it). Not for window workers.",
           ),
       },
     },

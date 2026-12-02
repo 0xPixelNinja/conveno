@@ -99,7 +99,7 @@ import { createDaemonLog, type DaemonLog } from "./log.js";
 import { RelayHub, type RelayHubOptions } from "./relay/hub.js";
 import { type SessionRow, Store, toSession } from "./store.js";
 
-export const DAEMON_VERSION = "0.2.0-rc.14";
+export const DAEMON_VERSION = "0.2.0-rc.15";
 export const DEFAULT_IDLE_EXIT_MS = 10 * 60_000;
 export const SWEEP_INTERVAL_MS = 15_000;
 /** A connection that has not finished the handshake by then is closed. */
@@ -250,6 +250,8 @@ class Daemon {
   private idleSince: number;
   private readonly startedMs: number;
   /** Permission requests of workers that wait for their spawner, by request id. In memory only. */
+  /** When each session last sent a message (since this daemon started). */
+  private readonly lastSent = new Map<string, string>();
   private readonly asks = new Map<
     string,
     {
@@ -383,6 +385,16 @@ class Daemon {
     const req = parsed.request;
     if (!conn.authed && req.method !== "hello" && req.method !== "auth") {
       this.send(conn, makeError(req.id, RpcErrorCode.Unauthorized, unauthorizedMessage));
+      return;
+    }
+    if (req.method === "permission.ask") {
+      // An ask stays open until answered, so it must not hold the connection's queue: the
+      // worker's heartbeats travel on the same connection and would stall behind it.
+      const started = (async () => this.dispatch(conn, req))();
+      started.then(
+        (result) => this.send(conn, makeResult(req.id, result)),
+        (e) => this.sendError(conn, req.id, req.method, e),
+      );
       return;
     }
     try {
@@ -569,6 +581,7 @@ class Daemon {
         this.store.unreadCount(row.id) + this.stalledWoken(row.id),
       ),
       wakeable: tier === "live" || tier === "acp",
+      ...(this.lastSent.has(row.id) ? { lastSentAt: this.lastSent.get(row.id) } : {}),
     };
   }
 
@@ -1297,10 +1310,10 @@ class Daemon {
     ask.resolve(result);
   }
 
-  /** The worker left: its waiting requests end as unanswered. */
+  /** The worker left: its waiting requests end as `worker_offline`. */
   private settleAsksOf(worker: string): void {
     for (const [id, a] of this.asks)
-      if (a.worker === worker) this.settleAsk(id, { answer: "unanswered" });
+      if (a.worker === worker) this.settleAsk(id, { answer: "worker_offline" });
   }
 
   private clearLead(conn: Conn) {
@@ -1351,7 +1364,7 @@ class Daemon {
         'Messages of kind "system" are made by the Conveno daemon only. Send kind "text" instead.',
       );
     }
-    return this.deliverFrom(
+    const sent = this.deliverFrom(
       {
         id: sender.id,
         name: sender.name,
@@ -1360,6 +1373,9 @@ class Daemon {
       },
       p,
     );
+    // An ACP host reads this to tell whether its worker replied during a turn. Memory only.
+    this.lastSent.set(sender.id, this.iso());
+    return sent;
   }
 
   /** The recipient names the owner: `you`, or the id of a message the owner sent. */

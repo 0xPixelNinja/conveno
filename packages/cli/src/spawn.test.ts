@@ -146,20 +146,26 @@ describe("conveno spawn: guards", () => {
     expect(c.errText()).toContain("Claude Code is not installed");
   });
 
-  it("gives the process walk 8 s to find the agent that ran the command", async () => {
+  it("sends no requester: a CLI spawn belongs to the human", async () => {
     const c = await make({
       adapters: [
         fakeAdapter({ cli: "claude", detect: async () => ({ installed: true, configPaths: [] }) }),
       ],
     });
-    const asked: number[] = [];
-    c.connect = (async () => ({ close: async () => undefined })) as unknown as typeof c.connect;
-    c.ancestry = async (ms) => {
-      asked.push(ms);
-      throw new Error("stop here");
+    const calls: string[] = [];
+    c.connect = (async () => ({
+      close: async () => undefined,
+      "session.byHost": async () => {
+        calls.push("byHost");
+        return {};
+      },
+    })) as unknown as typeof c.connect;
+    c.ancestry = async () => {
+      calls.push("ancestry");
+      return { entries: [], pids: [10], hostPid: 10, complete: true };
     };
-    await main(["spawn", "claude", "--task", "x", "--yes"], c);
-    expect(asked).toEqual([8_000]);
+    await main(["spawn", "claude", "--task", "x", "--yes"], c).catch(() => 1);
+    expect(calls).toEqual([]);
   });
 
   it("reads the task from a file", async () => {

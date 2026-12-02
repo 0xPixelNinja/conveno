@@ -2,7 +2,8 @@
 // read from the prompt text:
 //   SLOW:<ms>            wait that long before answering (session/cancel ends the wait)
 //   TOOL:<kind>:<title>  report a tool call and ask session/request_permission for it
-//   CRASH                exit with code 3 in the middle of the turn
+//   AFTER:<kind>:<title> report one more tool call after the permission answer
+//   CRASH              exit with code 3 in the middle of the turn
 //   AUTHFAIL, FAIL       refuse the prompt, as an agent that is not signed in or is rate limited would
 // With FAKE_AGENT_FAIL_NEW set, session/new fails as an agent that is not signed in would.
 // Every turn answers with an agent message "echo: <first line of the prompt>". With FAKE_AGENT_LOG
@@ -138,6 +139,21 @@ const app = agent({ name: "fake-agent" })
       });
       const picked = res.outcome.outcome === "selected" ? res.outcome.optionId : "cancelled";
       await say(`permission ${picked}. `);
+    }
+
+    // AFTER:<kind>:<title> reports one more tool call once the permission answer is in.
+    const after = /AFTER:([a-z_]+):([^\n]+)/.exec(text);
+    if (after) {
+      await client.notify(methods.client.session.update, {
+        sessionId: params.sessionId,
+        update: {
+          sessionUpdate: "tool_call",
+          toolCallId: `after-${Date.now()}`,
+          title: after[2].trim(),
+          kind: after[1],
+          status: "pending",
+        },
+      });
     }
 
     await say(`echo: ${text.split("\n")[0]}`);

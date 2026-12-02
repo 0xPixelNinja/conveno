@@ -17,11 +17,10 @@ Conveno adapter for Claude Code. Exports `claudeAdapter` (named and default), an
    | `Stop` | `<conveno> hook claude Stop` (`timeout: 5`), then the listener |
    | `SessionEnd` | `<conveno> hook claude SessionEnd` (`timeout: 5`): ends the turn (the session is idle) without delivering anything, so a turn cut short by Esc or `/clear` does not leave the session busy |
 
-   `PermissionRequest` (`<conveno> hook claude PermissionRequest`, `timeout: 100`) is added only when asked for (`conveno init --with-permission-relay`, or the first `conveno permissions relay on`). It is the **experimental** permission relay (`src/permissions.ts`): Claude Code runs it when it is about to ask the user for a permission, and with the relay off for the session (the default) it prints nothing, so the normal prompt appears. With the relay on it asks the orchestrator and prints `hookSpecificOutput.decision.behavior` `allow` or `deny`, or nothing when no answer comes in about 80 seconds. See `SECURITY.md`.
-
    Every handler is in exec form: `{ "type": "command", "command": "conveno", "args": ["hook", "claude", "Stop"], "timeout": 5 }`. The listener is `{ "type": "command", "command": "conveno", "args": ["hook", "claude", "Listen"], "asyncRewake": true, "timeout": 1728000 }` (20 days). Each handler sits in its own matcher group without a matcher.
 
-Existing keys, servers and hooks are left alone. Indentation and trailing newline of the existing file are kept. Planning again after an install returns no changes. A stale conveno path from an earlier install is replaced, not duplicated. Uninstall removes only the `conveno` server and hook handlers whose `args` (or, for the shell form older versions wrote, whose command) end in `hook claude` and one of `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop`, `SessionEnd`, `Listen` or `PermissionRequest`. A shell-form install shows as `needs update` and `conveno init` replaces it. An install from 0.1.x (no `Stop` hook, no listener) shows as `needs update` in `conveno doctor` until `conveno init` runs again.
+
+Existing keys, servers and hooks are left alone. Indentation and trailing newline of the existing file are kept. Planning again after an install returns no changes. A stale conveno path from an earlier install is replaced, not duplicated. Uninstall removes only the `conveno` server and hook handlers whose `args` (or, for the shell form older versions wrote, whose command) end in `hook claude` and one of `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop`, `SessionEnd`, `Listen` or the old `PermissionRequest` (an earlier version's permission relay). A shell-form install shows as `needs update` and `conveno init` replaces it. An install from 0.1.x (no `Stop` hook, no listener) shows as `needs update` in `conveno doctor` until `conveno init` runs again.
 
 Invalid JSON, a non-object top level, or a non-object `hooks` or `mcpServers` makes `plan` throw an error that names the file and changes nothing.
 
@@ -68,7 +67,6 @@ Checked 2026-11-27.
 - Exec form (`args`): same page, "Exec form and shell form", around line 127424
 - `CLAUDE_CODE_SESSION_ID` in hooks and stdio MCP servers, and when the two differ: https://code.claude.com/docs/en/env-vars, around line 126331
 
-- PermissionRequest input (`tool_name`, `tool_input`, `cwd`) and decision output (`hookSpecificOutput.decision.behavior`): https://code.claude.com/docs/en/hooks#permissionrequest
 - Settings file locations, `CLAUDE_CONFIG_DIR`: https://code.claude.com/docs/en/settings
 
 Dependency: `jsonc-parser` (already used by the OpenCode adapter). The file fallback edits the existing text with `modify` and `applyEdits`, so only our keys change; duplicate keys, string escapes, key order and line endings elsewhere stay byte for byte. Claude Code rewrites `~/.claude.json` constantly, so a whole-file rewrite would lose or reformat its data.

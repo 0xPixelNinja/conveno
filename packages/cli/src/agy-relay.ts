@@ -130,6 +130,8 @@ export async function runAgyRelay(
     ctx.out(`[conveno] ${RELAY_SUBCOMMAND} ended: ${why}\n`);
     return code;
   };
+  // An ACP worker's turns are driven by its host; a relay there only costs a permission request.
+  if (ctx.env.CONVENO_ACP_WORKER === "1") return 0;
   if (argv.length > 0) return end("it takes no arguments.", 2);
   const conversationId = ctx.env.ANTIGRAVITY_CONVERSATION_ID;
   const exe = ctx.env.ANTIGRAVITY_AGENTAPI_EXE;

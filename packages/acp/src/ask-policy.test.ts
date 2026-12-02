@@ -83,6 +83,17 @@ describe("AskSpawnerPolicy", () => {
     expect(allowed.reason).toContain("no answer in 1 min");
   });
 
+  it("says the worker went offline when the ask ended that way", async () => {
+    const denied = await make(["worker_offline"]).policy.decide(ask("x", "execute"), signal);
+    expect(denied).toMatchObject({ allowed: false, why: "the worker went offline while waiting" });
+    const allowed = await make(["worker_offline"], "allow").policy.decide(
+      ask("x", "execute"),
+      signal,
+    );
+    expect(allowed.allowed).toBe(true);
+    expect(allowed.reason).toContain("the worker went offline while waiting");
+  });
+
   it("follows the setting when there is no spawner", async () => {
     const denied = await make(["no_spawner"]).policy.decide(ask("x", "execute"), signal);
     expect(denied).toMatchObject({ allowed: false, why: "no spawner to ask" });

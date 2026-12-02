@@ -50,7 +50,7 @@ import {
 import type { AgentProcess } from "./process.js";
 import { ToolTracker } from "./tools.js";
 
-export const HOST_VERSION = "0.2.0-rc.14";
+export const HOST_VERSION = "0.2.0-rc.15";
 /** How long the agent gets to answer `initialize` and `session/new`. */
 export const SETUP_TIMEOUT_MS = 120_000;
 /** Ask the daemon for work this often while idle, even without an event. */
@@ -68,7 +68,7 @@ export interface HostDeps {
   client: ConvenoClient;
   /** Start the ACP server the launch spec names. */
   startAgent(spec: AcpLaunchSpec): Promise<AgentProcess>;
-  /** Default: an `AllowListPolicy` from the spec's `allow` patterns. */
+  /** Default: ask the spawner about what the spec's `access` preset (via `accessAllows`) does not cover. */
   policy?: PermissionPolicy;
   /** Diagnostics; the host's stdout and stderr go to its log file. */
   log?(line: string): void;
@@ -158,6 +158,10 @@ class AcpHost {
   private deniedText: string | undefined;
   /** The worker called Conveno's `send` (or `handoff`) in the turn that is running. */
   private sentThisTurn = false;
+  /** The daemon's `lastSentAt` of this session when the turn began. */
+  private sentAtTurnStart: string | undefined;
+  /** Status updates go out one after another, so a late one cannot overwrite a newer one. */
+  private statusChain: Promise<unknown> = Promise.resolve();
   private lastStatus: string | undefined;
   private readonly timers: NodeJS.Timeout[] = [];
 
@@ -379,7 +383,7 @@ class AcpHost {
       // delivered and stays readable with the inbox tool. Mark the session idle, so turn.wake can
       // hand over what arrives next.
       this.log(`turn.end failed: ${errText(e)}`);
-      await this.status("idle", null);
+      await this.status("idle", this.failedText ?? this.deniedText ?? null);
       return null;
     }
   }
@@ -397,6 +401,7 @@ class AcpHost {
     this.denials = [];
     this.deniedText = undefined;
     this.sentThisTurn = false;
+    this.sentAtTurnStart = await this.lastSentAt();
     await this.status("busy", null);
     const turn = conn.agent.request(methods.agent.session.prompt, {
       sessionId: sid,
@@ -503,7 +508,8 @@ class AcpHost {
     if (id !== undefined) this.noteConvenoCall(this.tools.tools.get(id));
     if (doing !== undefined && doing !== this.lastStatus) {
       this.lastStatus = doing;
-      void this.status(undefined, doing);
+      // A denial stays on the card until the next turn, whatever the agent does after it.
+      void this.status(undefined, this.deniedText ?? doing);
     }
   }
 
@@ -549,11 +555,27 @@ class AcpHost {
     if (!this.sessionId) return;
     const text = typeof statusText === "string" ? statusText.slice(0, STATUS_TEXT_MAX) : statusText;
     if (status === undefined && text === undefined) return;
-    await this.client["session.setStatus"]({
-      sessionId: this.sessionId,
-      ...(status ? { status } : {}),
-      ...(text !== undefined ? { statusText: text } : {}),
-    }).catch(() => undefined);
+    const sessionId = this.sessionId;
+    const send = () =>
+      this.client["session.setStatus"]({
+        sessionId,
+        ...(status ? { status } : {}),
+        ...(text !== undefined ? { statusText: text } : {}),
+      }).catch(() => undefined);
+    const done = this.statusChain.then(send, send);
+    this.statusChain = done;
+    await done;
+  }
+
+  /** When the daemon last saw this session send a message; undefined if never, or unknown. */
+  private async lastSentAt(): Promise<string | undefined> {
+    if (!this.sessionId) return undefined;
+    try {
+      const { sessions } = await this.client["session.list"]({ includeOffline: true });
+      return sessions.find((x) => x.id === this.sessionId)?.lastSentAt;
+    } catch {
+      return undefined;
+    }
   }
 
   /** Show that the worker waits for its spawner's answer; null puts the usual status back. */
@@ -617,7 +639,10 @@ class AcpHost {
     const denials = this.denials;
     this.denials = [];
     if (!this.spec.spawnedBy) return;
-    const silent = finished && !this.sentThisTurn;
+    // The tool title is the fast path; the daemon knows whether this session really sent something
+    // (Codex's code mode and OpenCode name their calls in other ways).
+    let silent = finished && !this.sentThisTurn;
+    if (silent && (await this.lastSentAt()) !== this.sentAtTurnStart) silent = false;
     if (denials.length === 0 && !silent) return;
     const who = `[conveno] Worker ${this.spec.name} (${this.spec.cli}, over ACP)`;
     const lines: string[] = [];

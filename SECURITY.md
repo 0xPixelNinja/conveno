@@ -76,102 +76,13 @@ the same machine. What to know:
 - **Not shipped yet.** Peek across devices (over the relay) and the owner approval prompt; today peek
   is local and on by default.
 
-## Permission relay: threat model (experimental)
+## Permission relay (removed)
 
-The relay lets one agent, the orchestrator, answer the tool permission prompt of another agent, a
-worker. That is a person's decision handed to a model, so it is **experimental**, **off by
-default**, and opt-in for one session at a time. Everything below describes `conveno permissions
-relay on`; with it off, nothing in this section is reachable. Tickets for questions (`ask`,
-`answer`) are a different feature and never approve anything.
-
-### What it does
-
-When Claude Code or Codex is about to ask the user for permission, the `PermissionRequest` hook
-that `conveno permissions relay on` (or `conveno init --with-permission-relay`) installed asks the daemon. If the relay is on for that session and the call
-passes the deny-list, the daemon opens a ticket for the orchestrator that was bound when the relay
-was turned on. The hook waits about 80 seconds for `allow` or `deny` and prints it as the CLI's
-decision. In every other case it prints nothing and the CLI shows its own prompt to the person. The
-relay never approves by itself: no answer, a late answer, an error, a cancelled or expired ticket,
-a stopped daemon and a crashed hook all end in the CLI's own prompt.
-
-### Who and what is trusted
-
-| Party | Trusted to |
-|---|---|
-| The person | Turn the relay on, for sessions they started with `conveno spawn` or `spawn_session`. |
-| The orchestrator model | Decide `allow` or `deny` for calls that passed the deny-list. Not trusted with anything on the deny-list. |
-| The worker model | Nothing. It is the party being supervised. Its request text is checked and rebuilt by the daemon. |
-| The daemon | Enforce who may enable, ask and answer. It is a local process of the same user. |
-| The CLI's hook system | Run the hook and treat no output as no decision. |
-
-### Decisions
-
-- **Opt-in, per session, never by default.** `conveno permissions relay on <session>` is the only
-  way to turn it on. It is stored per session id, so a session that registers again starts with it
-  off, and forgetting a session clears it. The default `conveno init` does not install the hook; installing it turns nothing on.
-- **Never for a session a person drives.** The daemon refuses to turn it on for a session that
-  Conveno did not start (`conveno spawn`, `spawn_session`), and ignores a request from one.
-- **Agents cannot enable it, ask for it for themselves, or answer their own tickets.** The methods
-  that switch it need a `cli` connection, which no MCP tool uses. A ticket cannot be answered by
-  the session that asked it.
-- **Bound to one orchestrator.** Turning it on records the session that holds the orchestrator role
-  at that moment. Only that session can answer the worker's permission tickets, and they are
-  addressed to it by id. An agent that calls `orchestrate` later does not receive them and cannot
-  answer them. If the bound session goes offline, requests stay local.
-- **A deny-list that always stays local.** The call stays with the CLI's own prompt when it: has
-  no repo to stay in; names a working folder or file outside the repo, or the home folder; is an
-  MCP tool or any tool other than a shell command or a file edit; uses the network (`curl`, `wget`,
-  `ssh`, `git push` and other git remote commands, package installs and `npx`, `gh`, `docker`, URLs);
-  touches credentials or agent settings (`.env`, `.ssh`, `.aws`, `.npmrc`, key and certificate
-  files, `.claude`, `.codex`, `.conveno`, `.git/hooks`, `.git/config`) or mentions a
-  secret word (`token`, `password`, `api_key`, `authorization`) in the command; asks for elevated
-  rights; runs inline code (`bash -c`, `node -e`); or uses `$`, backticks, `eval`, `source` or a pipe
-  into a shell, which hide what runs. Edits need every file named. The daemon applies it, not only
-  the hook, so a changed hook cannot widen it.
-- **Fail closed in the right direction.** There is no code path in which a timeout, an error or a
-  missing answer approves. The hook cancels its ticket when it gives up, and a permission ticket
-  expires after 5 minutes, so a late answer is refused and cannot be taken for the answer to a later
-  prompt. Only `allow` and `deny` are accepted as answers; anything else is an error to the
-  answerer. The printed output carries only the decision (and a fixed reason on deny), never
-  `updatedInput`, `updatedPermissions` or `interrupt`.
-- **The ticket text is built by the daemon**, one line per field, with control characters removed,
-  and framed to the orchestrator as a message from another session, not from the user.
-- **Limits.** At most 5 open permission tickets per session and 50 open tickets of any kind.
-
-### What it does not protect against
-
-- **The deny-list is a text check, not a sandbox.** It cannot know what `pnpm test`, `make` or a
-  script in the repo does. An allowed command can run any code the repo, or the worker earlier
-  wrote into the repo, contains, and so use the network or read credentials. If you would not let
-  the worker run it unattended, do not turn the relay on for that worker.
-- **A confused orchestrator.** The orchestrator model reads text from the repo, the web and other
-  agents, and can be talked into answering `allow`. The relay narrows what it can allow; it does not
-  make its judgment reliable. The tool description tells it to answer only what it would run itself
-  and to stay silent when unsure, which leaves the decision with the person.
-- **A process that can read the daemon token.** The token is the only boundary of the daemon
-  socket, and the `cli` connection kind is a claim made in the handshake. An agent that can run
-  shell commands as you can read the token and answer a ticket as "the person", with
-  `conveno answer` or directly. It could already do much worse, but do not allow-list `conveno`
-  commands for a worker, and treat a worker's shell access as the real boundary. The relay does not
-  change this; it does not defend against it either. Binding sessions to their connection is planned.
-- **Command text leaves the worker's CLI.** The tool, command and file names of an allowed call go
-  to the orchestrator, which may run on another provider. They are not redacted (`@conveno/redact` is
-  not implemented yet); the secret-word rule keeps the obvious cases local.
-- **A CLI that does not apply a decision as documented**, or one whose hook runs before its own
-  rules. See the next section.
-
-### CLIs
-
-| CLI | Result |
-|---|---|
-| Claude Code | Supported. `PermissionRequest` runs when Claude Code is about to ask; its output decides, and no output leaves the prompt. A hook cannot approve what a deny rule refuses (unless a mod overrides the rule). https://code.claude.com/docs/en/hooks#permissionrequest-decision-control and https://code.claude.com/docs/en/permissions |
-| Codex | Supported. `PermissionRequest` runs when Codex is about to ask for approval, and when several hooks answer, a `deny` wins. https://developers.openai.com/codex/hooks |
-| Grok, OpenCode and others | Skipped. No permission hook Conveno can rely on. |
-
-### Turning it off
-
-`conveno permissions relay off` switches every session off. `conveno uninstall` removes the hooks.
-Deleting the `PermissionRequest` entry from the CLI's own config does the same for one CLI.
+Conveno no longer relays a CLI's own permission prompt to another agent, and `conveno init` no
+longer installs a `PermissionRequest` hook. `conveno uninstall` still removes one an older version
+installed. A background worker's calls outside its access preset go to the session that spawned it as
+a "wants to run" notice, answered with `answer_permission`; with no spawner, or no answer in time, the
+call is denied unless `workerUnanswered` is `"allow"`.
 
 ## What the account server stores
 

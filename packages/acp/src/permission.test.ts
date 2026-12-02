@@ -1,6 +1,6 @@
 import { type AllowRule, isAllowed } from "@conveno/core";
 import { describe, expect, it } from "vitest";
-import { AllowListPolicy, convenoToolOf } from "./permission.js";
+import { AllowListPolicy, answer, convenoToolOf, isRelayCommand } from "./permission.js";
 
 const ask = (title: string, kind?: string) => ({
   toolCallId: "c1",
@@ -74,5 +74,75 @@ describe("AllowListPolicy with Conveno's tools", () => {
     expect((await policy.decide(ask("rm -rf build", "execute"), signal)).allowed).toBe(false);
     expect((await policy.decide(ask("conveno_send", "execute"), signal)).allowed).toBe(false);
     expect((await policy.decide(ask("src/a.ts", "read"), signal)).allowed).toBe(true);
+  });
+});
+
+describe("answer, denying", () => {
+  const opt = (optionId: string, name: string, kind = "reject_once") => ({ optionId, name, kind });
+  const allow = opt("allow", "Yes", "allow_once");
+  const decline = opt("decline", "No, continue without running it");
+  const cancel = opt("cancel", "No, and tell Codex what to do differently");
+
+  it("picks the option that only refuses the call, whatever the order", () => {
+    for (const options of [
+      [allow, decline, cancel],
+      [allow, cancel, decline],
+    ]) {
+      expect(answer({ toolCallId: "c", options }, false)).toEqual({
+        outcome: "selected",
+        optionId: "decline",
+      });
+    }
+  });
+
+  it("falls back to the first reject_once, then to cancelled", () => {
+    const a = opt("a", "Reject");
+    const b = opt("b", "Reject too");
+    expect(answer({ toolCallId: "c", options: [allow, a, b] }, false)).toEqual({
+      outcome: "selected",
+      optionId: "a",
+    });
+    expect(answer({ toolCallId: "c", options: [allow, cancel] }, false)).toEqual({
+      outcome: "selected",
+      optionId: "cancel",
+    });
+    expect(answer({ toolCallId: "c", options: [allow] }, false)).toEqual({ outcome: "cancelled" });
+  });
+});
+
+describe("the idle-wake relay command", () => {
+  const policy = new AllowListPolicy(rules([{ kind: "read" }]));
+  const signal = new AbortController().signal;
+
+  it("is allowed as a Conveno tool", async () => {
+    for (const title of [
+      "C:\\Users\\x\\AppData\\Roaming\\npm\\conveno.cmd agy-relay",
+      '& "C:/Users/x y/AppData/Roaming/npm/conveno.cmd" agy-relay',
+      "Run `conveno agy-relay`",
+      "conveno agy-relay",
+      "/usr/local/bin/conveno agy-relay",
+      "conveno.exe agy-relay",
+      'node "C:/Users/x/conveno/bin.js" agy-relay',
+    ]) {
+      expect(isRelayCommand({ title, kind: "execute" }), title).toBe(true);
+      expect((await policy.decide(ask(title, "execute"), signal)).allowed, title).toBe(true);
+    }
+  });
+
+  it("is strict about what follows and what runs", async () => {
+    for (const title of [
+      "conveno agy-relay && rm x",
+      "conveno agy-relayx",
+      "conveno agy-relay; rm x",
+      "conveno agy-relay | cat",
+      "conveno agy-relay $(x)",
+      "rm agy-relay",
+      "evilconveno agy-relay",
+      "node evil.js agy-relay",
+    ]) {
+      expect(isRelayCommand({ title, kind: "execute" }), title).toBe(false);
+      expect((await policy.decide(ask(title, "execute"), signal)).allowed, title).toBe(false);
+    }
+    expect(isRelayCommand({ title: "conveno agy-relay", kind: "read" })).toBe(false);
   });
 });
