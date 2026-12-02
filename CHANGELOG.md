@@ -6,6 +6,9 @@
 
 - One CLI window is one Conveno session that follows its conversation. After `resume`, `/new`, `/clear` or a fork, the same session (id, name, lead role, unread mail) moves to the conversation now open in that window, in Claude Code, Codex, OpenCode, Antigravity and Grok. Before, one Codex window could become two sessions after `resume`, and OpenCode, Grok and Antigravity kept a row or a wake helper for the old conversation. A second MCP server in the same window attaches to its session. Wake helpers (the Claude listener, the Antigravity relay, the Grok watcher) stop when their conversation is no longer the window's. A session left busy by a turn that never reported its end is set idle after 30 minutes without hook activity, and Claude Code's new `SessionEnd` hook ends it at once (run `conveno init` to add it).
 - The home screen says "on next prompt" instead of "waking up" for a session nothing can wake yet.
+- Conveno follows the AI tools you chose in setup and no others. The choice is saved in the settings and changed only by setting up tools again. Home, `conveno doctor`, `conveno setup --yes`, the approval questions and the lead ignore tools you did not choose. The first setup ticks nothing and lists every supported CLI, and ticked rows show a clear `[x]`.
+- A Claude Code window started with a prompt (as `conveno spawn` does) shows as busy during its first turn, even when the prompt came before its Conveno session registered.
+- `conveno uninstall` stops a running daemon even when there is nothing else to remove.
 
 ### Added
 
