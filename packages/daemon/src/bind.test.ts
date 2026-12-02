@@ -417,3 +417,99 @@ describe("wakeable", () => {
     expect((await byId(c, a.id))?.wakeable).toBe(false);
   });
 });
+
+describe("a hook that sends only its parent pid (no process walk)", () => {
+  const ask = (c: RawClient, params: Record<string, unknown>) =>
+    c.call("session.bind", params) as Promise<{ session: Row | null; needsHost?: boolean }>;
+
+  /** One claude window (host 300) bound to cc-1, idle. */
+  const idleWindow = async () => {
+    const c = await h.authed();
+    const a = (await register(c, { cli: "claude", hostPid: 300, pid: 1 })).session;
+    await bind(c, { cli: "claude", nativeId: "cc-1", hostPid: 300, turnStart: true });
+    return { c, a };
+  };
+
+  it("answers at once when the parent pid is the holder's host (rule a)", async () => {
+    const { c, a } = await idleWindow();
+    const r = await ask(c, { cli: "claude", nativeId: "cc-1", ppid: 300, turnStart: true });
+    expect(r.needsHost).toBeUndefined();
+    expect(r.session?.id).toBe(a.id);
+  });
+
+  it("answers at once for a hook that starts no turn (rule b), whatever its parent", async () => {
+    const { c, a } = await idleWindow();
+    const r = await ask(c, { cli: "claude", nativeId: "cc-1", ppid: 4242, turnStart: false });
+    expect(r.needsHost).toBeUndefined();
+    expect(r.session?.id).toBe(a.id);
+  });
+
+  it("answers at once when the holder is already busy (rule c)", async () => {
+    const { c, a } = await idleWindow();
+    await c.call("turn.start", { sessionId: a.id });
+    const r = await ask(c, { cli: "claude", nativeId: "cc-1", ppid: 4242, turnStart: true });
+    expect(r.needsHost).toBeUndefined();
+    expect(r.session?.id).toBe(a.id);
+  });
+
+  it("asks for the host when an idle conversation starts a turn from another parent", async () => {
+    const { c } = await idleWindow();
+    const r = await ask(c, { cli: "claude", nativeId: "cc-1", ppid: 4242, turnStart: true });
+    expect(r).toMatchObject({ session: null, needsHost: true });
+  });
+
+  it("still moves a conversation resumed in a second window, after that window walks", async () => {
+    const { c, a } = await idleWindow();
+    const b = (await register(c, { cli: "claude", hostPid: 310, pid: 2 })).session;
+    const first = await ask(c, { cli: "claude", nativeId: "cc-1", ppid: 311, turnStart: true });
+    expect(first.needsHost).toBe(true);
+    // The hook walked and found window B's host; the id moves there as it always did.
+    const moved = await ask(c, { cli: "claude", nativeId: "cc-1", hostPid: 310, turnStart: true });
+    expect(moved.session).toMatchObject({ id: b.id, nativeId: "cc-1" });
+    expect((await byId(c, a.id))?.nativeId).toBeUndefined();
+  });
+
+  it("a stale id on an idle row cannot capture another window's turn start", async () => {
+    const { c, a } = await idleWindow();
+    const b = (await register(c, { cli: "claude", hostPid: 310, pid: 2 })).session;
+    // A Stop of the old conversation, from anywhere, only reads: a stays the holder.
+    const stop = await ask(c, { cli: "claude", nativeId: "cc-1", ppid: 311, turnStart: false });
+    expect(stop.session?.id).toBe(a.id);
+    // The turn start from B does not get A's session: it must walk.
+    const start = await ask(c, { cli: "claude", nativeId: "cc-1", ppid: 311, turnStart: true });
+    expect(start.session).toBeNull();
+    expect(start.needsHost).toBe(true);
+    expect((await byId(c, b.id))?.nativeId).toBeUndefined();
+  });
+
+  it("walks for an id nobody holds when a window could take it, not when none can", async () => {
+    const { c } = await idleWindow();
+    const start = await ask(c, { cli: "claude", nativeId: "cc-9", ppid: 300, turnStart: true });
+    expect(start.needsHost).toBe(true);
+    // Every window has a conversation already, so a hook that starts no turn changes nothing.
+    const stop = await ask(c, { cli: "claude", nativeId: "cc-9", ppid: 300, turnStart: false });
+    expect(stop.session).toBeNull();
+    expect(stop.needsHost).toBeUndefined();
+    // A window without a conversation might take it: walk.
+    await register(c, { cli: "claude", hostPid: 320, pid: 3 });
+    const maybe = await ask(c, { cli: "claude", nativeId: "cc-9", ppid: 321, turnStart: false });
+    expect(maybe.needsHost).toBe(true);
+  });
+
+  it("answers none without a walk when no session of the CLI is online", async () => {
+    const c = await h.authed();
+    await register(c, { cli: "codex", hostPid: 900, pid: 1 });
+    const r = await ask(c, { cli: "claude", nativeId: "cc-1", ppid: 300, turnStart: true });
+    expect(r.session).toBeNull();
+    expect(r.needsHost).toBeUndefined();
+  });
+
+  it("counts a host pid from the whole ancestor chain as the holder's", async () => {
+    const c = await h.authed();
+    const a = (await register(c, { cli: "claude", hostPid: 300, hostPids: [301, 302], pid: 1 }))
+      .session;
+    await bind(c, { cli: "claude", nativeId: "cc-1", hostPid: 300, turnStart: true });
+    const r = await ask(c, { cli: "claude", nativeId: "cc-1", ppid: 302, turnStart: true });
+    expect(r.session?.id).toBe(a.id);
+  });
+});

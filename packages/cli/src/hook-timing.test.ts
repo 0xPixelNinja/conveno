@@ -2,7 +2,8 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { type HookCtx, runHook } from "./hook.js";
+import { finishGraceMs, HOOK_TOTAL_MAX_MS, type HookCtx, runHook } from "./hook.js";
+import { createHookCtx } from "./hook-entry.js";
 import { fakeAdapter } from "./test-utils.js";
 
 const dirs: string[] = [];
@@ -83,5 +84,29 @@ describe("hook timing log (CONVENO_HOOK_TIMING_LOG)", () => {
   it("ignores a log file that cannot be written", async () => {
     const ctx = base({ timingLog: join(tmpdir(), "cvn-no-such-dir-xyz", "a", "b.log") });
     expect(await runHook(ctx, ["claude", "Stop"])).toBe(0);
+  });
+});
+
+describe("hook budget on Windows", () => {
+  it("allows 3.5 s on win32 and 2 s elsewhere", () => {
+    const real = Object.getOwnPropertyDescriptor(process, "platform");
+    try {
+      Object.defineProperty(process, "platform", { value: "win32" });
+      expect(createHookCtx().hookTimeoutMs).toBe(3_500);
+      Object.defineProperty(process, "platform", { value: "linux" });
+      expect(createHookCtx().hookTimeoutMs).toBe(2_000);
+    } finally {
+      if (real) Object.defineProperty(process, "platform", real);
+    }
+  });
+
+  it("caps the finish grace so budget plus grace stays under every CLI's 5 s kill", () => {
+    for (const budget of [2_000, 3_500]) {
+      expect(budget + finishGraceMs(budget)).toBeLessThanOrEqual(HOOK_TOTAL_MAX_MS);
+    }
+    expect(finishGraceMs(3_500)).toBe(1_300);
+    // Short budgets (tests) keep the two-times grace.
+    expect(finishGraceMs(30)).toBe(60);
+    expect(finishGraceMs(10_000)).toBe(0);
   });
 });

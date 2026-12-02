@@ -8,30 +8,68 @@ import { requeueMessages, type WakeBatch, waitForWake } from "./waker.js";
 const MAX_RECONNECT_MS = 60_000;
 
 /**
+ * The pid of the CLI above the hook: the one the context already knows, else the walk up the
+ * process tree (`resolveHostPid`, which runs once). Undefined when no session of the CLI is online.
+ */
+export async function hostPidOf(ctx: HookContext): Promise<number | undefined> {
+  if (ctx.hostPid !== undefined) return ctx.hostPid;
+  return ctx.resolveHostPid ? await ctx.resolveHostPid() : undefined;
+}
+
+/** Is the host CLI still running. True when there is no check or the host is not known. */
+export async function hostAlive(ctx: HookContext): Promise<boolean> {
+  if (!ctx.isAlive) return true;
+  const pid = await hostPidOf(ctx);
+  return pid === undefined || ctx.isAlive(pid);
+}
+
+/** The daemon cannot take `ppid` (an older one): fall back to the walk. */
+const noPpidSupport = (e: unknown): boolean => {
+  const code = (e as { code?: unknown } | null)?.code;
+  return code === RpcErrorCode.MethodNotFound || code === RpcErrorCode.InvalidParams;
+};
+
+/**
  * The session that owns the hook's host process, when it is a session of the hook's own CLI. Every
  * helper below goes through here before taking messages, so a hook running inside another CLI
  * (which would print a format that CLI discards) never marks anything delivered.
  */
 export async function ownSession(ctx: HookContext): Promise<Session | null> {
   // The hook knows its conversation: the daemon binds it to the window's session (a turn start
-  // may move the window to it) or says no session owns it.
+  // may move the window to it) or says no session owns it. With only the parent pid the daemon
+  // answers without a process walk when it can; `needsHost` means walk, then ask again.
   if (ctx.nativeId !== undefined && ctx.cli !== undefined) {
     try {
-      const { session } = await ctx.client["session.bind"]({
+      const base = {
         cli: ctx.cli,
         nativeId: ctx.nativeId,
-        hostPid: ctx.hostPid,
         ...(ctx.cwd === undefined ? {} : { cwd: ctx.cwd }),
         turnStart: ctx.turnStart === true,
-      });
-      return session && ctx.cli !== undefined && session.cli !== ctx.cli ? null : session;
+      };
+      let r: { session: Session | null; needsHost?: boolean | undefined } | undefined;
+      if (ctx.hostPid === undefined && ctx.ppid !== undefined) {
+        try {
+          r = await ctx.client["session.bind"]({ ...base, ppid: ctx.ppid });
+        } catch (e) {
+          if (!noPpidSupport(e)) throw e;
+        }
+      }
+      if (!r || r.needsHost) {
+        const hostPid = await hostPidOf(ctx);
+        if (hostPid === undefined) return null;
+        r = await ctx.client["session.bind"]({ ...base, hostPid });
+      }
+      const { session } = r;
+      return session && session.cli !== ctx.cli ? null : session;
     } catch (e) {
       // A daemon from before `session.bind` still finds sessions by the id.
       if ((e as { code?: unknown } | null)?.code !== RpcErrorCode.MethodNotFound) throw e;
     }
   }
+  const pid = await hostPidOf(ctx);
+  if (pid === undefined) return null;
   const { session } = await ctx.client["session.byHost"]({
-    pid: ctx.hostPid,
+    pid,
     ...(ctx.cwd === undefined ? {} : { cwd: ctx.cwd }),
     ...(ctx.nativeId === undefined ? {} : { nativeId: ctx.nativeId }),
   });
@@ -229,7 +267,7 @@ async function awaitOwnSession(
       return "disconnected";
     }
     if (Date.now() + pollMs > until || signal?.aborted) return null;
-    if (ctx.isAlive && !ctx.isAlive(ctx.hostPid)) return null;
+    if (!(await hostAlive(ctx))) return null;
     // Only the first look may move the window to the conversation; waiting must never take it back.
     if (own.turnStart) own = { ...own, turnStart: false };
     await new Promise((r) => setTimeout(r, pollMs));
@@ -250,7 +288,7 @@ async function pauseWhileAlive(
   const until = Math.min(Date.now() + ms, deadline);
   for (;;) {
     if (signal?.aborted || Date.now() >= deadline) return false;
-    if (ctx.isAlive && !ctx.isAlive(ctx.hostPid)) return false;
+    if (!(await hostAlive(ctx))) return false;
     const left = until - Date.now();
     if (left <= 0) return true;
     await new Promise((r) => setTimeout(r, Math.min(left, stepMs)));
@@ -263,7 +301,9 @@ export async function waitForWorkBatch(
   opts: ListenOptions = {},
 ): Promise<{ sessionId: Session["id"]; batch: WakeBatch } | null> {
   const deadline = opts.maxMs === undefined ? Infinity : Date.now() + opts.maxMs;
-  const { isAlive, hostPid } = ctx;
+  const { isAlive } = ctx;
+  // The host is only needed to see it exit; a listener has no budget to spend on finding it.
+  const hostPid = isAlive ? await hostPidOf(ctx) : undefined;
   // One id for every round, so going round again never replaces a newer listener of the session.
   const listenerId = opts.listenerId ?? randomBytes(12).toString("base64url");
   let delay = opts.reconnectMs;
@@ -299,7 +339,7 @@ export async function waitForWorkBatch(
       ...(deadline !== Infinity ? { maxMs: Math.max(0, deadline - Date.now()) } : {}),
       ...(opts.signal !== undefined ? { signal: opts.signal } : {}),
       ...(opts.maxChars !== undefined ? { maxChars: opts.maxChars } : {}),
-      ...(isAlive ? { isHostAlive: () => isAlive(hostPid) } : {}),
+      ...(isAlive && hostPid !== undefined ? { isHostAlive: () => isAlive(hostPid) } : {}),
     });
     if (r.ok) return { sessionId: session.id, batch: r.batch };
     // A restarted daemon can answer before the session's MCP server registered it again.

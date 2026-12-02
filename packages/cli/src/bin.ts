@@ -4,6 +4,7 @@
 import { enableCompileCache } from "node:module";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { hookSkipped } from "./hook-skip.js";
 
 /**
  * Cache V8's compiled code for Conveno's files and its dependencies, in the user's own data
@@ -33,6 +34,9 @@ startCompileCache();
 
 const argv = process.argv.slice(2);
 const isHook = argv[0] === "hook";
+
+// A hook with nothing to do exits before anything else loads (see hook-skip.ts).
+if (hookSkipped(argv, process.env)) process.exit(0);
 
 // `conveno doctor | head` closes the pipe early: stop quietly instead of printing a Node stack.
 for (const stream of [process.stdout, process.stderr]) {

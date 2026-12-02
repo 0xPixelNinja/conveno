@@ -35,6 +35,7 @@ import {
 } from "@conveno/core";
 import {
   CliKind,
+  NATIVE_ID_MAX,
   RpcErrorCode,
   type SessionId,
   SessionId as SessionIdSchema,
@@ -293,6 +294,11 @@ class AcpHost {
       ...(agentVersion ? { cliVersion: agentVersion } : {}),
     });
     this.sessionId = session.id;
+    // The agent's own id for this conversation (the hooks that would record it are switched off).
+    await this.client["session.setNative"]({
+      sessionId: session.id,
+      nativeId: created.sessionId.slice(0, NATIVE_ID_MAX),
+    }).catch((e: unknown) => this.log(`could not record the ACP session id: ${errText(e)}`));
     updateSpawnRecord(spec.record, {
       pid: process.pid,
       sessionId: session.id,

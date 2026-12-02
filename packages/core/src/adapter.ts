@@ -92,8 +92,16 @@ export interface AdapterEnv {
 
 export interface HookContext {
   client: ConvenoClient;
-  /** The CLI process above the hook, passed to `session.byHost`. */
-  hostPid: number;
+  /**
+   * The CLI process above the hook, when already known (tests, or after `resolveHostPid`). Read it
+   * through `hostPidOf(ctx)`: finding the host walks the process tree, which a hook that knows its
+   * conversation usually never needs (`session.bind` with `ppid`).
+   */
+  hostPid?: number;
+  /** The hook process's direct parent pid, free to read. The daemon's fast path matches it. */
+  ppid?: number;
+  /** Walks up to the host CLI on first call (memoised). Undefined: no session of the CLI is online. */
+  resolveHostPid?: () => Promise<number | undefined>;
   /**
    * The folder the hook's session works in, when the CLI shares one host process between folders
    * (OpenCode 2.x). Passed to `session.byHost` to tell those sessions apart. Unset elsewhere.

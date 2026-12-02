@@ -12,6 +12,7 @@ import {
   endTurnContinuation,
   type HookContext,
   type HookOutput,
+  hostAlive,
   ownSession,
   parseCliVersion,
   pendingHookContext,
@@ -425,7 +426,7 @@ async function mayListen(ctx: HookContext, input: unknown): Promise<boolean> {
   for (let i = 0; i < 20; i++) {
     const session = await ownSession(ctx).catch(() => null);
     if (session) return session.spawned;
-    if (ctx.isAlive && !ctx.isAlive(ctx.hostPid)) return false;
+    if (!(await hostAlive(ctx))) return false;
     await new Promise((r) => setTimeout(r, 500));
   }
   return false;
@@ -504,7 +505,7 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
       });
       if (r === null) return EMPTY;
       // Claude Code exited while the batch was on its way: nothing would show it. Put it back.
-      if (ctx.isAlive && !ctx.isAlive(ctx.hostPid)) {
+      if (!(await hostAlive(ctx))) {
         await requeueMessages(ctx.client, r.sessionId, r.batch.messages);
         return EMPTY;
       }

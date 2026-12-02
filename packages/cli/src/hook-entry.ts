@@ -51,7 +51,8 @@ export function createHookCtx(): HookCtx {
     ancestry: (timeoutMs) => readAncestry({ timeoutMs, launcherPaths }),
     hostLookup: { ppid: process.ppid, launcherPaths },
     isAlive: isProcessAlive,
-    hookTimeoutMs: 2_000,
+    // Windows starts slower, and the daemon's process walk (WMI) is slower there too.
+    hookTimeoutMs: process.platform === "win32" ? 3_500 : 2_000,
     ...(process.env.CONVENO_HOOK_TIMING_LOG
       ? {
           timingLog: process.env.CONVENO_HOOK_TIMING_LOG,

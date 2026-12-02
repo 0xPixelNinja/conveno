@@ -149,6 +149,17 @@ function conversationIn(input: unknown): string | undefined {
 /** After a timeout, the hook gets this many more timeouts' worth of time to finish recording. */
 const FINISH_GRACE_FACTOR = 2;
 
+/**
+ * Every CLI kills a hook 5 s after it starts (`HOOK_TIMEOUT_SECONDS` in each adapter). The budget
+ * and the finish grace together stay under this, so the process ends by itself with its outcome
+ * logged instead of being killed mid-write. The rest is left for process start-up.
+ */
+export const HOOK_TOTAL_MAX_MS = 4_800;
+
+/** How long a timed-out hook may keep running to record its turn: capped so budget + grace fits. */
+export const finishGraceMs = (timeoutMs: number): number =>
+  Math.max(0, Math.min(timeoutMs * FINISH_GRACE_FACTOR, HOOK_TOTAL_MAX_MS - timeoutMs));
+
 /** How long before the hook's timeout its messages count as too late to print. */
 const DEADLINE_MARGIN_MS = 300;
 
@@ -170,10 +181,15 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
   // Leave the hook time to print what it took before the runner below gives up on it.
   const deadline = listener ? undefined : Date.now() + ctx.hookTimeoutMs - DEADLINE_MARGIN_MS;
 
-  const t0 = ctx.timingLog && !listener ? Date.now() : undefined;
+  const started = Date.now();
+  const t0 = ctx.timingLog && !listener ? started : undefined;
   const trace: HookTrace = { delivered: 0 };
   let conversation: string | undefined;
   let timedOut = false;
+  let workDone = false;
+  let hostMs: number | undefined;
+  let hostResolved = false;
+  let hostMissing = false;
   let client: ConvenoClient | undefined;
   let timer: NodeJS.Timeout | undefined;
   // Without a daemon lookup the hook reads the process table itself: start that first so it
@@ -194,24 +210,49 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
     ]);
     client = ctx.hookLog ? traced(connected, trace) : connected;
     if (ctx.hookLog) conversation = conversationIn(input);
-    const hostPid = await findHostPid(
-      ctx,
-      connected,
-      adapter.cli,
-      () => early ?? ctx.ancestry(HOOK_ANCESTRY_TIMEOUT_MS),
-    );
-    if (hostPid === undefined) {
-      await adapter.hookWithoutSession?.(event, input).catch(() => {});
-      return NOTHING;
-    }
-    return adapter.hook(event, input, {
+    let hostPid: Promise<number | undefined> | undefined;
+    // The walk up to the host CLI, paid only when an adapter (or the daemon's `needsHost`) asks.
+    const resolveHostPid = (): Promise<number | undefined> => {
+      hostPid ??= (async () => {
+        const t = Date.now();
+        try {
+          const pid = await findHostPid(
+            ctx,
+            connected,
+            adapter.cli,
+            () => early ?? ctx.ancestry(HOOK_ANCESTRY_TIMEOUT_MS),
+          );
+          if (pid === undefined) hostMissing = true;
+          return pid;
+        } finally {
+          hostMs = Date.now() - t;
+          hostResolved = true;
+        }
+      })();
+      return hostPid;
+    };
+    const out = await adapter.hook(event, input, {
       client: client as ConvenoClient,
-      hostPid,
+      resolveHostPid,
+      ...(ctx.hostLookup ? { ppid: ctx.hostLookup.ppid } : {}),
       cli: adapter.cli,
       isAlive: ctx.isAlive,
       ...(deadline === undefined ? {} : { deadline }),
     });
+    // No session of this CLI is online: let the adapter note the event (a prompt before its
+    // session registered).
+    if (hostResolved && hostMissing)
+      await adapter.hookWithoutSession?.(event, input).catch(() => {});
+    return out;
   })();
+  work.then(
+    () => {
+      workDone = true;
+    },
+    () => {
+      workDone = true;
+    },
+  );
   const timeout = listener
     ? new Promise<HookOutput>(() => undefined)
     : new Promise<HookOutput>((resolve) => {
@@ -231,7 +272,7 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
       // now are past its deadline, so the delivery helpers put them back to queued.
       await Promise.race([
         work.catch(() => undefined),
-        new Promise((r) => setTimeout(r, ctx.hookTimeoutMs * FINISH_GRACE_FACTOR)),
+        new Promise((r) => setTimeout(r, finishGraceMs(ctx.hookTimeoutMs))),
       ]);
     }
     if (out.stdout) ctx.out(out.stdout.endsWith("\n") ? out.stdout : `${out.stdout}\n`);
@@ -241,10 +282,12 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
     // no daemon, bad payload, adapter failure: deliver nothing
   } finally {
     if (ctx.hookLog) {
-      const result = timedOut
-        ? "timeout"
-        : (trace.error ??
-          (trace.delivered > 0 ? `delivered ${trace.delivered}` : (trace.turn ?? "nothing")));
+      // What the hook really did, even when it ran past its budget: `idle late` means the turn
+      // end landed after the CLI stopped waiting; `timeout` means the work never finished.
+      const done =
+        trace.error ??
+        (trace.delivered > 0 ? `delivered ${trace.delivered}` : (trace.turn ?? "nothing"));
+      const result = timedOut ? (workDone ? `${done} late` : "timeout") : done;
       appendHookLog(
         ctx.hookLog,
         hookLogLine({
@@ -253,6 +296,8 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
           conversationId: conversation,
           session: trace.session,
           result,
+          hostMs,
+          ms: Date.now() - started,
         }),
       );
     }
