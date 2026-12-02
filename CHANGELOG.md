@@ -4,6 +4,10 @@
 
 ### Fixed
 
+- `conveno` and `conveno setup` restart a background service left over from an older version after an upgrade; `conveno doctor` warns about it.
+- The setup finish screen no longer says Codex or OpenCode is open when only their background servers run, or when setup did not change their settings.
+- ACP workers can always use Conveno's own tools (such as `send`), whatever `--allow` says.
+- `conveno spawn --allow` accepts `read,search`, `read search` (what PowerShell passes) and a repeated flag.
 - One CLI window is one Conveno session that follows its conversation. After `resume`, `/new`, `/clear` or a fork, the same session (id, name, lead role, unread mail) moves to the conversation now open in that window, in Claude Code, Codex, OpenCode, Antigravity and Grok. Before, one Codex window could become two sessions after `resume`, and OpenCode, Grok and Antigravity kept a row or a wake helper for the old conversation. A second MCP server in the same window attaches to its session. Wake helpers (the Claude listener, the Antigravity relay, the Grok watcher) stop when their conversation is no longer the window's. A session left busy by a turn that never reported its end is set idle after 30 minutes without hook activity, and Claude Code's new `SessionEnd` hook ends it at once (run `conveno init` to add it).
 - The home screen says "on next prompt" instead of "waking up" for a session nothing can wake yet.
 - Conveno follows the AI tools you chose in setup and no others. The choice is saved in the settings and changed only by setting up tools again. Home, `conveno doctor`, `conveno setup --yes`, the approval questions and the lead ignore tools you did not choose. The first setup ticks nothing and lists every supported CLI, and ticked rows show a clear `[x]`.
@@ -12,6 +16,9 @@
 
 ### Added
 
+- Setup gets the Codex and Claude Code worker adapters ready when you allowed on-demand adapters, so the first `conveno spawn` does not spend minutes downloading. It shows as a quiet "Getting workers ready" row and never fails setup.
+- Home: press `x` on a card (or pick "Remove this session" in the menu) to take a dead session off the list. Its unread messages go too. A window that is still open comes back by itself.
+- A worker driven over ACP that ends a turn without replying tells its spawner, in one note with any denied tool calls.
 - `<data dir>/logs/hooks.log`: one line per hook run with the time, CLI, event, the first 8 characters of the conversation id, the session it resolved to and what came of it. No message text. `CONVENO_HOOK_LOG=0` turns it off.
 - Setting `wakeBeforeFirstPrompt` (Claude Code only, default off): wake a window before its first prompt.
 - Idle wake in every supported CLI, on by default. A message to an idle session starts a turn as if you had typed it. Codex: `codex queue`, using the hook's thread id. Grok: a monitor running `conveno watch <session>`, with an allow rule for that command and a `~/.grok/rules/conveno.md` that starts it. Antigravity: a sidecar (`conveno sidecar antigravity`). OpenCode 2.x: queued prompts at idle. Claude Code: the listener is re-armed before the hook limit. A failed wake puts the messages back (`message.requeue`). Grok and Antigravity are written from docs and not yet run in a signed-in CLI.
