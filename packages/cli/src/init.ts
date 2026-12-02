@@ -9,6 +9,7 @@ import {
 } from "@conveno/core";
 import { CLI_KINDS, type CliKind } from "@conveno/protocol";
 import { offerAcpAdapters } from "./acp-offer.js";
+import { warmAcpAdapters } from "./acp-warm.js";
 import {
   type Applied,
   ApplyError,
@@ -485,6 +486,25 @@ export async function runInit(ctx: Ctx, argv: string[], name: SetupName = "init"
           : undefined,
     yes: values.yes === true,
   });
+  // With on-demand adapters allowed, fetch them now so the first `conveno spawn` starts at once.
+  const t = ctx.theme;
+  const warmed = await warmAcpAdapters(
+    ctx,
+    outcome.offer.map((a) => a.cli),
+    {
+      onStart: () =>
+        ctx.out(
+          `${t.status("info")} Getting workers ready (the first download can take a minute).\n`,
+        ),
+    },
+  ).catch(() => undefined);
+  if (warmed?.status === "ready") {
+    ctx.out(`${t.status("ok")} Workers are ready.\n`);
+  } else if (warmed?.status === "failed") {
+    ctx.out(
+      `${t.status("info")} Couldn't get workers ready now. They download the first time one starts.\n`,
+    );
+  }
   return 0;
 }
 

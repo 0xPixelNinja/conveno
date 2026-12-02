@@ -15,6 +15,7 @@ import {
 } from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
 import { openInBrowser, showCode } from "../../account.js";
+import { warmAcpAdapters } from "../../acp-warm.js";
 import { adapterEnv, type Ctx } from "../../ctx.js";
 import { partState } from "../../doctor.js";
 import { plainError, tilde } from "../../fmt.js";
@@ -101,6 +102,18 @@ export interface OnboardingDeps {
   }): Promise<SignInResult>;
   /** Which of these tools are running right now. */
   running(clis: CliKind[]): Promise<CliKind[]>;
+  /**
+   * Get the workers' adapters ready (see `acp-warm.ts`). `io.start` is called only when there is
+   * something to download, which is when the row shows. Never rejects; resolves with whether
+   * everything is ready. Failure or no network is not an error for setup.
+   */
+  prepareWorkers(clis: CliKind[], io: WorkersIo): Promise<boolean>;
+}
+
+/** What `prepareWorkers` reports while it runs. */
+export interface WorkersIo {
+  start(): void;
+  line(text: string): void;
 }
 
 /* ---------- reading ---------- */
@@ -359,6 +372,13 @@ export function createOnboardingDeps(ctx: Ctx): OnboardingDeps {
     },
     running: async (clis) => {
       return runningTools(ctx, clis);
+    },
+    prepareWorkers: async (clis, io) => {
+      const r = await warmAcpAdapters(ctx, clis, {
+        onStart: io.start,
+        onLine: io.line,
+      }).catch(() => undefined);
+      return r?.status === "ready";
     },
   };
 }

@@ -68,6 +68,8 @@ export interface State {
   notice?: string;
   signedInNow: boolean;
   runningTools: CliKind[];
+  /** The "Getting workers ready" row. Absent when there is nothing to download. */
+  workers?: { state: "working" | "done" | "skipped"; log: string[] };
 }
 
 export type Action =
@@ -94,7 +96,10 @@ export type Action =
   | { type: "signInDone" }
   | { type: "signInCancel" }
   | { type: "later" }
-  | { type: "running"; clis: CliKind[] };
+  | { type: "running"; clis: CliKind[] }
+  | { type: "workersStart" }
+  | { type: "workersLine"; line: string }
+  | { type: "workersDone"; ready: boolean };
 
 export const initialState = (start: "welcome" | "tools"): State => ({
   step: start,
@@ -449,6 +454,14 @@ export function reduce(s: State, a: Action): State {
     }
     case "running":
       return { ...s, runningTools: a.clis };
+    case "workersStart":
+      return { ...s, workers: { state: "working", log: [] } };
+    case "workersLine":
+      return s.workers ? { ...s, workers: { ...s.workers, log: [...s.workers.log, a.line] } } : s;
+    case "workersDone":
+      return s.workers
+        ? { ...s, workers: { ...s.workers, state: a.ready ? "done" : "skipped" } }
+        : s;
   }
 }
 

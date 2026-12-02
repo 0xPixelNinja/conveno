@@ -47,6 +47,10 @@ export interface Ctx {
    * drive `ancestry` leave it unset.
    */
   hostLookup?: { ppid: number; launcherPaths: string[] };
+  /** Runs the adapter downloads of setup (`acp-warm.ts`), for tests. Undefined: the real one. */
+  warmRunner?: {
+    run(file: string, args: string[], timeoutMs: number): Promise<number | null>;
+  };
   /** How the process table is read, for tests. Undefined: the real one. */
   processIo?: ProcessIo;
   /** Is a process with this pid running. */

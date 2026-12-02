@@ -24,6 +24,8 @@ export interface FakeOptions {
   chosen?: CliKind[];
   signedIn?: boolean;
   running?: CliKind[];
+  /** Adapters to get ready, as `prepareWorkers` finds them. Default none: no row. */
+  workers?: { ready: boolean; lines?: string[] };
   /** Results by `install:<cli>`, `update:<cli>`, `connect:<cli>`, `disconnect:<cli>`. Default ok. */
   results?: Record<string, StepResult | (() => StepResult | Promise<StepResult>)>;
   /** Lines each step reports while it runs. */
@@ -76,5 +78,12 @@ export function fakeDeps(opts: FakeOptions = {}): FakeDeps {
       return opts.signIn ? opts.signIn(o) : { ok: true };
     },
     running: async (clis) => clis.filter((c) => opts.running?.includes(c)),
+    prepareWorkers: async (clis, io) => {
+      if (!opts.workers) return true;
+      calls.push(`workers:${clis.join(",")}`);
+      io.start();
+      for (const l of opts.workers.lines ?? []) io.line(l);
+      return opts.workers.ready;
+    },
   };
 }
