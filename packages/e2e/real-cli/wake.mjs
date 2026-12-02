@@ -40,6 +40,7 @@ import {
 const USAGE = `Usage: node wake.mjs [options]
 
   --conveno <cmd>       How to run conveno (default: conveno). A .js path runs through this Node.
+  --parallel            Run the CLIs' wake steps at the same time
   --clis <list>         Comma list from claude,opencode,codex,copilot,antigravity (or agy),grok
                         (default: every installed one)
   --approve-setup       Approve "conveno setup --yes". Without a terminal the script prints the
@@ -968,12 +969,12 @@ try {
     return { detail: probeName };
   });
 
-  for (const cli of CLI_IDS) {
-    if (!targets.includes(cli)) continue;
-    await step(`wake-${cli}`, `${LABEL[cli]} idle session wakes on a message, twice`, () =>
-      wakeCli(cli),
-    );
-  }
+  const wakeStep = (cli) =>
+    step(`wake-${cli}`, `${LABEL[cli]} idle session wakes on a message, twice`, () => wakeCli(cli));
+  const wakeTargets = CLI_IDS.filter((cli) => targets.includes(cli));
+  // --parallel: every CLI at once (each has its own folder, token and session); timings get noisier.
+  if (flag("--parallel")) await Promise.all(wakeTargets.map(wakeStep));
+  else for (const cli of wakeTargets) await wakeStep(cli);
 
   await probe?.close().catch(() => undefined);
   probe = undefined;
