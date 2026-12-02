@@ -44,6 +44,8 @@ export interface SessionRow {
   variant?: "app";
   startedAt: string;
   lastSeenAt: string;
+  /** When the session last sent a message (`Session.lastSentAt`). */
+  lastSentAt?: string;
 }
 
 export const MIGRATIONS: { name: string; sql: string }[] = [
@@ -166,6 +168,10 @@ export const MIGRATIONS: { name: string; sql: string }[] = [
     name: "008_variant",
     sql: "ALTER TABLE sessions ADD COLUMN variant TEXT;",
   },
+  {
+    name: "009_last_sent",
+    sql: "ALTER TABLE sessions ADD COLUMN last_sent_at TEXT;",
+  },
 ];
 
 type Row = Record<string, unknown>;
@@ -229,6 +235,8 @@ function toSessionRow(r: Row): SessionRow {
   const nativeId = str(r.native_id);
   if (nativeId !== undefined) row.nativeId = nativeId;
   if (r.variant === "app") row.variant = "app";
+  const lastSentAt = str(r.last_sent_at);
+  if (lastSentAt !== undefined) row.lastSentAt = lastSentAt;
   return row;
 }
 
@@ -263,6 +271,7 @@ export function toSession(row: SessionRow, isOrchestrator: boolean, unreadCount?
   if (row.spawnedBy !== undefined) s.spawnedBy = row.spawnedBy;
   if (row.nativeId !== undefined) s.nativeId = row.nativeId;
   if (row.variant !== undefined) s.variant = row.variant;
+  if (row.lastSentAt !== undefined) s.lastSentAt = row.lastSentAt;
   return s;
 }
 
@@ -410,6 +419,7 @@ export class Store {
       /** The repo moves with the folder: a new root, or `null` for none. Its remote hash is cleared. */
       repoRoot?: string | null;
       variant?: "app";
+      lastSentAt?: string;
     },
   ): void {
     const sets: string[] = [];
@@ -421,6 +431,10 @@ export class Store {
     if (fields.repoRoot !== undefined) {
       sets.push("repo_root = ?", "repo_remote_hash = NULL");
       vals.push(fields.repoRoot);
+    }
+    if (fields.lastSentAt !== undefined) {
+      sets.push("last_sent_at = ?");
+      vals.push(fields.lastSentAt);
     }
     if (fields.variant !== undefined) {
       sets.push("variant = ?");

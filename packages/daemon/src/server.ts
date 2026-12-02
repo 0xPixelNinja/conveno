@@ -1351,7 +1351,7 @@ class Daemon {
         'Messages of kind "system" are made by the Conveno daemon only. Send kind "text" instead.',
       );
     }
-    return this.deliverFrom(
+    const sent = this.deliverFrom(
       {
         id: sender.id,
         name: sender.name,
@@ -1360,6 +1360,9 @@ class Daemon {
       },
       p,
     );
+    // An ACP host reads this to tell whether its worker replied during a turn.
+    this.store.updateSession(sender.id, { lastSentAt: this.iso() });
+    return sent;
   }
 
   /** The recipient names the owner: `you`, or the id of a message the owner sent. */

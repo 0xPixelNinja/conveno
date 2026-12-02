@@ -70,6 +70,8 @@ export const Session = z.object({
   unreadCount: z.number().int().min(0).optional(),
   startedAt: IsoTimestamp,
   lastSeenAt: IsoTimestamp,
+  /** When the session last sent a message. Absent until it has sent one. */
+  lastSentAt: IsoTimestamp.optional(),
   /**
    * The CLI's own id for this session (Codex's thread id), set by its hooks with
    * `session.setNative`. Hooks of a CLI that runs many sessions in one process find theirs by it.
