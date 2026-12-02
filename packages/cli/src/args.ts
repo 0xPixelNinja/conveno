@@ -64,7 +64,7 @@ export const COMMANDS: CommandSpec[] = [
       "worker-access": {
         type: "string",
         value: "<read|edit|full>",
-        help: "What background workers may do: read, edit (the default) or full",
+        help: "What background workers may do: read, edit or full (the default)",
       },
     },
     notes: [

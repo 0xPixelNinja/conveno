@@ -721,7 +721,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
           .enum(["read", "edit", "full"])
           .optional()
           .describe(
-            "Optional. What the worker may do without asking: read (look only), edit (also change files; the default) or full (everything). Not for window workers.",
+            "Optional. What the worker may do without asking: read (look only), edit (also change files) or full (everything; the default unless the user changed it). Not for window workers.",
           ),
       },
     },
