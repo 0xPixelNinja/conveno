@@ -36,7 +36,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 
-const SERVER_VERSION = "0.2.0-rc.10";
+const SERVER_VERSION = "0.2.0-rc.11";
 
 export interface HostInfo {
   /** The CLI process: the first ancestor that is not part of launching Conveno. */
