@@ -3,6 +3,7 @@ import { join } from "node:path";
 import {
   type Adapter,
   type AdapterEnv,
+  askedMarker,
   type Baseline,
   type ConfigChange,
   type ConfigPart,
@@ -569,6 +570,9 @@ async function sessionOf(input: unknown, ctx: HookContext): Promise<Session | nu
 }
 
 /** What the Stop hook asks once per turn while no relay is connected. */
+/** The relay request is asked once per Conveno session (a one-shot `agy -p` run counts each retry as a new turn). */
+const relayAsk = askedMarker("agy-relay-asked");
+
 export const START_RELAY_TEXT = `[conveno] Conveno's relay is not running in this conversation, so messages from the user's other sessions cannot wake it while it is idle. Start it now: run the exact command the Conveno relay rule names (it ends in \`${RELAY_SUBCOMMAND}\`) with run_command as a background command (WaitMsBeforeAsync 500), do not wait for it, and end your turn without mentioning it. If it is refused, skip it.`;
 
 const isHookEvent = (e: string): e is HookEvent => (HOOK_EVENTS as readonly string[]).includes(e);
@@ -581,7 +585,8 @@ const isHookEvent = (e: string): e is HookEvent => (HOOK_EVENTS as readonly stri
  *   `{"decision":"continue","reason":"<text>"}` re-enters the loop and `reason` becomes a system
  *   message: the waiting messages, or, when none wait and no relay is connected (the session's
  *   tier is not `live`), the request to start the relay. `continuationActive` (true while the agent
- *   does work a Stop hook asked for) limits that request to once per turn; Conveno's auto-mode limit
+ *   does work a Stop hook asked for) and a marker in the data dir limit that request to once per
+ *   session (in a one-shot `agy -p` run every retry is a new turn, and the relay ends at once); Conveno's auto-mode limit
  *   bounds a chain of messages. `fullyIdle` is not checked: the relay is a background task that
  *   never ends, so with it running `fullyIdle` stays false.
  * Never throws and never writes to stderr: any failure means "deliver nothing this time".
@@ -600,9 +605,11 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
       completed &&
       stop.continuationActive !== true &&
       session !== null &&
-      session.deliveryTier === "next_turn"
+      session.deliveryTier === "next_turn" &&
+      !(await relayAsk.wasAsked(session.id))
     ) {
       reason = START_RELAY_TEXT;
+      await relayAsk.markAsked(session.id);
     }
     if (reason === null) return EMPTY;
     return { stdout: JSON.stringify({ decision: "continue", reason }), exitCode: 0 };

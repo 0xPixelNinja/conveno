@@ -1,15 +1,15 @@
-import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   type Adapter,
   type AdapterEnv,
+  ASKED_MAX_AGE_MS,
+  askedMarker,
   type Baseline,
   type ConfigChange,
   type ConfigPart,
   type DeliveryCapabilities,
   type Detection,
-  dataDir,
   defaultProcessIo,
   dropFromList,
   editJson,
@@ -27,6 +27,7 @@ import {
   ownSession,
   parseCliVersion,
   pendingHookContext,
+  pruneAsked,
   putInList,
   readCommandLine,
   sameJson,
@@ -423,52 +424,9 @@ export function isOneShotGrok(command: string | undefined): boolean {
 }
 
 /** Where "already asked" is remembered: one empty file per Conveno session, in the data dir. */
-const askedFile = (sessionId: string): string =>
-  join(
-    dataDir(process.platform, process.env, homedir()),
-    "grok-watch-asked",
-    sessionId.replace(/[^A-Za-z0-9_-]/g, "_"),
-  );
+const { wasAsked, markAsked } = askedMarker("grok-watch-asked");
 
-async function wasAsked(sessionId: string): Promise<boolean> {
-  try {
-    await readFile(askedFile(sessionId));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** Markers older than this belong to sessions that are long gone. */
-export const ASKED_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-
-/** Best effort: deletes the markers in `dir` not touched for `ASKED_MAX_AGE_MS`. */
-export async function pruneAsked(dir: string, now = Date.now()): Promise<void> {
-  try {
-    for (const name of await readdir(dir)) {
-      try {
-        const f = join(dir, name);
-        if (now - (await stat(f)).mtimeMs > ASKED_MAX_AGE_MS) await rm(f, { force: true });
-      } catch {
-        // Skip a marker that cannot be read or removed.
-      }
-    }
-  } catch {
-    // No directory yet.
-  }
-}
-
-/** Best effort: when it fails the ask can repeat, which is only a nag. */
-async function markAsked(sessionId: string): Promise<void> {
-  try {
-    const f = askedFile(sessionId);
-    await mkdir(join(f, ".."), { recursive: true });
-    await writeFile(f, "");
-    await pruneAsked(join(f, ".."));
-  } catch {
-    // ignore
-  }
-}
+export { ASKED_MAX_AGE_MS, pruneAsked };
 
 /** The payload as an object, or empty when Grok sent none. */
 const asInput = (input: unknown): JsonObject => (isObject(input) ? input : {});
