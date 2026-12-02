@@ -178,6 +178,9 @@ export async function runUninstall(ctx: Ctx, argv: string[]): Promise<number> {
     return 1;
   }
   if (items.length === 0) {
+    // The service can still be running (from an earlier install or a session): stop it anyway.
+    const stopped = await stopDaemonIfRunning(ctx);
+    if (stopped !== 0) return stopped;
     ctx.out(
       `${t.status("ok")} Nothing to remove. No Conveno entries were found in any supported CLI.\n`,
     );
