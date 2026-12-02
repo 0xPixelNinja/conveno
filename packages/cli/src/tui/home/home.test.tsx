@@ -381,6 +381,43 @@ describe("home: keys", () => {
     await m.press("r", () => expect(m.frame()).toContain("Rename it there."));
   });
 
+  it("asks before removing the picked session, then removes it on y", async () => {
+    const remove = vi.fn(async () => undefined);
+    const m = mount({ state: { sessions: three() }, actions: { remove } });
+    await m.press(DOWN, () => expect(m.frame()).toContain("Codex"));
+    await m.press("x", () =>
+      expect(m.frame()).toContain("Remove api-fix from the list? Its unread messages go too. y/n"),
+    );
+    expect(remove).not.toHaveBeenCalled();
+    await m.press("y", () => expect(remove).toHaveBeenCalledWith(sid(2)));
+    await vi.waitFor(() => expect(m.frame()).toContain("Removed api-fix."));
+  });
+
+  it("removes nothing when the answer is n or esc", async () => {
+    const remove = vi.fn(async () => undefined);
+    const m = mount({ state: { sessions: three() }, actions: { remove } });
+    await m.press("x", () => expect(m.frame()).toContain("y/n"));
+    await m.press("n", () => expect(m.frame()).not.toContain("y/n"));
+    await m.press("x", () => expect(m.frame()).toContain("y/n"));
+    await m.press(ESC, () => expect(m.frame()).not.toContain("y/n"));
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it("will not remove a session on another computer", async () => {
+    const m = mount({
+      state: {
+        sessions: [fakeSession(1, { remote: true, deviceName: "laptop", name: "laptop:x" })],
+      },
+    });
+    await m.press("x", () => expect(m.frame()).toContain("Remove it there."));
+  });
+
+  it("lists the key in ? and the action in the menu", async () => {
+    const m = mount({ state: { sessions: three() } });
+    await m.press("?", () => expect(m.frame()).toContain("take it off the list"));
+    expect(filterMenu(MENU_ITEMS, "remove")[0]?.label).toBe("Remove this session");
+  });
+
   it("moves with the arrows: left goes to the lead, right to the others", async () => {
     const m = mount({ state: { sessions: three() } });
     // The lead starts picked: its card has the accent border, so check with a message box.
@@ -408,8 +445,8 @@ describe("home: keys", () => {
 
 describe("home: the menu", () => {
   it("filters as you type", () => {
-    expect(filterMenu(MENU_ITEMS, "").map((i) => i.label)).toHaveLength(8);
-    expect(filterMenu(MENU_ITEMS, "ren").map((i) => i.id)).toEqual(["rename"]);
+    expect(filterMenu(MENU_ITEMS, "").map((i) => i.label)).toHaveLength(9);
+    expect(filterMenu(MENU_ITEMS, "ren")[0]?.id).toBe("rename");
     expect(filterMenu(MENU_ITEMS, "unin")[0]?.id).toBe("uninstall");
     expect(filterMenu(MENU_ITEMS, "oth")[0]?.id).toBe("computers");
     expect(filterMenu(MENU_ITEMS, "zzz")).toEqual([]);

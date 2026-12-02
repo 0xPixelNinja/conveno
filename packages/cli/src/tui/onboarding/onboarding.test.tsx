@@ -577,7 +577,61 @@ describe("sign in", () => {
   });
 });
 
+describe("getting workers ready", () => {
+  it("shows a quiet row when there is something to download, and says when it is ready", async () => {
+    const t = start({
+      tools: [tool("claude"), tool("codex")],
+      workers: { ready: true, lines: ["$ npm exec --yes"] },
+    });
+    await toTools(t);
+    await t.press(ENTER);
+    await t.press(ENTER);
+    await t.see("Getting workers ready");
+    await vi.waitFor(() => expect(t.frame()).toMatch(/Getting workers ready\s+ready/));
+    expect(t.deps.calls).toContain("workers:claude,codex");
+    await through(t);
+  });
+
+  it("is not a failure when the download does not work: setup goes on", async () => {
+    const t = start({
+      tools: [tool("claude")],
+      signedIn: true,
+      workers: { ready: false },
+    });
+    await toTools(t);
+    await t.press(ENTER);
+    await t.see("Getting workers ready");
+    await through(t);
+    await t.see("You're all set.");
+  });
+
+  it("shows no row when nothing needs downloading", async () => {
+    const t = start({ tools: [tool("claude")], signedIn: true });
+    await toTools(t);
+    await t.press(ENTER);
+    await through(t);
+    expect(t.frame()).not.toContain("Getting workers ready");
+    await t.see("You're all set.");
+  });
+});
+
 describe("finish", () => {
+  it("does not ask for a restart of an open tool that setup left unchanged", async () => {
+    const t = start({
+      tools: [tool("claude"), tool("codex")],
+      running: ["claude", "codex"],
+      results: { "connect:claude": { ok: true, changed: false } },
+    });
+    await toTools(t);
+    await t.press(ENTER);
+    await t.press(ENTER);
+    await through(t);
+    await t.press(ENTER);
+    await t.see("You're all set.");
+    expect(t.frame()).not.toContain("Claude Code is open");
+    expect(t.frame()).toContain("Codex is open");
+  });
+
   it("tells the person to restart a tool that is open, and enter or q ends it", async () => {
     const t = start({ tools: [tool("claude"), tool("codex")], running: ["claude"] });
     await toTools(t);

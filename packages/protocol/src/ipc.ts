@@ -222,6 +222,12 @@ export const ipcMethods = {
     params: z.object({ ...sid, pid: z.number().int().positive().optional() }),
     result: z.object({ ok: z.literal(true) }),
   },
+  // Deletes the row and its mail, and clears the lead role when it held it. A window that is
+  // still open registers again on its next heartbeat or tool call.
+  "session.remove": {
+    params: z.object({ ...sid }),
+    result: z.object({ ok: z.literal(true) }),
+  },
   "session.rename": {
     params: z.object({ ...sid, name: SessionNameInput }),
     result: SessionResult,

@@ -51,6 +51,12 @@ describe("connect", () => {
     expect(s.raw.join("")).not.toContain(TOKEN);
   });
 
+  it("exposes the daemon's version from the handshake", async () => {
+    const s = await setup();
+    const c = await client(s);
+    expect(c.daemonVersion).toBe("0.0.0");
+  });
+
   it("refuses a daemon that cannot prove it knows the token", async () => {
     const s = await setup();
     s.impostor = true;

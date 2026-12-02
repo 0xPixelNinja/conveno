@@ -7,12 +7,15 @@ import {
   type AccountIo,
   completeLogin,
   dataPaths,
+  defaultProcessIo,
   pollDeviceCode,
   readAccountTokens,
+  readProcessList,
   requestDeviceCode,
 } from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
 import { openInBrowser, showCode } from "../../account.js";
+import { warmAcpAdapters } from "../../acp-warm.js";
 import { adapterEnv, type Ctx } from "../../ctx.js";
 import { partState } from "../../doctor.js";
 import { plainError, tilde } from "../../fmt.js";
@@ -67,6 +70,8 @@ export type StepResult =
       details?: string[];
       /** Setup approved Conveno inside the tool, so its first-run note is not needed. */
       approved?: boolean;
+      /** Setup changed the tool's settings. False: it was already connected, nothing to reload. */
+      changed?: boolean;
     }
   | { ok: false; reason: string; details?: string[] };
 
@@ -97,6 +102,18 @@ export interface OnboardingDeps {
   }): Promise<SignInResult>;
   /** Which of these tools are running right now. */
   running(clis: CliKind[]): Promise<CliKind[]>;
+  /**
+   * Get the workers' adapters ready (see `acp-warm.ts`). `io.start` is called only when there is
+   * something to download, which is when the row shows. Never rejects; resolves with whether
+   * everything is ready. Failure or no network is not an error for setup.
+   */
+  prepareWorkers(clis: CliKind[], io: WorkersIo): Promise<boolean>;
+}
+
+/** What `prepareWorkers` reports while it runs. */
+export interface WorkersIo {
+  start(): void;
+  line(text: string): void;
 }
 
 /* ---------- reading ---------- */
@@ -233,6 +250,7 @@ async function changeTool(
     for (const p of done.problems) io.line(p);
     return {
       ok: true,
+      changed: files.length > 0,
       ...(files.length === 0 ? { note: "already connected" } : {}),
       ...(done.approved === undefined ? {} : { approved: done.approved }),
     };
@@ -263,27 +281,57 @@ const PROCESS_NAMES: Record<CliKind, string> = {
   grok: "grok",
 };
 
-/** Names of the programs running now, lowercase, without folders or `.exe`. */
-async function runningNames(ctx: Ctx): Promise<Set<string>> {
+/** Words in a command line that mark a background server, helper or protocol process, not a window. */
+const SERVER_ARGS =
+  /(?:^|\s)(?:app-server|serve|daemon|mcp|acp|--managed-daemon|--service)(?=\s|$)/i;
+
+/**
+ * The program name and the rest of a command line: `"C:\Program Files\x\codex.exe" app-server`
+ * gives { name: "codex", args: "app-server" }. Lowercase, without folders or `.exe`.
+ */
+export function splitCommand(command: string): { name: string; args: string } | undefined {
+  const line = command.trim();
+  let exe: string;
+  let rest: string;
+  const quoted = /^"([^"]*)"\s*(.*)$/.exec(line);
+  if (quoted) {
+    exe = quoted[1] ?? "";
+    rest = quoted[2] ?? "";
+  } else {
+    // An unquoted path may hold spaces: take it up to `.exe` when there is one.
+    const m = /^(.*?\.exe)(?:\s+(.*))?$/i.exec(line) ?? /^(\S+)(?:\s+(.*))?$/.exec(line);
+    exe = m?.[1] ?? "";
+    rest = m?.[2] ?? "";
+  }
+  const name = basename(exe.replaceAll("\\", "/"))
+    .replace(/\.exe$/i, "")
+    .toLowerCase();
+  return name === "" ? undefined : { name, args: rest };
+}
+
+/**
+ * Which of `clis` have a window-like process running: a process of that name whose command line
+ * is not a server, daemon, helper or protocol process (`codex app-server --managed-daemon`,
+ * `opencode serve --service`). Those outlive every window, so they say nothing about whether the
+ * tool is open.
+ */
+export function openTools(processes: { command?: string }[], clis: CliKind[]): CliKind[] {
+  const open = new Set<string>();
+  for (const p of processes) {
+    if (p.command === undefined) continue;
+    const parts = splitCommand(p.command);
+    if (parts && !SERVER_ARGS.test(parts.args)) open.add(parts.name);
+  }
+  return clis.filter((c) => open.has(PROCESS_NAMES[c]));
+}
+
+async function runningTools(ctx: Ctx, clis: CliKind[]): Promise<CliKind[]> {
   try {
-    const win = ctx.platform === "win32";
-    const r = await (win
-      ? ctx.exec("tasklist", ["/FO", "CSV", "/NH"])
-      : ctx.exec("ps", ["-A", "-o", "comm="]));
-    if (r.code !== 0) return new Set();
-    return new Set(
-      r.stdout
-        .split(/\r?\n/)
-        .map((l) => (win ? (l.split('","')[0] ?? "").replace(/^"/, "") : l.trim()))
-        .filter(Boolean)
-        .map((n) =>
-          basename(n.replaceAll("\\", "/"))
-            .replace(/\.exe$/i, "")
-            .toLowerCase(),
-        ),
-    );
+    const io = ctx.processIo ?? { ...defaultProcessIo, platform: ctx.platform };
+    const list = await readProcessList(io);
+    return list ? openTools(list, clis) : [];
   } catch {
-    return new Set();
+    return [];
   }
 }
 
@@ -323,8 +371,14 @@ export function createOnboardingDeps(ctx: Ctx): OnboardingDeps {
       }
     },
     running: async (clis) => {
-      const names = await runningNames(ctx);
-      return clis.filter((c) => names.has(PROCESS_NAMES[c]));
+      return runningTools(ctx, clis);
+    },
+    prepareWorkers: async (clis, io) => {
+      const r = await warmAcpAdapters(ctx, clis, {
+        onStart: io.start,
+        onLine: io.line,
+      }).catch(() => undefined);
+      return r?.status === "ready";
     },
   };
 }

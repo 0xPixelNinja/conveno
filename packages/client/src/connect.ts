@@ -57,6 +57,7 @@ const CLIENT_METHODS = [
   "session.register",
   "session.heartbeat",
   "session.unregister",
+  "session.remove",
   "session.rename",
   "session.setStatus",
   "session.byHost",
@@ -249,6 +250,8 @@ class Connection {
   private readonly pending = new Map<number, Pending>();
   private readonly decoder = createLineDecoder();
   private closed = false;
+  /** The daemon's version, from its `hello` answer. */
+  daemonVersion?: string;
 
   constructor(
     private readonly socket: Socket,
@@ -388,7 +391,7 @@ async function handshake(
       protocolVersion: PROTOCOL_VERSION,
       client: kind,
       nonce,
-    })) as { proof: string; challenge: string };
+    })) as { proof: string; challenge: string; daemonVersion?: string };
     if (!proofsMatch(hello.proof, daemonProof(token, nonce))) {
       throw new ClientError(
         `The process on ${socketPath} is not the Conveno daemon. Stop it, or remove the socket, and try again.`,
@@ -396,6 +399,7 @@ async function handshake(
       );
     }
     await typedCall(conn, "auth", { proof: clientProof(token, hello.challenge) });
+    conn.daemonVersion = hello.daemonVersion;
     return conn;
   } catch (e) {
     await conn.close();
@@ -672,6 +676,10 @@ export async function connect(opts: ConnectOptions): Promise<ConvenoClient> {
     onEvent: (handler: (e: EventPayload) => void) => link.onEvent(handler),
     close: () => link.close(),
   };
+  Object.defineProperty(client, "daemonVersion", {
+    get: () => link.conn.daemonVersion,
+    enumerable: true,
+  });
   for (const method of CLIENT_METHODS) {
     client[method] = (params: unknown) => link.call(method, params);
   }

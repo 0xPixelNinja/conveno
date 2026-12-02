@@ -531,6 +531,18 @@ describe("lifecycle", () => {
     expect(beats()).toBe(2);
   });
 
+  it("registers again at once when a heartbeat finds its session removed", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const p = await startPeer(root);
+    await p.text("whoami");
+    const oldId = [...daemon.sessions.keys()][0];
+    daemon.sessions.clear();
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_INTERVAL_MS);
+    await vi.waitFor(() => expect(daemon.sessions.size).toBe(1));
+    expect([...daemon.sessions.keys()][0]).not.toBe(oldId);
+    expect(daemon.calls.filter((c) => c.method === "session.register")).toHaveLength(2);
+  });
+
   it("unregisters when the client side closes the transport", async () => {
     const p = await startPeer(root);
     await p.text("whoami");

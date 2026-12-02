@@ -401,6 +401,8 @@ class Daemon {
         return this.heartbeat(req.params.sessionId, req.params.pid);
       case "session.unregister":
         return this.unregister(req.params.sessionId, req.params.pid);
+      case "session.remove":
+        return this.remove(req.params.sessionId);
       case "session.rename":
         return this.rename(req.params);
       case "session.setStatus":
@@ -744,6 +746,37 @@ class Daemon {
       }
     }
     this.depart(sessionId, "unregistered");
+    return { ok: true as const };
+  }
+
+  /**
+   * Delete a session and its mail (the app's "Remove this session"). The lead role goes with it.
+   * A window that is still open registers again on its next heartbeat or tool call.
+   */
+  private remove(sessionId: SessionId) {
+    const row = this.requireSession(sessionId);
+    const shown = { ...this.view(row), status: "offline" as const };
+    const before = this.store.holder();
+    const after = holderAfterDeparture(before, sessionId);
+    this.store.tx(() => {
+      if (after !== before) this.store.setHolder(after);
+      this.store.deleteSession(sessionId);
+    });
+    this.listeners.delete(sessionId);
+    this.woken.delete(sessionId);
+    this.wokenAt.delete(sessionId);
+    this.wakersOff.delete(sessionId);
+    this.offlineSince.delete(sessionId);
+    this.attached.delete(sessionId);
+    this.hookAt.delete(sessionId);
+    this.emit({ event: "session.updated", data: { session: shown, change: "unregistered" } });
+    this.relay?.sessionsChanged();
+    if (after !== before) {
+      this.emit({
+        event: "orchestrator.changed",
+        data: { orchestrator: after, previous: before },
+      });
+    }
     return { ok: true as const };
   }
 

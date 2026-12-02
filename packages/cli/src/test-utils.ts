@@ -98,6 +98,8 @@ export async function testCtx(
     kill: () => {
       throw new Error("test context: kill was not expected");
     },
+    // Never download anything from a test: setup would run `npm exec` for the adapters.
+    warmRunner: { run: async () => 0 },
     stopTimeoutMs: 1_000,
     runMcp: async () => undefined,
     hookTimeoutMs: 2_000,

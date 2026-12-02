@@ -32,6 +32,7 @@ type Mode =
   | "help"
   | "message"
   | "rename"
+  | "remove"
   | "computers"
   | "account"
   | "uninstall"
@@ -177,6 +178,28 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     }
   };
 
+  const startRemove = (): void => {
+    const who = target();
+    if (!who) return;
+    if (who.remote) {
+      say("That one's on another computer. Remove it there.", "warn");
+      return;
+    }
+    setMode("remove");
+  };
+
+  const remove = async (): Promise<void> => {
+    const who = sel;
+    setMode("board");
+    if (!who) return;
+    try {
+      await actions.remove(who.id);
+      say(`Removed ${who.name}.`);
+    } catch (e) {
+      say(reasonOf(e, "That did not work."), "error");
+    }
+  };
+
   const startFix = (): void => {
     if (problems.length === 0) {
       say("Everything is in order.", "info");
@@ -191,6 +214,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     if (id === "send") startMessage();
     else if (id === "lead") void makeLead();
     else if (id === "rename") startRename();
+    else if (id === "remove") startRemove();
     else if (id === "setup") onSetup();
     else if (id === "computers" || id === "account" || id === "uninstall") setMode(id);
     else if (id === "quit") onQuit();
@@ -225,12 +249,22 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
       if (key.return || input === "m") return startMessage();
       if (input === "l") return void makeLead();
       if (input === "r") return startRename();
+      if (input === "x") return startRemove();
       if (input === "f") return startFix();
       if (input === "/") return setMode("menu");
       if (input === "?") return setMode("help");
       if (input === "q") return onQuit();
     },
     { isActive: mode === "board" },
+  );
+
+  // The one-line question before a session is removed.
+  useInput(
+    (input, key) => {
+      if (input === "y" || input === "Y") void remove();
+      else if (input === "n" || input === "N" || key.escape || key.return) setMode("board");
+    },
+    { isActive: mode === "remove" },
   );
 
   // The wheel moves between cards.
@@ -274,7 +308,9 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   const entries = state.activity;
   let act = Math.min(ACTIVITY_LINES, Math.max(1, entries.length));
   // Top line and its blank, the blank before the activity, the toast line and the key bar.
-  const fixed = 2 + (problems.length > 0 ? 2 : 0) + 1 + (typing ? 1 : 0) + 1 + 1 + (hint ? 1 : 0);
+  const asking = mode === "remove";
+  const fixed =
+    2 + (problems.length > 0 ? 2 : 0) + 1 + (typing || asking ? 1 : 0) + 1 + 1 + (hint ? 1 : 0);
   const need = lead && modeFor(columns) === "compact" ? CARD_H * 2 + 1 : CARD_H;
   while (act > 1 && rows - fixed - act < need) act -= 1;
   const budget = Math.max(CARD_H, rows - fixed - act);
@@ -388,6 +424,11 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
         <Text> </Text>
         <Activity entries={entries} width={width} lines={act} />
       </Box>
+      {mode === "remove" && sel ? (
+        <Text wrap="truncate" {...tint(k.c.warn)}>
+          {cut(`Remove ${sel.name} from the list? Its unread messages go too. y/n`, width, k.ascii)}
+        </Text>
+      ) : null}
       {typing && sel ? (
         <Box>
           <Text wrap="truncate" {...k.quiet}>

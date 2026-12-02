@@ -3,6 +3,7 @@ import { dataPaths } from "@conveno/core";
 import { type Ctx, connectOpts } from "./ctx.js";
 import { daemonProblem } from "./daemonError.js";
 import { closest, cmd, fail, plainError, warnBlock } from "./fmt.js";
+import { VERSION } from "./version.js";
 
 async function lockPid(ctx: Ctx): Promise<number | null> {
   try {
@@ -182,6 +183,30 @@ export async function stopDaemonIfRunning(ctx: Ctx): Promise<number> {
     if (pid === null || !ctx.isAlive(pid)) return 0;
   }
   return stopDaemon(ctx, true);
+}
+
+/**
+ * For the commands a person runs (`conveno`, `conveno setup`): when a daemon is running from a
+ * different version than this CLI (an upgrade left the old one up), stop it so the next connect
+ * starts this version's. Says nothing itself; the returned line is for the setup details. Never
+ * starts a daemon, and never throws. MCP servers and hooks must not call this: an old MCP would
+ * take the daemon back to its own version.
+ */
+export async function replaceStaleDaemon(ctx: Ctx): Promise<string | null> {
+  let running: string | undefined;
+  try {
+    const c = await ctx.connect(connectOpts(ctx, false));
+    running = c.daemonVersion;
+    await c.close().catch(() => undefined);
+  } catch {
+    return null;
+  }
+  if (running === undefined || running === VERSION) return null;
+  const quiet: Ctx = { ...ctx, out: () => undefined, err: () => undefined };
+  const code = await stopDaemon(quiet, true).catch(() => 1);
+  return code === 0
+    ? `Restarted the background service: it was ${running}, now ${VERSION}.`
+    : `The background service is still ${running} (this is ${VERSION}). Run conveno daemon stop.`;
 }
 
 const SUBCOMMANDS = ["start", "stop", "status"];

@@ -9,6 +9,7 @@ import {
 } from "@conveno/core";
 import { CLI_KINDS, type CliKind } from "@conveno/protocol";
 import { offerAcpAdapters } from "./acp-offer.js";
+import { warmAcpAdapters } from "./acp-warm.js";
 import {
   type Applied,
   ApplyError,
@@ -20,6 +21,7 @@ import {
 } from "./apply.js";
 import { COMMANDS, parseFlags } from "./args.js";
 import { adapterEnv, type Ctx } from "./ctx.js";
+import { replaceStaleDaemon } from "./daemon.js";
 import { closest, cmd, columns, fail, plainError, plural, seconds, tilde } from "./fmt.js";
 import { chosenTools, saveChoice } from "./tools.js";
 
@@ -457,6 +459,11 @@ export async function runInit(ctx: Ctx, argv: string[], name: SetupName = "init"
       });
     }
   }
+  if (early?.values["dry-run"] !== true) {
+    // An upgrade can leave the old daemon running: stop it, the next connect starts this one.
+    const restarted = await replaceStaleDaemon(ctx);
+    if (restarted) ctx.out(`${ctx.theme.status("info")} ${restarted}\n`);
+  }
   const outcome: InitOutcome = {};
   const code = await initSetup(ctx, argv, outcome, name);
   if (code !== 0) return code;
@@ -479,6 +486,25 @@ export async function runInit(ctx: Ctx, argv: string[], name: SetupName = "init"
           : undefined,
     yes: values.yes === true,
   });
+  // With on-demand adapters allowed, fetch them now so the first `conveno spawn` starts at once.
+  const t = ctx.theme;
+  const warmed = await warmAcpAdapters(
+    ctx,
+    outcome.offer.map((a) => a.cli),
+    {
+      onStart: () =>
+        ctx.out(
+          `${t.status("info")} Getting workers ready (the first download can take a minute).\n`,
+        ),
+    },
+  ).catch(() => undefined);
+  if (warmed?.status === "ready") {
+    ctx.out(`${t.status("ok")} Workers are ready.\n`);
+  } else if (warmed?.status === "failed") {
+    ctx.out(
+      `${t.status("info")} Couldn't get workers ready now. They download the first time one starts.\n`,
+    );
+  }
   return 0;
 }
 

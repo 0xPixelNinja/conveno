@@ -6,6 +6,7 @@ export type ClientMethodName =
   | "session.register"
   | "session.heartbeat"
   | "session.unregister"
+  | "session.remove"
   | "session.rename"
   | "session.setStatus"
   | "session.byHost"
@@ -48,6 +49,8 @@ export type ConvenoClientMethods = {
 
 /** Typed view of the daemon IPC. Implemented by `packages/client`. */
 export interface ConvenoClient extends ConvenoClientMethods {
+  /** Version of the daemon this client is connected to (from the handshake). */
+  readonly daemonVersion?: string;
   /** Listen for daemon event notifications. Returns an unsubscribe function. */
   onEvent(handler: (event: EventPayload) => void): () => void;
   close(): Promise<void>;

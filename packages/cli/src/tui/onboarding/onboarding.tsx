@@ -237,11 +237,14 @@ function detailLines(rows: Row[], width: number, ascii: boolean): string[] {
   return out;
 }
 
-function DetailsPanel({ rows }: { rows: Row[] }) {
+function DetailsPanel({ rows, workers }: { rows: Row[]; workers: string[] }) {
   const { ascii, c } = useTheme();
   const width = useFrameWidth();
   const inner = Math.max(10, width - 4);
   const lines = detailLines(rows, inner, ascii);
+  if (workers.length > 0) {
+    lines.push("Getting workers ready", ...workers.map((l) => `  ${cut(l, inner - 2, ascii)}`));
+  }
   return (
     <Panel title="Details" width={width}>
       <ScrollView
@@ -276,6 +279,22 @@ function WorkingStep({ s }: { s: State }) {
           ...(r.note ? { note: w(r.note) } : {}),
         }))}
       />
+      {s.workers ? (
+        <Steps
+          rows={[
+            {
+              id: "workers",
+              label: "Getting workers ready",
+              state: s.workers.state,
+              ...(s.workers.state === "done"
+                ? { note: "ready" }
+                : s.workers.state === "skipped"
+                  ? { note: "they will download on first use" }
+                  : {}),
+            },
+          ]}
+        />
+      ) : null}
       {failed.length > 0 ? (
         <>
           <Gap />
@@ -289,7 +308,7 @@ function WorkingStep({ s }: { s: State }) {
       {s.showDetails ? (
         <>
           <Gap />
-          <DetailsPanel rows={s.rows} />
+          <DetailsPanel rows={s.rows} workers={s.workers?.log ?? []} />
         </>
       ) : null}
     </Frame>
@@ -371,7 +390,10 @@ export function firstRunApprovals(s: State): string[] {
 }
 
 function FinishStep({ s }: { s: State }) {
-  const open = connectedRows(s).filter((r) => s.runningTools.includes(r.cli));
+  // Only a tool whose settings this setup changed has anything to reload.
+  const open = connectedRows(s).filter(
+    (r) => r.changed !== false && s.runningTools.includes(r.cli),
+  );
   const any = connectedRows(s).length > 0;
   const approvals = firstRunApprovals(s);
   return (
@@ -491,6 +513,27 @@ export function Onboarding({ deps, start, onDone }: OnboardingProps) {
         });
       }
     })();
+  }, [s.step, s.rows]);
+
+  // Get the workers' adapters ready while the tools are set up. Quiet: it only shows when there is
+  // something to download, and nothing it does can fail the setup.
+  const warmed = useRef(false);
+  useEffect(() => {
+    if (s.step !== "working" || warmed.current) return;
+    warmed.current = true;
+    const clis = s.rows
+      .filter((r) => r.kind === "setup" && r.state !== "skipped")
+      .map((r) => r.cli);
+    if (clis.length === 0) return;
+    void depsRef.current
+      .prepareWorkers(clis, {
+        start: () => live.current && dispatch({ type: "workersStart" }),
+        line: (line) => live.current && dispatch({ type: "workersLine", line }),
+      })
+      .catch(() => false)
+      .then((ready) => {
+        if (live.current) dispatch({ type: "workersDone", ready });
+      });
   }, [s.step, s.rows]);
 
   // Which of the connected tools are open right now.

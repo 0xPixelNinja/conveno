@@ -268,10 +268,14 @@ export function createServer(opts: CreateServerOptions): McpServer {
       }
     }
     const beat = setInterval(() => {
-      // The daemon may be restarting; the next tick retries. A session it lost is registered again
-      // by the next tool call.
+      // The daemon may be restarting; the next tick retries. A session it lost (removed from the
+      // app, or pruned) is registered again at once, so a window that is still open comes back.
       if (actingId)
-        client["session.heartbeat"]({ sessionId: actingId, pid: process.pid }).catch(() => {});
+        client["session.heartbeat"]({ sessionId: actingId, pid: process.pid }).catch((err) => {
+          if (!isSessionGone(err)) return;
+          forgetSession();
+          ensure().catch(() => {});
+        });
     }, HEARTBEAT_INTERVAL_MS);
     beat.unref();
     if (timer) clearInterval(timer);

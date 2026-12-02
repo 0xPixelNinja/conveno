@@ -1,4 +1,4 @@
-import type { Adapter, ConfigChange, Detection } from "@conveno/core";
+import type { Adapter, ConfigChange, Detection, ProcessIo } from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { type TestCtx, testCtx } from "../../test-utils.js";
@@ -103,9 +103,19 @@ describe("createOnboardingDeps", () => {
     expect(t?.options).toEqual([{ id: "off", question: "b" }]);
   });
 
+  const io = (platform: NodeJS.Platform, rows: string): ProcessIo => ({
+    platform,
+    readFile: async () => "",
+    run: async () => rows,
+    jscript: async () => rows,
+  });
+
   it("finds running tools by process name", async () => {
     ctx = await testCtx({
-      exec: async () => ({ code: 0, stdout: "/usr/bin/zsh\nclaude\n/opt/agy\nnode\n" }),
+      processIo: io(
+        "linux",
+        "1 0 /usr/bin/zsh\n2 1 claude\n3 1 /opt/agy --foo\n4 1 node server.js\n",
+      ),
     });
     expect(await createOnboardingDeps(ctx).running(["claude", "antigravity", "codex"])).toEqual([
       "claude",
@@ -113,22 +123,58 @@ describe("createOnboardingDeps", () => {
     ]);
   });
 
-  it("reads Windows process names", async () => {
+  it("ignores Codex's managed app-server and OpenCode's service, which run with no window open", async () => {
+    ctx = await testCtx({
+      processIo: io(
+        "linux",
+        [
+          "10 1 /usr/bin/codex app-server --managed-daemon",
+          "11 1 codex app-server daemon",
+          "12 1 /usr/bin/opencode serve --service",
+          "13 1 claude mcp serve",
+          "14 1 grok acp",
+        ].join("\n"),
+      ),
+    });
+    expect(
+      await createOnboardingDeps(ctx).running(["codex", "opencode", "claude", "grok"]),
+    ).toEqual([]);
+  });
+
+  it("still reports a window next to a background server", async () => {
+    ctx = await testCtx({
+      processIo: io(
+        "linux",
+        "10 1 codex app-server --managed-daemon\n20 1 /usr/bin/codex resume abc\n",
+      ),
+    });
+    expect(await createOnboardingDeps(ctx).running(["codex"])).toEqual(["codex"]);
+  });
+
+  it("reads Windows command lines, quoted or not", async () => {
     ctx = await testCtx({
       platform: "win32",
-      exec: async () => ({
-        code: 0,
-        stdout:
-          '"codex.exe","123","Console","1","10 K"\r\n"explorer.exe","4","Console","1","1 K"\r\n',
-      }),
+      processIo: io(
+        "win32",
+        [
+          '10 4 "C:\\Program Files\\Codex\\codex.exe" app-server --managed-daemon',
+          "11 4 C:\\Users\\a b\\opencode.exe serve --service",
+          '12 4 "C:\\x\\claude.exe" --resume 9',
+          "13 4 explorer.exe",
+        ].join("\r\n"),
+      ),
     });
-    expect(await createOnboardingDeps(ctx).running(["codex", "claude"])).toEqual(["codex"]);
+    expect(await createOnboardingDeps(ctx).running(["codex", "opencode", "claude"])).toEqual([
+      "claude",
+    ]);
   });
 
   it("answers none when the process list is unavailable", async () => {
     ctx = await testCtx({
-      exec: async () => {
-        throw new Error("no ps");
+      processIo: {
+        platform: "linux",
+        readFile: async () => "",
+        run: async () => null,
       },
     });
     expect(await createOnboardingDeps(ctx).running(["claude"])).toEqual([]);

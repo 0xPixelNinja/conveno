@@ -404,6 +404,25 @@ async function readTable(io: ProcessIo, timeoutMs: number): Promise<Map<number, 
 }
 
 /**
+ * Every process with its command line, from the same one query the ancestry walk uses (the
+ * Windows Script Host or CIM on Windows, `ps` elsewhere). Null when the table cannot be read.
+ */
+export async function readProcessList(
+  io: ProcessIo = defaultProcessIo,
+  timeoutMs = 5_000,
+): Promise<ProcessEntry[] | null> {
+  try {
+    const table = await readTable(io, timeoutMs);
+    if (!table || table.size === 0) return null;
+    return [...table].map(([pid, row]) =>
+      row.command === undefined ? { pid } : { pid, command: row.command },
+    );
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The command line of a process as one string, or null when the OS does not say (the process is
  * gone, or the query was denied). A null answer means "unknown", never "not the daemon".
  */
