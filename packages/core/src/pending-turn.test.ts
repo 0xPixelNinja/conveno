@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdtemp, rm, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -30,6 +31,16 @@ describe("pendingTurn", () => {
     await p.mark("b");
     await p.clear("b");
     expect(await p.take("b")).toBe(false);
+  });
+
+  it("removes stale notes when it marks a new one", async () => {
+    const p = pendingTurn(dir, "t");
+    await p.mark("old");
+    const old = (Date.now() - PENDING_TURN_MAX_AGE_MS - 60_000) / 1000;
+    await utimes(join(dir, "t", "old"), old, old);
+    await p.mark("new");
+    expect(existsSync(join(dir, "t", "old"))).toBe(false);
+    expect(existsSync(join(dir, "t", "new"))).toBe(true);
   });
 
   it("keeps an id to one plain file name", async () => {

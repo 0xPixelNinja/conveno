@@ -166,3 +166,26 @@ describe("hook log", () => {
     expect(await runHook(ctx, ["codex", "Stop"])).toBe(0);
   });
 });
+
+describe("no session online", () => {
+  it("lets the adapter note the event instead of running its hook", async () => {
+    const seen: string[] = [];
+    const adapter = fakeAdapter({
+      cli: "claude",
+      hook: async () => {
+        seen.push("hook");
+        return { stdout: "", exitCode: 0 };
+      },
+      hookWithoutSession: async (event: string) => {
+        seen.push(`without ${event}`);
+      },
+    });
+    const offline = {
+      close: async () => undefined,
+      "session.hostOf": async () => ({ online: false, complete: true }),
+    } as never;
+    const ctx = base({ adapters: [adapter], connect: (async () => offline) as never });
+    expect(await runHook(ctx, ["claude", "UserPromptSubmit"])).toBe(0);
+    expect(seen).toEqual(["without UserPromptSubmit"]);
+  });
+});

@@ -1,4 +1,4 @@
-import { mkdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 /** Claude Code's notes (the hooks write them, the MCP server takes them). */
@@ -23,6 +23,12 @@ export function pendingTurn(dir: string, folder: string) {
         const f = file(conversationId);
         await mkdir(join(f, ".."), { recursive: true });
         await writeFile(f, "");
+        // Notes nobody took (another CLI running these hooks, a window that never registered).
+        const now = Date.now();
+        for (const name of await readdir(join(f, ".."))) {
+          const g = join(f, "..", name);
+          if (now - (await stat(g)).mtimeMs > PENDING_TURN_MAX_AGE_MS) await rm(g, { force: true });
+        }
       } catch {
         // ignore
       }

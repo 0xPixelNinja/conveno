@@ -823,6 +823,13 @@ describe("hook", () => {
       expect(await notes().take("abc123")).toBe(true);
     });
 
+    it("leaves a note when no Claude Code session is online at all", async () => {
+      await claudeAdapter.hookWithoutSession?.("UserPromptSubmit", promptInput);
+      expect(await notes().take("abc123")).toBe(true);
+      await claudeAdapter.hookWithoutSession?.("Stop", { ...promptInput, hook_event_name: "Stop" });
+      expect(await notes().take("abc123")).toBe(false);
+    });
+
     it("leaves no note when a session owns the prompt", async () => {
       const me = sess("claude@web");
       await claudeAdapter.hook("UserPromptSubmit", promptInput, {

@@ -388,6 +388,16 @@ const startSource = (input: unknown): string | undefined =>
 const pendingTurns = () =>
   pendingTurn(dataDir(process.platform, process.env, homedir()), CLAUDE_PENDING_TURN_FOLDER);
 
+/**
+ * No Claude Code session is online yet: a prompt that comes now (Claude Code started with one)
+ * leaves its note, so the MCP server starts the turn when it registers.
+ */
+async function hookWithoutSession(event: string, input: unknown): Promise<void> {
+  if (event !== "UserPromptSubmit") return;
+  const id = claudeSessionId(input);
+  if (id !== undefined) await pendingTurns().mark(id);
+}
+
 /** A turn that ended no longer waits for its session to register. */
 async function clearPendingTurn(input: unknown): Promise<void> {
   const id = claudeSessionId(input);
@@ -515,6 +525,7 @@ export const claudeAdapter: Adapter = {
   plan,
   uninstallPlan,
   hook,
+  hookWithoutSession,
   listenEvents: [LISTEN_EVENT],
   delivery,
 };
