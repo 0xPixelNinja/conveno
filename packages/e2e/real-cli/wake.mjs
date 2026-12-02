@@ -589,7 +589,7 @@ const inboxHas = (token) => probeInbox.some((m) => m.text.includes(token));
 
 const firstPrompt = (token) =>
   `Use the conveno MCP tool named send to send the exact text READY-${token} to the session named ${probeName}. ` +
-  `Then reply with the single word ready and stop. Call no other tool. ` +
+  `Then reply with the single word ready and stop. ` +
   `Later, when a message arrives in this conversation that contains WAKE-${token}-N, where N is a number, ` +
   `use the conveno send tool to send the exact text ACK-${token}-N to the session named ${probeName}, then reply with the word done and stop.`;
 

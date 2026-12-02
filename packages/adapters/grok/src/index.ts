@@ -520,6 +520,8 @@ async function stopHook(input: JsonObject, ctx: HookContext): Promise<HookOutput
       ask = false;
     }
   }
+  // The ask keeps the agent working, so the turn end just recorded is not one: busy again.
+  if (ask && continuation === null) await markBusy(ctx);
   const text = [continuation, ask ? WATCHER_REQUEST : null].filter((t) => t !== null).join("\n\n");
   return text === "" ? EMPTY : context(HOOK_EVENT, text);
 }
