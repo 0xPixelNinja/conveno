@@ -48,7 +48,8 @@ describe("which adapters setup gets ready", () => {
   });
 
   it("skips an adapter that is already on PATH", async () => {
-    const c = await make();
+    // A real file on this machine's PATH: look it up the way this OS does.
+    const c = await make({ platform: process.platform });
     const bin = join(c.root, "bin");
     mkdirSync(bin, { recursive: true });
     // Windows finds a program on PATH by its extension (PATHEXT).
