@@ -59,6 +59,12 @@ export function createHookCtx(): HookCtx {
     hostLookup: { ppid: process.ppid, launcherPaths },
     isAlive: isProcessAlive,
     hookTimeoutMs: 2_000,
+    ...(process.env.CONVENO_HOOK_TIMING_LOG
+      ? {
+          timingLog: process.env.CONVENO_HOOK_TIMING_LOG,
+          uptimeMs: () => process.uptime() * 1000,
+        }
+      : {}),
   };
 }
 

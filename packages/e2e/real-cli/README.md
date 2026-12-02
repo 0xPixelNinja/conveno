@@ -85,6 +85,24 @@ This is the one place hook delivery to the next turn can be seen, because it nee
 
 For OpenCode, replace `claude` with `opencode`. OpenCode has no hook delivery yet, so only `inbox` applies.
 
+## Idle wake (`wake.mjs`)
+
+`run.mjs` runs every CLI one-shot, so a session that sits idle and has to be woken is never tested there. `wake.mjs` starts each real CLI interactively in a real terminal (tmux on Linux and macOS, a new console window on Windows) with a first prompt, so no key is pressed after launch. The prompt tells the agent to send `READY-<id>` to a scripted receiver session and stop, and to answer a later `WAKE-<id>-N` message by sending `ACK-<id>-N`.
+
+```sh
+node packages/e2e/real-cli/wake.mjs --approve-setup --conveno <path to bin.js> --clis claude,agy --report wake-report.json
+```
+
+Per CLI it checks, with timings: the session registers; the first turn ends and the session is idle; then, twice in a row, `conveno send` makes the session go busy within `--wake-limit` (15 s), the message leaves `queued`, the agent's `ACK` reaches the receiver, and the session is idle again (held for 1.5 s; shorter idle spells between busy ones are counted as flickers). The CLI and its process tree are then closed and the session must go offline.
+
+Hook run times: the script sets `CONVENO_HOOK_TIMING_LOG` (an opt-in log written by `conveno hook`, one line per run: cli, event, ms, process ms, timeout yes/no). A run past the 2 s hook limit fails the step; the report lists per-event maxima under `hookTimings`. Codex starts hooks with its own environment, so the variable is passed with `-c shell_environment_policy.set...`.
+
+Options: `--conveno`, `--clis`, `--approve-setup`, `--keep-installed`, `--data-dir`, `--work-dir`, `--report`, `--start-timeout`, `--turn-timeout`, `--wake-timeout`, `--round-timeout`, `--wake-limit`.
+
+Prompts that would need a key are avoided in each CLI's documented way, for the test folder only, and undone afterwards: Claude Code (`projects[<dir>].hasCompletedOnboarding`/`hasTrustDialogAccepted` in `~/.claude.json`), Codex (`[projects.'<dir>'] trust_level` in `config.toml`, and the trust of Conveno's own hooks through its app-server, which is what `/hooks` does), Antigravity (`trustedWorkspaces`, and an allow rule for exactly the relay command that Antigravity otherwise asks to approve once), Copilot (`trustedFolders`), Grok (`--trust`). No "skip all permissions" flag is used. Where a CLI still asks for a key, the step fails with the text of its console in the report (`data.screen`): Copilot asks once per repo to approve the Conveno extension.
+
+On Windows the script must run inside the interactive desktop session (a scheduled task created with `/IT`), because the CLIs are signed in there and need a console window.
+
 ## Notes
 
 - The `-p` runs use `--allowedTools "mcp__conveno,Bash(sleep *)"` so the agent can call Conveno tools and sleep without a permission prompt. If your Claude Code version rejects that syntax, the step fails and the report keeps stderr.
