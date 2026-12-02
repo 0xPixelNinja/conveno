@@ -107,14 +107,6 @@
       ]
     },
     {
-      "id": "copilot-cli",
-      "name": "GitHub Copilot CLI",
-      "packages": [
-        { "name": "@github/copilot", "version": "1.0.117" },
-        { "name": "@github/copilot-linux-x64", "version": "1.0.117" }
-      ]
-    },
-    {
       "id": "amp",
       "name": "Sourcegraph Amp",
       "note": "@sourcegraph/amp only forwards to @ampcode/cli",
@@ -125,11 +117,6 @@
     }
   ],
   "skipped": [
-    {
-      "id": "cursor-cli",
-      "name": "Cursor CLI",
-      "reason": "Not on npm (cursor-agent on npm is an unrelated 1.0.3 placeholder). Distributed through the cursor.com install script; not fetched."
-    },
     {
       "id": "antigravity-cli",
       "name": "Google Antigravity CLI",
@@ -154,16 +141,6 @@
       "id": "opencode",
       "name": "OpenCode docs",
       "urls": ["https://opencode.ai/docs/llms.txt", "https://opencode.ai/docs/llms-full.txt"]
-    },
-    {
-      "id": "cursor",
-      "name": "Cursor docs",
-      "urls": ["https://cursor.com/llms.txt", "https://cursor.com/llms-full.txt"]
-    },
-    {
-      "id": "copilot-cli",
-      "name": "GitHub docs",
-      "urls": ["https://docs.github.com/llms.txt", "https://docs.github.com/llms-full.txt"]
     },
     {
       "id": "amp",

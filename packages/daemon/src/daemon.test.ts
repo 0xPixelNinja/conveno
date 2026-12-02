@@ -274,7 +274,7 @@ describe("sessions", () => {
 
   it("gives the CLIs whose hooks add context a next_turn tier, and the others inbox", async () => {
     const c = await h.authed();
-    for (const cli of ["claude", "codex", "cursor", "copilot"]) {
+    for (const cli of ["claude", "codex"]) {
       expect((await register(c, { cli })).session.deliveryTier, cli).toBe("next_turn");
     }
     expect((await register(c, { cli: "opencode" })).session.deliveryTier).toBe("inbox");
@@ -464,7 +464,7 @@ describe("sessions", () => {
           } | null;
         expect((await by(810))?.id).toBe(b.id);
         expect((await by(800))?.id).toBe(a.id);
-        // A process with no session of its own (Copilot's extension) finds the session by the id.
+        // A process with no session of its own (an extension) finds the session by the id.
         expect((await by(820))?.id).toBe(b.id);
       });
 

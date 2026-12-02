@@ -31,8 +31,6 @@ export const DOCS_NAV = [
       { href: "/docs/clis/claude-code/", title: "Claude Code" },
       { href: "/docs/clis/codex/", title: "Codex" },
       { href: "/docs/clis/opencode/", title: "OpenCode" },
-      { href: "/docs/clis/cursor/", title: "Cursor CLI" },
-      { href: "/docs/clis/copilot/", title: "GitHub Copilot CLI" },
       { href: "/docs/clis/antigravity/", title: "Antigravity" },
       { href: "/docs/clis/grok/", title: "Grok" },
     ],

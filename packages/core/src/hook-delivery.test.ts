@@ -5,7 +5,6 @@ import type { ConvenoClient } from "./client.js";
 import {
   endTurnContinuation,
   pendingHookContext,
-  requeueOwnMessages,
   startTurnContext,
   waitForWork,
   waitForWorkBatch,
@@ -308,37 +307,6 @@ describe("the runner's deadline", () => {
     } finally {
       spy.mockRestore();
     }
-  });
-});
-
-describe("requeueOwnMessages", () => {
-  it("finds the session even if it just went offline and puts the ids back", async () => {
-    const session = { id: newSessionId() };
-    const asked: unknown[] = [];
-    const requeue = vi.fn(async (_p: unknown) => ({ requeued: 2 }));
-    const client = {
-      "session.byHost": async (p: unknown) => {
-        asked.push(p);
-        return { session } as never;
-      },
-      "message.requeue": requeue,
-    } as unknown as ConvenoClient;
-    const ids = [textMessage("a").id, textMessage("b").id];
-    expect(await requeueOwnMessages(ctxWith(client), ids)).toBe(2);
-    expect(asked).toEqual([{ pid: 4242, includeOffline: true }]);
-    expect(requeue).toHaveBeenCalledWith({ sessionId: session.id, ids });
-  });
-
-  it("is 0 when nothing is given, no session is found, or the daemon fails", async () => {
-    const none = { "session.byHost": async () => ({ session: null }) as never };
-    expect(await requeueOwnMessages(ctxWith(none), [])).toBe(0);
-    expect(await requeueOwnMessages(ctxWith(none), [textMessage("a").id])).toBe(0);
-    const broken = {
-      "session.byHost": async () => {
-        throw new Error("down");
-      },
-    };
-    expect(await requeueOwnMessages(ctxWith(broken), [textMessage("a").id])).toBe(0);
   });
 });
 

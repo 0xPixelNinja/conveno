@@ -24,7 +24,7 @@ on:
         description: CLI to check
         type: choice
         default: all
-        options: [all, claude, codex, opencode, cursor, copilot, antigravity, grok]
+        options: [all, claude, codex, opencode, antigravity, grok]
       os:
         description: Runner to check on
         type: choice
@@ -51,7 +51,7 @@ jobs:
           CLI: ${{ inputs.cli }}
           RUNNER_OS_CHOICE: ${{ inputs.os }}
         run: |
-          clis='["claude","codex","opencode","cursor","copilot","antigravity","grok"]'
+          clis='["claude","codex","opencode","antigravity","grok"]'
           oses='["ubuntu-latest","windows-latest","macos-latest"]'
           # The inputs are choices, so they hold one of the listed names or `all`.
           if [ -n "$CLI" ] && [ "$CLI" != all ]; then clis="[\"$CLI\"]"; fi

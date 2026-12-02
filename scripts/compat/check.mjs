@@ -44,8 +44,6 @@ const BINARY = {
   claude: "claude",
   codex: "codex",
   opencode: "opencode",
-  copilot: "copilot",
-  cursor: "cursor-agent",
   antigravity: "agy",
   grok: "grok",
 };
@@ -239,47 +237,6 @@ const VENDOR = {
       };
     },
   },
-  copilot: {
-    async mcp() {
-      const list = vendor(["mcp", "list"]);
-      const get = vendor(["mcp", "get", "conveno"]);
-      return {
-        ok: /\bconveno\b/.test(list.out) && /Status:\s*Enabled/i.test(get.out),
-        detail: `${list.out}\n${get.out}`,
-      };
-    },
-    async hooks() {
-      // Pointed at a closed local port in offline mode, `copilot -p` starts a session, runs the
-      // sessionStart and userPromptSubmitted hooks and fails to reach a model. Nothing is sent.
-      const logDir = join(home, "copilot-logs");
-      const count = () => {
-        if (!existsSync(logDir)) return 0;
-        let n = 0;
-        for (const f of readdirSync(logDir)) {
-          const text = readText(join(logDir, f));
-          n += (text.match(/"event_type":"hook\.end"/g) ?? []).length;
-        }
-        return n;
-      };
-      const r = await runUntil(binary, ["-p", "hi", "--log-level", "debug", "--log-dir", logDir], {
-        done: (_o, extra) => Number(extra) >= 2,
-        poll: () => String(count()),
-        timeoutMs: 120_000,
-        extraEnv: {
-          COPILOT_OFFLINE: "true",
-          COPILOT_PROVIDER_BASE_URL: "http://127.0.0.1:9",
-          COPILOT_PROVIDER_TYPE: "openai",
-          COPILOT_PROVIDER_API_KEY: "unused",
-          COPILOT_MODEL: "unused",
-        },
-      });
-      const ended = count();
-      return {
-        ok: ended >= 2 && !/hook[^\n]*(invalid|schema|failed to (load|parse))/i.test(r.out),
-        detail: `hook.end events in the log: ${ended} (${r.reason})\n${r.out}`,
-      };
-    },
-  },
   opencode: {
     async mcp() {
       // The first `opencode mcp list` after the background server starts prints "No MCP servers
@@ -290,26 +247,6 @@ const VENDOR = {
       return { ok: r.code === 0 && /"conveno"\s*:/.test(r.out), detail: r.out };
     },
     hooks: null,
-  },
-  cursor: {
-    async mcp() {
-      // Not from the home folder: there the user and project configs are the same file.
-      const r = vendor(["mcp", "list"]);
-      return { ok: /conveno:\s*ready/.test(r.out), detail: r.out };
-    },
-    async hooks() {
-      // cursor-agent has no command that loads hooks without a sign-in: check the file it reads.
-      const file = join(home, ".cursor", "hooks.json");
-      if (!existsSync(file)) return { ok: false, detail: `${file} is missing` };
-      const json = JSON.parse(readFileSync(file, "utf8"));
-      const commands = Object.values(json.hooks ?? {})
-        .flat()
-        .map((h) => h?.command ?? "");
-      return {
-        ok: json.version === 1 && commands.some((c) => /hook cursor /.test(c)),
-        detail: JSON.stringify(json, null, 1),
-      };
-    },
   },
   antigravity: {
     async mcp() {

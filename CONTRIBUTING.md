@@ -2,7 +2,7 @@
 
 Conveno is pre-alpha. The local mesh is implemented: protocol, daemon, client, core, MCP server and
 CLI, with the Claude, Codex and OpenCode adapters. The relay, crypto, redact and account-web packages
-and the Antigravity, Copilot and Cursor adapters are planned and not implemented, so the most useful
+and the Antigravity adapter is planned and not implemented, so the most useful
 contributions right now are protocol review, tests, docs and adapter research. Open an issue
 before starting anything large.
 

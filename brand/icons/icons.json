@@ -1136,40 +1136,6 @@
     "inkDark": "svg-ink/dark/cli-ag.svg",
     "tuned16": false
   },
-  "cli-cu": {
-    "meaning": "Monogram chip: cu (Cursor). 20 px and up.",
-    "tags": [
-      "cli",
-      "monogram",
-      "cu",
-      "cursor",
-      "chip"
-    ],
-    "category": "cli",
-    "solid": false,
-    "file": "svg/cli-cu.svg",
-    "file16": "svg16/cli-cu.svg",
-    "inkLight": "svg-ink/light/cli-cu.svg",
-    "inkDark": "svg-ink/dark/cli-cu.svg",
-    "tuned16": false
-  },
-  "cli-cp": {
-    "meaning": "Monogram chip: cp (Copilot). 20 px and up.",
-    "tags": [
-      "cli",
-      "monogram",
-      "cp",
-      "copilot",
-      "chip"
-    ],
-    "category": "cli",
-    "solid": false,
-    "file": "svg/cli-cp.svg",
-    "file16": "svg16/cli-cp.svg",
-    "inkLight": "svg-ink/light/cli-cp.svg",
-    "inkDark": "svg-ink/dark/cli-cp.svg",
-    "tuned16": false
-  },
   "cli-oc": {
     "meaning": "Monogram chip: oc (OpenCode). 20 px and up.",
     "tags": [

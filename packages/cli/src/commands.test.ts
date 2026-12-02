@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import claudeAdapter from "@conveno/adapter-claude";
 import codexAdapter from "@conveno/adapter-codex";
-import cursorAdapter from "@conveno/adapter-cursor";
+import opencodeAdapter from "@conveno/adapter-opencode";
 import { connect } from "@conveno/client";
 import { type ConvenoClient, dataPaths, type ProcessIo } from "@conveno/core";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -145,15 +145,6 @@ describe("init", () => {
     );
   });
 
-  it("tells a Cursor user the one command that approves the MCP server", async () => {
-    const c = await make({
-      adapters: [cursorAdapter],
-      exec: execFor({ "cursor-agent": "2026.11.22-e9042b2" }),
-    });
-    await main(["init", "--yes"], c);
-    expect(c.outText()).toContain("cursor-agent mcp enable conveno");
-  });
-
   it("is idempotent: a second run has nothing to change", async () => {
     const c = await make({ exec: execFor({ claude: "2.1.4" }) });
     await main(["init", "--yes"], c);
@@ -232,15 +223,15 @@ describe("init", () => {
   });
 
   it("names every supported CLI in the --cli fix", async () => {
-    const c = await make({ adapters: [claudeAdapter, codexAdapter, cursorAdapter] });
+    const c = await make({ adapters: [claudeAdapter, codexAdapter, opencodeAdapter] });
     expect(await main(["init", "--cli", "vim"], c)).toBe(2);
-    expect(c.errText()).toContain("--cli claude,codex,cursor");
+    expect(c.errText()).toContain("--cli claude,codex,opencode");
   });
 
   it("takes a --cli list split by commas, spaces or both", async () => {
     for (const list of ["claude,codex", "claude codex", " claude, codex "]) {
       const c = await make({
-        adapters: [claudeAdapter, codexAdapter, cursorAdapter],
+        adapters: [claudeAdapter, codexAdapter, opencodeAdapter],
         exec: execFor({ claude: "2.1.4", codex: "codex-cli 0.46.0" }),
       });
       expect(parseCliList(list, c)).toEqual([claudeAdapter, codexAdapter]);
@@ -267,31 +258,28 @@ describe("uninstall", () => {
     expect(existsSync(join(c.home, ".codex", "config.toml"))).toBe(false);
   });
 
-  it("keeps an empty list the user had when a file changed since init, using the backup", async () => {
+  it("removes only Conveno's entries when a file changed since init, using the backup", async () => {
     const c = await make({
-      adapters: [cursorAdapter],
-      exec: execFor({ "cursor-agent": "2026.11.22-e9042b2" }),
+      adapters: [claudeAdapter],
+      exec: execFor({ claude: "2.1.4" }),
     });
-    const hooks = join(c.home, ".cursor", "hooks.json");
-    await seed(hooks, '{"version":1,"hooks":{"stop":[],"afterFileEdit":[]}}');
+    const settings = claudeSettings(c);
+    await seed(settings, '{"hooks":{"Stop":[],"Notification":[]}}');
     expect(await main(["init", "--yes"], c)).toBe(0);
-    expect(JSON.parse(await readFile(hooks, "utf8")).hooks.stop).toHaveLength(1);
+    expect(JSON.parse(await readFile(settings, "utf8")).hooks.Stop.length).toBeGreaterThan(0);
 
     // The user edits the file after init, so it can no longer be restored from the backup.
-    const edited = (await readFile(hooks, "utf8")).replace(
-      '"version":1',
-      '"version":1,"mine":true',
-    );
-    await writeFile(hooks, edited);
+    const edited = (await readFile(settings, "utf8")).replace('"hooks"', '"mine":true,"hooks"');
+    await writeFile(settings, edited);
     c.stdout.length = 0;
     expect(await main(["uninstall", "--yes"], c)).toBe(0);
     expect(c.outText()).toContain("Only Conveno's entries were removed");
-    const after = JSON.parse(await readFile(hooks, "utf8"));
+    const after = JSON.parse(await readFile(settings, "utf8"));
     expect(after.mine).toBe(true);
-    expect(after.hooks.stop).toEqual([]);
-    expect(after.hooks.afterFileEdit).toEqual([]);
-    expect(after.hooks.sessionStart).toBeUndefined();
-    expect(after.hooks.postToolUse).toBeUndefined();
+    expect(after.hooks.Stop ?? []).toEqual([]);
+    expect(after.hooks.Notification).toEqual([]);
+    expect(after.hooks.SessionStart).toBeUndefined();
+    expect(after.hooks.PostToolUse).toBeUndefined();
   });
 
   it("falls back to each adapter's uninstallPlan when there is no manifest", async () => {

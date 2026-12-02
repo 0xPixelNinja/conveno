@@ -8,8 +8,6 @@ describe("buildCliArgs", () => {
     ["claude", ["fix the build"]],
     ["codex", ["fix the build"]],
     ["opencode", ["--prompt", "fix the build"]],
-    ["cursor", ["fix the build"]],
-    ["copilot", ["--interactive=fix the build"]],
     ["grok", ["fix the build"]],
   ])("%s: starts the interactive CLI with the task", (cli, args) => {
     expect(buildCliArgs(cli, task)).toEqual(args);

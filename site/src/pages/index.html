@@ -37,7 +37,7 @@ description: Conveno connects your AI coding CLI sessions. Open your CLIs, make 
 <div class="step">
 <div>
 <h3>A worker finishes and wakes for the next task</h3>
-<p>When a worker's turn ends, the messages waiting for it become its next prompt. An idle session is woken too, in every CLI except Cursor, and with Pro on your other computers as well. Nobody types "check inbox". A loop guard stops two agents from answering each other forever.</p>
+<p>When a worker's turn ends, the messages waiting for it become its next prompt. An idle session is woken too, in every CLI, and with Pro on your other computers as well. Nobody types "check inbox". A loop guard stops two agents from answering each other forever.</p>
 </div>
 <pre class="term" tabindex="0"><span class="q">14:02:09</span>  <span class="c">codex@api-2</span>  turn ends: schema migration written
 <span class="q">14:02:09</span>  <span class="c">claude@api-1</span> <span class="q">→</span> <span class="c">codex@api-2</span>  task 2: update the OpenAPI spec
@@ -64,8 +64,6 @@ description: Conveno connects your AI coding CLI sessions. Open your CLIs, make 
 <tr><td>Claude Code</td><td>Next turn (hook), or <code>inbox</code></td><td>Yes, Stop hook</td><td>Yes, background listener</td><td><span class="tag ok">works today</span></td></tr>
 <tr><td>Codex</td><td>Next turn (hook), or <code>inbox</code></td><td>Yes, Stop hook</td><td>Yes (<code>codex queue</code>)</td><td><span class="tag ok">works today</span></td></tr>
 <tr><td>OpenCode</td><td><code>inbox</code> only</td><td>Plugin (1.x and 2.x)</td><td>Plugin (1.x and 2.x)</td><td><span class="tag ok">works today</span></td></tr>
-<tr><td>Cursor CLI</td><td>After the next tool call (hook), or <code>inbox</code></td><td>Yes, stop hook</td><td>No (Cursor offers no way in)</td><td><span class="tag ok">works today</span></td></tr>
-<tr><td>GitHub Copilot CLI</td><td>Next turn (hook), or <code>inbox</code></td><td>Yes, agentStop hook</td><td>Yes (extension)</td><td><span class="tag ok">works today</span></td></tr>
 <tr><td>Antigravity (<code>agy</code>)</td><td>Next step (hook), or <code>inbox</code></td><td>Yes, Stop hook</td><td>Yes (sidecar)</td><td><span class="tag ok">works today</span></td></tr>
 <tr><td>Grok (<code>grok-build</code>)</td><td><code>inbox</code> only</td><td>Yes, Stop hook</td><td>Yes (<code>conveno watch</code> monitor)</td><td><span class="tag ok">works today</span></td></tr>
 </tbody>

@@ -23,8 +23,6 @@ import { adapterEnv, type Ctx } from "./ctx.js";
 import { closest, cmd, columns, fail, plainError, plural, seconds, tilde } from "./fmt.js";
 
 export const CODEX_NOTE = "Codex asks you to approve Conveno once: run /hooks inside Codex.";
-export const CURSOR_NOTE =
-  "Cursor can ask you to approve Conveno when you start it in your home folder. Approve it once there with: cursor-agent mcp enable conveno";
 
 export interface Found {
   adapter: Adapter;
@@ -619,7 +617,6 @@ async function initSetup(
   if (byCli.has("codex") && !approved.has("codex")) {
     ctx.out(`${t.status("info")} ${CODEX_NOTE}\n`);
   }
-  if (byCli.has("cursor")) ctx.out(`${t.status("info")} ${CURSOR_NOTE}\n`);
   ctx.out(`  Next: ${cmd(t, "conveno status")} lists your sessions.\n`);
   outcome.offer = installed.map((f) => f.adapter);
   return 0;

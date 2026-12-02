@@ -50,8 +50,8 @@ export function killProcessTree(pid: number, platform: string = process.platform
 /**
  * Start a CLI's ACP server with piped stdio. On POSIX it gets its own process group, so stopping
  * it ends the tools it started too. Whatever happens to the host, the server's stdin closes when
- * the host exits, and an ACP server on stdio exits when its input closes (OpenCode, Copilot and
- * the SDK-based adapters document this), so a crashed host leaves no worker behind.
+ * the host exits, and an ACP server on stdio exits when its input closes (OpenCode and the
+ * SDK-based adapters document this), so a crashed host leaves no worker behind.
  */
 export function startAgentProcess(opts: StartAgentOptions): Promise<AgentProcess> {
   const platform = opts.platform ?? process.platform;

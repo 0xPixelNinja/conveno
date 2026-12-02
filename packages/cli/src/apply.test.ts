@@ -152,7 +152,7 @@ describe("applyChanges is all or nothing", () => {
   it("removes a folder left empty by a deleted file, and keeps one with other files", async () => {
     const c = await make();
     const mk = (dir: string, name: string): PlannedChange => ({
-      cli: "copilot",
+      cli: "grok",
       installed: false,
       change: {
         component: "hooks",

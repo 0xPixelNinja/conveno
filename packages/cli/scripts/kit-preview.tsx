@@ -53,7 +53,7 @@ const tools = [
   { id: "claude", label: "Claude Code", hint: "on this computer" },
   { id: "codex", label: "Codex", hint: "needs an update" },
   { id: "grok", label: "Grok Build", hint: "not installed · I can install it" },
-  { id: "cursor", label: "Cursor", hint: "already connected", disabled: true },
+  { id: "opencode", label: "OpenCode", hint: "already connected", disabled: true },
 ];
 
 show("Mark (large)", <Mark />);
@@ -79,7 +79,7 @@ show(
     rows={[
       { id: "a", label: "Claude Code", state: "done", note: "connected" },
       { id: "b", label: "Codex", state: "working", note: "writing its settings" },
-      { id: "c", label: "GitHub Copilot", state: "failed", note: "settings file is locked" },
+      { id: "c", label: "Antigravity", state: "failed", note: "settings file is locked" },
       { id: "d", label: "OpenCode", state: "waiting" },
       { id: "e", label: "Grok Build", state: "skipped", note: "skipped" },
     ]}

@@ -12,7 +12,7 @@ description: Fix common Conveno problems. How to read conveno doctor, where the 
 <li><strong>needs update:</strong> the entry exists and is out of date, for example after an upgrade added a new line. Run <code>conveno init</code>, which changes only the lines that differ.</li>
 <li><strong>newer than tested:</strong> the CLI is newer than the version Conveno was last checked against. A patch release ahead is only noted in the table. A newer minor or major version is a warning. Neither changes the exit code. A CLI older than the oldest supported version is a problem, and doctor exits 1 with a hint to upgrade.</li>
 <li><strong>ACP workers:</strong> for each installed CLI, how <code>conveno spawn</code> would start it, or what is missing. A missing ACP server is information, not a warning.</li>
-<li><strong>The CLI is not listed:</strong> Conveno did not find it. Check that its command, such as <code>claude</code>, <code>codex</code>, <code>opencode</code>, <code>cursor-agent</code> (or <code>agent</code>), <code>copilot</code>, <code>agy</code> or <code>grok</code>, runs in the same terminal.</li>
+<li><strong>The CLI is not listed:</strong> Conveno did not find it. Check that its command, such as <code>claude</code>, <code>codex</code>, <code>opencode</code>, <code>agy</code> or <code>grok</code>, runs in the same terminal.</li>
 </ul>
 <p>Doctor and <code>status</code> never start the daemon. Only <code>conveno daemon start</code> and a CLI opening the Conveno MCP server do.</p>
 
@@ -60,8 +60,6 @@ description: Fix common Conveno problems. How to read conveno doctor, where the 
 <li><strong>Check the receiver's CLI.</strong> OpenCode and Grok only see mail at the next turn when their agent calls <code>inbox</code>, and only Claude Code and OpenCode wake when idle. Ask the session to check its inbox. See <a href="/docs/delivery/">messages and waking</a>.</li>
 <li><strong>Restart the CLI session</strong> if it was open when you ran <code>init</code>. It loads MCP servers and hooks at start.</li>
 <li><strong>Codex:</strong> trust the new hooks in <code>/hooks</code>. Until then they do not run.</li>
-<li><strong>Cursor CLI:</strong> a message arrives after the agent's next tool call. A turn with no tool call gets nothing.</li>
-<li><strong>Copilot:</strong> in <code>copilot -p</code> pass <code>--allow-tool=conveno</code>, or the call is denied.</li>
 <li><strong>The session went offline:</strong> messages queue for up to 7 days and arrive when it is back, if it comes back as the same session.</li>
 <li>Run <code>conveno doctor</code> to see whether the hooks are in place.</li>
 </ul>

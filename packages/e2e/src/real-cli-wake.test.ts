@@ -12,7 +12,7 @@ import {
 describe("interactiveCommand", () => {
   it("starts every CLI interactively with the prompt and never in one-shot mode", () => {
     for (const cli of CLI_IDS) {
-      const [bin, args] = interactiveCommand(cli, "do one thing", "/work");
+      const [bin, args] = interactiveCommand(cli, "do one thing");
       expect(bin.length).toBeGreaterThan(0);
       expect(args).toContain("do one thing");
       expect(args).not.toContain("-p");
@@ -23,20 +23,19 @@ describe("interactiveCommand", () => {
   });
 
   it("hands Codex the timing log through its hook environment policy", () => {
-    const [, a] = interactiveCommand("codex", "p", "/w", "/tmp/h.log");
+    const [, a] = interactiveCommand("codex", "p", "/tmp/h.log");
     expect(a).toEqual([
       "-c",
       "shell_environment_policy.set.CONVENO_HOOK_TIMING_LOG='/tmp/h.log'",
       "p",
     ]);
-    expect(interactiveCommand("codex", "p", "/w")[1]).toEqual(["p"]);
+    expect(interactiveCommand("codex", "p")[1]).toEqual(["p"]);
   });
 
   it("uses each CLI's documented form", () => {
-    expect(interactiveCommand("copilot", "p", "/w")[1].slice(0, 2)).toEqual(["-i", "p"]);
-    expect(interactiveCommand("antigravity", "p", "/w")).toEqual(["agy", ["-i", "p"]]);
-    expect(interactiveCommand("opencode", "p", "/w")[1].slice(0, 2)).toEqual(["--prompt", "p"]);
-    expect(interactiveCommand("claude", "p", "/w")[1][0]).toBe("p");
+    expect(interactiveCommand("antigravity", "p")).toEqual(["agy", ["-i", "p"]]);
+    expect(interactiveCommand("opencode", "p")[1].slice(0, 2)).toEqual(["--prompt", "p"]);
+    expect(interactiveCommand("claude", "p")[1][0]).toBe("p");
   });
 });
 

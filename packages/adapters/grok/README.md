@@ -19,7 +19,7 @@ Conveno adapter for Grok, xAI's official `grok-build` CLI (binary `grok`, Apache
 - `plan` returns an empty list when everything is present. A changed conveno command replaces the server table, the hook commands and the rules instead of duplicating them.
 - Malformed TOML makes `plan` and `uninstallPlan` throw an error that names the file; nothing is changed.
 - The hook command is written to mean the same in every shell Grok may use (Git Bash, PowerShell, cmd.exe; `GROK_SHELL` overrides): double quotes only when a word needs them, forward slashes in Windows paths (`xai-grok-hooks` `runner/command.rs`, `xai-grok-config/src/shell.rs`).
-- Grok also loads hooks from `~/.claude/settings.json` and `~/.cursor/hooks.json` by default. With the Claude or Cursor adapter installed, Grok runs their Conveno hooks too. The shared helpers check that the session that owns the host process is of the hook's own CLI, so those hooks deliver nothing in a Grok session, and Grok's own hook never takes messages for a Claude session.
+- Grok also loads hooks from `~/.claude/settings.json` by default. With the Claude adapter installed, Grok runs its Conveno hooks too. The shared helpers check that the session that owns the host process is of the hook's own CLI, so those hooks deliver nothing in a Grok session, and Grok's own hook never takes messages for a Claude session.
 
 ## Delivery
 

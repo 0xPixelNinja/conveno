@@ -7,14 +7,7 @@ import { homedir } from "node:os";
 import { posix, win32 } from "node:path";
 import { type Env, findOnPath, type IsFile, planSpawn, type SpawnPlan } from "@conveno/core";
 
-export type InstallCli =
-  | "claude"
-  | "codex"
-  | "copilot"
-  | "opencode"
-  | "grok"
-  | "antigravity"
-  | "cursor";
+export type InstallCli = "claude" | "codex" | "opencode" | "grok" | "antigravity";
 
 export interface InstallStep {
   file: string;
@@ -29,7 +22,6 @@ export type InstallPlan =
 
 export type InstallResult = { ok: true } | { ok: false; reason: string; log: string };
 
-const COPILOT_MIN_NODE = 22;
 export const INSTALL_TIMEOUT_MS = 10 * 60 * 1000;
 const NPM_DOCS_EACCES =
   "https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally";
@@ -57,13 +49,8 @@ function npmGlobal(platform: string, pkg: string): InstallStep {
   };
 }
 
-/** Major version of a Node version string such as "v22.4.0" or "22.4.0". NaN when unreadable. */
-function nodeMajor(version: string): number {
-  return Number.parseInt(version.replace(/^v/i, ""), 10);
-}
-
 /** How to install `cli` on `platform`, or why Conveno cannot do it. Pure. */
-export function installPlan(cli: InstallCli, platform: string, nodeVersion: string): InstallPlan {
+export function installPlan(cli: InstallCli, platform: string): InstallPlan {
   switch (cli) {
     case "claude":
       return {
@@ -72,15 +59,6 @@ export function installPlan(cli: InstallCli, platform: string, nodeVersion: stri
       };
     case "codex":
       return { installable: true, steps: [npmGlobal(platform, "@openai/codex")] };
-    case "copilot": {
-      if (!(nodeMajor(nodeVersion) >= COPILOT_MIN_NODE)) {
-        return {
-          installable: false,
-          hint: `GitHub Copilot CLI needs Node ${COPILOT_MIN_NODE} or newer, and this computer has Node ${nodeVersion.replace(/^v/i, "")}. Update Node from nodejs.org, then run conveno setup again.`,
-        };
-      }
-      return { installable: true, steps: [npmGlobal(platform, "@github/copilot")] };
-    }
     case "opencode":
       // @opencode/cli is OpenCode 2. The old opencode-ai package is the 1.x line: never install it.
       return { installable: true, steps: [npmGlobal(platform, "@opencode/cli")] };
@@ -99,11 +77,6 @@ export function installPlan(cli: InstallCli, platform: string, nodeVersion: stri
             "https://antigravity.google/cli/install.ps1",
           ),
         ],
-      };
-    case "cursor":
-      return {
-        installable: false,
-        hint: "Install it from cursor.com, then run conveno setup.",
       };
   }
 }
@@ -143,7 +116,6 @@ export interface InstallDeps {
   platform: string;
   env: Env;
   home: string;
-  nodeVersion: string;
   spawn(plan: SpawnPlan, env: Env): ProcHandle;
   isFile: IsFile;
   /** Default INSTALL_TIMEOUT_MS. */
@@ -157,7 +129,6 @@ export function realInstallDeps(): InstallDeps {
     platform,
     env: process.env,
     home: homedir(),
-    nodeVersion: process.versions.node,
     isFile: (p) => {
       try {
         return statSync(p).isFile();
@@ -328,7 +299,7 @@ export async function runInstall(
   deps: InstallDeps,
   onProgress: (line: string) => void,
 ): Promise<InstallResult> {
-  const plan = installPlan(cli, deps.platform, deps.nodeVersion);
+  const plan = installPlan(cli, deps.platform);
   if (!plan.installable) return { ok: false, reason: plan.hint, log: "" };
   return runSteps(plan.steps, deps, onProgress);
 }
@@ -338,11 +309,9 @@ export async function runInstall(
 const BINARIES: Record<InstallCli, readonly string[]> = {
   claude: ["claude"],
   codex: ["codex"],
-  copilot: ["copilot"],
   opencode: ["opencode"],
   grok: ["grok"],
   antigravity: ["agy"],
-  cursor: ["cursor-agent", "agent"],
 };
 
 /** Run `npm prefix -g` and return its first output line. Undefined on any failure. */
@@ -398,14 +367,11 @@ async function extraDirs(cli: InstallCli, deps: InstallDeps): Promise<string[]> 
       // The script's default BIN_DIR: ~/.grok/bin (install.sh), %USERPROFILE%\.grok\bin (install.ps1).
       return [p.join(deps.home, ".grok", "bin")];
     case "codex":
-    case "copilot":
     case "opencode": {
       const prefix = await npmPrefix(deps);
       if (!prefix) return [];
       return [w ? prefix : p.join(prefix, "bin")];
     }
-    case "cursor":
-      return [];
   }
 }
 

@@ -90,7 +90,7 @@ describe("createOnboardingDeps", () => {
 
   it("lists optional setups that are still off", async () => {
     const a = {
-      ...adapter("copilot"),
+      ...adapter("antigravity"),
       optional: [
         { id: "on", question: "a", enabled: async () => true },
         { id: "off", question: "b", enabled: async () => false },

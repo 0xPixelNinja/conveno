@@ -65,8 +65,6 @@
     "@conveno/adapter-antigravity": "workspace:*",
     "@conveno/adapter-claude": "workspace:*",
     "@conveno/adapter-codex": "workspace:*",
-    "@conveno/adapter-copilot": "workspace:*",
-    "@conveno/adapter-cursor": "workspace:*",
     "@conveno/adapter-grok": "workspace:*",
     "@conveno/adapter-opencode": "workspace:*",
     "@conveno/brand": "workspace:*",

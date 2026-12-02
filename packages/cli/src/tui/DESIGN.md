@@ -31,8 +31,8 @@ who has never heard of MCP, hooks, daemons or config files.
 - File paths, commands and technical reasons appear only in the details view (`d`).
 - Errors say what happened and what to do, in one or two lines: "Couldn't connect Codex. Its
   settings file is locked by another program. Close Codex and press r to try again."
-- Never show a CLI's internal id where a name fits: "Claude Code", "Codex", "GitHub Copilot",
-  "OpenCode", "Antigravity", "Grok Build", "Cursor".
+- Never show a CLI's internal id where a name fits: "Claude Code", "Codex",
+  "OpenCode", "Antigravity", "Grok Build".
 
 ## Look
 

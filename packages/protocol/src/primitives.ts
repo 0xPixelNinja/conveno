@@ -1,14 +1,6 @@
 import { z } from "zod";
 
-export const CLI_KINDS = [
-  "claude",
-  "codex",
-  "antigravity",
-  "cursor",
-  "copilot",
-  "opencode",
-  "grok",
-] as const;
+export const CLI_KINDS = ["claude", "codex", "antigravity", "opencode", "grok"] as const;
 export const CliKind = z.enum(CLI_KINDS);
 export type CliKind = z.infer<typeof CliKind>;
 

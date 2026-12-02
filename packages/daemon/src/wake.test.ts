@@ -159,7 +159,7 @@ describe("wakes that fire turn.start", () => {
   it("stops two sessions answering each other through woken turns that call turn.start", async () => {
     const a = (await register(c, { name: "a" })).session;
     const b = (await register(c, { name: "b" })).session;
-    // A person starts it in a (codex queue / Copilot send then run each wake as a prompt).
+    // A person starts it in a (codex queue then runs each wake as a prompt).
     await c.call("turn.start", { sessionId: a.id });
     await send(a.id, "b", "ping");
     await c.call("turn.end", { sessionId: a.id, allowContinue: false });

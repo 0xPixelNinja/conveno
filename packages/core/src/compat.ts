@@ -24,8 +24,8 @@ export function versionParts(version: string): number[] | undefined {
 
 /**
  * Negative when `a` is older than `b`, 0 when equal, positive when newer; undefined when either
- * has no numeric version. Only the dotted numbers count: a suffix such as `-e9042b2` (Cursor's
- * commit) or `-alpha.3` is ignored, and a missing part is 0 (`1.2` equals `1.2.0`).
+ * has no numeric version. Only the dotted numbers count: a suffix such as `-e9042b2` (a
+ * commit hash) or `-alpha.3` is ignored, and a missing part is 0 (`1.2` equals `1.2.0`).
  */
 export function compareVersions(a: string, b: string): number | undefined {
   const pa = versionParts(a);

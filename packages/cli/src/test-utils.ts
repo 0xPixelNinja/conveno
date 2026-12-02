@@ -201,8 +201,8 @@ export function optionalAdapter(dir: string, over: Partial<Adapter> = {}): Adapt
     description,
   });
   return fakeAdapter({
-    cli: "copilot",
-    displayName: "Fake Copilot",
+    cli: "grok",
+    displayName: "Fake Grok",
     deliveryTier: "next_turn",
     delivery: () => ({ nextTurn: true, endOfTurn: true, idleWake: true }),
     optional: [{ id: OPTION_ID, question: OPTION_QUESTION, enabled: () => exists(extra) }],

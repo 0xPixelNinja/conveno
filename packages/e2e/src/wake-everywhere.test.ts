@@ -14,10 +14,10 @@ import {
   waitFor,
 } from "./harness.js";
 
-// Every CLI Conveno supports (not Cursor): a session of that CLI that is idle gets the lead's
+// Every CLI Conveno supports: a session of that CLI that is idle gets the lead's
 // message through the daemon's wake path, and a busy one keeps it for the end of its turn.
-// The per-CLI wakers (hooks, extension, sidecar) all end in this same turn.wake call.
-const CLIS = ["claude", "codex", "opencode", "copilot", "grok", "antigravity"] as const;
+// The per-CLI wakers (hooks, plugin, sidecar) all end in this same turn.wake call.
+const CLIS = ["claude", "codex", "opencode", "grok", "antigravity"] as const;
 
 describe("idle wake, local: every CLI's session is woken by the lead's message", () => {
   let t: TestEnv;

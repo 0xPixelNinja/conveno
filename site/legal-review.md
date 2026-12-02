@@ -25,8 +25,6 @@ None left in the pages. Filled on the owner's instructions: log retention up to 
 Free plan), backups 7 days (D1 Time Travel on Free), relay data deleted at account deletion (built in #12), transfers by DPF where certified, otherwise SCCs with the UK Addendum. If the plan
 changes to Workers Paid, logs and Time Travel go to 7 and 30 days; update both rows.
 
-Still to confirm: Cursor's owner is named as Anysphere, Inc.
-
 ## Setup the pages depend on
 
 1. **Stripe dashboard settings**: receipts, trial ending (7 days), upcoming renewal set to 30

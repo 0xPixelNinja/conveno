@@ -359,19 +359,12 @@ export function tryLine(s: State): string {
 }
 
 /**
- * The one-time approvals the connected tools will ask for. Copilot's extension prompt only comes
- * when its idle wake is on: accepted now, or already on (then it is not among the open options).
+ * The one-time approvals the connected tools will ask for.
  */
 export function firstRunApprovals(s: State): string[] {
   return connectedRows(s).flatMap((r) => {
     const note = FIRST_RUN_APPROVALS[r.cli];
     if (!note || r.approved === true) return [];
-    if (r.cli === "copilot") {
-      const tool = s.tools?.find((t) => t.cli === "copilot");
-      const pending = tool?.options.some((o) => o.id === "copilot-idle-wake") ?? false;
-      const accepted = s.answers["option:copilot:copilot-idle-wake"] === true;
-      if (pending && !accepted) return [];
-    }
     return [note];
   });
 }
