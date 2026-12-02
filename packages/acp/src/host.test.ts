@@ -112,6 +112,7 @@ async function start(
     record,
     spawnedBy: boss.id,
     from: boss.name,
+    access: "edit",
     allow: [],
     mcp: { command: process.execPath, args: ["/conveno.js", "mcp", "--cli", "opencode"] },
     ...over,
@@ -229,8 +230,20 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
   });
 
-  it("allows every kind of tool call when no allow list was given", async () => {
+  it("allows every kind of tool call with full access", async () => {
+    const s = await start({ task: "TOOL:execute:rm -rf build", access: "full" });
+    await waitFor("the answer", () => said().some((x) => x.startsWith("permission yes")));
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("denies a command the preset does not cover", async () => {
     const s = await start({ task: "TOOL:execute:rm -rf build" });
+    await waitFor("the answer", () => said().some((x) => x.startsWith("permission no")));
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("allows a plain read-only command under the edit preset", async () => {
+    const s = await start({ task: "TOOL:execute:ls -la" });
     await waitFor("the answer", () => said().some((x) => x.startsWith("permission yes")));
     expect(await stop(s)).toBe(0);
   });
@@ -332,9 +345,9 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
   });
 
-  it("sets the full-access mode when the agent offers it and no allow list was given", async () => {
+  it("sets the access preset's mode when the agent offers it", async () => {
     const s = await start(
-      { task: "x", fullAccessMode: "bypassPermissions" },
+      { task: "x", access: "full", mode: "bypassPermissions" },
       { FAKE_AGENT_MODES: "default,bypassPermissions" },
     );
     await waitFor("the mode", () => agentRequests().find((r) => r.method === "session/set_mode"));
@@ -344,9 +357,21 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
   });
 
+  it("sets a read-only mode for read access", async () => {
+    const s = await start(
+      { task: "x", access: "read", mode: "plan" },
+      { FAKE_AGENT_MODES: "build,plan" },
+    );
+    await waitFor("the mode", () => agentRequests().find((r) => r.method === "session/set_mode"));
+    expect(agentRequests().find((r) => r.method === "session/set_mode")?.params).toMatchObject({
+      modeId: "plan",
+    });
+    expect(await stop(s)).toBe(0);
+  });
+
   it("leaves the mode alone when the agent does not list it", async () => {
     const s = await start(
-      { task: "x", fullAccessMode: "bypassPermissions" },
+      { task: "x", access: "full", mode: "bypassPermissions" },
       { FAKE_AGENT_MODES: "default" },
     );
     await waitFor("the answer", () => said().includes("echo: x"));

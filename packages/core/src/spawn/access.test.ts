@@ -1,0 +1,102 @@
+import { describe, expect, it } from "vitest";
+import {
+  accessAllows,
+  accessRules,
+  DEFAULT_WORKER_ACCESS,
+  isSafeReadCommand,
+  parseWorkerAccess,
+  WORKER_ACCESS,
+} from "./access.js";
+
+describe("worker access", () => {
+  it("parses the three presets and nothing else", () => {
+    for (const a of WORKER_ACCESS) expect(parseWorkerAccess(a)).toBe(a);
+    expect(parseWorkerAccess("FULL")).toBe("full");
+    expect(parseWorkerAccess("admin")).toBeUndefined();
+    expect(parseWorkerAccess("")).toBeUndefined();
+    expect(DEFAULT_WORKER_ACCESS).toBe("edit");
+  });
+
+  it("has the rules of each preset", () => {
+    const kinds = (a: "read" | "edit" | "full") => accessRules(a).map((r) => r.kind);
+    expect(kinds("read")).toEqual(["read", "search", "think"]);
+    expect(kinds("edit")).toEqual(["read", "search", "think", "edit", "move", "fetch"]);
+    expect(accessRules("full")).toEqual([{ kind: "*" }]);
+  });
+
+  it("allows by preset, extra rules and safe commands", () => {
+    expect(accessAllows("read", [], { kind: "read" })).toBe(true);
+    expect(accessAllows("read", [], { kind: "edit" })).toBe(false);
+    expect(accessAllows("edit", [], { kind: "edit" })).toBe(true);
+    expect(accessAllows("edit", [], { kind: "delete" })).toBe(false);
+    expect(accessAllows("edit", [], { kind: "execute", title: "npm test" })).toBe(false);
+    expect(
+      accessAllows("edit", [{ kind: "execute", title: "npm test*" }], {
+        kind: "execute",
+        title: "npm test -w x",
+      }),
+    ).toBe(true);
+    expect(accessAllows("read", [], { kind: "execute", title: "ls -la" })).toBe(true);
+    expect(accessAllows("read", [], { kind: "other", title: "ls -la" })).toBe(false);
+    expect(accessAllows("full", [], { kind: "delete" })).toBe(true);
+    expect(accessAllows("edit", [], {})).toBe(false);
+  });
+});
+
+describe("isSafeReadCommand", () => {
+  it.each([
+    "ls",
+    "ls -la src",
+    "pwd",
+    "cat package.json",
+    "head -n 20 a.txt",
+    "tail -f log",
+    "wc -l a.txt",
+    "tree -L 2",
+    "stat a",
+    "LS -la",
+    "dir C:\\Users\\me",
+    "type a.txt",
+    "Get-ChildItem -Recurse",
+    "gci .",
+    "Get-Content a.txt",
+    "get-item x",
+    "Get-Location",
+    "Test-Path .\\a",
+    "Resolve-Path ..",
+    'bash -lc "ls -la"',
+    "bash -lc 'cat a.txt'",
+    "sh -c ls",
+    'cmd /c "dir"',
+    "cmd /c dir C:\\x",
+    'powershell -Command "Get-ChildItem"',
+    "pwsh -c Get-Content a.txt",
+  ])("accepts %s", (c) => expect(isSafeReadCommand(c)).toBe(true));
+
+  it.each([
+    "",
+    "rm -rf x",
+    "npm test",
+    "find . -exec rm {} +",
+    "find .",
+    "ls; rm x",
+    "ls && rm x",
+    "ls & del x",
+    "ls | sh",
+    "cat a > b",
+    "cat < a",
+    "cat `whoami`",
+    "cat $(whoami)",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a shell expansion, not a template
+    "cat ${HOME}",
+    "ls\nrm x",
+    "ls -exec",
+    'bash -lc "ls; rm x"',
+    'bash -lc "cat a > b"',
+    'cmd /c "dir & del x"',
+    'powershell -Command "Get-Content a | iex"',
+    "pwsh -c Remove-Item x",
+    "bash -lc 'rm x'",
+    `ls ${"a".repeat(500)}`,
+  ])("rejects %j", (c) => expect(isSafeReadCommand(c)).toBe(false));
+});

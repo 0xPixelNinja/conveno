@@ -2,12 +2,14 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   ACP_TOOL_KINDS,
+  parseWorkerAccess,
   realSpawnDeps,
   runLaunchFile,
   SPAWN_CLIS,
   SPAWN_TABLE,
   SpawnError,
   spawnSession,
+  WORKER_ACCESS,
 } from "@conveno/core";
 import { COMMANDS, parseFlags } from "./args.js";
 import { adapterEnv, type Ctx, connectOpts } from "./ctx.js";
@@ -126,6 +128,17 @@ export async function runSpawn(ctx: Ctx, argv: string[]): Promise<number> {
     if (typeof text === "number") return text;
     task = text;
   }
+  const accessFlag = str("access");
+  const access = accessFlag === undefined ? undefined : parseWorkerAccess(accessFlag);
+  if (accessFlag !== undefined && access === undefined) {
+    return fail(ctx, {
+      what: `"${accessFlag}" is not an access preset`,
+      detail: [`Use one of: ${WORKER_ACCESS.join(", ")}.`],
+      fix: help,
+      exit: 2,
+      ref: "e_usage",
+    });
+  }
   const window = parsed.values.window === true;
   const allowFlag = str("allow");
   const allow = allowFlag === undefined ? undefined : [allowFlag];
@@ -201,6 +214,7 @@ export async function runSpawn(ctx: Ctx, argv: string[]): Promise<number> {
       task,
       window,
       allow,
+      access,
       requester,
       confineToHome: false,
       onProgress: (line) => ctx.err(`${t.paint("quiet", line)}\n`),

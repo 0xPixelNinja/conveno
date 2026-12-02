@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- A background worker spawned without `--allow` or `--access` now gets the `edit` preset instead of full access. Use `--access full` for the old behaviour. `--allow` now adds to the preset instead of replacing the default.
+
 ### Fixed
 
 - ACP workers can use Conveno's own tools when the agent words the call as `Run mcp_conveno_whoami` or `Calling conveno/send`; before, Antigravity's `Run ...` form was denied.
@@ -25,6 +29,7 @@
 
 ### Added
 
+- Worker access presets: `conveno spawn --access read|edit|full` (and an `access` option on the `spawn_session` tool, and a `workerAccess` setting) choose what a background worker may do without asking. `read` looks only, `edit` also changes files and fetches pages, `full` allows everything. Each preset also puts the CLI in its matching mode where it has one. Plain read-only commands such as `ls` and `cat` are allowed in every preset. `--allow` adds tool kinds or patterns on top.
 - Setup gets the Codex and Claude Code worker adapters ready when you allowed on-demand adapters, so the first `conveno spawn` does not spend minutes downloading. It shows as a quiet "Getting workers ready" row and never fails setup.
 - Home: press `x` on a card (or pick "Remove this session" in the menu) to take a dead session off the list. Its unread messages go too. A window that is still open comes back by itself.
 - A worker driven over ACP that ends a turn without replying tells its spawner, in one note with any denied tool calls.

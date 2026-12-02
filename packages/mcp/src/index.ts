@@ -700,7 +700,13 @@ export function createServer(opts: CreateServerOptions): McpServer {
           .max(32)
           .optional()
           .describe(
-            "Optional. By default the worker has full access in its folder; limit it to these tool kinds, such as read, search, or execute:npm test*. Not for window workers.",
+            "Optional. Extra tool kinds the worker may use without asking, on top of its access preset, such as execute:npm test*. Not for window workers.",
+          ),
+        access: z
+          .enum(["read", "edit", "full"])
+          .optional()
+          .describe(
+            "Optional. What the worker may do without asking: read (look only), edit (also change files; the default) or full (everything). Not for window workers.",
           ),
       },
     },
@@ -714,6 +720,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
           task?: string;
           window?: boolean;
           allow?: string[];
+          access?: "read" | "edit" | "full";
         },
       ) => {
         const deps =
@@ -736,6 +743,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
             task: a.task,
             window: a.window ?? false,
             allow: a.allow,
+            access: a.access,
             requester: me,
             // An agent does not get to start a CLI outside the user's home folder.
             confineToHome: true,

@@ -1,6 +1,7 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { CLI_KINDS, type CliKind } from "@conveno/protocol";
+import { parseWorkerAccess, type WorkerAccess } from "./spawn/access.js";
 
 /**
  * Choices the user made, kept in `<data dir>/settings.json` (`dataPaths(...).settings`). A key
@@ -27,6 +28,8 @@ export interface Settings {
    * its first prompt. Default off: the listener is armed after the first turn.
    */
   wakeBeforeFirstPrompt?: boolean;
+  /** What a spawned ACP worker may do without asking (`read`, `edit` or `full`). Default: edit. */
+  workerAccess?: WorkerAccess;
 }
 
 /** A change to the settings. `null` removes the key. */
@@ -57,6 +60,9 @@ export function readSettings(path: string): Settings {
         : {}),
       ...(typeof o.wakeBeforeFirstPrompt === "boolean"
         ? { wakeBeforeFirstPrompt: o.wakeBeforeFirstPrompt }
+        : {}),
+      ...(typeof o.workerAccess === "string" && parseWorkerAccess(o.workerAccess)
+        ? { workerAccess: parseWorkerAccess(o.workerAccess) as WorkerAccess }
         : {}),
     };
   } catch {

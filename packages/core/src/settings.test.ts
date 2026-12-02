@@ -22,6 +22,14 @@ describe("settings", () => {
     if (process.platform !== "win32") expect(statSync(p).mode & 0o077).toBe(0);
   });
 
+  it("keeps a known worker access and drops an unknown one", () => {
+    const p = join(dir, "settings.json");
+    writeSettings(p, { workerAccess: "read" });
+    expect(readSettings(p)).toEqual({ workerAccess: "read" });
+    writeFileSync(p, '{"workerAccess":"root"}');
+    expect(readSettings(p)).toEqual({});
+  });
+
   it("keeps a known lead CLI and drops an unknown one", () => {
     const p = join(dir, "settings.json");
     writeSettings(p, { leadCli: "codex" });

@@ -781,6 +781,7 @@ describe("spawn_session", () => {
     const { tools } = await p.client.listTools();
     const tool = tools.find((t) => t.name === "spawn_session");
     expect(Object.keys(tool?.inputSchema.properties ?? {}).sort()).toEqual([
+      "access",
       "allow",
       "cli",
       "cwd",
@@ -794,6 +795,19 @@ describe("spawn_session", () => {
     });
     expect(bad.isError).toBe(true);
     expect(calls).toHaveLength(0);
+  });
+
+  it("passes access through to the worker's launch file", async () => {
+    const p = await startPeer(root, "codex", { spawnDeps: fakeDeps() });
+    const res = await p.text("spawn_session", { cli: "claude", name: "ro", access: "read" });
+    expect(res.isError).toBe(false);
+    const launch = JSON.parse(readFileSync(join(root, "ro.launch.json"), "utf8"));
+    expect(launch).toMatchObject({ access: "read", mode: "plan" });
+    const bad = await p.client.callTool({
+      name: "spawn_session",
+      arguments: { cli: "claude", access: "root" },
+    });
+    expect(bad.isError).toBe(true);
   });
 
   it("will not start a session outside the home folder", async () => {

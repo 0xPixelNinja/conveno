@@ -1,6 +1,5 @@
 // Answers to `session/request_permission` (reference/src/acp/docs/protocol/v1/tool-calls.mdx,
-// "Requesting Permission"). A worker with an allow list is denied what the list does not cover.
-import { type AllowRule, isAllowed } from "@conveno/core";
+// "Requesting Permission"). A worker is denied what its access preset and allow list do not cover.
 
 /** The option kinds of ACP's `PermissionOption`. */
 export type PermissionOptionKind = "allow_once" | "allow_always" | "reject_once" | "reject_always";
@@ -83,14 +82,20 @@ export function convenoToolOf(call: {
   return m ? (m[1]?.toLowerCase() as (typeof CONVENO_TOOLS)[number]) : undefined;
 }
 
+/** What a policy asks of a tool call: may the worker make it without asking anyone. */
+export type AllowCheck = (call: {
+  kind?: string | null | undefined;
+  title?: string | null | undefined;
+}) => boolean;
+
 export class AllowListPolicy implements PermissionPolicy {
-  constructor(private readonly rules: readonly AllowRule[]) {}
+  constructor(private readonly allows: AllowCheck) {}
 
   async decide(ask: PermissionAsk, _signal?: AbortSignal): Promise<PermissionDecision> {
     const what = `${ask.title ?? "a tool call"} (${ask.kind ?? "other"})`;
     // Conveno's own tools are how a worker reports back: the allow list never limits them.
     const own = convenoToolOf(ask) !== undefined;
-    if (own || isAllowed(this.rules, { kind: ask.kind, title: ask.title })) {
+    if (own || this.allows({ kind: ask.kind, title: ask.title })) {
       const outcome = answer(ask, true);
       if (outcome.outcome === "selected") {
         return {

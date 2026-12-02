@@ -4,6 +4,7 @@ import type { ConvenoClient } from "../client.js";
 import { generateSessionName, validateRename } from "../naming.js";
 import { detectRepo } from "../repo.js";
 import type { Env, SpawnPlan } from "../win-spawn.js";
+import { DEFAULT_WORKER_ACCESS, type WorkerAccess } from "./access.js";
 import { adapterInstallCommand, adapterNpxCommand, resolveAcpProgram } from "./acp-adapter.js";
 import { type AcpLaunchSpec, writeAcpLaunchFile } from "./acp-launch.js";
 import { formatAllowRule, parseAllowPatterns } from "./allow.js";
@@ -52,6 +53,8 @@ export interface SpawnDeps {
   which(name: string): string | undefined;
   /** The user allowed ACP workers to fetch the Codex and Claude adapters with npx. Default: no. */
   acpNpxConsent?(): boolean;
+  /** The user's default worker access (`workerAccess` in the settings). Default: edit. */
+  workerAccess?(): WorkerAccess | undefined;
   /** Does this git repository root exist above `dir`. Defaults to the real file system. */
   repoExists(path: string): boolean;
   launchTerminal(plan: TerminalPlan): Promise<void>;
@@ -78,6 +81,8 @@ export interface SpawnRequest {
   window?: boolean | undefined;
   /** Background only: a narrowing list (`--allow`): the only tool calls the worker may make. Default: all. */
   allow?: readonly string[] | undefined;
+  /** Background only: the access preset. Default: the settings' `workerAccess`, else edit. */
+  access?: WorkerAccess | undefined;
   /** The session that asked, when an agent did. It becomes the new session's `spawnedBy`. */
   requester?: Session | undefined;
   /** Hold an explicit cwd to the home folder (the MCP tool does). */
@@ -150,6 +155,7 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
       "Drop --window, or drop --allow.",
     );
   }
+  const access = req.access ?? deps.workerAccess?.() ?? DEFAULT_WORKER_ACCESS;
   const acpResolved = spec.acp
     ? resolveAcpProgram(cli, spec.acp, {
         env: deps.env,
@@ -263,10 +269,9 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
         ...(task !== undefined ? { task } : {}),
         ...(req.requester ? { spawnedBy: req.requester.id } : {}),
         from: req.requester?.name ?? "the user",
+        access,
         allow: allow.rules.map(formatAllowRule),
-        ...(allow.rules.length === 0 && spec.acp?.fullAccessMode
-          ? { fullAccessMode: spec.acp.fullAccessMode }
-          : {}),
+        ...(spec.acp?.modes?.[access] ? { mode: spec.acp.modes[access] } : {}),
         mcp: { command: node, args: [...script, "mcp", "--cli", cli] },
         ...(acpRun?.source.startsWith("npx:") ? { setupTimeoutMs: NPX_SETUP_TIMEOUT_MS } : {}),
       };

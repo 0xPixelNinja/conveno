@@ -25,9 +25,9 @@ import {
 } from "@agentclientprotocol/sdk";
 import {
   type AcpLaunchSpec,
+  accessAllows,
   type ConvenoClient,
   ConvenoError,
-  DEFAULT_ALLOW_RULES,
   formatContinuation,
   HEARTBEAT_INTERVAL_MS,
   parseAllowPatterns,
@@ -158,9 +158,10 @@ class AcpHost {
   ) {
     this.client = deps.client;
     this.log = deps.log ?? ((line) => process.stderr.write(`[conveno acp-host] ${line}\n`));
-    const rules = parseAllowPatterns(spec.allow);
-    const narrowed = rules.ok && rules.rules.length > 0 ? rules.rules : DEFAULT_ALLOW_RULES;
-    this.policy = deps.policy ?? new AllowListPolicy(narrowed);
+    const parsed = parseAllowPatterns(spec.allow);
+    const extra = parsed.ok ? parsed.rules : [];
+    this.policy =
+      deps.policy ?? new AllowListPolicy((call) => accessAllows(spec.access, extra, call));
   }
 
   /** Ask the host to stop. The first reason wins. */
@@ -264,8 +265,8 @@ class AcpHost {
     );
     this.acpSessionId = created.sessionId;
     this.log(`session/new: ${created.sessionId}`);
-    // No narrowing list: put the CLI in its mode that skips its own prompts, when it offers one.
-    const mode = spec.fullAccessMode;
+    // Put the CLI in the mode that matches the access preset, when it offers one.
+    const mode = spec.mode;
     if (mode && created.modes?.availableModes.some((m) => m.id === mode)) {
       await this.untilStopped(
         withTimeout(

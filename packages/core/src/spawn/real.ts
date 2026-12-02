@@ -67,6 +67,7 @@ export function realSpawnDeps(opts: {
       findOnPath(name, env, platform, platform === "win32" ? entryExists : undefined),
     acpNpxConsent: () =>
       readSettings(dataPaths(platform, opts.dataDir).settings).acpAdapterNpx === true,
+    workerAccess: () => readSettings(dataPaths(platform, opts.dataDir).settings).workerAccess,
     repoExists: existsSync,
     killProcess: (pid) => killSpawnedTree(pid, platform),
     prepareFiles: (dataDir) => {

@@ -23,7 +23,15 @@ describe("conveno spawn: usage", () => {
     c.stdout.length = 0;
     expect(await main(["spawn", "--help"], c)).toBe(0);
     const help = c.outText();
-    for (const flag of ["--cwd", "--name", "--task", "--task-file", "--window", "--yes"]) {
+    for (const flag of [
+      "--cwd",
+      "--name",
+      "--task",
+      "--task-file",
+      "--window",
+      "--access",
+      "--yes",
+    ]) {
       expect(help).toContain(flag);
     }
   });
@@ -113,6 +121,30 @@ describe("conveno spawn: --allow", () => {
       // The adapter stops the run after the arguments were read, which is all this checks.
       expect(await main(["spawn", "claude", ...args, "--yes"], c)).toBe(1);
       expect(c.errText()).not.toContain("exactly one CLI name");
+    }
+  });
+});
+
+describe("conveno spawn: --access", () => {
+  it("rejects an unknown preset and lists the values", async () => {
+    const c = await make();
+    expect(await main(["spawn", "claude", "--access", "root", "--yes"], c)).toBe(2);
+    expect(c.errText()).toContain("read, edit, full");
+  });
+
+  it("accepts each preset", async () => {
+    for (const a of ["read", "edit", "full"]) {
+      const c = await make({
+        adapters: [
+          fakeAdapter({
+            cli: "claude",
+            detect: async () => ({ installed: false, configPaths: [] }),
+          }),
+        ],
+      });
+      // The adapter stops the run after the flag was read.
+      expect(await main(["spawn", "claude", "--access", a, "--yes"], c)).toBe(1);
+      expect(c.errText()).not.toContain("not an access preset");
     }
   });
 });
