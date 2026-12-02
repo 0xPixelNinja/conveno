@@ -441,11 +441,31 @@ export async function previewRestore(
 }
 
 /** Restore one file as init found it, when it still matches. Returns the action taken. */
+/** After the launcher goes, drop the empty `bin` folder (and `~/.conveno`) it was made in. */
+async function pruneLauncherDirs(path: string): Promise<void> {
+  const parts = path.replace(/\\/g, "/").split("/");
+  const name = parts.pop();
+  if (!(name === "conveno" || name === "conveno.cmd") || parts.at(-1) !== "bin") return;
+  let dir = dirname(path);
+  for (let n = parts.at(-2) === ".conveno" ? 2 : 1; n > 0; n--) {
+    if (
+      !(await rmdir(dir).then(
+        () => true,
+        () => false,
+      ))
+    )
+      break;
+    dir = dirname(dir);
+  }
+}
+
 export async function restoreEntry(dir: string, entry: ManifestEntry): Promise<EntryAction> {
   const bytes = await readBytes(entry.path);
   const action = actionFor(entry, bytes === null ? null : sha256(bytes));
-  if (action === "remove") await rm(entry.path, { force: true });
-  else if (action === "restore" && entry.backup !== null) {
+  if (action === "remove") {
+    await rm(entry.path, { force: true });
+    await pruneLauncherDirs(entry.path);
+  } else if (action === "restore" && entry.backup !== null) {
     await writeAtomic(entry.path, await readFile(join(dir, entry.backup)));
   }
   return action;

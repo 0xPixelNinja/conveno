@@ -14,6 +14,11 @@ export interface Launcher {
   text: string;
   /** The first `conveno` on PATH is this install, so a plain `conveno` works. */
   onPath: boolean;
+  /**
+   * The path still has a space (a quoted command is never auto-allowed by Grok), so the launcher is
+   * not used and the agent runs what it ran before.
+   */
+  spaced?: boolean;
   /** Windows: `conveno.cmd` sits next to the PATH shim, which PowerShell's execution policy never blocks. */
   cmdShim: boolean;
 }
@@ -23,8 +28,14 @@ const MARKER = "Written by Conveno.";
 const launcherFile = (platform: string): string =>
   platform === "win32" ? "conveno.cmd" : "conveno";
 
-export const launcherPath = (platform: string, dataDir: string): string =>
-  (platform === "win32" ? win32 : posix).join(dataDir, "bin", launcherFile(platform));
+/**
+ * Where the launcher goes: `<data dir>/bin`, except on macOS, whose data dir
+ * (`~/Library/Application Support/conveno`) has a space, so it is `~/.conveno/bin`.
+ */
+export const launcherPath = (platform: string, dataDir: string, home?: string): string =>
+  platform === "darwin" && home
+    ? posix.join(home, ".conveno", "bin", launcherFile(platform))
+    : (platform === "win32" ? win32 : posix).join(dataDir, "bin", launcherFile(platform));
 
 /** The launcher's content: ASCII, CRLF on Windows, a POSIX shell script elsewhere. */
 export function launcherText(platform: string, node: string, bin: string): string {
@@ -39,6 +50,12 @@ export function launcherText(platform: string, node: string, bin: string): strin
 const slashed = (p: string, platform: string): string =>
   platform === "win32" ? p.replace(/\\/g, "/") : p;
 
+/** Without a usable launcher: the configured command, or node and the script for a Windows shim. */
+const fallback = (env: AdapterEnv): string[] => {
+  const { command, bin } = env.conveno;
+  return command.length > 1 || !bin || env.platform !== "win32" ? command : ["node", bin];
+};
+
 /**
  * The command an agent runs for a Conveno helper of `cli`, as words (not yet quoted). Grok keeps a
  * plain `conveno` when the PATH one is this install. Antigravity on Windows prefers the PATH
@@ -51,13 +68,16 @@ export function agentCommand(env: AdapterEnv, cli: "grok" | "antigravity"): stri
   if (cli === "antigravity" && env.platform === "win32" && l.onPath && l.cmdShim)
     return ["conveno.cmd"];
   if (l.onPath && !(cli === "antigravity" && env.platform === "win32")) return ["conveno"];
+  if (l.spaced) return fallback(env);
   return [slashed(l.path, env.platform)];
 }
 
 /** Does `agentCommand` point at the launcher file. */
 export const usesLauncher = (env: AdapterEnv, cli: "grok" | "antigravity"): boolean => {
   const l = env.conveno.launcher;
-  return l !== undefined && agentCommand(env, cli)[0] === slashed(l.path, env.platform);
+  return (
+    l !== undefined && !l.spaced && agentCommand(env, cli)[0] === slashed(l.path, env.platform)
+  );
 };
 
 const read = (path: string): Promise<string | null> =>
@@ -101,6 +121,9 @@ export async function uninstallLauncher(env: AdapterEnv): Promise<ConfigChange |
     after: "",
     description: "Remove Conveno's launcher script.",
     deleteFile: true,
-    pruneEmptyDir: true,
+    pruneEmptyDir:
+      posix.basename(posix.dirname(posix.dirname(l.path.replace(/\\/g, "/")))) === ".conveno"
+        ? 2
+        : 1,
   };
 }

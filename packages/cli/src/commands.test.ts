@@ -12,7 +12,12 @@ import { type ConvenoClient, dataPaths, type ProcessIo } from "@conveno/core";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { parseCliList } from "./init.js";
 import { main } from "./main.js";
-import { convenoCommand, convenoLauncher, resolveDaemonEntry } from "./runtime.js";
+import {
+  convenoCommand,
+  convenoLauncher,
+  resolveDaemonEntry,
+  windowsShortPath,
+} from "./runtime.js";
 import {
   ancestryOf,
   type FakeProcs,
@@ -1153,6 +1158,78 @@ describe("conveno command and daemon entry", () => {
     ]);
   });
 
+  it("keeps the launcher path free of spaces", () => {
+    const mac = convenoLauncher(
+      {},
+      "darwin",
+      "/Users/me/Library/Application Support/conveno",
+      "/x/bin.js",
+      "/n",
+      undefined,
+      "/Users/me",
+    );
+    expect(mac.path).toBe("/Users/me/.conveno/bin/conveno");
+    expect(mac.spaced).toBeUndefined();
+    const linux = convenoLauncher(
+      {},
+      "linux",
+      "/home/a b/.local/share/conveno",
+      "/x/bin.js",
+      "/n",
+      undefined,
+      "/home/a b",
+    );
+    expect(linux.spaced).toBe(true);
+    const dir = "C:\\Users\\Jo Doe\\AppData\\Local\\conveno";
+    const short = (p: string) => p.replace("Jo Doe", "JODOE~1");
+    const win = convenoLauncher(
+      {},
+      "win32",
+      dir,
+      "C:\\x\\bin.js",
+      "C:\\n.exe",
+      undefined,
+      "C:\\Users\\Jo Doe",
+      short,
+    );
+    expect(win.path).toBe("C:\\Users\\JODOE~1\\AppData\\Local\\conveno\\bin\\conveno.cmd");
+    expect(win.spaced).toBeUndefined();
+    const stuck = convenoLauncher(
+      {},
+      "win32",
+      dir,
+      "C:\\x\\bin.js",
+      "C:\\n.exe",
+      undefined,
+      "C:\\Users\\Jo Doe",
+      (p) => p,
+    );
+    expect(stuck.spaced).toBe(true);
+  });
+
+  it("shortens the nearest folder that exists, and gives the path back when it cannot", () => {
+    const asked: string[] = [];
+    const out = windowsShortPath(
+      "C:\\Users\\Jo Doe\\AppData\\Local\\conveno\\bin\\conveno.cmd",
+      (c) => {
+        asked.push(c);
+        return "C:\\Users\\JODOE~1\\AppData\\Local\r\n";
+      },
+      (p) => p === "C:\\Users\\Jo Doe\\AppData\\Local",
+    );
+    expect(asked[0]).toBe('for %I in ("C:\\Users\\Jo Doe\\AppData\\Local") do @echo %~sI');
+    expect(out).toBe("C:\\Users\\JODOE~1\\AppData\\Local\\conveno\\bin\\conveno.cmd");
+    expect(
+      windowsShortPath(
+        "C:\\a b\\c",
+        () => {
+          throw new Error("x");
+        },
+        () => true,
+      ),
+    ).toBe("C:\\a b\\c");
+  });
+
   it("uses plain `conveno` on Windows when the PATH shim starts this install", () => {
     const shim = "C:\\npm\\conveno.cmd";
     const bin = "C:\\npm\\node_modules\\@conveno\\cli\\dist\\bin.js";
@@ -1221,5 +1298,21 @@ describe("conveno command and daemon entry", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("restoring the launcher", () => {
+  it("removes the empty bin folder with it", async () => {
+    const { restoreEntry } = await import("./apply.js");
+    const { mkdtemp, mkdir, writeFile, stat } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { createHash } = await import("node:crypto");
+    const root = await mkdtemp(join(tmpdir(), "conveno-restore-"));
+    const path = join(root, ".conveno", "bin", "conveno");
+    await mkdir(join(root, ".conveno", "bin"), { recursive: true });
+    await writeFile(path, "x");
+    const afterSha256 = createHash("sha256").update("x").digest("hex");
+    await restoreEntry(root, { cli: "grok", path, backup: null, description: "", afterSha256 });
+    await expect(stat(join(root, ".conveno"))).rejects.toThrow();
   });
 });

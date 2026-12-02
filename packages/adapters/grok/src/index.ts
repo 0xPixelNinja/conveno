@@ -197,10 +197,10 @@ const watchBase = (env: AdapterEnv): string => baseOf(env, agentCommand(env, "gr
 /**
  * The allow rule's pattern: `watch` of this conveno with anything after it. The pattern is matched
  * against the command's words joined by single spaces (policy/bash_commands.rs:73-82,
- * policy.rs:365-368), so it is written unquoted with forward slashes. Grok 1.0.98 does not take a
- * quoted interpreter path (`"C:/Program Files/nodejs/node.exe" bin.js watch x`) as allowed: an
- * interpreter head is never auto-allowed, quoted or not (checked live). That is why the command is
- * a script, not `node <bin.js>`. `*` stays inside one command: the script is split
+ * policy.rs:365-368), so it is written unquoted with forward slashes. Grok 1.0.98 never
+ * auto-allows a quoted command, whether the rule is written with the quotes or without (checked
+ * live), and an interpreter head (`node bin.js watch x`) is never auto-allowed either. That is why
+ * the command is a script path with no space in it, not `node <bin.js>`. `*` stays inside one command: the script is split
  * on ; && || | and every part must match (bash_commands.rs:58-104), and `$(...)` or backticks are
  * not eligible for an allow (bash_permission_script.rs:58-64). Monitor is checked as a Bash command
  * (xai-grok-tools permission_access.rs:55).

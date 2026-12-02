@@ -1,7 +1,7 @@
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, join, win32 } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import antigravityAdapter from "@conveno/adapter-antigravity";
@@ -83,6 +83,34 @@ export function convenoCommand(
     : [nodePath, binPath];
 }
 
+/** The 8.3 short form of a Windows path, or the path itself when it cannot be read. */
+export function windowsShortPath(
+  path: string,
+  run: (command: string) => string = (c) =>
+    spawnSync("cmd", ["/d", "/c", c], {
+      encoding: "utf8",
+      windowsHide: true,
+      windowsVerbatimArguments: true,
+    }).stdout ?? "",
+  exists: (p: string) => boolean = existsSync,
+): string {
+  // The launcher's folder may not exist yet: shorten the nearest folder that does.
+  let head = path;
+  const tail: string[] = [];
+  while (!exists(head)) {
+    const up = win32.dirname(head);
+    if (up === head) return path;
+    tail.unshift(win32.basename(head));
+    head = up;
+  }
+  try {
+    const short = run(`for %I in ("${head}") do @echo %~sI`).trim();
+    return short ? win32.join(short, ...tail) : path;
+  } catch {
+    return path;
+  }
+}
+
 /** The launcher script for this install, and how the PATH `conveno` relates to it. */
 export function convenoLauncher(
   env: Readonly<Record<string, string | undefined>>,
@@ -91,10 +119,16 @@ export function convenoLauncher(
   binPath = cliBinPath(),
   nodePath = process.execPath,
   shimIo?: ShimIo,
+  home = homedir(),
+  shortPath: (p: string) => string = windowsShortPath,
 ): Launcher {
   const onPath = pathConvenoIsThisInstall(env, binPath, platform, shimIo);
+  // Grok never auto-allows a quoted command, so the path must have no space.
+  let path = launcherPath(platform, dir, home);
+  if (path.includes(" ") && platform === "win32") path = shortPath(path);
   return {
-    path: launcherPath(platform, dir),
+    path,
+    ...(path.includes(" ") ? { spaced: true } : {}),
     text: launcherText(platform, nodePath, binPath),
     onPath,
     cmdShim: platform === "win32" && onPath && windowsCmdShimOnPath(env, shimIo),
@@ -182,7 +216,7 @@ export function createRuntimeCtx(): Ctx {
     conveno: {
       command: convenoCommand(env, platform),
       bin: cliBinPath(),
-      launcher: convenoLauncher(env, platform, dir),
+      launcher: convenoLauncher(env, platform, dir, undefined, undefined, undefined, home),
     },
     adapters: [
       claudeAdapter,
