@@ -47,7 +47,6 @@ export async function runAcpHostFromFile(
           file: s.file,
           args: s.args,
           cwd: s.cwd,
-          ...(s.env ? { env: { ...process.env, ...s.env } } : {}),
           ...(s.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
         }),
     });

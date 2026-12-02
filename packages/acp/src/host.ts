@@ -217,7 +217,6 @@ class AcpHost {
   private async setup(): Promise<void> {
     const { spec } = this;
     const timeout = spec.setupTimeoutMs ?? this.deps.setupTimeoutMs ?? SETUP_TIMEOUT_MS;
-    if (spec.envNote) this.log(spec.envNote);
     this.agent = await this.deps.startAgent(spec);
     const agent = this.agent;
     this.log(`started ${spec.file} (pid ${agent.pid}) for ${spec.name}`);

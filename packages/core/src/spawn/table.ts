@@ -33,11 +33,6 @@ export interface AcpCliSpec {
    * lists it in `session/new`. Absent: the CLI's mode is left alone.
    */
   modes?: Partial<Record<WorkerAccess, string>>;
-  /**
-   * Env vars for the agent process under each preset, for CLIs whose own rules would otherwise
-   * skip the requests Conveno answers. Absent or undefined: nothing added.
-   */
-  accessEnv?: (access: WorkerAccess) => Record<string, string> | undefined;
   /** What to know: an adapter package to install, how sign-in works. */
   note: string;
   /**
@@ -104,22 +99,6 @@ export const SPAWN_TABLE: Readonly<Record<string, SpawnCliSpec>> = {
       args: ["acp"],
       // opencode 2.4.3 has build and plan only; edit and full share build.
       modes: { read: "plan", edit: "build", full: "build" },
-      // OpenCode allows bash by default, so a worker in plan or build ran commands without asking.
-      // Probed on OpenCode 2.4.3: `opencode acp` with OPENCODE_CONFIG_CONTENT (inline config JSON,
-      // merged as an extra source) set to ask for bash, edit and webfetch sends
-      // session/request_permission for the command (kind execute, title = the command) and the
-      // edit (kind edit, title = the path). There is no OPENCODE_PERMISSION variable in 2.4.3.
-      accessEnv: (access) =>
-        access === "full"
-          ? undefined
-          : {
-              OPENCODE_CONFIG_CONTENT: JSON.stringify({
-                permission:
-                  access === "read"
-                    ? { bash: "ask", edit: "ask", webfetch: "ask" }
-                    : { bash: "ask", webfetch: "ask" },
-              }),
-            },
       note: "",
       docs: [
         "https://opencode.ai/docs/cli/acp/ (opencode acp, stdio, protocol version 1)",

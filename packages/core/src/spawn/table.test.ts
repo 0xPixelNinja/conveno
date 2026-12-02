@@ -50,23 +50,3 @@ describe("SPAWN_TABLE", () => {
     expect(isSpawnCli("bash")).toBe(false);
   });
 });
-
-describe("accessEnv", () => {
-  const env = (cli: string, a: "read" | "edit" | "full") =>
-    SPAWN_TABLE[cli as keyof typeof SPAWN_TABLE].acp?.accessEnv?.(a);
-
-  it("makes OpenCode ask for commands, and for edits in read", () => {
-    const perm = (a: "read" | "edit") =>
-      JSON.parse(env("opencode", a)?.OPENCODE_CONFIG_CONTENT ?? "{}");
-    expect(perm("read")).toEqual({ permission: { bash: "ask", edit: "ask", webfetch: "ask" } });
-    expect(perm("edit")).toEqual({ permission: { bash: "ask", webfetch: "ask" } });
-    expect(env("opencode", "full")).toBeUndefined();
-  });
-
-  it("adds nothing for other CLIs", () => {
-    for (const [cli, spec] of Object.entries(SPAWN_TABLE)) {
-      if (cli === "opencode") continue;
-      expect(spec.acp?.accessEnv).toBeUndefined();
-    }
-  });
-});

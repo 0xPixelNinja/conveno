@@ -562,17 +562,6 @@ describe("spawnSession in the background", () => {
     expect(await launched("ac5", { access: "full" }, { workerAccess: () => "read" })).toMatchObject(
       { access: "full" },
     );
-    // OpenCode gets its own permission rules as env; full leaves its defaults alone.
-    registerAs = (n) => sessions.push(session(n, { cli: "opencode" }));
-    const oc = await launched("ac7", { access: "read", cli: "opencode" });
-    expect(
-      JSON.parse(String((oc?.env as Record<string, string> | undefined)?.OPENCODE_CONFIG_CONTENT)),
-    ).toEqual({
-      permission: { bash: "ask", edit: "ask", webfetch: "ask" },
-    });
-    expect(oc?.envNote).toContain("OPENCODE_CONFIG_CONTENT");
-    expect((await launched("ac8", { access: "full", cli: "opencode" }))?.env).toBeUndefined();
-    registerAs = (n) => sessions.push(session(n));
     // --allow adds on top of the preset, it does not replace it.
     expect(await launched("ac6", { allow: ["execute:npm test*"] })).toMatchObject({
       access: "edit",
