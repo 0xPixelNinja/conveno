@@ -970,9 +970,7 @@ try {
   });
 
   const wakeStep = (cli) =>
-    step(`wake-${cli}`, `${LABEL[cli]} idle session wakes on a message, twice`, () =>
-      wakeCli(cli),
-    );
+    step(`wake-${cli}`, `${LABEL[cli]} idle session wakes on a message, twice`, () => wakeCli(cli));
   const wakeTargets = CLI_IDS.filter((cli) => targets.includes(cli));
   // --parallel: every CLI at once (each has its own folder, token and session); timings get noisier.
   if (flag("--parallel")) await Promise.all(wakeTargets.map(wakeStep));
