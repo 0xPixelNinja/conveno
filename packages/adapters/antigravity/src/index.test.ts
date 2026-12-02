@@ -533,6 +533,28 @@ describe("uninstallPlan", () => {
 });
 
 describe("hook", () => {
+  // The relay ask marker lives in the data dir; macOS keeps it under $HOME and ignores XDG.
+  const saved = {
+    xdg: process.env.XDG_DATA_HOME,
+    local: process.env.LOCALAPPDATA,
+    home: process.env.HOME,
+  };
+  beforeEach(() => {
+    process.env.XDG_DATA_HOME = join(home, "data");
+    process.env.LOCALAPPDATA = join(home, "data");
+    process.env.HOME = home;
+  });
+  afterEach(() => {
+    for (const [k, v] of [
+      ["XDG_DATA_HOME", saved.xdg],
+      ["LOCALAPPDATA", saved.local],
+      ["HOME", saved.home],
+    ] as const) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+
   // Payload fields from https://antigravity.google/docs/hooks
   const input = {
     conversationId: "c1",
@@ -691,6 +713,20 @@ describe("hook", () => {
         );
         expect(out).toEqual({ stdout: "", exitCode: 0 });
       }
+    });
+
+    it("asks to start the relay only once per session", async () => {
+      const client = clientWith({
+        "session.byHost": async () => ({ session: { ...me, deliveryTier: "next_turn" } }),
+        "turn.end": async () => ({ messages: [], remaining: 0, orchestrator: null }),
+      });
+      const first = await agy.hook("Stop", stopInput, { client, hostPid: 1 });
+      expect(JSON.parse(first.stdout).reason).toBe(START_RELAY_TEXT);
+      // In `agy -p` every retry is a new turn and the relay ends at once: no second ask.
+      expect(await agy.hook("Stop", stopInput, { client, hostPid: 1 })).toEqual({
+        stdout: "",
+        exitCode: 0,
+      });
     });
 
     it("continues again on the next Stop: only Conveno's own limit ends the chain", async () => {
