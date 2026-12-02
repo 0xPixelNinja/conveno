@@ -9,6 +9,7 @@ import {
   hookStateEntries,
   hookStateKey,
   ownHookFilter,
+  parseHookKey,
   renameHooks,
   type SpawnFn,
   trustConvenoHooks,
@@ -20,6 +21,7 @@ const SNAKE: Record<string, string> = {
   SessionStart: "session_start",
   UserPromptSubmit: "user_prompt_submit",
   Stop: "stop",
+  SessionEnd: "session_end",
 };
 const isOurs = ownHookFilter({
   file: HOOKS,
@@ -146,6 +148,11 @@ describe("ownHookFilter", () => {
     expect(
       isOurs({ ...ours(0, "untrusted", "Stop"), command: "conveno hook codex SessionStart" }),
     ).toBe(false);
+  });
+
+  it("recognises the SessionEnd hook (key session_end) as Conveno's", () => {
+    expect(isOurs(ours(0, "untrusted", "SessionEnd"))).toBe(true);
+    expect(parseHookKey(`${HOOKS}:session_end:0:0`)).toEqual({ file: HOOKS, event: "SessionEnd" });
   });
 
   it("compares the path with one separator, and without case on Windows", () => {

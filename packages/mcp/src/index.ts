@@ -15,6 +15,7 @@ import {
   isAntigravityApp,
   NOT_FROM_USER_NOTICE,
   pendingTurn,
+  pidAlive,
   readAncestry,
   realSpawnDeps,
   SPAWN_CLIS,
@@ -30,6 +31,7 @@ import {
   INBOX_MAX_LIMIT,
   MessageId,
   RpcErrorCode,
+  SESSION_ENDED_TEXT,
   type Session,
   SessionId,
   type SessionName,
@@ -67,6 +69,16 @@ export interface CreateServerOptions {
   dataDir?: string;
   /** What the `spawn_session` tool uses to start sessions. Defaults to the real thing. */
   spawnDeps?: SpawnDeps;
+  /**
+   * The process that started this server (its parent pid at start). When it is gone the server was
+   * orphaned (a CLI that could not kill its MCP's process tree): on the next heartbeat tick it
+   * unregisters and calls `onExit`. Unset: no watching.
+   */
+  parentPid?: number;
+  /** Is a process running. Defaults to `pidAlive`. */
+  isAlive?: (pid: number) => boolean;
+  /** Called once the server has left for good (orphaned, or the daemon retired its session). */
+  onExit?: () => void;
 }
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: true };
@@ -161,6 +173,12 @@ const isSessionGone = (err: unknown): boolean =>
   err.code === RpcErrorCode.NotFound &&
   /No session with id|not registered|Register the session again/.test(err.message);
 
+/** The daemon retired this session: it will not take heartbeats from it again. */
+const isSessionEnded = (err: unknown): boolean =>
+  err instanceof ConvenoError &&
+  err.code === RpcErrorCode.NotFound &&
+  err.message.includes(SESSION_ENDED_TEXT);
+
 const SESSION_LOST_TEXT =
   "Conveno lost this session and could not restore it automatically. Tell the user that Conveno is not available in this session right now; restarting the CLI session reconnects it.";
 
@@ -219,6 +237,9 @@ export function createServer(opts: CreateServerOptions): McpServer {
   let boundConversation: string | undefined;
   let binding: Promise<unknown> = Promise.resolve();
 
+  const isAlive = opts.isAlive ?? pidAlive;
+  const parentGone = (): boolean => opts.parentPid !== undefined && !isAlive(opts.parentPid);
+
   const register = async (): Promise<Session> => {
     const repo = await detectRepo(cwd, { exists: pathExists });
     const cliVersion = process.env.CONVENO_CLI_VERSION?.trim().slice(0, 64);
@@ -268,14 +289,27 @@ export function createServer(opts: CreateServerOptions): McpServer {
       }
     }
     const beat = setInterval(() => {
-      // The daemon may be restarting; the next tick retries. A session it lost (removed from the
-      // app, or pruned) is registered again at once, so a window that is still open comes back.
-      if (actingId)
-        client["session.heartbeat"]({ sessionId: actingId, pid: process.pid }).catch((err) => {
-          if (!isSessionGone(err)) return;
-          forgetSession();
-          ensure().catch(() => {});
-        });
+      if (!actingId) return;
+      // An orphan leaves before anything else: it must not heartbeat or register again.
+      if (parentGone()) {
+        void shutdown().then(() => opts.onExit?.());
+        return;
+      }
+      // The daemon may be restarting; the next tick retries. A session it retired (a Codex
+      // SessionEnd hook) is gone for good: this process has nothing left to do. A session it lost
+      // (removed from the app, or pruned) is registered again at once, so a window that is still
+      // open comes back.
+      client["session.heartbeat"]({ sessionId: actingId, pid: process.pid }).catch((err) => {
+        if (isSessionEnded(err)) {
+          if (timer) clearInterval(timer);
+          timer = undefined;
+          opts.onExit?.();
+          return;
+        }
+        if (!isSessionGone(err)) return;
+        forgetSession();
+        ensure().catch(() => {});
+      });
     }, HEARTBEAT_INTERVAL_MS);
     beat.unref();
     if (timer) clearInterval(timer);
@@ -756,6 +790,10 @@ export async function runStdio(opts: { cli: CliKind; daemonEntry?: string }): Pr
     client,
     host,
     cwd: process.cwd(),
+    // The process that started this server. A dead one means the CLI could not stop us (see
+    // `parentPid` above); an orphan exits instead of heartbeating a closed window's session.
+    ...(process.ppid > 1 ? { parentPid: process.ppid } : {}),
+    onExit: () => void stop().then(() => process.exit(0)),
   });
 
   let stopping: Promise<void> | undefined;

@@ -35,6 +35,26 @@ function stored(): string[] {
   }
 }
 
+describe("retired sessions", () => {
+  it("a stray heartbeat does not revive a session unregistered without a pid", async () => {
+    const c = await h.authed();
+    const a = (await register(c, { hostPid: 7001, pid: 5 })).session;
+    await c.call("session.unregister", { sessionId: a.id });
+    await expect(c.call("session.heartbeat", { sessionId: a.id, pid: 5 })).rejects.toThrow(
+      /will not come back/,
+    );
+    expect(await ids()).toEqual([]);
+  });
+
+  it("a session whose last process detached can still come back (restart of that process)", async () => {
+    const c = await h.authed();
+    const a = (await register(c, { hostPid: 7001, pid: 5 })).session;
+    await c.call("session.unregister", { sessionId: a.id, pid: 5 });
+    await c.call("session.heartbeat", { sessionId: a.id, pid: 5 });
+    expect(await ids()).toEqual([a.id]);
+  });
+});
+
 describe("offline sessions", () => {
   it("are not listed", async () => {
     const c = await h.authed();
