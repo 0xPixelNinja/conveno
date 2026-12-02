@@ -60,16 +60,6 @@ async function findHostPid(
 }
 
 /**
- * `conveno hook <cli> <event>`: reads the CLI's hook JSON on stdin and prints what the adapter
- * returns. Never starts a daemon. A hook that fails or stalls must not hold the CLI up, so an
- * ordinary hook gives up after the context's timeout (2 s), never writes to stderr and exits 0.
- *
- * Listener events (the adapter's `listenEvents`) are the exception: they run in the background,
- * wait without the 2 s budget until a message arrives or their CLI goes away, and may exit 2 with
- * the message on stderr (Claude Code's `asyncRewake`). They stop on their own when the host CLI
- * exits, the session goes offline, or a newer listener replaces them.
- */
-/**
  * One line of the timing log: `<iso time> cli=<cli> event=<event> ms=<n> proc_ms=<n> timeout=<yes|no>`.
  * `ms` is the time inside `runHook`; `proc_ms` also counts process start-up (what the CLI's own
  * hook limit sees). `timeout=yes` means the hook ran past its limit and was cut off.
@@ -92,6 +82,16 @@ const FINISH_GRACE_FACTOR = 2;
 /** How long before the hook's timeout its messages count as too late to print. */
 const DEADLINE_MARGIN_MS = 300;
 
+/**
+ * `conveno hook <cli> <event>`: reads the CLI's hook JSON on stdin and prints what the adapter
+ * returns. Never starts a daemon. A hook that fails or stalls must not hold the CLI up, so an
+ * ordinary hook gives up after the context's timeout (2 s), never writes to stderr and exits 0.
+ *
+ * Listener events (the adapter's `listenEvents`) are the exception: they run in the background,
+ * wait without the 2 s budget until a message arrives or their CLI goes away, and may exit 2 with
+ * the message on stderr (Claude Code's `asyncRewake`). They stop on their own when the host CLI
+ * exits, the session goes offline, or a newer listener replaces them.
+ */
 export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
   const [cli, event] = argv;
   const adapter = ctx.adapters.find((a) => a.cli === cli);
