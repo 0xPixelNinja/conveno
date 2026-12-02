@@ -10,7 +10,6 @@ import { Home } from "./Home.js";
 import { filterMenu, MENU_ITEMS } from "./menu.js";
 import { problemLine, problemsOf } from "./util.js";
 
-
 const ESC = "\x1b";
 const DOWN = "\x1b[B";
 const RIGHT = "\x1b[C";
