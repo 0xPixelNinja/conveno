@@ -23,7 +23,10 @@ let n = 0;
 const app = agent({ name: "fake-agent" })
   .onRequest(methods.agent.initialize, ({ params }) => {
     record("initialize", params);
-    record("env", { acpWorker: process.env.CONVENO_ACP_WORKER ?? null });
+    record("env", {
+      acpWorker: process.env.CONVENO_ACP_WORKER ?? null,
+      opencodeConfig: process.env.OPENCODE_CONFIG_CONTENT ?? null,
+    });
     return {
       protocolVersion: PROTOCOL_VERSION,
       agentCapabilities: {},

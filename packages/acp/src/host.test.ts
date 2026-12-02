@@ -126,7 +126,7 @@ async function start(
         file: s.file,
         args: s.args,
         cwd: s.cwd,
-        env: { ...process.env, FAKE_AGENT_LOG: agentLog, ...agentEnv },
+        env: { ...process.env, FAKE_AGENT_LOG: agentLog, ...s.env, ...agentEnv },
       }),
     log: () => undefined,
     wakePollMs: 5_000,
@@ -167,6 +167,17 @@ const inboxOf = async (s: Started): Promise<Message[]> =>
   (await s.bossClient["message.inbox"]({ sessionId: s.boss.id, unreadOnly: false })).messages;
 
 describe("conveno acp-host with a fake ACP agent", () => {
+  it("starts the agent with the access env from the launch spec", async () => {
+    const cfg = '{"permission":{"bash":"ask"}}';
+    const s = await start({ env: { OPENCODE_CONFIG_CONTENT: cfg } });
+    await waitFor("the env record", () => agentRequests().some((r) => r.method === "env"));
+    expect(agentRequests().find((r) => r.method === "env")?.params).toEqual({
+      acpWorker: "1",
+      opencodeConfig: cfg,
+    });
+    await stop(s);
+  });
+
   it("registers the worker, passes the Conveno MCP server, runs the first task and goes idle", async () => {
     const s = await start({ task: "first task" });
     await waitFor("the answer", () => said().includes("echo: first task"));
@@ -185,7 +196,10 @@ describe("conveno acp-host with a fake ACP agent", () => {
       nativeId: "fake-1",
     });
     // The agent starts with the marker that silences Conveno's hooks inside the worker.
-    expect(agentRequests().find((r) => r.method === "env")?.params).toEqual({ acpWorker: "1" });
+    expect(agentRequests().find((r) => r.method === "env")?.params).toEqual({
+      acpWorker: "1",
+      opencodeConfig: null,
+    });
     expect(readSpawnRecord(s.spec.record)).toMatchObject({ sessionId: w.id });
     const created = agentRequests().find((r) => r.method === "session/new");
     expect(created?.params).toMatchObject({

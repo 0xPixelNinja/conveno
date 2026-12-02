@@ -17,6 +17,8 @@
 
 ### Fixed
 
+- Grok's command titles such as ``Execute `ls -la` `` are now recognised, so plain read-only commands run in the `read` and `edit` presets without asking.
+- An OpenCode worker now asks before running commands (and before edits in `read`). OpenCode allowed them by default and ignored the preset; Conveno now sets OpenCode's own permission rules for the worker. Your own `OPENCODE_CONFIG_CONTENT` is kept, with only those permission keys overridden.
 - ACP workers can use Conveno's own tools when the agent words the call as `Run mcp_conveno_whoami` or `Calling conveno/send`; before, Antigravity's `Run ...` form was denied.
 - A worker started by `conveno spawn` from an agent's shell keeps its spawner on Windows, so "finished without replying" and denial notes reach the lead. The lookup now waits up to 8 s, and the success line says who it was started for.
 - The "Starting the adapter with npx" message no longer claims a download or a wait of several minutes when the adapter is already cached.
