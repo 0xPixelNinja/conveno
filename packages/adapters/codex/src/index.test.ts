@@ -737,7 +737,7 @@ describe("uninstall removes the trust Codex recorded", () => {
       `[hooks.state.'${mine}:session_start:0:0']`,
       'trusted_hash = "sha256:1"',
       "",
-      `[hooks.state."${mine}:stop:0:0"]`,
+      `[hooks.state."${mine.replaceAll("\\", "\\\\")}:stop:0:0"]`,
       'trusted_hash = "sha256:2"',
       "",
       `[hooks.state.'${join(home, "proj", ".codex", "hooks.json")}:stop:0:0']`,
