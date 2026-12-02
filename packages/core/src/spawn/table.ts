@@ -102,34 +102,6 @@ export const SPAWN_TABLE: Readonly<Record<string, SpawnCliSpec>> = {
       ],
     },
   },
-  cursor: {
-    binaries: ["cursor-agent", "agent"],
-    interactive: (task) => (task === undefined ? [] : [task]),
-    interactivePrompt: true,
-    docs: ['https://cursor.com/docs/cli/using.md (agent "prompt")'],
-    acp: {
-      binaries: ["cursor-agent", "agent"],
-      args: ["acp"],
-      note: "Sign in once with `agent login` first.",
-      docs: ["https://cursor.com/docs/cli/acp (agent acp, stdio)"],
-    },
-  },
-  copilot: {
-    binaries: ["copilot"],
-    interactive: (task) => (task === undefined ? [] : [`--interactive=${task}`]),
-    interactivePrompt: true,
-    docs: [
-      "https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference (-i/--interactive PROMPT)",
-    ],
-    acp: {
-      binaries: ["copilot"],
-      args: ["--acp", "--stdio"],
-      note: "ACP support in Copilot CLI is in public preview.",
-      docs: [
-        "https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server (copilot --acp --stdio)",
-      ],
-    },
-  },
   antigravity: {
     binaries: ["agy"],
     interactive: () => [],

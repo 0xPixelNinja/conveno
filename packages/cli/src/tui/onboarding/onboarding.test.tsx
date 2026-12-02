@@ -183,29 +183,29 @@ describe("questions", () => {
   });
 
   it("asks an optional question with the adapter's text, default no", async () => {
-    const copilot = tool("copilot", {
+    const agy = tool("antigravity", {
       options: [
         {
-          id: "copilot-idle-wake",
-          question: "Copilot idle wake needs experimental mode. Turn it on?",
+          id: "extra-setup",
+          question: "The extra setup needs a switch turned on. Turn it on?",
         },
       ],
     });
-    const t = start({ tools: [copilot] });
+    const t = start({ tools: [agy] });
     await toTools(t);
     await t.press(ENTER);
-    await t.see("Copilot idle wake needs experimental mode. Turn it on?");
+    await t.see("The extra setup needs a switch turned on. Turn it on?");
     expect(t.frame()).toContain("[ No ]");
     await t.press(ENTER);
     await through(t);
-    expect(t.deps.calls).toEqual(["connect:copilot"]);
+    expect(t.deps.calls).toEqual(["connect:antigravity"]);
   });
 
   it("an optional question answered yes is passed on", async () => {
-    const copilot = tool("copilot", {
-      options: [{ id: "copilot-idle-wake", question: "Turn on idle wake?" }],
+    const agy = tool("antigravity", {
+      options: [{ id: "extra-setup", question: "Turn on idle wake?" }],
     });
-    const t = start({ tools: [copilot] });
+    const t = start({ tools: [agy] });
     await toTools(t);
     await t.press(ENTER);
     await t.see("Turn on idle wake?");
@@ -213,7 +213,7 @@ describe("questions", () => {
     await t.see("[ Yes ]");
     await t.press(ENTER);
     await through(t);
-    expect(t.deps.calls).toEqual(["connect:copilot:copilot-idle-wake"]);
+    expect(t.deps.calls).toEqual(["connect:antigravity:extra-setup"]);
   });
 
   it("shows the adapter's own text for any option", async () => {
@@ -586,16 +586,25 @@ describe("approvals done by setup", () => {
   });
 });
 
-describe("cursor", () => {
+describe("a tool that cannot be installed", () => {
   it("shows the installer's hint as the note and leaves it out of the run", async () => {
-    const t = start({ tools: [tool("claude"), tool("cursor", { installed: false })] });
+    const t = start({
+      tools: [
+        tool("claude"),
+        tool("opencode", {
+          installed: false,
+          installable: false,
+          installHint: "Install it from example.com, then run conveno setup.",
+        }),
+      ],
+    });
     await toTools(t);
     await t.press(DOWN);
     await t.press(" ");
     await t.press(ENTER);
     await t.see("enter continue");
-    expect(t.frame()).toContain("Cursor");
-    expect(t.frame()).toContain("Install it from cursor.com");
+    expect(t.frame()).toContain("OpenCode");
+    expect(t.frame()).toContain("Install it from example.com");
     expect(t.deps.calls).toEqual(["connect:claude"]);
   });
 });

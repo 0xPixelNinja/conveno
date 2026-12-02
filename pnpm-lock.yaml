@@ -297,24 +297,6 @@ importers:
         specifier: 3.3.3
         version: 3.3.3
 
-  packages/adapters/copilot:
-    dependencies:
-      '@conveno/core':
-        specifier: workspace:*
-        version: link:../../core
-      '@conveno/protocol':
-        specifier: workspace:*
-        version: link:../../protocol
-
-  packages/adapters/cursor:
-    dependencies:
-      '@conveno/core':
-        specifier: workspace:*
-        version: link:../../core
-      '@conveno/protocol':
-        specifier: workspace:*
-        version: link:../../protocol
-
   packages/adapters/grok:
     dependencies:
       '@conveno/core':
@@ -383,12 +365,6 @@ importers:
       '@conveno/adapter-codex':
         specifier: workspace:*
         version: link:../adapters/codex
-      '@conveno/adapter-copilot':
-        specifier: workspace:*
-        version: link:../adapters/copilot
-      '@conveno/adapter-cursor':
-        specifier: workspace:*
-        version: link:../adapters/cursor
       '@conveno/adapter-grok':
         specifier: workspace:*
         version: link:../adapters/grok

@@ -121,7 +121,7 @@ async function detectTools(ctx: Ctx): Promise<ToolInfo[]> {
       const cli = adapter.cli;
       const known = KNOWN.has(cli);
       const route = known
-        ? installPlan(cli as InstallCli, ctx.platform, process.versions.node)
+        ? installPlan(cli as InstallCli, ctx.platform)
         : ({ installable: false, hint: "" } as const);
       const up = known
         ? updatePlan(cli as InstallCli, detection.version)
@@ -175,7 +175,7 @@ const installIo = (ctx: Ctx) => ({
 
 async function installTool(ctx: Ctx, cli: CliKind, io: StepIo): Promise<StepResult> {
   const name = toolName(cli);
-  const plan = installPlan(cli as InstallCli, ctx.platform, process.versions.node);
+  const plan = installPlan(cli as InstallCli, ctx.platform);
   if (!plan.installable) return { ok: false, reason: plan.hint };
   for (const s of plan.steps) io.line(`$ ${s.display}`);
   const deps = installIo(ctx);
@@ -255,11 +255,9 @@ const accountIo = (ctx: Ctx): AccountIo => ({
 const PROCESS_NAMES: Record<CliKind, string> = {
   claude: "claude",
   codex: "codex",
-  copilot: "copilot",
   opencode: "opencode",
   antigravity: "agy",
   grok: "grok",
-  cursor: "cursor-agent",
 };
 
 /** Names of the programs running now, lowercase, without folders or `.exe`. */

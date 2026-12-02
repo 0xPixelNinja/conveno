@@ -12,10 +12,7 @@ export function tool(cli: CliKind, over: Partial<ToolInfo> = {}): ToolInfo {
     name: toolName(cli),
     installed,
     connected: false,
-    installable: cli !== "cursor",
-    ...(cli === "cursor"
-      ? { installHint: "Install it from cursor.com, then run conveno setup." }
-      : {}),
+    installable: true,
     options: [],
     ...over,
     ...(installed ? {} : { connected: false }),
@@ -37,7 +34,7 @@ export interface FakeOptions {
 }
 
 export interface FakeDeps extends OnboardingDeps {
-  /** `install:codex`, `connect:claude:copilot-idle-wake`, `setLead:codex`, ... in call order. */
+  /** `install:codex`, `connect:claude:some-option`, `setLead:codex`, ... in call order. */
   calls: string[];
 }
 

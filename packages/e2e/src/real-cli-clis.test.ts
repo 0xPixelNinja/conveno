@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   ABORT_ON,
   BIN,
-  blockedReason,
   CLI_IDS,
   oneShot,
   parseCliList,
@@ -25,7 +24,6 @@ describe("oneShot", () => {
     }
   });
   it("uses each CLI's documented one-shot flag", () => {
-    expect(oneShot("copilot", "x")[1].slice(0, 2)).toEqual(["-p", "x"]);
     expect(oneShot("antigravity", "x")).toEqual(["agy", ["-p", "x"]]);
     expect(oneShot("grok", "x")[1].slice(0, 2)).toEqual(["-p", "x"]);
     expect(oneShot("codex", "x")[1].slice(0, 2)).toEqual(["exec", "--skip-git-repo-check"]);
@@ -34,13 +32,6 @@ describe("oneShot", () => {
   it("approves only the Conveno tools, and sleep when asked, for Claude Code", () => {
     expect(oneShot("claude", "x")[1].at(-1)).toBe("mcp__conveno");
     expect(oneShot("claude", "x", { canSleep: true })[1].at(-1)).toBe("mcp__conveno,Bash(sleep *)");
-  });
-  it("trusts the test folder in Copilot only when told which one", () => {
-    expect(oneShot("copilot", "x")[1]).not.toContain("--add-dir");
-    expect(oneShot("copilot", "x", { cwd: "/tmp/r" })[1].slice(-2)).toEqual([
-      "--add-dir",
-      "/tmp/r",
-    ]);
   });
 });
 
@@ -79,10 +70,7 @@ describe("signedOutReason", () => {
       "ERROR: unexpected status 401 Unauthorized: Missing bearer or basic authentication in header";
     expect(signedOutReason("codex", { ...fail, err })).toContain("401 Unauthorized");
   });
-  it("recognises Copilot, Grok and Antigravity", () => {
-    expect(
-      signedOutReason("copilot", { ...fail, err: "Error: No authentication information found." }),
-    ).toContain("No authentication information found");
+  it("recognises Grok and Antigravity", () => {
     expect(
       signedOutReason("grok", { ...fail, err: "Error: Not signed in. To authenticate ..." }),
     ).toContain("Not signed in");
@@ -126,30 +114,18 @@ describe("ABORT_ON", () => {
   });
 });
 
-describe("blockedReason", () => {
-  const policy = "Third-party MCP servers are disabled by your organization's Copilot policy";
-  it("finds the Copilot policy message in either stream, whatever the exit code", () => {
-    expect(blockedReason("copilot", { out: "", err: `warn\n${policy}` })).toBe(policy);
-    expect(blockedReason("copilot", { out: policy, err: "" })).toBe(policy);
-  });
-  it("is null for other output and for CLIs without such a message", () => {
-    expect(blockedReason("copilot", { out: "ok", err: "" })).toBeNull();
-    expect(blockedReason("claude", { out: policy, err: "" })).toBeNull();
-  });
-});
-
 describe("--steps and --skip entries", () => {
-  const ids = ["pair-claude-claude", "pair-copilot-claude", "auto-copilot", "acp-codex"];
+  const ids = ["pair-claude-claude", "pair-grok-claude", "auto-grok", "acp-codex"];
   it("matches an id, a group or a CLI", () => {
-    expect(stepMatches("pair-copilot-claude", "pair-copilot-claude")).toBe(true);
-    expect(stepMatches("pair", "pair-copilot-claude")).toBe(true);
-    expect(stepMatches("pair", "auto-copilot")).toBe(false);
-    expect(stepMatches("copilot", "auto-copilot")).toBe(true);
-    expect(stepMatches("copilot", "pair-claude-claude")).toBe(false);
+    expect(stepMatches("pair-grok-claude", "pair-grok-claude")).toBe(true);
+    expect(stepMatches("pair", "pair-grok-claude")).toBe(true);
+    expect(stepMatches("pair", "auto-grok")).toBe(false);
+    expect(stepMatches("grok", "auto-grok")).toBe(true);
+    expect(stepMatches("grok", "pair-claude-claude")).toBe(false);
     expect(stepMatches("agy", "pair-antigravity-claude")).toBe(true);
   });
   it("reports entries that name no step", () => {
-    expect(unknownStepEntries(["copilot", "pair", "bogus"], ids)).toEqual(["bogus"]);
+    expect(unknownStepEntries(["grok", "pair", "bogus"], ids)).toEqual(["bogus"]);
   });
   it("splits a list", () => {
     expect(splitList(" a, ,b ")).toEqual(["a", "b"]);

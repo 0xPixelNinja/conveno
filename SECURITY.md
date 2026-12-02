@@ -123,7 +123,7 @@ a stopped daemon and a crashed hook all end in the CLI's own prompt.
   MCP tool or any tool other than a shell command or a file edit; uses the network (`curl`, `wget`,
   `ssh`, `git push` and other git remote commands, package installs and `npx`, `gh`, `docker`, URLs);
   touches credentials or agent settings (`.env`, `.ssh`, `.aws`, `.npmrc`, key and certificate
-  files, `.claude`, `.codex`, `.cursor`, `.conveno`, `.git/hooks`, `.git/config`) or mentions a
+  files, `.claude`, `.codex`, `.conveno`, `.git/hooks`, `.git/config`) or mentions a
   secret word (`token`, `password`, `api_key`, `authorization`) in the command; asks for elevated
   rights; runs inline code (`bash -c`, `node -e`); or uses `$`, backticks, `eval`, `source` or a pipe
   into a shell, which hide what runs. Edits need every file named. The daemon applies it, not only
@@ -166,8 +166,6 @@ a stopped daemon and a crashed hook all end in the CLI's own prompt.
 |---|---|
 | Claude Code | Supported. `PermissionRequest` runs when Claude Code is about to ask; its output decides, and no output leaves the prompt. A hook cannot approve what a deny rule refuses (unless a mod overrides the rule). https://code.claude.com/docs/en/hooks#permissionrequest-decision-control and https://code.claude.com/docs/en/permissions |
 | Codex | Supported. `PermissionRequest` runs when Codex is about to ask for approval, and when several hooks answer, a `deny` wins. https://developers.openai.com/codex/hooks |
-| Copilot CLI | Skipped. `permissionRequest` fires before the rules engine, session approvals and auto-allow, and an allow short-circuits them, so the relay would send calls to the orchestrator that a rule already decides and could override a deny. https://docs.github.com/en/copilot/reference/hooks-configuration |
-| Cursor | Skipped. `preToolUse` fires for every tool call, not only when a prompt would show, `ask` is not enforced for it, and a crash, timeout or invalid output blocks the call. https://cursor.com/docs/hooks |
 | Grok, OpenCode and others | Skipped. No permission hook Conveno can rely on. |
 
 ### Turning it off

@@ -272,8 +272,6 @@ const CHIPS: Record<string, string> = {
   opencode: "oc",
   antigravity: "ag",
   grok: "gr",
-  cursor: "cu",
-  copilot: "cp",
 };
 
 /** Two-letter monogram of a CLI. */

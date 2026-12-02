@@ -7,8 +7,6 @@ import { homedir } from "node:os";
 import antigravityAdapter from "@conveno/adapter-antigravity";
 import claudeAdapter from "@conveno/adapter-claude";
 import codexAdapter from "@conveno/adapter-codex";
-import copilotAdapter from "@conveno/adapter-copilot";
-import cursorAdapter from "@conveno/adapter-cursor";
 import grokAdapter from "@conveno/adapter-grok";
 import opencodeAdapter from "@conveno/adapter-opencode";
 import { connect } from "@conveno/client";
@@ -42,15 +40,7 @@ export function createHookCtx(): HookCtx {
   const launcherPaths = process.argv[1] ? [process.argv[1]] : [];
   return {
     dataDir: dataDir(process.platform, process.env, homedir()),
-    adapters: [
-      claudeAdapter,
-      codexAdapter,
-      opencodeAdapter,
-      cursorAdapter,
-      copilotAdapter,
-      antigravityAdapter,
-      grokAdapter,
-    ],
+    adapters: [claudeAdapter, codexAdapter, opencodeAdapter, antigravityAdapter, grokAdapter],
     out: (s) => void process.stdout.write(s),
     err: (s) => void process.stderr.write(s),
     readStdin: readAllStdin,

@@ -194,8 +194,6 @@ interface Conn {
 const CLI_TIER: Record<string, DeliveryTier> = {
   claude: "next_turn",
   codex: "next_turn",
-  cursor: "next_turn",
-  copilot: "next_turn",
   antigravity: "next_turn",
 };
 /** Retired listener ids remembered per session, so an old listener learns it was replaced. */
@@ -736,7 +734,7 @@ class Daemon {
       if (!own) return { session: null };
       // The same CLI session resumed in a second terminal: the id names the other terminal's
       // session, and the hook's process holds a session of its own, which takes its messages.
-      // A process that holds none (Copilot's extension, which only knows the id) gets the holder.
+      // A process that holds none (an extension that only knows the id) gets the holder.
       const pids = [...(own.hostPid === undefined ? [] : [own.hostPid]), ...(own.hostPids ?? [])];
       if (pids.length === 0 || pids.includes(pid)) return { session: this.view(own) };
       const mine = this.pidHolders(rows, pid, cwd, live);
@@ -1190,7 +1188,7 @@ class Daemon {
    */
   private turnStart(sessionId: SessionId) {
     const row = this.requireOnline(sessionId);
-    // A wake that a CLI runs as a user-looking turn (codex queue, Copilot send) fires this hook
+    // A wake that a CLI runs as a user-looking turn (codex queue) fires this hook
     // too. That turn is a continuation of the chain, so it keeps its hops; only a prompt on a
     // session that no wake is working on starts a new chain.
     const fromWake = this.woken.has(sessionId) && row.status === "busy";

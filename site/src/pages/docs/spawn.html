@@ -1,6 +1,6 @@
 <!--
 title: Spawn
-description: Start a worker session of Claude Code, Codex, OpenCode, Cursor, Copilot, Antigravity or Grok with a first task. Background by default, or in a window. Limits and guards.
+description: Start a worker session of Claude Code, Codex, OpenCode, Antigravity or Grok with a first task. Background by default, or in a window. Limits and guards.
 -->
 <h1>Spawn</h1>
 <p class="lede">Start a worker session of any supported CLI with a first task, and get its name back once it registers.</p>
@@ -9,7 +9,7 @@ description: Start a worker session of Claude Code, Codex, OpenCode, Cursor, Cop
 <pre><code>conveno spawn codex --cwd ~/code/api --task "Write tests for the users migration"
 conveno spawn claude --task-file tasks/schema.md
 conveno spawn opencode --window --task "Summarise the open TODOs"</code></pre>
-<p>The CLI argument is one of <code>claude</code>, <code>codex</code>, <code>opencode</code>, <code>cursor</code>, <code>copilot</code>, <code>antigravity</code> or <code>grok</code>, and the CLI must be installed. It asks before starting unless you pass <code>--yes</code>.</p>
+<p>The CLI argument is one of <code>claude</code>, <code>codex</code>, <code>opencode</code>, <code>antigravity</code> or <code>grok</code>, and the CLI must be installed. It asks before starting unless you pass <code>--yes</code>.</p>
 <p>The new session registers like any other, shows in <code>conveno status</code> marked <code>spawned</code>, and takes messages by name. Pass <code>--name</code> to choose the name, otherwise the usual <code>&lt;cli&gt;@&lt;repo&gt;-&lt;n&gt;</code> is used.</p>
 
 <h2>Background by default</h2>
@@ -27,7 +27,7 @@ conveno spawn opencode --window --task "Summarise the open TODOs"</code></pre>
 <p>With none of those, the command exits 1 and tells you to leave out <code>--window</code>. The task travels in a launch file that the new terminal deletes as it starts, so it never appears on a command line. You close a window yourself.</p>
 
 <h2 id="over-acp">How background workers run</h2>
-<p>Conveno drives the worker through the CLI's Agent Client Protocol (ACP) server: <code>opencode acp</code>, <code>copilot --acp --stdio</code>, <code>agy acp</code>, <code>agent acp</code> for Cursor and <code>grok agent stdio</code>. Claude Code and Codex have no ACP server of their own, so they need an adapter: <code>@agentclientprotocol/claude-agent-acp</code> or <code>@agentclientprotocol/codex-acp</code>. When one is missing, <code>conveno init</code> asks once whether Conveno may run it with <code>npx -y &lt;package&gt;@&lt;pinned version&gt;</code> on first use. If an adapter is already on PATH it is used instead, and if you say no, <code>init</code> prints <code>npm i -g</code> for the pinned version. <code>CONVENO_ACP_CODEX_CMD</code> and <code>CONVENO_ACP_CLAUDE_CMD</code> replace the command. The adapters use the CLI's own sign-in; Conveno never reads it. A small <code>conveno acp-host</code> process drives each worker.</p>
+<p>Conveno drives the worker through the CLI's Agent Client Protocol (ACP) server: <code>opencode acp</code>, <code>agy acp</code> and <code>grok agent stdio</code>. Claude Code and Codex have no ACP server of their own, so they need an adapter: <code>@agentclientprotocol/claude-agent-acp</code> or <code>@agentclientprotocol/codex-acp</code>. When one is missing, <code>conveno init</code> asks once whether Conveno may run it with <code>npx -y &lt;package&gt;@&lt;pinned version&gt;</code> on first use. If an adapter is already on PATH it is used instead, and if you say no, <code>init</code> prints <code>npm i -g</code> for the pinned version. <code>CONVENO_ACP_CODEX_CMD</code> and <code>CONVENO_ACP_CLAUDE_CMD</code> replace the command. The adapters use the CLI's own sign-in; Conveno never reads it. A small <code>conveno acp-host</code> process drives each worker.</p>
 <p>The adapters are third-party packages from the Agent Client Protocol project, fetched from npm at a pinned version and licensed Apache-2.0. Conveno does not bundle or install them. <code>@agentclientprotocol/claude-agent-acp</code> depends on Anthropic's Claude Agent SDK, which you use under Anthropic's terms. The first start through npx downloads the package (the Codex adapter pulls <code>@openai/codex</code>) and can take minutes; Conveno allows up to six minutes for it. <code>conveno doctor</code> shows how each worker would start, and <code>conveno spawn</code> prints the adapter it used.</p>
 
 <h2>From an agent</h2>

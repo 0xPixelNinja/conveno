@@ -40,7 +40,7 @@ const USAGE = `Usage: node wake.mjs [options]
 
   --conveno <cmd>       How to run conveno (default: conveno). A .js path runs through this Node.
   --parallel            Run the CLIs' wake steps at the same time
-  --clis <list>         Comma list from claude,opencode,codex,copilot,antigravity (or agy),grok
+  --clis <list>         Comma list from claude,opencode,codex,antigravity (or agy),grok
                         (default: every installed one)
   --approve-setup       Approve "conveno setup --yes". Without a terminal the script prints the
                         plan and stops (exit code 2) unless this is set.
@@ -450,7 +450,6 @@ const writeJson = (p, v) => {
  * - Claude Code: `~/.claude.json` projects["<path>"].hasTrustDialogAccepted.
  * - Codex: `[projects.'<path>'] trust_level = "trusted"` in `~/.codex/config.toml`.
  * - Antigravity: `trustedWorkspaces` in `~/.gemini/antigravity-cli/settings.json`.
- * - Copilot: `trustedFolders` in `~/.copilot/config.json`.
  */
 function trustFolder(cli, dir) {
   const home = homedir();
@@ -500,32 +499,6 @@ function trustFolder(cli, dir) {
         writeJson(file, c);
       };
     }
-    case "copilot": {
-      // config.json starts with `//` comment lines and holds `trustedFolders`. Subfolders of a
-      // trusted folder are trusted (`copilot help permissions`).
-      const file = join(home, ".copilot", "config.json");
-      if (!existsSync(file)) return () => undefined;
-      const split = (text) => {
-        const lines = text.split(/\r?\n/);
-        const body = lines.findIndex((l) => !l.trimStart().startsWith("//"));
-        return {
-          head: lines.slice(0, body).join("\n"),
-          json: JSON.parse(lines.slice(body).join("\n")),
-        };
-      };
-      const write = (head, json) =>
-        writeFileSync(file, `${head ? `${head}\n` : ""}${JSON.stringify(json, null, 2)}\n`);
-      const { head, json } = split(readFileSync(file, "utf8"));
-      const had = Array.isArray(json.trustedFolders) ? json.trustedFolders : undefined;
-      json.trustedFolders = [...new Set([...(had ?? []), dir])];
-      write(head, json);
-      return () => {
-        const c = split(readFileSync(file, "utf8"));
-        c.json.trustedFolders = (c.json.trustedFolders ?? []).filter((p) => p !== dir);
-        if (had === undefined && c.json.trustedFolders.length === 0) delete c.json.trustedFolders;
-        write(c.head, c.json);
-      };
-    }
     default:
       return () => undefined;
   }
@@ -542,7 +515,7 @@ async function getProbe() {
   const repo = join(WORK, `probe-${NONCE}`);
   mkdirSync(repo, { recursive: true });
   run("git", ["init", "-q", repo]);
-  const plan = planSpawn(CONVENO_BIN, [...CONVENO_PREFIX, "mcp", "--cli", "cursor"]);
+  const plan = planSpawn(CONVENO_BIN, [...CONVENO_PREFIX, "mcp", "--cli", "grok"]);
   probe = await startProbe({
     file: plan.file,
     args: plan.args,
@@ -551,7 +524,7 @@ async function getProbe() {
   });
   const me = await probe.call("whoami");
   if (me.isError) throw new Error(`probe whoami failed: ${me.text.slice(0, 300)}`);
-  probeName = /\b(cursor@\S+)/.exec(me.text)?.[1]?.replace(/[.,;)]+$/, "") ?? "";
+  probeName = /\b(grok@\S+)/.exec(me.text)?.[1]?.replace(/[.,;)]+$/, "") ?? "";
   if (!probeName) throw new Error(`probe whoami has no session name: ${me.text.slice(0, 300)}`);
   return probe;
 }
@@ -581,7 +554,7 @@ const firstPrompt = (token) =>
 const unavailable = new Map();
 
 async function wakeCli(cli) {
-  // Distinct per CLI: codex and copilot share their first two letters, which collides under --parallel.
+  // Distinct per CLI, so parallel runs never share a folder.
   const tag = cli.slice(0, 3);
   const repo = join(WORK, `wake-${tag}-${NONCE}`);
   mkdirSync(repo, { recursive: true });
@@ -592,7 +565,7 @@ async function wakeCli(cli) {
 
   const undoTrust = trustFolder(cli, repo);
   const logFrom = existsSync(HOOK_LOG) ? readFileSync(HOOK_LOG, "utf8").length : 0;
-  const [bin, binArgs] = interactiveCommand(cli, firstPrompt(token), repo, HOOK_LOG);
+  const [bin, binArgs] = interactiveCommand(cli, firstPrompt(token), HOOK_LOG);
   const t0 = Date.now();
   const since = () => Date.now() - t0;
   const data = { session: null, phases: {}, rounds: [] };
@@ -916,10 +889,9 @@ try {
     });
   }
   await step("setup", "conveno setup --yes", () => {
-    // --accept replaces the defaults, so name all three: Copilot's idle wake is an opt-in extra (it
-    // turns on Copilot's experimental mode), and approving Conveno in Codex and Antigravity is what
-    // setup does for a person, so no key is pressed in either CLI.
-    const accept = "copilot-idle-wake,codex-trust-hooks,antigravity-allow-relay";
+    // --accept replaces the defaults, so name both: approving Conveno in Codex and Antigravity is
+    // what setup does for a person, so no key is pressed in either CLI.
+    const accept = "codex-trust-hooks,antigravity-allow-relay";
     const r = conveno("setup", "--yes", "--cli", targets.join(","), "--accept", accept);
     if (r.code !== 0) throw new Error(`setup failed (${r.code}): ${r.err || r.out}`.slice(0, 600));
     return { detail: "applied", data: { output: r.out.slice(0, 2000) } };

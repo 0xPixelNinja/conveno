@@ -40,7 +40,7 @@ describe("names", () => {
   it("uses the tool's display name", () => {
     expect(toolName("claude")).toBe("Claude Code");
     expect(toolName("grok")).toBe("Grok Build");
-    expect(toolName("copilot")).toBe("GitHub Copilot");
+    expect(toolName("antigravity")).toBe("Antigravity");
     expect(toolName("mystery")).toBe("mystery");
   });
 

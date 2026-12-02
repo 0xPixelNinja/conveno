@@ -7,8 +7,6 @@ import { fileURLToPath } from "node:url";
 import antigravityAdapter from "@conveno/adapter-antigravity";
 import claudeAdapter from "@conveno/adapter-claude";
 import codexAdapter from "@conveno/adapter-codex";
-import copilotAdapter from "@conveno/adapter-copilot";
-import cursorAdapter from "@conveno/adapter-cursor";
 import grokAdapter from "@conveno/adapter-grok";
 import opencodeAdapter from "@conveno/adapter-opencode";
 import { createTheme, type Theme } from "@conveno/brand";
@@ -234,15 +232,7 @@ export function createRuntimeCtx(): Ctx {
       bin: cliBinPath(),
       launcher: convenoLauncher(env, platform, dir, undefined, undefined, undefined, home),
     },
-    adapters: [
-      claudeAdapter,
-      codexAdapter,
-      opencodeAdapter,
-      cursorAdapter,
-      copilotAdapter,
-      antigravityAdapter,
-      grokAdapter,
-    ],
+    adapters: [claudeAdapter, codexAdapter, opencodeAdapter, antigravityAdapter, grokAdapter],
     spawnRunner: [process.execPath, cliBinPath()],
     exec,
     theme,

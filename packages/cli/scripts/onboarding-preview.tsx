@@ -39,12 +39,11 @@ const play = (s: State, ...actions: Action[]): State => actions.reduce(reduce, s
 const tools = [
   tool("claude"),
   tool("codex", { update: { major: false } }),
-  tool("copilot", {
-    options: [{ id: "copilot-idle-wake", question: "Turn on experimental mode?" }],
+  tool("antigravity", {
+    options: [{ id: "antigravity-allow-relay", question: "Let the relay run Conveno's helper?" }],
   }),
   tool("opencode", { installed: false }),
   tool("grok", { installed: false }),
-  tool("cursor", { installed: false }),
 ];
 const loaded = (start: "welcome" | "tools", list = tools): State =>
   play(initialState(start), { type: "loaded", tools: list, signedIn: false });
@@ -66,7 +65,7 @@ const asked = play(lead, { type: "chooseLead", cli: "claude" });
 show("4. A question (install)", asked);
 show(
   "4. A question (optional setup)",
-  play(loaded("welcome"), { type: "pick", ids: ["copilot"] }, { type: "submitTools" }),
+  play(loaded("welcome"), { type: "pick", ids: ["antigravity"] }, { type: "submitTools" }),
 );
 
 const connectedList = [

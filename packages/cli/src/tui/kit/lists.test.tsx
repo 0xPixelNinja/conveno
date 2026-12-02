@@ -115,7 +115,7 @@ const items: ChoiceItem[] = [
   { id: "claude", label: "Claude Code", hint: "ready" },
   { id: "codex", label: "Codex" },
   { id: "grok", label: "Grok", disabled: true },
-  { id: "cursor", label: "Cursor" },
+  { id: "opencode", label: "OpenCode" },
 ];
 
 function Multi({
@@ -149,7 +149,7 @@ describe("Choices", () => {
       </Kit>,
     );
     expect(u.lastFrame()).toBe(
-      ["› ○ Claude Code  ready", "  ● Codex", "  – Grok", "  ○ Cursor"].join("\n"),
+      ["› ○ Claude Code  ready", "  ● Codex", "  – Grok", "  ○ OpenCode"].join("\n"),
     );
     const a = render(
       <Kit ascii>
@@ -164,7 +164,7 @@ describe("Choices", () => {
       </Kit>,
     );
     expect(a.lastFrame()).toBe(
-      ["> [ ] Claude Code  ready", "  [x] Codex", "  [-] Grok", "  [ ] Cursor"].join("\n"),
+      ["> [ ] Claude Code  ready", "  [x] Codex", "  [-] Grok", "  [ ] OpenCode"].join("\n"),
     );
   });
 
@@ -182,7 +182,7 @@ describe("Choices", () => {
       </Kit>,
     );
     expect(u.lastFrame()).toBe(
-      ["  Claude Code  ready", "› Codex", "  Grok", "  Cursor"].join("\n"),
+      ["  Claude Code  ready", "› Codex", "  Grok", "  OpenCode"].join("\n"),
     );
     const a = render(
       <Kit ascii>
@@ -207,7 +207,7 @@ describe("Choices", () => {
     );
     await flush();
     await pressUntil(r.stdin, DOWN, () => expect(r.lastFrame()).toContain("› ○ Codex"));
-    await pressUntil(r.stdin, "j", () => expect(r.lastFrame()).toContain("› ○ Cursor"));
+    await pressUntil(r.stdin, "j", () => expect(r.lastFrame()).toContain("› ○ OpenCode"));
     await pressUntil(r.stdin, "k", () => expect(r.lastFrame()).toContain("› ○ Codex"));
     await pressUntil(r.stdin, UP, () => expect(r.lastFrame()).toContain("› ○ Claude Code"));
     await pressUntil(r.stdin, " ", () => expect(r.lastFrame()).toContain("› ● Claude Code"));
@@ -272,7 +272,7 @@ describe("Choices", () => {
         />
       </Kit>,
     );
-    expect(r.lastFrame()).toContain("› ○ Cursor");
+    expect(r.lastFrame()).toContain("› ○ OpenCode");
   });
 
   it("toggles a row on click in multi mode", async () => {
@@ -306,7 +306,7 @@ describe("Choices", () => {
     await flush();
     expect(onSubmit).not.toHaveBeenCalled();
     hub.dispatch(press(4, 3));
-    await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledWith(["cursor"]));
+    await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledWith(["opencode"]));
   });
 
   it("has no colour codes without colour", () => {

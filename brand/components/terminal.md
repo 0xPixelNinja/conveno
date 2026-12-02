@@ -200,8 +200,7 @@ Looking for AI coding CLIs on this machine (macbook-air)
   ✓ codex     Codex CLI    0.46.0   ~/.codex/config.toml
   ✓ agy       Antigravity  1.3.0    ~/.config/agy/mcp.json
   ✓ opencode  OpenCode     0.9.2    ~/.config/opencode/config.json
-  - cursor    not found
-  - copilot   not found
+  - grok      not found
 
 Conveno will change 4 files. Nothing else is touched.
 
@@ -281,7 +280,7 @@ daemon up 3h 12m · relay connected · end-to-end encrypted
   studio-linux (paired 2026-11-20)
     SESSION           CLI  TIER       STATE    LAST ENTRY
   ◉ agy@web-1         ag   ACP        waiting  14:01:58
-  - cursor@web-2      cu   inbox      offline  12:20:44
+  - grok@web-2        gr   inbox      offline  12:20:44
 
 1 ticket open
   T-0042 codex@api-2 asks claude@api-1  waiting 00:02:14
@@ -290,7 +289,7 @@ daemon up 3h 12m · relay connected · end-to-end encrypted
 6 sessions on 2 devices · conveno peek <session> to read one
 ```
 
-Two devices. `claude@api-1` holds the orchestrator point (blue `●`), `claude@api-4` is busy (ink `●`), idle sessions are `○`, `agy@web-1` is waiting on a question (`◉`), `cursor@web-2` is offline (`-`). The open ticket is the only yellow line block.
+Two devices. `claude@api-1` holds the orchestrator point (blue `●`), `claude@api-4` is busy (ink `●`), idle sessions are `○`, `agy@web-1` is waiting on a question (`◉`), `grok@web-2` is offline (`-`). The open ticket is the only yellow line block.
 
 ### `conveno doctor`
 
@@ -432,7 +431,7 @@ daemon up 3h 12m . relay connected . end-to-end encrypted
   studio-linux (paired 2026-11-20)
     SESSION           CLI  TIER       STATE    LAST ENTRY
   @ agy@web-1         ag   ACP        waiting  14:01:58
-  - cursor@web-2      cu   inbox      offline  12:20:44
+  - grok@web-2        gr   inbox      offline  12:20:44
 
 1 ticket open
   T-0042 codex@api-2 asks claude@api-1  waiting 00:02:14

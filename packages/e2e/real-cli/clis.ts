@@ -6,7 +6,7 @@
 // from a credential file: a CLI that is not signed in says so in its output, and that output is
 // matched here.
 
-export const CLI_IDS = ["claude", "opencode", "codex", "copilot", "antigravity", "grok"] as const;
+export const CLI_IDS = ["claude", "opencode", "codex", "antigravity", "grok"] as const;
 export type CliId = (typeof CLI_IDS)[number];
 
 /** The program to run for each CLI. Antigravity's is `agy`. */
@@ -14,7 +14,6 @@ export const BIN: Record<CliId, string> = {
   claude: "claude",
   opencode: "opencode",
   codex: "codex",
-  copilot: "copilot",
   antigravity: "agy",
   grok: "grok",
 };
@@ -23,7 +22,6 @@ export const LABEL: Record<CliId, string> = {
   claude: "Claude Code",
   opencode: "OpenCode",
   codex: "Codex",
-  copilot: "GitHub Copilot CLI",
   antigravity: "Antigravity (agy)",
   grok: "Grok Build",
 };
@@ -46,8 +44,6 @@ export function parseCliList(list: string): { ids: CliId[]; unknown: string[] } 
 export interface OneShotOptions {
   /** The agent may run `sleep` (Claude Code only; the other runs hold a turn open with tool calls). */
   canSleep?: boolean;
-  /** The folder the run starts in, for CLIs that must be told to trust it. */
-  cwd?: string;
 }
 
 /**
@@ -56,9 +52,6 @@ export interface OneShotOptions {
  *   that times out still leaves its tool calls to read), --allowedTools (Claude Code CLI reference).
  * - opencode: `opencode run <message>`.
  * - codex: `codex exec`; `conveno init` writes default_tools_approval_mode for its Conveno server.
- * - copilot: -p runs one prompt; -s prints only the answer; `--allow-tool=conveno` approves every
- *   tool of the MCP server named conveno (`copilot help permissions`); --no-ask-user stops it from
- *   waiting for an answer; --add-dir trusts the test folder.
  * - antigravity: -p / --print runs one prompt. `conveno init` adds the `mcp(conveno/*)` rule.
  * - grok: -p / --single prints the answer and exits. `conveno init` adds the MCPTool rule.
  *   --max-turns bounds the run and --no-memory keeps the test out of its cross-session memory.
@@ -76,18 +69,6 @@ export function oneShot(cli: CliId, prompt: string, o: OneShotOptions = {}): [st
       return ["opencode", ["run", prompt]];
     case "codex":
       return ["codex", ["exec", "--skip-git-repo-check", prompt]];
-    case "copilot":
-      return [
-        "copilot",
-        [
-          "-p",
-          prompt,
-          "-s",
-          "--allow-tool=conveno",
-          "--no-ask-user",
-          ...(o.cwd ? ["--add-dir", o.cwd] : []),
-        ],
-      ];
     case "antigravity":
       return ["agy", ["-p", prompt]];
     case "grok":
@@ -101,8 +82,6 @@ const SIGNED_OUT: Record<CliId, RegExp> = {
   claude: /not logged in|please run \/login|invalid api key|oauth token has expired/i,
   // `codex exec` retries and ends with "401 Unauthorized: Missing bearer or basic authentication".
   codex: /not logged in|401 unauthorized|missing bearer or basic|codex login/i,
-  // "Error: No authentication information found."
-  copilot: /no authentication information found|copilot login|not authenticated/i,
   // "Error: Not signed in. To authenticate without a browser, run: grok login --device-code"
   grok: /not signed in|grok login/i,
   // "Authentication required. Please visit the URL to log in:" and then it waits for a code.
@@ -110,17 +89,6 @@ const SIGNED_OUT: Record<CliId, RegExp> = {
   // Best effort: OpenCode 2.x says to connect a provider; not seen on a machine without a login.
   opencode:
     /not (logged|signed) in|authentication required|opencode auth login|\/connect|no (api key|credentials)|no providers? (configured|connected)|unauthori[sz]ed/i,
-};
-
-/**
- * Output that says the CLI cannot be tested here for a reason that is not Conveno's: its
- * organization turns the Conveno MCP server off. Unlike a sign-in failure, this can show up in a
- * run that still exits 0, so it is checked whatever the exit code.
- */
-const BLOCKED: Partial<Record<CliId, RegExp>> = {
-  // "Third-party MCP servers are disabled by your organization's Copilot policy"
-  copilot:
-    /third-party mcp servers are disabled|mcp servers? (is|are) (disabled|blocked) by your organi[sz]ation/i,
 };
 
 /** Output that settles the question at once, so a CLI that waits for a browser login is stopped early. */
@@ -202,17 +170,9 @@ export function signedOutReason(cli: CliId, res: RunResult): string | null {
   return line ? line.trim().slice(0, 160) : null;
 }
 
-/** Why the CLI's organization blocks Conveno's MCP server, or null. The first matching line of the output. */
-export function blockedReason(cli: CliId, res: Pick<RunResult, "out" | "err">): string | null {
-  const re = BLOCKED[cli];
-  if (!re) return null;
-  const line = `${res.err}\n${res.out}`.split(/\r?\n/).find((l) => re.test(l));
-  return line ? line.trim().slice(0, 160) : null;
-}
-
 /**
- * Does a `--steps` / `--skip` entry name this step? An entry is the whole id (`pair-copilot-claude`),
- * its group (`pair`, `auto`) or its CLI (`copilot`, the sender of a pair step).
+ * Does a `--steps` / `--skip` entry name this step? An entry is the whole id (`pair-grok-claude`),
+ * its group (`pair`, `auto`) or its CLI (`grok`, the sender of a pair step).
  */
 export function stepMatches(entry: string, id: string): boolean {
   const [group, cli] = id.split("-");

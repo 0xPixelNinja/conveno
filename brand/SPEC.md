@@ -21,7 +21,7 @@ One family drawn from the mark's language: 24×24 grid (also checked at 16 and 2
 
 **Product:** daemon, MCP, hook, adapter, config, doctor / health, init, uninstall, telemetry (off/on), log / record, timestamp, search, filter, settings, copy, external link, docs, GitHub, terminal, repo / folder, branch.
 
-**CLI identity:** one neutral monogram chip per CLI (cl, cx, ag, cu, cp, oc) in mono type on the rule. Never the vendors' logos or colours.
+**CLI identity:** one neutral monogram chip per CLI (cl, cx, ag, oc) in mono type on the rule. Never the vendors' logos or colours.
 
 ## 2. Motion library
 - Tokens: `--ease-enter`, `--ease-exit`, `--ease-record` (a writing feel), and durations 120/200/320/560ms.

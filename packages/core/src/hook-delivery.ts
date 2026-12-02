@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { ACK_MAX_IDS, type Message, type Session } from "@conveno/protocol";
+import type { Session } from "@conveno/protocol";
 import type { HookContext } from "./adapter.js";
 import { formatContinuation, formatHookContext } from "./message-format.js";
 import { requeueMessages, type WakeBatch, waitForWake } from "./waker.js";
@@ -10,18 +10,13 @@ const MAX_RECONNECT_MS = 60_000;
 /**
  * The session that owns the hook's host process, when it is a session of the hook's own CLI. Every
  * helper below goes through here before taking messages, so a hook running inside another CLI
- * (which would print a format that CLI discards) never marks anything delivered. With
- * `includeOffline`, a session that just went offline (still in the daemon's removal grace) counts.
+ * (which would print a format that CLI discards) never marks anything delivered.
  */
-export async function ownSession(
-  ctx: HookContext,
-  opts: { includeOffline?: boolean } = {},
-): Promise<Session | null> {
+export async function ownSession(ctx: HookContext): Promise<Session | null> {
   const { session } = await ctx.client["session.byHost"]({
     pid: ctx.hostPid,
     ...(ctx.cwd === undefined ? {} : { cwd: ctx.cwd }),
     ...(ctx.nativeId === undefined ? {} : { nativeId: ctx.nativeId }),
-    ...(opts.includeOffline ? { includeOffline: true } : {}),
   });
   if (session && ctx.cli !== undefined && session.cli !== ctx.cli) return null;
   return session;
@@ -140,33 +135,6 @@ export async function endTurnContinuation(
     return text === "" ? null : text;
   } catch {
     return null;
-  }
-}
-
-/**
- * Put messages the hook took back to queued, for a hook that learns its CLI will not show them
- * (Copilot stopping). Finds the session even when it went offline a moment ago, as a CLI that is
- * exiting often unregisters it first. Returns how many went back; 0 on any failure.
- */
-export async function requeueOwnMessages(
-  ctx: HookContext,
-  ids: readonly Message["id"][],
-): Promise<number> {
-  try {
-    if (ids.length === 0) return 0;
-    const session = await ownSession(ctx, { includeOffline: true });
-    if (!session) return 0;
-    let n = 0;
-    for (let i = 0; i < ids.length; i += ACK_MAX_IDS) {
-      const r = await ctx.client["message.requeue"]({
-        sessionId: session.id,
-        ids: ids.slice(i, i + ACK_MAX_IDS),
-      });
-      n += r.requeued;
-    }
-    return n;
-  } catch {
-    return 0;
   }
 }
 

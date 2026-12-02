@@ -232,39 +232,39 @@ describe("optional setups in the Setup screen data", () => {
 
   it("planFix lists the question, off by default, and plans nothing extra", async () => {
     const { c } = await withOption();
-    const plan = await planFix(c, "init:copilot");
-    expect(plan.options).toEqual([{ cli: "copilot", id: OPTION_ID, question: OPTION_QUESTION }]);
+    const plan = await planFix(c, "init:grok");
+    expect(plan.options).toEqual([{ cli: "grok", id: OPTION_ID, question: OPTION_QUESTION }]);
     expect(plan.files.map((f) => f.summary)).toEqual(["Base part"]);
   });
 
   it("planFix with the id ticked shows the extra file", async () => {
     const { c } = await withOption();
-    const plan = await planFix(c, `init:copilot:${OPTION_ID}`);
+    const plan = await planFix(c, `init:grok:${OPTION_ID}`);
     expect(plan.files.map((f) => f.summary)).toEqual(["Base part", "Extra part"]);
   });
 
   it("applyFix writes the extra part only when the id is in the fix id", async () => {
     const { c, base, extra } = await withOption();
-    await applyFix(c, "init:copilot");
+    await applyFix(c, "init:grok");
     expect(existsSync(base)).toBe(true);
     expect(existsSync(extra)).toBe(false);
-    await applyFix(c, `init:copilot:${OPTION_ID}`);
+    await applyFix(c, `init:grok:${OPTION_ID}`);
     expect(existsSync(extra)).toBe(true);
   });
 
   it("does not offer a part that is already on", async () => {
     const { c, extra } = await withOption();
     await seed(extra, "on\n");
-    expect((await planFix(c, "init:copilot")).options).toBeUndefined();
+    expect((await planFix(c, "init:grok")).options).toBeUndefined();
   });
 
   it("parses and builds fix ids with accepted options", () => {
-    expect(parseFixId("init:copilot:a,b")).toEqual({
+    expect(parseFixId("init:grok:a,b")).toEqual({
       kind: "init",
-      cli: "copilot",
+      cli: "grok",
       accept: ["a", "b"],
     });
-    expect(fixIdWith("copilot", ["a", "b"])).toBe("init:copilot:a,b");
-    expect(fixIdWith("copilot", [])).toBe("init:copilot");
+    expect(fixIdWith("grok", ["a", "b"])).toBe("init:grok:a,b");
+    expect(fixIdWith("grok", [])).toBe("init:grok");
   });
 });

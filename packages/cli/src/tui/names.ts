@@ -4,11 +4,9 @@ import type { Session } from "@conveno/protocol";
 export const TOOL_NAMES: Record<string, string> = {
   claude: "Claude Code",
   codex: "Codex",
-  copilot: "GitHub Copilot",
   opencode: "OpenCode",
   antigravity: "Antigravity",
   grok: "Grok Build",
-  cursor: "Cursor",
 };
 
 /** "Claude Code" for `claude`. An unknown id shows as it is. */

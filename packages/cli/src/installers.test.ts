@@ -31,7 +31,6 @@ function fakeDeps(
     platform: "linux",
     env: { PATH: "/usr/bin" },
     home: "/home/u",
-    nodeVersion: "24.1.0",
     isFile: () => false,
     spawn: (plan): ProcHandle => {
       calls.push(plan);
@@ -66,8 +65,8 @@ function fakeDeps(
 }
 
 describe("installPlan", () => {
-  const steps = (cli: InstallCli, platform: string, node = "24.0.0") => {
-    const p = installPlan(cli, platform, node);
+  const steps = (cli: InstallCli, platform: string) => {
+    const p = installPlan(cli, platform);
     if (!p.installable) throw new Error("expected installable");
     return p.steps;
   };
@@ -110,39 +109,17 @@ describe("installPlan", () => {
       args: ["install", "-g", "@openai/codex"],
     });
     expect(steps("opencode", "linux")[0]?.args).toEqual(["install", "-g", "@opencode/cli"]);
-    expect(steps("copilot", "linux", "v22.0.0")[0]?.args).toEqual([
-      "install",
-      "-g",
-      "@github/copilot",
-    ]);
   });
 
   it("never installs the old opencode-ai package", () => {
     for (const platform of ["linux", "darwin", "win32"]) {
-      expect(JSON.stringify(installPlan("opencode", platform, "24.0.0"))).not.toContain(
-        "opencode-ai",
-      );
+      expect(JSON.stringify(installPlan("opencode", platform))).not.toContain("opencode-ai");
     }
   });
 
   it("uses npm.cmd on Windows", () => {
     expect(steps("codex", "win32")[0]?.file).toBe("npm.cmd");
     expect(steps("opencode", "win32")[0]?.file).toBe("npm.cmd");
-  });
-
-  it("copilot needs Node 22 and says so", () => {
-    const p = installPlan("copilot", "linux", "20.11.0");
-    expect(p.installable).toBe(false);
-    if (!p.installable) expect(p.hint).toMatch(/Node 22 or newer.*Node 20\.11\.0/);
-    expect(installPlan("copilot", "linux", "21.9.0").installable).toBe(false);
-    expect(installPlan("copilot", "linux", "garbage").installable).toBe(false);
-  });
-
-  it("cursor has no installer", () => {
-    expect(installPlan("cursor", "linux", "24.0.0")).toEqual({
-      installable: false,
-      hint: "Install it from cursor.com, then run conveno setup.",
-    });
   });
 });
 
@@ -233,20 +210,6 @@ describe("runInstall", () => {
     const { deps } = fakeDeps([{ chunks: ["npm warn EBADENGINE Unsupported engine\n"], code: 1 }]);
     const r = await runInstall("codex", deps, () => {});
     expect(r).toMatchObject({ ok: false, reason: expect.stringMatching(/newer Node/) });
-  });
-
-  it("refuses copilot on old Node without spawning", async () => {
-    const { deps, calls } = fakeDeps([], { nodeVersion: "20.0.0" });
-    const r = await runInstall("copilot", deps, () => {});
-    expect(r).toMatchObject({ ok: false, reason: expect.stringMatching(/Node 22/), log: "" });
-    expect(calls).toHaveLength(0);
-  });
-
-  it("returns the cursor hint without spawning", async () => {
-    const { deps, calls } = fakeDeps([]);
-    const r = await runInstall("cursor", deps, () => {});
-    expect(r).toMatchObject({ ok: false, reason: expect.stringMatching(/cursor\.com/) });
-    expect(calls).toHaveLength(0);
   });
 
   it("times out after 10 minutes and kills the process", async () => {
@@ -374,11 +337,10 @@ describe("findAfterInstall", () => {
     );
   });
 
-  it("returns null when nothing is found, npm fails, or the CLI has no known folder", async () => {
+  it("returns null when nothing is found, or npm fails", async () => {
     expect(await findAfterInstall("claude", withFiles([]).deps)).toBeNull();
     expect(
       await findAfterInstall("codex", withFiles([], {}, [{ code: 1, chunks: ["x\n"] }]).deps),
     ).toBeNull();
-    expect(await findAfterInstall("cursor", withFiles([]).deps)).toBeNull();
   });
 });

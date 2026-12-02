@@ -28,18 +28,10 @@ const pwsh = (script) => [
 const npm = (pkg) => [["npm", ["install", "--global", `${pkg}@latest`]]];
 
 export const INSTALLERS = {
-  // npm packages: claude-code, codex, copilot and opencode (the 2.x line) all publish there.
+  // npm packages: claude-code, codex and opencode (the 2.x line) all publish there.
   claude: { npm: true, steps: npm("@anthropic-ai/claude-code") },
   codex: { npm: true, steps: npm("@openai/codex") },
-  copilot: { npm: true, steps: npm("@github/copilot") },
   opencode: { npm: true, steps: npm("@opencode/cli") },
-  // Cursor: https://cursor.com/install (macOS, Linux) and the win32 script (Windows).
-  cursor: {
-    steps: win
-      ? pwsh("irm 'https://cursor.com/install?win32=true' | iex")
-      : piped("https://cursor.com/install"),
-    path: win ? [join(localAppData, "cursor-agent")] : [join(home, ".local", "bin")],
-  },
   // Antigravity: https://antigravity.google/docs/getting-started, "Antigravity CLI".
   antigravity: {
     steps: win

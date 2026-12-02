@@ -16,7 +16,6 @@ import { planSpawn } from "../../core/src/win-spawn.ts";
 import {
   ABORT_ON,
   BIN,
-  blockedReason,
   CLI_IDS,
   LABEL,
   oneShot,
@@ -41,10 +40,10 @@ import { startProbe } from "./probe.ts";
 const USAGE = `Usage: node run.mjs [options]
 
   --conveno <cmd>      How to run conveno (default: conveno)
-  --clis <list>        Comma list from claude,opencode,codex,copilot,antigravity (or agy),grok
+  --clis <list>        Comma list from claude,opencode,codex,antigravity (or agy),grok
                        (default: every installed one that is signed in)
   --steps <list>       Run only these pair and wake steps (setup, init, doctor and the cleanup
-                       always run). An entry is a step id (pair-copilot-claude), a group (pair, auto) or a CLI name (copilot: its pair and auto steps).
+                       always run). An entry is a step id (pair-grok-claude), a group (pair, auto) or a CLI name (grok: its pair and auto steps).
   --skip <list>        Leave these steps out. Same entries as --steps.
   --no-auto            Skip the wake steps
   --approve-init       Approve "conveno init --yes" for the CLIs above. Without a terminal,
@@ -385,15 +384,9 @@ class SkipStep extends Error {}
 
 /**
  * Skip the step when a finished (or stopped) run shows the CLI cannot be tested here: it is not
- * signed in, or its organization blocks MCP servers. The CLI is left out of the later steps too.
+ * signed in. The CLI is left out of the later steps too.
  */
 function skipIfUnusable(cli, res) {
-  const blocked = blockedReason(cli, res);
-  if (blocked) {
-    const reason = `${LABEL[cli]} cannot use the Conveno MCP server here (${blocked})`;
-    unavailable.set(cli, reason);
-    throw new SkipStep(reason);
-  }
   const why = signedOutReason(cli, res);
   if (why) {
     markSignedOut(cli, why);
@@ -433,14 +426,14 @@ async function poll(check, ms, { every = 1000, giveUp = () => false } = {}) {
 }
 
 /**
- * One scripted MCP session (`conveno mcp --cli cursor`, so it is never mistaken for a CLI under
- * test) that sends messages without a model call. Started on first use, closed before `liveness`.
+ * One scripted MCP session (`conveno mcp --cli grok`, kept apart from a CLI under test by its folder name,
+ * `probe-<nonce>`, which no test CLI uses) that sends messages without a model call. Started on first use, closed before `liveness`.
  */
 let probe;
 async function getProbe() {
   if (probe) return probe;
   const repo = makeRepo("probe");
-  const plan = planSpawn(CONVENO_BIN, [...CONVENO_PREFIX, "mcp", "--cli", "cursor"]);
+  const plan = planSpawn(CONVENO_BIN, [...CONVENO_PREFIX, "mcp", "--cli", "grok"]);
   probe = await startProbe({
     file: plan.file,
     args: plan.args,
@@ -480,7 +473,7 @@ async function pair(senderCli, receiverCli, tag) {
   const recvPrompt =
     `${TOOL_NOTE} Call whoami. Then call inbox. If it returns no messages, run "sleep 5" in Bash and call inbox again, up to 40 times. ` +
     `When a message arrives, reply with exactly: GOT <the message text>. If none arrives, reply NONE.`;
-  const [rBin, rArgs] = oneShot(receiverCli, recvPrompt, { canSleep: true, cwd: rRepo });
+  const [rBin, rArgs] = oneShot(receiverCli, recvPrompt, { canSleep: true });
   const recv = runAsync(rBin, rArgs, { cwd: rRepo });
 
   const up = await waitForStatus(rName, 120_000, () => recv.exited());
@@ -496,7 +489,7 @@ async function pair(senderCli, receiverCli, tag) {
   const sendPrompt =
     `${TOOL_NOTE} Do these in order: 1) call whoami. 2) call list_sessions. ` +
     `3) call send with to="${rName}" and text="${text}". Then reply with the id the send tool returned.`;
-  const [sBin, sArgs] = oneShot(senderCli, sendPrompt, { cwd: sRepo });
+  const [sBin, sArgs] = oneShot(senderCli, sendPrompt);
   const sender = await runAsync(sBin, sArgs, { cwd: sRepo, abortOn: ABORT_ON[senderCli] }).done;
   try {
     skipIfUnusable(senderCli, sender);
@@ -561,7 +554,7 @@ async function autoDelivery(cli, tag) {
     "Use the conveno MCP tool whoami. Call it 12 times, one call at a time, and wait for each result before the next call. Do not call any other tool and never call inbox. " +
     "Then reply with the single word DONE. If a message from another session shows up in the conversation while you work or afterwards, " +
     "reply with exactly: GOT <the message text> instead of DONE.";
-  const [bin, args] = oneShot(cli, prompt, { cwd: repo });
+  const [bin, args] = oneShot(cli, prompt);
   // The probe session takes a few seconds to start on a slow machine. Start it now, so the message
   // is not sent after the receiver's short turn has already ended.
   await getProbe();
@@ -658,7 +651,6 @@ const PAIR_SENDERS = [
   ["claude", "cc", "Claude Code sends to Claude Code (non-interactive, claude -p)"],
   ["opencode", "oc", "OpenCode sends to Claude Code (opencode run)"],
   ["codex", "cx", "Codex sends to Claude Code (codex exec, best effort)"],
-  ["copilot", "cp", "GitHub Copilot CLI sends to Claude Code (copilot -p)"],
   ["antigravity", "ag", "Antigravity sends to Claude Code (agy -p)"],
   ["grok", "gk", "Grok Build sends to Claude Code (grok -p)"],
 ];
@@ -666,7 +658,6 @@ const AUTO_RECEIVERS = [
   ["claude", "acl"],
   ["opencode", "aoc"],
   ["codex", "acx"],
-  ["copilot", "acp"],
   ["antigravity", "aag"],
   ["grok", "agk"],
 ];

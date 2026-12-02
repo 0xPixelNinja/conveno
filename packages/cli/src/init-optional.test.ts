@@ -331,6 +331,6 @@ describe("doctor: optional setups", () => {
   it("prints doctorNotes for the CLI", async () => {
     const { c } = await make({}, { doctorNotes: async () => ["Asks once to approve it."] });
     expect(await main(["doctor"], c)).toBe(0);
-    expect(c.errText()).toContain("Fake Copilot: Asks once to approve it.");
+    expect(c.errText()).toContain("Fake Grok: Asks once to approve it.");
   });
 });

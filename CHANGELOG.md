@@ -4,7 +4,7 @@
 
 ### Added
 
-- Idle wake in every supported CLI except Cursor, on by default. A message to an idle session starts a turn as if you had typed it. Codex: `codex queue`, using the hook's thread id. Copilot: a Conveno extension (`conveno init` also sets `experimental: true` in Copilot's settings; `uninstall` removes both, and the setting only if Conveno set it). Grok: a monitor running `conveno watch <session>`, with an allow rule for that command and a `~/.grok/rules/conveno.md` that starts it. Antigravity: a sidecar (`conveno sidecar antigravity`). OpenCode 2.x: queued prompts at idle. Claude Code: the listener is re-armed before the hook limit. A failed wake puts the messages back (`message.requeue`). Grok and Antigravity are written from docs and not yet run in a signed-in CLI.
+- Idle wake in every supported CLI, on by default. A message to an idle session starts a turn as if you had typed it. Codex: `codex queue`, using the hook's thread id. Grok: a monitor running `conveno watch <session>`, with an allow rule for that command and a `~/.grok/rules/conveno.md` that starts it. Antigravity: a sidecar (`conveno sidecar antigravity`). OpenCode 2.x: queued prompts at idle. Claude Code: the listener is re-armed before the hook limit. A failed wake puts the messages back (`message.requeue`). Grok and Antigravity are written from docs and not yet run in a signed-in CLI.
 - Pro: a message from a session on one machine wakes the target session on another the same way as a local message. Tests cover the relay wake and a local idle wake for each CLI.
 - Docs: the per-CLI tables and pages describe how each CLI is woken. Sending to another machine's session works from a session; `conveno send` and spawning stay on this machine.
 
@@ -129,6 +129,7 @@ Conveno is a connector again: open your CLIs, make one the lead, it hands out wo
 - Sessions on another machine are listed as `<device>:<session>` with a local id, so they never collide with local ones. A message from one is checked against the sessions that machine publishes, whatever the message claims. A message to a session on another machine that went away comes back to the sender as a `system` message (`message.bounced`) with a fixed reason, and only for a message the sender really sent.
 - The relay limits what one device may queue for another (100 envelopes, 8 MiB), drops the queue of a device that has not connected for 30 days (its id keeps its key), and accepts only EdDSA access tokens with a `kid` and no foreign `typ`. The daemon acknowledges an envelope only after it stored it.
 - New daemon methods `relay.status` and `devices.*` (see `packages/protocol/PROTOCOL.md` section 6.4). Sessions have two new optional fields, `remote` and `deviceName`.
+- GitHub Copilot CLI and Cursor CLI support, completely: their adapters, installers, hooks, the Copilot idle-wake extension and its `copilot-idle-wake` option, ACP and spawn entries, compat checks, docs and the `copilot` and `cursor` CLI kinds. A session registering with either kind is now rejected. Conveno is not in production, so there is no migration.
 
 ## 0.1.1 (2026-11-30)
 

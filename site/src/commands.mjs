@@ -20,7 +20,7 @@ export const COMMANDS = [
       ],
       [
         "--accept &lt;ids&gt;",
-        "Say yes to only these optional steps, comma separated, such as <code>copilot-idle-wake</code>. Without it, <code>--yes</code> takes each step's default.",
+        "Say yes to only these optional steps, comma separated, such as <code>codex-trust-hooks</code>. Without it, <code>--yes</code> takes each step's default.",
       ],
     ],
   },
@@ -38,7 +38,7 @@ export const COMMANDS = [
       ],
       [
         "--accept &lt;ids&gt;",
-        "Say yes to only these optional steps, comma separated, such as <code>copilot-idle-wake</code>. Without it, <code>--yes</code> takes each step's default.",
+        "Say yes to only these optional steps, comma separated, such as <code>codex-trust-hooks</code>. Without it, <code>--yes</code> takes each step's default.",
       ],
       [
         "--acp-adapters",
@@ -80,7 +80,7 @@ export const COMMANDS = [
   {
     name: "spawn",
     usage: "conveno spawn <cli> [options]",
-    body: `<p>Starts a worker session of <code>claude</code>, <code>codex</code>, <code>opencode</code>, <code>cursor</code>, <code>copilot</code>, <code>antigravity</code> or <code>grok</code> and prints its name once it registers. The CLI must be installed. By default the worker runs in the background and stays alive: each message sent to it becomes its next prompt. See <a href="/docs/spawn/">Spawn</a> for windows, limits and the agent-side tool.</p>`,
+    body: `<p>Starts a worker session of <code>claude</code>, <code>codex</code>, <code>opencode</code>, <code>antigravity</code> or <code>grok</code> and prints its name once it registers. The CLI must be installed. By default the worker runs in the background and stays alive: each message sent to it becomes its next prompt. See <a href="/docs/spawn/">Spawn</a> for windows, limits and the agent-side tool.</p>`,
     flags: [
       [
         "--window",

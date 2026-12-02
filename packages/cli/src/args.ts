@@ -36,7 +36,7 @@ const SETUP_FLAGS: Record<string, FlagSpec> = {
   accept: {
     type: "string",
     value: "<ids>",
-    help: "Say yes to these extras without asking, such as copilot-idle-wake",
+    help: "Say yes to these extras without asking, such as codex-trust-hooks",
   },
   "acp-adapters": {
     type: "boolean",
@@ -64,7 +64,7 @@ export const COMMANDS: CommandSpec[] = [
     notes: [
       "In a terminal, setup walks you through it. With --yes, or without a terminal, it applies the changes without a walk-through.",
       "Setup shows every file it will change and asks first. Without a terminal it needs --yes, and exits 2 without it.",
-      "Approving Conveno inside Codex and Antigravity is asked as yes/no, default yes. Extras, such as Copilot idle wake (it turns on Copilot's experimental mode), default no. --yes takes the defaults; --accept <ids> says yes to only those.",
+      "Approving Conveno inside Codex and Antigravity is asked as yes/no, default yes. Extras default no. --yes takes the defaults; --accept <ids> says yes to only those.",
       "Undo any time with conveno uninstall.",
     ],
   },
@@ -76,7 +76,7 @@ export const COMMANDS: CommandSpec[] = [
     notes: [
       "init is the older name for setup. It shows every file it will change, with a diff, and asks first.",
       "Without a terminal it needs --yes, and exits 2 without it.",
-      "Approving Conveno inside Codex and Antigravity is asked as yes/no, default yes. Other optional setups, such as Copilot idle wake (it turns on Copilot's experimental mode), default no. --yes takes the defaults; --accept <ids> says yes to only those.",
+      "Approving Conveno inside Codex and Antigravity is asked as yes/no, default yes. Other optional setups default no. --yes takes the defaults; --accept <ids> says yes to only those.",
       "When Codex or Claude Code is installed without its ACP adapter, init asks once whether npx may fetch it (third-party npm packages, pinned versions). The answer is kept; the two adapter flags change it.",
     ],
     hidden: true,

@@ -75,15 +75,7 @@ describe("compatStatus", () => {
 
 describe("compat.json", () => {
   it("lists every shipped CLI, with a verified version at or above its minimum", () => {
-    const shipped = [
-      "claude",
-      "codex",
-      "opencode",
-      "cursor",
-      "copilot",
-      "antigravity",
-      "grok",
-    ] as const;
+    const shipped = ["claude", "codex", "opencode", "antigravity", "grok"] as const;
     for (const cli of shipped) {
       const entry = COMPAT[cli];
       expect(entry, cli).toBeDefined();

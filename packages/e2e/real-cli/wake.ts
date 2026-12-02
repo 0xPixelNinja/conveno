@@ -12,7 +12,6 @@ import type { CliId } from "./clis.ts";
  *   (the `=` form, because the option takes a list and would swallow a prompt after it).
  * - codex: `codex [OPTIONS] [PROMPT]`; Conveno's tools are pre-approved by `conveno setup`. Its hooks
  *   run with an environment from `shell_environment_policy`, so `-c` passes the timing log there.
- * - copilot: `-i, --interactive <prompt>` starts interactive mode and runs the prompt.
  * - opencode: `--prompt <text>` (the TUI is the default command).
  * - antigravity: `-i` is `--prompt-interactive`: run an initial prompt, then continue the session.
  * - grok: `grok [OPTIONS] [PROMPT]...` is "Initial prompt for the interactive session"; `--trust`
@@ -21,7 +20,6 @@ import type { CliId } from "./clis.ts";
 export function interactiveCommand(
   cli: CliId,
   prompt: string,
-  cwd: string,
   hookLog?: string,
 ): [string, string[]] {
   switch (cli) {
@@ -39,8 +37,6 @@ export function interactiveCommand(
           prompt,
         ],
       ];
-    case "copilot":
-      return ["copilot", ["-i", prompt, "--allow-tool=conveno", "--no-ask-user", "--add-dir", cwd]];
     case "opencode":
       return ["opencode", ["--prompt", prompt]];
     case "antigravity":

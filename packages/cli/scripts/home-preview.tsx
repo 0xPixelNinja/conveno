@@ -81,7 +81,7 @@ const three: Session[] = [
   fakeSession(3, { cli: "grok", name: "docs", unreadCount: 1 }),
 ];
 
-const tools = ["claude", "codex", "grok", "opencode", "cursor", "copilot", "antigravity"];
+const tools = ["claude", "codex", "grok", "opencode", "antigravity"];
 const twelve: Session[] = [
   lead(1, { name: "boss" }),
   ...Array.from({ length: 11 }, (_, i) =>
@@ -129,8 +129,8 @@ await show({
   state: {
     sessions: twelve,
     activity: log([
-      [9, 41, "Cursor joined"],
-      [9, 42, 'Claude Code → Cursor "start on the login page"'],
+      [9, 41, "OpenCode joined"],
+      [9, 42, 'Claude Code → OpenCode "start on the login page"'],
     ]),
   },
   rows: 24,
