@@ -59,13 +59,6 @@ export function parseAsk(body: { event?: unknown; detail?: unknown }): Ask | und
   };
 }
 
-const VERSION = /\bv?\d{1,3}\.\d+\.\d+\b/;
-export const hasVersion = (text: string): boolean => VERSION.test(text);
-
-const REFUSED =
-  /not allowed|denied|deny|refus|not permitted|permission|declin|blocked|unable|couldn'?t|could not|cannot|can'?t/i;
-export const mentionsRefusal = (text: string): boolean => REFUSED.test(text);
-
 export const trim = (text: string, n = 300): string => {
   const flat = text.replace(/\s+/g, " ").trim();
   return flat.length > n ? `${flat.slice(0, n - 3)}...` : flat;

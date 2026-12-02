@@ -119,12 +119,6 @@ const MouseContext = createContext<MouseHub | undefined>(undefined);
 export const MouseProvider = MouseContext.Provider;
 const ScopeContext = createContext(true);
 
-/** Everything below gets no mouse events while `active` is false (a screen under an overlay). */
-export function MouseScope({ active, children }: { active: boolean; children: ReactNode }) {
-  const outer = useContext(ScopeContext);
-  return <ScopeContext.Provider value={outer && active}>{children}</ScopeContext.Provider>;
-}
-
 function useTarget(
   kind: "click" | "wheel",
   ref: RefObject<DOMElement | null>,
@@ -173,31 +167,6 @@ const NO_SUBSCRIBE = (): (() => void) => () => undefined;
 export function useMouseEnabled(): boolean {
   const hub = useContext(MouseContext);
   return useSyncExternalStore(hub?.subscribe ?? NO_SUBSCRIBE, hub?.getEnabled ?? (() => false));
-}
-
-/** For the Setup switch: the state, whether it can be on at all, and a setter that is kept. */
-export function useMouseControl(): {
-  enabled: boolean;
-  /** False without a terminal that can send mouse reports. */
-  available: boolean;
-  /** True when `CONVENO_MOUSE=0` overrides the saved choice. */
-  forcedOff: boolean;
-  set(on: boolean): void;
-} {
-  const hub = useContext(MouseContext);
-  const enabled = useMouseEnabled();
-  return {
-    enabled,
-    available: hub?.available ?? false,
-    forcedOff: hub?.forcedOff ?? false,
-    set: (on) => hub?.setEnabled(on, true),
-  };
-}
-
-/** Type keys into the app as if pressed (used by key bar clicks). */
-export function useTypeKeys(): ((keys: string) => void) | undefined {
-  const hub = useContext(MouseContext);
-  return hub ? (k) => hub.press(k) : undefined;
 }
 
 /** A ready-made clickable piece of text. */
@@ -279,42 +248,12 @@ export function chipText(cli: string): string {
   return CHIPS[cli] ?? cli.slice(0, 2).toLowerCase();
 }
 
-/** A CLI chip, always 4 columns: ` ag ` on the surface colour, or `[ag]` without colour. */
-export const CHIP_WIDTH = 4;
-
-export function Chip({ cli, dim }: { cli: string; dim?: boolean }) {
-  const { c } = useTheme();
-  const text = chipText(cli).padEnd(2).slice(0, 2);
-  if (!c.surface) return <Text {...(dim ? { dimColor: true } : {})}>{`[${text}]`}</Text>;
-  return (
-    <Text
-      bold
-      backgroundColor={c.surface}
-      {...(c.entry ? { color: c.entry } : {})}
-      {...(dim ? { dimColor: true } : {})}
-    >{` ${text} `}</Text>
-  );
-}
-
 /** A small, dim, uppercase section label. */
 export function Label({ children }: { children: string }) {
   const { c, ascii } = useTheme();
   return (
     <Text {...(c.quiet ? { color: c.quiet } : { dimColor: true })}>
       {plain(children.toUpperCase(), ascii)}
-    </Text>
-  );
-}
-
-/** `⏎ send` style key hint. */
-export function Keycap({ k, label }: { k: string; label?: string }) {
-  const { c } = useTheme();
-  return (
-    <Text>
-      <Text bold {...(c.ink ? { color: c.ink } : {})}>
-        {k}
-      </Text>
-      {label ? <Text {...(c.quiet ? { color: c.quiet } : {})}> {label}</Text> : null}
     </Text>
   );
 }
@@ -349,20 +288,6 @@ export function Card({
 }
 
 /* ---------- time ---------- */
-
-/** "now", "3m", "2h", "2 days ago". */
-export function relTime(iso: string, now: number = Date.now()): string {
-  const t = Date.parse(iso);
-  if (Number.isNaN(t)) return "";
-  const s = Math.max(0, Math.floor((now - t) / 1000));
-  if (s < 60) return "now";
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h`;
-  const d = Math.floor(h / 24);
-  return d === 1 ? "1 day ago" : `${d} days ago`;
-}
 
 /** "now", "3m", "2h", "4d": always short enough for a narrow column. */
 export function relCompact(iso: string, now: number = Date.now()): string {
@@ -425,22 +350,6 @@ export function shortPath(path: string, width: number, ascii = false, home?: str
 
 /* ---------- frame ---------- */
 
-/** A full-width bar on the surface colour. */
-export function Band({ width, children }: { width: number; children: ReactNode }) {
-  const { c } = useTheme();
-  return (
-    <Box
-      width={width}
-      height={1}
-      flexShrink={0}
-      paddingX={1}
-      {...(c.surface ? { backgroundColor: c.surface } : {})}
-    >
-      {children}
-    </Box>
-  );
-}
-
 /** A horizontal rule. */
 export function Rule({ width }: { width: number }) {
   const { c, ascii } = useTheme();
@@ -451,59 +360,8 @@ export function Rule({ width }: { width: number }) {
   );
 }
 
-/**
- * The side panel: sunken colour, a vertical rule on its left. `width` includes the rule and one
- * column of padding each side, so the text inside gets `width - 3`.
- */
-export const paneInner = (width: number): number => Math.max(4, width - 3);
-
-export function Pane({
-  width,
-  height,
-  children,
-}: {
-  width: number;
-  height?: number;
-  children: ReactNode;
-}) {
-  const { c, ascii } = useTheme();
-  return (
-    <Box
-      width={width}
-      flexShrink={0}
-      flexDirection="column"
-      overflow="hidden"
-      borderStyle={ascii ? "classic" : "single"}
-      borderTop={false}
-      borderRight={false}
-      borderBottom={false}
-      {...(c.rule ? { borderColor: c.rule } : { borderDimColor: true })}
-      {...(c.sunken ? { backgroundColor: c.sunken, borderLeftBackgroundColor: c.sunken } : {})}
-      paddingX={1}
-      {...(height !== undefined ? { height } : {})}
-    >
-      {children}
-    </Box>
-  );
-}
-
 /** Widest the main part of a screen gets before the rest stays empty. */
 export const MAX_MAIN = 130;
-
-/**
- * Split a screen into main part and side panel. On very wide terminals the main part stops at
- * `maxMain` and the panel sits right after it. Without a panel, main is capped alone.
- */
-export function splitWidths(
-  columns: number,
-  panel: boolean,
-  opts: { panelW?: number; maxMain?: number } = {},
-): { mainW: number; panelW: number } {
-  const maxMain = opts.maxMain ?? MAX_MAIN;
-  if (!panel) return { mainW: Math.min(columns, maxMain), panelW: 0 };
-  const panelW = opts.panelW ?? (columns >= 160 ? 40 : 36);
-  return { mainW: Math.min(maxMain, Math.max(30, columns - panelW)), panelW };
-}
 
 /** One cell of a table row: `w` columns wide, the last `gap` of them empty. Never overflows. */
 export function Cell({
@@ -553,32 +411,6 @@ export function Row({
       {...(selected && c.select ? { backgroundColor: c.select } : {})}
     >
       {children}
-    </Box>
-  );
-}
-
-/** The header row of a table: small, dim capitals. */
-export function HeaderRow({
-  width,
-  cols,
-}: {
-  width: number;
-  cols: { w: number; text: string; gap?: number }[];
-}) {
-  const { c } = useTheme();
-  return (
-    <Box width={width} flexShrink={0}>
-      {cols.map((col) => (
-        <Cell
-          key={col.text || col.w}
-          w={col.w}
-          {...(col.gap !== undefined ? { gap: col.gap } : {})}
-          color={c.quiet}
-          dim={!c.quiet}
-        >
-          {col.text.toUpperCase()}
-        </Cell>
-      ))}
     </Box>
   );
 }
@@ -776,8 +608,6 @@ export function ScrollView({
  * so the shell shows a hint instead of quitting.
  */
 const DraftContext = createContext<{ cleared(): void }>({ cleared: () => undefined });
-export const DraftProvider = DraftContext.Provider;
-
 export interface TextBoxProps {
   value: string;
   onChange(v: string): void;

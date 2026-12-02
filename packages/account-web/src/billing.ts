@@ -397,15 +397,6 @@ const SUBSCRIPTION_EVENTS = new Set([
   "customer.subscription.pending_update_expired",
 ]);
 
-/** The events the webhook endpoint must be subscribed to. The README lists them for the owner. */
-export const WEBHOOK_EVENTS = [
-  "checkout.session.completed",
-  ...SUBSCRIPTION_EVENTS,
-  "invoice.payment_failed",
-  "invoice.paid",
-  "invoice.upcoming",
-] as const;
-
 /** Apply one verified event to D1. Returns false when the event was already handled. */
 export async function handleStripeEvent(
   db: D1Database,

@@ -160,9 +160,6 @@ export const settled = (s: State): boolean =>
 
 export const hasFailed = (s: State): boolean => s.rows.some((r) => r.state === "failed");
 
-export const isBusy = (s: State): boolean =>
-  s.rows.some((r) => r.state === "working" || r.state === "waiting");
-
 export function buildQuestions(s: State): Question[] {
   const tools = activeTools(s);
   const out: Question[] = [];
