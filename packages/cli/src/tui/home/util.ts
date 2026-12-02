@@ -57,6 +57,7 @@ export function problemsOf(setup: AppState["setup"]): Problem[] {
     if (!h.fixId) continue;
     const cli = h.fixId.split(":")[1] ?? "";
     const check = (setup.clis as CliCheck[]).find((c) => c.cli === cli);
+    if (check?.chosen === false) continue;
     out.push({ fixId: h.fixId, label: check?.label ?? toolName(cli) });
   }
   return out;

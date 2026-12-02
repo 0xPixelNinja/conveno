@@ -36,7 +36,12 @@ function start(
   at: "welcome" | "tools" = "welcome",
   kit: { ascii?: boolean; motion?: boolean } = {},
 ): Run {
-  const deps = fakeDeps(opts);
+  // Most tests start as a later setup with the installed tools already chosen. The first-run
+  // tests pass `chosen: []`.
+  const deps = fakeDeps({
+    chosen: (opts.tools ?? [tool("claude")]).filter((x) => x.installed).map((x) => x.cli),
+    ...opts,
+  });
   const done: OnboardingResult[] = [];
   const ticker = createManualTicker();
   const r = render(
@@ -81,7 +86,7 @@ describe("happy path", () => {
     const t = start({ tools: [tool("claude")] });
     await t.see("Your AI coding tools, working as one team.");
     await toTools(t);
-    expect(t.frame()).toContain("● Claude Code");
+    expect(t.frame()).toContain("[x] Claude Code");
     expect(t.frame()).toContain("on this computer");
     await t.press(ENTER);
     await t.see("Setting things up");
@@ -91,7 +96,7 @@ describe("happy path", () => {
     await t.see("You're all set.");
     expect(t.frame()).toContain("Open Claude Code as usual.");
     expect(t.frame()).toContain("Run conveno any time to see your team.");
-    expect(t.deps.calls).toEqual(["connect:claude"]);
+    expect(t.deps.calls).toEqual(["connect:claude", "saveChoice:claude"]);
     await t.press(ENTER);
     expect(t.done).toEqual(["home"]);
   });
@@ -109,10 +114,10 @@ describe("happy path", () => {
     await t.see("You're all set.");
     expect(t.frame()).toContain('Open Claude Code as usual and try: "ask codex to');
     expect(t.deps.calls).toEqual([
-      "setLead:claude",
       "connect:claude",
       "connect:codex",
       "connect:grok",
+      "saveChoice:claude,codex,grok:claude",
     ]);
   });
 
@@ -126,7 +131,7 @@ describe("happy path", () => {
     await through(t);
     await t.press(ENTER);
     await t.see('Open Codex as usual and try: "ask claude to');
-    expect(t.deps.calls[0]).toBe("setLead:codex");
+    expect(t.deps.calls.at(-1)).toBe("saveChoice:claude,codex:codex");
   });
 
   it("won't go on with nothing picked", async () => {
@@ -158,11 +163,8 @@ describe("questions", () => {
     expect(t.frame()).toContain("[ Yes ]");
     await t.press(ENTER);
     await t.see("installed and connected");
-    expect(t.deps.calls).toEqual(
-      ["setLead:claude", "install:codex", "connect:claude", "connect:codex"].sort(
-        (a, b) => t.deps.calls.indexOf(a) - t.deps.calls.indexOf(b),
-      ),
-    );
+    await through(t);
+    await vi.waitFor(() => expect(t.deps.calls.at(-1)).toBe("saveChoice:claude,codex:claude"));
     expect(t.deps.calls.indexOf("install:codex")).toBeLessThan(
       t.deps.calls.indexOf("connect:codex"),
     );
@@ -179,7 +181,7 @@ describe("questions", () => {
     await t.see("Setting things up");
     await through(t);
     expect(t.frame()).not.toContain("Codex");
-    expect(t.deps.calls).toEqual(["setLead:claude", "connect:claude"]);
+    expect(t.deps.calls).toEqual(["connect:claude", "saveChoice:claude:claude"]);
   });
 
   it("asks an optional question with the adapter's text, default no", async () => {
@@ -198,7 +200,7 @@ describe("questions", () => {
     expect(t.frame()).toContain("[ No ]");
     await t.press(ENTER);
     await through(t);
-    expect(t.deps.calls).toEqual(["connect:antigravity"]);
+    expect(t.deps.calls).toEqual(["connect:antigravity", "saveChoice:antigravity"]);
   });
 
   it("an optional question answered yes is passed on", async () => {
@@ -213,7 +215,7 @@ describe("questions", () => {
     await t.see("[ Yes ]");
     await t.press(ENTER);
     await through(t);
-    expect(t.deps.calls).toEqual(["connect:antigravity:extra-setup"]);
+    expect(t.deps.calls).toEqual(["connect:antigravity:extra-setup", "saveChoice:antigravity"]);
   });
 
   it("shows the adapter's own text for any option", async () => {
@@ -234,7 +236,7 @@ describe("questions", () => {
     expect(t.frame()).toContain("[ No ]");
     await t.press(ENTER);
     await through(t);
-    expect(t.deps.calls).toEqual(["connect:opencode"]);
+    expect(t.deps.calls).toEqual(["connect:opencode", "saveChoice:opencode"]);
   });
 
   it("esc goes back through the questions", async () => {
@@ -372,6 +374,84 @@ describe("working", () => {
     await t.see("r try again");
     await t.press(ESC);
     expect(t.frame()).toContain("Setting things up");
+  });
+});
+
+describe("the tools step and the saved choice", () => {
+  const all = [
+    tool("claude"),
+    tool("codex", { installed: false }),
+    tool("opencode", { installed: false, installable: false }),
+  ];
+
+  it("first setup: every tool is listed and nothing is ticked", async () => {
+    const t = start({ tools: all, chosen: [] });
+    await toTools(t);
+    const f = t.frame();
+    expect(f).toContain("[ ] Claude Code");
+    expect(f).toContain("[ ] Codex");
+    expect(f).toContain("[ ] OpenCode");
+    expect(f).not.toContain("[x]");
+    await t.press(ENTER);
+    await t.see("Pick at least one.");
+  });
+
+  it("a later setup ticks the saved tools, an outdated one too, and updates it", async () => {
+    const t = start(
+      {
+        tools: [
+          tool("claude", { connected: true }),
+          tool("codex", { connected: true, update: { major: false } }),
+          tool("opencode"),
+        ],
+        chosen: ["claude", "codex"],
+      },
+      "tools",
+    );
+    await t.see("Which AI tools do you use?");
+    const f = t.frame();
+    expect(f).toContain("[x] Claude Code");
+    expect(f).toContain("[x] Codex");
+    expect(f).toContain("[ ] OpenCode");
+  });
+
+  it("a connected tool whose program is gone shows as connected and can be removed", async () => {
+    const t = start(
+      {
+        tools: [
+          tool("claude", { connected: true }),
+          tool("codex", { installed: false, connected: true }),
+        ],
+        chosen: ["claude", "codex"],
+      },
+      "tools",
+    );
+    await t.see("not on this computer");
+    await t.press(DOWN);
+    await t.press(" "); // untick Codex
+    await t.press(ENTER);
+    await t.see("Remove Conveno from Codex?");
+    await t.press(RIGHT);
+    await t.press(ENTER);
+    await t.see("enter continue");
+    expect(t.deps.calls).toContain("disconnect:codex");
+  });
+
+  it("saves only the tools that were set up, with a lead among them", async () => {
+    const t = start({
+      tools: [tool("claude"), tool("codex")],
+      chosen: ["claude", "codex"],
+      results: { "connect:codex": { ok: false, reason: "locked" } },
+    });
+    await toTools(t);
+    await t.press(ENTER);
+    await t.see("Who's in charge?");
+    await t.press(DOWN);
+    await t.press(ENTER); // Codex leads, but it fails
+    await t.see("r try again");
+    await t.press("s");
+    await through(t);
+    await vi.waitFor(() => expect(t.deps.calls.at(-1)).toBe("saveChoice:claude"));
   });
 });
 
@@ -554,7 +634,7 @@ describe("approvals done by setup", () => {
     expect(t.frame()).toContain("[ Yes ]");
     await t.press(ENTER);
     await through(t);
-    expect(t.deps.calls).toEqual(["connect:codex:codex-trust-hooks"]);
+    expect(t.deps.calls).toEqual(["connect:codex:codex-trust-hooks", "saveChoice:codex"]);
   });
 
   it("leaves the tool's note out when setup approved it, and keeps it otherwise", async () => {
@@ -659,17 +739,28 @@ describe("reducer", () => {
     expect(reduce(initialState("welcome"), { type: "begin" }).step).toBe("welcome");
   });
 
-  it("picks installed tools to start, connected ones when started from setup", () => {
-    const tools = [
-      tool("claude"),
-      tool("codex", { connected: true }),
-      tool("grok", { installed: false }),
-    ];
-    expect(
-      reduce(initialState("welcome"), { type: "loaded", tools, signedIn: false }).picked,
-    ).toEqual(["claude", "codex"]);
-    expect(
-      reduce(initialState("tools"), { type: "loaded", tools, signedIn: false }).picked,
-    ).toEqual(["codex"]);
+  const tools = [
+    tool("claude"),
+    tool("codex", { connected: true, update: { major: false } }),
+    tool("grok", { installed: false }),
+  ];
+
+  it("the first setup starts with nothing ticked, whatever is installed", () => {
+    for (const start of ["welcome", "tools"] as const) {
+      const s = reduce(initialState(start), { type: "loaded", tools, signedIn: false, chosen: [] });
+      expect(s.picked).toEqual([]);
+      expect(s.tools?.map((t) => t.cli)).toEqual(["claude", "codex", "grok"]);
+    }
+  });
+
+  it("a later setup ticks exactly the saved tools, outdated ones too", () => {
+    const s = reduce(initialState("tools"), {
+      type: "loaded",
+      tools,
+      signedIn: false,
+      chosen: ["codex", "grok", "opencode"],
+    });
+    // opencode is not in the list at all, so it cannot be ticked.
+    expect(s.picked).toEqual(["codex", "grok"]);
   });
 });

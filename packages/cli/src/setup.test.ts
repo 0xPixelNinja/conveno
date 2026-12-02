@@ -106,13 +106,13 @@ describe("conveno setup", () => {
     const c = await make({ exec: execClaude });
     expect(await main(["setup", "--yes", "--lead", "vim"], c)).toBe(2);
     expect(c.errText()).toContain('Unknown AI tool "vim"');
-    expect(readSettings(dataPaths(c.platform, c.dataDir).settings)).toEqual({});
+    expect(readSettings(dataPaths(c.platform, c.dataDir).settings).leadCli).toBeUndefined();
   });
 
   it("does not save --lead on a dry run", async () => {
     const c = await make({ exec: execClaude });
     expect(await main(["setup", "--dry-run", "--lead", "claude"], c)).toBe(0);
-    expect(readSettings(dataPaths(c.platform, c.dataDir).settings)).toEqual({});
+    expect(readSettings(dataPaths(c.platform, c.dataDir).settings).leadCli).toBeUndefined();
   });
 });
 

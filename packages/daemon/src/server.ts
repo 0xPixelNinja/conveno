@@ -607,7 +607,10 @@ class Daemon {
    */
   private claimPreferredLead(row: SessionRow): void {
     if (this.settingsPath === undefined) return;
-    if (readSettings(this.settingsPath).leadCli !== row.cli) return;
+    const settings = readSettings(this.settingsPath);
+    if (settings.leadCli !== row.cli) return;
+    // A lead must be one of the tools the user chose.
+    if (settings.tools && !settings.tools.includes(row.cli)) return;
     if (this.orchestratorNow() !== null) return;
     this.claim(row.id);
   }

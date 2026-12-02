@@ -17,6 +17,10 @@ export interface CliCheck {
   label: string;
   version?: string;
   status: "ready" | "needs-update" | "not-set-up" | "blocked" | "not-installed";
+  /** One of the tools the user chose. Absent counts as chosen. Only these can need a fix. */
+  chosen?: boolean;
+  /** Conveno's setup is in place, even if the program is not on this computer right now. */
+  connected?: boolean;
   /** Short, friendly note. No jargon. */
   note?: string;
 }

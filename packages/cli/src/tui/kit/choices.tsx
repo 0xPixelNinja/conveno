@@ -19,7 +19,7 @@ export interface ChoiceItem {
 
 export interface ChoicesProps {
   items: ChoiceItem[];
-  /** Several can be picked. Rows get `●`/`○` (ASCII `[x]`/`[ ]`). */
+  /** Several can be picked. Rows get a checkbox, `[x]` ticked and `[ ]` not, the same with or without Unicode. */
   multi?: boolean;
   /** The picked ids. Single mode holds zero or one. */
   value: string[];
@@ -103,11 +103,8 @@ export function Choices({
     { isActive },
   );
 
-  const mark = multi
-    ? k.ascii
-      ? { on: "[x]", off: "[ ]", no: "[-]" }
-      : { on: "●", off: "○", no: "–" }
-    : undefined;
+  // Plain brackets read clearly in every terminal and font, so there is no Unicode variant.
+  const mark = multi ? { on: "[x]", off: "[ ]", no: "[-]" } : undefined;
   const pointer = k.ascii ? ">" : "›";
   const labelW = Math.max(0, ...items.map((i) => [...i.label].length));
 
@@ -117,7 +114,7 @@ export function Choices({
         const focused = i === focus && !item.disabled;
         const picked = value.includes(item.id);
         const lead = focused ? pointer : " ";
-        const room = Math.max(0, full - 2 - (mark ? (k.ascii ? 4 : 2) : 0));
+        const room = Math.max(0, full - 2 - (mark ? 4 : 0));
         const label = cut(item.label, Math.min(labelW, room), k.ascii);
         const hintRoom = room - [...label].length - 2;
         const labelProps = item.disabled
@@ -140,7 +137,13 @@ export function Choices({
             <Text wrap="truncate">
               <Text {...(focused ? tint(k.c.entry) : k.quiet)}>{`${lead} `}</Text>
               {mark ? (
-                <Text {...(item.disabled ? k.quiet : picked ? tint(k.c.entry) : k.quiet)}>
+                <Text
+                  {...(item.disabled
+                    ? k.quiet
+                    : picked
+                      ? { ...tint(k.c.entry), ...strong(k) }
+                      : k.quiet)}
+                >
                   {`${item.disabled ? mark.no : picked ? mark.on : mark.off} `}
                 </Text>
               ) : null}

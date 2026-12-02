@@ -66,7 +66,8 @@ const list = (names: string[]): string =>
 
 function toolHint(t: ToolInfo): string {
   const parts: string[] = [];
-  if (!t.installed)
+  if (!t.installed && t.connected) parts.push("already connected · not on this computer");
+  else if (!t.installed)
     parts.push(t.installable ? "not installed · I can install it" : "not installed");
   else if (t.connected) parts.push("already connected");
   else parts.push("on this computer");
@@ -427,16 +428,25 @@ export function Onboarding({ deps, start, onDone }: OnboardingProps) {
   // Look at what is on this computer.
   useEffect(() => {
     const d = depsRef.current;
-    void Promise.all([d.detect(), d.signedIn().catch(() => false)]).then(([tools, signedIn]) => {
-      if (live.current) dispatch({ type: "loaded", tools, signedIn });
+    void Promise.all([
+      d.detect(),
+      d.signedIn().catch(() => false),
+      d.chosen().catch(() => [] as CliKind[]),
+    ]).then(([tools, signedIn, chosen]) => {
+      if (live.current) dispatch({ type: "loaded", tools, signedIn, chosen });
     });
   }, []);
 
-  // Save the lead once, when the work starts. There is one only when it was asked about.
+  // Save the choice once, when the work is done: the tools that were set up, and the lead among
+  // them (there is one only when it was asked about). Nothing is saved when nothing got set up.
   useEffect(() => {
-    if (s.step !== "working" || led.current) return;
+    if (s.step !== "account" && s.step !== "finish") return;
+    if (led.current) return;
     led.current = true;
-    if (s.lead) void depsRef.current.setLead(s.lead).catch(() => {});
+    const tools = connectedRows(s).map((r) => r.cli);
+    if (tools.length === 0) return;
+    const lead = s.lead && tools.includes(s.lead) ? s.lead : undefined;
+    void depsRef.current.saveChoice(tools, lead).catch(() => {});
   }, [s]);
 
   // Work through the rows, one at a time: install, update, then connect.

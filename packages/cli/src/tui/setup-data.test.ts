@@ -1,7 +1,7 @@
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { ConfigChange } from "@conveno/core";
+import { type ConfigChange, dataPaths, readSettings, writeSettings } from "@conveno/core";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   fakeAdapter,
@@ -12,6 +12,7 @@ import {
   type TestCtx,
   testCtx,
 } from "../test-utils.js";
+import { problemsOf } from "./home/util.js";
 import {
   applyFix,
   checkFromRow,
@@ -66,7 +67,16 @@ describe("loadSetup", () => {
   it("is ready when nothing is left to change", async () => {
     const { c } = await make(() => []);
     const s = await loadSetup(c);
-    expect(s.clis).toEqual([{ cli: "codex", label: "Codex", version: "1.0.0", status: "ready" }]);
+    expect(s.clis).toEqual([
+      {
+        cli: "codex",
+        label: "Codex",
+        version: "1.0.0",
+        status: "ready",
+        chosen: true,
+        connected: true,
+      },
+    ]);
     expect(s.health.map((h) => h.text)).toEqual([
       "Conveno is not running yet. It starts with your first session.",
       "1 of 1 CLIs ready",
@@ -99,12 +109,39 @@ describe("loadSetup", () => {
   });
 
   it("says not installed with a way forward", async () => {
-    const { c } = await make(() => [], {
+    const { c } = await make((f) => [change(f, "mcp", "add")], {
       detect: async () => ({ installed: false, configPaths: [] }),
     });
     const s = await loadSetup(c);
     expect(s.clis[0]).toMatchObject({ status: "not-installed", note: "install it, then press g" });
     expect(s.health.map((h) => h.text)).toContain("No supported CLI found on this machine");
+  });
+
+  it("still shows a connected tool whose program is gone, and counts it ready", async () => {
+    const { c } = await make(() => [], {
+      detect: async () => ({ installed: false, configPaths: [] }),
+    });
+    const s = await loadSetup(c);
+    expect(s.clis[0]).toMatchObject({ status: "not-installed", connected: true });
+    expect(s.health.map((h) => h.text)).toContain("1 of 1 CLIs ready");
+  });
+
+  it("an unchosen tool that is not set up is no problem and is not counted", async () => {
+    const { c } = await make((f) => [change(f, "mcp", "add"), change(f, "hooks", "add")]);
+    writeSettings(dataPaths(c.platform, c.dataDir).settings, { tools: ["claude"] });
+    const s = await loadSetup(c);
+    expect(s.clis[0]).toMatchObject({ status: "not-set-up", chosen: false });
+    expect(s.health.some((h) => h.fixId)).toBe(false);
+    expect(s.health.map((h) => h.text)).toContain("No AI tools chosen yet");
+    expect(problemsOf({ clis: s.clis, health: s.health })).toEqual([]);
+  });
+
+  it("takes the choice from the connected tools when none is saved, and saves it once", async () => {
+    const { c } = await make(() => []);
+    const file = dataPaths(c.platform, c.dataDir).settings;
+    writeFileSync(file, "{}");
+    expect((await loadSetup(c)).clis[0]).toMatchObject({ chosen: true });
+    expect(readSettings(file).tools).toEqual(["codex"]);
   });
 
   it("is blocked when the config cannot be read", async () => {
@@ -134,6 +171,15 @@ describe("loadSetup", () => {
 });
 
 describe("healthFrom", () => {
+  it("counts and fixes only the chosen tools", () => {
+    const clis = [
+      { cli: "claude", label: "Claude Code", status: "ready" as const, chosen: true },
+      { cli: "codex", label: "Codex", status: "not-set-up" as const, chosen: false },
+    ];
+    const h = healthFrom({ daemon: "running", clis });
+    expect(h.map((x) => x.text)).toEqual(["Conveno is running", "1 of 1 CLIs ready", "Up to date"]);
+  });
+
   it("reports sync only when it is on", () => {
     const clis = [{ cli: "codex", label: "Codex", status: "ready" as const }];
     expect(healthFrom({ daemon: "running", sync: "online", clis }).map((h) => h.text)).toEqual([

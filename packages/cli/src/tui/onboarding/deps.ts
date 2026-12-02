@@ -10,7 +10,6 @@ import {
   pollDeviceCode,
   readAccountTokens,
   requestDeviceCode,
-  writeSettings,
 } from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
 import { openInBrowser, showCode } from "../../account.js";
@@ -27,6 +26,7 @@ import {
   runSteps,
   updatePlan,
 } from "../../installers.js";
+import { chosenTools, saveChoice } from "../../tools.js";
 import { applyFix, fixIdWith, planFix } from "../setup-data.js";
 import { TOOL_ORDER, toolName } from "./copy.js";
 
@@ -82,8 +82,13 @@ export interface OnboardingDeps {
   connect(cli: CliKind, accept: string[], io: StepIo): Promise<StepResult>;
   /** Take Conveno out of one tool. */
   disconnect(cli: CliKind, io: StepIo): Promise<StepResult>;
-  /** Save the preferred lead. */
-  setLead(cli: CliKind): Promise<void>;
+  /** The tools saved from an earlier setup. Empty on the first one. */
+  chosen(): Promise<CliKind[]>;
+  /**
+   * Save the choice once the setup worked: the tools that were set up, and the lead among them.
+   * A saved lead that is no longer among the tools is cleared.
+   */
+  saveChoice(tools: CliKind[], lead?: CliKind): Promise<void>;
   signedIn(): Promise<boolean>;
   /** Browser sign-in. `onCode` gets the page and the code to check. Aborting cancels. */
   signIn(opts: {
@@ -136,13 +141,11 @@ async function detectTools(ctx: Ctx): Promise<ToolInfo[]> {
           ...(o.defaultYes ? { defaultYes: true } : {}),
         });
       }
-      let connected = false;
-      if (detection.installed) {
-        connected = await adapter
-          .plan(env, {})
-          .then((p) => p.length === 0)
-          .catch(() => false);
-      }
+      // Connected whether or not the program is on PATH now, so it can still be removed.
+      const connected = await adapter
+        .plan(env, {})
+        .then((p) => p.length === 0)
+        .catch(() => false);
       const major = Number.parseInt((detection.version ?? "").replace(/^v/i, ""), 10) < 2;
       return {
         cli,
@@ -294,8 +297,9 @@ export function createOnboardingDeps(ctx: Ctx): OnboardingDeps {
     update: (cli, io) => updateTool(ctx, cli, io),
     connect: (cli, accept, io) => changeTool(ctx, cli, fixIdWith(cli, accept), "connect", io),
     disconnect: (cli, io) => changeTool(ctx, cli, `uninstall:${cli}`, "remove Conveno from", io),
-    setLead: async (cli) => {
-      writeSettings(dataPaths(ctx.platform, ctx.dataDir).settings, { leadCli: cli });
+    chosen: () => chosenTools(ctx),
+    saveChoice: async (tools, lead) => {
+      saveChoice(ctx, tools, lead);
     },
     signedIn: async () => (await readAccountTokens(tokenFile(ctx)).catch(() => null)) !== null,
     signIn: async ({ signal, onCode }) => {

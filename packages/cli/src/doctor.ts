@@ -13,6 +13,7 @@ import { adapterEnv, type Ctx, connectOpts } from "./ctx.js";
 import { daemonProblem } from "./daemonError.js";
 import { cmd, columns, errorBlock, fail, plainError, plural, warnBlock } from "./fmt.js";
 import { cliListExample, parseCliList } from "./init.js";
+import { chosenTools } from "./tools.js";
 
 /** `ok`: set up. `missing`: not set up. `outdated`: set up by an older Conveno and needs `init`. */
 export type Part = "ok" | "missing" | "outdated";
@@ -142,24 +143,28 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
   const t = ctx.theme;
   const spec = COMMANDS.find((c) => c.name === "doctor");
   let adapters = ctx.adapters;
+  // Only the tools the user chose can be a problem. Naming tools with --cli asks about those.
+  let chosen: ReadonlySet<string> | undefined;
   if (spec) {
     const parsed = parseFlags(ctx, spec, argv);
     if (typeof parsed === "number") return parsed;
-    const chosen = parseCliList(
+    const picked = parseCliList(
       typeof parsed.values.cli === "string" ? parsed.values.cli : undefined,
       ctx,
     );
-    if (!Array.isArray(chosen)) {
+    if (!Array.isArray(picked)) {
       return fail(ctx, {
-        what: chosen.message,
+        what: picked.message,
         fix: `Pass ${cmd(t, cliListExample(ctx))} or leave it out.`,
-        ...(chosen.suggestion ? { didYouMean: chosen.suggestion } : {}),
+        ...(picked.suggestion ? { didYouMean: picked.suggestion } : {}),
         exit: 2,
         ref: "e_usage",
       });
     }
-    adapters = chosen;
+    adapters = picked;
+    if (typeof parsed.values.cli === "string") chosen = new Set(picked.map((a) => a.cli));
   }
+  chosen ??= new Set(await chosenTools(ctx));
   let ok = 0;
   let warnings = 0;
   let problems = 0;
@@ -238,6 +243,19 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
         "",
         "",
         q("not found on PATH"),
+      ]);
+      continue;
+    }
+    if (!chosen.has(adapter.cli) && !(r.mcp === "ok" && (r.hooks === null || r.hooks === "ok"))) {
+      // Not chosen and not set up: nothing is wrong, so no warning and no exit code.
+      table.push([
+        `  ${t.glyph("offline")} ${adapter.cli}`,
+        adapter.displayName,
+        detection.version ?? "",
+        "",
+        "",
+        "",
+        q("not set up (not chosen)"),
       ]);
       continue;
     }

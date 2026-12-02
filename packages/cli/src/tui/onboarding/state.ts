@@ -69,7 +69,7 @@ export interface State {
 }
 
 export type Action =
-  | { type: "loaded"; tools: ToolInfo[]; signedIn: boolean }
+  | { type: "loaded"; tools: ToolInfo[]; signedIn: boolean; chosen: CliKind[] }
   | { type: "begin" }
   | { type: "pick"; ids: CliKind[] }
   | { type: "submitTools" }
@@ -286,14 +286,13 @@ const pushLog = (r: Row, lines: string[]): Row => ({
 export function reduce(s: State, a: Action): State {
   switch (a.type) {
     case "loaded": {
-      const installed = a.tools.filter((t) => t.installed);
-      const connected = a.tools.filter((t) => t.connected);
-      const initial = s.start === "tools" && connected.length > 0 ? connected : installed;
+      // The first setup starts with nothing ticked. A later one ticks what was chosen before.
+      const known = new Set(a.tools.map((t) => t.cli));
       return {
         ...s,
         tools: a.tools,
         signedIn: a.signedIn,
-        picked: initial.map((t) => t.cli),
+        picked: a.chosen.filter((c) => known.has(c)),
       };
     }
     case "begin":

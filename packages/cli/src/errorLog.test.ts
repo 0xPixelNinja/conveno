@@ -41,7 +41,7 @@ describe("an unexpected error", () => {
       },
     });
     ctxs.push(c);
-    expect(await main(["init"], c)).toBe(1);
+    expect(await main(["init", "--cli", "claude"], c)).toBe(1);
     expect(c.errText()).toContain("RangeError: out of range");
     expect(c.errText()).not.toContain("The full error is in");
   });

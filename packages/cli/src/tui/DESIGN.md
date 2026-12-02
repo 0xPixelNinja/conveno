@@ -12,7 +12,7 @@ who has never heard of MCP, hooks, daemons or config files.
   - Nothing set up yet (no CLI has Conveno's setup): the onboarding.
   - Otherwise: the home screen (the switchboard).
 - `conveno setup` in a terminal: the onboarding again, starting at "Which AI tools do you use?",
-  with what is already connected ticked.
+  with the tools chosen last time ticked.
 - Not a terminal (piped, CI, `TERM=dumb`), or `--help`: print the help text.
 - Visible commands (help lists only these): `conveno`, `conveno setup`, `conveno status`,
   `conveno send <to> <text>`, `conveno uninstall`, plus `--help` and `--version`.
@@ -21,7 +21,27 @@ who has never heard of MCP, hooks, daemons or config files.
   `login`, `logout`, `account`, `daemon`, `mcp`, `hook`, `watch`, `agy-relay`, `acp-host`,
   `spawn-run`.
 - `conveno setup --yes --cli <list> [--accept <ids>] [--lead <cli>] [--install]` is the scripted
-  setup (what `init --yes` does today, plus the lead and installing missing CLIs).
+  setup (what `init --yes` does today, plus the lead and installing missing CLIs). Without
+  `--cli` it uses the saved choice (see "The choice of tools"); with none saved it asks for
+  `--cli` and lists the choices. `--cli` becomes the saved choice.
+
+## The choice of tools
+
+Conveno acts on the AI tools the person chose in the onboarding, never on every tool installed.
+The choice is `tools` in the settings file. Only the onboarding (menu: "Set up tools", or
+`conveno setup`) and `conveno setup --cli` write it, and only after the setup worked, with the
+tools that were set up. Installs from before the choice existed have none saved: it is taken once
+from the tools that already have Conveno's setup, and saved.
+
+- Home problems, "N of M ready", `conveno doctor` warnings and its exit code, `conveno setup --yes`,
+  the optional questions, the ACP adapter offer and the lead all look at the chosen tools only.
+  Doctor lists the others quietly as "not set up (not chosen)".
+- The lead must be one of the chosen tools. A saved lead whose tool is dropped is cleared. The
+  lead is saved only after the setup succeeded.
+- `conveno uninstall` still removes Conveno from every tool, and `conveno spawn <name>` works for
+  any installed tool.
+- A connected tool whose program is no longer on this computer still shows as connected and can be
+  removed: taking Conveno out only edits files.
 
 ## Voice
 
@@ -69,12 +89,15 @@ the Working step.
 2. **Your tools.** "Which AI tools do you use? Pick as many as you like. You can change this
    later." One row per supported CLI, multi-select, with a quiet state on the right:
    `on this computer`, `not installed · I can install it`, `needs an update`,
-   `already connected`. Installed ones start ticked. Can't continue with none picked ("Pick at
-   least one").
+   `already connected`. Every supported tool is listed, installed or not. The first time nothing is
+   ticked; on a later run exactly the saved choice is ticked (a connected tool that needs an update
+   is updated). Ticked rows show `[x]`, unticked `[ ]`, in the accent colour when ticked. Can't
+   continue with none picked ("Pick at least one").
 3. **Who's in charge.** Only when 2+ tools are picked. "Who should hand out the work? You can
    change this any time." Single-select among the picked tools; Claude Code first and chosen by
-   default when picked, else the first. Saved as the preferred lead: the first session of that
-   tool that opens becomes the lead automatically.
+   default when picked, else the first. Saved as the preferred lead once the setup worked: the first
+   session of that tool that opens becomes the lead automatically. When the tool is dropped later,
+   the saved lead is cleared.
 4. **A few questions.** Only when needed, one per screen, yes/no with the safe default:
    - each picked tool that is not installed: "Codex isn't on this computer yet. Install it for
      you? It takes about a minute." (default yes; no = drop the tool).

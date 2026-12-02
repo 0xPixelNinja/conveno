@@ -124,23 +124,10 @@ describe("installPlan", () => {
 });
 
 describe("updatePlan", () => {
-  it("opencode 1.x gets upgrade --major", () => {
-    expect(updatePlan("opencode", "1.14.2")).toMatchObject({
-      available: true,
-      steps: [{ file: "opencode", args: ["upgrade", "--major"] }],
-    });
-  });
-  it("opencode 2.0 to 2.3 gets plain upgrade", () => {
-    expect(updatePlan("opencode", "v2.3.9")).toMatchObject({
-      available: true,
-      steps: [{ args: ["upgrade"], display: "opencode upgrade" }],
-    });
-  });
-  it("opencode 2.4 and later, unknown versions, and other CLIs get nothing", () => {
-    expect(updatePlan("opencode", "2.4.0")).toEqual({ available: false });
-    expect(updatePlan("opencode", "3.0.0")).toEqual({ available: false });
-    expect(updatePlan("opencode", undefined)).toEqual({ available: false });
-    expect(updatePlan("opencode", "dev")).toEqual({ available: false });
+  it("offers no update: any OpenCode 1.x or 2.x is fine", () => {
+    for (const v of ["1.14.2", "v2.3.9", "2.4.0", "3.0.0", undefined, "dev"]) {
+      expect(updatePlan("opencode", v)).toEqual({ available: false });
+    }
     expect(updatePlan("claude", "0.1.0")).toEqual({ available: false });
   });
 });
