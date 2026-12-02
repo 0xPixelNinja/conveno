@@ -26,7 +26,7 @@ export interface PermissionDecision {
 }
 
 /**
- * Decides one permission request. The default is `AllowListPolicy`; `signal` is aborted when the
+ * Decides one permission request. The default is `AskSpawnerPolicy` over an `AllowListPolicy` whose predicate is `accessAllows(spec.access, call)`; `signal` is aborted when the
  * prompt turn is cancelled.
  */
 export interface PermissionPolicy {

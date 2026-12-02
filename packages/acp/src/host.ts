@@ -68,7 +68,7 @@ export interface HostDeps {
   client: ConvenoClient;
   /** Start the ACP server the launch spec names. */
   startAgent(spec: AcpLaunchSpec): Promise<AgentProcess>;
-  /** Default: an `AllowListPolicy` from the spec's `allow` patterns. */
+  /** Default: ask the spawner about what the spec's `access` preset (via `accessAllows`) does not cover. */
   policy?: PermissionPolicy;
   /** Diagnostics; the host's stdout and stderr go to its log file. */
   log?(line: string): void;

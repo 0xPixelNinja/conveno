@@ -117,21 +117,19 @@ instructions from the user (prompt-injection defence).
 
 A routed question: `{ id, fromSession, toSession, kind, question, options?, status, answer?, answeredBy?, answerMessageId?, createdAt, answeredAt?, expiresAt? }`.
 
-- `kind` is `question` (free text from an agent, the default) or `permission` (a relayed tool permission request, see 6.7).
+- `kind` is `question` (free text from an agent).
 - `status` is one of `open`, `answered`, `cancelled`, `expired`.
 - `toSession` is the session the ticket was addressed to when it was made. A ticket addressed to
   `orchestrator` can be answered by whichever session holds the role when it is answered.
 - `answeredBy` is a session id, or the literal `human` when the person answered with
   `conveno answer`.
-- `answerMessageId` is the `answer` message the daemon queued for the asker. A `permission` ticket
-  has none: its answer goes to the waiting hook.
+- `answerMessageId` is the `answer` message the daemon queued for the asker.
 
 Invariants: when `status = answered`, `answer`, `answeredBy` and `answeredAt` MUST be present; in
 any other status `answer` and `answeredBy` MUST be absent.
 
 **Rule: a ticket never turns into an answer by itself.** An `open` ticket stays open until it is
-answered or cancelled. It can expire (after 24 hours for a `question`, 5 minutes for a
-`permission` ticket), and `expired` carries no answer. Meanwhile the asking CLI keeps its own
+answered or cancelled. It can expire (after 24 hours), and `expired` carries no answer. Meanwhile the asking CLI keeps its own
 native prompt. Conveno MUST NOT auto-approve or auto-answer on timeout.
 
 ## 6. Local IPC
@@ -208,11 +206,9 @@ Session-scoped methods carry the caller's `sessionId` explicitly. The last colum
 | `message.deliver` | `{ sessionId, limit = 20 }` (limit 1..200) | `{ messages, remaining }`. Atomically returns messages not yet delivered (urgent first, then `createdAt`) and marks them delivered, not read. At most about 900 KB of messages are returned per call; `remaining` counts the rest. Hooks use it; `message.inbox` still returns and marks read. |
 | `message.ack` | `{ sessionId, ids }` (1..100 ids) | `{ acked }` |
 | `ticket.create` | `{ sessionId, question, options?, to? }` (`to`: a session name or id, or `orchestrator`, the default) | `{ ticket }`. Also queues an urgent `question` message for the target, so the target sees it through its normal delivery tier. -32002 when the target does not exist or is offline, or no session holds the orchestrator role; -32602 when the asker is the target; -32004 past 50 open tickets or when the target has 1000 unread messages. |
-| `ticket.answer` | `{ sessionId?, ticketId, response }` | `{ ticket }`. Without `sessionId` the person answers, over a `cli` connection only (-32001 otherwise). With it, only the session the ticket was addressed to, or the current orchestrator for a ticket addressed to the role, and never the asker (-32001). An answered, cancelled or expired ticket gives -32006. For a `question` the daemon queues an `answer` message for the asker, even when it is offline. For a `permission` ticket `response` must be `allow` or `deny` (case and surrounding spaces ignored; else -32602). |
+| `ticket.answer` | `{ sessionId?, ticketId, response }` | `{ ticket }`. Without `sessionId` the person answers, over a `cli` connection only (-32001 otherwise). With it, only the session the ticket was addressed to, or the current orchestrator for a ticket addressed to the role, and never the asker (-32001). An answered, cancelled or expired ticket gives -32006. For a `question` the daemon queues an `answer` message for the asker, even when it is offline. |
 | `ticket.list` | `{ sessionId?, status?, ticketId?, limit = 50 }` (limit 1..200) | `{ tickets, openCount }`, newest first. With `sessionId`: tickets that session asked, that were sent to it, and, for the orchestrator, those sent to the role. Without it: every ticket, `cli` connections only (-32001 otherwise). `openCount` counts open tickets in the same scope whatever `status` and `limit` say. |
 | `ticket.cancel` | `{ sessionId?, ticketId }` | `{ ticket }`. The asker, or the person over a `cli` connection. An answered, cancelled or expired ticket gives -32006. |
-| `permission.relay` | `{ target?, enabled? }` | `{ relays: { session, approver }[] }`, the sessions with the relay on and who approves for each. `cli` connections only (-32001 otherwise). With `target` and `enabled` it switches the relay of that session; without them it only lists. Turning it on needs a session started by Conveno (`spawned`), else -32602, and binds the relay to the session that holds the orchestrator role at that moment (`approver`); with no holder it fails with -32002. See 6.7. |
-| `permission.request` | `{ sessionId, tool, command?, paths?, description?, cwd? }` | `{ relay, reason?, ticket? }`. A CLI hook asks whether a tool permission request goes to the orchestrator. `relay: false` carries the reason and the hook leaves the decision to the CLI. `relay: true` carries the open `permission` ticket the hook then polls with `ticket.list`. See 6.7. |
 | `spawn.request` | `{ sessionId, cli, prompt, cwd?, mode = "visible", name? }` (`mode`: `visible`\|`headless`) | `{ requestId, mode, sessionId? }`; `sessionId` is present only once the new session has registered. Owner approval missing: error -32003. |
 | `peek.request` (planned, not implemented; `session.peek` is the shipped form) | `{ sessionId, session, mode, n? }` (`mode`: `recent`\|`full`\|`summary`; `session` is id or name) | `{ session, mode, turns: Turn[], summary?, truncated, redacted: true }`. Redaction is mandatory. |
 | `events.subscribe` | `{ sessionId, topics? }` (default: all) | `{ subscribed }` |
@@ -346,14 +342,13 @@ has no sender name.
 
 The daemon does not tell which kind of client is behind a connection beyond the `client` field of
 `hello` (`mcp`, `cli`, `adapter`). Methods that are for the person (`ticket.answer` without a
-session, `ticket.list` without a session, `permission.relay`) need `client: "cli"`. This is a
+session, `ticket.list` without a session) need `client: "cli"`. This is a
 convention that keeps the MCP server from doing them, not a boundary: any process that can read the
 daemon token can say `cli`, and it is the same user (see section 8).
 
-An open ticket expires after 24 hours (`question`) or 5 minutes (`permission`). The sweep sets
-`expired`, and for a `question` queues a `system` message `ticket.expired` for the asker. Forgetting
-a session deletes the tickets it asked, cancels the open tickets addressed to it and switches its
-relay off.
+An open ticket expires after 24 hours. The sweep sets
+`expired` and queues a `system` message `ticket.expired` for the asker. Forgetting
+a session deletes the tickets it asked, and cancels the open tickets addressed to it.
 
 ### 6.5 Events
 
@@ -499,16 +494,13 @@ The record's `pid` is the host. One host drives one worker:
 `message.send` reports `delivery: "acp"` for such a session while auto mode is on and not paused,
 and `inbox` otherwise.
 
-Permissions. Nobody watches the worker, so a `session/request_permission` is answered
-`reject_once` (or `cancelled` when the agent offers no such option) unless the spawn allowed it.
-`--allow` takes comma-separated patterns, each an ACP tool kind (`read`, `edit`, `delete`, `move`,
-`search`, `execute`, `think`, `fetch`, `switch_mode`, `other`) or `*`, optionally with `:` and a
-glob on the tool call's title (`execute:npm test*`). An allowed call is answered `allow_once`, never
-`allow_always`, so the CLI's saved permissions do not change. An agent may only allow `read`,
-`search` and `think` through `spawn_session`; anything wider needs the user's `conveno spawn`. When
-a turn had denials, the host sends the spawner one text message listing them. A policy that asks a
-person (a relayed ticket) can replace the allow list without other changes: the host passes it an
-abort signal that fires when the turn is cancelled, and answers `cancelled` then.
+Permissions. A `session/request_permission` is answered by the worker's access preset (`read`,
+`edit` or `full`, `--access`). A call the preset does not cover goes to the spawner as a "wants to
+run" notice (`permission.ask`); it answers `allow`, `always` or `deny` with `answer_permission`. With
+no spawner, or no answer in time, the call is denied (`workerUnanswered` can allow it). An allowed
+call is answered `allow_once`, never `allow_always`, so the CLI's saved permissions do not change.
+When a turn had denials, the host sends the spawner one text message listing them. The host passes
+the policy an abort signal that fires when the turn is cancelled, and answers `cancelled` then.
 
 Visibility. The host keeps the last 200 entries (prompts, agent messages, tool calls, permission
 answers), built from `session/update`, in memory and in `<data dir>/acp/<name>.turns.jsonl` (mode
@@ -528,44 +520,12 @@ and when the daemon no longer knows the session. If the host itself is killed, t
 closes and an ACP server on stdio exits when its input ends; the session goes offline when the
 daemon sees the host pid gone.
 
-### 6.9 Permission relay (EXPERIMENTAL)
+### 6.9 Permission relay (removed)
 
-Opt-in per session, off by default. It lets one agent decide another agent's tool permission
-prompt, so it is labelled experimental everywhere. `SECURITY.md` has the threat model.
-
-1. A person turns the relay on for one session with `conveno permissions relay on <session>`
-   (`permission.relay`, `cli` connection). The relay is bound to the session that holds the
-   orchestrator role at that moment, its `approver`. A session that takes the role later cannot
-   approve this worker's calls. The session must have `spawned = true`: a session a
-   person drives is refused (-32602). The flag is stored per session id, so a session that
-   registers again starts with the relay off, and it is cleared when the session is forgotten.
-2. When the CLI is about to ask for a permission, its hook (Claude Code and Codex
-   `PermissionRequest`) finds its session with `session.byHost` and calls `permission.request`.
-3. The daemon answers `relay: false` when the relay is off, the session is not spawned, the
-   `approver` the relay was bound to is not online, 5 permission tickets are already open, or the
-   call is on the deny-list. The deny-list (`packages/core/src/permission-policy.ts`)
-   keeps these with the CLI's own prompt: no repo for the session, a working folder or file
-   outside the repo, MCP and unknown tools, network use (`curl`, `ssh`, `git push`, package
-   installs, URLs), credential and agent-settings paths (`.env`, `.ssh`, `.aws`, key files,
-   `.claude`, `.codex`, `.git/hooks`), a command that mentions a secret (`token`, `password`,
-   `api_key`), elevated rights, inline interpreters, and shell constructs
-   whose effect cannot be read (`$`, backticks, `eval`).
-4. Otherwise the daemon opens a `permission` ticket addressed to the `approver` by id, not to the
-   role. The question text is built
-   by the daemon from the tool, command, files and folder, one line per field, with control
-   characters removed. The target gets an urgent `question` message like any ticket.
-5. The hook polls `ticket.list` for about 80 seconds. `allow` or `deny` becomes the CLI's decision.
-   Any other outcome (no answer, cancelled, expired, error) prints nothing, and the CLI shows its
-   own prompt. On timeout the hook cancels the ticket, so an answer that arrives late is refused
-   (-32006) and cannot be mistaken for the answer to a later prompt.
-
-CLI support, with the documentation each behaviour comes from:
-
-| CLI | Hook | Status |
-|---|---|---|
-| Claude Code | `PermissionRequest`: runs when Claude Code is about to ask; output `hookSpecificOutput.decision.behavior` `allow` or `deny`; no output leaves the prompt. https://code.claude.com/docs/en/hooks#permissionrequest | Supported |
-| Codex | `PermissionRequest`: runs when Codex is about to ask for approval; `allow`, `deny`, or no decision for the normal prompt; `updatedInput`, `updatedPermissions` and `interrupt` fail closed and are never printed. https://developers.openai.com/codex/hooks | Supported |
-| Grok, OpenCode, others | No hook for a permission prompt that Conveno can use. | Skipped |
+The experimental permission relay (`conveno permissions relay`, the `PermissionRequest` hook, the
+`permission.relay` and `permission.request` methods and `permission` tickets) is gone. A background
+worker's calls outside its access preset are put to its spawner with `permission.ask` and answered
+with `answer_permission`. Uninstall still removes an old `PermissionRequest` hook entry.
 
 ## 7. Relay
 

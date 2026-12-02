@@ -23,6 +23,7 @@
 
 - Removed: `conveno spawn --allow` and the `allow` option of `spawn_session`. Use `--access read`, `--access edit` or `--access full` (`access` on `spawn_session`). Passing `--allow` exits 2 with a message saying so.
 - The default for a background worker spawned without `--access` is `full` (unchanged from before); `read` and `edit` are opt-in.
+- `conveno spawn` no longer tries to find an agent that ran it from a shell: workers it starts belong to you. Agents start workers with the `spawn_session` tool.
 - The note about denied calls now says why each one was not allowed (denied by the spawner, no answer, or no spawner) instead of blaming the allow list.
 - A reply from the lead (a message with `replyTo`) is framed as a plain reply with no "report back" line, so workers stop answering a "thanks" and ping-ponging. A new lead message is still a task.
 - `conveno doctor` never blocks on a version. It warns only when a CLI is older than a known requirement (Claude Code 2.1.139 for exec-form hooks, Antigravity 1.5.8 for the relay rule), the warning is counted once, and the exit code is not 1 for a version. A newer CLI is not flagged. The OpenCode 2.4 floor is gone: 1.x and 2.1 to 2.4 all work.
@@ -31,13 +32,11 @@
 
 - A worker's permission request no longer gets cut off after about 45 seconds as "unanswered" with the worker briefly going offline. The daemon now keeps handling the worker's heartbeats while a request waits. If a request does end because the worker went offline, the worker is told "the worker went offline while waiting" instead of "no answer in 2 min".
 - Denying a Codex permission request no longer aborts its whole turn. Conveno now picks the "continue without running it" option instead of the one that tells Codex to do something else. A request to leave Codex's sandbox has no such option, so denying it still ends the turn.
-- `conveno spawn` run from an agent's shell checks every parent process for a Conveno session, not only the nearest one, so the agent is recorded as spawner from PowerShell or cmd. In Git Bash on Windows the process tree breaks at npm's `conveno` script, so agents there should use the `spawn_session` tool.
 - An Antigravity worker no longer asks permission for the idle-wake relay. `conveno agy-relay` exits at once inside an ACP worker, and the relay command itself is allowed if it is asked anyway.
 - A worker that replied through Codex code mode or OpenCode is no longer reported as having "finished its turn without replying". The daemon now records when a session last sent a message, and the host checks that.
 - The "denied: ..." status of a worker nobody spawned now stays until its next turn, whatever the agent does after the denial, in every CLI.
 - A Grok worker's plain folder listing (shown as Execute `ls`) no longer asks the lead: the read and edit presets now recognise Grok's command titles.
 - ACP workers can use Conveno's own tools when the agent words the call as `Run mcp_conveno_whoami` or `Calling conveno/send`; before, Antigravity's `Run ...` form was denied.
-- A worker started by `conveno spawn` from an agent's shell keeps its spawner on Windows, so "finished without replying" and denial notes reach the lead. The lookup now waits up to 8 s, and the success line says who it was started for.
 - The "Starting the adapter with npx" message no longer claims a download or a wait of several minutes when the adapter is already cached.
 - Home asks "Make <name> the lead? y/n" before `l` or the menu changes the lead, like it does for removing a session.
 - Home lists `x remove` in its key bar, so removing a dead session no longer needs the help screen.

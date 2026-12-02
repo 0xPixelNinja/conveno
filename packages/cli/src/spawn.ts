@@ -10,14 +10,10 @@ import {
   spawnSession,
   WORKER_ACCESS,
 } from "@conveno/core";
-import type { Session } from "@conveno/protocol";
 import { COMMANDS, parseFlags } from "./args.js";
 import { adapterEnv, type Ctx, connectOpts } from "./ctx.js";
 import { daemonProblem } from "./daemonError.js";
 import { cmd, fail, tilde } from "./fmt.js";
-
-/** Ancestors read for the spawner lookup: an agent shell chain (node, cmd, powershell, bash x3, CLI) plus launchers is deeper than a hook's. */
-const SPAWN_ANCESTORS = 16;
 
 /** Read the task from `--task-file`. Returns the text or the failure's exit code. */
 function readTaskFile(ctx: Ctx, path: string): string | number {
@@ -153,18 +149,6 @@ export async function runSpawn(ctx: Ctx, argv: string[]): Promise<number> {
     });
   }
   try {
-    // When an agent runs this command from its shell tool, its own session is the requester.
-    // Not a hook: spawn already takes seconds, and the Windows process walk alone takes ~2.2 s.
-    // The agent's shell sits between this process and the CLI (cmd, powershell, bash, ...), so the
-    // nearest non-Conveno ancestor is the shell, not the agent: try each ancestor, nearest first.
-    const { pids } = await ctx.ancestry(8_000, SPAWN_ANCESTORS);
-    let requester: Session | undefined;
-    for (const pid of pids.slice(0, SPAWN_ANCESTORS)) {
-      requester =
-        (await client["session.byHost"]({ pid }).catch(() => undefined))?.session ?? undefined;
-      if (requester) break;
-    }
-
     const runner = ctx.spawnRunner ?? [process.execPath, process.argv[1] ?? "conveno"];
     const deps = realSpawnDeps({
       platform: ctx.platform,
@@ -182,13 +166,12 @@ export async function runSpawn(ctx: Ctx, argv: string[]): Promise<number> {
       task,
       window,
       access,
-      requester,
       confineToHome: false,
       onProgress: (line) => ctx.err(`${t.paint("quiet", line)}\n`),
     });
     const how = res.window ? (res.terminal ?? "terminal") : "background";
     ctx.out(
-      `${t.status("ok")} ${t.bold(`Started ${res.name}`)} ${t.paint("quiet", `(${res.cli}, ${how}) in ${tilde(res.cwd, ctx.home)}${requester ? ` for ${requester.name}` : ""}`)}\n`,
+      `${t.status("ok")} ${t.bold(`Started ${res.name}`)} ${t.paint("quiet", `(${res.cli}, ${how}) in ${tilde(res.cwd, ctx.home)}`)}\n`,
     );
     if (res.task === "message") {
       ctx.out(`  The first task was sent to it as a Conveno message.\n`);
