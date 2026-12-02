@@ -35,6 +35,7 @@ const EVENT_NAME: Record<string, string> = {
   session_start: "SessionStart",
   user_prompt_submit: "UserPromptSubmit",
   stop: "Stop",
+  session_end: "SessionEnd",
   permission_request: "PermissionRequest",
 };
 

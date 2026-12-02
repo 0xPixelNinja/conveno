@@ -553,6 +553,79 @@ describe("lifecycle", () => {
   });
 });
 
+describe("parent watcher and retired sessions", () => {
+  const beats = () => daemon.calls.filter((c) => c.method === "session.heartbeat").length;
+  const registers = () => daemon.calls.filter((c) => c.method === "session.register").length;
+
+  it("unregisters with its pid and exits once its parent is gone, without a heartbeat", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    let parentUp = true;
+    const onExit = vi.fn();
+    const p = await startPeer(root, "codex", {
+      parentPid: 777,
+      isAlive: (pid) => pid === 777 && parentUp,
+      onExit,
+    });
+    await p.text("whoami");
+    const id = [...daemon.sessions.keys()][0];
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_INTERVAL_MS);
+    expect(beats()).toBe(1);
+    expect(onExit).not.toHaveBeenCalled();
+    parentUp = false;
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_INTERVAL_MS);
+    expect(beats()).toBe(1);
+    expect(onExit).toHaveBeenCalledTimes(1);
+    expect(daemon.sessions.get(id as never)?.status).toBe("offline");
+    const un = daemon.calls.find((c) => c.method === "session.unregister");
+    expect(un?.params).toMatchObject({ pid: process.pid });
+  });
+
+  it("an orphan does not register again when its session was removed", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    let parentUp = true;
+    const onExit = vi.fn();
+    const p = await startPeer(root, "codex", {
+      parentPid: 777,
+      isAlive: () => parentUp,
+      onExit,
+    });
+    await p.text("whoami");
+    const id = [...daemon.sessions.keys()][0] as SessionId;
+    daemon.sessions.delete(id);
+    parentUp = false;
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_INTERVAL_MS * 3);
+    expect(onExit).toHaveBeenCalled();
+    expect(registers()).toBe(1);
+  });
+
+  it("exits when the daemon says the session ended, and stops heartbeating", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const onExit = vi.fn();
+    const p = await startPeer(root, "codex", { parentPid: 777, isAlive: () => true, onExit });
+    await p.text("whoami");
+    const id = [...daemon.sessions.keys()][0] as SessionId;
+    // A SessionEnd hook retires the row.
+    await daemon.client()["session.unregister"]({ sessionId: id });
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_INTERVAL_MS);
+    expect(onExit).toHaveBeenCalledTimes(1);
+    const after = beats();
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_INTERVAL_MS * 3);
+    expect(beats()).toBe(after);
+    expect(daemon.sessions.get(id)?.status).toBe("offline");
+  });
+
+  it("a stray heartbeat does not revive a retired session", async () => {
+    const p = await startPeer(root, "codex");
+    await p.text("whoami");
+    const id = [...daemon.sessions.keys()][0] as SessionId;
+    await daemon.client()["session.unregister"]({ sessionId: id });
+    await expect(daemon.client()["session.heartbeat"]({ sessionId: id })).rejects.toMatchObject({
+      code: RpcErrorCode.NotFound,
+    });
+    expect(daemon.sessions.get(id)?.status).toBe("offline");
+  });
+});
+
 describe("formatting", () => {
   it("formats ages", () => {
     const now = Date.parse("2026-11-27T12:00:00.000Z");

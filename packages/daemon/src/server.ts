@@ -75,6 +75,7 @@ import {
   parseIpcRequest,
   RpcErrorCode,
   type RpcId,
+  SESSION_ENDED_TEXT,
   type Session,
   SessionId,
   sanitizeLine,
@@ -250,6 +251,11 @@ class Daemon {
   private readonly attached = new Map<string, Set<number>>();
   /** When a hook last touched each session (a turn start or end, a delivery, a bind). In memory only. */
   private readonly hookAt = new Map<string, number>();
+  /**
+   * Sessions retired by an unregister without a pid (a Codex SessionEnd hook, an ACP host exiting).
+   * Their heartbeats are refused, so a leftover MCP process cannot bring them back online.
+   */
+  private readonly retired = new Set<string>();
 
   constructor(
     readonly store: Store,
@@ -687,6 +693,9 @@ class Daemon {
 
   private heartbeat(sessionId: SessionId, pid?: number) {
     const row = this.requireSession(sessionId);
+    if (this.retired.has(sessionId)) {
+      throw new ConvenoError(RpcErrorCode.NotFound, `Session "${row.name}" ${SESSION_ENDED_TEXT}.`);
+    }
     const at = this.iso();
     if (row.status !== "offline") {
       if (pid !== undefined) this.attachedOf(row).add(pid);
@@ -745,6 +754,7 @@ class Daemon {
         return { ok: true as const };
       }
     }
+    if (pid === undefined) this.retired.add(sessionId);
     this.depart(sessionId, "unregistered");
     return { ok: true as const };
   }

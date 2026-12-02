@@ -19,6 +19,7 @@ import {
   OWNER_ALIAS,
   OWNER_SESSION_ID,
   RpcErrorCode,
+  SESSION_ENDED_TEXT,
   type Session,
   type SessionId,
 } from "@conveno/protocol";
@@ -28,6 +29,8 @@ export class FakeDaemon {
   readonly sessions = new Map<SessionId, Session>();
   readonly mailboxes = new Map<SessionId, MailboxEntry[]>();
   readonly calls: { method: string; params: unknown }[] = [];
+  /** Sessions unregistered without a pid: the real daemon refuses their heartbeats. */
+  readonly retired = new Set<SessionId>();
   holder: SessionId | null = null;
   readonly deviceId: DeviceId = newDeviceId();
   now = (): string => new Date().toISOString();
@@ -92,6 +95,12 @@ export class FakeDaemon {
       ),
       "session.heartbeat": rec("session.heartbeat", (p: { sessionId: SessionId; pid?: number }) => {
         const s = this.need(p.sessionId);
+        if (this.retired.has(s.id)) {
+          throw new ConvenoError(
+            RpcErrorCode.NotFound,
+            `Session "${s.name}" ${SESSION_ENDED_TEXT}.`,
+          );
+        }
         const lastSeenAt = this.now();
         this.sessions.set(s.id, { ...s, lastSeenAt });
         return { lastSeenAt };
@@ -100,6 +109,7 @@ export class FakeDaemon {
         "session.unregister",
         (p: { sessionId: SessionId; pid?: number }) => {
           const s = this.need(p.sessionId);
+          if (p.pid === undefined) this.retired.add(s.id);
           this.sessions.set(s.id, { ...s, status: "offline" });
           if (this.holder === s.id) this.holder = null;
           return { ok: true as const };

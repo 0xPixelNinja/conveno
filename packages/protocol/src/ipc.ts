@@ -204,6 +204,9 @@ export function makeEventNotification(payload: EventPayload): EventNotification 
   return { jsonrpc: "2.0", method: EVENT_NOTIFICATION_METHOD, params: payload };
 }
 
+/** In the NotFound message for a heartbeat of a retired session. The MCP server exits on it. */
+export const SESSION_ENDED_TEXT = "has ended and will not come back";
+
 /* ---------- method table ---------- */
 
 export const ipcMethods = {
@@ -216,7 +219,9 @@ export const ipcMethods = {
     params: z.object({ ...sid, pid: z.number().int().positive().optional() }),
     result: z.object({ lastSeenAt: IsoTimestamp }),
   },
-  // With `pid`, only that MCP process detaches; the session goes offline when its last attached
+  // Without `pid` the session is retired: it cannot come back with a heartbeat afterwards (the
+  // daemon answers NotFound with `SESSION_ENDED_TEXT`), so a stray MCP process of it cannot keep
+  // it online. With `pid`, only that MCP process detaches; the session goes offline when its last attached
   // process is gone. Without it the session goes offline at once.
   "session.unregister": {
     params: z.object({ ...sid, pid: z.number().int().positive().optional() }),

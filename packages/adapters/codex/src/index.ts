@@ -14,6 +14,7 @@ import {
   type HookContext,
   type HookOutput,
   type OptionalSetup,
+  ownSession,
   parseCliVersion,
   pendingHookContext,
   planProgram,
@@ -44,12 +45,16 @@ import {
   untrustHooks,
 } from "./trust.js";
 
-const HOOK_EVENTS = ["SessionStart", "UserPromptSubmit", "Stop"] as const;
+const HOOK_EVENTS = ["SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"] as const;
 /** Older versions also installed a PermissionRequest hook; uninstall still removes it. */
 const LEGACY_HOOK_EVENTS = ["PermissionRequest"] as const;
 type HookEvent = (typeof HOOK_EVENTS)[number] | (typeof LEGACY_HOOK_EVENTS)[number];
 /** Seconds. The hook gives up after 2 s on its own; this leaves room for Node startup. Same as Claude. */
 const HOOK_TIMEOUT_SECONDS = 5;
+/** Codex runs SessionEnd while a thread unloads and caps it at 3 s (default 1 s). */
+const SESSION_END_TIMEOUT_SECONDS = 3;
+const timeoutFor = (event: HookEvent): number =>
+  event === "SessionEnd" ? SESSION_END_TIMEOUT_SECONDS : HOOK_TIMEOUT_SECONDS;
 
 type Json = Record<string, unknown>;
 
@@ -175,7 +180,7 @@ async function planHooks(env: AdapterEnv): Promise<ConfigChange[]> {
     if (hasOurs(groups, command)) continue;
     changed = true;
     next[event] = withOursReplaced(groups, event, {
-      hooks: [{ type: "command", command, timeout: HOOK_TIMEOUT_SECONDS }],
+      hooks: [{ type: "command", command, timeout: timeoutFor(event) }],
     });
   }
   if (!changed) return [];
@@ -202,7 +207,7 @@ async function planHooks(env: AdapterEnv): Promise<ConfigChange[]> {
       path,
       before,
       after: json({ ...doc, hooks: next }),
-      description: `Add SessionStart, UserPromptSubmit and Stop hooks that deliver Conveno messages on the next turn and at the end of a turn. Codex asks you to trust new hooks: review them with /hooks.`,
+      description: `Add SessionStart, UserPromptSubmit, Stop and SessionEnd hooks that deliver Conveno messages on the next turn and at the end of a turn, and take a closed window offline. Codex asks you to trust new hooks: review them with /hooks.`,
     },
   ];
 }
@@ -233,7 +238,7 @@ async function uninstallHooks(env: AdapterEnv): Promise<ConfigChange[]> {
       path,
       before,
       after: json(after),
-      description: "Remove the Conveno SessionStart, UserPromptSubmit, and Stop hooks.",
+      description: "Remove the Conveno SessionStart, UserPromptSubmit, Stop, and SessionEnd hooks.",
     },
   ];
 }
@@ -310,6 +315,7 @@ const EMPTY: HookOutput = { stdout: "", exitCode: 0 };
  */
 async function hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput> {
   ctx = withThread(input, ctx, event);
+  if (event === "SessionEnd") return retireThread(ctx);
   if (event === "Stop") {
     const reason = await endTurnContinuation(ctx);
     if (reason === null) return EMPTY;
@@ -324,6 +330,23 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
     stdout: `${JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext } })}\n`,
     exitCode: 0,
   };
+}
+
+/**
+ * The thread unloaded (its window closed, or the TUI left it 60 s ago). If it is the session's
+ * current conversation, the session departs: the thread's MCP may outlive it (Windows, when Codex
+ * cannot kill the process tree) and would keep the row online. A thread the window already left
+ * binds to nothing (`turnStart` is false), so the window's session stays. No delivery.
+ */
+async function retireThread(ctx: HookContext): Promise<HookOutput> {
+  if (ctx.nativeId === undefined) return EMPTY;
+  try {
+    const session = await ownSession(ctx);
+    if (session) await ctx.client["session.unregister"]({ sessionId: session.id });
+  } catch {
+    // The window is closing; nothing to report to.
+  }
+  return EMPTY;
 }
 
 /**
@@ -588,6 +611,7 @@ const STATE_EVENTS: Record<HookEvent, string> = {
   SessionStart: "session_start",
   UserPromptSubmit: "user_prompt_submit",
   Stop: "stop",
+  SessionEnd: "session_end",
   PermissionRequest: "permission_request",
 };
 

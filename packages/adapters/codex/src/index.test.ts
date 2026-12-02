@@ -687,6 +687,82 @@ describe("idle wake through codex queue", () => {
   });
 });
 
+describe("SessionEnd", () => {
+  const sid = newSessionId();
+  const clientFor = (holder: boolean) => {
+    const unregister = vi.fn(async () => ({ ok: true as const }));
+    const bind = vi.fn(async () => ({ session: holder ? { id: sid, cli: "codex" } : null }));
+    const client = {
+      "session.bind": bind,
+      "session.unregister": unregister,
+    } as unknown as ConvenoClient;
+    return { client, unregister, bind };
+  };
+
+  it("retires the session whose current conversation is the thread", async () => {
+    const { client, unregister, bind } = clientFor(true);
+    const out = await named.hook(
+      "SessionEnd",
+      { session_id: "thread-1" },
+      { client, hostPid: 1, cli: "codex" },
+    );
+    expect(out).toEqual({ stdout: "", exitCode: 0 });
+    expect(bind).toHaveBeenCalledWith({
+      cli: "codex",
+      nativeId: "thread-1",
+      hostPid: 1,
+      turnStart: false,
+    });
+    expect(unregister).toHaveBeenCalledWith({ sessionId: sid });
+  });
+
+  it("ignores a thread the window already left", async () => {
+    const { client, unregister } = clientFor(false);
+    await named.hook("SessionEnd", { session_id: "old" }, { client, hostPid: 1, cli: "codex" });
+    expect(unregister).not.toHaveBeenCalled();
+  });
+
+  it("is in the plan with a 3 s timeout, and uninstall removes it", async () => {
+    const changes = await codexAdapter.plan(env());
+    const doc = JSON.parse(changes.find((c) => c.component === "hooks")?.after ?? "");
+    expect(doc.hooks.SessionEnd[0].hooks[0]).toEqual({
+      type: "command",
+      command: "conveno hook codex SessionEnd",
+      timeout: 3,
+    });
+    await apply(changes);
+    const un = await named.uninstallPlan(env());
+    const after = JSON.parse(un.find((c) => c.component === "hooks")?.after ?? "{}");
+    expect(after.hooks?.SessionEnd).toBeUndefined();
+  });
+
+  it("an install from before SessionEnd is offered the new hook", async () => {
+    await write(
+      hooksFile(),
+      JSON.stringify({
+        hooks: {
+          SessionStart: [
+            {
+              hooks: [{ type: "command", command: "conveno hook codex SessionStart", timeout: 5 }],
+            },
+          ],
+          UserPromptSubmit: [
+            {
+              hooks: [
+                { type: "command", command: "conveno hook codex UserPromptSubmit", timeout: 5 },
+              ],
+            },
+          ],
+          Stop: [{ hooks: [{ type: "command", command: "conveno hook codex Stop", timeout: 5 }] }],
+        },
+      }),
+    );
+    const changes = await codexAdapter.plan(env());
+    const hooks = changes.find((c) => c.component === "hooks");
+    expect(hooks?.parts?.map((p) => p.name)).toEqual(["SessionEnd hook"]);
+  });
+});
+
 describe("uninstall removes the trust Codex recorded", () => {
   const trusted = () =>
     `[hooks.state.'${hooksFile()}:stop:0:0']\ntrusted_hash = "sha256:1"\n\n[hooks.state."/other/hooks.json:stop:0:0"]\ntrusted_hash = "sha256:2"\n`;

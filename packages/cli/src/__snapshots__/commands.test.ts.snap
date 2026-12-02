@@ -540,8 +540,8 @@ Conveno will change 4 files.
     +default_tools_approval_mode = "approve"
 
   ~/.codex/hooks.json  (new file)
-    Add SessionStart, UserPromptSubmit and Stop hooks that deliver Conveno messages on the next turn and at the end of a turn. Codex asks you to trust new hooks: review them with /hooks.
-    @@ -0,0 +1,37 @@
+    Add SessionStart, UserPromptSubmit, Stop and SessionEnd hooks that deliver Conveno messages on the next turn and at the end of a turn, and take a closed window offline. Codex asks you to trust new hooks: review them with /hooks.
+    @@ -0,0 +1,48 @@
     +{
     +  "hooks": {
     +    "SessionStart": [
@@ -573,6 +573,17 @@ Conveno will change 4 files.
     +            "type": "command",
     +            "command": "conveno hook codex Stop",
     +            "timeout": 5
+    +          }
+    +        ]
+    +      }
+    +    ],
+    +    "SessionEnd": [
+    +      {
+    +        "hooks": [
+    +          {
+    +            "type": "command",
+    +            "command": "conveno hook codex SessionEnd",
+    +            "timeout": 3
     +          }
     +        ]
     +      }
