@@ -539,6 +539,49 @@ describe("first-run approvals", () => {
   });
 });
 
+describe("approvals done by setup", () => {
+  const approve = { id: "codex-trust-hooks", question: "x", defaultYes: true };
+
+  it("asks with Yes selected, in friendly words", async () => {
+    const t = start({ tools: [tool("codex", { options: [approve] })] });
+    await toTools(t);
+    await t.press(ENTER);
+    await t.see("Approve Conveno in Codex now");
+    expect(t.frame()).toContain("[ Yes ]");
+    await t.press(ENTER);
+    await through(t);
+    expect(t.deps.calls).toEqual(["connect:codex:codex-trust-hooks"]);
+  });
+
+  it("leaves the tool's note out when setup approved it, and keeps it otherwise", async () => {
+    const done = start({
+      tools: [tool("claude"), tool("codex", { options: [approve] })],
+      results: { "connect:codex": { ok: true, approved: true } },
+    });
+    await toTools(done);
+    await done.press(ENTER);
+    await done.press(ENTER); // lead
+    await done.press(ENTER); // question, Yes
+    await through(done);
+    await done.press(ENTER);
+    await done.see("You're all set.");
+    expect(squash(done.frame())).not.toContain("Trust all and continue");
+
+    const failed = start({
+      tools: [tool("claude"), tool("codex", { options: [approve] })],
+      results: { "connect:codex": { ok: true, approved: false } },
+    });
+    await toTools(failed);
+    await failed.press(ENTER);
+    await failed.press(ENTER);
+    await failed.press(ENTER);
+    await through(failed);
+    await failed.press(ENTER);
+    await failed.see("You're all set.");
+    expect(squash(failed.frame())).toContain("Trust all and continue");
+  });
+});
+
 describe("cursor", () => {
   it("shows the installer's hint as the note and leaves it out of the run", async () => {
     const t = start({ tools: [tool("claude"), tool("cursor", { installed: false })] });

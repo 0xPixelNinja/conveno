@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { CLI_IDS } from "../real-cli/clis.js";
-import { untrustHooks } from "../real-cli/hooktrust.js";
 import {
   hookOutliers,
   interactiveCommand,
@@ -98,16 +97,5 @@ describe("hook timing log", () => {
   it("formats seconds", () => {
     expect(secs(1234)).toBe("1.2s");
     expect(secs(undefined)).toBe("-");
-  });
-});
-
-describe("untrustHooks", () => {
-  it("removes only the named hook tables", () => {
-    const toml = `model = "x"\n\n[hooks.state."a:b:0"]\ntrusted_hash = "sha256:1"\n\n[hooks.state."c:d:1"]\ntrusted_hash = "sha256:2"\n\n[other]\nk = 1\n`;
-    const out = untrustHooks(toml, ["a:b:0"]);
-    expect(out).not.toContain("a:b:0");
-    expect(out).toContain('[hooks.state."c:d:1"]');
-    expect(out).toContain("[other]");
-    expect(untrustHooks(out, ["c:d:1"])).toBe(`model = "x"\n[other]\nk = 1\n`);
   });
 });

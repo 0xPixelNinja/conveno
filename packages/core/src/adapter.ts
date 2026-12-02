@@ -127,10 +127,24 @@ export type Baseline = ReadonlyMap<string, string | null>;
  */
 export interface OptionalSetup {
   id: string;
-  /** One plain line, asked as yes/no. Default no. */
+  /** One plain line, asked as yes/no. */
   question: string;
+  /** Pre-selected to yes. `conveno setup --yes` says yes to it unless `--accept` names the ones wanted. Default no. */
+  defaultYes?: boolean;
+  /**
+   * A one-time approval the tool would otherwise ask for on first run, not a feature. Setup shows
+   * the tool's first-run note only when this is not `enabled`. Not counted for idle wake.
+   */
+  approval?: boolean;
+  /** False: this tool cannot take it (too old), so it is not offered. Absent: offered. */
+  available?(env: AdapterEnv): Promise<boolean>;
   /** Already set up: init does not ask, and `plan` keeps it up to date. */
   enabled(env: AdapterEnv): Promise<boolean>;
+  /**
+   * For an option that is not a file edit: runs once the planned files are written, when the user
+   * said yes. A failure is reported to the user in one line and never fails the setup.
+   */
+  apply?(env: AdapterEnv): Promise<{ ok: true } | { ok: false; message: string }>;
 }
 
 export interface Adapter {

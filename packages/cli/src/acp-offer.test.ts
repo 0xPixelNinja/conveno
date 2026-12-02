@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import claudeAdapter from "@conveno/adapter-claude";
-import codexAdapter from "@conveno/adapter-codex";
+import codexWithApproval from "@conveno/adapter-codex";
 import { dataPaths, readSettings } from "@conveno/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { main } from "./main.js";
@@ -11,6 +11,9 @@ const ctxs: TestCtx[] = [];
 afterEach(async () => {
   for (const c of ctxs.splice(0)) await c.cleanup();
 });
+
+// These tests are about the ACP offer, not Codex's approval question.
+const codexAdapter = { ...codexWithApproval, optional: [] };
 
 const versions: Record<string, string> = { claude: "2.1.4", codex: "codex-cli 0.172.0" };
 const exec = async (cmd: string, args: string[]) => {

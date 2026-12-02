@@ -365,7 +365,7 @@ export function tryLine(s: State): string {
 export function firstRunApprovals(s: State): string[] {
   return connectedRows(s).flatMap((r) => {
     const note = FIRST_RUN_APPROVALS[r.cli];
-    if (!note) return [];
+    if (!note || r.approved === true) return [];
     if (r.cli === "copilot") {
       const tool = s.tools?.find((t) => t.cli === "copilot");
       const pending = tool?.options.some((o) => o.id === "copilot-idle-wake") ?? false;

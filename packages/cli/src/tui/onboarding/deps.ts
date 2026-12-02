@@ -34,6 +34,8 @@ import { TOOL_ORDER, toolName } from "./copy.js";
 export interface ToolOption {
   id: string;
   question: string;
+  /** Pre-selected to yes. */
+  defaultYes?: boolean;
 }
 
 export interface ToolInfo {
@@ -59,7 +61,13 @@ export interface StepIo {
 }
 
 export type StepResult =
-  | { ok: true; note?: string; details?: string[] }
+  | {
+      ok: true;
+      note?: string;
+      details?: string[];
+      /** Setup approved Conveno inside the tool, so its first-run note is not needed. */
+      approved?: boolean;
+    }
   | { ok: false; reason: string; details?: string[] };
 
 export type SignInResult = { ok: true } | { ok: false; reason: string };
@@ -120,8 +128,13 @@ async function detectTools(ctx: Ctx): Promise<ToolInfo[]> {
         : ({ available: false } as const);
       const options: ToolOption[] = [];
       for (const o of adapter.optional ?? []) {
+        if (o.available && !(await o.available(env).catch(() => false))) continue;
         if (await o.enabled(env).catch(() => true)) continue;
-        options.push({ id: o.id, question: o.question });
+        options.push({
+          id: o.id,
+          question: o.question,
+          ...(o.defaultYes ? { defaultYes: true } : {}),
+        });
       }
       let connected = false;
       if (detection.installed) {
@@ -213,8 +226,13 @@ async function changeTool(
     );
   }
   try {
-    await applyFix(ctx, fixId);
-    return { ok: true, ...(files.length === 0 ? { note: "already connected" } : {}) };
+    const done = await applyFix(ctx, fixId);
+    for (const p of done.problems) io.line(p);
+    return {
+      ok: true,
+      ...(files.length === 0 ? { note: "already connected" } : {}),
+      ...(done.approved === undefined ? {} : { approved: done.approved }),
+    };
   } catch (e) {
     const msg = plainError(e);
     io.line(msg);

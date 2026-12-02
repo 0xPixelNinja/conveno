@@ -42,6 +42,8 @@ export interface Row {
   log: string[];
   /** Why it failed, in full. */
   reason?: string;
+  /** Setup approved Conveno inside the tool, so the tool will not ask on first run. */
+  approved?: boolean;
 }
 
 export interface State {
@@ -178,7 +180,7 @@ export function buildQuestions(s: State): Question[] {
         optionId: o.id,
         title: `One more thing about ${t.name}`,
         text: friendlyQuestion(o.id, o.question),
-        defaultYes: false,
+        defaultYes: o.defaultYes === true,
       });
     }
   }
@@ -386,6 +388,7 @@ export function reduce(s: State, a: Action): State {
         const { reason: _r, ...rest } = withLog;
         return {
           ...rest,
+          ...(a.result.approved === undefined ? {} : { approved: a.result.approved }),
           state: "done",
           note:
             a.result.note ??

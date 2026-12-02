@@ -285,13 +285,99 @@ describe("plan", () => {
     // Without the tools rule, it takes the old relay rule's place.
     await put(
       settingsPath(),
-      JSON.stringify({ permissions: { allow: ["command(conveno agy-relay)", "command(ls)"] } }),
+      JSON.stringify({
+        permissions: { allow: ["command(/old/conveno agy-relay)", "command(ls)"] },
+      }),
     );
     await apply(await agy.plan(env()));
     expect((await readJson(settingsPath())).permissions.allow).toEqual([
       "mcp(conveno/*)",
       "command(ls)",
     ]);
+  });
+
+  describe("relay approval option", () => {
+    const rule = "command(conveno agy-relay)";
+    const opt = () => {
+      const o = agy.optional?.find((x) => x.id === "antigravity-allow-relay");
+      if (!o) throw new Error("option missing");
+      return o;
+    };
+    const oldAgy = { exec: async () => ({ code: 0, stdout: "1.5.7\n" }) };
+
+    it("is offered, default yes, only on agy 1.5.8 or newer", async () => {
+      expect(opt()).toMatchObject({ defaultYes: true, approval: true });
+      expect(await opt().available?.(env())).toBe(true);
+      expect(
+        await opt().available?.(env({ exec: async () => ({ code: 0, stdout: "1.5.8\n" }) })),
+      ).toBe(true);
+      expect(await opt().available?.(env(oldAgy))).toBe(false);
+      expect(await opt().available?.(env({ exec: async () => ({ code: 1, stdout: "" }) }))).toBe(
+        false,
+      );
+    });
+
+    it("writes the exact relay rule only when accepted", async () => {
+      const plain = await agy.plan(env());
+      expect(JSON.parse(at(plain, settingsPath()).after).permissions.allow).toEqual([
+        "mcp(conveno/*)",
+      ]);
+      const changes = await agy.plan(env(), { accept: ["antigravity-allow-relay"] });
+      expect(JSON.parse(at(changes, settingsPath()).after).permissions.allow).toEqual([
+        "mcp(conveno/*)",
+        rule,
+      ]);
+      await apply(changes);
+      expect(await opt().enabled(env())).toBe(true);
+    });
+
+    it("writes nothing for it below 1.5.8", async () => {
+      const changes = await agy.plan(env(oldAgy), { accept: ["antigravity-allow-relay"] });
+      expect(JSON.parse(at(changes, settingsPath()).after).permissions.allow).toEqual([
+        "mcp(conveno/*)",
+      ]);
+    });
+
+    it("a plain re-install keeps the accepted rule, and drops a rule for another path", async () => {
+      await apply(await agy.plan(env(), { accept: ["antigravity-allow-relay"] }));
+      expect(await agy.plan(env())).toEqual([]);
+      await put(
+        settingsPath(),
+        JSON.stringify({
+          permissions: { allow: ["mcp(conveno/*)", "command(/old/conveno agy-relay)"] },
+        }),
+      );
+      expect(await opt().enabled(env())).toBe(false);
+      await apply(await agy.plan(env(), { accept: ["antigravity-allow-relay"] }));
+      expect((await readJson(settingsPath())).permissions.allow).toEqual(["mcp(conveno/*)", rule]);
+    });
+
+    it("drops the accepted rule when agy is older than 1.5.8", async () => {
+      await apply(await agy.plan(env(), { accept: ["antigravity-allow-relay"] }));
+      await apply(await agy.plan(env(oldAgy)));
+      expect((await readJson(settingsPath())).permissions.allow).toEqual(["mcp(conveno/*)"]);
+    });
+
+    it("adds both rules when the tools rule is missing and an old relay rule is there", async () => {
+      await put(
+        settingsPath(),
+        JSON.stringify({
+          permissions: { allow: ["command(/old/conveno agy-relay)", "command(ls)"] },
+        }),
+      );
+      await apply(await agy.plan(env(), { accept: ["antigravity-allow-relay"] }));
+      expect((await readJson(settingsPath())).permissions.allow).toEqual([
+        "command(ls)",
+        "mcp(conveno/*)",
+        rule,
+      ]);
+    });
+
+    it("uninstall removes the accepted rule", async () => {
+      await apply(await agy.plan(env(), { accept: ["antigravity-allow-relay"] }));
+      await apply(await agy.uninstallPlan(env()));
+      expect(await readFile(settingsPath(), "utf8").catch(() => "")).not.toContain("agy-relay");
+    });
   });
 
   it("uninstall removes a relay rule an earlier version wrote", async () => {
