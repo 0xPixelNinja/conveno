@@ -11,7 +11,7 @@ import {
 import { join } from "node:path";
 import type { ConvenoClient } from "../client.js";
 import { dataPaths } from "../paths.js";
-import { readSettings } from "../settings.js";
+import { readSettings, workerAskTimeoutOf } from "../settings.js";
 import type { Env } from "../win-spawn.js";
 import { findOnPath, SpawnError } from "./command.js";
 import { killProcessTree as killSpawnedTree } from "./kill-tree.js";
@@ -67,6 +67,11 @@ export function realSpawnDeps(opts: {
       findOnPath(name, env, platform, platform === "win32" ? entryExists : undefined),
     acpNpxConsent: () =>
       readSettings(dataPaths(platform, opts.dataDir).settings).acpAdapterNpx === true,
+    workerAccess: () => readSettings(dataPaths(platform, opts.dataDir).settings).workerAccess,
+    workerUnanswered: () =>
+      readSettings(dataPaths(platform, opts.dataDir).settings).workerUnanswered ?? "deny",
+    workerAskTimeoutSec: () =>
+      workerAskTimeoutOf(readSettings(dataPaths(platform, opts.dataDir).settings)),
     repoExists: existsSync,
     killProcess: (pid) => killSpawnedTree(pid, platform),
     prepareFiles: (dataDir) => {

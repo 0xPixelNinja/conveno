@@ -15,6 +15,7 @@ import {
 import { strong, tint, useKit } from "../kit/util.js";
 import { sessionLabel, shortName } from "../names.js";
 import { cut, TextBox, useWheel } from "../ui.js";
+import { WorkerAccessScreen } from "./access.js";
 import { AccountScreen } from "./account.js";
 import { Board } from "./board.js";
 import { ComputersScreen } from "./computers.js";
@@ -33,9 +34,11 @@ type Mode =
   | "message"
   | "rename"
   | "remove"
+  | "lead"
   | "computers"
   | "account"
   | "uninstall"
+  | "workers"
   | "fix";
 
 /** Lines of the activity list. */
@@ -134,14 +137,26 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     }
   };
 
-  const makeLead = async (): Promise<void> => {
+  const startLead = (): void => {
     const who = target();
     if (!who) return;
     const label = sessionLabel(who, state.sessions);
-    if (who.isOrchestrator) return say(`${label} is already in charge.`, "info");
-    if (who.remote) {
-      return say("That one's on another computer. Pick one here.", "warn");
+    if (who.isOrchestrator) {
+      say(`${label} is already in charge.`, "info");
+      return;
     }
+    if (who.remote) {
+      say("That one's on another computer. Pick one here.", "warn");
+      return;
+    }
+    setMode("lead");
+  };
+
+  const makeLead = async (): Promise<void> => {
+    const who = sel;
+    setMode("board");
+    if (!who) return;
+    const label = sessionLabel(who, state.sessions);
     try {
       await actions.setLead(who.id);
       say(`${label} is in charge now.`);
@@ -212,11 +227,12 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   const pick = (id: string): void => {
     setMode("board");
     if (id === "send") startMessage();
-    else if (id === "lead") void makeLead();
+    else if (id === "lead") startLead();
     else if (id === "rename") startRename();
     else if (id === "remove") startRemove();
     else if (id === "setup") onSetup();
-    else if (id === "computers" || id === "account" || id === "uninstall") setMode(id);
+    else if (id === "computers" || id === "account" || id === "uninstall" || id === "workers")
+      setMode(id);
     else if (id === "quit") onQuit();
   };
 
@@ -247,7 +263,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
         return lead && first ? setSelId(first.id) : undefined;
       }
       if (key.return || input === "m") return startMessage();
-      if (input === "l") return void makeLead();
+      if (input === "l") return startLead();
       if (input === "r") return startRename();
       if (input === "x") return startRemove();
       if (input === "f") return startFix();
@@ -267,6 +283,15 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     { isActive: mode === "remove" },
   );
 
+  // The one-line question before the lead changes.
+  useInput(
+    (input, key) => {
+      if (input === "y" || input === "Y") void makeLead();
+      else if (input === "n" || input === "N" || key.escape || key.return) setMode("board");
+    },
+    { isActive: mode === "lead" },
+  );
+
   // The wheel moves between cards.
   useWheel(boardRef, (d) => move(selIdx + d), { isActive: mode === "board" });
 
@@ -277,6 +302,22 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   if (mode === "help") return <Help onClose={back} />;
   if (mode === "computers") return <ComputersScreen store={store} deps={deps} onBack={back} />;
   if (mode === "account") return <AccountScreen store={store} deps={deps} onBack={back} />;
+  if (mode === "workers") {
+    return (
+      <WorkerAccessScreen
+        actions={actions}
+        onBack={back}
+        onSaved={(c) => {
+          back();
+          say(`Workers now get ${c.access} access.`);
+        }}
+        onFailed={(e) => {
+          back();
+          say(reasonOf(e, "That did not save."), "error");
+        }}
+      />
+    );
+  }
   if (mode === "fix") return <FixScreen problems={fixing} actions={actions} onBack={back} />;
   if (mode === "uninstall") {
     return (
@@ -308,7 +349,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   const entries = state.activity;
   let act = Math.min(ACTIVITY_LINES, Math.max(1, entries.length));
   // Top line and its blank, the blank before the activity, the toast line and the key bar.
-  const asking = mode === "remove";
+  const asking = mode === "remove" || mode === "lead";
   const fixed =
     2 + (problems.length > 0 ? 2 : 0) + 1 + (typing || asking ? 1 : 0) + 1 + 1 + (hint ? 1 : 0);
   const need = lead && modeFor(columns) === "compact" ? CARD_H * 2 + 1 : CARD_H;
@@ -363,6 +404,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
           { k: "m", label: "message" },
           { k: "l", label: "lead" },
           { k: "r", label: "rename" },
+          { k: "x", label: "remove" },
           ...(problems.length > 0 ? [{ k: "f", label: "fix" }] : []),
           { k: "/", label: "menu" },
           { k: "?", label: "all keys" },
@@ -427,6 +469,11 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
       {mode === "remove" && sel ? (
         <Text wrap="truncate" {...tint(k.c.warn)}>
           {cut(`Remove ${sel.name} from the list? Its unread messages go too. y/n`, width, k.ascii)}
+        </Text>
+      ) : null}
+      {mode === "lead" && sel ? (
+        <Text wrap="truncate" {...tint(k.c.warn)}>
+          {cut(`Make ${sessionLabel(sel, state.sessions)} the lead? y/n`, width, k.ascii)}
         </Text>
       ) : null}
       {typing && sel ? (

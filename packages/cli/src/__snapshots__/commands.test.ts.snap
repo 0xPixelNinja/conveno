@@ -9,6 +9,7 @@ exports[`doctor > is green after init with a daemon up 1`] = `
 ACP workers (conveno spawn <cli>)
   - claude  to enable, install the ACP adapter: npm i -g @agentclientprotocol/claude-agent-acp@0.110.0 (or run conveno init to fetch it with npx)
 Adapters are third-party npm packages, fetched by npx on first use. They use the CLI's own sign-in.
+Workers: edit · asks wait 2 min, then deny
 
 2 ok, 0 warnings, 0 problems
 "
@@ -35,6 +36,7 @@ exports[`doctor > reports each CLI, the daemon and fixes when nothing is set up 
 ACP workers (conveno spawn <cli>)
   - claude  to enable, install the ACP adapter: npm i -g @agentclientprotocol/claude-agent-acp@0.110.0 (or run conveno init to fetch it with npx)
 Adapters are third-party npm packages, fetched by npx on first use. They use the CLI's own sign-in.
+Workers: edit · asks wait 2 min, then deny
 
 0 ok, 2 warnings, 0 problems
 "
@@ -55,13 +57,13 @@ Usage: conveno [command]
 
 New here? Run conveno setup to connect your AI tools.
 Run conveno <command> --help for more about one command.
-conveno 0.2.0-rc.13
+conveno 0.2.0-rc.14
 "
 `;
 
 exports[`help, version, unknown > rejects an unknown command with exit 2 and a fix 1`] = `
 "x Unknown command "frobnicate"
-  conveno 0.2.0-rc.13 has: setup, uninstall, status, send.
+  conveno 0.2.0-rc.14 has: setup, uninstall, status, send.
   fix  Run conveno --help to see usage.
 
 exit 2 · ref e_usage
@@ -621,6 +623,7 @@ i Not asked. Run conveno init --acp-adapters to allow npx, or install by hand:
 
 exports[`status > groups sessions by repo and marks the orchestrator, against a real daemon 1`] = `
 "✓ Conveno is running. 3 sessions online.
+  Workers: edit · asks wait 2 min, then deny
 
   /work/api
     SESSION            AI TOOL      STATE  WAITING
@@ -637,6 +640,7 @@ exports[`status > groups sessions by repo and marks the orchestrator, against a 
 
 exports[`status > says when there are no sessions 1`] = `
 "✓ Conveno is running. 0 sessions online.
+  Workers: edit · asks wait 2 min, then deny
 
 No sessions yet. Open an AI tool you have connected with conveno setup and it appears here.
 "

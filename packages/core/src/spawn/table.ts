@@ -1,3 +1,5 @@
+import type { WorkerAccess } from "./access.js";
+
 // What `conveno spawn` runs for each CLI. Every flag here comes from the CLI's own documentation
 // or source; `docs` names where. Nothing here is copied code: it is a list of public flags.
 
@@ -27,10 +29,10 @@ export interface AcpCliSpec {
   /** Arguments that start the ACP server on stdio. */
   args: readonly string[];
   /**
-   * The session mode that skips the CLI's own approval prompts, for a worker with no narrowing
-   * list. Set only when the agent lists it in `session/new`. Absent: the CLI's mode is left alone.
+   * The ACP session mode id to set for each access preset. The host sets it only when the agent
+   * lists it in `session/new`. Absent: the CLI's mode is left alone.
    */
-  fullAccessMode?: string;
+  modes?: Partial<Record<WorkerAccess, string>>;
   /** What to know: an adapter package to install, how sign-in works. */
   note: string;
   /**
@@ -53,8 +55,8 @@ export const SPAWN_TABLE: Readonly<Record<string, SpawnCliSpec>> = {
       binaries: ["claude-agent-acp"],
       args: [],
       adapterPackage: "@agentclientprotocol/claude-agent-acp",
-      // Mode ids as the adapter reports them (see reference/src/goose providers/claude_acp.rs).
-      fullAccessMode: "bypassPermissions",
+      // Mode ids as claude-agent-acp 0.110.0 reports them in session/new.
+      modes: { read: "plan", edit: "acceptEdits", full: "bypassPermissions" },
       note: "Claude Code has no ACP server of its own. The ACP project's npm package @agentclientprotocol/claude-agent-acp provides one and uses the Claude Code sign-in. Run conveno init to let Conveno fetch it with npx, or install it yourself.",
       docs: [
         "https://github.com/agentclientprotocol/claude-agent-acp (Apache-2.0, maintained by the ACP project)",
@@ -74,8 +76,8 @@ export const SPAWN_TABLE: Readonly<Record<string, SpawnCliSpec>> = {
       binaries: ["codex-acp"],
       args: [],
       adapterPackage: "@agentclientprotocol/codex-acp",
-      // See reference/src/goose providers/codex_acp.rs.
-      fullAccessMode: "agent-full-access",
+      // Mode ids as codex-acp 2.10.0 reports them in session/new.
+      modes: { read: "read-only", edit: "workspace-write", full: "agent-full-access" },
       note: "Codex has no ACP server of its own. The ACP project's npm package @agentclientprotocol/codex-acp provides one and uses the Codex sign-in. Run conveno init to let Conveno fetch it with npx, or install it yourself.",
       docs: [
         "https://github.com/agentclientprotocol/codex-acp (Apache-2.0, built on the Codex app server)",
@@ -95,6 +97,8 @@ export const SPAWN_TABLE: Readonly<Record<string, SpawnCliSpec>> = {
     acp: {
       binaries: ["opencode"],
       args: ["acp"],
+      // opencode 2.4.3 has build and plan only; edit and full share build.
+      modes: { read: "plan", edit: "build", full: "build" },
       note: "",
       docs: [
         "https://opencode.ai/docs/cli/acp/ (opencode acp, stdio, protocol version 1)",
@@ -112,6 +116,8 @@ export const SPAWN_TABLE: Readonly<Record<string, SpawnCliSpec>> = {
     acp: {
       binaries: ["agy"],
       args: ["acp"],
+      // agy 1.5.22 modes: default, accept-edits, plan.
+      modes: { read: "plan", edit: "accept-edits", full: "default" },
       note: "Uses the sign-in cached by an interactive `agy`.",
       docs: ["https://antigravity.google/docs/cli/acp (agy acp, stdio)"],
     },

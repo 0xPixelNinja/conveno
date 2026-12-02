@@ -4,6 +4,7 @@ import { COMMANDS, parseFlags } from "./args.js";
 import { type Ctx, connectOpts } from "./ctx.js";
 import { daemonProblem } from "./daemonError.js";
 import { cmd, columns, plural, tilde, warnBlock } from "./fmt.js";
+import { workerAccessLine } from "./worker-access.js";
 
 function stateCell(theme: Theme, s: Session): { glyph: string; word: string } {
   if (s.isOrchestrator) {
@@ -118,6 +119,7 @@ export async function runStatus(ctx: Ctx, argv: string[] = []): Promise<number> 
     ctx.out(
       `${t.status("ok")} Conveno is running. ${plural(sessions.length, "session")} online.\n`,
     );
+    ctx.out(`  ${t.paint("quiet", workerAccessLine(ctx))}\n`);
     if (relay && ["connected", "connecting", "disconnected"].includes(relay.state)) {
       ctx.out(`  Your other devices: ${relaySummary(relay)}\n`);
     }

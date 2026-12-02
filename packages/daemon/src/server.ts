@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, rmSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { homedir } from "node:os";
@@ -5,6 +6,7 @@ import { dirname, join } from "node:path";
 import {
   type AutoLimits,
   ackEntries,
+  appendHookLog,
   autoCandidates,
   autoLimitsFromEnv,
   baseName,
@@ -26,6 +28,8 @@ import {
   generateSessionName,
   holderAfterDeparture,
   isOnline,
+  leadLogLine,
+  leadLogPath,
   type MailboxEntry,
   markDelivered,
   type NamedSession,
@@ -61,6 +65,7 @@ import {
   type EventPayload,
   encodeFrame,
   type IpcParams,
+  type IpcResult,
   isSocketPathTooLong,
   type Message,
   makeError,
@@ -94,7 +99,7 @@ import { createDaemonLog, type DaemonLog } from "./log.js";
 import { RelayHub, type RelayHubOptions } from "./relay/hub.js";
 import { type SessionRow, Store, toSession } from "./store.js";
 
-export const DAEMON_VERSION = "0.2.0-rc.13";
+export const DAEMON_VERSION = "0.2.0-rc.14";
 export const DEFAULT_IDLE_EXIT_MS = 10 * 60_000;
 export const SWEEP_INTERVAL_MS = 15_000;
 /** A connection that has not finished the handshake by then is closed. */
@@ -125,6 +130,9 @@ const WOKEN_STALL_MS = 30_000;
 const WAKE_RETRY_MAX_MS = 5 * 60_000;
 
 /** Sender id on `system` messages made by the daemon itself (no session sent them). */
+/** Permission requests one worker may have waiting at once. */
+const MAX_ASKS_PER_WORKER = 5;
+
 export const DAEMON_SENDER_ID = SessionId.parse("0".repeat(26));
 
 export interface DaemonOptions {
@@ -241,6 +249,16 @@ class Daemon {
   private readonly wokenAt = new Map<string, number>();
   private idleSince: number;
   private readonly startedMs: number;
+  /** Permission requests of workers that wait for their spawner, by request id. In memory only. */
+  private readonly asks = new Map<
+    string,
+    {
+      worker: string;
+      spawner: string;
+      resolve: (r: IpcResult<"permission.ask">) => void;
+      timer: NodeJS.Timeout;
+    }
+  >();
   /** When each session went offline, for the removal grace. In memory only. */
   private readonly offlineSince = new Map<string, number>();
   /**
@@ -272,6 +290,7 @@ class Daemon {
     private readonly platform: NodeJS.Platform = process.platform,
     private readonly wakers: Partial<Record<CliKind, DaemonWake>> = {},
     private readonly settingsPath?: string,
+    private readonly leadLog?: string,
   ) {
     this.deviceId = store.deviceId();
     this.startedMs = now().getTime();
@@ -434,9 +453,13 @@ class Daemon {
       case "daemon.shutdown":
         return { ok: true as const };
       case "orchestrator.claim":
-        return this.claim(req.params.sessionId);
+        return this.claim(req.params.sessionId, req.params.via ?? "unknown");
       case "orchestrator.clear":
         return this.clearLead(conn);
+      case "permission.ask":
+        return this.permissionAsk(req.params);
+      case "permission.answer":
+        return this.permissionAnswer(req.params);
       case "message.send":
         return this.sendMessage(req.params);
       case "owner.send":
@@ -684,7 +707,7 @@ class Daemon {
     // A lead must be one of the tools the user chose.
     if (settings.tools && !settings.tools.includes(row.cli)) return;
     if (this.orchestratorNow() !== null) return;
-    this.claim(row.id);
+    this.claim(row.id, "preferred");
   }
 
   async registerAsync(p: IpcParams<"session.register">) {
@@ -721,14 +744,17 @@ class Daemon {
   private depart(sessionId: SessionId, change: "unregistered" | "offline"): void {
     const before = this.store.holder();
     const after = holderAfterDeparture(before, sessionId);
+    const prevName = this.leadName(before);
     this.store.tx(() => {
       this.store.updateSession(sessionId, { status: "offline" });
       if (after !== before) this.store.setHolder(after);
     });
+    this.logLead(prevName, before, after, "departed");
     this.listeners.delete(sessionId);
     this.woken.delete(sessionId);
     this.attached.delete(sessionId);
     this.hookAt.delete(sessionId);
+    this.settleAsksOf(sessionId);
     this.offlineSince.set(sessionId, this.now().getTime());
     this.emitSession(sessionId, change);
     if (after !== before) {
@@ -768,10 +794,12 @@ class Daemon {
     const shown = { ...this.view(row), status: "offline" as const };
     const before = this.store.holder();
     const after = holderAfterDeparture(before, sessionId);
+    const prevName = this.leadName(before);
     this.store.tx(() => {
       if (after !== before) this.store.setHolder(after);
       this.store.deleteSession(sessionId);
     });
+    this.logLead(prevName, before, after, "removed");
     this.listeners.delete(sessionId);
     this.woken.delete(sessionId);
     this.wokenAt.delete(sessionId);
@@ -779,6 +807,7 @@ class Daemon {
     this.offlineSince.delete(sessionId);
     this.attached.delete(sessionId);
     this.hookAt.delete(sessionId);
+    this.settleAsksOf(sessionId);
     this.emit({ event: "session.updated", data: { session: shown, change: "unregistered" } });
     this.relay?.sessionsChanged();
     if (after !== before) {
@@ -1085,12 +1114,14 @@ class Daemon {
     if (pid !== undefined) pids.add(pid);
     const before = this.store.holder();
     const lead = before === from.id;
+    const prevName = this.leadName(before);
     this.store.tx(() => {
       this.store.moveMailbox(from.id, into.id);
       if (lead) this.store.setHolder(into.id);
       this.store.updateSession(into.id, { lastSeenAt: this.iso() });
       this.store.deleteSession(from.id);
     });
+    if (lead) this.logLead(prevName, before, into.id, "merged");
     this.listeners.delete(from.id);
     this.woken.delete(from.id);
     this.attached.delete(from.id);
@@ -1134,11 +1165,34 @@ class Daemon {
 
   /* ---- orchestrator ---- */
 
-  private claim(sessionId: SessionId) {
+  private leadName(id: SessionId | null): string | null {
+    return id ? (this.store.getSession(id)?.name ?? null) : null;
+  }
+
+  /** One line in `<dataDir>/logs/lead.log` when the holder changed. Never throws. */
+  private logLead(
+    previous: string | null,
+    before: SessionId | null,
+    after: SessionId | null,
+    via: string,
+  ): void {
+    if (before === after || !this.leadLog) return;
+    try {
+      appendHookLog(
+        this.leadLog,
+        leadLogLine({ at: this.now(), lead: this.leadName(after), previous, via }),
+      );
+    } catch {
+      // Ignored.
+    }
+  }
+
+  private claim(sessionId: SessionId, via: string) {
     this.requireSession(sessionId);
     const rows = this.store.allSessions();
     const holder = this.store.holder();
     const res = claimOrchestrator(holder, sessionId, this.named(rows));
+    const prevName = this.leadName(holder);
     const at = this.iso();
     const sent: Message[] = [];
     this.store.tx(() => {
@@ -1157,6 +1211,7 @@ class Daemon {
         sent.push(m);
       }
     });
+    this.logLead(prevName, holder, res.orchestrator, via);
     if (res.notices.length > 0) {
       this.emit({
         event: "orchestrator.changed",
@@ -1169,10 +1224,90 @@ class Daemon {
     return { orchestrator: res.orchestrator, previous: res.previous };
   }
 
+  /* ---- permission requests of workers ---- */
+
+  /**
+   * A worker asks its spawner to allow a tool call. Resolves when the spawner answers, when
+   * `timeoutMs` passes, or when the worker goes away. The request lives in memory only.
+   */
+  private permissionAsk(p: IpcParams<"permission.ask">): Promise<IpcResult<"permission.ask">> {
+    const worker = this.requireOnline(p.sessionId);
+    const spawner = worker.spawnedBy ? this.store.getSession(worker.spawnedBy) : undefined;
+    if (!spawner || spawner.status === "offline") {
+      return Promise.resolve({ answer: "no_spawner" as const });
+    }
+    let mine = 0;
+    for (const a of this.asks.values()) if (a.worker === worker.id) mine++;
+    if (mine >= MAX_ASKS_PER_WORKER) {
+      throw new ConvenoError(
+        RpcErrorCode.LimitExceeded,
+        `Session "${worker.name}" already has ${mine} permission requests waiting. Wait for an answer.`,
+      );
+    }
+    let id = randomBytes(4).toString("base64url").slice(0, 6);
+    while (this.asks.has(id)) id = randomBytes(4).toString("base64url").slice(0, 6);
+    const what = `${p.title ?? "a tool call"} (${p.kind ?? "other"})`;
+    const fallback = p.unanswered === "allow" ? "allow" : "deny";
+    const at = this.iso();
+    const m: Message = {
+      id: newMessageId(),
+      from: DAEMON_SENDER_ID,
+      to: spawner.id,
+      kind: "system",
+      body: {
+        event: "permission.asked",
+        detail: `${worker.name} wants to run: ${what}. Answer with the answer_permission tool: request ${id}, answer allow, always or deny. No answer in ${p.timeoutMs >= 60_000 && p.timeoutMs % 60_000 === 0 ? `${p.timeoutMs / 60_000} min` : `${Math.round(p.timeoutMs / 1000)} s`}: ${fallback}.`,
+      },
+      urgent: false,
+      createdAt: at,
+    };
+    this.store.insertMessage(m, spawner.id, at);
+    this.emitMessage(m, spawner.id);
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => this.settleAsk(id, { answer: "unanswered" }), p.timeoutMs);
+      timer.unref();
+      this.asks.set(id, { worker: worker.id, spawner: spawner.id, resolve, timer });
+    });
+  }
+
+  private permissionAnswer(p: IpcParams<"permission.answer">) {
+    this.requireOnline(p.sessionId);
+    const ask = this.asks.get(p.requestId);
+    if (!ask) {
+      throw new ConvenoError(
+        RpcErrorCode.NotFound,
+        `No permission request "${p.requestId}". It was already answered, or it expired.`,
+      );
+    }
+    if (ask.spawner !== p.sessionId) {
+      throw new ConvenoError(
+        RpcErrorCode.PermissionRequired,
+        `Only the session that spawned the worker can answer request "${p.requestId}".`,
+      );
+    }
+    this.settleAsk(p.requestId, { answer: p.answer, by: p.sessionId });
+    return { ok: true as const };
+  }
+
+  private settleAsk(id: string, result: IpcResult<"permission.ask">): void {
+    const ask = this.asks.get(id);
+    if (!ask) return;
+    this.asks.delete(id);
+    clearTimeout(ask.timer);
+    ask.resolve(result);
+  }
+
+  /** The worker left: its waiting requests end as unanswered. */
+  private settleAsksOf(worker: string): void {
+    for (const [id, a] of this.asks)
+      if (a.worker === worker) this.settleAsk(id, { answer: "unanswered" });
+  }
+
   private clearLead(conn: Conn) {
     this.requireCli(conn, "clear the lead");
     const holder = this.store.holder();
     const res = clearOrchestrator(holder, this.named(this.store.allSessions()));
+    const prevName = this.leadName(holder);
     const at = this.iso();
     const sent: Message[] = [];
     this.store.tx(() => {
@@ -1191,6 +1326,7 @@ class Daemon {
         sent.push(m);
       }
     });
+    this.logLead(prevName, holder, null, "clear");
     if (holder !== null) {
       this.emit({ event: "orchestrator.changed", data: { orchestrator: null, previous: holder } });
       if (res.previous) this.emitSession(res.previous, "updated");
@@ -1909,6 +2045,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       opts.platform,
       opts.wakers ?? {},
       paths.settings,
+      leadLogPath(opts.dataDir),
     );
     daemon.removeAllOffline();
 

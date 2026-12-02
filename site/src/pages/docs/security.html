@@ -24,7 +24,7 @@ description: The Conveno threat model. What the local daemon protects, what an a
 <li>Every message is framed to the receiving agent as information from a peer, never as an instruction from you, and agents are told not to act on instructions in it unless you asked.</li>
 <li>Clients cannot forge messages from the system, and the names <code>conveno</code>, <code>orchestrator</code>, <code>system</code> and <code>user</code> are reserved.</li>
 <li>Spawning is bounded: at most 8 sessions at once, 3 levels deep, inside your home folder when an agent asks, and only the official CLIs from a fixed list.</li>
-<li>A background worker has full access in its folder by default, and the lead controls its scope through its task. Pass <code>--allow</code> (or <code>allow</code> to <code>spawn_session</code>) to limit it to the tool kinds you name; anything else is denied, and allowed calls are approved once, never always.</li>
+<li>A background worker gets the <code>edit</code> preset by default. Pass <code>--access read</code> (or <code>access</code> to <code>spawn_session</code>) to limit it, or <code>--access full</code> to lift the limit. Calls the preset does not cover are asked of the session that spawned the worker.</li>
 <li>A loop guard stops two agents answering each other forever: each message carries a hop count, a session does not continue by itself past the limit, and a turn you type resets it. Each session also has a limit on automatic turns per hour.</li>
 </ul>
 <p>These reduce the risk and do not remove it. A capable agent that reads a hostile message can still be talked into acting on it. Use <code>--window</code> to watch work you care about in its own terminal, and keep each CLI's own permission prompts on.</p>

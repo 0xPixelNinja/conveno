@@ -1,13 +1,14 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
-  ACP_TOOL_KINDS,
+  parseWorkerAccess,
   realSpawnDeps,
   runLaunchFile,
   SPAWN_CLIS,
   SPAWN_TABLE,
   SpawnError,
   spawnSession,
+  WORKER_ACCESS,
 } from "@conveno/core";
 import { COMMANDS, parseFlags } from "./args.js";
 import { adapterEnv, type Ctx, connectOpts } from "./ctx.js";
@@ -30,55 +31,6 @@ function readTaskFile(ctx: Ctx, path: string): string | number {
   }
 }
 
-/** Is this word the start of an allow pattern: a tool kind or `*`, then maybe `:<title glob>`? */
-const isAllowItem = (word: string): boolean => {
-  const kind = word.split(":")[0]?.trim() ?? "";
-  return kind === "*" || (ACP_TOOL_KINDS as readonly string[]).includes(kind);
-};
-
-/**
- * Fold every way of writing `--allow` into one `--allow=<a,b,c>`: comma separated, space separated
- * (`--allow read search`, which is what PowerShell's shim turns `--allow read,search` into), and
- * repeated. Words after `--allow` are taken as more patterns only while they look like one, so a
- * CLI name or another flag ends the list. Nothing is changed when `--allow` is not used.
- */
-export function normalizeAllowArgs(argv: string[]): string[] {
-  const rest: string[] = [];
-  const allow: string[] = [];
-  let used = false;
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i] as string;
-    if (a === "--") {
-      rest.push(...argv.slice(i));
-      break;
-    }
-    if (a.startsWith("--allow=")) {
-      used = true;
-      allow.push(a.slice("--allow=".length));
-    } else if (a === "--allow") {
-      used = true;
-      const value = argv[i + 1];
-      if (value === undefined) {
-        rest.push(a);
-        continue;
-      }
-      allow.push(value);
-      i++;
-      while (
-        i + 1 < argv.length &&
-        isAllowItem(argv[i + 1] as string) &&
-        !argv[i + 1]?.startsWith("-")
-      ) {
-        allow.push(argv[i + 1] as string);
-        i++;
-      }
-    } else {
-      rest.push(a);
-    }
-  }
-  return used ? [...rest, `--allow=${allow.join(",")}`] : argv;
-}
-
 /**
  * `conveno spawn <cli> ...`: start a worker session of any CLI with a first task, and print the
  * name it registers under.
@@ -87,7 +39,20 @@ export async function runSpawn(ctx: Ctx, argv: string[]): Promise<number> {
   const t = ctx.theme;
   const spec = COMMANDS.find((c) => c.name === "spawn");
   if (!spec) return 2;
-  const parsed = parseFlags(ctx, spec, normalizeAllowArgs(argv));
+  if (
+    argv
+      .slice(0, argv.indexOf("--") === -1 ? undefined : argv.indexOf("--"))
+      .some((a) => a === "--allow" || a.startsWith("--allow="))
+  ) {
+    return fail(ctx, {
+      what: "--allow was removed",
+      detail: ["Use --access read, edit or full."],
+      fix: `Run ${cmd(ctx.theme, "conveno spawn --help")} to see the options.`,
+      exit: 2,
+      ref: "e_usage",
+    });
+  }
+  const parsed = parseFlags(ctx, spec, argv);
   if (typeof parsed === "number") return parsed;
   const help = `Run ${cmd(t, "conveno spawn --help")} to see the options.`;
   const [cli, ...extra] = parsed.positionals;
@@ -126,9 +91,18 @@ export async function runSpawn(ctx: Ctx, argv: string[]): Promise<number> {
     if (typeof text === "number") return text;
     task = text;
   }
+  const accessFlag = str("access");
+  const access = accessFlag === undefined ? undefined : parseWorkerAccess(accessFlag);
+  if (accessFlag !== undefined && access === undefined) {
+    return fail(ctx, {
+      what: `"${accessFlag}" is not an access preset`,
+      detail: [`Use one of: ${WORKER_ACCESS.join(", ")}.`],
+      fix: help,
+      exit: 2,
+      ref: "e_usage",
+    });
+  }
   const window = parsed.values.window === true;
-  const allowFlag = str("allow");
-  const allow = allowFlag === undefined ? undefined : [allowFlag];
   const yes = parsed.values.yes === true;
 
   // The adapter knows best whether its CLI works; a CLI with no adapter is looked up on PATH.
@@ -200,7 +174,7 @@ export async function runSpawn(ctx: Ctx, argv: string[]): Promise<number> {
       name: str("name"),
       task,
       window,
-      allow,
+      access,
       requester,
       confineToHome: false,
       onProgress: (line) => ctx.err(`${t.paint("quiet", line)}\n`),

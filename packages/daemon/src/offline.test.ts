@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { OFFLINE_GRACE_MS } from "./server.js";
@@ -116,5 +117,35 @@ describe("offline sessions", () => {
       h.daemon.sweep();
     }
     expect(await ids()).toEqual([a.id]);
+  });
+});
+
+describe("lead log", () => {
+  const lines = (): string[] =>
+    readFileSync(join(h.dir, "logs", "lead.log"), "utf8")
+      .trim()
+      .split("\n");
+
+  it("logs a claim with its via, and only when the holder changes", async () => {
+    const c = await h.authed();
+    const a = (await register(c, { hostPid: 7001, name: "alpha" })).session;
+    const b = (await register(c, { hostPid: 7002, name: "beta" })).session;
+    await c.call("orchestrator.claim", { sessionId: a.id, via: "home" });
+    await c.call("orchestrator.claim", { sessionId: a.id, via: "home" });
+    await c.call("orchestrator.claim", { sessionId: b.id });
+    const out = lines();
+    expect(out).toHaveLength(2);
+    expect(out[0]).toMatch(/^\S+ lead=alpha previous=none via=home$/);
+    expect(out[1]).toMatch(/^\S+ lead=beta previous=alpha via=unknown$/);
+  });
+
+  it("logs the lead going offline as departed", async () => {
+    const c = await h.authed();
+    const a = (await register(c, { hostPid: 7001, name: "alpha" })).session;
+    await register(c, { hostPid: 7002, name: "beta" });
+    await c.call("orchestrator.claim", { sessionId: a.id, via: "cli" });
+    await goOffline(7001);
+    const out = lines();
+    expect(out.at(-1)).toMatch(/^\S+ lead=none previous=alpha via=departed$/);
   });
 });

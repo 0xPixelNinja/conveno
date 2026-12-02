@@ -123,6 +123,7 @@ describe("tools", () => {
     expect(tools.map((t) => t.name).sort()).toEqual(
       [
         "ack",
+        "answer_permission",
         "become_lead",
         "handoff",
         "inbox",
@@ -262,6 +263,20 @@ describe("tools", () => {
     await b.text("whoami");
     const sent = await b.text("send", { to: "lead", text: "ping" });
     expect(sent.isError).toBe(false);
+  });
+
+  it("answer_permission maps allow, always and deny to the daemon's answers", async () => {
+    const a = await startPeer(root);
+    for (const [answer, want] of [
+      ["allow", "allow_once"],
+      ["always", "allow_always"],
+      ["deny", "deny"],
+    ] as const) {
+      const r = await a.text("answer_permission", { request: "abc123", answer });
+      expect(r.isError).toBe(false);
+      const call = daemon.calls.filter((c) => c.method === "permission.answer").at(-1);
+      expect(call?.params).toMatchObject({ requestId: "abc123", answer: want });
+    }
   });
 
   it("handoff sends a handoff message", async () => {
@@ -776,12 +791,12 @@ describe("spawn_session", () => {
     expect(calls[0]?.cwd).toBe(root);
   });
 
-  it("takes only a CLI from the list, a folder, a name, a task, headless, mode and allow", async () => {
+  it("takes only a CLI from the list, a folder, a name, a task, window and access", async () => {
     const p = await startPeer(root, "codex", { spawnDeps: fakeDeps() });
     const { tools } = await p.client.listTools();
     const tool = tools.find((t) => t.name === "spawn_session");
     expect(Object.keys(tool?.inputSchema.properties ?? {}).sort()).toEqual([
-      "allow",
+      "access",
       "cli",
       "cwd",
       "name",
@@ -794,6 +809,19 @@ describe("spawn_session", () => {
     });
     expect(bad.isError).toBe(true);
     expect(calls).toHaveLength(0);
+  });
+
+  it("passes access through to the worker's launch file", async () => {
+    const p = await startPeer(root, "codex", { spawnDeps: fakeDeps() });
+    const res = await p.text("spawn_session", { cli: "claude", name: "ro", access: "read" });
+    expect(res.isError).toBe(false);
+    const launch = JSON.parse(readFileSync(join(root, "ro.launch.json"), "utf8"));
+    expect(launch).toMatchObject({ access: "read", mode: "plan" });
+    const bad = await p.client.callTool({
+      name: "spawn_session",
+      arguments: { cli: "claude", access: "root" },
+    });
+    expect(bad.isError).toBe(true);
   });
 
   it("will not start a session outside the home folder", async () => {

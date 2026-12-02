@@ -1,3 +1,4 @@
+import { type AllowRule, isAllowed } from "@conveno/core";
 import { describe, expect, it } from "vitest";
 import { AllowListPolicy, convenoToolOf } from "./permission.js";
 
@@ -55,8 +56,11 @@ describe("convenoToolOf", () => {
   });
 });
 
+const rules = (r: AllowRule[]) => (call: { kind?: string | null; title?: string | null }) =>
+  isAllowed(r, call);
+
 describe("AllowListPolicy with Conveno's tools", () => {
-  const policy = new AllowListPolicy([{ kind: "read" }, { kind: "search" }]);
+  const policy = new AllowListPolicy(rules([{ kind: "read" }, { kind: "search" }]));
   const signal = new AbortController().signal;
 
   it("allows them even though the list does not cover them", async () => {

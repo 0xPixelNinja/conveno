@@ -398,7 +398,7 @@ describe("spawnSession in the background", () => {
           return { pid: 99, exit: new Promise(() => undefined) };
         },
       }),
-      req({ name: "w1", task: "do it", allow: ["read", "execute:npm test*"] }),
+      req({ name: "w1", task: "do it" }),
     );
     expect(res).toMatchObject({ name: "w1", window: false, task: "prompt" });
     expect(background[0]?.plan).toMatchObject({
@@ -412,7 +412,6 @@ describe("spawnSession in the background", () => {
       name: "w1",
       task: "do it",
       from: "the user",
-      allow: ["read", "execute:npm test*"],
       mcp: { command: "/node", args: ["/conveno.js", "mcp", "--cli", "claude"] },
     });
     const rec = readSpawnRecord(spawnRecordPath(join(root, "data"), "w1"));
@@ -506,41 +505,42 @@ describe("spawnSession in the background", () => {
     expect((err as SpawnError).fix).toMatch(/npx -y @agentclientprotocol\/claude-agent-acp@/);
   });
 
-  it("refuses --allow for a window, and bad patterns", async () => {
-    await expect(
-      spawnSession(deps(), req({ window: true, name: "a", allow: ["read"] })),
-    ).rejects.toThrow(/only applies to a background worker/);
-    await expect(
-      spawnSession(deps({ which: withAcp }), req({ name: "b", allow: ["root"] })),
-    ).rejects.toThrow(/not a tool kind/);
-  });
-
-  it("lets an agent narrow a worker with any allow list", async () => {
-    const requester = session("boss");
-    sessions.push(requester);
-    const ok = await spawnSession(
-      deps({ which: withAcp }),
-      req({ name: "d", allow: ["execute:npm test*"], requester, task: "t" }),
-    );
-    expect(ok.window).toBe(false);
-  });
-
-  it("asks for the CLI's full-access mode only when no allow list is given", async () => {
-    const modeOf = async (name: string, allow?: string[]) => {
+  it("puts the access preset and its mode in the launch file", async () => {
+    const launched = async (
+      name: string,
+      over: Partial<SpawnRequest>,
+      d: Partial<SpawnDeps> = {},
+    ) => {
       let spec: Record<string, unknown> | undefined;
       await spawnSession(
         deps({
+          ...d,
           launchBackground: async (plan, o) => {
             spec = JSON.parse(readFileSync(plan.args[2] as string, "utf8"));
             registerAs(name);
             return { pid: 1, exit: new Promise(() => undefined), ...o } as never;
           },
         }),
-        req({ name, ...(allow ? { allow } : {}) }),
+        req({ name, ...over }),
       );
-      return spec?.fullAccessMode;
+      return spec;
     };
-    expect(await modeOf("fa1")).toBe("bypassPermissions");
-    expect(await modeOf("fa2", ["read"])).toBeUndefined();
+    // No flag, no setting: the edit preset.
+    expect(await launched("ac1", {})).toMatchObject({ access: "edit", mode: "acceptEdits" });
+    expect(await launched("ac2", { access: "read" })).toMatchObject({
+      access: "read",
+      mode: "plan",
+    });
+    expect(await launched("ac3", { access: "full" })).toMatchObject({
+      access: "full",
+      mode: "bypassPermissions",
+    });
+    // The settings supply the default; the request wins over them.
+    expect(await launched("ac4", {}, { workerAccess: () => "read" })).toMatchObject({
+      access: "read",
+    });
+    expect(await launched("ac5", { access: "full" }, { workerAccess: () => "read" })).toMatchObject(
+      { access: "full" },
+    );
   });
 });

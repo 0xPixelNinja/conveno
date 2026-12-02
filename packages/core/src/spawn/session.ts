@@ -4,9 +4,9 @@ import type { ConvenoClient } from "../client.js";
 import { generateSessionName, validateRename } from "../naming.js";
 import { detectRepo } from "../repo.js";
 import type { Env, SpawnPlan } from "../win-spawn.js";
+import { DEFAULT_WORKER_ACCESS, type WorkerAccess } from "./access.js";
 import { adapterInstallCommand, adapterNpxCommand, resolveAcpProgram } from "./acp-adapter.js";
 import { type AcpLaunchSpec, writeAcpLaunchFile } from "./acp-launch.js";
-import { formatAllowRule, parseAllowPatterns } from "./allow.js";
 import { planProgram, SpawnError } from "./command.js";
 import { MAX_SPAWN_DEPTH, MAX_TASK_CHARS, maxSpawned, resolveSpawnCwd } from "./guards.js";
 import { type LaunchSpec, writeLaunchFile } from "./launch.js";
@@ -52,6 +52,12 @@ export interface SpawnDeps {
   which(name: string): string | undefined;
   /** The user allowed ACP workers to fetch the Codex and Claude adapters with npx. Default: no. */
   acpNpxConsent?(): boolean;
+  /** The user's default worker access (`workerAccess` in the settings). Default: edit. */
+  workerAccess?(): WorkerAccess | undefined;
+  /** The `workerUnanswered` setting. Default: deny. */
+  workerUnanswered?(): "deny" | "allow";
+  /** The `workerAskTimeoutSec` setting, in seconds. Default: 120. */
+  workerAskTimeoutSec?(): number;
   /** Does this git repository root exist above `dir`. Defaults to the real file system. */
   repoExists(path: string): boolean;
   launchTerminal(plan: TerminalPlan): Promise<void>;
@@ -76,8 +82,8 @@ export interface SpawnRequest {
    * stays alive and starts a new turn on each message.
    */
   window?: boolean | undefined;
-  /** Background only: a narrowing list (`--allow`): the only tool calls the worker may make. Default: all. */
-  allow?: readonly string[] | undefined;
+  /** Background only: the access preset. Default: the settings' `workerAccess`, else edit. */
+  access?: WorkerAccess | undefined;
   /** The session that asked, when an agent did. It becomes the new session's `spawnedBy`. */
   requester?: Session | undefined;
   /** Hold an explicit cwd to the home folder (the MCP tool does). */
@@ -141,15 +147,8 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
     confineToHome: req.confineToHome,
   });
 
-  const allow = parseAllowPatterns(req.allow ?? []);
-  if (!allow.ok) throw new SpawnError(allow.message, "Fix the --allow patterns.");
   const window = req.window === true;
-  if (window && allow.rules.length > 0) {
-    throw new SpawnError(
-      "--allow only applies to a background worker.",
-      "Drop --window, or drop --allow.",
-    );
-  }
+  const access = req.access ?? deps.workerAccess?.() ?? DEFAULT_WORKER_ACCESS;
   const acpResolved = spec.acp
     ? resolveAcpProgram(cli, spec.acp, {
         env: deps.env,
@@ -263,11 +262,11 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
         ...(task !== undefined ? { task } : {}),
         ...(req.requester ? { spawnedBy: req.requester.id } : {}),
         from: req.requester?.name ?? "the user",
-        allow: allow.rules.map(formatAllowRule),
-        ...(allow.rules.length === 0 && spec.acp?.fullAccessMode
-          ? { fullAccessMode: spec.acp.fullAccessMode }
-          : {}),
+        access,
+        ...(spec.acp?.modes?.[access] ? { mode: spec.acp.modes[access] } : {}),
         mcp: { command: node, args: [...script, "mcp", "--cli", cli] },
+        unanswered: deps.workerUnanswered?.() === "allow" ? "allow" : "deny",
+        askTimeoutMs: (deps.workerAskTimeoutSec?.() ?? 120) * 1000,
         ...(acpRun?.source.startsWith("npx:") ? { setupTimeoutMs: NPX_SETUP_TIMEOUT_MS } : {}),
       };
       writeAcpLaunchFile(launchPath, launch);

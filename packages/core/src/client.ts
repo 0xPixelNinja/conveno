@@ -21,6 +21,8 @@ export type ClientMethodName =
   | "session.list"
   | "orchestrator.claim"
   | "orchestrator.clear"
+  | "permission.ask"
+  | "permission.answer"
   | "message.send"
   | "message.inbox"
   | "message.deliver"

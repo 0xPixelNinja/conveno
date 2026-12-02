@@ -1,3 +1,4 @@
+import { type AllowRule, isAllowed } from "@conveno/core";
 import { describe, expect, it } from "vitest";
 import { AllowListPolicy, answer } from "./permission.js";
 import { ToolTracker } from "./tools.js";
@@ -35,11 +36,14 @@ const options = [
   { optionId: "no", name: "Reject", kind: "reject_once" },
 ];
 
+const rules = (r: AllowRule[]) => (call: { kind?: string | null; title?: string | null }) =>
+  isAllowed(r, call);
+
 describe("AllowListPolicy", () => {
   const signal = new AbortController().signal;
 
   it("denies by default, with reject_once", async () => {
-    const d = await new AllowListPolicy([]).decide(
+    const d = await new AllowListPolicy(rules([])).decide(
       { toolCallId: "1", kind: "execute", options },
       signal,
     );
@@ -48,7 +52,7 @@ describe("AllowListPolicy", () => {
   });
 
   it("allows what a rule covers with allow_once, never allow_always", async () => {
-    const policy = new AllowListPolicy([{ kind: "execute", title: "npm test*" }]);
+    const policy = new AllowListPolicy(rules([{ kind: "execute", title: "npm test*" }]));
     const ok = await policy.decide(
       { toolCallId: "1", kind: "execute", title: "npm test --silent", options },
       signal,

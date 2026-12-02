@@ -51,7 +51,8 @@ const SETUP_FLAGS: Record<string, FlagSpec> = {
 export const COMMANDS: CommandSpec[] = [
   {
     name: "setup",
-    usage: "conveno setup [--yes] [--dry-run] [--cli <list>] [--lead <cli>]",
+    usage:
+      "conveno setup [--yes] [--dry-run] [--cli <list>] [--lead <cli>] [--worker-access <level>]",
     summary: "Connect Conveno to your AI tools",
     flags: {
       ...SETUP_FLAGS,
@@ -59,6 +60,11 @@ export const COMMANDS: CommandSpec[] = [
         type: "string",
         value: "<cli>",
         help: "The AI tool that should lead when it starts, such as claude",
+      },
+      "worker-access": {
+        type: "string",
+        value: "<read|edit|full>",
+        help: "What background workers may do: read, edit (the default) or full",
       },
     },
     notes: [
@@ -145,19 +151,20 @@ export const COMMANDS: CommandSpec[] = [
         type: "boolean",
         help: "Open the CLI in a terminal window you can watch, instead of the background",
       },
-      allow: {
+      access: {
         type: "string",
-        value: "<kinds>",
-        help: "Background: tool calls to approve, such as read,search or execute:npm test*. Comma or space separated; repeat the flag to add more",
+        value: "<read|edit|full>",
+        help: "Background: what the worker may do without asking (default: edit)",
       },
       yes: { type: "boolean", short: "y", help: "Start without asking" },
     },
     notes: [
+      "--access sets what a background worker may do without asking: read (look only), edit (also",
+      "change files and fetch pages; the default) or full (everything).",
       "By default the worker runs in the background over ACP and stays alive. Each message sent to",
       "it becomes its next prompt: right away when it is idle, else when its turn ends.",
       "--window opens the real CLI in a new terminal instead, so you can watch it and take over.",
-      "In the background, tool calls that need approval are denied unless --allow covers them.",
-      "Example: --allow read,search (also --allow read search, or --allow read --allow search).",
+      "In the background, tool calls the preset does not cover are denied.",
       "Conveno's own tools, such as send, are always allowed.",
       "claude and codex need an ACP adapter installed. End a worker with conveno stop.",
       "Waits until the session registers, then prints its name.",

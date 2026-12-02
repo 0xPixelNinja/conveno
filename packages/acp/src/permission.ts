@@ -1,6 +1,5 @@
 // Answers to `session/request_permission` (reference/src/acp/docs/protocol/v1/tool-calls.mdx,
-// "Requesting Permission"). A worker with an allow list is denied what the list does not cover.
-import { type AllowRule, isAllowed } from "@conveno/core";
+// "Requesting Permission"). A worker is denied what its access preset and allow list do not cover.
 
 /** The option kinds of ACP's `PermissionOption`. */
 export type PermissionOptionKind = "allow_once" | "allow_always" | "reject_once" | "reject_always";
@@ -22,6 +21,8 @@ export interface PermissionDecision {
   outcome: PermissionOutcome;
   /** Why, for the worker's log and the note to the spawner. */
   reason: string;
+  /** For a denial: the short why for the note to the spawner ("denied by lead", "no answer in 60 s"). */
+  why?: string;
 }
 
 /**
@@ -56,6 +57,7 @@ const CONVENO_TOOLS = [
   "orchestrate",
   "handoff",
   "spawn_session",
+  "answer_permission",
 ] as const;
 
 const CONVENO_TOOL_TITLE = new RegExp(
@@ -83,14 +85,20 @@ export function convenoToolOf(call: {
   return m ? (m[1]?.toLowerCase() as (typeof CONVENO_TOOLS)[number]) : undefined;
 }
 
+/** What a policy asks of a tool call: may the worker make it without asking anyone. */
+export type AllowCheck = (call: {
+  kind?: string | null | undefined;
+  title?: string | null | undefined;
+}) => boolean;
+
 export class AllowListPolicy implements PermissionPolicy {
-  constructor(private readonly rules: readonly AllowRule[]) {}
+  constructor(private readonly allows: AllowCheck) {}
 
   async decide(ask: PermissionAsk, _signal?: AbortSignal): Promise<PermissionDecision> {
     const what = `${ask.title ?? "a tool call"} (${ask.kind ?? "other"})`;
     // Conveno's own tools are how a worker reports back: the allow list never limits them.
     const own = convenoToolOf(ask) !== undefined;
-    if (own || isAllowed(this.rules, { kind: ask.kind, title: ask.title })) {
+    if (own || this.allows({ kind: ask.kind, title: ask.title })) {
       const outcome = answer(ask, true);
       if (outcome.outcome === "selected") {
         return {
@@ -110,5 +118,111 @@ export class AllowListPolicy implements PermissionPolicy {
       outcome: answer(ask, false),
       reason: `denied ${what}: the allow list does not cover it`,
     };
+  }
+}
+
+/** How long a worker waits for its spawner to answer a permission request, unless told otherwise. */
+export const ASK_TIMEOUT_MS = 120_000;
+
+/** "45 s", "2 min". */
+const waitText = (ms: number): string =>
+  ms >= 60_000 && ms % 60_000 === 0 ? `${ms / 60_000} min` : `${Math.round(ms / 1000)} s`;
+
+export interface AskSpawnerDeps {
+  /** Ask the spawner (the daemon's `permission.ask`). Resolves when it answers or the time is up. */
+  ask(p: {
+    title?: string;
+    kind?: string;
+    timeoutMs: number;
+    unanswered: "deny" | "allow";
+  }): Promise<{ answer: "allow_once" | "allow_always" | "deny" | "unanswered" | "no_spawner" }>;
+  /** Who is asked, for the reason of a denial. */
+  spawnerName: string;
+  /** What happens when nobody answers. */
+  unanswered: "deny" | "allow";
+  timeoutMs?: number;
+  /** Show or clear "waiting for permission" while the spawner is asked. */
+  waiting?(title: string | null): void | Promise<void>;
+  log?(line: string): void;
+}
+
+/**
+ * What the inner policy denies is put to the spawner. Its answer decides; with no answer, or no
+ * spawner, `unanswered` does. "Always" is remembered for this policy's lifetime, per kind and exact
+ * title. The agent only ever gets allow-once or reject-once (see `answer`).
+ */
+export class AskSpawnerPolicy implements PermissionPolicy {
+  private readonly always = new Set<string>();
+
+  constructor(
+    private readonly inner: PermissionPolicy,
+    private readonly deps: AskSpawnerDeps,
+  ) {}
+
+  async decide(ask: PermissionAsk, signal: AbortSignal): Promise<PermissionDecision> {
+    const first = await this.inner.decide(ask, signal);
+    if (first.allowed) return first;
+    const what = `${ask.title ?? "a tool call"} (${ask.kind ?? "other"})`;
+    const key = ask.title === undefined ? undefined : `${ask.kind ?? ""}\0${ask.title}`;
+    if (key !== undefined && this.always.has(key)) {
+      return this.allow(ask, what, `allowed ${what}: always allowed earlier`);
+    }
+    const { deps } = this;
+    const timeoutMs = deps.timeoutMs ?? ASK_TIMEOUT_MS;
+    await deps.waiting?.(ask.title ?? what);
+    let reply: Awaited<ReturnType<AskSpawnerDeps["ask"]>> | null;
+    try {
+      reply = await Promise.race([
+        deps
+          .ask({
+            ...(ask.title !== undefined ? { title: ask.title.slice(0, 500) } : {}),
+            ...(ask.kind !== undefined ? { kind: ask.kind.slice(0, 100) } : {}),
+            timeoutMs,
+            unanswered: deps.unanswered,
+          })
+          .catch((e: unknown) => {
+            deps.log?.(`could not ask the spawner: ${e instanceof Error ? e.message : String(e)}`);
+            return { answer: "no_spawner" as const };
+          }),
+        new Promise<null>((r) => {
+          if (signal.aborted) r(null);
+          else signal.addEventListener("abort", () => r(null), { once: true });
+        }),
+      ]);
+    } finally {
+      await deps.waiting?.(null);
+    }
+    if (reply === null) {
+      return { allowed: false, outcome: { outcome: "cancelled" }, reason: `cancelled ${what}` };
+    }
+    switch (reply.answer) {
+      case "allow_once":
+        return this.allow(ask, what, `allowed ${what}: ${deps.spawnerName} said yes`);
+      case "allow_always":
+        if (key !== undefined) this.always.add(key);
+        return this.allow(ask, what, `allowed ${what}: ${deps.spawnerName} said always`);
+      case "deny":
+        return this.deny(ask, what, `denied by ${deps.spawnerName}`);
+      case "unanswered":
+      case "no_spawner": {
+        const why =
+          reply.answer === "unanswered"
+            ? `no answer in ${waitText(timeoutMs)}`
+            : "no spawner to ask";
+        return deps.unanswered === "allow"
+          ? this.allow(ask, what, `allowed ${what}: ${why}`)
+          : this.deny(ask, what, why);
+      }
+    }
+  }
+
+  private allow(ask: PermissionAsk, what: string, reason: string): PermissionDecision {
+    const outcome = answer(ask, true);
+    if (outcome.outcome === "selected") return { allowed: true, outcome, reason };
+    return this.deny(ask, what, "the agent offered no allow-once option");
+  }
+
+  private deny(ask: PermissionAsk, what: string, why: string): PermissionDecision {
+    return { allowed: false, outcome: answer(ask, false), reason: `denied ${what}: ${why}`, why };
   }
 }

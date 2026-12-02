@@ -1,6 +1,7 @@
 // The onboarding's state and its reducer. Pure: the screens dispatch, the runner in the component
 // does the work through OnboardingDeps and dispatches what happened.
 import type { CliKind } from "@conveno/protocol";
+import type { WorkerAccess } from "../../worker-access.js";
 import { installQuestion, updateQuestion } from "./copy.js";
 import type { StepResult, ToolInfo } from "./deps.js";
 
@@ -10,6 +11,7 @@ export type Step =
   | "remove"
   | "lead"
   | "question"
+  | "access"
   | "working"
   | "account"
   | "finish";
@@ -55,6 +57,8 @@ export interface State {
   signedIn: boolean;
   picked: CliKind[];
   lead?: CliKind;
+  /** What background workers may do. Saved when the work is done. */
+  access: WorkerAccess;
   /** Tools left out because the person said no to installing them. */
   dropped: CliKind[];
   questions: Question[];
@@ -73,7 +77,14 @@ export interface State {
 }
 
 export type Action =
-  | { type: "loaded"; tools: ToolInfo[]; signedIn: boolean; chosen: CliKind[] }
+  | {
+      type: "loaded";
+      tools: ToolInfo[];
+      signedIn: boolean;
+      chosen: CliKind[];
+      access?: WorkerAccess;
+    }
+  | { type: "chooseAccess"; access: WorkerAccess }
   | { type: "begin" }
   | { type: "pick"; ids: CliKind[] }
   | { type: "submitTools" }
@@ -107,6 +118,7 @@ export const initialState = (start: "welcome" | "tools"): State => ({
   tools: null,
   signedIn: false,
   picked: [],
+  access: "edit",
   dropped: [],
   questions: [],
   qIndex: 0,
@@ -244,8 +256,17 @@ function buildRows(s: State): Row[] {
   return rows;
 }
 
-/** Leave the questions: set up the rows, or send the person back when nothing is left to do. */
+/** Leave the questions: ask what workers may do, or send the person back when nothing is left. */
 function startWorking(s: State): State {
+  if (buildRows(s).length === 0) {
+    return { ...s, step: "tools", notice: "Pick a tool to go on." };
+  }
+  const { notice: _n, ...rest } = s;
+  return { ...rest, step: "access" };
+}
+
+/** Set up the rows. */
+function runRows(s: State): State {
   const active = activeTools(s);
   // A lead exists only when the person was asked. If their pick was dropped, the first one left leads.
   const lead = s.lead && active.some((t) => t.cli === s.lead) ? s.lead : s.lead && active[0]?.cli;
@@ -300,8 +321,11 @@ export function reduce(s: State, a: Action): State {
         tools: a.tools,
         signedIn: a.signedIn,
         picked: a.chosen.filter((c) => known.has(c)),
+        ...(a.access ? { access: a.access } : {}),
       };
     }
+    case "chooseAccess":
+      return s.step === "access" ? runRows({ ...s, access: a.access }) : s;
     case "begin":
       return s.step === "welcome" && s.tools ? { ...s, step: "tools" } : s;
     case "pick": {
@@ -348,6 +372,12 @@ export function reduce(s: State, a: Action): State {
             // A "no" to an install drops its tool and its questions; going back asks again.
             return toQuestionsAt(rest, s.qIndex - 1);
           }
+          return activeTools(rest).length >= 2
+            ? { ...rest, step: "lead" }
+            : { ...rest, step: "tools" };
+        }
+        case "access": {
+          if (s.questions.length > 0) return toQuestionsAt(rest, s.questions.length - 1);
           return activeTools(rest).length >= 2
             ? { ...rest, step: "lead" }
             : { ...rest, step: "tools" };

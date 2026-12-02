@@ -2,7 +2,6 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { main } from "./main.js";
-import { normalizeAllowArgs } from "./spawn.js";
 import { fakeAdapter, type TestCtx, testCtx } from "./test-utils.js";
 
 const ctxs: TestCtx[] = [];
@@ -23,7 +22,15 @@ describe("conveno spawn: usage", () => {
     c.stdout.length = 0;
     expect(await main(["spawn", "--help"], c)).toBe(0);
     const help = c.outText();
-    for (const flag of ["--cwd", "--name", "--task", "--task-file", "--window", "--yes"]) {
+    for (const flag of [
+      "--cwd",
+      "--name",
+      "--task",
+      "--task-file",
+      "--window",
+      "--access",
+      "--yes",
+    ]) {
       expect(help).toContain(flag);
     }
   });
@@ -62,46 +69,25 @@ describe("conveno spawn: usage", () => {
 });
 
 describe("conveno spawn: --allow", () => {
-  it("folds comma, space and repeated forms into one list", () => {
-    const want = ["claude", "--task", "x", "--allow=read,search"];
-    expect(normalizeAllowArgs(["claude", "--allow", "read,search", "--task", "x"])).toEqual(want);
-    // PowerShell's shim splits the array: --allow read search.
-    expect(normalizeAllowArgs(["claude", "--allow", "read", "search", "--task", "x"])).toEqual(
-      want,
-    );
-    expect(
-      normalizeAllowArgs(["claude", "--allow", "read", "--task", "x", "--allow", "search"]),
-    ).toEqual(want);
-    expect(normalizeAllowArgs(["claude", "--allow=read,search", "--task", "x"])).toEqual(want);
+  it("was removed and says to use --access", async () => {
+    for (const args of [["--allow", "read,search"], ["--allow=read"]]) {
+      const c = await make();
+      expect(await main(["spawn", "claude", ...args, "--yes"], c)).toBe(2);
+      expect(c.errText()).toContain("--allow was removed");
+      expect(c.errText()).toContain("--access read, edit or full");
+    }
+  });
+});
+
+describe("conveno spawn: --access", () => {
+  it("rejects an unknown preset and lists the values", async () => {
+    const c = await make();
+    expect(await main(["spawn", "claude", "--access", "root", "--yes"], c)).toBe(2);
+    expect(c.errText()).toContain("read, edit, full");
   });
 
-  it("keeps a title glob and a quoted pattern with spaces whole", () => {
-    expect(normalizeAllowArgs(["codex", "--allow", "read", "execute:npm test*", "--yes"])).toEqual([
-      "codex",
-      "--yes",
-      "--allow=read,execute:npm test*",
-    ]);
-  });
-
-  it("stops at a word that is not a pattern, so a CLI name stays a CLI name", () => {
-    expect(normalizeAllowArgs(["--allow", "read", "search", "claude", "--yes"])).toEqual([
-      "claude",
-      "--yes",
-      "--allow=read,search",
-    ]);
-  });
-
-  it("leaves the arguments alone without --allow", () => {
-    const argv = ["claude", "--task", "read search"];
-    expect(normalizeAllowArgs(argv)).toBe(argv);
-  });
-
-  it("accepts all three spellings through the command", async () => {
-    for (const args of [
-      ["--allow", "read,search"],
-      ["--allow", "read", "search"],
-      ["--allow", "read", "--allow", "search"],
-    ]) {
+  it("accepts each preset", async () => {
+    for (const a of ["read", "edit", "full"]) {
       const c = await make({
         adapters: [
           fakeAdapter({
@@ -110,9 +96,9 @@ describe("conveno spawn: --allow", () => {
           }),
         ],
       });
-      // The adapter stops the run after the arguments were read, which is all this checks.
-      expect(await main(["spawn", "claude", ...args, "--yes"], c)).toBe(1);
-      expect(c.errText()).not.toContain("exactly one CLI name");
+      // The adapter stops the run after the flag was read.
+      expect(await main(["spawn", "claude", "--access", a, "--yes"], c)).toBe(1);
+      expect(c.errText()).not.toContain("not an access preset");
     }
   });
 });

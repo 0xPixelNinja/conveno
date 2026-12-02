@@ -24,6 +24,7 @@ import { adapterEnv, type Ctx } from "./ctx.js";
 import { replaceStaleDaemon } from "./daemon.js";
 import { closest, cmd, columns, fail, plainError, plural, seconds, tilde } from "./fmt.js";
 import { chosenTools, saveChoice } from "./tools.js";
+import { isWorkerAccess, saveWorkerAccess } from "./worker-access.js";
 
 export const CODEX_NOTE = "Codex asks you to approve Conveno once: run /hooks inside Codex.";
 
@@ -467,6 +468,11 @@ export async function runInit(ctx: Ctx, argv: string[], name: SetupName = "init"
   const outcome: InitOutcome = {};
   const code = await initSetup(ctx, argv, outcome, name);
   if (code !== 0) return code;
+  const access = early?.values["worker-access"];
+  if (isWorkerAccess(access) && early?.values["dry-run"] !== true) {
+    saveWorkerAccess(ctx, { access });
+    ctx.out(`${ctx.theme.status("ok")} Workers get ${access} access.\n`);
+  }
   if (typeof lead === "string" && early?.values["dry-run"] !== true) {
     writeSettings(dataPaths(ctx.platform, ctx.dataDir).settings, { leadCli: lead as CliKind });
     const shown = ctx.adapters.find((a) => a.cli === lead)?.displayName ?? lead;
@@ -747,7 +753,19 @@ export async function runSetup(ctx: Ctx, argv: string[]): Promise<number> {
   const parsed = parseFlags(ctx, spec, argv);
   if (typeof parsed === "number") return parsed;
   const v = parsed.values;
+  const access = v["worker-access"];
+  if (access !== undefined && !isWorkerAccess(access)) {
+    return fail(ctx, {
+      what: `Unknown worker access "${String(access)}"`,
+      detail: ["Choose read, edit or full."],
+      fix: `Pass ${cmd(ctx.theme, "--worker-access edit")} or leave it out.`,
+      exit: 2,
+      ref: "e_usage",
+    });
+  }
   if (ctx.interactive && v.yes !== true && v["dry-run"] !== true) {
+    // The walk-through starts from what is saved, so the flag is saved first.
+    if (isWorkerAccess(access)) saveWorkerAccess(ctx, { access });
     // Loaded here and nowhere else: Ink and React stay out of the command modules.
     return (await import("./tui/run.js")).runTui(ctx, { start: "setup" });
   }

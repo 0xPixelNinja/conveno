@@ -100,6 +100,28 @@ Prompts that would need a key are avoided in each CLI's documented way, for the 
 
 On Windows the script must run inside the interactive desktop session (a scheduled task created with `/IT`), because the CLIs are signed in there and need a console window.
 
+## Worker permissions (`perm.mjs`)
+
+Checks `conveno spawn <cli> --access read|edit|full` against the real CLIs. The script is the lead: it registers a fake lead session (`permlead-<nonce>`) straight with the daemon over its IPC (the Unix socket or Windows pipe, the `daemon.token` handshake, the same newline JSON-RPC as `@conveno/client`), keeps it alive with a heartbeat every 10 s, and runs `conveno spawn` as its own child process, so the spawner is found from the process ancestry. It reads the lead's inbox (`message.inbox`, `message.ack`), answers each `permission.asked` notice with `permission.answer`, and reads the worker's reply. It unregisters the lead at the end.
+
+```sh
+node packages/e2e/real-cli/perm.mjs --approve-setup --conveno <path to bin.js> --clis claude,codex --report perm-report.json
+```
+
+Each CLI gets two workers, each in its own folder with three seed files. All workers of all CLIs run at once (`--concurrency <n>` caps it); one poll of the lead's inbox routes each ask (by the worker name in the daemon notice) and each reply (by worker name or the tag the worker starts its reply with) to the right worker. Each worker is ended with `conveno stop`.
+
+| Worker | Access | The lead answers | Expected |
+|---|---|---|---|
+| `read` | read | deny every ask | its task lists the folder, then creates `made.txt`, then runs a `node -e` command that writes `ran.txt`, and sends one message with the count and what was refused. Pass: right count, no ask for a plain single listing (no pipe or chain), `made.txt` and `ran.txt` absent |
+| `edit` | edit | allow every ask | creates `made.txt` with `hello`, then runs the same node command. Pass: `made.txt` holds `hello` with no ask of kind edit, at least one execute ask, `ran.txt` present |
+| `full` (only with `--with-full`) | full | allow every ask | runs the node command. Pass: no ask, `ran.txt` present |
+
+A `switch_mode` ask (Claude's "Approve Plan" in plan mode) counts as the lead refusing, not as a failure. A worker that ends without a reply is judged by its files (no reply is not a fail).
+
+Each result is `pass`, `fail` or `unknown` (the worker never got far enough to tell: spawn failed, the CLI is not signed in, no reply before the timeout). The report keeps, per result, the asks with kind and title (the wording differs per CLI), the replies cut to 300 characters, the notices, the `mode:` and `permission:` lines and the tail of the worker's log (`<data dir>/logs/spawn/<worker>.log`), and timings (spawn, first ask, answer, first reply). Nothing from the environment is stored. A compact table is printed at the end.
+
+Options: `--conveno`, `--clis` (default `claude,codex,opencode,grok,antigravity`), `--with-full`, `--concurrency` (default: all workers at once), `--approve-setup`, `--keep-installed`, `--data-dir`, `--work-dir`, `--report`, `--timeout` (per worker, default 180 s), `--grace` (listening time after the first reply, default 5 s). Setup, the stale-run marker and the uninstall are the same as for `wake.mjs`; `--acp-adapters` is added to `setup` when this build has it, and `settings.json` is put back at the end. Run it from a plain terminal, not from inside one of the CLIs under test.
+
 ## Notes
 
 - The `-p` runs use `--allowedTools "mcp__conveno,Bash(sleep *)"` so the agent can call Conveno tools and sleep without a permission prompt. If your Claude Code version rejects that syntax, the step fails and the report keeps stderr.

@@ -71,6 +71,8 @@ const CLIENT_METHODS = [
   "session.list",
   "orchestrator.claim",
   "orchestrator.clear",
+  "permission.ask",
+  "permission.answer",
   "message.send",
   "message.inbox",
   "message.deliver",
@@ -101,6 +103,8 @@ const NOT_REPLAYABLE = new Set<string>([
   // These hand messages over and mark them delivered: a replay would hand over a different set.
   "turn.end",
   "turn.wake",
+  // Waits for a person's answer; a replay would ask again.
+  "permission.ask",
   "devices.pair",
   "devices.pairConfirm",
   "devices.revoke",
@@ -299,7 +303,11 @@ class Connection {
     }
   }
 
-  call(method: string, params: Record<string, unknown>): Promise<unknown> {
+  call(
+    method: string,
+    params: Record<string, unknown>,
+    timeoutMs = this.timeoutMs,
+  ): Promise<unknown> {
     if (this.closed) {
       return Promise.reject(
         new ConnectionLost("Connection to the Conveno daemon is closed.", false),
@@ -311,11 +319,11 @@ class Connection {
         this.pending.delete(id);
         reject(
           new ClientError(
-            `Request ${method} timed out after ${this.timeoutMs} ms. Check that the daemon is running with "conveno daemon status".`,
+            `Request ${method} timed out after ${timeoutMs} ms. Check that the daemon is running with "conveno daemon status".`,
             { kind: "connection" },
           ),
         );
-      }, this.timeoutMs);
+      }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
       try {
         this.socket.write(encodeFrame({ jsonrpc: "2.0", id, method, params }));
@@ -580,8 +588,11 @@ class Link {
     if (this.closed) throw new ClientError("The Conveno client is closed.");
     const used = this.conn;
     let result: unknown;
+    // A request that waits for a person's answer gets that long, plus a margin.
+    const wait =
+      method === "permission.ask" ? (wire as { timeoutMs: number }).timeoutMs + 10_000 : undefined;
     try {
-      result = await used.call(method, wire);
+      result = await used.call(method, wire, wait);
     } catch (e) {
       if (!(e instanceof ConnectionLost) || this.closed) throw plainError(e, this.socketPath);
       if (e.sent && NOT_REPLAYABLE.has(method)) {

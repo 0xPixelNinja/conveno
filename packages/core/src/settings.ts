@@ -1,6 +1,7 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { CLI_KINDS, type CliKind } from "@conveno/protocol";
+import { DEFAULT_WORKER_ACCESS, parseWorkerAccess, type WorkerAccess } from "./spawn/access.js";
 
 /**
  * Choices the user made, kept in `<data dir>/settings.json` (`dataPaths(...).settings`). A key
@@ -27,7 +28,36 @@ export interface Settings {
    * its first prompt. Default off: the listener is armed after the first turn.
    */
   wakeBeforeFirstPrompt?: boolean;
+  /**
+   * What ACP workers may do. `read`: read and search files, list folders. `edit`: also edit files;
+   * commands are asked. `full`: anything, no questions. Unset means `edit`.
+   */
+  workerAccess?: WorkerAccess;
+  /** What happens to a worker's request nobody answered in time. Unset means `deny`. */
+  workerUnanswered?: WorkerUnanswered;
+  /** How long a worker's request waits for an answer, in seconds. Unset means 120. */
+  workerAskTimeoutSec?: 60 | 120 | 300;
 }
+
+export const WORKER_UNANSWERED = ["deny", "allow"] as const;
+export type WorkerUnanswered = (typeof WORKER_UNANSWERED)[number];
+
+/** What workers may do, with the default when it was never chosen. */
+export function workerAccessOf(s: Settings): WorkerAccess {
+  return s.workerAccess ?? DEFAULT_WORKER_ACCESS;
+}
+
+/** What happens to an unanswered request, with the default when it was never chosen. */
+export function workerUnansweredOf(s: Settings): WorkerUnanswered {
+  return s.workerUnanswered ?? "deny";
+}
+
+export const WORKER_ASK_TIMEOUT_CHOICES = [60, 120, 300] as const;
+export const DEFAULT_WORKER_ASK_TIMEOUT_SEC = 120;
+
+/** Seconds a worker waits for its spawner's answer. */
+export const workerAskTimeoutOf = (s: Settings): number =>
+  s.workerAskTimeoutSec ?? DEFAULT_WORKER_ASK_TIMEOUT_SEC;
 
 /** A change to the settings. `null` removes the key. */
 export type SettingsPatch = { [K in keyof Settings]?: Settings[K] | null };
@@ -57,6 +87,15 @@ export function readSettings(path: string): Settings {
         : {}),
       ...(typeof o.wakeBeforeFirstPrompt === "boolean"
         ? { wakeBeforeFirstPrompt: o.wakeBeforeFirstPrompt }
+        : {}),
+      ...(typeof o.workerAccess === "string" && parseWorkerAccess(o.workerAccess)
+        ? { workerAccess: parseWorkerAccess(o.workerAccess) as WorkerAccess }
+        : {}),
+      ...((WORKER_ASK_TIMEOUT_CHOICES as readonly unknown[]).includes(o.workerAskTimeoutSec)
+        ? { workerAskTimeoutSec: o.workerAskTimeoutSec as 60 | 120 | 300 }
+        : {}),
+      ...((WORKER_UNANSWERED as readonly unknown[]).includes(o.workerUnanswered)
+        ? { workerUnanswered: o.workerUnanswered as WorkerUnanswered }
         : {}),
     };
   } catch {

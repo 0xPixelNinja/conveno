@@ -1,44 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_ALLOW_RULES, formatAllowRule, isAllowed, parseAllowPatterns } from "./allow.js";
+import { type AllowRule, isAllowed } from "./allow.js";
 
-const rules = (...p: string[]) => {
-  const r = parseAllowPatterns(p);
-  if (!r.ok) throw new Error(r.message);
-  return r.rules;
-};
+const rules = (...r: AllowRule[]) => r;
 
-describe("--allow patterns", () => {
-  it("parses kinds and title globs, comma separated or repeated", () => {
-    expect(rules("read,search", "execute:npm test*")).toEqual([
-      { kind: "read" },
-      { kind: "search" },
-      { kind: "execute", title: "npm test*" },
-    ]);
-    expect(rules("").length).toBe(0);
-    expect(rules("*").map(formatAllowRule)).toEqual(["*"]);
-  });
-
-  it("rejects unknown kinds and empty title patterns", () => {
-    expect(parseAllowPatterns(["bash"])).toMatchObject({ ok: false });
-    expect(parseAllowPatterns(["execute:"])).toMatchObject({ ok: false });
-  });
-
-  it("matches the kind, and the whole title against the glob", () => {
-    const r = rules("read", "execute:npm test*");
+describe("allow rules", () => {
+  it("match by kind and title glob", () => {
+    const r = rules({ kind: "read" }, { kind: "execute", title: "npm test*" });
     expect(isAllowed(r, { kind: "read", title: "Read src/a.ts" })).toBe(true);
     expect(isAllowed(r, { kind: "execute", title: "npm test --silent" })).toBe(true);
-    expect(isAllowed(r, { kind: "execute", title: "npm test; rm -rf ~" })).toBe(true);
     expect(isAllowed(r, { kind: "execute", title: "rm -rf build" })).toBe(false);
     expect(isAllowed(r, { kind: "edit", title: "x" })).toBe(false);
-    // A call with no kind is `other`, which only `*` or `other` allows.
+    // A call with no kind is `other`.
     expect(isAllowed(r, { title: "x" })).toBe(false);
-    expect(isAllowed(rules("*"), {})).toBe(true);
-    // Regex characters in a title pattern are literal.
-    expect(isAllowed(rules("execute:a.b"), { kind: "execute", title: "axb" })).toBe(false);
+    expect(isAllowed(rules({ kind: "*" }), {})).toBe(true);
   });
 
-  it("allows every kind by default", () => {
-    expect(isAllowed(DEFAULT_ALLOW_RULES, { kind: "execute", title: "rm -rf build" })).toBe(true);
-    expect(isAllowed(DEFAULT_ALLOW_RULES, {})).toBe(true);
+  it("treats everything but * in a glob literally", () => {
+    expect(
+      isAllowed(rules({ kind: "execute", title: "a.b" }), { kind: "execute", title: "axb" }),
+    ).toBe(false);
   });
 });

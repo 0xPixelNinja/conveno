@@ -41,7 +41,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 
-const SERVER_VERSION = "0.2.0-rc.13";
+const SERVER_VERSION = "0.2.0-rc.14";
 
 export interface HostInfo {
   /** The CLI process: the first ancestor that is not part of launching Conveno. */
@@ -567,6 +567,28 @@ export function createServer(opts: CreateServerOptions): McpServer {
   );
 
   mcp.registerTool(
+    "answer_permission",
+    {
+      description: "Answer a worker's permission request (sent to you as a 'wants to run' notice).",
+      inputSchema: {
+        request: z.string().min(1).max(64).describe("The request id from the notice."),
+        answer: z
+          .enum(["allow", "always", "deny"])
+          .describe("allow: this once. always: also for the same call later. deny."),
+      },
+    },
+    tool(async (me, a: { request: string; answer: "allow" | "always" | "deny" }) => {
+      await client["permission.answer"]({
+        sessionId: me.id,
+        requestId: a.request,
+        answer:
+          a.answer === "allow" ? "allow_once" : a.answer === "always" ? "allow_always" : "deny",
+      });
+      return `Answered request ${a.request}: ${a.answer}.`;
+    }),
+  );
+
+  mcp.registerTool(
     "rename",
     {
       description:
@@ -612,7 +634,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
   );
 
   const becomeLead = tool(async (me) => {
-    const res = await client["orchestrator.claim"]({ sessionId: me.id });
+    const res = await client["orchestrator.claim"]({ sessionId: me.id, via: "tool" });
     if (!res.previous) return "You are now the lead. There was no previous holder.";
     const { sessions } = await client["session.list"]({ includeOffline: true });
     const name = sessions.find((s) => s.id === res.previous)?.name ?? res.previous;
@@ -695,12 +717,11 @@ export function createServer(opts: CreateServerOptions): McpServer {
           .boolean()
           .optional()
           .describe("Open it in a visible terminal window instead of the background."),
-        allow: z
-          .array(z.string().min(1))
-          .max(32)
+        access: z
+          .enum(["read", "edit", "full"])
           .optional()
           .describe(
-            "Optional. By default the worker has full access in its folder; limit it to these tool kinds, such as read, search, or execute:npm test*. Not for window workers.",
+            "Optional. What the worker may do without asking: read (look only), edit (also change files; the default) or full (everything). Not for window workers.",
           ),
       },
     },
@@ -713,7 +734,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
           name?: string;
           task?: string;
           window?: boolean;
-          allow?: string[];
+          access?: "read" | "edit" | "full";
         },
       ) => {
         const deps =
@@ -735,7 +756,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
             name: a.name,
             task: a.task,
             window: a.window ?? false,
-            allow: a.allow,
+            access: a.access,
             requester: me,
             // An agent does not get to start a CLI outside the user's home folder.
             confineToHome: true,

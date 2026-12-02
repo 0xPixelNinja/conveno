@@ -35,8 +35,23 @@ const app = agent({ name: "fake-agent" })
     if (process.env.FAKE_AGENT_FAIL_NEW) throw new Error("Authentication required");
     n += 1;
     const modes = process.env.FAKE_AGENT_MODES;
+    const configModes = process.env.FAKE_AGENT_CONFIG_MODES;
     return {
       sessionId: `fake-${n}`,
+      ...(configModes
+        ? {
+            configOptions: [
+              {
+                id: "mode",
+                name: "Mode",
+                category: "mode",
+                type: "select",
+                currentValue: "build",
+                options: configModes.split(",").map((value) => ({ value, name: value })),
+              },
+            ],
+          }
+        : {}),
       ...(modes
         ? {
             modes: {
@@ -50,6 +65,10 @@ const app = agent({ name: "fake-agent" })
   .onRequest(methods.agent.session.setMode, ({ params }) => {
     record("session/set_mode", params);
     return {};
+  })
+  .onRequest(methods.agent.session.setConfigOption, ({ params }) => {
+    record("session/set_config_option", params);
+    return { configOptions: [] };
   })
   .onNotification(methods.agent.session.cancel, ({ params }) => {
     record("session/cancel", params);

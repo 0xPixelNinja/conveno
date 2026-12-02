@@ -116,6 +116,47 @@ describe("conveno setup", () => {
   });
 });
 
+describe("conveno setup --worker-access", () => {
+  const settings = (c: TestCtx) => readSettings(dataPaths(c.platform, c.dataDir).settings);
+
+  it("saves the level for scripts", async () => {
+    const c = await make({ exec: execClaude });
+    expect(await main(["setup", "--yes", "--worker-access", "read"], c)).toBe(0);
+    expect(settings(c).workerAccess).toBe("read");
+    expect(c.outText()).toContain("Workers get read access.");
+  });
+
+  it("keeps the saved level with --yes and does not write the default", async () => {
+    const kept = await make({ exec: execClaude });
+    expect(await main(["setup", "--yes", "--worker-access", "full"], kept)).toBe(0);
+    expect(await main(["setup", "--yes"], kept)).toBe(0);
+    expect(settings(kept).workerAccess).toBe("full");
+    const fresh = await make({ exec: execClaude });
+    expect(await main(["setup", "--yes"], fresh)).toBe(0);
+    expect(settings(fresh).workerAccess).toBeUndefined();
+  });
+
+  it("rejects an unknown level before changing anything", async () => {
+    const c = await make({ exec: execClaude });
+    expect(await main(["setup", "--yes", "--worker-access", "root"], c)).toBe(2);
+    expect(c.errText()).toContain('Unknown worker access "root"');
+    expect(settings(c).workerAccess).toBeUndefined();
+  });
+
+  it("does not save on a dry run", async () => {
+    const c = await make({ exec: execClaude });
+    expect(await main(["setup", "--dry-run", "--worker-access", "read"], c)).toBe(0);
+    expect(settings(c).workerAccess).toBeUndefined();
+  });
+
+  it("is saved before the walk-through so it starts on that level", async () => {
+    const c = await make({ interactive: true });
+    expect(await main(["setup", "--worker-access", "full"], c)).toBe(0);
+    expect(settings(c).workerAccess).toBe("full");
+    expect(runTui).toHaveBeenCalled();
+  });
+});
+
 describe("conveno uninstall and the background service", () => {
   it("stops a running service first, then removes Conveno", async () => {
     // The test daemon runs in this process, so its pid never dies: say it is gone once it stops.

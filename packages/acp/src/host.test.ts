@@ -92,6 +92,7 @@ interface Started {
 async function start(
   over: Partial<AcpLaunchSpec> = {},
   agentEnv: Record<string, string> = {},
+  hostDeps: { askTimeoutMs?: number } = {},
 ): Promise<Started> {
   const bossClient = await client();
   const { session: boss } = await bossClient["session.register"]({ cli: "claude", cwd: dir });
@@ -112,7 +113,7 @@ async function start(
     record,
     spawnedBy: boss.id,
     from: boss.name,
-    allow: [],
+    access: "edit",
     mcp: { command: process.execPath, args: ["/conveno.js", "mcp", "--cli", "opencode"] },
     ...over,
   };
@@ -130,6 +131,8 @@ async function start(
     wakePollMs: 5_000,
     stopPollMs: 50,
     stopGraceMs: 1_000,
+    askTimeoutMs: 1_000,
+    ...hostDeps,
   });
   const worker = async () => {
     const { sessions } = await bossClient["session.list"]({ includeOffline: true });
@@ -229,26 +232,139 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
   });
 
-  it("allows every kind of tool call when no allow list was given", async () => {
-    const s = await start({ task: "TOOL:execute:rm -rf build" });
+  it("allows every kind of tool call with full access", async () => {
+    const s = await start({ task: "TOOL:execute:rm -rf build", access: "full" });
     await waitFor("the answer", () => said().some((x) => x.startsWith("permission yes")));
     expect(await stop(s)).toBe(0);
   });
 
-  it("denies what an allow list does not cover and tells the spawner", async () => {
-    const s = await start({ task: "TOOL:execute:rm -rf build", allow: ["read"] });
+  it("denies a command the preset does not cover", async () => {
+    const s = await start({ task: "TOOL:execute:rm -rf build" });
     await waitFor("the answer", () => said().some((x) => x.startsWith("permission no")));
-    const note = await waitFor("the note", async () =>
-      (await inboxOf(s)).find(
-        (m) => m.kind === "text" && m.body.text.includes("was denied these tool calls"),
-      ),
-    );
-    expect(note.kind === "text" && note.body.text).toContain("rm -rf build (execute)");
     expect(await stop(s)).toBe(0);
   });
 
-  it("always allows Conveno's own tools, whatever the allow list says", async () => {
-    const s = await start({ task: "TOOL:other:mcp_conveno_send", allow: ["read"] });
+  it("allows a plain read-only command under the edit preset", async () => {
+    const s = await start({ task: "TOOL:execute:ls -la" });
+    await waitFor("the answer", () => said().some((x) => x.startsWith("permission yes")));
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("denies what the access preset does not cover and tells the spawner", async () => {
+    const s = await start({ task: "TOOL:execute:rm -rf build", access: "read" });
+    await waitFor("the answer", () => said().some((x) => x.startsWith("permission no")));
+    const note = await waitFor("the note", async () =>
+      (await inboxOf(s)).find(
+        (m) => m.kind === "text" && m.body.text.includes("not allowed in its last turn"),
+      ),
+    );
+    expect(note.kind === "text" && note.body.text).toContain(
+      "rm -rf build (execute): no answer in 1 s",
+    );
+    expect(await stop(s)).toBe(0);
+  });
+
+  const answerAsk = async (s: Started, answer: "allow_once" | "allow_always" | "deny") => {
+    const requestId = await waitFor("the request", async () => {
+      for (const m of await inboxOf(s)) {
+        const body = m.body as { event?: string; detail?: string };
+        const id =
+          body.event === "permission.asked" ? /request (\S+),/.exec(body.detail ?? "") : null;
+        if (id?.[1]) return id[1];
+      }
+      return undefined;
+    });
+    const w = await s.worker();
+    expect(w.statusText).toBe("waiting for permission: rm -rf build");
+    await s.bossClient["permission.answer"]({ sessionId: s.boss.id, requestId, answer });
+  };
+
+  it("asks the spawner about a denied call, and allows it when told to", async () => {
+    const s = await start(
+      { task: "TOOL:execute:rm -rf build", access: "read" },
+      {},
+      { askTimeoutMs: 20_000 },
+    );
+    await answerAsk(s, "allow_once");
+    await waitFor("the answer", () => said().some((x) => x.startsWith("permission yes")));
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("denies a call the spawner says no to", async () => {
+    const s = await start(
+      { task: "TOOL:execute:rm -rf build", access: "read" },
+      {},
+      { askTimeoutMs: 20_000 },
+    );
+    await answerAsk(s, "deny");
+    await waitFor("the answer", () => said().some((x) => x.startsWith("permission no")));
+    const note = await waitFor("the note", async () =>
+      (await inboxOf(s)).find(
+        (m) => m.kind === "text" && m.body.text.includes("not allowed in its last turn"),
+      ),
+    );
+    expect(note.kind === "text" && note.body.text).toContain(
+      `rm -rf build (execute): denied by ${s.boss.name}`,
+    );
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("allows a call nobody answered when the setting says allow", async () => {
+    const s = await start({
+      task: "TOOL:execute:rm -rf build",
+      access: "read",
+      unanswered: "allow",
+    });
+    await waitFor("the answer", () => said().some((x) => x.startsWith("permission yes")));
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("shows a denial on a worker nobody spawned until its next turn", async () => {
+    const s = await start({ task: "think about it" });
+    const hostClient = await client();
+    const { spawnedBy: _spawner, ...noSpawner } = s.spec;
+    writeSpawnRecord(join(dir, "spawn", "w2.json"), {
+      name: "w2",
+      cli: "opencode",
+      startedAt: new Date().toISOString(),
+      acp: true,
+    });
+    const exit = runAcpHost(
+      {
+        ...noSpawner,
+        name: "w2",
+        record: join(dir, "spawn", "w2.json"),
+        task: "TOOL:execute:rm -rf build",
+        access: "read",
+      },
+      {
+        client: hostClient,
+        startAgent: (x) =>
+          startAgentProcess({
+            file: x.file,
+            args: x.args,
+            cwd: x.cwd,
+            env: { ...process.env, FAKE_AGENT_LOG: agentLog },
+          }),
+        log: () => undefined,
+        wakePollMs: 5_000,
+        stopPollMs: 50,
+        stopGraceMs: 1_000,
+      },
+    );
+    const w2 = await waitFor("the status", async () => {
+      const { sessions } = await s.bossClient["session.list"]({ includeOffline: true });
+      const x = sessions.find((y) => y.name === "w2");
+      return x?.status === "idle" && x.statusText === "denied: rm -rf build" ? x : undefined;
+    });
+    expect(w2.statusText).toBe("denied: rm -rf build");
+    writeFileSync(stopRequestPath(join(dir, "spawn", "w2.json")), "");
+    await exit;
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("always allows Conveno's own tools, whatever the access preset says", async () => {
+    const s = await start({ task: "TOOL:other:mcp_conveno_send", access: "read" });
     await waitFor("the answer", () => said().some((x) => x.startsWith("permission yes")));
     const idle = await waitFor("idle", async () =>
       (await s.worker().catch(() => undefined))?.status === "idle" ? true : undefined,
@@ -275,9 +391,9 @@ describe("conveno acp-host with a fake ACP agent", () => {
   });
 
   it("puts a silent turn and its denied calls in one note", async () => {
-    const s = await start({ task: "TOOL:execute:rm -rf build", allow: ["read"] });
+    const s = await start({ task: "TOOL:execute:rm -rf build", access: "read" });
     await waitFor("the note", async () =>
-      (await inboxOf(s)).find((m) => m.kind === "text" && m.body.text.includes("denied")),
+      (await inboxOf(s)).find((m) => m.kind === "text" && m.body.text.includes("not allowed")),
     );
     const notes = (await inboxOf(s)).filter(
       (m) => m.kind === "text" && m.body.text.startsWith("[conveno]"),
@@ -332,9 +448,9 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
   });
 
-  it("sets the full-access mode when the agent offers it and no allow list was given", async () => {
+  it("sets the access preset's mode when the agent offers it", async () => {
     const s = await start(
-      { task: "x", fullAccessMode: "bypassPermissions" },
+      { task: "x", access: "full", mode: "bypassPermissions" },
       { FAKE_AGENT_MODES: "default,bypassPermissions" },
     );
     await waitFor("the mode", () => agentRequests().find((r) => r.method === "session/set_mode"));
@@ -344,19 +460,39 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
   });
 
+  it("sets a read-only mode for read access", async () => {
+    const s = await start(
+      { task: "x", access: "read", mode: "plan" },
+      { FAKE_AGENT_MODES: "build,plan" },
+    );
+    await waitFor("the mode", () => agentRequests().find((r) => r.method === "session/set_mode"));
+    expect(agentRequests().find((r) => r.method === "session/set_mode")?.params).toMatchObject({
+      modeId: "plan",
+    });
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("sets the mode through a config option when the agent has no mode list", async () => {
+    const s = await start(
+      { task: "x", access: "read", mode: "plan" },
+      { FAKE_AGENT_CONFIG_MODES: "build,plan" },
+    );
+    await waitFor("the mode", () =>
+      agentRequests().find((r) => r.method === "session/set_config_option"),
+    );
+    expect(
+      agentRequests().find((r) => r.method === "session/set_config_option")?.params,
+    ).toMatchObject({ configId: "mode", value: "plan" });
+    expect(await stop(s)).toBe(0);
+  });
+
   it("leaves the mode alone when the agent does not list it", async () => {
     const s = await start(
-      { task: "x", fullAccessMode: "bypassPermissions" },
+      { task: "x", access: "full", mode: "bypassPermissions" },
       { FAKE_AGENT_MODES: "default" },
     );
     await waitFor("the answer", () => said().includes("echo: x"));
     expect(agentRequests().some((r) => r.method === "session/set_mode")).toBe(false);
-    expect(await stop(s)).toBe(0);
-  });
-
-  it("allows what --allow covers, once", async () => {
-    const s = await start({ task: "TOOL:execute:npm test --silent", allow: ["execute:npm test*"] });
-    await waitFor("the answer", () => said().some((x) => x.startsWith("permission yes")));
     expect(await stop(s)).toBe(0);
   });
 

@@ -2,6 +2,7 @@
 // launch file it travels in a file readable by the owner only, so the task never sits on a command
 // line, and the host deletes it once read.
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { DEFAULT_WORKER_ACCESS, parseWorkerAccess, type WorkerAccess } from "./access.js";
 
 export interface AcpLaunchSpec {
   /** The ACP server to start (after Windows shim resolution) and its arguments. */
@@ -20,18 +21,19 @@ export interface AcpLaunchSpec {
   spawnedBy?: string;
   /** Name of who asked, for framing the first task: a session name, or "the user". */
   from: string;
-  /**
-   * Narrowing list: the only tool calls this worker may make (see `parseAllowPatterns`). Empty:
-   * everything is allowed.
-   */
-  allow: string[];
-  /** Session mode that skips the CLI's own prompts; set when the agent offers it and `allow` is empty. */
-  fullAccessMode?: string;
+  /** The access preset: what the worker may do without asking. */
+  access: WorkerAccess;
+  /** The ACP session mode for `access`; set when the agent lists it. */
+  mode?: string;
   /**
    * The command that runs Conveno's MCP server, passed to the agent in `session/new` so the worker
    * can use send, inbox and the other tools even when the CLI's own config does not load it.
    */
   mcp?: { command: string; args: string[] };
+  /** What a denied tool call gets when its spawner does not answer in time. Missing: deny. */
+  unanswered?: "deny" | "allow";
+  /** How long a denied tool call waits for its spawner's answer, in ms. Missing: 120000. */
+  askTimeoutMs?: number;
   /** How long the agent gets to answer `initialize` and `session/new`. Longer for a cold npx fetch. */
   setupTimeoutMs?: number;
 }
@@ -51,7 +53,6 @@ export function decodeAcpLaunchSpec(text: string): AcpLaunchSpec {
     return x;
   };
   if (!strings(o.args)) throw new Error('The ACP launch file has no "args".');
-  if (!strings(o.allow)) throw new Error('The ACP launch file has no "allow".');
   const mcp = o.mcp as { command?: unknown; args?: unknown } | undefined;
   return {
     file: str("file"),
@@ -64,13 +65,16 @@ export function decodeAcpLaunchSpec(text: string): AcpLaunchSpec {
     ...(typeof o.task === "string" && o.task !== "" ? { task: o.task } : {}),
     ...(typeof o.spawnedBy === "string" ? { spawnedBy: o.spawnedBy } : {}),
     from: str("from"),
-    allow: o.allow,
-    ...(typeof o.fullAccessMode === "string" && o.fullAccessMode !== ""
-      ? { fullAccessMode: o.fullAccessMode }
-      : {}),
+    access:
+      (typeof o.access === "string" ? parseWorkerAccess(o.access) : undefined) ??
+      DEFAULT_WORKER_ACCESS,
+    ...(typeof o.mode === "string" && o.mode !== "" ? { mode: o.mode } : {}),
     ...(mcp && typeof mcp.command === "string" && strings(mcp.args)
       ? { mcp: { command: mcp.command, args: mcp.args } }
       : {}),
+    askTimeoutMs:
+      typeof o.askTimeoutMs === "number" && o.askTimeoutMs > 0 ? o.askTimeoutMs : 120_000,
+    ...(o.unanswered === "allow" || o.unanswered === "deny" ? { unanswered: o.unanswered } : {}),
     ...(typeof o.setupTimeoutMs === "number" && o.setupTimeoutMs > 0
       ? { setupTimeoutMs: o.setupTimeoutMs }
       : {}),

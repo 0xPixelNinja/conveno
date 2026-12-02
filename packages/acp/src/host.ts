@@ -25,12 +25,11 @@ import {
 } from "@agentclientprotocol/sdk";
 import {
   type AcpLaunchSpec,
+  accessAllows,
   type ConvenoClient,
   ConvenoError,
-  DEFAULT_ALLOW_RULES,
   formatContinuation,
   HEARTBEAT_INTERVAL_MS,
-  parseAllowPatterns,
   updateSpawnRecord,
 } from "@conveno/core";
 import {
@@ -41,11 +40,17 @@ import {
   SessionId as SessionIdSchema,
   STATUS_TEXT_MAX,
 } from "@conveno/protocol";
-import { AllowListPolicy, convenoToolOf, type PermissionPolicy } from "./permission.js";
+import {
+  AllowListPolicy,
+  ASK_TIMEOUT_MS,
+  AskSpawnerPolicy,
+  convenoToolOf,
+  type PermissionPolicy,
+} from "./permission.js";
 import type { AgentProcess } from "./process.js";
 import { ToolTracker } from "./tools.js";
 
-export const HOST_VERSION = "0.2.0-rc.13";
+export const HOST_VERSION = "0.2.0-rc.14";
 /** How long the agent gets to answer `initialize` and `session/new`. */
 export const SETUP_TIMEOUT_MS = 120_000;
 /** Ask the daemon for work this often while idle, even without an event. */
@@ -73,6 +78,8 @@ export interface HostDeps {
   stopPollMs?: number;
   stopGraceMs?: number;
   setupTimeoutMs?: number;
+  /** How long a denied tool call waits for the spawner's answer. Default: the launch spec's. */
+  askTimeoutMs?: number;
 }
 
 export type StopReason =
@@ -147,6 +154,8 @@ class AcpHost {
   /** The status line after a failed prompt, kept until the next prompt starts. */
   private failedText: string | undefined;
   private denials: string[] = [];
+  /** A denied call of a worker nobody spawned, shown until the next turn starts. */
+  private deniedText: string | undefined;
   /** The worker called Conveno's `send` (or `handoff`) in the turn that is running. */
   private sentThisTurn = false;
   private lastStatus: string | undefined;
@@ -158,9 +167,16 @@ class AcpHost {
   ) {
     this.client = deps.client;
     this.log = deps.log ?? ((line) => process.stderr.write(`[conveno acp-host] ${line}\n`));
-    const rules = parseAllowPatterns(spec.allow);
-    const narrowed = rules.ok && rules.rules.length > 0 ? rules.rules : DEFAULT_ALLOW_RULES;
-    this.policy = deps.policy ?? new AllowListPolicy(narrowed);
+    this.policy =
+      deps.policy ??
+      new AskSpawnerPolicy(new AllowListPolicy((call) => accessAllows(spec.access, call)), {
+        spawnerName: spec.from,
+        unanswered: spec.unanswered ?? "deny",
+        timeoutMs: deps.askTimeoutMs ?? spec.askTimeoutMs ?? ASK_TIMEOUT_MS,
+        ask: (p) => this.client["permission.ask"]({ sessionId: this.me, ...p }),
+        waiting: (title) => this.waitingFor(title),
+        log: this.log,
+      });
   }
 
   /** Ask the host to stop. The first reason wins. */
@@ -264,8 +280,8 @@ class AcpHost {
     );
     this.acpSessionId = created.sessionId;
     this.log(`session/new: ${created.sessionId}`);
-    // No narrowing list: put the CLI in its mode that skips its own prompts, when it offers one.
-    const mode = spec.fullAccessMode;
+    // Put the CLI in the mode that matches the access preset, when it offers one.
+    const mode = spec.mode;
     if (mode && created.modes?.availableModes.some((m) => m.id === mode)) {
       await this.untilStopped(
         withTimeout(
@@ -280,6 +296,25 @@ class AcpHost {
         () => this.log(`mode: ${mode}`),
         (e: unknown) => this.log(`could not set mode ${mode}: ${errText(e)}`),
       );
+    } else if (mode) {
+      // Some agents (OpenCode) offer the mode only as a session config option.
+      const configId = modeConfigId(created.configOptions, mode);
+      if (configId) {
+        await this.untilStopped(
+          withTimeout(
+            conn.agent.request(methods.agent.session.setConfigOption, {
+              sessionId: created.sessionId,
+              configId,
+              value: mode,
+            }),
+            timeout,
+            "session/set_config_option",
+          ),
+        ).then(
+          () => this.log(`mode: ${mode} (config option ${configId})`),
+          (e: unknown) => this.log(`could not set mode ${mode}: ${errText(e)}`),
+        );
+      }
     }
 
     const spawnedBy = SessionIdSchema.safeParse(spec.spawnedBy);
@@ -333,7 +368,7 @@ class AcpHost {
     try {
       const r = await this.client["turn.end"]({ sessionId: this.me, allowContinue: true });
       const next = formatContinuation(r.messages, r.orchestrator, r.remaining) || null;
-      if (next === null) await this.status(undefined, this.failedText ?? null);
+      if (next === null) await this.status(undefined, this.failedText ?? this.deniedText ?? null);
       return next;
     } catch (e) {
       if (e instanceof ConvenoError && e.code === RpcErrorCode.NotFound) {
@@ -360,6 +395,7 @@ class AcpHost {
     this.turnCtl = new AbortController();
     this.failedText = undefined;
     this.denials = [];
+    this.deniedText = undefined;
     this.sentThisTurn = false;
     await this.status("busy", null);
     const turn = conn.agent.request(methods.agent.session.prompt, {
@@ -489,9 +525,16 @@ class AcpHost {
       this.policy.decide(ask, signal),
       new Promise<null>((r) => signal.addEventListener("abort", () => r(null), { once: true })),
     ]);
-    if (decision === null) return { outcome: { outcome: "cancelled" } };
+    if (decision === null || signal.aborted) return { outcome: { outcome: "cancelled" } };
     this.log(`permission: ${decision.reason}`);
-    if (!decision.allowed) this.denials.push(`${title ?? "a tool call"} (${kind ?? "other"})`);
+    if (!decision.allowed) {
+      const what = `${title ?? "a tool call"} (${kind ?? "other"})`;
+      this.denials.push(`${what}: ${decision.why ?? "it was not allowed"}`);
+      if (!this.spec.spawnedBy) {
+        this.deniedText = `denied: ${title ?? what}`;
+        void this.status(undefined, this.deniedText);
+      }
+    }
     return { outcome: decision.outcome };
   }
 
@@ -511,6 +554,16 @@ class AcpHost {
       ...(status ? { status } : {}),
       ...(text !== undefined ? { statusText: text } : {}),
     }).catch(() => undefined);
+  }
+
+  /** Show that the worker waits for its spawner's answer; null puts the usual status back. */
+  private async waitingFor(title: string | null): Promise<void> {
+    await this.status(
+      undefined,
+      title === null
+        ? (this.deniedText ?? this.lastStatus ?? null)
+        : `waiting for permission: ${title}`,
+    );
   }
 
   private async heartbeat(): Promise<void> {
@@ -574,10 +627,9 @@ class AcpHost {
       if (denials.length > 5) list.push(`- and ${denials.length - 5} more`);
       lines.push(
         silent
-          ? "It was denied these tool calls in its last turn, because its spawn limited it to an allow list:"
-          : `${who} was denied these tool calls in its last turn, because its spawn limited it to an allow list:`,
+          ? "These tool calls were not allowed in its last turn:"
+          : `${who} had tool calls that were not allowed in its last turn:`,
         ...list,
-        "The allow list it was spawned with does not cover them. Spawn it again with a wider allow list, or none for full access.",
       );
     }
     await this.tell(lines.join("\n"));
@@ -657,4 +709,21 @@ class AcpHost {
     rmSync(stopRequestPath(this.spec.record), { force: true });
     this.log(`stopped: ${describeStop(reason)}`);
   }
+}
+
+/**
+ * The id of a session config option in the `mode` category (or with id `mode`) that offers `value`,
+ * from `session/new`'s `configOptions`. Undefined when there is none.
+ */
+export function modeConfigId(options: unknown, value: string): string | undefined {
+  if (!Array.isArray(options)) return undefined;
+  for (const o of options as { id?: unknown; category?: unknown; options?: unknown }[]) {
+    if (o?.category !== "mode" && o?.id !== "mode") continue;
+    const values = (Array.isArray(o.options) ? o.options : []).flatMap((x: unknown) => {
+      const item = x as { value?: unknown; options?: unknown };
+      return Array.isArray(item?.options) ? (item.options as { value?: unknown }[]) : [item];
+    });
+    if (typeof o.id === "string" && values.some((v) => v?.value === value)) return o.id;
+  }
+  return undefined;
 }
