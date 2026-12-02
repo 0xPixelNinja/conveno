@@ -25,6 +25,7 @@
 
 ### Added
 
+- You choose what background workers may do: read only (read and search files, list folders), read and edit (the default; commands are asked), or everything (no questions). Setup asks "What may background workers do?", `conveno setup --worker-access <read|edit|full>` sets it for scripts, and `conveno setup --yes` keeps what you chose before. On the home screen, "Worker access" in the menu changes it, how long a question waits for an answer (1, 2 or 5 minutes), and whether a question nobody answered is denied or allowed. `conveno status` and `conveno doctor` show it in one line.
 - Setup gets the Codex and Claude Code worker adapters ready when you allowed on-demand adapters, so the first `conveno spawn` does not spend minutes downloading. It shows as a quiet "Getting workers ready" row and never fails setup.
 - Home: press `x` on a card (or pick "Remove this session" in the menu) to take a dead session off the list. Its unread messages go too. A window that is still open comes back by itself.
 - A worker driven over ACP that ends a turn without replying tells its spawner, in one note with any denied tool calls.

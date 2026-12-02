@@ -3,6 +3,7 @@
 import type { CliKind } from "@conveno/protocol";
 import { Text, useInput } from "ink";
 import { useEffect, useReducer, useRef, useState } from "react";
+import { ACCESS_TEXT, WORKER_ACCESS } from "../../worker-access.js";
 import {
   Buttons,
   Choices,
@@ -186,6 +187,38 @@ function LeadStep({ s, dispatch }: { s: State; dispatch(a: Action): void }) {
         onSubmit={(ids) => {
           const cli = (ids[0] ?? s.lead) as CliKind | undefined;
           if (cli) dispatch({ type: "chooseLead", cli });
+        }}
+        focusIndex={focus}
+        onFocusChange={setFocus}
+      />
+    </Frame>
+  );
+}
+
+function AccessStep({ s, dispatch }: { s: State; dispatch(a: Action): void }) {
+  const [pick, setPick] = useState<string[]>([s.access]);
+  const [focus, setFocus] = useState(WORKER_ACCESS.indexOf(s.access));
+  return (
+    <Frame
+      title="What may background workers do?"
+      subtitle="Workers are sessions Conveno starts for you. You can change this later."
+      keys={[
+        { k: "↑↓", label: "move" },
+        { k: "enter", label: "choose" },
+        { k: "esc", label: "back" },
+      ]}
+    >
+      <Choices
+        items={WORKER_ACCESS.map((id) => ({
+          id,
+          label: ACCESS_TEXT[id].label,
+          hint: ACCESS_TEXT[id].hint,
+        }))}
+        value={pick}
+        onChange={setPick}
+        onSubmit={(ids) => {
+          const id = WORKER_ACCESS.find((a) => a === (ids[0] ?? s.access)) ?? s.access;
+          dispatch({ type: "chooseAccess", access: id });
         }}
         focusIndex={focus}
         onFocusChange={setFocus}
@@ -454,8 +487,10 @@ export function Onboarding({ deps, start, onDone }: OnboardingProps) {
       d.detect(),
       d.signedIn().catch(() => false),
       d.chosen().catch(() => [] as CliKind[]),
-    ]).then(([tools, signedIn, chosen]) => {
-      if (live.current) dispatch({ type: "loaded", tools, signedIn, chosen });
+      d.workerAccess().catch(() => undefined),
+    ]).then(([tools, signedIn, chosen, access]) => {
+      if (live.current)
+        dispatch({ type: "loaded", tools, signedIn, chosen, ...(access ? { access } : {}) });
     });
   }, []);
 
@@ -465,6 +500,7 @@ export function Onboarding({ deps, start, onDone }: OnboardingProps) {
     if (s.step !== "account" && s.step !== "finish") return;
     if (led.current) return;
     led.current = true;
+    void depsRef.current.saveWorkerAccess(s.access).catch(() => {});
     const tools = connectedRows(s).map((r) => r.cli);
     if (tools.length === 0) return;
     const lead = s.lead && tools.includes(s.lead) ? s.lead : undefined;
@@ -575,7 +611,8 @@ export function Onboarding({ deps, start, onDone }: OnboardingProps) {
     if (key.escape) {
       if (s.step === "account" && s.signIn === "waiting") cancelSignIn();
       else if (s.step === "tools" && s.start === "tools") onDone("home");
-      else if (["tools", "remove", "lead", "question"].includes(s.step)) dispatch({ type: "back" });
+      else if (["tools", "remove", "lead", "question", "access"].includes(s.step))
+        dispatch({ type: "back" });
       return;
     }
     if (s.step === "working") {
@@ -619,6 +656,8 @@ export function OnboardingView({
       return <LeadStep s={s} dispatch={dispatch} />;
     case "question":
       return <QuestionStep s={s} dispatch={dispatch} />;
+    case "access":
+      return <AccessStep s={s} dispatch={dispatch} />;
     case "working":
       return <WorkingStep s={s} />;
     case "account":

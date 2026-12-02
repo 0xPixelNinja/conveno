@@ -51,7 +51,8 @@ const SETUP_FLAGS: Record<string, FlagSpec> = {
 export const COMMANDS: CommandSpec[] = [
   {
     name: "setup",
-    usage: "conveno setup [--yes] [--dry-run] [--cli <list>] [--lead <cli>]",
+    usage:
+      "conveno setup [--yes] [--dry-run] [--cli <list>] [--lead <cli>] [--worker-access <level>]",
     summary: "Connect Conveno to your AI tools",
     flags: {
       ...SETUP_FLAGS,
@@ -59,6 +60,11 @@ export const COMMANDS: CommandSpec[] = [
         type: "string",
         value: "<cli>",
         help: "The AI tool that should lead when it starts, such as claude",
+      },
+      "worker-access": {
+        type: "string",
+        value: "<read|edit|full>",
+        help: "What background workers may do: read, edit (the default) or full",
       },
     },
     notes: [

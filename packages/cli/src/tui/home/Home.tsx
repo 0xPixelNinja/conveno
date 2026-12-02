@@ -15,6 +15,7 @@ import {
 import { strong, tint, useKit } from "../kit/util.js";
 import { sessionLabel, shortName } from "../names.js";
 import { cut, TextBox, useWheel } from "../ui.js";
+import { WorkerAccessScreen } from "./access.js";
 import { AccountScreen } from "./account.js";
 import { Board } from "./board.js";
 import { ComputersScreen } from "./computers.js";
@@ -36,6 +37,7 @@ type Mode =
   | "computers"
   | "account"
   | "uninstall"
+  | "workers"
   | "fix";
 
 /** Lines of the activity list. */
@@ -216,7 +218,8 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     else if (id === "rename") startRename();
     else if (id === "remove") startRemove();
     else if (id === "setup") onSetup();
-    else if (id === "computers" || id === "account" || id === "uninstall") setMode(id);
+    else if (id === "computers" || id === "account" || id === "uninstall" || id === "workers")
+      setMode(id);
     else if (id === "quit") onQuit();
   };
 
@@ -277,6 +280,22 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   if (mode === "help") return <Help onClose={back} />;
   if (mode === "computers") return <ComputersScreen store={store} deps={deps} onBack={back} />;
   if (mode === "account") return <AccountScreen store={store} deps={deps} onBack={back} />;
+  if (mode === "workers") {
+    return (
+      <WorkerAccessScreen
+        actions={actions}
+        onBack={back}
+        onSaved={(c) => {
+          back();
+          say(`Workers now get ${c.access} access.`);
+        }}
+        onFailed={(e) => {
+          back();
+          say(reasonOf(e, "That did not save."), "error");
+        }}
+      />
+    );
+  }
   if (mode === "fix") return <FixScreen problems={fixing} actions={actions} onBack={back} />;
   if (mode === "uninstall") {
     return (

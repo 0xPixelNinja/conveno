@@ -4,6 +4,7 @@
  * parts.
  */
 import type { IpcResult, Session } from "@conveno/protocol";
+import type { WorkerAccessChoice } from "../worker-access.js";
 
 /* ---------- data ---------- */
 
@@ -143,6 +144,9 @@ export interface AppActions {
   cancelPair(): Promise<void>;
   revokeDevice(deviceId: string): Promise<void>;
   openAccountPage(): Promise<void>;
+  /** What background workers may do, as saved (the defaults when never chosen). */
+  getWorkerAccess(): Promise<WorkerAccessChoice>;
+  setWorkerAccess(choice: WorkerAccessChoice): Promise<void>;
   /** Read the account and the other computers again, such as after signing in or out. */
   refreshAccount(): Promise<void>;
 }

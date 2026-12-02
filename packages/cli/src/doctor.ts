@@ -15,6 +15,7 @@ import { cmd, columns, errorBlock, fail, plainError, plural, warnBlock } from ".
 import { cliListExample, parseCliList } from "./init.js";
 import { chosenTools } from "./tools.js";
 import { VERSION } from "./version.js";
+import { workerAccessLine } from "./worker-access.js";
 
 /** `ok`: set up. `missing`: not set up. `outdated`: set up by an older Conveno and needs `init`. */
 export type Part = "ok" | "missing" | "outdated";
@@ -363,6 +364,7 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
     rows.filter((r) => r.detection.installed).map((r) => r.adapter.cli),
   );
   if (acpLines.length > 0) ctx.out(`${acpLines.join("\n")}\n`);
+  ctx.out(`${t.paint("quiet", workerAccessLine(ctx))}\n`);
   if (!rows.some((r) => r.detection.installed)) {
     notes.push(
       warnBlock(

@@ -30,6 +30,7 @@ import {
   updatePlan,
 } from "../../installers.js";
 import { chosenTools, saveChoice } from "../../tools.js";
+import { readWorkerAccess, saveWorkerAccess, type WorkerAccess } from "../../worker-access.js";
 import { applyFix, fixIdWith, planFix } from "../setup-data.js";
 import { TOOL_ORDER, toolName } from "./copy.js";
 
@@ -94,6 +95,10 @@ export interface OnboardingDeps {
    * A saved lead that is no longer among the tools is cleared.
    */
   saveChoice(tools: CliKind[], lead?: CliKind): Promise<void>;
+  /** What workers may do, as saved (the default when never chosen). */
+  workerAccess(): Promise<WorkerAccess>;
+  /** Save what workers may do. */
+  saveWorkerAccess(access: WorkerAccess): Promise<void>;
   signedIn(): Promise<boolean>;
   /** Browser sign-in. `onCode` gets the page and the code to check. Aborting cancels. */
   signIn(opts: {
@@ -348,6 +353,10 @@ export function createOnboardingDeps(ctx: Ctx): OnboardingDeps {
     chosen: () => chosenTools(ctx),
     saveChoice: async (tools, lead) => {
       saveChoice(ctx, tools, lead);
+    },
+    workerAccess: async () => readWorkerAccess(ctx).access,
+    saveWorkerAccess: async (access) => {
+      saveWorkerAccess(ctx, { access });
     },
     signedIn: async () => (await readAccountTokens(tokenFile(ctx)).catch(() => null)) !== null,
     signIn: async ({ signal, onCode }) => {

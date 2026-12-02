@@ -1,0 +1,74 @@
+// What background workers may do: the words for it, and reading and saving the settings.
+import {
+  readSettings,
+  WORKER_ACCESS,
+  WORKER_ASK_TIMEOUTS,
+  WORKER_UNANSWERED,
+  type WorkerAccess,
+  type WorkerUnanswered,
+  workerAccessOf,
+  workerAskTimeoutOf,
+  workerUnansweredOf,
+  writeSettings,
+} from "@conveno/core";
+import type { Ctx } from "./ctx.js";
+import { settingsFile } from "./tools.js";
+
+export type { WorkerAccess, WorkerUnanswered };
+export { WORKER_ACCESS, WORKER_ASK_TIMEOUTS, WORKER_UNANSWERED };
+
+export type WorkerAskTimeout = (typeof WORKER_ASK_TIMEOUTS)[number];
+
+/** "1 min", "2 min", "5 min". */
+export const waitText = (sec: number): string => `${Math.round(sec / 60)} min`;
+
+/** Plain words for each level. */
+export const ACCESS_TEXT: Record<WorkerAccess, { label: string; hint: string }> = {
+  read: { label: "Read only", hint: "read and search files, list folders" },
+  edit: { label: "Read and edit", hint: "also edit files; commands are asked" },
+  full: { label: "Everything", hint: "anything, no questions" },
+};
+
+export const UNANSWERED_TEXT: Record<WorkerUnanswered, { label: string; hint: string }> = {
+  deny: { label: "Deny it", hint: "the worker is told no" },
+  allow: { label: "Allow it", hint: "the worker goes ahead" },
+};
+
+export interface WorkerAccessChoice {
+  access: WorkerAccess;
+  unanswered: WorkerUnanswered;
+  /** Seconds a request waits for an answer. */
+  waitSec: WorkerAskTimeout;
+}
+
+export const isWorkerAccess = (v: unknown): v is WorkerAccess =>
+  (WORKER_ACCESS as readonly unknown[]).includes(v);
+
+/** The saved choices, or the defaults. */
+export function readWorkerAccess(ctx: Ctx): WorkerAccessChoice {
+  const path = settingsFile(ctx);
+  const s = path ? readSettings(path) : {};
+  return {
+    access: workerAccessOf(s),
+    unanswered: workerUnansweredOf(s),
+    waitSec: workerAskTimeoutOf(s) as WorkerAskTimeout,
+  };
+}
+
+/** Save some or all. Does nothing when the settings path is not a real path (faked platform). */
+export function saveWorkerAccess(ctx: Ctx, patch: Partial<WorkerAccessChoice>): void {
+  const path = settingsFile(ctx);
+  if (!path) return;
+  writeSettings(path, {
+    ...(patch.access ? { workerAccess: patch.access } : {}),
+    ...(patch.unanswered ? { workerUnanswered: patch.unanswered } : {}),
+    ...(patch.waitSec ? { workerAskTimeoutSec: patch.waitSec } : {}),
+  });
+}
+
+/** One quiet line for `conveno status` and `conveno doctor`. */
+export function workerAccessLine(ctx: Ctx): string {
+  const { access, unanswered, waitSec } = readWorkerAccess(ctx);
+  if (access === "full") return "Workers: full · no questions";
+  return `Workers: ${access} · asks wait ${waitText(waitSec)}, then ${unanswered}`;
+}

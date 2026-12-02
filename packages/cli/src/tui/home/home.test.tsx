@@ -445,7 +445,7 @@ describe("home: keys", () => {
 
 describe("home: the menu", () => {
   it("filters as you type", () => {
-    expect(filterMenu(MENU_ITEMS, "").map((i) => i.label)).toHaveLength(9);
+    expect(filterMenu(MENU_ITEMS, "").map((i) => i.label)).toHaveLength(10);
     expect(filterMenu(MENU_ITEMS, "ren")[0]?.id).toBe("rename");
     expect(filterMenu(MENU_ITEMS, "unin")[0]?.id).toBe("uninstall");
     expect(filterMenu(MENU_ITEMS, "oth")[0]?.id).toBe("computers");
@@ -462,6 +462,7 @@ describe("home: the menu", () => {
       "Put someone in charge",
       "Rename",
       "Set up tools",
+      "Worker access",
       "Other computers",
       "Account",
       "Uninstall Conveno",
@@ -474,6 +475,63 @@ describe("home: the menu", () => {
     expect(m.frame()).toContain("Set up tools");
     m.r.stdin.write("\r");
     await vi.waitFor(() => expect(m.onSetup).toHaveBeenCalled());
+  });
+
+  it("worker access: asks level, wait and what then, saves all three and says so", async () => {
+    const setWorkerAccess = vi.fn(async () => undefined);
+    const m = mount({
+      state: { sessions: three() },
+      actions: {
+        getWorkerAccess: async () => ({ access: "read", unanswered: "deny", waitSec: 60 }),
+        setWorkerAccess,
+      },
+    });
+    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await type(m, "worker");
+    m.r.stdin.write("\r");
+    await vi.waitFor(() => expect(m.frame()).toContain("What may background workers do?"));
+    expect(m.frame()).toContain("read and search files, list folders");
+    expect(m.frame()).toContain("also edit files; commands are asked");
+    expect(m.frame()).toContain("anything, no questions");
+    // Starts on what is saved (read); pick "Read and edit".
+    await m.press(DOWN, () => expect(m.frame()).toMatch(/› Read and edit/));
+    await m.press("\r", () => expect(m.frame()).toContain("Wait for an answer"));
+    expect(m.frame()).toContain("1 min");
+    expect(m.frame()).toContain("5 min");
+    await m.press(DOWN, () => expect(m.frame()).toMatch(/› 2 min/));
+    await m.press("\r", () => expect(m.frame()).toContain("If nobody answers in 2 min"));
+    await m.press(DOWN, () => expect(m.frame()).toMatch(/› Allow it/));
+    m.r.stdin.write("\r");
+    await vi.waitFor(() =>
+      expect(setWorkerAccess).toHaveBeenCalledWith({
+        access: "edit",
+        unanswered: "allow",
+        waitSec: 120,
+      }),
+    );
+    await vi.waitFor(() => expect(m.frame()).toContain("Workers now get edit access."));
+  });
+
+  it("worker access: full asks nothing more and esc steps back", async () => {
+    const setWorkerAccess = vi.fn(async () => undefined);
+    const m = mount({ state: { sessions: three() }, actions: { setWorkerAccess } });
+    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await type(m, "worker");
+    m.r.stdin.write("\r");
+    await vi.waitFor(() => expect(m.frame()).toContain("What may background workers do?"));
+    m.r.stdin.write("\r"); // the default, edit
+    await vi.waitFor(() => expect(m.frame()).toContain("Wait for an answer"));
+    await m.press(ESC, () => expect(m.frame()).toContain("What may background workers do?"));
+    await m.press(DOWN, () => expect(m.frame()).toMatch(/› Everything/));
+    m.r.stdin.write("\r");
+    await vi.waitFor(() =>
+      expect(setWorkerAccess).toHaveBeenCalledWith({
+        access: "full",
+        unanswered: "deny",
+        waitSec: 120,
+      }),
+    );
+    await vi.waitFor(() => expect(m.frame()).toContain("Workers now get full access."));
   });
 
   it("opens with ctrl+p and closes with esc", async () => {
