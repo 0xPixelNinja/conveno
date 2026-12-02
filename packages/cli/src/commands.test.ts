@@ -12,7 +12,7 @@ import { type ConvenoClient, dataPaths, type ProcessIo } from "@conveno/core";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { parseCliList } from "./init.js";
 import { main } from "./main.js";
-import { convenoCommand, resolveDaemonEntry } from "./runtime.js";
+import { convenoCommand, convenoLauncher, resolveDaemonEntry } from "./runtime.js";
 import {
   ancestryOf,
   type FakeProcs,
@@ -1168,6 +1168,19 @@ describe("conveno command and daemon entry", () => {
     expect(
       convenoCommand({ PATH: "C:\\npm" }, "win32", "D:\\elsewhere\\bin.js", "C:\\node.exe", io),
     ).toEqual(["C:\\node.exe", "D:\\elsewhere\\bin.js"]);
+
+    const here = convenoLauncher({ PATH: "C:\\npm" }, "win32", "C:\\d", bin, "C:\\node.exe", io);
+    expect(here).toMatchObject({ path: "C:\\d\\bin\\conveno.cmd", onPath: true, cmdShim: true });
+    const away = convenoLauncher(
+      { PATH: "C:\\npm" },
+      "win32",
+      "C:\\d",
+      "D:\\x\\bin.js",
+      "C:\\node.exe",
+      io,
+    );
+    expect(away).toMatchObject({ onPath: false, cmdShim: false });
+    expect(away.text).toContain('@"C:\\node.exe" "D:\\x\\bin.js" %*');
   });
 
   it.skipIf(process.platform === "win32")(

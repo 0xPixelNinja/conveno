@@ -93,3 +93,11 @@ export function windowsConvenoIsThisInstall(
   const shim = found && /\.(cmd|bat)$/i.test(found) ? found : findPs1(env, io);
   return shim !== undefined && shimPointsAt(shim, binPath, io);
 }
+
+/** Windows: is there a `conveno.cmd` next to the `conveno` shim PATH finds. */
+export function windowsCmdShimOnPath(env: Env, io: ShimIo = defaultShimIo): boolean {
+  const found = resolveWindowsCommand("conveno", env, io.isFile);
+  if (found && /\.(cmd|bat)$/i.test(found)) return true;
+  const ps1 = findPs1(env, io);
+  return ps1 !== undefined && io.isFile(win32.join(win32.dirname(ps1), "conveno.cmd"));
+}

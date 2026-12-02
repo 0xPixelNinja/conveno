@@ -13,12 +13,20 @@ import grokAdapter from "@conveno/adapter-grok";
 import opencodeAdapter from "@conveno/adapter-opencode";
 import { createTheme, type Theme } from "@conveno/brand";
 import { connect } from "@conveno/client";
-import { dataDir, planSpawn, readAncestry, readCommandLine } from "@conveno/core";
+import {
+  dataDir,
+  type Launcher,
+  launcherPath,
+  launcherText,
+  planSpawn,
+  readAncestry,
+  readCommandLine,
+} from "@conveno/core";
 import { defaultIsAlive } from "@conveno/daemon";
 import { runStdio } from "@conveno/mcp";
 import type { Ctx } from "./ctx.js";
 import { readAllStdin } from "./hook-entry.js";
-import { type ShimIo, windowsConvenoIsThisInstall } from "./shim.js";
+import { type ShimIo, windowsCmdShimOnPath, windowsConvenoIsThisInstall } from "./shim.js";
 
 /**
  * Path of the daemon's entry script: `daemon.js`, built next to `bin.js` in this package's dist.
@@ -73,6 +81,24 @@ export function convenoCommand(
   return pathConvenoIsThisInstall(env, binPath, platform, shimIo)
     ? ["conveno"]
     : [nodePath, binPath];
+}
+
+/** The launcher script for this install, and how the PATH `conveno` relates to it. */
+export function convenoLauncher(
+  env: Readonly<Record<string, string | undefined>>,
+  platform: NodeJS.Platform,
+  dir: string,
+  binPath = cliBinPath(),
+  nodePath = process.execPath,
+  shimIo?: ShimIo,
+): Launcher {
+  const onPath = pathConvenoIsThisInstall(env, binPath, platform, shimIo);
+  return {
+    path: launcherPath(platform, dir),
+    text: launcherText(platform, nodePath, binPath),
+    onPath,
+    cmdShim: platform === "win32" && onPath && windowsCmdShimOnPath(env, shimIo),
+  };
 }
 
 function exec(cmd: string, args: string[]): Promise<{ code: number; stdout: string }> {
@@ -145,14 +171,19 @@ export function createRuntimeCtx(): Ctx {
   const platform = process.platform;
   const theme = createTheme();
   const daemonEntry = resolveDaemonEntry();
+  const dir = dataDir(platform, env, home);
   return {
     home,
     platform,
     cwd: process.cwd(),
     env,
-    dataDir: dataDir(platform, env, home),
+    dataDir: dir,
     ...(daemonEntry ? { daemonEntry } : {}),
-    conveno: { command: convenoCommand(env, platform), bin: cliBinPath() },
+    conveno: {
+      command: convenoCommand(env, platform),
+      bin: cliBinPath(),
+      launcher: convenoLauncher(env, platform, dir),
+    },
     adapters: [
       claudeAdapter,
       codexAdapter,

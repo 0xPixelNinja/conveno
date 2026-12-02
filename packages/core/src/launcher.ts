@@ -1,0 +1,106 @@
+import { readFile } from "node:fs/promises";
+import { posix, win32 } from "node:path";
+import type { AdapterEnv, ConfigChange } from "./adapter.js";
+
+/**
+ * A tiny script in Conveno's own data dir that starts this install (`node bin.js "$@"`). Agents run
+ * it instead of `node <bin.js>`: it is short, and Grok treats a command whose first word is an
+ * interpreter (`node`) as unsafe and asks before running it, which a plain script path does not.
+ */
+export interface Launcher {
+  /** Where the launcher lives. Always set, so uninstall can find one an older setup wrote. */
+  path: string;
+  /** What the file holds. */
+  text: string;
+  /** The first `conveno` on PATH is this install, so a plain `conveno` works. */
+  onPath: boolean;
+  /** Windows: `conveno.cmd` sits next to the PATH shim, which PowerShell's execution policy never blocks. */
+  cmdShim: boolean;
+}
+
+const MARKER = "Written by Conveno.";
+
+const launcherFile = (platform: string): string =>
+  platform === "win32" ? "conveno.cmd" : "conveno";
+
+export const launcherPath = (platform: string, dataDir: string): string =>
+  (platform === "win32" ? win32 : posix).join(dataDir, "bin", launcherFile(platform));
+
+/** The launcher's content: ASCII, CRLF on Windows, a POSIX shell script elsewhere. */
+export function launcherText(platform: string, node: string, bin: string): string {
+  if (platform === "win32") {
+    const q = (p: string) => `"${p.replace(/%/g, "%%")}"`;
+    return `@rem ${MARKER} \`conveno uninstall\` removes this file.\r\n@${q(node)} ${q(bin)} %*\r\n`;
+  }
+  const q = (p: string) => `"${p.replace(/(["\\$`])/g, "\\$1")}"`;
+  return `#!/bin/sh\n# ${MARKER} \`conveno uninstall\` removes this file.\nexec ${q(node)} ${q(bin)} "$@"\n`;
+}
+
+const slashed = (p: string, platform: string): string =>
+  platform === "win32" ? p.replace(/\\/g, "/") : p;
+
+/**
+ * The command an agent runs for a Conveno helper of `cli`, as words (not yet quoted). Grok keeps a
+ * plain `conveno` when the PATH one is this install. Antigravity on Windows prefers the PATH
+ * `conveno.cmd`. In every other case it is the launcher, or the configured command when no launcher
+ * is known.
+ */
+export function agentCommand(env: AdapterEnv, cli: "grok" | "antigravity"): string[] {
+  const l = env.conveno.launcher;
+  if (!l) return env.conveno.command;
+  if (cli === "antigravity" && env.platform === "win32" && l.onPath && l.cmdShim)
+    return ["conveno.cmd"];
+  if (l.onPath && !(cli === "antigravity" && env.platform === "win32")) return ["conveno"];
+  return [slashed(l.path, env.platform)];
+}
+
+/** Does `agentCommand` point at the launcher file. */
+export const usesLauncher = (env: AdapterEnv, cli: "grok" | "antigravity"): boolean => {
+  const l = env.conveno.launcher;
+  return l !== undefined && agentCommand(env, cli)[0] === slashed(l.path, env.platform);
+};
+
+const read = (path: string): Promise<string | null> =>
+  readFile(path, "utf8").catch((e: NodeJS.ErrnoException) => {
+    if (e.code === "ENOENT" || e.code === "ENOTDIR") return null;
+    throw e;
+  });
+
+/** Write or refresh the launcher when `cli` runs it. Undefined: nothing to do. */
+export async function planLauncher(
+  env: AdapterEnv,
+  cli: "grok" | "antigravity",
+): Promise<ConfigChange | undefined> {
+  const l = env.conveno.launcher;
+  if (!l || !usesLauncher(env, cli)) return undefined;
+  const before = await read(l.path);
+  if (before === l.text) return undefined;
+  return {
+    component: "hooks",
+    kind: before === null ? "add" : "update",
+    parts: [{ name: "Launcher", kind: before === null ? "add" : "update" }],
+    path: l.path,
+    before,
+    after: l.text,
+    description:
+      "Add a short launcher script in Conveno's data folder, so the agent runs a short command that starts this install.",
+  };
+}
+
+/** Remove the launcher when it is Conveno's own file. */
+export async function uninstallLauncher(env: AdapterEnv): Promise<ConfigChange | undefined> {
+  const l = env.conveno.launcher;
+  if (!l) return undefined;
+  const before = await read(l.path);
+  if (before === null || !before.includes(MARKER)) return undefined;
+  return {
+    component: "hooks",
+    kind: "remove",
+    path: l.path,
+    before,
+    after: "",
+    description: "Remove Conveno's launcher script.",
+    deleteFile: true,
+    pruneEmptyDir: true,
+  };
+}
