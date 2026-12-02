@@ -513,6 +513,32 @@ describe("finish", () => {
   });
 });
 
+describe("first-run approvals", () => {
+  it("names what Codex and Antigravity ask the first time, with the label to pick", async () => {
+    const t = start({ tools: [tool("claude"), tool("codex"), tool("antigravity")] });
+    await toTools(t);
+    await t.press(ENTER);
+    await t.press(ENTER);
+    await through(t);
+    await t.press(ENTER);
+    await t.see("You're all set.");
+    await t.see("The first time you open them:");
+    expect(squash(t.frame())).toContain('choose "Trust all and continue"');
+    expect(squash(t.frame())).toContain('"always allow"');
+    expect(t.frame()).not.toContain("user:conveno");
+  });
+
+  it("leaves the list out when no connected tool asks anything", async () => {
+    const t = start({ tools: [tool("claude")] });
+    await toTools(t);
+    await t.press(ENTER);
+    await through(t);
+    await t.press(ENTER);
+    await t.see("You're all set.");
+    expect(t.frame()).not.toContain("The first time you open them");
+  });
+});
+
 describe("cursor", () => {
   it("shows the installer's hint as the note and leaves it out of the run", async () => {
     const t = start({ tools: [tool("claude"), tool("cursor", { installed: false })] });

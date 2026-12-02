@@ -60,3 +60,16 @@ export const updateQuestion = (name: string, major: boolean): string =>
     : `${name} needs an update to work with Conveno. Update now?`;
 
 export const SAMPLE_TASK = "write tests for the login page";
+
+/**
+ * What each tool asks the first time it runs with Conveno, with the exact label to pick. The
+ * labels are the tools' own: Codex's startup hook review (codex-rs tui startup_hooks_review.rs),
+ * Copilot's extension prompt (asked once per folder) and Antigravity's command approval.
+ */
+export const FIRST_RUN_APPROVALS: Partial<Record<CliKind, string>> = {
+  codex: 'Codex: when it says "Hooks need review", choose "Trust all and continue".',
+  copilot:
+    'Copilot: when it asks to launch "user:conveno", choose "Yes, and always allow". It asks once per folder.',
+  antigravity:
+    'Antigravity: when it asks to run Conveno\'s helper, choose the "always allow" option that saves to settings.',
+};

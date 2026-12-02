@@ -780,6 +780,37 @@ describe("the watcher request at the end of a turn", { timeout: 30_000 }, () => 
     expect(asked(await run(other.client, stopInput))).toBe(true);
   });
 
+  it("an ask that came with waiting messages does not use up the one ask", async () => {
+    let waiting = true;
+    const client = {
+      "session.byHost": async () => ({ session: { ...base, deliveryTier: "inbox" } }),
+      "turn.end": vi.fn(async () => {
+        const messages = waiting
+          ? [
+              {
+                kind: "text",
+                body: { text: "do this" },
+                id: "msg_1",
+                from: "ses_other",
+                to: sessionId,
+                urgent: false,
+                createdAt: "2026-11-27T14:02:11.000Z",
+                fromName: "codex@api-2",
+                fromCli: "codex",
+              },
+            ]
+          : [];
+        waiting = false;
+        return { messages, remaining: 0, orchestrator: null };
+      }),
+    } as unknown as ConvenoClient;
+    // The model answers the message and may skip the request next to it.
+    expect(asked(await run(client, stopInput))).toBe(true);
+    // So the next quiet turn end asks again, on its own, and that one counts.
+    expect(asked(await run(client, stopInput))).toBe(true);
+    expect(await run(client, stopInput)).toEqual({ stdout: "", exitCode: 0 });
+  });
+
   it("does not use up the one ask on a stop where it did not ask", async () => {
     const { client } = setup({ ...base, deliveryTier: "inbox" });
     expect(await run(client, { ...stopInput, stopHookActive: true })).toEqual({

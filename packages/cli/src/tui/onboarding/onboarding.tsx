@@ -15,7 +15,7 @@ import {
   useFrameWidth,
 } from "../kit/index.js";
 import { cut, plain, ScrollView, useTheme } from "../ui.js";
-import { SAMPLE_TASK, SHORT_NAMES, toolName, WELCOME_LINES } from "./copy.js";
+import { FIRST_RUN_APPROVALS, SAMPLE_TASK, SHORT_NAMES, toolName, WELCOME_LINES } from "./copy.js";
 import type { OnboardingDeps, ToolInfo } from "./deps.js";
 import type { OnboardingProps } from "./props.js";
 import {
@@ -358,9 +358,28 @@ export function tryLine(s: State): string {
     : `Open ${name} as usual. Add more tools any time with conveno setup.`;
 }
 
+/**
+ * The one-time approvals the connected tools will ask for. Copilot's extension prompt only comes
+ * when its idle wake is on: accepted now, or already on (then it is not among the open options).
+ */
+export function firstRunApprovals(s: State): string[] {
+  return connectedRows(s).flatMap((r) => {
+    const note = FIRST_RUN_APPROVALS[r.cli];
+    if (!note) return [];
+    if (r.cli === "copilot") {
+      const tool = s.tools?.find((t) => t.cli === "copilot");
+      const pending = tool?.options.some((o) => o.id === "copilot-idle-wake") ?? false;
+      const accepted = s.answers["option:copilot:copilot-idle-wake"] === true;
+      if (pending && !accepted) return [];
+    }
+    return [note];
+  });
+}
+
 function FinishStep({ s }: { s: State }) {
   const open = connectedRows(s).filter((r) => s.runningTools.includes(r.cli));
   const any = connectedRows(s).length > 0;
+  const approvals = firstRunApprovals(s);
   return (
     <Frame
       keys={[
@@ -379,6 +398,15 @@ function FinishStep({ s }: { s: State }) {
           {`${r.name} is open. Restart it to pick up Conveno.`}
         </Line>
       ))}
+      {approvals.length > 0 ? (
+        <>
+          <Gap />
+          <Text bold>The first time you open them:</Text>
+          {approvals.map((a) => (
+            <Body key={a}>{a}</Body>
+          ))}
+        </>
+      ) : null}
       <Gap />
       <Quiet>Run conveno any time to see your team.</Quiet>
     </Frame>

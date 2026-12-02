@@ -511,7 +511,10 @@ async function stopHook(input: JsonObject, ctx: HookContext): Promise<HookOutput
         // Capped: the Stop hook must not stall a turn end on a slow process query (Windows).
         const command = await readCommandLine(ctx.hostPid, defaultProcessIo, ASK_READ_TIMEOUT_MS);
         ask = command !== null && !isOneShotGrok(command);
-        if (ask) await markAsked(session.id);
+        // Asked next to waiting messages, the request is easy to skip while the model answers
+        // them (seen on Windows: it answered and never started the watcher). Only an ask on its
+        // own uses up the one per session; the next quiet turn end asks again.
+        if (ask && continuation === null) await markAsked(session.id);
       }
     } catch {
       ask = false;
