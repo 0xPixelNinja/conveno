@@ -17,6 +17,7 @@ export * from "./message-format.js";
 export * from "./naming.js";
 export * from "./orchestrator.js";
 export * from "./paths.js";
+export * from "./pending-turn.js";
 export * from "./process-info.js";
 export * from "./recipient.js";
 export * from "./repo.js";

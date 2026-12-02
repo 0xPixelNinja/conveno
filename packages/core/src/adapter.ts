@@ -196,6 +196,11 @@ export interface Adapter {
   uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<ConfigChange[]>;
   hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput>;
   /**
+   * Called instead of `hook` when no session of this CLI is online (its MCP server may not have
+   * registered yet). Prints nothing; best effort, it must not throw or take long.
+   */
+  hookWithoutSession?(event: string, input: unknown): Promise<void>;
+  /**
    * Hook events that are long-lived listeners, run by `conveno hook` without the 2 s budget
    * (they wait for a message, then exit). Empty or absent: none.
    */

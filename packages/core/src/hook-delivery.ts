@@ -53,6 +53,8 @@ export interface DeliverOptions {
    * messages delivered that it will not print. Default: no deadline.
    */
   deadline?: number;
+  /** Called when no session owns the hook (it ran before its session registered). */
+  onNoSession?: () => Promise<void>;
 }
 
 const budget = (opts: DeliverOptions): { maxChars?: number } =>
@@ -112,7 +114,10 @@ export async function startTurnContext(
 ): Promise<string | null> {
   try {
     const session = await ownSession(ctx);
-    if (!session) return null;
+    if (!session) {
+      await opts.onNoSession?.();
+      return null;
+    }
     try {
       await ctx.client["turn.start"]({ sessionId: session.id });
     } catch {

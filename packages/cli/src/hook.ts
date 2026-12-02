@@ -200,7 +200,10 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
       adapter.cli,
       () => early ?? ctx.ancestry(HOOK_ANCESTRY_TIMEOUT_MS),
     );
-    if (hostPid === undefined) return NOTHING;
+    if (hostPid === undefined) {
+      await adapter.hookWithoutSession?.(event, input).catch(() => {});
+      return NOTHING;
+    }
     return adapter.hook(event, input, {
       client: client as ConvenoClient,
       hostPid,

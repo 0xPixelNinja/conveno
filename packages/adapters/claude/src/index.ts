@@ -3,6 +3,7 @@ import { join } from "node:path";
 import {
   type Adapter,
   type AdapterEnv,
+  CLAUDE_PENDING_TURN_FOLDER,
   type ConfigChange,
   type DeliveryCapabilities,
   type Detection,
@@ -14,6 +15,7 @@ import {
   ownSession,
   parseCliVersion,
   pendingHookContext,
+  pendingTurn,
   readSettings,
   requeueMessages,
   startTurnContext,
@@ -382,6 +384,26 @@ function withSessionId(ctx: HookContext, input: unknown, turnStart: boolean): Ho
 const startSource = (input: unknown): string | undefined =>
   isObject(input) && typeof input.source === "string" ? input.source : undefined;
 
+/** The notes of turns that started before their session registered (`pendingTurn`). */
+const pendingTurns = () =>
+  pendingTurn(dataDir(process.platform, process.env, homedir()), CLAUDE_PENDING_TURN_FOLDER);
+
+/**
+ * No Claude Code session is online yet: a prompt that comes now (Claude Code started with one)
+ * leaves its note, so the MCP server starts the turn when it registers.
+ */
+async function hookWithoutSession(event: string, input: unknown): Promise<void> {
+  if (event !== "UserPromptSubmit") return;
+  const id = claudeSessionId(input);
+  if (id !== undefined) await pendingTurns().mark(id);
+}
+
+/** A turn that ended no longer waits for its session to register. */
+async function clearPendingTurn(input: unknown): Promise<void> {
+  const id = claudeSessionId(input);
+  if (id !== undefined) await pendingTurns().clear(id);
+}
+
 /**
  * Whether a listener armed by this SessionStart may listen. A window that has just started is
  * woken before its first prompt only when the user asked for it (`wakeBeforeFirstPrompt`) or the
@@ -434,12 +456,21 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
   switch (event) {
     case "SessionStart":
       return contextOutput(event, await pendingHookContext(withSessionId(ctx, input, true), opts));
-    case "UserPromptSubmit":
-      return contextOutput(event, await startTurnContext(withSessionId(ctx, input, true), opts));
+    case "UserPromptSubmit": {
+      const own = withSessionId(ctx, input, true);
+      const id = own.nativeId;
+      // A prompt can come before the MCP server registered (Claude Code started with a prompt):
+      // the server starts the turn when it registers, so the window shows busy.
+      const onNoSession = async () => {
+        if (id !== undefined) await pendingTurns().mark(id);
+      };
+      return contextOutput(event, await startTurnContext(own, { ...opts, onNoSession }));
+    }
     case "PostToolUse":
       if (inSubagent(input)) return EMPTY;
       return contextOutput(event, await pendingHookContext(withSessionId(ctx, input, false), opts));
     case "Stop": {
+      await clearPendingTurn(input);
       const reason = await endTurnContinuation(withSessionId(ctx, input, false), {
         ...opts,
         allowContinue: !stopHookActive(input),
@@ -447,6 +478,7 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
       return contextOutput(event, reason);
     }
     case "SessionEnd":
+      await clearPendingTurn(input);
       // The conversation ended (exit, /clear, resume into another): a turn that never reported its
       // end must not leave the window busy. Records the end only; nothing is handed over.
       await endTurnContinuation(withSessionId(ctx, input, false), { allowContinue: false });
@@ -493,6 +525,7 @@ export const claudeAdapter: Adapter = {
   plan,
   uninstallPlan,
   hook,
+  hookWithoutSession,
   listenEvents: [LISTEN_EVENT],
   delivery,
 };
