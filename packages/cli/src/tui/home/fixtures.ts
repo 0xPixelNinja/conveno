@@ -57,6 +57,8 @@ export function fakeStore(
     confirmPair: none,
     cancelPair: none,
     revokeDevice: none,
+    getWorkerAccess: async () => ({ access: "edit", unanswered: "deny", waitSec: 120 }),
+    setWorkerAccess: none,
     openAccountPage: none,
     refreshAccount: none,
     ...actions,

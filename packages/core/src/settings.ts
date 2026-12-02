@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { CLI_KINDS, type CliKind } from "@conveno/protocol";
-import { parseWorkerAccess, type WorkerAccess } from "./spawn/access.js";
+import { DEFAULT_WORKER_ACCESS, parseWorkerAccess, type WorkerAccess } from "./spawn/access.js";
 
 /**
  * Choices the user made, kept in `<data dir>/settings.json` (`dataPaths(...).settings`). A key
@@ -28,18 +28,28 @@ export interface Settings {
    * its first prompt. Default off: the listener is armed after the first turn.
    */
   wakeBeforeFirstPrompt?: boolean;
-  /** What a spawned ACP worker may do without asking (`read`, `edit` or `full`). Default: edit. */
+  /**
+   * What ACP workers may do. `read`: read and search files, list folders. `edit`: also edit files;
+   * commands are asked. `full`: anything, no questions. Unset means `edit`.
+   */
   workerAccess?: WorkerAccess;
-  /**
-   * What an ACP worker gets when it asks its spawner to allow a tool call and nobody answers in
-   * time. Default `deny`.
-   */
-  workerUnanswered?: "deny" | "allow";
-  /**
-   * How long an ACP worker waits for its spawner to answer a permission request, in seconds.
-   * Unset: 120 (see `workerAskTimeoutOf`).
-   */
+  /** What happens to a worker's request nobody answered in time. Unset means `deny`. */
+  workerUnanswered?: WorkerUnanswered;
+  /** How long a worker's request waits for an answer, in seconds. Unset means 120. */
   workerAskTimeoutSec?: 60 | 120 | 300;
+}
+
+export const WORKER_UNANSWERED = ["deny", "allow"] as const;
+export type WorkerUnanswered = (typeof WORKER_UNANSWERED)[number];
+
+/** What workers may do, with the default when it was never chosen. */
+export function workerAccessOf(s: Settings): WorkerAccess {
+  return s.workerAccess ?? DEFAULT_WORKER_ACCESS;
+}
+
+/** What happens to an unanswered request, with the default when it was never chosen. */
+export function workerUnansweredOf(s: Settings): WorkerUnanswered {
+  return s.workerUnanswered ?? "deny";
 }
 
 export const WORKER_ASK_TIMEOUT_CHOICES = [60, 120, 300] as const;
@@ -81,13 +91,11 @@ export function readSettings(path: string): Settings {
       ...(typeof o.workerAccess === "string" && parseWorkerAccess(o.workerAccess)
         ? { workerAccess: parseWorkerAccess(o.workerAccess) as WorkerAccess }
         : {}),
-      ...(o.workerAskTimeoutSec === 60 ||
-      o.workerAskTimeoutSec === 120 ||
-      o.workerAskTimeoutSec === 300
-        ? { workerAskTimeoutSec: o.workerAskTimeoutSec }
+      ...((WORKER_ASK_TIMEOUT_CHOICES as readonly unknown[]).includes(o.workerAskTimeoutSec)
+        ? { workerAskTimeoutSec: o.workerAskTimeoutSec as 60 | 120 | 300 }
         : {}),
-      ...(o.workerUnanswered === "deny" || o.workerUnanswered === "allow"
-        ? { workerUnanswered: o.workerUnanswered }
+      ...((WORKER_UNANSWERED as readonly unknown[]).includes(o.workerUnanswered)
+        ? { workerUnanswered: o.workerUnanswered as WorkerUnanswered }
         : {}),
     };
   } catch {

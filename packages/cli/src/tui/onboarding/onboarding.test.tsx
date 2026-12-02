@@ -11,6 +11,7 @@ const ENTER = "\r";
 const ESC = "\u001b";
 const DOWN = "\u001b[B";
 const RIGHT = "\u001b[C";
+const ACCESS_TITLE = "What may background workers do?";
 
 interface Run {
   deps: FakeDeps;
@@ -19,6 +20,8 @@ interface Run {
   done: OnboardingResult[];
   press(key: string): Promise<void>;
   see(text: string): Promise<void>;
+  /** Like `see`, without answering the worker access question on the way. */
+  look(text: string): Promise<void>;
   gone(text: string): Promise<void>;
   unmount(): void;
 }
@@ -62,7 +65,17 @@ function start(
       r.stdin.write(key);
       await flush();
     },
-    see: (text) => vi.waitFor(() => expect(squash(frame())).toContain(text), { timeout: 2000 }),
+    // The worker access question comes before the work. Tests that are about something later
+    // answer it with its default; the ones about the question itself look for its title.
+    see: (text) =>
+      vi.waitFor(
+        () => {
+          if (squash(frame()).includes(ACCESS_TITLE)) r.stdin.write(ENTER);
+          expect(squash(frame())).toContain(text);
+        },
+        { timeout: 2000 },
+      ),
+    look: (text) => vi.waitFor(() => expect(squash(frame())).toContain(text), { timeout: 2000 }),
     gone: (text) =>
       vi.waitFor(() => expect(squash(frame())).not.toContain(text), { timeout: 2000 }),
   };
@@ -141,6 +154,48 @@ describe("happy path", () => {
     await t.press(ENTER);
     await t.see("Pick at least one.");
     expect(t.frame()).toContain("Which AI tools do you use?");
+  });
+});
+
+describe("worker access", () => {
+  it("asks before the work, preselects the default and saves it", async () => {
+    const t = start({ tools: [tool("claude")] });
+    await toTools(t);
+    await t.press(ENTER);
+    await t.look("What may background workers do?");
+    expect(squash(t.frame())).toContain("› Read and edit");
+    expect(squash(t.frame())).toContain("read and search files, list folders");
+    await t.press(ENTER);
+    await t.see("Setting things up");
+    await through(t);
+    await t.see("Other computers");
+    expect(t.deps.access).toEqual(["edit"]);
+  });
+
+  it("starts on the saved choice and saves the one picked", async () => {
+    const t = start({ tools: [tool("claude")], workerAccess: "full" });
+    await toTools(t);
+    await t.press(ENTER);
+    await t.look("What may background workers do?");
+    await t.gone("Looking for");
+    expect(squash(t.frame())).toContain("› Everything");
+    await t.press("\u001b[A");
+    await t.press("\u001b[A");
+    await t.look("› Read only");
+    await t.press(ENTER);
+    await t.see("Setting things up");
+    await through(t);
+    await t.see("Other computers");
+    expect(t.deps.access).toEqual(["read"]);
+  });
+
+  it("esc goes back to the tools", async () => {
+    const t = start({ tools: [tool("claude")] });
+    await toTools(t);
+    await t.press(ENTER);
+    await t.look("What may background workers do?");
+    await t.press(ESC);
+    await t.look("Which AI tools do you use?");
   });
 });
 

@@ -19,6 +19,7 @@ import {
 import type { EventPayload, Session } from "@conveno/protocol";
 import { openInBrowser } from "../account.js";
 import { type Ctx, connectOpts } from "../ctx.js";
+import { readWorkerAccess, saveWorkerAccess } from "../worker-access.js";
 import { appendActivity, createActivityTracker } from "./activity.js";
 import type { AppActions, AppState, DeviceList, RelayStatus, Store } from "./contract.js";
 import { cancelPair, confirmPair, pairStatus, startPair } from "./pair.js";
@@ -310,6 +311,12 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
     async revokeDevice(deviceId) {
       await live()["devices.revoke"]({ device: deviceId });
       await pollRelay(live());
+    },
+    async getWorkerAccess() {
+      return readWorkerAccess(ctx);
+    },
+    async setWorkerAccess(choice) {
+      saveWorkerAccess(ctx, choice);
     },
     async openAccountPage() {
       const base = ctx.env.CONVENO_API_URL || "https://api.conveno.dev";

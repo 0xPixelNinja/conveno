@@ -1,6 +1,7 @@
 // Fake side effects for the onboarding's tests and its preview script. Nothing here touches the
 // machine. Every call is recorded in `calls`.
 import type { CliKind } from "@conveno/protocol";
+import type { WorkerAccess } from "../../worker-access.js";
 import { toolName } from "./copy.js";
 import type { OnboardingDeps, SignInResult, StepIo, StepResult, ToolInfo } from "./deps.js";
 
@@ -23,6 +24,8 @@ export interface FakeOptions {
   /** The tools saved from an earlier setup. Default none: the first setup. */
   chosen?: CliKind[];
   signedIn?: boolean;
+  /** What workers may do, as saved. Default edit. */
+  workerAccess?: WorkerAccess;
   running?: CliKind[];
   /** Adapters to get ready, as `prepareWorkers` finds them. Default none: no row. */
   workers?: { ready: boolean; lines?: string[] };
@@ -39,10 +42,13 @@ export interface FakeOptions {
 export interface FakeDeps extends OnboardingDeps {
   /** `install:codex`, `connect:claude:some-option`, `saveChoice:claude,codex:claude`, ... in call order. */
   calls: string[];
+  /** What was saved for worker access, in order. */
+  access: WorkerAccess[];
 }
 
 export function fakeDeps(opts: FakeOptions = {}): FakeDeps {
   const calls: string[] = [];
+  const access: WorkerAccess[] = [];
   const run = async (key: string, io: StepIo): Promise<StepResult> => {
     for (const l of opts.lines?.[key] ?? []) io.line(l);
     const r = opts.results?.[key];
@@ -51,6 +57,7 @@ export function fakeDeps(opts: FakeOptions = {}): FakeDeps {
   };
   return {
     calls,
+    access,
     detect: async () => opts.tools ?? [tool("claude")],
     install: async (cli, io) => {
       calls.push(`install:${cli}`);
@@ -71,6 +78,10 @@ export function fakeDeps(opts: FakeOptions = {}): FakeDeps {
     chosen: async () => opts.chosen ?? [],
     saveChoice: async (tools, lead) => {
       calls.push(`saveChoice:${tools.join(",")}${lead ? `:${lead}` : ""}`);
+    },
+    workerAccess: async () => opts.workerAccess ?? "edit",
+    saveWorkerAccess: async (a) => {
+      access.push(a);
     },
     signedIn: async () => opts.signedIn ?? false,
     signIn: async (o) => {
