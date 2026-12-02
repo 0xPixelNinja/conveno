@@ -581,7 +581,8 @@ const firstPrompt = (token) =>
 const unavailable = new Map();
 
 async function wakeCli(cli) {
-  const tag = cli.slice(0, 2);
+  // Distinct per CLI: codex and copilot share their first two letters, which collides under --parallel.
+  const tag = cli.slice(0, 3);
   const repo = join(WORK, `wake-${tag}-${NONCE}`);
   mkdirSync(repo, { recursive: true });
   run("git", ["init", "-q", repo]);
