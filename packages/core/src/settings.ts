@@ -30,7 +30,7 @@ export interface Settings {
   wakeBeforeFirstPrompt?: boolean;
   /**
    * What ACP workers may do. `read`: read and search files, list folders. `edit`: also edit files;
-   * commands are asked. `full`: anything, no questions. Unset means `edit`.
+   * commands are asked. `full`: anything, no questions. Unset means `full`.
    */
   workerAccess?: WorkerAccess;
   /** What happens to a worker's request nobody answered in time. Unset means `deny`. */

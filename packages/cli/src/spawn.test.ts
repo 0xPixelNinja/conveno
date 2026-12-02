@@ -162,6 +162,54 @@ describe("conveno spawn: guards", () => {
     expect(asked).toEqual([8_000]);
   });
 
+  it("walks the ancestors nearest first until one is a registered session", async () => {
+    const c = await make({
+      adapters: [
+        fakeAdapter({ cli: "claude", detect: async () => ({ installed: true, configPaths: [] }) }),
+      ],
+    });
+    const asked: number[] = [];
+    let max: number | undefined;
+    c.connect = (async () => ({
+      close: async () => undefined,
+      "session.byHost": async ({ pid }: { pid: number }) => {
+        asked.push(pid);
+        return pid === 30 ? { session: { id: "s", name: "claude@x", spawnDepth: 0 } } : {};
+      },
+    })) as unknown as typeof c.connect;
+    c.ancestry = async (_ms, m) => {
+      max = m;
+      return { entries: [], pids: [10, 20, 30, 40, 50], hostPid: 10, complete: true };
+    };
+    await main(["spawn", "claude", "--task", "x", "--yes"], c).catch(() => 1);
+    expect(asked).toEqual([10, 20, 30]);
+    expect(max).toBeGreaterThanOrEqual(16);
+  });
+
+  it("asks about every ancestor, at most 16, when none is a session", async () => {
+    const c = await make({
+      adapters: [
+        fakeAdapter({ cli: "claude", detect: async () => ({ installed: true, configPaths: [] }) }),
+      ],
+    });
+    const asked: number[] = [];
+    c.connect = (async () => ({
+      close: async () => undefined,
+      "session.byHost": async ({ pid }: { pid: number }) => {
+        asked.push(pid);
+        return {};
+      },
+    })) as unknown as typeof c.connect;
+    c.ancestry = async () => ({
+      entries: [],
+      pids: Array.from({ length: 20 }, (_, i) => i + 1),
+      hostPid: 1,
+      complete: true,
+    });
+    await main(["spawn", "claude", "--task", "x", "--yes"], c).catch(() => 1);
+    expect(asked).toHaveLength(16);
+  });
+
   it("reads the task from a file", async () => {
     const c = await make({
       adapters: [

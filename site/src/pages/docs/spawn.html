@@ -14,7 +14,7 @@ conveno spawn opencode --window --task "Summarise the open TODOs"</code></pre>
 
 <h2>Background by default</h2>
 <p>A worker runs in the background and stays alive after its first task. The task is optional. Every message sent to it becomes its next prompt: at once when it is idle, Codex included, or as soon as its current turn ends. Stop it with <code>conveno stop &lt;worker&gt;</code>, which cancels its current turn, ends the CLI and everything it started, and tells the session that spawned it. A worker whose CLI exits or crashes does the same on its own.</p>
-<p>What a background worker may do without asking is set by an access preset. A worker spawned without <code>--access</code> now gets <code>edit</code>, not <code>full</code>. This changed in this release.</p>
+<p>What a background worker may do without asking is set by an access preset. A worker spawned without <code>--access</code> gets your saved setting, which is <code>full</code> unless you change it.</p>
 <p>The first task is the CLI's initial prompt argument. For a CLI with none, such as Antigravity, it is sent as a Conveno message once the session registers, which needs the command to run inside an agent session.</p>
 
 <h2 id="access">Worker access</h2>
@@ -23,8 +23,8 @@ conveno spawn opencode --window --task "Summarise the open TODOs"</code></pre>
 <thead><tr><th scope="col">Preset</th><th scope="col">What the worker may do without asking</th></tr></thead>
 <tbody>
 <tr><td><code>read</code></td><td>Read and search files, and list folders with simple commands such as <code>ls</code> or <code>cat</code>.</td></tr>
-<tr><td><code>edit</code> (default)</td><td>Everything in <code>read</code>, and edit and move files and fetch pages. Running commands is asked.</td></tr>
-<tr><td><code>full</code></td><td>Anything, with no questions.</td></tr>
+<tr><td><code>edit</code></td><td>Everything in <code>read</code>, and edit and move files and fetch pages. Running commands is asked.</td></tr>
+<tr><td><code>full</code> (default)</td><td>Anything, with no questions.</td></tr>
 </tbody>
 </table>
 </div>
