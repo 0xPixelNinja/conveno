@@ -343,12 +343,13 @@ describe("plan", () => {
 
 describe("launcher", () => {
   const path = () => join(home, "data", "bin", "conveno");
-  const withLauncher = (onPath: boolean) =>
+  const shown = "/data/conveno/bin/conveno";
+  const withLauncher = (onPath: boolean, at = path()) =>
     env({
       conveno: {
         command: ["/n/node", "/b/bin.js"],
         launcher: {
-          path: path(),
+          path: at,
           text: "#!/bin/sh\n# Written by Conveno.\nexec x\n",
           onPath,
           cmdShim: false,
@@ -357,17 +358,17 @@ describe("launcher", () => {
     });
 
   it("runs and allows the launcher, not node, and says to start it silently", async () => {
-    const changes = await grok.plan(withLauncher(false));
-    expect(at(changes, path()).kind).toBe("add");
+    const changes = await grok.plan(withLauncher(false, shown));
+    expect(at(changes, shown).kind).toBe("add");
     const rules = at(changes, rulesFile()).after;
-    expect(rules).toContain(`\`${path()} watch <your session name>\``);
+    expect(rules).toContain(`\`${shown} watch <your session name>\``);
     expect(rules).not.toContain("/n/node");
     expect(rules).toMatch(/silently/);
     const doc = parse(at(changes, cfg()).after) as Doc;
     expect(doc.permission.rules).toContainEqual({
       action: "allow",
       tool: "bash",
-      pattern: `${path()} watch *`,
+      pattern: `${shown} watch *`,
     });
   });
 
