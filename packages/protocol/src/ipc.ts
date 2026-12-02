@@ -193,10 +193,17 @@ export const ipcMethods = {
   auth: { params: AuthParams, result: z.object({ ok: z.literal(true) }) },
   "session.register": { params: RegisterParams, result: SessionResult },
   "session.heartbeat": {
-    params: z.object(sid),
+    // `pid`: the MCP process beating. A row can have several attached processes (see
+    // `session.register`); a daemon that restarted learns them again from their heartbeats.
+    params: z.object({ ...sid, pid: z.number().int().positive().optional() }),
     result: z.object({ lastSeenAt: IsoTimestamp }),
   },
-  "session.unregister": { params: z.object(sid), result: z.object({ ok: z.literal(true) }) },
+  // With `pid`, only that MCP process detaches; the session goes offline when its last attached
+  // process is gone. Without it the session goes offline at once.
+  "session.unregister": {
+    params: z.object({ ...sid, pid: z.number().int().positive().optional() }),
+    result: z.object({ ok: z.literal(true) }),
+  },
   "session.rename": {
     params: z.object({ ...sid, name: SessionNameInput }),
     result: SessionResult,
@@ -227,6 +234,30 @@ export const ipcMethods = {
   "session.setNative": {
     params: z.object({ ...sid, nativeId: z.string().min(1).max(NATIVE_ID_MAX) }),
     result: SessionResult,
+  },
+  // Binds a conversation (the CLI's own session id) to the window's session. The caller is an MCP
+  // process (`sessionId`) or a hook (`hostPid`, with `cwd` where the CLI shares one host process
+  // between folders). The session that already holds `nativeId` wins: an MCP caller with a row of
+  // its own is merged into it (its process attached, its mail and lead role moved, its row removed).
+  // Otherwise the window's session takes the id, but only on a turn start (`turnStart`): a hook
+  // of a conversation that is not the window's current one changes nothing and gets null. A turn
+  // start for a new conversation also clears a busy state left by the old one.
+  "session.bind": {
+    params: z
+      .object({
+        cli: CliKind,
+        nativeId: z.string().min(1).max(NATIVE_ID_MAX),
+        sessionId: SessionId.optional(),
+        /** The calling MCP process, attached to the surviving session on a merge. */
+        pid: z.number().int().positive().optional(),
+        hostPid: z.number().int().positive().optional(),
+        cwd: z.string().min(1).optional(),
+        turnStart: z.boolean().default(false),
+      })
+      .refine((p) => p.sessionId !== undefined || p.hostPid !== undefined, {
+        message: "provide sessionId or hostPid",
+      }),
+    result: z.object({ session: Session.nullable() }),
   },
   "session.hostOf": {
     // The hook's own parent pid, for the daemon to walk upwards to the CLI process. It keeps the
@@ -261,6 +292,11 @@ export const ipcMethods = {
       ...sid,
       /** Chosen by the listener. The newest listener of a session wins; older ones are told to stop. */
       listenerId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/, "invalid listener id"),
+      /**
+       * The conversation this listener serves. When the session has moved to another one
+       * (`session.bind`), the listener is superseded: it gets nothing and must stop.
+       */
+      nativeId: z.string().min(1).max(NATIVE_ID_MAX).optional(),
       maxChars,
     }),
     result: TurnDelivery.extend({ superseded: z.boolean() }),
