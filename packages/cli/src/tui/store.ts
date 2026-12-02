@@ -254,6 +254,10 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
       const res = await live()["session.rename"]({ sessionId: sessionId as never, name });
       set({ sessions: upsert(state.sessions, res.session as Session) });
     },
+    async remove(sessionId) {
+      await live()["session.remove"]({ sessionId: sessionId as never });
+      set({ sessions: state.sessions.filter((s) => s.id !== sessionId) });
+    },
     async spawn(p) {
       const c = live();
       const runner = ctx.spawnRunner ?? [process.execPath, process.argv[1] ?? "conveno"];

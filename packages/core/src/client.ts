@@ -6,6 +6,7 @@ export type ClientMethodName =
   | "session.register"
   | "session.heartbeat"
   | "session.unregister"
+  | "session.remove"
   | "session.rename"
   | "session.setStatus"
   | "session.byHost"

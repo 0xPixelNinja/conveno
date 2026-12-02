@@ -639,6 +639,76 @@ describe("sessions", () => {
   });
 });
 
+describe("session.remove", () => {
+  it("deletes the row and its mail, and tells subscribers", async () => {
+    const watcher = await h.authed();
+    const actor = await h.authed();
+    const w = (await register(watcher)).session;
+    await watcher.call("events.subscribe", { sessionId: w.id });
+    const x = (await register(actor)).session;
+    await watcher.call("message.send", text(x.name, w.id, "for x"));
+    expect((await actor.call("message.inbox", { sessionId: x.id })).messages).toHaveLength(1);
+    expect(await actor.call("session.remove", { sessionId: x.id })).toEqual({ ok: true });
+    const ids = (await watcher.call("session.list", { includeOffline: true })).sessions.map(
+      (s) => s.id,
+    );
+    expect(ids).toEqual([w.id]);
+    const gone = await actor.rpc("session.heartbeat", { sessionId: x.id });
+    expect(gone.error?.code).toBe(RpcErrorCode.NotFound);
+    expect(gone.error?.message).toContain("No session with id");
+    await vi.waitFor(() =>
+      expect(
+        watcher.events.some(
+          (e) =>
+            e.event === "session.updated" &&
+            e.data.change === "unregistered" &&
+            e.data.session.id === x.id,
+        ),
+      ).toBe(true),
+    );
+  });
+
+  it("clears the lead role when the removed session held it", async () => {
+    const watcher = await h.authed();
+    const actor = await h.authed();
+    const w = (await register(watcher)).session;
+    await watcher.call("events.subscribe", { sessionId: w.id });
+    const x = (await register(actor)).session;
+    await actor.call("orchestrator.claim", { sessionId: x.id });
+    await actor.call("session.remove", { sessionId: x.id });
+    expect((await watcher.call("session.list", {})).sessions.map((s) => s.isOrchestrator)).toEqual([
+      false,
+    ]);
+    await vi.waitFor(() =>
+      expect(
+        watcher.events.some(
+          (e) =>
+            e.event === "orchestrator.changed" &&
+            e.data.orchestrator === null &&
+            e.data.previous === x.id,
+        ),
+      ).toBe(true),
+    );
+  });
+
+  it("answers NotFound for a session that is not there", async () => {
+    const c = await h.authed();
+    const x = (await register(c)).session;
+    await c.call("session.remove", { sessionId: x.id });
+    const again = await c.rpc("session.remove", { sessionId: x.id });
+    expect(again.error?.code).toBe(RpcErrorCode.NotFound);
+  });
+
+  it("lets a window that is still open register again", async () => {
+    const c = await h.authed();
+    const x = (await register(c)).session;
+    await c.call("session.remove", { sessionId: x.id });
+    const back = await register(c);
+    expect(back.session.id).not.toBe(x.id);
+    expect((await c.call("session.list", {})).sessions).toHaveLength(1);
+  });
+});
+
 describe("orchestrator", () => {
   it("claims the role, flags the session and sends a granted system message", async () => {
     const c = await h.authed();

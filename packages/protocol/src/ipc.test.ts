@@ -34,6 +34,7 @@ describe("method table", () => {
         "session.register",
         "session.heartbeat",
         "session.unregister",
+        "session.remove",
         "session.rename",
         "session.setStatus",
         "session.list",
@@ -184,7 +185,12 @@ describe("session.*", () => {
   });
 
   it("heartbeat/unregister/claim require a session id", () => {
-    for (const m of ["session.heartbeat", "session.unregister", "orchestrator.claim"]) {
+    for (const m of [
+      "session.heartbeat",
+      "session.unregister",
+      "session.remove",
+      "orchestrator.claim",
+    ]) {
       expect(req(m, { sessionId: sid }).ok, m).toBe(true);
       expect(req(m, {}).ok, m).toBe(false);
       expect(req(m, { sessionId: "nope" }).ok, m).toBe(false);

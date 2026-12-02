@@ -46,6 +46,7 @@ export function fakeClient(data: { sessions?: Session[]; relay?: boolean } = {})
       previous: null,
     }),
     "orchestrator.clear": () => ({ previous: null }),
+    "session.remove": () => ({ ok: true }),
     "session.rename": (p: { sessionId: string; name: string }) => ({
       session: { ...(data.sessions ?? []).find((s) => s.id === p.sessionId), name: p.name },
     }),

@@ -45,6 +45,7 @@ export function fakeStore(
     clearLead: none,
     stop: none,
     rename: none,
+    remove: none,
     spawn: async () => ({}),
     refreshSetup: none,
     planFix: async () => ({ files: [] }),
