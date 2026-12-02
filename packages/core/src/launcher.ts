@@ -3,7 +3,7 @@ import { posix, win32 } from "node:path";
 import type { AdapterEnv, ConfigChange } from "./adapter.js";
 
 /**
- * A tiny script in Conveno's own data dir that starts this install (`node bin.js "$@"`). Agents run
+ * A tiny script in Conveno's own data dir (`~/.conveno/bin` on macOS) that starts this install (`node bin.js "$@"`). Agents run
  * it instead of `node <bin.js>`: it is short, and Grok treats a command whose first word is an
  * interpreter (`node`) as unsafe and asks before running it, which a plain script path does not.
  */
@@ -15,8 +15,9 @@ export interface Launcher {
   /** The first `conveno` on PATH is this install, so a plain `conveno` works. */
   onPath: boolean;
   /**
-   * The path still has a space (a quoted command is never auto-allowed by Grok), so the launcher is
-   * not used and the agent runs what it ran before.
+   * The path would need quoting (a space, `(`, a non-ASCII letter, ...: Grok never auto-allows a
+   * quoted command), or the Windows file would not be pure ASCII, so the launcher is not used and
+   * the agent runs what it ran before.
    */
   spaced?: boolean;
   /** Windows: `conveno.cmd` sits next to the PATH shim, which PowerShell's execution policy never blocks. */
@@ -24,6 +25,15 @@ export interface Launcher {
 }
 
 const MARKER = "Written by Conveno.";
+
+/**
+ * Would `word` have to be quoted in a hook or allow-rule command? Grok never auto-allows a quoted
+ * command, so a path that needs quotes cannot use the launcher. Shared with the Grok adapter's
+ * quoting, so the two never disagree. Safe unquoted: letters, digits and `_@%+=:,./\-`, plus `~`
+ * anywhere but first (8.3 short names such as `JOHNSM~1`): bash expands only a leading `~`, and
+ * PowerShell and cmd read a mid-word `~` literally.
+ */
+export const needsQuoting = (word: string): boolean => !/^(?!~)[A-Za-z0-9_@%+=:,./~-]+$/.test(word);
 
 const launcherFile = (platform: string): string =>
   platform === "win32" ? "conveno.cmd" : "conveno";
@@ -80,6 +90,10 @@ export const usesLauncher = (env: AdapterEnv, cli: "grok" | "antigravity"): bool
   );
 };
 
+/** Folders to drop with the launcher once empty: `bin`, and `~/.conveno` above it on macOS. */
+const pruneLevels = (path: string): number =>
+  posix.basename(posix.dirname(posix.dirname(path.replace(/\\/g, "/")))) === ".conveno" ? 2 : 1;
+
 const read = (path: string): Promise<string | null> =>
   readFile(path, "utf8").catch((e: NodeJS.ErrnoException) => {
     if (e.code === "ENOENT" || e.code === "ENOTDIR") return null;
@@ -102,8 +116,11 @@ export async function planLauncher(
     path: l.path,
     before,
     after: l.text,
+    pruneEmptyDir: pruneLevels(l.path),
+    // A POSIX launcher has to be executable, or the agent gets "Permission denied".
+    ...(env.platform === "win32" ? {} : { mode: 0o755 }),
     description:
-      "Add a short launcher script in Conveno's data folder, so the agent runs a short command that starts this install.",
+      "Add a short launcher script in Conveno's data folder (~/.conveno/bin on macOS), so the agent runs a short command that starts this install.",
   };
 }
 
@@ -121,9 +138,6 @@ export async function uninstallLauncher(env: AdapterEnv): Promise<ConfigChange |
     after: "",
     description: "Remove Conveno's launcher script.",
     deleteFile: true,
-    pruneEmptyDir:
-      posix.basename(posix.dirname(posix.dirname(l.path.replace(/\\/g, "/")))) === ".conveno"
-        ? 2
-        : 1,
+    pruneEmptyDir: pruneLevels(l.path),
   };
 }

@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import claudeAdapter from "@conveno/adapter-claude";
 import codexAdapter from "@conveno/adapter-codex";
@@ -311,6 +311,18 @@ describe("uninstall", () => {
     expect(JSON.parse(await readFile(claudeJson(c), "utf8")).mcpServers ?? {}).not.toHaveProperty(
       "conveno",
     );
+  });
+
+  it("removes the Grok and Antigravity asked-once markers from the data folder", async () => {
+    const c = await make({
+      adapters: [claudeAdapter],
+      exec: execFor({ claude: "2.1.4" }),
+    });
+    await main(["init", "--yes"], c);
+    const markers = ["grok-watch-asked", "agy-relay-asked"].map((d) => join(c.dataDir, d, "s1"));
+    for (const m of markers) await seed(m, "");
+    expect(await main(["uninstall", "--yes"], c)).toBe(0);
+    for (const m of markers) expect(existsSync(dirname(m))).toBe(false);
   });
 
   it("says so when there is nothing to remove", async () => {
@@ -1207,6 +1219,72 @@ describe("conveno command and daemon entry", () => {
     expect(stuck.spaced).toBe(true);
   });
 
+  it("does not use the launcher when its path would need quoting", () => {
+    const launcher = (home: string) =>
+      convenoLauncher(
+        {},
+        "linux",
+        `${home}/.local/share/conveno`,
+        "/x/bin.js",
+        "/n",
+        undefined,
+        home,
+      );
+    expect(launcher("/home/me").spaced).toBeUndefined();
+    expect(launcher("/home/jos\u00e9").spaced).toBe(true);
+    expect(launcher("/home/o'brien").spaced).toBe(true);
+    expect(launcher("/home/me(1)").spaced).toBe(true);
+    // 8.3 short names (`JOHNSM~1`) are fine unquoted; one that still needs quotes is not.
+    const dir = "C:\\Users\\Jo\u00e3o\\AppData\\Local\\conveno";
+    const short = (p: string) => p.replace("Jo\u00e3o", "JOAO~1");
+    const ok = convenoLauncher(
+      {},
+      "win32",
+      dir,
+      "C:\\x\\bin.js",
+      "C:\\n.exe",
+      undefined,
+      "C:\\h",
+      short,
+    );
+    expect(ok.spaced).toBeUndefined();
+    expect(ok.path).toBe("C:\\Users\\JOAO~1\\AppData\\Local\\conveno\\bin\\conveno.cmd");
+    expect(
+      convenoLauncher({}, "win32", dir, "C:\\x\\bin.js", "C:\\n.exe", undefined, "C:\\h", (p) => p)
+        .spaced,
+    ).toBe(true);
+  });
+
+  it("keeps the Windows .cmd pure ASCII: short paths for node and bin.js, else no launcher", () => {
+    const dir = "C:\\d";
+    const short = (p: string) =>
+      p.replace("Pr\u00f3gram", "PROGRA~1").replace("\u00fcser", "USER~1");
+    const l = convenoLauncher(
+      {},
+      "win32",
+      dir,
+      "C:\\\u00fcser\\bin.js",
+      "C:\\Pr\u00f3gram\\node.exe",
+      undefined,
+      "C:\\h",
+      short,
+    );
+    expect(l.spaced).toBeUndefined();
+    expect(l.text).toContain('@"C:\\PROGRA~1\\node.exe" "C:\\USER~1\\bin.js" %*');
+    expect([...l.text].every((ch) => ch.charCodeAt(0) < 128)).toBe(true);
+    const stuck = convenoLauncher(
+      {},
+      "win32",
+      dir,
+      "C:\\\u00fcser\\bin.js",
+      "C:\\node.exe",
+      undefined,
+      "C:\\h",
+      (p) => p,
+    );
+    expect(stuck.spaced).toBe(true);
+  });
+
   it("shortens the nearest folder that exists, and gives the path back when it cannot", () => {
     const asked: string[] = [];
     const out = windowsShortPath(
@@ -1304,7 +1382,7 @@ describe("conveno command and daemon entry", () => {
 describe("restoring the launcher", () => {
   it("removes the empty bin folder with it", async () => {
     const { restoreEntry } = await import("./apply.js");
-    const { mkdtemp, mkdir, writeFile, stat } = await import("node:fs/promises");
+    const { mkdtemp, mkdir, writeFile, stat, rm } = await import("node:fs/promises");
     const { tmpdir } = await import("node:os");
     const { createHash } = await import("node:crypto");
     const root = await mkdtemp(join(tmpdir(), "conveno-restore-"));
@@ -1312,7 +1390,56 @@ describe("restoring the launcher", () => {
     await mkdir(join(root, ".conveno", "bin"), { recursive: true });
     await writeFile(path, "x");
     const afterSha256 = createHash("sha256").update("x").digest("hex");
-    await restoreEntry(root, { cli: "grok", path, backup: null, description: "", afterSha256 });
+    await restoreEntry(root, {
+      cli: "grok",
+      path,
+      backup: null,
+      description: "",
+      afterSha256,
+      pruneEmptyDir: 2,
+    });
     await expect(stat(join(root, ".conveno"))).rejects.toThrow();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it("prunes only the recorded levels, only empty folders, and nothing for an old manifest", async () => {
+    const { restoreEntry } = await import("./apply.js");
+    const { mkdtemp, mkdir, writeFile, stat, rm } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { createHash } = await import("node:crypto");
+    const root = await mkdtemp(join(tmpdir(), "conveno-restore-"));
+    try {
+      const afterSha256 = createHash("sha256").update("x").digest("hex");
+      const entry = (path: string, pruneEmptyDir?: true | number) => ({
+        cli: "antigravity" as const,
+        path,
+        backup: null,
+        description: "",
+        afterSha256,
+        ...(pruneEmptyDir === undefined ? {} : { pruneEmptyDir }),
+      });
+      // Two levels: the rules folder and the plugin folder go, `plugins` stays.
+      const rules = join(root, "plugins", "conveno", "rules", "conveno.md");
+      await mkdir(join(root, "plugins", "conveno", "rules"), { recursive: true });
+      await writeFile(rules, "x");
+      await restoreEntry(root, entry(rules, 2));
+      await expect(stat(join(root, "plugins", "conveno"))).rejects.toThrow();
+      await expect(stat(join(root, "plugins"))).resolves.toBeTruthy();
+      // A folder with something else in it stays.
+      const keep = join(root, "plugins", "other", "a.md");
+      await mkdir(join(root, "plugins", "other"), { recursive: true });
+      await writeFile(keep, "x");
+      await writeFile(join(root, "plugins", "other", "mine.txt"), "y");
+      await restoreEntry(root, entry(keep, true));
+      await expect(stat(join(root, "plugins", "other"))).resolves.toBeTruthy();
+      // An old manifest has no field: the folder is left, as before.
+      const old = join(root, "plugins", "old", "a.md");
+      await mkdir(join(root, "plugins", "old"), { recursive: true });
+      await writeFile(old, "x");
+      await restoreEntry(root, entry(old));
+      await expect(stat(join(root, "plugins", "old"))).resolves.toBeTruthy();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });

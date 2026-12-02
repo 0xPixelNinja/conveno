@@ -94,6 +94,23 @@ describe("writeAtomic", () => {
   });
 });
 
+describe("file mode", () => {
+  const posix = process.platform === "win32" ? it.skip : it;
+  posix("writes a new file with the wanted mode, and fixes it on update", async () => {
+    const { stat, chmod } = await import("node:fs/promises");
+    const c = await make();
+    const file = join(c.root, "bin", "conveno");
+    await writeAtomic(file, "#!/bin/sh\n", realIo, 0o755);
+    expect((await stat(file)).mode & 0o777).toBe(0o755);
+    await chmod(file, 0o644);
+    await writeAtomic(file, "#!/bin/sh\n# new\n", realIo, 0o755);
+    expect((await stat(file)).mode & 0o777).toBe(0o755);
+    // Without a wanted mode, the file keeps its own.
+    await writeAtomic(file, "#!/bin/sh\n# newer\n");
+    expect((await stat(file)).mode & 0o777).toBe(0o755);
+  });
+});
+
 describe("applyChanges is all or nothing", () => {
   const plan = (c: TestCtx, name: string, before: string | null, after: string): PlannedChange => ({
     cli: "claude",
@@ -184,6 +201,35 @@ describe("applyChanges is all or nothing", () => {
     expect(existsSync(join(c.home, "top", "plugin"))).toBe(false);
     expect(existsSync(join(c.home, "top", "keep"))).toBe(true);
   });
+
+  it.skipIf(process.platform === "win32")(
+    "honors the change's mode and records pruneEmptyDir in the manifest",
+    async () => {
+      const { stat } = await import("node:fs/promises");
+      const { listManifests } = await import("./apply.js");
+      const c = await make();
+      const path = join(c.home, ".conveno", "bin", "conveno");
+      await applyChanges(c, [
+        {
+          cli: "grok",
+          installed: false,
+          change: {
+            component: "hooks",
+            kind: "add",
+            path,
+            before: null,
+            after: "#!/bin/sh\n",
+            mode: 0o755,
+            pruneEmptyDir: 2,
+            description: "launcher",
+          },
+        },
+      ]);
+      expect((await stat(path)).mode & 0o777).toBe(0o755);
+      const [m] = await listManifests(c);
+      expect(m?.manifest.entries[0]?.pruneEmptyDir).toBe(2);
+    },
+  );
 
   it("removes a file it created when a later write fails", async () => {
     const c = await make();

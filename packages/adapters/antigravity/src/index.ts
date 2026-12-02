@@ -21,7 +21,9 @@ import {
   isObject,
   type JsonEdit,
   type JsonObject,
+  late,
   loadJson,
+  needsQuoting,
   type OptionalSetup,
   ownSession,
   parseCliVersion,
@@ -103,7 +105,7 @@ function paths(env: AdapterEnv): {
  */
 function quoteHookWord(arg: string, platform: NodeJS.Platform): string {
   const word = platform === "win32" ? arg.replace(/\\/g, "/") : arg;
-  return /^[A-Za-z0-9_@%+=:,./\\-]+$/.test(word) ? word : `"${word.replace(/(["\\$`])/g, "\\$1")}"`;
+  return !needsQuoting(word) ? word : `"${word.replace(/(["\\$`])/g, "\\$1")}"`;
 }
 
 const commandLine = (env: AdapterEnv, words: string[]): string =>
@@ -119,11 +121,27 @@ const hookCommand = (env: AdapterEnv, event: string): string =>
  * be), or Conveno's own launcher script. agy runs commands on Windows in PowerShell (agy 1.5.21),
  * where a quoted program needs a leading `&`.
  */
-export const relayCommand = (env: AdapterEnv): string => {
-  const words = [...agentCommand(env, "antigravity"), RELAY_SUBCOMMAND].map((w) =>
-    quoteHookWord(w, env.platform),
-  );
+const relayCommandOf = (env: AdapterEnv, head: string[]): string => {
+  const words = [...head, RELAY_SUBCOMMAND].map((w) => quoteHookWord(w, env.platform));
   return `${env.platform === "win32" && words[0]?.startsWith('"') ? "& " : ""}${words.join(" ")}`;
+};
+
+export const relayCommand = (env: AdapterEnv): string =>
+  relayCommandOf(env, agentCommand(env, "antigravity"));
+
+/**
+ * The other rules this install's own relay command has been, as `command(...)`: `conveno`,
+ * `conveno.cmd`, the launcher, or the configured command. When the command changes (the PATH
+ * `conveno` moved, a launcher appeared), an accepted rule in one of these forms is replaced by
+ * the new exact rule instead of dropped. A rule for another path is still dropped.
+ */
+const otherRelayRules = (env: AdapterEnv): Set<string> => {
+  const l = env.conveno.launcher;
+  const heads: string[][] = [["conveno"], env.conveno.command];
+  if (env.platform === "win32") heads.push(["conveno.cmd"]);
+  if (l) heads.push([env.platform === "win32" ? l.path.replace(/\\/g, "/") : l.path]);
+  const own = relayRule(env);
+  return new Set(heads.map((h) => `command(${relayCommandOf(env, h)})`).filter((r) => r !== own));
 };
 
 /**
@@ -144,18 +162,27 @@ export const RELAY_RULE_MIN_VERSION = "1.5.8";
 /** The rule that lets the agent start the relay without asking: the exact command line. */
 export const relayRule = (env: AdapterEnv): string => `command(${relayCommand(env)})`;
 
-/** Is the installed agy new enough for the exact relay rule. Unknown version: no. */
-async function relayRuleSupported(env: AdapterEnv): Promise<boolean> {
+/**
+ * Is the installed agy new enough for the exact relay rule. Undefined when the version cannot be
+ * read: plan then leaves existing relay rules alone. A pre-release of the minimum
+ * (`1.5.8-beta.1`) is below it.
+ */
+async function relayRuleKnown(env: AdapterEnv): Promise<boolean | undefined> {
   try {
     const r = await env.exec("agy", ["--version"]);
-    if (r.code !== 0) return false;
+    if (r.code !== 0) return undefined;
     const v = parseCliVersion(r.stdout);
     const c = v ? compareVersions(v, RELAY_RULE_MIN_VERSION) : undefined;
-    return c !== undefined && c >= 0;
+    if (v === undefined || c === undefined) return undefined;
+    return c > 0 || (c === 0 && !/^v?\d+(?:\.\d+)*-/.test(v));
   } catch {
-    return false;
+    return undefined;
   }
 }
+
+/** Offered only when agy is known to be new enough. */
+const relayRuleSupported = async (env: AdapterEnv): Promise<boolean> =>
+  (await relayRuleKnown(env)) === true;
 
 async function relayRuleEnabled(env: AdapterEnv): Promise<boolean> {
   const p = paths(env);
@@ -414,12 +441,18 @@ async function plan(
   // on an agy that matches it exactly.
   const relay = relayRule(env);
   const hadRelay = allow?.includes(relay) ?? false;
+  const known = await relayRuleKnown(env);
+  const others = otherRelayRules(env);
+  const hadOther = allow?.some((r) => typeof r === "string" && others.has(r)) ?? false;
+  // An unreadable agy version changes nothing about the relay rules: it may be a passing failure.
   const wantRelay =
-    (opts.accept?.includes(RELAY_OPTION) === true || hadRelay) && (await relayRuleSupported(env));
+    known === undefined
+      ? hadRelay
+      : (opts.accept?.includes(RELAY_OPTION) === true || hadRelay || hadOther) && known;
   const stale = dropFromList(
     allow,
     ["permissions", "allow"],
-    (r) => isOurRelayRule(r) && !(wantRelay && r === relay),
+    (r) => known !== undefined && isOurRelayRule(r) && !(wantRelay && r === relay),
     { keepEmpty: true },
   );
   const missing = [
@@ -506,6 +539,7 @@ async function plan(
       path: p.plugin,
       before: pluginFile.raw,
       after: `${JSON.stringify(desiredPlugin, null, 2)}\n`,
+      pruneEmptyDir: 1,
       description: "Add the Conveno plugin to Antigravity, which holds the relay rule.",
     });
   }
@@ -522,6 +556,7 @@ async function plan(
       path: p.rules,
       before: rulesRaw,
       after: wantRulesText,
+      pruneEmptyDir: 2,
       description: `Add a rule that tells the agent to start Conveno's relay (${relayCommand(env)}) in the background, so a message can wake an idle conversation.`,
     });
   }
@@ -673,16 +708,29 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
       (stop.terminationReason === undefined || stop.terminationReason === "NO_TOOL_CALL") &&
       (stop.error === undefined || stop.error === "");
     let reason = await endTurnContinuation(ctx, { allowContinue: completed });
+    // A relay belongs to an agy conversation, and a session can move between conversations.
+    const convId = isObject(input) ? input.conversationId : undefined;
+    const askKey = typeof convId === "string" && UUID.test(convId) ? convId : session?.id;
     if (
       reason === null &&
       completed &&
       stop.continuationActive !== true &&
       session !== null &&
+      askKey !== undefined &&
       session.deliveryTier === "next_turn" &&
-      !(await relayAsk.wasAsked(session.id))
+      !(await relayAsk.wasAsked(askKey))
     ) {
-      reason = START_RELAY_TEXT;
-      await relayAsk.markAsked(session.id);
+      // Past the deadline the output is dropped: marking asked or busy then would lose the ask.
+      if (!late(ctx, {})) {
+        reason = START_RELAY_TEXT;
+        await relayAsk.markAsked(askKey);
+        // The ask keeps the agent working, so the turn end just recorded is not one: busy again.
+        try {
+          await ctx.client["turn.start"]({ sessionId: session.id });
+        } catch {
+          // An older daemon has no turn.start; the hook only records.
+        }
+      }
     }
     if (reason === null) return EMPTY;
     return { stdout: JSON.stringify({ decision: "continue", reason }), exitCode: 0 };

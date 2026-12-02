@@ -3,7 +3,6 @@ import { join } from "node:path";
 import {
   type Adapter,
   type AdapterEnv,
-  ASKED_MAX_AGE_MS,
   agentCommand,
   askedMarker,
   type Baseline,
@@ -22,14 +21,15 @@ import {
   isObject,
   type JsonEdit,
   type JsonObject,
+  late,
   loadJson,
   NOT_FROM_USER_NOTICE,
+  needsQuoting,
   ORCHESTRATOR_TASK_NOTICE,
   ownSession,
   parseCliVersion,
   pendingHookContext,
   planLauncher,
-  pruneAsked,
   putInList,
   readCommandLine,
   sameJson,
@@ -97,7 +97,7 @@ const EMPTY: HookOutput = { stdout: "", exitCode: 0 };
  */
 function quoteHookWord(arg: string, platform: NodeJS.Platform): string {
   const word = platform === "win32" ? arg.replace(/\\/g, "/") : arg;
-  return /^[A-Za-z0-9_@%+=:,./\\-]+$/.test(word) ? word : `"${word.replace(/(["\\$`])/g, "\\$1")}"`;
+  return !needsQuoting(word) ? word : `"${word.replace(/(["\\$`])/g, "\\$1")}"`;
 }
 
 const hookCommand = (env: AdapterEnv, event: string): string =>
@@ -297,6 +297,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
       path: hp,
       before: hookFile.raw,
       after: editJson(hookFile, edits),
+      pruneEmptyDir: 1,
       description: `Add a ${HOOK_EVENT} hook that continues the agent with waiting Conveno messages at the end of a turn, a ${MID_TURN_EVENT} hook that adds them to a tool result while it works, and hooks that tell Conveno when a turn starts, fails or is cancelled.`,
     });
   }
@@ -312,6 +313,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
       path: rp,
       before: rulesBefore,
       after: rulesAfter,
+      pruneEmptyDir: 1,
       description:
         "Tell Grok to start `conveno watch` in a persistent monitor, so messages wake it while idle.",
     });
@@ -444,8 +446,6 @@ export function isOneShotGrok(command: string | undefined): boolean {
 /** Where "already asked" is remembered: one empty file per Conveno session, in the data dir. */
 const { wasAsked, markAsked } = askedMarker("grok-watch-asked");
 
-export { ASKED_MAX_AGE_MS, pruneAsked };
-
 /** The payload as an object, or empty when Grok sent none. */
 const asInput = (input: unknown): JsonObject => (isObject(input) ? input : {});
 
@@ -477,8 +477,15 @@ async function stopHook(input: JsonObject, ctx: HookContext): Promise<HookOutput
   const genuine = input.reason === undefined || input.reason === "end_turn";
   if (inSubagent(input)) return EMPTY;
   const continuation = await endTurnContinuation(ctx, { allowContinue: genuine });
-  let ask = false;
-  if (genuine && input.stopHookActive !== true && !hasWatchMonitor(input)) {
+  // With messages handed over, no ask and no command-line read: that read (up to 1.5 s) could
+  // pass the hook's budget after the messages were taken. The next quiet turn end asks.
+  let askFor: string | null = null;
+  if (
+    continuation === null &&
+    genuine &&
+    input.stopHookActive !== true &&
+    !hasWatchMonitor(input)
+  ) {
     try {
       const session = await ownSession(ctx);
       if (session !== null && session.deliveryTier !== "live" && !(await wasAsked(session.id))) {
@@ -486,18 +493,19 @@ async function stopHook(input: JsonObject, ctx: HookContext): Promise<HookOutput
         // treated the same, because a needless ask costs a model turn.
         // Capped: the Stop hook must not stall a turn end on a slow process query (Windows).
         const command = await readCommandLine(ctx.hostPid, defaultProcessIo, ASK_READ_TIMEOUT_MS);
-        ask = command !== null && !isOneShotGrok(command);
-        // Asked next to waiting messages, the request is easy to skip while the model answers
-        // them (seen on Windows: it answered and never started the watcher). Only an ask on its
-        // own uses up the one per session; the next quiet turn end asks again.
-        if (ask && continuation === null) await markAsked(session.id);
+        if (command !== null && !isOneShotGrok(command)) askFor = session.id;
       }
     } catch {
-      ask = false;
+      askFor = null;
     }
   }
-  // The ask keeps the agent working, so the turn end just recorded is not one: busy again.
-  if (ask && continuation === null) await markBusy(ctx);
+  // Past the deadline the output is dropped: marking asked or busy then would lose the ask for good.
+  const ask = askFor !== null && !late(ctx, {});
+  if (ask && askFor !== null) {
+    await markAsked(askFor);
+    // The ask keeps the agent working, so the turn end just recorded is not one: busy again.
+    await markBusy(ctx);
+  }
   const text = [continuation, ask ? WATCHER_REQUEST : null].filter((t) => t !== null).join("\n\n");
   return text === "" ? EMPTY : context(HOOK_EVENT, text);
 }

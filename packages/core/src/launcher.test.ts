@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -7,6 +7,8 @@ import {
   agentCommand,
   launcherPath,
   launcherText,
+  needsQuoting,
+  planLauncher,
   uninstallLauncher,
   usesLauncher,
 } from "./index.js";
@@ -80,16 +82,54 @@ describe("launcher", () => {
 
   it("uninstall prunes bin, and ~/.conveno too", async () => {
     const root = await mkdtemp(join(tmpdir(), "conveno-launcher-"));
-    for (const [dir, n] of [
-      [join(root, "d", "bin"), 1],
-      [join(root, ".conveno", "bin"), 2],
-    ] as const) {
-      await mkdir(dir, { recursive: true });
-      const path = join(dir, "conveno");
-      await writeFile(path, launcherText("linux", "/n", "/b.js"));
-      const e = env("linux", false);
-      if (e.conveno.launcher) e.conveno.launcher.path = path;
-      expect(await uninstallLauncher(e)).toMatchObject({ deleteFile: true, pruneEmptyDir: n });
+    try {
+      for (const [dir, n] of [
+        [join(root, "d", "bin"), 1],
+        [join(root, ".conveno", "bin"), 2],
+      ] as const) {
+        await mkdir(dir, { recursive: true });
+        const path = join(dir, "conveno");
+        await writeFile(path, launcherText("linux", "/n", "/b.js"));
+        const e = env("linux", false);
+        if (e.conveno.launcher) e.conveno.launcher.path = path;
+        expect(await uninstallLauncher(e)).toMatchObject({ deleteFile: true, pruneEmptyDir: n });
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("plans the sh launcher executable, and the .cmd without a mode", async () => {
+    const root = await mkdtemp(join(tmpdir(), "conveno-launcher-"));
+    try {
+      const mac = env("darwin", false);
+      if (mac.conveno.launcher)
+        mac.conveno.launcher.path = join(root, ".conveno", "bin", "conveno");
+      const planned = await planLauncher(mac, "grok");
+      expect(planned).toMatchObject({ kind: "add", mode: 0o755, pruneEmptyDir: 2 });
+      const win = await planLauncher(env("win32", false), "grok");
+      expect(win).toBeDefined();
+      expect(win?.mode).toBeUndefined();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("needsQuoting matches what is safe unquoted in bash, PowerShell and cmd", () => {
+    for (const ok of ["conveno", "/a/b-c_d.e/conveno", "C:/Users/JOHNSM~1/x", "a~b", "x=1,2:3"]) {
+      expect(needsQuoting(ok)).toBe(false);
+    }
+    // A leading `~` is expanded by bash.
+    for (const bad of [
+      "~/x",
+      "a b",
+      "C:/Program Files(x86)/x",
+      "o'brien",
+      "jos\u00e9",
+      "a$b",
+      "",
+    ]) {
+      expect(needsQuoting(bad)).toBe(true);
     }
   });
 });

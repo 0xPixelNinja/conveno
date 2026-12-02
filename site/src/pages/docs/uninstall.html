@@ -15,7 +15,7 @@ description: Remove Conveno cleanly. conveno uninstall reverts every config chan
 npm rm -g @conveno/cli</code></pre>
 
 <h2>3. Remove the data</h2>
-<p>Delete the data folder to remove the session database, the logs, the backups and, if you signed in, the saved Pro tokens. Run <code>conveno logout</code> first if you signed in, so the login is ended on the server. The folder is listed on the <a href="/docs/troubleshooting/#where-things-are">troubleshooting page</a>.</p>
+<p>Delete the data folder to remove the session database, the logs, the backups and, if you signed in, the saved Pro tokens. Run <code>conveno logout</code> first if you signed in, so the login is ended on the server. The folder is listed on the <a href="/docs/troubleshooting/#where-things-are">troubleshooting page</a>. On macOS, <code>conveno uninstall</code> also removes the launcher in <code>~/.conveno/bin</code>; if you removed Conveno by hand, delete the <code>~/.conveno</code> folder too.</p>
 <p>If you had a Pro subscription, cancel it on your account page. Removing the software does not cancel billing.</p>
 
 <h2>If the <code>conveno</code> command is already gone</h2>
@@ -25,12 +25,12 @@ npm rm -g @conveno/cli</code></pre>
 <thead><tr><th scope="col">CLI</th><th scope="col">Files</th></tr></thead>
 <tbody>
 <tr><td>Claude Code</td><td><code>~/.claude.json</code>, <code>~/.claude/settings.json</code></td></tr>
-<tr><td>Codex</td><td><code>~/.codex/config.toml</code>, <code>~/.codex/hooks.json</code></td></tr>
+<tr><td>Codex</td><td><code>~/.codex/config.toml</code> (including Conveno's <code>hooks.state</code> tables, the hook approval), <code>~/.codex/hooks.json</code></td></tr>
 <tr><td>OpenCode</td><td><code>~/.config/opencode/opencode.json</code> or <code>.jsonc</code>, and the plugin <code>~/.config/opencode/plugins/conveno.js</code></td></tr>
 <tr><td>Cursor CLI</td><td><code>~/.cursor/mcp.json</code>, <code>~/.cursor/hooks.json</code>, <code>cli-config.json</code></td></tr>
 <tr><td>GitHub Copilot CLI</td><td><code>~/.copilot/mcp-config.json</code>, <code>~/.copilot/hooks/conveno.json</code></td></tr>
-<tr><td>Antigravity</td><td><code>~/.gemini/config/mcp_config.json</code>, <code>~/.gemini/config/hooks.json</code>, <code>~/.gemini/antigravity-cli/settings.json</code></td></tr>
-<tr><td>Grok</td><td><code>$GROK_HOME/config.toml</code> (default <code>~/.grok/config.toml</code>), <code>$GROK_HOME/hooks/conveno.json</code></td></tr>
+<tr><td>Antigravity</td><td><code>~/.gemini/config/mcp_config.json</code>, <code>~/.gemini/config/hooks.json</code>, <code>~/.gemini/antigravity-cli/settings.json</code> (the <code>mcp(conveno/*)</code> rule and the <code>command(... agy-relay)</code> relay rule), and the plugin folder <code>~/.gemini/config/plugins/conveno/</code></td></tr>
+<tr><td>Grok</td><td><code>$GROK_HOME/config.toml</code> (default <code>~/.grok/config.toml</code>), <code>$GROK_HOME/hooks/conveno.json</code>, <code>$GROK_HOME/rules/conveno.md</code></td></tr>
 </tbody>
 </table>
 </div>

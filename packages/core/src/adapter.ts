@@ -36,10 +36,13 @@ export interface ConfigChange {
    */
   deleteFile?: true;
   /**
-   * With `deleteFile`: also remove the file's folder when nothing else is left in it. A number
-   * climbs that many folders, stopping at the first one that is not empty.
+   * Also remove the file's folder when nothing else is left in it: after `deleteFile`, and on
+   * uninstall for a file this change created (it is kept in the manifest). A number climbs that
+   * many folders, stopping at the first one that is not empty.
    */
   pruneEmptyDir?: true | number;
+  /** POSIX file mode for the written file (such as 0o755 for a script). Absent: keep the file's mode, or 0o644. */
+  mode?: number;
 }
 
 export interface Detection {
