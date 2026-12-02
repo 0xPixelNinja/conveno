@@ -1,3 +1,4 @@
+import { appendFileSync } from "node:fs";
 import type { Ancestry, ConvenoClient, HookOutput } from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
 import { type Ctx, connectOpts } from "./ctx.js";
@@ -26,7 +27,15 @@ export type HookCtx = Pick<
   | "out"
   | "err"
   | "hookTimeoutMs"
->;
+> & {
+  /**
+   * Opt-in timing log (env `CONVENO_HOOK_TIMING_LOG`): the file one line per ordinary hook run is
+   * appended to. Unset means no clock reads and no file access.
+   */
+  timingLog?: string;
+  /** Milliseconds since this process started, so the line also counts runtime start-up. */
+  uptimeMs?: () => number;
+};
 
 /**
  * The pid of the CLI that runs this hook, or undefined when there is nothing to deliver to.
@@ -60,6 +69,23 @@ async function findHostPid(
  * the message on stderr (Claude Code's `asyncRewake`). They stop on their own when the host CLI
  * exits, the session goes offline, or a newer listener replaces them.
  */
+/**
+ * One line of the timing log: `<iso time> cli=<cli> event=<event> ms=<n> proc_ms=<n> timeout=<yes|no>`.
+ * `ms` is the time inside `runHook`; `proc_ms` also counts process start-up (what the CLI's own
+ * hook limit sees). `timeout=yes` means the hook ran past its limit and was cut off.
+ */
+export function timingLine(
+  cli: string,
+  event: string,
+  ms: number,
+  procMs: number | undefined,
+  timedOut: boolean,
+): string {
+  return `${new Date().toISOString()} cli=${cli} event=${event} ms=${ms}${
+    procMs === undefined ? "" : ` proc_ms=${procMs}`
+  } timeout=${timedOut ? "yes" : "no"}\n`;
+}
+
 /** After a timeout, the hook gets this many more timeouts' worth of time to finish recording. */
 const FINISH_GRACE_FACTOR = 2;
 
@@ -74,6 +100,8 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
   // Leave the hook time to print what it took before the runner below gives up on it.
   const deadline = listener ? undefined : Date.now() + ctx.hookTimeoutMs - DEADLINE_MARGIN_MS;
 
+  const t0 = ctx.timingLog && !listener ? Date.now() : undefined;
+  let timedOut = false;
   let client: ConvenoClient | undefined;
   let timer: NodeJS.Timeout | undefined;
   // Without a daemon lookup the hook reads the process table itself: start that first so it
@@ -111,7 +139,10 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
   const timeout = listener
     ? new Promise<HookOutput>(() => undefined)
     : new Promise<HookOutput>((resolve) => {
-        timer = setTimeout(() => resolve(NOTHING), ctx.hookTimeoutMs);
+        timer = setTimeout(() => {
+          timedOut = true;
+          resolve(NOTHING);
+        }, ctx.hookTimeoutMs);
       });
 
   let code = 0;
@@ -133,6 +164,23 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
   } catch {
     // no daemon, bad payload, adapter failure: deliver nothing
   } finally {
+    if (t0 !== undefined && ctx.timingLog) {
+      const up = ctx.uptimeMs?.();
+      try {
+        appendFileSync(
+          ctx.timingLog,
+          timingLine(
+            adapter.cli,
+            event,
+            Date.now() - t0,
+            up === undefined ? undefined : Math.round(up),
+            timedOut,
+          ),
+        );
+      } catch {
+        // A log that cannot be written must never change how a hook behaves.
+      }
+    }
     if (timer) clearTimeout(timer);
     work.catch(() => undefined);
     await Promise.race([
