@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import type { AdapterEnv } from "@conveno/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -330,7 +331,7 @@ describe("codex trust option", () => {
   it("says it writes config.toml through Codex, and where", () => {
     const o = codexDefault.optional?.find((x) => x.id === TRUST_OPTION);
     const w = o?.applyWrites?.(env());
-    expect(w?.paths).toEqual(["/h/.codex/config.toml"]);
+    expect(w?.paths).toEqual([join("/h", ".codex", "config.toml")]);
     expect(w?.note).toMatch(/Also approves Conveno's hooks in Codex.*~\/\.codex\/config\.toml/);
   });
 
