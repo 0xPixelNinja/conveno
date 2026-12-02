@@ -667,7 +667,7 @@ describe("idle wake through codex queue", () => {
 
 describe("uninstall removes the trust Codex recorded", () => {
   const trusted = () =>
-    `[hooks.state."${hooksFile()}:stop:0:0"]\ntrusted_hash = "sha256:1"\n\n[hooks.state."/other/hooks.json:stop:0:0"]\ntrusted_hash = "sha256:2"\n`;
+    `[hooks.state.'${hooksFile()}:stop:0:0']\ntrusted_hash = "sha256:1"\n\n[hooks.state."/other/hooks.json:stop:0:0"]\ntrusted_hash = "sha256:2"\n`;
 
   const withServer = async (keys: string[]) => {
     const spawnFn = (() => {

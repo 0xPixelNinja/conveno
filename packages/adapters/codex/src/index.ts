@@ -547,11 +547,12 @@ function createTrustOption(deps: TrustDeps): OptionalSetup {
     },
     applyWrites(env) {
       const path = configPath(env);
-      const shown =
-        env.home && path.startsWith(env.home) ? `~${path.slice(env.home.length)}` : path;
+      const slashed = path.replace(/\\/g, "/");
+      const home = env.home.replace(/\\/g, "/");
+      const shown = home && slashed.startsWith(home) ? `~${slashed.slice(home.length)}` : slashed;
       return {
         paths: [path],
-        note: `Also approves Conveno's hooks in Codex: Codex writes hooks.state in ${shown.replace(/\\/g, "/")}`,
+        note: `Also approves Conveno's hooks in Codex: Codex writes hooks.state in ${shown}`,
       };
     },
     async apply(env) {
