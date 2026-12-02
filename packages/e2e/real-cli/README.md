@@ -100,6 +100,27 @@ Prompts that would need a key are avoided in each CLI's documented way, for the 
 
 On Windows the script must run inside the interactive desktop session (a scheduled task created with `/IT`), because the CLIs are signed in there and need a console window.
 
+## Worker permissions (`perm.mjs`)
+
+Checks `conveno spawn <cli> --access read|edit|full` against the real CLIs. The script is the lead: it registers a fake lead session (`permlead-<nonce>`) straight with the daemon over its IPC (the Unix socket or Windows pipe, the `daemon.token` handshake, the same newline JSON-RPC as `@conveno/client`), keeps it alive with a heartbeat every 10 s, and runs `conveno spawn` as its own child process, so the spawner is found from the process ancestry. It reads the lead's inbox (`message.inbox`, `message.ack`), answers each `permission.asked` notice with `permission.answer`, and reads the worker's reply. It unregisters the lead at the end.
+
+```sh
+node packages/e2e/real-cli/perm.mjs --approve-setup --conveno <path to bin.js> --clis claude,codex --report perm-report.json
+```
+
+Each CLI runs four scenarios in its own folder with three seed files, each ended with `conveno stop`:
+
+| Scenario | Access | The lead answers | Expected |
+|---|---|---|---|
+| `read-list` | read | allow | a plain listing sends the right file count and asks nothing |
+| `read-deny` | read | deny | an ask that names `node`; the reply says it was not allowed and has no version |
+| `edit-allow` | edit | allow | `made.txt` holds `hello` with no ask for the edit; one ask for the command; the reply has a version |
+| `full` | full | allow | no ask; the reply has a version |
+
+Each result is `pass`, `fail` or `unknown` (the worker never got far enough to tell: spawn failed, the CLI is not signed in, no reply before the timeout). The report keeps, per result, the ask titles and kinds (the title wording differs per CLI), the replies cut to 300 characters, the `mode:` and `permission:` lines and the tail of the worker's log (`<data dir>/logs/spawn/<worker>.log`), and timings (spawn, first ask, answer, first reply). Nothing from the environment is stored. A compact table is printed at the end.
+
+Options: `--conveno`, `--clis` (default `claude,codex,opencode,grok,antigravity`), `--scenarios`, `--approve-setup`, `--keep-installed`, `--data-dir`, `--work-dir`, `--report`, `--timeout` (per scenario, default 360 s), `--grace` (listening time after the first reply, default 8 s). Setup, the stale-run marker and the uninstall are the same as for `wake.mjs`; `--acp-adapters` is added to `setup` when this build has it, and `settings.json` is put back at the end. Run it from a plain terminal, not from inside one of the CLIs under test.
+
 ## Notes
 
 - The `-p` runs use `--allowedTools "mcp__conveno,Bash(sleep *)"` so the agent can call Conveno tools and sleep without a permission prompt. If your Claude Code version rejects that syntax, the step fails and the report keeps stderr.
