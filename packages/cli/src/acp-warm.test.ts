@@ -51,9 +51,12 @@ describe("which adapters setup gets ready", () => {
     const c = await make();
     const bin = join(c.root, "bin");
     mkdirSync(bin, { recursive: true });
-    writeFileSync(join(bin, "codex-acp"), "#!/bin/sh\n");
-    chmodSync(join(bin, "codex-acp"), 0o755);
-    const withIt = { ...c, env: { PATH: bin } };
+    // Windows finds a program on PATH by its extension (PATHEXT).
+    const win = c.platform === "win32";
+    const file = join(bin, win ? "codex-acp.cmd" : "codex-acp");
+    writeFileSync(file, win ? "@echo off\r\n" : "#!/bin/sh\n");
+    chmodSync(file, 0o755);
+    const withIt = { ...c, env: win ? { PATH: bin, PATHEXT: ".COM;.EXE;.CMD" } : { PATH: bin } };
     expect(adaptersToWarm(withIt, ["codex"])).toEqual([]);
     expect(adaptersToWarm(withIt, ["claude"])).toHaveLength(1);
   });
