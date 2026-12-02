@@ -147,14 +147,24 @@ export async function trustConvenoHooks(
   });
 }
 
-/** Remove the `[hooks.state."<key>"]` tables `trustConvenoHooks` wrote from a config.toml text. */
+/** The key of a `[hooks.state."<key>"]` (or single-quoted) table head, or undefined for any other line. */
+export function hookStateKey(line: string): string | undefined {
+  const m = /^\[hooks\.state\.(?:"((?:[^"\\]|\\.)*)"|'([^']*)')\]$/.exec(line.trim());
+  if (!m) return undefined;
+  return m[2] ?? (m[1] ?? "").replace(/\\(.)/g, "$1");
+}
+
+/** Remove the `[hooks.state."<key>"]` tables for these keys from a config.toml text. */
 export function untrustHooks(toml: string, keys: string[]): string {
-  const heads = new Set(keys.flatMap((k) => [`[hooks.state."${k}"]`, `[hooks.state.'${k}']`]));
+  const drop = new Set(keys);
   const out: string[] = [];
   let skipping = false;
   for (const line of toml.split("\n")) {
     const t = line.trim();
-    if (t.startsWith("[")) skipping = heads.has(t);
+    if (t.startsWith("[")) {
+      const key = hookStateKey(t);
+      skipping = key !== undefined && drop.has(key);
+    }
     if (skipping) {
       // The blank line that separated the table from the one before it goes too.
       if (out.at(-1)?.trim() === "") out.pop();

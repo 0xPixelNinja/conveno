@@ -33,7 +33,13 @@ import {
   SERVER_NAME,
   serverOf,
 } from "./toml.js";
-import { convenoHooks, type SpawnFn, trustConvenoHooks, untrustHooks } from "./trust.js";
+import {
+  convenoHooks,
+  hookStateKey,
+  type SpawnFn,
+  trustConvenoHooks,
+  untrustHooks,
+} from "./trust.js";
 
 const HOOK_EVENTS = ["SessionStart", "UserPromptSubmit", "Stop"] as const;
 /** Older versions also installed a PermissionRequest hook; uninstall still removes it. */
@@ -539,10 +545,60 @@ async function hasConvenoHooks(env: AdapterEnv): Promise<boolean> {
   }
 }
 
+const STATE_EVENTS: Record<HookEvent, string> = {
+  SessionStart: "session_start",
+  UserPromptSubmit: "user_prompt_submit",
+  Stop: "stop",
+  PermissionRequest: "permission_request",
+};
+
 /**
- * Takes the trust entries Codex recorded for Conveno's hooks out of config.toml, found through
- * Codex itself while the hooks still exist. Folded into the MCP removal when there is one, since
- * both edit the same file. Nothing when Codex cannot run: the entries then stay, which is harmless.
+ * Trust entries of Conveno's hooks that can be found without asking Codex. Codex keys them
+ * `<hooks.json path>:<event>:<group>:<handler>`. With hooks.json still there, the entries of the
+ * handlers that are ours. With hooks.json gone (restored or removed first), every entry of those
+ * events for that file: only Conveno's setup trusted hooks there.
+ */
+async function ownTrustKeys(env: AdapterEnv, toml: string): Promise<string[]> {
+  const file = hooksPath(env);
+  const raw = await readIfExists(file).catch(() => "");
+  const exists = raw !== null;
+  const events = Object.keys(STATE_EVENTS) as HookEvent[];
+  const want = new Set<string>();
+  if (exists) {
+    let hooks: Json = {};
+    try {
+      hooks = asObject(parseHooksJson(file, raw).hooks);
+    } catch {
+      return [];
+    }
+    for (const event of events) {
+      asArray(hooks[event]).forEach((group, g) => {
+        handlersOf(group).forEach((h, i) => {
+          if (isOurs(asObject(h).command, event)) {
+            want.add(`${file}:${STATE_EVENTS[event]}:${g}:${i}`);
+          }
+        });
+      });
+    }
+  }
+  const out: string[] = [];
+  for (const line of toml.split("\n")) {
+    const key = hookStateKey(line);
+    if (key === undefined) continue;
+    if (
+      exists ? want.has(key) : events.some((e) => key.startsWith(`${file}:${STATE_EVENTS[e]}:`))
+    ) {
+      out.push(key);
+    }
+  }
+  return out;
+}
+
+/**
+ * Takes the trust entries Codex recorded for Conveno's hooks out of config.toml. Found by the
+ * file's own keys first, so it works when hooks.json is already gone, and through Codex while
+ * the hooks still exist. Folded into the MCP removal when there is one, since both edit the same
+ * file. Entries for other hook files stay.
  */
 async function untrustChanges(
   env: AdapterEnv,
@@ -551,14 +607,14 @@ async function untrustChanges(
 ): Promise<ConfigChange[]> {
   const path = configPath(env);
   const before = await readIfExists(path);
-  if (before === null || !before.includes("hooks.state") || !(await hasConvenoHooks(env))) {
-    return mcp;
-  }
-  let keys: string[];
-  try {
-    keys = (await convenoHooks(appServerOpts(env, deps))).map((h) => h.key);
-  } catch {
-    return mcp;
+  if (before === null || !before.includes("hooks.state")) return mcp;
+  const keys = await ownTrustKeys(env, before);
+  if (await hasConvenoHooks(env)) {
+    try {
+      keys.push(...(await convenoHooks(appServerOpts(env, deps))).map((h) => h.key));
+    } catch {
+      // Codex cannot run: the keys found above still go.
+    }
   }
   const first = mcp[0];
   const base = first ? first.after : before;

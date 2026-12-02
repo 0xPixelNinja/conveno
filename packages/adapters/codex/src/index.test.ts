@@ -729,4 +729,42 @@ describe("uninstall removes the trust Codex recorded", () => {
     await write(cfg(), trusted);
     expect((await adapter.uninstallPlan(env())).filter((c) => c.path === cfg())).toEqual([]);
   });
+
+  it("removes Conveno's entries when hooks.json is already gone, and no other file's", async () => {
+    const adapter = await withServer([]);
+    const mine = join(home, ".codex", "hooks.json");
+    const toml = [
+      `[hooks.state.'${mine}:session_start:0:0']`,
+      'trusted_hash = "sha256:1"',
+      "",
+      `[hooks.state."${mine}:stop:0:0"]`,
+      'trusted_hash = "sha256:2"',
+      "",
+      `[hooks.state.'${join(home, "proj", ".codex", "hooks.json")}:stop:0:0']`,
+      'trusted_hash = "sha256:3"',
+      "",
+    ].join("\n");
+    await write(cfg(), toml);
+    const changes = await adapter.uninstallPlan(env());
+    const c = changes.find((x) => x.path === cfg());
+    expect(c?.after).not.toContain(`${mine}:`);
+    expect(c?.after).toContain("proj");
+    expect(c?.after).toContain("sha256:3");
+  });
+
+  it("with hooks.json still there, removes only the entries of Conveno's handlers", async () => {
+    const adapter = await withServer([]);
+    await apply((await named.plan(env())).filter((c) => c.component === "hooks"));
+    const mine = join(home, ".codex", "hooks.json");
+    const doc = JSON.parse(await readFile(hooksFile(), "utf8"));
+    doc.hooks.Stop.push({ hooks: [{ type: "command", command: "other stop" }] });
+    await write(hooksFile(), JSON.stringify(doc));
+    await write(
+      cfg(),
+      `[hooks.state.'${mine}:stop:0:0']\ntrusted_hash = "a"\n\n[hooks.state.'${mine}:stop:1:0']\ntrusted_hash = "b"\n`,
+    );
+    const c = (await adapter.uninstallPlan(env())).find((x) => x.path === cfg());
+    expect(c?.after).not.toContain("stop:0:0");
+    expect(c?.after).toContain("stop:1:0");
+  });
 });
