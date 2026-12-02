@@ -47,7 +47,7 @@ export function renderSessions(ctx: Ctx, sessions: Session[]): string {
       ];
       return [
         `${st.glyph} ${t.bold(s.name)}${tags.length > 0 ? ` ${tags.join(" ")}` : ""}`,
-        toolName(s.cli),
+        s.variant === "app" ? "Antigravity app" : toolName(s.cli),
         st.word,
         ...(waiting ? [s.unreadCount ? String(s.unreadCount) : q("none")] : []),
         ...(doing ? [s.statusText ?? ""] : []),

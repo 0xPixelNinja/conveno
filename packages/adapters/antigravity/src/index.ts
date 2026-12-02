@@ -680,6 +680,45 @@ async function sessionOf(ctx: HookContext): Promise<Session | null> {
   }
 }
 
+/** The folder the hook says the agent works in: the first of `workspacePaths`, else `cwd`. */
+export function workspaceOf(input: unknown): string | undefined {
+  if (!isObject(input)) return undefined;
+  const paths = input.workspacePaths;
+  const first = Array.isArray(paths) ? paths[0] : undefined;
+  const dir = typeof first === "string" && first !== "" ? first : input.cwd;
+  return typeof dir === "string" && dir !== "" ? dir : undefined;
+}
+
+/**
+ * Is the transcript in the Antigravity desktop app's product folder (`antigravity/`), not the CLI's
+ * (`antigravity-cli/`) or the IDE's (`antigravity-ide/`)? A second signal next to the process chain.
+ */
+export function appTranscript(input: unknown): boolean {
+  const t = isObject(input) ? input.transcriptPath : undefined;
+  return typeof t === "string" && t.split(/[\\/]/).includes("antigravity");
+}
+
+/**
+ * The desktop app starts Conveno in its install folder; a hook knows the workspace. Tell the daemon
+ * when an app session works elsewhere, and the row moves there. A CLI row is never sent: it already
+ * runs in the folder the user opened. Never throws.
+ */
+async function followWorkspace(input: unknown, ctx: HookContext, session: Session): Promise<void> {
+  const app = session.variant === "app" || appTranscript(input);
+  const dir = workspaceOf(input);
+  if (!app || dir === undefined) return;
+  if (session.variant === "app" && dir === session.cwd) return;
+  try {
+    await ctx.client["session.setCwd"]({
+      sessionId: session.id,
+      cwd: dir,
+      ...(session.variant === "app" ? {} : { variant: "app" as const }),
+    });
+  } catch {
+    // An older daemon has no session.setCwd, and a path it refuses is not worth failing the hook.
+  }
+}
+
 /** What the Stop hook asks once per turn while no relay is connected. */
 /** The relay request is asked once per Conveno session (a one-shot `agy -p` run counts each retry as a new turn). */
 const relayAsk = askedMarker("agy-relay-asked");
@@ -706,6 +745,7 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
   if (!isHookEvent(event)) return EMPTY;
   ctx = withConversation(input, ctx, event !== "Stop");
   const session = await sessionOf(ctx);
+  if (session !== null) await followWorkspace(input, ctx, session);
   if (event === "Stop") {
     const stop = isObject(input) ? input : {};
     const completed =
@@ -766,6 +806,9 @@ export const antigravityAdapter: Adapter = {
   detect,
   plan,
   optional: [relayOption],
+  doctorNotes: async () => [
+    'The Antigravity app shares the CLI\'s settings, so Conveno is set up in both. App sessions show as "Antigravity app".',
+  ],
   uninstallPlan,
   hook,
 };

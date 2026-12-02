@@ -30,12 +30,21 @@ export const RepoInfo = z.object({
 });
 export type RepoInfo = z.infer<typeof RepoInfo>;
 
+/**
+ * A client of a CLI that is not the CLI itself: `app` is the Antigravity desktop app, which shares
+ * agy's settings and so loads Conveno the same way.
+ */
+export const SessionVariant = z.literal("app");
+export type SessionVariant = z.infer<typeof SessionVariant>;
+
 export const Session = z.object({
   id: SessionId,
   /** `<device>:<name>` for a session on another device (`remote`). */
   name: z.union([SessionName, RemoteSessionName]),
   cli: CliKind,
   cliVersion: z.string().min(1).max(64).optional(),
+  /** Set when the session is a desktop app of `cli` rather than the CLI. Screens say "Antigravity app". */
+  variant: SessionVariant.optional(),
   deviceId: DeviceId,
   cwd: z.string().min(1),
   repo: RepoInfo.optional(),

@@ -5,7 +5,7 @@ import { useRef } from "react";
 import type { MessageEvent } from "../contract.js";
 import { Bus, type BusNode, busPath, Panel, useTravel } from "../kit/index.js";
 import { strong, tint, useKit } from "../kit/util.js";
-import { shortName, toolName } from "../names.js";
+import { sessionTool, shortName } from "../names.js";
 import { cut, useClick } from "../ui.js";
 import { type BoardLayout, CARD_H } from "./layout.js";
 import { stateLine, stateWord } from "./util.js";
@@ -34,7 +34,7 @@ export function Card({ session, lead, selected, width, onSelect }: CardProps) {
         <Text wrap="truncate">
           {lead ? <Text {...tint(k.c.entry)}>{`${marker} `}</Text> : <Text>{"  "}</Text>}
           <Text {...strong(k)} {...k.ink}>
-            {cut(toolName(session.cli), inner - 2, k.ascii)}
+            {cut(sessionTool(session), inner - 2, k.ascii)}
           </Text>
         </Text>
         <Text wrap="truncate" {...k.quiet}>

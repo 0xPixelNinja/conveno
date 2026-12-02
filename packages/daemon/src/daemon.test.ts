@@ -1599,6 +1599,7 @@ describe("store migrations", () => {
         "005_peek_metadata",
         "006_cleanup",
         "007_native_id",
+        "008_variant",
       ]);
       expect(store.getSession("S1")).toMatchObject({
         hostPids: [4321],

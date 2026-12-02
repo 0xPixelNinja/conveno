@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   defaultProcessIo,
+  isAntigravityApp,
   isConvenoLauncher,
   MAX_ANCESTORS,
   type ProcessIo,
@@ -70,6 +71,40 @@ describe("parsers", () => {
   it("reads the parent from /proc stat even when the name has spaces and parentheses", () => {
     expect(parseProcStat("42 (my (weird) name) S 17 42 42 0")).toBe(17);
     expect(parseProcStat("garbage")).toBeUndefined();
+  });
+});
+
+describe("isAntigravityApp", () => {
+  const chain = (...commands: (string | undefined)[]) =>
+    commands.map((command, i) =>
+      command === undefined ? { pid: i + 2 } : { pid: i + 2, command },
+    );
+  it("finds the app's language server by its hub flag, and Antigravity.exe", () => {
+    expect(
+      isAntigravityApp(
+        chain(
+          "cmd.exe /c conveno mcp --cli antigravity",
+          "C:\\x\\language_server_windows_x64.exe --standalone --override_ide_name antigravity --subclient_type hub --override_ide_version 2.35.2",
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      isAntigravityApp(
+        chain(
+          "C:\\Users\\X\\AppData\\Local\\Programs\\Antigravity\\Antigravity.exe --type=utility",
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      isAntigravityApp(chain('"/Applications/Antigravity.app/Contents/MacOS/Antigravity"')),
+    ).toBe(true);
+  });
+  it("is false for the CLI and when command lines are unknown", () => {
+    expect(isAntigravityApp(chain("agy", "bash", "node /x/conveno mcp"))).toBe(false);
+    expect(isAntigravityApp(chain("/home/me/.antigravity/bin/language_server --standalone"))).toBe(
+      false,
+    );
+    expect(isAntigravityApp(chain(undefined, undefined))).toBe(false);
   });
 });
 

@@ -415,6 +415,8 @@ class Daemon {
         return this.setNative(req.params);
       case "session.bind":
         return this.bind(req.params);
+      case "session.setCwd":
+        return this.setCwd(req.params);
       case "turn.start":
         return this.turnStart(req.params.sessionId);
       case "turn.end":
@@ -645,6 +647,7 @@ class Daemon {
         lastSeenAt: at,
       };
       if (p.cliVersion !== undefined) r.cliVersion = p.cliVersion;
+      if (p.variant !== undefined) r.variant = p.variant;
       if (repo) {
         r.repoRoot = repo.root;
         if (repo.remoteUrlHash !== undefined) r.repoRemoteUrlHash = repo.remoteUrlHash;
@@ -883,6 +886,41 @@ class Daemon {
     // Messages that waited while the daemon could not reach the session can go now.
     this.daemonWake(row.id);
     return { session: this.view(this.requireSession(row.id)) };
+  }
+
+  /**
+   * A desktop app session learns its workspace from a hook: the app starts Conveno in its install
+   * folder, so the row moves to the folder the user has open. A name made from the old folder
+   * follows it; a name the user chose stays. Only an app session moves (`variant` on the call may
+   * mark one); a CLI row keeps the folder it registered with.
+   */
+  private async setCwd(p: IpcParams<"session.setCwd">) {
+    const row = this.requireOnline(p.sessionId);
+    const app = row.variant === "app" || p.variant === "app";
+    if (!app) return { session: this.view(row) };
+    const found = samePath(row.cwd, p.cwd, this.platform)
+      ? undefined
+      : await detectRepo(p.cwd, { exists: (path) => existsSync(path) });
+    // The row may have changed while the repo was looked up.
+    const cur = this.requireOnline(p.sessionId);
+    const fields: Parameters<Store["updateSession"]>[1] = {};
+    if (cur.variant !== "app") fields.variant = "app";
+    if (found && !samePath(cur.cwd, p.cwd, this.platform)) {
+      const oldBase = baseName(cur.repoRoot ?? cur.cwd);
+      const prefix = generateSessionName(cur.cli, oldBase, []).replace(/1$/, "");
+      const auto = cur.name.startsWith(prefix) && /^\d+$/.test(cur.name.slice(prefix.length));
+      fields.cwd = p.cwd;
+      fields.repoRoot = found.root ?? null;
+      if (auto) {
+        const others = this.named(this.store.allSessions().filter((r) => r.id !== cur.id));
+        fields.name = generateSessionName(cur.cli, baseName(found.root ?? p.cwd), others);
+      }
+    }
+    if (Object.keys(fields).length > 0) {
+      this.store.updateSession(cur.id, fields);
+      this.emitSession(cur.id, "updated");
+    }
+    return { session: this.view(this.requireSession(cur.id)) };
   }
 
   /**

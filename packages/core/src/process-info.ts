@@ -180,6 +180,20 @@ export interface Ancestry {
   complete: boolean;
 }
 
+// The Antigravity desktop app: Antigravity(.exe) itself, or its language server started with
+// `--subclient_type hub` (the agy CLI's language server has no such flag).
+const ANTIGRAVITY_APP_EXE = /(?:^|[\\/"])antigravity(?:\.exe)?"?(?:\s|$)/i;
+const ANTIGRAVITY_APP_HUB = /--subclient_type[=\s]+hub\b/;
+
+/** Does the process chain run through the Antigravity desktop app? Needs command lines; false without them. */
+export function isAntigravityApp(entries: readonly ProcessEntry[]): boolean {
+  return entries.some(
+    (e) =>
+      e.command !== undefined &&
+      (ANTIGRAVITY_APP_HUB.test(e.command) || ANTIGRAVITY_APP_EXE.test(e.command)),
+  );
+}
+
 export interface AncestryOptions {
   /** Process whose parents are wanted. Default: this process. */
   pid?: number;
