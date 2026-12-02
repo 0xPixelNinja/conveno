@@ -67,11 +67,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm test
-        if: runner.os != 'Windows'
-      # Windows runners are slow enough that TUI and relay tests hit vitest's 5 s default and pass
-      # on a rerun; give every test 20 s there instead of retrying jobs.
+        if: runner.os == 'Linux'
+      # Windows and macOS runners are slow enough that TUI and relay tests hit vitest's 5 s default
+      # and pass on a rerun; give every test 20 s there instead of retrying jobs.
       - run: pnpm turbo run test --concurrency=2 -- --testTimeout=20000
-        if: runner.os == 'Windows'
+        if: runner.os != 'Linux'
 
   pack-smoke:
     name: pack smoke / ${{ matrix.os }}
