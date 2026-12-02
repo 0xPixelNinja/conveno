@@ -35,7 +35,11 @@ import {
 } from "./toml.js";
 import {
   convenoHooks,
-  hookStateKey,
+  hookStateEntries,
+  normalizePath,
+  ownHookFilter,
+  parseHookKey,
+  renameHooks,
   type SpawnFn,
   trustConvenoHooks,
   untrustHooks,
@@ -111,14 +115,46 @@ function handlersOf(group: unknown): unknown[] {
 
 /** Hook entries for one event with our handlers removed; empty groups are dropped. */
 function withoutOurs(groups: unknown[], event: HookEvent): unknown[] {
+  return withOursReplaced(groups, event, undefined);
+}
+
+/**
+ * Hook entries for one event with our handlers removed. The first group that held only ours is
+ * replaced by `group` where it stood: Codex keys its trust by position, so a group moved to the
+ * end would shift the user's groups after it and orphan their trust. With no such group, `group`
+ * goes last.
+ */
+function withOursReplaced(groups: unknown[], event: HookEvent, group: Json | undefined): unknown[] {
   const out: unknown[] = [];
-  for (const group of groups) {
-    const handlers = handlersOf(group);
+  let placed = group === undefined;
+  for (const g of groups) {
+    const handlers = handlersOf(g);
     const kept = handlers.filter((h) => !isOurs(asObject(h).command, event));
-    if (kept.length === handlers.length) out.push(group);
-    else if (kept.length > 0) out.push({ ...asObject(group), hooks: kept });
+    if (kept.length === handlers.length) out.push(g);
+    else if (kept.length > 0) out.push({ ...asObject(g), hooks: kept });
+    else if (!placed) {
+      out.push(group);
+      placed = true;
+    }
   }
+  if (!placed) out.push(group);
   return out;
+}
+
+/** Where each handler that stays moves to when ours are removed: `group:handler` to `group:handler`. */
+function shiftedHandlers(groups: unknown[], event: HookEvent): Map<string, string> {
+  const moved = new Map<string, string>();
+  let g2 = 0;
+  groups.forEach((g, g1) => {
+    let h2 = 0;
+    handlersOf(g).forEach((h, h1) => {
+      if (isOurs(asObject(h).command, event)) return;
+      if (g1 !== g2 || h1 !== h2) moved.set(`${g1}:${h1}`, `${g2}:${h2}`);
+      h2++;
+    });
+    if (h2 > 0) g2++;
+  });
+  return moved;
 }
 
 function hasOurs(groups: unknown[], command: string): boolean {
@@ -139,18 +175,9 @@ async function planHooks(env: AdapterEnv): Promise<ConfigChange[]> {
     const command = hookCommand(env, event);
     if (hasOurs(groups, command)) continue;
     changed = true;
-    next[event] = [
-      ...withoutOurs(groups, event),
-      {
-        hooks: [
-          {
-            type: "command",
-            command,
-            timeout: HOOK_TIMEOUT_SECONDS,
-          },
-        ],
-      },
-    ];
+    next[event] = withOursReplaced(groups, event, {
+      hooks: [{ type: "command", command, timeout: HOOK_TIMEOUT_SECONDS }],
+    });
   }
   if (!changed) return [];
   const partKind = (event: HookEvent): "add" | "update" =>
@@ -492,6 +519,11 @@ function appServerOpts(env: AdapterEnv, deps: TrustDeps) {
     cwd: env.cwd,
     timeoutMs: TRUST_TIMEOUT_MS,
     env: env.env,
+    isOurs: ownHookFilter({
+      file: hooksPath(env),
+      platform: env.platform,
+      commandFor: (event) => hookCommand(env, event as HookEvent),
+    }),
     ...(plan.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
     ...(deps.spawnFn ? { spawnFn: deps.spawnFn } : {}),
   };
@@ -513,20 +545,33 @@ function createTrustOption(deps: TrustDeps): OptionalSetup {
         return false;
       }
     },
+    applyWrites(env) {
+      const path = configPath(env);
+      const slashed = path.replace(/\\/g, "/");
+      const home = env.home.replace(/\\/g, "/");
+      const shown = home && slashed.startsWith(home) ? `~${slashed.slice(home.length)}` : slashed;
+      return {
+        paths: [path],
+        note: `Also approves Conveno's hooks in Codex: Codex writes hooks.state in ${shown}`,
+      };
+    },
     async apply(env) {
+      const failed = {
+        ok: false,
+        message: "Couldn't approve Conveno in Codex. It will ask you the first time you open it.",
+      } as const;
       try {
         const o = appServerOpts(env, deps);
-        await trustConvenoHooks(o.file, o.args, o.cwd, o.windowsVerbatimArguments, {
+        const r = await trustConvenoHooks(o.file, o.args, o.cwd, o.windowsVerbatimArguments, {
           timeoutMs: o.timeoutMs,
           env: o.env,
+          isOurs: o.isOurs,
           ...(o.spawnFn ? { spawnFn: o.spawnFn } : {}),
         });
-        return { ok: true };
+        // Nothing of Conveno's listed, or some still not trusted: it is not approved.
+        return r.listed === 0 || r.left > 0 ? failed : { ok: true };
       } catch {
-        return {
-          ok: false,
-          message: "Couldn't approve Conveno in Codex. It will ask you the first time you open it.",
-        };
+        return failed;
       }
     },
   };
@@ -560,6 +605,7 @@ const STATE_EVENTS: Record<HookEvent, string> = {
  */
 async function ownTrustKeys(env: AdapterEnv, toml: string): Promise<string[]> {
   const file = hooksPath(env);
+  const norm = (p: string): string => normalizePath(p, env.platform);
   const raw = await readIfExists(file).catch(() => "");
   const exists = raw !== null;
   const events = Object.keys(STATE_EVENTS) as HookEvent[];
@@ -575,23 +621,49 @@ async function ownTrustKeys(env: AdapterEnv, toml: string): Promise<string[]> {
       asArray(hooks[event]).forEach((group, g) => {
         handlersOf(group).forEach((h, i) => {
           if (isOurs(asObject(h).command, event)) {
-            want.add(`${file}:${STATE_EVENTS[event]}:${g}:${i}`);
+            want.add(norm(`${file}:${STATE_EVENTS[event]}:${g}:${i}`));
           }
         });
       });
     }
   }
   const out: string[] = [];
-  for (const line of toml.split("\n")) {
-    const key = hookStateKey(line);
-    if (key === undefined) continue;
+  for (const { key } of hookStateEntries(toml)) {
+    const k = norm(key);
     if (
-      exists ? want.has(key) : events.some((e) => key.startsWith(`${file}:${STATE_EVENTS[e]}:`))
+      exists ? want.has(k) : events.some((e) => k.startsWith(norm(`${file}:${STATE_EVENTS[e]}:`)))
     ) {
       out.push(key);
     }
   }
   return out;
+}
+
+/**
+ * How the keys of the user's own hooks change when uninstall takes Conveno's handlers out of
+ * hooks.json: the groups after a removed one move down, and their trust entries must follow.
+ */
+async function shiftedKeys(env: AdapterEnv): Promise<(key: string) => string | undefined> {
+  const file = hooksPath(env);
+  const moves = new Map<string, string>();
+  try {
+    const hooks = asObject(parseHooksJson(file, await readIfExists(file)).hooks);
+    for (const event of [...HOOK_EVENTS, ...LEGACY_HOOK_EVENTS]) {
+      for (const [from, to] of shiftedHandlers(asArray(hooks[event]), event)) {
+        moves.set(`${STATE_EVENTS[event]}:${from}`, `${STATE_EVENTS[event]}:${to}`);
+      }
+    }
+  } catch {
+    return () => undefined;
+  }
+  const same = normalizePath(file, env.platform);
+  return (key) => {
+    const k = parseHookKey(key);
+    if (!k || normalizePath(k.file, env.platform) !== same) return undefined;
+    const tail = /:([a-z_]+:\d+:\d+)$/.exec(key)?.[1];
+    const to = tail ? moves.get(tail) : undefined;
+    return to === undefined ? undefined : `${key.slice(0, key.length - (tail?.length ?? 0))}${to}`;
+  };
 }
 
 /**
@@ -607,7 +679,7 @@ async function untrustChanges(
 ): Promise<ConfigChange[]> {
   const path = configPath(env);
   const before = await readIfExists(path);
-  if (before === null || !before.includes("hooks.state")) return mcp;
+  if (before === null || hookStateEntries(before).length === 0) return mcp;
   const keys = await ownTrustKeys(env, before);
   if (await hasConvenoHooks(env)) {
     try {
@@ -618,7 +690,7 @@ async function untrustChanges(
   }
   const first = mcp[0];
   const base = first ? first.after : before;
-  const after = untrustHooks(base, keys);
+  const after = renameHooks(untrustHooks(base, keys), await shiftedKeys(env));
   if (after === base) return mcp;
   if (first) return [{ ...first, after }];
   return [

@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { sha256 } from "./apply.js";
 import { activeTiers, inspect } from "./doctor.js";
 import { main } from "./main.js";
 import {
@@ -237,6 +238,82 @@ describe("init: options that default to yes", () => {
     await writeFile(base, "on\n");
     expect(await main(["init", "--yes"], c)).toBe(0);
     expect(calls).toEqual(["apply"]);
+  });
+});
+
+describe("init: approvals the tool writes itself", () => {
+  /** A tool whose approval is written into its own config file, outside the plan. */
+  async function approving(over: Parameters<typeof testCtx>[0] = {}, approvedAtStart = false) {
+    let approved = approvedAtStart;
+    const calls: string[] = [];
+    const made = await make(over);
+    const tool = join(made.c.home, "cfg", "tool.toml");
+    await writeFile(tool, "model = 1\n");
+    made.c.adapters = [
+      optionalAdapter(join(made.c.home, "cfg"), {
+        cli: "codex",
+        displayName: "Fake Codex",
+        optional: [
+          {
+            id: "trust",
+            question: "Approve Conveno in Codex now?",
+            defaultYes: true,
+            approval: true,
+            enabled: async () => approved,
+            applyWrites: () => ({
+              paths: [tool],
+              note: "Also approves Conveno's hooks in Fake Codex: it writes hooks.state in ~/cfg/tool.toml",
+            }),
+            apply: async () => {
+              calls.push("apply");
+              await writeFile(tool, "model = 1\n[hooks.state]\n");
+              approved = true;
+              return { ok: true };
+            },
+          },
+        ],
+      }),
+    ];
+    return { ...made, tool, calls };
+  }
+
+  it("says so in the dry run instead of 'Nothing else is touched'", async () => {
+    const { c, tool, calls } = await approving();
+    expect(await main(["init", "--dry-run"], c)).toBe(0);
+    expect(c.outText()).toContain("Also approves Conveno's hooks in Fake Codex");
+    expect(c.outText()).not.toContain("Nothing else is touched");
+    expect(calls).toEqual([]);
+    expect(await readFile(tool, "utf8")).toBe("model = 1\n");
+  });
+
+  it("says so with the plan, backs the file up first, and records it for uninstall", async () => {
+    const { c, tool, calls } = await approving();
+    expect(await main(["init", "--yes"], c)).toBe(0);
+    expect(c.outText()).toContain("Also approves Conveno's hooks in Fake Codex");
+    expect(calls).toEqual(["apply"]);
+    const root = join(c.dataDir, "backups");
+    const [stamp] = await readdir(root);
+    const dir = join(root, stamp ?? "");
+    const manifest = JSON.parse(await readFile(join(dir, "manifest.json"), "utf8"));
+    const entry = manifest.entries.find((e: { path: string }) => e.path === tool);
+    expect(entry.backup).toBeTruthy();
+    expect(await readFile(join(dir, entry.backup), "utf8")).toBe("model = 1\n");
+    // The file as the tool left it, so uninstall can still restore the backup.
+    expect(entry.afterSha256).toBe(sha256(await readFile(tool)));
+  });
+
+  it("approves again after the hooks change, when it was already on", async () => {
+    const { c, calls } = await approving({}, true);
+    expect(await main(["init", "--yes"], c)).toBe(0);
+    expect(calls).toEqual(["apply"]);
+    expect(c.outText()).toContain("Approved Conveno in Fake Codex.");
+  });
+
+  it("does not approve again when nothing changed", async () => {
+    const { c, base, calls } = await approving({}, true);
+    await writeFile(base, "on\n");
+    expect(await main(["init", "--yes"], c)).toBe(0);
+    expect(calls).toEqual([]);
   });
 });
 

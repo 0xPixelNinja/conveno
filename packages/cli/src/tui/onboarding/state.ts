@@ -1,7 +1,7 @@
 // The onboarding's state and its reducer. Pure: the screens dispatch, the runner in the component
 // does the work through OnboardingDeps and dispatches what happened.
 import type { CliKind } from "@conveno/protocol";
-import { friendlyQuestion, installQuestion, updateQuestion } from "./copy.js";
+import { installQuestion, updateQuestion } from "./copy.js";
 import type { StepResult, ToolInfo } from "./deps.js";
 
 export type Step =
@@ -179,7 +179,7 @@ export function buildQuestions(s: State): Question[] {
         kind: "option",
         optionId: o.id,
         title: `One more thing about ${t.name}`,
-        text: friendlyQuestion(o.id, o.question),
+        text: o.question,
         defaultYes: o.defaultYes === true,
       });
     }

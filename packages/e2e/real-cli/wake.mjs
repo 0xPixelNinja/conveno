@@ -16,7 +16,6 @@ import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { DatabaseSync } from "node:sqlite";
-import { trustConvenoHooks, untrustHooks } from "../../adapters/codex/src/trust.ts";
 import { planSpawn, resolveWindowsCommand } from "../../core/src/win-spawn.ts";
 import { BIN, CLI_IDS, LABEL, parseCliList } from "./clis.ts";
 import {
@@ -493,25 +492,10 @@ function trustFolder(cli, dir) {
       const j = readJson(file, {});
       const before = JSON.stringify(j);
       j.trustedWorkspaces = [...new Set([...(j.trustedWorkspaces ?? []), dir])];
-      // agy asks the user once to run Conveno's relay (the background command that wakes an idle
-      // conversation), and a person's one approval is the only keystroke in a real use. A launch
-      // with no keystrokes needs it allowed for exactly that command line, as earlier Conveno
-      // versions did. Nothing else is allowed, and the rule is removed afterwards.
-      const rules = join(home, ".gemini", "config", "plugins", "conveno", "rules", "conveno.md");
-      const relay = existsSync(rules)
-        ? /`([^`\n]*agy-relay)`/.exec(readFileSync(rules, "utf8"))?.[1]
-        : undefined;
-      const rule = relay ? `command(${relay})` : undefined;
-      if (rule) {
-        j.permissions ??= {};
-        j.permissions.allow = [...new Set([...(j.permissions.allow ?? []), rule])];
-      }
       writeJson(file, j);
       return () => {
         const c = readJson(file, {});
         c.trustedWorkspaces = (c.trustedWorkspaces ?? []).filter((p) => p !== dir);
-        if (rule && c.permissions?.allow)
-          c.permissions.allow = c.permissions.allow.filter((r) => r !== rule);
         if (before === "{}") return;
         writeJson(file, c);
       };
@@ -605,20 +589,7 @@ async function wakeCli(cli) {
   const token = `${NONCE}${tag}`;
   await getProbe();
 
-  let undoTrust = trustFolder(cli, repo);
-  if (cli === "codex") {
-    // Codex runs Conveno's hooks only after they are reviewed and trusted (/hooks). Do the same
-    // for those hooks only, through Codex's own app-server.
-    const plan = planSpawn(BIN.codex, ["app-server"]);
-    const keys = await trustConvenoHooks(plan.file, plan.args, repo, plan.windowsVerbatimArguments);
-    const file = join(homedir(), ".codex", "config.toml");
-    const undoFolder = undoTrust;
-    undoTrust = () => {
-      undoFolder();
-      if (keys.length) writeFileSync(file, untrustHooks(readFileSync(file, "utf8"), keys));
-    };
-    console.log(`   trusted ${keys.length} Conveno hook(s) in Codex`);
-  }
+  const undoTrust = trustFolder(cli, repo);
   const logFrom = existsSync(HOOK_LOG) ? readFileSync(HOOK_LOG, "utf8").length : 0;
   const [bin, binArgs] = interactiveCommand(cli, firstPrompt(token), repo, HOOK_LOG);
   const t0 = Date.now();
@@ -944,10 +915,11 @@ try {
     });
   }
   await step("setup", "conveno setup --yes", () => {
-    // Copilot's idle wake is an opt-in extra (it turns on Copilot's experimental mode): without it
-    // there is no idle wake to test.
-    const accept = targets.includes("copilot") ? ["--accept", "copilot-idle-wake"] : [];
-    const r = conveno("setup", "--yes", "--cli", targets.join(","), ...accept);
+    // --accept replaces the defaults, so name all three: Copilot's idle wake is an opt-in extra (it
+    // turns on Copilot's experimental mode), and approving Conveno in Codex and Antigravity is what
+    // setup does for a person, so no key is pressed in either CLI.
+    const accept = "copilot-idle-wake,codex-trust-hooks,antigravity-allow-relay";
+    const r = conveno("setup", "--yes", "--cli", targets.join(","), "--accept", accept);
     if (r.code !== 0) throw new Error(`setup failed (${r.code}): ${r.err || r.out}`.slice(0, 600));
     return { detail: "applied", data: { output: r.out.slice(0, 2000) } };
   });

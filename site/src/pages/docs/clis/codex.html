@@ -14,7 +14,7 @@ description: Set up Conveno with the OpenAI Codex CLI. What conveno init changes
 <p>The adapter edits the TOML as text, appending or removing its own table, so comments and everything else stay byte for byte. Codex's own home variable <code>CODEX_HOME</code> is not read: Conveno uses <code>~/.codex</code>.</p>
 
 <h2>Trust the hooks</h2>
-<p>Codex asks you to review and trust new or changed hooks (<code>/hooks</code>) before they run. Delivery at the next turn starts after that step. Until then the <code>inbox</code> tool still works.</p>
+<p>Codex runs a new or changed hook only after you trust it. <code>conveno setup</code> offers (default yes) to approve Conveno's hooks for you through Codex's app-server, and only those: Codex records it in <code>hooks.state</code> in <code>~/.codex/config.toml</code>, which is backed up first, and <code>conveno uninstall</code> removes it. If you decline, or it fails, open <code>/hooks</code> in Codex, review the hooks and trust only the ones that run <code>conveno hook codex</code>. Delivery at the next turn starts after that. Until then the <code>inbox</code> tool still works.</p>
 
 <h2>Delivery</h2>
 <p>The hook asks the daemon for waiting messages and prints them as <code>additionalContext</code> for both events. It prints nothing and exits 0 when there is no session, no messages or any error.</p>

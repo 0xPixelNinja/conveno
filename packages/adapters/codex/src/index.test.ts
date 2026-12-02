@@ -666,7 +666,8 @@ describe("idle wake through codex queue", () => {
 });
 
 describe("uninstall removes the trust Codex recorded", () => {
-  const trusted = `[hooks.state."/h/.codex/hooks.json:stop:0:0"]\ntrusted_hash = "sha256:1"\n\n[hooks.state."/other/hooks.json:stop:0:0"]\ntrusted_hash = "sha256:2"\n`;
+  const trusted = () =>
+    `[hooks.state.'${hooksFile()}:stop:0:0']\ntrusted_hash = "sha256:1"\n\n[hooks.state."/other/hooks.json:stop:0:0"]\ntrusted_hash = "sha256:2"\n`;
 
   const withServer = async (keys: string[]) => {
     const spawnFn = (() => {
@@ -702,31 +703,31 @@ describe("uninstall removes the trust Codex recorded", () => {
   };
 
   it("drops Conveno's trust tables and no others, with the MCP entry in one change", async () => {
-    const adapter = await withServer(["/h/.codex/hooks.json:stop:0:0"]);
+    const adapter = await withServer([`${hooksFile()}:stop:0:0`]);
     await apply(await named.plan(env()));
-    await write(cfg(), `${await readFile(cfg(), "utf8")}\n${trusted}`);
+    await write(cfg(), `${await readFile(cfg(), "utf8")}\n${trusted()}`);
     const changes = await adapter.uninstallPlan(env());
     const toml = changes.filter((c) => c.path === cfg());
     expect(toml).toHaveLength(1);
-    expect(toml[0]?.after).not.toContain("/h/.codex/hooks.json:stop:0:0");
+    expect(toml[0]?.after).not.toContain(`${hooksFile()}:stop:0:0`);
     expect(toml[0]?.after).toContain("/other/hooks.json:stop:0:0");
     expect(toml[0]?.after).not.toContain("mcp_servers");
   });
 
   it("changes config.toml on its own when there is no MCP entry", async () => {
-    const adapter = await withServer(["/h/.codex/hooks.json:stop:0:0"]);
+    const adapter = await withServer([`${hooksFile()}:stop:0:0`]);
     await apply((await named.plan(env())).filter((c) => c.component === "hooks"));
-    await write(cfg(), trusted);
+    await write(cfg(), trusted());
     const changes = await adapter.uninstallPlan(env());
     const c = changes.find((x) => x.path === cfg());
     expect(c).toMatchObject({ kind: "remove" });
-    expect(c?.after).not.toContain("/h/.codex/hooks.json:stop:0:0");
+    expect(c?.after).not.toContain(`${hooksFile()}:stop:0:0`);
     expect(c?.after).toContain("/other/hooks.json");
   });
 
   it("leaves the file alone when Conveno's hooks are not installed", async () => {
-    const adapter = await withServer(["/h/.codex/hooks.json:stop:0:0"]);
-    await write(cfg(), trusted);
+    const adapter = await withServer(["/other/hooks.json:stop:0:0"]);
+    await write(cfg(), trusted().replace(hooksFile(), "/elsewhere/hooks.json"));
     expect((await adapter.uninstallPlan(env())).filter((c) => c.path === cfg())).toEqual([]);
   });
 
@@ -764,7 +765,91 @@ describe("uninstall removes the trust Codex recorded", () => {
       `[hooks.state.'${mine}:stop:0:0']\ntrusted_hash = "a"\n\n[hooks.state.'${mine}:stop:1:0']\ntrusted_hash = "b"\n`,
     );
     const c = (await adapter.uninstallPlan(env())).find((x) => x.path === cfg());
-    expect(c?.after).not.toContain("stop:0:0");
-    expect(c?.after).toContain("stop:1:0");
+    // The user's group moves from 1 to 0 when Conveno's group goes, and its trust follows.
+    expect(c?.after).not.toContain("stop:1:0");
+    expect(c?.after).toContain(`[hooks.state.'${mine}:stop:0:0']\ntrusted_hash = "b"`);
+    expect(c?.after).not.toContain('trusted_hash = "a"');
+  });
+
+  it("moves the trust of later groups and handlers of the same event, and no other event's", async () => {
+    const adapter = await withServer([]);
+    const mine = join(home, ".codex", "hooks.json");
+    await write(
+      hooksFile(),
+      JSON.stringify({
+        hooks: {
+          Stop: [
+            { hooks: [{ type: "command", command: "first" }] },
+            { hooks: [{ type: "command", command: "conveno hook codex Stop" }] },
+            {
+              hooks: [
+                { type: "command", command: "third" },
+                { type: "command", command: "t2" },
+              ],
+            },
+          ],
+          SessionStart: [{ hooks: [{ type: "command", command: "ss" }] }],
+        },
+      }),
+    );
+    const entry = (k: string, h: string) => `[hooks.state.'${mine}:${k}']\ntrusted_hash = "${h}"\n`;
+    await write(
+      cfg(),
+      [
+        entry("stop:0:0", "first"),
+        entry("stop:1:0", "ours"),
+        entry("stop:2:0", "third"),
+        entry("stop:2:1", "t2"),
+        entry("session_start:0:0", "ss"),
+      ].join("\n"),
+    );
+    const c = (await adapter.uninstallPlan(env())).find((x) => x.path === cfg());
+    for (const e of [
+      entry("stop:0:0", "first"),
+      entry("stop:1:0", "third"),
+      entry("stop:1:1", "t2"),
+      entry("session_start:0:0", "ss"),
+    ]) {
+      expect(c?.after).toContain(e);
+    }
+    expect(c?.after).not.toContain("ours");
+    expect(c?.after).not.toContain("stop:2:");
+  });
+});
+
+describe("a moved conveno keeps the user's hooks where they are", () => {
+  it("replaces Conveno's group in place, so the groups after it keep their trust keys", async () => {
+    await write(
+      hooksFile(),
+      JSON.stringify({
+        hooks: {
+          Stop: [
+            { hooks: [{ type: "command", command: "mine-first" }] },
+            { hooks: [{ type: "command", command: "/old/conveno hook codex Stop" }] },
+            { hooks: [{ type: "command", command: "mine-last" }] },
+          ],
+        },
+      }),
+    );
+    await apply((await named.plan(env())).filter((c) => c.component === "hooks"));
+    const stop = JSON.parse(await readFile(hooksFile(), "utf8")).hooks.Stop;
+    expect(stop.map((g: { hooks: { command: string }[] }) => g.hooks[0]?.command)).toEqual([
+      "mine-first",
+      "conveno hook codex Stop",
+      "mine-last",
+    ]);
+  });
+
+  it("appends the group when there is none of ours to replace", async () => {
+    await write(
+      hooksFile(),
+      JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: "mine" }] }] } }),
+    );
+    await apply((await named.plan(env())).filter((c) => c.component === "hooks"));
+    const stop = JSON.parse(await readFile(hooksFile(), "utf8")).hooks.Stop;
+    expect(stop.map((g: { hooks: { command: string }[] }) => g.hooks[0]?.command)).toEqual([
+      "mine",
+      "conveno hook codex Stop",
+    ]);
   });
 });

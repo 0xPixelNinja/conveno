@@ -11,7 +11,15 @@ import { daemonProblem } from "../daemonError.js";
 import { unifiedDiff } from "../diff.js";
 import { inspect, type Row } from "../doctor.js";
 import { plainError, tilde } from "../fmt.js";
-import { applyOptions, approvedBySetup, collectPlans, pendingOptions } from "../init.js";
+import {
+  applyOptions,
+  approvalWrites,
+  approvedBySetup,
+  collectPlans,
+  pendingOptions,
+  refreshManifest,
+  renewedApprovals,
+} from "../init.js";
 import type { CliCheck, Extras, FixFile, FixOption, FixPlan, HealthItem } from "./contract.js";
 
 /* ---------- reading ---------- */
@@ -224,9 +232,22 @@ export async function applyFix(
   const { items, error } = await planFor(ctx, fixId);
   if (error) throw new Error(error);
   const parsed = parseFixId(fixId);
+  const adapter = parsed && ctx.adapters.find((x) => x.cli === parsed.cli);
+  const init = parsed?.kind === "init" && adapter ? adapter : undefined;
+  // Approvals asked for, and ones already on that the new hooks need again.
+  const ids = new Set(init ? (parsed?.accept ?? []) : []);
+  if (init) for (const id of await renewedApprovals(ctx, [init], items)) ids.add(id);
+  let backupDir: string | undefined;
   if (items.length > 0) {
     try {
-      await applyChanges(ctx, items, parsed?.kind === "uninstall" ? { markRestored: true } : {});
+      const writes = init ? await approvalWrites(ctx, [init], ids, items) : { backups: [] };
+      backupDir = (
+        await applyChanges(
+          ctx,
+          [...items, ...writes.backups],
+          parsed?.kind === "uninstall" ? { markRestored: true } : {},
+        )
+      ).backupDir;
     } catch (e) {
       if (e instanceof StaleError) {
         throw new Error("A settings file changed while we waited. Press g, then try again.");
@@ -234,11 +255,17 @@ export async function applyFix(
       throw new Error(plainError(e));
     }
   }
-  const adapter = parsed && ctx.adapters.find((x) => x.cli === parsed.cli);
-  if (parsed?.kind !== "init" || !adapter) return { problems: [] };
+  if (!init) return { problems: [] };
   // Options that are not file edits (approving Conveno inside the tool) run after the files.
-  const { problems } = await applyOptions(ctx, [adapter], parsed.accept);
-  const approved = await approvedBySetup(ctx, adapter);
+  const { done, problems } = await applyOptions(ctx, [init], ids);
+  if (backupDir && done.length > 0) {
+    const env = adapterEnv(ctx);
+    const paths = (init.optional ?? []).flatMap((o) =>
+      done.some((d) => d.id === o.id) && o.applyWrites ? o.applyWrites(env).paths : [],
+    );
+    await refreshManifest(backupDir, paths);
+  }
+  const approved = await approvedBySetup(ctx, init);
   return { ...(approved === undefined ? {} : { approved }), problems };
 }
 
