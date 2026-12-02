@@ -41,7 +41,7 @@ import {
   SessionId as SessionIdSchema,
   STATUS_TEXT_MAX,
 } from "@conveno/protocol";
-import { AllowListPolicy, type PermissionPolicy } from "./permission.js";
+import { AllowListPolicy, convenoToolOf, type PermissionPolicy } from "./permission.js";
 import type { AgentProcess } from "./process.js";
 import { ToolTracker } from "./tools.js";
 
@@ -147,6 +147,8 @@ class AcpHost {
   /** The status line after a failed prompt, kept until the next prompt starts. */
   private failedText: string | undefined;
   private denials: string[] = [];
+  /** The worker called Conveno's `send` (or `handoff`) in the turn that is running. */
+  private sentThisTurn = false;
   private lastStatus: string | undefined;
   private readonly timers: NodeJS.Timeout[] = [];
 
@@ -316,9 +318,9 @@ class AcpHost {
     if (next === null) await this.status("idle", null);
     while (!this.stopping) {
       if (next !== null) {
-        await this.prompt(next);
+        const finished = await this.prompt(next);
         if (this.stopping) break;
-        await this.reportDenials();
+        await this.reportTurnEnd(finished);
         next = await this.endTurn();
       } else {
         next = await this.waitForWork();
@@ -347,14 +349,18 @@ class AcpHost {
     }
   }
 
-  /** One prompt turn. Resolves when the agent answers `session/prompt` or the host stops. */
-  private async prompt(text: string): Promise<void> {
+  /**
+   * One prompt turn. Resolves when the agent answers `session/prompt` or the host stops. True when
+   * the turn ran to its end; false when the prompt failed (the spawner was told) or the host stopped.
+   */
+  private async prompt(text: string): Promise<boolean> {
     const conn = this.conn;
     const sid = this.acpSessionId;
-    if (!conn || !sid) return;
+    if (!conn || !sid) return false;
     this.turnCtl = new AbortController();
     this.failedText = undefined;
     this.denials = [];
+    this.sentThisTurn = false;
     await this.status("busy", null);
     const turn = conn.agent.request(methods.agent.session.prompt, {
       sessionId: sid,
@@ -367,7 +373,7 @@ class AcpHost {
         const reason = requestReason(e);
         this.log(`session/prompt failed: ${reason}`);
         await this.promptFailed(reason);
-        return;
+        return false;
       }
       // Stopping mid-turn: ask the agent to cancel, and give the turn a moment to end cleanly.
       await conn.agent
@@ -381,7 +387,9 @@ class AcpHost {
         ),
         new Promise((r) => setTimeout(r, grace).unref()),
       ]);
+      return false;
     }
+    return true;
   }
 
   /**
@@ -455,6 +463,8 @@ class AcpHost {
   private onUpdate(n: SessionNotification): void {
     if (n.sessionId !== this.acpSessionId) return;
     const doing = this.tools.update(n.update as Parameters<ToolTracker["update"]>[0]);
+    const id = (n.update as { toolCallId?: string }).toolCallId;
+    if (id !== undefined) this.noteConvenoCall(this.tools.tools.get(id));
     if (doing !== undefined && doing !== this.lastStatus) {
       this.lastStatus = doing;
       void this.status(undefined, doing);
@@ -467,6 +477,7 @@ class AcpHost {
     const known = this.tools.tools.get(p.toolCall.toolCallId) ?? {};
     const title = p.toolCall.title ?? known.title;
     const kind = p.toolCall.kind ?? known.kind;
+    this.noteConvenoCall({ title, kind });
     const ask = {
       toolCallId: p.toolCall.toolCallId,
       ...(title ? { title } : {}),
@@ -535,19 +546,41 @@ class AcpHost {
     );
   }
 
-  /** Tell the spawner which tool calls were denied in the turn that just ended. */
-  private async reportDenials(): Promise<void> {
-    if (this.denials.length === 0 || !this.spec.spawnedBy) return;
-    const list = this.denials.slice(0, 5).map((d) => `- ${d}`);
-    if (this.denials.length > 5) list.push(`- and ${this.denials.length - 5} more`);
+  /** Remember that the worker sent something this turn. Only Conveno's own send tools count. */
+  private noteConvenoCall(
+    call: { title?: string | undefined; kind?: string | undefined } | undefined,
+  ) {
+    if (!call) return;
+    const tool = convenoToolOf(call);
+    if (tool === "send" || tool === "handoff") this.sentThisTurn = true;
+  }
+
+  /**
+   * One note to the spawner about the turn that just ended: the worker finished without sending
+   * anything, and/or which tool calls were denied. Nothing when there is no spawner (a spawn from
+   * a terminal), when the worker did reply and nothing was denied, or when the prompt failed.
+   */
+  private async reportTurnEnd(finished: boolean): Promise<void> {
+    const denials = this.denials;
     this.denials = [];
-    await this.tell(
-      [
-        `[conveno] Worker ${this.spec.name} (${this.spec.cli}, over ACP) was denied these tool calls in its last turn, because its spawn limited it to an allow list:`,
+    if (!this.spec.spawnedBy) return;
+    const silent = finished && !this.sentThisTurn;
+    if (denials.length === 0 && !silent) return;
+    const who = `[conveno] Worker ${this.spec.name} (${this.spec.cli}, over ACP)`;
+    const lines: string[] = [];
+    if (silent) lines.push(`${who} finished its turn without replying.`);
+    if (denials.length > 0) {
+      const list = denials.slice(0, 5).map((d) => `- ${d}`);
+      if (denials.length > 5) list.push(`- and ${denials.length - 5} more`);
+      lines.push(
+        silent
+          ? "It was denied these tool calls in its last turn, because its spawn limited it to an allow list:"
+          : `${who} was denied these tool calls in its last turn, because its spawn limited it to an allow list:`,
         ...list,
         "The allow list it was spawned with does not cover them. Spawn it again with a wider allow list, or none for full access.",
-      ].join("\n"),
-    );
+      );
+    }
+    await this.tell(lines.join("\n"));
   }
 
   /** Send a text message from this session to its spawner. Never throws. */

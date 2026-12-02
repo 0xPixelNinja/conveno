@@ -43,15 +43,60 @@ export function answer(ask: PermissionAsk, allow: boolean): PermissionOutcome {
   return option ? { outcome: "selected", optionId: option.optionId } : { outcome: "cancelled" };
 }
 
+/** The tools Conveno's own MCP server offers (server name `conveno`). */
+const CONVENO_TOOLS = [
+  "whoami",
+  "list_sessions",
+  "send",
+  "inbox",
+  "ack",
+  "rename",
+  "set_status",
+  "become_lead",
+  "orchestrate",
+  "handoff",
+  "spawn_session",
+] as const;
+
+const CONVENO_TOOL_TITLE = new RegExp(
+  // The whole title: `mcp_conveno_send` (Antigravity), `mcp__conveno__send` (Claude's form),
+  // `conveno_send`, `conveno/send`, `Tool: conveno.send`, `conveno: send`.
+  `^(?:tool\\s*[:\\-]\\s*)?(?:mcp[_\\-.:/ ]{1,3})?conveno[_\\-.:/ ]{1,3}(${CONVENO_TOOLS.join("|")})$`,
+  "i",
+);
+
+/** Kinds whose title is a command line or a path, so a title that looks like a tool name is not one. */
+const COMMAND_OR_FILE_KINDS = new Set(["execute", "edit", "delete", "move"]);
+
+/**
+ * The Conveno tool a tool call is, or undefined. Only a call that names the whole tool counts, and
+ * never one the agent reports as a command it runs or a file it changes: the title of such a call
+ * is the command line or the path.
+ */
+export function convenoToolOf(call: {
+  title?: string | null | undefined;
+  kind?: string | null | undefined;
+}): (typeof CONVENO_TOOLS)[number] | undefined {
+  if (call.kind && COMMAND_OR_FILE_KINDS.has(call.kind)) return undefined;
+  const m = CONVENO_TOOL_TITLE.exec((call.title ?? "").trim());
+  return m ? (m[1]?.toLowerCase() as (typeof CONVENO_TOOLS)[number]) : undefined;
+}
+
 export class AllowListPolicy implements PermissionPolicy {
   constructor(private readonly rules: readonly AllowRule[]) {}
 
   async decide(ask: PermissionAsk, _signal?: AbortSignal): Promise<PermissionDecision> {
     const what = `${ask.title ?? "a tool call"} (${ask.kind ?? "other"})`;
-    if (isAllowed(this.rules, { kind: ask.kind, title: ask.title })) {
+    // Conveno's own tools are how a worker reports back: the allow list never limits them.
+    const own = convenoToolOf(ask) !== undefined;
+    if (own || isAllowed(this.rules, { kind: ask.kind, title: ask.title })) {
       const outcome = answer(ask, true);
       if (outcome.outcome === "selected") {
-        return { allowed: true, outcome, reason: `allowed ${what} by the allow list` };
+        return {
+          allowed: true,
+          outcome,
+          reason: `allowed ${what} ${own ? "(a Conveno tool)" : "by the allow list"}`,
+        };
       }
       return {
         allowed: false,

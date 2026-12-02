@@ -247,6 +247,91 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
   });
 
+  it("always allows Conveno's own tools, whatever the allow list says", async () => {
+    const s = await start({ task: "TOOL:other:mcp_conveno_send", allow: ["read"] });
+    await waitFor("the answer", () => said().some((x) => x.startsWith("permission yes")));
+    const idle = await waitFor("idle", async () =>
+      (await s.worker().catch(() => undefined))?.status === "idle" ? true : undefined,
+    );
+    expect(idle).toBe(true);
+    // It sent something, and nothing was denied: no note about the turn.
+    expect(
+      (await inboxOf(s)).filter((m) => m.kind === "text" && m.body.text.includes("[conveno]")),
+    ).toEqual([]);
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("tells the spawner once when a turn ends without a reply", async () => {
+    const s = await start({ task: "think about it" });
+    const note = await waitFor("the note", async () =>
+      (await inboxOf(s)).find(
+        (m) => m.kind === "text" && m.body.text.includes("finished its turn without replying"),
+      ),
+    );
+    expect(note.kind === "text" && note.body.text).toBe(
+      "[conveno] Worker w1 (opencode, over ACP) finished its turn without replying.",
+    );
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("puts a silent turn and its denied calls in one note", async () => {
+    const s = await start({ task: "TOOL:execute:rm -rf build", allow: ["read"] });
+    await waitFor("the note", async () =>
+      (await inboxOf(s)).find((m) => m.kind === "text" && m.body.text.includes("denied")),
+    );
+    const notes = (await inboxOf(s)).filter(
+      (m) => m.kind === "text" && m.body.text.startsWith("[conveno]"),
+    );
+    expect(notes).toHaveLength(1);
+    const text = notes[0]?.kind === "text" ? notes[0].body.text : "";
+    expect(text).toContain("finished its turn without replying.");
+    expect(text).toContain("rm -rf build (execute)");
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("sends nothing when the worker has no spawner", async () => {
+    const s = await start({ task: "think about it" });
+    // A second worker, started from a terminal: no spawner. Its turn ends silently.
+    const hostClient = await client();
+    const { spawnedBy: _spawner, ...noSpawner } = s.spec;
+    const spec = { ...noSpawner, name: "w2" };
+    writeSpawnRecord(join(dir, "spawn", "w2.json"), {
+      name: "w2",
+      cli: "opencode",
+      startedAt: new Date().toISOString(),
+      acp: true,
+    });
+    const exit = runAcpHost(
+      { ...spec, record: join(dir, "spawn", "w2.json"), task: "think about it" },
+      {
+        client: hostClient,
+        startAgent: (x) =>
+          startAgentProcess({
+            file: x.file,
+            args: x.args,
+            cwd: x.cwd,
+            env: { ...process.env, FAKE_AGENT_LOG: agentLog },
+          }),
+        log: () => undefined,
+        wakePollMs: 5_000,
+        stopPollMs: 50,
+        stopGraceMs: 1_000,
+      },
+    );
+    await waitFor("both answers", () => said().filter((x) => x.startsWith("echo:")).length >= 2);
+    await waitFor("w1's note", async () =>
+      (await inboxOf(s)).filter((m) => m.kind === "text" && m.body.text.includes("w1")).length > 0
+        ? true
+        : undefined,
+    );
+    const texts = (await inboxOf(s)).flatMap((m) => (m.kind === "text" ? [m.body.text] : []));
+    expect(texts.some((x) => x.includes("Worker w1"))).toBe(true);
+    expect(texts.some((x) => x.includes("Worker w2"))).toBe(false);
+    writeFileSync(stopRequestPath(join(dir, "spawn", "w2.json")), "");
+    await exit;
+    expect(await stop(s)).toBe(0);
+  });
+
   it("sets the full-access mode when the agent offers it and no allow list was given", async () => {
     const s = await start(
       { task: "x", fullAccessMode: "bypassPermissions" },
