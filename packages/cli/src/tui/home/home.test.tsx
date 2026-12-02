@@ -10,10 +10,6 @@ import { Home } from "./Home.js";
 import { filterMenu, MENU_ITEMS } from "./menu.js";
 import { problemLine, problemsOf } from "./util.js";
 
-// Rendering many frames is slow on Windows CI runners: these tests passed on a rerun every time
-// they timed out at the default 5 s, so give them room there instead of retrying jobs.
-vi.setConfig({ testTimeout: process.platform === "win32" ? 20_000 : 5_000 });
-
 const ESC = "\x1b";
 const DOWN = "\x1b[B";
 const RIGHT = "\x1b[C";
