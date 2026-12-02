@@ -250,6 +250,8 @@ class Daemon {
   private idleSince: number;
   private readonly startedMs: number;
   /** Permission requests of workers that wait for their spawner, by request id. In memory only. */
+  /** When each session last sent a message (since this daemon started). */
+  private readonly lastSent = new Map<string, string>();
   private readonly asks = new Map<
     string,
     {
@@ -579,6 +581,7 @@ class Daemon {
         this.store.unreadCount(row.id) + this.stalledWoken(row.id),
       ),
       wakeable: tier === "live" || tier === "acp",
+      ...(this.lastSent.has(row.id) ? { lastSentAt: this.lastSent.get(row.id) } : {}),
     };
   }
 
@@ -1370,8 +1373,8 @@ class Daemon {
       },
       p,
     );
-    // An ACP host reads this to tell whether its worker replied during a turn.
-    this.store.updateSession(sender.id, { lastSentAt: this.iso() });
+    // An ACP host reads this to tell whether its worker replied during a turn. Memory only.
+    this.lastSent.set(sender.id, this.iso());
     return sent;
   }
 

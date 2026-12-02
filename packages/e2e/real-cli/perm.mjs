@@ -41,8 +41,6 @@ const USAGE = `Usage: node perm.mjs [options]
   --report <file>       JSON report path (default: ./perm-report.json)
   --timeout <s>         Per worker, spawn until the reply (default: 180)
   --grace <s>           After the first reply, keep listening this long for more asks (default: 5)
-  --answer-delay <s>    Wait this long before answering each ask (default: 0); 60+ checks that
-                        a pending ask keeps the worker online
   --help
 `;
 
@@ -59,7 +57,6 @@ if (flag("--help")) {
 
 const IS_WIN = process.platform === "win32";
 const CONVENO = opt("--conveno", "conveno");
-const ANSWER_DELAY_MS = Number(opt("--answer-delay", "0")) * 1000;
 const REPORT = resolve(opt("--report", join(process.cwd(), "perm-report.json")));
 const WORKER_MS = Number(opt("--timeout", "180")) * 1000;
 const GRACE_MS = Number(opt("--grace", "5")) * 1000;
@@ -399,7 +396,6 @@ async function dispatch(lead, m) {
     console.log(`   [${w.label}] ask: ${a.kind}: ${trim(a.title, 100)} -> ${sc.answer}`);
     w.ev.push([w.at(), `ask ${a.kind} "${trim(a.title, 120)}" request ${a.requestId}`]);
     try {
-      if (ANSWER_DELAY_MS > 0) await sleep(ANSWER_DELAY_MS);
       await lead.answer(a.requestId, sc.answer);
       w.timings.answeredMs ??= w.at();
       w.ev.push([w.at(), `answered ${sc.answer}`]);
@@ -428,12 +424,7 @@ function startPump(lead) {
   pump.done = (async () => {
     while (!pump.stop) {
       try {
-        for (const m of await lead.inbox()) {
-          // With an answer delay, asks are answered in parallel so one wait doesn't hold the rest.
-          const d = dispatch(lead, m);
-          if (ANSWER_DELAY_MS === 0) await d;
-          else d.catch(() => {});
-        }
+        for (const m of await lead.inbox()) await dispatch(lead, m);
       } catch (e) {
         for (const w of live) w.ev.push([w.at(), `inbox failed: ${e.message}`]);
       }
