@@ -41,7 +41,13 @@ import {
   SessionId as SessionIdSchema,
   STATUS_TEXT_MAX,
 } from "@conveno/protocol";
-import { AllowListPolicy, convenoToolOf, type PermissionPolicy } from "./permission.js";
+import {
+  AllowListPolicy,
+  ASK_TIMEOUT_MS,
+  AskSpawnerPolicy,
+  convenoToolOf,
+  type PermissionPolicy,
+} from "./permission.js";
 import type { AgentProcess } from "./process.js";
 import { ToolTracker } from "./tools.js";
 
@@ -73,6 +79,8 @@ export interface HostDeps {
   stopPollMs?: number;
   stopGraceMs?: number;
   setupTimeoutMs?: number;
+  /** How long a denied tool call waits for the spawner's answer. Default: the launch spec's. */
+  askTimeoutMs?: number;
 }
 
 export type StopReason =
@@ -147,6 +155,8 @@ class AcpHost {
   /** The status line after a failed prompt, kept until the next prompt starts. */
   private failedText: string | undefined;
   private denials: string[] = [];
+  /** A denied call of a worker nobody spawned, shown until the next turn starts. */
+  private deniedText: string | undefined;
   /** The worker called Conveno's `send` (or `handoff`) in the turn that is running. */
   private sentThisTurn = false;
   private lastStatus: string | undefined;
@@ -161,7 +171,18 @@ class AcpHost {
     const parsed = parseAllowPatterns(spec.allow);
     const extra = parsed.ok ? parsed.rules : [];
     this.policy =
-      deps.policy ?? new AllowListPolicy((call) => accessAllows(spec.access, extra, call));
+      deps.policy ??
+      new AskSpawnerPolicy(
+        new AllowListPolicy((call) => accessAllows(spec.access, extra, call)),
+        {
+          spawnerName: spec.from,
+          unanswered: spec.unanswered ?? "deny",
+          timeoutMs: deps.askTimeoutMs ?? spec.askTimeoutMs ?? ASK_TIMEOUT_MS,
+          ask: (p) => this.client["permission.ask"]({ sessionId: this.me, ...p }),
+          waiting: (title) => this.waitingFor(title),
+          log: this.log,
+        },
+      );
   }
 
   /** Ask the host to stop. The first reason wins. */
@@ -353,7 +374,7 @@ class AcpHost {
     try {
       const r = await this.client["turn.end"]({ sessionId: this.me, allowContinue: true });
       const next = formatContinuation(r.messages, r.orchestrator, r.remaining) || null;
-      if (next === null) await this.status(undefined, this.failedText ?? null);
+      if (next === null) await this.status(undefined, this.failedText ?? this.deniedText ?? null);
       return next;
     } catch (e) {
       if (e instanceof ConvenoError && e.code === RpcErrorCode.NotFound) {
@@ -380,6 +401,7 @@ class AcpHost {
     this.turnCtl = new AbortController();
     this.failedText = undefined;
     this.denials = [];
+    this.deniedText = undefined;
     this.sentThisTurn = false;
     await this.status("busy", null);
     const turn = conn.agent.request(methods.agent.session.prompt, {
@@ -509,9 +531,16 @@ class AcpHost {
       this.policy.decide(ask, signal),
       new Promise<null>((r) => signal.addEventListener("abort", () => r(null), { once: true })),
     ]);
-    if (decision === null) return { outcome: { outcome: "cancelled" } };
+    if (decision === null || signal.aborted) return { outcome: { outcome: "cancelled" } };
     this.log(`permission: ${decision.reason}`);
-    if (!decision.allowed) this.denials.push(`${title ?? "a tool call"} (${kind ?? "other"})`);
+    if (!decision.allowed) {
+      const what = `${title ?? "a tool call"} (${kind ?? "other"})`;
+      this.denials.push(`${what}: ${decision.why ?? "it was not allowed"}`);
+      if (!this.spec.spawnedBy) {
+        this.deniedText = `denied: ${title ?? what}`;
+        void this.status(undefined, this.deniedText);
+      }
+    }
     return { outcome: decision.outcome };
   }
 
@@ -531,6 +560,16 @@ class AcpHost {
       ...(status ? { status } : {}),
       ...(text !== undefined ? { statusText: text } : {}),
     }).catch(() => undefined);
+  }
+
+  /** Show that the worker waits for its spawner's answer; null puts the usual status back. */
+  private async waitingFor(title: string | null): Promise<void> {
+    await this.status(
+      undefined,
+      title === null
+        ? (this.deniedText ?? this.lastStatus ?? null)
+        : `waiting for permission: ${title}`,
+    );
   }
 
   private async heartbeat(): Promise<void> {
@@ -594,10 +633,9 @@ class AcpHost {
       if (denials.length > 5) list.push(`- and ${denials.length - 5} more`);
       lines.push(
         silent
-          ? "It was denied these tool calls in its last turn, because its spawn limited it to an allow list:"
-          : `${who} was denied these tool calls in its last turn, because its spawn limited it to an allow list:`,
+          ? "These tool calls were not allowed in its last turn:"
+          : `${who} had tool calls that were not allowed in its last turn:`,
         ...list,
-        "The allow list it was spawned with does not cover them. Spawn it again with a wider allow list, or none for full access.",
       );
     }
     await this.tell(lines.join("\n"));

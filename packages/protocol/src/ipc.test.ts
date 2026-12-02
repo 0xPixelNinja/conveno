@@ -50,6 +50,8 @@ describe("method table", () => {
         "message.deliver",
         "orchestrator.claim",
         "orchestrator.clear",
+        "permission.ask",
+        "permission.answer",
         "message.send",
         "message.inbox",
         "message.ack",

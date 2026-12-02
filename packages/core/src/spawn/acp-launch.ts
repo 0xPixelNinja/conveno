@@ -32,6 +32,10 @@ export interface AcpLaunchSpec {
    * can use send, inbox and the other tools even when the CLI's own config does not load it.
    */
   mcp?: { command: string; args: string[] };
+  /** What a denied tool call gets when its spawner does not answer in time. Missing: deny. */
+  unanswered?: "deny" | "allow";
+  /** How long a denied tool call waits for its spawner's answer, in ms. Missing: 120000. */
+  askTimeoutMs?: number;
   /** How long the agent gets to answer `initialize` and `session/new`. Longer for a cold npx fetch. */
   setupTimeoutMs?: number;
 }
@@ -72,6 +76,9 @@ export function decodeAcpLaunchSpec(text: string): AcpLaunchSpec {
     ...(mcp && typeof mcp.command === "string" && strings(mcp.args)
       ? { mcp: { command: mcp.command, args: mcp.args } }
       : {}),
+    askTimeoutMs:
+      typeof o.askTimeoutMs === "number" && o.askTimeoutMs > 0 ? o.askTimeoutMs : 120_000,
+    ...(o.unanswered === "allow" || o.unanswered === "deny" ? { unanswered: o.unanswered } : {}),
     ...(typeof o.setupTimeoutMs === "number" && o.setupTimeoutMs > 0
       ? { setupTimeoutMs: o.setupTimeoutMs }
       : {}),

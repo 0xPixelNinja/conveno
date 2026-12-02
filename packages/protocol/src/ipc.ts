@@ -353,6 +353,31 @@ export const ipcMethods = {
     params: z.object(sid),
     result: z.object({ orchestrator: SessionId, previous: SessionId.nullable() }),
   },
+  // A worker asks its spawner to allow a tool call its policy denies. Waits until the spawner
+  // answers or `timeoutMs` passes. `no_spawner`: nobody online to ask, answered at once.
+  "permission.ask": {
+    params: z.object({
+      ...sid,
+      title: z.string().max(500).optional(),
+      kind: z.string().max(100).optional(),
+      timeoutMs: z.number().int().min(1).max(300_000),
+      /** What happens when nobody answers, for the notice to the spawner. Default deny. */
+      unanswered: z.enum(["deny", "allow"]).optional(),
+    }),
+    result: z.object({
+      answer: z.enum(["allow_once", "allow_always", "deny", "unanswered", "no_spawner"]),
+      by: SessionId.optional(),
+    }),
+  },
+  // The spawner answers a worker's request (see `permission.ask`).
+  "permission.answer": {
+    params: z.object({
+      ...sid,
+      requestId: z.string().min(1).max(64),
+      answer: z.enum(["allow_once", "allow_always", "deny"]),
+    }),
+    result: z.object({ ok: z.literal(true) }),
+  },
   // The owner clears the lead: no session holds the role afterwards.
   "orchestrator.clear": {
     params: z.object({}),

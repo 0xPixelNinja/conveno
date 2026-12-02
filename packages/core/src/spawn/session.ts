@@ -55,6 +55,10 @@ export interface SpawnDeps {
   acpNpxConsent?(): boolean;
   /** The user's default worker access (`workerAccess` in the settings). Default: edit. */
   workerAccess?(): WorkerAccess | undefined;
+  /** The `workerUnanswered` setting. Default: deny. */
+  workerUnanswered?(): "deny" | "allow";
+  /** The `workerAskTimeoutSec` setting, in seconds. Default: 120. */
+  workerAskTimeoutSec?(): number;
   /** Does this git repository root exist above `dir`. Defaults to the real file system. */
   repoExists(path: string): boolean;
   launchTerminal(plan: TerminalPlan): Promise<void>;
@@ -273,6 +277,8 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
         allow: allow.rules.map(formatAllowRule),
         ...(spec.acp?.modes?.[access] ? { mode: spec.acp.modes[access] } : {}),
         mcp: { command: node, args: [...script, "mcp", "--cli", cli] },
+        unanswered: deps.workerUnanswered?.() === "allow" ? "allow" : "deny",
+        askTimeoutMs: (deps.workerAskTimeoutSec?.() ?? 120) * 1000,
         ...(acpRun?.source.startsWith("npx:") ? { setupTimeoutMs: NPX_SETUP_TIMEOUT_MS } : {}),
       };
       writeAcpLaunchFile(launchPath, launch);

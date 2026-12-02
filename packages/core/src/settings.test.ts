@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { readSettings, writeSettings } from "./settings.js";
+import { readSettings, workerAskTimeoutOf, writeSettings } from "./settings.js";
 
 let dir: string;
 beforeEach(() => {
@@ -62,5 +62,15 @@ describe("settings", () => {
     writeSettings(p, { leadCli: "codex", tools: ["codex"] });
     writeSettings(p, { leadCli: null });
     expect(readSettings(p)).toEqual({ tools: ["codex"] });
+  });
+
+  it("reads the worker permission settings and ignores other values", () => {
+    const p = join(dir, "settings.json");
+    writeFileSync(p, '{"workerUnanswered":"allow","workerAskTimeoutSec":300}');
+    expect(readSettings(p)).toEqual({ workerUnanswered: "allow", workerAskTimeoutSec: 300 });
+    writeFileSync(p, '{"workerUnanswered":"maybe","workerAskTimeoutSec":90}');
+    expect(readSettings(p)).toEqual({});
+    expect(workerAskTimeoutOf({})).toBe(120);
+    expect(workerAskTimeoutOf({ workerAskTimeoutSec: 60 })).toBe(60);
   });
 });
