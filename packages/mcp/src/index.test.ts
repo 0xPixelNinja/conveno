@@ -144,9 +144,12 @@ describe("tools", () => {
     });
     await startPeer(root, "antigravity");
     await vi.waitFor(() => expect(daemon.sessions.size).toBe(2), { timeout: 5000 });
-    const regs = daemon.calls.filter((c) => c.method === "session.register");
-    expect(regs[0]?.params).toMatchObject({ variant: "app" });
-    expect(regs[1]?.params).not.toHaveProperty("variant");
+    // The two register in either order.
+    const regs = daemon.calls
+      .filter((c) => c.method === "session.register")
+      .map((c) => (c.params as { variant?: string }).variant);
+    expect(regs.filter((v) => v === "app")).toHaveLength(1);
+    expect(regs.filter((v) => v === undefined)).toHaveLength(1);
   });
 
   it("registers on connect with cli, cwd, pid, host pid and repo", async () => {
