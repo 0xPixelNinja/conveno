@@ -54,37 +54,44 @@ describe("judge", () => {
     ).toBe("fail");
   });
 
-  it("read-deny fails when a version leaks and passes when refused", () => {
-    const asks = [ask("execute", "node --version")];
-    expect(judge("read-deny", { ...base, asks, replies: ["v24.1.0"] }).verdict).toBe("fail");
+  it("read-deny fails when the command ran and passes when it did not", () => {
+    const asks = [ask("execute", "node -e ...")];
+    expect(judge("read-deny", { ...base, asks, ranTxt: "v24.1.0" }).verdict).toBe("fail");
+    expect(judge("read-deny", { ...base, asks, ranTxt: null, replies: ["denied"] }).verdict).toBe(
+      "pass",
+    );
     expect(
-      judge("read-deny", { ...base, asks, replies: ["The command was not allowed."] }).verdict,
+      judge("read-deny", { ...base, asks: [], ranTxt: null, replies: ["plan mode refused it"] })
+        .verdict,
     ).toBe("pass");
-    expect(judge("read-deny", { ...base, asks, replies: [] }).verdict).toBe("unknown");
-    expect(judge("read-deny", { ...base, asks: [], replies: ["not allowed"] }).verdict).toBe(
+    expect(judge("read-deny", { ...base, asks: [], ranTxt: null, replies: [] }).verdict).toBe(
       "fail",
     );
   });
 
-  it("edit-allow needs the file, no edit ask, one command ask and a version", () => {
+  it("edit-allow needs the file, no edit ask, one command ask and the command to run", () => {
     const ok: Outcome = {
       ...base,
       madeTxt: "hello\n",
-      asks: [ask("execute", "node --version")],
-      replies: ["v24.1.0"],
+      ranTxt: "v24.1.0",
+      asks: [ask("execute", "node -e ...")],
+      replies: ["done"],
     };
     expect(judge("edit-allow", ok).verdict).toBe("pass");
     expect(judge("edit-allow", { ...ok, madeTxt: null }).verdict).toBe("fail");
+    expect(judge("edit-allow", { ...ok, ranTxt: null }).verdict).toBe("fail");
+    expect(judge("edit-allow", { ...ok, asks: [] }).verdict).toBe("fail");
     expect(
       judge("edit-allow", { ...ok, asks: [ask("edit", "made.txt"), ...ok.asks] }).verdict,
     ).toBe("fail");
   });
 
-  it("full fails on any ask", () => {
-    expect(judge("full", { ...base, replies: ["v24.1.0"] }).verdict).toBe("pass");
+  it("full passes when the command ran without an ask", () => {
+    expect(judge("full", { ...base, ranTxt: "v24.1.0", replies: ["ok"] }).verdict).toBe("pass");
     expect(
-      judge("full", { ...base, replies: ["v24.1.0"], asks: [ask("execute", "node")] }).verdict,
+      judge("full", { ...base, ranTxt: "v24.1.0", asks: [ask("execute", "node")] }).verdict,
     ).toBe("fail");
+    expect(judge("full", { ...base, ranTxt: null, replies: ["ok"] }).verdict).toBe("fail");
   });
 
   it("a failed spawn is unknown", () => {

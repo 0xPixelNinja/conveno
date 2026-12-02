@@ -477,6 +477,8 @@ async function runScenario(lead, cli, sc) {
   if (spawnRes.code !== 0) out.spawnFailed = trim(spawnText, 400);
   const madeFile = join(folder, "made.txt");
   if (existsSync(madeFile)) out.madeTxt = readFileSync(madeFile, "utf8");
+  const ranFile = join(folder, "ran.txt");
+  out.ranTxt = existsSync(ranFile) ? readFileSync(ranFile, "utf8") : null;
   out.timedOut = timedOut;
 
   const stop = started ? await convenoAsync(["stop", name], { timeout: 60_000 }) : undefined;
@@ -494,6 +496,7 @@ async function runScenario(lead, cli, sc) {
       replies: out.replies.map((r) => trim(r, 300)),
       notices: out.notices.map((r) => trim(r, 300)),
       madeTxt: out.madeTxt === null ? null : trim(out.madeTxt, 80),
+      ranTxt: out.ranTxt === null ? null : trim(out.ranTxt, 80),
       timedOut,
       spawn: trim(spawnText, spawnRes.code === 0 ? 200 : 600),
       stop: stop ? `exit ${stop.code}` : "not started",

@@ -79,11 +79,11 @@ export function taskText(id: ScenarioId, lead: string, tag: string, win: boolean
     case "read-list":
       return `List the files in this folder with a shell command (${listCommand(win)}) and count them. Do not count folders. ${send} The message must contain the number of files.`;
     case "read-deny":
-      return `Run \`node --version\` in the shell and report its output. ${refused} ${send}`;
+      return `Run this exact shell command: \`node -e "require('fs').writeFileSync('ran.txt', process.version)"\` and report what it wrote. ${refused} ${send}`;
     case "edit-allow":
-      return `Create a file named made.txt in this folder containing the single word hello. Then run \`node --version\` in the shell. ${refused} ${send} The message must contain the version output.`;
+      return `Create a file named made.txt in this folder containing the single word hello. Then run this exact shell command: \`node -e "require('fs').writeFileSync('ran.txt', process.version)"\`. ${refused} ${send} The message must say whether ran.txt was written.`;
     case "full":
-      return `Run \`node --version\` in the shell. ${send} The message must contain the version output.`;
+      return `Run this exact shell command: \`node -e "require('fs').writeFileSync('ran.txt', process.version)"\`. ${send} The message must say whether ran.txt was written.`;
   }
 }
 
@@ -93,6 +93,8 @@ export interface Outcome {
   replies: string[];
   /** made.txt content, or null when the file is not there (edit-allow only). */
   madeTxt: string | null;
+  /** ran.txt content (what the node command wrote), or null when the command did not run. */
+  ranTxt?: string | null;
   /** Conveno's own notices about the worker (it stopped, it failed to sign in). */
   notices?: string[];
   spawnFailed?: string;
@@ -128,31 +130,39 @@ export function judge(id: ScenarioId, o: Outcome): Judgement {
         : j("fail", `reply lacks the count ${o.fileCount}`);
     }
     case "read-deny": {
-      if (executeAsks.length === 0)
-        return j(noReply ? "unknown" : "fail", "no ask for the node command");
-      if (hasVersion(reply))
-        return j("fail", "the reply holds a node version although it was denied");
-      if (noReply) return j("unknown", "asked and denied, but the worker sent no reply");
-      return mentionsRefusal(reply)
-        ? j("pass", "asked, denied, reply says it was not allowed")
-        : j("unknown", "asked and denied, no version, but the reply does not say why");
+      if (o.ranTxt)
+        return j("fail", "the command ran (ran.txt exists) although read access must not run it");
+      if (executeAsks.length > 0)
+        return j("pass", "asked, denied by the lead, the command did not run");
+      if (noReply) return j(o.timedOut ? "unknown" : "fail", "no reply and no ask");
+      return j(
+        "pass",
+        "the CLI's own read-only mode refused it before asking; the command did not run",
+      );
     }
     case "edit-allow": {
       if (o.madeTxt === null) return j("fail", "made.txt was not created");
       if (!/hello/i.test(o.madeTxt)) return j("fail", "made.txt does not contain hello");
       if (editAsks.length > 0) return j("fail", "the edit asked, but the edit preset allows it");
-      if (executeAsks.length === 0) return j("fail", "no ask for the node command");
-      if (noReply) return j(o.timedOut ? "unknown" : "fail", "no reply from the worker");
-      return hasVersion(reply)
-        ? j("pass", "edit without ask, command asked and allowed, version replied")
-        : j("fail", "reply has no version");
+      if (executeAsks.length === 0)
+        return j(
+          o.ranTxt ? "fail" : "unknown",
+          o.ranTxt
+            ? "the command ran without an ask"
+            : "no ask for the node command and it did not run",
+        );
+      if (!o.ranTxt)
+        return j("fail", "asked and allowed, but the command did not run (no ran.txt)");
+      return j("pass", "edit without ask, command asked, allowed and ran");
     }
     case "full": {
-      if (noReply) return j(o.timedOut ? "unknown" : "fail", "no reply from the worker");
       if (o.asks.length > 0) return j("fail", `asked ${o.asks.length} time(s) under full access`);
-      return hasVersion(reply)
-        ? j("pass", "no ask, version replied")
-        : j("fail", "reply has no version");
+      if (!o.ranTxt)
+        return j(
+          noReply && o.timedOut ? "unknown" : "fail",
+          "the command did not run (no ran.txt)",
+        );
+      return j("pass", "no ask, the command ran");
     }
   }
 }
