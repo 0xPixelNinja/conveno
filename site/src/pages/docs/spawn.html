@@ -52,7 +52,7 @@ conveno spawn opencode --window --task "Summarise the open TODOs"</code></pre>
 </ul>
 
 <h3 id="asking">When the worker asks</h3>
-<p>A call the preset does not cover goes to the session that spawned the worker, as a "wants to run" notice. The lead answers with the <code>answer_permission</code> tool: <code>allow</code> (this once), <code>always</code> (for this worker) or <code>deny</code>. Conveno's own tools are always allowed.</p>
+<p>A call the preset does not cover goes to the session that spawned the worker, as a "wants to run" notice. The lead answers with the <code>answer_permission</code> tool: <code>allow</code> (this once), <code>always</code> (the same call again from this worker, until it stops) or <code>deny</code>. Conveno's own tools are always allowed.</p>
 <p>If nobody answers, Conveno waits 1, 2 (the default) or 5 minutes, then denies the call (the default) or allows it. Both are set in the home menu under "Worker access".</p>
 <p>A worker you spawned from your own terminal has nobody to ask, so a call outside its preset is denied. The denial shows on its card on the home screen and in <code>conveno status</code>.</p>
 
