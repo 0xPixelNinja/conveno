@@ -4,7 +4,7 @@ import type { ConvenoClient } from "../client.js";
 import { generateSessionName, validateRename } from "../naming.js";
 import { detectRepo } from "../repo.js";
 import type { Env, SpawnPlan } from "../win-spawn.js";
-import { DEFAULT_WORKER_ACCESS, type WorkerAccess } from "./access.js";
+import { DEFAULT_WORKER_ACCESS, resolveAccessEnv, type WorkerAccess } from "./access.js";
 import { adapterInstallCommand, adapterNpxCommand, resolveAcpProgram } from "./acp-adapter.js";
 import { type AcpLaunchSpec, writeAcpLaunchFile } from "./acp-launch.js";
 import { formatAllowRule, parseAllowPatterns } from "./allow.js";
@@ -262,6 +262,7 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
       const launchPath = files.launchPath(name);
       const [node, ...script] = deps.runner;
       if (node === undefined) throw new SpawnError("No runner to start conveno acp-host with.");
+      const accessEnv = resolveAccessEnv(spec.acp?.accessEnv?.(access), deps.env);
       const launch: AcpLaunchSpec = {
         file: plan.file,
         args: plan.args,
@@ -276,6 +277,8 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
         access,
         allow: allow.rules.map(formatAllowRule),
         ...(spec.acp?.modes?.[access] ? { mode: spec.acp.modes[access] } : {}),
+        ...(accessEnv.env ? { env: accessEnv.env } : {}),
+        ...(accessEnv.note ? { envNote: accessEnv.note } : {}),
         mcp: { command: node, args: [...script, "mcp", "--cli", cli] },
         unanswered: deps.workerUnanswered?.() === "allow" ? "allow" : "deny",
         askTimeoutMs: (deps.workerAskTimeoutSec?.() ?? 120) * 1000,

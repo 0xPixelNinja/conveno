@@ -5,6 +5,7 @@ import {
   DEFAULT_WORKER_ACCESS,
   isSafeReadCommand,
   parseWorkerAccess,
+  resolveAccessEnv,
   WORKER_ACCESS,
 } from "./access.js";
 
@@ -73,10 +74,18 @@ describe("isSafeReadCommand", () => {
     "pwsh -c Get-Content a.txt",
     "`ls -la`",
     "`Get-ChildItem .`",
+    "Execute `ls -la`",
+    "Execute `Get-ChildItem -File`",
+    "Run: `dir`",
+    "running `cat a.txt`",
   ])("accepts %s", (c) => expect(isSafeReadCommand(c)).toBe(true));
 
   it.each([
     "",
+    "Execute `ls | sh`",
+    "Execute `Get-ChildItem | Measure-Object`",
+    "Executes ls",
+    "Execute `ls` `rm x`",
     "rm -rf x",
     "npm test",
     "find . -exec rm {} +",
@@ -105,4 +114,38 @@ describe("isSafeReadCommand", () => {
     "`rm x`",
     "`ls` `rm x`",
   ])("rejects %j", (c) => expect(isSafeReadCommand(c)).toBe(false));
+});
+
+describe("resolveAccessEnv", () => {
+  const ours = { OPENCODE_CONFIG_CONTENT: '{"permission":{"bash":"ask","edit":"ask"}}' };
+
+  it("returns nothing without env", () => {
+    expect(resolveAccessEnv(undefined, {})).toEqual({});
+  });
+
+  it("passes our value when the user has none", () => {
+    const r = resolveAccessEnv(ours, {});
+    expect(r.env).toEqual(ours);
+    expect(r.note).toBe("access env: OPENCODE_CONFIG_CONTENT (permission bash=ask edit=ask)");
+  });
+
+  it("merges our permission keys on top of the user's config", () => {
+    const user = JSON.stringify({
+      model: "x/y",
+      permission: { bash: "allow", read: "deny", edit: "allow" },
+    });
+    const r = resolveAccessEnv(ours, { OPENCODE_CONFIG_CONTENT: user });
+    expect(JSON.parse(r.env?.OPENCODE_CONFIG_CONTENT ?? "")).toEqual({
+      model: "x/y",
+      permission: { bash: "ask", read: "deny", edit: "ask" },
+    });
+    expect(r.note).not.toContain("x/y");
+  });
+
+  it("leaves a user value that is not JSON alone", () => {
+    const r = resolveAccessEnv(ours, { OPENCODE_CONFIG_CONTENT: "{nope" });
+    expect(r.env).toBeUndefined();
+    expect(r.note).toContain("not set");
+    expect(r.note).not.toContain("nope");
+  });
 });

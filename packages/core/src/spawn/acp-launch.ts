@@ -2,7 +2,13 @@
 // launch file it travels in a file readable by the owner only, so the task never sits on a command
 // line, and the host deletes it once read.
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
-import { DEFAULT_WORKER_ACCESS, parseWorkerAccess, type WorkerAccess } from "./access.js";
+import {
+  DEFAULT_WORKER_ACCESS,
+  MAX_ENV_ENTRIES,
+  MAX_ENV_VALUE_CHARS,
+  parseWorkerAccess,
+  type WorkerAccess,
+} from "./access.js";
 
 export interface AcpLaunchSpec {
   /** The ACP server to start (after Windows shim resolution) and its arguments. */
@@ -27,6 +33,10 @@ export interface AcpLaunchSpec {
   allow: string[];
   /** The ACP session mode for `access`; set when the agent lists it. */
   mode?: string;
+  /** Env vars to add to the agent process for this access (see `AcpCliSpec.accessEnv`). */
+  env?: Record<string, string>;
+  /** One line for the worker's log about `env`: what was set, or why not. Never the user's values. */
+  envNote?: string;
   /**
    * The command that runs Conveno's MCP server, passed to the agent in `session/new` so the worker
    * can use send, inbox and the other tools even when the CLI's own config does not load it.
@@ -56,6 +66,19 @@ export function decodeAcpLaunchSpec(text: string): AcpLaunchSpec {
   };
   if (!strings(o.args)) throw new Error('The ACP launch file has no "args".');
   if (!strings(o.allow)) throw new Error('The ACP launch file has no "allow".');
+  let env: Record<string, string> | undefined;
+  if (o.env !== undefined) {
+    const e = o.env;
+    const entries =
+      typeof e === "object" && e !== null && !Array.isArray(e) ? Object.entries(e) : [];
+    if (
+      entries.length > MAX_ENV_ENTRIES ||
+      entries.some(([k, x]) => k === "" || typeof x !== "string" || x.length > MAX_ENV_VALUE_CHARS)
+    ) {
+      throw new Error('The ACP launch file has a bad "env".');
+    }
+    if (entries.length > 0) env = Object.fromEntries(entries) as Record<string, string>;
+  }
   const mcp = o.mcp as { command?: unknown; args?: unknown } | undefined;
   return {
     file: str("file"),
@@ -73,6 +96,10 @@ export function decodeAcpLaunchSpec(text: string): AcpLaunchSpec {
       DEFAULT_WORKER_ACCESS,
     allow: o.allow,
     ...(typeof o.mode === "string" && o.mode !== "" ? { mode: o.mode } : {}),
+    ...(env ? { env } : {}),
+    ...(typeof o.envNote === "string" && o.envNote !== ""
+      ? { envNote: o.envNote.slice(0, 500) }
+      : {}),
     ...(mcp && typeof mcp.command === "string" && strings(mcp.args)
       ? { mcp: { command: mcp.command, args: mcp.args } }
       : {}),
