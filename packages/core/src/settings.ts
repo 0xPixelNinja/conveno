@@ -27,7 +27,24 @@ export interface Settings {
    * its first prompt. Default off: the listener is armed after the first turn.
    */
   wakeBeforeFirstPrompt?: boolean;
+  /**
+   * What an ACP worker gets when it asks its spawner to allow a tool call and nobody answers in
+   * time. Default `deny`.
+   */
+  workerUnanswered?: "deny" | "allow";
+  /**
+   * How long an ACP worker waits for its spawner to answer a permission request, in seconds.
+   * Unset: 120 (see `workerAskTimeoutOf`).
+   */
+  workerAskTimeoutSec?: 60 | 120 | 300;
 }
+
+export const WORKER_ASK_TIMEOUT_CHOICES = [60, 120, 300] as const;
+export const DEFAULT_WORKER_ASK_TIMEOUT_SEC = 120;
+
+/** Seconds a worker waits for its spawner's answer. */
+export const workerAskTimeoutOf = (s: Settings): number =>
+  s.workerAskTimeoutSec ?? DEFAULT_WORKER_ASK_TIMEOUT_SEC;
 
 /** A change to the settings. `null` removes the key. */
 export type SettingsPatch = { [K in keyof Settings]?: Settings[K] | null };
@@ -57,6 +74,14 @@ export function readSettings(path: string): Settings {
         : {}),
       ...(typeof o.wakeBeforeFirstPrompt === "boolean"
         ? { wakeBeforeFirstPrompt: o.wakeBeforeFirstPrompt }
+        : {}),
+      ...(o.workerAskTimeoutSec === 60 ||
+      o.workerAskTimeoutSec === 120 ||
+      o.workerAskTimeoutSec === 300
+        ? { workerAskTimeoutSec: o.workerAskTimeoutSec }
+        : {}),
+      ...(o.workerUnanswered === "deny" || o.workerUnanswered === "allow"
+        ? { workerUnanswered: o.workerUnanswered }
         : {}),
     };
   } catch {

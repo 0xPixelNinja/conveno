@@ -52,6 +52,10 @@ export interface SpawnDeps {
   which(name: string): string | undefined;
   /** The user allowed ACP workers to fetch the Codex and Claude adapters with npx. Default: no. */
   acpNpxConsent?(): boolean;
+  /** The `workerUnanswered` setting. Default: deny. */
+  workerUnanswered?(): "deny" | "allow";
+  /** The `workerAskTimeoutSec` setting, in seconds. Default: 120. */
+  workerAskTimeoutSec?(): number;
   /** Does this git repository root exist above `dir`. Defaults to the real file system. */
   repoExists(path: string): boolean;
   launchTerminal(plan: TerminalPlan): Promise<void>;
@@ -268,6 +272,8 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
           ? { fullAccessMode: spec.acp.fullAccessMode }
           : {}),
         mcp: { command: node, args: [...script, "mcp", "--cli", cli] },
+        unanswered: deps.workerUnanswered?.() === "allow" ? "allow" : "deny",
+        askTimeoutMs: (deps.workerAskTimeoutSec?.() ?? 120) * 1000,
         ...(acpRun?.source.startsWith("npx:") ? { setupTimeoutMs: NPX_SETUP_TIMEOUT_MS } : {}),
       };
       writeAcpLaunchFile(launchPath, launch);

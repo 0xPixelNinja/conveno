@@ -246,6 +246,8 @@ export class FakeDaemon {
           return { messages: r.returned.map((e) => e.message), unreadCount: r.unreadCount };
         },
       ),
+      "permission.ask": notImpl,
+      "permission.answer": rec("permission.answer", () => ({ ok: true as const })),
       "owner.send": notImpl,
       "message.deliver": notImpl,
       "message.ack": rec("message.ack", (p: { sessionId: SessionId; ids: Message["id"][] }) => {

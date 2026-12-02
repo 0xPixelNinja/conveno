@@ -123,6 +123,7 @@ describe("tools", () => {
     expect(tools.map((t) => t.name).sort()).toEqual(
       [
         "ack",
+        "answer_permission",
         "become_lead",
         "handoff",
         "inbox",
@@ -262,6 +263,20 @@ describe("tools", () => {
     await b.text("whoami");
     const sent = await b.text("send", { to: "lead", text: "ping" });
     expect(sent.isError).toBe(false);
+  });
+
+  it("answer_permission maps allow, always and deny to the daemon's answers", async () => {
+    const a = await startPeer(root);
+    for (const [answer, want] of [
+      ["allow", "allow_once"],
+      ["always", "allow_always"],
+      ["deny", "deny"],
+    ] as const) {
+      const r = await a.text("answer_permission", { request: "abc123", answer });
+      expect(r.isError).toBe(false);
+      const call = daemon.calls.filter((c) => c.method === "permission.answer").at(-1);
+      expect(call?.params).toMatchObject({ requestId: "abc123", answer: want });
+    }
   });
 
   it("handoff sends a handoff message", async () => {

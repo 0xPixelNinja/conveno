@@ -567,6 +567,28 @@ export function createServer(opts: CreateServerOptions): McpServer {
   );
 
   mcp.registerTool(
+    "answer_permission",
+    {
+      description: "Answer a worker's permission request (sent to you as a 'wants to run' notice).",
+      inputSchema: {
+        request: z.string().min(1).max(64).describe("The request id from the notice."),
+        answer: z
+          .enum(["allow", "always", "deny"])
+          .describe("allow: this once. always: also for the same call later. deny."),
+      },
+    },
+    tool(async (me, a: { request: string; answer: "allow" | "always" | "deny" }) => {
+      await client["permission.answer"]({
+        sessionId: me.id,
+        requestId: a.request,
+        answer:
+          a.answer === "allow" ? "allow_once" : a.answer === "always" ? "allow_always" : "deny",
+      });
+      return `Answered request ${a.request}: ${a.answer}.`;
+    }),
+  );
+
+  mcp.registerTool(
     "rename",
     {
       description:

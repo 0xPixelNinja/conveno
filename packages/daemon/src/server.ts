@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, rmSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { homedir } from "node:os";
@@ -61,6 +62,7 @@ import {
   type EventPayload,
   encodeFrame,
   type IpcParams,
+  type IpcResult,
   isSocketPathTooLong,
   type Message,
   makeError,
@@ -125,6 +127,9 @@ const WOKEN_STALL_MS = 30_000;
 const WAKE_RETRY_MAX_MS = 5 * 60_000;
 
 /** Sender id on `system` messages made by the daemon itself (no session sent them). */
+/** Permission requests one worker may have waiting at once. */
+const MAX_ASKS_PER_WORKER = 5;
+
 export const DAEMON_SENDER_ID = SessionId.parse("0".repeat(26));
 
 export interface DaemonOptions {
@@ -241,6 +246,16 @@ class Daemon {
   private readonly wokenAt = new Map<string, number>();
   private idleSince: number;
   private readonly startedMs: number;
+  /** Permission requests of workers that wait for their spawner, by request id. In memory only. */
+  private readonly asks = new Map<
+    string,
+    {
+      worker: string;
+      spawner: string;
+      resolve: (r: IpcResult<"permission.ask">) => void;
+      timer: NodeJS.Timeout;
+    }
+  >();
   /** When each session went offline, for the removal grace. In memory only. */
   private readonly offlineSince = new Map<string, number>();
   /**
@@ -437,6 +452,10 @@ class Daemon {
         return this.claim(req.params.sessionId);
       case "orchestrator.clear":
         return this.clearLead(conn);
+      case "permission.ask":
+        return this.permissionAsk(req.params);
+      case "permission.answer":
+        return this.permissionAnswer(req.params);
       case "message.send":
         return this.sendMessage(req.params);
       case "owner.send":
@@ -729,6 +748,7 @@ class Daemon {
     this.woken.delete(sessionId);
     this.attached.delete(sessionId);
     this.hookAt.delete(sessionId);
+    this.settleAsksOf(sessionId);
     this.offlineSince.set(sessionId, this.now().getTime());
     this.emitSession(sessionId, change);
     if (after !== before) {
@@ -779,6 +799,7 @@ class Daemon {
     this.offlineSince.delete(sessionId);
     this.attached.delete(sessionId);
     this.hookAt.delete(sessionId);
+    this.settleAsksOf(sessionId);
     this.emit({ event: "session.updated", data: { session: shown, change: "unregistered" } });
     this.relay?.sessionsChanged();
     if (after !== before) {
@@ -1167,6 +1188,85 @@ class Daemon {
       for (const m of sent) this.emitMessage(m, m.to as SessionId);
     }
     return { orchestrator: res.orchestrator, previous: res.previous };
+  }
+
+  /* ---- permission requests of workers ---- */
+
+  /**
+   * A worker asks its spawner to allow a tool call. Resolves when the spawner answers, when
+   * `timeoutMs` passes, or when the worker goes away. The request lives in memory only.
+   */
+  private permissionAsk(p: IpcParams<"permission.ask">): Promise<IpcResult<"permission.ask">> {
+    const worker = this.requireOnline(p.sessionId);
+    const spawner = worker.spawnedBy ? this.store.getSession(worker.spawnedBy) : undefined;
+    if (!spawner || spawner.status === "offline") {
+      return Promise.resolve({ answer: "no_spawner" as const });
+    }
+    let mine = 0;
+    for (const a of this.asks.values()) if (a.worker === worker.id) mine++;
+    if (mine >= MAX_ASKS_PER_WORKER) {
+      throw new ConvenoError(
+        RpcErrorCode.LimitExceeded,
+        `Session "${worker.name}" already has ${mine} permission requests waiting. Wait for an answer.`,
+      );
+    }
+    let id = randomBytes(4).toString("base64url").slice(0, 6);
+    while (this.asks.has(id)) id = randomBytes(4).toString("base64url").slice(0, 6);
+    const what = `${p.title ?? "a tool call"} (${p.kind ?? "other"})`;
+    const fallback = p.unanswered === "allow" ? "allow" : "deny";
+    const at = this.iso();
+    const m: Message = {
+      id: newMessageId(),
+      from: DAEMON_SENDER_ID,
+      to: spawner.id,
+      kind: "system",
+      body: {
+        event: "permission.asked",
+        detail: `${worker.name} wants to run: ${what}. Answer with the answer_permission tool: request ${id}, answer allow, always or deny. No answer in ${p.timeoutMs >= 60_000 && p.timeoutMs % 60_000 === 0 ? `${p.timeoutMs / 60_000} min` : `${Math.round(p.timeoutMs / 1000)} s`}: ${fallback}.`,
+      },
+      urgent: false,
+      createdAt: at,
+    };
+    this.store.insertMessage(m, spawner.id, at);
+    this.emitMessage(m, spawner.id);
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => this.settleAsk(id, { answer: "unanswered" }), p.timeoutMs);
+      timer.unref();
+      this.asks.set(id, { worker: worker.id, spawner: spawner.id, resolve, timer });
+    });
+  }
+
+  private permissionAnswer(p: IpcParams<"permission.answer">) {
+    this.requireOnline(p.sessionId);
+    const ask = this.asks.get(p.requestId);
+    if (!ask) {
+      throw new ConvenoError(
+        RpcErrorCode.NotFound,
+        `No permission request "${p.requestId}". It was already answered, or it expired.`,
+      );
+    }
+    if (ask.spawner !== p.sessionId) {
+      throw new ConvenoError(
+        RpcErrorCode.PermissionRequired,
+        `Only the session that spawned the worker can answer request "${p.requestId}".`,
+      );
+    }
+    this.settleAsk(p.requestId, { answer: p.answer, by: p.sessionId });
+    return { ok: true as const };
+  }
+
+  private settleAsk(id: string, result: IpcResult<"permission.ask">): void {
+    const ask = this.asks.get(id);
+    if (!ask) return;
+    this.asks.delete(id);
+    clearTimeout(ask.timer);
+    ask.resolve(result);
+  }
+
+  /** The worker left: its waiting requests end as unanswered. */
+  private settleAsksOf(worker: string): void {
+    for (const [id, a] of this.asks)
+      if (a.worker === worker) this.settleAsk(id, { answer: "unanswered" });
   }
 
   private clearLead(conn: Conn) {

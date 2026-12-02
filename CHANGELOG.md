@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Added
+
+- When a background worker asks for a tool call it is not allowed to make, it now asks the session that spawned it. The spawner gets a "wants to run" notice and answers with the new `answer_permission` tool (allow, always or deny). The worker waits 2 minutes by default; set `workerAskTimeoutSec` to 60, 120 or 300 in the settings file to change it.
+- With no answer in time, or no spawner, a denied call stays denied. Set `workerUnanswered` to `"allow"` in the settings file to allow it instead.
+- A worker waiting for an answer shows "waiting for permission: ..." as its status, and a worker nobody spawned shows "denied: ..." after a denial.
+
+### Changed
+
+- The note about denied calls now says why each one was not allowed (denied by the spawner, no answer, or no spawner) instead of blaming the allow list.
+
 ### Fixed
 
 - ACP workers can use Conveno's own tools when the agent words the call as `Run mcp_conveno_whoami` or `Calling conveno/send`; before, Antigravity's `Run ...` form was denied.
