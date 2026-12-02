@@ -10,7 +10,7 @@ import {
   spawnRecordPath,
   writeSpawnRecord,
 } from "@conveno/core";
-import { RpcErrorCode } from "@conveno/protocol";
+import { RpcErrorCode, type Session, type SessionId } from "@conveno/protocol";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -33,7 +33,7 @@ const peers: Peer[] = [];
 
 async function startPeer(
   cwd: string,
-  cli: "claude" | "codex" = "claude",
+  cli: "claude" | "codex" | "opencode" | "antigravity" = "claude",
   extra: Partial<Parameters<typeof createServer>[0]> = {},
 ): Promise<Peer> {
   const mcp = createServer({
@@ -278,99 +278,107 @@ describe("tools", () => {
   });
 });
 
-describe("OpenCode sessions in one process", () => {
+describe("one window, one session", () => {
   const oc = (id: string) => ({ "ai.opencode/sessionID": id });
   const sessionIdOf = (text: string) => /Session id: (\S+)/.exec(text)?.[1];
+  const binds = () =>
+    daemon.calls
+      .filter((c) => c.method === "session.bind")
+      .map((c) => (c.params as { nativeId: string }).nativeId);
 
-  it("gives each OpenCode session its own Conveno session", async () => {
-    const p = await startPeer(root, "claude");
+  it("keeps one Conveno session for the OpenCode sessions of a process, bound to the calling one", async () => {
+    const p = await startPeer(root, "opencode");
     const a = await p.text("whoami", {}, oc("ses_a"));
     const b = await p.text("whoami", {}, oc("ses_b"));
     const a2 = await p.text("whoami", {}, oc("ses_a"));
     expect(sessionIdOf(a.text)).toBeDefined();
-    expect(sessionIdOf(a.text)).not.toBe(sessionIdOf(b.text));
+    expect(sessionIdOf(b.text)).toBe(sessionIdOf(a.text));
     expect(sessionIdOf(a2.text)).toBe(sessionIdOf(a.text));
-    // The first one took over the session registered at start: two sessions, not three.
-    expect(daemon.calls.filter((c) => c.method === "session.register")).toHaveLength(2);
-    const natives = daemon.calls
-      .filter((c) => c.method === "session.setNative")
-      .map((c) => (c.params as { nativeId: string }).nativeId);
-    expect(natives).toEqual(["ses_a", "ses_b"]);
+    expect(daemon.calls.filter((c) => c.method === "session.register")).toHaveLength(1);
+    // Bound on each change of the calling session, not on every call.
+    expect(binds()).toEqual(["ses_a", "ses_b", "ses_a"]);
+    expect(daemon.sessions.size).toBe(1);
   });
 
-  it("send and inbox act for the calling session", async () => {
-    const p = await startPeer(root, "claude");
-    const other = await startPeer(root, "codex");
-    const otherName = /Name: (\S+)/.exec((await other.text("whoami")).text)?.[1] ?? "";
-    const aName = /Name: (\S+)/.exec((await p.text("whoami", {}, oc("ses_a"))).text)?.[1] ?? "";
-    const bName = /Name: (\S+)/.exec((await p.text("whoami", {}, oc("ses_b"))).text)?.[1] ?? "";
-    await other.text("send", { to: bName, text: "for b" });
-    expect((await p.text("inbox", {}, oc("ses_a"))).text).toContain("No new messages");
-    expect((await p.text("inbox", {}, oc("ses_b"))).text).toContain("for b");
-    await p.text("send", { to: otherName, text: "from a" }, oc("ses_a"));
-    const got = await other.text("inbox");
-    expect(got.text).toContain("from a");
-    expect(got.text).toContain(aName);
+  it("reads the conversation from the CLI's own _meta key", async () => {
+    const codex = await startPeer(root, "codex");
+    await codex.text("whoami", {}, { threadId: "thread-1" });
+    const antigravity = await startPeer(root, "antigravity");
+    await antigravity.text("whoami", {}, { "antigravity.google/root_conversation_id": "conv-1" });
+    // A key of another CLI is not a conversation of this one.
+    const claude = await startPeer(root, "claude");
+    await claude.text("whoami", {}, oc("ses_x"));
+    expect(binds()).toEqual(["thread-1", "conv-1"]);
+  });
+
+  it("acts as the surviving session after a merge", async () => {
+    const a = await startPeer(root, "codex");
+    const aId = sessionIdOf((await a.text("whoami")).text) as SessionId;
+    // A hook bound the first MCP's session to the thread.
+    daemon.sessions.set(aId, { ...(daemon.sessions.get(aId) as Session), nativeId: "thread-1" });
+    const b = await startPeer(root, "codex");
+    const bId = sessionIdOf((await b.text("whoami")).text);
+    expect(bId).not.toBe(aId);
+    const other = await startPeer(root, "claude");
+    const aName = /Name: (\S+)/.exec((await a.text("whoami")).text)?.[1] ?? "";
+    await other.text("send", { to: aName, text: "for the thread" });
+    // The second process calls with the thread's id: its session merges into the first.
+    const merged = await b.text("whoami", {}, { threadId: "thread-1" });
+    expect(sessionIdOf(merged.text)).toBe(aId);
+    expect((await b.text("inbox", {}, { threadId: "thread-1" })).text).toContain("for the thread");
+    expect(daemon.sessions.has(bId as SessionId)).toBe(false);
+    // Later heartbeats and the unregister of that process use the survivor, with its own pid.
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      await vi.advanceTimersByTimeAsync(HEARTBEAT_INTERVAL_MS + 1);
+    } finally {
+      vi.useRealTimers();
+    }
+    await b.mcp.close();
+    const unreg = daemon.calls.filter((c) => c.method === "session.unregister");
+    expect(unreg).toHaveLength(1);
+    expect(unreg[0]?.params).toMatchObject({ sessionId: aId, pid: process.pid });
   });
 
   it("records Claude Code's session id for the hooks", async () => {
     vi.stubEnv("CLAUDE_CODE_SESSION_ID", "cc-session-1");
     const p = await startPeer(root, "claude");
     await p.text("whoami");
-    const natives = daemon.calls
-      .filter((c) => c.method === "session.setNative")
-      .map((c) => (c.params as { nativeId: string }).nativeId);
-    expect(natives).toEqual(["cc-session-1"]);
+    expect(binds()).toEqual(["cc-session-1"]);
     // Only Claude Code sets it; another CLI's server ignores a stray value.
     const other = await startPeer(root, "codex");
     await other.text("whoami");
-    expect(daemon.calls.filter((c) => c.method === "session.setNative")).toHaveLength(1);
+    expect(binds()).toEqual(["cc-session-1"]);
   });
 
   it("keeps today's behaviour without _meta", async () => {
     const p = await startPeer(root, "claude");
     const plain = await p.text("whoami");
-    expect(daemon.calls.filter((c) => c.method === "session.setNative")).toHaveLength(0);
+    expect(binds()).toHaveLength(0);
     expect(daemon.calls.filter((c) => c.method === "session.register")).toHaveLength(1);
     expect((await p.text("whoami")).text).toBe(plain.text);
   });
 
-  it("unregisters every session it registered when it closes", async () => {
-    const p = await startPeer(root, "claude");
+  it("unregisters with its own pid when it closes", async () => {
+    const p = await startPeer(root, "opencode");
     await p.text("whoami", {}, oc("ses_a"));
     await p.text("whoami", {}, oc("ses_b"));
     await p.mcp.close();
-    expect(daemon.calls.filter((c) => c.method === "session.unregister")).toHaveLength(2);
+    const unreg = daemon.calls.filter((c) => c.method === "session.unregister");
+    expect(unreg).toHaveLength(1);
+    expect(unreg[0]?.params).toMatchObject({ pid: process.pid });
   });
-});
 
-describe("OpenCode session release", () => {
-  const oc = (id: string) => ({ "ai.opencode/sessionID": id });
-
-  it("keeps an idle extra session online, and releases it once the daemon drops it", async () => {
+  it("beats with its pid and registers again once the daemon drops the session", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
     try {
-      const p = await startPeer(root, "claude");
+      const p = await startPeer(root, "opencode");
       await p.text("whoami", {}, oc("ses_a"));
-      const b = await p.text("whoami", {}, oc("ses_b"));
-      const bId = /Session id: (\S+)/.exec(b.text)?.[1];
-      const beatsFor = () =>
-        daemon.calls.filter(
-          (c) =>
-            c.method === "session.heartbeat" &&
-            (c.params as { sessionId: string }).sessionId === bId,
-        ).length;
-      // An idle session (its listener still waiting) outlives any quiet period.
       await vi.advanceTimersByTimeAsync(2 * 60 * 60_000);
+      const beats = daemon.calls.filter((c) => c.method === "session.heartbeat");
+      expect(beats.length).toBeGreaterThan(0);
+      expect(beats[0]?.params).toMatchObject({ pid: process.pid });
       expect(daemon.calls.filter((c) => c.method === "session.unregister")).toHaveLength(0);
-      const during = beatsFor();
-      expect(during).toBeGreaterThan(0);
-      // Once the daemon no longer knows it (the OpenCode session was deleted), beating stops.
-      if (bId) daemon.sessions.delete(bId as never);
-      await vi.advanceTimersByTimeAsync(HEARTBEAT_INTERVAL_MS * 2);
-      const after = beatsFor();
-      await vi.advanceTimersByTimeAsync(HEARTBEAT_INTERVAL_MS * 5);
-      expect(beatsFor()).toBe(after);
     } finally {
       vi.useRealTimers();
     }

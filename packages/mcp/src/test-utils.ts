@@ -89,18 +89,21 @@ export class FakeDaemon {
           return { session };
         },
       ),
-      "session.heartbeat": rec("session.heartbeat", (p: { sessionId: SessionId }) => {
+      "session.heartbeat": rec("session.heartbeat", (p: { sessionId: SessionId; pid?: number }) => {
         const s = this.need(p.sessionId);
         const lastSeenAt = this.now();
         this.sessions.set(s.id, { ...s, lastSeenAt });
         return { lastSeenAt };
       }),
-      "session.unregister": rec("session.unregister", (p: { sessionId: SessionId }) => {
-        const s = this.need(p.sessionId);
-        this.sessions.set(s.id, { ...s, status: "offline" });
-        if (this.holder === s.id) this.holder = null;
-        return { ok: true as const };
-      }),
+      "session.unregister": rec(
+        "session.unregister",
+        (p: { sessionId: SessionId; pid?: number }) => {
+          const s = this.need(p.sessionId);
+          this.sessions.set(s.id, { ...s, status: "offline" });
+          if (this.holder === s.id) this.holder = null;
+          return { ok: true as const };
+        },
+      ),
       "session.rename": rec("session.rename", (p: { sessionId: SessionId; name: string }) => {
         const s = this.need(p.sessionId);
         const name = validateRename(s.id, p.name, this.all());
@@ -125,6 +128,31 @@ export class FakeDaemon {
         "session.setNative",
         (p: { sessionId: SessionId; nativeId: string }) => {
           const next: Session = { ...this.need(p.sessionId), nativeId: p.nativeId };
+          this.sessions.set(next.id, next);
+          return { session: this.withOrch(next) };
+        },
+      ),
+      "session.bind": rec(
+        "session.bind",
+        (p: { cli: string; nativeId: string; sessionId?: SessionId; turnStart?: boolean }) => {
+          const online = this.all().filter((s) => s.cli === p.cli && s.status !== "offline");
+          const holder = online.find((s) => s.nativeId === p.nativeId);
+          const caller = p.sessionId ? this.need(p.sessionId) : undefined;
+          if (holder && caller && holder.id !== caller.id) {
+            // The caller's process joins the holder: its mail and lead role move, its row goes.
+            const mail = [
+              ...(this.mailboxes.get(holder.id) ?? []),
+              ...(this.mailboxes.get(caller.id) ?? []),
+            ];
+            this.mailboxes.set(holder.id, mail);
+            this.mailboxes.delete(caller.id);
+            this.sessions.delete(caller.id);
+            if (this.holder === caller.id) this.holder = holder.id;
+            return { session: this.withOrch(holder) };
+          }
+          if (holder) return { session: this.withOrch(holder) };
+          if (!caller) return { session: null };
+          const next: Session = { ...caller, nativeId: p.nativeId };
           this.sessions.set(next.id, next);
           return { session: this.withOrch(next) };
         },
