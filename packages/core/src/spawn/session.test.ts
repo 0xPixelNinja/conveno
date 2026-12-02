@@ -452,7 +452,7 @@ describe("spawnSession in the background", () => {
       }),
       req({ name: "n1", onProgress: (l) => progress.push(l) }),
     );
-    expect(progress.join("\n")).toMatch(/Fetching the claude adapter with npx/);
+    expect(progress.join("\n")).toMatch(/Starting the claude adapter with npx/);
     expect(plan).toMatchObject({
       setupTimeoutMs: 300_000,
       file: "/bin/npx",
