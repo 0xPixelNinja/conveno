@@ -39,7 +39,7 @@ export interface Ctx {
    * This process's ancestors and its host CLI pid, read within `timeoutMs`. Never rejects: when
    * the process table cannot be read it answers the direct parent with `complete: false`.
    */
-  ancestry(timeoutMs: number): Promise<Ancestry>;
+  ancestry(timeoutMs: number, max?: number): Promise<Ancestry>;
   /**
    * Set by the real `conveno hook`: this process's parent pid and Conveno's own bin paths. A hook
    * with it asks the daemon (`session.hostOf`) which process is the host CLI instead of reading

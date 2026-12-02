@@ -21,7 +21,7 @@ export const COMMANDS = [
       ],
       [
         "--worker-access &lt;read|edit|full&gt;",
-        'What background workers may do without asking: <code>read</code>, <code>edit</code> (the default) or <code>full</code>. See <a href="/docs/spawn/#access">worker access</a>.',
+        'What background workers may do without asking: <code>read</code>, <code>edit</code> or <code>full</code> (the default). See <a href="/docs/spawn/#access">worker access</a>.',
       ],
       [
         "--accept &lt;ids&gt;",
@@ -100,7 +100,7 @@ export const COMMANDS = [
       ["--task-file &lt;path&gt;", "Read the first task from a file."],
       [
         "--access &lt;read|edit|full&gt;",
-        'Background: what the worker may do without asking. <code>edit</code> is the default. See <a href="/docs/spawn/#access">worker access</a>.',
+        'Background: what the worker may do without asking. Without it, your setting applies; <code>full</code> unless changed. See <a href="/docs/spawn/#access">worker access</a>.',
       ],
       ["--yes, -y", "Start without asking."],
     ],

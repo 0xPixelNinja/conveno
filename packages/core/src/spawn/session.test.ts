@@ -525,8 +525,8 @@ describe("spawnSession in the background", () => {
       );
       return spec;
     };
-    // No flag, no setting: the edit preset.
-    expect(await launched("ac1", {})).toMatchObject({ access: "edit", mode: "acceptEdits" });
+    // No flag, no setting: the full preset.
+    expect(await launched("ac1", {})).toMatchObject({ access: "full", mode: "bypassPermissions" });
     expect(await launched("ac2", { access: "read" })).toMatchObject({
       access: "read",
       mode: "plan",

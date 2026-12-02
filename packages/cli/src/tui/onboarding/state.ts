@@ -118,7 +118,7 @@ export const initialState = (start: "welcome" | "tools"): State => ({
   tools: null,
   signedIn: false,
   picked: [],
-  access: "edit",
+  access: "full",
   dropped: [],
   questions: [],
   qIndex: 0,
