@@ -1,5 +1,4 @@
-import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   type Adapter,
@@ -11,7 +10,6 @@ import {
   type ConfigPart,
   type DeliveryCapabilities,
   type Detection,
-  dataDir,
   defaultProcessIo,
   dropFromList,
   editJson,
