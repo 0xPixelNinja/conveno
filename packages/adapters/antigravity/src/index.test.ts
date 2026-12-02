@@ -228,21 +228,78 @@ describe("plan", () => {
     );
   });
 
-  it("writes a relay command PowerShell runs on Windows: node and the script, & before a quoted path", async () => {
+  it("names a short command in the relay rule: conveno, conveno.cmd, or the launcher", async () => {
     const bin = "C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules\\@conveno\\cli\\dist\\bin.js";
     const ruleOf = async (e: AdapterEnv) => at(await agy.plan(e), rulesPath()).after;
-    expect(
-      await ruleOf(env({ platform: "win32", conveno: { command: ["conveno"], bin } })),
-    ).toContain(
-      "run `node C:/Users/me/AppData/Roaming/npm/node_modules/@conveno/cli/dist/bin.js agy-relay`",
-    );
-    const direct = env({
-      platform: "win32",
-      conveno: { command: ["C:\\Program Files\\nodejs\\node.exe", bin], bin },
+    const launcher = (platform: "win32" | "linux", onPath: boolean, cmdShim = false) => ({
+      path:
+        platform === "win32"
+          ? "C:\\Users\\me\\AppData\\Local\\conveno\\bin\\conveno.cmd"
+          : "/data/conveno/bin/conveno",
+      text: "x",
+      onPath,
+      cmdShim,
     });
-    expect(await ruleOf(direct)).toContain(
-      'run `& "C:/Program Files/nodejs/node.exe" C:/Users/me/AppData/Roaming/npm/node_modules/@conveno/cli/dist/bin.js agy-relay`',
+    // Not this install: the launcher, never node and bin.js.
+    const win = env({
+      platform: "win32",
+      conveno: { command: ["C:\\node.exe", bin], bin, launcher: launcher("win32", false) },
+    });
+    expect(await ruleOf(win)).toContain(
+      "run `C:/Users/me/AppData/Local/conveno/bin/conveno.cmd agy-relay`",
     );
+    expect(await ruleOf(win)).not.toContain("node.exe");
+    // This install on PATH, with a conveno.cmd beside the shim.
+    expect(
+      await ruleOf(
+        env({
+          platform: "win32",
+          conveno: { command: ["conveno"], launcher: launcher("win32", true, true) },
+        }),
+      ),
+    ).toContain("run `conveno.cmd agy-relay`");
+    // This install on PATH, no .cmd: the launcher, which is not subject to the execution policy.
+    expect(
+      await ruleOf(
+        env({
+          platform: "win32",
+          conveno: { command: ["conveno"], launcher: launcher("win32", true) },
+        }),
+      ),
+    ).toContain("run `C:/Users/me/AppData/Local/conveno/bin/conveno.cmd agy-relay`");
+    // POSIX.
+    expect(
+      await ruleOf(env({ conveno: { command: ["conveno"], launcher: launcher("linux", true) } })),
+    ).toContain("run `conveno agy-relay`");
+    expect(
+      await ruleOf(
+        env({ conveno: { command: ["/n", "/b.js"], launcher: launcher("linux", false) } }),
+      ),
+    ).toContain("run `/data/conveno/bin/conveno agy-relay`");
+  });
+
+  it("writes the launcher when it is used, updates it, and removes it on uninstall", async () => {
+    const path = join(home, "data", "bin", "conveno");
+    const e = (text: string) =>
+      env({
+        conveno: {
+          command: ["/n", "/b.js"],
+          launcher: { path, text, onPath: false, cmdShim: false },
+        },
+      });
+    const first = at(await agy.plan(e("#!/bin/sh\n# Written by Conveno.\nexec a\n")), path);
+    expect(first.kind).toBe("add");
+    await apply([first]);
+    expect(await agy.plan(e("#!/bin/sh\n# Written by Conveno.\nexec a\n"))).not.toContainEqual(
+      expect.objectContaining({ path }),
+    );
+    expect(at(await agy.plan(e("#!/bin/sh\n# Written by Conveno.\nexec b\n")), path).kind).toBe(
+      "update",
+    );
+    const gone = at(await agy.uninstallPlan(e("x")), path);
+    expect(gone.deleteFile).toBe(true);
+    await put(path, "#!/bin/sh\necho mine\n");
+    expect(await agy.uninstallPlan(e("x"))).not.toContainEqual(expect.objectContaining({ path }));
   });
 
   // agy splits a POSIX command line into statements and matches each by prefix; only since 1.5.8

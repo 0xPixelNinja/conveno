@@ -1,6 +1,6 @@
 import type { Theme } from "@conveno/brand";
 import type { connect } from "@conveno/client";
-import type { Adapter, AdapterEnv, Ancestry, CliCompat } from "@conveno/core";
+import type { Adapter, AdapterEnv, Ancestry, CliCompat, Launcher } from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
 
 /** Everything a command touches outside its own arguments. Tests build one with fakes. */
@@ -15,7 +15,7 @@ export interface Ctx {
   /** Path to the daemon's entry script, passed to every `connect`. */
   daemonEntry?: string;
   /** Command that starts this conveno, written into CLI configs. */
-  conveno: { command: string[]; bin?: string };
+  conveno: { command: string[]; bin?: string; launcher?: Launcher };
   /** Node and this install's script, which terminals opened by `conveno spawn` run. */
   spawnRunner?: string[];
   adapters: Adapter[];

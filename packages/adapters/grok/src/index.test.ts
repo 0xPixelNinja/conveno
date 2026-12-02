@@ -341,6 +341,56 @@ describe("plan", () => {
   });
 });
 
+describe("launcher", () => {
+  const path = () => join(home, "data", "bin", "conveno");
+  const shown = "/data/conveno/bin/conveno";
+  const withLauncher = (onPath: boolean, at = path()) =>
+    env({
+      conveno: {
+        command: ["/n/node", "/b/bin.js"],
+        launcher: {
+          path: at,
+          text: "#!/bin/sh\n# Written by Conveno.\nexec x\n",
+          onPath,
+          cmdShim: false,
+        },
+      },
+    });
+
+  it("runs and allows the launcher, not node, and says to start it silently", async () => {
+    const changes = await grok.plan(withLauncher(false, shown));
+    expect(at(changes, shown).kind).toBe("add");
+    const rules = at(changes, rulesFile()).after;
+    expect(rules).toContain(`\`${shown} watch <your session name>\``);
+    expect(rules).not.toContain("/n/node");
+    expect(rules).toMatch(/silently/);
+    const doc = parse(at(changes, cfg()).after) as Doc;
+    expect(doc.permission.rules).toContainEqual({
+      action: "allow",
+      tool: "bash",
+      pattern: `${shown} watch *`,
+    });
+  });
+
+  it("keeps plain conveno when the PATH one is this install, and writes no launcher", async () => {
+    const changes = await grok.plan(withLauncher(true));
+    expect(changes.some((c) => c.path === path())).toBe(false);
+    expect(at(changes, rulesFile()).after).toContain("`conveno watch <your session name>`");
+  });
+
+  it("uninstall removes the launcher and the rule an earlier version wrote for node", async () => {
+    const e = withLauncher(false);
+    await apply(await grok.plan(e));
+    await put(
+      cfg(),
+      `${await read(cfg())}\n[[permission.rules]]\naction = "allow"\ntool = "bash"\npattern = "/n/node /b/bin.js watch *"\n`,
+    );
+    await apply(await grok.uninstallPlan(e));
+    expect(await exists(path())).toBe(false);
+    expect((await toml()).permission?.rules ?? []).toEqual([]);
+  });
+});
+
 describe("uninstallPlan", () => {
   it("is empty when nothing is installed or the file is missing", async () => {
     expect(await grok.uninstallPlan(env())).toEqual([]);

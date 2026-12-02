@@ -1,7 +1,7 @@
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, join, win32 } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import antigravityAdapter from "@conveno/adapter-antigravity";
@@ -13,12 +13,20 @@ import grokAdapter from "@conveno/adapter-grok";
 import opencodeAdapter from "@conveno/adapter-opencode";
 import { createTheme, type Theme } from "@conveno/brand";
 import { connect } from "@conveno/client";
-import { dataDir, planSpawn, readAncestry, readCommandLine } from "@conveno/core";
+import {
+  dataDir,
+  type Launcher,
+  launcherPath,
+  launcherText,
+  planSpawn,
+  readAncestry,
+  readCommandLine,
+} from "@conveno/core";
 import { defaultIsAlive } from "@conveno/daemon";
 import { runStdio } from "@conveno/mcp";
 import type { Ctx } from "./ctx.js";
 import { readAllStdin } from "./hook-entry.js";
-import { type ShimIo, windowsConvenoIsThisInstall } from "./shim.js";
+import { type ShimIo, windowsCmdShimOnPath, windowsConvenoIsThisInstall } from "./shim.js";
 
 /**
  * Path of the daemon's entry script: `daemon.js`, built next to `bin.js` in this package's dist.
@@ -73,6 +81,58 @@ export function convenoCommand(
   return pathConvenoIsThisInstall(env, binPath, platform, shimIo)
     ? ["conveno"]
     : [nodePath, binPath];
+}
+
+/** The 8.3 short form of a Windows path, or the path itself when it cannot be read. */
+export function windowsShortPath(
+  path: string,
+  run: (command: string) => string = (c) =>
+    spawnSync("cmd", ["/d", "/c", c], {
+      encoding: "utf8",
+      windowsHide: true,
+      windowsVerbatimArguments: true,
+    }).stdout ?? "",
+  exists: (p: string) => boolean = existsSync,
+): string {
+  // The launcher's folder may not exist yet: shorten the nearest folder that does.
+  let head = path;
+  const tail: string[] = [];
+  while (!exists(head)) {
+    const up = win32.dirname(head);
+    if (up === head) return path;
+    tail.unshift(win32.basename(head));
+    head = up;
+  }
+  try {
+    const short = run(`for %I in ("${head}") do @echo %~sI`).trim();
+    return short ? win32.join(short, ...tail) : path;
+  } catch {
+    return path;
+  }
+}
+
+/** The launcher script for this install, and how the PATH `conveno` relates to it. */
+export function convenoLauncher(
+  env: Readonly<Record<string, string | undefined>>,
+  platform: NodeJS.Platform,
+  dir: string,
+  binPath = cliBinPath(),
+  nodePath = process.execPath,
+  shimIo?: ShimIo,
+  home = homedir(),
+  shortPath: (p: string) => string = windowsShortPath,
+): Launcher {
+  const onPath = pathConvenoIsThisInstall(env, binPath, platform, shimIo);
+  // Grok never auto-allows a quoted command, so the path must have no space.
+  let path = launcherPath(platform, dir, home);
+  if (path.includes(" ") && platform === "win32") path = shortPath(path);
+  return {
+    path,
+    ...(path.includes(" ") ? { spaced: true } : {}),
+    text: launcherText(platform, nodePath, binPath),
+    onPath,
+    cmdShim: platform === "win32" && onPath && windowsCmdShimOnPath(env, shimIo),
+  };
 }
 
 function exec(cmd: string, args: string[]): Promise<{ code: number; stdout: string }> {
@@ -145,14 +205,19 @@ export function createRuntimeCtx(): Ctx {
   const platform = process.platform;
   const theme = createTheme();
   const daemonEntry = resolveDaemonEntry();
+  const dir = dataDir(platform, env, home);
   return {
     home,
     platform,
     cwd: process.cwd(),
     env,
-    dataDir: dataDir(platform, env, home),
+    dataDir: dir,
     ...(daemonEntry ? { daemonEntry } : {}),
-    conveno: { command: convenoCommand(env, platform), bin: cliBinPath() },
+    conveno: {
+      command: convenoCommand(env, platform),
+      bin: cliBinPath(),
+      launcher: convenoLauncher(env, platform, dir, undefined, undefined, undefined, home),
+    },
     adapters: [
       claudeAdapter,
       codexAdapter,

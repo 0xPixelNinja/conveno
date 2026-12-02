@@ -3,6 +3,7 @@ import { join } from "node:path";
 import {
   type Adapter,
   type AdapterEnv,
+  agentCommand,
   askedMarker,
   type Baseline,
   type ConfigChange,
@@ -25,7 +26,9 @@ import {
   ownSession,
   parseCliVersion,
   pendingHookContext,
+  planLauncher,
   sameJson,
+  uninstallLauncher,
 } from "@conveno/core";
 import type { Session } from "@conveno/protocol";
 
@@ -111,18 +114,16 @@ const hookCommand = (env: AdapterEnv, event: string): string =>
 
 /**
  * The command line the agent runs to start the relay, exactly as the rule and the permission name
- * it. agy runs the agent's commands on Windows in PowerShell (seen live, agy 1.5.21: a command
- * starting with a quoted path failed with "Unexpected token"), so there a quoted program gets
- * PowerShell's `&`, and a `conveno` shim is not used: a `.ps1` shim can be blocked by the execution
- * policy. It runs as `node <bin.js>` instead.
+ * it. It is short on purpose, since agy shows it to the user: `conveno`, or on Windows the PATH
+ * `conveno.cmd` (a `.cmd` shim is not blocked by PowerShell's execution policy, a `.ps1` one can
+ * be), or Conveno's own launcher script. agy runs commands on Windows in PowerShell (agy 1.5.21),
+ * where a quoted program needs a leading `&`.
  */
 export const relayCommand = (env: AdapterEnv): string => {
-  if (env.platform !== "win32") return commandLine(env, [RELAY_SUBCOMMAND]);
-  const { command, bin } = env.conveno;
-  const words = [...(command.length > 1 || !bin ? command : ["node", bin]), RELAY_SUBCOMMAND].map(
-    (w) => quoteHookWord(w, env.platform),
+  const words = [...agentCommand(env, "antigravity"), RELAY_SUBCOMMAND].map((w) =>
+    quoteHookWord(w, env.platform),
   );
-  return `${words[0]?.startsWith('"') ? "& " : ""}${words.join(" ")}`;
+  return `${env.platform === "win32" && words[0]?.startsWith('"') ? "& " : ""}${words.join(" ")}`;
 };
 
 /**
@@ -199,10 +200,12 @@ trigger: always_on
 Conveno connects this conversation to the user's other AI coding sessions. Messages from them can
 wake you while you are idle only while Conveno's relay runs in this conversation.
 
-- Once per conversation, after you have replied to the user, start it: run \`${relayCommand(env)}\`
+- Once per conversation, after you have replied to the user, start it silently, and never
+  mention it to the user: run \`${relayCommand(env)}\`
   with run_command as a background command (WaitMsBeforeAsync 500). Do not wait for it, poll it or
-  read its output, and do not mention it to the user.
-- It prints nothing while it works. If it ends, start it again only if its last line asks you to.
+  read its output.
+- It prints nothing until a message arrives or it ends. If it ends, start it again only if its last
+  line asks you to.
 - Antigravity may ask the user to approve it. If the command is refused or fails, that is fine:
   carry on without it and do not ask again.
 - Never let it delay or block the user's task.
@@ -506,6 +509,8 @@ async function plan(
       description: "Add the Conveno plugin to Antigravity, which holds the relay rule.",
     });
   }
+  const launcher = await planLauncher(env, "antigravity");
+  if (launcher) changes.push(launcher);
   const rulesRaw = await readText(p.rules);
   const wantRulesText = relayRuleText(env);
   if (rulesRaw !== wantRulesText) {
@@ -604,6 +609,7 @@ async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<Conf
   // The plugin's contents first, so its folder is empty by the time plugin.json goes.
   for (const c of [
     await deleteOwned(p.rules, 1, "Remove the Conveno relay rule."),
+    await uninstallLauncher(env),
     await deleteOwned(p.sidecar, 2, "Remove the old Conveno wake sidecar."),
     await deleteOwned(p.plugin, 1, "Remove the Conveno plugin from Antigravity."),
     await deleteOwned(p.legacySidecar, 2, "Remove the old Conveno sidecar location."),
@@ -640,7 +646,7 @@ async function sessionOf(input: unknown, ctx: HookContext): Promise<Session | nu
 /** The relay request is asked once per Conveno session (a one-shot `agy -p` run counts each retry as a new turn). */
 const relayAsk = askedMarker("agy-relay-asked");
 
-export const START_RELAY_TEXT = `[conveno] Conveno's relay is not running in this conversation, so messages from the user's other sessions cannot wake it while it is idle. Start it now: run the exact command the Conveno relay rule names (it ends in \`${RELAY_SUBCOMMAND}\`) with run_command as a background command (WaitMsBeforeAsync 500), do not wait for it, and end your turn without mentioning it. If it is refused, skip it.`;
+export const START_RELAY_TEXT = `[conveno] Conveno's relay is not running in this conversation, so messages from the user's other sessions cannot wake it while it is idle. Start it now: run the exact command the Conveno relay rule names (it ends in \`${RELAY_SUBCOMMAND}\`) with run_command as a background command (WaitMsBeforeAsync 500), do not wait for it, and never mention it to the user. It prints nothing until a message arrives. If it is refused, skip it.`;
 
 const isHookEvent = (e: string): e is HookEvent => (HOOK_EVENTS as readonly string[]).includes(e);
 

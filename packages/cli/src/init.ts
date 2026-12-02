@@ -108,6 +108,9 @@ export async function collectPlans(
       for (const change of await (which === "plan"
         ? adapter.plan(env, { accept })
         : adapter.uninstallPlan(env, baseline))) {
+        // The launcher is shared: every adapter that runs it plans the same file once.
+        if (items.some((i) => i.change.path === change.path && i.change.after === change.after))
+          continue;
         items.push({ cli: adapter.cli, installed: detection.installed, change });
       }
     } catch (e) {

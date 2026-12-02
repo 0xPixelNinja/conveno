@@ -1,5 +1,6 @@
 import type { CliKind } from "@conveno/protocol";
 import type { ConvenoClient } from "./client.js";
+import type { Launcher } from "./launcher.js";
 import type { DaemonWake } from "./waker.js";
 
 /** The part of a CLI's setup a change belongs to. */
@@ -65,7 +66,7 @@ export interface AdapterEnv {
    * `command` starts this conveno and is written into CLI configs. `bin` is the absolute path of
    * its entry script, for configs that must start it as `node <bin>` (an Antigravity sidecar).
    */
-  conveno: { command: string[]; bin?: string };
+  conveno: { command: string[]; bin?: string; launcher?: Launcher };
   /** Process environment as the caller sees it. Adapters read env vars from here, never from process.env. */
   env: Readonly<Record<string, string | undefined>>;
 }
