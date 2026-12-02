@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { Baseline } from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
@@ -26,6 +26,13 @@ const NOTE: Record<EntryAction, string> = {
   edit: "edited since setup, so only Conveno's entries are removed",
   gone: "already gone, left as it is",
 };
+
+/** The "asked once" markers the Grok and Antigravity Stop hooks keep in the data folder. */
+async function removeAskedMarkers(ctx: Ctx): Promise<void> {
+  for (const folder of ["grok-watch-asked", "agy-relay-asked"]) {
+    await rm(join(ctx.dataDir, folder), { recursive: true, force: true }).catch(() => undefined);
+  }
+}
 
 type Found = { dir: string; manifest: Manifest };
 
@@ -149,6 +156,7 @@ export async function runUninstall(ctx: Ctx, argv: string[]): Promise<number> {
         ref: "e_restore",
       });
     }
+    await removeAskedMarkers(ctx);
     ctx.out(`${t.status("ok")} ${t.bold("Done.")} ${seconds(started, ctx.now())}\n`);
     ctx.out(
       `  Restored ${plural(result.restored.length, "file")} to how they were before setup.\n`,
@@ -186,6 +194,7 @@ export async function runUninstall(ctx: Ctx, argv: string[]): Promise<number> {
     beforeApply: () => stopDaemonIfRunning(ctx),
   });
   if ("exit" in result) return result.exit;
+  await removeAskedMarkers(ctx);
   ctx.out(`${t.status("ok")} ${t.bold("Done.")} ${seconds(started, ctx.now())}\n`);
   ctx.out("  Removed the Conveno entries. Restart open sessions to drop Conveno.\n");
   return 0;

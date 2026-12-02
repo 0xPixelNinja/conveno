@@ -47,7 +47,7 @@ const budget = (opts: DeliverOptions): { maxChars?: number } =>
   opts.maxChars === undefined ? {} : { maxChars: opts.maxChars };
 
 /** Past `opts.deadline` or the hook runner's own (`HookContext.deadline`), whichever is first. */
-const late = (ctx: HookContext, opts: DeliverOptions): boolean => {
+export const late = (ctx: HookContext, opts: DeliverOptions): boolean => {
   const d = Math.min(opts.deadline ?? Infinity, ctx.deadline ?? Infinity);
   return Date.now() > d;
 };
