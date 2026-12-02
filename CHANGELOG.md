@@ -7,6 +7,9 @@
 - ACP workers can use Conveno's own tools when the agent words the call as `Run mcp_conveno_whoami` or `Calling conveno/send`; before, Antigravity's `Run ...` form was denied.
 - A worker started by `conveno spawn` from an agent's shell keeps its spawner on Windows, so "finished without replying" and denial notes reach the lead. The lookup now waits up to 8 s, and the success line says who it was started for.
 - The "Starting the adapter with npx" message no longer claims a download or a wait of several minutes when the adapter is already cached.
+- Home asks "Make <name> the lead? y/n" before `l` or the menu changes the lead, like it does for removing a session.
+- Home lists `x remove` in its key bar, so removing a dead session no longer needs the help screen.
+- The hook log shows the whole conversation id (`conv=`), not its first 8 characters, which were the same for Codex and Grok.
 - `conveno` and `conveno setup` restart a background service left over from an older version after an upgrade; `conveno doctor` warns about it.
 - The setup finish screen no longer says Codex or OpenCode is open when only their background servers run, or when setup did not change their settings.
 - ACP workers can always use Conveno's own tools (such as `send`), whatever `--allow` says.
@@ -25,6 +28,7 @@
 
 ### Added
 
+- `<data dir>/logs/lead.log`: one line each time the lead changes, with the new lead, the old one and how it changed (a tool, `conveno lead`, home, the preferred tool, cleared, gone offline, removed, or merged).
 - Setup gets the Codex and Claude Code worker adapters ready when you allowed on-demand adapters, so the first `conveno spawn` does not spend minutes downloading. It shows as a quiet "Getting workers ready" row and never fails setup.
 - Home: press `x` on a card (or pick "Remove this session" in the menu) to take a dead session off the list. Its unread messages go too. A window that is still open comes back by itself.
 - A worker driven over ACP that ends a turn without replying tells its spawner, in one note with any denied tool calls.

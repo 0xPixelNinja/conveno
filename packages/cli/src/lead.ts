@@ -66,7 +66,7 @@ export async function runLead(ctx: Ctx, argv: string[]): Promise<number> {
         ref: "e_session",
       });
     }
-    await client["orchestrator.claim"]({ sessionId: found.id });
+    await client["orchestrator.claim"]({ sessionId: found.id, via: "cli" });
     ctx.out(`${t.status("ok")} ${t.bold(found.name)} is the lead now.\n`);
     return 0;
   } catch (e) {

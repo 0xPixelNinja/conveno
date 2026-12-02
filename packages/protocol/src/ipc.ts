@@ -350,7 +350,7 @@ export const ipcMethods = {
   "daemon.shutdown": { params: z.object({}), result: z.object({ ok: z.literal(true) }) },
   "session.list": { params: ListParams, result: z.object({ sessions: z.array(Session) }) },
   "orchestrator.claim": {
-    params: z.object(sid),
+    params: z.object({ ...sid, via: z.enum(["tool", "cli", "home"]).optional() }),
     result: z.object({ orchestrator: SessionId, previous: SessionId.nullable() }),
   },
   // The owner clears the lead: no session holds the role afterwards.

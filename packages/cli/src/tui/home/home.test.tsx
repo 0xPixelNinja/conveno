@@ -331,12 +331,31 @@ describe("home: keys", () => {
     await m.press("m", () => expect(m.frame()).toContain("Nobody is open yet."));
   });
 
-  it("puts the picked card in charge", async () => {
+  it("asks before putting the picked card in charge, then does it on y", async () => {
     const setLead = vi.fn(async () => undefined);
     const m = mount({ state: { sessions: three() }, actions: { setLead } });
     await m.press(DOWN, () => expect(m.frame()).toContain("Codex"));
-    await m.press("l", () => expect(setLead).toHaveBeenCalledWith(sid(2)));
+    await m.press("l", () => expect(m.frame()).toContain("Make Codex the lead? y/n"));
+    expect(setLead).not.toHaveBeenCalled();
+    await m.press("y", () => expect(setLead).toHaveBeenCalledWith(sid(2)));
     await vi.waitFor(() => expect(m.frame()).toContain("Codex is in charge now."));
+  });
+
+  it("changes nothing when the lead question is answered n or esc", async () => {
+    const setLead = vi.fn(async () => undefined);
+    const m = mount({ state: { sessions: three() }, actions: { setLead } });
+    await m.press(DOWN, () => expect(m.frame()).toContain("Codex"));
+    await m.press("l", () => expect(m.frame()).toContain("y/n"));
+    await m.press("n", () => expect(m.frame()).not.toContain("y/n"));
+    await m.press("l", () => expect(m.frame()).toContain("y/n"));
+    await m.press(ESC, () => expect(m.frame()).not.toContain("y/n"));
+    expect(setLead).not.toHaveBeenCalled();
+  });
+
+  it("lists x remove in the key bar", async () => {
+    const m = mount({ state: { sessions: three() } });
+    await flush(2);
+    expect(m.frame()).toMatch(/x\s+remove/);
   });
 
   it("says when the card is already the lead, and does nothing", async () => {

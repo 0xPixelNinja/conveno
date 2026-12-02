@@ -612,7 +612,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
   );
 
   const becomeLead = tool(async (me) => {
-    const res = await client["orchestrator.claim"]({ sessionId: me.id });
+    const res = await client["orchestrator.claim"]({ sessionId: me.id, via: "tool" });
     if (!res.previous) return "You are now the lead. There was no previous holder.";
     const { sessions } = await client["session.list"]({ includeOffline: true });
     const name = sessions.find((s) => s.id === res.previous)?.name ?? res.previous;

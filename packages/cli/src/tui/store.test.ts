@@ -100,7 +100,10 @@ describe("store: actions", () => {
   it("makes a session the lead, and clears the lead", async () => {
     const { store, client } = await make(fakeClient({ sessions: [session(1), session(2)] }));
     await store.actions.setLead(ID(2));
-    expect(client.calls["orchestrator.claim"]).toHaveBeenCalledWith({ sessionId: ID(2) });
+    expect(client.calls["orchestrator.claim"]).toHaveBeenCalledWith({
+      sessionId: ID(2),
+      via: "home",
+    });
     expect(store.getState().sessions.map((s) => s.isOrchestrator)).toEqual([false, true]);
     await store.actions.clearLead();
     expect(store.getState().sessions.some((s) => s.isOrchestrator)).toBe(false);
