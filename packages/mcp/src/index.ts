@@ -4,6 +4,7 @@ import { connect } from "@conveno/client";
 import {
   attachAcpSession,
   baseName,
+  CLAUDE_PENDING_TURN_FOLDER,
   type ConvenoClient,
   ConvenoError,
   claimSpawnRecord,
@@ -12,6 +13,7 @@ import {
   formatInbox,
   HEARTBEAT_INTERVAL_MS,
   NOT_FROM_USER_NOTICE,
+  pendingTurn,
   readAncestry,
   realSpawnDeps,
   SPAWN_CLIS,
@@ -256,6 +258,10 @@ export function createServer(opts: CreateServerOptions): McpServer {
     if (claudeId && session.nativeId === undefined) {
       const bound = await bindTo(claudeId, session);
       if (bound) session = bound;
+      // The first prompt's hook may have run before this registration: start that turn now.
+      if (await pendingTurn(spawnDataDir, CLAUDE_PENDING_TURN_FOLDER).take(claudeId)) {
+        await client["turn.start"]({ sessionId: session.id }).catch(() => {});
+      }
     }
     const beat = setInterval(() => {
       // The daemon may be restarting; the next tick retries. A session it lost is registered again

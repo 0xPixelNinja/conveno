@@ -243,6 +243,7 @@ export class FakeDaemon {
         return { acked: r.acked };
       }),
       "session.setCliInfo": notImpl,
+      "turn.start": rec("turn.start", (_p: { sessionId: SessionId }) => ({})),
       "events.subscribe": notImpl,
       onEvent: () => () => undefined,
       close: async () => undefined,

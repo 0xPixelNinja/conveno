@@ -3,9 +3,11 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  CLAUDE_PENDING_TURN_FOLDER,
   ConvenoError,
   HEARTBEAT_INTERVAL_MS,
   NOT_FROM_USER_NOTICE,
+  pendingTurn,
   type SpawnDeps,
   spawnRecordPath,
   writeSpawnRecord,
@@ -349,6 +351,25 @@ describe("one window, one session", () => {
     const other = await startPeer(root, "codex");
     await other.text("whoami");
     expect(binds()).toEqual(["cc-session-1"]);
+  });
+
+  it("starts a turn whose prompt came before it registered", async () => {
+    vi.stubEnv("CLAUDE_CODE_SESSION_ID", "cc-early");
+    await pendingTurn(join(root, "data"), CLAUDE_PENDING_TURN_FOLDER).mark("cc-early");
+    const p = await startPeer(root, "claude");
+    await p.text("whoami");
+    expect(daemon.calls.filter((c) => c.method === "turn.start")).toHaveLength(1);
+    // The note is used once.
+    expect(await pendingTurn(join(root, "data"), CLAUDE_PENDING_TURN_FOLDER).take("cc-early")).toBe(
+      false,
+    );
+  });
+
+  it("starts no turn without a note", async () => {
+    vi.stubEnv("CLAUDE_CODE_SESSION_ID", "cc-plain");
+    const p = await startPeer(root, "claude");
+    await p.text("whoami");
+    expect(daemon.calls.filter((c) => c.method === "turn.start")).toHaveLength(0);
   });
 
   it("keeps today's behaviour without _meta", async () => {

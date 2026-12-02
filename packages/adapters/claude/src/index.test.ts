@@ -3,11 +3,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
   type AdapterEnv,
+  CLAUDE_PENDING_TURN_FOLDER,
   type ConfigChange,
   type ConvenoClient,
   dataDir,
   dataPaths,
   formatHookContext,
+  pendingTurn,
 } from "@conveno/core";
 import { type Message, newMessageId, newSessionId } from "@conveno/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -797,6 +799,51 @@ describe("hook", () => {
     expect(out).toEqual({ stdout: "", exitCode: 0 });
     expect(end).toHaveBeenCalledWith({ sessionId: me.id, allowContinue: false });
     expect(client["message.deliver"]).not.toHaveBeenCalled();
+  });
+
+  describe("a prompt before the session registered", () => {
+    let dataHome: string;
+    beforeEach(async () => {
+      dataHome = await mkdtemp(join(tmpdir(), "conveno-claude-pending-"));
+      vi.stubEnv("XDG_DATA_HOME", dataHome);
+      vi.stubEnv("HOME", dataHome);
+      vi.stubEnv("LOCALAPPDATA", dataHome);
+    });
+    afterEach(async () => {
+      await rm(dataHome, { recursive: true, force: true });
+    });
+    const notes = () =>
+      pendingTurn(dataDir(process.platform, process.env), CLAUDE_PENDING_TURN_FOLDER);
+
+    it("leaves a note for the MCP server when no session owns the prompt", async () => {
+      await claudeAdapter.hook("UserPromptSubmit", promptInput, {
+        client: clientWith({}),
+        hostPid: 1,
+      });
+      expect(await notes().take("abc123")).toBe(true);
+    });
+
+    it("leaves no note when a session owns the prompt", async () => {
+      const me = sess("claude@web");
+      await claudeAdapter.hook("UserPromptSubmit", promptInput, {
+        client: clientWith({ "session.byHost": async () => ({ session: me }) }),
+        hostPid: 1,
+      });
+      expect(await notes().take("abc123")).toBe(false);
+    });
+
+    it("drops the note when the turn ends first", async () => {
+      await notes().mark("abc123");
+      await claudeAdapter.hook(
+        "Stop",
+        { ...promptInput, hook_event_name: "Stop" },
+        {
+          client: clientWith({}),
+          hostPid: 1,
+        },
+      );
+      expect(await notes().take("abc123")).toBe(false);
+    });
   });
 
   describe("the listener armed at startup (wakeBeforeFirstPrompt)", () => {
