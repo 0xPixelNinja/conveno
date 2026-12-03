@@ -1,0 +1,288 @@
+import { ConvenoError } from "@conveno/core";
+import {
+  appendRevoke,
+  type ChainEntry,
+  chainHead,
+  type DevicePublic,
+  forkPoint,
+  verifyChain,
+} from "@conveno/crypto";
+import {
+  type DeviceId,
+  type DeviceListConflict,
+  type IpcParams,
+  type IpcResult,
+  RELAY_FRAME_VERSION,
+  RpcErrorCode,
+} from "@conveno/protocol";
+import type { RelayHub } from "./hub.js";
+import { disconnect, evaluate } from "./hub-link.js";
+import { publishTo } from "./hub-sessions.js";
+
+export interface PendingList {
+  head: string;
+  resolve: () => void;
+  reject: (e: Error) => void;
+  timer: NodeJS.Timeout;
+}
+
+export function loadChain(hub: RelayHub, chain: ChainEntry[] | undefined): void {
+  if (!chain) {
+    hub.chain = undefined;
+    hub.chainState = undefined;
+    return;
+  }
+  try {
+    hub.chainState = verifyChain(chain);
+    hub.chain = chain;
+  } catch (e) {
+    // A stored list that no longer verifies is not trusted; the device behaves as unpaired.
+    hub.o.host.log.error("relay: the stored device list does not verify", e);
+    hub.chain = undefined;
+    hub.chainState = undefined;
+  }
+}
+
+export function setChain(hub: RelayHub, chain: ChainEntry[]): void {
+  hub.state.setChain(chain);
+  loadChain(hub, chain);
+  for (const id of [...hub.remote.keys()]) if (!member(hub, id)) hub.remote.delete(id);
+}
+
+/**
+ * An active device of the list other than this one. While there is a conflict about the list,
+ * none is: nothing is sent and nothing is accepted.
+ */
+export function member(hub: RelayHub, deviceId: string): DevicePublic | undefined {
+  if (deviceId === hub.identity.deviceId || hub.conflict) return undefined;
+  return hub.chainState?.members.get(deviceId);
+}
+
+export function isRevoked(hub: RelayHub): boolean {
+  return hub.relayRevoked || (hub.chainState?.revoked.has(hub.identity.deviceId) ?? false);
+}
+
+export function paired(hub: RelayHub): boolean {
+  const s = hub.chainState;
+  return !!s && s.members.has(hub.identity.deviceId) && s.members.size > 1;
+}
+
+export function setConflict(
+  hub: RelayHub,
+  kind: DeviceListConflict["kind"],
+  detail: string,
+  peer?: DeviceListConflict["peer"],
+): void {
+  if (hub.conflict) return;
+  const c: DeviceListConflict = { kind, detail, at: hub.now().toISOString() };
+  if (hub.chain) c.local = chainHead(hub.chain);
+  if (hub.relayHead) c.relay = hub.relayHead;
+  if (peer) c.peer = peer;
+  hub.conflict = c;
+  hub.state.setConflict(c);
+  hub.remote.clear();
+  hub.o.host.log.error("relay: device list conflict, nothing is sent until it is resolved", detail);
+}
+
+/**
+ * The relay's list, after `ready` and whenever it changes. Adopted when it extends this
+ * device's list; anything else is a conflict. `headOnly` is what a device that is not a member
+ * of the relay's list gets instead of the list.
+ */
+export function onRelayList(
+  hub: RelayHub,
+  raw: unknown[],
+  headOnly?: { head: string; length: number },
+): void {
+  let relay: ChainEntry[] | undefined;
+  if (raw.length > 0) {
+    try {
+      verifyChain(raw);
+      relay = raw as ChainEntry[];
+    } catch {
+      setConflict(hub, "not_prefix", "The relay sent a device list that does not verify.");
+    }
+  }
+  hub.relayChain = relay;
+  hub.relayHead = relay ? chainHead(relay) : headOnly;
+  if (!relay && headOnly && hub.chain && !hub.conflict) {
+    setConflict(
+      hub,
+      "not_prefix",
+      "The relay holds a device list that does not include this device.",
+    );
+  }
+  const pending = hub.pendingList;
+  if (relay && pending && chainHead(relay).head === pending.head) {
+    // Our own change, accepted.
+    setChain(hub, relay);
+    hub.pendingList = undefined;
+    clearTimeout(pending.timer);
+    pending.resolve();
+  } else if (hub.chain && !hub.conflict && !headOnly) {
+    const at = relay ? forkPoint(hub.chain, relay) : 0;
+    if (!relay || at >= 0 || relay.length < hub.chain.length) {
+      setConflict(
+        hub,
+        "not_prefix",
+        relay
+          ? "The relay holds a device list that this device's list is not part of."
+          : "The relay holds no device list, but this device has one.",
+      );
+    } else if (relay.length > hub.chain.length) {
+      setChain(hub, relay);
+    }
+  }
+  if (isRevoked(hub)) {
+    evaluate(hub);
+    return;
+  }
+  const first = !hub.listReceived;
+  hub.listReceived = true;
+  if (first) for (const d of hub.online) greet(hub, d);
+}
+
+/**
+ * Ask the relay to store a new version of the list. Resolves once the relay accepted it (and
+ * this device adopted it); rejects when the relay refuses it, does not answer, or the
+ * connection drops.
+ */
+export function publishList(hub: RelayHub, chain: ChainEntry[]): Promise<void> {
+  if (!hub.link || !hub.linkReady || !hub.listReceived) {
+    return Promise.reject(new Error("The relay is not connected."));
+  }
+  if (hub.pendingList) {
+    return Promise.reject(new Error("Another device list change is waiting for the relay."));
+  }
+  const { head } = chainHead(chain);
+  return new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(
+      () => failPendingList(hub, "The relay did not answer."),
+      hub.listTimeoutMs,
+    );
+    timer.unref();
+    hub.pendingList = { head, resolve, reject, timer };
+    hub.link?.send({ t: "list", v: RELAY_FRAME_VERSION, chain });
+  });
+}
+
+export function failPendingList(hub: RelayHub, why: string): void {
+  const p = hub.pendingList;
+  if (!p) return;
+  hub.pendingList = undefined;
+  clearTimeout(p.timer);
+  p.reject(new Error(why));
+}
+
+/** A device came online: send it our sessions. */
+export function greet(hub: RelayHub, deviceId: DeviceId): void {
+  if (!member(hub, deviceId)) return;
+  publishTo(hub, deviceId);
+}
+
+/**
+ * Recover from a conflict: adopt the relay's list, but only if its head is the one the owner
+ * read on a device that is a member of it.
+ */
+export function accept(hub: RelayHub, p: IpcParams<"devices.accept">): IpcResult<"devices.accept"> {
+  if (!hub.conflict) {
+    throw new ConvenoError(RpcErrorCode.Conflict, "The device list has no conflict.");
+  }
+  const relay = hub.relayChain;
+  if (!relay?.length) {
+    throw new ConvenoError(
+      RpcErrorCode.NotFound,
+      hub.relayHead
+        ? 'The relay\'s device list does not include this device. Run "conveno devices reset", then pair it again.'
+        : 'The relay holds no device list (the devices were reset). Run "conveno devices reset", then pair again.',
+    );
+  }
+  const head = chainHead(relay);
+  if (head.head !== p.head) {
+    throw new ConvenoError(
+      RpcErrorCode.Conflict,
+      `The relay's device list has head ${head.head.slice(0, 16)}, not ${p.head.slice(0, 16)}. Nothing was changed.`,
+    );
+  }
+  hub.conflict = undefined;
+  hub.state.setConflict(undefined);
+  setChain(hub, relay);
+  const member = hub.chainState?.members.has(hub.identity.deviceId) ?? false;
+  if (hub.linkReady && hub.listReceived) for (const d of hub.online) greet(hub, d);
+  evaluate(hub);
+  return { list: head, member };
+}
+
+/**
+ * Revoke a device: append the revocation, and once the relay has accepted it (which also cuts
+ * the device off at the relay), tell the account service to end the device's sessions.
+ */
+export async function revoke(
+  hub: RelayHub,
+  p: IpcParams<"devices.revoke">,
+): Promise<IpcResult<"devices.revoke">> {
+  if (hub.conflict) {
+    throw new ConvenoError(
+      RpcErrorCode.Conflict,
+      'The device list has a conflict. Run "conveno devices" to resolve it first.',
+    );
+  }
+  const s = hub.chainState;
+  if (!hub.chain || !s?.members.has(hub.identity.deviceId)) {
+    throw new ConvenoError(RpcErrorCode.NotFound, "This device has no device list yet.");
+  }
+  const byId = s.members.get(p.device);
+  const byName = [...s.members.values()].filter((m) => m.name === p.device);
+  if (!byId && byName.length > 1) {
+    throw new ConvenoError(
+      RpcErrorCode.Conflict,
+      `Several devices are named "${p.device}". Revoke by device id instead.`,
+    );
+  }
+  const target = byId ?? byName[0];
+  if (!target) {
+    throw new ConvenoError(
+      RpcErrorCode.NotFound,
+      `No active device "${p.device}". Run "conveno devices" to list them.`,
+    );
+  }
+  let next: ChainEntry[];
+  try {
+    next = appendRevoke(hub.chain, hub.identity, target.deviceId, hub.ms());
+  } catch (e) {
+    throw new ConvenoError(RpcErrorCode.InvalidParams, (e as Error).message);
+  }
+  try {
+    await publishList(hub, next);
+  } catch (e) {
+    throw new ConvenoError(
+      RpcErrorCode.Conflict,
+      `The relay did not accept the revocation: ${(e as Error).message} Nothing was changed.`,
+    );
+  }
+  // The relay now refuses the device, and tells the account service to end its logins.
+  hub.remote.delete(target.deviceId);
+  return { revoked: { deviceId: target.deviceId, name: target.name } };
+}
+
+/**
+ * Forget this device's copy of the list after the owner reset the account's devices, or when
+ * the relay's list no longer includes it. The device is then unpaired and can pair again.
+ */
+export function reset(hub: RelayHub): IpcResult<"devices.reset"> {
+  if (!hub.conflict && !isRevoked(hub)) {
+    throw new ConvenoError(
+      RpcErrorCode.Conflict,
+      "The device list has no conflict and this device is not revoked, so there is nothing to reset.",
+    );
+  }
+  hub.conflict = undefined;
+  hub.state.setConflict(undefined);
+  hub.state.setChain(undefined);
+  loadChain(hub, undefined);
+  hub.relayRevoked = false;
+  hub.remote.clear();
+  disconnect(hub);
+  evaluate(hub);
+  return { reset: true };
+}
