@@ -1,6 +1,7 @@
-# The Conveno app (v2: onboarding + switchboard)
+# The Conveno app (onboarding + switchboard)
 
-This file is the spec. It replaces the tabbed app (Sessions / New / Devices / Setup).
+This file is the spec for the full-screen app. The look follows `brand/components/terminal.md`; how a
+page is built from the kit is in the header of `kit/index.ts`.
 
 Conveno is a connector, not a harness. A person installs it, types `conveno`, answers a few
 friendly questions, and goes back to the AI tools they already use. The app must work for someone
@@ -63,8 +64,14 @@ message moves between two of them a dot travels along the wire between them.
 - Colours from `@conveno/brand` tokens (dark palette, as `ui.tsx` does today). Ground, ink, quiet,
   rule. One accent, `entry` blue, and only for: the mark's point, the lead marker `◆`, a dot in
   flight on a wire, the focused choice, links. ok/warn/error only for state.
-- Lots of space. Full-screen pages use the whole window with titled boxes, laid out by breakpoint
-  (see `kit/index.ts`). Older screens still use the centred 76-column `Frame` until they move over.
+- Every page uses the whole window: no maximum width, no centred column. Content sits in titled
+  boxes (`TitledBox`), one of them focused (accent border), the rest muted. A header bar on top,
+  a key bar at the bottom, boxes in between, sized to the exact rows and columns of the window.
+- Breakpoints (`kit/viewport.ts`): under 40 columns only "Make the window a bit wider"; 40-59 no
+  boxes and optional columns dropped; 60-99 titled boxes in one column; 100-139 every table
+  column, the detail opens over the screen; 140 and up the detail is docked on the right.
+- Menus, sub-screens, help and questions are dialogs over the page (`DialogProvider`), never a
+  replacement for it. Esc or a click outside closes the top one.
 - Soft rounded panels (`╭╮╰╯`), thin rules. ASCII fallback (`+-|`, `*` for the point,
   `c ----*`) when the theme says Unicode is unsafe.
 - State is never shown by colour alone: words carry it ("working", "idle", "waking up").
@@ -74,14 +81,15 @@ message moves between two of them a dot travels along the wire between them.
   braille; a wire dot moves one cell per tick. `CONVENO_REDUCED_MOTION=1`, `NO_COLOR`, or a
   non-TTY: no animation, final frame only. Animation must never make tests flaky: the ticker is
   injectable and tests step it.
-- Mouse: clicks on choices, buttons, table rows and key bar items; wheel scrolls.
-  `CONVENO_MOUSE=0` turns it off.
-- Sizes: the kit's breakpoints (`kit/viewport.ts`). Older `Frame` screens: < 60 columns "Make
-  the window a bit wider".
+- Mouse and keys do the same things: clicks on choices, buttons, table rows (click selects,
+  click again or double-click opens), dialog rows, key bar items and the backdrop; the wheel
+  scrolls. `CONVENO_MOUSE=0` turns the mouse off and nothing else changes.
 
 ## Onboarding
 
-Each step is one screen with a title, one or two lines of text, the choices, and the key bar.
+Each step is one full-width page: header bar (`setup`, `2 of 5`), a titled box with the question,
+one or two lines of text and the choices, and the key bar. From 100 columns a list of the stages
+sits on the left; below that the box carries a `Step 2 of 5` label.
 `esc` goes back a step (never out of the Working step). `ctrl+c` quits; nothing is changed until
 the Working step.
 
@@ -159,14 +167,15 @@ One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the 
 
 ## Code layout
 
-- `tui/kit/` (new): theme hook, ticker, `Mark` (animated logo), `Wire`, `Spinner`, `Steps`
-  (working rows), `Choices` (multi/single select), `Buttons`, `Frame` (centred column + key
-  bar), `Panel`, `KeyBar`, `Toast`. Pure presentational; no daemon access.
+- `tui/kit/`: viewport and breakpoints, theme hook, ticker, `HeaderBar`, `KeyBar`, `TitledBox`,
+  `Table`, `ScrollList`, dialogs (`DialogProvider`, `DialogSelect`, `DialogConfirm`), `Mark`,
+  `Wire`, `Spinner`, `Steps`, `Choices`, `Buttons`, `Toast`. Pure presentational; no daemon
+  access. `ui.tsx` keeps the shared basics (theme, mouse hooks, `ScrollView`, `Cell`, `Rule`).
 - `tui/onboarding/`: the steps above, driven by a reducer; side effects through an injected
   `OnboardingDeps` (detect, plan, apply, install, login, setLead, runningTools) so tests run with
   fakes.
-- `tui/home/`: the home screen, activity, menu, other computers, uninstall, built on `store.ts`
-  (extend it with activity from `message.received` and session status changes).
-- Old screens (`screens/`, the tabs) are removed once home and onboarding replace them.
+- `tui/home/`: the home table, its menu and the sub-screens (`parts.tsx` draws them inside
+  dialogs), built on `store.ts`, which also folds in activity from `message.received` and
+  session status changes.
 - Ink and React stay out of `bin.ts`, `hook-entry.ts`, `main.ts` static imports and command
   modules: the app is loaded with `import()` only when it runs. Hooks must not get slower.
