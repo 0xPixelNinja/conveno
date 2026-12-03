@@ -19,3 +19,12 @@
 
 /site.js
   Cache-Control: public, max-age=3600
+
+/theme.js
+  Cache-Control: public, max-age=3600
+
+/map.js
+  Cache-Control: public, max-age=3600
+
+/grid.js
+  Cache-Control: public, max-age=3600

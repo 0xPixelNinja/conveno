@@ -3,8 +3,8 @@ export const ORIGIN = "https://conveno.dev";
 export const SITE_NAV = [
   { href: "/docs/", title: "Docs" },
   { href: "/pricing/", title: "Pricing" },
-  { href: "/security/", title: "Security" },
-  { href: "https://github.com/0xPixelNinja/conveno", title: "GitHub" },
+  { href: "/security/", title: "Security", wide: true },
+  { href: "https://github.com/0xPixelNinja/conveno", title: "GitHub", wide: true },
 ];
 
 export const DOCS_NAV = [

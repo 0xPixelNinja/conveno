@@ -1,6 +1,6 @@
 # conveno.dev
 
-The launch site and docs at https://conveno.dev. Plain HTML and one CSS file, built by a small dependency-free script into `dist/` and served as static files by a Cloudflare Worker (`wrangler.jsonc`). The only script on the page adds a Copy button; every page works with JavaScript off. No tracking, no third-party requests, fonts self-hosted.
+The launch site and docs at https://conveno.dev. Plain HTML and one CSS file, built by a small dependency-free script into `dist/` and served as static files by a Cloudflare Worker (`wrangler.jsonc`). Scripts are small enhancements served from `src/static` (the CSP allows no inline code): `theme.js` applies a saved theme before the first paint, `site.js` adds Copy buttons, the theme button, the billing toggle and the agenda line, and the landing page adds `map.js` (the live session map) and `grid.js` (the closing animation). Every page works with JavaScript off: the map shows a drawn snapshot, animations show their last frame, and the controls that need JavaScript are hidden. No tracking, no third-party requests, fonts self-hosted.
 
 ## Layout
 
@@ -9,7 +9,9 @@ The launch site and docs at https://conveno.dev. Plain HTML and one CSS file, bu
 | `src/pages/**/*.html` | One fragment per page, with a header comment (`title`, `description`). `build.mjs` wraps it in the header, footer and docs sidebar. |
 | `src/nav.mjs` | Site and docs navigation |
 | `src/commands.mjs` | The command reference, rendered into `/docs/commands/` |
-| `src/static/` | `site.css`, `site.js`, `_headers` (strict CSP), fonts (IBM Plex, Schibsted Grotesk, SIL OFL) |
+| `src/static/` | `site.css`, the scripts above, `_headers` (strict CSP), fonts (Bricolage Grotesque, Martian Mono, SIL OFL) |
+| `src/partials/` | Fragments a page pulls in with `<!-- generate:name -->`: the plan cards, and `map-static.html`, the no-JS map snapshot |
+| `snapshot-map.mjs` | Redraws `map-static.html` from `map.js`. Run it after changing the map, from a folder where `playwright` resolves |
 | `build.mjs` | Builds `dist/`, copies the needed files from `brand/assets`, writes `sitemap.xml` and `robots.txt` |
 | `check-docs.mjs` | Fails when `src/commands.mjs` drifts from `packages/cli/src/args.ts` |
 | `check-links.mjs` | Fails on broken links or anchors, cross-origin loads, anything the CSP would block |
