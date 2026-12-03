@@ -1,0 +1,451 @@
+/**
+ * Dialogs over the current screen, kept in a stack. `push` opens one on top, `pop` (or Esc, or a
+ * click outside it) closes the top one, `replace` swaps the top one, `clear` closes them all. A
+ * dialog can open another. While any dialog is open, keys and clicks go only to the top dialog:
+ * the screen under it is drawn in quiet colours and its `useKeys` handlers and mouse targets are
+ * off. At narrow and tiny widths a dialog takes the whole window.
+ *
+ *   const dialog = useDialog();
+ *   dialog.push(<DialogConfirm message="Make Codex the lead?" onYes={lead} />, { title: "Lead" });
+ */
+
+import type { DOMElement } from "ink";
+import { Box, Text } from "ink";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  type Colours,
+  MouseScope,
+  ScrollList,
+  ThemeProvider,
+  type UiTheme,
+  useClick,
+  useTheme,
+} from "../ui.js";
+import { Buttons } from "./buttons.js";
+import type { ChoiceItem } from "./choices.js";
+import { KeyBar, type KeyHint } from "./keybar.js";
+import { LayerContext, useKeys } from "./layer.js";
+import { Overlay } from "./overlay.js";
+import { cellWidth, cutCells, padCells } from "./text.js";
+import { boxInner, TitledBox } from "./titled-box.js";
+import { strong, tint, useKit } from "./util.js";
+import { atLeast, breakpointOf, useViewport } from "./viewport.js";
+
+export type DialogSize = "small" | "medium" | "large";
+
+/** Widest a dialog of each size gets (never more than the window less 2). */
+export const DIALOG_WIDTH: Readonly<Record<DialogSize, number>> = {
+  small: 48,
+  medium: 64,
+  large: 96,
+};
+
+export interface DialogOptions {
+  title?: string;
+  /** Right-hand label in the top border. Default `esc close` (none when not dismissable). */
+  label?: string;
+  size?: DialogSize;
+  /** Esc and a click outside close it. Default true. */
+  dismissable?: boolean;
+  /** Called when the dialog is closed by any means. */
+  onClose?: () => void;
+}
+
+interface Entry extends DialogOptions {
+  id: number;
+  node: ReactNode;
+}
+
+export interface DialogApi {
+  push(node: ReactNode, opts?: DialogOptions): void;
+  replace(node: ReactNode, opts?: DialogOptions): void;
+  pop(): void;
+  clear(): void;
+  /** Number of open dialogs. */
+  depth: number;
+}
+
+const NOOP: DialogApi = {
+  push: () => undefined,
+  replace: () => undefined,
+  pop: () => undefined,
+  clear: () => undefined,
+  depth: 0,
+};
+
+const DialogContext = createContext<DialogApi>(NOOP);
+
+export const useDialog = (): DialogApi => useContext(DialogContext);
+
+/** Room for content inside the dialog this is called from. */
+const RoomContext = createContext<{ width: number; height: number }>({ width: 40, height: 10 });
+export const useDialogRoom = (): { width: number; height: number } => useContext(RoomContext);
+
+const LOUD: (keyof Colours)[] = ["ink", "entry", "stamp", "ok", "warn", "error", "info"];
+
+/** The theme for the screen under an open dialog: everything in the quiet colour. */
+export function dimTheme(t: UiTheme): UiTheme {
+  if (!t.colour) return t;
+  const c: Colours = { ...t.c };
+  for (const n of LOUD) c[n] = t.c.quiet;
+  delete c.select;
+  return { ...t, c };
+}
+
+/** Where a dialog goes and how big it may be. Pure, for tests. */
+export function dialogBox(
+  columns: number,
+  rows: number,
+  size: DialogSize = "medium",
+): { top: number; left: number; width: number; maxHeight: number; full: boolean } {
+  const full = !atLeast(breakpointOf(columns), "medium");
+  if (full) return { top: 0, left: 0, width: columns, maxHeight: rows, full };
+  const width = Math.min(DIALOG_WIDTH[size], columns - 2);
+  const top = Math.max(1, Math.floor(rows / 4));
+  return {
+    top,
+    left: Math.floor((columns - width) / 2),
+    width,
+    maxHeight: Math.max(3, rows - top - 1),
+    full,
+  };
+}
+
+export function DialogProvider({ children }: { children: ReactNode }) {
+  const [stack, setStack] = useState<Entry[]>([]);
+  // The stack as of the last change, so several calls in one turn see each other.
+  const live = useRef<Entry[]>([]);
+  const next = useRef(1);
+  const theme = useTheme();
+  const { columns, rows } = useViewport();
+
+  const set = useCallback((s: Entry[], closed: Entry[]) => {
+    live.current = s;
+    setStack(s);
+    for (const e of closed) e.onClose?.();
+  }, []);
+  const api = useMemo<DialogApi>(
+    () => ({
+      push: (node, opts = {}) => set([...live.current, { ...opts, node, id: next.current++ }], []),
+      replace: (node, opts = {}) =>
+        set(
+          [...live.current.slice(0, -1), { ...opts, node, id: next.current++ }],
+          live.current.slice(-1),
+        ),
+      pop: () => set(live.current.slice(0, -1), live.current.slice(-1)),
+      clear: () => set([], [...live.current].reverse()),
+      depth: stack.length,
+    }),
+    [set, stack.length],
+  );
+
+  const open = stack.length > 0;
+  const top = stack[stack.length - 1];
+  const dim = useMemo(() => dimTheme(theme), [theme]);
+
+  useKeys(
+    (_input, key) => {
+      if (key.escape && top && top.dismissable !== false) api.pop();
+    },
+    { isActive: open },
+  );
+
+  return (
+    <DialogContext.Provider value={api}>
+      <Box flexDirection="column" {...(open ? { minHeight: rows } : {})}>
+        <LayerContext.Provider value={!open}>
+          <MouseScope value={!open}>
+            <ThemeProvider theme={open ? dim : theme}>{children}</ThemeProvider>
+          </MouseScope>
+        </LayerContext.Provider>
+        {stack.map((e, i) => (
+          <DialogLayer
+            key={e.id}
+            entry={e}
+            active={i === stack.length - 1}
+            columns={columns}
+            rows={rows}
+            onOutside={() => {
+              if (e.dismissable !== false) api.pop();
+            }}
+          />
+        ))}
+      </Box>
+    </DialogContext.Provider>
+  );
+}
+
+function DialogLayer({
+  entry,
+  active,
+  columns,
+  rows,
+  onOutside,
+}: {
+  entry: Entry;
+  active: boolean;
+  columns: number;
+  rows: number;
+  onOutside(): void;
+}) {
+  const backdrop = useRef<DOMElement>(null);
+  const panel = useRef<DOMElement>(null);
+  // A click outside the panel closes it; a click inside that nothing else takes does nothing.
+  useClick(backdrop, onOutside, { isActive: active });
+  useClick(panel, () => undefined, { isActive: active });
+  const place = dialogBox(columns, rows, entry.size);
+  const label = entry.label ?? (entry.dismissable === false ? undefined : "esc close");
+  const inner = boxInner(place.width, place.maxHeight);
+  return (
+    <LayerContext.Provider value={active}>
+      <MouseScope value={active}>
+        <Box ref={backdrop} position="absolute" top={0} left={0} width={columns} height={rows} />
+        <Overlay
+          top={place.top}
+          left={place.left}
+          width={place.width}
+          maxHeight={place.maxHeight}
+          {...(place.full ? { height: rows } : {})}
+        >
+          <Box ref={panel} flexDirection="column" width={place.width}>
+            <TitledBox
+              width={place.width}
+              focused={active}
+              {...(place.full ? { height: rows } : {})}
+              {...(entry.title !== undefined ? { title: entry.title } : {})}
+              {...(label !== undefined ? { label } : {})}
+            >
+              <RoomContext.Provider value={inner}>{entry.node}</RoomContext.Provider>
+            </TitledBox>
+          </Box>
+        </Overlay>
+      </MouseScope>
+    </LayerContext.Provider>
+  );
+}
+
+/* ---------- ready-made dialogs ---------- */
+
+export interface DialogSelectProps {
+  items: ChoiceItem[];
+  onSelect(id: string): void;
+  /** Type to filter. Default true. */
+  filter?: boolean;
+  placeholder?: string;
+  /** Close the dialog after a pick. Default true. */
+  closeOnSelect?: boolean;
+}
+
+/**
+ * A list to pick from: type to filter, `↑↓` move, `enter` picks, Esc closes. A click selects a
+ * row, a click on the selected row or a double-click picks it, the wheel moves the selection.
+ */
+export function DialogSelect({
+  items,
+  onSelect,
+  filter = true,
+  placeholder = "Type to filter",
+  closeOnSelect = true,
+}: DialogSelectProps) {
+  const k = useKit();
+  const dialog = useDialog();
+  const room = useDialogRoom();
+  const [query, setQuery] = useState("");
+  const [index, setIndex] = useState(0);
+  const q = query.trim().toLowerCase();
+  const shown = q
+    ? items.filter((i) => `${i.label} ${i.hint ?? ""}`.toLowerCase().includes(q))
+    : items;
+  const at = Math.min(index, Math.max(0, shown.length - 1));
+  const pick = (i: number): void => {
+    const item = shown[i];
+    if (!item || item.disabled) return;
+    if (closeOnSelect) dialog.pop();
+    onSelect(item.id);
+  };
+  useKeys((input, key) => {
+    if (key.upArrow) setIndex(Math.max(0, at - 1));
+    else if (key.downArrow) setIndex(Math.min(shown.length - 1, at + 1));
+    else if (key.return) pick(at);
+    else if (!filter) return;
+    else if (key.backspace || key.delete) {
+      setQuery((s) => s.slice(0, -1));
+      setIndex(0);
+    } else if (input && !key.ctrl && !key.meta && !key.escape && !key.tab) {
+      setQuery((s) => s + input.replace(/[\r\n]+/g, ""));
+      setIndex(0);
+    }
+  });
+  const pointer = k.ascii ? ">" : "›";
+  const fixed = (filter ? 2 : 0) + 2;
+  const listH = Math.max(1, Math.min(shown.length || 1, room.height - fixed));
+  const keys: KeyHint[] = [
+    { k: "↑↓", label: "move" },
+    { k: "enter", label: "pick" },
+    { k: "esc", label: "close", priority: 1 },
+  ];
+  return (
+    <Box flexDirection="column" width={room.width}>
+      {filter ? (
+        <>
+          <Text wrap="truncate">
+            <Text {...k.quiet}>{`${pointer} `}</Text>
+            {query ? <Text {...k.ink}>{cutCells(query, room.width - 3, k.ascii)}</Text> : null}
+            <Text inverse> </Text>
+            {query ? null : <Text {...k.quiet}>{placeholder}</Text>}
+          </Text>
+          <Text> </Text>
+        </>
+      ) : null}
+      {shown.length === 0 ? (
+        <Text {...k.quiet}>Nothing matches.</Text>
+      ) : (
+        <ScrollList
+          items={shown}
+          selected={at}
+          height={listH}
+          keyOf={(i) => i.id}
+          onSelect={setIndex}
+          onActivate={pick}
+          renderItem={(item, sel) => {
+            const hint = item.hint ? `  ${item.hint}` : "";
+            const labelW = Math.min(
+              room.width - 2,
+              Math.max(...shown.map((s) => cellWidth(s.label))),
+            );
+            return (
+              <Box
+                width={room.width}
+                {...(sel && k.c.select ? { backgroundColor: k.c.select } : {})}
+              >
+                <Text wrap="truncate">
+                  <Text {...tint(k.c.entry)}>{sel ? `${pointer} ` : "  "}</Text>
+                  <Text
+                    {...(item.disabled ? k.quiet : sel ? tint(k.c.entry) : k.ink)}
+                    {...(sel ? strong(k) : {})}
+                  >
+                    {padCells(item.label, labelW, { ascii: k.ascii })}
+                  </Text>
+                  <Text {...k.quiet}>
+                    {cutCells(hint, Math.max(0, room.width - 2 - labelW), k.ascii)}
+                  </Text>
+                </Text>
+              </Box>
+            );
+          }}
+        />
+      )}
+      <Box marginTop={1}>
+        <KeyBar keys={keys} width={room.width} />
+      </Box>
+    </Box>
+  );
+}
+
+export interface DialogConfirmProps {
+  message: string;
+  /** More lines under the question, quiet. */
+  detail?: string;
+  yes?: string;
+  no?: string;
+  /** Start on No (for anything destructive). Default false. */
+  defaultNo?: boolean;
+  onYes(): void;
+  onNo?(): void;
+}
+
+/**
+ * A yes/no question: `y` / `n`, `←→` and `enter`, or a click on a button. Closes itself. Esc closes
+ * it with no answer (the dialog options' `onClose` still runs).
+ */
+export function DialogConfirm({
+  message,
+  detail,
+  yes = "Yes",
+  no = "No",
+  defaultNo = false,
+  onYes,
+  onNo,
+}: DialogConfirmProps) {
+  const k = useKit();
+  const dialog = useDialog();
+  const room = useDialogRoom();
+  const [value, setValue] = useState(defaultNo ? "no" : "yes");
+  const answer = (id: string): void => {
+    dialog.pop();
+    if (id === "yes") onYes();
+    else onNo?.();
+  };
+  useKeys((input) => {
+    if (input === "y" || input === "Y") answer("yes");
+    else if (input === "n" || input === "N") answer("no");
+  });
+  return (
+    <Box flexDirection="column" width={room.width}>
+      <Text wrap="wrap" {...strong(k)} {...k.ink}>
+        {message}
+      </Text>
+      {detail ? (
+        <Text wrap="wrap" {...k.quiet}>
+          {detail}
+        </Text>
+      ) : null}
+      <Box marginTop={1}>
+        <Buttons
+          items={[
+            { id: "yes", label: `${yes} (y)` },
+            { id: "no", label: `${no} (n)` },
+          ]}
+          value={value}
+          onChange={setValue}
+          onSubmit={answer}
+        />
+      </Box>
+    </Box>
+  );
+}
+
+export interface DialogAlertProps {
+  message: string;
+  detail?: string;
+  ok?: string;
+}
+
+/**
+ * A message with one button. `enter`, Esc or a click on the button closes it; pass `onClose` in
+ * the dialog options to hear about it.
+ */
+export function DialogAlert({ message, detail, ok = "OK" }: DialogAlertProps) {
+  const k = useKit();
+  const dialog = useDialog();
+  const room = useDialogRoom();
+  const done = (): void => dialog.pop();
+  return (
+    <Box flexDirection="column" width={room.width}>
+      <Text wrap="wrap" {...k.ink}>
+        {message}
+      </Text>
+      {detail ? (
+        <Text wrap="wrap" {...k.quiet}>
+          {detail}
+        </Text>
+      ) : null}
+      <Box marginTop={1}>
+        <Buttons
+          items={[{ id: "ok", label: ok }]}
+          value="ok"
+          onChange={() => undefined}
+          onSubmit={done}
+        />
+      </Box>
+    </Box>
+  );
+}

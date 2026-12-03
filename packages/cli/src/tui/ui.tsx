@@ -11,7 +11,7 @@ import {
   type Theme,
   tokens,
 } from "@conveno/brand";
-import { Box, type DOMElement, Text, useInput } from "ink";
+import { Box, type DOMElement, Text } from "ink";
 import {
   createContext,
   type ReactNode,
@@ -25,6 +25,8 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { useKeys } from "./kit/layer.js";
+import { cellWidth, cutCells } from "./kit/text.js";
 import type { ClickInfo, MouseHub } from "./mouse.js";
 
 export type { ClickInfo, MouseButton } from "./mouse.js";
@@ -118,6 +120,11 @@ const MouseContext = createContext<MouseHub | undefined>(undefined);
 /** The shell provides the hub that turns terminal mouse reports into clicks and wheel turns. */
 export const MouseProvider = MouseContext.Provider;
 const ScopeContext = createContext(true);
+/** False turns off every mouse target inside it (the screen under an open dialog). */
+export const MouseScope = ScopeContext.Provider;
+
+/** The mouse hub, or undefined when the app runs without one. */
+export const useMouseHub = (): MouseHub | undefined => useContext(MouseContext);
 
 function useTarget(
   kind: "click" | "wheel",
@@ -186,14 +193,9 @@ export function Clickable({
 
 /* ---------- text ---------- */
 
-/** Cut a string to `width` columns, with an ellipsis. */
+/** Cut a string to `width` terminal cells, with an ellipsis. Wide characters count as two. */
 export function cut(text: string, width: number, ascii = false): string {
-  const dots = ascii ? "..." : "…";
-  const chars = [...text];
-  if (width <= 0) return "";
-  if (chars.length <= width) return text;
-  if (width <= dots.length) return dots.slice(0, width);
-  return chars.slice(0, width - dots.length).join("") + dots;
+  return cutCells(text, width, ascii);
 }
 
 /** Swap the few Unicode glyphs the app uses for plain ones, when the terminal needs that. */
@@ -331,14 +333,14 @@ export function shortPath(path: string, width: number, ascii = false, home?: str
   const dots = ascii ? "..." : "…";
   const p = homePath(path, home);
   if (width <= 0) return "";
-  if ([...p].length <= width) return p;
+  if (cellWidth(p) <= width) return p;
   const sep = p.lastIndexOf("\\") > p.lastIndexOf("/") ? "\\" : "/";
   const parts = p.split(/[\\/]+/).filter((x) => x !== "");
   const kept: string[] = [];
   let used = dots.length + 1;
   for (let i = parts.length - 1; i >= 0; i--) {
     const part = parts[i] ?? "";
-    const add = [...part].length + (kept.length > 0 ? 1 : 0);
+    const add = cellWidth(part) + (kept.length > 0 ? 1 : 0);
     if (used + add > width) break;
     used += add;
     kept.unshift(part);
@@ -574,7 +576,7 @@ export function ScrollView({
     },
   }));
   useWheel(box, (d) => by(d * wheelStep), { isActive });
-  useInput(
+  useKeys(
     (_input, key) => {
       if (key.pageUp) by(-Math.max(1, cur.current.h - 1));
       else if (key.pageDown) by(Math.max(1, cur.current.h - 1));
@@ -639,7 +641,7 @@ export function TextBox({
   const pos = Math.min(cursor, value.length);
   const draft = useContext(DraftContext);
 
-  useInput(
+  useKeys(
     (input, key) => {
       if (key.ctrl && input === "c") {
         if (value !== "") {

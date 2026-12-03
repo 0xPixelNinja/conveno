@@ -3,7 +3,7 @@ import type { BusGeometry } from "../kit/index.js";
 
 /** Rows of one card: border, tool name, session name, state, border. */
 export const CARD_H = 5;
-/** Home never gets wider than this, whatever the window. */
+/** Home never gets wider than this, whatever the window. Goes away with the redesign: new pages use the whole width. */
 export const MAX_WIDTH = 120;
 const GAP = 11;
 const TRUNK = 5;

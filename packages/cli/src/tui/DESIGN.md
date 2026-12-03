@@ -63,7 +63,8 @@ message moves between two of them a dot travels along the wire between them.
 - Colours from `@conveno/brand` tokens (dark palette, as `ui.tsx` does today). Ground, ink, quiet,
   rule. One accent, `entry` blue, and only for: the mark's point, the lead marker `◆`, a dot in
   flight on a wire, the focused choice, links. ok/warn/error only for state.
-- Lots of space. Content is a centred column, max 76 columns wide (home may use up to 120).
+- Lots of space. Full-screen pages use the whole window with titled boxes, laid out by breakpoint
+  (see `kit/index.ts`). Older screens still use the centred 76-column `Frame` until they move over.
 - Soft rounded panels (`╭╮╰╯`), thin rules. ASCII fallback (`+-|`, `*` for the point,
   `c ----*`) when the theme says Unicode is unsafe.
 - State is never shown by colour alone: words carry it ("working", "idle", "waking up").

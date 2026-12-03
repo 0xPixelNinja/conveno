@@ -4,9 +4,10 @@
  * brackets carry it without colour); the rest are ` Label `.
  */
 
-import { Box, type DOMElement, Text, useInput } from "ink";
+import { Box, type DOMElement, Text } from "ink";
 import { useRef } from "react";
 import { useClick } from "../ui.js";
+import { useKeys } from "./layer.js";
 import { strong, tint, useKit } from "./util.js";
 
 export interface ButtonItem {
@@ -46,7 +47,7 @@ export function Buttons({ items, value, onChange, onSubmit, isActive = true }: B
     const next = items[((to % n) + n) % n];
     if (next) onChange(next.id);
   };
-  useInput(
+  useKeys(
     (_input, key) => {
       if (items.length === 0) return;
       if (key.rightArrow || (key.tab && !key.shift)) go(index + 1);

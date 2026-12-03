@@ -1,0 +1,312 @@
+import { Box, Text } from "ink";
+import { useState } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { MouseHub } from "../mouse.js";
+import { flush, hubReady, pressUntil } from "../test-helpers.js";
+import { MouseProvider } from "../ui.js";
+import {
+  DialogAlert,
+  DialogConfirm,
+  DialogProvider,
+  DialogSelect,
+  dialogBox,
+  dimTheme,
+  useDialog,
+} from "./dialog.js";
+import { Kit, renderAt, testTheme } from "./harness.js";
+import { useKeys } from "./layer.js";
+import { cellWidth } from "./text.js";
+
+const ESC = "\u001b";
+const press = (x: number, y: number) =>
+  ({
+    kind: "press",
+    button: "left",
+    x,
+    y,
+    delta: 0,
+    shift: false,
+    alt: false,
+    ctrl: false,
+  }) as const;
+
+const mounted: { unmount(): void }[] = [];
+afterEach(() => {
+  for (const m of mounted.splice(0)) m.unmount();
+});
+
+/** A screen that counts `a` presses and opens dialogs with `o`. */
+function Screen({ width, rows, onA }: { width: number; rows: number; onA?: () => void }) {
+  const dialog = useDialog();
+  const [n, setN] = useState(0);
+  useKeys((input) => {
+    if (input === "a") {
+      setN((x) => x + 1);
+      onA?.();
+    }
+    if (input === "o") dialog.push(<Inner />, { title: "First" });
+  });
+  return (
+    <Box flexDirection="column" width={width}>
+      <Text>{`screen a=${n}`}</Text>
+      {Array.from({ length: rows - 1 }, (_, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: filler rows
+        <Text key={i}>{"·".repeat(width)}</Text>
+      ))}
+    </Box>
+  );
+}
+
+function Inner() {
+  const dialog = useDialog();
+  useKeys((input) => {
+    if (input === "p") dialog.push(<Text>second dialog</Text>, { title: "Second" });
+  });
+  return <Text>first dialog</Text>;
+}
+
+function mount(columns: number, rows: number, hub?: MouseHub, onA?: () => void) {
+  const tree = (
+    <Kit colour={false}>
+      <DialogProvider>
+        <Screen width={columns} rows={rows} {...(onA ? { onA } : {})} />
+      </DialogProvider>
+    </Kit>
+  );
+  const r = renderAt(hub ? <MouseProvider value={hub}>{tree}</MouseProvider> : tree, columns, rows);
+  mounted.push(r);
+  return r;
+}
+
+describe("dialog stack", () => {
+  it("pushes, opens one from another, and Esc pops the top one", async () => {
+    const r = mount(100, 20);
+    await flush();
+    await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("first dialog"));
+    await pressUntil(r.stdin, "p", () => expect(r.lastFrame()).toContain("second dialog"));
+    expect(r.lastFrame()).toContain("Second");
+    await pressUntil(r.stdin, ESC, () => expect(r.lastFrame()).not.toContain("second dialog"));
+    expect(r.lastFrame()).toContain("first dialog");
+    await pressUntil(r.stdin, ESC, () => expect(r.lastFrame()).not.toContain("first dialog"));
+  });
+
+  it("sends keys only to the top dialog", async () => {
+    const onA = vi.fn();
+    const r = mount(100, 20, undefined, onA);
+    await flush();
+    await pressUntil(r.stdin, "a", () => expect(r.lastFrame()).toContain("screen a=1"));
+    await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("first dialog"));
+    r.stdin.write("a");
+    // The first dialog takes "p"; the screen under it must not see "o" or "a".
+    await pressUntil(r.stdin, "p", () => expect(r.lastFrame()).toContain("second dialog"));
+    await flush();
+    expect(onA).toHaveBeenCalledTimes(1);
+    expect(r.lastFrame()).toContain("screen a=1");
+  });
+
+  it("closes the top dialog on a click outside, not inside", async () => {
+    const hub = new MouseHub();
+    const r = mount(100, 20, hub);
+    await flush();
+    await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("first dialog"));
+    const box = dialogBox(100, 20);
+    await hubReady(hub, "click", box.left + 2, box.top + 1);
+    hub.dispatch(press(box.left + 2, box.top + 1));
+    await flush();
+    expect(r.lastFrame()).toContain("first dialog");
+    hub.dispatch(press(1, 18));
+    await vi.waitFor(() => expect(r.lastFrame()).not.toContain("first dialog"));
+  });
+
+  it("keeps the screen visible around the dialog and sizes it by width", async () => {
+    for (const [cols, rows] of [
+      [50, 16],
+      [100, 30],
+      [200, 40],
+    ] as const) {
+      const r = mount(cols, rows);
+      await flush();
+      await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("first dialog"));
+      const ls = (r.lastFrame() ?? "").split("\n");
+      const box = dialogBox(cols, rows);
+      const top = ls[box.top] as string;
+      expect(top.indexOf("╭─ First")).toBe(box.left);
+      if (box.full) {
+        expect(box.width).toBe(cols);
+        expect(ls[0]).toMatch(/^╭─ First/);
+      } else {
+        expect(ls[0]).toContain("screen a=0");
+        expect(top.startsWith("·")).toBe(true);
+        expect(top.endsWith("·")).toBe(true);
+        expect(cellWidth(top)).toBe(cols);
+        // The dialog's own rows are blank where the screen was: no dots inside it.
+        const inside = (ls[box.top + 1] as string).slice(box.left + 1, box.left + box.width - 1);
+        expect(inside).not.toContain("·");
+      }
+      r.unmount();
+    }
+  });
+
+  it("dims the theme of the screen under a dialog", () => {
+    const t = testTheme();
+    const d = dimTheme(t);
+    expect(d.c.ink).toBe(t.c.quiet);
+    expect(d.c.entry).toBe(t.c.quiet);
+    expect(d.c.select).toBeUndefined();
+    const plain = testTheme({ colour: false });
+    expect(dimTheme(plain)).toBe(plain);
+  });
+});
+
+function Opener({ open }: { open: (d: ReturnType<typeof useDialog>) => void }) {
+  const dialog = useDialog();
+  useKeys((input) => {
+    if (input === "o") open(dialog);
+  });
+  return <Text>screen</Text>;
+}
+
+function mountOpener(open: (d: ReturnType<typeof useDialog>) => void, hub?: MouseHub) {
+  const tree = (
+    <Kit colour={false}>
+      <DialogProvider>
+        <Opener open={open} />
+      </DialogProvider>
+    </Kit>
+  );
+  const r = renderAt(hub ? <MouseProvider value={hub}>{tree}</MouseProvider> : tree, 100, 24);
+  mounted.push(r);
+  return r;
+}
+
+/** Position of `text` in the frame. */
+function find(frame: string | undefined, text: string): { x: number; y: number } {
+  const ls = (frame ?? "").split("\n");
+  const y = ls.findIndex((l) => l.includes(text));
+  if (y < 0) throw new Error(`"${text}" not on screen:\n${frame}`);
+  return { x: (ls[y] as string).indexOf(text), y };
+}
+
+const tools = [
+  { id: "claude", label: "Claude Code" },
+  { id: "codex", label: "Codex", hint: "needs an update" },
+  { id: "opencode", label: "OpenCode" },
+  { id: "grok", label: "Grok Build" },
+];
+
+describe("DialogSelect", () => {
+  it("filters as you type and picks with enter", async () => {
+    const onSelect = vi.fn();
+    const r = mountOpener((d) =>
+      d.push(<DialogSelect items={tools} onSelect={onSelect} />, { title: "Pick a tool" }),
+    );
+    await flush();
+    await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("Pick a tool"));
+    expect(r.lastFrame()).toContain("Type to filter");
+    for (const ch of "cod") r.stdin.write(ch);
+    await vi.waitFor(() => expect(r.lastFrame()).not.toContain("Grok Build"));
+    expect(r.lastFrame()).toContain("Codex");
+    expect(r.lastFrame()).toContain("OpenCode");
+    expect(r.lastFrame()).toContain("Claude Code");
+    r.stdin.write("e");
+    r.stdin.write("x");
+    await vi.waitFor(() => expect(r.lastFrame()).not.toContain("Claude Code"));
+    expect(r.lastFrame()).toContain("Codex");
+    r.stdin.write("\u007f"); // backspace
+    await vi.waitFor(() => expect(r.lastFrame()).toContain("Claude Code"));
+    r.stdin.write(`${ESC}[B`); // down
+    await vi.waitFor(() => expect(r.lastFrame()).toContain("› Codex"));
+    r.stdin.write("\r");
+    await vi.waitFor(() => expect(onSelect).toHaveBeenCalledWith("codex"));
+    await vi.waitFor(() => expect(r.lastFrame()).not.toContain("Pick a tool"));
+  });
+
+  it("selects on a click and picks on a click on the selected row", async () => {
+    const hub = new MouseHub();
+    const onSelect = vi.fn();
+    const r = mountOpener(
+      (d) => d.push(<DialogSelect items={tools} onSelect={onSelect} />, { title: "Pick" }),
+      hub,
+    );
+    await flush();
+    await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("Grok Build"));
+    const at = find(r.lastFrame(), "Grok Build");
+    await hubReady(hub, "click", at.x, at.y);
+    hub.dispatch(press(at.x, at.y));
+    await vi.waitFor(() => expect(r.lastFrame()).toContain("› Grok Build"));
+    expect(onSelect).not.toHaveBeenCalled();
+    hub.dispatch(press(at.x, at.y));
+    await vi.waitFor(() => expect(onSelect).toHaveBeenCalledWith("grok"));
+  });
+});
+
+describe("DialogConfirm and DialogAlert", () => {
+  it("answers with y and closes", async () => {
+    const onYes = vi.fn();
+    const onNo = vi.fn();
+    const r = mountOpener((d) =>
+      d.push(<DialogConfirm message="Make Codex the lead?" onYes={onYes} onNo={onNo} />, {
+        title: "Lead",
+      }),
+    );
+    await flush();
+    await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("Make Codex the lead?"));
+    expect(r.lastFrame()).toContain("[ Yes (y) ]");
+    r.stdin.write("y");
+    await vi.waitFor(() => expect(onYes).toHaveBeenCalledTimes(1));
+    expect(onNo).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(r.lastFrame()).not.toContain("Make Codex the lead?"));
+  });
+
+  it("answers No with a click on the button", async () => {
+    const hub = new MouseHub();
+    const onYes = vi.fn();
+    const onNo = vi.fn();
+    const r = mountOpener(
+      (d) => d.push(<DialogConfirm message="Remove it?" onYes={onYes} onNo={onNo} defaultNo />),
+      hub,
+    );
+    await flush();
+    await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("Remove it?"));
+    expect(r.lastFrame()).toContain("[ No (n) ]");
+    const at = find(r.lastFrame(), "No (n)");
+    await hubReady(hub, "click", at.x, at.y);
+    hub.dispatch(press(at.x, at.y));
+    await vi.waitFor(() => expect(onNo).toHaveBeenCalledTimes(1));
+    expect(onYes).not.toHaveBeenCalled();
+  });
+
+  it("an alert closes with enter and tells onClose", async () => {
+    const onClose = vi.fn();
+    const r = mountOpener((d) =>
+      d.push(<DialogAlert message="Codex is up to date." />, { title: "Done", onClose }),
+    );
+    await flush();
+    await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("Codex is up to date."));
+    r.stdin.write("\r");
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(r.lastFrame()).not.toContain("Codex is up to date."));
+  });
+});
+
+describe("mouse off", () => {
+  it("ignores clicks and keeps every key working", async () => {
+    const hub = new MouseHub({ enabled: false });
+    const onYes = vi.fn();
+    const onNo = vi.fn();
+    const r = mountOpener(
+      (d) => d.push(<DialogConfirm message="Go?" onYes={onYes} onNo={onNo} />),
+      hub,
+    );
+    await flush();
+    await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("Go?"));
+    const at = find(r.lastFrame(), "No (n)");
+    hub.dispatch(press(at.x, at.y));
+    hub.dispatch(press(0, 23));
+    await flush();
+    expect(onNo).not.toHaveBeenCalled();
+    expect(r.lastFrame()).toContain("Go?");
+    r.stdin.write("\r");
+    await vi.waitFor(() => expect(onYes).toHaveBeenCalledTimes(1));
+  });
+});

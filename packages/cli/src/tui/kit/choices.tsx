@@ -4,9 +4,11 @@
  * (single). The row with focus has a `›` in front and its label in the entry colour.
  */
 
-import { Box, type DOMElement, Text, useInput } from "ink";
+import { Box, type DOMElement, Text } from "ink";
 import { useRef, useState } from "react";
 import { cut, useClick } from "../ui.js";
+import { useKeys } from "./layer.js";
+import { cellWidth } from "./text.js";
 import { strong, tint, useKit } from "./util.js";
 import { useFrameWidth } from "./width.js";
 
@@ -93,7 +95,7 @@ export function Choices({
     onSubmit([item.id]);
   };
 
-  useInput(
+  useKeys(
     (input, key) => {
       if (key.downArrow || input === "j") move(step(items, focus, 1));
       else if (key.upArrow || input === "k") move(step(items, focus, -1));
@@ -106,7 +108,7 @@ export function Choices({
   // Plain brackets read clearly in every terminal and font, so there is no Unicode variant.
   const mark = multi ? { on: "[x]", off: "[ ]", no: "[-]" } : undefined;
   const pointer = k.ascii ? ">" : "›";
-  const labelW = Math.max(0, ...items.map((i) => [...i.label].length));
+  const labelW = Math.max(0, ...items.map((i) => cellWidth(i.label)));
 
   return (
     <Box flexDirection="column">
@@ -116,7 +118,7 @@ export function Choices({
         const lead = focused ? pointer : " ";
         const room = Math.max(0, full - 2 - (mark ? 4 : 0));
         const label = cut(item.label, Math.min(labelW, room), k.ascii);
-        const hintRoom = room - [...label].length - 2;
+        const hintRoom = room - cellWidth(label) - 2;
         const labelProps = item.disabled
           ? tint(k.c.quiet)
           : focused

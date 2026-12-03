@@ -6,7 +6,7 @@ import type { Store } from "./contract.js";
 import type { Start } from "./entry.js";
 import { createHomeDeps, type HomeDeps } from "./home/deps.js";
 import { Home } from "./home/Home.js";
-import { type Ticker, TickerProvider } from "./kit/index.js";
+import { DialogProvider, type Ticker, TickerProvider } from "./kit/index.js";
 import { MouseHub, MouseParser } from "./mouse.js";
 import { createOnboardingDeps, Onboarding, type OnboardingDeps } from "./onboarding/index.js";
 import { MouseProvider, ThemeProvider, type UiTheme } from "./ui.js";
@@ -99,28 +99,30 @@ function Shell({ ctx, store, start, mouse, onQuit, size, homeDeps, onboardingDep
 
   return (
     <MouseProvider value={hub}>
-      {screen === "onboarding" ? (
-        <Onboarding
-          deps={setupDepsNow()}
-          start={from}
-          onDone={(result) => {
-            if (result === "quit") return quit();
-            void store.actions.refreshSetup();
-            setScreen("home");
-          }}
-        />
-      ) : (
-        <Home
-          store={store}
-          deps={homeDepsNow()}
-          {...(size ? { size } : {})}
-          onSetup={() => {
-            setFrom("tools");
-            setScreen("onboarding");
-          }}
-          onQuit={quit}
-        />
-      )}
+      <DialogProvider>
+        {screen === "onboarding" ? (
+          <Onboarding
+            deps={setupDepsNow()}
+            start={from}
+            onDone={(result) => {
+              if (result === "quit") return quit();
+              void store.actions.refreshSetup();
+              setScreen("home");
+            }}
+          />
+        ) : (
+          <Home
+            store={store}
+            deps={homeDepsNow()}
+            {...(size ? { size } : {})}
+            onSetup={() => {
+              setFrom("tools");
+              setScreen("onboarding");
+            }}
+            onQuit={quit}
+          />
+        )}
+      </DialogProvider>
     </MouseProvider>
   );
 }

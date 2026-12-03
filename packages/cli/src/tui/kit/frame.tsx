@@ -11,6 +11,7 @@ import { KeyBar, type KeyHint } from "./keybar.js";
 import { strong, useKit } from "./util.js";
 import { WidthContext } from "./width.js";
 
+/** The old centred column. New full-screen pages use `useViewport()` and the whole width. */
 export const FRAME_MAX = 76;
 export const FRAME_MIN = 60;
 export const TOO_NARROW = "Make the window a bit wider";

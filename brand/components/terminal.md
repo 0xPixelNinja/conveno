@@ -30,7 +30,7 @@ Rules:
 - Colour is never the only carrier of meaning. Every colour sits beside a glyph or a word (`!`, `x`, `waiting`, `orchestrator`).
 - The version is shown in `info` (`conveno 0.1.1` in `--help`). `conveno --version` alone prints the bare version, no colour.
 - Reset (SGR 0) at the end of every coloured span and every line, so a crash never leaves the terminal tinted.
-- Background colours are never set.
+- Background colours are never set in plain output. The full-screen app sets one: the selected-row highlight.
 
 ### Background detection
 
@@ -74,7 +74,7 @@ Glyphs come from `tokens.terminal.glyphs`; their colours from `tokens.terminal.g
 
 Status shapes are exactly `tokens.status.shapes` (the orchestrator is a small c with a blue point in the UI, and `●` in entry followed by the word `orchestrator` in the terminal), the same five shapes the `status-*` icons and the UI chips use: busy is a filled dot (ink), idle a ring (quiet), waiting a dot inside a ring (stamp, `◉`), offline a short dash (quiet), error a two-stroke cross (error, `x`). The orchestrator is a filled blue dot and is the only blue status.
 
-There are no emoji, no box-drawing frames, and no vertical margin glyph. Quoted blocks are set off with a `─` rule line and a two-space indent. Redacted spans are written `[redacted]` (inverse video where colour is on). Truncation is plain `...`.
+Plain command output has no emoji, no box-drawing frames, and no vertical margin glyph. The full-screen app is the one place boxes are used (section 4). Quoted blocks are set off with a `─` rule line and a two-space indent. Redacted spans are written `[redacted]` (inverse video where colour is on). Truncation is plain `...`.
 
 Use Unicode when the locale is UTF-8 (`LC_ALL`, `LC_CTYPE`, `LANG` contains `UTF-8`) and `TERM` is not `linux`, or on Windows Terminal. Otherwise use ASCII. `CONVENO_ASCII=1` forces ASCII; `CONVENO_ASCII=0` forces Unicode.
 
@@ -112,6 +112,29 @@ ASCII frames: `c`, `c-`, `c--`, `c---`, `c--- *`, `c--- *`. Colour: the `c` and 
 - The orchestrator row gets a blue `●` and the word `orchestrator` at the end of the row. Other rows use the status glyph for their state (section 3): ink `●` busy, quiet `○` idle, yellow `◉` waiting, quiet `-` offline, red `x` error.
 - Counts come last: `7 ok, 1 warning, 0 problems`. Singular and plural are correct (`1 warning`).
 - Standard output holds results; warnings, errors and prompts go to stderr, so `conveno status | cat` stays clean.
+
+### Plain output and the full-screen app
+
+Two kinds of screen, two layouts.
+
+Plain command output (`status`, `doctor`, `pair`, `login`, errors) is everything above: unboxed, width `min(columns, 100)`, printed once.
+
+The full-screen app (`conveno` with no command: home, every screen it opens, and the setup flow) uses the whole window and draws titled boxes:
+
+- No maximum width. The layout follows the window size, by breakpoint:
+  - under 40 columns: only a line asking for a wider window;
+  - 40 to 59: one column, no borders, optional columns dropped;
+  - 60 to 99: titled boxes, one column;
+  - 100 to 139: every table column; the detail panel opens over the screen;
+  - 140 and up: the detail panel is docked on the right.
+- One header row: the mark `c●` and `conveno` on the left, daemon and relay state in the middle, counts on the right (`14 open · 2 need you · 1 denied`). When it is short, the last counts go first, then the middle. The mark always stays.
+- Panels are rounded boxes with the title in the top border and an optional quiet label on the right: `╭─ Sessions ──── ↑↓ 14 ─╮`. ASCII: `+- Sessions ---- Up/Down 14 -+`. The focused panel's border is `entry` (it is the focus ring); every other border is `quiet`. Titles are bold ink.
+- Every panel gets an exact number of rows and clips what does not fit. Rows never overlap.
+- Lists are one row per item. The selected row has `›` and the highlight. Nested rows use `├─ └─ │` (ASCII `+- `- |`).
+- One footer row of keys: key in bold ink, word in `quiet`, `·` between. When it is short, the least used keys go first; `? keys` always stays.
+- Menus, sub-screens, help and questions open as dialogs over the screen: a rounded box with the `entry` border, the screen behind it drawn in `quiet`. Esc closes the top one. Under 60 columns a dialog takes the whole window.
+- Everything works with keys alone. With the mouse on, a click does what the matching key does: select a row, open it (a second click or a double-click), press a key in the footer, a button, a dialog row. A click outside a dialog closes it. The wheel scrolls.
+- Text is measured in terminal cells, so CJK and emoji line up. Cut text ends with `…` (`...` in ASCII).
 
 ## 5. Message formats
 

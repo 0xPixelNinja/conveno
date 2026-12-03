@@ -108,11 +108,13 @@ is required and includes the border. An optional bold `title` is the first line.
 
 ## KeyBar
 
-`space pick · enter next · esc back`: keys in bold ink, words in quiet. Keys that do not fit are
-dropped whole from the end. `Frame` draws one for you; use it alone for a text box's own hints.
+`space pick · enter next · esc back`: keys in bold ink, words in quiet. When the line is short,
+keys are dropped whole: lowest `priority` first, the last of equals first. `?` (or `keep: true`) is
+never dropped. A key with `run` (a function) or `send` (keys typed into the app) is clickable when
+the mouse is on. `fitKeys(keys, width, ascii)` says what fits.
 
 ```tsx
-<KeyBar keys={[{ k: "enter", label: "send" }, { k: "esc", label: "cancel" }]} />
+<KeyBar keys={[{ k: "enter", label: "send", priority: 2, send: "\r" }, { k: "?", label: "keys" }]} />
 ```
 
 ## Toast
@@ -125,10 +127,50 @@ on timers, so it leaves even when motion is off. `onDone` fires once when it has
 <Toast text="Codex is connected" tone="ok" />
 ```
 
+## Full-screen pages
+
+The header comment in `index.ts` is the recipe. In short: `useViewport()` gives `columns`, `rows`
+and the `breakpoint` (`tiny` under 40, `narrow` 40-59 unboxed, `medium` 60-99, `wide` 100-139,
+`xwide` 140 and up). There is no maximum width. `budgetRows` splits the rows exactly.
+
+- `HeaderBar`: one row. `c●` and `conveno` on the left, the daemon and relay state in the middle,
+  counts on the right (`{ text, tone }`). Short rows drop the last counts, then the middle, never
+  the mark.
+- `TitledBox`: `╭─ Sessions ──── ↑↓ 14 ─╮`. `focused` gives the entry-blue border, the rest are the
+  rule colour. `height` is exact and clips; `grow` takes the rows left. `boxed={false}` for narrow
+  windows. `boxInner(width, height)` is the room inside.
+- `Table`: columns with `min`, `ideal`, `grow` and `drop` (higher drops first), heading rows for
+  groups, a `›` marker and highlight on the selected row, cells cut by terminal cells. Clicks and
+  the wheel work like `ScrollList`. `flattenTree` and `treePrefix` give `├─ └─ │` nesting.
+- `Detail`: the side panel. `detailModeFor(breakpoint)` says `docked` (xwide), `overlay` (wide and
+  medium) or `screen` (narrow). `Overlay` draws anything over the screen and blanks what it covers.
+- `cellWidth`, `cutCells`, `padCells`: text measured in cells, so CJK and emoji line up.
+
+## Dialogs
+
+Menus, sub-screens, help and questions open over the screen. Wrap the app once in
+`<DialogProvider>` (App.tsx does). `useDialog()` gives `push(node, { title, label, size,
+dismissable, onClose })`, `replace`, `pop`, `clear` and `depth`. Esc or a click outside closes the
+top one; a dialog can push another. While one is open the screen under it is drawn in quiet
+colours, its mouse targets are off, and `useKeys` handlers under it stop. Use `useKeys` instead of
+Ink's `useInput` everywhere, so this works. Under 60 columns a dialog takes the whole window.
+
+- `DialogSelect`: type to filter, `↑↓`, `enter`; a click selects, a second click picks.
+- `DialogConfirm`: `y` / `n`, or the Yes and No buttons (keys or clicks).
+- `DialogAlert`: one button; `enter`, Esc or a click closes it.
+
+```tsx
+const dialog = useDialog();
+dialog.push(<DialogConfirm message="Make Codex the lead?" onYes={lead} />, { title: "Lead" });
+```
+
+The terminal reports clicks and the wheel, not plain pointer moves, so there is no hover.
+
 ## Testing
 
-`harness.tsx` has `Kit` (theme and ticker in one wrapper: `ascii`, `colour`, `motion`, `ticker`)
-and `testTheme`. Motion is off unless a test passes `motion` with a manual ticker. After
+`harness.tsx` has `Kit` (theme and ticker in one wrapper: `ascii`, `colour`, `motion`, `ticker`),
+`testTheme`, and `renderAt(tree, columns, rows)`, which renders at any size (ink-testing-library is
+fixed at 100 columns) and has `stdout.resize()` and a `stdin` to type into. Motion is off unless a test passes `motion` with a manual ticker. After
 `ticker.step()`, `await flush()` from `../test-helpers.js` before reading the frame.
 
 ## Bus
