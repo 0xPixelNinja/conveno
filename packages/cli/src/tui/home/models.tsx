@@ -64,6 +64,13 @@ export function WorkerModelsScreen({
   const [typing, setTyping] = useState(false);
   /** Counts asks, so an answer that arrives after the person went back is dropped. */
   const asked = useRef(0);
+  /** Stops the probe that is running, if any. */
+  const probing = useRef<AbortController | undefined>(undefined);
+  const stopProbe = (): void => {
+    probing.current?.abort();
+    probing.current = undefined;
+  };
+  useEffect(() => () => probing.current?.abort(), []);
 
   useEffect(() => {
     let live = true;
@@ -115,14 +122,18 @@ export function WorkerModelsScreen({
   };
 
   const ask = (cli: CliKind): void => {
+    stopProbe();
+    const ac = new AbortController();
+    probing.current = ac;
     asked.current += 1;
     const n = asked.current;
     show({ k: "models", cli, state: "loading" }, 0);
     const fail = (message: string): void => {
       if (n === asked.current) setView({ k: "models", cli, state: "error", message });
     };
-    actions.probeModelMenu(cli).then(
+    actions.probeModelMenu(cli, ac.signal).then(
       async (r) => {
+        if (probing.current === ac) probing.current = undefined;
         if (n !== asked.current) return;
         if (!r.ok) return fail(r.message);
         await actions.rememberModelMenu(cli, r.menu).catch(() => undefined);
@@ -134,7 +145,10 @@ export function WorkerModelsScreen({
           indexOf(rowsOf(menu.models), data?.choices[cli]?.model),
         );
       },
-      (e: unknown) => fail(e instanceof Error ? e.message : String(e)),
+      (e: unknown) => {
+        if (probing.current === ac) probing.current = undefined;
+        fail(e instanceof Error ? e.message : String(e));
+      },
     );
   };
 
@@ -192,6 +206,7 @@ export function WorkerModelsScreen({
       onBack();
       return;
     }
+    stopProbe();
     asked.current += 1;
     if (view.k === "efforts") {
       const menu = data?.menus[view.cli];

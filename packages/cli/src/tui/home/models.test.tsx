@@ -175,6 +175,43 @@ describe("WorkerModelsScreen", () => {
     await vi.waitFor(() => expect(m.onSaved).toHaveBeenCalledWith("Codex workers: CLI default"));
   });
 
+  it("stops the probe on esc and when the screen closes", async () => {
+    const signals: AbortSignal[] = [];
+    const probe = vi.fn(
+      (_cli: string, signal?: AbortSignal) =>
+        new Promise<ModelMenuProbe>(() => {
+          if (signal) signals.push(signal);
+        }),
+    );
+    const m = mount({}, { probeModelMenu: probe as AppActions["probeModelMenu"] });
+    await vi.waitFor(() => expect(m.frame()).toContain("Claude Code"));
+    await m.key("\r");
+    await vi.waitFor(() => expect(signals).toHaveLength(1));
+    await m.key(ESC);
+    await vi.waitFor(() => expect(signals[0]?.aborted).toBe(true));
+    await m.key("\r");
+    await vi.waitFor(() => expect(signals).toHaveLength(2));
+    expect(signals[1]?.aborted).toBe(false);
+    m.r.unmount();
+    expect(signals[1]?.aborted).toBe(true);
+  });
+
+  it("lists a model called default apart from the CLI default row", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const menu: ModelMenu = {
+      ...MENU,
+      models: [{ value: "default", name: "Default" }, ...MENU.models],
+    };
+    const m = mount({ menus: { claude: menu } });
+    await vi.waitFor(() => expect(m.frame()).toContain("Claude Code"));
+    await m.key("\r");
+    await vi.waitFor(() => expect(m.frame()).toContain("Default"));
+    expect(m.frame()).toContain("CLI default");
+    const dupes = errors.mock.calls.filter((c) => String(c[0]).includes("same key"));
+    errors.mockRestore();
+    expect(dupes).toEqual([]);
+  });
+
   it("shows the probe's message and stays usable", async () => {
     const probe = vi.fn(
       async (): Promise<ModelMenuProbe> => ({

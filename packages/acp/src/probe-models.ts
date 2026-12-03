@@ -33,6 +33,8 @@ export interface ProbeOptions {
   now?: () => Date;
   /** Replaces the default timeout. */
   timeoutMs?: number;
+  /** Stops the probe: the CLI and everything it started are killed, and the result is "Cancelled.". */
+  signal?: AbortSignal;
   /** Test hook: the command to start instead of the CLI's ACP server. */
   command?: { file: string; args: string[] };
 }
@@ -90,7 +92,18 @@ export async function probeModelMenu(opts: ProbeOptions): Promise<ProbeResult> {
     });
   }
 
+  const CANCELLED = "Cancelled.";
+  if (opts.signal?.aborted) return { ok: false, message: CANCELLED };
   let agent: AgentProcess | undefined;
+  let onAbort: (() => void) | undefined;
+  const cancelled = new Promise<never>((_, reject) => {
+    onAbort = () => {
+      agent?.killTree();
+      reject(new Error(CANCELLED));
+    };
+    opts.signal?.addEventListener("abort", onAbort, { once: true });
+  });
+  cancelled.catch(() => undefined);
   try {
     agent = await startAgentProcess({
       file: launch.file,
@@ -101,6 +114,7 @@ export async function probeModelMenu(opts: ProbeOptions): Promise<ProbeResult> {
       stderr: new Writable({ write: (_c, _e, done) => done() }),
       ...(launch.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
     });
+    if (opts.signal?.aborted) return { ok: false, message: CANCELLED };
     const gone = agent.exited.then(({ code, signal }) => {
       throw new Error(`${opts.cli} stopped before it answered (${signal ?? `exit ${code}`}).`);
     });
@@ -112,7 +126,7 @@ export async function probeModelMenu(opts: ProbeOptions): Promise<ProbeResult> {
       ),
     );
     const step = <T>(p: Promise<T>, what: string): Promise<T> =>
-      Promise.race([withTimeout(p, timeout, what), gone]);
+      Promise.race([withTimeout(p, timeout, what), gone, cancelled]);
     await step(
       conn.agent.request(methods.agent.initialize, {
         protocolVersion: ACP_PROTOCOL_VERSION,
@@ -128,8 +142,9 @@ export async function probeModelMenu(opts: ProbeOptions): Promise<ProbeResult> {
     const at = (opts.now?.() ?? new Date()).toISOString();
     return { ok: true, menu: menuFromConfigOptions(created.configOptions, at) };
   } catch (e) {
-    return { ok: false, message: errText(e) };
+    return { ok: false, message: opts.signal?.aborted ? CANCELLED : errText(e) };
   } finally {
+    if (onAbort) opts.signal?.removeEventListener("abort", onAbort);
     agent?.killTree();
   }
 }

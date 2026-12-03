@@ -161,8 +161,11 @@ export interface AppActions {
   getWorkerModels(): Promise<WorkerModelsData>;
   /** Save the defaults for every CLI. An empty map removes the setting. */
   setWorkerModels(choices: Partial<Record<CliKind, WorkerModelChoice>>): Promise<void>;
-  /** Start the CLI's ACP server and ask which models and efforts it offers. No prompt is sent. */
-  probeModelMenu(cli: CliKind): Promise<ModelMenuProbe>;
+  /**
+   * Start the CLI's ACP server and ask which models and efforts it offers. No prompt is sent.
+   * Aborting `signal` stops the CLI.
+   */
+  probeModelMenu(cli: CliKind, signal?: AbortSignal): Promise<ModelMenuProbe>;
   /** Remember a menu the CLI offered, so the next visit does not ask again. */
   rememberModelMenu(cli: CliKind, menu: ModelMenu): Promise<void>;
   /** Read the account and the other computers again, such as after signing in or out. */

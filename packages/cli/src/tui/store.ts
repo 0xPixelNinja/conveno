@@ -346,9 +346,10 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
         workerModels: Object.keys(choices).length > 0 ? choices : null,
       });
     },
-    probeModelMenu: (cli) =>
+    probeModelMenu: (cli, signal) =>
       probeModelMenu({
         cli,
+        ...(signal ? { signal } : {}),
         env: ctx.env,
         platform: ctx.platform,
         home: ctx.home,

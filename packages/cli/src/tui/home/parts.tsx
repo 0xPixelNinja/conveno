@@ -89,7 +89,7 @@ export function PickList({
       items={rows}
       selected={at}
       height={height}
-      keyOf={(r) => r.id || "default"}
+      keyOf={(r) => `:${r.id}`}
       onSelect={onSelect}
       {...(onActivate ? { onActivate } : {})}
       isActive={isActive}
