@@ -143,7 +143,6 @@ export function fakeStore(
     send: none,
     setLead: none,
     clearLead: none,
-    stop: none,
     rename: none,
     remove: none,
     spawn: async () => ({}),

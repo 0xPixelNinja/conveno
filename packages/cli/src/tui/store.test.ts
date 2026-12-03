@@ -183,11 +183,6 @@ describe("store: actions", () => {
     expect(client.calls["session.remove"]).toHaveBeenCalledWith({ sessionId: ID(2) });
     expect(store.getState().sessions.map((s) => s.id)).toEqual([ID(1)]);
   });
-
-  it("refuses to stop a session Conveno did not start here", async () => {
-    const { store } = await make(fakeClient({ sessions: [session(1)] }));
-    await expect(store.actions.stop(ID(1))).rejects.toThrow(/started from Conveno/);
-  });
 });
 
 describe("store: the daemon goes away", () => {

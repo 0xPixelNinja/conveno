@@ -4,8 +4,7 @@
  * devices). When the daemon goes away it says so and reconnects with a growing wait.
  */
 
-import { writeFileSync } from "node:fs";
-import { killProcessTree, probeModelMenu, stopRequestPath } from "@conveno/acp";
+import { probeModelMenu } from "@conveno/acp";
 import {
   type ConvenoClient,
   dataPaths,
@@ -14,10 +13,8 @@ import {
   readAccountTokens,
   readModelMenus,
   readSettings,
-  readSpawnRecord,
   realSpawnDeps,
   SPAWN_TABLE,
-  spawnRecordPath,
   spawnSession,
   writeModelMenu,
   writeSettings,
@@ -34,7 +31,6 @@ import { applyFix, getExtras, loadSetup, planFix, setHelpers } from "./setup-dat
 
 const POLL_MS = 15_000;
 const WATCH_MS = 5_000;
-const STOP_WAIT_MS = 10_000;
 const BACKOFF_MS = [500, 1_000, 2_000, 4_000, 8_000];
 
 export interface StoreOptions {
@@ -234,8 +230,6 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
 
   /* ---------- actions ---------- */
 
-  const nameOf = (id: string): string | undefined => state.sessions.find((s) => s.id === id)?.name;
-
   const actions: AppActions = {
     async send(to, text) {
       await live()["owner.send"]({ to, text });
@@ -247,22 +241,6 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
     async clearLead() {
       await live()["orchestrator.clear"]({});
       set({ sessions: state.sessions.map((s) => ({ ...s, isOrchestrator: false })) });
-    },
-    async stop(sessionId) {
-      const name = nameOf(sessionId);
-      const rec = name ? readSpawnRecord(spawnRecordPath(ctx.dataDir, name)) : undefined;
-      if (!name || !rec) {
-        throw new Error("Only sessions started from Conveno on this machine can be stopped here.");
-      }
-      if (!rec.acp) throw new Error(`${name} runs in a window. Close it there.`);
-      const alive = (): boolean => rec.pid !== undefined && ctx.isAlive(rec.pid);
-      writeFileSync(stopRequestPath(spawnRecordPath(ctx.dataDir, rec.name)), "", { mode: 0o600 });
-      const end = Date.now() + STOP_WAIT_MS;
-      while (alive() && Date.now() < end) await new Promise((r) => setTimeout(r, 100));
-      if (alive() && rec.pid !== undefined) killProcessTree(rec.pid, ctx.platform);
-      if (rec.agentPid !== undefined && ctx.isAlive(rec.agentPid)) {
-        killProcessTree(rec.agentPid, ctx.platform);
-      }
     },
     async rename(sessionId, name) {
       const res = await live()["session.rename"]({ sessionId: sessionId as never, name });

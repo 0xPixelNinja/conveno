@@ -127,7 +127,6 @@ export interface AppActions {
   setLead(sessionId: string): Promise<void>;
   /** Leave no lead. */
   clearLead(): Promise<void>;
-  stop(sessionId: string): Promise<void>;
   rename(sessionId: string, name: string): Promise<void>;
   /** Take a session out of the list, with its unread messages. A window still open comes back. */
   remove(sessionId: string): Promise<void>;
