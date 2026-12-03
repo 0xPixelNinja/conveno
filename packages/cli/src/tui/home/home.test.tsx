@@ -180,6 +180,19 @@ describe("home: the layout", () => {
     expect(n.frame()).toContain("STATE");
   });
 
+  it("shows the whole model before SESSION and STATE take the spare room", async () => {
+    const sessions = fleet(6).map((s, i) =>
+      i === 1
+        ? { ...s, name: "codex:authentication-refactor", model: "gpt-5.6-luna · xhigh" }
+        : i === 2
+          ? { ...s, name: "claude:billing-webhooks-retry-with-backoff" }
+          : s,
+    );
+    const m = mount({ columns: 104, rows: 30, state: { ...team(6), sessions } });
+    await flush();
+    expect(m.frame()).toContain("gpt-5.6-luna · xhigh");
+  });
+
   it("counts open sessions, the ones that need you and the denied ones", async () => {
     const m = mount({ columns: 140, rows: 40, state: team(14) });
     await flush();
@@ -328,6 +341,17 @@ describe("home: keys", () => {
     expect(setLead).not.toHaveBeenCalled();
   });
 
+  it("starts the lead question on No, so a stray enter changes nothing", async () => {
+    const setLead = vi.fn(async () => undefined);
+    const m = mount({ state: team(6), actions: { setLead } });
+    await flush();
+    await m.press(DOWN, m.selected("Codex api-fix"));
+    await m.press("l", () => expect(m.frame()).toContain("the lead?"));
+    await m.press("\r", () => expect(m.frame()).not.toContain("the lead?"));
+    await flush();
+    expect(setLead).not.toHaveBeenCalled();
+  });
+
   it("answers the confirm dialog with a click", async () => {
     const remove = vi.fn(async () => undefined);
     const m = mount({ state: team(6), actions: { remove } });
@@ -440,8 +464,50 @@ describe("home: the menu", () => {
     await m.press("\r", () => expect(m.frame()).toContain("╭─ Worker models"));
     // Home is still there under it.
     expect(m.lines()[1]).toContain("╭─ Sessions");
+    // Esc goes back one step: to the menu first, then home.
     await m.press(ESC, () => expect(m.frame()).not.toContain("╭─ Worker models"));
+    expect(m.frame()).toContain("What would you like to do?");
     expect(m.frame()).toContain("╭─ Sessions");
+    await m.press(ESC, () => expect(m.frame()).not.toContain("What would you like to do?"));
+  });
+
+  it("goes back to the menu from every screen it opens", async () => {
+    const m = mount({ state: team(6) });
+    await flush();
+    for (const [query, title] of [
+      ["worker access", "╭─ Worker access"],
+      ["other computers", "╭─ Other computers"],
+      ["account", "╭─ Account"],
+      ["uninstall", "╭─ Uninstall Conveno"],
+    ]) {
+      await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+      await type(m, query as string);
+      await m.press("\r", () => expect(m.frame()).toContain(title));
+      await m.press(ESC, () => expect(m.frame()).not.toContain(title));
+      expect(m.frame()).toContain("What would you like to do?");
+      await m.press(ESC, () => expect(m.frame()).not.toContain("What would you like to do?"));
+    }
+  });
+
+  it("closes the screen and the menu after a save", async () => {
+    const setWorkerAccess = vi.fn(async () => undefined);
+    const m = mount({ state: team(6), actions: { setWorkerAccess } });
+    await flush();
+    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await type(m, "worker access");
+    await m.press("\r", () => expect(m.frame()).toContain("› Read and edit"));
+    await m.press(DOWN, () => expect(m.frame()).toContain("› Everything"));
+    await m.press("\r", () => expect(m.frame()).toContain("Workers now get full access."));
+    expect(m.frame()).not.toContain("What would you like to do?");
+  });
+
+  it("closes the menu for a pick that is not a screen", async () => {
+    const m = mount({ state: team(6) });
+    await flush();
+    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await type(m, "put someone");
+    await m.press("\r", () => expect(m.frame()).toContain("is already in charge."));
+    expect(m.frame()).not.toContain("What would you like to do?");
   });
 
   it("opens the tool picker for set up tools, and quits from the menu", async () => {
@@ -469,6 +535,97 @@ describe("home: the mouse", () => {
     await m.click("OpenCode login-page", true);
     await vi.waitFor(() => expect(m.frame()).toContain("To OpenCode"));
   });
+
+  it.each([
+    [100, 30, 6],
+    [140, 40, 6],
+    [60, 24, 6],
+    [100, 20, 14],
+    [140, 24, 14],
+    [110, 18, 14],
+  ])(
+    "does nothing on a click on the count in the Sessions border at %ix%i",
+    async (columns, rows, n) => {
+      const m = mount({ columns, rows, state: team(n) });
+      await flush();
+      for (let i = 0; i < n; i++) {
+        m.r.stdin.write(DOWN);
+        await flush(2);
+      }
+      await flush();
+      const before = m.lines().find((l) => l.includes("› ")) ?? "";
+      const ls = m.lines();
+      const label = `↑↓ ${n}`;
+      const row = ls.findIndex((l) => l.includes(label));
+      const col = cellWidth((ls[row] as string).slice(0, (ls[row] as string).indexOf(label)));
+      for (let x = col - 1; x < col + label.length + 2; x++) {
+        m.hub.dispatch({
+          kind: "press",
+          button: "left",
+          x,
+          y: row,
+          delta: 0,
+          shift: false,
+          alt: false,
+          ctrl: false,
+        });
+        await flush();
+      }
+      await flush();
+      expect(m.lines().find((l) => l.includes("› ")) ?? "").toBe(before);
+    },
+  );
+
+  it.each([
+    [100, 30, 100, 44, 30, true],
+    [100, 30, 150, 44, 30, true],
+    [100, 24, 150, 50, 14, true],
+    [100, 24, 150, 50, 14, false],
+    [80, 24, 120, 40, 12, false],
+  ])(
+    "scrolls the activity back down after the window grows %ix%i to %ix%i",
+    async (c0, r0, c1, r1, count, wheelDown) => {
+      const many = Array.from({ length: count }, (_, i) => ({
+        id: i + 1,
+        at: new Date(2026, 10, 27, 12, i).getTime(),
+        text: `line ${i + 1}`,
+      }));
+      const m = mount({ columns: c0, rows: r0, state: { ...team(6), activity: many } });
+      await flush();
+      const wheel = async (text: string, delta: number): Promise<void> => {
+        const row = m.lines().findIndex((l) => l.includes(text));
+        await hubReady(m.hub, "wheel", 10, row);
+        m.hub.dispatch({
+          kind: "wheel",
+          button: "none",
+          x: 10,
+          y: row,
+          delta,
+          shift: false,
+          alt: false,
+          ctrl: false,
+        });
+        await flush();
+      };
+      const last = `line ${count}`;
+      expect(m.frame()).toContain(last);
+      for (let i = 0; i < 3; i++) await wheel("12:", -1);
+      await vi.waitFor(() => expect(m.frame()).not.toContain(last));
+      m.r.stdout.resize(c1, r1);
+      await flush();
+      await vi.waitFor(() => expect(m.lines().length).toBe(r1));
+      if (wheelDown) for (let i = 0; i < 10; i++) await wheel("12:", 1);
+      await vi.waitFor(() => expect(m.frame()).toContain(last));
+      // At the bottom again it follows the newest lines.
+      const more = Array.from({ length: 10 }, (_, i) => ({
+        id: count + i + 1,
+        at: new Date(2026, 10, 27, 13, i).getTime(),
+        text: `new ${i + 1}`,
+      }));
+      m.store.set({ activity: [...many, ...more] });
+      await vi.waitFor(() => expect(m.frame()).toContain("new 10"));
+    },
+  );
 
   it("moves the selection with the wheel over the table", async () => {
     const m = mount({ state: team(6) });

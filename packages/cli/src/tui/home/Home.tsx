@@ -121,6 +121,8 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   const open = (node: ReactNode, title: string, sz: DialogSize = "large"): void =>
     dialog.push(node, { title, size: sz, dismissable: false, label: "esc back" });
   const back = (): void => dialog.pop();
+  // A save closes the screen and the menu under it, back to home.
+  const done = (): void => dialog.clear();
 
   /* ---------- actions ---------- */
 
@@ -165,6 +167,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
       <DialogConfirm
         message={`Make ${label} the lead?`}
         detail="The lead hands out the work to the others."
+        defaultNo
         onYes={() => {
           actions.setLead(who.id).then(
             () => say(`${label} is in charge now.`),
@@ -249,11 +252,11 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
         height={Math.max(5, room.height - 4)}
         onBack={back}
         onSaved={(text) => {
-          back();
+          done();
           say(text);
         }}
         onFailed={(e) => {
-          back();
+          done();
           say(reasonOf(e, "That did not save."), "error");
         }}
       />,
@@ -281,11 +284,11 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
           actions={actions}
           onBack={back}
           onSaved={(c) => {
-            back();
+            done();
             say(`Workers now get ${c.access} access.`);
           }}
           onFailed={(e) => {
-            back();
+            done();
             say(reasonOf(e, "That did not save."), "error");
           }}
         />,
@@ -305,6 +308,13 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     else if (id === "quit") onQuit();
   };
 
+  // A screen opens over the menu, so Esc in it comes back to the menu. Anything else closes it.
+  const SCREENS = new Set(["workers", "models", "computers", "account", "uninstall"]);
+  const fromMenu = (id: string): void => {
+    if (!SCREENS.has(id)) dialog.pop();
+    pick(id);
+  };
+
   function openMenu(): void {
     dialog.push(
       <DialogSelect
@@ -313,7 +323,8 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
           label: m.label,
           ...(m.hint ? { hint: m.hint } : {}),
         }))}
-        onSelect={pick}
+        onSelect={fromMenu}
+        closeOnSelect={false}
         placeholder="Type to narrow the list"
       />,
       { title: "What would you like to do?", size: "medium" },

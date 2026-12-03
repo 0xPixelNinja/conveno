@@ -347,6 +347,14 @@ describe("Table", () => {
     }
   });
 
+  it("gives an eager column its ideal width before the others", () => {
+    const width = (cs: Column<Row>[], id: string) =>
+      placeColumns(cs, 56).find((p) => p.col.id === id)?.width;
+    expect(width(cols, "model")).toBe(8);
+    const eager = cols.map((c) => (c.id === "model" ? { ...c, eager: true } : c));
+    expect(width(eager, "model")).toBe(14);
+  });
+
   it("draws the tree prefixes", () => {
     expect(treePrefix([])).toBe("");
     expect(treePrefix([false])).toBe("├─ ");

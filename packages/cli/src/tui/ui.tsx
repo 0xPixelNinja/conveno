@@ -364,6 +364,12 @@ export function ScrollView({
     },
     { isActive },
   );
+  // A taller view or fewer lines can bring a scrolled-up view to the bottom: from there it
+  // follows new lines again, and the next scroll starts from what is shown.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when the size or count changes.
+  useEffect(() => {
+    if (stickToBottom && !pos.pinned && pos.top >= max) setPos({ top: max, pinned: true });
+  }, [h, lines.length]);
   const told = useRef<boolean | undefined>(undefined);
   useEffect(() => {
     if (told.current === atBottom) return;

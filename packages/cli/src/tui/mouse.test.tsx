@@ -420,6 +420,36 @@ describe("ScrollView", () => {
     await vi.waitFor(() => expect(atBottom).toHaveBeenLastCalledWith(true));
   });
 
+  it("follows new lines again once a taller view reaches the bottom", async () => {
+    const { lastFrame, hub, atBottom, rerender } = mountView({ stickToBottom: true });
+    await hubReady(hub, "wheel", 0, 1);
+    hub.dispatch(wheel(0, 1, -1));
+    await vi.waitFor(() => expect(lastFrame()).not.toContain("line 19"));
+    const view = (n: number, height: number) => (
+      <MouseProvider value={hub}>
+        <ScrollView
+          lines={Array.from({ length: n }, (_, i) => `line ${i}`)}
+          height={height}
+          stickToBottom
+          onAtBottomChange={atBottom}
+        />
+      </MouseProvider>
+    );
+    // The window grows: everything fits, so the view is at the bottom again.
+    rerender(view(20, 25));
+    await vi.waitFor(() => expect(lastFrame()).toContain("line 19"));
+    await vi.waitFor(() => expect(atBottom).toHaveBeenLastCalledWith(true));
+    // New lines arrive, more than were scrolled past: the view follows them.
+    rerender(view(40, 25));
+    await vi.waitFor(() => expect(lastFrame()).toContain("line 39"));
+    // The window shrinks again: still at the newest line, and the wheel scrolls up from there.
+    rerender(view(40, 5));
+    await vi.waitFor(() => expect(lastFrame()).toContain("line 39"));
+    hub.dispatch(wheel(0, 1, -1));
+    await vi.waitFor(() => expect(lastFrame()).toContain("line 34"));
+    expect(lastFrame()).not.toContain("line 39");
+  });
+
   it("stays at the bottom when new lines arrive and you never left", async () => {
     const { lastFrame, hub, rerender, handle } = mountView({ stickToBottom: true });
     const more = Array.from({ length: 22 }, (_, i) => `row ${i}`);

@@ -1,7 +1,8 @@
 /**
  * A one-row-per-item table. Columns have a minimum and an ideal width and a priority: when the
  * width is short, the column with the highest `drop` number goes first, then the rest share what
- * is left (ideal widths first, then `grow` columns take the remainder). Cells are cut with `…` by
+ * is left (ideal widths first, `eager` columns before the rest, then `grow` columns take the
+ * remainder). Cells are cut with `…` by
  * terminal cells, so wide characters line up. The selected row gets a `›` marker and the
  * highlight. Heading rows (`heading(row)` returns text) span the whole width, for groups like
  * `this computer`. A click selects a row, a click on the selected row or a double-click opens it,
@@ -29,6 +30,11 @@ export interface Column<T> {
   ideal: number;
   /** Takes the width left over once every column has its ideal width. */
   grow?: boolean;
+  /**
+   * Gets its ideal width before the other columns get theirs: for a short column whose cut hides
+   * what matters (a model's effort, say), while a long one has room to spare.
+   */
+  eager?: boolean;
   /** Higher drops out first when the width is short. 0 (the default) never drops. */
   drop?: number;
   align?: "left" | "right";
@@ -73,8 +79,10 @@ export function placeColumns<T>(
       left += take;
     }
   }
-  // Ideal widths, in order of importance (lowest drop first, then left to right).
-  const order = cols.map((c, i) => ({ i, d: c.drop ?? 0 })).sort((a, b) => a.d - b.d || a.i - b.i);
+  // Ideal widths, in order of importance (eager first, then lowest drop, then left to right).
+  const order = cols
+    .map((c, i) => ({ i, e: c.eager ? 0 : 1, d: c.drop ?? 0 }))
+    .sort((a, b) => a.e - b.e || a.d - b.d || a.i - b.i);
   for (const { i } of order) {
     if (left <= 0) break;
     const c = cols[i] as Column<T>;

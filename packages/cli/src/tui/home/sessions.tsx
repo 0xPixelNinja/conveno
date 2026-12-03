@@ -121,6 +121,7 @@ export function sessionColumns(opts: {
       head: "model",
       min: Math.min(14, Math.max(8, modelW)),
       ideal: Math.min(24, Math.max(10, modelW)),
+      eager: true,
       drop: 2,
       cell: (row) => ({ text: only(row)?.model ?? "", tone: "quiet" }),
     },
