@@ -102,6 +102,14 @@ export const COMMANDS = [
         "--access &lt;read|edit|full&gt;",
         'Background: what the worker may do without asking. Without it, your setting applies; <code>full</code> unless changed. See <a href="/docs/spawn/#access">worker access</a>.',
       ],
+      [
+        "--model &lt;name&gt;",
+        "The CLI's own model name. Default: your setting for that CLI, else the CLI's default. See <a href=\"/docs/spawn/#model\">model and effort</a>.",
+      ],
+      [
+        "--effort &lt;name&gt;",
+        "The CLI's own effort name. Default: your setting for that CLI, else the CLI's default.",
+      ],
       ["--yes, -y", "Start without asking."],
     ],
   },

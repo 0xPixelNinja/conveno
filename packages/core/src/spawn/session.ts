@@ -2,8 +2,10 @@ import { readFileSync, rmSync, statSync } from "node:fs";
 import { CliKind, newSessionId, type Session, type SessionId } from "@conveno/protocol";
 import type { ConvenoClient } from "../client.js";
 import { generateSessionName, validateRename } from "../naming.js";
+import { dataPaths } from "../paths.js";
 import { detectRepo } from "../repo.js";
 import type { Env, SpawnPlan } from "../win-spawn.js";
+import { resolveWorkerModel } from "../worker-models.js";
 import { DEFAULT_WORKER_ACCESS, type WorkerAccess } from "./access.js";
 import { adapterInstallCommand, adapterNpxCommand, resolveAcpProgram } from "./acp-adapter.js";
 import { type AcpLaunchSpec, writeAcpLaunchFile } from "./acp-launch.js";
@@ -54,6 +56,8 @@ export interface SpawnDeps {
   acpNpxConsent?(): boolean;
   /** The user's default worker access (`workerAccess` in the settings). Default: full. */
   workerAccess?(): WorkerAccess | undefined;
+  /** The user's default model and effort per CLI (`workerModels` in the settings). */
+  workerModels?(): Partial<Record<string, { model?: string; effort?: string }>> | undefined;
   /** The `workerUnanswered` setting. Default: deny. */
   workerUnanswered?(): "deny" | "allow";
   /** The `workerAskTimeoutSec` setting, in seconds. Default: 120. */
@@ -229,8 +233,17 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
       ? validateRename(newSessionId(), req.name, named)
       : generateSessionName(kind.data, repo.basename, named);
 
+  const chosen = resolveWorkerModel(
+    { model: req.model, effort: req.effort },
+    deps.workerModels?.()?.[cli],
+  );
+  if (window && [chosen.model, chosen.effort].some((v) => v?.startsWith("-"))) {
+    throw new SpawnError(
+      "A model or effort name cannot start with a dash in a window, the CLI would read it as a flag.",
+    );
+  }
   const cliArgs = window
-    ? buildCliArgs(cli, task)
+    ? buildCliArgs(cli, task, chosen)
     : [...(acpRun?.args ?? []), ...(spec.acp?.args ?? [])];
   const plan = planProgram(program, cliArgs, { platform: deps.platform, env: deps.env });
 
@@ -273,6 +286,9 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
         mcp: { command: node, args: [...script, "mcp", "--cli", cli] },
         unanswered: deps.workerUnanswered?.() === "allow" ? "allow" : "deny",
         askTimeoutMs: (deps.workerAskTimeoutSec?.() ?? 120) * 1000,
+        ...(chosen.model ? { model: chosen.model } : {}),
+        ...(chosen.effort ? { effort: chosen.effort } : {}),
+        modelMenuPath: dataPaths(deps.platform, deps.dataDir).workerModels,
         ...(acpRun?.source.startsWith("npx:") ? { setupTimeoutMs: NPX_SETUP_TIMEOUT_MS } : {}),
       };
       writeAcpLaunchFile(launchPath, launch);

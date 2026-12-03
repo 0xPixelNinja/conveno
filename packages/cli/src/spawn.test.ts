@@ -29,6 +29,8 @@ describe("conveno spawn: usage", () => {
       "--task-file",
       "--window",
       "--access",
+      "--model",
+      "--effort",
       "--yes",
     ]) {
       expect(help).toContain(flag);
@@ -100,6 +102,26 @@ describe("conveno spawn: --access", () => {
       expect(await main(["spawn", "claude", "--access", a, "--yes"], c)).toBe(1);
       expect(c.errText()).not.toContain("not an access preset");
     }
+  });
+});
+
+describe("conveno spawn: --model and --effort", () => {
+  it("accepts them and reaches the adapter check", async () => {
+    const c = await make({
+      adapters: [
+        fakeAdapter({ cli: "claude", detect: async () => ({ installed: false, configPaths: [] }) }),
+      ],
+    });
+    expect(await main(["spawn", "claude", "--model", "opus", "--effort", "high", "--yes"], c)).toBe(
+      1,
+    );
+    expect(c.errText()).not.toContain("is empty");
+  });
+
+  it("rejects an empty value", async () => {
+    const c = await make();
+    expect(await main(["spawn", "claude", "--model", "  ", "--yes"], c)).toBe(2);
+    expect(c.errText()).toContain("--model");
   });
 });
 
@@ -205,7 +227,7 @@ describe("conveno spawn --window", () => {
     const help = c.outText();
     expect(help).toContain("--window");
     for (const old of ["--mode", "--headless", "--acp", "--one-shot"]) {
-      expect(help).not.toContain(old);
+      expect(help).not.toMatch(new RegExp(`${old}(?![a-z])`));
     }
   });
 

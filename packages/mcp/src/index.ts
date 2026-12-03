@@ -9,14 +9,17 @@ import {
   ConvenoError,
   claimSpawnRecord,
   dataDir as convenoDataDir,
+  dataPaths,
   detectRepo,
   formatInbox,
   HEARTBEAT_INTERVAL_MS,
   isAntigravityApp,
+  type ModelMenus,
   NOT_FROM_USER_NOTICE,
   pendingTurn,
   pidAlive,
   readAncestry,
+  readModelMenus,
   realSpawnDeps,
   SPAWN_CLIS,
   type SpawnDeps,
@@ -42,6 +45,27 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 
 const SERVER_VERSION = "0.2.0-rc.15";
+
+const MENU_NAMES_MAX = 12;
+
+/**
+ * One sentence for the spawn_session description: the models and efforts each CLI offered the
+ * last time a worker of it started. Empty when none are remembered.
+ */
+export function modelMenuNote(menus: ModelMenus): string {
+  const parts: string[] = [];
+  const cap = (xs: { value: string }[]): string => {
+    const names = xs.slice(0, MENU_NAMES_MAX).map((x) => x.value);
+    return xs.length > MENU_NAMES_MAX ? `${names.join(", ")}, ...` : names.join(", ");
+  };
+  for (const cli of CLI_KINDS) {
+    const m = menus[cli];
+    if (!m || (m.models.length === 0 && m.efforts.length === 0)) continue;
+    const efforts = m.efforts.length > 0 ? ` (effort: ${cap(m.efforts)})` : "";
+    parts.push(`${cli}: ${cap(m.models)}${efforts}`);
+  }
+  return parts.length > 0 ? ` Models offered last time: ${parts.join("; ")}.` : "";
+}
 
 export interface HostInfo {
   /** The CLI process: the first ancestor that is not part of launching Conveno. */
@@ -219,6 +243,10 @@ export function createServer(opts: CreateServerOptions): McpServer {
   );
 
   const spawnDataDir = opts.dataDir ?? convenoDataDir(process.platform, process.env, homedir());
+
+  const menuNote = modelMenuNote(
+    readModelMenus(dataPaths(process.platform, spawnDataDir).workerModels),
+  );
 
   let registering: Promise<Session> | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -699,7 +727,8 @@ export function createServer(opts: CreateServerOptions): McpServer {
     "spawn_session",
     {
       description:
-        "Start a new worker session of a coding CLI with a first task, and return its name once it registers. It runs in the background and keeps running: each message you send becomes its next prompt, and it reports back the same way. Set window to open it in a visible terminal instead. The new session is yours to direct: message it by name with send. Only the listed CLIs can be started, and only inside the user's home folder.",
+        "Start a new worker session of a coding CLI with a first task, and return its name once it registers. It runs in the background and keeps running: each message you send becomes its next prompt, and it reports back the same way. Set window to open it in a visible terminal instead. The new session is yours to direct: message it by name with send. Only the listed CLIs can be started, and only inside the user's home folder." +
+        menuNote,
       inputSchema: {
         cli: z.enum(SPAWN_CLIS as [string, ...string[]]).describe("Which CLI to start."),
         cwd: z
@@ -723,6 +752,20 @@ export function createServer(opts: CreateServerOptions): McpServer {
           .describe(
             "Optional. What the worker may do without asking: read (look only), edit (also change files) or full (everything; the default unless the user changed it). Not for window workers.",
           ),
+        model: z
+          .string()
+          .max(200)
+          .optional()
+          .describe(
+            "Optional. The model, by the CLI's own name. Omit to use the user's default for that CLI, else the CLI's own default.",
+          ),
+        effort: z
+          .string()
+          .max(200)
+          .optional()
+          .describe(
+            "Optional. The effort or reasoning level, by the CLI's own name. Omit to use the user's default for that CLI, else the CLI's own default.",
+          ),
       },
     },
     tool(
@@ -735,6 +778,8 @@ export function createServer(opts: CreateServerOptions): McpServer {
           task?: string;
           window?: boolean;
           access?: "read" | "edit" | "full";
+          model?: string;
+          effort?: string;
         },
       ) => {
         const deps =
@@ -757,6 +802,8 @@ export function createServer(opts: CreateServerOptions): McpServer {
             task: a.task,
             window: a.window ?? false,
             access: a.access,
+            model: a.model,
+            effort: a.effort,
             requester: me,
             // An agent does not get to start a CLI outside the user's home folder.
             confineToHome: true,

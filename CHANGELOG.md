@@ -4,6 +4,7 @@
 
 ### Added
 
+- Background workers can run on a chosen model and effort: `spawn_session` and `conveno spawn` take `model` and `effort` (the CLI's own names), the home menu "Worker models" sets a default per CLI, and anything unset uses the CLI's own default. A name the CLI does not offer keeps its default, and the spawner is told what is offered.
 - When a background worker asks for a tool call it is not allowed to make, it now asks the session that spawned it. The spawner gets a "wants to run" notice and answers with the new `answer_permission` tool (allow, always or deny). The worker waits 2 minutes by default; set `workerAskTimeoutSec` to 60, 120 or 300 in the settings file to change it.
 - With no answer in time, or no spawner, a denied call stays denied. Set `workerUnanswered` to `"allow"` in the settings file to allow it instead.
 - A worker waiting for an answer shows "waiting for permission: ..." as its status, and a worker nobody spawned shows "denied: ..." after a denial.
