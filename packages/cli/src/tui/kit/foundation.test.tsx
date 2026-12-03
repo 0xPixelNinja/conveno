@@ -378,6 +378,28 @@ describe("Table", () => {
     ]);
   });
 
+  it("keeps rows caught in a parent cycle, as roots in the order given", () => {
+    const items = [
+      { id: "r" },
+      { id: "self", p: "self" },
+      { id: "a", p: "b" },
+      { id: "b", p: "a" },
+      { id: "k", p: "r" },
+    ];
+    const flat = flattenTree(
+      items,
+      (i) => i.id,
+      (i) => i.p,
+    );
+    expect(flat.map((r) => `${treePrefix(r.lasts)}${r.item.id}`)).toEqual([
+      "r",
+      "└─ k",
+      "self",
+      "a",
+      "└─ b",
+    ]);
+  });
+
   const rows: Row[] = [
     { id: "g1", name: "", state: "", model: "", age: "", group: "this computer" },
     { id: "1", name: "Claude Code boss", state: "working", model: "sonnet · high", age: "42m" },

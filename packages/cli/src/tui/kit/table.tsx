@@ -123,7 +123,7 @@ export interface TreeRow<T> {
 
 /**
  * Put items in tree order: each item followed by its children, siblings in the order given.
- * Items whose parent is missing are roots.
+ * Items whose parent is missing are roots, and so are items caught in a parent cycle.
  */
 export function flattenTree<T>(
   items: readonly T[],
@@ -153,6 +153,15 @@ export function flattenTree<T>(
     });
   };
   walk(undefined, []);
+  // Items in a parent cycle (their own parent, or a and b each other's) are reached by no walk
+  // from a root: show them as roots, in the order given, with whatever hangs under them.
+  for (const it of items) {
+    const id = idOf(it);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push({ item: it, depth: 0, lasts: [] });
+    walk(id, []);
+  }
   return out;
 }
 
@@ -265,6 +274,7 @@ export function Table<T>({
         selected={selected}
         height={bodyH}
         keyOf={keyOf}
+        skip={(i) => heading?.(rows[i] as T) !== undefined}
         renderItem={(row, isSel) => renderRow(row, isSel)}
         {...(onSelect ? { onSelect } : {})}
         {...(onActivate ? { onActivate } : {})}

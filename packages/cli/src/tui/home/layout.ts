@@ -36,6 +36,12 @@ export interface HomeLayout {
   activityH: number;
 }
 
+/** The fewest rows home fits in: header, each box at its smallest, status line and key bar. */
+export function minHomeRows(breakpoint: Breakpoint): number {
+  const boxed = breakpoint !== "narrow" && breakpoint !== "tiny";
+  return boxed ? 3 + (2 + 1) + ACTIVITY_MIN : 3 + (1 + 1) + 2;
+}
+
 /**
  * Split the window. `contentW` is the width inside the side margins, `tableRows` the rows the
  * session table wants (heads, group headings and sessions).

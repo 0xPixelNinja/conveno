@@ -205,6 +205,19 @@ describe("home: the layout", () => {
     await m.press(ESC, () => expect(m.frame()).not.toContain("Waiting on you"));
   });
 
+  it("asks for a taller window when home does not fit, and never draws past the last row", async () => {
+    for (const rows of [5, 8]) {
+      const m = mount({ columns: 80, rows, state: team(6) });
+      await flush();
+      expect(m.frame()).toContain("Make the window a bit taller");
+      expect(m.lines().length).toBeLessThanOrEqual(rows);
+    }
+    const ok = mount({ columns: 80, rows: 9, state: team(6) });
+    await flush();
+    expect(ok.frame()).toContain("Sessions");
+    expect(ok.lines().length).toBeLessThanOrEqual(9);
+  });
+
   it("asks for a wider window under 40 columns and draws no boxes from 40 to 59", async () => {
     const t = mount({ columns: 36, rows: 10, state: team(6) });
     await flush();
@@ -261,6 +274,31 @@ describe("home: keys", () => {
     await m.press("\r", () => expect(m.frame()).toContain("To Claude Code"));
     await type(m, "hi");
     await m.press("\r", () => expect(m.frame()).toContain("Nobody by that name."));
+  });
+
+  it("closes the message box when its session goes, and sends to no one else", async () => {
+    const send = vi.fn(async () => undefined);
+    const m = mount({ state: team(6), actions: { send } });
+    await flush();
+    await m.press(DOWN, m.selected("Codex api-fix"));
+    await m.press("m", () => expect(m.frame()).toContain("To Codex ›"));
+    await type(m, "hi");
+    m.store.set({ sessions: fleet(6).filter((s) => s.name !== "api-fix") });
+    await vi.waitFor(() => expect(m.frame()).toContain("Codex is gone."));
+    expect(m.frame()).not.toContain("To ");
+    await m.press("\r", () => expect(m.frame()).toContain("To Claude Code"));
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("closes the rename box when the last session goes, and the keys still work", async () => {
+    const rename = vi.fn(async () => undefined);
+    const m = mount({ state: team(1), actions: { rename } });
+    await flush();
+    await m.press("r", () => expect(m.frame()).toContain("New name for"));
+    m.store.set({ sessions: [] });
+    await vi.waitFor(() => expect(m.frame()).toContain("is gone."));
+    await m.press("?", () => expect(m.frame()).toContain("All the keys"));
+    expect(rename).not.toHaveBeenCalled();
   });
 
   it("tells you when nobody is open", async () => {
@@ -451,6 +489,54 @@ describe("home: the mouse", () => {
     await vi.waitFor(() =>
       expect(m.lines().find((l) => l.includes("Codex api-fix"))).toContain("›"),
     );
+  });
+
+  it("wheels past a group heading", async () => {
+    const m = mount({ columns: 100, rows: 40, state: team(14) });
+    await flush();
+    await m.click("job-14");
+    await vi.waitFor(() => expect(m.lines().find((l) => l.includes("job-14"))).toContain("›"));
+    const row = m.lines().findIndex((l) => l.includes("job-14"));
+    await hubReady(m.hub, "wheel", 10, row);
+    m.hub.dispatch({
+      kind: "wheel",
+      button: "none",
+      x: 10,
+      y: row,
+      delta: 1,
+      shift: false,
+      alt: false,
+      ctrl: false,
+    } as never);
+    await vi.waitFor(() =>
+      expect(m.lines().find((l) => l.includes("Claude Code review"))).toContain("›"),
+    );
+  });
+});
+
+describe("home: the mouse under the detail", () => {
+  it("ignores clicks on the rows under the detail overlay", async () => {
+    const m = mount({ columns: 100, rows: 30, state: team(6) });
+    await flush();
+    await m.press(DOWN, m.selected("Codex api-fix"));
+    await m.press(" ", () => expect(m.frame()).toContain("esc close"));
+    const ls = m.lines();
+    const row = ls.findIndex((l) => l.includes("Grok Build docs"));
+    const col = (ls[row] as string).indexOf("Grok Build docs") + 1;
+    expect(m.hub.hit("click", col, row)).toBeFalsy();
+    m.hub.dispatch({
+      kind: "press",
+      button: "left",
+      x: col,
+      y: row,
+      delta: 0,
+      shift: false,
+      alt: false,
+      ctrl: false,
+    });
+    await flush(4);
+    expect(m.lines().find((l) => l.includes("Grok Build docs"))).not.toContain("›");
+    expect(m.lines().find((l) => l.includes("Codex api-fix"))).toContain("›");
   });
 });
 

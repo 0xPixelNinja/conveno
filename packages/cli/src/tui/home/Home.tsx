@@ -24,6 +24,7 @@ import {
   Table,
   TitledBox,
   TOO_NARROW,
+  TOO_SHORT,
   Toast,
   type ToastTone,
   useDialog,
@@ -32,14 +33,14 @@ import {
 } from "../kit/index.js";
 import { strong, tint, useKit } from "../kit/util.js";
 import { sessionLabel, shortName } from "../names.js";
-import { cut, TextBox } from "../ui.js";
+import { cut, MouseScope, TextBox } from "../ui.js";
 import { WorkerAccessScreen } from "./access.js";
 import { AccountScreen } from "./account.js";
 import { ComputersScreen } from "./computers.js";
 import type { HomeDeps } from "./deps.js";
 import { FixScreen } from "./fix.js";
 import { useStoreState } from "./hooks.js";
-import { layoutHome, sessionRows } from "./layout.js";
+import { layoutHome, minHomeRows, sessionRows } from "./layout.js";
 import { KEY_ITEMS, MENU_ITEMS } from "./menu.js";
 import { WorkerModelsScreen } from "./models.js";
 import { ActivityList, DetailBody, FLASH_MS, type Flash, sessionColumns } from "./sessions.js";
@@ -72,6 +73,8 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   const [mode, setMode] = useState<Mode>("board");
   const [selId, setSelId] = useState<string | undefined>();
   const [draft, setDraft] = useState("");
+  // The session a message or a new name is for, fixed when the box opens.
+  const [typingFor, setTypingFor] = useState<{ id: string; label: string } | undefined>();
   const [peek, setPeek] = useState(false);
   const [toast, setToast] = useState<{ text: string; tone: ToastTone; n: number } | undefined>();
   const [flash, setFlash] = useState<Flash | undefined>();
@@ -98,6 +101,20 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   const selIdx = sel ? ordered.indexOf(sel) : -1;
   const problems = problemsOf(state.setup);
   const lead = all.find((s) => s.isOrchestrator);
+  const typingTo = mode === "board" ? undefined : all.find((s) => s.id === typingFor?.id);
+  const gone = mode !== "board" && !typingTo;
+
+  // The session being written to went away: close the box rather than send to another one.
+  useEffect(() => {
+    if (!gone) return;
+    setMode("board");
+    toasts.current += 1;
+    setToast({
+      text: `${typingFor?.label ?? "That session"} is gone.`,
+      tone: "warn",
+      n: toasts.current,
+    });
+  }, [gone, typingFor]);
 
   /* ---------- dialogs ---------- */
 
@@ -112,14 +129,15 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     return sel;
   };
 
-  const startMessage = (): void => {
-    if (!target()) return;
+  const startMessage = (pick: typeof sel): void => {
+    if (!pick) return;
+    setTypingFor({ id: pick.id, label: sessionLabel(pick, all) });
     setDraft("");
     setMode("message");
   };
 
   const send = async (text: string): Promise<void> => {
-    const to = sel;
+    const to = typingTo;
     const clean = text.trim();
     setMode("board");
     if (!to || !clean) return;
@@ -165,12 +183,13 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
       say("That one's on another computer. Rename it there.", "warn");
       return;
     }
+    setTypingFor({ id: who.id, label: sessionLabel(who, all) });
     setDraft(shortName(who.name));
     setMode("rename");
   };
 
   const rename = async (value: string): Promise<void> => {
-    const who = sel;
+    const who = typingTo;
     const name = value.trim();
     setMode("board");
     if (!who || !name || name === who.name) return;
@@ -243,7 +262,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   };
 
   const pick = (id: string): void => {
-    if (id === "send") startMessage();
+    if (id === "send") startMessage(target());
     else if (id === "peek") setPeek((p) => !p);
     else if (id === "lead") startLead();
     else if (id === "rename") startRename();
@@ -330,7 +349,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
       if (key.escape) return setPeek(false);
       if (key.upArrow) return move(selIdx - 1);
       if (key.downArrow) return move(selIdx + 1);
-      if (key.return || input === "m") return startMessage();
+      if (key.return || input === "m") return startMessage(target());
       if (input === " ") return setPeek((p) => !p);
       if (input === "l") return startLead();
       if (input === "r") return startRename();
@@ -345,11 +364,11 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
 
   /* ---------- layout ---------- */
 
-  if (breakpoint === "tiny") {
+  if (breakpoint === "tiny" || rows < minHomeRows(breakpoint)) {
     return (
       <Box width={columns}>
         <Text wrap="truncate" {...k.ink}>
-          {cut(TOO_NARROW, columns, k.ascii)}
+          {cut(breakpoint === "tiny" ? TOO_NARROW : TOO_SHORT, columns, k.ascii)}
         </Text>
       </Box>
     );
@@ -445,7 +464,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
         const r = tableRows[i];
         if (r?.kind === "session") {
           setSelId(r.session.id);
-          startMessage();
+          startMessage(r.session);
         }
       }}
       isActive={mode === "board"}
@@ -454,13 +473,13 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
 
   // The status line: the message box, a toast, the problem, or a hint.
   let status: ReactNode = <Text> </Text>;
-  if (typing && sel) {
+  if (typing && typingTo) {
     status = (
       <Box width={width}>
         <Text wrap="truncate" {...k.quiet}>
           {mode === "message"
-            ? `To ${sessionLabel(sel, all)}`
-            : `New name for ${sessionLabel(sel, all)}`}
+            ? `To ${sessionLabel(typingTo, all)}`
+            : `New name for ${sessionLabel(typingTo, all)}`}
         </Text>
         <Text {...tint(k.c.entry)}>{k.ascii ? " > " : " › "}</Text>
         <TextBox
@@ -505,7 +524,10 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     ) : null;
 
   let overlay: ReactNode = null;
+  // Over the right side the key bar still shows; over the whole window nothing does.
+  let covered: "none" | "body" | "all" = "none";
   if (peek && sel && !docked) {
+    covered = lay.detail === "overlay" ? "body" : "all";
     if (lay.detail === "overlay") {
       const w = detailWidth(width, "overlay");
       const h = Math.max(8, Math.min(lay.sessionsH - 2, bodyH - 2, 24));
@@ -532,48 +554,52 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
 
   return (
     <Box width={columns} height={rows} flexDirection="column" paddingX={1}>
-      <HeaderBar width={width} middle={middle} counts={counts} />
-      <Box height={bodyH} width={width}>
-        <Box flexDirection="column" width={lay.mainW} flexShrink={0}>
-          <TitledBox
-            width={lay.mainW}
-            height={lay.sessionsH}
-            title="Sessions"
-            label={empty ? "" : `↑↓ ${all.length}`}
-            focused
-            boxed={lay.boxed}
-          >
-            {sessions}
-          </TitledBox>
-          <TitledBox width={lay.mainW} height={lay.activityH} title="Activity" boxed={lay.boxed}>
-            <ActivityList
-              entries={state.activity}
-              width={actIn.width}
-              height={actIn.height}
-              isActive={mode === "board"}
-            />
-          </TitledBox>
-        </Box>
-        {docked ? (
-          <Box marginLeft={1} flexShrink={0}>
-            <Detail
-              mode="docked"
-              width={lay.detailW}
-              height={bodyH}
-              title={detailTitle}
-              label="enter message"
+      <MouseScope value={covered === "none"}>
+        <HeaderBar width={width} middle={middle} counts={counts} />
+        <Box height={bodyH} width={width}>
+          <Box flexDirection="column" width={lay.mainW} flexShrink={0}>
+            <TitledBox
+              width={lay.mainW}
+              height={lay.sessionsH}
+              title="Sessions"
+              label={empty ? "" : `↑↓ ${all.length}`}
+              focused
+              boxed={lay.boxed}
             >
-              {sel ? (
-                detail(lay.detailW, bodyH)
-              ) : (
-                <Text {...k.quiet}>Pick a session to see it here.</Text>
-              )}
-            </Detail>
+              {sessions}
+            </TitledBox>
+            <TitledBox width={lay.mainW} height={lay.activityH} title="Activity" boxed={lay.boxed}>
+              <ActivityList
+                entries={state.activity}
+                width={actIn.width}
+                height={actIn.height}
+                isActive={mode === "board"}
+              />
+            </TitledBox>
           </Box>
-        ) : null}
-      </Box>
-      {status}
-      <KeyBar keys={keys} width={width} />
+          {docked ? (
+            <Box marginLeft={1} flexShrink={0}>
+              <Detail
+                mode="docked"
+                width={lay.detailW}
+                height={bodyH}
+                title={detailTitle}
+                label="enter message"
+              >
+                {sel ? (
+                  detail(lay.detailW, bodyH)
+                ) : (
+                  <Text {...k.quiet}>Pick a session to see it here.</Text>
+                )}
+              </Detail>
+            </Box>
+          ) : null}
+        </Box>
+        {status}
+      </MouseScope>
+      <MouseScope value={covered !== "all"}>
+        <KeyBar keys={keys} width={width} />
+      </MouseScope>
       {overlay}
     </Box>
   );

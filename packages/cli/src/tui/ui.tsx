@@ -118,8 +118,14 @@ const MouseContext = createContext<MouseHub | undefined>(undefined);
 /** The shell provides the hub that turns terminal mouse reports into clicks and wheel turns. */
 export const MouseProvider = MouseContext.Provider;
 const ScopeContext = createContext(true);
-/** False turns off every mouse target inside it (the screen under an open dialog). */
-export const MouseScope = ScopeContext.Provider;
+/**
+ * False turns off every mouse target inside it (the screen under an open dialog). True keeps
+ * what the scope around it says, so a nested scope never turns targets back on.
+ */
+export function MouseScope({ value, children }: { value: boolean; children?: ReactNode }) {
+  const outer = useContext(ScopeContext);
+  return <ScopeContext.Provider value={outer && value}>{children}</ScopeContext.Provider>;
+}
 
 /** The mouse hub, or undefined when the app runs without one. */
 export const useMouseHub = (): MouseHub | undefined => useContext(MouseContext);
@@ -298,6 +304,7 @@ export function ScrollList<T>({
   onSelect,
   onActivate,
   isActive,
+  skip,
 }: {
   items: T[];
   selected: number;
@@ -306,6 +313,8 @@ export function ScrollList<T>({
   keyOf(item: T, index: number): string;
   /** A click on a row, or the wheel, moves the selection here. */
   onSelect?(index: number): void;
+  /** Rows the wheel steps over (group headings, say). */
+  skip?(index: number): boolean;
   /** A click on the selected row, or a double-click, opens it. */
   onActivate?(index: number): void;
   /** False while the screen is not the one being used. Default true. */
@@ -354,7 +363,10 @@ export function ScrollList<T>({
     box,
     (d) => {
       const v = view.current;
-      onSelect?.(Math.max(0, Math.min(v.total - 1, v.selected + d)));
+      let i = v.selected + d;
+      while (i >= 0 && i < v.total && skip?.(i)) i += d;
+      if (i < 0 || i >= v.total) return;
+      onSelect?.(i);
     },
     { isActive: (isActive ?? true) && onSelect !== undefined },
   );

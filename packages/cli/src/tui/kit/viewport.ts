@@ -7,6 +7,7 @@ import { useStdout } from "ink";
 import { useEffect, useState } from "react";
 
 export const TOO_NARROW = "Make the window a bit wider";
+export const TOO_SHORT = "Make the window a bit taller";
 
 /** Columns and rows of the terminal, updated on resize. Rows is undefined without a TTY. */
 export function useTerminalSize(): { columns: number; rows: number | undefined } {

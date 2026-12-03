@@ -112,6 +112,7 @@ export {
   breakpointOf,
   budgetRows,
   TOO_NARROW,
+  TOO_SHORT,
   useTerminalSize,
   useViewport,
   type Viewport,
