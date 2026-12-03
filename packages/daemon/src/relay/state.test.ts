@@ -11,7 +11,7 @@ import { loadOrCreateIdentity } from "./test-relay.js";
 const dirs: string[] = [];
 afterEach(() => {
   for (const d of dirs.splice(0))
-    rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 const tempDir = () => {
   const d = mkdtempSync(join(tmpdir(), "conveno-relay-state-"));

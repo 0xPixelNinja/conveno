@@ -1,3 +1,4 @@
+import { rmSync } from "node:fs";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -52,8 +53,27 @@ export interface FakeServer {
   close(): Promise<void>;
 }
 
+const tempDirs = new Set<string>();
+
 export async function tempDataDir(): Promise<string> {
-  return mkdtemp(join(tmpdir(), "conveno-client-"));
+  const dir = await mkdtemp(join(tmpdir(), "conveno-client-"));
+  tempDirs.add(dir);
+  return dir;
+}
+
+/**
+ * Remove every folder `tempDataDir` made. Call it after the servers and clients are closed; on
+ * Windows a folder with an open file cannot be removed, so it retries before giving up.
+ */
+export function removeTempDirs(): void {
+  for (const dir of tempDirs) {
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    } catch {
+      // A leftover temp folder must not fail the test run.
+    }
+  }
+  tempDirs.clear();
 }
 
 /** Endpoint for this platform: a named pipe on win32, a short unix socket path elsewhere. */
