@@ -1,0 +1,132 @@
+import type { Socket } from "node:net";
+import {
+  type AutoLimits,
+  autoLimitsFromEnv,
+  type DaemonWake,
+  defaultProcessIo,
+  type ProcessIo,
+} from "@conveno/core";
+import {
+  type ClientKind,
+  type CliKind,
+  type EventName,
+  type IpcResult,
+  SessionId,
+} from "@conveno/protocol";
+import manifest from "../../package.json" with { type: "json" };
+import type { DaemonLog } from "../log.js";
+import type { RelayHub } from "../relay/hub.js";
+import type { Store } from "../store.js";
+
+export const DAEMON_VERSION: string = manifest.version;
+
+/** A connection that has not finished the handshake by then is closed. */
+export const AUTH_TIMEOUT_MS = 5_000;
+
+/** Sender id on `system` messages made by the daemon itself (no session sent them). */
+export const DAEMON_SENDER_ID = SessionId.parse("0".repeat(26));
+
+export interface Subscription {
+  /** Absent: the subscriber gets every event (a `cli` connection that gave no session). */
+  sessionId?: SessionId;
+  topics: Set<EventName>;
+}
+
+export interface Conn {
+  socket: Socket;
+  /** Set once `hello` has succeeded: the challenge the client must sign in `auth`. */
+  challenge?: string;
+  authed: boolean;
+  /** What the client said it is in `hello`. */
+  client?: ClientKind;
+  sub?: Subscription;
+  /** What the client said it is in `hello`. */
+  kind?: ClientKind;
+  queue: Promise<void>;
+}
+
+export class Daemon {
+  readonly conns = new Set<Conn>();
+  /** Reaches the owner's other devices; set by startDaemon unless disabled. */
+  relay?: RelayHub;
+  readonly deviceId;
+  /**
+   * The newest idle-wake listener of each session, the ids it replaced, and the connection it
+   * asked on. The session counts as wakeable while that connection is open. In memory only.
+   */
+  readonly listeners = new Map<string, { current: string; retired: string[]; conn?: Conn }>();
+  /**
+   * Messages the last wake handed each session, until its turn starts or ends. A requeue of
+   * these makes the session idle again. In memory only.
+   */
+  readonly woken = new Map<string, Set<string>>();
+  /** Sessions a daemon waker is working on, so one session gets one wake at a time. */
+  readonly daemonWaking = new Set<string>();
+  /** Daemon wakes to try again (after \`failed\` or the wake limit), by session. In memory only. */
+  readonly wakeRetry = new Map<string, { atMs: number; delayMs: number }>();
+  /** Set when the daemon shuts down: closing connections must not touch the store any more. */
+  stopping = false;
+  /**
+   * Sessions whose daemon waker answered \`unsupported\` (no \`queue\` in that binary, an ephemeral
+   * thread): not asked again for them while the daemon runs, so a new daemon checks afresh. Other
+   * sessions of the same CLI are still woken.
+   */
+  readonly wakersOff = new Set<string>();
+  /** When each session's last daemon wake was handed over, to tell a wake that never became a turn. */
+  readonly wokenAt = new Map<string, number>();
+  idleSince: number;
+  readonly startedMs: number;
+  /** When each session last sent a message (since this daemon started). */
+  readonly lastSent = new Map<string, string>();
+  /** The model label a worker host reported at registration. Memory only. */
+  readonly modelLabels = new Map<string, string>();
+  /** Permission requests of workers that wait for their spawner, by request id. In memory only. */
+  readonly asks = new Map<
+    string,
+    {
+      worker: string;
+      spawner: string;
+      resolve: (r: IpcResult<"permission.ask">) => void;
+      timer: NodeJS.Timeout;
+    }
+  >();
+  /** When each session went offline, for the removal grace. In memory only. */
+  readonly offlineSince = new Map<string, number>();
+  /**
+   * The MCP processes attached to each session (a window can have several: a reconnect, a thread's
+   * second server). In memory only: a daemon that restarted learns them again, because every
+   * process sends its pid with each heartbeat, and the session's own `pid` seeds the set.
+   */
+  readonly attached = new Map<string, Set<number>>();
+  /** When a hook last touched each session (a turn start or end, a delivery, a bind). In memory only. */
+  readonly hookAt = new Map<string, number>();
+  /**
+   * Sessions retired by an unregister without a pid (a Codex SessionEnd hook, an ACP host exiting).
+   * Their heartbeats are refused, so a leftover MCP process cannot bring them back online.
+   */
+  readonly retired = new Set<string>();
+
+  constructor(
+    readonly store: Store,
+    readonly token: string,
+    readonly now: () => Date,
+    readonly isAlive: (pid: number) => boolean,
+    readonly idleExitMs: number,
+    readonly requestIdleExit: () => void,
+    readonly requestShutdown: () => void,
+    readonly log: DaemonLog,
+    readonly authTimeoutMs: number = AUTH_TIMEOUT_MS,
+    readonly autoLimits: AutoLimits = autoLimitsFromEnv({}),
+    readonly processIo: ProcessIo = defaultProcessIo,
+    readonly platform: NodeJS.Platform = process.platform,
+    readonly wakers: Partial<Record<CliKind, DaemonWake>> = {},
+    readonly settingsPath?: string,
+    readonly leadLog?: string,
+  ) {
+    this.deviceId = store.deviceId();
+    this.startedMs = now().getTime();
+    this.idleSince = this.startedMs;
+  }
+
+  iso = () => this.now().toISOString();
+}
