@@ -1,5 +1,7 @@
 /** Shared set-up for the kit's tests and the preview script. Not exported from the kit. */
 
+import { EventEmitter } from "node:events";
+import { render } from "ink";
 import type { ReactNode } from "react";
 import { makeUiTheme, ThemeProvider, type UiTheme } from "../ui.js";
 import { type Ticker, TickerProvider } from "./ticker.js";
@@ -35,4 +37,65 @@ export function Kit({
       </TickerProvider>
     </ThemeProvider>
   );
+}
+
+class SizedStdout extends EventEmitter {
+  frames: string[] = [];
+  isTTY = true;
+  constructor(
+    public columns: number,
+    public rows: number,
+  ) {
+    super();
+  }
+  write = (frame: string): boolean => {
+    this.frames.push(frame);
+    return true;
+  };
+  lastFrame = (): string | undefined => this.frames.at(-1);
+  /** Change the size and tell Ink, like a terminal resize. */
+  resize(columns: number, rows: number): void {
+    this.columns = columns;
+    this.rows = rows;
+    this.emit("resize");
+  }
+}
+
+class FakeStdin extends EventEmitter {
+  isTTY = true;
+  private data: string | null = null;
+  write = (data: string): void => {
+    this.data = data;
+    this.emit("readable");
+    this.emit("data", data);
+  };
+  read = (): string | null => {
+    const d = this.data;
+    this.data = null;
+    return d;
+  };
+  setEncoding(): void {}
+  setRawMode(): void {}
+  resume(): void {}
+  pause(): void {}
+  ref(): void {}
+  unref(): void {}
+}
+
+/**
+ * Render at any terminal size. ink-testing-library always reports 100 columns and no rows; this
+ * gives the tree a stdout of `columns` x `rows` and a stdin to type into.
+ */
+export function renderAt(tree: ReactNode, columns: number, rows = 24) {
+  const stdout = new SizedStdout(columns, rows);
+  const stdin = new FakeStdin();
+  const instance = render(tree, {
+    stdout: stdout as never,
+    stderr: stdout as never,
+    stdin: stdin as never,
+    debug: true,
+    exitOnCtrlC: false,
+    patchConsole: false,
+  });
+  return { ...instance, stdout, stdin, lastFrame: stdout.lastFrame };
 }

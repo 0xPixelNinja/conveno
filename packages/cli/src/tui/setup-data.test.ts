@@ -87,7 +87,7 @@ describe("loadSetup", () => {
   it("is not set up when every part is missing", async () => {
     const { c } = await make((f) => [change(f, "mcp", "add"), change(f, "hooks", "add")]);
     const s = await loadSetup(c);
-    expect(s.clis[0]).toMatchObject({ status: "not-set-up", note: "press ⏎ to fix" });
+    expect(s.clis[0]).toMatchObject({ status: "not-set-up" });
     expect(s.health).toContainEqual({
       level: "warn",
       text: "Codex is not set up yet",
@@ -113,7 +113,7 @@ describe("loadSetup", () => {
       detect: async () => ({ installed: false, configPaths: [] }),
     });
     const s = await loadSetup(c);
-    expect(s.clis[0]).toMatchObject({ status: "not-installed", note: "install it, then press g" });
+    expect(s.clis[0]).toMatchObject({ status: "not-installed" });
     expect(s.health.map((h) => h.text)).toContain("No supported CLI found on this machine");
   });
 

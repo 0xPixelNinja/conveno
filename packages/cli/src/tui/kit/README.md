@@ -33,18 +33,6 @@ the line in, lights the point, then stops (it never loops); without motion it is
 <Mark animate />        <Mark size="small" />
 ```
 
-## Wire
-
-A connector of `─` or `│`, quiet colour. `length` counts cells. `dotAt` puts the entry-blue `●` on a
-cell. `from` and `to` bend the ends into rounded corners, toward the side you name (`up`, `down`,
-`left`, `right`). `useTravel(trigger, length)` returns the cell a dot is on, moving one cell per
-tick each time `trigger` changes, then `null`; it is always `null` without motion.
-
-```tsx
-const dot = useTravel(lastMessageId, 20);
-<Wire length={20} direction="right" from="down" to="up" dotAt={dot} />
-```
-
 ## Spinner
 
 The mark at work: `c ─●`, `c ──●`, `c ───●`, six cells wide so the label never shifts. `|/-\` in
@@ -58,7 +46,7 @@ ASCII. One still frame without motion. `SpinnerCell` is the one-cell version use
 
 The working list. Per row: a pulse while `working`, `✓` done, `✗` failed, `·` waiting, `–`
 skipped (ASCII `+ x . -`). The note is quiet, right-aligned and cut with `…`. `width` defaults to
-the `Frame` column.
+the column the page provides.
 
 ```tsx
 <Steps rows={[{ id: "a", label: "Codex", state: "working", note: "writing settings" }]} />
@@ -86,17 +74,6 @@ selects and submits that button. The highlighted one is drawn `[ Label ]` in ent
 <Buttons items={[{ id: "go", label: "Let's set it up" }]} value="go" onChange={set} onSubmit={go} />
 ```
 
-## Frame
-
-The full-screen layout: a centred column (`width`, max 76 by default), a bold title, a quiet
-subtitle, the body, and the `KeyBar` at the bottom. Under 60 columns it only shows "Make the window
-a bit wider". It follows terminal resizes. Children can read the column width with
-`useFrameWidth()`; `useTerminalSize()` gives columns and rows.
-
-```tsx
-<Frame title="Which AI tools do you use?" keys={[{ k: "enter", label: "next" }]}>…</Frame>
-```
-
 ## Panel
 
 A rounded box (`╭╮╰╯`, ASCII `+-|`). Border in the rule colour, or entry blue with `accent`. `width`
@@ -108,11 +85,13 @@ is required and includes the border. An optional bold `title` is the first line.
 
 ## KeyBar
 
-`space pick · enter next · esc back`: keys in bold ink, words in quiet. Keys that do not fit are
-dropped whole from the end. `Frame` draws one for you; use it alone for a text box's own hints.
+`space pick · enter next · esc back`: keys in bold ink, words in quiet. When the line is short,
+keys are dropped whole: lowest `priority` first, the last of equals first. `?` (or `keep: true`) is
+never dropped. A key with `run` (a function) or `send` (keys typed into the app) is clickable when
+the mouse is on. `fitKeys(keys, width, ascii)` says what fits.
 
 ```tsx
-<KeyBar keys={[{ k: "enter", label: "send" }, { k: "esc", label: "cancel" }]} />
+<KeyBar keys={[{ k: "enter", label: "send", priority: 2, send: "\r" }, { k: "?", label: "keys" }]} />
 ```
 
 ## Toast
@@ -125,21 +104,66 @@ on timers, so it leaves even when motion is off. `onDone` fires once when it has
 <Toast text="Codex is connected" tone="ok" />
 ```
 
-## Testing
+## Full-screen pages
 
-`harness.tsx` has `Kit` (theme and ticker in one wrapper: `ascii`, `colour`, `motion`, `ticker`)
-and `testTheme`. Motion is off unless a test passes `motion` with a manual ticker. After
-`ticker.step()`, `await flush()` from `../test-helpers.js` before reading the frame.
+The header comment in `index.ts` is the recipe. In short: `useViewport()` gives `columns`, `rows`
+and the `breakpoint` (`tiny` under 40, `narrow` 40-59 unboxed, `medium` 60-99, `wide` 100-139,
+`xwide` 140 and up). There is no maximum width. `budgetRows` splits the rows exactly.
 
-## Bus
+- `HeaderBar`: one row. `c●` and `conveno` on the left, the daemon and relay state in the middle,
+  counts on the right (`{ text, tone }`). Short rows drop the last counts, then the middle, never
+  the mark.
+- `TitledBox`: `╭─ Sessions ──── ↑↓ 14 ─╮`. `focused` gives the entry-blue border, the rest are the
+  rule colour. `height` is exact and clips; `grow` takes the rows left. `boxed={false}` for narrow
+  windows. `boxInner(width, height)` is the room inside.
+- `Table`: columns with `min`, `ideal`, `grow` and `drop` (higher drops first), heading rows for
+  groups, a `›` marker and highlight on the selected row, cells cut by terminal cells. Clicks and
+  the wheel work like `ScrollList`. `flattenTree` and `treePrefix` give `├─ └─ │` nesting.
+- The detail panel: `detailDocked(breakpoint)` is true at xwide, where it gets a column
+  `detailWidth(columns)` wide; below that it opens as a dialog. `Overlay` draws anything over the
+  screen and blanks what it covers.
+- `cellWidth`, `cutCells`, `padCells`: text measured in cells, so CJK and emoji line up.
+  `wrapWords` wraps at spaces with no space at the start of a row.
 
-One vertical trunk with wires joining it from the side: the lead's wire from the left edge (`leftAt`)
-or from a card above (`topIn`), and one branch per row in `branches` toward the right edge. Corners and
-T joins are picked from what meets in each cell (ASCII: `+ - |`). `dot` puts the entry-blue point on
-one `[row, column]` cell. `busPath(geometry, from, to)` lists the cells between two nodes (`"lead"` or a
-branch index), going through the lead's junction between two branches, so `useTravel(id, path.length)`
-can walk a point along it. The switchboard is built on it.
+## Dialogs
+
+Menus, sub-screens, help and questions open over the screen. Wrap the app once in
+`<DialogProvider>` (App.tsx does). `useDialog()` gives `push(node, { title, label, size,
+dismissable, back, onClose })`, `replace`, `pop`, `clear` and `depth`. Inside a dialog,
+`useDialogEntry()` acts on that dialog only, even when others opened over it: `close`, `done` (what
+an answer calls) and `hold` (while busy, Esc and a click outside leave it open). `back: true` is for
+a dialog opened from another one (a menu): its label is `esc back`, a prompt's Cancel reads Back,
+and `done` closes the one under it too. Esc or a click outside closes the
+top one; a dialog can push another, which hides it (kept mounted, with its state) until it
+closes. While one is open the screen under it is drawn faint and without bold (`dimTheme`), its
+mouse targets are off, and `useKeys` handlers under it stop. Use `useKeys` instead of Ink's
+`useInput` everywhere, so this works. Under 60 columns a dialog takes the whole window. With 256
+colours or more (the theme has `shadow`) the window goes dark under a dialog with the screen very
+faint on it, and the dialog has a filled panel (the theme's `fill`, which `TitledBox` and `Panel`
+paint with) and a one-cell shadow right and below. With 16 colours the screen is bright black,
+with no fill and no shadow.
+
+- `DialogSelect`: type to filter, `↑↓`, `enter`; a click selects, a second click picks.
+- `DialogConfirm`: `y` / `n`, or the Yes and No buttons (`←→` or tab, `enter`, or clicks). No
+  closes only itself; Yes calls `done`.
+- `DialogPrompt`: a line of text. `enter` or the action button submits (empty text is ignored),
+  Esc or Cancel cancels (`onCancel`). The focus starts in the box; `↓` or tab moves it to the
+  buttons, `←→` between them, `enter` presses one, `↑`, shift+tab or typing goes back. Only the
+  focused button is highlighted. While a submit runs nothing closes it, a second enter does
+  nothing, and Ctrl+C quits. `onSubmit` returning a string keeps it open with that as an
+  error under the box. Ctrl+C clears the text, and `useDialog().drafting()` is true while there is
+  text, so the shell does not quit then.
 
 ```tsx
-<Bus width={11} height={10} trunkX={5} top={2} bottom={7} leftAt={4} branches={[2, 7]} dot={[4, 1]} />
+const dialog = useDialog();
+dialog.push(<DialogConfirm message="Make Codex the lead?" onYes={lead} />, { title: "Lead" });
 ```
+
+The terminal reports clicks and the wheel, not plain pointer moves, so there is no hover.
+
+## Testing
+
+`harness.tsx` has `Kit` (theme and ticker in one wrapper: `ascii`, `colour`, `motion`, `ticker`),
+`testTheme`, and `renderAt(tree, columns, rows)`, which renders at any size (ink-testing-library is
+fixed at 100 columns) and has `stdout.resize()` and a `stdin` to type into. Motion is off unless a test passes `motion` with a manual ticker. After
+`ticker.step()`, `await flush()` from `../test-helpers.js` before reading the frame.

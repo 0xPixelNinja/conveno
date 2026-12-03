@@ -7,7 +7,7 @@ exports[`doctor > is green after init with a daemon up 1`] = `
   ✓ claude  Claude Code  2.1.4    yes  yes    next turn, end of turn, idle wake  wakes idle sessions
 
 ACP workers (conveno spawn <cli>)
-  - claude  to enable, install the ACP adapter: npm i -g @agentclientprotocol/claude-agent-acp@0.110.0 (or run conveno init to fetch it with npx)
+  - claude  to enable, install the ACP adapter: npm i -g @agentclientprotocol/claude-agent-acp@0.112.0 (or run conveno init to fetch it with npx)
 Adapters are third-party npm packages, fetched by npx on first use. They use the CLI's own sign-in.
 Workers: full · no questions
 
@@ -34,7 +34,7 @@ exports[`doctor > reports each CLI, the daemon and fixes when nothing is set up 
   - codex   Codex                                                           not found on PATH
 
 ACP workers (conveno spawn <cli>)
-  - claude  to enable, install the ACP adapter: npm i -g @agentclientprotocol/claude-agent-acp@0.110.0 (or run conveno init to fetch it with npx)
+  - claude  to enable, install the ACP adapter: npm i -g @agentclientprotocol/claude-agent-acp@0.112.0 (or run conveno init to fetch it with npx)
 Adapters are third-party npm packages, fetched by npx on first use. They use the CLI's own sign-in.
 Workers: full · no questions
 
@@ -57,13 +57,13 @@ Usage: conveno [command]
 
 New here? Run conveno setup to connect your AI tools.
 Run conveno <command> --help for more about one command.
-conveno 0.2.0-rc.15
+conveno 0.2.0-rc.16
 "
 `;
 
 exports[`help, version, unknown > rejects an unknown command with exit 2 and a fix 1`] = `
 "x Unknown command "frobnicate"
-  conveno 0.2.0-rc.15 has: setup, uninstall, status, send.
+  conveno 0.2.0-rc.16 has: setup, uninstall, status, send.
   fix  Run conveno --help to see usage.
 
 exit 2 · ref e_usage
@@ -611,13 +611,13 @@ i Codex asks you to approve Conveno once: run /hooks inside Codex.
 ACP workers let conveno spawn <cli> drive a worker over the Agent Client Protocol.
   Claude Code and Codex need a separate adapter for that. Adapters are third-party npm packages
   (Apache-2.0). Conveno does not bundle them; npx would download these on first use:
-    @agentclientprotocol/claude-agent-acp@0.110.0
-    @agentclientprotocol/codex-acp@2.10.0
+    @agentclientprotocol/claude-agent-acp@0.112.0
+    @agentclientprotocol/codex-acp@2.12.0
 i Not asked. Run conveno init --acp-adapters to allow npx, or install by hand:
-  npm i -g @agentclientprotocol/claude-agent-acp@0.110.0
-  or run it on demand: npx -y @agentclientprotocol/claude-agent-acp@0.110.0
-  npm i -g @agentclientprotocol/codex-acp@2.10.0
-  or run it on demand: npx -y @agentclientprotocol/codex-acp@2.10.0
+  npm i -g @agentclientprotocol/claude-agent-acp@0.112.0
+  or run it on demand: npx -y @agentclientprotocol/claude-agent-acp@0.112.0
+  npm i -g @agentclientprotocol/codex-acp@2.12.0
+  or run it on demand: npx -y @agentclientprotocol/codex-acp@2.12.0
 "
 `;
 

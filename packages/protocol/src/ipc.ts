@@ -78,6 +78,8 @@ const RegisterParams = z.object({
   name: SessionNameInput.optional(),
   cli: CliKind,
   cliVersion: z.string().min(1).max(64).optional(),
+  /** The worker's model and effort as a short label (`sonnet · high`), shown on its card. */
+  model: z.string().min(1).max(200).optional(),
   /** The session runs in a desktop app of `cli`. See `Session.variant`. */
   variant: SessionVariant.optional(),
   cwd: z.string().min(1),
@@ -165,6 +167,26 @@ const SendResult = z.object({
 
 export const INBOX_DEFAULT_LIMIT = 50;
 export const INBOX_MAX_LIMIT = 200;
+export const RECENT_DEFAULT_LIMIT = 50;
+/** Longest text of a `message.recent` entry, in characters. */
+export const RECENT_TEXT_MAX = 200;
+
+/** One message between two sessions, as `message.recent` lists it for the app's activity list. */
+export const RecentMessage = z.object({
+  id: MessageId,
+  from: SessionId,
+  /** The sender's name when it sent the message (`<device>:<name>` for another machine's). */
+  fromName: z.string().max(200).optional(),
+  fromCli: CliKind.optional(),
+  /** The session that got it. */
+  to: SessionId,
+  toName: z.string().max(200),
+  toCli: CliKind.optional(),
+  /** The first line of the text (or a handoff's goal), one plain line, cut. */
+  text: z.string().max(RECENT_TEXT_MAX),
+  createdAt: IsoTimestamp,
+});
+export type RecentMessage = z.infer<typeof RecentMessage>;
 export const DELIVER_DEFAULT_LIMIT = 20;
 export const ACK_MAX_IDS = 100;
 
@@ -216,7 +238,12 @@ export const ipcMethods = {
   "session.heartbeat": {
     // `pid`: the MCP process beating. A row can have several attached processes (see
     // `session.register`); a daemon that restarted learns them again from their heartbeats.
-    params: z.object({ ...sid, pid: z.number().int().positive().optional() }),
+    // `model`: an ACP worker's model label, sent again so a daemon that restarted shows it.
+    params: z.object({
+      ...sid,
+      pid: z.number().int().positive().optional(),
+      model: z.string().min(1).max(200).optional(),
+    }),
     result: z.object({ lastSeenAt: IsoTimestamp }),
   },
   // Without `pid` the session is retired: it cannot come back with a heartbeat afterwards (the
@@ -423,6 +450,14 @@ export const ipcMethods = {
   "message.ack": {
     params: z.object({ ...sid, ids: z.array(MessageId).min(1).max(ACK_MAX_IDS) }),
     result: z.object({ acked: z.number().int().min(0) }),
+  },
+  // The last messages between sessions, oldest first, for the app's activity list. Never system
+  // messages or the owner's. `cli` connections only.
+  "message.recent": {
+    params: z.object({
+      limit: z.number().int().min(1).max(INBOX_MAX_LIMIT).default(RECENT_DEFAULT_LIMIT),
+    }),
+    result: z.object({ messages: z.array(RecentMessage) }),
   },
   // The owner's voice, `cli` connections only (the conveno app and command).
   "owner.send": {

@@ -2,7 +2,12 @@
  * The activity list: what happened between sessions, in plain words. It reads the daemon's events
  * and the sessions as they were just before each event. No Ink or React in here.
  */
-import type { EventPayload, Session } from "@conveno/protocol";
+import {
+  type EventPayload,
+  type RecentMessage,
+  type Session,
+  sanitizeLine,
+} from "@conveno/protocol";
 import type { ActivityEntry, MessageEvent } from "./contract.js";
 import { sessionLabel, toolName } from "./names.js";
 
@@ -11,9 +16,9 @@ export const ACTIVITY_MAX = 50;
 export const WAKE_MS = 10_000;
 const LINE_MAX = 200;
 
-/** The first line of a text, trimmed and cut. */
+/** The first line of a text, as one plain line (no control characters), trimmed and cut. */
 export function firstLine(text: string): string {
-  const line = (text.split(/\r?\n/).find((l) => l.trim() !== "") ?? "").trim();
+  const line = sanitizeLine(text.split(/\r?\n/).find((l) => l.trim() !== "") ?? "");
   return [...line].length > LINE_MAX ? `${[...line].slice(0, LINE_MAX - 1).join("")}…` : line;
 }
 
@@ -25,6 +30,8 @@ export interface ActivityResult {
 export interface ActivityTracker {
   /** Call before the event is applied to the session list. `before` is that list. */
   handle(e: EventPayload, before: readonly Session[], now: number): ActivityResult;
+  /** Lines for messages sent before the app opened (`message.recent`), in the order given. */
+  history(messages: readonly RecentMessage[], sessions: readonly Session[]): ActivityEntry[];
 }
 
 export function createActivityTracker(): ActivityTracker {
@@ -32,7 +39,26 @@ export function createActivityTracker(): ActivityTracker {
   const received = new Map<string, number>();
   const entry = (at: number, text: string): ActivityEntry => ({ id: ++seq, at, text });
 
+  const line = (from: string, to: string, said: string): string => {
+    const l = firstLine(said);
+    return `${from} → ${to}${l ? ` "${l}"` : ""}`;
+  };
+
   return {
+    history(messages, sessions) {
+      return messages.map((m) => {
+        const sender = sessions.find((s) => s.id === m.from);
+        const target = sessions.find((s) => s.id === m.to);
+        const from = sender
+          ? sessionLabel(sender, sessions)
+          : m.fromCli
+            ? toolName(m.fromCli)
+            : (m.fromName ?? "Someone");
+        const to = target ? sessionLabel(target, sessions) : m.toCli ? toolName(m.toCli) : m.toName;
+        const at = Date.parse(m.createdAt);
+        return entry(Number.isNaN(at) ? 0 : at, line(from, to, m.text));
+      });
+    },
     handle(e, before, now) {
       switch (e.event) {
         case "message.received": {
@@ -58,7 +84,6 @@ export function createActivityTracker(): ActivityTracker {
                 ? toolName(m.fromCli)
                 : (m.fromName ?? "Someone");
           const said = m.kind === "text" ? m.body.text : m.body.goal;
-          const line = firstLine(said);
           if (target) received.set(target.id, now);
           const message: MessageEvent = {
             id: m.id,
@@ -67,7 +92,7 @@ export function createActivityTracker(): ActivityTracker {
             at: now,
           };
           return {
-            entries: [entry(now, `${fromLabel} → ${toLabel}${line ? ` "${line}"` : ""}`)],
+            entries: [entry(now, line(fromLabel, toLabel, said))],
             message,
           };
         }

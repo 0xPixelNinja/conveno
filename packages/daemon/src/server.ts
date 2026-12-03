@@ -78,6 +78,7 @@ import {
   type ParsedIpcRequest,
   PROTOCOL_VERSION,
   parseIpcRequest,
+  RECENT_TEXT_MAX,
   RpcErrorCode,
   type RpcId,
   SESSION_ENDED_TEXT,
@@ -99,7 +100,7 @@ import { createDaemonLog, type DaemonLog } from "./log.js";
 import { RelayHub, type RelayHubOptions } from "./relay/hub.js";
 import { type SessionRow, Store, toSession } from "./store.js";
 
-export const DAEMON_VERSION = "0.2.0-rc.15";
+export const DAEMON_VERSION = "0.2.0-rc.16";
 export const DEFAULT_IDLE_EXIT_MS = 10 * 60_000;
 export const SWEEP_INTERVAL_MS = 15_000;
 /** A connection that has not finished the handshake by then is closed. */
@@ -252,6 +253,8 @@ class Daemon {
   /** Permission requests of workers that wait for their spawner, by request id. In memory only. */
   /** When each session last sent a message (since this daemon started). */
   private readonly lastSent = new Map<string, string>();
+  /** The model label a worker host reported at registration. Memory only. */
+  private readonly modelLabels = new Map<string, string>();
   private readonly asks = new Map<
     string,
     {
@@ -434,8 +437,12 @@ class Daemon {
         return this.auth(conn, req.params);
       case "session.register":
         return this.registerAsync(req.params);
-      case "session.heartbeat":
-        return this.heartbeat(req.params.sessionId, req.params.pid);
+      case "session.heartbeat": {
+        const beat = this.heartbeat(req.params.sessionId, req.params.pid);
+        if (req.params.model !== undefined)
+          this.setModelLabel(req.params.sessionId, req.params.model);
+        return beat;
+      }
       case "session.unregister":
         return this.unregister(req.params.sessionId, req.params.pid);
       case "session.remove":
@@ -476,6 +483,8 @@ class Daemon {
         return this.sendMessage(req.params);
       case "owner.send":
         return this.ownerSend(conn, req.params);
+      case "message.recent":
+        return this.recent(conn, req.params);
       case "message.inbox":
         return this.inbox(req.params);
       case "message.deliver":
@@ -582,6 +591,7 @@ class Daemon {
       ),
       wakeable: tier === "live" || tier === "acp",
       ...(this.lastSent.has(row.id) ? { lastSentAt: this.lastSent.get(row.id) } : {}),
+      ...(this.modelLabels.has(row.id) ? { model: this.modelLabels.get(row.id) } : {}),
     };
   }
 
@@ -704,6 +714,7 @@ class Daemon {
       return r;
     });
     this.attachedOf(row);
+    if (p.model !== undefined) this.setModelLabel(row.id, p.model);
     this.emitSession(row.id, "registered");
     this.claimPreferredLead(row);
     return { session: this.view(this.store.getSession(row.id) ?? row) };
@@ -752,6 +763,13 @@ class Daemon {
     this.offlineSince.delete(sessionId);
     this.emitSession(sessionId, "updated");
     return { lastSeenAt: at };
+  }
+
+  /** The model label a session reports, as one line of plain text (it is shown in a terminal). */
+  private setModelLabel(sessionId: SessionId, model: string): void {
+    const clean = sanitizeLine(model);
+    if (clean === "") this.modelLabels.delete(sessionId);
+    else this.modelLabels.set(sessionId, clean);
   }
 
   private depart(sessionId: SessionId, change: "unregistered" | "offline"): void {
@@ -820,6 +838,8 @@ class Daemon {
     this.offlineSince.delete(sessionId);
     this.attached.delete(sessionId);
     this.hookAt.delete(sessionId);
+    this.lastSent.delete(sessionId);
+    this.modelLabels.delete(sessionId);
     this.settleAsksOf(sessionId);
     this.emit({ event: "session.updated", data: { session: shown, change: "unregistered" } });
     this.relay?.sessionsChanged();
@@ -1140,6 +1160,8 @@ class Daemon {
     this.attached.delete(from.id);
     this.hookAt.delete(from.id);
     this.offlineSince.delete(from.id);
+    this.lastSent.delete(from.id);
+    this.modelLabels.delete(from.id);
     this.relay?.sessionsChanged();
     if (lead) {
       this.emit({
@@ -1173,6 +1195,8 @@ class Daemon {
       this.offlineSince.delete(r.id);
       this.attached.delete(r.id);
       this.hookAt.delete(r.id);
+      this.lastSent.delete(r.id);
+      this.modelLabels.delete(r.id);
     }
   }
 
@@ -1464,6 +1488,34 @@ class Daemon {
         `Only the conveno command and app can ${what}. A session cannot act as the owner.`,
       );
     }
+  }
+
+  /** The last messages between sessions, oldest first, for the app's activity list. */
+  private recent(conn: Conn, p: IpcParams<"message.recent">) {
+    this.requireCli(conn, "list recent messages");
+    const messages = this.store.recentMessages(p.limit).flatMap(({ message: m, recipient }) => {
+      if (m.kind === "system") return [];
+      const to = this.store.getSession(recipient);
+      if (!to) return [];
+      const said = sanitizeLine(m.kind === "text" ? firstLineOf(m.body.text) : m.body.goal);
+      const chars = [...said];
+      const text =
+        chars.length > RECENT_TEXT_MAX ? `${chars.slice(0, RECENT_TEXT_MAX - 1).join("")}…` : said;
+      return [
+        {
+          id: m.id,
+          from: m.from,
+          ...(m.fromName !== undefined ? { fromName: m.fromName } : {}),
+          ...(m.fromCli !== undefined ? { fromCli: m.fromCli } : {}),
+          to: to.id,
+          toName: to.name,
+          toCli: to.cli,
+          text,
+          createdAt: m.createdAt,
+        },
+      ];
+    });
+    return { messages: messages.reverse() };
   }
 
   private ownerSend(conn: Conn, p: IpcParams<"owner.send">) {
@@ -2116,4 +2168,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     releaseLock();
     throw e;
   }
+}
+
+/** The first line of a text that has something on it. */
+function firstLineOf(text: string): string {
+  return text.split(/\r?\n/).find((l) => l.trim() !== "") ?? "";
 }

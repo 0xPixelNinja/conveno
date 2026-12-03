@@ -1,6 +1,7 @@
-# The Conveno app (v2: onboarding + switchboard)
+# The Conveno app (onboarding + switchboard)
 
-This file is the spec. It replaces the tabbed app (Sessions / New / Devices / Setup).
+This file is the spec for the full-screen app. The look follows `brand/components/terminal.md`; how a
+page is built from the kit is in the header of `kit/index.ts`.
 
 Conveno is a connector, not a harness. A person installs it, types `conveno`, answers a few
 friendly questions, and goes back to the AI tools they already use. The app must work for someone
@@ -63,9 +64,37 @@ message moves between two of them a dot travels along the wire between them.
 - Colours from `@conveno/brand` tokens (dark palette, as `ui.tsx` does today). Ground, ink, quiet,
   rule. One accent, `entry` blue, and only for: the mark's point, the lead marker `◆`, a dot in
   flight on a wire, the focused choice, links. ok/warn/error only for state.
-- Lots of space. Content is a centred column, max 76 columns wide (home may use up to 120).
+- Every page uses the whole window: no maximum width, no centred column. Content sits in titled
+  boxes (`TitledBox`), one of them focused (accent border), the rest muted. A header bar on top,
+  a key bar at the bottom, boxes in between, sized to the exact rows and columns of the window.
+- Breakpoints (`kit/viewport.ts`): under 40 columns only "Make the window a bit wider"; 40-59 no
+  boxes and optional columns dropped; 60-99 titled boxes in one column; 100-139 every table
+  column, the detail opens as a dialog; 140 and up the detail is docked on the right.
+- Menus, sub-screens, help and questions are dialogs over the page (`DialogProvider`), never a
+  replacement for it. Esc or a click outside closes the top one. Yes/no questions are a
+  `DialogConfirm`, with the safe answer as the default for anything that removes something; a
+  line of text to type (a message, a new name, pairing words) is a `DialogPrompt`: a box, then
+  Cancel and the action ("Send", "Rename", "Link") as buttons, enter submits, esc cancels, ctrl+c
+  clears the text first. A wrong entry shows its reason under the box and the dialog stays open.
+  The focus starts in the box. `↓` or tab moves it to the buttons (on the action), `←→` move
+  between them, enter presses the focused one, `↑` or shift+tab goes back to the box, and typing
+  on the buttons goes back to the box with that text. Only the focused button is highlighted
+  (`[ Send ]`), so while you type no button looks pressed. Every row of buttons, the yes/no ones
+  too, moves with `←→` or tab and presses with enter. While a send or rename runs, the dialog
+  stays open (Esc, Cancel and a click outside wait) and ctrl+c quits.
+- A dialog opened from the menu opens over it: its label is `esc back`, a prompt's Cancel reads
+  Back, and Esc, Back or No go back to the menu with its filter kept. A finished answer (Send,
+  Rename, Yes) closes both. Opened from home with a key, the same dialog has Cancel and `esc
+  close`, and closes to home.
+- Text that wraps breaks at spaces with no space at the start of a row.
+- Only the top dialog is drawn; one opened from another hides it until it closes. Under a
+  dialog the page is faint and never bold. With 256 colours or more the whole window goes dark
+  (the `sunken` colour) with the page very faint on it, and the dialog sits in a filled `surface`
+  panel with a one-cell shadow on its right and bottom. With 16 colours the page is drawn in
+  bright black; with NO_COLOR nothing changes colour. The look follows the dark palette on any
+  terminal background.
 - Soft rounded panels (`╭╮╰╯`), thin rules. ASCII fallback (`+-|`, `*` for the point,
-  `c ----*`) when the theme says Unicode is unsafe.
+  `c ----*`) when the theme says Unicode is unsafe (CONVENO_ASCII=1, Windows older than 10 build 18362, non-UTF-8 locale).
 - State is never shown by colour alone: words carry it ("working", "idle", "waking up").
 - Bottom key bar on every screen, quiet colour, keys in ink: `space pick · enter next · esc back`.
 - Motion: one shared ticker (80 ms). The logo draws its line in and lights the point once on
@@ -73,13 +102,15 @@ message moves between two of them a dot travels along the wire between them.
   braille; a wire dot moves one cell per tick. `CONVENO_REDUCED_MOTION=1`, `NO_COLOR`, or a
   non-TTY: no animation, final frame only. Animation must never make tests flaky: the ticker is
   injectable and tests step it.
-- Mouse: clicks on choices, buttons and cards; wheel scrolls. `CONVENO_MOUSE=0` turns it off.
-- Sizes: ≥ 80 columns full layout. 60–79: compact (home cards stack vertically). < 60: "Make
-  the window a bit wider".
+- Mouse and keys do the same things: clicks on choices, buttons, table rows (click selects,
+  click again or double-click opens), dialog rows, key bar items and the backdrop; the wheel
+  scrolls. `CONVENO_MOUSE=0` turns the mouse off and nothing else changes.
 
 ## Onboarding
 
-Each step is one screen with a title, one or two lines of text, the choices, and the key bar.
+Each step is one full-width page: header bar (`setup`, `2 of 5`), a titled box with the question,
+one or two lines of text and the choices, and the key bar. From 100 columns a list of the stages
+sits on the left; below that the box carries a `Step 2 of 5` label.
 `esc` goes back a step (never out of the Working step). `ctrl+c` quits; nothing is changed until
 the Working step.
 
@@ -118,44 +149,66 @@ the Working step.
    again so it picks up Conveno." Last line: "Run conveno any time to see your team." Enter
    opens the home screen; q quits.
 
-## Home: the switchboard
+## Home
 
-- Top line: the mark `c●` and `conveno`, right side "this computer · 3 open" (and "2 on other
-  computers" when synced).
-- The board: the lead's card on the left; every other open session as a card on the right, each
-  joined to the lead by a wire. No lead: cards in a plain column with a quiet hint "No one is in
-  charge yet. Press l on a card to pick one". Cards show the tool name, the session's short name
-  or folder, and its state word: `working`, `idle`, `waking up` (a message is waiting and it was
-  idle), `on <computer>` for remote ones. The selected card has the accent border.
-- When a message goes from one session to another, a dot runs along the wire between them
-  (sender to recipient). Between two non-lead sessions it runs through the lead's junction.
-- Activity, under the board: newest last, the last ~8 lines. `12:04  Claude Code → Codex
-  "run the tests in api/"` (first line, cut), `Codex woke up`, `Grok joined`, `Codex left`,
-  `Claude Code is now in charge`.
-- Empty: the mark, "No AI tools open yet. Open Claude Code (or any tool you connected) and it
-  shows up here."
-- Problems: when a connected tool needs attention (setup health), one line above the board in
-  warn: "Codex needs a quick fix. Press f to fix it." f runs the fix with the same Working rows.
-- Keys: arrows move between cards, `m` message (one-line box at the bottom, enter sends, esc
-  cancels), `l` make lead, `r` rename, `ctrl+p` or `/` menu, `?` all keys, `q` quit (sessions keep
-  running).
-- Menu (ctrl+p): Send a message · Put someone in charge · Rename · Set up tools · Other
-  computers · Account · Uninstall Conveno · Quit. Fuzzy filter as you type.
-- Other computers: account line, your computers, add one (pairing words), remove one. Without
-  Pro: a two-line pitch and "Sign in".
-- Uninstall: a confirm screen ("This removes Conveno from all your AI tools and stops it. Your
-  tools keep working as before."), then Working rows, then exits.
+One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the whole window.
+
+- Header bar: `c● conveno`, what Conveno is doing in the middle ("running · other computers
+  connected", "reconnecting…"), counts on the right: `14 open · 2 need you · 1 denied · 2 on
+  other computers`.
+- Sessions: a titled box with one row per session. This computer first, then each other
+  computer under its own heading. In a group the lead comes first, then the sessions that need
+  you (a question, a permission) or were denied, then the rest; workers sit under the session
+  that started them, with a tree prefix. Columns: state glyph, SESSION (tool, name, `lead`),
+  STATE (the session's status text, such as "waiting for permission: pnpm test", else the state
+  word: `working`, `idle`, `waking up · 1 unread`, `on next prompt`), MODEL, AGE. Narrow windows
+  drop AGE, then MODEL. Sessions get their rows first, one line each; messages show only in
+  Activity.
+- Activity: a titled box under it with the rows left (at most 10 with its border, at least 3
+  lines inside), newest last, scrolls with the wheel.
+  `12:04  Claude Code → Codex "run the tests in api/"`, `Codex woke up`. With no room for 3
+  lines it is hidden and its newest line shows on the status line when nothing more urgent is
+  there. `a` opens the whole log as a dialog at any time (wheel and arrows scroll, esc closes).
+- Detail of the selected session (state, model, folder, who started it, the question waiting
+  on you, last messages, its workers; a section that does not fit is cut at the bottom, and left
+  out when none of its rows fit): docked on the right at 140 columns and up. Below that,
+  space opens it as a dialog titled with the session (the menu's "Show details" too; it is not in
+  the menu while the detail is docked); `↑↓` in it move the selection and it
+  follows, enter messages the session, space or esc closes it.
+- When a message goes from one session to another, the sender's row shows `→` and the
+  recipient's `←` for a moment.
+- Under 40 columns: "Make the window a bit wider". 40-59: no boxes.
+- Status line over the key bar: a toast, the problem ("Codex needs a quick fix. Press f."), or
+  "No one's in charge. Press l to pick one."
+- Empty: "No AI tools open yet. Open any connected tool and it shows up here."
+- Keys: `↑↓` move (or click a row; double-click opens a message), `enter` or `m` message
+  (a `DialogPrompt` "Message Codex (api-fix)": the titles of the message, rename and lead
+  dialogs always name the session), space details, `l` make lead and `x` remove (each asks in a
+  yes/no dialog), `r` rename (a `DialogPrompt` that starts from the name), `f` fix, `ctrl+p` or `/` menu, `?` all keys, `q` quit
+  (sessions keep running). Key bar items are clickable.
+- Menu (ctrl+p), a dialog you narrow by typing: Send a message · Show details · Put someone in
+  charge · Rename · Remove · Set up tools · Worker access · Worker models · Other computers ·
+  Account · Uninstall Conveno · Quit. Every screen and question it opens is a dialog over the
+  menu, so Esc comes back to it.
+- Other computers: account line, your computers, add one, remove one (a yes/no dialog, Keep the
+  default). Adding one: the words this computer shows, and a `DialogPrompt` over the screen for
+  the words the other one shows; esc there stops pairing and nothing gets linked. Without Pro: a
+  two-line pitch and "Sign in".
+- Account: signing out asks first in a yes/no dialog, "Stay signed in" the default.
+- Uninstall: a yes/no dialog ("This removes Conveno from all your AI tools and stops it. Your
+  tools keep working as before.", Keep Conveno the default), then Working rows, then exits.
 
 ## Code layout
 
-- `tui/kit/` (new): theme hook, ticker, `Mark` (animated logo), `Wire`, `Spinner`, `Steps`
-  (working rows), `Choices` (multi/single select), `Buttons`, `Frame` (centred column + key
-  bar), `Panel`, `KeyBar`, `Toast`. Pure presentational; no daemon access.
+- `tui/kit/`: viewport and breakpoints, theme hook, ticker, `HeaderBar`, `KeyBar`, `TitledBox`,
+  `Table`, dialogs (`DialogProvider`, `DialogSelect`, `DialogConfirm`, `DialogPrompt`), `Mark`,
+  `Spinner`, `Steps`, `Choices`, `Buttons`, `Toast`. Pure presentational; no daemon access. `ui.tsx` keeps
+  the shared basics (theme, mouse hooks, `ScrollList`, `ScrollView`, `TextBox`).
 - `tui/onboarding/`: the steps above, driven by a reducer; side effects through an injected
   `OnboardingDeps` (detect, plan, apply, install, login, setLead, runningTools) so tests run with
   fakes.
-- `tui/home/`: the switchboard, activity, menu, other computers, uninstall, built on `store.ts`
-  (extend it with activity from `message.received` and session status changes).
-- Old screens (`screens/`, the tabs) are removed once home and onboarding replace them.
+- `tui/home/`: the home table, its menu and the sub-screens (`parts.tsx` draws them inside
+  dialogs), built on `store.ts`, which also folds in activity from `message.received` and
+  session status changes.
 - Ink and React stay out of `bin.ts`, `hook-entry.ts`, `main.ts` static imports and command
   modules: the app is loaded with `import()` only when it runs. Hooks must not get slower.

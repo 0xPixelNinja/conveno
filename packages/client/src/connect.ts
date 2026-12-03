@@ -78,6 +78,7 @@ const CLIENT_METHODS = [
   "message.deliver",
   "message.ack",
   "message.requeue",
+  "message.recent",
   "owner.send",
   "events.subscribe",
   "relay.status",

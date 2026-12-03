@@ -1,10 +1,14 @@
 import { render } from "ink-testing-library";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Kit } from "../kit/harness.js";
+import { Kit, renderAt } from "../kit/harness.js";
+import { cellWidth } from "../kit/text.js";
 import { createManualTicker } from "../kit/ticker.js";
-import { flush } from "../test-helpers.js";
-import { type FakeDeps, type FakeOptions, fakeDeps, tool } from "./fakes.js";
+import { MouseHub } from "../mouse.js";
+import { flush, hubReady, pressUntil } from "../test-helpers.js";
+import { MouseProvider } from "../ui.js";
+import { type FakeDeps, type FakeOptions, fakeDeps, scenes, tool } from "./fakes.js";
 import { Onboarding, type OnboardingResult } from "./index.js";
+import { OnboardingView } from "./onboarding.js";
 import { initialState, reduce } from "./state.js";
 
 const ENTER = "\r";
@@ -26,8 +30,22 @@ interface Run {
   unmount(): void;
 }
 
-/** One line of text, so a sentence the screen wrapped still matches. */
-const squash = (f: string): string => f.replace(/\s+/g, " ");
+/** Width of the progress list on the left, its gap included, when the window is wide. */
+const SIDE = 25;
+
+/**
+ * The step's text on one line, so a sentence the screen wrapped still matches: the progress list
+ * on the left and the box sides are left out.
+ */
+const squash = (f: string): string => {
+  const lines = f.split("\n");
+  const side = lines[1]?.includes("Setup") ?? false;
+  return lines
+    .map((l, i) => (side && i > 0 && i < lines.length - 1 ? l.slice(SIDE) : l))
+    .join("\n")
+    .replace(/[│|]/g, " ")
+    .replace(/\s+/g, " ");
+};
 
 const mounted: Array<() => void> = [];
 afterEach(() => {
@@ -711,7 +729,7 @@ describe("first-run approvals", () => {
     await through(t);
     await t.press(ENTER);
     await t.see("You're all set.");
-    await t.see("The first time you open them:");
+    await t.see("The first time you open them");
     expect(squash(t.frame())).toContain('choose "Review hooks" and trust only the ones that run');
     expect(squash(t.frame())).toContain('"always allow"');
     expect(t.frame()).not.toContain("user:conveno");
@@ -871,5 +889,145 @@ describe("reducer", () => {
     });
     // opencode is not in the list at all, so it cannot be ticked.
     expect(s.picked).toEqual(["codex", "grok"]);
+  });
+});
+
+describe("layout", () => {
+  const sizes = [
+    { columns: 60, rows: 20 },
+    { columns: 100, rows: 30 },
+    { columns: 160, rows: 45 },
+  ];
+  for (const scene of scenes()) {
+    for (const size of sizes) {
+      it(`draws ${scene.id} at ${size.columns} columns`, async () => {
+        const r = renderAt(
+          <Kit colour={false}>
+            <OnboardingView s={scene.state} dispatch={() => {}} signIn={() => {}} />
+          </Kit>,
+          size.columns,
+          size.rows,
+        );
+        mounted.push(r.unmount);
+        await flush();
+        const lines = (r.lastFrame() ?? "").split("\n");
+        expect(lines.length).toBeLessThanOrEqual(size.rows);
+        for (const l of lines) expect(cellWidth(l)).toBeLessThanOrEqual(size.columns);
+        expect(lines[0]).toMatch(/^c● conveno .*setup .*\d of \d$/);
+        expect(lines.at(-1)).toMatch(/ · /);
+        const frame = lines.join("\n");
+        if (size.columns >= 100) {
+          // The progress list on the left, the current stage pointed at.
+          expect(lines[1]).toContain("╭─ Setup ");
+          expect(frame).toMatch(/│ › \S/);
+          expect(frame).not.toContain("Step ");
+        } else {
+          expect(lines[1]).not.toContain("Setup");
+          expect(lines[1]).toMatch(/Step \d of \d ─╮$/);
+        }
+      });
+    }
+  }
+
+  it("asks for a wider window below 40 columns", async () => {
+    const [scene] = scenes();
+    if (!scene) throw new Error("no scenes");
+    const r = renderAt(
+      <Kit colour={false}>
+        <OnboardingView s={scene.state} dispatch={() => {}} signIn={() => {}} />
+      </Kit>,
+      36,
+      12,
+    );
+    mounted.push(r.unmount);
+    await flush();
+    expect(r.lastFrame()).toContain("Make the window a bit wider");
+  });
+
+  it("draws narrow windows without boxes", async () => {
+    const scene = scenes().find((x) => x.id === "2-tools");
+    if (!scene) throw new Error("no tools scene");
+    const r = renderAt(
+      <Kit colour={false}>
+        <OnboardingView s={scene.state} dispatch={() => {}} signIn={() => {}} />
+      </Kit>,
+      50,
+      16,
+    );
+    mounted.push(r.unmount);
+    await flush();
+    const f = r.lastFrame() ?? "";
+    expect(f).not.toContain("╭");
+    expect(f).toContain("Which AI tools do you use?");
+    expect(f).toContain("Step 2 of");
+  });
+});
+
+describe("mouse", () => {
+  const press = (x: number, y: number) =>
+    ({
+      kind: "press",
+      button: "left",
+      x,
+      y,
+      delta: 0,
+      shift: false,
+      alt: false,
+      ctrl: false,
+    }) as const;
+  const find = (frame: string | undefined, text: string): { x: number; y: number } => {
+    const ls = (frame ?? "").split("\n");
+    const y = ls.findIndex((l) => l.includes(text));
+    if (y < 0) throw new Error(`"${text}" not on screen:\n${frame}`);
+    return { x: (ls[y] as string).indexOf(text), y };
+  };
+  const mount = (hub: MouseHub) => {
+    const deps = fakeDeps({ tools: [tool("claude"), tool("codex")], chosen: [] });
+    const r = renderAt(
+      <MouseProvider value={hub}>
+        <Kit colour={false}>
+          <Onboarding deps={deps} start="welcome" onDone={() => {}} />
+        </Kit>
+      </MouseProvider>,
+      100,
+      30,
+    );
+    mounted.push(r.unmount);
+    return r;
+  };
+
+  it("a click on the button and on a tool's row does what enter and space do", async () => {
+    const hub = new MouseHub();
+    const r = mount(hub);
+    await vi.waitFor(() => expect(r.lastFrame()).toContain("Let's set it up"));
+    const go = find(r.lastFrame(), "Let's set it up");
+    await hubReady(hub, "click", go.x, go.y);
+    hub.dispatch(press(go.x, go.y));
+    await vi.waitFor(() => expect(r.lastFrame()).toContain("[ ] Codex"));
+    const row = find(r.lastFrame(), "Codex");
+    await hubReady(hub, "click", row.x, row.y);
+    hub.dispatch(press(row.x, row.y));
+    await vi.waitFor(() => expect(r.lastFrame()).toContain("[x] Codex"));
+    expect(r.lastFrame()).toContain("[ ] Claude Code");
+  });
+
+  it("with the mouse off, clicks do nothing and the keys still work", async () => {
+    const hub = new MouseHub({ enabled: false });
+    const r = mount(hub);
+    await vi.waitFor(() => expect(r.lastFrame()).toContain("Let's set it up"));
+    const go = find(r.lastFrame(), "Let's set it up");
+    hub.dispatch(press(go.x, go.y));
+    await flush();
+    expect(r.lastFrame()).toContain("Let's set it up");
+    r.stdin.write(ENTER);
+    await vi.waitFor(() => expect(r.lastFrame()).toContain("[ ] Codex"));
+    // The new step takes keys once its effect has run, after the frame that shows it.
+    await pressUntil(r.stdin, DOWN, () =>
+      expect((r.lastFrame() ?? "").split("\n").find((l) => l.includes("[ ] Codex")) ?? "").toMatch(
+        /›/,
+      ),
+    );
+    r.stdin.write(" ");
+    await vi.waitFor(() => expect(r.lastFrame()).toContain("[x] Codex"));
   });
 });

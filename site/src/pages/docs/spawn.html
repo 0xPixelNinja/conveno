@@ -53,11 +53,16 @@ conveno spawn opencode --window --task "Summarise the open TODOs"</code></pre>
 <h3 id="asking">When the worker asks</h3>
 <p>A call the preset does not cover goes to the session that spawned the worker, as a "wants to run" notice. The lead answers with the <code>answer_permission</code> tool: <code>allow</code> (this once), <code>always</code> (the same call again from this worker, until it stops) or <code>deny</code>. Conveno's own tools are always allowed.</p>
 <p>If nobody answers, Conveno waits 1, 2 (the default) or 5 minutes, then denies the call (the default) or allows it. Both are set in the home menu under "Worker access".</p>
-<p>A worker you spawned from your own terminal has nobody to ask, so a call outside its preset is denied. The denial shows on its card on the home screen and in <code>conveno status</code>.</p>
+<p>A worker you spawned from your own terminal has nobody to ask, so a call outside its preset is denied. Every denial, asked or not, shows on the worker's row on the home screen and in <code>conveno status</code> as "denied: ..." until its next turn.</p>
 <p>A denial refuses only that call, and the worker carries on. Codex is the exception for a request to leave its sandbox: there it offers only "Yes" and "Cancel", so a denial ends its current turn.</p>
-<p>Workers started with <code>conveno spawn</code> belong to you: they have no spawner, so calls outside the preset are denied and shown on the card. An agent starts workers with the <code>spawn_session</code> tool so its asks and replies come back to it.</p>
+<p>Workers started with <code>conveno spawn</code> belong to you: they have no spawner, so calls outside the preset are denied and shown on its row. An agent starts workers with the <code>spawn_session</code> tool so its asks and replies come back to it.</p>
 
 <p>The first task is the CLI's initial prompt argument. For a CLI with none, such as Antigravity, it is sent as a Conveno message once the session registers, which needs the command to run inside an agent session.</p>
+
+<h2 id="model">Model and effort</h2>
+<p>A worker can run on a chosen model and effort. Pass <code>--model</code> and <code>--effort</code> to <code>conveno spawn</code>, or <code>model</code> and <code>effort</code> to the <code>spawn_session</code> tool. The names are the CLI's own (<code>sonnet</code>, <code>grok-4.6</code>, <code>provider/model</code>); Conveno keeps no list of models and passes them through as given.</p>
+<p>For each field, the first of these wins: what the spawner asked for, then your default for that CLI, then the CLI's own default. The home menu "Worker models" sets the defaults. A worker's model and effort show as, for example, <code>sonnet · high</code> on its row and in <code>conveno status</code>.</p>
+<p>A name the CLI does not offer leaves its default in place, and the spawner is told what the CLI offers (or, for a worker you started yourself, it is written to the worker's log). Window workers get the CLI's own launch flags instead (<code>--model</code>, <code>-m</code> and so on). OpenCode has no effort flag in a window, so effort is ignored there.</p>
 
 <h2 id="window">In a window</h2>
 <p>Add <code>--window</code> to open the real CLI in a new terminal, so you can watch it and take over:</p>
@@ -73,7 +78,7 @@ conveno spawn opencode --window --task "Summarise the open TODOs"</code></pre>
 <p>The adapters are third-party packages from the Agent Client Protocol project, fetched from npm at a pinned version and licensed Apache-2.0. Conveno does not bundle or install them. <code>@agentclientprotocol/claude-agent-acp</code> depends on Anthropic's Claude Agent SDK, which you use under Anthropic's terms. The first start through npx downloads the package (the Codex adapter pulls <code>@openai/codex</code>) and can take minutes; Conveno allows up to six minutes for it. <code>conveno doctor</code> shows how each worker would start, and <code>conveno spawn</code> prints the adapter it used.</p>
 
 <h2>From an agent</h2>
-<p>The <code>spawn_session</code> tool does the same for an agent. It takes a CLI from the fixed list, a folder inside your home folder, a name, a task, an optional <code>window</code> flag and, for background workers, an optional <code>access</code> preset, and nothing else. It returns the new session's name once it registers. The new session records which session asked as <code>spawnedBy</code>, which is how Conveno tells a worker from a session you started yourself.</p>
+<p>The <code>spawn_session</code> tool does the same for an agent. It takes a CLI from the fixed list, a folder inside your home folder, a name, a task, an optional <code>window</code> flag and, for background workers, an optional <code>access</code> preset, an optional <code>model</code> and <code>effort</code>, and nothing else. It returns the new session's name once it registers. The new session records which session asked as <code>spawnedBy</code>, which is how Conveno tells a worker from a session you started yourself.</p>
 
 <h2>Guards</h2>
 <ul>

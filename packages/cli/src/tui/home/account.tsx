@@ -1,11 +1,12 @@
 /** Account: who is signed in, the plan, and signing in or out. */
-import { Text, useInput } from "ink";
+import { Box, Text } from "ink";
 import { useState } from "react";
 import type { AppState, Store } from "../contract.js";
-import { Buttons, Frame } from "../kit/index.js";
+import { Buttons, DialogConfirm, useDialog, useKeys } from "../kit/index.js";
 import { useKit } from "../kit/util.js";
 import type { HomeDeps } from "./deps.js";
 import { useStoreState } from "./hooks.js";
+import { Keys, Quiet, useRoom } from "./parts.js";
 import { SignIn } from "./signin.js";
 import { reasonOf } from "./util.js";
 
@@ -30,12 +31,14 @@ export interface AccountProps {
 
 export function AccountScreen({ store, deps, onBack }: AccountProps) {
   const k = useKit();
+  const room = useRoom();
+  const dialog = useDialog();
   const account = useStoreState(store).account;
   const [button, setButton] = useState("");
   const [phase, setPhase] = useState<"idle" | "signing-in" | "signing-out">("idle");
   const [note, setNote] = useState<{ text: string; ok: boolean } | undefined>();
   const signedIn = account?.signedIn === true;
-  useInput((_input, key) => key.escape && onBack(), { isActive: phase === "idle" });
+  useKeys((_input, key) => key.escape && onBack(), { isActive: phase === "idle" });
   const items = signedIn
     ? [
         { id: "page", label: "Open account page" },
@@ -52,16 +55,33 @@ export function AccountScreen({ store, deps, onBack }: AccountProps) {
     setNote(undefined);
     if (id === "back") return onBack();
     if (id === "in") return setPhase("signing-in");
+    if (id === "out") {
+      dialog.push(
+        <DialogConfirm
+          message="Sign out of Conveno?"
+          yes="Sign out"
+          no="Stay signed in"
+          defaultNo
+          onYes={() => void signOut()}
+        />,
+        { title: "Sign out", size: "small" },
+      );
+      return;
+    }
     try {
-      if (id === "page") {
-        await store.actions.openAccountPage();
-        setNote({ text: "Opened your account page in the browser.", ok: true });
-      } else if (id === "out") {
-        setPhase("signing-out");
-        await deps.signOut();
-        await store.actions.refreshAccount();
-        setNote({ text: "You're signed out.", ok: true });
-      }
+      await store.actions.openAccountPage();
+      setNote({ text: "Opened your account page in the browser.", ok: true });
+    } catch (e) {
+      setNote({ text: reasonOf(e, "That did not work."), ok: false });
+    }
+  };
+
+  const signOut = async (): Promise<void> => {
+    setPhase("signing-out");
+    try {
+      await deps.signOut();
+      await store.actions.refreshAccount();
+      setNote({ text: "You're signed out.", ok: true });
     } catch (e) {
       setNote({ text: reasonOf(e, "That did not work."), ok: false });
     }
@@ -70,58 +90,63 @@ export function AccountScreen({ store, deps, onBack }: AccountProps) {
 
   if (phase === "signing-in") {
     return (
-      <Frame title="Sign in" keys={[{ k: "esc", label: "back" }]}>
-        <SignIn
-          deps={deps}
-          onSignedIn={() => {
-            setPhase("idle");
-            setNote({ text: "You're signed in.", ok: true });
-            void store.actions.refreshAccount();
-          }}
-          onCancel={() => setPhase("idle")}
-        />
-      </Frame>
+      <SignIn
+        deps={deps}
+        onSignedIn={() => {
+          setPhase("idle");
+          setNote({ text: "You're signed in.", ok: true });
+          void store.actions.refreshAccount();
+        }}
+        onCancel={() => setPhase("idle")}
+      />
     );
   }
 
   return (
-    <Frame
-      title="Account"
-      keys={[
-        { k: "←→", label: "move" },
-        { k: "enter", label: "choose" },
-        { k: "esc", label: "back" },
-      ]}
-    >
+    <Box flexDirection="column" width={room.width}>
       {!account ? (
-        <Text {...k.quiet}>Checking…</Text>
+        <Quiet>Checking…</Quiet>
       ) : signedIn ? (
         <>
           <Text {...k.ink}>You're signed in.</Text>
-          <Text {...k.quiet}>{`Plan: ${planText(account)}`}</Text>
+          <Quiet>{`Plan: ${planText(account)}`}</Quiet>
         </>
       ) : (
         <>
           <Text {...k.ink}>You're not signed in.</Text>
-          <Text {...k.quiet}>
+          <Quiet>
             Conveno works without an account. Signing in lets your other computers join your team.
-          </Text>
+          </Quiet>
         </>
       )}
-      <Text> </Text>
-      <Buttons
-        items={items}
-        value={current}
-        onChange={setButton}
-        onSubmit={(id) => void act(id)}
-        isActive={phase === "idle"}
-      />
-      <Text> </Text>
+      <Box marginTop={1}>
+        <Buttons
+          items={items}
+          value={current}
+          onChange={setButton}
+          onSubmit={(id) => void act(id)}
+          isActive={phase === "idle"}
+        />
+      </Box>
       {note ? (
-        <Text color={note.ok ? k.c.ok : k.c.error}>{note.text}</Text>
+        <Box marginTop={1}>
+          <Text wrap="wrap" color={note.ok ? k.c.ok : k.c.error}>
+            {note.text}
+          </Text>
+        </Box>
       ) : phase === "signing-out" ? (
-        <Text {...k.quiet}>Signing out…</Text>
+        <Box marginTop={1}>
+          <Quiet>Signing out…</Quiet>
+        </Box>
       ) : null}
-    </Frame>
+      <Keys
+        keys={[
+          { k: "←→", label: "move" },
+          { k: "enter", label: "choose", run: () => void act(current) },
+          { k: "esc", label: "back", run: onBack },
+        ]}
+        width={room.width}
+      />
+    </Box>
   );
 }

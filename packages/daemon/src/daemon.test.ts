@@ -233,6 +233,32 @@ describe("sessions", () => {
     }
   });
 
+  it("shows a worker's model label in session.list", async () => {
+    const c = await h.authed();
+    const { session } = await register(c, { cli: "claude", model: "sonnet · high" });
+    expect(session.model).toBe("sonnet · high");
+    const { sessions } = await c.call("session.list", {});
+    expect(sessions.find((x) => x.id === session.id)?.model).toBe("sonnet · high");
+  });
+
+  it("learns a worker's model label again from its heartbeat", async () => {
+    const c = await h.authed();
+    const { session } = await register(c, { cli: "claude" });
+    expect(session.model).toBeUndefined();
+    await c.call("session.heartbeat", { sessionId: session.id, model: "opus · max" });
+    const { sessions } = await c.call("session.list", {});
+    expect(sessions.find((x) => x.id === session.id)?.model).toBe("opus · max");
+  });
+
+  it("strips escape and control characters from a model label", async () => {
+    const c = await h.authed();
+    const { session } = await register(c, { cli: "claude", model: "son\x1b]0;pwned\x07net\n" });
+    expect(session.model).toBe("son ]0;pwned net");
+    await c.call("session.heartbeat", { sessionId: session.id, model: "\x1b[2Jopus\r\x9b" });
+    const { sessions } = await c.call("session.list", {});
+    expect(sessions.find((x) => x.id === session.id)?.model).toBe("[2Jopus");
+  });
+
   it("returns a full wire session on register", async () => {
     const c = await h.authed();
     const { session } = await register(c, {

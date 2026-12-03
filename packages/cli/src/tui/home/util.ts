@@ -3,10 +3,20 @@ import type { Session } from "@conveno/protocol";
 import type { AppState, CliCheck, HealthItem } from "../contract.js";
 import { toolName } from "../names.js";
 
-/** `12:04`, in the local time zone. */
-export function clock(at: number): string {
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * `12:04` for today, `yesterday 12:04` for the day before, `Dec 2 12:04` for older ones, in the
+ * local time zone.
+ */
+export function clock(at: number, now: number = Date.now()): string {
   const d = new Date(at);
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const day = (t: Date) => new Date(t.getFullYear(), t.getMonth(), t.getDate()).getTime();
+  const diff = Math.round((day(new Date(now)) - day(d)) / 86_400_000);
+  if (diff === 0) return hm;
+  if (diff === 1) return `yesterday ${hm}`;
+  return `${MONTHS[d.getMonth()]} ${d.getDate()} ${hm}`;
 }
 
 /** The reason an action failed, in the words it came with. */
@@ -28,25 +38,33 @@ export function stateWord(s: Pick<Session, "status" | "unreadCount" | "wakeable"
   return s.wakeable === false ? "on next prompt" : "waking up";
 }
 
-/** What a card says on its last line: the state, and the computer for a remote session. */
-export function stateLine(s: Session): string {
-  const word = stateWord(s);
-  if (!s.remote) return word;
-  return `on ${s.deviceName ?? "another computer"} · ${word}`;
+/** The session is waiting for you: a question, or a tool call it needs permission for. */
+export function needsYou(s: Pick<Session, "status" | "statusText">): boolean {
+  return (
+    s.status === "waiting_on_question" || /^waiting for (permission|you)/i.test(s.statusText ?? "")
+  );
 }
 
-/** The lead first, then the rest: this computer's before other computers', oldest first. */
-export function orderSessions(sessions: readonly Session[]): { lead?: Session; others: Session[] } {
-  const lead = sessions.find((s) => s.isOrchestrator);
-  const others = sessions
-    .filter((s) => s !== lead)
-    .sort(
-      (a, b) =>
-        Number(Boolean(a.remote)) - Number(Boolean(b.remote)) ||
-        a.startedAt.localeCompare(b.startedAt) ||
-        a.name.localeCompare(b.name),
-    );
-  return lead ? { lead, others } : { others };
+/** A tool call of this session was denied. */
+export function wasDenied(s: Pick<Session, "statusText">): boolean {
+  return /^denied\b/i.test(s.statusText ?? "");
+}
+
+/**
+ * What the STATE column says: the session's own status text when it has one ("waiting for
+ * permission: pnpm test", "denied: rm -rf dist", "working · reviewing api/auth"), else the state
+ * word, with the unread count while a message waits.
+ */
+export function stateText(
+  s: Pick<Session, "status" | "statusText" | "unreadCount" | "wakeable">,
+): string {
+  const word = stateWord(s);
+  const text = s.statusText?.trim() ?? "";
+  if (needsYou(s) || wasDenied(s)) return text || word;
+  const unread = s.unreadCount ?? 0;
+  const tail = unread > 0 && s.status !== "busy" ? ` · ${unread} unread` : "";
+  if (!text || text === word) return `${word}${tail}`;
+  return `${word} · ${text}${tail}`;
 }
 
 export interface Problem {

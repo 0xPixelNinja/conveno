@@ -1,48 +1,64 @@
 /**
  * Draws the home screen once per case, as plain frames on stdout, with fake data. For screenshots.
  *
- *   pnpm --filter @conveno/cli home-preview            colour, Unicode
- *   pnpm --filter @conveno/cli home-preview -- --ascii the ASCII fallback
- *   pnpm --filter @conveno/cli home-preview -- --plain no colour
+ *   pnpm --filter @conveno/cli home-preview                  colour, Unicode
+ *   pnpm --filter @conveno/cli home-preview -- --ascii       the ASCII fallback
+ *   pnpm --filter @conveno/cli home-preview -- --plain       no colour
+ *   pnpm --filter @conveno/cli home-preview -- --save <dir>  also write each frame, colour
+ *                                                            stripped, to <dir>/home-*.txt, and
+ *                                                            with its colour codes to *.ansi
+ *   pnpm --filter @conveno/cli home-preview -- --colours 16  a 16-colour terminal (no backdrop);
+ *                                                            run with FORCE_COLOR=1, files end -16
  *
- * Cases: empty, one session, three with a lead and a dot mid-wire, twelve, and narrow. Colour needs
- * a terminal that supports it: run with FORCE_COLOR=3 when piping to a recorder.
+ * Cases: empty, 5 and 12 sessions at 120x30, then 14 sessions at 60x20, 80x24, 100x30 (with
+ * space: the detail as a dialog), 120x30, 140x40 and 200x55 (the detail docked), then at 100x30
+ * the dialogs: the menu, the activity log (a), a message (m) with the focus in the box and on
+ * Send, rename (r) and rename from the menu (Back), remove (x), and the pairing words over Other
+ * computers; and a window too small.
+ * Colour needs a terminal that supports it: run with FORCE_COLOR=3 when piping to a recorder.
  */
 
-import type { Session } from "@conveno/protocol";
-import { render } from "ink-testing-library";
-import type { ActivityEntry, AppState } from "../src/tui/contract.js";
-import { fakeSession, fakeStore, sid } from "../src/tui/home/fixtures.js";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { AppState } from "../src/tui/contract.js";
+import { fakeStore, fleet, fleetActivity } from "../src/tui/home/fixtures.js";
 import { Home } from "../src/tui/home/Home.js";
-import { Kit } from "../src/tui/kit/harness.js";
-import { createManualTicker } from "../src/tui/kit/ticker.js";
+import { DialogProvider } from "../src/tui/kit/dialog.js";
+import { Kit, renderAt } from "../src/tui/kit/harness.js";
+import { makeUiTheme, ThemeProvider } from "../src/tui/ui.js";
 
-const args = new Set(process.argv.slice(2));
+const argv = process.argv.slice(2);
+const args = new Set(argv);
 const ascii = args.has("--ascii");
 const colour = !args.has("--plain");
+const saveAt = argv.indexOf("--save");
+const saveDir = saveAt >= 0 ? argv[saveAt + 1] : undefined;
+if (saveDir) mkdirSync(saveDir, { recursive: true });
+const sixteen = argv[argv.indexOf("--colours") + 1] === "16" && args.has("--colours");
+const theme = sixteen ? makeUiTheme({}, { colourLevel: 1, unicode: !ascii }) : undefined;
+const suffix = sixteen ? "-16" : "";
 
 const flush = async (): Promise<void> => {
-  for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r));
+  for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r));
 };
 
-const at = (h: number, m: number): number => new Date(2026, 10, 27, h, m).getTime();
-const log = (lines: [number, number, string][]): ActivityEntry[] =>
-  lines.map(([h, m, text], i) => ({ id: i + 1, at: at(h, m), text }));
+// biome-ignore lint/suspicious/noControlCharactersInRegex: strips colour codes.
+const strip = (s: string): string => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
 
 interface Case {
   title: string;
+  file?: string;
   state: Partial<AppState>;
-  columns?: number;
-  rows?: number;
-  /** A message to send once drawn, and how many ticks the dot has travelled. */
-  dot?: { from: number; to: number; steps: number };
+  columns: number;
+  rows: number;
+  /** Keys to type once drawn. */
+  keys?: string[];
 }
 
 async function show(c: Case): Promise<void> {
   const store = fakeStore(c.state);
-  const ticker = createManualTicker();
-  const r = render(
-    <Kit ascii={ascii} colour={colour} motion ticker={ticker}>
+  const home = (
+    <DialogProvider>
       <Home
         store={store}
         deps={{
@@ -51,95 +67,151 @@ async function show(c: Case): Promise<void> {
           stopService: async () => undefined,
           removeSetup: async () => undefined,
         }}
-        size={{ columns: c.columns ?? 100, rows: c.rows ?? 30 }}
         onSetup={() => undefined}
         onQuit={() => undefined}
       />
+    </DialogProvider>
+  );
+  const r = renderAt(
+    <Kit ascii={ascii} colour={colour}>
+      {theme ? <ThemeProvider theme={theme}>{home}</ThemeProvider> : home}
     </Kit>,
+    c.columns,
+    c.rows,
   );
   await flush();
-  if (c.dot) {
-    store.set({ lastMessage: { id: "preview", from: sid(c.dot.from), to: sid(c.dot.to), at: 0 } });
-    await flush();
-    ticker.step(c.dot.steps);
+  for (const key of c.keys ?? []) {
+    r.stdin.write(key);
     await flush();
   }
+  const frame = r.lastFrame() ?? "";
   const rule = ascii ? "-" : "─";
   process.stdout.write(
     `\n${rule.repeat(3)} ${c.title} ${rule.repeat(Math.max(0, 70 - c.title.length))}\n\n`,
   );
-  process.stdout.write(`${r.lastFrame()}\n`);
+  process.stdout.write(`${frame}\n`);
+  if (saveDir && c.file) {
+    const base = c.file.replace(/\.txt$/, suffix);
+    writeFileSync(join(saveDir, `${base}.txt`), `${strip(frame)}\n`);
+    writeFileSync(join(saveDir, `${base}.ansi`), `${frame}\n`);
+  }
   r.unmount();
 }
 
-const lead = (n: number, over: Partial<Session> = {}): Session =>
-  fakeSession(n, { isOrchestrator: true, status: "busy", ...over });
-
-const three: Session[] = [
-  lead(1, { name: "boss" }),
-  fakeSession(2, { cli: "codex", name: "api-fix", status: "busy" }),
-  fakeSession(3, { cli: "grok", name: "docs", unreadCount: 1 }),
-];
-
-const tools = ["claude", "codex", "grok", "opencode", "antigravity"];
-const twelve: Session[] = [
-  lead(1, { name: "boss" }),
-  ...Array.from({ length: 11 }, (_, i) =>
-    fakeSession(i + 2, {
-      cli: tools[(i + 1) % tools.length] as Session["cli"],
-      name: `job-${i + 2}`,
-      status: i % 3 === 0 ? "busy" : "idle",
-      ...(i % 4 === 3 ? { remote: true, deviceName: "work-laptop" } : {}),
-    } as Partial<Session>),
-  ),
-];
-
-await show({ title: "Empty", state: {}, rows: 24 });
-await show({
-  title: "One session, no one in charge",
-  state: { sessions: [fakeSession(1, { cli: "codex", name: "api-fix" })] },
-  rows: 24,
-});
-await show({
-  title: "Three, with a lead, a message running from Codex to Grok Build",
-  state: {
-    sessions: three,
-    activity: log([
-      [12, 3, "Grok Build joined"],
-      [12, 4, 'Claude Code → Codex "run the tests in api/"'],
-      [12, 4, "Codex woke up"],
-      [12, 5, 'Codex → Grok Build "the api tests pass, please update the docs"'],
-    ]),
+const team = (n: number): Partial<AppState> => ({
+  sessions: fleet(n),
+  activity: fleetActivity(),
+  relay: { state: "connected" } as AppState["relay"],
+  setup: {
+    clis: [{ cli: "codex", label: "Codex", status: "needs-update" }],
+    health: [{ level: "warn", text: "Codex needs an update", fixId: "init:codex" }],
   },
-  dot: { from: 2, to: 3, steps: 9 },
+});
+
+await show({ title: "Empty", state: {}, columns: 100, rows: 24 });
+for (const n of [5, 12]) {
+  await show({
+    title: `${n} sessions at 120x30`,
+    file: `home-120x30-${n}.txt`,
+    state: team(n),
+    columns: 120,
+    rows: 30,
+  });
+}
+for (const [columns, rows] of [
+  [60, 20],
+  [80, 24],
+  [100, 30],
+  [120, 30],
+  [140, 40],
+  [200, 55],
+] as const) {
+  await show({
+    title: `14 sessions at ${columns}x${rows}`,
+    file: `home-${columns}x${rows}.txt`,
+    state: team(14),
+    columns,
+    rows,
+  });
+}
+await show({
+  title: "100x30, space: the detail as a dialog",
+  file: "home-100x30-peek.txt",
+  state: team(14),
+  columns: 100,
+  rows: 30,
+  keys: ["\x1b[B", " "],
 });
 await show({
-  title: "Three, with a problem to fix",
+  title: "100x30, the menu open",
+  file: "home-100x30-menu.txt",
+  state: team(14),
+  columns: 100,
+  rows: 30,
+  keys: ["/"],
+});
+await show({
+  title: "100x30, the activity log open (a)",
+  file: "home-100x30-activity.txt",
+  state: team(14),
+  columns: 100,
+  rows: 30,
+  keys: ["a"],
+});
+await show({
+  title: "100x30, a message (m)",
+  file: "home-100x30-message.txt",
+  state: team(14),
+  columns: 100,
+  rows: 30,
+  keys: ["\x1b[B", "m", ..."run the tests"],
+});
+await show({
+  title: "100x30, a message, the focus on Send (down)",
+  file: "home-100x30-message-send.txt",
+  state: team(14),
+  columns: 100,
+  rows: 30,
+  keys: ["\x1b[B", "m", ..."run the tests", "\x1b[B"],
+});
+await show({
+  title: "100x30, rename (r)",
+  file: "home-100x30-rename.txt",
+  state: team(14),
+  columns: 100,
+  rows: 30,
+  keys: ["\x1b[B", "r"],
+});
+await show({
+  title: "100x30, rename from the menu (Back)",
+  file: "home-100x30-rename-menu.txt",
+  state: team(14),
+  columns: 100,
+  rows: 30,
+  keys: ["\x1b[B", "/", ..."rename", "\r"],
+});
+await show({
+  title: "100x30, remove (x)",
+  file: "home-100x30-remove.txt",
+  state: team(14),
+  columns: 100,
+  rows: 30,
+  keys: ["\x1b[B", "x"],
+});
+await show({
+  title: "100x30, the pairing words over Other computers",
+  file: "home-100x30-pairing.txt",
   state: {
-    sessions: three,
-    setup: {
-      clis: [{ cli: "codex", label: "Codex", status: "needs-update" }],
-      health: [{ level: "warn", text: "Codex needs an update", fixId: "init:codex" }],
-    },
+    ...team(14),
+    account: { signedIn: true, plan: "pro" },
+    relay: {
+      state: "connected",
+      device: { deviceId: "d1", name: "desk", fingerprint: "ab:cd" },
+      peers: [],
+    } as unknown as AppState["relay"],
   },
-  rows: 24,
+  columns: 100,
+  rows: 30,
+  keys: ["/", ..."other", "\r", "a"],
 });
-await show({
-  title: "Twelve, a short window: the list scrolls",
-  state: {
-    sessions: twelve,
-    activity: log([
-      [9, 41, "OpenCode joined"],
-      [9, 42, 'Claude Code → OpenCode "start on the login page"'],
-    ]),
-  },
-  rows: 24,
-});
-await show({
-  title: "Narrow (70 columns), cards stacked",
-  state: { sessions: three, activity: log([[12, 4, 'Claude Code → Codex "run the tests"']]) },
-  columns: 70,
-  rows: 34,
-  dot: { from: 1, to: 3, steps: 4 },
-});
-await show({ title: "Too narrow (50 columns)", state: { sessions: three }, columns: 50, rows: 10 });
+await show({ title: "Too small (36 columns)", state: team(6), columns: 36, rows: 10 });

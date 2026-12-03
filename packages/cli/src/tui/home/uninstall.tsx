@@ -1,9 +1,13 @@
-/** Uninstall: a plain confirm, then the work in rows, then the app closes with a goodbye. */
-import { Text, useInput } from "ink";
+/**
+ * Uninstall, once confirmed (home asks first in a dialog): the work in rows, then the app closes
+ * with a goodbye.
+ */
+import { Box, Text } from "ink";
 import { useEffect, useRef, useState } from "react";
-import { Buttons, Frame, type StepRow, Steps } from "../kit/index.js";
+import { type StepRow, Steps, useKeys } from "../kit/index.js";
 import { useKit } from "../kit/util.js";
 import type { HomeDeps } from "./deps.js";
+import { Keys, Lead, useRoom } from "./parts.js";
 import { reasonOf } from "./util.js";
 
 export const GOODBYE = "Conveno is removed. Restart any open tools to finish. Bye!";
@@ -13,17 +17,16 @@ export interface UninstallProps {
   deps: Pick<HomeDeps, "stopService" | "removeSetup">;
   /** Called once, before anything is changed: let go of the background service. */
   beforeRun?(): void | Promise<void>;
-  onBack(): void;
   /** Close the app and print this line. */
   onFinish(farewell: string): void;
 }
 
-type Phase = "confirm" | "working" | "done" | "failed";
+type Phase = "working" | "done" | "failed";
 
-export function UninstallScreen({ deps, beforeRun, onBack, onFinish }: UninstallProps) {
+export function UninstallScreen({ deps, beforeRun, onFinish }: UninstallProps) {
   const k = useKit();
-  const [phase, setPhase] = useState<Phase>("confirm");
-  const [button, setButton] = useState("keep");
+  const room = useRoom();
+  const [phase, setPhase] = useState<Phase>("working");
   const [rows, setRows] = useState<StepRow[]>([
     { id: "stop", label: "Stopping Conveno", state: "waiting" },
     { id: "remove", label: "Taking Conveno out of your AI tools", state: "waiting" },
@@ -36,7 +39,6 @@ export function UninstallScreen({ deps, beforeRun, onBack, onFinish }: Uninstall
     setRows((rs) => rs.map((r) => (r.id === id ? { ...r, ...patch } : r)));
 
   const run = async (): Promise<void> => {
-    setPhase("working");
     let step = "stop";
     try {
       await beforeRun?.();
@@ -56,53 +58,51 @@ export function UninstallScreen({ deps, beforeRun, onBack, onFinish }: Uninstall
     }
   };
 
+  // Runs once, when the screen opens.
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    void run();
+  });
+
   useEffect(() => {
     if (phase !== "done") return;
     const t = setTimeout(() => finish.current(GOODBYE), EXIT_MS);
     return () => clearTimeout(t);
   }, [phase]);
 
-  useInput((_input, key) => {
-    if (phase === "confirm" && key.escape) onBack();
-    else if (phase === "done") finish.current(GOODBYE);
-    else if (phase === "failed" && (key.return || key.escape)) {
-      finish.current(`${failure} Run conveno uninstall in a terminal to finish.`);
-    }
+  const close = (): void =>
+    finish.current(`${failure} Run conveno uninstall in a terminal to finish.`);
+  useKeys((_input, key) => {
+    if (phase === "done") finish.current(GOODBYE);
+    else if (phase === "failed" && (key.return || key.escape)) close();
   });
 
-  if (phase === "confirm") {
-    return (
-      <Frame
-        title="Remove Conveno?"
-        keys={[
-          { k: "←→", label: "move" },
-          { k: "enter", label: "choose" },
-          { k: "esc", label: "back" },
-        ]}
-      >
-        <Text {...k.ink}>Remove Conveno from all your AI tools? They keep working as before.</Text>
-        <Text> </Text>
-        <Buttons
-          items={[
-            { id: "keep", label: "Keep Conveno" },
-            { id: "remove", label: "Remove it" },
-          ]}
-          value={button}
-          onChange={setButton}
-          onSubmit={(id) => (id === "remove" ? void run() : onBack())}
-        />
-      </Frame>
-    );
-  }
   return (
-    <Frame
-      title={phase === "failed" ? "That did not finish" : "Removing Conveno"}
-      keys={phase === "failed" ? [{ k: "enter", label: "close" }] : []}
-    >
-      <Steps rows={rows} />
-      <Text> </Text>
-      {phase === "failed" ? <Text color={k.c.error}>{failure}</Text> : null}
-      {phase === "done" ? <Text {...k.ink}>{GOODBYE}</Text> : null}
-    </Frame>
+    <Box flexDirection="column" width={room.width}>
+      <Lead>{phase === "failed" ? "That did not finish" : "Removing Conveno"}</Lead>
+      <Box marginTop={1}>
+        <Steps rows={rows} width={room.width} />
+      </Box>
+      {phase === "failed" ? (
+        <Box marginTop={1}>
+          <Text wrap="wrap" color={k.c.error}>
+            {failure}
+          </Text>
+        </Box>
+      ) : null}
+      {phase === "done" ? (
+        <Box marginTop={1}>
+          <Text wrap="wrap" {...k.ink}>
+            {GOODBYE}
+          </Text>
+        </Box>
+      ) : null}
+      <Keys
+        keys={phase === "failed" ? [{ k: "enter", label: "close", run: close }] : []}
+        width={room.width}
+      />
+    </Box>
   );
 }

@@ -92,7 +92,7 @@ conveno init   # shows the diff for each CLI, then asks
 conveno        # open the app
 ```
 
-Running `conveno` with no arguments opens a full-screen app: pick the CLIs to set up, see your online sessions, make one the lead, send a message, start a worker, and link your devices (Pro). It works with the keyboard and the mouse. `/` searches every action and `?` shows the keys. Turn the mouse off in Setup or with `CONVENO_MOUSE=0`. Scripts and pipes still get the help text.
+Running `conveno` with no arguments opens a full-screen app. Home is a table of your sessions, with workers listed under the session that spawned them, a status in words, the model and how long since it started; sessions that need you come first. Below it is an Activity box (`a` opens the whole log as a dialog; when the window is too short for the box, the newest line shows on the status line), and on windows 140 columns or wider a detail pane sits on the right (on a narrower one, space opens it as a dialog). The menu (`/` or ctrl+p) and every other screen open as dialogs over home. The menu, the key list and questions close with Esc or a click outside; the other screens close with Esc, which waits while Fix or Uninstall is running. From there you pick the CLIs to set up, make a session the lead, send a message, start a worker and link your devices (Pro). It works with the keyboard and the mouse (click, double-click, wheel). `?` shows the keys. Turn the mouse off in Setup or with `CONVENO_MOUSE=0`. Scripts and pipes still get the help text.
 
 You can also do it by hand. Open two or more CLI sessions, for example Claude Code and Codex. Make one the lead with the app or `conveno lead <session>`, then ask it to hand out work. The others wake up and start. Run `conveno status` to see everyone.
 
@@ -108,7 +108,7 @@ To build from source instead, see [CONTRIBUTING](CONTRIBUTING.md).
 | `conveno send <to> <text...> [--urgent]` | Send a message as you to a session name or id, `lead`, or `device:name`. `-` reads the text from standard input. |
 | `conveno rename <session> <new-name>` | Rename an online session. |
 | `conveno lead <session>` | Make a session the lead. `conveno lead --clear` leaves no lead. |
-| `conveno spawn <cli> [--cwd <dir>] [--name <name>] [--task <text> \| --task-file <path>] [--window] [--access <read\|edit\|full>] [--yes]` | Start a worker session of Claude Code, Codex, OpenCode, Antigravity or Grok with a first task. By default the worker runs in the background through the CLI's Agent Client Protocol server and stays alive: every message sent to it becomes its next prompt, right away when it is idle (Codex included). `--window` opens the real CLI in a new terminal instead, so you can watch and take over. In the background, tool calls the `--access` preset (`read`, `edit` or `full`; default `full`) does not cover are asked of the session that spawned the worker. Waits until the session registers and prints its name. Agents do the same with the `spawn_session` tool. |
+| `conveno spawn <cli> [--cwd <dir>] [--name <name>] [--task <text> \| --task-file <path>] [--window] [--access <read\|edit\|full>] [--model <name>] [--effort <name>] [--yes]` | Start a worker session of Claude Code, Codex, OpenCode, Antigravity or Grok with a first task. By default the worker runs in the background through the CLI's Agent Client Protocol server and stays alive: every message sent to it becomes its next prompt, right away when it is idle (Codex included). `--window` opens the real CLI in a new terminal instead, so you can watch and take over. In the background, tool calls the `--access` preset (`read`, `edit` or `full`; default `full`) does not cover are asked of the session that spawned the worker. `--model` and `--effort` pick the CLI's own model and effort names; without them your setting for that CLI applies, else the CLI's default. Waits until the session registers and prints its name. Agents do the same with the `spawn_session` tool. |
 | `conveno stop <worker>` | Stop a background worker. It cancels its turn, ends its CLI and tells the session that spawned it. |
 | `conveno doctor [--cli <list>]` | Check each CLI and the daemon, and say how to fix what is wrong. `--cli claude,codex` checks only those CLIs. |
 | `conveno devices [pair\|join\|revoke\|rename\|accept\|reset]` | Pro. List your devices, or pair a new machine (`pair` on one, `join` on the other, then type the 8-digit codes). `revoke` removes a device for good. Needs a Pro login on both. |
@@ -151,11 +151,11 @@ Vendors change their config and hook formats without notice, so Conveno records 
 
 | CLI | Checked up to | Known minimum |
 |---|---|---|
-| Claude Code | 2.1.332 | 2.1.139 |
-| Codex | 0.172.0 | none |
-| OpenCode | 2.4.3 | none (1.x and 2.1 to 2.4 tested) |
-| Antigravity | 1.5.20 | 1.5.8 |
-| Grok | 1.0.92 | none |
+| Claude Code | 2.1.335 | 2.1.139 |
+| Codex | 0.173.0 | none |
+| OpenCode | 2.4.4 | none (1.x and 2.1 to 2.4 tested) |
+| Antigravity | 1.5.22 | 1.5.8 |
+| Grok | 1.0.100 | none |
 
 A minimum is set only for a concrete requirement, such as Claude Code's exec-form hook `args` (2.1.139) or Antigravity's exact-match relay rule (1.5.8). With none, an older CLI gets no warning.
 

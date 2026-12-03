@@ -111,7 +111,7 @@ describe("the app", () => {
 
   it("starts at home, without touching the onboarding", async () => {
     const m = await mount("home");
-    expect(m.frame()).toContain("this computer · 1 open");
+    expect(m.frame()).toContain("1 open · 0 need you");
     expect(m.frame()).not.toContain("onboarding");
     expect(createOnboardingDeps).not.toHaveBeenCalled();
     await m.ctx.cleanup();
@@ -120,7 +120,7 @@ describe("the app", () => {
   it("shows home when the onboarding ends with home, and reads the setup again", async () => {
     const m = await mount("welcome");
     const refresh = vi.spyOn(m.store.actions, "refreshSetup");
-    await m.press("h", () => expect(m.frame()).toContain("this computer · 1 open"));
+    await m.press("h", () => expect(m.frame()).toContain("1 open · 0 need you"));
     expect(refresh).toHaveBeenCalled();
     expect(m.onQuit).not.toHaveBeenCalled();
     await m.ctx.cleanup();
@@ -147,34 +147,27 @@ describe("the app", () => {
     }
     m.r.stdin.write("\r");
     await vi.waitFor(() => expect(m.frame()).toContain("onboarding at tools"));
-    await m.press("h", () => expect(m.frame()).toContain("this computer · 1 open"));
+    await m.press("h", () => expect(m.frame()).toContain("1 open · 0 need you"));
     await m.ctx.cleanup();
   });
 
-  it("picks a card with a click and moves with the wheel", async () => {
+  it("picks a session with a click and moves with the wheel", async () => {
     const lead = fakeSession(1, { isOrchestrator: true });
     const m = await mount("home", [
       lead,
       fakeSession(2, { cli: "codex", name: "api-fix" }),
       fakeSession(3, { cli: "grok", name: "docs" }),
     ]);
-    await clickUntil(m.r.stdin, m.frame, "api-fix", async () => {
-      m.r.stdin.write("m");
-      await vi.waitFor(() => expect(m.frame()).toContain("To Codex"), { timeout: 100 });
-    });
-    m.r.stdin.write("\x1b");
-    await vi.waitFor(() => expect(m.frame()).not.toContain("To Codex"));
+    const picked = (text: string) => () =>
+      expect((m.frame() ?? "").split("\n").find((l) => l.includes(text)) ?? "").toMatch(/› /);
+    await clickUntil(m.r.stdin, m.frame, "api-fix", picked("api-fix"));
+    m.r.stdin.write("m");
+    await vi.waitFor(() => expect(m.frame()).toContain("Message Codex"));
+    await pressUntil(m.r.stdin, "\x1b", () => expect(m.frame()).not.toContain("Message Codex"));
     // Wheel down over the board goes from Codex to Grok Build.
-    await clickUntil(
-      m.r.stdin,
-      m.frame,
-      "api-fix",
-      async () => {
-        m.r.stdin.write("m");
-        await vi.waitFor(() => expect(m.frame()).toContain("To Grok Build"), { timeout: 100 });
-      },
-      { code: 65 },
-    );
+    await clickUntil(m.r.stdin, m.frame, "api-fix", picked("Grok Build docs"), { code: 65 });
+    m.r.stdin.write("m");
+    await vi.waitFor(() => expect(m.frame()).toContain("Message Grok Build"));
     await m.ctx.cleanup();
   });
 

@@ -48,5 +48,7 @@ export function dataPaths(platform: string, dir: string) {
     account: p.join(dir, "account.json"),
     /** Choices the user made, such as whether ACP adapters may be fetched with npx. See settings.ts. */
     settings: p.join(dir, "settings.json"),
+    /** The models and effort levels each CLI offered its last worker. See worker-models.ts. */
+    workerModels: p.join(dir, "worker-models.json"),
   };
 }

@@ -4,30 +4,33 @@
  * devices). When the daemon goes away it says so and reconnects with a growing wait.
  */
 
-import { writeFileSync } from "node:fs";
-import { killProcessTree, stopRequestPath } from "@conveno/acp";
+import { probeModelMenu } from "@conveno/acp";
 import {
   type ConvenoClient,
   dataPaths,
   fetchAccountStatus,
+  findOnPath,
   readAccountTokens,
-  readSpawnRecord,
+  readModelMenus,
+  readSettings,
   realSpawnDeps,
-  spawnRecordPath,
+  SPAWN_TABLE,
   spawnSession,
+  writeModelMenu,
+  writeSettings,
 } from "@conveno/core";
 import type { EventPayload, Session } from "@conveno/protocol";
 import { openInBrowser } from "../account.js";
 import { type Ctx, connectOpts } from "../ctx.js";
+import { chosenTools } from "../tools.js";
 import { readWorkerAccess, saveWorkerAccess } from "../worker-access.js";
-import { appendActivity, createActivityTracker } from "./activity.js";
+import { ACTIVITY_MAX, appendActivity, createActivityTracker } from "./activity.js";
 import type { AppActions, AppState, DeviceList, RelayStatus, Store } from "./contract.js";
 import { cancelPair, confirmPair, pairStatus, startPair } from "./pair.js";
 import { applyFix, getExtras, loadSetup, planFix, setHelpers } from "./setup-data.js";
 
 const POLL_MS = 15_000;
 const WATCH_MS = 5_000;
-const STOP_WAIT_MS = 10_000;
 const BACKOFF_MS = [500, 1_000, 2_000, 4_000, 8_000];
 
 export interface StoreOptions {
@@ -159,7 +162,13 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
   /** Everything the screens need, in one pass. Safe to call again after a reconnect. */
   async function load(c: ConvenoClient): Promise<void> {
     const r = await c["session.list"]({});
-    set({ sessions: online(r.sessions as Session[]) });
+    const sessions = online(r.sessions as Session[]);
+    set({ sessions });
+    // The messages from before the app opened, once: after a reconnect the list goes on as it was.
+    if (state.activity.length > 0) return;
+    const recent = await c["message.recent"]({ limit: ACTIVITY_MAX }).catch(() => undefined);
+    if (!recent || recent.messages.length === 0 || state.activity.length > 0) return;
+    set({ activity: appendActivity([], tracker.history(recent.messages, sessions)) });
   }
 
   async function attach(c: ConvenoClient): Promise<void> {
@@ -221,8 +230,6 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
 
   /* ---------- actions ---------- */
 
-  const nameOf = (id: string): string | undefined => state.sessions.find((s) => s.id === id)?.name;
-
   const actions: AppActions = {
     async send(to, text) {
       await live()["owner.send"]({ to, text });
@@ -234,22 +241,6 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
     async clearLead() {
       await live()["orchestrator.clear"]({});
       set({ sessions: state.sessions.map((s) => ({ ...s, isOrchestrator: false })) });
-    },
-    async stop(sessionId) {
-      const name = nameOf(sessionId);
-      const rec = name ? readSpawnRecord(spawnRecordPath(ctx.dataDir, name)) : undefined;
-      if (!name || !rec) {
-        throw new Error("Only sessions started from Conveno on this machine can be stopped here.");
-      }
-      if (!rec.acp) throw new Error(`${name} runs in a window. Close it there.`);
-      const alive = (): boolean => rec.pid !== undefined && ctx.isAlive(rec.pid);
-      writeFileSync(stopRequestPath(spawnRecordPath(ctx.dataDir, rec.name)), "", { mode: 0o600 });
-      const end = Date.now() + STOP_WAIT_MS;
-      while (alive() && Date.now() < end) await new Promise((r) => setTimeout(r, 100));
-      if (alive() && rec.pid !== undefined) killProcessTree(rec.pid, ctx.platform);
-      if (rec.agentPid !== undefined && ctx.isAlive(rec.agentPid)) {
-        killProcessTree(rec.agentPid, ctx.platform);
-      }
     },
     async rename(sessionId, name) {
       const res = await live()["session.rename"]({ sessionId: sessionId as never, name });
@@ -317,6 +308,41 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
     },
     async setWorkerAccess(choice) {
       saveWorkerAccess(ctx, choice);
+    },
+    async getWorkerModels() {
+      const paths = dataPaths(ctx.platform, ctx.dataDir);
+      const settings = readSettings(paths.settings);
+      const tools = await chosenTools(ctx);
+      return {
+        clis: tools
+          .filter((cli) => SPAWN_TABLE[cli]?.acp)
+          .map((cli) => ({
+            cli,
+            name: ctx.adapters.find((a) => a.cli === cli)?.displayName ?? cli,
+          })),
+        choices: settings.workerModels ?? {},
+        menus: readModelMenus(paths.workerModels),
+      };
+    },
+    async setWorkerModels(choices) {
+      const paths = dataPaths(ctx.platform, ctx.dataDir);
+      writeSettings(paths.settings, {
+        workerModels: Object.keys(choices).length > 0 ? choices : null,
+      });
+    },
+    probeModelMenu: (cli, signal) =>
+      probeModelMenu({
+        cli,
+        ...(signal ? { signal } : {}),
+        env: ctx.env,
+        platform: ctx.platform,
+        home: ctx.home,
+        npxConsent:
+          readSettings(dataPaths(ctx.platform, ctx.dataDir).settings).acpAdapterNpx === true,
+        which: (name) => findOnPath(name, ctx.env, ctx.platform),
+      }),
+    async rememberModelMenu(cli, menu) {
+      writeModelMenu(dataPaths(ctx.platform, ctx.dataDir).workerModels, cli, menu);
     },
     async openAccountPage() {
       const base = ctx.env.CONVENO_API_URL || "https://api.conveno.dev";

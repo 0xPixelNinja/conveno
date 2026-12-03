@@ -28,6 +28,7 @@ export type ClientMethodName =
   | "message.deliver"
   | "message.ack"
   | "message.requeue"
+  | "message.recent"
   | "owner.send"
   | "events.subscribe"
   | "relay.status"

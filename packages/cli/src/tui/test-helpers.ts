@@ -1,6 +1,6 @@
 /** Fakes shared by the app's tests. */
 import type { ConvenoClient } from "@conveno/core";
-import type { EventPayload, Session } from "@conveno/protocol";
+import type { EventPayload, RecentMessage, Session } from "@conveno/protocol";
 import { vi } from "vitest";
 
 export const ID = (n: number): string => `1${String(n).padStart(25, "0")}`;
@@ -31,12 +31,15 @@ export interface FakeClient extends ConvenoClient {
 }
 
 /** A daemon client that answers from the lists it is given. */
-export function fakeClient(data: { sessions?: Session[]; relay?: boolean } = {}): FakeClient {
+export function fakeClient(
+  data: { sessions?: Session[]; relay?: boolean; recent?: RecentMessage[] } = {},
+): FakeClient {
   const handlers = new Set<(e: EventPayload) => void>();
   const calls: Record<string, ReturnType<typeof vi.fn>> = {};
   const answers: Record<string, (p: never) => unknown> = {
     "session.list": () => ({ sessions: data.sessions ?? [] }),
     "events.subscribe": () => ({ subscribed: [] }),
+    "message.recent": () => ({ messages: data.recent ?? [] }),
     "owner.send": (p: { to: string }) => ({
       delivery: "live",
       deliveredTo: { id: ID(1), name: p.to },

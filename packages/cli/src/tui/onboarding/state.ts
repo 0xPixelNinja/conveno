@@ -510,3 +510,64 @@ export function lastLead(s: State): CliKind | undefined {
   if (s.lead && done.includes(s.lead)) return s.lead;
   return done[0];
 }
+
+/* ---------- progress ---------- */
+
+/** A group of screens in the progress list. `remove` counts as `tools`, `question` as `questions`. */
+export type Stage =
+  | "welcome"
+  | "tools"
+  | "lead"
+  | "questions"
+  | "access"
+  | "working"
+  | "account"
+  | "finish";
+
+export const STAGE_LABELS: Record<Stage, string> = {
+  welcome: "Welcome",
+  tools: "Your tools",
+  lead: "Who leads",
+  questions: "Questions",
+  access: "Workers",
+  working: "Setting up",
+  account: "Other computers",
+  finish: "Done",
+};
+
+const STAGE_ORDER: readonly Stage[] = [
+  "welcome",
+  "tools",
+  "lead",
+  "questions",
+  "access",
+  "working",
+  "account",
+  "finish",
+];
+
+export const stageOf = (step: Step): Stage =>
+  step === "remove" ? "tools" : step === "question" ? "questions" : step;
+
+/**
+ * The stages this run goes through, as far as is known now, and where it is. Display only: the
+ * reducer decides the real path. Stages that will be skipped are left out.
+ */
+export function progress(s: State): { stages: Stage[]; index: number } {
+  const current = stageOf(s.step);
+  const past = (stage: Stage): boolean => STAGE_ORDER.indexOf(current) > STAGE_ORDER.indexOf(stage);
+  const has: Record<Stage, boolean> = {
+    welcome: s.start === "welcome",
+    tools: true,
+    lead: current === "lead" || (past("tools") ? s.lead !== undefined : activeTools(s).length >= 2),
+    questions:
+      current === "questions" ||
+      (past("lead") ? s.questions.length > 0 : buildQuestions(s).length > 0),
+    access: true,
+    working: true,
+    account: current === "account" || !s.signedIn || s.signedInNow,
+    finish: true,
+  };
+  const stages = STAGE_ORDER.filter((x) => has[x]);
+  return { stages, index: Math.max(0, stages.indexOf(current)) };
+}

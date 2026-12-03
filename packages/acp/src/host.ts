@@ -28,14 +28,20 @@ import {
   accessAllows,
   type ConvenoClient,
   ConvenoError,
+  findModelOption,
   formatContinuation,
   HEARTBEAT_INTERVAL_MS,
+  menuFromConfigOptions,
+  modelLabel,
   updateSpawnRecord,
+  writeModelMenu,
 } from "@conveno/core";
 import {
   CliKind,
+  type Message,
   NATIVE_ID_MAX,
   RpcErrorCode,
+  type Session,
   type SessionId,
   SessionId as SessionIdSchema,
   STATUS_TEXT_MAX,
@@ -50,7 +56,7 @@ import {
 import type { AgentProcess } from "./process.js";
 import { ToolTracker } from "./tools.js";
 
-export const HOST_VERSION = "0.2.0-rc.15";
+export const HOST_VERSION = "0.2.0-rc.16";
 /** How long the agent gets to answer `initialize` and `session/new`. */
 export const SETUP_TIMEOUT_MS = 120_000;
 /** Ask the daemon for work this often while idle, even without an event. */
@@ -143,6 +149,8 @@ class AcpHost {
   private readonly policy: PermissionPolicy;
   private readonly tools = new ToolTracker();
   private sessionId: SessionId | undefined;
+  /** The model label, sent again with each heartbeat so a restarted daemon still shows it. */
+  private modelLabel: string | undefined;
   private acpSessionId: string | undefined;
   private conn: ClientConnection | undefined;
   private agent: AgentProcess | undefined;
@@ -154,12 +162,16 @@ class AcpHost {
   /** The status line after a failed prompt, kept until the next prompt starts. */
   private failedText: string | undefined;
   private denials: string[] = [];
-  /** A denied call of a worker nobody spawned, shown until the next turn starts. */
+  /** The last denied call, shown on the row until the next turn starts. */
   private deniedText: string | undefined;
   /** The worker called Conveno's `send` (or `handoff`) in the turn that is running. */
   private sentThisTurn = false;
   /** The daemon's `lastSentAt` of this session when the turn began. */
   private sentAtTurnStart: string | undefined;
+  /** The messages the next turn's prompt hands over; undefined for the first task. */
+  private answering: readonly Message[] | undefined;
+  /** When the newest message from a session that the running turn hands over was sent. */
+  private askedAt: string | undefined;
   /** Status updates go out one after another, so a late one cannot overwrite a newer one. */
   private statusChain: Promise<unknown> = Promise.resolve();
   private lastStatus: string | undefined;
@@ -321,6 +333,13 @@ class AcpHost {
       }
     }
 
+    const modelState = await this.applyModel(
+      conn,
+      created.sessionId,
+      created.configOptions,
+      timeout,
+    );
+
     const spawnedBy = SessionIdSchema.safeParse(spec.spawnedBy);
     const { session } = await this.client["session.register"]({
       name: spec.name,
@@ -333,8 +352,10 @@ class AcpHost {
       acp: true,
       ...(spawnedBy.success ? { spawnedBy: spawnedBy.data } : {}),
       ...(agentVersion ? { cliVersion: agentVersion } : {}),
+      ...(modelState.label ? { model: modelState.label.slice(0, 200) } : {}),
     });
     this.sessionId = session.id;
+    this.modelLabel = modelState.label?.slice(0, 200);
     // The agent's own id for this conversation (the hooks that would record it are switched off).
     await this.client["session.setNative"]({
       sessionId: session.id,
@@ -346,7 +367,87 @@ class AcpHost {
       agentPid: agent.pid,
     });
     this.log(`registered as ${session.name} (${session.id})`);
+    for (const note of modelState.notes) {
+      await this.tell(`[conveno] Worker ${spec.name}: ${note}`);
+    }
     this.every(this.deps.heartbeatMs ?? HEARTBEAT_INTERVAL_MS, () => this.heartbeat());
+  }
+
+  /**
+   * Set the worker's model, then its effort (the effort list can change with the model), through
+   * the CLI's session config options. Never fails the worker: a name the CLI does not offer or an
+   * error keeps the CLI's default and leaves a note for the spawner.
+   */
+  private async applyModel(
+    conn: ClientConnection,
+    sessionId: string,
+    initial: unknown,
+    timeout: number,
+  ): Promise<{ label: string | undefined; notes: string[] }> {
+    const { spec } = this;
+    let options: unknown = initial;
+    const notes: string[] = [];
+    const set = async (kind: "model" | "effort", want: string | undefined) => {
+      if (!want) return;
+      const opt = findModelOption(options, kind);
+      if (!opt) {
+        // The CLI has no such option (for example a model without effort levels): say so.
+        this.log(`${kind}: '${want}' not offered; ${spec.cli} has no ${kind} choice here`);
+        notes.push(
+          `${kind} '${want}' is not offered by ${spec.cli}: it has no ${kind} choice here.`,
+        );
+        return;
+      }
+      if (!opt.values.some((v) => v.value === want)) {
+        const names = opt.values.map((v) => v.value);
+        const offered =
+          names.slice(0, 20).join(", ") +
+          (names.length > 20 ? ` and ${names.length - 20} more` : "");
+        this.log(
+          `${kind}: '${want}' not offered${opt.current ? `; using ${opt.current}` : ""}. Offered: ${offered}`,
+        );
+        notes.push(
+          `${kind} '${want}' is not offered by ${spec.cli}${opt.current ? `; it uses ${opt.current}` : ""}. Offered: ${offered}.`,
+        );
+        return;
+      }
+      try {
+        const r = await this.untilStopped(
+          withTimeout(
+            conn.agent.request(methods.agent.session.setConfigOption, {
+              sessionId,
+              configId: opt.id,
+              value: want,
+            }),
+            timeout,
+            "session/set_config_option",
+          ),
+        );
+        if (Array.isArray(r?.configOptions) && r.configOptions.length > 0) {
+          options = r.configOptions;
+        }
+      } catch (e) {
+        this.log(`could not set ${kind} ${want}: ${errText(e)}`);
+        notes.push(`${kind} '${want}' could not be set on ${spec.cli}; it keeps its default.`);
+      }
+    };
+    await set("model", spec.model);
+    await set("effort", spec.effort);
+    const m = findModelOption(options, "model");
+    const e = findModelOption(options, "effort");
+    const label = modelLabel({
+      ...(m?.current ? { model: m.current } : {}),
+      ...(e?.current ? { effort: e.current } : {}),
+    });
+    if (label) this.log(`model: ${label}`);
+    if (spec.modelMenuPath && m) {
+      writeModelMenu(
+        spec.modelMenuPath,
+        CliKind.parse(spec.cli),
+        menuFromConfigOptions(options, new Date().toISOString()),
+      );
+    }
+    return { label, notes };
   }
 
   /* ---- the turn loop ---- */
@@ -371,6 +472,7 @@ class AcpHost {
   private async endTurn(): Promise<string | null> {
     try {
       const r = await this.client["turn.end"]({ sessionId: this.me, allowContinue: true });
+      this.answering = r.messages;
       const next = formatContinuation(r.messages, r.orchestrator, r.remaining) || null;
       if (next === null) await this.status(undefined, this.failedText ?? this.deniedText ?? null);
       return next;
@@ -401,6 +503,12 @@ class AcpHost {
     this.denials = [];
     this.deniedText = undefined;
     this.sentThisTurn = false;
+    this.askedAt = (this.answering ?? [])
+      .filter((m) => m.kind !== "system")
+      .map((m) => m.createdAt)
+      .sort()
+      .at(-1);
+    this.answering = undefined;
     this.sentAtTurnStart = await this.lastSentAt();
     await this.status("busy", null);
     const turn = conn.agent.request(methods.agent.session.prompt, {
@@ -463,8 +571,10 @@ class AcpHost {
       while (!this.stopping) {
         dirty = false;
         const r = await this.client["turn.wake"]({ sessionId: id, listenerId });
-        if (r.messages.length > 0)
+        if (r.messages.length > 0) {
+          this.answering = r.messages;
           return formatContinuation(r.messages, r.orchestrator, r.remaining);
+        }
         if (r.superseded) {
           // Nothing else should listen for this session; take the role back with a fresh id.
           this.log("turn.wake: superseded; listening again");
@@ -536,10 +646,8 @@ class AcpHost {
     if (!decision.allowed) {
       const what = `${title ?? "a tool call"} (${kind ?? "other"})`;
       this.denials.push(`${what}: ${decision.why ?? "it was not allowed"}`);
-      if (!this.spec.spawnedBy) {
-        this.deniedText = `denied: ${title ?? what}`;
-        void this.status(undefined, this.deniedText);
-      }
+      this.deniedText = `denied: ${title ?? what}`;
+      void this.status(undefined, this.deniedText);
     }
     return { outcome: decision.outcome };
   }
@@ -567,15 +675,26 @@ class AcpHost {
     await done;
   }
 
-  /** When the daemon last saw this session send a message; undefined if never, or unknown. */
-  private async lastSentAt(): Promise<string | undefined> {
+  /** This session as the daemon has it now; undefined when unknown. */
+  private async self(): Promise<Session | undefined> {
     if (!this.sessionId) return undefined;
     try {
       const { sessions } = await this.client["session.list"]({ includeOffline: true });
-      return sessions.find((x) => x.id === this.sessionId)?.lastSentAt;
+      return sessions.find((x) => x.id === this.sessionId);
     } catch {
       return undefined;
     }
+  }
+
+  /** When the daemon last saw this session send a message; undefined if never, or unknown. */
+  private async lastSentAt(): Promise<string | undefined> {
+    return (await this.self())?.lastSentAt;
+  }
+
+  /** How a notice names this worker: by its name now, which a rename may have changed. */
+  private async who(): Promise<string> {
+    const name = (await this.self())?.name ?? this.spec.name;
+    return `[conveno] Worker ${name} (${this.spec.cli}, over ACP)`;
   }
 
   /** Show that the worker waits for its spawner's answer; null puts the usual status back. */
@@ -591,7 +710,10 @@ class AcpHost {
   private async heartbeat(): Promise<void> {
     if (!this.sessionId) return;
     try {
-      await this.client["session.heartbeat"]({ sessionId: this.sessionId });
+      await this.client["session.heartbeat"]({
+        sessionId: this.sessionId,
+        ...(this.modelLabel ? { model: this.modelLabel } : {}),
+      });
     } catch (e) {
       if (e instanceof ConvenoError && e.code === RpcErrorCode.NotFound) {
         this.stop({ kind: "session-gone", detail: errText(e) });
@@ -617,7 +739,7 @@ class AcpHost {
     if (reason === this.lastPromptFailure) return;
     this.lastPromptFailure = reason;
     await this.tell(
-      `[conveno] Worker ${this.spec.name} (${this.spec.cli}, over ACP) could not run a prompt: ${reason}. It keeps running and takes the next message.`,
+      `${await this.who()} could not run a prompt: ${reason}. It keeps running and takes the next message.`,
     );
   }
 
@@ -640,11 +762,18 @@ class AcpHost {
     this.denials = [];
     if (!this.spec.spawnedBy) return;
     // The tool title is the fast path; the daemon knows whether this session really sent something
-    // (Codex's code mode and OpenCode name their calls in other ways).
+    // (Codex's code mode and OpenCode name their calls in other ways). A reply sent after the
+    // newest message the turn hands over counts too: a message that came in while the worker was
+    // replying in the turn before is handed over in this one, already answered.
     let silent = finished && !this.sentThisTurn;
-    if (silent && (await this.lastSentAt()) !== this.sentAtTurnStart) silent = false;
+    if (silent) {
+      const sent = await this.lastSentAt();
+      const askedAt = this.askedAt;
+      if (sent !== this.sentAtTurnStart) silent = false;
+      else if (sent !== undefined && askedAt !== undefined && sent >= askedAt) silent = false;
+    }
     if (denials.length === 0 && !silent) return;
-    const who = `[conveno] Worker ${this.spec.name} (${this.spec.cli}, over ACP)`;
+    const who = await this.who();
     const lines: string[] = [];
     if (silent) lines.push(`${who} finished its turn without replying.`);
     if (denials.length > 0) {
@@ -724,9 +853,7 @@ class AcpHost {
     if (this.sessionId) {
       const why = describeStop(reason);
       if (reason.kind !== "session-gone") {
-        await this.tell(
-          `[conveno] Worker ${this.spec.name} (${this.spec.cli}, over ACP) stopped: ${why}. Its session is now offline.`,
-        );
+        await this.tell(`${await this.who()} stopped: ${why}. Its session is now offline.`);
       }
       await this.client["session.unregister"]({ sessionId: this.sessionId }).catch(() => undefined);
     }

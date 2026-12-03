@@ -1,14 +1,14 @@
 {
   "schema": 1,
   "clis": {
-    "claude": { "verified": "2.1.332", "minimum": "2.1.139" },
-    "codex": { "verified": "0.172.0" },
-    "opencode": { "verified": "2.4.3" },
-    "antigravity": { "verified": "1.5.20", "minimum": "1.5.8" },
-    "grok": { "verified": "1.0.92" }
+    "claude": { "verified": "2.1.335", "minimum": "2.1.139" },
+    "codex": { "verified": "0.173.0" },
+    "opencode": { "verified": "2.4.4" },
+    "antigravity": { "verified": "1.5.22", "minimum": "1.5.8" },
+    "grok": { "verified": "1.0.100" }
   },
   "acpAdapters": {
-    "@agentclientprotocol/codex-acp": "2.10.0",
-    "@agentclientprotocol/claude-agent-acp": "0.110.0"
+    "@agentclientprotocol/codex-acp": "2.12.0",
+    "@agentclientprotocol/claude-agent-acp": "0.112.0"
   }
 }

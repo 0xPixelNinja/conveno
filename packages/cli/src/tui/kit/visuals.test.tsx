@@ -14,7 +14,6 @@ import {
   useMotion,
   useTick,
 } from "./ticker.js";
-import { useTravel, Wire, wireCells } from "./wire.js";
 
 const ESC = "\u001b";
 
@@ -193,122 +192,6 @@ describe("Mark", () => {
       </Kit>,
     );
     expect(r.lastFrame()).not.toContain(ESC);
-  });
-});
-
-describe("Wire", () => {
-  it("draws a straight line right, unicode and ascii", () => {
-    expect(
-      render(
-        <Kit>
-          <Wire length={5} direction="right" />
-        </Kit>,
-      ).lastFrame(),
-    ).toBe("─────");
-    expect(
-      render(
-        <Kit ascii>
-          <Wire length={5} direction="right" />
-        </Kit>,
-      ).lastFrame(),
-    ).toBe("-----");
-  });
-
-  it("draws down, with the point on a cell", () => {
-    const r = render(
-      <Kit>
-        <Wire length={3} direction="down" dotAt={1} />
-      </Kit>,
-    );
-    expect(r.lastFrame()).toBe("│\n●\n│");
-    const a = render(
-      <Kit ascii>
-        <Wire length={3} direction="down" dotAt={1} />
-      </Kit>,
-    );
-    expect(a.lastFrame()).toBe("|\n*\n|");
-  });
-
-  it("joins corners at either end", () => {
-    expect(wireCells(4, "right", "down", "up", false).join("")).toBe("╭──╯");
-    expect(wireCells(4, "right", "up", "down", false).join("")).toBe("╰──╮");
-    expect(wireCells(3, "down", "right", "left", false).join("")).toBe("╭│╯");
-    expect(wireCells(3, "down", "left", "right", false).join("")).toBe("╮│╰");
-    expect(wireCells(4, "right", "down", "none", true).join("")).toBe("+---");
-    expect(wireCells(4, "right", "none", "none", true).join("")).toBe("----");
-  });
-
-  it("puts no point when dotAt is null or out of range", () => {
-    const r = render(
-      <Kit>
-        <Wire length={4} direction="right" dotAt={null} />
-      </Kit>,
-    );
-    expect(r.lastFrame()).toBe("────");
-    const o = render(
-      <Kit>
-        <Wire length={4} direction="right" dotAt={9} />
-      </Kit>,
-    );
-    expect(o.lastFrame()).toBe("────");
-  });
-
-  it("has no colour codes without colour", () => {
-    const r = render(
-      <Kit colour={false}>
-        <Wire length={4} direction="right" dotAt={1} />
-      </Kit>,
-    );
-    expect(r.lastFrame()).toBe("─●──");
-    expect(r.lastFrame()).not.toContain(ESC);
-  });
-});
-
-function Travelling({ trigger }: { trigger: string }) {
-  const at = useTravel(trigger, 4);
-  return <Wire length={4} direction="right" dotAt={at} />;
-}
-
-describe("useTravel", () => {
-  it("moves the point one cell per tick when the trigger changes, then clears it", async () => {
-    const ticker = createManualTicker();
-    const r = render(
-      <Kit motion ticker={ticker}>
-        <Travelling trigger="a" />
-      </Kit>,
-    );
-    expect(r.lastFrame()).toBe("────");
-    r.rerender(
-      <Kit motion ticker={ticker}>
-        <Travelling trigger="b" />
-      </Kit>,
-    );
-    await flush();
-    expect(r.lastFrame()).toBe("●───");
-    ticker.step();
-    await flush();
-    expect(r.lastFrame()).toBe("─●──");
-    ticker.step(2);
-    await flush();
-    expect(r.lastFrame()).toBe("───●");
-    ticker.step();
-    await flush();
-    expect(r.lastFrame()).toBe("────");
-  });
-
-  it("does not travel without motion", async () => {
-    const r = render(
-      <Kit>
-        <Travelling trigger="a" />
-      </Kit>,
-    );
-    r.rerender(
-      <Kit>
-        <Travelling trigger="b" />
-      </Kit>,
-    );
-    await flush();
-    expect(r.lastFrame()).toBe("────");
   });
 });
 

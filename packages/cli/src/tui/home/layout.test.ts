@@ -1,116 +1,124 @@
 import { describe, expect, it } from "vitest";
-import { busPath } from "../kit/index.js";
-import { CARD_H, capacityFor, layoutBoard, modeFor, windowStart } from "./layout.js";
+import { breakpointOf } from "../kit/index.js";
+import { fakeSession, fleet, sid } from "./fixtures.js";
+import { ACTIVITY_MAX_ROWS, ACTIVITY_MIN_LINES, age, layoutHome, sessionRows } from "./layout.js";
+import { stateText } from "./util.js";
 
-describe("modeFor", () => {
-  it("is full from 80 columns, compact from 60, tiny below", () => {
-    expect(modeFor(120)).toBe("full");
-    expect(modeFor(80)).toBe("full");
-    expect(modeFor(79)).toBe("compact");
-    expect(modeFor(60)).toBe("compact");
-    expect(modeFor(59)).toBe("tiny");
+const names = (rows: ReturnType<typeof sessionRows>): string[] =>
+  rows.map((r) =>
+    r.kind === "head" ? `# ${r.text}` : `${"  ".repeat(r.lasts.length)}${r.session.name}`,
+  );
+
+describe("layoutHome", () => {
+  const sizes = [
+    [60, 20],
+    [80, 24],
+    [100, 30],
+    [120, 30],
+    [140, 40],
+    [200, 55],
+  ] as const;
+
+  it("splits every size exactly, with the activity 5 to 10 rows or hidden", () => {
+    for (const [columns, rows] of sizes) {
+      for (const want of [3, 9, 18, 40]) {
+        const l = layoutHome(columns - 2, rows, breakpointOf(columns), want);
+        expect(1 + l.sessionsH + l.activityH + 1 + 1).toBe(rows);
+        if (l.activityH > 0) {
+          expect(l.activityH).toBeGreaterThanOrEqual(2 + ACTIVITY_MIN_LINES);
+          expect(l.activityH).toBeLessThanOrEqual(ACTIVITY_MAX_ROWS);
+        }
+        expect(l.mainW + (l.detailW > 0 ? l.detailW + 1 : 0)).toBe(columns - 2);
+      }
+    }
+  });
+
+  it("gives the sessions their rows first, then the activity the rest up to 10 rows", () => {
+    // 120x30 with 5 sessions: the activity is capped at 10, the rest stays in Sessions.
+    const five = layoutHome(118, 30, "wide", 6);
+    expect(five.activityH).toBe(ACTIVITY_MAX_ROWS);
+    expect(five.sessionsH).toBe(30 - 3 - 10);
+    // 12 sessions and three headings: the activity gets what the table leaves.
+    const twelve = layoutHome(118, 30, "wide", 16);
+    expect(twelve.activityH).toBe(27 - 18);
+  });
+
+  it("hides the activity when fewer than 3 lines would show, and keeps every row for sessions", () => {
+    const l = layoutHome(78, 24, "wide", 18);
+    expect(l.activityH).toBe(0);
+    expect(l.sessionsH).toBe(21);
+  });
+
+  it("docks the detail at 140 columns and up, and only there", () => {
+    expect(layoutHome(98, 30, "wide", 5).docked).toBe(false);
+    expect(layoutHome(98, 30, "wide", 5).detailW).toBe(0);
+    const x = layoutHome(138, 40, "xwide", 5);
+    expect(x.docked).toBe(true);
+    expect(x.detailW).toBeGreaterThanOrEqual(44);
+  });
+
+  it("draws no boxes at the narrow breakpoint", () => {
+    expect(layoutHome(48, 20, "narrow", 5).boxed).toBe(false);
+    expect(layoutHome(58, 20, "medium", 5).boxed).toBe(true);
   });
 });
 
-describe("capacityFor", () => {
-  it("shows everything that fits", () => {
-    expect(capacityFor("full", 15, true, 3)).toEqual({ shown: 3, indicator: false });
-    expect(capacityFor("full", 0, true, 0)).toEqual({ shown: 0, indicator: false });
+describe("sessionRows", () => {
+  it("puts this computer first, the lead first, workers under their spawner", () => {
+    expect(names(sessionRows(fleet(14)))).toEqual([
+      "# this computer",
+      "boss",
+      "  api-fix",
+      "    job-7",
+      "    job-8",
+      "    job-9",
+      "  web-1",
+      "  login-page",
+      "job-11",
+      "docs",
+      "job-10",
+      "job-12",
+      "job-14",
+      "# studio-linux",
+      "studio-linux:review",
+      "# work-laptop",
+      "work-laptop:job-13",
+    ]);
   });
 
-  it("keeps a row for the more line when it does not fit", () => {
-    // 20 rows: 3 cards (15) + the line.
-    expect(capacityFor("full", 20, true, 12)).toEqual({ shown: 3, indicator: true });
+  it("sorts the sessions that need you first within their group", () => {
+    const rows = sessionRows([
+      fakeSession(1, { name: "a" }),
+      fakeSession(2, { name: "b", status: "waiting_on_question" }),
+      fakeSession(3, { name: "c", statusText: "denied: rm -rf dist" }),
+    ]);
+    expect(names(rows)).toEqual(["b", "c", "a"]);
   });
 
-  it("always shows at least one card", () => {
-    expect(capacityFor("full", 3, true, 5)).toEqual({ shown: 1, indicator: true });
+  it("shows no heading for one group on this computer", () => {
+    expect(sessionRows(fleet(2)).every((r) => r.kind === "session")).toBe(true);
   });
 
-  it("gives the stacked lead its own rows in compact", () => {
-    // Lead (5) and a wire row (1) first.
-    expect(capacityFor("compact", 22, true, 12)).toEqual({ shown: 3, indicator: true });
-    expect(capacityFor("compact", 21, false, 3)).toEqual({ shown: 3, indicator: false });
+  it("keeps the tree's last-child marks", () => {
+    const rows = sessionRows(fleet(6)).filter((r) => r.kind === "session");
+    const job7 = rows.find((r) => r.kind === "session" && r.session.id === sid(6));
+    expect(job7?.kind === "session" && job7.lasts).toEqual([false, true]);
   });
 });
 
-describe("windowStart", () => {
-  it("moves only as far as it must to keep the selected card in view", () => {
-    expect(windowStart(2, 0, 3, 12)).toBe(0);
-    expect(windowStart(3, 0, 3, 12)).toBe(1);
-    expect(windowStart(1, 5, 3, 12)).toBe(1);
-    expect(windowStart(undefined, 20, 3, 12)).toBe(9);
-    expect(windowStart(undefined, 0, 5, 3)).toBe(0);
-  });
-});
-
-const input = { columns: 100, rows: 30, start: 0 };
-
-describe("layoutBoard", () => {
-  it("has no wires for no sessions or a lone lead", () => {
-    const none = layoutBoard({ ...input, others: 0, hasLead: false });
-    expect(none.shown).toBe(0);
-    expect(none.bus).toBeUndefined();
-    const alone = layoutBoard({ ...input, others: 0, hasLead: true });
-    expect(alone.bus).toBeUndefined();
-    expect(alone.height).toBe(CARD_H);
+describe("words", () => {
+  it("says the status text when there is one", () => {
+    expect(stateText(fleet(2)[1] as never)).toBe("waiting for permission: pnpm test --filter api");
+    expect(stateText(fleet(2)[0] as never)).toBe("working · reviewing api/auth");
+    expect(stateText(fakeSession(1, { unreadCount: 1 }))).toBe("waking up · 1 unread");
+    expect(stateText(fakeSession(1))).toBe("idle");
   });
 
-  it("joins one other session to the lead with a straight wire", () => {
-    const l = layoutBoard({ ...input, others: 1, hasLead: true });
-    expect(l.shown).toBe(1);
-    expect(l.leadY).toBe(0);
-    expect(l.bus?.leftAt).toBe(2);
-    expect(l.bus?.branches).toEqual([2]);
-  });
-
-  it("centres the lead on three others", () => {
-    const l = layoutBoard({ ...input, others: 3, hasLead: true });
-    expect(l.shown).toBe(3);
-    // 15 rows of cards: the lead's card (5 rows) starts at row 5.
-    expect(l.leadY).toBe(5);
-    expect(l.bus?.leftAt).toBe(7);
-    expect(l.bus?.branches).toEqual([2, 7, 12]);
-    expect(l.indicator).toBe(false);
-  });
-
-  it("scrolls twelve others and counts the rest", () => {
-    const l = layoutBoard({ ...input, rows: 16, others: 12, hasLead: true, start: 4 });
-    expect(l.shown).toBe(3);
-    expect(l.indicator).toBe(true);
-    expect(l.above).toBe(4);
-    expect(l.below).toBe(5);
-  });
-
-  it("is a plain column without a lead", () => {
-    const l = layoutBoard({ ...input, others: 3, hasLead: false });
-    expect(l.bus).toBeUndefined();
-    expect(l.shown).toBe(3);
-    expect(l.height).toBe(15);
-  });
-
-  it("stacks the cards in compact, with a short wire down the side", () => {
-    const l = layoutBoard({ ...input, columns: 70, rows: 40, others: 2, hasLead: true });
-    expect(l.mode).toBe("compact");
-    expect(l.gutter).toBe(4);
-    expect(l.bus?.topIn).toBe(true);
-    expect(l.bus?.branches).toEqual([3, 8]);
-    expect(l.height).toBe(CARD_H + 1 + 2 * CARD_H);
-  });
-
-  it("never gets wider than 120 columns", () => {
-    const l = layoutBoard({ ...input, columns: 200, others: 3, hasLead: true });
-    expect(l.cardW * 2 + l.gutter).toBeLessThanOrEqual(118);
-  });
-
-  it("gives a path between two cards through the lead's junction", () => {
-    const l = layoutBoard({ ...input, others: 3, hasLead: true });
-    const bus = l.bus;
-    if (!bus) throw new Error("no bus");
-    const path = busPath(bus, 0, 2);
-    // It leaves card 0 on row 2, goes down the trunk past the lead's row 7 and out on row 12.
-    expect(path[0]).toEqual([2, bus.width - 1]);
-    expect(path).toContainEqual([7, bus.trunkX]);
-    expect(path[path.length - 1]).toEqual([12, bus.width - 1]);
+  it("says how long ago", () => {
+    const now = Date.parse("2026-11-27T14:00:00Z");
+    expect(age("2026-11-27T14:00:20Z", now)).toBe("now");
+    expect(age("2026-11-27T13:51:00Z", now)).toBe("9m");
+    expect(age("2026-11-27T11:00:00Z", now)).toBe("3h");
+    expect(age("2026-11-24T14:00:00Z", now)).toBe("3d");
   });
 });

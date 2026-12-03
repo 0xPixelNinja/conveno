@@ -2,6 +2,7 @@
 // launch file it travels in a file readable by the owner only, so the task never sits on a command
 // line, and the host deletes it once read.
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cleanModelName } from "../worker-models.js";
 import { DEFAULT_WORKER_ACCESS, parseWorkerAccess, type WorkerAccess } from "./access.js";
 
 export interface AcpLaunchSpec {
@@ -36,6 +37,11 @@ export interface AcpLaunchSpec {
   askTimeoutMs?: number;
   /** How long the agent gets to answer `initialize` and `session/new`. Longer for a cold npx fetch. */
   setupTimeoutMs?: number;
+  /** Model and effort to set after `session/new`, as the CLI's own names. Missing: the CLI's default. */
+  model?: string;
+  effort?: string;
+  /** Where to remember the model menu the CLI offers (`dataPaths(...).workerModels`). */
+  modelMenuPath?: string;
 }
 
 export const encodeAcpLaunchSpec = (s: AcpLaunchSpec): string => `${JSON.stringify(s)}\n`;
@@ -77,6 +83,11 @@ export function decodeAcpLaunchSpec(text: string): AcpLaunchSpec {
     ...(o.unanswered === "allow" || o.unanswered === "deny" ? { unanswered: o.unanswered } : {}),
     ...(typeof o.setupTimeoutMs === "number" && o.setupTimeoutMs > 0
       ? { setupTimeoutMs: o.setupTimeoutMs }
+      : {}),
+    ...(cleanModelName(o.model) ? { model: cleanModelName(o.model) as string } : {}),
+    ...(cleanModelName(o.effort) ? { effort: cleanModelName(o.effort) as string } : {}),
+    ...(typeof o.modelMenuPath === "string" && o.modelMenuPath !== ""
+      ? { modelMenuPath: o.modelMenuPath }
       : {}),
   };
 }

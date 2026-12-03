@@ -23,6 +23,8 @@ if (!resultsDir) {
   process.exit(2);
 }
 const dryRun = process.env.COMPAT_DRY_RUN !== "apply";
+// Version pull requests are only opened on the weekly run or a manual one; issues stay nightly.
+const openPulls = process.env.COMPAT_OPEN_PULLS === "yes";
 const repo = process.env.GITHUB_REPOSITORY;
 const runUrl =
   process.env.GITHUB_SERVER_URL && repo && process.env.GITHUB_RUN_ID
@@ -151,7 +153,27 @@ function resolveIssues(action) {
   }
 }
 
+// A newer pull request for the same thing replaces the older open one.
+function closeOlder(prefix, keep, newNumberUrl) {
+  const open = JSON.parse(
+    gh("pr", "list", "--state", "open", "--json", "number,headRefName", "--limit", "100"),
+  );
+  for (const pr of open) {
+    if (!pr.headRefName.startsWith(prefix) || pr.headRefName === keep) continue;
+    gh(
+      "pr",
+      "close",
+      String(pr.number),
+      "--delete-branch",
+      "--comment",
+      `Replaced by ${newNumberUrl}.`,
+    );
+  }
+}
+
 function bump(action) {
+  if (!openPulls)
+    return console.log(`not the weekly run: no pull request for ${action.cli} ${action.version}`);
   const branch = `compat/${action.cli}-${action.version.replace(/[^\w.-]/g, "-")}`;
   const title = `chore(compat): verify ${action.cli} ${action.version}`;
   const was = COMPAT[action.cli]?.verified;
@@ -182,7 +204,19 @@ function bump(action) {
   sh("git", ["commit", "--message", title]);
   sh("git", ["push", "--set-upstream", "origin", branch]);
   console.log(`opening pull request: ${title}`);
-  gh("pr", "create", "--base", base, "--head", branch, "--title", title, "--body", body);
+  const url = gh(
+    "pr",
+    "create",
+    "--base",
+    base,
+    "--head",
+    branch,
+    "--title",
+    title,
+    "--body",
+    body,
+  ).trim();
+  closeOlder(`compat/${action.cli}-`, branch, url);
   sh("git", ["switch", base]);
 }
 

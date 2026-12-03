@@ -543,4 +543,61 @@ describe("spawnSession in the background", () => {
       { access: "full" },
     );
   });
+
+  it("resolves model and effort: request, then settings default, then nothing", async () => {
+    const launched = async (
+      name: string,
+      over: Partial<SpawnRequest>,
+      d: Partial<SpawnDeps> = {},
+    ) => {
+      let spec: Record<string, unknown> | undefined;
+      await spawnSession(
+        deps({
+          ...d,
+          launchBackground: async (plan, o) => {
+            spec = JSON.parse(readFileSync(plan.args[2] as string, "utf8"));
+            registerAs(name);
+            return { pid: 1, exit: new Promise(() => undefined), ...o } as never;
+          },
+        }),
+        req({ name, ...over }),
+      );
+      return spec;
+    };
+    const none = await launched("m1", {});
+    expect(none).not.toHaveProperty("model");
+    expect(none).not.toHaveProperty("effort");
+    expect(none?.modelMenuPath).toMatch(/worker-models\.json$/);
+    const defaults = { workerModels: () => ({ claude: { model: "sonnet", effort: "low" } }) };
+    expect(await launched("m2", {}, defaults)).toMatchObject({ model: "sonnet", effort: "low" });
+    // Per field: the request wins for the field it sets, the default fills the other.
+    expect(await launched("m3", { model: " opus " }, defaults)).toMatchObject({
+      model: "opus",
+      effort: "low",
+    });
+    expect(await launched("m4", { model: "opus", effort: "high" }, defaults)).toMatchObject({
+      model: "opus",
+      effort: "high",
+    });
+    // A default for another CLI does not apply.
+    const other = { workerModels: () => ({ codex: { model: "gpt" } }) };
+    expect(await launched("m5", {}, other)).not.toHaveProperty("model");
+  });
+
+  it("gives a window the CLI's launch flags and refuses a value that looks like a flag", async () => {
+    const d = deps({
+      env: { TMUX: "1" },
+      which: (n) => (n === "claude" || n === "tmux" ? `/bin/${n}` : undefined),
+    });
+    await spawnSession(d, req({ name: "w1", window: true, model: "opus", effort: "high" }));
+    const args = (
+      JSON.parse(readFileSync(join(root, "launch", "w1.json"), "utf8")) as { args: string[] }
+    ).args;
+    expect(args).toEqual(["--model", "opus", "--effort", "high"]);
+    const err = await spawnSession(
+      d,
+      req({ name: "w2", window: true, model: "--dangerous" }),
+    ).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SpawnError);
+  });
 });

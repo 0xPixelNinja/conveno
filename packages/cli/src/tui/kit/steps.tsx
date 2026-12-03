@@ -7,6 +7,7 @@
 import { Box, Text } from "ink";
 import { cut } from "../ui.js";
 import { SpinnerCell } from "./spinner.js";
+import { cellWidth } from "./text.js";
 import { useKit } from "./util.js";
 import { useFrameWidth } from "./width.js";
 
@@ -21,7 +22,7 @@ export interface StepRow {
 
 export interface StepsProps {
   rows: StepRow[];
-  /** Columns to fill. Defaults to the `Frame` column. */
+  /** Columns to fill. Defaults to the width the page provides. */
   width?: number;
 }
 
@@ -29,7 +30,7 @@ export function Steps({ rows, width }: StepsProps) {
   const k = useKit();
   const inherited = useFrameWidth();
   const full = width ?? inherited;
-  const labelW = Math.max(0, ...rows.map((r) => [...r.label].length));
+  const labelW = Math.max(0, ...rows.map((r) => cellWidth(r.label)));
   const glyphs = k.ascii
     ? { done: "+", failed: "x", waiting: ".", skipped: "-" }
     : { done: "✓", failed: "✗", waiting: "·", skipped: "–" };
@@ -64,7 +65,7 @@ export function Steps({ rows, width }: StepsProps) {
               <Text wrap="truncate" {...k.quiet}>
                 {(() => {
                   const note = cut(r.note, noteW, k.ascii);
-                  return " ".repeat(Math.max(2, full - 2 - labelW - [...note].length)) + note;
+                  return " ".repeat(Math.max(2, full - 2 - labelW - cellWidth(note))) + note;
                 })()}
               </Text>
             ) : null}

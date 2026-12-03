@@ -57,6 +57,8 @@ describe("detectColorLevel", () => {
   it("detects Windows Terminal as truecolor", () => {
     expect(detectColorLevel(ctx({ WT_SESSION: "x" }, { platform: "win32" }))).toBe(3);
     expect(detectColorLevel(ctx({}, { platform: "win32" }))).toBe(1);
+    expect(detectColorLevel(ctx({}, { platform: "win32", osRelease: "10.0.17763" }))).toBe(1);
+    expect(detectColorLevel(ctx({}, { platform: "win32", osRelease: "10.0.22631" }))).toBe(2);
   });
 });
 
@@ -140,8 +142,16 @@ describe("glyphs", () => {
   });
   it("falls back on the legacy Windows console, not on Windows Terminal", () => {
     expect(detectUnicode(ctx({}, { platform: "win32" }))).toBe(false);
+    expect(detectUnicode(ctx({}, { platform: "win32", osRelease: "10.0.17763" }))).toBe(false);
     expect(detectUnicode(ctx({ WT_SESSION: "x" }, { platform: "win32" }))).toBe(true);
     expect(detectUnicode(ctx({ TERM_PROGRAM: "vscode" }, { platform: "win32" }))).toBe(true);
+  });
+  it("uses Unicode on classic conhost from Windows 10 build 18362", () => {
+    expect(detectUnicode(ctx({}, { platform: "win32", osRelease: "10.0.22631" }))).toBe(true);
+    expect(detectUnicode(ctx({}, { platform: "win32", osRelease: "10.0.18362" }))).toBe(true);
+    expect(detectUnicode(ctx({}, { platform: "win32", osRelease: "10.0.17763" }))).toBe(false);
+    const ascii = { CONVENO_ASCII: "1" };
+    expect(detectUnicode(ctx(ascii, { platform: "win32", osRelease: "10.0.22631" }))).toBe(false);
   });
   it("falls back on a non-UTF-8 locale and on the Linux console", () => {
     expect(detectUnicode(ctx({ LANG: "C" }))).toBe(false);

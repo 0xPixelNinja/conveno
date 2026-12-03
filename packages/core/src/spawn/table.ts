@@ -1,3 +1,4 @@
+import type { WorkerModelChoice } from "../worker-models.js";
 import type { WorkerAccess } from "./access.js";
 
 // What `conveno spawn` runs for each CLI. Every flag here comes from the CLI's own documentation
@@ -11,6 +12,11 @@ export interface SpawnCliSpec {
    * it is only passed when `interactivePrompt` is true.
    */
   interactive(task: string | undefined): string[];
+  /**
+   * Launch flags that pick the model and effort in a window, before the prompt. Each is a list of
+   * separate argv entries; a CLI without a flag for one of them leaves it out.
+   */
+  modelArgs?(choice: WorkerModelChoice): string[];
   /** The CLI takes its first prompt on the command line in interactive mode. */
   interactivePrompt: boolean;
   /** Where each flag above is documented. */
@@ -49,6 +55,10 @@ export const SPAWN_TABLE: Readonly<Record<string, SpawnCliSpec>> = {
   claude: {
     binaries: ["claude"],
     interactive: (task) => (task === undefined ? [] : [task]),
+    modelArgs: (c) => [
+      ...(c.model ? ["--model", c.model] : []),
+      ...(c.effort ? ["--effort", c.effort] : []),
+    ],
     interactivePrompt: true,
     docs: ['https://code.claude.com/docs/en/cli-reference (claude "query")'],
     acp: {
@@ -67,6 +77,11 @@ export const SPAWN_TABLE: Readonly<Record<string, SpawnCliSpec>> = {
   codex: {
     binaries: ["codex"],
     interactive: (task) => (task === undefined ? [] : [task]),
+    // Effort is `-c model_reasoning_effort=<e>`, Codex's config key for reasoning effort.
+    modelArgs: (c) => [
+      ...(c.model ? ["-m", c.model] : []),
+      ...(c.effort ? ["-c", `model_reasoning_effort=${c.effort}`] : []),
+    ],
     interactivePrompt: true,
     docs: [
       "https://developers.openai.com/codex/cli/reference (codex [PROMPT])",
@@ -89,6 +104,8 @@ export const SPAWN_TABLE: Readonly<Record<string, SpawnCliSpec>> = {
   opencode: {
     binaries: ["opencode"],
     interactive: (task) => (task === undefined ? [] : ["--prompt", task]),
+    // The TUI has no effort flag; effort is ignored in a window.
+    modelArgs: (c) => (c.model ? ["-m", c.model] : []),
     interactivePrompt: true,
     docs: [
       "https://opencode.ai/docs/cli/ (the TUI --prompt flag)",
@@ -109,6 +126,10 @@ export const SPAWN_TABLE: Readonly<Record<string, SpawnCliSpec>> = {
   antigravity: {
     binaries: ["agy"],
     interactive: () => [],
+    modelArgs: (c) => [
+      ...(c.model ? ["--model", c.model] : []),
+      ...(c.effort ? ["--effort", c.effort] : []),
+    ],
     interactivePrompt: false,
     // The docs show no way to start the interactive session with a prompt, so a window spawn
     // sends the first task as a Conveno message once the session registers.
@@ -125,6 +146,10 @@ export const SPAWN_TABLE: Readonly<Record<string, SpawnCliSpec>> = {
   grok: {
     binaries: ["grok"],
     interactive: (task) => (task === undefined ? [] : [task]),
+    modelArgs: (c) => [
+      ...(c.model ? ["-m", c.model] : []),
+      ...(c.effort ? ["--reasoning-effort", c.effort] : []),
+    ],
     interactivePrompt: true,
     docs: ["reference/src/grok-build/crates/codegen/xai-grok-pager/src/app/cli.rs (prompt)"],
     acp: {
@@ -155,10 +180,17 @@ export function safePrompt(task: string): string {
 }
 
 /** Arguments (after the program) for a window spawn: the interactive CLI, with the first task. */
-export function buildCliArgs(cli: string, task: string | undefined): string[] {
+export function buildCliArgs(
+  cli: string,
+  task: string | undefined,
+  choice: WorkerModelChoice = {},
+): string[] {
   const spec = SPAWN_TABLE[cli];
   if (!spec) throw new Error(`No spawn entry for "${cli}".`);
-  return spec.interactive(
-    spec.interactivePrompt && task !== undefined ? safePrompt(task) : undefined,
-  );
+  return [
+    ...(spec.modelArgs?.(choice) ?? []),
+    ...spec.interactive(
+      spec.interactivePrompt && task !== undefined ? safePrompt(task) : undefined,
+    ),
+  ];
 }

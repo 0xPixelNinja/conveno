@@ -1,9 +1,10 @@
 /** Fixing the tools that need it, one row each. */
-import { Text, useInput } from "ink";
+import { Box, Text } from "ink";
 import { useEffect, useRef, useState } from "react";
 import type { AppActions } from "../contract.js";
-import { Frame, type StepRow, Steps } from "../kit/index.js";
+import { type StepRow, Steps, useKeys } from "../kit/index.js";
 import { useKit } from "../kit/util.js";
+import { Keys, Quiet, useRoom } from "./parts.js";
 import { type Problem, reasonOf } from "./util.js";
 
 export interface FixProps {
@@ -14,6 +15,7 @@ export interface FixProps {
 
 export function FixScreen({ problems, actions, onBack }: FixProps) {
   const k = useKit();
+  const room = useRoom();
   const [rows, setRows] = useState<StepRow[]>(() =>
     problems.map((p) => ({ id: p.fixId, label: p.label, state: "waiting" as const })),
   );
@@ -39,22 +41,30 @@ export function FixScreen({ problems, actions, onBack }: FixProps) {
     })();
   }, [problems, actions]);
 
-  useInput((_input, key) => {
+  useKeys((_input, key) => {
     if (finished && (key.return || key.escape)) onBack();
   });
 
   const failed = rows.some((r) => r.state === "failed");
   return (
-    <Frame title="Fixing things" keys={finished ? [{ k: "enter", label: "back" }] : []}>
-      <Steps rows={rows} />
-      <Text> </Text>
+    <Box flexDirection="column" width={room.width}>
+      <Quiet>Fixing things in your tools, one at a time.</Quiet>
+      <Box marginTop={1}>
+        <Steps rows={rows} width={room.width} />
+      </Box>
       {finished ? (
-        <Text {...(failed ? { color: k.c.warn } : { color: k.c.ok })}>
-          {failed
-            ? "Some fixes failed. Close the tool and try again."
-            : "All fixed. Restart open tools to apply it."}
-        </Text>
+        <Box marginTop={1}>
+          <Text wrap="wrap" {...(failed ? { color: k.c.warn } : { color: k.c.ok })}>
+            {failed
+              ? "Some fixes failed. Close the tool and try again."
+              : "All fixed. Restart open tools to apply it."}
+          </Text>
+        </Box>
       ) : null}
-    </Frame>
+      <Keys
+        keys={finished ? [{ k: "enter", label: "back", run: onBack }] : []}
+        width={room.width}
+      />
+    </Box>
   );
 }

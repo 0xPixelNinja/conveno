@@ -17,7 +17,7 @@ Everything here is generated from `brand/` by `scripts/generate.mjs` (the turbo 
 Terminal behaviour follows `brand/components/terminal.md`:
 
 - Colour level: `NO_COLOR`, then `FORCE_COLOR=0..3`, then the `color` option, TTY, `COLORTERM`, `TERM`.
-- ASCII glyphs when `CONVENO_ASCII=1`, on the legacy Windows console, on a non-UTF-8 locale or `TERM=linux`.
+- ASCII glyphs when `CONVENO_ASCII=1`, on Windows older than 10 build 18362, on a non-UTF-8 locale or `TERM=linux`.
 - The spinner holds still when `CONVENO_NO_MOTION`, `CI` or `TERM=dumb` is set, or stdout is not a TTY.
 
 ```ts

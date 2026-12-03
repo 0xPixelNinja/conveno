@@ -24,6 +24,8 @@ let daemon: DaemonHandle;
 let socketPath: string;
 let clients: ConvenoClient[];
 let agentLog: string;
+/** Hosts a test started and has not seen exit, stopped in afterEach so no agent holds `dir` open. */
+let running: Set<Started>;
 
 async function client(): Promise<ConvenoClient> {
   const c = await connect({ kind: "cli", autoStart: false, dataDir: dir, socketPath });
@@ -44,13 +46,22 @@ beforeEach(async () => {
     sweepIntervalMs: 3_600_000,
   });
   clients = [];
+  running = new Set();
   agentLog = join(dir, "agent.jsonl");
 });
 
 afterEach(async () => {
+  // A test that failed early leaves its host and agent running: stop them before removing `dir`.
+  for (const s of running) {
+    try {
+      writeFileSync(stopRequestPath(s.spec.record), "");
+    } catch {}
+    await Promise.race([s.exit.catch(() => undefined), new Promise((r) => setTimeout(r, 5_000))]);
+  }
   for (const c of clients) await c.close().catch(() => undefined);
   await daemon.close();
-  rmSync(dir, { recursive: true, force: true });
+  // Windows can hold a file for a moment after the process that had it open exits.
+  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const waitFor = async <T>(what: string, fn: () => Promise<T | undefined> | T | undefined) => {
@@ -140,7 +151,13 @@ async function start(
     if (!s) throw new Error("no worker");
     return s;
   };
-  return { spec, boss, bossClient, exit, worker };
+  const started: Started = { spec, boss, bossClient, exit, worker };
+  running.add(started);
+  void exit.then(
+    () => running.delete(started),
+    () => running.delete(started),
+  );
+  return started;
 }
 
 const stop = async (s: Started) => {
@@ -306,6 +323,31 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(note.kind === "text" && note.body.text).toContain(
       `rm -rf build (execute): denied by ${s.boss.name}`,
     );
+    // The row says so too, as for a worker nobody spawned, until the worker's next turn.
+    await waitFor("the status", async () => {
+      const x = await s.worker();
+      return x.status === "idle" && x.statusText === "denied: rm -rf build" ? x : undefined;
+    });
+    await s.bossClient["message.send"]({
+      sessionId: s.boss.id,
+      to: "w1",
+      kind: "text",
+      body: { text: "try something else" },
+    } as Parameters<ConvenoClient["message.send"]>[0]);
+    await waitFor("the next turn", async () => {
+      const x = await s.worker();
+      return x.status === "idle" && x.statusText !== "denied: rm -rf build" ? x : undefined;
+    });
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("shows a denial the spawner never answered on the row", async () => {
+    const s = await start({ task: "TOOL:execute:rm -rf build", access: "read" });
+    await waitFor("the answer", () => said().some((x) => x.startsWith("permission no")));
+    await waitFor("the status", async () => {
+      const x = await s.worker();
+      return x.status === "idle" && x.statusText === "denied: rm -rf build" ? x : undefined;
+    });
     expect(await stop(s)).toBe(0);
   });
 
@@ -424,6 +466,40 @@ describe("conveno acp-host with a fake ACP agent", () => {
       kind: "text",
       body: { text: "done, here is the result" },
     } as Parameters<ConvenoClient["message.send"]>[0]);
+    await waitFor("idle", async () => {
+      const x = await s.worker().catch(() => undefined);
+      return x?.status === "idle" ? x : undefined;
+    });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(
+      (await inboxOf(s)).filter((m) => m.kind === "text" && m.body.text.includes("[conveno]")),
+    ).toEqual([]);
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("does not say the worker was silent after a turn for a message it already answered", async () => {
+    const s = await start({ task: "SLOW:1000 work" });
+    const w = await waitFor("busy", async () => {
+      const x = await s.worker().catch(() => undefined);
+      return x?.status === "busy" ? x : undefined;
+    });
+    // The spawner adds to the task mid-turn, and the worker replies to both in this turn.
+    await s.bossClient["message.send"]({
+      sessionId: s.boss.id,
+      to: "w1",
+      kind: "text",
+      body: { text: "also check the tests" },
+    } as Parameters<ConvenoClient["message.send"]>[0]);
+    await s.bossClient["message.send"]({
+      sessionId: w.id,
+      to: s.boss.name,
+      kind: "text",
+      body: { text: "done, and the tests pass" },
+    } as Parameters<ConvenoClient["message.send"]>[0]);
+    // The next turn hands it the message it already answered; it sends nothing more.
+    await waitFor("the second turn", () =>
+      promptsSent().some((x) => x.includes("also check the tests")) ? true : undefined,
+    );
     await waitFor("idle", async () => {
       const x = await s.worker().catch(() => undefined);
       return x?.status === "idle" ? x : undefined;
@@ -558,6 +634,79 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
   });
 
+  it("sets the model, then the effort from the list the new model offers", async () => {
+    const menuPath = join(dir, "menus.json");
+    const s = await start(
+      { task: "x", model: "opus", effort: "max", modelMenuPath: menuPath },
+      { FAKE_AGENT_MODELS: "default,opus,sonnet" },
+    );
+    const w = await waitFor("the label", async () => {
+      const x = await s.worker().catch(() => undefined);
+      return x?.model ? x : undefined;
+    });
+    expect(w.model).toBe("opus · max");
+    const sets = agentRequests().filter((r) => r.method === "session/set_config_option");
+    expect(sets.map((r) => r.params)).toMatchObject([
+      { configId: "model", value: "opus" },
+      { configId: "effort", value: "max" },
+    ]);
+    const menu = JSON.parse(readFileSync(menuPath, "utf8")) as Record<string, unknown>;
+    expect(menu.opencode).toMatchObject({
+      models: [{ value: "default" }, { value: "opus" }, { value: "sonnet" }],
+      efforts: [{ value: "low" }, { value: "high" }, { value: "max" }],
+      current: { model: "opus", effort: "max" },
+    });
+    expect(
+      (await inboxOf(s)).filter((m) => m.kind === "text" && /model|effort/.test(m.body.text)),
+    ).toHaveLength(0);
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("keeps the default for a model the CLI does not offer and tells the spawner", async () => {
+    const s = await start(
+      { task: "x", model: "opsu", effort: "high" },
+      { FAKE_AGENT_MODELS: "default,opus,sonnet" },
+    );
+    const note = await waitFor("the note", async () =>
+      (await inboxOf(s)).find((m) => m.kind === "text" && m.body.text.includes("opsu")),
+    );
+    expect(note.kind === "text" && note.body.text).toBe(
+      "[conveno] Worker w1: model 'opsu' is not offered by opencode; it uses default. Offered: default, opus, sonnet.",
+    );
+    // The effort is still applied.
+    expect((await s.worker()).model).toBe("default · high");
+    expect(
+      agentRequests()
+        .filter((r) => r.method === "session/set_config_option")
+        .map((r) => r.params.configId),
+    ).toEqual(["effort"]);
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("keeps the default and tells the spawner when setting the model fails", async () => {
+    const s = await start(
+      { task: "x", model: "opus" },
+      { FAKE_AGENT_MODELS: "default,opus", FAKE_AGENT_SET_FAIL: "1" },
+    );
+    await waitFor("the note", async () =>
+      (await inboxOf(s)).find((m) => m.kind === "text" && m.body.text.includes("could not be set")),
+    );
+    await waitFor("the answer", () => said().includes("echo: x"));
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("sets nothing but tells the spawner when the agent offers no model option", async () => {
+    const s = await start({ task: "x", model: "opus", effort: "high" });
+    await waitFor("the answer", () => said().includes("echo: x"));
+    expect(agentRequests().some((r) => r.method === "session/set_config_option")).toBe(false);
+    expect((await s.worker()).model).toBeUndefined();
+    await waitFor("the note", async () => {
+      const texts = (await inboxOf(s)).map((m) => ("text" in m.body ? m.body.text : "")).join("\n");
+      return /model 'opus' is not offered/.test(texts) && /no effort choice/.test(texts);
+    });
+    expect(await stop(s)).toBe(0);
+  });
+
   it("leaves the mode alone when the agent does not list it", async () => {
     const s = await start(
       { task: "x", access: "full", mode: "bypassPermissions" },
@@ -595,11 +744,15 @@ describe("conveno acp-host with a fake ACP agent", () => {
     });
     expect(w.statusText).toContain("Rate limited try later");
     expect(w.status).toBe("idle");
-    const notes = (await inboxOf(s)).filter(
-      (m) => m.kind === "text" && m.body.text.includes("could not run a prompt"),
-    );
-    expect(notes).toHaveLength(1);
+    // The note goes after the status line (it looks up the worker's name first): wait for it.
+    const failed = async () =>
+      (await inboxOf(s)).filter(
+        (m) => m.kind === "text" && m.body.text.includes("could not run a prompt"),
+      );
+    await waitFor("the note", async () => ((await failed()).length > 0 ? true : undefined));
+    // Once the worker has stopped nothing more can come: still exactly one.
     expect(await stop(s)).toBe(0);
+    expect(await failed()).toHaveLength(1);
   });
 
   it("reports a crash to the spawner and takes the session offline", async () => {
@@ -623,5 +776,16 @@ describe("conveno acp-host with a fake ACP agent", () => {
       (m) => m.kind === "text" && m.body.text.includes("stopped by conveno stop"),
     );
     expect(note).toBeDefined();
+  });
+
+  it("names a renamed worker by its new name when it stops", async () => {
+    const s = await start();
+    const w = await waitFor("the worker", () => s.worker().catch(() => undefined));
+    await s.bossClient["session.rename"]({ sessionId: w.id, name: "planner" });
+    expect(await stop(s)).toBe(0);
+    const note = (await inboxOf(s)).find(
+      (m) => m.kind === "text" && m.body.text.includes("stopped"),
+    );
+    expect(note?.kind === "text" && note.body.text).toMatch(/^\[conveno\] Worker planner \(/);
   });
 });

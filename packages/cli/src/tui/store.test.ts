@@ -1,3 +1,4 @@
+import type { RecentMessage } from "@conveno/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { testCtx } from "../test-utils.js";
 import type { Store } from "./contract.js";
@@ -41,6 +42,67 @@ describe("store: first load", () => {
     const { store } = await make(fakeClient({ relay: false }));
     expect(store.getState().relay).toBeUndefined();
     expect(store.getState().devices).toBeUndefined();
+  });
+});
+
+describe("store: recent messages", () => {
+  const recent = (n: number, from: number, to: number, text: string): RecentMessage => ({
+    id: `msg_${String(n).padStart(22, "0")}` as RecentMessage["id"],
+    from: ID(from) as RecentMessage["from"],
+    fromName: `worker-${from}`,
+    fromCli: "claude" as const,
+    to: ID(to) as RecentMessage["to"],
+    toName: `worker-${to}`,
+    toCli: "codex" as const,
+    text,
+    createdAt: `2026-11-27T12:0${n}:00.000Z`,
+  });
+
+  it("fills the activity with the messages from before the app opened, oldest first", async () => {
+    const client = fakeClient({
+      sessions: [session(1), session(2, { cli: "codex" })],
+      recent: [
+        recent(1, 1, 2, "run the tests"),
+        recent(2, 2, 1, "3 fail\u001b[0m"),
+        recent(3, 9, 2, "hi"),
+      ],
+    });
+    const { store } = await make(client);
+    expect(client.calls["message.recent"]).toHaveBeenCalledWith({ limit: 50 });
+    const a = store.getState().activity;
+    expect(a.map((e) => e.text)).toEqual([
+      'Claude Code → Codex "run the tests"',
+      'Codex → Claude Code "3 fail [0m"',
+      // The sender is gone: its tool.
+      'Claude Code → Codex "hi"',
+    ]);
+    expect(a[0]?.at).toBe(Date.parse("2026-11-27T12:01:00.000Z"));
+    // Live messages go on after them.
+    client.emit({
+      event: "message.received",
+      data: {
+        message: {
+          id: "msg_live",
+          from: ID(1),
+          to: ID(2),
+          kind: "text",
+          body: { text: "thanks" },
+          urgent: false,
+          createdAt: "2026-11-27T12:05:00.000Z",
+        } as never,
+      },
+    });
+    expect(store.getState().activity.at(-1)?.text).toBe('Claude Code → Codex "thanks"');
+  });
+
+  it("keeps going without them when the daemon has no message.recent", async () => {
+    const client = fakeClient({ sessions: [session(1)] });
+    client.calls["message.recent"] = vi.fn(async () => {
+      throw new Error("Method not found");
+    });
+    const { store } = await make(client);
+    expect(store.getState().connection).toBe("ready");
+    expect(store.getState().activity).toEqual([]);
   });
 });
 
@@ -120,11 +182,6 @@ describe("store: actions", () => {
     await store.actions.remove(ID(2));
     expect(client.calls["session.remove"]).toHaveBeenCalledWith({ sessionId: ID(2) });
     expect(store.getState().sessions.map((s) => s.id)).toEqual([ID(1)]);
-  });
-
-  it("refuses to stop a session Conveno did not start here", async () => {
-    const { store } = await make(fakeClient({ sessions: [session(1)] }));
-    await expect(store.actions.stop(ID(1))).rejects.toThrow(/started from Conveno/);
   });
 });
 

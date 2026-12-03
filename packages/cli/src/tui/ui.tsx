@@ -3,7 +3,6 @@
  * a terminal without colour every colour is undefined and state is carried by words.
  */
 
-import { homedir } from "node:os";
 import {
   type ColorLevel,
   detectColorLevel,
@@ -11,7 +10,7 @@ import {
   type Theme,
   tokens,
 } from "@conveno/brand";
-import { Box, type DOMElement, Text, useInput } from "ink";
+import { Box, type DOMElement, Text } from "ink";
 import {
   createContext,
   type ReactNode,
@@ -23,8 +22,9 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
+import { useKeys } from "./kit/layer.js";
+import { cutCells } from "./kit/text.js";
 import type { ClickInfo, MouseHub } from "./mouse.js";
 
 export type { ClickInfo, MouseButton } from "./mouse.js";
@@ -46,6 +46,16 @@ export interface Colours {
   info?: string;
   /** Background of the selected row. Not a brand token: a step lighter than `surface`. */
   select?: string;
+  /**
+   * Set with 256 colours or more only: dialogs then sit on a dark backdrop, in a filled panel
+   * with this shadow on the right and bottom. Not a brand token: a step darker than `sunken`.
+   */
+  shadow?: string;
+  /**
+   * The background content is painted on, when it is painted: the backdrop under an open dialog,
+   * or the dialog's panel. Titled boxes and panels fill with it and give it to their borders.
+   */
+  fill?: string;
 }
 
 export interface UiTheme {
@@ -54,10 +64,14 @@ export interface UiTheme {
   ascii: boolean;
   /** False when there is no colour at all. */
   colour: boolean;
+  /** False turns bold off (the faint screen under a dialog). */
+  bold?: boolean;
 }
 
 /** The selected-row highlight from the approved mockup. */
 const SELECT_BG = "#1B2A40";
+/** The dialog shadow, darker than the backdrop (`sunken`). */
+const SHADOW_BG = "#04080D";
 
 const NAMES = [
   "ground",
@@ -90,6 +104,7 @@ export function makeUiTheme(
   if (level > 0) {
     for (const n of NAMES) c[n] = tokens.color.dark[n];
     c.select = SELECT_BG;
+    if (level >= 2) c.shadow = SHADOW_BG;
   }
   return { c, ascii: !unicode, colour: level > 0 };
 }
@@ -118,6 +133,17 @@ const MouseContext = createContext<MouseHub | undefined>(undefined);
 /** The shell provides the hub that turns terminal mouse reports into clicks and wheel turns. */
 export const MouseProvider = MouseContext.Provider;
 const ScopeContext = createContext(true);
+/**
+ * False turns off every mouse target inside it (the screen under an open dialog). True keeps
+ * what the scope around it says, so a nested scope never turns targets back on.
+ */
+export function MouseScope({ value, children }: { value: boolean; children?: ReactNode }) {
+  const outer = useContext(ScopeContext);
+  return <ScopeContext.Provider value={outer && value}>{children}</ScopeContext.Provider>;
+}
+
+/** The mouse hub, or undefined when the app runs without one. */
+export const useMouseHub = (): MouseHub | undefined => useContext(MouseContext);
 
 function useTarget(
   kind: "click" | "wheel",
@@ -161,39 +187,11 @@ export function useWheel(
   useTarget("wheel", ref, onWheel, opts?.isActive);
 }
 
-const NO_SUBSCRIBE = (): (() => void) => () => undefined;
-
-/** Whether the mouse is on, to show hints like "click to open". */
-export function useMouseEnabled(): boolean {
-  const hub = useContext(MouseContext);
-  return useSyncExternalStore(hub?.subscribe ?? NO_SUBSCRIBE, hub?.getEnabled ?? (() => false));
-}
-
-/** A ready-made clickable piece of text. */
-export function Clickable({
-  onClick,
-  children,
-  isActive,
-}: {
-  onClick: (e: ClickInfo) => void;
-  children: ReactNode;
-  isActive?: boolean;
-}) {
-  const ref = useRef<DOMElement>(null);
-  useClick(ref, onClick, isActive === undefined ? undefined : { isActive });
-  return <Box ref={ref}>{children}</Box>;
-}
-
 /* ---------- text ---------- */
 
-/** Cut a string to `width` columns, with an ellipsis. */
+/** Cut a string to `width` terminal cells, with an ellipsis. Wide characters count as two. */
 export function cut(text: string, width: number, ascii = false): string {
-  const dots = ascii ? "..." : "…";
-  const chars = [...text];
-  if (width <= 0) return "";
-  if (chars.length <= width) return text;
-  if (width <= dots.length) return dots.slice(0, width);
-  return chars.slice(0, width - dots.length).join("") + dots;
+  return cutCells(text, width, ascii);
 }
 
 /** Swap the few Unicode glyphs the app uses for plain ones, when the terminal needs that. */
@@ -205,214 +203,6 @@ export function plain(text: string, ascii: boolean): string {
     .replace(/↑↓/g, "Up/Down")
     .replace(/›/g, ">")
     .replace(/…/g, "...");
-}
-
-/** One line of text, cut with `…`. Never wraps. */
-export function Ell({
-  width,
-  color,
-  bold,
-  dim,
-  children,
-}: {
-  width: number;
-  color?: string | undefined;
-  bold?: boolean;
-  dim?: boolean;
-  children: string;
-}) {
-  const { ascii } = useTheme();
-  const one = children.replace(/\s*\n\s*/g, " ");
-  return (
-    <Text
-      wrap="truncate"
-      {...(color ? { color } : {})}
-      {...(bold ? { bold } : {})}
-      {...(dim ? { dimColor: dim } : {})}
-    >
-      {cut(one, width, ascii)}
-    </Text>
-  );
-}
-
-const CHIPS: Record<string, string> = {
-  claude: "cl",
-  codex: "cx",
-  opencode: "oc",
-  antigravity: "ag",
-  grok: "gr",
-};
-
-/** Two-letter monogram of a CLI. */
-export function chipText(cli: string): string {
-  return CHIPS[cli] ?? cli.slice(0, 2).toLowerCase();
-}
-
-/** A small, dim, uppercase section label. */
-export function Label({ children }: { children: string }) {
-  const { c, ascii } = useTheme();
-  return (
-    <Text {...(c.quiet ? { color: c.quiet } : { dimColor: true })}>
-      {plain(children.toUpperCase(), ascii)}
-    </Text>
-  );
-}
-
-/** A bordered box. */
-export function Card({
-  accent,
-  width,
-  fill,
-  children,
-}: {
-  accent?: string | undefined;
-  width?: number | string;
-  /** Paint the inside with the surface colour, so an overlay stands out. */
-  fill?: boolean;
-  children: ReactNode;
-}) {
-  const { c, ascii } = useTheme();
-  const color = accent ?? c.rule;
-  return (
-    <Box
-      flexDirection="column"
-      borderStyle={ascii ? "classic" : "round"}
-      {...(color ? { borderColor: color } : {})}
-      paddingX={1}
-      {...(fill && c.surface ? { backgroundColor: c.surface } : {})}
-      {...(width !== undefined ? { width } : {})}
-    >
-      {children}
-    </Box>
-  );
-}
-
-/* ---------- time ---------- */
-
-/** "now", "3m", "2h", "4d": always short enough for a narrow column. */
-export function relCompact(iso: string, now: number = Date.now()): string {
-  const t = Date.parse(iso);
-  if (Number.isNaN(t)) return "";
-  const m = Math.floor(Math.max(0, now - t) / 60_000);
-  if (m < 1) return "now";
-  if (m < 60) return `${m}m`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h`;
-  return `${Math.floor(h / 24)}d`;
-}
-
-/* ---------- paths ---------- */
-
-/**
- * The home folder as `~`. Knows this machine's home and the usual homes of other machines:
- * `/home/x`, `/Users/x`, and `C:\Users\x` or `C:/Users/x` in any case. Separators stay as given.
- */
-export function homePath(path: string, home: string = homedir()): string {
-  const h = home.replace(/[\\/]+$/, "");
-  if (h !== "" && path.length >= h.length) {
-    const head = path.slice(0, h.length);
-    const next = path[h.length];
-    const same = /^[A-Za-z]:/.test(h) ? head.toLowerCase() === h.toLowerCase() : head === h;
-    if (same && (next === undefined || next === "/" || next === "\\")) {
-      return `~${path.slice(h.length)}`;
-    }
-  }
-  return path.replace(
-    /^(?:\/home\/[^/]+|\/Users\/[^/]+|[A-Za-z]:[\\/]Users[\\/][^\\/]+)(?=[\\/]|$)/i,
-    "~",
-  );
-}
-
-/**
- * A folder for a column `width` wide: home as `~`, and when it is too long, cut from the left so
- * the end stays: `…/NOV-2026/win-trouble`. Separators are kept as the path has them.
- */
-export function shortPath(path: string, width: number, ascii = false, home?: string): string {
-  const dots = ascii ? "..." : "…";
-  const p = homePath(path, home);
-  if (width <= 0) return "";
-  if ([...p].length <= width) return p;
-  const sep = p.lastIndexOf("\\") > p.lastIndexOf("/") ? "\\" : "/";
-  const parts = p.split(/[\\/]+/).filter((x) => x !== "");
-  const kept: string[] = [];
-  let used = dots.length + 1;
-  for (let i = parts.length - 1; i >= 0; i--) {
-    const part = parts[i] ?? "";
-    const add = [...part].length + (kept.length > 0 ? 1 : 0);
-    if (used + add > width) break;
-    used += add;
-    kept.unshift(part);
-  }
-  if (kept.length > 0) return `${dots}${sep}${kept.join(sep)}`;
-  const last = [...(parts[parts.length - 1] ?? p)];
-  return dots + last.slice(Math.max(0, last.length - (width - dots.length))).join("");
-}
-
-/* ---------- frame ---------- */
-
-/** A horizontal rule. */
-export function Rule({ width }: { width: number }) {
-  const { c, ascii } = useTheme();
-  return (
-    <Text {...(c.rule ? { color: c.rule } : { dimColor: true })}>
-      {(ascii ? "-" : "─").repeat(Math.max(0, width))}
-    </Text>
-  );
-}
-
-/** Widest the main part of a screen gets before the rest stays empty. */
-export const MAX_MAIN = 130;
-
-/** One cell of a table row: `w` columns wide, the last `gap` of them empty. Never overflows. */
-export function Cell({
-  w,
-  gap = 2,
-  color,
-  bold,
-  dim,
-  children,
-}: {
-  w: number;
-  gap?: number;
-  color?: string | undefined;
-  bold?: boolean;
-  dim?: boolean;
-  children: string;
-}) {
-  return (
-    <Box width={w} flexShrink={0}>
-      <Ell
-        width={Math.max(0, w - gap)}
-        color={color}
-        {...(bold ? { bold } : {})}
-        {...(dim ? { dim } : {})}
-      >
-        {children}
-      </Ell>
-    </Box>
-  );
-}
-
-/** A table row. The selected one gets the highlight across the whole width. */
-export function Row({
-  width,
-  selected,
-  children,
-}: {
-  width: number;
-  selected?: boolean;
-  children: ReactNode;
-}) {
-  const { c } = useTheme();
-  return (
-    <Box
-      width={width}
-      flexShrink={0}
-      {...(selected && c.select ? { backgroundColor: c.select } : {})}
-    >
-      {children}
-    </Box>
-  );
 }
 
 /* ---------- lists ---------- */
@@ -427,6 +217,7 @@ export function ScrollList<T>({
   onSelect,
   onActivate,
   isActive,
+  skip,
 }: {
   items: T[];
   selected: number;
@@ -435,6 +226,8 @@ export function ScrollList<T>({
   keyOf(item: T, index: number): string;
   /** A click on a row, or the wheel, moves the selection here. */
   onSelect?(index: number): void;
+  /** Rows the wheel steps over (group headings, say). */
+  skip?(index: number): boolean;
   /** A click on the selected row, or a double-click, opens it. */
   onActivate?(index: number): void;
   /** False while the screen is not the one being used. Default true. */
@@ -483,7 +276,10 @@ export function ScrollList<T>({
     box,
     (d) => {
       const v = view.current;
-      onSelect?.(Math.max(0, Math.min(v.total - 1, v.selected + d)));
+      let i = v.selected + d;
+      while (i >= 0 && i < v.total && skip?.(i)) i += d;
+      if (i < 0 || i >= v.total) return;
+      onSelect?.(i);
     },
     { isActive: (isActive ?? true) && onSelect !== undefined },
   );
@@ -574,7 +370,7 @@ export function ScrollView({
     },
   }));
   useWheel(box, (d) => by(d * wheelStep), { isActive });
-  useInput(
+  useKeys(
     (_input, key) => {
       if (key.pageUp) by(-Math.max(1, cur.current.h - 1));
       else if (key.pageDown) by(Math.max(1, cur.current.h - 1));
@@ -583,6 +379,12 @@ export function ScrollView({
     },
     { isActive },
   );
+  // A taller view or fewer lines can bring a scrolled-up view to the bottom: from there it
+  // follows new lines again, and the next scroll starts from what is shown.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when the size or count changes.
+  useEffect(() => {
+    if (stickToBottom && !pos.pinned && pos.top >= max) setPos({ top: max, pinned: true });
+  }, [h, lines.length]);
   const told = useRef<boolean | undefined>(undefined);
   useEffect(() => {
     if (told.current === atBottom) return;
@@ -603,11 +405,6 @@ export function ScrollView({
 
 /* ---------- text box ---------- */
 
-/**
- * The shell provides this. A text box with unsent text tells it when Ctrl+C cleared that text,
- * so the shell shows a hint instead of quitting.
- */
-const DraftContext = createContext<{ cleared(): void }>({ cleared: () => undefined });
 export interface TextBoxProps {
   value: string;
   onChange(v: string): void;
@@ -621,7 +418,10 @@ export interface TextBoxProps {
   onFocusRequest?: () => void;
 }
 
-/** A small input. Enter sends; Shift+Enter (or Ctrl+J) adds a line when `multiline`. */
+/**
+ * A small input. Enter sends; Shift+Enter (or Ctrl+J) adds a line when `multiline`; Ctrl+C clears
+ * the text in it.
+ */
 export function TextBox({
   value,
   onChange,
@@ -637,15 +437,13 @@ export function TextBox({
   useClick(area, () => onFocusRequest?.(), { isActive: onFocusRequest !== undefined });
   const [cursor, setCursor] = useState(value.length);
   const pos = Math.min(cursor, value.length);
-  const draft = useContext(DraftContext);
 
-  useInput(
+  useKeys(
     (input, key) => {
       if (key.ctrl && input === "c") {
         if (value !== "") {
           onChange("");
           setCursor(0);
-          draft.cleared();
         }
         return;
       }

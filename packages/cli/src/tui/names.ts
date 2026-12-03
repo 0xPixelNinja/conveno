@@ -22,6 +22,10 @@ export function shortName(name: string): string {
   return i >= 0 ? name.slice(i + 1) : name;
 }
 
+/** A session's tool and short name, where it must be clear which one is meant: `Codex (api-fix)`. */
+export const sessionTitle = (s: Pick<Session, "cli" | "name" | "variant">): string =>
+  `${sessionTool(s)} (${shortName(s.name)})`;
+
 /**
  * What to call a session: its tool's name, and its short name too when another open session uses
  * the same tool (`Codex (api-fix)`).
@@ -30,7 +34,6 @@ export function sessionLabel(
   s: Pick<Session, "id" | "cli" | "name" | "variant">,
   all: readonly Pick<Session, "id" | "cli">[],
 ): string {
-  const tool = sessionTool(s);
   const twin = all.some((o) => o.id !== s.id && o.cli === s.cli);
-  return twin ? `${tool} (${shortName(s.name)})` : tool;
+  return twin ? sessionTitle(s) : sessionTool(s);
 }
