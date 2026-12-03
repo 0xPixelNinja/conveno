@@ -9,7 +9,7 @@ import { fitKeys, KeyBar } from "./keybar.js";
 import { LayerContext, useKeys } from "./layer.js";
 import { Detail, detailModeFor, detailWidth } from "./overlay.js";
 import { type Column, flattenTree, placeColumns, Table, treePrefix } from "./table.js";
-import { cellWidth, cutCells, padCells } from "./text.js";
+import { cellWidth, cutCells, padCells, wrapWords } from "./text.js";
 import { boxInner, TitledBox, topBorder } from "./titled-box.js";
 import { breakpointOf, budgetRows, readSize, useViewport } from "./viewport.js";
 
@@ -42,6 +42,14 @@ describe("cell widths", () => {
     expect(cutCells("hello world", 8, true)).toBe("hello...");
     expect(padCells("日本", 6)).toBe("日本  ");
     expect(padCells("7", 3, { align: "right" })).toBe("  7");
+  });
+
+  it("wrapWords breaks at spaces and starts no row with one", () => {
+    // "other" ends right at the edge: Ink's own wrap would start the next row with a space.
+    expect(wrapWords("lets your other computers join", 15)).toBe("lets your other\ncomputers join");
+    expect(wrapWords("  keep   these  gaps", 40)).toBe("  keep   these  gaps");
+    expect(wrapWords("one\ntwo three", 5)).toBe("one\ntwo\nthree");
+    expect(wrapWords("日本 語", 4)).toBe("日本\n語");
   });
 
   it("cut in ui.tsx uses cells", () => {

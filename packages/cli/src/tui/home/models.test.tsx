@@ -96,7 +96,7 @@ describe("WorkerModelsScreen", () => {
     expect(remember).toHaveBeenCalledWith("claude", MENU);
     // Back and in again: remembered, not asked.
     await m.key(ESC);
-    await vi.waitFor(() => expect(m.frame()).toContain("background workers get"));
+    await vi.waitFor(() => expect(m.frame()).toContain("effort background workers"));
     await m.key("\r");
     await vi.waitFor(() => expect(m.frame()).toContain("Opus"));
     expect(probe).toHaveBeenCalledTimes(1);
@@ -227,7 +227,7 @@ describe("WorkerModelsScreen", () => {
     await m.key("r");
     await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(2));
     await m.key(ESC);
-    await vi.waitFor(() => expect(m.frame()).toContain("background workers get"));
+    await vi.waitFor(() => expect(m.frame()).toContain("effort background workers"));
     await m.key(ESC);
     await vi.waitFor(() => expect(m.onBack).toHaveBeenCalled());
   });

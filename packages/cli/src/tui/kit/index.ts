@@ -89,7 +89,7 @@ export {
   type TreeRow,
   treePrefix,
 } from "./table.js";
-export { cellWidth, cutCells, padCells } from "./text.js";
+export { cellWidth, cutCells, padCells, wrapWords } from "./text.js";
 export {
   createIntervalTicker,
   createManualTicker,

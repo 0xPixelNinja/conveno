@@ -12,6 +12,7 @@ import {
   useDialog,
   useDialogRoom,
   useKeys,
+  wrapWords,
 } from "../kit/index.js";
 import { strong, tint, useKit } from "../kit/util.js";
 import { useViewport } from "../kit/viewport.js";
@@ -118,9 +119,10 @@ export function PickList({
 /** The bold line a step opens with: the question it asks or what it is doing. */
 export function Lead({ children }: { children: ReactNode }) {
   const k = useKit();
+  const room = useDialogRoom();
   return (
     <Text wrap="wrap" {...strong(k)} {...k.ink}>
-      {children}
+      {typeof children === "string" ? wrapWords(children, room.width) : children}
     </Text>
   );
 }
@@ -128,9 +130,10 @@ export function Lead({ children }: { children: ReactNode }) {
 /** A quiet line or two under the lead. */
 export function Quiet({ children }: { children: ReactNode }) {
   const k = useKit();
+  const room = useDialogRoom();
   return (
     <Text wrap="wrap" {...k.quiet}>
-      {children}
+      {typeof children === "string" ? wrapWords(children, room.width) : children}
     </Text>
   );
 }

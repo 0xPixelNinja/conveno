@@ -229,7 +229,7 @@ describe("other computers", () => {
     await m.press("a", () => expect(m.frame()).toContain("╭─ Add a computer"));
     await flush(10);
     expect(m.frame()).toContain("This computer shows: amber   river   stone");
-    expect(m.frame()).toContain("[ Link ]");
+    expect(m.frame()).toContain("  Link  ");
     await type(m, "fox owl pine");
     m.r.stdin.write("\r");
     await vi.waitFor(() => expect(confirmPair).toHaveBeenCalledWith("fox owl pine"));
@@ -325,6 +325,23 @@ describe("account", () => {
     await vi.waitFor(() => expect(signOut).toHaveBeenCalled());
     await vi.waitFor(() => expect(refreshAccount).toHaveBeenCalled());
     await vi.waitFor(() => expect(m.frame()).toContain("You're signed out."));
+  });
+
+  it("wraps its text with no space at the start of a row", async () => {
+    // 66 columns: the line breaks right after "other", where Ink would start the row with a space.
+    const store = fakeStore({ account: { signedIn: false } });
+    const m = inDialog(
+      <AccountScreen store={store} deps={fakeDeps()} onBack={() => undefined} />,
+      "Account",
+      66,
+      24,
+    );
+    await vi.waitFor(() => expect(m.frame()).toContain("join your team."));
+    const row = m
+      .frame()
+      .split("\n")
+      .find((l) => l.includes("join your team."));
+    expect(row).toMatch(/│ computers join/);
   });
 
   it("opens the account page", async () => {

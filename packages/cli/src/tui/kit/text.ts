@@ -38,3 +38,25 @@ export function padCells(
   const fill = " ".repeat(Math.max(0, width - stringWidth(t)));
   return opts.align === "right" ? fill + t : t + fill;
 }
+
+/**
+ * Word-wrap to rows of at most `width` cells, breaking at spaces, with no space left at the start
+ * of a row (Ink's own `wrap` keeps one when a word ends right at the edge). A word longer than the
+ * row is left for Ink to break.
+ */
+export function wrapWords(text: string, width: number): string {
+  return text
+    .split("\n")
+    .map((line) => {
+      const rows: string[] = [];
+      let row = "";
+      for (const [, gap = "", word = ""] of line.matchAll(/( *)([^ ]+)/g)) {
+        if (row && stringWidth(row + gap + word) > width) {
+          rows.push(row);
+          row = word;
+        } else row += gap + word;
+      }
+      return [...rows, row].join("\n");
+    })
+    .join("\n");
+}
