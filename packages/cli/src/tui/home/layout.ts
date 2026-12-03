@@ -12,13 +12,7 @@
  * At xwide the detail panel is docked on the right, beside both boxes.
  */
 import type { Session } from "@conveno/protocol";
-import {
-  type Breakpoint,
-  type DetailMode,
-  detailModeFor,
-  detailWidth,
-  flattenTree,
-} from "../kit/index.js";
+import { type Breakpoint, detailDocked, detailWidth, flattenTree } from "../kit/index.js";
 import { needsYou, wasDenied } from "./util.js";
 
 /** Lines inside the Activity box below which it is hidden. */
@@ -29,7 +23,8 @@ export const ACTIVITY_MAX_ROWS = 10;
 export interface HomeLayout {
   breakpoint: Breakpoint;
   boxed: boolean;
-  detail: DetailMode;
+  /** The detail panel is docked on the right. */
+  docked: boolean;
   /** Width of the column with the two boxes. */
   mainW: number;
   /** Width of the docked detail panel; 0 when not docked. */
@@ -58,8 +53,8 @@ export function layoutHome(
   tableRows: number,
 ): HomeLayout {
   const boxed = breakpoint !== "narrow" && breakpoint !== "tiny";
-  const detail = detailModeFor(breakpoint);
-  const detailW = detail === "docked" ? detailWidth(contentW, "docked") : 0;
+  const docked = detailDocked(breakpoint);
+  const detailW = docked ? detailWidth(contentW) : 0;
   const mainW = detailW > 0 ? contentW - detailW - 1 : contentW;
   const frame = boxed ? 2 : 1;
   const actMin = frame + ACTIVITY_MIN_LINES;
@@ -70,7 +65,7 @@ export function layoutHome(
   return {
     breakpoint,
     boxed,
-    detail,
+    docked,
     mainW,
     detailW,
     sessionsH: room - activityH,

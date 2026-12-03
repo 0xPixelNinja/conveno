@@ -119,15 +119,19 @@ and the `breakpoint` (`tiny` under 40, `narrow` 40-59 unboxed, `medium` 60-99, `
 - `Table`: columns with `min`, `ideal`, `grow` and `drop` (higher drops first), heading rows for
   groups, a `›` marker and highlight on the selected row, cells cut by terminal cells. Clicks and
   the wheel work like `ScrollList`. `flattenTree` and `treePrefix` give `├─ └─ │` nesting.
-- `Detail`: the side panel. `detailModeFor(breakpoint)` says `docked` (xwide), `overlay` (wide and
-  medium) or `screen` (narrow). `Overlay` draws anything over the screen and blanks what it covers.
+- The detail panel: `detailDocked(breakpoint)` is true at xwide, where it gets a column
+  `detailWidth(columns)` wide; below that it opens as a dialog. `Overlay` draws anything over the
+  screen and blanks what it covers.
 - `cellWidth`, `cutCells`, `padCells`: text measured in cells, so CJK and emoji line up.
+  `wrapWords` wraps at spaces with no space at the start of a row.
 
 ## Dialogs
 
 Menus, sub-screens, help and questions open over the screen. Wrap the app once in
 `<DialogProvider>` (App.tsx does). `useDialog()` gives `push(node, { title, label, size,
-dismissable, onClose })`, `replace`, `pop`, `clear` and `depth`. Esc or a click outside closes the
+dismissable, back, onClose })`, `replace`, `pop`, `done`, `clear` and `depth`. `back: true` is for
+a dialog opened from another one (a menu): its label is `esc back`, a prompt's Cancel reads Back,
+and `done` (what an answer calls) closes the one under it too. Esc or a click outside closes the
 top one; a dialog can push another, which hides it (kept mounted, with its state) until it
 closes. While one is open the screen under it is drawn faint and without bold (`dimTheme`), its
 mouse targets are off, and `useKeys` handlers under it stop. Use `useKeys` instead of Ink's
@@ -138,9 +142,12 @@ paint with) and a one-cell shadow right and below. With 16 colours the screen is
 with no fill and no shadow.
 
 - `DialogSelect`: type to filter, `↑↓`, `enter`; a click selects, a second click picks.
-- `DialogConfirm`: `y` / `n`, or the Yes and No buttons (keys or clicks). Closes only itself.
+- `DialogConfirm`: `y` / `n`, or the Yes and No buttons (`←→` or tab, `enter`, or clicks). No
+  closes only itself; Yes calls `done`.
 - `DialogPrompt`: a line of text. `enter` or the action button submits (empty text is ignored),
-  Esc or Cancel cancels (`onCancel`). `onSubmit` returning a string keeps it open with that as an
+  Esc or Cancel cancels (`onCancel`). The focus starts in the box; `↓` or tab moves it to the
+  buttons, `←→` between them, `enter` presses one, `↑`, shift+tab or typing goes back. Only the
+  focused button is highlighted. `onSubmit` returning a string keeps it open with that as an
   error under the box. Ctrl+C clears the text, and `useDialog().drafting()` is true while there is
   text, so the shell does not quit then.
 

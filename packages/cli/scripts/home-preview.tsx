@@ -11,9 +11,10 @@
  *                                                            run with FORCE_COLOR=1, files end -16
  *
  * Cases: empty, 5 and 12 sessions at 120x30, then 14 sessions at 60x20, 80x24, 100x30 (with
- * space: the detail over the screen), 120x30, 140x40 and 200x55 (the detail docked), then at
- * 100x30 the dialogs: the menu, the activity log (a), a message (m), rename (r), remove (x), and
- * the pairing words over Other computers; and a window too small.
+ * space: the detail as a dialog), 120x30, 140x40 and 200x55 (the detail docked), then at 100x30
+ * the dialogs: the menu, the activity log (a), a message (m) with the focus in the box and on
+ * Send, rename (r) and rename from the menu (Back), remove (x), and the pairing words over Other
+ * computers; and a window too small.
  * Colour needs a terminal that supports it: run with FORCE_COLOR=3 when piping to a recorder.
  */
 
@@ -134,7 +135,7 @@ for (const [columns, rows] of [
   });
 }
 await show({
-  title: "100x30, space: the detail over the screen",
+  title: "100x30, space: the detail as a dialog",
   file: "home-100x30-peek.txt",
   state: team(14),
   columns: 100,
@@ -166,12 +167,28 @@ await show({
   keys: ["\x1b[B", "m", ..."run the tests"],
 });
 await show({
+  title: "100x30, a message, the focus on Send (down)",
+  file: "home-100x30-message-send.txt",
+  state: team(14),
+  columns: 100,
+  rows: 30,
+  keys: ["\x1b[B", "m", ..."run the tests", "\x1b[B"],
+});
+await show({
   title: "100x30, rename (r)",
   file: "home-100x30-rename.txt",
   state: team(14),
   columns: 100,
   rows: 30,
   keys: ["\x1b[B", "r"],
+});
+await show({
+  title: "100x30, rename from the menu (Back)",
+  file: "home-100x30-rename-menu.txt",
+  state: team(14),
+  columns: 100,
+  rows: 30,
+  keys: ["\x1b[B", "/", ..."rename", "\r"],
 });
 await show({
   title: "100x30, remove (x)",

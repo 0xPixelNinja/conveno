@@ -7,7 +7,7 @@ import { Kit, renderAt } from "./harness.js";
 import { HeaderBar, planHeader } from "./header-bar.js";
 import { fitKeys, KeyBar } from "./keybar.js";
 import { LayerContext, useKeys } from "./layer.js";
-import { Detail, detailModeFor, detailWidth } from "./overlay.js";
+import { detailDocked, detailWidth } from "./overlay.js";
 import { type Column, flattenTree, placeColumns, Table, treePrefix } from "./table.js";
 import { cellWidth, cutCells, padCells, wrapWords } from "./text.js";
 import { boxInner, TitledBox, topBorder } from "./titled-box.js";
@@ -531,48 +531,13 @@ describe("Table", () => {
   });
 });
 
-describe("Detail", () => {
-  it("is docked when extra wide, an overlay when wide, the screen when narrow", () => {
-    expect(detailModeFor("xwide")).toBe("docked");
-    expect(detailModeFor("wide")).toBe("overlay");
-    expect(detailModeFor("medium")).toBe("overlay");
-    expect(detailModeFor("narrow")).toBe("screen");
-    expect(detailWidth(200, "docked")).toBe(68);
-    expect(detailWidth(50, "screen")).toBe(50);
-  });
-
-  it("draws over the screen and blanks what it covers", () => {
-    const r = at(
-      <Kit colour={false}>
-        <Box flexDirection="column" width={100} height={8}>
-          {Array.from({ length: 8 }, (_, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: test rows
-            <Text key={i}>{"x".repeat(100)}</Text>
-          ))}
-          <Detail mode="overlay" width={40} height={5} top={1} left={50} title="Peek · Codex">
-            <Text>state waiting</Text>
-          </Detail>
-        </Box>
-      </Kit>,
-      100,
-    );
-    const ls = lines(r.lastFrame());
-    expect(ls[0]).toBe("x".repeat(100));
-    expect(ls[1]).toMatch(/^x{50}╭─ Peek · Codex ─+ esc close ─╮x{10}$/);
-    expect(ls[2]).toMatch(/^x{50}│ state waiting {24}│x{10}$/);
-    expect(ls[3]).toMatch(/^x{50}│ {38}│x{10}$/);
-  });
-
-  it("is a plain box when docked", () => {
-    const r = at(
-      <Kit colour={false}>
-        <Detail mode="docked" width={50} height={3} title="Codex api-fix">
-          <Text>gpt-5</Text>
-        </Detail>
-      </Kit>,
-      140,
-    );
-    expect(lines(r.lastFrame())[0]).toMatch(/^╭─ Codex api-fix ─+╮$/);
+describe("detail panel", () => {
+  it("is docked only when extra wide, about a third of the window", () => {
+    expect(detailDocked("xwide")).toBe(true);
+    expect(detailDocked("wide")).toBe(false);
+    expect(detailDocked("narrow")).toBe(false);
+    expect(detailWidth(200)).toBe(68);
+    expect(detailWidth(100)).toBe(44);
   });
 });
 

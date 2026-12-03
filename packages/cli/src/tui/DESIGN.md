@@ -69,7 +69,7 @@ message moves between two of them a dot travels along the wire between them.
   a key bar at the bottom, boxes in between, sized to the exact rows and columns of the window.
 - Breakpoints (`kit/viewport.ts`): under 40 columns only "Make the window a bit wider"; 40-59 no
   boxes and optional columns dropped; 60-99 titled boxes in one column; 100-139 every table
-  column, the detail opens over the screen; 140 and up the detail is docked on the right.
+  column, the detail opens as a dialog; 140 and up the detail is docked on the right.
 - Menus, sub-screens, help and questions are dialogs over the page (`DialogProvider`), never a
   replacement for it. Esc or a click outside closes the top one. Yes/no questions are a
   `DialogConfirm`, with the safe answer as the default for anything that removes something; a
@@ -169,8 +169,9 @@ One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the 
   lines it is hidden and its newest line shows on the status line when nothing more urgent is
   there. `a` opens the whole log as a dialog at any time (wheel and arrows scroll, esc closes).
 - Detail of the selected session (state, model, folder, who started it, the question waiting
-  on you, last messages, its workers): docked on the right at 140 columns and up; space shows it
-  over the screen below that, esc closes it.
+  on you, last messages, its workers): docked on the right at 140 columns and up. Below that,
+  space opens it as a dialog titled with the session; `↑↓` in it move the selection and it
+  follows, enter messages the session, space or esc closes it.
 - When a message goes from one session to another, the sender's row shows `→` and the
   recipient's `←` for a moment.
 - Under 40 columns: "Make the window a bit wider". 40-59: no boxes.

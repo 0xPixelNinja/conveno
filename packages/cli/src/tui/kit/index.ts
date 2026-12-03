@@ -16,9 +16,8 @@
  *    border), the rest are muted. Inside, `boxInner(width, height)` is the room; fill it with a
  *    `Table` (sessions and other lists: columns with `min`, `ideal`, `drop`; `flattenTree` and
  *    `treePrefix` for nesting) or a `ScrollList`/`ScrollView` given exactly that height.
- * 5. The detail panel: `detailModeFor(breakpoint)`. `docked` (xwide): give it a column on the
- *    right and draw `<Detail mode="docked">`. `overlay` (wide, medium): draw it over the screen.
- *    `screen` (narrow): it takes the window.
+ * 5. The detail panel: when `detailDocked(breakpoint)` (xwide), give it a column on the right,
+ *    `detailWidth(columns)` wide, and draw it in a `TitledBox`. Below that it opens as a dialog.
  * 6. Menus, sub-screens, help and questions open as dialogs over the screen, never in its place:
  *    wrap the app once in `<DialogProvider>`, then `useDialog().push(node, { title })`.
  *    `DialogSelect`, `DialogConfirm` and `DialogPrompt` (a line of text) cover the common cases;
@@ -63,16 +62,7 @@ export {
 export { fitKeys, KeyBar, type KeyBarProps, type KeyHint } from "./keybar.js";
 export { LayerContext, useKeys, useLayerActive } from "./layer.js";
 export { Mark, type MarkProps, markFinalTick } from "./mark.js";
-export {
-  BLANK,
-  Detail,
-  type DetailMode,
-  type DetailProps,
-  detailModeFor,
-  detailWidth,
-  Overlay,
-  type OverlayProps,
-} from "./overlay.js";
+export { BLANK, detailDocked, detailWidth, Overlay, type OverlayProps } from "./overlay.js";
 export { Panel, type PanelProps } from "./panel.js";
 export { SPINNER_WIDTH, Spinner, SpinnerCell } from "./spinner.js";
 export { type StepRow, type StepState, Steps, type StepsProps } from "./steps.js";

@@ -19,9 +19,8 @@ import {
   budgetRows,
   Choices,
   type Column,
-  Detail,
   DialogConfirm,
-  detailModeFor,
+  detailDocked,
   detailWidth,
   flattenTree,
   HeaderBar,
@@ -232,8 +231,7 @@ function page(cols: number, rowsTotal: number, bp: Breakpoint): ReactNode {
     { id: "model", head: "Model", min: 8, ideal: 14, drop: 2, cell: (r) => r.item.model },
     { id: "age", head: "Age", min: 3, ideal: 5, drop: 1, align: "right", cell: (r) => r.item.age },
   ];
-  const mode = detailModeFor(bp);
-  const dw = mode === "docked" ? detailWidth(cols, mode) : 0;
+  const dw = detailDocked(bp) ? detailWidth(cols) : 0;
   const mainW = cols - dw - (dw ? 1 : 0);
   const [head, sessions, activity, foot] = budgetRows(rowsTotal, [
     { fixed: 1 },
@@ -281,10 +279,10 @@ function page(cols: number, rowsTotal: number, bp: Breakpoint): ReactNode {
         </Box>
         {dw ? (
           <Box marginLeft={1}>
-            <Detail mode="docked" width={dw} height={sessions + activity} title="Codex api-fix">
+            <TitledBox width={dw} height={sessions + activity} title="Codex api-fix">
               <Text>◉ waiting for permission</Text>
               <Text>gpt-5 · high · next turn</Text>
-            </Detail>
+            </TitledBox>
           </Box>
         ) : null}
       </Box>

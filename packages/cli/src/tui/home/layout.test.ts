@@ -50,10 +50,10 @@ describe("layoutHome", () => {
   });
 
   it("docks the detail at 140 columns and up, and only there", () => {
-    expect(layoutHome(98, 30, "wide", 5).detail).toBe("overlay");
+    expect(layoutHome(98, 30, "wide", 5).docked).toBe(false);
     expect(layoutHome(98, 30, "wide", 5).detailW).toBe(0);
     const x = layoutHome(138, 40, "xwide", 5);
-    expect(x.detail).toBe("docked");
+    expect(x.docked).toBe(true);
     expect(x.detailW).toBeGreaterThanOrEqual(44);
   });
 

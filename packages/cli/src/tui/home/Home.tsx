@@ -1,7 +1,7 @@
 /**
  * The home screen: a header bar, your sessions in one table (needs-you first, workers under the
  * session that started them), the activity under it, and the detail of the selected session
- * docked on the right in wide windows (space shows it over the screen otherwise). Menus,
+ * docked on the right in wide windows (space opens it as a dialog otherwise). Menus,
  * questions and the other screens open as dialogs over it.
  */
 import { SESSION_NAME_PATTERN } from "@conveno/protocol";
@@ -11,12 +11,11 @@ import type { Store } from "../contract.js";
 import {
   boxInner,
   breakpointOf,
-  Detail,
   DialogConfirm,
   DialogPrompt,
   DialogSelect,
   type DialogSize,
-  detailWidth,
+  detailDocked,
   dialogBox,
   HeaderBar,
   type HeaderCount,
@@ -34,7 +33,7 @@ import {
 } from "../kit/index.js";
 import { strong, tint, useKit } from "../kit/util.js";
 import { sessionLabel, sessionTitle, shortName } from "../names.js";
-import { cut, MouseScope } from "../ui.js";
+import { cut } from "../ui.js";
 import { WorkerAccessScreen } from "./access.js";
 import { AccountScreen } from "./account.js";
 import { ActivityDialog } from "./activity-dialog.js";
@@ -45,6 +44,7 @@ import { useStoreState } from "./hooks.js";
 import { layoutHome, minHomeRows, sessionRows } from "./layout.js";
 import { KEY_ITEMS, MENU_ITEMS } from "./menu.js";
 import { WorkerModelsScreen } from "./models.js";
+import { PeekDialog } from "./peek-dialog.js";
 import { ActivityList, DetailBody, FLASH_MS, type Flash, sessionColumns } from "./sessions.js";
 import { UninstallScreen } from "./uninstall.js";
 import { clock, needsYou, problemLine, problemsOf, reasonOf, wasDenied } from "./util.js";
@@ -68,10 +68,10 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   const columns = size?.columns ?? view.columns;
   const rows = size?.rows ?? view.rows;
   const breakpoint = breakpointOf(columns);
+  const docked = detailDocked(breakpoint);
   const { actions } = store;
 
   const [selId, setSelId] = useState<string | undefined>();
-  const [peek, setPeek] = useState(false);
   const [toast, setToast] = useState<{ text: string; tone: ToastTone; n: number } | undefined>();
   const [flash, setFlash] = useState<Flash | undefined>();
   const toasts = useRef(0);
@@ -270,6 +270,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     if (id === "rename") return startRename(back);
     if (id === "remove") return startRemove(back);
     if (id === "activity") return openActivity(back);
+    if (id === "peek") return openPeek(back);
     if (id === "computers")
       open(<ComputersScreen store={store} deps={deps} onBack={goBack} />, "Other computers");
     else if (id === "account")
@@ -313,8 +314,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
         { title: "Uninstall Conveno", size: "small", back },
       );
     else {
-      if (id === "peek") setPeek((p) => !p);
-      else if (id === "fix") startFix();
+      if (id === "fix") startFix();
       else if (id === "menu") openMenu();
       else if (id === "keys") openKeys();
       else if (id === "setup") onSetup();
@@ -328,6 +328,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   // filter). Anything else closes the menu first.
   const OVER_MENU = new Set([
     "send",
+    "peek",
     "lead",
     "rename",
     "remove",
@@ -361,6 +362,30 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     );
   }
 
+  /** The detail of the selected session as a dialog, when it is not docked on the right. */
+  function openPeek(back = false, from = target(), show = dialog.push): boolean {
+    if (!from || docked) return false;
+    show(
+      <PeekDialog
+        store={store}
+        id={from.id}
+        onMove={(by) => {
+          // The order home shows now; the dialog follows the selection.
+          const now = sessionRows(store.getState().sessions).flatMap((r) =>
+            r.kind === "session" ? [r.session] : [],
+          );
+          const next = now[now.findIndex((s) => s.id === from.id) + by];
+          if (!next) return;
+          setSelId(next.id);
+          openPeek(back, next, dialog.replace);
+        }}
+        onMessage={() => startMessage(still(from.id, sessionLabel(from, all)))}
+      />,
+      { title: sessionLabel(from, store.getState().sessions), size: "medium", back },
+    );
+    return true;
+  }
+
   function openActivity(back = false): boolean {
     dialog.push(<ActivityDialog store={store} />, { title: "Activity", size: "large", back });
     return true;
@@ -388,11 +413,10 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   useKeys((input, key) => {
     if (key.ctrl && input === "p") return openMenu();
     if (key.ctrl) return;
-    if (key.escape) return setPeek(false);
     if (key.upArrow) return move(selIdx - 1);
     if (key.downArrow) return move(selIdx + 1);
     if (key.return || input === "m") return startMessage(target());
-    if (input === " ") return setPeek((p) => !p);
+    if (input === " ") return openPeek();
     if (input === "a") return openActivity();
     if (input === "l") return startLead();
     if (input === "r") return startRename();
@@ -446,7 +470,6 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
               ? "running · reaching other computers…"
               : "running";
 
-  const docked = lay.detail === "docked";
   const keys: KeyHint[] = empty
     ? [
         { k: "a", label: "activity", send: "a", priority: 4 },
@@ -458,11 +481,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
         { k: "↑↓", label: "move", priority: 6 },
         { k: "enter", label: "message", send: "\r", priority: 9 },
         { k: "a", label: "activity", send: "a", priority: showActivity ? 5 : 7 },
-        ...(docked
-          ? []
-          : peek
-            ? [{ k: "esc", label: "close", send: "\x1b", priority: 8 }]
-            : [{ k: "space", label: "peek", send: " ", priority: 7 }]),
+        ...(docked ? [] : [{ k: "space", label: "peek", send: " ", priority: 7 }]),
         { k: "l", label: "lead", send: "l", priority: 4 },
         { k: "r", label: "rename", send: "r", priority: 3 },
         { k: "x", label: "remove", send: "x", priority: 2 },
@@ -545,92 +564,52 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   }
 
   const bodyH = lay.sessionsH + lay.activityH;
-  const detailTitle = sel ? sessionLabel(sel, all) : "Details";
-  const detail = (w: number, h: number): ReactNode =>
-    sel ? (
-      <DetailBody session={sel} all={all} activity={state.activity} width={boxInner(w, h).width} />
-    ) : null;
-
-  let overlay: ReactNode = null;
-  // Over the right side the key bar still shows; over the whole window nothing does.
-  let covered: "none" | "body" | "all" = "none";
-  if (peek && sel && !docked) {
-    covered = lay.detail === "overlay" ? "body" : "all";
-    if (lay.detail === "overlay") {
-      const w = detailWidth(width, "overlay");
-      const h = Math.max(8, Math.min(lay.sessionsH - 2, bodyH - 2, 24));
-      overlay = (
-        <Detail
-          mode="overlay"
-          width={w}
-          height={h}
-          top={2}
-          left={width - w - 1}
-          title={detailTitle}
-        >
-          {detail(w, h)}
-        </Detail>
-      );
-    } else {
-      overlay = (
-        <Detail mode="screen" width={columns} height={rows} top={0} left={0} title={detailTitle}>
-          {detail(columns, rows)}
-        </Detail>
-      );
-    }
-  }
 
   return (
     <Box width={columns} height={rows} flexDirection="column" paddingX={1}>
-      <MouseScope value={covered === "none"}>
-        <HeaderBar width={width} middle={middle} counts={counts} />
-        <Box height={bodyH} width={width}>
-          <Box flexDirection="column" width={lay.mainW} flexShrink={0}>
-            <TitledBox
-              width={lay.mainW}
-              height={lay.sessionsH}
-              title="Sessions"
-              label={empty ? "" : `↑↓ ${all.length}`}
-              focused
-              boxed={lay.boxed}
-            >
-              {sessions}
+      <HeaderBar width={width} middle={middle} counts={counts} />
+      <Box height={bodyH} width={width}>
+        <Box flexDirection="column" width={lay.mainW} flexShrink={0}>
+          <TitledBox
+            width={lay.mainW}
+            height={lay.sessionsH}
+            title="Sessions"
+            label={empty ? "" : `↑↓ ${all.length}`}
+            focused
+            boxed={lay.boxed}
+          >
+            {sessions}
+          </TitledBox>
+          {showActivity ? (
+            <TitledBox width={lay.mainW} height={lay.activityH} title="Activity" boxed={lay.boxed}>
+              <ActivityList entries={state.activity} width={actIn.width} height={actIn.height} />
             </TitledBox>
-            {showActivity ? (
-              <TitledBox
-                width={lay.mainW}
-                height={lay.activityH}
-                title="Activity"
-                boxed={lay.boxed}
-              >
-                <ActivityList entries={state.activity} width={actIn.width} height={actIn.height} />
-              </TitledBox>
-            ) : null}
-          </Box>
-          {docked ? (
-            <Box marginLeft={1} flexShrink={0}>
-              <Detail
-                mode="docked"
-                width={lay.detailW}
-                height={bodyH}
-                title={detailTitle}
-                label="enter message"
-              >
-                {sel ? (
-                  detail(lay.detailW, bodyH)
-                ) : (
-                  <Text {...k.quiet}>Pick a session to see it here.</Text>
-                )}
-              </Detail>
-            </Box>
           ) : null}
         </Box>
-        {status}
-      </MouseScope>
-      <MouseScope value={covered !== "all"}>
-        <KeyBar keys={keys} width={width} />
-      </MouseScope>
-      {overlay}
+        {docked ? (
+          <Box marginLeft={1} flexShrink={0}>
+            <TitledBox
+              width={lay.detailW}
+              height={bodyH}
+              title={sel ? sessionLabel(sel, all) : "Details"}
+              label="enter message"
+            >
+              {sel ? (
+                <DetailBody
+                  session={sel}
+                  all={all}
+                  activity={state.activity}
+                  width={boxInner(lay.detailW, bodyH).width}
+                />
+              ) : (
+                <Text {...k.quiet}>Pick a session to see it here.</Text>
+              )}
+            </TitledBox>
+          </Box>
+        ) : null}
+      </Box>
+      {status}
+      <KeyBar keys={keys} width={width} />
     </Box>
   );
 }

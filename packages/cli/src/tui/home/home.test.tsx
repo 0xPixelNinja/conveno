@@ -14,6 +14,7 @@ import { clock, problemLine, problemsOf } from "./util.js";
 const ESC = "\x1b";
 const DOWN = "\x1b[B";
 const LEFT = "\x1b[D";
+const UP = "\x1b[A";
 
 function fakeDeps(over: Partial<HomeDeps> = {}): HomeDeps {
   return {
@@ -237,7 +238,7 @@ describe("home: the layout", () => {
     expect(m.lines()[0]).toContain("14 open · 2 need you · 1 denied · 2 on other computers");
   });
 
-  it("docks the detail at 140 columns and shows it over the screen at 100 on space", async () => {
+  it("docks the detail at 140 columns and opens it as a dialog at 100 on space", async () => {
     const x = mount({ columns: 140, rows: 40, state: team(14) });
     await flush();
     expect(x.frame()).toContain("╭─ Claude Code (boss)");
@@ -249,11 +250,36 @@ describe("home: the layout", () => {
     await m.press(DOWN, m.selected("Codex api-fix"));
     await m.press(" ", () => expect(m.frame()).toContain("Waiting on you"));
     expect(m.frame()).toContain("spawned   by Claude Code (boss)");
-    expect(m.frame()).toContain("esc close");
-    // The overlay stays inside the window and the boxes under it keep their rows.
+    // A dialog titled with the session, centred: the page under it keeps its rows.
+    expect(m.frame()).toMatch(/╭─ Codex \(api-fix\) ─+ esc close ─╮/);
+    // Cut at the bottom when too tall, never squeezed: rows keep their first character.
+    expect(m.frame()).toContain("│ Codex  api-fix");
+    expect(m.frame()).toContain("│ unread    2");
     for (const l of m.lines()) expect(cellWidth(l)).toBeLessThanOrEqual(100);
     expect(m.lines()[1]).toContain("╭─ Sessions");
     await m.press(ESC, () => expect(m.frame()).not.toContain("Waiting on you"));
+    // Space closes it too; ↑↓ in it move the selection and the dialog follows.
+    await m.press(" ", () => expect(m.frame()).toContain("Waiting on you"));
+    await m.press(" ", () => expect(m.frame()).not.toContain("Waiting on you"));
+    await m.press(" ", () => expect(m.frame()).toContain("╭─ Codex (api-fix)"));
+    await m.press(UP, () => expect(m.frame()).toContain("╭─ Claude Code (boss)"));
+    expect(m.frame()).not.toContain("╭─ Codex (api-fix)");
+    await m.press(ESC, () => expect(m.frame()).not.toContain("esc close"));
+    expect(m.lines().find((l) => l.includes("Claude Code boss"))).toContain("›");
+    // Enter messages the session shown; Esc there comes back to the peek.
+    await m.press(" ", () => expect(m.frame()).toContain("╭─ Claude Code (boss)"));
+    await m.press("\r", () => expect(m.frame()).toContain("╭─ Message Claude Code (boss)"));
+    await m.press(ESC, () => expect(m.frame()).toContain("╭─ Claude Code (boss)"));
+  });
+
+  it("shows the details from the menu and goes back to it", async () => {
+    const m = mount({ columns: 100, rows: 30, state: team(6) });
+    await flush();
+    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await type(m, "details");
+    await m.press("\r", () => expect(m.frame()).toContain("esc back"));
+    expect(m.frame()).toContain("╭─ Claude Code (boss)");
+    await m.press(ESC, () => expect(m.frame()).toContain("What would you like to do?"));
   });
 
   it("asks for a taller window when home does not fit, and never draws past the last row", async () => {
@@ -822,15 +848,15 @@ describe("home: the mouse", () => {
 });
 
 describe("home: the mouse under the detail", () => {
-  it("ignores clicks on the rows under the detail overlay", async () => {
+  it("closes the peek on a click outside it, without picking the row under the click", async () => {
     const m = mount({ columns: 100, rows: 30, state: team(6) });
     await flush();
     await m.press(DOWN, m.selected("Codex api-fix"));
     await m.press(" ", () => expect(m.frame()).toContain("esc close"));
     const ls = m.lines();
-    const row = ls.findIndex((l) => l.includes("Grok Build docs"));
-    const col = (ls[row] as string).indexOf("Grok Build docs") + 1;
-    expect(m.hub.hit("click", col, row)).toBeFalsy();
+    const row = ls.findIndex((l) => l.includes("Claude Code boss"));
+    const col = (ls[row] as string).indexOf("Claude Code boss") + 1;
+    await hubReady(m.hub, "click", col, row);
     m.hub.dispatch({
       kind: "press",
       button: "left",
@@ -841,8 +867,8 @@ describe("home: the mouse under the detail", () => {
       alt: false,
       ctrl: false,
     });
-    await flush(4);
-    expect(m.lines().find((l) => l.includes("Grok Build docs"))).not.toContain("›");
+    await vi.waitFor(() => expect(m.frame()).not.toContain("esc close"));
+    expect(m.lines().find((l) => l.includes("Claude Code boss"))).not.toContain("›");
     expect(m.lines().find((l) => l.includes("Codex api-fix"))).toContain("›");
   });
 });
