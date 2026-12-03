@@ -5,6 +5,9 @@ end-to-end encrypted envelopes between one person's devices. It is part of Conve
 ciphertext and routing metadata only. Licence: AGPL-3.0-only (see `LICENSE`); it is not part of the
 npm package.
 
+To point the CLI at your own relay, set `CONVENO_RELAY_URL` where the daemon runs. See
+[Self-hosting](../account-web/README.md#self-hosting) for the account server.
+
 The wire protocol is `packages/protocol/PROTOCOL.md` section 6. The cryptography is in
 `packages/crypto`.
 

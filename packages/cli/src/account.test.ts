@@ -112,7 +112,11 @@ describe("conveno login", () => {
       expect(ctx.outText()).toContain("Pro (trial)");
 
       const file = dataPaths("linux", ctx.dataDir).account;
-      expect(await readAccountTokens(file)).toMatchObject({ refreshToken: "session-abc" });
+      // The server from CONVENO_API_URL is saved, so the daemon uses it too.
+      expect(await readAccountTokens(file)).toMatchObject({
+        refreshToken: "session-abc",
+        apiBase: fake.url,
+      });
       if (process.platform !== "win32") expect((await stat(file)).mode & 0o777).toBe(0o600);
 
       // The device code request names the CLI client, and the token request uses the code.
@@ -268,6 +272,39 @@ describe("conveno account", () => {
       expect(await runAccount(ctx, [])).toBe(0);
       expect(ctx.outText()).toMatch(/Plan\s+Free/);
       expect(ctx.outText()).toContain("14-day trial");
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  it("asks the server saved with the login, not CONVENO_API_URL, and links to its page", async () => {
+    fake.me = [
+      200,
+      {
+        user: { id: "u1", name: "Ada" },
+        plan: "free",
+        status: null,
+        trialEnd: null,
+        trialDaysLeft: null,
+        currentPeriodEnd: null,
+        cancelAtPeriodEnd: false,
+        paymentFailed: false,
+      },
+    ];
+    const ctx = await testCtx({ env: { CONVENO_API_URL: "http://127.0.0.1:9" } });
+    try {
+      const file = dataPaths("linux", ctx.dataDir).account;
+      await mkdir(dirname(file), { recursive: true });
+      await writeAccountTokens(file, {
+        accessToken: jwt(1_800_000_000 + 900),
+        refreshToken: "session-abc",
+        expiresAt: Date.now() + 900_000,
+        apiBase: fake.url,
+      });
+      expect(await runAccount(ctx, [])).toBe(0);
+      expect(fake.requests.map((r) => r.path)).toContain("/api/account/me");
+      expect(ctx.outText()).toContain(`${fake.url}/account`);
+      expect(ctx.outText()).not.toContain("api.conveno.dev");
     } finally {
       await ctx.cleanup();
     }
