@@ -24,7 +24,9 @@ This is what the relay (or any service) relies on. The same text is in
 - JWKS: `https://api.conveno.dev/api/auth/jwks` (EdDSA, Ed25519). Cache it and fetch it again for an
   unknown `kid`. Keys rotate every 90 days and the old key stays published 7 days longer.
 - Claims: `sub` (user id), `plan` (`"free"` or `"pro"`), `iat`, `exp` (15 minutes), `iss`
-  (`https://api.conveno.dev`) and `aud` (`conveno`). Nothing else. No email, no name.
+  (`https://api.conveno.dev`) and `aud` (`conveno`). Also `rep` (the account's relay epoch) and, once the client has
+  bound a device, `did` (the relay device id the login is bound to); see PROTOCOL.md section 8.
+  Nothing else. No email, no name.
 - `plan` is `pro` when the subscription is `active` or `trialing` (and the trial end has not passed).
   `past_due`, `canceled`, `paused` and no subscription are `free`. It is the plan at issue time, so
   a change reaches a verifier within 15 minutes.
@@ -57,7 +59,7 @@ token.
 | `GET /account` | The account page. Signed-out visitors get the sign-in page |
 | `GET /device` | The page behind the `conveno login` link: confirm or deny a code |
 | `POST /account/{signin/github,signout,checkout,portal,delete,reset-devices,passkey/delete,relay-epoch}`, `POST /device/{approve,deny}` | Form posts. Refused unless the `Origin` is this Worker |
-| `RelayHooks.revokeDevices(accountId, deviceIds)` | Not a route: a named entrypoint the relay calls over a service binding when its device list revokes devices. Ends their logins and refuses their ids |
+| `RelayHooks.revokeDevices(accountId, [{ deviceId, listedAt }])` | Not a route: a named entrypoint the relay calls over a service binding when its device list revokes devices. Ends their logins and refuses their ids |
 | `GET /healthz` | `{"ok":true}` |
 
 Cookies are `conveno.*` on `.conveno.dev` (`advanced.crossSubDomainCookies`), `Secure`,

@@ -1,10 +1,10 @@
 # Contributing to Conveno
 
-Conveno is pre-alpha. The local mesh is implemented: protocol, daemon, client, core, MCP server and
-CLI, with the Claude, Codex and OpenCode adapters. The relay, crypto and account-web packages
-and the Antigravity adapter is planned and not implemented, so the most useful
-contributions right now are protocol review, tests, docs and adapter research. Open an issue
-before starting anything large.
+Conveno is pre-alpha. These are implemented: the protocol, daemon, client, core, MCP
+server and CLI; the ACP host for headless workers; the relay, crypto and account-web packages; and
+adapters for Claude, Codex, OpenCode, Grok and Antigravity. The most useful contributions right now
+are bug reports, tests, docs, protocol review and adapter research. Open an issue before starting
+anything large.
 
 By taking part you agree to follow the [Code of Conduct](./CODE_OF_CONDUCT.md). Report security problems
 privately, as described in [SECURITY.md](./SECURITY.md).
