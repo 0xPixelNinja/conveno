@@ -13,6 +13,10 @@ name: Compat
 # The same job also keeps the pinned versions of the ACP adapter packages current
 # (scripts/compat/adapters.mjs), with a pull request when a release at least a week old is newer.
 #
+# The check and the failure issue run every night. The version pull requests (CLI verified versions
+# and adapter pins) are opened only by the Monday scheduled run or a manual run, one per CLI. A new
+# pull request closes the older open one for the same CLI or package.
+#
 # A run on a branch other than the default one only prints what the report job would do. Start one
 # with `gh workflow run compat.yml --ref <branch>`, optionally with `-f cli=codex -f os=ubuntu-latest`.
 on:
@@ -123,9 +127,19 @@ jobs:
         with:
           pattern: compat-*
           path: results
+      # Version pull requests: Mondays (UTC) on the schedule, or any manual run.
+      - id: weekly
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ "$(date -u +%u)" = 1 ]; then
+            echo "open=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "open=no" >> "$GITHUB_OUTPUT"
+          fi
       - run: node scripts/compat/report.mjs results
+        env:
+          COMPAT_OPEN_PULLS: ${{ steps.weekly.outputs.open }}
       # The ACP adapters that `conveno init` can fetch with npx are pinned in compat.json too. This
       # opens a pull request when a release at least a week old is newer than the pin.
       - name: Check the pinned ACP adapters
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.weekly.outputs.open == 'yes' }}
         run: node scripts/compat/adapters.mjs

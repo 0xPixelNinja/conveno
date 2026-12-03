@@ -68,6 +68,24 @@ if (process.argv[1]?.endsWith("adapters.mjs")) {
   process.exit(failed ? 1 : 0);
 }
 
+// A newer pull request for the same thing replaces the older open one.
+function closeOlder(prefix, keep, newNumberUrl) {
+  const open = JSON.parse(
+    gh("pr", "list", "--state", "open", "--json", "number,headRefName", "--limit", "100"),
+  );
+  for (const pr of open) {
+    if (!pr.headRefName.startsWith(prefix) || pr.headRefName === keep) continue;
+    gh(
+      "pr",
+      "close",
+      String(pr.number),
+      "--delete-branch",
+      "--comment",
+      `Replaced by ${newNumberUrl}.`,
+    );
+  }
+}
+
 function bump(pkg, was, version) {
   const branch = `compat/adapter-${pkg.replace(/^@/, "").replace(/[^\w.-]/g, "-")}-${version}`;
   const title = `chore(compat): pin ${pkg} ${version}`;
@@ -100,6 +118,18 @@ function bump(pkg, was, version) {
   sh("git", ["commit", "--message", title]);
   sh("git", ["push", "--set-upstream", "origin", branch]);
   console.log(`opening pull request: ${title}`);
-  gh("pr", "create", "--base", base, "--head", branch, "--title", title, "--body", body);
+  const url = gh(
+    "pr",
+    "create",
+    "--base",
+    base,
+    "--head",
+    branch,
+    "--title",
+    title,
+    "--body",
+    body,
+  ).trim();
+  closeOlder(`compat/adapter-${pkg.replace(/^@/, "").replace(/[^\w.-]/g, "-")}-`, branch, url);
   sh("git", ["switch", base]);
 }
