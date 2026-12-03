@@ -68,6 +68,7 @@ export function realSpawnDeps(opts: {
     acpNpxConsent: () =>
       readSettings(dataPaths(platform, opts.dataDir).settings).acpAdapterNpx === true,
     workerAccess: () => readSettings(dataPaths(platform, opts.dataDir).settings).workerAccess,
+    workerModels: () => readSettings(dataPaths(platform, opts.dataDir).settings).workerModels,
     workerUnanswered: () =>
       readSettings(dataPaths(platform, opts.dataDir).settings).workerUnanswered ?? "deny",
     workerAskTimeoutSec: () =>

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,7 +16,13 @@ import { RpcErrorCode, type Session, type SessionId } from "@conveno/protocol";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createServer, formatAge, formatSessionTable, SERVER_INSTRUCTIONS } from "./index.js";
+import {
+  createServer,
+  formatAge,
+  formatSessionTable,
+  modelMenuNote,
+  SERVER_INSTRUCTIONS,
+} from "./index.js";
 import { FakeDaemon } from "./test-utils.js";
 
 interface Peer {
@@ -799,6 +805,8 @@ describe("spawn_session", () => {
       "access",
       "cli",
       "cwd",
+      "effort",
+      "model",
       "name",
       "task",
       "window",
@@ -822,6 +830,54 @@ describe("spawn_session", () => {
       arguments: { cli: "claude", access: "root" },
     });
     expect(bad.isError).toBe(true);
+  });
+
+  it("passes model and effort through and rejects names over 200 characters", async () => {
+    const p = await startPeer(root, "codex", { spawnDeps: fakeDeps() });
+    const res = await p.text("spawn_session", {
+      cli: "claude",
+      name: "mo",
+      model: "sonnet",
+      effort: "high",
+    });
+    expect(res.isError).toBe(false);
+    const launch = JSON.parse(readFileSync(join(root, "mo.launch.json"), "utf8"));
+    expect(launch).toMatchObject({ model: "sonnet", effort: "high" });
+    const bad = await p.client.callTool({
+      name: "spawn_session",
+      arguments: { cli: "claude", model: "x".repeat(201) },
+    });
+    expect(bad.isError).toBe(true);
+  });
+
+  it("lists the remembered models in the tool description", async () => {
+    const none = await startPeer(root, "codex", { spawnDeps: fakeDeps() });
+    const d0 = (await none.client.listTools()).tools.find((t) => t.name === "spawn_session");
+    expect(d0?.description).not.toContain("Models offered");
+    mkdirSync(join(root, "data"), { recursive: true });
+    writeFileSync(
+      join(root, "data", "worker-models.json"),
+      JSON.stringify({
+        claude: {
+          models: ["default", "opus"].map((v) => ({ value: v, name: v })),
+          efforts: ["low", "high"].map((v) => ({ value: v, name: v })),
+          current: {},
+          at: "",
+        },
+      }),
+    );
+    const p = await startPeer(root, "codex", { spawnDeps: fakeDeps() });
+    const d1 = (await p.client.listTools()).tools.find((t) => t.name === "spawn_session");
+    expect(d1?.description).toContain(
+      "Models offered last time: claude: default, opus (effort: low, high).",
+    );
+  });
+
+  it("caps the remembered names per CLI", () => {
+    const many = Array.from({ length: 20 }, (_, i) => ({ value: `m${i}`, name: `m${i}` }));
+    const note = modelMenuNote({ grok: { models: many, efforts: [], current: {}, at: "" } });
+    expect(note).toContain("m11, ...");
+    expect(note).not.toContain("m12");
   });
 
   it("will not start a session outside the home folder", async () => {

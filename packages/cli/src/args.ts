@@ -156,9 +156,21 @@ export const COMMANDS: CommandSpec[] = [
         value: "<read|edit|full>",
         help: "Background: what the worker may do without asking (default: your setting, full unless changed)",
       },
+      model: {
+        type: "string",
+        value: "<name>",
+        help: "The CLI's own model name (default: your setting for that CLI, else the CLI's default)",
+      },
+      effort: {
+        type: "string",
+        value: "<name>",
+        help: "The CLI's own effort name (default: your setting for that CLI, else the CLI's default)",
+      },
       yes: { type: "boolean", short: "y", help: "Start without asking" },
     },
     notes: [
+      "--model and --effort pick the model and effort by the CLI's own names. A name the CLI does not offer",
+      "leaves its default. In a window they become the CLI's launch flags; OpenCode has no effort flag.",
       "--access sets what a background worker may do without asking: read (look only), edit (also",
       "change files and fetch pages) or full (everything). Without it, your setting applies; full unless changed.",
       "By default the worker runs in the background over ACP and stays alive. Each message sent to",

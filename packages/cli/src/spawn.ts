@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
+  cleanModelName,
   parseWorkerAccess,
   realSpawnDeps,
   runLaunchFile,
@@ -102,6 +103,22 @@ export async function runSpawn(ctx: Ctx, argv: string[]): Promise<number> {
       ref: "e_usage",
     });
   }
+  const model = cleanModelName(str("model"));
+  const effort = cleanModelName(str("effort"));
+  for (const [flag, given, clean] of [
+    ["model", str("model"), model],
+    ["effort", str("effort"), effort],
+  ] as const) {
+    if (given !== undefined && clean === undefined) {
+      return fail(ctx, {
+        what: `--${flag} is empty, too long or has a line break`,
+        detail: ["Give the CLI's own name, up to 200 characters."],
+        fix: help,
+        exit: 2,
+        ref: "e_usage",
+      });
+    }
+  }
   const window = parsed.values.window === true;
   const yes = parsed.values.yes === true;
 
@@ -166,6 +183,8 @@ export async function runSpawn(ctx: Ctx, argv: string[]): Promise<number> {
       task,
       window,
       access,
+      model,
+      effort,
       confineToHome: false,
       onProgress: (line) => ctx.err(`${t.paint("quiet", line)}\n`),
     });
