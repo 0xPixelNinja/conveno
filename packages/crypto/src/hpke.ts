@@ -23,7 +23,6 @@ const AEAD_ID = 0x0003;
 
 /** Nsecret, Nenc, Npk, Nsk for DHKEM(X25519, HKDF-SHA256); Nk, Nn for ChaCha20Poly1305. */
 const N_SECRET = 32;
-const N_SK = 32;
 const N_K = 32;
 const N_N = 12;
 const N_H = 32;
@@ -62,13 +61,6 @@ function labeledExpand(
 export interface X25519KeyPair {
   secretKey: Uint8Array;
   publicKey: Uint8Array;
-}
-
-/** RFC 9180 section 7.1.3: DeriveKeyPair for X25519. */
-export function deriveKeyPair(ikm: Uint8Array): X25519KeyPair {
-  const dkpPrk = labeledExtract(SUITE_KEM, EMPTY, "dkp_prk", ikm);
-  const secretKey = labeledExpand(SUITE_KEM, dkpPrk, "sk", EMPTY, N_SK);
-  return { secretKey, publicKey: x25519.getPublicKey(secretKey) };
 }
 
 export function generateKeyPair(): X25519KeyPair {

@@ -454,8 +454,7 @@ export function createMouseInput(
     persist: (on) => saveSetting(ctx, { appMouse: on }),
     markHintShown: () => saveSetting(ctx, { appMouseHintShown: true }),
   });
-  setActiveHub(hub);
-  if (!usable) return { stdin: real, hub, dispose: () => setActiveHub(undefined) };
+  if (!usable) return { stdin: real, hub, dispose: () => {} };
   stream = new FilteredStdin(real as RealStdin, out, hub);
   const restore = (): void => {
     try {
@@ -484,17 +483,11 @@ export function createMouseInput(
       process.removeListener("exit", restore);
       process.removeListener("SIGTERM", onTerm);
       process.removeListener("SIGHUP", onTerm);
-      setActiveHub(undefined);
     },
   };
 }
 
 /* ---------- setting ---------- */
-
-let active: MouseHub | undefined;
-function setActiveHub(h: MouseHub | undefined): void {
-  active = h;
-}
 
 function settingsFile(ctx: Pick<Ctx, "platform" | "dataDir">): string {
   return dataPaths(ctx.platform, ctx.dataDir).settings;
@@ -533,10 +526,4 @@ export function mouseForcedOff(ctx: Pick<Ctx, "env">): boolean {
 export function getMouseSetting(ctx: Pick<Ctx, "env" | "platform" | "dataDir">): boolean {
   if (mouseForcedOff(ctx)) return false;
   return readRaw(ctx).appMouse !== false;
-}
-
-/** Save the choice and, when the app is running, apply it at once. */
-export function setMouseSetting(ctx: Pick<Ctx, "env" | "platform" | "dataDir">, on: boolean): void {
-  saveSetting(ctx, { appMouse: on });
-  active?.setEnabled(on);
 }

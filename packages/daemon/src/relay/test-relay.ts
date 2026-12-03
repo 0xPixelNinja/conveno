@@ -1,7 +1,24 @@
-import { type ChainEntry, chainHead, isExtension, verifyChain } from "@conveno/crypto";
-import type { DeviceId, RelayFrame } from "@conveno/protocol";
+import {
+  type ChainEntry,
+  chainHead,
+  type DeviceIdentity,
+  generateIdentity,
+  isExtension,
+  verifyChain,
+} from "@conveno/crypto";
+import { type DeviceId, newDeviceId, type RelayFrame } from "@conveno/protocol";
 import type { ConnectionOptions } from "./connection.js";
 import type { RelayLink } from "./hub.js";
+import { type IdentityFileOptions, loadIdentity, saveNewIdentity } from "./state.js";
+
+/** The identity at `path`, made and saved first when there is none: what the hub does at start. */
+export function loadOrCreateIdentity(path: string, o: IdentityFileOptions = {}): DeviceIdentity {
+  const found = loadIdentity(path, o);
+  if (found) return found;
+  const id = generateIdentity(newDeviceId());
+  saveNewIdentity(path, id, o);
+  return id;
+}
 
 /** A test access token: unsigned, with the claims the relay reads. */
 export function testToken(claims: Record<string, unknown>): string {

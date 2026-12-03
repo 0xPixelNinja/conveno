@@ -4,7 +4,6 @@ export {
   type CryptoErrorCode,
   encodeFields,
   fromBase64,
-  hexToBytes,
   randomBytes,
   toBase64,
 } from "./bytes.js";
