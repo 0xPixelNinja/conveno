@@ -15,7 +15,7 @@ import type { Env } from "./win-spawn.js";
 /**
  * Conveno account tokens on this machine, and how to get and renew them.
  *
- * The account server (packages/account-web, api.conveno.dev) signs a short-lived access token, a
+ * The account server (api.conveno.dev) signs a short-lived access token, a
  * JWT, and the CLI keeps it with a long-lived refresh token in `<data dir>/account.json`
  * (mode 0600, a user-only ACL on Windows). The relay's client reads the access token with
  * {@link currentAccessToken}. The contract is PROTOCOL.md section 8; the response schemas

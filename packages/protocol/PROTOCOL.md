@@ -708,7 +708,7 @@ that:
 
 ## 8. Account access tokens
 
-Conveno Pro accounts are run by `packages/account-web`, at `https://api.conveno.dev`. A service
+Conveno Pro accounts are run by the account server, at `https://api.conveno.dev`. A service
 that needs to know who a user is and whether they have Pro, such as the relay, takes an access
 token from the client and verifies it offline. It never calls the account server per request.
 

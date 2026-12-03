@@ -240,14 +240,13 @@ release is made.
 ### Pro packages
 
 [`relay`](./packages/relay) is the end-to-end encrypted relay, deployed at `relay.conveno.dev`.
-[`account-web`](./packages/account-web) is the account server for Conveno Pro (sign-in, billing, the
-account page), deployed at `api.conveno.dev`. Neither is part of the npm package. [`crypto`](./packages/crypto)
+It is not part of the npm package. [`crypto`](./packages/crypto)
 is a library the CLI bundles for the encryption between your machines.
 
 ## License
 
-The code is Apache-2.0, except the two hosted services, [`packages/relay`](./packages/relay) and
-[`packages/account-web`](./packages/account-web), which are AGPL-3.0-only and have their own `LICENSE`. See [LICENSE](./LICENSE) and [NOTICE](./NOTICE).
+The code is Apache-2.0, except the hosted relay, [`packages/relay`](./packages/relay), which is
+AGPL-3.0-only and has its own `LICENSE`. See [LICENSE](./LICENSE) and [NOTICE](./NOTICE).
 
 The brand assets in [`brand/`](./brand) are copyright 0xPixelNinja and have their own terms in
 [`brand/LICENSE.md`](./brand/LICENSE.md). You may use them to refer to Conveno, not for other products.

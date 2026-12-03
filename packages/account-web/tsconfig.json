@@ -1,9 +1,0 @@
-{
-  "extends": "../../tsconfig.base.json",
-  "compilerOptions": {
-    "lib": ["ES2023"],
-    "allowImportingTsExtensions": true,
-    "types": ["@cloudflare/workers-types", "@cloudflare/vitest-plugin/types", "node"]
-  },
-  "include": ["src", "scripts", "test", "vitest.config.ts"]
-}
