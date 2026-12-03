@@ -30,7 +30,7 @@ export interface CliCheck {
 export interface HealthItem {
   level: "ok" | "warn" | "error" | "info";
   text: string;
-  /** Present when ⏎ can fix it from the app. */
+  /** Present when the app can fix it (f on home). */
   fixId?: string;
 }
 

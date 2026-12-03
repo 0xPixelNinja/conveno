@@ -34,7 +34,7 @@ export function checkFromRow(r: Row, compat: Parameters<typeof compatStatus>[2])
   const version = detection.version;
   const withVersion = version ? { version } : {};
   if (!detection.installed) {
-    return { ...base, status: "not-installed", note: "install it, then press g" };
+    return { ...base, status: "not-installed" };
   }
   const c = compatStatus(adapter.cli, version, compat);
   if (r.planError) {
@@ -69,7 +69,6 @@ export function checkFromRow(r: Row, compat: Parameters<typeof compatStatus>[2])
     ...base,
     ...withVersion,
     status: allMissing ? "not-set-up" : "needs-update",
-    note: "press ⏎ to fix",
   };
 }
 
@@ -268,7 +267,7 @@ export async function applyFix(
       ).backupDir;
     } catch (e) {
       if (e instanceof StaleError) {
-        throw new Error("A settings file changed while we waited. Press g, then try again.");
+        throw new Error("A settings file changed while we waited. Press f to try again.");
       }
       throw new Error(plainError(e));
     }
