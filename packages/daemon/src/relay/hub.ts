@@ -1,5 +1,4 @@
 import { hostname } from "node:os";
-import { posix, win32 } from "node:path";
 import { dataPaths, relayUrl } from "@conveno/core";
 import {
   type ChainEntry,
@@ -38,7 +37,7 @@ import {
   sessionsChanged,
 } from "./hub-sessions.js";
 import { devices, rename, sanitizeName, status } from "./hub-status.js";
-import { loadIdentity, RelayState, relayPaths } from "./state.js";
+import { loadIdentity, RelayState } from "./state.js";
 
 export { upgradeText } from "./hub-link.js";
 export { remoteSessionName } from "./hub-sessions.js";
@@ -157,15 +156,14 @@ export class RelayHub {
 
   constructor(readonly o: RelayHubOptions) {
     const platform = o.platform ?? process.platform;
-    const join = (platform === "win32" ? win32 : posix).join;
-    const paths = relayPaths(join, o.dataDir);
+    const paths = dataPaths(platform, o.dataDir);
     // A new identity is written to disk (with its ACL, which is slow on Windows) only when the
     // device first pairs or connects; until then an unpaired device needs no key file.
-    this.identityPath = paths.identity;
-    const stored = loadIdentity(paths.identity);
+    this.identityPath = paths.relayIdentity;
+    const stored = loadIdentity(paths.relayIdentity);
     this.identity = stored ?? generateIdentity(newDeviceId());
     this.identitySaved = stored !== undefined;
-    this.state = new RelayState(paths.database);
+    this.state = new RelayState(paths.relayDatabase);
     this.now = o.now ?? (() => new Date());
     this.url = o.relayUrl ?? relayUrl();
     this.accessToken = o.accessToken ?? accountAccessToken(dataPaths(platform, o.dataDir).account);

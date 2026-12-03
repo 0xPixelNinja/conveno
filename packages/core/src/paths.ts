@@ -50,5 +50,9 @@ export function dataPaths(platform: string, dir: string) {
     settings: p.join(dir, "settings.json"),
     /** The models and effort levels each CLI offered its last worker. See worker-models.ts. */
     workerModels: p.join(dir, "worker-models.json"),
+    /** The relay client's device keys, mode 0600. See daemon/src/relay/state.ts. */
+    relayIdentity: p.join(dir, "device-key.json"),
+    /** The relay client's device list, device name and seen envelope ids, mode 0600. */
+    relayDatabase: p.join(dir, "relay.db"),
   };
 }

@@ -32,5 +32,7 @@ describe("dataDir", () => {
     expect(dataPaths("darwin", "/d").backups).toBe("/d/backups");
     expect(dataPaths("linux", "/d").daemonLog).toBe("/d/logs/daemon.log");
     expect(dataPaths("win32", "C:\\d").daemonLog).toBe("C:\\d\\logs\\daemon.log");
+    expect(dataPaths("linux", "/d").relayDatabase).toBe("/d/relay.db");
+    expect(dataPaths("win32", "C:\\d").relayIdentity).toBe("C:\\d\\device-key.json");
   });
 });

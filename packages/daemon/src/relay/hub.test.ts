@@ -4,6 +4,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { dataPaths } from "@conveno/core";
 import {
   appendAdd,
   appendRevoke,
@@ -34,7 +35,7 @@ import {
 } from "@conveno/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { type RelayHost, RelayHub, remoteSessionName, upgradeText } from "./hub.js";
-import { RelayState, relayPaths } from "./state.js";
+import { RelayState } from "./state.js";
 import { FakeRelay, loadOrCreateIdentity, testToken } from "./test-relay.js";
 
 const TS = Date.now();
@@ -176,14 +177,17 @@ async function hub(
   o: HubOptions = {},
 ): Promise<Hub> {
   const dir = o.dir ?? mkdtempSync(join(tmpdir(), "conveno-hub-"));
-  const paths = relayPaths(join, dir);
+  const paths = dataPaths(process.platform, dir);
   // The key file's ACL is state.test.ts's business. On Windows it costs two icacls runs for each
   // hub, which is what made this file's tests slow there.
-  const self = loadOrCreateIdentity(paths.identity, { restrict: () => {}, restrictDir: () => {} });
+  const self = loadOrCreateIdentity(paths.relayIdentity, {
+    restrict: () => {},
+    restrictDir: () => {},
+  });
   const pub = publicRecord(self, "laptop");
   const list = chain(self, pub);
   if (list) {
-    const st = new RelayState(paths.database);
+    const st = new RelayState(paths.relayDatabase);
     st.setDeviceName("laptop");
     st.setChain(list);
     st.close();
