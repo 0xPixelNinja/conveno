@@ -38,7 +38,13 @@ describe("userOnlyAclPlan", () => {
 describe("restrictToUser", () => {
   it("runs icacls on Windows instead of chmod", () => {
     const plans: SpawnPlan[] = [];
-    restrictToUser("C:\\data\\account.json", "win32", false, (p) => plans.push(p));
+    restrictToUser(
+      "C:\\data\\account.json",
+      "win32",
+      false,
+      (p) => plans.push(p),
+      () => undefined,
+    );
     expect(plans).toHaveLength(1);
     expect(plans[0]?.file.toLowerCase()).toMatch(/system32[\\/]icacls\.exe$/);
     expect(plans[0]?.args.slice(0, 3)).toEqual([
@@ -47,6 +53,29 @@ describe("restrictToUser", () => {
       "/grant:r",
     ]);
     expect(plans[0]?.args[3]).toContain(`${userInfo().username}:F`);
+  });
+
+  it("grants by SID, not by USERDOMAIN, when the SID is known", () => {
+    const plans: SpawnPlan[] = [];
+    restrictToUser(
+      "k",
+      "win32",
+      false,
+      (p) => plans.push(p),
+      () => "S-1-5-21-1-2-3-1001",
+    );
+    expect(plans).toHaveLength(1);
+    expect(plans[0]?.args[3]).toBe("*S-1-5-21-1-2-3-1001:F");
+  });
+
+  it("falls back to the user name, then to the inherited ACL, instead of failing", () => {
+    const grants: string[] = [];
+    const fail = (p: SpawnPlan) => {
+      grants.push(p.args[3] as string);
+      throw new Error("icacls failed");
+    };
+    expect(() => restrictToUser("k", "win32", false, fail, () => "S-1-5-21-9")).not.toThrow();
+    expect(grants).toEqual(["*S-1-5-21-9:F", `${userInfo().username}:F`]);
   });
 
   it.skipIf(process.platform === "win32")("sets mode 0600 on POSIX and runs nothing", () => {

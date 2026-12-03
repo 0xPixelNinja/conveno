@@ -58,12 +58,47 @@ export function restrictToUser(
   platform: string = process.platform,
   directory = false,
   run: RunPlan = runPlan,
+  sid: () => string | undefined = currentUserSid,
 ): void {
   if (platform !== "win32") {
     chmodSync(path, directory ? 0o700 : 0o600);
     return;
   }
-  run(userOnlyAclPlan(path, process.env, userInfo().username, undefined, directory));
+  // USERDOMAIN is not always the account's domain (over OpenSSH it reads WORKGROUP for a local
+  // account, and icacls then fails), so grant by SID. Without one, try the plain user name.
+  const id = sid();
+  const env = { ...process.env, USERDOMAIN: undefined };
+  const principals = id ? [`*${id}`, userInfo().username] : [userInfo().username];
+  for (const principal of principals) {
+    try {
+      run(userOnlyAclPlan(path, env, principal, undefined, directory));
+      return;
+    } catch {
+      // Try the next principal.
+    }
+  }
+  // Every grant failed. The file keeps the ACL it inherits from the user's profile folder (the
+  // user, SYSTEM and Administrators), which is still closed to other users: better than failing.
+}
+
+let sidCache: string | undefined | null = null;
+
+/** The current user's SID from `whoami /user`, or undefined. Read once per process. */
+export function currentUserSid(): string | undefined {
+  if (sidCache !== null) return sidCache;
+  sidCache = undefined;
+  try {
+    const systemRoot = process.env.SystemRoot ?? process.env.SYSTEMROOT ?? "C:\\Windows";
+    const out = execFileSync(
+      win32.join(systemRoot, "System32", "whoami.exe"),
+      ["/user", "/fo", "csv", "/nh"],
+      { encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "ignore"] },
+    );
+    sidCache = /"(S-1-[0-9-]+)"/.exec(out)?.[1];
+  } catch {
+    // No whoami: fall back to the user name.
+  }
+  return sidCache;
 }
 
 export interface PrivateFileOptions {
