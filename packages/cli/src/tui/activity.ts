@@ -8,7 +8,7 @@ import {
   type Session,
   sanitizeLine,
 } from "@conveno/protocol";
-import type { ActivityEntry, MessageEvent } from "./contract.js";
+import type { ActivityEntry, ActivityMessage, MessageEvent } from "./contract.js";
 import { sessionLabel, toolName } from "./names.js";
 
 export const ACTIVITY_MAX = 50;
@@ -37,11 +37,29 @@ export interface ActivityTracker {
 export function createActivityTracker(): ActivityTracker {
   let seq = 0;
   const received = new Map<string, number>();
-  const entry = (at: number, text: string): ActivityEntry => ({ id: ++seq, at, text });
+  const entry = (at: number, text: string, msg?: ActivityMessage): ActivityEntry => ({
+    id: ++seq,
+    at,
+    text,
+    ...(msg ? { msg } : {}),
+  });
 
-  const line = (from: string, to: string, said: string): string => {
-    const l = firstLine(said);
-    return `${from} → ${to}${l ? ` "${l}"` : ""}`;
+  /** The line and the structured ends of a message. */
+  const said = (
+    at: number,
+    ends: { from?: string | undefined; to?: string | undefined },
+    fromLabel: string,
+    toLabel: string,
+    text: string,
+  ): ActivityEntry => {
+    const l = firstLine(text);
+    return entry(at, `${fromLabel} → ${toLabel}${l ? ` "${l}"` : ""}`, {
+      ...(ends.from ? { from: ends.from } : {}),
+      ...(ends.to ? { to: ends.to } : {}),
+      fromLabel,
+      toLabel,
+      said: l,
+    });
   };
 
   return {
@@ -56,7 +74,13 @@ export function createActivityTracker(): ActivityTracker {
             : (m.fromName ?? "Someone");
         const to = target ? sessionLabel(target, sessions) : m.toCli ? toolName(m.toCli) : m.toName;
         const at = Date.parse(m.createdAt);
-        return entry(Number.isNaN(at) ? 0 : at, line(from, to, m.text));
+        return said(
+          Number.isNaN(at) ? 0 : at,
+          { from: sender?.id, to: target?.id },
+          from,
+          to,
+          m.text,
+        );
       });
     },
     handle(e, before, now) {
@@ -83,7 +107,7 @@ export function createActivityTracker(): ActivityTracker {
               : m.fromCli
                 ? toolName(m.fromCli)
                 : (m.fromName ?? "Someone");
-          const said = m.kind === "text" ? m.body.text : m.body.goal;
+          const text = m.kind === "text" ? m.body.text : m.body.goal;
           if (target) received.set(target.id, now);
           const message: MessageEvent = {
             id: m.id,
@@ -92,7 +116,7 @@ export function createActivityTracker(): ActivityTracker {
             at: now,
           };
           return {
-            entries: [entry(now, line(fromLabel, toLabel, said))],
+            entries: [said(now, { from: sender?.id, to: target?.id }, fromLabel, toLabel, text)],
             message,
           };
         }

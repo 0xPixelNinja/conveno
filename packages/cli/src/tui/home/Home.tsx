@@ -36,16 +36,24 @@ import { sessionLabel, shortName } from "../names.js";
 import { cut, MouseScope, TextBox } from "../ui.js";
 import { WorkerAccessScreen } from "./access.js";
 import { AccountScreen } from "./account.js";
+import { ActivityDialog } from "./activity-dialog.js";
 import { ComputersScreen } from "./computers.js";
 import type { HomeDeps } from "./deps.js";
 import { FixScreen } from "./fix.js";
 import { useStoreState } from "./hooks.js";
-import { layoutHome, minHomeRows, sessionRows } from "./layout.js";
+import { layoutHome, minHomeRows, secondLineOrder, sessionRows } from "./layout.js";
 import { KEY_ITEMS, MENU_ITEMS } from "./menu.js";
 import { WorkerModelsScreen } from "./models.js";
-import { ActivityList, DetailBody, FLASH_MS, type Flash, sessionColumns } from "./sessions.js";
+import {
+  ActivityList,
+  DetailBody,
+  FLASH_MS,
+  type Flash,
+  SecondLine,
+  sessionColumns,
+} from "./sessions.js";
 import { UninstallScreen } from "./uninstall.js";
-import { needsYou, problemLine, problemsOf, reasonOf, wasDenied } from "./util.js";
+import { clock, lastLine, needsYou, problemLine, problemsOf, reasonOf, wasDenied } from "./util.js";
 
 type Mode = "board" | "message" | "rename";
 
@@ -267,6 +275,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   const pick = (id: string): void => {
     if (id === "send") startMessage(target());
     else if (id === "peek") setPeek((p) => !p);
+    else if (id === "activity") openActivity();
     else if (id === "lead") startLead();
     else if (id === "rename") startRename();
     else if (id === "remove") startRemove();
@@ -331,6 +340,10 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     );
   }
 
+  function openActivity(): void {
+    dialog.push(<ActivityDialog store={store} />, { title: "Activity", size: "large" });
+  }
+
   function openKeys(): void {
     dialog.push(<DialogSelect items={KEY_ITEMS} filter={false} onSelect={pick} />, {
       title: "All the keys",
@@ -362,6 +375,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
       if (key.downArrow) return move(selIdx + 1);
       if (key.return || input === "m") return startMessage(target());
       if (input === " ") return setPeek((p) => !p);
+      if (input === "a") return openActivity();
       if (input === "l") return startLead();
       if (input === "r") return startRename();
       if (input === "x") return startRemove();
@@ -388,7 +402,21 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   const width = columns - 2;
   const heads = breakpoint !== "narrow";
   const empty = all.length === 0;
-  const lay = layoutHome(width, rows, breakpoint, empty ? 2 : tableRows.length + (heads ? 1 : 0));
+  // Each session's quiet second line: its latest message, or its status text.
+  const line2 = new Map<string, string>();
+  for (const s of ordered) {
+    const t = lastLine(s, state.activity, all, { ascii: k.ascii });
+    if (t) line2.set(s.id, t);
+  }
+  const lay = layoutHome(
+    width,
+    rows,
+    breakpoint,
+    empty ? 2 : tableRows.length + (heads ? 1 : 0),
+    line2.size,
+  );
+  const twoLines = secondLineOrder(tableRows, sel?.id, (s) => line2.has(s.id), lay.lines2);
+  const showActivity = lay.activityH > 0;
   const sessIn = boxInner(lay.mainW, lay.sessionsH, lay.boxed);
   const actIn = boxInner(lay.mainW, lay.activityH, lay.boxed);
   const typing = mode !== "board";
@@ -424,6 +452,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
       ]
     : empty
       ? [
+          { k: "a", label: "activity", send: "a", priority: 4 },
           { k: "/", label: "menu", send: "/", priority: 5 },
           { k: "?", label: "keys", send: "?" },
           { k: "q", label: "quit", send: "q", priority: 1 },
@@ -431,6 +460,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
       : [
           { k: "↑↓", label: "move", priority: 6 },
           { k: "enter", label: "message", send: "\r", priority: 9 },
+          { k: "a", label: "activity", send: "a", priority: showActivity ? 5 : 7 },
           ...(docked
             ? []
             : peek
@@ -467,6 +497,11 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
       heads={heads}
       keyOf={(r) => r.key}
       heading={(r) => (r.kind === "head" ? r.text : undefined)}
+      second={(r) => {
+        const text = r.kind === "session" ? line2.get(r.session.id) : undefined;
+        if (r.kind !== "session" || !text || !twoLines.has(r.session.id)) return undefined;
+        return <SecondLine row={r} text={text} width={sessIn.width} compact={width < 80} />;
+      }}
       onSelect={(i) => {
         const r = tableRows[i];
         if (r?.kind === "session") setSelId(r.session.id);
@@ -525,6 +560,16 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
         {cut("No one's in charge. Press l to pick one.", width, k.ascii)}
       </Text>
     );
+  } else if (!showActivity && state.activity.length > 0) {
+    // No room for the Activity box: its newest line shows here, and `a` opens the rest.
+    const e = state.activity[state.activity.length - 1];
+    if (e) {
+      status = (
+        <Text wrap="truncate" {...k.quiet}>
+          {cut(`${clock(e.at)}  ${e.text}`, width, k.ascii)}
+        </Text>
+      );
+    }
   }
 
   const bodyH = lay.sessionsH + lay.activityH;
@@ -579,14 +624,21 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
             >
               {sessions}
             </TitledBox>
-            <TitledBox width={lay.mainW} height={lay.activityH} title="Activity" boxed={lay.boxed}>
-              <ActivityList
-                entries={state.activity}
-                width={actIn.width}
-                height={actIn.height}
-                isActive={mode === "board"}
-              />
-            </TitledBox>
+            {showActivity ? (
+              <TitledBox
+                width={lay.mainW}
+                height={lay.activityH}
+                title="Activity"
+                boxed={lay.boxed}
+              >
+                <ActivityList
+                  entries={state.activity}
+                  width={actIn.width}
+                  height={actIn.height}
+                  isActive={mode === "board"}
+                />
+              </TitledBox>
+            ) : null}
           </Box>
           {docked ? (
             <Box marginLeft={1} flexShrink={0}>

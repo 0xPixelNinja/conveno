@@ -6,7 +6,8 @@
  * terminal cells, so wide characters line up. The selected row gets a `›` marker and the
  * highlight. Heading rows (`heading(row)` returns text) span the whole width, for groups like
  * `this computer`. A click selects a row, a click on the selected row or a double-click opens it,
- * and the wheel moves the selection.
+ * and the wheel moves the selection. A row can have a second line under it (`second`): the two
+ * lines are one item, selected and clicked as one.
  */
 
 import { Box, Text } from "ink";
@@ -187,6 +188,8 @@ export interface TableProps<T> {
   heads?: boolean;
   /** Keep a `› ` marker column. Default true. */
   marker?: boolean;
+  /** A second line under the row, `width` cells wide, or nothing. Leave room for it in `height`. */
+  second?(row: T): ReactNode | undefined;
   onSelect?(index: number): void;
   onActivate?(index: number): void;
   isActive?: boolean;
@@ -202,6 +205,7 @@ export function Table<T>({
   heading,
   heads = true,
   marker = true,
+  second,
   onSelect,
   onActivate,
   isActive,
@@ -237,7 +241,8 @@ export function Table<T>({
         </Box>
       );
     }
-    return (
+    const below = second?.(row);
+    const main = (
       <Box width={width} flexShrink={0} {...bg}>
         <Text wrap="truncate">
           {marker ? <Text {...tint(k.c.entry)}>{isSel ? `${pointer} ` : "  "}</Text> : null}
@@ -258,6 +263,15 @@ export function Table<T>({
             }),
           )}
         </Text>
+      </Box>
+    );
+    if (below === undefined || below === null) return main;
+    return (
+      <Box flexDirection="column" width={width} flexShrink={0}>
+        {main}
+        <Box width={width} flexShrink={0} {...bg}>
+          {below}
+        </Box>
       </Box>
     );
   };

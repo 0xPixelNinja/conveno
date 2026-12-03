@@ -82,6 +82,21 @@ export interface ActivityEntry {
   at: number;
   /** Plain words: `Claude Code → Codex "run the tests"`, `Codex woke up`, `Grok Build joined`. */
   text: string;
+  /** For a message: who sent it to whom, so each session's row can show its latest one. */
+  msg?: ActivityMessage;
+}
+
+/** The two ends of a message in the activity list, and its first line. */
+export interface ActivityMessage {
+  /** Session id of the sender, when it is a session. */
+  from?: string;
+  /** Session id of the recipient, when it is a session. */
+  to?: string;
+  /** Who sent it, as the line names them (`Codex (api-fix)`, `you`). */
+  fromLabel: string;
+  toLabel: string;
+  /** The first line of what was said, plain. */
+  said: string;
 }
 
 /** The latest message between two sessions, so the board can run a dot from sender to recipient. */

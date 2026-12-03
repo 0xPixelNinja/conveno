@@ -7,8 +7,9 @@
  *   pnpm --filter @conveno/cli home-preview -- --save <dir>  also write each frame, colour
  *                                                            stripped, to <dir>/home-*.txt
  *
- * Cases: empty, then 14 sessions at 60x20, 80x24, 100x30 (with space: the detail over the
- * screen), 140x40 and 200x55 (the detail docked), the menu open at 100x30, and a window too small.
+ * Cases: empty, 5 and 12 sessions at 120x30, then 14 sessions at 60x20, 80x24, 100x30 (with
+ * space: the detail over the screen), 120x30, 140x40 and 200x55 (the detail docked), the menu
+ * and the activity log (a) open at 100x30, and a window too small.
  * Colour needs a terminal that supports it: run with FORCE_COLOR=3 when piping to a recorder.
  */
 
@@ -92,10 +93,20 @@ const team = (n: number): Partial<AppState> => ({
 });
 
 await show({ title: "Empty", state: {}, columns: 100, rows: 24 });
+for (const n of [5, 12]) {
+  await show({
+    title: `${n} sessions at 120x30`,
+    file: `home-120x30-${n}.txt`,
+    state: team(n),
+    columns: 120,
+    rows: 30,
+  });
+}
 for (const [columns, rows] of [
   [60, 20],
   [80, 24],
   [100, 30],
+  [120, 30],
   [140, 40],
   [200, 55],
 ] as const) {
@@ -122,5 +133,13 @@ await show({
   columns: 100,
   rows: 30,
   keys: ["/"],
+});
+await show({
+  title: "100x30, the activity log open (a)",
+  file: "home-100x30-activity.txt",
+  state: team(14),
+  columns: 100,
+  rows: 30,
+  keys: ["a"],
 });
 await show({ title: "Too small (36 columns)", state: team(6), columns: 36, rows: 10 });

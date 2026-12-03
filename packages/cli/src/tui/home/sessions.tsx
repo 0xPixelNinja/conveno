@@ -4,9 +4,11 @@ import { Box, Text } from "ink";
 import type { ActivityEntry } from "../contract.js";
 import {
   type Cell,
+  COL_GAP,
   type Column,
   cellWidth,
   cutCells,
+  MARKER_W,
   padCells,
   type Tone,
   treePrefix,
@@ -137,6 +139,38 @@ export function sessionColumns(opts: {
       },
     },
   ];
+}
+
+/**
+ * The quiet second line of a session's row, under its name: the tree line goes on (`│`) where
+ * the tree does, then `text` (from `lastLine`), cut to the row.
+ */
+export function SecondLine({
+  row,
+  text,
+  width,
+  compact,
+}: {
+  row: Extract<SessionRow, { kind: "session" }>;
+  text: string;
+  width: number;
+  compact: boolean;
+}) {
+  const k = useKit();
+  const pipe = k.ascii ? "|" : "│";
+  const pad = compact ? 1 : 2;
+  // The marker, the one-cell icon column and the gap after it.
+  const lead = " ".repeat(MARKER_W + 1 + COL_GAP);
+  const tree = row.lasts
+    .map((last) => (last ? " ".repeat(pad + 1) : `${pipe}${" ".repeat(pad)}`))
+    .join("");
+  const own = row.kids ? `${pipe} ` : "  ";
+  const prefix = `${lead}${tree}${own}`;
+  return (
+    <Text wrap="truncate" {...k.quiet}>
+      {cutCells(`${prefix}${text}`, width, k.ascii)}
+    </Text>
+  );
 }
 
 /** The activity list, newest last, following new lines until you scroll up. */

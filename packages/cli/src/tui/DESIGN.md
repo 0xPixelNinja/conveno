@@ -141,9 +141,16 @@ One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the 
   that started them, with a tree prefix. Columns: state glyph, SESSION (tool, name, `lead`),
   STATE (the session's status text, such as "waiting for permission: pnpm test", else the state
   word: `working`, `idle`, `waking up · 1 unread`, `on next prompt`), MODEL, AGE. Narrow windows
-  drop AGE, then MODEL. Sessions get their rows first.
-- Activity: a titled box under it with the rows left (at least 3), newest last, scrolls with the
-  wheel. `12:04  Claude Code → Codex "run the tests in api/"`, `Codex woke up`.
+  drop AGE, then MODEL. Sessions get their rows first. A row can have a quiet second line under
+  its name, the tree line going on beside it: the latest message, `→ api-fix "run the tests"
+  12:05` sent or `← boss "..."  12:04` received, else its status text. Second lines go to the
+  selected row, then needs-you and denied, then leads, then the rest, as far as rows allow; the
+  two lines are one item. Under 60 columns rows stay one line.
+- Activity: a titled box under it with the rows left (at most 10 with its border, at least 3
+  lines inside, after the second lines get theirs), newest last, scrolls with the wheel.
+  `12:04  Claude Code → Codex "run the tests in api/"`, `Codex woke up`. With no room for 3
+  lines it is hidden and its newest line shows on the status line when nothing more urgent is
+  there. `a` opens the whole log as a dialog at any time (wheel and arrows scroll, esc closes).
 - Detail of the selected session (state, model, folder, who started it, the question waiting
   on you, last messages, its workers): docked on the right at 140 columns and up; space shows it
   over the screen below that, esc closes it.

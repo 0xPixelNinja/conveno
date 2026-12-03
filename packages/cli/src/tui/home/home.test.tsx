@@ -112,11 +112,12 @@ describe("home: the layout", () => {
     [60, 20],
     [80, 24],
     [100, 30],
+    [120, 30],
     [140, 40],
     [200, 55],
   ] as const;
 
-  for (const n of [2, 6, 14]) {
+  for (const n of [2, 5, 6, 12, 14]) {
     for (const [columns, rows] of sizes) {
       it(`draws ${n} sessions at ${columns}x${rows} with nothing overlapping`, async () => {
         const m = mount({ columns, rows, state: team(n) });
@@ -124,22 +125,32 @@ describe("home: the layout", () => {
         const ls = m.lines();
         expect(ls.length).toBeLessThanOrEqual(rows);
         for (const l of ls) expect(cellWidth(l)).toBeLessThanOrEqual(columns);
-        // Header, the Sessions box, the Activity box under it, the key bar last.
+        // Header, the Sessions box, the Activity box under it (or none), the key bar last.
         expect(ls[0]).toContain("c● conveno");
         const sTop = ls.findIndex((l) => l.includes("╭─ Sessions"));
         const aTop = ls.findIndex((l) => l.includes("╭─ Activity"));
         expect(sTop).toBe(1);
-        expect(aTop).toBeGreaterThan(sTop);
         const sBottom = ls.findIndex((l, i) => i > sTop && l.trimStart().startsWith("╰"));
-        expect(sBottom).toBe(aTop - 1);
+        if (aTop >= 0) {
+          expect(sBottom).toBe(aTop - 1);
+          const aBottom = ls.findIndex((l, i) => i > aTop && l.trimStart().startsWith("╰"));
+          // At most 10 rows with its border, at least 3 lines inside.
+          expect(aBottom - aTop + 1).toBeLessThanOrEqual(10);
+          expect(aBottom - aTop - 1).toBeGreaterThanOrEqual(3);
+          expect(aBottom).toBe(rows - 3);
+        } else {
+          expect(sBottom).toBe(rows - 3);
+        }
         expect(ls[ls.length - 1]).toContain("? keys");
-        // Each session shows on one row only, and all of them when there is room.
+        // Each session shows on one row only (second lines have no state glyph), and all of them
+        // when there is room.
         for (const s of fleet(n)) {
           const short = s.name.split(":").pop() as string;
           // Only the Sessions box: the activity and the detail name sessions too.
           const edge = (ls[sTop] as string).indexOf("╮") + 1;
           const hits = ls
             .slice(sTop, sBottom)
+            .filter((l) => /[◉●○✗·]/.test(l.slice(0, 7)))
             .filter((l) => new RegExp(`\\b${short}$|\\b${short}\\s`).test(l.slice(0, edge)));
           expect(hits.length).toBeLessThanOrEqual(1);
           if (n <= 6) expect(m.frame()).toContain(short);
@@ -148,6 +159,76 @@ describe("home: the layout", () => {
     }
   }
 
+  it("gives 5 sessions at 120x30 their second lines and the activity 10 rows", async () => {
+    const m = mount({ columns: 120, rows: 30, state: team(5) });
+    await flush();
+    const ls = m.lines();
+    const at = (i: number) => clock((fleetActivity()[i] as { at: number }).at);
+    const boss = ls.findIndex((l) => l.includes("Claude Code boss"));
+    expect(ls[boss + 1]).toContain(`│ ← api-fix "3 tests fail in api/auth"  ${at(6)}`);
+    const api = ls.findIndex((l) => l.includes("Codex api-fix"));
+    expect(ls[api + 1]).toContain(`│    → boss "3 tests fail in api/auth"`);
+    expect(ls.find((l) => l.includes('← boss "update the auth docs'))).toBeDefined();
+    const aTop = ls.findIndex((l) => l.includes("╭─ Activity"));
+    expect(ls.length - 2 - aTop).toBe(10);
+  });
+
+  it("gives second lines first to the picked row, then to the ones that need you", async () => {
+    const m = mount({ columns: 120, rows: 30, state: team(12) });
+    await flush();
+    const second = (name: string): string => {
+      const ls = m.lines();
+      return ls[ls.findIndex((l) => l.includes(name)) + 1] ?? "";
+    };
+    // Six have something to say and all six fit; the activity gets the rest.
+    expect(second("Grok Build job-11")).toContain("waiting for permission: write src/auth");
+    expect(second("Antigravity web-1")).toContain("denied: rm -rf dist");
+    const aTop = m.lines().findIndex((l) => l.includes("╭─ Activity"));
+    expect(m.lines().length - 2 - aTop).toBe(6);
+    // Shorter: the picked row and the ones waiting on you keep theirs, the rest go.
+    const s = mount({ columns: 120, rows: 26, state: team(12) });
+    await flush();
+    const two = (name: string): boolean => {
+      const ls = s.lines();
+      const next = ls[ls.findIndex((l) => l.includes(name)) + 1] ?? "";
+      return !/[◉●○✗·]/.test(next);
+    };
+    expect(two("Claude Code boss")).toBe(true);
+    expect(two("Codex api-fix")).toBe(true);
+    expect(two("Antigravity web-1")).toBe(true);
+    expect(two("Grok Build docs")).toBe(false);
+    expect(two("OpenCode login-page")).toBe(false);
+    // The selection moves the second line with it; the two lines are one item.
+    for (const name of ["Codex api-fix", "job-7", "job-8", "job-9", "web-1", "login-page"]) {
+      await s.press(DOWN, s.selected(name));
+    }
+    expect(two("OpenCode login-page")).toBe(true);
+  });
+
+  it("selects a session with a click on its second line", async () => {
+    const m = mount({ columns: 120, rows: 30, state: team(5) });
+    await flush();
+    await m.click('← boss "update the auth docs');
+    await vi.waitFor(m.selected("Grok Build docs"));
+  });
+
+  it("hides the activity when it does not fit, with its newest line on the status line", async () => {
+    const m = mount({ columns: 80, rows: 24, state: team(14) });
+    await flush();
+    expect(m.frame()).not.toContain("Activity");
+    const ls = m.lines();
+    expect(ls[ls.length - 2]).toContain("12:10  OpenCode woke up");
+    expect(ls[ls.length - 1]).toContain("a activity");
+    // Something more urgent wins the status line.
+    m.store.set({
+      setup: {
+        clis: [{ cli: "codex", label: "Codex", status: "needs-update" }],
+        health: [{ level: "warn", text: "Codex needs an update", fixId: "init:codex" }],
+      },
+    });
+    await vi.waitFor(() => expect(m.frame()).toContain("Codex needs a quick fix. Press f."));
+    expect(m.frame()).not.toContain("OpenCode woke up");
+  });
   it("nests workers under the session that started them", async () => {
     const m = mount({ state: team(14) });
     await flush();
@@ -247,7 +328,7 @@ describe("home: the layout", () => {
     await flush();
     const ls = m.lines();
     const a = ls.findIndex((l) => l.includes("OpenCode woke up"));
-    const b = ls.findIndex((l) => l.includes("3 tests fail"));
+    const b = ls.findIndex((l) => l.includes("12:09  Codex"));
     expect(b).toBeGreaterThan(0);
     expect(a).toBe(b + 1);
   });
@@ -414,12 +495,63 @@ describe("home: keys", () => {
     await flush();
     await m.press("?", () => expect(m.frame()).toContain("╭─ All the keys"));
     expect(m.frame()).toContain("put it in charge");
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       m.r.stdin.write(DOWN);
       await flush(3);
     }
     await vi.waitFor(() => expect(m.frame()).toContain("› r"));
     await m.press("\r", () => expect(m.frame()).toContain("New name for"));
+  });
+});
+
+describe("home: the activity log", () => {
+  it("opens on a, scrolls with the wheel and closes on esc, with or without the Activity box", async () => {
+    const many = Array.from({ length: 40 }, (_, i) => ({
+      id: i + 1,
+      at: new Date(2026, 10, 27, 12, i).getTime(),
+      text: `line ${i + 1}`,
+    }));
+    for (const [columns, rows] of [
+      [100, 30],
+      [80, 24],
+    ] as const) {
+      const m = mount({ columns, rows, state: { ...team(14), activity: many } });
+      await flush();
+      await m.press("a", () => expect(m.frame()).toContain("╭─ Activity"));
+      expect(m.frame()).toContain("esc close");
+      expect(m.frame()).toContain("12:39  line 40");
+      // Keys go to the dialog, not to home.
+      await m.press("q", () => expect(m.frame()).toContain("line 40"));
+      expect(m.onQuit).not.toHaveBeenCalled();
+      const row = m.lines().findIndex((l) => l.includes("line 39"));
+      await hubReady(m.hub, "wheel", 20, row);
+      for (let i = 0; i < 3; i++) {
+        m.hub.dispatch({
+          kind: "wheel",
+          button: "left",
+          x: 20,
+          y: row,
+          delta: -1,
+          shift: false,
+          alt: false,
+          ctrl: false,
+        });
+        await flush();
+      }
+      await vi.waitFor(() => expect(m.frame()).not.toContain("line 40"));
+      await m.press(DOWN, () => undefined);
+      await m.press(ESC, () => expect(m.frame()).not.toContain("esc close"));
+      m.selected("Claude Code boss")();
+    }
+  });
+
+  it("is in the menu and the key list", async () => {
+    const m = mount({ state: team(6) });
+    await flush();
+    await m.press("/", () => expect(m.frame()).toContain("Show all the activity"));
+    await type(m, "activity");
+    await m.press("\r", () => expect(m.frame()).toContain("↑↓ scroll"));
+    await m.press(ESC, () => expect(m.frame()).not.toContain("↑↓ scroll"));
   });
 });
 
@@ -580,8 +712,8 @@ describe("home: the mouse", () => {
     [100, 30, 100, 44, 30, true],
     [100, 30, 150, 44, 30, true],
     [100, 24, 150, 50, 14, true],
-    [100, 24, 150, 50, 14, false],
-    [80, 24, 120, 40, 12, false],
+    [100, 18, 150, 50, 8, false],
+    [80, 24, 120, 40, 8, false],
   ])(
     "scrolls the activity back down after the window grows %ix%i to %ix%i",
     async (c0, r0, c1, r1, count, wheelDown) => {
