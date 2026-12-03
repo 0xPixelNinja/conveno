@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
-import { Box, Text } from "ink";
+import { Box, type DOMElement, Text } from "ink";
 import { render } from "ink-testing-library";
-import { createRef, type RefObject } from "react";
+import { createRef, type ReactNode, type RefObject, useRef } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { testCtx } from "../test-utils.js";
 import {
@@ -15,7 +15,14 @@ import {
   sgrEvent,
 } from "./mouse.js";
 import { hubReady, pressUntil } from "./test-helpers.js";
-import { Clickable, MouseProvider, ScrollList, ScrollView, type ScrollViewHandle } from "./ui.js";
+import {
+  type ClickInfo,
+  MouseProvider,
+  ScrollList,
+  ScrollView,
+  type ScrollViewHandle,
+  useClick,
+} from "./ui.js";
 
 const press = (x: number, y: number, button: "left" | "right" = "left") =>
   ({ kind: "press", button, x, y, delta: 0, shift: false, alt: false, ctrl: false }) as const;
@@ -154,6 +161,20 @@ describe("FilteredStdin", () => {
     s.close();
   });
 });
+
+function Clickable({
+  onClick,
+  children,
+  isActive,
+}: {
+  onClick: (e: ClickInfo) => void;
+  children: ReactNode;
+  isActive?: boolean;
+}) {
+  const ref = useRef<DOMElement>(null);
+  useClick(ref, onClick, isActive === undefined ? undefined : { isActive });
+  return <Box ref={ref}>{children}</Box>;
+}
 
 function Pad({ hitRef, onClick }: { hitRef?: RefObject<null>; onClick: (e: unknown) => void }) {
   void hitRef;

@@ -3,7 +3,6 @@
  * a terminal without colour every colour is undefined and state is carried by words.
  */
 
-import { homedir } from "node:os";
 import {
   type ColorLevel,
   detectColorLevel,
@@ -23,10 +22,9 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
 import { useKeys } from "./kit/layer.js";
-import { cellWidth, cutCells } from "./kit/text.js";
+import { cutCells } from "./kit/text.js";
 import type { ClickInfo, MouseHub } from "./mouse.js";
 
 export type { ClickInfo, MouseButton } from "./mouse.js";
@@ -168,29 +166,6 @@ export function useWheel(
   useTarget("wheel", ref, onWheel, opts?.isActive);
 }
 
-const NO_SUBSCRIBE = (): (() => void) => () => undefined;
-
-/** Whether the mouse is on, to show hints like "click to open". */
-export function useMouseEnabled(): boolean {
-  const hub = useContext(MouseContext);
-  return useSyncExternalStore(hub?.subscribe ?? NO_SUBSCRIBE, hub?.getEnabled ?? (() => false));
-}
-
-/** A ready-made clickable piece of text. */
-export function Clickable({
-  onClick,
-  children,
-  isActive,
-}: {
-  onClick: (e: ClickInfo) => void;
-  children: ReactNode;
-  isActive?: boolean;
-}) {
-  const ref = useRef<DOMElement>(null);
-  useClick(ref, onClick, isActive === undefined ? undefined : { isActive });
-  return <Box ref={ref}>{children}</Box>;
-}
-
 /* ---------- text ---------- */
 
 /** Cut a string to `width` terminal cells, with an ellipsis. Wide characters count as two. */
@@ -237,19 +212,6 @@ export function Ell({
   );
 }
 
-const CHIPS: Record<string, string> = {
-  claude: "cl",
-  codex: "cx",
-  opencode: "oc",
-  antigravity: "ag",
-  grok: "gr",
-};
-
-/** Two-letter monogram of a CLI. */
-export function chipText(cli: string): string {
-  return CHIPS[cli] ?? cli.slice(0, 2).toLowerCase();
-}
-
 /** A small, dim, uppercase section label. */
 export function Label({ children }: { children: string }) {
   const { c, ascii } = useTheme();
@@ -258,96 +220,6 @@ export function Label({ children }: { children: string }) {
       {plain(children.toUpperCase(), ascii)}
     </Text>
   );
-}
-
-/** A bordered box. */
-export function Card({
-  accent,
-  width,
-  fill,
-  children,
-}: {
-  accent?: string | undefined;
-  width?: number | string;
-  /** Paint the inside with the surface colour, so an overlay stands out. */
-  fill?: boolean;
-  children: ReactNode;
-}) {
-  const { c, ascii } = useTheme();
-  const color = accent ?? c.rule;
-  return (
-    <Box
-      flexDirection="column"
-      borderStyle={ascii ? "classic" : "round"}
-      {...(color ? { borderColor: color } : {})}
-      paddingX={1}
-      {...(fill && c.surface ? { backgroundColor: c.surface } : {})}
-      {...(width !== undefined ? { width } : {})}
-    >
-      {children}
-    </Box>
-  );
-}
-
-/* ---------- time ---------- */
-
-/** "now", "3m", "2h", "4d": always short enough for a narrow column. */
-export function relCompact(iso: string, now: number = Date.now()): string {
-  const t = Date.parse(iso);
-  if (Number.isNaN(t)) return "";
-  const m = Math.floor(Math.max(0, now - t) / 60_000);
-  if (m < 1) return "now";
-  if (m < 60) return `${m}m`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h`;
-  return `${Math.floor(h / 24)}d`;
-}
-
-/* ---------- paths ---------- */
-
-/**
- * The home folder as `~`. Knows this machine's home and the usual homes of other machines:
- * `/home/x`, `/Users/x`, and `C:\Users\x` or `C:/Users/x` in any case. Separators stay as given.
- */
-export function homePath(path: string, home: string = homedir()): string {
-  const h = home.replace(/[\\/]+$/, "");
-  if (h !== "" && path.length >= h.length) {
-    const head = path.slice(0, h.length);
-    const next = path[h.length];
-    const same = /^[A-Za-z]:/.test(h) ? head.toLowerCase() === h.toLowerCase() : head === h;
-    if (same && (next === undefined || next === "/" || next === "\\")) {
-      return `~${path.slice(h.length)}`;
-    }
-  }
-  return path.replace(
-    /^(?:\/home\/[^/]+|\/Users\/[^/]+|[A-Za-z]:[\\/]Users[\\/][^\\/]+)(?=[\\/]|$)/i,
-    "~",
-  );
-}
-
-/**
- * A folder for a column `width` wide: home as `~`, and when it is too long, cut from the left so
- * the end stays: `…/NOV-2026/win-trouble`. Separators are kept as the path has them.
- */
-export function shortPath(path: string, width: number, ascii = false, home?: string): string {
-  const dots = ascii ? "..." : "…";
-  const p = homePath(path, home);
-  if (width <= 0) return "";
-  if (cellWidth(p) <= width) return p;
-  const sep = p.lastIndexOf("\\") > p.lastIndexOf("/") ? "\\" : "/";
-  const parts = p.split(/[\\/]+/).filter((x) => x !== "");
-  const kept: string[] = [];
-  let used = dots.length + 1;
-  for (let i = parts.length - 1; i >= 0; i--) {
-    const part = parts[i] ?? "";
-    const add = cellWidth(part) + (kept.length > 0 ? 1 : 0);
-    if (used + add > width) break;
-    used += add;
-    kept.unshift(part);
-  }
-  if (kept.length > 0) return `${dots}${sep}${kept.join(sep)}`;
-  const last = [...(parts[parts.length - 1] ?? p)];
-  return dots + last.slice(Math.max(0, last.length - (width - dots.length))).join("");
 }
 
 /* ---------- frame ---------- */
@@ -361,9 +233,6 @@ export function Rule({ width }: { width: number }) {
     </Text>
   );
 }
-
-/** Widest the main part of a screen gets before the rest stays empty. */
-export const MAX_MAIN = 130;
 
 /** One cell of a table row: `w` columns wide, the last `gap` of them empty. Never overflows. */
 export function Cell({
