@@ -23,7 +23,6 @@ import {
   DialogConfirm,
   detailModeFor,
   detailWidth,
-  Frame,
   flattenTree,
   HeaderBar,
   KeyBar,
@@ -36,7 +35,6 @@ import {
   TitledBox,
   Toast,
   treePrefix,
-  Wire,
 } from "../src/tui/kit/index.js";
 import { createManualTicker } from "../src/tui/kit/ticker.js";
 
@@ -78,17 +76,6 @@ const tools = [
 show("Mark (large)", <Mark />);
 show("Mark (large, first frame of the animation)", <Mark animate />, { motion: true });
 show("Mark (small)", <Mark size="small" />);
-show(
-  "Wire",
-  <Box flexDirection="column">
-    <Wire length={24} direction="right" />
-    <Wire length={24} direction="right" dotAt={9} />
-    <Wire length={24} direction="right" from="down" to="up" />
-    <Box marginTop={1}>
-      <Wire length={4} direction="down" from="right" to="right" dotAt={2} />
-    </Box>
-  </Box>,
-);
 show("Spinner", <Spinner label="Setting things up" />);
 show("Spinner (moving, frame 2)", <Spinner label="Setting things up" />, { motion: true, at: 2 });
 show(
@@ -159,19 +146,6 @@ show(
     <Toast text="Sessions keep running" tone="info" width={60} />
   </Box>,
 );
-show(
-  "Frame",
-  <Frame title="Which AI tools do you use?" subtitle="Pick as many as you like." keys={keys}>
-    <Choices
-      items={tools.slice(0, 3)}
-      multi
-      value={["claude", "codex"]}
-      onChange={() => {}}
-      onSubmit={() => {}}
-    />
-  </Frame>,
-);
-
 /* ---------- the full-screen pieces, at several widths ---------- */
 
 interface Demo {

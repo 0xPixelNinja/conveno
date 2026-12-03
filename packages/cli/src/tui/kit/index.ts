@@ -32,14 +32,6 @@
  * they count terminal cells, so CJK and emoji line up.
  */
 
-export {
-  Bus,
-  type BusGeometry,
-  type BusNode,
-  type BusProps,
-  busCells,
-  busPath,
-} from "./bus.js";
 export { type ButtonItem, Buttons, type ButtonsProps } from "./buttons.js";
 export { type ChoiceItem, Choices, type ChoicesProps } from "./choices.js";
 export {
@@ -59,14 +51,6 @@ export {
   useDialog,
   useDialogRoom,
 } from "./dialog.js";
-export {
-  FRAME_MAX,
-  FRAME_MIN,
-  Frame,
-  type FrameProps,
-  TOO_NARROW,
-  useTerminalSize,
-} from "./frame.js";
 export {
   HeaderBar,
   type HeaderBarProps,
@@ -127,8 +111,9 @@ export {
   type Breakpoint,
   breakpointOf,
   budgetRows,
+  TOO_NARROW,
+  useTerminalSize,
   useViewport,
   type Viewport,
 } from "./viewport.js";
 export { useFrameWidth } from "./width.js";
-export { type Join, useTravel, Wire, type WireProps, wireCells } from "./wire.js";

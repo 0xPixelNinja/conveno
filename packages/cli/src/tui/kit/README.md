@@ -33,18 +33,6 @@ the line in, lights the point, then stops (it never loops); without motion it is
 <Mark animate />        <Mark size="small" />
 ```
 
-## Wire
-
-A connector of `─` or `│`, quiet colour. `length` counts cells. `dotAt` puts the entry-blue `●` on a
-cell. `from` and `to` bend the ends into rounded corners, toward the side you name (`up`, `down`,
-`left`, `right`). `useTravel(trigger, length)` returns the cell a dot is on, moving one cell per
-tick each time `trigger` changes, then `null`; it is always `null` without motion.
-
-```tsx
-const dot = useTravel(lastMessageId, 20);
-<Wire length={20} direction="right" from="down" to="up" dotAt={dot} />
-```
-
 ## Spinner
 
 The mark at work: `c ─●`, `c ──●`, `c ───●`, six cells wide so the label never shifts. `|/-\` in
@@ -58,7 +46,7 @@ ASCII. One still frame without motion. `SpinnerCell` is the one-cell version use
 
 The working list. Per row: a pulse while `working`, `✓` done, `✗` failed, `·` waiting, `–`
 skipped (ASCII `+ x . -`). The note is quiet, right-aligned and cut with `…`. `width` defaults to
-the `Frame` column.
+the column the page provides.
 
 ```tsx
 <Steps rows={[{ id: "a", label: "Codex", state: "working", note: "writing settings" }]} />
@@ -84,17 +72,6 @@ selects and submits that button. The highlighted one is drawn `[ Label ]` in ent
 
 ```tsx
 <Buttons items={[{ id: "go", label: "Let's set it up" }]} value="go" onChange={set} onSubmit={go} />
-```
-
-## Frame
-
-The full-screen layout: a centred column (`width`, max 76 by default), a bold title, a quiet
-subtitle, the body, and the `KeyBar` at the bottom. Under 60 columns it only shows "Make the window
-a bit wider". It follows terminal resizes. Children can read the column width with
-`useFrameWidth()`; `useTerminalSize()` gives columns and rows.
-
-```tsx
-<Frame title="Which AI tools do you use?" keys={[{ k: "enter", label: "next" }]}>…</Frame>
 ```
 
 ## Panel
@@ -172,16 +149,3 @@ The terminal reports clicks and the wheel, not plain pointer moves, so there is 
 `testTheme`, and `renderAt(tree, columns, rows)`, which renders at any size (ink-testing-library is
 fixed at 100 columns) and has `stdout.resize()` and a `stdin` to type into. Motion is off unless a test passes `motion` with a manual ticker. After
 `ticker.step()`, `await flush()` from `../test-helpers.js` before reading the frame.
-
-## Bus
-
-One vertical trunk with wires joining it from the side: the lead's wire from the left edge (`leftAt`)
-or from a card above (`topIn`), and one branch per row in `branches` toward the right edge. Corners and
-T joins are picked from what meets in each cell (ASCII: `+ - |`). `dot` puts the entry-blue point on
-one `[row, column]` cell. `busPath(geometry, from, to)` lists the cells between two nodes (`"lead"` or a
-branch index), going through the lead's junction between two branches, so `useTravel(id, path.length)`
-can walk a point along it. Nothing uses it since home moved to the session table.
-
-```tsx
-<Bus width={11} height={10} trunkX={5} top={2} bottom={7} leftAt={4} branches={[2, 7]} dot={[4, 1]} />
-```

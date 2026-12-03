@@ -1,8 +1,6 @@
 import { Text } from "ink";
 import { render } from "ink-testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { flush } from "../test-helpers.js";
-import { Frame, TOO_NARROW } from "./frame.js";
 import { Kit } from "./harness.js";
 import { KeyBar } from "./keybar.js";
 import { Panel } from "./panel.js";
@@ -14,11 +12,6 @@ const keys = [
   { k: "space", label: "pick" },
   { k: "⏎", label: "go" },
 ];
-
-/** The test stdout reports 100 columns; this makes it report something else. */
-function setColumns(stdout: unknown, columns: number): void {
-  Object.defineProperty(stdout, "columns", { value: columns, configurable: true });
-}
 
 describe("KeyBar", () => {
   it("lists keys, unicode and ascii", () => {
@@ -100,83 +93,6 @@ describe("Panel", () => {
           <Panel accent title="T" width={10}>
             <Text>x</Text>
           </Panel>
-        </Kit>,
-      ).lastFrame(),
-    ).not.toContain(ESC);
-  });
-});
-
-describe("Frame", () => {
-  it("centres a column, with title, subtitle and the key bar", () => {
-    const r = render(
-      <Kit>
-        <Frame
-          title="Pick your CLIs"
-          subtitle="We set up the ones you tick."
-          keys={keys}
-          width={40}
-        >
-          <Text>body</Text>
-        </Frame>
-      </Kit>,
-    );
-    const lines = (r.lastFrame() ?? "").split("\n");
-    // 100 columns, a 40 wide column: 30 blank cells on the left.
-    expect(lines[0]).toBe(`${" ".repeat(30)}Pick your CLIs`);
-    expect(lines[1]).toBe(`${" ".repeat(30)}We set up the ones you tick.`);
-    expect(lines[3]).toBe(`${" ".repeat(30)}body`);
-    expect(lines.at(-1)).toBe(`${" ".repeat(30)}↑↓ move · space pick · ⏎ go`);
-  });
-
-  it("uses at most 76 columns by default", () => {
-    const r = render(
-      <Kit>
-        <Frame title="T" keys={keys}>
-          <Text>body</Text>
-        </Frame>
-      </Kit>,
-    );
-    expect((r.lastFrame() ?? "").split("\n")[0]).toBe(`${" ".repeat(12)}T`);
-  });
-
-  it("only asks for a wider window below 60 columns, and follows a resize", async () => {
-    const r = render(
-      <Kit>
-        <Frame title="T" keys={keys}>
-          <Text>body</Text>
-        </Frame>
-      </Kit>,
-    );
-    expect(r.lastFrame()).toContain("body");
-    setColumns(r.stdout, 50);
-    r.stdout.emit("resize");
-    await flush();
-    expect(r.lastFrame()).toBe(TOO_NARROW);
-    setColumns(r.stdout, 80);
-    r.stdout.emit("resize");
-    await flush();
-    expect(r.lastFrame()).toContain("body");
-    expect(r.lastFrame()).not.toContain(TOO_NARROW);
-  });
-
-  it("works in ascii", () => {
-    const r = render(
-      <Kit ascii>
-        <Frame title="T" keys={keys} width={40}>
-          <Text>body</Text>
-        </Frame>
-      </Kit>,
-    );
-    expect(r.lastFrame()).toContain("Up/Down move");
-  });
-
-  it("has no colour codes without colour", () => {
-    expect(
-      render(
-        <Kit colour={false}>
-          <Frame title="T" subtitle="s" keys={keys}>
-            <Text>body</Text>
-          </Frame>
         </Kit>,
       ).lastFrame(),
     ).not.toContain(ESC);

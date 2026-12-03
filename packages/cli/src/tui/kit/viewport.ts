@@ -3,7 +3,27 @@
  * no maximum width. Pick the layout from the breakpoint, then lay out to the exact columns.
  */
 
-import { useTerminalSize } from "./frame.js";
+import { useStdout } from "ink";
+import { useEffect, useState } from "react";
+
+export const TOO_NARROW = "Make the window a bit wider";
+
+/** Columns and rows of the terminal, updated on resize. Rows is undefined without a TTY. */
+export function useTerminalSize(): { columns: number; rows: number | undefined } {
+  const { stdout } = useStdout();
+  const tty = stdout as unknown as { columns?: number; rows?: number };
+  const read = () => ({ columns: tty.columns || 80, rows: tty.rows || undefined });
+  const [size, setSize] = useState(read);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `read` only closes over `stdout`
+  useEffect(() => {
+    const on = () => setSize(read());
+    stdout.on("resize", on);
+    return () => {
+      stdout.off("resize", on);
+    };
+  }, [stdout]);
+  return size;
+}
 
 /**
  * - `tiny` (under 40): too small, ask for a wider window.

@@ -22,7 +22,7 @@ export interface StepRow {
 
 export interface StepsProps {
   rows: StepRow[];
-  /** Columns to fill. Defaults to the `Frame` column. */
+  /** Columns to fill. Defaults to the width the page provides. */
   width?: number;
 }
 
