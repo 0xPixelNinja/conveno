@@ -168,9 +168,9 @@ One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the 
 ## Code layout
 
 - `tui/kit/`: viewport and breakpoints, theme hook, ticker, `HeaderBar`, `KeyBar`, `TitledBox`,
-  `Table`, `ScrollList`, dialogs (`DialogProvider`, `DialogSelect`, `DialogConfirm`), `Mark`,
-  `Wire`, `Spinner`, `Steps`, `Choices`, `Buttons`, `Toast`. Pure presentational; no daemon
-  access. `ui.tsx` keeps the shared basics (theme, mouse hooks, `ScrollView`, `Cell`, `Rule`).
+  `Table`, dialogs (`DialogProvider`, `DialogSelect`, `DialogConfirm`), `Mark`, `Spinner`,
+  `Steps`, `Choices`, `Buttons`, `Toast`. Pure presentational; no daemon access. `ui.tsx` keeps
+  the shared basics (theme, mouse hooks, `ScrollList`, `ScrollView`, `TextBox`).
 - `tui/onboarding/`: the steps above, driven by a reducer; side effects through an injected
   `OnboardingDeps` (detect, plan, apply, install, login, setLead, runningTools) so tests run with
   fakes.
