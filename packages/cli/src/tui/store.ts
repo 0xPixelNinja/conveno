@@ -5,20 +5,27 @@
  */
 
 import { writeFileSync } from "node:fs";
-import { killProcessTree, stopRequestPath } from "@conveno/acp";
+import { killProcessTree, probeModelMenu, stopRequestPath } from "@conveno/acp";
 import {
   type ConvenoClient,
   dataPaths,
   fetchAccountStatus,
+  findOnPath,
   readAccountTokens,
+  readModelMenus,
+  readSettings,
   readSpawnRecord,
   realSpawnDeps,
+  SPAWN_TABLE,
   spawnRecordPath,
   spawnSession,
+  writeModelMenu,
+  writeSettings,
 } from "@conveno/core";
 import type { EventPayload, Session } from "@conveno/protocol";
 import { openInBrowser } from "../account.js";
 import { type Ctx, connectOpts } from "../ctx.js";
+import { chosenTools } from "../tools.js";
 import { readWorkerAccess, saveWorkerAccess } from "../worker-access.js";
 import { appendActivity, createActivityTracker } from "./activity.js";
 import type { AppActions, AppState, DeviceList, RelayStatus, Store } from "./contract.js";
@@ -317,6 +324,40 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
     },
     async setWorkerAccess(choice) {
       saveWorkerAccess(ctx, choice);
+    },
+    async getWorkerModels() {
+      const paths = dataPaths(ctx.platform, ctx.dataDir);
+      const settings = readSettings(paths.settings);
+      const tools = await chosenTools(ctx);
+      return {
+        clis: tools
+          .filter((cli) => SPAWN_TABLE[cli]?.acp)
+          .map((cli) => ({
+            cli,
+            name: ctx.adapters.find((a) => a.cli === cli)?.displayName ?? cli,
+          })),
+        choices: settings.workerModels ?? {},
+        menus: readModelMenus(paths.workerModels),
+      };
+    },
+    async setWorkerModels(choices) {
+      const paths = dataPaths(ctx.platform, ctx.dataDir);
+      writeSettings(paths.settings, {
+        workerModels: Object.keys(choices).length > 0 ? choices : null,
+      });
+    },
+    probeModelMenu: (cli) =>
+      probeModelMenu({
+        cli,
+        env: ctx.env,
+        platform: ctx.platform,
+        home: ctx.home,
+        npxConsent:
+          readSettings(dataPaths(ctx.platform, ctx.dataDir).settings).acpAdapterNpx === true,
+        which: (name) => findOnPath(name, ctx.env, ctx.platform),
+      }),
+    async rememberModelMenu(cli, menu) {
+      writeModelMenu(dataPaths(ctx.platform, ctx.dataDir).workerModels, cli, menu);
     },
     async openAccountPage() {
       const base = ctx.env.CONVENO_API_URL || "https://api.conveno.dev";

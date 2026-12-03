@@ -477,7 +477,7 @@ describe("home: keys", () => {
 
 describe("home: the menu", () => {
   it("filters as you type", () => {
-    expect(filterMenu(MENU_ITEMS, "").map((i) => i.label)).toHaveLength(10);
+    expect(filterMenu(MENU_ITEMS, "").map((i) => i.label)).toHaveLength(11);
     expect(filterMenu(MENU_ITEMS, "ren")[0]?.id).toBe("rename");
     expect(filterMenu(MENU_ITEMS, "unin")[0]?.id).toBe("uninstall");
     expect(filterMenu(MENU_ITEMS, "oth")[0]?.id).toBe("computers");
@@ -495,6 +495,7 @@ describe("home: the menu", () => {
       "Rename",
       "Set up tools",
       "Worker access",
+      "Worker models",
       "Other computers",
       "Account",
       "Uninstall Conveno",
@@ -563,6 +564,24 @@ describe("home: the menu", () => {
       }),
     );
     await vi.waitFor(() => expect(m.frame()).toContain("Workers now get full access."));
+  });
+
+  it("worker models: opens from the menu and lists the CLIs", async () => {
+    const m = mount({
+      state: { sessions: three() },
+      actions: {
+        getWorkerModels: async () => ({
+          clis: [{ cli: "claude", name: "Claude Code" }],
+          choices: { claude: { model: "sonnet", effort: "high" } },
+          menus: {},
+        }),
+      },
+    });
+    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await type(m, "worker models");
+    m.r.stdin.write("\r");
+    await vi.waitFor(() => expect(m.frame()).toMatch(/Claude Code\s+sonnet · high/));
+    await m.press(ESC, () => expect(m.frame()).not.toContain("Worker models"));
   });
 
   it("opens with ctrl+p and closes with esc", async () => {

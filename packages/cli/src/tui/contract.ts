@@ -3,7 +3,8 @@
  * against these types only, so they can change on their own. Change this file first, then the
  * parts.
  */
-import type { IpcResult, Session } from "@conveno/protocol";
+import type { ModelMenu, ModelMenus, WorkerModelChoice } from "@conveno/core";
+import type { CliKind, IpcResult, Session } from "@conveno/protocol";
 import type { WorkerAccessChoice } from "../worker-access.js";
 
 /* ---------- data ---------- */
@@ -110,6 +111,15 @@ export interface AppState {
   lastMessage?: MessageEvent;
 }
 
+export interface WorkerModelsData {
+  /** The chosen CLIs that can run in the background, with the name to show. */
+  clis: { cli: CliKind; name: string }[];
+  choices: Partial<Record<CliKind, WorkerModelChoice>>;
+  menus: ModelMenus;
+}
+
+export type ModelMenuProbe = { ok: true; menu: ModelMenu } | { ok: false; message: string };
+
 /** Everything the screens can do. Each returns when the daemon has answered. */
 export interface AppActions {
   send(to: string, text: string): Promise<void>;
@@ -147,6 +157,14 @@ export interface AppActions {
   /** What background workers may do, as saved (the defaults when never chosen). */
   getWorkerAccess(): Promise<WorkerAccessChoice>;
   setWorkerAccess(choice: WorkerAccessChoice): Promise<void>;
+  /** The CLIs workers can run, the user's default model for each, and the menus remembered so far. */
+  getWorkerModels(): Promise<WorkerModelsData>;
+  /** Save the defaults for every CLI. An empty map removes the setting. */
+  setWorkerModels(choices: Partial<Record<CliKind, WorkerModelChoice>>): Promise<void>;
+  /** Start the CLI's ACP server and ask which models and efforts it offers. No prompt is sent. */
+  probeModelMenu(cli: CliKind): Promise<ModelMenuProbe>;
+  /** Remember a menu the CLI offered, so the next visit does not ask again. */
+  rememberModelMenu(cli: CliKind, menu: ModelMenu): Promise<void>;
   /** Read the account and the other computers again, such as after signing in or out. */
   refreshAccount(): Promise<void>;
 }

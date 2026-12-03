@@ -20,6 +20,12 @@ export {
   type PermissionOutcome,
   type PermissionPolicy,
 } from "./permission.js";
+export {
+  PROBE_TIMEOUT_MS,
+  type ProbeOptions,
+  type ProbeResult,
+  probeModelMenu,
+} from "./probe-models.js";
 export { type AgentProcess, killProcessTree, startAgentProcess } from "./process.js";
 export { ToolTracker } from "./tools.js";
 

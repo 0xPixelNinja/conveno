@@ -65,7 +65,11 @@ const app = agent({ name: "fake-agent" })
     const extra = modelOptions();
     return {
       sessionId: `fake-${n}`,
-      ...(extra.length > 0 ? { configOptions: extra } : {}),
+      ...(process.env.FAKE_AGENT_MODEL_OPTIONS
+        ? { configOptions: JSON.parse(process.env.FAKE_AGENT_MODEL_OPTIONS) }
+        : extra.length > 0
+          ? { configOptions: extra }
+          : {}),
       ...(configModes
         ? {
             configOptions: [

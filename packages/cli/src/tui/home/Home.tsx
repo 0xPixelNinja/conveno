@@ -24,6 +24,7 @@ import { FixScreen } from "./fix.js";
 import { useStoreState } from "./hooks.js";
 import { CARD_H, layoutBoard, MAX_WIDTH, modeFor, windowStart } from "./layout.js";
 import { Help, Menu } from "./menu.js";
+import { WorkerModelsScreen } from "./models.js";
 import { UninstallScreen } from "./uninstall.js";
 import { clock, orderSessions, type Problem, problemLine, problemsOf, reasonOf } from "./util.js";
 
@@ -39,6 +40,7 @@ type Mode =
   | "account"
   | "uninstall"
   | "workers"
+  | "models"
   | "fix";
 
 /** Lines of the activity list. */
@@ -231,7 +233,13 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     else if (id === "rename") startRename();
     else if (id === "remove") startRemove();
     else if (id === "setup") onSetup();
-    else if (id === "computers" || id === "account" || id === "uninstall" || id === "workers")
+    else if (
+      id === "computers" ||
+      id === "account" ||
+      id === "uninstall" ||
+      id === "workers" ||
+      id === "models"
+    )
       setMode(id);
     else if (id === "quit") onQuit();
   };
@@ -310,6 +318,23 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
         onSaved={(c) => {
           back();
           say(`Workers now get ${c.access} access.`);
+        }}
+        onFailed={(e) => {
+          back();
+          say(reasonOf(e, "That did not save."), "error");
+        }}
+      />
+    );
+  }
+  if (mode === "models") {
+    return (
+      <WorkerModelsScreen
+        actions={actions}
+        height={Math.max(5, rows - 8)}
+        onBack={back}
+        onSaved={(text) => {
+          back();
+          say(text);
         }}
         onFailed={(e) => {
           back();
