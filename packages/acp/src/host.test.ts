@@ -625,7 +625,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(agentRequests().some((r) => r.method === "session/set_config_option")).toBe(false);
     expect((await s.worker()).model).toBeUndefined();
     await waitFor("the note", async () => {
-      const texts = (await inboxOf(s)).map((m) => m.body.text).join("\n");
+      const texts = (await inboxOf(s)).map((m) => ("text" in m.body ? m.body.text : "")).join("\n");
       return /model 'opus' is not offered/.test(texts) && /no effort choice/.test(texts);
     });
     expect(await stop(s)).toBe(0);
