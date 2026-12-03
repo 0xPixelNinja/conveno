@@ -56,7 +56,7 @@ description: Conveno connects your AI coding CLI sessions. Open your CLIs, make 
 <section class="section" aria-labelledby="clis">
 <div class="wrap">
 <h2 id="clis">Supported CLIs</h2>
-<p class="intro">Each CLI offers different hooks, so waking differs. "Next turn" means Conveno adds waiting messages to the agent's context through the CLI's own hook. Every CLI can also read messages with the <code>inbox</code> tool. Today only Claude Code and OpenCode wake when idle.</p>
+<p class="intro">Each CLI offers different hooks, so waking differs. "Next turn" means Conveno adds waiting messages to the agent's context through the CLI's own hook. Every CLI can also read messages with the <code>inbox</code> tool. All five wake when idle.</p>
 <div class="table-wrap">
 <table class="cli-table">
 <thead><tr><th scope="col">CLI</th><th scope="col">Messages arrive</th><th scope="col">Continues at end of turn</th><th scope="col">Wakes when idle</th><th scope="col">Status</th></tr></thead>
@@ -124,6 +124,6 @@ description: Conveno connects your AI coding CLI sessions. Open your CLIs, make 
 <details><summary>Which platforms?</summary><p>macOS, Linux and Windows, with Node 24 or later.</p></details>
 <details><summary>Can an agent spawn agents without limit?</summary><p>No. Conveno asks before <code>conveno spawn</code> unless you pass <code>--yes</code>, denies a background worker's tool calls unless you allow them, allows at most 8 spawned sessions at once and three levels of spawning, and only starts folders inside your home folder from an agent. A loop guard also stops two agents answering each other forever.</p></details>
 <details><summary>Can I remove it cleanly?</summary><p>Yes. <code>conveno uninstall</code> undoes each install, newest first. See <a href="/docs/uninstall/">uninstall</a>.</p></details>
-<details><summary>Is it ready?</summary><p>It is a preview, the 0.2.0 release candidate. The local mesh works with the seven CLIs marked as working today. Pro and the relay are deployed and in preview, with Stripe in test mode until the final 0.2.0. Anything marked coming in the next release is not available yet.</p></details>
+<details><summary>Is it ready?</summary><p>It is a preview, the 0.2.0 release candidate. The local mesh works with all five supported CLIs. Pro and the relay are deployed and in preview, with Stripe in test mode until the final 0.2.0. Anything marked coming in the next release is not available yet.</p></details>
 </div>
 </section>
