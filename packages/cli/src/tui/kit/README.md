@@ -180,7 +180,7 @@ or from a card above (`topIn`), and one branch per row in `branches` toward the 
 T joins are picked from what meets in each cell (ASCII: `+ - |`). `dot` puts the entry-blue point on
 one `[row, column]` cell. `busPath(geometry, from, to)` lists the cells between two nodes (`"lead"` or a
 branch index), going through the lead's junction between two branches, so `useTravel(id, path.length)`
-can walk a point along it. The switchboard is built on it.
+can walk a point along it. Nothing uses it since home moved to the session table.
 
 ```tsx
 <Bus width={11} height={10} trunkX={5} top={2} bottom={7} leftAt={4} branches={[2, 7]} dot={[4, 1]} />

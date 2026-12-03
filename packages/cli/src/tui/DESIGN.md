@@ -74,8 +74,9 @@ message moves between two of them a dot travels along the wire between them.
   braille; a wire dot moves one cell per tick. `CONVENO_REDUCED_MOTION=1`, `NO_COLOR`, or a
   non-TTY: no animation, final frame only. Animation must never make tests flaky: the ticker is
   injectable and tests step it.
-- Mouse: clicks on choices, buttons and cards; wheel scrolls. `CONVENO_MOUSE=0` turns it off.
-- Sizes: ≥ 80 columns full layout. 60–79: compact (home cards stack vertically). < 60: "Make
+- Mouse: clicks on choices, buttons, table rows and key bar items; wheel scrolls.
+  `CONVENO_MOUSE=0` turns it off.
+- Sizes: the kit's breakpoints (`kit/viewport.ts`). Older `Frame` screens: < 60 columns "Make
   the window a bit wider".
 
 ## Onboarding
@@ -119,29 +120,38 @@ the Working step.
    again so it picks up Conveno." Last line: "Run conveno any time to see your team." Enter
    opens the home screen; q quits.
 
-## Home: the switchboard
+## Home
 
-- Top line: the mark `c●` and `conveno`, right side "this computer · 3 open" (and "2 on other
-  computers" when synced).
-- The board: the lead's card on the left; every other open session as a card on the right, each
-  joined to the lead by a wire. No lead: cards in a plain column with a quiet hint "No one is in
-  charge yet. Press l on a card to pick one". Cards show the tool name, the session's short name
-  or folder, and its state word: `working`, `idle`, `waking up` (a message is waiting and it was
-  idle), `on <computer>` for remote ones. The selected card has the accent border.
-- When a message goes from one session to another, a dot runs along the wire between them
-  (sender to recipient). Between two non-lead sessions it runs through the lead's junction.
-- Activity, under the board: newest last, the last ~8 lines. `12:04  Claude Code → Codex
-  "run the tests in api/"` (first line, cut), `Codex woke up`, `Grok joined`, `Codex left`,
-  `Claude Code is now in charge`.
-- Empty: the mark, "No AI tools open yet. Open Claude Code (or any tool you connected) and it
-  shows up here."
-- Problems: when a connected tool needs attention (setup health), one line above the board in
-  warn: "Codex needs a quick fix. Press f to fix it." f runs the fix with the same Working rows.
-- Keys: arrows move between cards, `m` message (one-line box at the bottom, enter sends, esc
-  cancels), `l` make lead, `r` rename, `ctrl+p` or `/` menu, `?` all keys, `q` quit (sessions keep
-  running).
-- Menu (ctrl+p): Send a message · Put someone in charge · Rename · Set up tools · Other
-  computers · Account · Uninstall Conveno · Quit. Fuzzy filter as you type.
+One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the whole window.
+
+- Header bar: `c● conveno`, what Conveno is doing in the middle ("running · other computers
+  connected", "reconnecting…"), counts on the right: `14 open · 2 need you · 1 denied · 2 on
+  other computers`.
+- Sessions: a titled box with one row per session. This computer first, then each other
+  computer under its own heading. In a group the lead comes first, then the sessions that need
+  you (a question, a permission) or were denied, then the rest; workers sit under the session
+  that started them, with a tree prefix. Columns: state glyph, SESSION (tool, name, `lead`),
+  STATE (the session's status text, such as "waiting for permission: pnpm test", else the state
+  word: `working`, `idle`, `waking up · 1 unread`, `on next prompt`), MODEL, AGE. Narrow windows
+  drop AGE, then MODEL. Sessions get their rows first.
+- Activity: a titled box under it with the rows left (at least 3), newest last, scrolls with the
+  wheel. `12:04  Claude Code → Codex "run the tests in api/"`, `Codex woke up`.
+- Detail of the selected session (state, model, folder, who started it, the question waiting
+  on you, last messages, its workers): docked on the right at 140 columns and up; space shows it
+  over the screen below that, esc closes it.
+- When a message goes from one session to another, the sender's row shows `→` and the
+  recipient's `←` for a moment.
+- Under 40 columns: "Make the window a bit wider". 40-59: no boxes.
+- Status line over the key bar: the message box, a toast, the problem ("Codex needs a quick fix.
+  Press f."), or "No one's in charge. Press l to pick one."
+- Empty: "No AI tools open yet. Open any connected tool and it shows up here."
+- Keys: `↑↓` move (or click a row; double-click opens the message box), `enter` or `m` message
+  (one-line box, enter sends, esc cancels), space details, `l` make lead and `x` remove (each asks
+  in a yes/no dialog), `r` rename, `f` fix, `ctrl+p` or `/` menu, `?` all keys, `q` quit
+  (sessions keep running). Key bar items are clickable.
+- Menu (ctrl+p), a dialog you narrow by typing: Send a message · Show details · Put someone in
+  charge · Rename · Remove · Set up tools · Worker access · Worker models · Other computers ·
+  Account · Uninstall Conveno · Quit. Every screen it opens is a dialog over home.
 - Other computers: account line, your computers, add one (pairing words), remove one. Without
   Pro: a two-line pitch and "Sign in".
 - Uninstall: a confirm screen ("This removes Conveno from all your AI tools and stops it. Your
@@ -155,7 +165,7 @@ the Working step.
 - `tui/onboarding/`: the steps above, driven by a reducer; side effects through an injected
   `OnboardingDeps` (detect, plan, apply, install, login, setLead, runningTools) so tests run with
   fakes.
-- `tui/home/`: the switchboard, activity, menu, other computers, uninstall, built on `store.ts`
+- `tui/home/`: the home screen, activity, menu, other computers, uninstall, built on `store.ts`
   (extend it with activity from `message.received` and session status changes).
 - Old screens (`screens/`, the tabs) are removed once home and onboarding replace them.
 - Ink and React stay out of `bin.ts`, `hook-entry.ts`, `main.ts` static imports and command

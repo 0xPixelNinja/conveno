@@ -1,50 +1,52 @@
-/** The home screen, "the switchboard": your open AI tools as cards joined by wires. */
+/**
+ * The home screen: a header bar, your sessions in one table (needs-you first, workers under the
+ * session that started them), the activity under it, and the detail of the selected session
+ * docked on the right in wide windows (space shows it over the screen otherwise). Menus,
+ * questions and the other screens open as dialogs over it.
+ */
 import { SESSION_NAME_PATTERN } from "@conveno/protocol";
-import { Box, type DOMElement, Text, useInput } from "ink";
-import { useRef, useState } from "react";
-import type { ActivityEntry, Store } from "../contract.js";
+import { Box, Text, useInput } from "ink";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import type { Store } from "../contract.js";
 import {
+  boxInner,
+  breakpointOf,
+  Detail,
+  DialogConfirm,
+  DialogSelect,
+  type DialogSize,
+  detailWidth,
+  dialogBox,
+  HeaderBar,
+  type HeaderCount,
   KeyBar,
   type KeyHint,
-  Mark,
+  Table,
+  TitledBox,
   TOO_NARROW,
   Toast,
   type ToastTone,
-  useTerminalSize,
+  useDialog,
+  useKeys,
+  useViewport,
 } from "../kit/index.js";
 import { strong, tint, useKit } from "../kit/util.js";
 import { sessionLabel, shortName } from "../names.js";
-import { cut, TextBox, useWheel } from "../ui.js";
+import { cut, TextBox } from "../ui.js";
 import { WorkerAccessScreen } from "./access.js";
 import { AccountScreen } from "./account.js";
-import { Board } from "./board.js";
 import { ComputersScreen } from "./computers.js";
 import type { HomeDeps } from "./deps.js";
 import { FixScreen } from "./fix.js";
 import { useStoreState } from "./hooks.js";
-import { CARD_H, layoutBoard, MAX_WIDTH, modeFor, windowStart } from "./layout.js";
-import { Help, Menu } from "./menu.js";
+import { layoutHome, sessionRows } from "./layout.js";
+import { KEY_ITEMS, MENU_ITEMS } from "./menu.js";
 import { WorkerModelsScreen } from "./models.js";
+import { ActivityList, DetailBody, FLASH_MS, type Flash, sessionColumns } from "./sessions.js";
 import { UninstallScreen } from "./uninstall.js";
-import { clock, orderSessions, type Problem, problemLine, problemsOf, reasonOf } from "./util.js";
+import { needsYou, problemLine, problemsOf, reasonOf, wasDenied } from "./util.js";
 
-type Mode =
-  | "board"
-  | "menu"
-  | "help"
-  | "message"
-  | "rename"
-  | "remove"
-  | "lead"
-  | "computers"
-  | "account"
-  | "uninstall"
-  | "workers"
-  | "models"
-  | "fix";
-
-/** Lines of the activity list. */
-const ACTIVITY_LINES = 8;
+type Mode = "board" | "message" | "rename";
 
 export interface HomeProps {
   store: Store;
@@ -57,61 +59,51 @@ export interface HomeProps {
   onQuit(farewell?: string): void;
 }
 
-function Activity({
-  entries,
-  width,
-  lines,
-}: {
-  entries: ActivityEntry[];
-  width: number;
-  lines: number;
-}) {
-  const k = useKit();
-  if (entries.length === 0) {
-    return (
-      <Text wrap="truncate" {...k.quiet}>
-        {cut("Messages between your tools show up here.", width, k.ascii)}
-      </Text>
-    );
-  }
-  return (
-    <Box flexDirection="column">
-      {entries.slice(-lines).map((e) => (
-        <Text key={e.id} wrap="truncate" {...k.quiet}>
-          {cut(`${clock(e.at)}  ${e.text}`, width, k.ascii)}
-        </Text>
-      ))}
-    </Box>
-  );
-}
-
 export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   const k = useKit();
   const state = useStoreState(store);
-  const term = useTerminalSize();
-  const columns = size?.columns ?? term.columns;
-  const rows = size?.rows ?? term.rows ?? 30;
+  const view = useViewport();
+  const dialog = useDialog();
+  const columns = size?.columns ?? view.columns;
+  const rows = size?.rows ?? view.rows;
+  const breakpoint = breakpointOf(columns);
   const { actions } = store;
 
   const [mode, setMode] = useState<Mode>("board");
   const [selId, setSelId] = useState<string | undefined>();
   const [draft, setDraft] = useState("");
+  const [peek, setPeek] = useState(false);
   const [toast, setToast] = useState<{ text: string; tone: ToastTone; n: number } | undefined>();
-  const [fixing, setFixing] = useState<Problem[]>([]);
+  const [flash, setFlash] = useState<Flash | undefined>();
   const toasts = useRef(0);
-  const startRef = useRef(0);
-  const boardRef = useRef<DOMElement>(null);
 
   const say = (text: string, tone: ToastTone = "ok"): void => {
     toasts.current += 1;
     setToast({ text, tone, n: toasts.current });
   };
 
-  const { lead, others } = orderSessions(state.sessions);
-  const ordered = lead ? [lead, ...others] : others;
+  // A message between two sessions: an arrow on the sender's row and the recipient's, briefly.
+  const message = state.lastMessage;
+  useEffect(() => {
+    if (!message) return;
+    setFlash({ id: message.id, from: message.from, to: message.to });
+    const t = setTimeout(() => setFlash((f) => (f?.id === message.id ? undefined : f)), FLASH_MS);
+    return () => clearTimeout(t);
+  }, [message]);
+
+  const all = state.sessions;
+  const tableRows = sessionRows(all);
+  const ordered = tableRows.flatMap((r) => (r.kind === "session" ? [r.session] : []));
   const sel = ordered.find((s) => s.id === selId) ?? ordered[0];
   const selIdx = sel ? ordered.indexOf(sel) : -1;
   const problems = problemsOf(state.setup);
+  const lead = all.find((s) => s.isOrchestrator);
+
+  /* ---------- dialogs ---------- */
+
+  const open = (node: ReactNode, title: string, sz: DialogSize = "large"): void =>
+    dialog.push(node, { title, size: sz, dismissable: false, label: "esc back" });
+  const back = (): void => dialog.pop();
 
   /* ---------- actions ---------- */
 
@@ -129,11 +121,11 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   const send = async (text: string): Promise<void> => {
     const to = sel;
     const clean = text.trim();
-    if (!to || !clean) return;
     setMode("board");
+    if (!to || !clean) return;
     try {
       await actions.send(to.name, clean);
-      say(`Sent to ${sessionLabel(to, state.sessions)}.`);
+      say(`Sent to ${sessionLabel(to, all)}.`);
     } catch (e) {
       say(reasonOf(e, "That did not send."), "error");
     }
@@ -142,7 +134,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   const startLead = (): void => {
     const who = target();
     if (!who) return;
-    const label = sessionLabel(who, state.sessions);
+    const label = sessionLabel(who, all);
     if (who.isOrchestrator) {
       say(`${label} is already in charge.`, "info");
       return;
@@ -151,20 +143,19 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
       say("That one's on another computer. Pick one here.", "warn");
       return;
     }
-    setMode("lead");
-  };
-
-  const makeLead = async (): Promise<void> => {
-    const who = sel;
-    setMode("board");
-    if (!who) return;
-    const label = sessionLabel(who, state.sessions);
-    try {
-      await actions.setLead(who.id);
-      say(`${label} is in charge now.`);
-    } catch (e) {
-      say(reasonOf(e), "error");
-    }
+    dialog.push(
+      <DialogConfirm
+        message={`Make ${label} the lead?`}
+        detail="The lead hands out the work to the others."
+        onYes={() => {
+          actions.setLead(who.id).then(
+            () => say(`${label} is in charge now.`),
+            (e: unknown) => say(reasonOf(e), "error"),
+          );
+        }}
+      />,
+      { title: "Put in charge", size: "small" },
+    );
   };
 
   const startRename = (): void => {
@@ -202,19 +193,22 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
       say("That one's on another computer. Remove it there.", "warn");
       return;
     }
-    setMode("remove");
-  };
-
-  const remove = async (): Promise<void> => {
-    const who = sel;
-    setMode("board");
-    if (!who) return;
-    try {
-      await actions.remove(who.id);
-      say(`Removed ${who.name}.`);
-    } catch (e) {
-      say(reasonOf(e, "That did not work."), "error");
-    }
+    dialog.push(
+      <DialogConfirm
+        message={`Remove ${who.name} from the list?`}
+        detail="Its unread messages go too."
+        yes="Remove"
+        no="Keep"
+        defaultNo
+        onYes={() => {
+          actions.remove(who.id).then(
+            () => say(`Removed ${who.name}.`),
+            (e: unknown) => say(reasonOf(e, "That did not work."), "error"),
+          );
+        }}
+      />,
+      { title: "Remove", size: "small" },
+    );
   };
 
   const startFix = (): void => {
@@ -222,27 +216,97 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
       say("Everything is in order.", "info");
       return;
     }
-    setFixing(problems);
-    setMode("fix");
+    open(<FixScreen problems={problems} actions={actions} onBack={back} />, "Fix");
+  };
+
+  const models = (): void => {
+    const room = boxInner(
+      dialogBox(columns, rows, "large").width,
+      dialogBox(columns, rows, "large").maxHeight,
+    );
+    open(
+      <WorkerModelsScreen
+        actions={actions}
+        height={Math.max(5, room.height - 4)}
+        onBack={back}
+        onSaved={(text) => {
+          back();
+          say(text);
+        }}
+        onFailed={(e) => {
+          back();
+          say(reasonOf(e, "That did not save."), "error");
+        }}
+      />,
+      "Worker models",
+    );
   };
 
   const pick = (id: string): void => {
-    setMode("board");
     if (id === "send") startMessage();
+    else if (id === "peek") setPeek((p) => !p);
     else if (id === "lead") startLead();
     else if (id === "rename") startRename();
     else if (id === "remove") startRemove();
+    else if (id === "fix") startFix();
+    else if (id === "menu") openMenu();
+    else if (id === "keys") openKeys();
     else if (id === "setup") onSetup();
-    else if (
-      id === "computers" ||
-      id === "account" ||
-      id === "uninstall" ||
-      id === "workers" ||
-      id === "models"
-    )
-      setMode(id);
+    else if (id === "computers")
+      open(<ComputersScreen store={store} deps={deps} onBack={back} />, "Other computers");
+    else if (id === "account")
+      open(<AccountScreen store={store} deps={deps} onBack={back} />, "Account", "medium");
+    else if (id === "workers")
+      open(
+        <WorkerAccessScreen
+          actions={actions}
+          onBack={back}
+          onSaved={(c) => {
+            back();
+            say(`Workers now get ${c.access} access.`);
+          }}
+          onFailed={(e) => {
+            back();
+            say(reasonOf(e, "That did not save."), "error");
+          }}
+        />,
+        "Worker access",
+      );
+    else if (id === "models") models();
+    else if (id === "uninstall")
+      open(
+        <UninstallScreen
+          deps={deps}
+          beforeRun={() => store.close()}
+          onBack={back}
+          onFinish={(farewell) => onQuit(farewell)}
+        />,
+        "Uninstall Conveno",
+      );
     else if (id === "quit") onQuit();
   };
+
+  function openMenu(): void {
+    dialog.push(
+      <DialogSelect
+        items={MENU_ITEMS.map((m) => ({
+          id: m.id,
+          label: m.label,
+          ...(m.hint ? { hint: m.hint } : {}),
+        }))}
+        onSelect={pick}
+        placeholder="Type to narrow the list"
+      />,
+      { title: "What would you like to do?", size: "medium" },
+    );
+  }
+
+  function openKeys(): void {
+    dialog.push(<DialogSelect items={KEY_ITEMS} filter={false} onSelect={pick} />, {
+      title: "All the keys",
+      size: "medium",
+    });
+  }
 
   /* ---------- keys ---------- */
 
@@ -254,110 +318,34 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   useInput((input, key) => {
     if (key.ctrl && input === "c") {
       // A box with text in it clears that first.
-      if ((mode === "message" || mode === "rename") && draft !== "") return;
+      if (mode !== "board" && draft !== "") return;
       onQuit();
     }
   });
 
-  useInput(
+  useKeys(
     (input, key) => {
-      if (key.ctrl && input === "p") return setMode("menu");
+      if (key.ctrl && input === "p") return openMenu();
       if (key.ctrl) return;
+      if (key.escape) return setPeek(false);
       if (key.upArrow) return move(selIdx - 1);
       if (key.downArrow) return move(selIdx + 1);
-      if (key.leftArrow) return lead ? setSelId(lead.id) : undefined;
-      if (key.rightArrow) {
-        const first = others[startRef.current];
-        return lead && first ? setSelId(first.id) : undefined;
-      }
       if (key.return || input === "m") return startMessage();
+      if (input === " ") return setPeek((p) => !p);
       if (input === "l") return startLead();
       if (input === "r") return startRename();
       if (input === "x") return startRemove();
       if (input === "f") return startFix();
-      if (input === "/") return setMode("menu");
-      if (input === "?") return setMode("help");
+      if (input === "/") return openMenu();
+      if (input === "?") return openKeys();
       if (input === "q") return onQuit();
     },
     { isActive: mode === "board" },
   );
 
-  // The one-line question before a session is removed.
-  useInput(
-    (input, key) => {
-      if (input === "y" || input === "Y") void remove();
-      else if (input === "n" || input === "N" || key.escape || key.return) setMode("board");
-    },
-    { isActive: mode === "remove" },
-  );
+  /* ---------- layout ---------- */
 
-  // The one-line question before the lead changes.
-  useInput(
-    (input, key) => {
-      if (input === "y" || input === "Y") void makeLead();
-      else if (input === "n" || input === "N" || key.escape || key.return) setMode("board");
-    },
-    { isActive: mode === "lead" },
-  );
-
-  // The wheel moves between cards.
-  useWheel(boardRef, (d) => move(selIdx + d), { isActive: mode === "board" });
-
-  /* ---------- other screens ---------- */
-
-  const back = (): void => setMode("board");
-  if (mode === "menu") return <Menu onPick={pick} onClose={back} />;
-  if (mode === "help") return <Help onClose={back} />;
-  if (mode === "computers") return <ComputersScreen store={store} deps={deps} onBack={back} />;
-  if (mode === "account") return <AccountScreen store={store} deps={deps} onBack={back} />;
-  if (mode === "workers") {
-    return (
-      <WorkerAccessScreen
-        actions={actions}
-        onBack={back}
-        onSaved={(c) => {
-          back();
-          say(`Workers now get ${c.access} access.`);
-        }}
-        onFailed={(e) => {
-          back();
-          say(reasonOf(e, "That did not save."), "error");
-        }}
-      />
-    );
-  }
-  if (mode === "models") {
-    return (
-      <WorkerModelsScreen
-        actions={actions}
-        height={Math.max(5, rows - 8)}
-        onBack={back}
-        onSaved={(text) => {
-          back();
-          say(text);
-        }}
-        onFailed={(e) => {
-          back();
-          say(reasonOf(e, "That did not save."), "error");
-        }}
-      />
-    );
-  }
-  if (mode === "fix") return <FixScreen problems={fixing} actions={actions} onBack={back} />;
-  if (mode === "uninstall") {
-    return (
-      <UninstallScreen
-        deps={deps}
-        beforeRun={() => store.close()}
-        onBack={back}
-        onFinish={(farewell) => onQuit(farewell)}
-      />
-    );
-  }
-
-  /* ---------- the board ---------- */
-
-  if (modeFor(columns) === "tiny") {
+  if (breakpoint === "tiny") {
     return (
       <Box width={columns}>
         <Text wrap="truncate" {...k.ink}>
@@ -367,170 +355,226 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     );
   }
 
-  const width = Math.min(columns, MAX_WIDTH) - 2;
-  const typing = mode === "message" || mode === "rename";
-  const empty = state.sessions.length === 0;
-  const hint = !lead && !empty;
-  const entries = state.activity;
-  let act = Math.min(ACTIVITY_LINES, Math.max(1, entries.length));
-  // Top line and its blank, the blank before the activity, the toast line and the key bar.
-  const asking = mode === "remove" || mode === "lead";
-  const fixed =
-    2 + (problems.length > 0 ? 2 : 0) + 1 + (typing || asking ? 1 : 0) + 1 + 1 + (hint ? 1 : 0);
-  const need = lead && modeFor(columns) === "compact" ? CARD_H * 2 + 1 : CARD_H;
-  while (act > 1 && rows - fixed - act < need) act -= 1;
-  const budget = Math.max(CARD_H, rows - fixed - act);
+  const width = columns - 2;
+  const heads = breakpoint !== "narrow";
+  const empty = all.length === 0;
+  const lay = layoutHome(width, rows, breakpoint, empty ? 2 : tableRows.length + (heads ? 1 : 0));
+  const sessIn = boxInner(lay.mainW, lay.sessionsH, lay.boxed);
+  const actIn = boxInner(lay.mainW, lay.activityH, lay.boxed);
+  const typing = mode !== "board";
 
-  const selOther = lead ? selIdx - 1 : selIdx;
-  const first = layoutBoard({
-    columns,
-    rows: budget,
-    others: others.length,
-    hasLead: Boolean(lead),
-    start: startRef.current,
-  });
-  startRef.current = windowStart(
-    selOther >= 0 ? selOther : undefined,
-    startRef.current,
-    first.shown,
-    others.length,
-  );
-  const layout =
-    startRef.current === first.start
-      ? first
-      : layoutBoard({
-          columns,
-          rows: budget,
-          others: others.length,
-          hasLead: Boolean(lead),
-          start: startRef.current,
-        });
-
-  const mine = state.sessions.filter((s) => !s.remote).length;
-  const theirs = state.sessions.length - mine;
-  const where =
+  const need = all.filter(needsYou).length;
+  const denied = all.filter(wasDenied).length;
+  const remote = all.filter((s) => s.remote).length;
+  const counts: HeaderCount[] = [
+    { text: `${all.length} open`, tone: "ink" },
+    { text: `${need} need you`, tone: need > 0 ? "warn" : "quiet" },
+    ...(denied > 0 ? [{ text: `${denied} denied`, tone: "error" as const }] : []),
+    ...(remote > 0 ? [{ text: `${remote} on other computers` }] : []),
+  ];
+  const relay = state.relay?.state;
+  const middle =
     state.connection === "daemon-down"
-      ? "Reconnecting…"
-      : `this computer · ${mine} open${theirs > 0 ? ` · ${theirs} on other computers` : ""}`;
+      ? "reconnecting…"
+      : state.connection === "connecting"
+        ? "connecting…"
+        : state.connection === "error"
+          ? "can't reach Conveno"
+          : relay === "connected"
+            ? "running · other computers connected"
+            : relay === "connecting" || relay === "disconnected"
+              ? "running · reaching other computers…"
+              : "running";
 
+  const docked = lay.detail === "docked";
   const keys: KeyHint[] = typing
     ? [
-        { k: "enter", label: mode === "message" ? "send" : "save" },
-        { k: "esc", label: "cancel" },
+        { k: "enter", label: mode === "message" ? "send" : "save", send: "\r" },
+        { k: "esc", label: "cancel", send: "\x1b" },
       ]
     : empty
       ? [
-          { k: "/", label: "menu" },
-          { k: "?", label: "all keys" },
-          { k: "q", label: "quit" },
+          { k: "/", label: "menu", send: "/", priority: 5 },
+          { k: "?", label: "keys", send: "?" },
+          { k: "q", label: "quit", send: "q", priority: 1 },
         ]
       : [
-          { k: "↑↓", label: "move" },
-          { k: "m", label: "message" },
-          { k: "l", label: "lead" },
-          { k: "r", label: "rename" },
-          { k: "x", label: "remove" },
-          ...(problems.length > 0 ? [{ k: "f", label: "fix" }] : []),
-          { k: "/", label: "menu" },
-          { k: "?", label: "all keys" },
-          { k: "q", label: "quit" },
+          { k: "↑↓", label: "move", priority: 6 },
+          { k: "enter", label: "message", send: "\r", priority: 9 },
+          ...(docked
+            ? []
+            : peek
+              ? [{ k: "esc", label: "close", send: "\x1b", priority: 8 }]
+              : [{ k: "space", label: "peek", send: " ", priority: 7 }]),
+          { k: "l", label: "lead", send: "l", priority: 4 },
+          { k: "r", label: "rename", send: "r", priority: 3 },
+          { k: "x", label: "remove", send: "x", priority: 2 },
+          ...(problems.length > 0 ? [{ k: "f", label: "fix", send: "f", priority: 8 }] : []),
+          { k: "/", label: "menu", send: "/", priority: 10 },
+          { k: "?", label: "keys", send: "?" },
+          { k: "q", label: "quit", send: "q", priority: 1 },
         ];
+
+  const selRow = sel
+    ? tableRows.findIndex((r) => r.kind === "session" && r.session.id === sel.id)
+    : -1;
+  const sessions = empty ? (
+    <Box flexDirection="column">
+      <Text wrap="truncate" {...strong(k)} {...k.ink}>
+        {cut("No AI tools open yet.", sessIn.width, k.ascii)}
+      </Text>
+      <Text wrap="truncate" {...k.quiet}>
+        {cut("Open any connected tool and it shows up here.", sessIn.width, k.ascii)}
+      </Text>
+    </Box>
+  ) : (
+    <Table
+      columns={sessionColumns({ ascii: k.ascii, compact: width < 80, flash, rows: tableRows })}
+      rows={tableRows}
+      width={sessIn.width}
+      height={sessIn.height}
+      selected={selRow}
+      heads={heads}
+      keyOf={(r) => r.key}
+      heading={(r) => (r.kind === "head" ? r.text : undefined)}
+      onSelect={(i) => {
+        const r = tableRows[i];
+        if (r?.kind === "session") setSelId(r.session.id);
+      }}
+      onActivate={(i) => {
+        const r = tableRows[i];
+        if (r?.kind === "session") {
+          setSelId(r.session.id);
+          startMessage();
+        }
+      }}
+      isActive={mode === "board"}
+    />
+  );
+
+  // The status line: the message box, a toast, the problem, or a hint.
+  let status: ReactNode = <Text> </Text>;
+  if (typing && sel) {
+    status = (
+      <Box width={width}>
+        <Text wrap="truncate" {...k.quiet}>
+          {mode === "message"
+            ? `To ${sessionLabel(sel, all)}`
+            : `New name for ${sessionLabel(sel, all)}`}
+        </Text>
+        <Text {...tint(k.c.entry)}>{k.ascii ? " > " : " › "}</Text>
+        <TextBox
+          value={draft}
+          onChange={setDraft}
+          onSubmit={(v) => void (mode === "message" ? send(v) : rename(v))}
+          onCancel={() => setMode("board")}
+          placeholder={mode === "message" ? "what should it do?" : "a short name"}
+          focus
+        />
+      </Box>
+    );
+  } else if (toast) {
+    status = (
+      <Toast
+        key={toast.n}
+        text={toast.text}
+        tone={toast.tone}
+        width={width}
+        onDone={() => setToast((t) => (t?.n === toast.n ? undefined : t))}
+      />
+    );
+  } else if (problems.length > 0) {
+    status = (
+      <Text wrap="truncate" {...tint(k.c.warn)}>
+        {cut(`${k.ascii ? "!" : "▲"} ${problemLine(problems)}`, width, k.ascii)}
+      </Text>
+    );
+  } else if (!lead && !empty) {
+    status = (
+      <Text wrap="truncate" {...k.quiet}>
+        {cut("No one's in charge. Press l to pick one.", width, k.ascii)}
+      </Text>
+    );
+  }
+
+  const bodyH = lay.sessionsH + lay.activityH;
+  const detailTitle = sel ? sessionLabel(sel, all) : "Details";
+  const detail = (w: number, h: number): ReactNode =>
+    sel ? (
+      <DetailBody session={sel} all={all} activity={state.activity} width={boxInner(w, h).width} />
+    ) : null;
+
+  let overlay: ReactNode = null;
+  if (peek && sel && !docked) {
+    if (lay.detail === "overlay") {
+      const w = detailWidth(width, "overlay");
+      const h = Math.max(8, Math.min(lay.sessionsH - 2, bodyH - 2, 24));
+      overlay = (
+        <Detail
+          mode="overlay"
+          width={w}
+          height={h}
+          top={2}
+          left={width - w - 1}
+          title={detailTitle}
+        >
+          {detail(w, h)}
+        </Detail>
+      );
+    } else {
+      overlay = (
+        <Detail mode="screen" width={columns} height={rows} top={0} left={0} title={detailTitle}>
+          {detail(columns, rows)}
+        </Detail>
+      );
+    }
+  }
 
   return (
     <Box width={columns} height={rows} flexDirection="column" paddingX={1}>
-      <Box justifyContent="space-between" width={width}>
-        <Text>
-          <Mark size="small" />
-          <Text {...strong(k)} {...k.ink}>
-            {" conveno"}
-          </Text>
-        </Text>
-        <Text wrap="truncate" {...(state.connection === "daemon-down" ? tint(k.c.warn) : k.quiet)}>
-          {where}
-        </Text>
-      </Box>
-      <Text> </Text>
-      {problems.length > 0 ? (
-        <>
-          <Text wrap="truncate" {...tint(k.c.warn)}>
-            {cut(`${k.ascii ? "!" : "▲"} ${problemLine(problems)}`, width, k.ascii)}
-          </Text>
-          <Text> </Text>
-        </>
-      ) : null}
-      <Box flexDirection="column" flexGrow={1}>
-        {empty ? (
-          <Box flexDirection="column">
-            <Mark size={rows >= 24 ? "large" : "small"} />
-            <Text> </Text>
-            <Text {...strong(k)} {...k.ink}>
-              No AI tools open yet.
-            </Text>
-            <Text {...k.quiet}>Open any connected tool and it shows up here.</Text>
-          </Box>
-        ) : (
-          <>
-            {hint ? (
-              <Text wrap="truncate" {...k.quiet}>
-                {cut("No one's in charge. Press l to pick one.", width, k.ascii)}
-              </Text>
-            ) : null}
-            <Box ref={boardRef} flexDirection="column">
-              <Board
-                layout={layout}
-                lead={lead}
-                others={others}
-                selected={sel?.id}
-                message={state.lastMessage}
-                onSelect={setSelId}
-              />
-            </Box>
-          </>
-        )}
-        <Box flexGrow={1} />
-        <Text> </Text>
-        <Activity entries={entries} width={width} lines={act} />
-      </Box>
-      {mode === "remove" && sel ? (
-        <Text wrap="truncate" {...tint(k.c.warn)}>
-          {cut(`Remove ${sel.name} from the list? Its unread messages go too. y/n`, width, k.ascii)}
-        </Text>
-      ) : null}
-      {mode === "lead" && sel ? (
-        <Text wrap="truncate" {...tint(k.c.warn)}>
-          {cut(`Make ${sessionLabel(sel, state.sessions)} the lead? y/n`, width, k.ascii)}
-        </Text>
-      ) : null}
-      {typing && sel ? (
-        <Box>
-          <Text wrap="truncate" {...k.quiet}>
-            {mode === "message"
-              ? `To ${sessionLabel(sel, state.sessions)}`
-              : `New name for ${sessionLabel(sel, state.sessions)}`}
-          </Text>
-          <Text {...tint(k.c.entry)}>{k.ascii ? " > " : " › "}</Text>
-          <TextBox
-            value={draft}
-            onChange={setDraft}
-            onSubmit={(v) => void (mode === "message" ? send(v) : rename(v))}
-            onCancel={back}
-            placeholder={mode === "message" ? "what should it do?" : "a short name"}
-            focus
-          />
+      <HeaderBar width={width} middle={middle} counts={counts} />
+      <Box height={bodyH} width={width}>
+        <Box flexDirection="column" width={lay.mainW} flexShrink={0}>
+          <TitledBox
+            width={lay.mainW}
+            height={lay.sessionsH}
+            title="Sessions"
+            label={empty ? "" : `↑↓ ${all.length}`}
+            focused
+            boxed={lay.boxed}
+          >
+            {sessions}
+          </TitledBox>
+          <TitledBox width={lay.mainW} height={lay.activityH} title="Activity" boxed={lay.boxed}>
+            <ActivityList
+              entries={state.activity}
+              width={actIn.width}
+              height={actIn.height}
+              isActive={mode === "board"}
+            />
+          </TitledBox>
         </Box>
-      ) : null}
-      {toast ? (
-        <Toast
-          key={toast.n}
-          text={toast.text}
-          tone={toast.tone}
-          width={width}
-          onDone={() => setToast((t) => (t?.n === toast.n ? undefined : t))}
-        />
-      ) : (
-        <Text> </Text>
-      )}
+        {docked ? (
+          <Box marginLeft={1} flexShrink={0}>
+            <Detail
+              mode="docked"
+              width={lay.detailW}
+              height={bodyH}
+              title={detailTitle}
+              label="enter message"
+            >
+              {sel ? (
+                detail(lay.detailW, bodyH)
+              ) : (
+                <Text {...k.quiet}>Pick a session to see it here.</Text>
+              )}
+            </Detail>
+          </Box>
+        ) : null}
+      </Box>
+      {status}
       <KeyBar keys={keys} width={width} />
+      {overlay}
     </Box>
   );
 }
