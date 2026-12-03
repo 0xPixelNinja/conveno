@@ -158,23 +158,17 @@ describe("the app", () => {
       fakeSession(2, { cli: "codex", name: "api-fix" }),
       fakeSession(3, { cli: "grok", name: "docs" }),
     ]);
-    await clickUntil(m.r.stdin, m.frame, "api-fix", async () => {
-      m.r.stdin.write("m");
-      await vi.waitFor(() => expect(m.frame()).toContain("To Codex"), { timeout: 100 });
-    });
+    const picked = (text: string) => () =>
+      expect((m.frame() ?? "").split("\n").find((l) => l.includes(text)) ?? "").toMatch(/› /);
+    await clickUntil(m.r.stdin, m.frame, "api-fix", picked("api-fix"));
+    m.r.stdin.write("m");
+    await vi.waitFor(() => expect(m.frame()).toContain("To Codex"));
     m.r.stdin.write("\x1b");
     await vi.waitFor(() => expect(m.frame()).not.toContain("To Codex"));
     // Wheel down over the board goes from Codex to Grok Build.
-    await clickUntil(
-      m.r.stdin,
-      m.frame,
-      "api-fix",
-      async () => {
-        m.r.stdin.write("m");
-        await vi.waitFor(() => expect(m.frame()).toContain("To Grok Build"), { timeout: 100 });
-      },
-      { code: 65 },
-    );
+    await clickUntil(m.r.stdin, m.frame, "api-fix", picked("Grok Build docs"), { code: 65 });
+    m.r.stdin.write("m");
+    await vi.waitFor(() => expect(m.frame()).toContain("To Grok Build"));
     await m.ctx.cleanup();
   });
 
