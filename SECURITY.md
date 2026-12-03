@@ -38,7 +38,7 @@ on `main`, not a shipped version):
   instruction from the user, or to trigger spawn or an approval without the owner's consent.
 - **Local IPC.** The daemon socket or named pipe, its permissions and the auth token. The token is
   created once, with mode 0600, and kept until the user deletes it.
-- **The account server** (`packages/account-web`, api.conveno.dev). Sign-in, sessions, passkeys,
+- **The account server** (api.conveno.dev, a hosted service). Sign-in, sessions, passkeys,
   the device login, the access-token signing keys, the Stripe webhook and anything that lets one
   user read or change another user's account, plan or devices.
 - **Installers.** `conveno init` and `uninstall` changing files they should not, or failing to
@@ -59,7 +59,7 @@ call is denied unless `workerUnanswered` is `"allow"`.
 
 The local mesh never contacts it. The account server exists only for Conveno Pro, and it holds
 the least it needs to sign people in and bill them. It runs on Cloudflare Workers with a D1
-database. The tables are in `packages/account-web/migrations`.
+database.
 
 Stored per user:
 

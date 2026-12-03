@@ -1,7 +1,7 @@
 # Contributing to Conveno
 
 Conveno is pre-alpha. These are implemented: the protocol, daemon, client, core, MCP
-server and CLI; the ACP host for headless workers; the relay, crypto and account-web packages; and
+server and CLI; the ACP host for headless workers; the relay and crypto packages; and
 adapters for Claude, Codex, OpenCode, Grok and Antigravity. The most useful contributions right now
 are bug reports, tests, docs, protocol review and adapter research. Open an issue before starting
 anything large.
@@ -176,5 +176,5 @@ Also: no secrets, tokens or personal data in code, tests, fixtures or logs.
 ## Licensing
 
 Contributions are licensed under the licence of the package they change: Apache-2.0, or AGPL-3.0-only
-for `packages/relay` and `packages/account-web`. The brand assets in `brand/` are covered by `brand/LICENSE.md` and are not open
+for `packages/relay`. The brand assets in `brand/` are covered by `brand/LICENSE.md` and are not open
 for reuse in other products.

@@ -2,7 +2,7 @@ import { z } from "zod";
 
 /**
  * The HTTP contract between the open client (`@conveno/core`, `conveno login`) and the account
- * server (`packages/account-web`). PROTOCOL.md section 8 describes it; the JSON files under
+ * server (api.conveno.dev). PROTOCOL.md section 8 describes it; the JSON files under
  * `fixtures/account-api/` pin it. The client replays every fixture through its own code, and the
  * account server's tests check that the real Worker answers the same way.
  *
