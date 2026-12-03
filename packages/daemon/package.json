@@ -37,7 +37,6 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@conveno/adapter-codex": "workspace:*",
     "@conveno/core": "workspace:*",
     "@conveno/crypto": "workspace:*",
     "@conveno/protocol": "workspace:*"

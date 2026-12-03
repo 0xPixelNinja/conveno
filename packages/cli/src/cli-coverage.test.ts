@@ -1,32 +1,30 @@
-// Fails when a CLI in CLI_KINDS is missing from any place that lists the CLIs by hand. Adding a CLI
-// means touching all of these (see "Adding a CLI adapter" in CONTRIBUTING.md); a descriptor
-// per CLI is planned, until then this test is the checklist. Files that are awkward to import
-// (scripts, workflows, HTML) are read as text.
+// The CLIs Conveno supports are the descriptors in core/src/clis. Most of the code reads them, so
+// the compiler checks a new CLI there. This test checks the rest: the adapter, and the files that
+// still list the CLIs by hand (e2e, nightly scripts, site, README), which are awkward to import
+// and are read as text. See "Adding a CLI adapter" in CONTRIBUTING.md.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ACP_CLIS, isSpawnCli, SPAWN_CLIS } from "@conveno/core";
+import { CLI_DESCRIPTORS, CLIS } from "@conveno/core";
 import { CLI_KINDS } from "@conveno/protocol";
 import { describe, expect, it } from "vitest";
+import { ADAPTERS } from "./adapters.js";
 import { installPlan } from "./installers.js";
-import { TOOL_NAMES, toolName } from "./tui/names.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const read = (rel: string): string => readFileSync(join(root, rel), "utf8");
-/** "Grok Build" is written "Grok" in some tables: the first word is what every page must carry. */
-const firstWord = (cli: string): string => toolName(cli).split(" ")[0] ?? cli;
 
-describe.each([...CLI_KINDS])("every place lists %s", (cli) => {
-  it("registers the adapter in the CLI runtime and the hook entry", () => {
-    for (const file of ["packages/cli/src/runtime.ts", "packages/cli/src/hook-entry.ts"]) {
-      const text = read(file);
-      expect(text, `${file} imports @conveno/adapter-${cli}`).toContain(
-        `from "@conveno/adapter-${cli}"`,
-      );
-      expect(text, `${file} lists ${cli}Adapter`).toMatch(
-        new RegExp(`\\b${cli}Adapter\\b[^;]*\\]`),
-      );
-    }
+it("has one descriptor per CLI kind", () => {
+  expect(Object.keys(CLIS).sort()).toEqual([...CLI_KINDS].sort());
+  for (const [id, d] of Object.entries(CLIS)) expect(d.id).toBe(id);
+});
+
+describe.each(CLI_DESCRIPTORS.map((d) => [d.id, d] as const))("every place lists %s", (cli, d) => {
+  /** "Grok Build" is written "Grok" in some tables: the first word is what every page must carry. */
+  const firstWord = d.name.split(" ")[0] ?? cli;
+
+  it("has an adapter package the CLI bundles", () => {
+    expect(ADAPTERS[cli].cli).toBe(cli);
     const pkg = JSON.parse(read("packages/cli/package.json")) as {
       devDependencies: Record<string, string>;
     };
@@ -34,24 +32,10 @@ describe.each([...CLI_KINDS])("every place lists %s", (cli) => {
     expect(existsSync(join(root, "packages", "adapters", cli, "package.json"))).toBe(true);
   });
 
-  it("has a display name and a spot in the onboarding order", () => {
-    expect(TOOL_NAMES[cli], "TOOL_NAMES").toBeTruthy();
-    const copy = read("packages/cli/src/tui/onboarding/copy.ts");
-    expect(copy, "onboarding TOOL_ORDER").toMatch(
-      new RegExp(`TOOL_ORDER[^=]*=\\s*\\[[^\\]]*"${cli}"`),
-    );
-  });
-
   it("can be installed", () => {
     for (const platform of ["linux", "darwin", "win32"]) {
       expect(installPlan(cli, platform).installable, `${cli} on ${platform}`).toBe(true);
     }
-  });
-
-  it("is in the spawn table", () => {
-    expect(isSpawnCli(cli)).toBe(true);
-    expect(SPAWN_CLIS).toContain(cli);
-    expect(ACP_CLIS.length).toBeGreaterThan(0);
   });
 
   it("has a verified version in compat.json", () => {
@@ -84,7 +68,7 @@ describe.each([...CLI_KINDS])("every place lists %s", (cli) => {
       pages.some((f) => f.startsWith(cli) && f.endsWith(".html")),
       `a page named ${cli}*.html in site/src/pages/docs/clis`,
     ).toBe(true);
-    const word = firstWord(cli);
+    const word = firstWord;
     expect(read("site/src/nav.mjs"), "nav.mjs").toContain(`title: "${word}`);
     expect(read("site/src/pages/docs/clis/index.html"), "clis/index.html").toContain(`>${word}`);
     expect(read("site/src/pages/index.html"), "landing table").toContain(`<td>${word}`);
@@ -96,6 +80,6 @@ describe.each([...CLI_KINDS])("every place lists %s", (cli) => {
     const rows = read("README.md")
       .split("\n")
       .filter((l) => l.startsWith("|"));
-    expect(rows.filter((l) => l.includes(firstWord(cli))).length, "README rows").toBeGreaterThan(2);
+    expect(rows.filter((l) => l.includes(firstWord)).length, "README rows").toBeGreaterThan(2);
   });
 });

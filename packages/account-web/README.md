@@ -31,6 +31,19 @@ daemon send that login's tokens only to that server, even if `CONVENO_API_URL` c
 set in the daemon's environment. To switch servers, run `conveno logout`, then `conveno login`
 with the new value. A login saved before this was recorded uses `CONVENO_API_URL`, or the default.
 
+## API contract fixtures
+
+The calls the open client makes (`GET /api/auth/token`, `POST /api/device/bind`, `GET
+/api/account/me`, the device code and token endpoints) are pinned by JSON fixtures and zod schemas in
+`packages/protocol` (`fixtures/account-api/*.json`, `src/account-api.ts`); see PROTOCOL.md section
+8. `test/worker/contract.test.ts` sends every fixture request to the real Worker and checks status,
+schema and, for deterministic cases, the exact body. It imports them as `@conveno/protocol/account-api`
+and `@conveno/protocol/fixtures/account-api/*.json`, through a `workspace:*` devDependency. When this
+package moves to its own repository, only that dependency changes: point it at the published (or
+vendored) `@conveno/protocol`, whose `files` list ships `fixtures/` and the `account-api` export, and
+pin the version, so a protocol release that changes a fixture fails this repository's tests until the
+server follows. Add a `setup` in the test for every new fixture case.
+
 ## Access token contract
 
 This is what the relay (or any service) relies on. The same text is in

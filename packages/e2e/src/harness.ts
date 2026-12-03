@@ -11,7 +11,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const DAEMON_BIN = join(here, "..", "..", "daemon", "dist", "bin.js");
+const DAEMON_BIN = join(here, "..", "..", "cli", "dist", "daemon.js");
 const HOST = join(here, "fixtures", "host.mjs");
 const MCP_ENTRY = join(here, "fixtures", "mcp-entry.mjs");
 
@@ -87,7 +87,7 @@ export interface DaemonProc {
   stop(): Promise<void>;
 }
 
-/** Run the real `convenod` (dist/bin.js) with the isolated environment. */
+/** Run the real daemon (the CLI package's dist/daemon.js, which adds the adapter wakers) with the isolated environment. */
 export async function startDaemonProc(t: TestEnv): Promise<DaemonProc> {
   if (!existsSync(DAEMON_BIN)) {
     throw new Error(`${DAEMON_BIN} is missing. Run "pnpm build" first.`);

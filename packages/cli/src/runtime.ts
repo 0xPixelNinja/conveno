@@ -4,11 +4,6 @@ import { homedir } from "node:os";
 import { delimiter, join, win32 } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import antigravityAdapter from "@conveno/adapter-antigravity";
-import claudeAdapter from "@conveno/adapter-claude";
-import codexAdapter from "@conveno/adapter-codex";
-import grokAdapter from "@conveno/adapter-grok";
-import opencodeAdapter from "@conveno/adapter-opencode";
 import { createTheme, type Theme } from "@conveno/brand";
 import { connect } from "@conveno/client";
 import {
@@ -23,6 +18,7 @@ import {
 } from "@conveno/core";
 import { defaultIsAlive } from "@conveno/daemon";
 import { runStdio } from "@conveno/mcp";
+import { adapterList } from "./adapters.js";
 import type { Ctx } from "./ctx.js";
 import { readAllStdin } from "./hook-entry.js";
 import { type ShimIo, windowsCmdShimOnPath, windowsConvenoIsThisInstall } from "./shim.js";
@@ -232,7 +228,7 @@ export function createRuntimeCtx(): Ctx {
       bin: cliBinPath(),
       launcher: convenoLauncher(env, platform, dir, undefined, undefined, undefined, home),
     },
-    adapters: [claudeAdapter, codexAdapter, opencodeAdapter, antigravityAdapter, grokAdapter],
+    adapters: adapterList(),
     spawnRunner: [process.execPath, cliBinPath()],
     exec,
     theme,

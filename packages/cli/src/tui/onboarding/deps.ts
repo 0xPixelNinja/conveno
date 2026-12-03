@@ -4,6 +4,7 @@ import { basename } from "node:path";
 import {
   AccountError,
   type AccountIo,
+  CLIS,
   completeLogin,
   dataPaths,
   defaultProcessIo,
@@ -278,13 +279,8 @@ const accountIo = (ctx: Ctx): AccountIo => ({
   now: () => ctx.now().getTime(),
 });
 
-const PROCESS_NAMES: Record<CliKind, string> = {
-  claude: "claude",
-  codex: "codex",
-  opencode: "opencode",
-  antigravity: "agy",
-  grok: "grok",
-};
+/** The name of a CLI's window process: its first binary (`agy` for Antigravity). */
+const processName = (cli: CliKind): string => CLIS[cli].binaries[0] ?? cli;
 
 /** Words in a command line that mark a background server, helper or protocol process, not a window. */
 const SERVER_ARGS =
@@ -327,7 +323,7 @@ function openTools(processes: { command?: string }[], clis: CliKind[]): CliKind[
     const parts = splitCommand(p.command);
     if (parts && !SERVER_ARGS.test(parts.args)) open.add(parts.name);
   }
-  return clis.filter((c) => open.has(PROCESS_NAMES[c]));
+  return clis.filter((c) => open.has(processName(c)));
 }
 
 async function runningTools(ctx: Ctx, clis: CliKind[]): Promise<CliKind[]> {

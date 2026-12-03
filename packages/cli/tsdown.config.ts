@@ -14,8 +14,9 @@ export default defineConfig({
     // The `conveno` command.
     bin: "src/bin.ts",
     // The daemon runs as its own process, so it is its own file. The CLI starts it from here:
-    // runtime.ts resolves `./daemon.js` next to the running bin.
-    daemon: "../daemon/src/bin.ts",
+    // runtime.ts resolves `./daemon.js` next to the running bin. The entry adds the adapters'
+    // daemon wakers, which the daemon package does not depend on.
+    daemon: "src/daemon-entry.ts",
   },
   format: ["esm"],
   dts: false,

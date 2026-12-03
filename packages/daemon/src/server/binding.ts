@@ -1,0 +1,308 @@
+import { existsSync } from "node:fs";
+import {
+  baseName,
+  detectRepo,
+  generateSessionName,
+  oneWindowPerHost,
+  readAncestry,
+} from "@conveno/core";
+import type { IpcParams, Session } from "@conveno/protocol";
+import type { SessionRow, Store } from "../store.js";
+import type { Daemon } from "./context.js";
+import { emit, emitSession } from "./events.js";
+import { leadName, logLead } from "./lead.js";
+import {
+  attachedOf,
+  namedOf,
+  requireOnline,
+  requireSession,
+  samePath,
+  touchHook,
+  view,
+} from "./sessions.js";
+import { daemonWake } from "./wake.js";
+
+/** Time the daemon spends reading the process table for one `session.hostOf`. */
+const HOST_OF_TIMEOUT_MS = 1_500;
+
+/**
+ * Find the session a hook belongs to: the one online session whose `hostPid` equals `pid`.
+ * Exact equality only, with no walk to farther ancestors, so a hook from a CLI that has no
+ * session matches nothing. Two sessions under one CLI process are ambiguous, so the result is
+ * null; the daemon never guesses. With `cwd`, the sessions that share the pid are narrowed to
+ * those registered in the same folder (separators, trailing slash, case
+ * on Windows), so several folders on one OpenCode 2.x server stay apart. Two sessions in one
+ * folder still match nothing.
+ */
+export function byHost(daemon: Daemon, p: IpcParams<"session.byHost">) {
+  const { pid, cwd, nativeId } = p;
+  // With `includeOffline`, a session in its removal grace still counts, after the online ones.
+  const rows = daemon.store.allSessions().filter((r) => p.includeOffline || r.status !== "offline");
+  const live = (list: SessionRow[]): SessionRow[] => {
+    const online = list.filter((r) => r.status !== "offline");
+    return online.length > 0 ? online : list;
+  };
+  if (nativeId !== undefined) {
+    // The CLI named its own session: a miss means no session of this CLI owns that id yet, and a
+    // guess by pid and folder could hand its messages to another session of the same host.
+    const own = live(rows.filter((r) => r.nativeId === nativeId))[0];
+    if (!own) return { session: null };
+    // The same CLI session resumed in a second terminal: the id names the other terminal's
+    // session, and the hook's process holds a session of its own, which takes its messages.
+    // A process that holds none (an extension that only knows the id) gets the holder.
+    const pids = [...(own.hostPid === undefined ? [] : [own.hostPid]), ...(own.hostPids ?? [])];
+    if (pids.length === 0 || pids.includes(pid)) return { session: view(daemon, own) };
+    const mine = pidHolders(daemon, rows, pid, cwd, live);
+    return { session: view(daemon, mine.length === 1 ? (mine[0] as SessionRow) : own) };
+  }
+  const holders = pidHolders(daemon, rows, pid, cwd, live);
+  const only = holders.length === 1 ? holders[0] : undefined;
+  if (only) touchHook(daemon, only.id);
+  return { session: only ? view(daemon, only) : null };
+}
+
+/** Sessions whose host is `pid` (in `cwd`, when given), online ones first. */
+export function pidHolders(
+  daemon: Daemon,
+  rows: SessionRow[],
+  pid: number,
+  cwd: string | undefined,
+  live: (list: SessionRow[]) => SessionRow[],
+): SessionRow[] {
+  return live(
+    rows.filter(
+      (r) => r.hostPid === pid && (cwd === undefined || samePath(r.cwd, cwd, daemon.platform)),
+    ),
+  );
+}
+
+/**
+ * Walk up from a hook's parent pid to its host CLI, for a hook that would otherwise read the
+ * process table itself. With no online session of the hook's CLI there is nothing the hook could
+ * deliver to, so it answers `online: false` without reading anything. The answer is only the
+ * pid: the hook still goes through `byHost`, which decides whether a session owns it.
+ * `complete: false` means the table could not be read here and the hook should read it itself.
+ */
+export async function hostOf(daemon: Daemon, p: IpcParams<"session.hostOf">) {
+  const any = daemon.store.allSessions().some((r) => r.status !== "offline" && r.cli === p.cli);
+  if (!any) return { online: false, complete: true };
+  const a = await readAncestry({
+    ppid: p.ppid,
+    timeoutMs: HOST_OF_TIMEOUT_MS,
+    launcherPaths: p.launcherPaths ?? [],
+    io: daemon.processIo,
+  });
+  return {
+    online: true,
+    complete: a.complete,
+    ...(a.complete && a.hostPid !== undefined ? { hostPid: a.hostPid } : {}),
+  };
+}
+
+/**
+ * A hook records the CLI's own id for its session. One online session holds an id at a time,
+ * so a CLI that reuses an id for a new session (a resumed thread) moves it there.
+ */
+export function setNative(daemon: Daemon, p: IpcParams<"session.setNative">) {
+  const row = requireOnline(daemon, p.sessionId);
+  if (row.nativeId === p.nativeId) return { session: view(daemon, row) };
+  const others = daemon.store
+    .allSessions()
+    .filter((r) => r.id !== row.id && r.nativeId === p.nativeId);
+  daemon.store.tx(() => {
+    for (const o of others) daemon.store.updateSession(o.id, { nativeId: null });
+    daemon.store.updateSession(row.id, { nativeId: p.nativeId });
+  });
+  for (const o of others) emitSession(daemon, o.id, "updated");
+  emitSession(daemon, row.id, "updated");
+  // Messages that waited while the daemon could not reach the session can go now.
+  daemonWake(daemon, row.id);
+  return { session: view(daemon, requireSession(daemon, row.id)) };
+}
+
+/**
+ * A desktop app session learns its workspace from a hook: the app starts Conveno in its install
+ * folder, so the row moves to the folder the user has open. A name made from the old folder
+ * follows it; a name the user chose stays. Only an app session moves (`variant` on the call may
+ * mark one); a CLI row keeps the folder it registered with.
+ */
+export async function setCwd(daemon: Daemon, p: IpcParams<"session.setCwd">) {
+  const row = requireOnline(daemon, p.sessionId);
+  const app = row.variant === "app" || p.variant === "app";
+  if (!app) return { session: view(daemon, row) };
+  const found = samePath(row.cwd, p.cwd, daemon.platform)
+    ? undefined
+    : await detectRepo(p.cwd, { exists: (path) => existsSync(path) });
+  // The row may have changed while the repo was looked up.
+  const cur = requireOnline(daemon, p.sessionId);
+  const fields: Parameters<Store["updateSession"]>[1] = {};
+  if (cur.variant !== "app") fields.variant = "app";
+  if (found && !samePath(cur.cwd, p.cwd, daemon.platform)) {
+    const oldBase = baseName(cur.repoRoot ?? cur.cwd);
+    const prefix = generateSessionName(cur.cli, oldBase, []).replace(/1$/, "");
+    const auto = cur.name.startsWith(prefix) && /^\d+$/.test(cur.name.slice(prefix.length));
+    fields.cwd = p.cwd;
+    fields.repoRoot = found.root ?? null;
+    if (auto) {
+      const others = namedOf(daemon.store.allSessions().filter((r) => r.id !== cur.id));
+      fields.name = generateSessionName(cur.cli, baseName(found.root ?? p.cwd), others);
+    }
+  }
+  if (Object.keys(fields).length > 0) {
+    daemon.store.updateSession(cur.id, fields);
+    emitSession(daemon, cur.id, "updated");
+  }
+  return { session: view(daemon, requireSession(daemon, cur.id)) };
+}
+
+/**
+ * The session of the window a hook runs in, among the online sessions of its CLI: the one under
+ * its host process (and in its folder, when the hook says which). Codex shares one host process
+ * between windows, so there it prefers a session that has no conversation yet, and takes a bound
+ * one only when it is the only one. Null when it is ambiguous or none matches.
+ */
+export function windowRow(
+  daemon: Daemon,
+  rows: SessionRow[],
+  p: IpcParams<"session.bind">,
+): SessionRow | undefined {
+  if (p.hostPid === undefined) return undefined;
+  const { cwd } = p;
+  const cands = rows.filter(
+    (r) => r.hostPid === p.hostPid && (cwd === undefined || samePath(r.cwd, cwd, daemon.platform)),
+  );
+  if (oneWindowPerHost(p.cli)) return cands.length === 1 ? cands[0] : undefined;
+  const unbound = cands.filter((r) => r.nativeId === undefined);
+  if (unbound.length > 0) return unbound.length === 1 ? unbound[0] : undefined;
+  return cands.length === 1 ? cands[0] : undefined;
+}
+
+/**
+ * `session.bind` from a hook that has only its parent pid. Answers without the hook walking the
+ * process tree when the conversation settles it: exactly one online session of the CLI holds the
+ * id, and the hook's parent is that session's host, or the hook starts no turn (a Stop or an
+ * idle never moves a window), or that session is already busy. A conversation no window could
+ * take (no session online, or a hook that is no turn start and every session has a
+ * conversation) answers none. Anything else needs the host pid: `needsHost`. So only the turn
+ * start of an idle conversation walks.
+ */
+export function bindWithoutHost(daemon: Daemon, rows: SessionRow[], p: IpcParams<"session.bind">) {
+  if (rows.length === 0) return { session: null };
+  const holders = rows.filter((r) => r.nativeId === p.nativeId);
+  const [holder] = holders;
+  if (holders.length === 1 && holder) {
+    const pids = [
+      ...(holder.hostPid === undefined ? [] : [holder.hostPid]),
+      ...(holder.hostPids ?? []),
+    ];
+    const own = p.ppid !== undefined && pids.includes(p.ppid);
+    if (own || !p.turnStart || holder.status === "busy") {
+      touchHook(daemon, holder.id);
+      return { session: view(daemon, holder) };
+    }
+  } else if (holders.length === 0 && !p.turnStart && rows.every((r) => r.nativeId !== undefined)) {
+    return { session: null };
+  }
+  return { session: null, needsHost: true };
+}
+
+/**
+ * Bind a conversation to the window's session (see `session.bind` in the protocol). The session
+ * that holds the id wins; a caller with a session of its own is merged into it. Otherwise only a
+ * turn start moves the window to the conversation, and a conversation that is not the window's
+ * current one is ignored by every other hook. Replaces `setNative` for hooks and MCP servers.
+ */
+export function bind(daemon: Daemon, p: IpcParams<"session.bind">) {
+  const caller = p.sessionId === undefined ? undefined : requireOnline(daemon, p.sessionId);
+  if (caller && caller.cli !== p.cli) return { session: null };
+  const rows = daemon.store.allSessions().filter((r) => r.status !== "offline" && r.cli === p.cli);
+  if (!caller && p.hostPid === undefined) return bindWithoutHost(daemon, rows, p);
+  let holder = rows.find((r) => r.nativeId === p.nativeId);
+  if (holder && !caller && p.hostPid !== undefined) {
+    // The same conversation resumed in a second terminal: the id names the other terminal's
+    // session, and this hook's process holds a session of its own, which the id moves to.
+    const pids = [
+      ...(holder.hostPid === undefined ? [] : [holder.hostPid]),
+      ...(holder.hostPids ?? []),
+    ];
+    if (pids.length > 0 && !pids.includes(p.hostPid)) {
+      const mine = rows.filter((r) => r.hostPid === p.hostPid);
+      if (mine.length === 1 && mine[0]?.id !== holder.id) holder = undefined;
+    }
+  }
+  if (holder) {
+    if (caller && caller.id !== holder.id) return { session: merge(daemon, caller, holder, p.pid) };
+    if (!caller) touchHook(daemon, holder.id);
+    return { session: view(daemon, holder) };
+  }
+  const row = caller ?? windowRow(daemon, rows, p);
+  if (!row) return { session: null };
+  if (!caller) touchHook(daemon, row.id);
+  // An old conversation finishing (a Stop, an idle) must not change the window's state. A window
+  // that has no conversation yet has none to protect.
+  if (row.nativeId !== undefined && !p.turnStart) return { session: null };
+  const others = rows.filter((r) => r.id !== row.id && r.nativeId === p.nativeId);
+  const moved = row.nativeId !== undefined;
+  const stale = moved && row.status === "busy";
+  daemon.store.tx(() => {
+    for (const o of others) daemon.store.updateSession(o.id, { nativeId: null });
+    daemon.store.updateSession(row.id, {
+      nativeId: p.nativeId,
+      // A turn of the old conversation can no longer report its end.
+      ...(stale ? { status: "idle" as const, turnHops: 0 } : {}),
+    });
+  });
+  if (moved) {
+    // Listeners of the old conversation learn it on their next ask (`turn.wake` with a nativeId).
+    daemon.listeners.delete(row.id);
+    daemon.woken.delete(row.id);
+  }
+  for (const o of others) emitSession(daemon, o.id, "updated");
+  emitSession(daemon, row.id, "updated");
+  // Messages that waited while the daemon could not reach the session can go now.
+  daemonWake(daemon, row.id);
+  return { session: view(daemon, requireSession(daemon, row.id)) };
+}
+
+/**
+ * Fold the session of an MCP process into the session that holds its conversation: the process
+ * attaches to the survivor, the mail and the lead role move to it, and the caller's row goes.
+ */
+export function merge(
+  daemon: Daemon,
+  from: SessionRow,
+  into: SessionRow,
+  pid: number | undefined,
+): Session {
+  const pids = attachedOf(daemon, into);
+  for (const q of attachedOf(daemon, from)) pids.add(q);
+  if (pid !== undefined) pids.add(pid);
+  const before = daemon.store.holder();
+  const lead = before === from.id;
+  const prevName = leadName(daemon, before);
+  daemon.store.tx(() => {
+    daemon.store.moveMailbox(from.id, into.id);
+    if (lead) daemon.store.setHolder(into.id);
+    daemon.store.updateSession(into.id, { lastSeenAt: daemon.iso() });
+    daemon.store.deleteSession(from.id);
+  });
+  if (lead) logLead(daemon, prevName, before, into.id, "merged");
+  daemon.listeners.delete(from.id);
+  daemon.woken.delete(from.id);
+  daemon.attached.delete(from.id);
+  daemon.hookAt.delete(from.id);
+  daemon.offlineSince.delete(from.id);
+  daemon.lastSent.delete(from.id);
+  daemon.modelLabels.delete(from.id);
+  daemon.relay?.sessionsChanged();
+  if (lead) {
+    emit(daemon, {
+      event: "orchestrator.changed",
+      data: { orchestrator: into.id, previous: from.id },
+    });
+  }
+  emitSession(daemon, into.id, "updated");
+  // The moved mail may now wake the survivor.
+  daemonWake(daemon, into.id);
+  return view(daemon, requireSession(daemon, into.id));
+}

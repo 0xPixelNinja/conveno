@@ -2,16 +2,17 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { restrictToUser } from "@conveno/core";
 import { newDeviceId, newSessionId } from "@conveno/protocol";
 import { afterEach, describe, expect, it } from "vitest";
-import { RelayState } from "./state.js";
+import { RELAY_MIGRATIONS, RelayState } from "./state.js";
 import { loadOrCreateIdentity } from "./test-relay.js";
 
 const dirs: string[] = [];
 afterEach(() => {
   for (const d of dirs.splice(0))
-    rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 const tempDir = () => {
   const d = mkdtempSync(join(tmpdir(), "conveno-relay-state-"));
@@ -152,6 +153,63 @@ describe("relay state", () => {
     expect(st.unalias(alias)).toEqual({ device, remote });
     st.unhold("m1");
     expect(st.held()).toEqual([]);
+    st.close();
+  });
+
+  it("records the schema as migration 001 on a new relay.db", () => {
+    const path = join(tempDir(), "relay.db");
+    const st = new RelayState(path);
+    expect(st.migrationNames()).toEqual([]);
+    st.setDeviceName("laptop");
+    expect(st.migrationNames()).toEqual(RELAY_MIGRATIONS.map((m) => m.name));
+    st.close();
+    const again = new RelayState(path);
+    expect(again.migrationNames()).toEqual(["001_initial"]);
+    again.close();
+  });
+
+  it("takes a relay.db made before migrations as already at 001, keeping its data", () => {
+    const path = join(tempDir(), "relay.db");
+    const device = newDeviceId();
+    const remote = newSessionId();
+    // The schema relay.db was created with before it had migrations, as that code ran it.
+    const old = new DatabaseSync(path);
+    old.exec("PRAGMA journal_mode = WAL");
+    old.exec(`
+      BEGIN;
+      CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY, ts INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS seen_ts ON seen (ts);
+      CREATE TABLE IF NOT EXISTS held (
+        id TEXT PRIMARY KEY,
+        from_device TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        since INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS alias (
+        alias TEXT PRIMARY KEY,
+        device_id TEXT NOT NULL,
+        remote_id TEXT NOT NULL,
+        UNIQUE (device_id, remote_id)
+      );
+      COMMIT;
+    `);
+    old.prepare("INSERT INTO kv (key, value) VALUES ('device_name', 'desk')").run();
+    old.prepare("INSERT INTO seen (id, ts) VALUES ('e1', ?)").run(Date.now());
+    old
+      .prepare("INSERT INTO held (id, from_device, payload, since) VALUES ('m1', ?, '{}', 5)")
+      .run(device);
+    old
+      .prepare("INSERT INTO alias (alias, device_id, remote_id) VALUES ('A1', ?, ?)")
+      .run(device, remote);
+    old.close();
+
+    const st = new RelayState(path);
+    expect(st.migrationNames()).toEqual(["001_initial"]);
+    expect(st.deviceName()).toBe("desk");
+    expect(st.has("e1")).toBe(true);
+    expect(st.held()).toEqual([{ id: "m1", from: device, payload: {}, since: 5 }]);
+    expect(st.unalias("A1")).toEqual({ device, remote });
     st.close();
   });
 });

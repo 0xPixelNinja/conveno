@@ -1,13 +1,10 @@
 /** How the app names tools and sessions on screen. No Ink or React in here: the store uses it. */
+import { CLI_DESCRIPTORS } from "@conveno/core";
 import type { Session } from "@conveno/protocol";
 
-export const TOOL_NAMES: Record<string, string> = {
-  claude: "Claude Code",
-  codex: "Codex",
-  opencode: "OpenCode",
-  antigravity: "Antigravity",
-  grok: "Grok Build",
-};
+export const TOOL_NAMES: Record<string, string> = Object.fromEntries(
+  CLI_DESCRIPTORS.map((d) => [d.id, d.name]),
+);
 
 /** "Claude Code" for `claude`. An unknown id shows as it is. */
 export const toolName = (cli: string): string => TOOL_NAMES[cli] ?? cli;

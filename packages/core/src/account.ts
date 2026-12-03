@@ -1,5 +1,14 @@
 import { readFileSync } from "node:fs";
 import { readFile, rm } from "node:fs/promises";
+import {
+  ACCOUNT_DEVICE_CLIENT_ID,
+  AccountMeResponse,
+  AuthTokenResponse,
+  DEVICE_GRANT_TYPE,
+  DeviceCodeResponse,
+  DeviceTokenError,
+  DeviceTokenSuccess,
+} from "@conveno/protocol";
 import { writePrivateFile } from "./private-file.js";
 import type { Env } from "./win-spawn.js";
 
@@ -9,8 +18,9 @@ import type { Env } from "./win-spawn.js";
  * The account server (packages/account-web, api.conveno.dev) signs a short-lived access token, a
  * JWT, and the CLI keeps it with a long-lived refresh token in `<data dir>/account.json`
  * (mode 0600, a user-only ACL on Windows). The relay's client reads the access token with
- * {@link currentAccessToken}. The contract is in packages/account-web/README.md and
- * packages/protocol/PROTOCOL.md.
+ * {@link currentAccessToken}. The contract is PROTOCOL.md section 8; the response schemas
+ * (`account-api.ts`) and the JSON fixtures under packages/protocol/fixtures/account-api pin it,
+ * and every response below is checked against those schemas.
  *
  * A self-hosted setup points the CLI at its own servers with `CONVENO_API_URL` and
  * `CONVENO_RELAY_URL`. The account server a login came from is saved with its tokens, and the
@@ -21,7 +31,7 @@ export const ACCOUNT_API = "https://api.conveno.dev";
 /** The production relay. */
 export const RELAY_URL = "wss://relay.conveno.dev/v1/connect";
 /** The `client_id` of the device authorization grant. The server accepts only this one. */
-export const DEVICE_CLIENT_ID = "conveno-cli";
+export const DEVICE_CLIENT_ID = ACCOUNT_DEVICE_CLIENT_ID;
 /** Renew an access token this long before it expires, so a request never carries a dead one. */
 export const REFRESH_SKEW_MS = 60_000;
 
@@ -198,13 +208,13 @@ export async function requestAccessToken(
     throw new AccountError("session_expired", "The login has expired or was revoked.");
   }
   if (!res.ok) throw new AccountError("server", `The account server answered ${res.status}.`);
-  const body = (await res.json().catch(() => null)) as { token?: unknown } | null;
-  if (typeof body?.token !== "string") {
+  const body = AuthTokenResponse.safeParse(await res.json().catch(() => null));
+  if (!body.success) {
     throw new AccountError("server", "The account server sent no access token.");
   }
   // 15 minutes is the server's setting. Use it only when the token has no readable `exp`.
-  const expiresAt = jwtExpiry(body.token) ?? clock(io) + 15 * 60_000;
-  return { accessToken: body.token, expiresAt };
+  const expiresAt = jwtExpiry(body.data.token) ?? clock(io) + 15 * 60_000;
+  return { accessToken: body.data.token, expiresAt };
 }
 
 /** Renew the access token and save it. The refresh token stays as it is. */
@@ -305,6 +315,7 @@ export async function bindAccountDevice(
     );
   }
   if (!res.ok) throw new AccountError("server", `The account server answered ${res.status}.`);
+  // The 200 body (`DeviceBindResponse`) carries nothing the client needs: the renewed token does.
   return (await refreshAccountTokens(path, io)).accessToken;
 }
 
@@ -340,7 +351,11 @@ export async function fetchAccountStatus(
     throw new AccountError("session_expired", "The login has expired or was revoked.");
   }
   if (!res.ok) throw new AccountError("server", `The account server answered ${res.status}.`);
-  return (await res.json()) as AccountStatus;
+  const body = AccountMeResponse.safeParse(await res.json().catch(() => null));
+  if (!body.success) {
+    throw new AccountError("server", "The account server sent an unexpected account status.");
+  }
+  return body.data;
 }
 
 // --- Device login (RFC 8628) ----------------------------------------------------------------
@@ -374,25 +389,18 @@ export async function requestDeviceCode(io: AccountIo = {}): Promise<DeviceCode>
     throw new AccountError("network", "Could not reach the Conveno account server.");
   }
   if (!res.ok) throw new AccountError("server", `The account server answered ${res.status}.`);
-  const b = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-  if (
-    !b ||
-    typeof b.device_code !== "string" ||
-    typeof b.user_code !== "string" ||
-    typeof b.verification_uri !== "string"
-  ) {
+  const parsed = DeviceCodeResponse.safeParse(await res.json().catch(() => null));
+  if (!parsed.success) {
     throw new AccountError("server", "The account server sent an unexpected device code.");
   }
+  const b = parsed.data;
   return {
     deviceCode: b.device_code,
     userCode: b.user_code,
     verificationUri: b.verification_uri,
-    verificationUriComplete:
-      typeof b.verification_uri_complete === "string"
-        ? b.verification_uri_complete
-        : b.verification_uri,
-    interval: typeof b.interval === "number" && b.interval > 0 ? b.interval : 5,
-    expiresIn: typeof b.expires_in === "number" && b.expires_in > 0 ? b.expires_in : 900,
+    verificationUriComplete: b.verification_uri_complete ?? b.verification_uri,
+    interval: b.interval !== undefined && b.interval > 0 ? b.interval : 5,
+    expiresIn: b.expires_in !== undefined && b.expires_in > 0 ? b.expires_in : 900,
   };
 }
 
@@ -423,7 +431,7 @@ export async function pollDeviceCode(code: DeviceCode, o: PollOptions = {}): Pro
       res = await doFetch(o)(
         `${base(o)}/api/auth/device/token`,
         json({
-          grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+          grant_type: DEVICE_GRANT_TYPE,
           device_code: code.deviceCode,
           client_id: DEVICE_CLIENT_ID,
         }),
@@ -432,9 +440,11 @@ export async function pollDeviceCode(code: DeviceCode, o: PollOptions = {}): Pro
       // A dropped connection is not a refusal. Try again at the next interval.
       continue;
     }
-    const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-    if (res.ok && typeof body?.access_token === "string") return body.access_token;
-    switch (body?.error) {
+    const raw: unknown = await res.json().catch(() => null);
+    const granted = DeviceTokenSuccess.safeParse(raw);
+    if (res.ok && granted.success) return granted.data.access_token;
+    const failed = DeviceTokenError.safeParse(raw);
+    switch (failed.success ? failed.data.error : undefined) {
       case "authorization_pending":
         continue;
       case "slow_down":

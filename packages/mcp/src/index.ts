@@ -8,6 +8,7 @@ import {
   type ConvenoClient,
   ConvenoError,
   claimSpawnRecord,
+  cliDescriptor,
   dataDir as convenoDataDir,
   dataPaths,
   detectRepo,
@@ -434,19 +435,12 @@ export function createServer(opts: CreateServerOptions): McpServer {
   };
 
   /**
-   * The conversation a tool call comes from, in the request's `_meta`: Codex `threadId`, OpenCode
-   * `ai.opencode/sessionID`, Antigravity `antigravity.google/root_conversation_id`.
+   * The conversation a tool call comes from, in the request's `_meta` key the CLI's descriptor
+   * names (`conversationMetaKey`): Codex `threadId`, OpenCode `ai.opencode/sessionID`.
    */
   const conversationOf = (extra: unknown): string | undefined => {
     const meta = (extra as { _meta?: Record<string, unknown> } | undefined)?._meta;
-    const key =
-      cli === "codex"
-        ? "threadId"
-        : cli === "opencode"
-          ? "ai.opencode/sessionID"
-          : cli === "antigravity"
-            ? "antigravity.google/root_conversation_id"
-            : undefined;
+    const key = cliDescriptor(cli)?.conversationMetaKey;
     const v = key === undefined ? undefined : meta?.[key];
     return typeof v === "string" && v.length > 0 && v.length <= 256 ? v : undefined;
   };

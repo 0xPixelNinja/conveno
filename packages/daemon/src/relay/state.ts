@@ -26,16 +26,38 @@ import {
   newSessionId,
   type SessionId,
 } from "@conveno/protocol";
+import { type Migration, migrate, migrationNames } from "../migrate.js";
 
-/** Files the relay client keeps in the data directory. */
-export function relayPaths(join: (...parts: string[]) => string, dataDir: string) {
-  return {
-    /** This device's secret keys. Mode 0600. */
-    identity: join(dataDir, "device-key.json"),
-    /** Device list, device name and seen envelope ids. Mode 0600. */
-    database: join(dataDir, "relay.db"),
-  };
-}
+/**
+ * The schema of relay.db. 001 is the schema from before relay.db had migrations, with
+ * `IF NOT EXISTS` kept: a relay.db made then already has its tables, so 001 changes nothing there
+ * and is only recorded.
+ */
+export const RELAY_MIGRATIONS: Migration[] = [
+  {
+    name: "001_initial",
+    sql: `
+      CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY, ts INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS seen_ts ON seen (ts);
+      -- Messages from another device that arrived before its session list. Stored before the
+      -- envelope is acknowledged, so a restart or a flood cannot lose them.
+      CREATE TABLE IF NOT EXISTS held (
+        id TEXT PRIMARY KEY,
+        from_device TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        since INTEGER NOT NULL
+      );
+      -- Local ids for sessions on other devices, so they can never collide with local ones.
+      CREATE TABLE IF NOT EXISTS alias (
+        alias TEXT PRIMARY KEY,
+        device_id TEXT NOT NULL,
+        remote_id TEXT NOT NULL,
+        UNIQUE (device_id, remote_id)
+      );
+    `,
+  },
+];
 
 const restrictIfPresent = (path: string) => {
   if (process.platform !== "win32" && existsSync(path)) chmodSync(path, 0o600);
@@ -165,29 +187,7 @@ export class RelayState implements ReplayGuard {
     db.exec("PRAGMA journal_mode = WAL");
     db.exec("PRAGMA synchronous = NORMAL");
     db.exec("PRAGMA busy_timeout = 5000");
-    // One transaction for the whole schema: a new file costs one sync, not one per statement.
-    db.exec(`
-      BEGIN;
-      CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY, ts INTEGER NOT NULL);
-      CREATE INDEX IF NOT EXISTS seen_ts ON seen (ts);
-      -- Messages from another device that arrived before its session list. Stored before the
-      -- envelope is acknowledged, so a restart or a flood cannot lose them.
-      CREATE TABLE IF NOT EXISTS held (
-        id TEXT PRIMARY KEY,
-        from_device TEXT NOT NULL,
-        payload TEXT NOT NULL,
-        since INTEGER NOT NULL
-      );
-      -- Local ids for sessions on other devices, so they can never collide with local ones.
-      CREATE TABLE IF NOT EXISTS alias (
-        alias TEXT PRIMARY KEY,
-        device_id TEXT NOT NULL,
-        remote_id TEXT NOT NULL,
-        UNIQUE (device_id, remote_id)
-      );
-      COMMIT;
-    `);
+    migrate(db, RELAY_MIGRATIONS);
     // The WAL and shared-memory files hold recent pages of the database, so they get the same mode.
     // On Windows the database inherits the per-user data directory's ACL.
     for (const f of [path, `${path}-wal`, `${path}-shm`]) restrictIfPresent(f);
@@ -198,6 +198,12 @@ export class RelayState implements ReplayGuard {
   close(): void {
     this.handle?.close();
     this.handle = undefined;
+  }
+
+  /** The migrations relay.db has had; none while the file does not exist. */
+  migrationNames(): string[] {
+    const db = this.reader;
+    return db ? migrationNames(db) : [];
   }
 
   private get(key: string): string | undefined {

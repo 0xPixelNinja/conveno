@@ -230,6 +230,9 @@ importers:
       '@cloudflare/workers-types':
         specifier: 5.20261129.1
         version: 5.20261129.1
+      '@conveno/protocol':
+        specifier: workspace:*
+        version: link:../protocol
       jose:
         specifier: 6.2.18
         version: 6.2.18
@@ -445,9 +448,6 @@ importers:
 
   packages/daemon:
     dependencies:
-      '@conveno/adapter-codex':
-        specifier: workspace:*
-        version: link:../adapters/codex
       '@conveno/core':
         specifier: workspace:*
         version: link:../core

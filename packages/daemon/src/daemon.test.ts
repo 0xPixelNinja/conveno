@@ -229,7 +229,7 @@ describe("sessions", () => {
       expect(session.name).toBe("claude@api-1");
       expect(session.repo?.root).toBe(repo);
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -1659,7 +1659,7 @@ describe("store migrations", () => {
       expect(rows.find((r) => r.name === "none")?.hostPids).toBeUndefined();
       store.close();
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -1726,7 +1726,7 @@ describe("store migrations", () => {
       ]);
       raw.close();
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 });

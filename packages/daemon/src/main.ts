@@ -1,0 +1,44 @@
+import { homedir } from "node:os";
+import { dataDir } from "@conveno/core";
+import { DaemonAlreadyRunningError } from "./lifecycle.js";
+import { type DaemonOptions, startDaemon } from "./server.js";
+
+/**
+ * Run convenod as this process: start the daemon in the user's data directory, and exit when it
+ * stops. Whoever starts the process passes the per-CLI wakers, so the daemon does not depend on
+ * the adapters.
+ */
+export function runConvenod(opts: Pick<DaemonOptions, "wakers"> = {}): void {
+  main(opts).catch((e: unknown) => {
+    if (e instanceof DaemonAlreadyRunningError) {
+      process.stderr.write(`${e.message}\n`);
+      process.exit(0);
+    }
+    process.stderr.write(
+      `convenod failed to start: ${e instanceof Error ? e.message : String(e)}\n`,
+    );
+    process.exit(1);
+  });
+}
+
+async function main(opts: Pick<DaemonOptions, "wakers">): Promise<void> {
+  const handle = await startDaemon({
+    dataDir: dataDir(process.platform, process.env, homedir()),
+    ...(opts.wakers ? { wakers: opts.wakers } : {}),
+    onIdleExit: () => {
+      process.stderr.write("convenod: no sessions for a while, exiting.\n");
+      process.exit(0);
+    },
+    // `conveno daemon stop` asks over the socket. The daemon has closed everything by now.
+    onShutdown: () => process.exit(0),
+  });
+  process.stderr.write(`convenod: listening on ${handle.socketPath}\n`);
+  let stopping = false;
+  const stop = () => {
+    if (stopping) return;
+    stopping = true;
+    void handle.close().then(() => process.exit(0));
+  };
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+}

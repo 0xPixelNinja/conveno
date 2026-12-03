@@ -1,0 +1,132 @@
+{
+  "endpoint": "GET /api/auth/token",
+  "cases": [
+    {
+      "name": "free_unbound",
+      "description": "A free account whose login is not bound to a device yet: no did claim.",
+      "setup": "free_session",
+      "request": {
+        "method": "GET",
+        "path": "/api/auth/token",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json"
+        }
+      },
+      "response": {
+        "status": 200,
+        "schema": "AuthTokenResponse",
+        "body": {
+          "token": "eyJhbGciOiJFZERTQSIsImtpZCI6ImZpeHR1cmUta2V5IiwidHlwIjoiSldUIn0.eyJzdWIiOiJ1c2VyX2ZpeHR1cmVfMDEiLCJyZXAiOjAsImlhdCI6MTgwMDAwMDAwMCwiZXhwIjoxODAwMDAwOTAwLCJpc3MiOiJodHRwczovL2FwaS5jb252ZW5vLmRldiIsImF1ZCI6ImNvbnZlbm8iLCJwbGFuIjoiZnJlZSJ9.AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ"
+        }
+      }
+    },
+    {
+      "name": "pro_bound",
+      "description": "A Pro account whose login is bound to a relay device: the token carries did.",
+      "setup": "pro_bound_session",
+      "request": {
+        "method": "GET",
+        "path": "/api/auth/token",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json"
+        }
+      },
+      "response": {
+        "status": 200,
+        "schema": "AuthTokenResponse",
+        "body": {
+          "token": "eyJhbGciOiJFZERTQSIsImtpZCI6ImZpeHR1cmUta2V5IiwidHlwIjoiSldUIn0.eyJzdWIiOiJ1c2VyX2ZpeHR1cmVfMDEiLCJyZXAiOjIsImlhdCI6MTgwMDAwMDAwMCwiZXhwIjoxODAwMDAwOTAwLCJpc3MiOiJodHRwczovL2FwaS5jb252ZW5vLmRldiIsImF1ZCI6ImNvbnZlbm8iLCJwbGFuIjoicHJvIiwiZGlkIjoiMDFLQjAwMDAwMDAwMDAwMDAwMDAwMDAwMDEifQ.AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ"
+        }
+      }
+    },
+    {
+      "name": "unknown_session",
+      "description": "The refresh token is not a session the server knows: the user must run conveno login.",
+      "setup": "unknown_session",
+      "request": {
+        "method": "GET",
+        "path": "/api/auth/token",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json"
+        }
+      },
+      "response": {
+        "status": 401,
+        "schema": "BetterAuthError",
+        "exact": true,
+        "body": {
+          "message": "Unauthorized",
+          "code": "UNAUTHORIZED"
+        }
+      }
+    },
+    {
+      "name": "expired_session",
+      "description": "The session behind the refresh token has expired.",
+      "setup": "expired_session",
+      "request": {
+        "method": "GET",
+        "path": "/api/auth/token",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json"
+        }
+      },
+      "response": {
+        "status": 401,
+        "schema": "BetterAuthError",
+        "exact": true,
+        "body": {
+          "message": "Unauthorized",
+          "code": "UNAUTHORIZED"
+        }
+      }
+    },
+    {
+      "name": "revoked_device",
+      "description": "The device was revoked from the device list: its sessions are deleted, so its refresh token is unknown.",
+      "setup": "revoked_device_session",
+      "request": {
+        "method": "GET",
+        "path": "/api/auth/token",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json"
+        }
+      },
+      "response": {
+        "status": 401,
+        "schema": "BetterAuthError",
+        "exact": true,
+        "body": {
+          "message": "Unauthorized",
+          "code": "UNAUTHORIZED"
+        }
+      }
+    },
+    {
+      "name": "no_authorization",
+      "description": "No Authorization header at all.",
+      "setup": "none",
+      "request": {
+        "method": "GET",
+        "path": "/api/auth/token",
+        "headers": {
+          "accept": "application/json"
+        }
+      },
+      "response": {
+        "status": 401,
+        "schema": "BetterAuthError",
+        "exact": true,
+        "body": {
+          "message": "Unauthorized",
+          "code": "UNAUTHORIZED"
+        }
+      }
+    }
+  ]
+}

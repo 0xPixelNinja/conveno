@@ -1,0 +1,167 @@
+import {
+  autoCandidates,
+  decideAutoContinue,
+  formatContinuation,
+  markDelivered,
+  RESPONSE_BUDGET_BYTES,
+  takeWithinBytes,
+  takeWithinChars,
+  turnHops,
+} from "@conveno/core";
+import {
+  DELIVER_DEFAULT_LIMIT,
+  type IpcParams,
+  type Message,
+  type SessionId,
+  type TurnDelivery,
+} from "@conveno/protocol";
+import type { SessionRow } from "../store.js";
+import type { Conn, Daemon } from "./context.js";
+import { emit, emitSession } from "./events.js";
+import { orchestratorNow } from "./lead.js";
+import { requireOnline, requireSession, touchHook, view } from "./sessions.js";
+import { listenerConnected, markWoken } from "./wake.js";
+
+/** Retired listener ids remembered per session, so an old listener learns it was replaced. */
+const RETIRED_LISTENERS_MAX = 64;
+
+/**
+ * The user typed a prompt: the session is busy, and messages it sends start a new chain (0 hops).
+ */
+export function turnStart(daemon: Daemon, sessionId: SessionId) {
+  const row = requireOnline(daemon, sessionId);
+  touchHook(daemon, sessionId);
+  // A wake that a CLI runs as a user-looking turn (codex queue) fires this hook
+  // too. That turn is a continuation of the chain, so it keeps its hops; only a prompt on a
+  // session that no wake is working on starts a new chain.
+  const fromWake = daemon.woken.has(sessionId) && row.status === "busy";
+  daemon.woken.delete(sessionId);
+  daemon.store.updateSession(
+    sessionId,
+    fromWake ? { status: "busy" } : { status: "busy", turnHops: 0 },
+  );
+  emitSession(daemon, sessionId, "updated");
+  return { session: view(daemon, requireSession(daemon, sessionId)) };
+}
+
+/**
+ * Hand the session its waiting messages to continue with, if the wake limit allows it.
+ * On a hand-over the session is busy and its turn carries the hops. With `endOfTurn`, nothing
+ * handed over means the session is now idle. One transaction.
+ */
+export function continueWith(
+  daemon: Daemon,
+  row: SessionRow,
+  allow: boolean,
+  endOfTurn: boolean,
+  maxBytes = RESPONSE_BUDGET_BYTES,
+  maxChars?: number,
+): TurnDelivery {
+  const nowMs = daemon.now().getTime();
+  const at = daemon.iso();
+  const orchestrator = orchestratorNow(daemon);
+  const res = daemon.store.tx(() => {
+    const queued = daemon.store.entries(row.id, { states: ["queued"] });
+    const candidates = allow ? autoCandidates(queued, row.id) : [];
+    const decision = decideAutoContinue(
+      { runs: row.autoRuns },
+      candidates,
+      nowMs,
+      daemon.autoLimits,
+    );
+    if (decision.continue) {
+      const fit = takeWithinBytes(candidates.slice(0, DELIVER_DEFAULT_LIMIT), maxBytes);
+      const { taken, preview } =
+        maxChars === undefined
+          ? { taken: fit }
+          : takeWithinChars(fit, maxChars, (ms, cut) =>
+              formatContinuation(ms, orchestrator, queued.length - (cut ? 0 : ms.length)),
+            );
+      const updated = markDelivered(
+        taken,
+        taken.map((e) => e.message.id),
+        at,
+      );
+      for (const e of updated) daemon.store.saveEntry(row.id, e);
+      daemon.store.updateSession(row.id, {
+        status: "busy",
+        autoRuns: decision.runs,
+        // A preview's message stays queued, but the turn it starts still carries its hops.
+        turnHops: turnHops(preview ? fit.slice(0, 1) : taken),
+      });
+      if (preview) return { messages: [preview], remaining: queued.length };
+      return { messages: updated.map((e) => e.message), remaining: queued.length - taken.length };
+    }
+    // Over the limit: the messages stay queued. The window slides on its own, so the next wake
+    // or end of turn tries again; a message at the hop limit waits for the next prompt a person types.
+    if (endOfTurn) daemon.store.updateSession(row.id, { status: "idle", turnHops: 0 });
+    return { messages: [] as Message[], remaining: queued.length };
+  });
+  if (res.messages.length > 0) touchHook(daemon, row.id);
+  const statusChanged =
+    res.messages.length > 0 ? row.status !== "busy" : endOfTurn && row.status !== "idle";
+  if (statusChanged) emitSession(daemon, row.id, "updated");
+  return { ...res, orchestrator };
+}
+
+export function turnEnd(daemon: Daemon, p: IpcParams<"turn.end">): TurnDelivery {
+  const row = requireOnline(daemon, p.sessionId);
+  touchHook(daemon, p.sessionId);
+  daemon.woken.delete(p.sessionId);
+  // A session waiting on a question stays that way; only a busy turn ends.
+  if (row.status === "waiting_on_question") return continueWith(daemon, row, false, false);
+  return continueWith(daemon, row, p.allowContinue, true, RESPONSE_BUDGET_BYTES, p.maxChars);
+}
+
+/**
+ * An idle-wake listener asks for work. The newest listener of a session wins: an older one gets
+ * `superseded` and stops. A busy session is not woken; its messages wait for the end of the turn.
+ */
+export function turnWake(daemon: Daemon, conn: Conn, p: IpcParams<"turn.wake">) {
+  const row = requireOnline(daemon, p.sessionId);
+  // The session moved to another conversation: this listener serves the old one and stops.
+  if (p.nativeId !== undefined && row.nativeId !== undefined && p.nativeId !== row.nativeId) {
+    return {
+      messages: [],
+      remaining: daemon.store.unreadCount(row.id),
+      orchestrator: orchestratorNow(daemon),
+      superseded: true,
+    };
+  }
+  const known = daemon.listeners.get(row.id);
+  if (known?.retired.includes(p.listenerId)) {
+    return {
+      messages: [],
+      remaining: daemon.store.unreadCount(row.id),
+      orchestrator: orchestratorNow(daemon),
+      superseded: true,
+    };
+  }
+  const wasConnected = listenerConnected(daemon, row.id);
+  if (known?.current !== p.listenerId) {
+    const retired = known ? [...known.retired, known.current].slice(-RETIRED_LISTENERS_MAX) : [];
+    daemon.listeners.set(row.id, { current: p.listenerId, retired, conn });
+    // Tell the replaced listener, which waits for events of this session, to ask again and stop.
+    if (known) {
+      emit(
+        daemon,
+        { event: "session.updated", data: { session: view(daemon, row), change: "updated" } },
+        row.id,
+      );
+    }
+  } else {
+    known.conn = conn;
+  }
+  // The session became wakeable: other devices see the new tier.
+  if (!wasConnected) daemon.relay?.sessionsChanged();
+  const d = continueWith(
+    daemon,
+    row,
+    row.status === "idle",
+    false,
+    RESPONSE_BUDGET_BYTES,
+    p.maxChars,
+  );
+  if (d.messages.length > 0) markWoken(daemon, row.id, d.messages);
+  return { ...d, superseded: false };
+}
