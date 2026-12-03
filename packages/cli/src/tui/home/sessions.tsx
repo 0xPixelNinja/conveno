@@ -144,12 +144,10 @@ export function ActivityList({
   entries,
   width,
   height,
-  isActive,
 }: {
   entries: ActivityEntry[];
   width: number;
   height: number;
-  isActive: boolean;
 }) {
   const k = useKit();
   if (height <= 0) return null;
@@ -165,7 +163,7 @@ export function ActivityList({
       {cutCells(`${clock(e.at)}  ${e.text}`, width, k.ascii)}
     </Text>
   ));
-  return <ScrollView lines={lines} height={height} stickToBottom isActive={isActive} />;
+  return <ScrollView lines={lines} height={height} stickToBottom />;
 }
 
 /** One `label  value` line of the detail. */

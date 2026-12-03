@@ -390,11 +390,6 @@ export function ScrollView({
 
 /* ---------- text box ---------- */
 
-/**
- * The shell provides this. A text box with unsent text tells it when Ctrl+C cleared that text,
- * so the shell shows a hint instead of quitting.
- */
-const DraftContext = createContext<{ cleared(): void }>({ cleared: () => undefined });
 export interface TextBoxProps {
   value: string;
   onChange(v: string): void;
@@ -408,7 +403,10 @@ export interface TextBoxProps {
   onFocusRequest?: () => void;
 }
 
-/** A small input. Enter sends; Shift+Enter (or Ctrl+J) adds a line when `multiline`. */
+/**
+ * A small input. Enter sends; Shift+Enter (or Ctrl+J) adds a line when `multiline`; Ctrl+C clears
+ * the text in it.
+ */
 export function TextBox({
   value,
   onChange,
@@ -424,7 +422,6 @@ export function TextBox({
   useClick(area, () => onFocusRequest?.(), { isActive: onFocusRequest !== undefined });
   const [cursor, setCursor] = useState(value.length);
   const pos = Math.min(cursor, value.length);
-  const draft = useContext(DraftContext);
 
   useKeys(
     (input, key) => {
@@ -432,7 +429,6 @@ export function TextBox({
         if (value !== "") {
           onChange("");
           setCursor(0);
-          draft.cleared();
         }
         return;
       }

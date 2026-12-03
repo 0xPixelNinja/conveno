@@ -21,7 +21,8 @@
  *    `screen` (narrow): it takes the window.
  * 6. Menus, sub-screens, help and questions open as dialogs over the screen, never in its place:
  *    wrap the app once in `<DialogProvider>`, then `useDialog().push(node, { title })`.
- *    `DialogSelect`, `DialogConfirm` and `DialogAlert` cover the common cases; any node works.
+ *    `DialogSelect`, `DialogConfirm` and `DialogPrompt` (a line of text) cover the common cases;
+ *    any node works.
  *    Esc or a click outside closes the top dialog. Screens read keys with `useKeys` (not Ink's
  *    `useInput`) so they go quiet while a dialog is open; the kit's own pieces already do.
  * 7. Mouse and keys do the same things: table rows (click selects, click again or double-click
@@ -36,12 +37,12 @@ export { type ButtonItem, Buttons, type ButtonsProps } from "./buttons.js";
 export { type ChoiceItem, Choices, type ChoicesProps } from "./choices.js";
 export {
   DIALOG_WIDTH,
-  DialogAlert,
-  type DialogAlertProps,
   type DialogApi,
   DialogConfirm,
   type DialogConfirmProps,
   type DialogOptions,
+  DialogPrompt,
+  type DialogPromptProps,
   DialogProvider,
   DialogSelect,
   type DialogSelectProps,

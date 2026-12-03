@@ -133,8 +133,11 @@ colours, its mouse targets are off, and `useKeys` handlers under it stop. Use `u
 Ink's `useInput` everywhere, so this works. Under 60 columns a dialog takes the whole window.
 
 - `DialogSelect`: type to filter, `↑↓`, `enter`; a click selects, a second click picks.
-- `DialogConfirm`: `y` / `n`, or the Yes and No buttons (keys or clicks).
-- `DialogAlert`: one button; `enter`, Esc or a click closes it.
+- `DialogConfirm`: `y` / `n`, or the Yes and No buttons (keys or clicks). Closes only itself.
+- `DialogPrompt`: a line of text. `enter` or the action button submits (empty text is ignored),
+  Esc or Cancel cancels (`onCancel`). `onSubmit` returning a string keeps it open with that as an
+  error under the box. Ctrl+C clears the text, and `useDialog().drafting()` is true while there is
+  text, so the shell does not quit then.
 
 ```tsx
 const dialog = useDialog();

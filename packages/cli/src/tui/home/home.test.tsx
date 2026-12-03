@@ -302,51 +302,66 @@ describe("home: the layout", () => {
 });
 
 describe("home: keys", () => {
-  it("sends a message to the session you picked", async () => {
+  it("sends a message to the session you picked, from a dialog", async () => {
     const send = vi.fn(async () => undefined);
     const m = mount({ state: team(6), actions: { send } });
     await flush();
     await m.press(DOWN, m.selected("Codex api-fix"));
-    await m.press("m", () => expect(m.frame()).toContain("To Codex ›"));
+    await m.press("m", () => expect(m.frame()).toContain("╭─ Message Codex"));
+    expect(m.frame()).toContain("what should it do?");
+    expect(m.frame()).toContain("[ Send ]");
     await type(m, "run the tests");
     await m.press("\r", () => expect(send).toHaveBeenCalledWith("api-fix", "run the tests"));
     await vi.waitFor(() => expect(m.frame()).toContain("Sent to Codex."));
+    await vi.waitFor(() => expect(m.frame()).not.toContain("Message Codex"));
   });
 
-  it("cancels a message with esc and says when one fails", async () => {
+  it("cancels a message with esc, and keeps the dialog open with the reason when one fails", async () => {
     const send = vi.fn(async () => {
       throw new Error("Nobody by that name.");
     });
     const m = mount({ state: team(2), actions: { send } });
     await flush();
-    await m.press("m", () => expect(m.frame()).toContain("To Claude Code"));
-    await m.press(ESC, () => expect(m.frame()).not.toContain("To Claude Code"));
-    await m.press("\r", () => expect(m.frame()).toContain("To Claude Code"));
+    await m.press("m", () => expect(m.frame()).toContain("Message Claude Code"));
+    await m.press(ESC, () => expect(m.frame()).not.toContain("Message Claude Code"));
+    await m.press("\r", () => expect(m.frame()).toContain("Message Claude Code"));
     await type(m, "hi");
     await m.press("\r", () => expect(m.frame()).toContain("Nobody by that name."));
+    expect(m.frame()).toContain("Message Claude Code");
   });
 
-  it("closes the message box when its session goes, and sends to no one else", async () => {
+  it("clears the typed text on ctrl+c before quitting", async () => {
+    const m = mount({ state: team(2) });
+    await flush();
+    await m.press("m", () => expect(m.frame()).toContain("Message Claude Code"));
+    await type(m, "hello");
+    await m.press("\x03", () => expect(m.frame()).toContain("what should it do?"));
+    expect(m.onQuit).not.toHaveBeenCalled();
+    await m.press("\x03", () => expect(m.onQuit).toHaveBeenCalledTimes(1));
+  });
+
+  it("sends to no one else when the session went away while typing", async () => {
     const send = vi.fn(async () => undefined);
     const m = mount({ state: team(6), actions: { send } });
     await flush();
     await m.press(DOWN, m.selected("Codex api-fix"));
-    await m.press("m", () => expect(m.frame()).toContain("To Codex ›"));
+    await m.press("m", () => expect(m.frame()).toContain("Message Codex"));
     await type(m, "hi");
     m.store.set({ sessions: fleet(6).filter((s) => s.name !== "api-fix") });
-    await vi.waitFor(() => expect(m.frame()).toContain("Codex is gone."));
-    expect(m.frame()).not.toContain("To ");
-    await m.press("\r", () => expect(m.frame()).toContain("To Claude Code"));
+    await flush();
+    await m.press("\r", () => expect(m.frame()).toContain("Codex is gone."));
+    await vi.waitFor(() => expect(m.frame()).not.toContain("Message Codex"));
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("closes the rename box when the last session goes, and the keys still work", async () => {
+  it("renames nothing when the session went away, and the keys still work", async () => {
     const rename = vi.fn(async () => undefined);
     const m = mount({ state: team(1), actions: { rename } });
     await flush();
-    await m.press("r", () => expect(m.frame()).toContain("New name for"));
+    await m.press("r", () => expect(m.frame()).toContain("╭─ Rename"));
     m.store.set({ sessions: [] });
-    await vi.waitFor(() => expect(m.frame()).toContain("is gone."));
+    await flush();
+    await m.press("\r", () => expect(m.frame()).toContain("is gone."));
     await m.press("?", () => expect(m.frame()).toContain("All the keys"));
     expect(rename).not.toHaveBeenCalled();
   });
@@ -417,17 +432,22 @@ describe("home: keys", () => {
     await m.press("l", () => expect(m.frame()).toContain("is already in charge."));
   });
 
-  it("renames, starting from the name, and refuses names the daemon would refuse", async () => {
+  it("renames in a dialog, starting from the name, and refuses names the daemon would refuse", async () => {
     const rename = vi.fn(async () => undefined);
     const m = mount({ state: team(6), actions: { rename } });
     await flush();
-    await m.press("r", () => expect(m.frame()).toContain("New name for Claude Code (boss)"));
-    expect(m.frame()).toContain("boss");
+    await m.press("r", () => expect(m.frame()).toContain("╭─ Rename Claude Code (boss)"));
+    expect(m.frame()).toContain("› boss");
+    expect(m.frame()).toContain("[ Rename ]");
     await type(m, "-2");
     await m.press("\r", () => expect(rename).toHaveBeenCalledWith(sid(1), "boss-2"));
-    await m.press("r", () => expect(m.frame()).toContain("New name for"));
+    await vi.waitFor(() => expect(m.frame()).toContain("Renamed to boss-2."));
+    await m.press("r", () => expect(m.frame()).toContain("╭─ Rename"));
     await type(m, " X");
     await m.press("\r", () => expect(m.frame()).toContain("Use lowercase letters"));
+    // The error shows in the dialog, which stays open.
+    expect(m.frame()).toContain("╭─ Rename");
+    expect(rename).toHaveBeenCalledTimes(1);
   });
 
   it("will not rename or remove a session on another computer", async () => {
@@ -456,7 +476,7 @@ describe("home: keys", () => {
       await flush(3);
     }
     await vi.waitFor(() => expect(m.frame()).toContain("› r"));
-    await m.press("\r", () => expect(m.frame()).toContain("New name for"));
+    await m.press("\r", () => expect(m.frame()).toContain("╭─ Rename"));
   });
 });
 
@@ -531,7 +551,7 @@ describe("home: the menu", () => {
     await flush();
     await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
     await type(m, "rename");
-    await m.press("\r", () => expect(m.frame()).toContain("New name for"));
+    await m.press("\r", () => expect(m.frame()).toContain("╭─ Rename"));
     expect(m.frame()).not.toContain("What would you like to do?");
   });
 
@@ -611,17 +631,17 @@ describe("home: the menu", () => {
 });
 
 describe("home: the mouse", () => {
-  it("selects a row with a click and opens the message box on a double-click", async () => {
+  it("selects a row with a click and opens the message dialog on a double-click", async () => {
     const m = mount({ state: team(6) });
     await flush();
     await m.click("Grok Build docs");
     await vi.waitFor(() =>
       expect(m.lines().find((l) => l.includes("Grok Build docs"))).toContain("›"),
     );
-    await m.press("m", () => expect(m.frame()).toContain("To Grok Build"));
-    await m.press(ESC, () => expect(m.frame()).not.toContain("To Grok Build"));
+    await m.press("m", () => expect(m.frame()).toContain("Message Grok Build"));
+    await m.press(ESC, () => expect(m.frame()).not.toContain("Message Grok Build"));
     await m.click("OpenCode login-page", true);
-    await vi.waitFor(() => expect(m.frame()).toContain("To OpenCode"));
+    await vi.waitFor(() => expect(m.frame()).toContain("Message OpenCode"));
   });
 
   it.each([
@@ -818,12 +838,22 @@ describe("home: problems and the fix", () => {
     await m.press("f", () => expect(m.frame()).toContain("Everything is in order."));
   });
 
-  it("opens uninstall as a dialog from the menu", async () => {
-    const m = mount({ state: team(2) });
+  it("asks before uninstalling, Keep the default, and removes on a click on Remove", async () => {
+    const removeSetup = vi.fn(async () => undefined);
+    const m = mount({ state: team(2), deps: fakeDeps({ removeSetup }) });
     await flush();
     await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
     await type(m, "uninstall");
-    await m.press("\r", () => expect(m.frame()).toContain("╭─ Uninstall Conveno"));
+    await m.press("\r", () => expect(m.frame()).toContain("Remove Conveno?"));
+    expect(m.frame()).toContain("[ Keep Conveno (n) ]");
+    // Keep goes back to the menu and changes nothing.
+    await m.press("\r", () => expect(m.frame()).not.toContain("Remove Conveno?"));
+    expect(m.frame()).toContain("What would you like to do?");
+    expect(removeSetup).not.toHaveBeenCalled();
+    await m.press("\r", () => expect(m.frame()).toContain("Remove Conveno?"));
+    await m.click("Remove it (y)");
+    await vi.waitFor(() => expect(removeSetup).toHaveBeenCalled());
+    await vi.waitFor(() => expect(m.frame()).toContain("Conveno is removed."));
   });
 });
 

@@ -71,7 +71,11 @@ message moves between two of them a dot travels along the wire between them.
   boxes and optional columns dropped; 60-99 titled boxes in one column; 100-139 every table
   column, the detail opens over the screen; 140 and up the detail is docked on the right.
 - Menus, sub-screens, help and questions are dialogs over the page (`DialogProvider`), never a
-  replacement for it. Esc or a click outside closes the top one.
+  replacement for it. Esc or a click outside closes the top one. Yes/no questions are a
+  `DialogConfirm`, with the safe answer as the default for anything that removes something; a
+  line of text to type (a message, a new name, pairing words) is a `DialogPrompt`: a box, then
+  Cancel and the action ("Send", "Rename", "Link") as buttons, enter submits, esc cancels, ctrl+c
+  clears the text first. A wrong entry shows its reason under the box and the dialog stays open.
 - Soft rounded panels (`╭╮╰╯`), thin rules. ASCII fallback (`+-|`, `*` for the point,
   `c ----*`) when the theme says Unicode is unsafe (CONVENO_ASCII=1, Windows older than 10 build 18362, non-UTF-8 locale).
 - State is never shown by colour alone: words carry it ("working", "idle", "waking up").
@@ -154,26 +158,29 @@ One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the 
 - When a message goes from one session to another, the sender's row shows `→` and the
   recipient's `←` for a moment.
 - Under 40 columns: "Make the window a bit wider". 40-59: no boxes.
-- Status line over the key bar: the message box, a toast, the problem ("Codex needs a quick fix.
-  Press f."), or "No one's in charge. Press l to pick one."
+- Status line over the key bar: a toast, the problem ("Codex needs a quick fix. Press f."), or
+  "No one's in charge. Press l to pick one."
 - Empty: "No AI tools open yet. Open any connected tool and it shows up here."
-- Keys: `↑↓` move (or click a row; double-click opens the message box), `enter` or `m` message
-  (one-line box, enter sends, esc cancels), space details, `l` make lead and `x` remove (each asks
-  in a yes/no dialog), `r` rename, `f` fix, `ctrl+p` or `/` menu, `?` all keys, `q` quit
+- Keys: `↑↓` move (or click a row; double-click opens a message), `enter` or `m` message
+  (a `DialogPrompt` "Message Codex"), space details, `l` make lead and `x` remove (each asks in a
+  yes/no dialog), `r` rename (a `DialogPrompt` that starts from the name), `f` fix, `ctrl+p` or `/` menu, `?` all keys, `q` quit
   (sessions keep running). Key bar items are clickable.
 - Menu (ctrl+p), a dialog you narrow by typing: Send a message · Show details · Put someone in
   charge · Rename · Remove · Set up tools · Worker access · Worker models · Other computers ·
   Account · Uninstall Conveno · Quit. Every screen it opens is a dialog over home.
-- Other computers: account line, your computers, add one (pairing words), remove one. Without
-  Pro: a two-line pitch and "Sign in".
-- Uninstall: a confirm screen ("This removes Conveno from all your AI tools and stops it. Your
-  tools keep working as before."), then Working rows, then exits.
+- Other computers: account line, your computers, add one, remove one (a yes/no dialog, Keep the
+  default). Adding one: the words this computer shows, and a `DialogPrompt` over the screen for
+  the words the other one shows; esc there stops pairing and nothing gets linked. Without Pro: a
+  two-line pitch and "Sign in".
+- Account: signing out asks first in a yes/no dialog, "Stay signed in" the default.
+- Uninstall: a yes/no dialog ("This removes Conveno from all your AI tools and stops it. Your
+  tools keep working as before.", Keep Conveno the default), then Working rows, then exits.
 
 ## Code layout
 
 - `tui/kit/`: viewport and breakpoints, theme hook, ticker, `HeaderBar`, `KeyBar`, `TitledBox`,
-  `Table`, dialogs (`DialogProvider`, `DialogSelect`, `DialogConfirm`), `Mark`, `Spinner`,
-  `Steps`, `Choices`, `Buttons`, `Toast`. Pure presentational; no daemon access. `ui.tsx` keeps
+  `Table`, dialogs (`DialogProvider`, `DialogSelect`, `DialogConfirm`, `DialogPrompt`), `Mark`,
+  `Spinner`, `Steps`, `Choices`, `Buttons`, `Toast`. Pure presentational; no daemon access. `ui.tsx` keeps
   the shared basics (theme, mouse hooks, `ScrollList`, `ScrollView`, `TextBox`).
 - `tui/onboarding/`: the steps above, driven by a reducer; side effects through an injected
   `OnboardingDeps` (detect, plan, apply, install, login, setLead, runningTools) so tests run with

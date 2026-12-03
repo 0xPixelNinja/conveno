@@ -4,6 +4,7 @@
  * dialog can open another. While any dialog is open, keys and clicks go only to the top dialog:
  * the screen under it is drawn in quiet colours and its `useKeys` handlers and mouse targets are
  * off. At narrow and tiny widths a dialog takes the whole window.
+
  *
  *   const dialog = useDialog();
  *   dialog.push(<DialogConfirm message="Make Codex the lead?" onYes={lead} />, { title: "Lead" });
@@ -16,6 +17,7 @@ import {
   type ReactNode,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -24,6 +26,7 @@ import {
   type Colours,
   MouseScope,
   ScrollList,
+  TextBox,
   ThemeProvider,
   type UiTheme,
   useClick,
@@ -71,6 +74,8 @@ export interface DialogApi {
   clear(): void;
   /** Number of open dialogs. */
   depth: number;
+  /** True while a `DialogPrompt` has text in it: Ctrl+C clears that text instead of quitting. */
+  drafting(): boolean;
 }
 
 const NOOP: DialogApi = {
@@ -79,6 +84,7 @@ const NOOP: DialogApi = {
   pop: () => undefined,
   clear: () => undefined,
   depth: 0,
+  drafting: () => false,
 };
 
 const DialogContext = createContext<DialogApi>(NOOP);
@@ -88,6 +94,9 @@ export const useDialog = (): DialogApi => useContext(DialogContext);
 /** Room for content inside the dialog this is called from. */
 const RoomContext = createContext<{ width: number; height: number }>({ width: 40, height: 10 });
 export const useDialogRoom = (): { width: number; height: number } => useContext(RoomContext);
+
+/** Whether the open prompt has text, set by `DialogPrompt` and read by `drafting()`. */
+const DraftContext = createContext<{ current: boolean }>({ current: false });
 
 const LOUD: (keyof Colours)[] = ["ink", "entry", "stamp", "ok", "warn", "error", "info"];
 
@@ -124,6 +133,7 @@ export function DialogProvider({ children }: { children: ReactNode }) {
   // The stack as of the last change, so several calls in one turn see each other.
   const live = useRef<Entry[]>([]);
   const next = useRef(1);
+  const draft = useRef(false);
   const theme = useTheme();
   const { columns, rows } = useViewport();
 
@@ -143,6 +153,7 @@ export function DialogProvider({ children }: { children: ReactNode }) {
       pop: () => set(live.current.slice(0, -1), live.current.slice(-1)),
       clear: () => set([], [...live.current].reverse()),
       depth: stack.length,
+      drafting: () => stack.length > 0 && draft.current,
     }),
     [set, stack.length],
   );
@@ -166,18 +177,20 @@ export function DialogProvider({ children }: { children: ReactNode }) {
             <ThemeProvider theme={open ? dim : theme}>{children}</ThemeProvider>
           </MouseScope>
         </LayerContext.Provider>
-        {stack.map((e, i) => (
-          <DialogLayer
-            key={e.id}
-            entry={e}
-            active={i === stack.length - 1}
-            columns={columns}
-            rows={rows}
-            onOutside={() => {
-              if (e.dismissable !== false) api.pop();
-            }}
-          />
-        ))}
+        <DraftContext.Provider value={draft}>
+          {stack.map((e, i) => (
+            <DialogLayer
+              key={e.id}
+              entry={e}
+              active={i === stack.length - 1}
+              columns={columns}
+              rows={rows}
+              onOutside={() => {
+                if (e.dismissable !== false) api.pop();
+              }}
+            />
+          ))}
+        </DraftContext.Provider>
       </Box>
     </DialogContext.Provider>
   );
@@ -413,37 +426,108 @@ export function DialogConfirm({
   );
 }
 
-export interface DialogAlertProps {
-  message: string;
+export interface DialogPromptProps {
+  /** A quiet line over the box. */
   detail?: string;
-  ok?: string;
+  placeholder?: string;
+  /** Text the box starts with. */
+  initial?: string;
+  /** The label of the button that submits: "Send", "Rename". */
+  action: string;
+  /**
+   * Called with the trimmed text on enter or a click on the action button (empty text is
+   * ignored). Return or resolve to a string to keep the dialog open with it as an error under the
+   * box; anything else closes it. While a promise runs the box takes no input.
+   */
+  onSubmit(text: string): string | undefined | Promise<string | undefined>;
+  /** Called when it closes without a submit: Esc, Cancel, a click outside. */
+  onCancel?(): void;
 }
 
 /**
- * A message with one button. `enter`, Esc or a click on the button closes it; pass `onClose` in
- * the dialog options to hear about it.
+ * A line of text to type: a box, Cancel and the action as buttons, `enter` submits, Esc cancels.
+ * Ctrl+C clears the text first (`useDialog().drafting()` tells the shell not to quit then).
  */
-export function DialogAlert({ message, detail, ok = "OK" }: DialogAlertProps) {
+export function DialogPrompt({
+  detail,
+  placeholder,
+  initial = "",
+  action,
+  onSubmit,
+  onCancel,
+}: DialogPromptProps) {
   const k = useKit();
   const dialog = useDialog();
   const room = useDialogRoom();
-  const done = (): void => dialog.pop();
+  const draft = useContext(DraftContext);
+  const [value, setValue] = useState(initial);
+  const [error, setError] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+  const submitted = useRef(false);
+  const cancel = useRef(onCancel);
+  cancel.current = onCancel;
+
+  useEffect(() => {
+    draft.current = value !== "";
+  }, [draft, value]);
+  // Closed by any means but a submit: that is a cancel.
+  useEffect(
+    () => () => {
+      draft.current = false;
+      if (!submitted.current) cancel.current?.();
+    },
+    [draft],
+  );
+
+  const submit = async (text: string): Promise<void> => {
+    const clean = text.trim();
+    if (!clean || busy) return;
+    setBusy(true);
+    const result = await onSubmit(clean);
+    if (typeof result === "string") {
+      setError(result);
+      setBusy(false);
+      return;
+    }
+    submitted.current = true;
+    dialog.pop();
+  };
+
   return (
     <Box flexDirection="column" width={room.width}>
-      <Text wrap="wrap" {...k.ink}>
-        {message}
-      </Text>
       {detail ? (
         <Text wrap="wrap" {...k.quiet}>
           {detail}
         </Text>
       ) : null}
+      <Box {...(detail ? { marginTop: 1 } : {})}>
+        <Text {...tint(k.c.entry)}>{k.ascii ? "> " : "› "}</Text>
+        <TextBox
+          value={value}
+          onChange={(v) => {
+            setValue(v);
+            setError(undefined);
+          }}
+          onSubmit={(v) => void submit(v)}
+          focus={!busy}
+          {...(placeholder !== undefined ? { placeholder } : {})}
+        />
+      </Box>
+      {error ? (
+        <Text wrap="wrap" {...tint(k.c.error)}>
+          {error}
+        </Text>
+      ) : null}
       <Box marginTop={1}>
         <Buttons
-          items={[{ id: "ok", label: ok }]}
-          value="ok"
+          items={[
+            { id: "cancel", label: "Cancel" },
+            { id: "go", label: action },
+          ]}
+          value="go"
           onChange={() => undefined}
-          onSubmit={done}
+          onSubmit={(id) => (id === "go" ? void submit(value) : dialog.pop())}
+          isActive={false}
         />
       </Box>
     </Box>

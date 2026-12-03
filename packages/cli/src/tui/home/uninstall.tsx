@@ -1,7 +1,10 @@
-/** Uninstall: a plain confirm, then the work in rows, then the app closes with a goodbye. */
+/**
+ * Uninstall, once confirmed (home asks first in a dialog): the work in rows, then the app closes
+ * with a goodbye.
+ */
 import { Box, Text } from "ink";
 import { useEffect, useRef, useState } from "react";
-import { Buttons, type StepRow, Steps, useKeys } from "../kit/index.js";
+import { type StepRow, Steps, useKeys } from "../kit/index.js";
 import { useKit } from "../kit/util.js";
 import type { HomeDeps } from "./deps.js";
 import { Keys, Lead, useRoom } from "./parts.js";
@@ -14,18 +17,16 @@ export interface UninstallProps {
   deps: Pick<HomeDeps, "stopService" | "removeSetup">;
   /** Called once, before anything is changed: let go of the background service. */
   beforeRun?(): void | Promise<void>;
-  onBack(): void;
   /** Close the app and print this line. */
   onFinish(farewell: string): void;
 }
 
-type Phase = "confirm" | "working" | "done" | "failed";
+type Phase = "working" | "done" | "failed";
 
-export function UninstallScreen({ deps, beforeRun, onBack, onFinish }: UninstallProps) {
+export function UninstallScreen({ deps, beforeRun, onFinish }: UninstallProps) {
   const k = useKit();
   const room = useRoom();
-  const [phase, setPhase] = useState<Phase>("confirm");
-  const [button, setButton] = useState("keep");
+  const [phase, setPhase] = useState<Phase>("working");
   const [rows, setRows] = useState<StepRow[]>([
     { id: "stop", label: "Stopping Conveno", state: "waiting" },
     { id: "remove", label: "Taking Conveno out of your AI tools", state: "waiting" },
@@ -38,7 +39,6 @@ export function UninstallScreen({ deps, beforeRun, onBack, onFinish }: Uninstall
     setRows((rs) => rs.map((r) => (r.id === id ? { ...r, ...patch } : r)));
 
   const run = async (): Promise<void> => {
-    setPhase("working");
     let step = "stop";
     try {
       await beforeRun?.();
@@ -58,6 +58,14 @@ export function UninstallScreen({ deps, beforeRun, onBack, onFinish }: Uninstall
     }
   };
 
+  // Runs once, when the screen opens.
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    void run();
+  });
+
   useEffect(() => {
     if (phase !== "done") return;
     const t = setTimeout(() => finish.current(GOODBYE), EXIT_MS);
@@ -67,40 +75,10 @@ export function UninstallScreen({ deps, beforeRun, onBack, onFinish }: Uninstall
   const close = (): void =>
     finish.current(`${failure} Run conveno uninstall in a terminal to finish.`);
   useKeys((_input, key) => {
-    if (phase === "confirm" && key.escape) onBack();
-    else if (phase === "done") finish.current(GOODBYE);
+    if (phase === "done") finish.current(GOODBYE);
     else if (phase === "failed" && (key.return || key.escape)) close();
   });
 
-  if (phase === "confirm") {
-    return (
-      <Box flexDirection="column" width={room.width}>
-        <Lead>Remove Conveno?</Lead>
-        <Text wrap="wrap" {...k.ink}>
-          Remove Conveno from all your AI tools? They keep working as before.
-        </Text>
-        <Box marginTop={1}>
-          <Buttons
-            items={[
-              { id: "keep", label: "Keep Conveno" },
-              { id: "remove", label: "Remove it" },
-            ]}
-            value={button}
-            onChange={setButton}
-            onSubmit={(id) => (id === "remove" ? void run() : onBack())}
-          />
-        </Box>
-        <Keys
-          keys={[
-            { k: "←→", label: "move" },
-            { k: "enter", label: "choose" },
-            { k: "esc", label: "back", run: onBack },
-          ]}
-          width={room.width}
-        />
-      </Box>
-    );
-  }
   return (
     <Box flexDirection="column" width={room.width}>
       <Lead>{phase === "failed" ? "That did not finish" : "Removing Conveno"}</Lead>

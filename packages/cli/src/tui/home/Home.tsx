@@ -13,6 +13,7 @@ import {
   breakpointOf,
   Detail,
   DialogConfirm,
+  DialogPrompt,
   DialogSelect,
   type DialogSize,
   detailWidth,
@@ -33,7 +34,7 @@ import {
 } from "../kit/index.js";
 import { strong, tint, useKit } from "../kit/util.js";
 import { sessionLabel, shortName } from "../names.js";
-import { cut, MouseScope, TextBox } from "../ui.js";
+import { cut, MouseScope } from "../ui.js";
 import { WorkerAccessScreen } from "./access.js";
 import { AccountScreen } from "./account.js";
 import { ActivityDialog } from "./activity-dialog.js";
@@ -47,8 +48,6 @@ import { WorkerModelsScreen } from "./models.js";
 import { ActivityList, DetailBody, FLASH_MS, type Flash, sessionColumns } from "./sessions.js";
 import { UninstallScreen } from "./uninstall.js";
 import { clock, needsYou, problemLine, problemsOf, reasonOf, wasDenied } from "./util.js";
-
-type Mode = "board" | "message" | "rename";
 
 export interface HomeProps {
   store: Store;
@@ -71,11 +70,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   const breakpoint = breakpointOf(columns);
   const { actions } = store;
 
-  const [mode, setMode] = useState<Mode>("board");
   const [selId, setSelId] = useState<string | undefined>();
-  const [draft, setDraft] = useState("");
-  // The session a message or a new name is for, fixed when the box opens.
-  const [typingFor, setTypingFor] = useState<{ id: string; label: string } | undefined>();
   const [peek, setPeek] = useState(false);
   const [toast, setToast] = useState<{ text: string; tone: ToastTone; n: number } | undefined>();
   const [flash, setFlash] = useState<Flash | undefined>();
@@ -102,20 +97,6 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   const selIdx = sel ? ordered.indexOf(sel) : -1;
   const problems = problemsOf(state.setup);
   const lead = all.find((s) => s.isOrchestrator);
-  const typingTo = mode === "board" ? undefined : all.find((s) => s.id === typingFor?.id);
-  const gone = mode !== "board" && !typingTo;
-
-  // The session being written to went away: close the box rather than send to another one.
-  useEffect(() => {
-    if (!gone) return;
-    setMode("board");
-    toasts.current += 1;
-    setToast({
-      text: `${typingFor?.label ?? "That session"} is gone.`,
-      tone: "warn",
-      n: toasts.current,
-    });
-  }, [gone, typingFor]);
 
   /* ---------- dialogs ---------- */
 
@@ -132,24 +113,36 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     return sel;
   };
 
-  const startMessage = (pick: typeof sel): void => {
-    if (!pick) return;
-    setTypingFor({ id: pick.id, label: sessionLabel(pick, all) });
-    setDraft("");
-    setMode("message");
+  /**
+   * The session a message or a new name is for, as it is now: it may have gone since the dialog
+   * opened. Then the dialog closes with a note rather than writing to another one.
+   */
+  const still = (id: string, label: string): typeof sel => {
+    const now = store.getState().sessions.find((s) => s.id === id);
+    if (!now) say(`${label} is gone.`, "warn");
+    return now;
   };
 
-  const send = async (text: string): Promise<void> => {
-    const to = typingTo;
-    const clean = text.trim();
-    setMode("board");
-    if (!to || !clean) return;
-    try {
-      await actions.send(to.name, clean);
-      say(`Sent to ${sessionLabel(to, all)}.`);
-    } catch (e) {
-      say(reasonOf(e, "That did not send."), "error");
-    }
+  const startMessage = (pick: typeof sel): void => {
+    if (!pick) return;
+    const label = sessionLabel(pick, all);
+    dialog.push(
+      <DialogPrompt
+        placeholder="what should it do?"
+        action="Send"
+        onSubmit={async (text) => {
+          const to = still(pick.id, label);
+          if (!to) return;
+          try {
+            await actions.send(to.name, text);
+          } catch (e) {
+            return reasonOf(e, "That did not send.");
+          }
+          say(`Sent to ${label}.`);
+        }}
+      />,
+      { title: `Message ${label}`, size: "medium" },
+    );
   };
 
   const startLead = (): void => {
@@ -187,26 +180,28 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
       say("That one's on another computer. Rename it there.", "warn");
       return;
     }
-    setTypingFor({ id: who.id, label: sessionLabel(who, all) });
-    setDraft(shortName(who.name));
-    setMode("rename");
-  };
-
-  const rename = async (value: string): Promise<void> => {
-    const who = typingTo;
-    const name = value.trim();
-    setMode("board");
-    if (!who || !name || name === who.name) return;
-    if (!SESSION_NAME_PATTERN.test(name)) {
-      say("Use lowercase letters, numbers, dots or dashes.", "warn");
-      return;
-    }
-    try {
-      await actions.rename(who.id, name);
-      say(`Renamed to ${name}.`);
-    } catch (e) {
-      say(reasonOf(e), "error");
-    }
+    const label = sessionLabel(who, all);
+    dialog.push(
+      <DialogPrompt
+        initial={shortName(who.name)}
+        placeholder="a short name"
+        action="Rename"
+        onSubmit={async (name) => {
+          const now = still(who.id, label);
+          if (!now || name === now.name) return;
+          if (!SESSION_NAME_PATTERN.test(name)) {
+            return "Use lowercase letters, numbers, dots or dashes.";
+          }
+          try {
+            await actions.rename(now.id, name);
+          } catch (e) {
+            return reasonOf(e);
+          }
+          say(`Renamed to ${name}.`);
+        }}
+      />,
+      { title: `Rename ${label}`, size: "small" },
+    );
   };
 
   const startRemove = (): void => {
@@ -243,10 +238,8 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   };
 
   const models = (): void => {
-    const room = boxInner(
-      dialogBox(columns, rows, "large").width,
-      dialogBox(columns, rows, "large").maxHeight,
-    );
+    const box = dialogBox(columns, rows, "large");
+    const room = boxInner(box.width, box.maxHeight);
     open(
       <WorkerModelsScreen
         actions={actions}
@@ -298,14 +291,25 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
       );
     else if (id === "models") models();
     else if (id === "uninstall")
-      open(
-        <UninstallScreen
-          deps={deps}
-          beforeRun={() => store.close()}
-          onBack={back}
-          onFinish={(farewell) => onQuit(farewell)}
+      dialog.push(
+        <DialogConfirm
+          message="Remove Conveno?"
+          detail="This removes Conveno from all your AI tools and stops it. Your tools keep working as before."
+          yes="Remove it"
+          no="Keep Conveno"
+          defaultNo
+          onYes={() =>
+            open(
+              <UninstallScreen
+                deps={deps}
+                beforeRun={() => store.close()}
+                onFinish={(farewell) => onQuit(farewell)}
+              />,
+              "Uninstall Conveno",
+            )
+          }
         />,
-        "Uninstall Conveno",
+        { title: "Uninstall Conveno", size: "small" },
       );
     else if (id === "quit") onQuit();
   };
@@ -352,33 +356,27 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   };
 
   useInput((input, key) => {
-    if (key.ctrl && input === "c") {
-      // A box with text in it clears that first.
-      if (mode !== "board" && draft !== "") return;
-      onQuit();
-    }
+    // A prompt with text in it clears that first.
+    if (key.ctrl && input === "c" && !dialog.drafting()) onQuit();
   });
 
-  useKeys(
-    (input, key) => {
-      if (key.ctrl && input === "p") return openMenu();
-      if (key.ctrl) return;
-      if (key.escape) return setPeek(false);
-      if (key.upArrow) return move(selIdx - 1);
-      if (key.downArrow) return move(selIdx + 1);
-      if (key.return || input === "m") return startMessage(target());
-      if (input === " ") return setPeek((p) => !p);
-      if (input === "a") return openActivity();
-      if (input === "l") return startLead();
-      if (input === "r") return startRename();
-      if (input === "x") return startRemove();
-      if (input === "f") return startFix();
-      if (input === "/") return openMenu();
-      if (input === "?") return openKeys();
-      if (input === "q") return onQuit();
-    },
-    { isActive: mode === "board" },
-  );
+  useKeys((input, key) => {
+    if (key.ctrl && input === "p") return openMenu();
+    if (key.ctrl) return;
+    if (key.escape) return setPeek(false);
+    if (key.upArrow) return move(selIdx - 1);
+    if (key.downArrow) return move(selIdx + 1);
+    if (key.return || input === "m") return startMessage(target());
+    if (input === " ") return setPeek((p) => !p);
+    if (input === "a") return openActivity();
+    if (input === "l") return startLead();
+    if (input === "r") return startRename();
+    if (input === "x") return startRemove();
+    if (input === "f") return startFix();
+    if (input === "/") return openMenu();
+    if (input === "?") return openKeys();
+    if (input === "q") return onQuit();
+  });
 
   /* ---------- layout ---------- */
 
@@ -399,7 +397,6 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   const showActivity = lay.activityH > 0;
   const sessIn = boxInner(lay.mainW, lay.sessionsH, lay.boxed);
   const actIn = boxInner(lay.mainW, lay.activityH, lay.boxed);
-  const typing = mode !== "board";
 
   const need = all.filter(needsYou).length;
   const denied = all.filter(wasDenied).length;
@@ -425,35 +422,30 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
               : "running";
 
   const docked = lay.detail === "docked";
-  const keys: KeyHint[] = typing
+  const keys: KeyHint[] = empty
     ? [
-        { k: "enter", label: mode === "message" ? "send" : "save", send: "\r" },
-        { k: "esc", label: "cancel", send: "\x1b" },
+        { k: "a", label: "activity", send: "a", priority: 4 },
+        { k: "/", label: "menu", send: "/", priority: 5 },
+        { k: "?", label: "keys", send: "?" },
+        { k: "q", label: "quit", send: "q", priority: 1 },
       ]
-    : empty
-      ? [
-          { k: "a", label: "activity", send: "a", priority: 4 },
-          { k: "/", label: "menu", send: "/", priority: 5 },
-          { k: "?", label: "keys", send: "?" },
-          { k: "q", label: "quit", send: "q", priority: 1 },
-        ]
-      : [
-          { k: "↑↓", label: "move", priority: 6 },
-          { k: "enter", label: "message", send: "\r", priority: 9 },
-          { k: "a", label: "activity", send: "a", priority: showActivity ? 5 : 7 },
-          ...(docked
-            ? []
-            : peek
-              ? [{ k: "esc", label: "close", send: "\x1b", priority: 8 }]
-              : [{ k: "space", label: "peek", send: " ", priority: 7 }]),
-          { k: "l", label: "lead", send: "l", priority: 4 },
-          { k: "r", label: "rename", send: "r", priority: 3 },
-          { k: "x", label: "remove", send: "x", priority: 2 },
-          ...(problems.length > 0 ? [{ k: "f", label: "fix", send: "f", priority: 8 }] : []),
-          { k: "/", label: "menu", send: "/", priority: 10 },
-          { k: "?", label: "keys", send: "?" },
-          { k: "q", label: "quit", send: "q", priority: 1 },
-        ];
+    : [
+        { k: "↑↓", label: "move", priority: 6 },
+        { k: "enter", label: "message", send: "\r", priority: 9 },
+        { k: "a", label: "activity", send: "a", priority: showActivity ? 5 : 7 },
+        ...(docked
+          ? []
+          : peek
+            ? [{ k: "esc", label: "close", send: "\x1b", priority: 8 }]
+            : [{ k: "space", label: "peek", send: " ", priority: 7 }]),
+        { k: "l", label: "lead", send: "l", priority: 4 },
+        { k: "r", label: "rename", send: "r", priority: 3 },
+        { k: "x", label: "remove", send: "x", priority: 2 },
+        ...(problems.length > 0 ? [{ k: "f", label: "fix", send: "f", priority: 8 }] : []),
+        { k: "/", label: "menu", send: "/", priority: 10 },
+        { k: "?", label: "keys", send: "?" },
+        { k: "q", label: "quit", send: "q", priority: 1 },
+      ];
 
   const selRow = sel
     ? tableRows.findIndex((r) => r.kind === "session" && r.session.id === sel.id)
@@ -488,32 +480,12 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
           startMessage(r.session);
         }
       }}
-      isActive={mode === "board"}
     />
   );
 
-  // The status line: the message box, a toast, the problem, or a hint.
+  // The status line: a toast, the problem, or a hint.
   let status: ReactNode = <Text> </Text>;
-  if (typing && typingTo) {
-    status = (
-      <Box width={width}>
-        <Text wrap="truncate" {...k.quiet}>
-          {mode === "message"
-            ? `To ${sessionLabel(typingTo, all)}`
-            : `New name for ${sessionLabel(typingTo, all)}`}
-        </Text>
-        <Text {...tint(k.c.entry)}>{k.ascii ? " > " : " › "}</Text>
-        <TextBox
-          value={draft}
-          onChange={setDraft}
-          onSubmit={(v) => void (mode === "message" ? send(v) : rename(v))}
-          onCancel={() => setMode("board")}
-          placeholder={mode === "message" ? "what should it do?" : "a short name"}
-          focus
-        />
-      </Box>
-    );
-  } else if (toast) {
+  if (toast) {
     status = (
       <Toast
         key={toast.n}
@@ -606,12 +578,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
                 title="Activity"
                 boxed={lay.boxed}
               >
-                <ActivityList
-                  entries={state.activity}
-                  width={actIn.width}
-                  height={actIn.height}
-                  isActive={mode === "board"}
-                />
+                <ActivityList entries={state.activity} width={actIn.width} height={actIn.height} />
               </TitledBox>
             ) : null}
           </Box>

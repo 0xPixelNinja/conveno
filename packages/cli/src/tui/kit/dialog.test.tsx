@@ -5,8 +5,8 @@ import { MouseHub } from "../mouse.js";
 import { flush, hubReady, pressUntil } from "../test-helpers.js";
 import { MouseProvider } from "../ui.js";
 import {
-  DialogAlert,
   DialogConfirm,
+  DialogPrompt,
   DialogProvider,
   DialogSelect,
   dialogBox,
@@ -240,7 +240,7 @@ describe("DialogSelect", () => {
   });
 });
 
-describe("DialogConfirm and DialogAlert", () => {
+describe("DialogConfirm", () => {
   it("answers with y and closes", async () => {
     const onYes = vi.fn();
     const onNo = vi.fn();
@@ -275,17 +275,105 @@ describe("DialogConfirm and DialogAlert", () => {
     await vi.waitFor(() => expect(onNo).toHaveBeenCalledTimes(1));
     expect(onYes).not.toHaveBeenCalled();
   });
+});
 
-  it("an alert closes with enter and tells onClose", async () => {
-    const onClose = vi.fn();
-    const r = mountOpener((d) =>
-      d.push(<DialogAlert message="Codex is up to date." />, { title: "Done", onClose }),
+describe("DialogPrompt", () => {
+  const prompt = (
+    onSubmit: (t: string) => string | undefined | Promise<string | undefined>,
+    onCancel = vi.fn(),
+    hub?: MouseHub,
+    initial?: string,
+  ) =>
+    mountOpener(
+      (d) =>
+        d.push(
+          <DialogPrompt
+            detail="Say what it should do."
+            placeholder="what should it do?"
+            action="Send"
+            onSubmit={onSubmit}
+            onCancel={onCancel}
+            {...(initial !== undefined ? { initial } : {})}
+          />,
+          { title: "Message Codex" },
+        ),
+      hub,
     );
+
+  it("submits the trimmed text on enter and closes; empty text is ignored", async () => {
+    const onSubmit = vi.fn(() => undefined);
+    const onCancel = vi.fn();
+    const r = prompt(onSubmit, onCancel);
     await flush();
-    await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("Codex is up to date."));
+    await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("Message Codex"));
+    expect(r.lastFrame()).toContain("what should it do?");
+    expect(r.lastFrame()).toContain("Cancel");
+    expect(r.lastFrame()).toContain("[ Send ]");
+    r.stdin.write(" ");
+    await flush();
     r.stdin.write("\r");
-    await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    await vi.waitFor(() => expect(r.lastFrame()).not.toContain("Codex is up to date."));
+    await flush();
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(r.lastFrame()).toContain("Message Codex");
+    for (const ch of "hi there ") {
+      r.stdin.write(ch);
+      await flush(2);
+    }
+    r.stdin.write("\r");
+    await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledWith("hi there"));
+    await vi.waitFor(() => expect(r.lastFrame()).not.toContain("Message Codex"));
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it("cancels on esc", async () => {
+    const onSubmit = vi.fn(() => undefined);
+    const onCancel = vi.fn();
+    const r = prompt(onSubmit, onCancel);
+    await flush();
+    await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("Message Codex"));
+    r.stdin.write("x");
+    await flush(2);
+    r.stdin.write(ESC);
+    await vi.waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(r.lastFrame()).not.toContain("Message Codex");
+  });
+
+  it("keeps an error under the box without closing, and starts from the initial text", async () => {
+    const onSubmit = vi.fn(async (t: string) => (t === "boss" ? "Pick a new name." : undefined));
+    const r = prompt(onSubmit, vi.fn(), undefined, "boss");
+    await flush();
+    await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("› boss"));
+    r.stdin.write("\r");
+    await vi.waitFor(() => expect(r.lastFrame()).toContain("Pick a new name."));
+    expect(r.lastFrame()).toContain("Message Codex");
+    r.stdin.write("2");
+    await vi.waitFor(() => expect(r.lastFrame()).not.toContain("Pick a new name."));
+    r.stdin.write("\r");
+    await vi.waitFor(() => expect(onSubmit).toHaveBeenLastCalledWith("boss2"));
+    await vi.waitFor(() => expect(r.lastFrame()).not.toContain("Message Codex"));
+  });
+
+  it("submits and cancels with clicks on its buttons", async () => {
+    const hub = new MouseHub();
+    const onSubmit = vi.fn(() => undefined);
+    const onCancel = vi.fn();
+    const r = prompt(onSubmit, onCancel, hub);
+    await flush();
+    await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("Message Codex"));
+    r.stdin.write("go");
+    await vi.waitFor(() => expect(r.lastFrame()).toContain("› go"));
+    const send = find(r.lastFrame(), "Send");
+    await hubReady(hub, "click", send.x, send.y);
+    hub.dispatch(press(send.x, send.y));
+    await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledWith("go"));
+    await vi.waitFor(() => expect(r.lastFrame()).not.toContain("Message Codex"));
+    await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("Message Codex"));
+    const cancel = find(r.lastFrame(), "Cancel");
+    await hubReady(hub, "click", cancel.x, cancel.y);
+    hub.dispatch(press(cancel.x, cancel.y));
+    await vi.waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 });
 

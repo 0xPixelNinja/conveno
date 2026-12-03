@@ -2,7 +2,7 @@
 import { Box, Text } from "ink";
 import { useState } from "react";
 import type { AppState, Store } from "../contract.js";
-import { Buttons, useKeys } from "../kit/index.js";
+import { Buttons, DialogConfirm, useDialog, useKeys } from "../kit/index.js";
 import { useKit } from "../kit/util.js";
 import type { HomeDeps } from "./deps.js";
 import { useStoreState } from "./hooks.js";
@@ -32,6 +32,7 @@ export interface AccountProps {
 export function AccountScreen({ store, deps, onBack }: AccountProps) {
   const k = useKit();
   const room = useRoom();
+  const dialog = useDialog();
   const account = useStoreState(store).account;
   const [button, setButton] = useState("");
   const [phase, setPhase] = useState<"idle" | "signing-in" | "signing-out">("idle");
@@ -54,16 +55,33 @@ export function AccountScreen({ store, deps, onBack }: AccountProps) {
     setNote(undefined);
     if (id === "back") return onBack();
     if (id === "in") return setPhase("signing-in");
+    if (id === "out") {
+      dialog.push(
+        <DialogConfirm
+          message="Sign out of Conveno?"
+          yes="Sign out"
+          no="Stay signed in"
+          defaultNo
+          onYes={() => void signOut()}
+        />,
+        { title: "Sign out", size: "small" },
+      );
+      return;
+    }
     try {
-      if (id === "page") {
-        await store.actions.openAccountPage();
-        setNote({ text: "Opened your account page in the browser.", ok: true });
-      } else if (id === "out") {
-        setPhase("signing-out");
-        await deps.signOut();
-        await store.actions.refreshAccount();
-        setNote({ text: "You're signed out.", ok: true });
-      }
+      await store.actions.openAccountPage();
+      setNote({ text: "Opened your account page in the browser.", ok: true });
+    } catch (e) {
+      setNote({ text: reasonOf(e, "That did not work."), ok: false });
+    }
+  };
+
+  const signOut = async (): Promise<void> => {
+    setPhase("signing-out");
+    try {
+      await deps.signOut();
+      await store.actions.refreshAccount();
+      setNote({ text: "You're signed out.", ok: true });
     } catch (e) {
       setNote({ text: reasonOf(e, "That did not work."), ok: false });
     }

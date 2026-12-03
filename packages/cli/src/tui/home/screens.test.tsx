@@ -61,7 +61,12 @@ function mount(
   actions: Partial<AppActions> = {},
 ) {
   const store = fakeStore(state, actions);
-  const r = render(<Kit>{node(store)}</Kit>);
+  // A provider, as home has, for the questions the screens ask in dialogs of their own.
+  const r = render(
+    <Kit>
+      <DialogProvider>{node(store)}</DialogProvider>
+    </Kit>,
+  );
   const frame = (): string => r.lastFrame() ?? "";
   return { r, store, frame, press: (k: string, c: () => void) => pressUntil(r.stdin, k, c) };
 }
@@ -189,13 +194,20 @@ describe("other computers", () => {
     m.r.stdin.write(DOWN);
     await flush();
     await m.press("x", () => expect(m.frame()).toContain("Remove laptop?"));
-    // Keep is the default.
-    expect(m.frame()).toContain("[ Keep it ]");
+    // A yes/no dialog over the screen, Keep the default.
+    expect(m.frame()).toContain("╭─ Remove a computer");
+    expect(m.frame()).toContain("[ Keep it (n) ]");
+    // Esc closes only the question; the screen stays.
+    await m.press(ESC, () => expect(m.frame()).not.toContain("Remove laptop?"));
+    expect(m.frame()).toContain("Your computers");
+    expect(revokeDevice).not.toHaveBeenCalled();
+    await m.press("x", () => expect(m.frame()).toContain("Remove laptop?"));
     m.r.stdin.write(RIGHT);
-    await vi.waitFor(() => expect(m.frame()).toContain("[ Remove it ]"));
+    await vi.waitFor(() => expect(m.frame()).toContain("[ Remove it (y) ]"));
     m.r.stdin.write("\r");
     await vi.waitFor(() => expect(revokeDevice).toHaveBeenCalledWith("id-laptop"));
     await vi.waitFor(() => expect(m.frame()).toContain("Removed laptop."));
+    expect(m.frame()).not.toContain("Remove laptop?");
   });
 
   it("adds a computer with pairing words", async () => {
@@ -214,9 +226,10 @@ describe("other computers", () => {
         pairStatus,
       },
     );
-    await m.press("a", () => expect(m.frame()).toContain("amber   river   stone"));
+    await m.press("a", () => expect(m.frame()).toContain("╭─ Add a computer"));
     await flush(10);
-    expect(m.frame()).toContain("conveno devices join");
+    expect(m.frame()).toContain("This computer shows: amber   river   stone");
+    expect(m.frame()).toContain("[ Link ]");
     await type(m, "fox owl pine");
     m.r.stdin.write("\r");
     await vi.waitFor(() => expect(confirmPair).toHaveBeenCalledWith("fox owl pine"));
@@ -233,9 +246,27 @@ describe("other computers", () => {
         cancelPair,
       },
     );
-    await m.press("a", () => expect(m.frame()).toContain("amber   river   stone"));
+    await m.press("a", () => expect(m.frame()).toContain("╭─ Add a computer"));
     await m.press(ESC, () => expect(cancelPair).toHaveBeenCalled());
     await vi.waitFor(() => expect(m.frame()).toContain("Nothing got linked."));
+    expect(m.frame()).not.toContain("╭─ Add a computer");
+  });
+
+  it("closes the words prompt when the words run out, without stopping twice", async () => {
+    const cancelPair = vi.fn(async () => undefined);
+    const pair = vi.fn(async () => ({
+      words: ["amber", "river", "stone"],
+      expiresAt: new Date(Date.now() + 300).toISOString(),
+    }));
+    const m = mount(
+      (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
+      pro,
+      { pair, cancelPair },
+    );
+    await m.press("a", () => expect(m.frame()).toContain("╭─ Add a computer"));
+    await vi.waitFor(() => expect(m.frame()).toContain("Time ran out."));
+    expect(m.frame()).not.toContain("╭─ Add a computer");
+    expect(cancelPair).not.toHaveBeenCalled();
   });
 
   it("shows a wrong code's reason and lets you type again", async () => {
@@ -249,11 +280,17 @@ describe("other computers", () => {
         confirmPair,
       },
     );
-    await m.press("a", () => expect(m.frame()).toContain("amber   river   stone"));
+    await m.press("a", () => expect(m.frame()).toContain("╭─ Add a computer"));
     await flush(10);
     await type(m, "nope");
     m.r.stdin.write("\r");
     await vi.waitFor(() => expect(m.frame()).toContain("Those are not the words"));
+    // Still open, with the text, to fix and send again.
+    expect(m.frame()).toContain("╭─ Add a computer");
+    expect(m.frame()).toContain("› nope");
+    await type(m, "s");
+    m.r.stdin.write("\r");
+    await vi.waitFor(() => expect(confirmPair).toHaveBeenCalledWith("nopes"));
   });
 
   it("goes back on esc", async () => {
@@ -278,6 +315,13 @@ describe("account", () => {
     m.r.stdin.write(RIGHT);
     await vi.waitFor(() => expect(m.frame()).toContain("[ Sign out ]"));
     m.r.stdin.write("\r");
+    // Asked first, Stay the default: enter changes nothing.
+    await vi.waitFor(() => expect(m.frame()).toContain("Sign out of Conveno?"));
+    expect(m.frame()).toContain("[ Stay signed in (n) ]");
+    await m.press("\r", () => expect(m.frame()).not.toContain("Sign out of Conveno?"));
+    expect(signOut).not.toHaveBeenCalled();
+    await m.press("\r", () => expect(m.frame()).toContain("Sign out of Conveno?"));
+    m.r.stdin.write("y");
     await vi.waitFor(() => expect(signOut).toHaveBeenCalled());
     await vi.waitFor(() => expect(refreshAccount).toHaveBeenCalled());
     await vi.waitFor(() => expect(m.frame()).toContain("You're signed out."));
@@ -507,10 +551,8 @@ const SCREENS: { name: string; title: string; ready: string; node: () => ReactNo
   {
     name: "uninstall",
     title: "Uninstall",
-    ready: "Keep Conveno",
-    node: () => (
-      <UninstallScreen deps={fakeDeps()} onBack={() => undefined} onFinish={() => undefined} />
-    ),
+    ready: "Conveno is removed.",
+    node: () => <UninstallScreen deps={fakeDeps()} onFinish={() => undefined} />,
   },
 ];
 
@@ -566,28 +608,6 @@ describe("the screens inside a dialog", () => {
     hub.dispatch(click(x, y));
     await vi.waitFor(() => expect(m.frame()).toContain("What may background workers do?"));
     expect(onBack).not.toHaveBeenCalled();
-  });
-
-  it("removes Conveno with a click on the confirm button", async () => {
-    const hub = new MouseHub();
-    const removeSetup = vi.fn(async () => undefined);
-    const m = inDialog(
-      <UninstallScreen
-        deps={fakeDeps({ removeSetup })}
-        onBack={() => undefined}
-        onFinish={() => undefined}
-      />,
-      "Uninstall",
-      100,
-      30,
-      hub,
-    );
-    await vi.waitFor(() => expect(m.frame()).toContain("[ Keep Conveno ]"));
-    const at = find(m.frame(), "Remove it");
-    await hubReady(hub, "click", at.x, at.y);
-    hub.dispatch(click(at.x, at.y));
-    await vi.waitFor(() => expect(removeSetup).toHaveBeenCalled());
-    await vi.waitFor(() => expect(m.frame()).toContain("Conveno is removed."));
   });
 
   it("works by keys with the mouse off", async () => {
