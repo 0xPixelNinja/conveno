@@ -87,6 +87,15 @@ const recordFiles = (dataDir: string): string[] => {
   }
 };
 
+/** The record of the worker whose host registered `sessionId`, whatever its file is named. */
+export function spawnRecordOfSession(dataDir: string, sessionId: string): SpawnRecord | undefined {
+  for (const path of recordFiles(dataDir)) {
+    const rec = readSpawnRecord(path);
+    if (rec?.sessionId === sessionId) return rec;
+  }
+  return undefined;
+}
+
 /**
  * Records of spawned sessions that are still running. Records of sessions that ended are deleted
  * as they are found.

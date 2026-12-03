@@ -756,4 +756,15 @@ describe("conveno acp-host with a fake ACP agent", () => {
     );
     expect(note).toBeDefined();
   });
+
+  it("names a renamed worker by its new name when it stops", async () => {
+    const s = await start();
+    const w = await waitFor("the worker", () => s.worker().catch(() => undefined));
+    await s.bossClient["session.rename"]({ sessionId: w.id, name: "planner" });
+    expect(await stop(s)).toBe(0);
+    const note = (await inboxOf(s)).find(
+      (m) => m.kind === "text" && m.body.text.includes("stopped"),
+    );
+    expect(note?.kind === "text" && note.body.text).toMatch(/^\[conveno\] Worker planner \(/);
+  });
 });

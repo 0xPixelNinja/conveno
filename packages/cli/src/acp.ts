@@ -2,10 +2,16 @@
 // by `conveno spawn`) and `conveno stop`.
 import { writeFileSync } from "node:fs";
 import { killProcessTree, runAcpHostFromFile, stopRequestPath } from "@conveno/acp";
-import { readSpawnRecord, type SpawnRecord, spawnRecordPath } from "@conveno/core";
+import {
+  readSpawnRecord,
+  type SpawnRecord,
+  spawnRecordOfSession,
+  spawnRecordPath,
+} from "@conveno/core";
 import { COMMANDS, parseFlags } from "./args.js";
-import type { Ctx } from "./ctx.js";
+import { type Ctx, connectOpts } from "./ctx.js";
 import { cmd, fail } from "./fmt.js";
+import { findSession } from "./pick.js";
 
 /** How long `conveno stop` waits for a worker to end by itself before it ends the process tree. */
 export const STOP_WAIT_MS = 10_000;
@@ -39,7 +45,15 @@ export async function runAcpHostCmd(ctx: Ctx, argv: string[]): Promise<number> {
   }
 }
 
-function findWorker(ctx: Ctx, name: string | undefined, command: string): SpawnRecord | number {
+/**
+ * The worker `name` means: a session's name now, which a rename may have changed, or the name it
+ * was spawned with (its record's file name).
+ */
+async function findWorker(
+  ctx: Ctx,
+  name: string | undefined,
+  command: string,
+): Promise<SpawnRecord | number> {
   if (!name) {
     return fail(ctx, {
       what: `conveno ${command} needs a worker name`,
@@ -48,9 +62,11 @@ function findWorker(ctx: Ctx, name: string | undefined, command: string): SpawnR
       ref: "e_usage",
     });
   }
-  const rec = /^[a-z0-9][a-z0-9._@-]{0,63}$/.test(name)
-    ? readSpawnRecord(spawnRecordPath(ctx.dataDir, name))
-    : undefined;
+  const rec =
+    (await byCurrentName(ctx, name)) ??
+    (/^[a-z0-9][a-z0-9._@-]{0,63}$/.test(name)
+      ? readSpawnRecord(spawnRecordPath(ctx.dataDir, name))
+      : undefined);
   if (!rec) {
     return fail(ctx, {
       what: `No running worker named "${name}"`,
@@ -65,6 +81,20 @@ function findWorker(ctx: Ctx, name: string | undefined, command: string): SpawnR
   return rec;
 }
 
+/** The record of the online session named `name`, through the daemon. Undefined when it is not running. */
+async function byCurrentName(ctx: Ctx, name: string): Promise<SpawnRecord | undefined> {
+  const client = await ctx.connect(connectOpts(ctx, false)).catch(() => undefined);
+  if (!client) return undefined;
+  try {
+    const session = await findSession(client, name);
+    return session ? spawnRecordOfSession(ctx.dataDir, session.id) : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    await client.close().catch(() => undefined);
+  }
+}
+
 /**
  * `conveno stop <worker>`. An ACP worker gets a stop request: its host sends `session/cancel` for
  * a running turn, ends the agent, reports to the spawner and takes the session offline. A worker in a
@@ -76,7 +106,7 @@ export async function runStop(ctx: Ctx, argv: string[]): Promise<number> {
   const parsed = parseFlags(ctx, spec, argv);
   if (typeof parsed === "number") return parsed;
   const [name] = parsed.positionals;
-  const rec = findWorker(ctx, name, "stop");
+  const rec = await findWorker(ctx, name, "stop");
   if (typeof rec === "number") return rec;
   const t = ctx.theme;
   if (!rec.acp) {
@@ -96,6 +126,6 @@ export async function runStop(ctx: Ctx, argv: string[]): Promise<number> {
   if (rec.agentPid !== undefined && ctx.isAlive(rec.agentPid)) {
     killProcessTree(rec.agentPid, ctx.platform);
   }
-  ctx.out(`${t.status("ok")} ${t.bold(`Stopped ${rec.name}`)}\n`);
+  ctx.out(`${t.status("ok")} ${t.bold(`Stopped ${name ?? rec.name}`)}\n`);
   return 0;
 }

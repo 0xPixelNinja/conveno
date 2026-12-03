@@ -1,9 +1,10 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { connect } from "@conveno/client";
 import { spawnRecordPath, writeSpawnRecord } from "@conveno/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { main } from "./main.js";
-import { type TestCtx, testCtx } from "./test-utils.js";
+import { startTestDaemon, type TestCtx, testCtx } from "./test-utils.js";
 
 const ctxs: TestCtx[] = [];
 afterEach(async () => {
@@ -46,5 +47,32 @@ describe("conveno stop", () => {
     expect(await main(["stop", "w1"], c)).toBe(0);
     expect(existsSync(join(c.dataDir, "spawn", "w1.stop"))).toBe(true);
     expect(c.outText()).toContain("Stopped w1");
+  });
+
+  it("finds a renamed worker by its new name and by the name it was spawned with", async () => {
+    const c = await make({ isAlive: () => false });
+    const d = await startTestDaemon(c);
+    const client = await connect({
+      kind: "mcp",
+      dataDir: c.dataDir,
+      socketPath: c.socketPath as string,
+      autoStart: false,
+    });
+    try {
+      const { session } = await client["session.register"]({
+        name: "w1",
+        cli: "opencode",
+        cwd: "/work/app",
+      } as never);
+      record(c, "w1", { sessionId: session.id });
+      await client["session.rename"]({ sessionId: session.id, name: "planner" });
+      expect(await main(["stop", "planner"], c)).toBe(0);
+      expect(existsSync(join(c.dataDir, "spawn", "w1.stop"))).toBe(true);
+      expect(c.outText()).toContain("Stopped planner");
+      expect(await main(["stop", "w1"], c)).toBe(0);
+    } finally {
+      await client.close();
+      await d.stop();
+    }
   });
 });

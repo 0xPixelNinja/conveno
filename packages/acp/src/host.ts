@@ -41,6 +41,7 @@ import {
   type Message,
   NATIVE_ID_MAX,
   RpcErrorCode,
+  type Session,
   type SessionId,
   SessionId as SessionIdSchema,
   STATUS_TEXT_MAX,
@@ -674,15 +675,26 @@ class AcpHost {
     await done;
   }
 
-  /** When the daemon last saw this session send a message; undefined if never, or unknown. */
-  private async lastSentAt(): Promise<string | undefined> {
+  /** This session as the daemon has it now; undefined when unknown. */
+  private async self(): Promise<Session | undefined> {
     if (!this.sessionId) return undefined;
     try {
       const { sessions } = await this.client["session.list"]({ includeOffline: true });
-      return sessions.find((x) => x.id === this.sessionId)?.lastSentAt;
+      return sessions.find((x) => x.id === this.sessionId);
     } catch {
       return undefined;
     }
+  }
+
+  /** When the daemon last saw this session send a message; undefined if never, or unknown. */
+  private async lastSentAt(): Promise<string | undefined> {
+    return (await this.self())?.lastSentAt;
+  }
+
+  /** How a notice names this worker: by its name now, which a rename may have changed. */
+  private async who(): Promise<string> {
+    const name = (await this.self())?.name ?? this.spec.name;
+    return `[conveno] Worker ${name} (${this.spec.cli}, over ACP)`;
   }
 
   /** Show that the worker waits for its spawner's answer; null puts the usual status back. */
@@ -727,7 +739,7 @@ class AcpHost {
     if (reason === this.lastPromptFailure) return;
     this.lastPromptFailure = reason;
     await this.tell(
-      `[conveno] Worker ${this.spec.name} (${this.spec.cli}, over ACP) could not run a prompt: ${reason}. It keeps running and takes the next message.`,
+      `${await this.who()} could not run a prompt: ${reason}. It keeps running and takes the next message.`,
     );
   }
 
@@ -761,7 +773,7 @@ class AcpHost {
       else if (sent !== undefined && askedAt !== undefined && sent >= askedAt) silent = false;
     }
     if (denials.length === 0 && !silent) return;
-    const who = `[conveno] Worker ${this.spec.name} (${this.spec.cli}, over ACP)`;
+    const who = await this.who();
     const lines: string[] = [];
     if (silent) lines.push(`${who} finished its turn without replying.`);
     if (denials.length > 0) {
@@ -841,9 +853,7 @@ class AcpHost {
     if (this.sessionId) {
       const why = describeStop(reason);
       if (reason.kind !== "session-gone") {
-        await this.tell(
-          `[conveno] Worker ${this.spec.name} (${this.spec.cli}, over ACP) stopped: ${why}. Its session is now offline.`,
-        );
+        await this.tell(`${await this.who()} stopped: ${why}. Its session is now offline.`);
       }
       await this.client["session.unregister"]({ sessionId: this.sessionId }).catch(() => undefined);
     }
