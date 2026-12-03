@@ -11,7 +11,7 @@ import { Detail, detailModeFor, detailWidth } from "./overlay.js";
 import { type Column, flattenTree, placeColumns, Table, treePrefix } from "./table.js";
 import { cellWidth, cutCells, padCells } from "./text.js";
 import { boxInner, TitledBox, topBorder } from "./titled-box.js";
-import { breakpointOf, budgetRows, useViewport } from "./viewport.js";
+import { breakpointOf, budgetRows, readSize, useViewport } from "./viewport.js";
 
 const WIDTHS = [60, 100, 140, 200] as const;
 
@@ -82,6 +82,26 @@ describe("breakpoints and row budgets", () => {
     expect(r.lastFrame()).toContain("100x30 wide");
     r.stdout.resize(150, 40);
     await vi.waitFor(() => expect(r.lastFrame()).toContain("150x40 xwide"));
+  });
+
+  it("treats a 0x0 window as unknown (80x24) until the real size arrives", async () => {
+    const r = at(<Show />, 0, 0);
+    expect(r.lastFrame()).toContain("80x24 medium");
+    r.stdout.resize(0, 0);
+    await flush();
+    expect(r.lastFrame()).toContain("80x24 medium");
+    r.stdout.resize(120, 35);
+    await vi.waitFor(() => expect(r.lastFrame()).toContain("120x35 wide"));
+    // A later 0 does not throw away the last real size.
+    r.stdout.resize(0, 0);
+    await flush();
+    expect(r.lastFrame()).toContain("120x35 wide");
+  });
+
+  it("readSize defaults missing and invalid values", () => {
+    expect(readSize({})).toEqual({ columns: 80, rows: undefined, known: false });
+    expect(readSize({ columns: Number.NaN, rows: -1 }).columns).toBe(80);
+    expect(readSize({ columns: 100, rows: 30 })).toEqual({ columns: 100, rows: 30, known: true });
   });
 });
 

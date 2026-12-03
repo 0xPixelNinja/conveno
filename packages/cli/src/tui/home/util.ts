@@ -3,10 +3,20 @@ import type { Session } from "@conveno/protocol";
 import type { AppState, CliCheck, HealthItem } from "../contract.js";
 import { toolName } from "../names.js";
 
-/** `12:04`, in the local time zone. */
-export function clock(at: number): string {
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * `12:04` for today, `yesterday 12:04` for the day before, `Dec 2 12:04` for older ones, in the
+ * local time zone.
+ */
+export function clock(at: number, now: number = Date.now()): string {
   const d = new Date(at);
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const day = (t: Date) => new Date(t.getFullYear(), t.getMonth(), t.getDate()).getTime();
+  const diff = Math.round((day(new Date(now)) - day(d)) / 86_400_000);
+  if (diff === 0) return hm;
+  if (diff === 1) return `yesterday ${hm}`;
+  return `${MONTHS[d.getMonth()]} ${d.getDate()} ${hm}`;
 }
 
 /** The reason an action failed, in the words it came with. */

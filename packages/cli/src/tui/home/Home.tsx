@@ -165,7 +165,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     }
     dialog.push(
       <DialogConfirm
-        message={`Make ${label} the lead?`}
+        message={`Make ${label}${label.includes("(") ? "" : ` (${shortName(who.name)})`} the lead?`}
         detail="The lead hands out the work to the others."
         defaultNo
         onYes={() => {

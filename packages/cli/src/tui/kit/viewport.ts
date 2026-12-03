@@ -9,21 +9,47 @@ import { useEffect, useState } from "react";
 export const TOO_NARROW = "Make the window a bit wider";
 export const TOO_SHORT = "Make the window a bit taller";
 
-/** Columns and rows of the terminal, updated on resize. Rows is undefined without a TTY. */
+export const DEFAULT_COLUMNS = 80;
+export const DEFAULT_ROWS = 24;
+
+const known = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n > 0;
+
+/**
+ * Read the terminal's size. A window that is not sized yet reports 0 or nothing: that is "unknown",
+ * so the last real size is kept, or 80x24 when there is none. It never makes the app quit.
+ */
+export function readSize(
+  tty: { columns?: number; rows?: number },
+  prev?: { columns: number; rows: number | undefined },
+): { columns: number; rows: number | undefined; known: boolean } {
+  const columns = known(tty.columns) ? Math.floor(tty.columns) : (prev?.columns ?? DEFAULT_COLUMNS);
+  const rows = known(tty.rows) ? Math.floor(tty.rows) : prev?.rows;
+  return { columns, rows, known: known(tty.columns) && known(tty.rows) };
+}
+
+/** Columns and rows of the terminal, updated on resize. Rows is undefined until the terminal says. */
 export function useTerminalSize(): { columns: number; rows: number | undefined } {
   const { stdout } = useStdout();
   const tty = stdout as unknown as { columns?: number; rows?: number };
-  const read = () => ({ columns: tty.columns || 80, rows: tty.rows || undefined });
-  const [size, setSize] = useState(read);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `read` only closes over `stdout`
+  const [size, setSize] = useState(() => readSize(tty));
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `tty` is `stdout`
   useEffect(() => {
-    const on = () => setSize(read());
+    const same = (a: { columns: number; rows: number | undefined }, b: typeof a) =>
+      a.columns === b.columns && a.rows === b.rows;
+    const on = () =>
+      setSize((p) => {
+        const n = readSize(tty, p);
+        return same(p, n) && p.known === n.known ? p : n;
+      });
     stdout.on("resize", on);
+    // A window opened by the terminal may get its size a moment after start, with no resize event.
+    const timers = [100, 300, 1000, 3000].map((ms) => setTimeout(on, ms));
     return () => {
       stdout.off("resize", on);
+      for (const t of timers) clearTimeout(t);
     };
   }, [stdout]);
-  return size;
+  return { columns: size.columns, rows: size.rows };
 }
 
 /**
@@ -68,7 +94,7 @@ export interface Viewport {
 /** Live columns, rows and breakpoint of the terminal. Re-renders on resize. */
 export function useViewport(): Viewport {
   const { columns, rows } = useTerminalSize();
-  return { columns, rows: rows ?? 24, breakpoint: breakpointOf(columns) };
+  return { columns, rows: rows ?? DEFAULT_ROWS, breakpoint: breakpointOf(columns) };
 }
 
 /**

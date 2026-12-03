@@ -9,7 +9,7 @@ import type { HomeDeps } from "./deps.js";
 import { fakeStore, fleet, fleetActivity, sid } from "./fixtures.js";
 import { Home } from "./Home.js";
 import { FLASH_MS } from "./sessions.js";
-import { problemLine, problemsOf } from "./util.js";
+import { clock, problemLine, problemsOf } from "./util.js";
 
 const ESC = "\x1b";
 const DOWN = "\x1b[B";
@@ -325,7 +325,7 @@ describe("home: keys", () => {
     const m = mount({ state: team(6), actions: { setLead } });
     await flush();
     await m.press(DOWN, m.selected("Codex api-fix"));
-    await m.press("l", () => expect(m.frame()).toContain("Make Codex the lead?"));
+    await m.press("l", () => expect(m.frame()).toContain("Make Codex (api-fix) the lead?"));
     expect(m.frame()).toContain("╭─ Put in charge");
     await m.press("y", () => expect(setLead).toHaveBeenCalledWith(sid(2)));
     await vi.waitFor(() => expect(m.frame()).toContain("Codex is in charge now."));
@@ -736,5 +736,14 @@ describe("home: problems and the fix", () => {
     await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
     await type(m, "uninstall");
     await m.press("\r", () => expect(m.frame()).toContain("╭─ Uninstall Conveno"));
+  });
+});
+
+describe("clock", () => {
+  const now = new Date(2026, 11, 3, 15, 0).getTime();
+  it("shows the time for today, and a day for older entries", () => {
+    expect(clock(new Date(2026, 11, 3, 9, 5).getTime(), now)).toBe("09:05");
+    expect(clock(new Date(2026, 11, 2, 14, 5).getTime(), now)).toBe("yesterday 14:05");
+    expect(clock(new Date(2026, 10, 28, 14, 5).getTime(), now)).toBe("Nov 28 14:05");
   });
 });
