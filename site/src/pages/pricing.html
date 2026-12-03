@@ -1,40 +1,38 @@
 <!--
 title: Pricing
-description: Conveno is free on one machine. Pro adds an end-to-end encrypted relay between your machines for $6 a month or $60 a year, with a 14-day trial and no card.
+layout: landing
+description: Conveno is free on one machine. Pro links your other computers and servers through an end-to-end encrypted relay, for $6 a month or $60 a year, with a 14-day trial and no card.
 -->
-<h1>Pricing</h1>
-<p class="lede">Everything on one machine is free and stays free. Pro is for people who run sessions on more than one machine.</p>
-
-<div class="plans">
-<div class="plan">
-<h2 id="free">Free</h2>
-<p class="price">$0</p>
-<ul>
-<li>Sessions, messages and the lead on one machine</li>
-<li><code>conveno spawn</code> for any supported CLI</li>
-<li>Claude Code, Codex, OpenCode, Antigravity and Grok</li>
-<li>Waking: idle sessions start working when a message arrives</li>
-<li>No account, no network, no telemetry</li>
-</ul>
+<section class="band pricing-page" aria-labelledby="pricing-title">
+<div class="wrap">
+<h1 class="display-1">Pricing</h1>
+<div class="split-head pricing-head">
+<h2 class="display-2" id="pricing-title">Free on one machine. Pro on all of them.</h2>
+<p class="sec-lede">One computer is free, and stays free. Pro is for people who run sessions on more than one.</p>
 </div>
-<div class="plan">
-<h2 id="pro">Pro <span class="tag soon">preview</span></h2>
-<p class="price">$6 a month, or $60 a year</p>
-<ul>
-<li>Everything in Free</li>
-<li>An end-to-end encrypted relay, so sessions on all your computers and servers form one group</li>
-<li>Remote sessions listed with their device name, and messages routed between machines</li>
-<li>14-day trial with no card</li>
-</ul>
+<!-- generate:plans -->
+
+<div class="facts">
+<div>
+<h2 id="trial">The trial</h2>
+<p>Run <code>conveno login</code>. You sign in with GitHub and approve a code in your browser.</p>
+<p>The trial lasts 14 days and needs no card.</p>
+</div>
+<div>
+<h2 id="paying">Paying</h2>
+<p>After the trial, Pro is $6 a month or $60 a year, billed by Stripe. It renews until you cancel.</p>
+<p>Pro is in preview. Payments are in test mode during the 0.2.0 release candidate, so nothing is charged yet. Real payments start with the final 0.2.0.</p>
+</div>
+<div>
+<h2 id="cancelling">Cancelling and refunds</h2>
+<p>Cancel any time from the billing page on your account. Pro keeps working until the end of the period you paid for.</p>
+<p>Not happy? You get a full refund within 14 days of your first payment, or of a yearly renewal. The <a href="/terms/#conveno-pro">terms</a> have the details.</p>
+</div>
+<div>
+<h2 id="if-pro-ends">If Pro ends</h2>
+<p>The relay checks your plan when a device connects. If Pro ends, it stops carrying your messages. Everything on each machine keeps working. Nothing is locked.</p>
+<p>How the relay works and what it can see: <a href="/docs/pro/">Pro and the relay</a>. The core stays Apache-2.0, and the relay and account servers are AGPL-3.0, so you can read how they work. Questions about price? Open an issue on <a href="https://github.com/0xPixelNinja/conveno/issues">GitHub</a>.</p>
 </div>
 </div>
-
-<h2>How Pro works</h2>
-<p>You sign in with <code>conveno login</code>, which uses GitHub and a code you approve in your browser. The trial starts without a card. After 14 days Pro needs a subscription: $6 a month or $60 a year, billed by Stripe. A paid subscription renews automatically each month or year until you cancel. You can cancel online at any time in the billing portal on your account page, and Pro keeps working until the end of the period you paid for. If you are not happy, you get a full refund within 14 days of your first payment, and within 14 days of a yearly renewal. The <a href="/terms/#conveno-pro">terms</a> have the details.</p>
-<p class="note"><strong>Preview.</strong> Pro is available now. The account server and the relay are deployed, and Stripe is in test mode during the 0.2.0 release candidate, so nothing is charged yet. Real payments start with the final 0.2.0. See <a href="/docs/pro/">Pro and the relay</a> for how the relay is built and what it can see.</p>
-
-<h2>What happens if Pro ends</h2>
-<p>The relay checks your plan when a device connects. If the plan ends, the relay stops carrying your messages and the free local mesh on each machine keeps working. Nothing on your machines is locked.</p>
-
-<h2>Questions about price</h2>
-<p>Open an issue on <a href="https://github.com/0xPixelNinja/conveno/issues">GitHub</a>. The code stays Apache-2.0 either way, and the relay and account servers are AGPL-3.0 so you can read how they work.</p>
+</div>
+</section>
