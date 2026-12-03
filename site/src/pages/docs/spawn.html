@@ -62,7 +62,7 @@ conveno spawn opencode --window --task "Summarise the open TODOs"</code></pre>
 <h2 id="model">Model and effort</h2>
 <p>A worker can run on a chosen model and effort. Pass <code>--model</code> and <code>--effort</code> to <code>conveno spawn</code>, or <code>model</code> and <code>effort</code> to the <code>spawn_session</code> tool. The names are the CLI's own (<code>sonnet</code>, <code>grok-4.6</code>, <code>provider/model</code>); Conveno keeps no list of models and passes them through as given.</p>
 <p>For each field, the first of these wins: what the spawner asked for, then your default for that CLI, then the CLI's own default. The home menu "Worker models" sets the defaults. A worker's model and effort show as, for example, <code>sonnet · high</code> on its row and in <code>conveno status</code>.</p>
-<p>A name the CLI does not offer leaves its default in place, and the spawner is told what the CLI offers. Window workers get the CLI's own launch flags instead (<code>--model</code>, <code>-m</code> and so on). OpenCode has no effort flag in a window, so effort is ignored there.</p>
+<p>A name the CLI does not offer leaves its default in place, and the spawner is told what the CLI offers (or, for a worker you started yourself, it is written to the worker's log). Window workers get the CLI's own launch flags instead (<code>--model</code>, <code>-m</code> and so on). OpenCode has no effort flag in a window, so effort is ignored there.</p>
 
 <h2 id="window">In a window</h2>
 <p>Add <code>--window</code> to open the real CLI in a new terminal, so you can watch it and take over:</p>
