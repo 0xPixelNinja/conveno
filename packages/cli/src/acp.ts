@@ -46,8 +46,8 @@ export async function runAcpHostCmd(ctx: Ctx, argv: string[]): Promise<number> {
 }
 
 /**
- * The worker `name` means: a session's name now, which a rename may have changed, or the name it
- * was spawned with (its record's file name).
+ * The worker `name` means: a session's name now, which a rename may have changed, or, when no
+ * online session has that name, the name it was spawned with (its record's file name).
  */
 async function findWorker(
   ctx: Ctx,
@@ -62,8 +62,21 @@ async function findWorker(
       ref: "e_usage",
     });
   }
+  const live = await byCurrentName(ctx, name);
+  if (live === null) {
+    // Another worker may have been spawned under this name and renamed: never stop that one.
+    return fail(ctx, {
+      what: `${name} is not a worker started here`,
+      detail: [
+        "Only sessions started by conveno spawn or spawn_session on this machine are workers.",
+      ],
+      fix: `Run ${cmd(ctx.theme, "conveno status")} to see the names.`,
+      exit: 1,
+      ref: "e_not_found",
+    });
+  }
   const rec =
-    (await byCurrentName(ctx, name)) ??
+    live ??
     (/^[a-z0-9][a-z0-9._@-]{0,63}$/.test(name)
       ? readSpawnRecord(spawnRecordPath(ctx.dataDir, name))
       : undefined);
@@ -81,13 +94,18 @@ async function findWorker(
   return rec;
 }
 
-/** The record of the online session named `name`, through the daemon. Undefined when it is not running. */
-async function byCurrentName(ctx: Ctx, name: string): Promise<SpawnRecord | undefined> {
+/**
+ * The record of the online session named `name`, through the daemon; null when that session has
+ * no record (it is not a worker started here). Undefined when no online session has that name, or
+ * the daemon is not running.
+ */
+async function byCurrentName(ctx: Ctx, name: string): Promise<SpawnRecord | null | undefined> {
   const client = await ctx.connect(connectOpts(ctx, false)).catch(() => undefined);
   if (!client) return undefined;
   try {
     const session = await findSession(client, name);
-    return session ? spawnRecordOfSession(ctx.dataDir, session.id) : undefined;
+    if (!session) return undefined;
+    return spawnRecordOfSession(ctx.dataDir, session.id) ?? null;
   } catch {
     return undefined;
   } finally {

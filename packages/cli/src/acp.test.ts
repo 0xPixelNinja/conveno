@@ -75,4 +75,30 @@ describe("conveno stop", () => {
       await d.stop();
     }
   });
+
+  it("never stops another worker through a live session's name that has no record", async () => {
+    // "x" was spawned and renamed to "y"; a session not started here is now called "x".
+    const c = await make({ isAlive: () => false });
+    const d = await startTestDaemon(c);
+    const client = await connect({
+      kind: "mcp",
+      dataDir: c.dataDir,
+      socketPath: c.socketPath as string,
+      autoStart: false,
+    });
+    try {
+      const reg = (name: string) =>
+        client["session.register"]({ name, cli: "opencode", cwd: "/work/app" } as never);
+      const y = (await reg("x")).session;
+      record(c, "x", { sessionId: y.id });
+      await client["session.rename"]({ sessionId: y.id, name: "y" });
+      await reg("x");
+      expect(await main(["stop", "x"], c)).toBe(1);
+      expect(c.errText()).toContain("x is not a worker started here");
+      expect(existsSync(join(c.dataDir, "spawn", "x.stop"))).toBe(false);
+    } finally {
+      await client.close();
+      await d.stop();
+    }
+  });
 });

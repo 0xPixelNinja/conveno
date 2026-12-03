@@ -39,7 +39,7 @@
 
 ### Fixed
 
-- `conveno stop` finds a worker by its new name after a rename, as well as by the name it was spawned with. Before, only the old name worked. The worker's notices to its spawner ("stopped", "could not run a prompt", "finished its turn without replying") use its name now too.
+- `conveno stop` finds a worker by its new name after a rename, as well as by the name it was spawned with. Before, only the old name worked. A name an online session has now always means that session: one that is not a worker started here is refused, never mixed up with a worker that was spawned under that name and renamed. The worker's notices to its spawner ("stopped", "could not run a prompt", "finished its turn without replying") use its name now too.
 - Home: text that wraps no longer starts a row with a space (the Account page showed " computers join your team.").
 - A worker that replied, then got a message that came in while it was replying, is no longer reported as having "finished its turn without replying" after the turn for that message.
 - Home: Esc on a screen opened from the menu goes back to the menu, not home. The Activity box follows new lines again once a bigger window brings it to the bottom. "Make X the lead?" starts on No. The MODEL column shows the whole model and effort before SESSION and STATE take the spare room.
