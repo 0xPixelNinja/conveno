@@ -6,7 +6,7 @@ import {
   isExtension,
   verifyChain,
 } from "@conveno/crypto";
-import { type DeviceId, newDeviceId, type RelayFrame } from "@conveno/protocol";
+import { type DeviceId, meetsMinVersion, newDeviceId, type RelayFrame } from "@conveno/protocol";
 import type { ConnectionOptions } from "./connection.js";
 import type { RelayLink } from "./hub.js";
 import { type IdentityFileOptions, loadIdentity, saveNewIdentity } from "./state.js";
@@ -56,6 +56,10 @@ export class FakeRelay {
   listFor?: (deviceId: DeviceId) => ChainEntry[] | undefined;
   /** Devices whose revocation the relay reported to the account service, in order. */
   readonly accountRevoked: DeviceId[] = [];
+  /** Like the relay's MIN_CLIENT_VERSION: older clients get `upgrade_required`. */
+  minClientVersion?: string;
+  /** Connection attempts, by device. */
+  readonly attempts = new Map<DeviceId, number>();
 
   connect = (o: ConnectionOptions): RelayLink => new FakeLink(this, o);
 
@@ -224,7 +228,16 @@ class FakeLink implements RelayLink {
   }
 
   start(): void {
+    this.relay.attempts.set(this.deviceId, (this.relay.attempts.get(this.deviceId) ?? 0) + 1);
     setImmediate(() => {
+      const min = this.relay.minClientVersion;
+      if (min && !meetsMinVersion(this.o.client?.version, min)) {
+        return void this.o.events.down(
+          `This relay needs Conveno ${min} or newer.`,
+          "upgrade_required",
+          min,
+        );
+      }
       const did = claim(this.o.token, "did");
       if (did === undefined) return void this.o.events.down("unauthorized", "unauthorized");
       if (did !== this.deviceId)

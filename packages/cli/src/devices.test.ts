@@ -202,6 +202,25 @@ describe("conveno devices and relay status", () => {
     expect(c.outText()).toContain("Accepted.");
   });
 
+  it("says how to update when the relay wants a newer Conveno", async () => {
+    const detail = "Update Conveno to keep using your other computers: npm i -g @conveno/cli@next";
+    const { c } = await ctxWith(flow, {
+      connect: (async () => ({
+        ...fakeClient(flow, []),
+        "relay.status": async () => ({
+          state: "upgrade_required",
+          detail,
+          relayUrl: "wss://relay.conveno.dev/v1/connect",
+          device: { deviceId: A, name: "laptop", fingerprint: FP },
+          peers: [],
+        }),
+      })) as unknown as Ctx["connect"],
+    });
+    expect(await main(["relay", "status"], c)).toBe(0);
+    expect(c.outText()).toContain("off, Conveno needs an update");
+    expect(c.outText()).toContain(detail);
+  });
+
   it("prints the relay state", async () => {
     const { c } = await ctxWith(flow);
     expect(await main(["relay", "status"], c)).toBe(0);

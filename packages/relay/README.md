@@ -129,6 +129,8 @@ the `AccountRoom` Durable Object class (SQLite storage, migration `v1`).
    - Zone `conveno.dev`, **DNS: Edit** (a custom domain creates its DNS record and certificate)
 3. Check the `vars` in `wrangler.jsonc` against the account service: `ACCOUNT_JWKS_URL`,
    `ACCOUNT_ISSUER` and `ACCOUNT_AUDIENCE` (`conveno`, PROTOCOL.md section 8).
+   `MIN_CLIENT_VERSION` stays empty unless the relay must turn away older devices (PROTOCOL.md,
+   relay versions).
 4. `pnpm --filter @conveno/relay build && pnpm --filter @conveno/relay deploy` with
    `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` set.
 5. Add a WAF rate-limiting rule for `relay.conveno.dev/v1/connect` per IP, so floods of bad tokens

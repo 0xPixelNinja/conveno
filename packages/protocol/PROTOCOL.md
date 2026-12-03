@@ -499,14 +499,14 @@ The relay closes a connection when its token's `exp` passes, with an `error` fra
 | `t` | Direction | Fields |
 |---|---|---|
 | `challenge` | relay to device | `v, nonce` (32 random bytes, base64). First frame on every connection. |
-| `hello` | device to relay | `v, deviceId, signingKey` (Ed25519 public key, base64), `sig` (Ed25519 over the hello bytes below). |
+| `hello` | device to relay | `v, deviceId, signingKey` (Ed25519 public key, base64), `sig` (Ed25519 over the hello bytes below), and optionally `client: { name, version }` (each 1..64 chars; the daemon sends `name: "conveno-cli"` and its version) and `features: string[]` (at most 32). Neither is signed; 0.2.0-rc.16 and older send neither. |
 | `ready` | relay to device | `v, deviceId, online: DeviceId[]` (the account's other connected devices; empty for a device outside the stored list). Followed at once by `list`, then by the queued envelopes. |
 | `presence` | relay to device | `v, deviceId, online: bool`. Another device connected or left. Sent only to active members of the stored list (to every device while there is no list); a device that the list just added gets one for each device online. |
 | `envelope` | both | `v, id: MessageId, fromDevice, toDevice, ts, head` (64 hex chars), `len` (1..512), `enc` (32 bytes, base64), `ciphertext` (base64, at most 524,288 chars), `sig` (64 bytes, base64). See 7.3. The relay carries it only when both devices are active members of the stored list (`not_member`). |
 | `ack` | device to relay | `id`. The device handled the envelope and stored what it must keep; the relay deletes it from the queue. |
 | `list` | both | `v, chain` (at most 512 entries), and from the relay `head?, length?`. Device to relay: publish a new version of the device list (7.4). Relay to device, after `ready` and whenever the list changes: to an active member of the stored list, the list itself (`chain`; empty when there is none); to any other device, `chain: []` with the stored list's `head` (64 hex chars) and `length`. |
 | `pair` | both | `v, fromDevice, toDevice?, data` (base64, at most 16,384 chars). Live only, never queued. Without `toDevice` (a device being paired looking for its inviter), the relay sends it to the active members of the stored list, or to every other connected device of the account while there is no list; an active member must name `toDevice` (`bad_frame` otherwise). |
-| `error` | relay to device | `code` (1..64 chars), `message` (<= 1000 chars). |
+| `error` | relay to device | `code` (1..64 chars), `message` (<= 1000 chars), and with `upgrade_required` `minVersion` (the oldest client version the relay accepts). |
 
 Hello bytes: the fields `"conveno/1 relay-hello"`, `nonce`, `deviceId`, `signingKey`, each as a
 4-byte big-endian length followed by its UTF-8 bytes ("field encoding" below). A device id that is
@@ -523,7 +523,16 @@ Error codes in `error` frames: `token_expired`, `bad_frame`, `bad_hello`, `devic
 revokes this device; the connection closes), `not_ready`, `wrong_sender` (`fromDevice` is not the
 connection's device), `unknown_device` (an envelope to itself), `not_member` (sender or recipient is
 not an active member of the stored list), `list_rejected` (7.4), `rate_limited`, `queue_full`,
-`too_large`, `too_many_devices`.
+`too_large`, `too_many_devices`, `upgrade_required` (see below; the connection closes).
+
+Relay versions: every frame carries `v` (currently `1`), and the endpoint path carries the same
+number (`/v1/connect`). The relay MAY set a minimum client version (the `MIN_CLIENT_VERSION` var,
+empty by default); a `hello` whose `client.version` is below it, or that has no `client`, gets
+`upgrade_required` with `minVersion`, and the connection closes. A device that gets
+`upgrade_required`, or a `challenge` or `ready` with a `v` it does not know, MUST stop reconnecting
+and tell the owner to update; a frame with an unknown `v` after `ready` is dropped and logged. A
+breaking change gets a new frame version on a new path (`/v2/connect`) served next to `/v1/connect`
+by the same Worker, so older devices keep working until the minimum version on `/v1` is raised.
 
 Relay limits (not part of the protocol; may change with a deploy): an offline queue of at most
 1,000 envelopes and 32 MiB per recipient device, and of 100 envelopes and 8 MiB per sender for each

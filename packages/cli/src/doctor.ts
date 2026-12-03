@@ -178,6 +178,19 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
     const client = await ctx.connect(connectOpts(ctx, false));
     try {
       const { sessions } = await client["session.list"]({});
+      // An older daemon (or a test double) may not know relay.status.
+      const relay = await (async () => client["relay.status"]({}))().catch(() => undefined);
+      if (relay?.state === "upgrade_required") {
+        warnings++;
+        notes.push(
+          warnBlock(
+            t,
+            "The relay no longer accepts this version of Conveno.",
+            relay.detail ?? "Update Conveno to keep using your other computers.",
+            "Your other computers cannot be reached until Conveno is updated.",
+          ),
+        );
+      }
       const running = client.daemonVersion;
       if (running !== undefined && running !== VERSION) {
         daemonLine = [`  ${t.status("warn")} daemon`, `running ${running}, this is ${VERSION}`];
