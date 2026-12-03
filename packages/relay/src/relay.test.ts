@@ -96,8 +96,11 @@ export default {
 };
 `;
 
-/** The relay in workerd; with `persist`, its Durable Object storage is kept in that directory. */
-function startRelay(persist?: string): Miniflare {
+/**
+ * The relay in workerd; with `persist`, its Durable Object storage is kept in that directory.
+ * `vars` adds to the wrangler vars, such as MIN_CLIENT_VERSION.
+ */
+function startRelay(persist?: string, vars: Record<string, string> = {}): Miniflare {
   return new Miniflare({
     ...(persist ? { durableObjectsPersist: persist } : {}),
     workers: [
@@ -111,6 +114,7 @@ function startRelay(persist?: string): Miniflare {
           ACCOUNT_JWKS_URL: `${ISSUER}/api/auth/jwks`,
           ACCOUNT_ISSUER: ISSUER,
           ACCOUNT_AUDIENCE: "conveno",
+          ...vars,
         },
         serviceBindings: { ACCOUNT: { name: "account", entrypoint: "RelayHooks" } },
         outboundService: (req: Request) =>
@@ -489,6 +493,25 @@ describe("account room", () => {
     c2.send({ t: "ack", id: newMessageId() });
     expect((await c2.next("error")).code).toBe("not_ready");
     await c2.waitClosed();
+  });
+
+  it("accepts a hello exactly as 0.2.0-rc.16 sends it, and one with client info", async () => {
+    const a = device();
+    const c = await open(await token({ did: a.deviceId }));
+    const { nonce } = await c.next("challenge");
+    const s = signRelayHello(a, nonce);
+    // rc.16 sends these fields, in this order, and nothing else.
+    c.send(
+      `{"t":"hello","v":1,"deviceId":${JSON.stringify(s.deviceId)},"signingKey":"${s.signingKey}","sig":"${s.sig}"}`,
+    );
+    expect((await c.next("ready")).deviceId).toBe(a.deviceId);
+    await c.close();
+
+    const c2 = await open(await token({ did: a.deviceId }));
+    const hello = signRelayHello(a, (await c2.next("challenge")).nonce);
+    c2.send({ ...hello, client: { name: "conveno-cli", version: "9.9.9" }, features: ["x"] });
+    expect((await c2.next("ready")).deviceId).toBe(a.deviceId);
+    await c2.close();
   });
 
   it("refuses a second key for a bound device id", async () => {
@@ -1098,5 +1121,67 @@ describe("the daemon's relay client against the relay", () => {
     const D = client(device(), await token({ sub: "user-exp" }, -120));
     await until(() => D.ev.down.length > 0, "down");
     expect(D.ev.down[0]?.code).toBe("token_expired");
+  });
+});
+
+describe("a relay with a minimum client version", () => {
+  let mfMin: Miniflare;
+  let minUrl: string;
+  beforeAll(async () => {
+    mfMin = startRelay(undefined, { MIN_CLIENT_VERSION: "0.3.0" });
+    minUrl = `${(await mfMin.ready).href.replace(/^http/, "ws")}v1/connect`;
+  }, 60_000);
+  afterAll(async () => {
+    await mfMin?.dispose();
+  });
+
+  /** The first frame after hello, and how the connection closed if it did. */
+  async function helloWith(client?: { name: string; version: string }) {
+    const id = device();
+    const ws = new WebSocket(minUrl, {
+      headers: { Authorization: `Bearer ${await token({ did: id.deviceId })}` },
+    } as unknown as string[]);
+    const c = new Client(ws);
+    await c.next("challenge").then(({ nonce }) => {
+      const hello = signRelayHello(id, nonce);
+      c.send(client ? { ...hello, client } : hello);
+    });
+    const f = await Promise.race([c.next("error"), c.next("ready")]);
+    return { c, f };
+  }
+
+  it("refuses an older or unversioned client with upgrade_required and the minimum", async () => {
+    for (const client of [undefined, { name: "conveno-cli", version: "0.2.0-rc.16" }]) {
+      const { c, f } = await helloWith(client);
+      expect(f).toMatchObject({ t: "error", code: "upgrade_required", minVersion: "0.3.0" });
+      await c.waitClosed();
+      expect(c.closed?.code).toBe(1008);
+    }
+  });
+
+  it("lets a new enough client in", async () => {
+    const { c, f } = await helloWith({ name: "conveno-cli", version: "0.3.0" });
+    expect(f.t).toBe("ready");
+    await c.close();
+  });
+
+  it("the daemon's client stops with upgrade_required and the minimum", async () => {
+    const id = device();
+    const down: { code?: string; min?: string }[] = [];
+    const conn = new RelayConnection({
+      url: minUrl,
+      identity: id,
+      token: await token({ did: id.deviceId }),
+      client: { name: "conveno-cli", version: "0.2.0" },
+      events: {
+        ready: () => {},
+        frame: () => {},
+        down: (_d, code, min) => down.push({ code, min }),
+      },
+    });
+    conn.start();
+    await eventually(async () => down[0], "down");
+    expect(down[0]).toEqual({ code: "upgrade_required", min: "0.3.0" });
+    conn.stop();
   });
 });

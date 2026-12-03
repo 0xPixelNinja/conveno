@@ -1,0 +1,85 @@
+// The hub's own access-token source: the account server saved with the login, never another one.
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { dataPaths, writeAccountTokens } from "@conveno/core";
+import { type DeviceId, newDeviceId } from "@conveno/protocol";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { type RelayHost, RelayHub } from "./hub.js";
+import { testToken } from "./test-relay.js";
+
+const cleanup: (() => void)[] = [];
+afterEach(() => {
+  for (const f of cleanup.splice(0).reverse()) f();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+const host: RelayHost = {
+  log: { path: "", error: () => {}, note: () => {} },
+  localSessions: () => [],
+  deliverLocal: () => undefined,
+  notify: () => {},
+};
+
+function hubIn(dir: string): RelayHub {
+  const h = new RelayHub({ dataDir: dir, platform: process.platform, host });
+  cleanup.push(() => h.stop());
+  return h;
+}
+
+/** A fake account server that records every URL it is asked for. */
+function fakeServer(did: DeviceId): string[] {
+  const seen: string[] = [];
+  let bound = false;
+  vi.stubGlobal("fetch", async (u: string) => {
+    seen.push(u);
+    if (u.endsWith("/api/device/bind")) bound = true;
+    const token = testToken({ sub: "u", plan: "pro", exp: 4e9, ...(bound ? { did } : {}) });
+    return new Response(JSON.stringify({ token }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  });
+  return seen;
+}
+
+const tokenOf = (h: RelayHub) =>
+  (h as unknown as { accessToken: (r: boolean, d: DeviceId) => Promise<string | null> })
+    .accessToken;
+
+describe("the hub's account server", () => {
+  it("renews and binds at the server saved with the login, not CONVENO_API_URL", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "conveno-hub-acct-"));
+    cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+    await writeAccountTokens(dataPaths(process.platform, dir).account, {
+      accessToken: "old",
+      refreshToken: "r",
+      expiresAt: 0,
+      apiBase: "https://acct.example.org",
+    });
+    vi.stubEnv("CONVENO_API_URL", "https://elsewhere.example");
+    const did = newDeviceId();
+    const seen = fakeServer(did);
+    const token = await tokenOf(hubIn(dir))(true, did);
+    expect(token).not.toBeNull();
+    expect(seen).toContain("https://acct.example.org/api/device/bind");
+    for (const u of seen) expect(u.startsWith("https://acct.example.org/")).toBe(true);
+  });
+
+  it("an old login with no saved server uses the default", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "conveno-hub-acct-"));
+    cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+    await writeAccountTokens(dataPaths(process.platform, dir).account, {
+      accessToken: "old",
+      refreshToken: "r",
+      expiresAt: 0,
+    });
+    vi.stubEnv("CONVENO_API_URL", "");
+    const did = newDeviceId();
+    const seen = fakeServer(did);
+    await tokenOf(hubIn(dir))(true, did);
+    expect(seen.length).toBeGreaterThan(0);
+    for (const u of seen) expect(u.startsWith("https://api.conveno.dev/")).toBe(true);
+  });
+});

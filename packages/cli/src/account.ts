@@ -1,16 +1,17 @@
 import { spawn } from "node:child_process";
 import {
-  ACCOUNT_API,
   AccountError,
   type AccountIo,
   type AccountStatus,
   completeLogin,
   dataPaths,
   fetchAccountStatus,
+  loginAccountApi,
   logoutAccount,
   pollDeviceCode,
   readAccountTokens,
   requestDeviceCode,
+  signedInAccountApi,
 } from "@conveno/core";
 import { COMMANDS, parseFlags } from "./args.js";
 import type { Ctx } from "./ctx.js";
@@ -24,13 +25,20 @@ export interface AccountCommandIo {
   open?: (url: string) => void;
 }
 
-const accountIo = (ctx: Ctx, io: AccountCommandIo): AccountIo => ({
-  apiBase: ctx.env.CONVENO_API_URL || ACCOUNT_API,
+const tokenFile = (ctx: Ctx): string => dataPaths(ctx.platform, ctx.dataDir).account;
+
+/** The account server of the saved login, the one its tokens may be sent to. */
+const accountServer = (ctx: Ctx): string => signedInAccountApi(tokenFile(ctx), ctx.env);
+
+const accountIo = (
+  ctx: Ctx,
+  io: AccountCommandIo,
+  apiBase: string = accountServer(ctx),
+): AccountIo => ({
+  apiBase,
   now: () => ctx.now().getTime(),
   ...(io.fetch ? { fetch: io.fetch } : {}),
 });
-
-const tokenFile = (ctx: Ctx): string => dataPaths(ctx.platform, ctx.dataDir).account;
 
 /** Show the code as ABCD-1234, the way the page asks for it. */
 export const showCode = (code: string): string =>
@@ -96,7 +104,7 @@ export async function runLogin(
   const parsed = parseFlags(ctx, spec, argv);
   if (typeof parsed === "number") return parsed;
   const t = ctx.theme;
-  const aio = accountIo(ctx, io);
+  const aio = accountIo(ctx, io, loginAccountApi(ctx.env));
   try {
     const code = await requestDeviceCode(aio);
     ctx.err(
@@ -140,7 +148,8 @@ export async function runLogout(
   if (!spec) return 2;
   const parsed = parseFlags(ctx, spec, argv);
   if (typeof parsed === "number") return parsed;
-  const r = await logoutAccount(tokenFile(ctx), accountIo(ctx, io));
+  const server = accountServer(ctx);
+  const r = await logoutAccount(tokenFile(ctx), accountIo(ctx, io, server));
   if (!r.hadLogin) {
     ctx.out("You were not signed in.\n");
     return 0;
@@ -148,7 +157,7 @@ export async function runLogout(
   ctx.out(`${ctx.theme.status("ok")} Signed out.\n`);
   if (!r.revoked) {
     ctx.err(
-      `${ctx.theme.status("warn")} The account server could not be reached, so the login was only removed from this machine. Sign out everywhere at https://api.conveno.dev/account.\n`,
+      `${ctx.theme.status("warn")} The account server could not be reached, so the login was only removed from this machine. Sign out everywhere at ${server}/account.\n`,
     );
   }
   return 0;
@@ -176,7 +185,8 @@ export async function runAccount(
     });
   }
   try {
-    const s = await fetchAccountStatus(tokens.refreshToken, accountIo(ctx, io));
+    const server = accountServer(ctx);
+    const s = await fetchAccountStatus(tokens.refreshToken, accountIo(ctx, io, server));
     const rows: [string, string][] = [
       ["Account", s.user.name],
       ["Plan", planLine(ctx, s)],
@@ -191,12 +201,9 @@ export async function runAccount(
     const width = Math.max(...rows.map(([k]) => k.length)) + 2;
     const lines = rows.map(([k, v]) => `${t.paint("quiet", k.padEnd(width))}${v}`);
     if (s.plan === "free") {
-      lines.push(
-        "",
-        `Upgrade or start the 14-day trial at ${t.bold("https://api.conveno.dev/account")}.`,
-      );
+      lines.push("", `Upgrade or start the 14-day trial at ${t.bold(`${server}/account`)}.`);
     } else if (s.status === "trialing") {
-      lines.push("", "No card is on file. Add one at https://api.conveno.dev/account to keep Pro.");
+      lines.push("", `No card is on file. Add one at ${server}/account to keep Pro.`);
     }
     ctx.out(`${lines.join("\n")}\n`);
     return 0;

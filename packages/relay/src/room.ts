@@ -9,6 +9,7 @@ import {
 } from "@conveno/crypto";
 import {
   type DeviceId,
+  meetsMinVersion,
   parseRelayFrame,
   RELAY_FRAME_VERSION,
   RELAY_MAX_DEVICES,
@@ -53,6 +54,11 @@ export interface AccountHooks {
 interface RoomEnv {
   /** Optional so the relay still runs (and keeps retrying) without the account service. */
   ACCOUNT?: AccountHooks;
+  /**
+   * The oldest client version the relay lets in (a wrangler var). Unset or empty: every version.
+   * A hello below it, or without `client.version`, gets `upgrade_required`.
+   */
+  MIN_CLIENT_VERSION?: string;
 }
 
 /** `exp` is when the connection's access token expires; the connection is closed then. */
@@ -542,6 +548,16 @@ export class AccountRoom implements DurableObject {
   /* ---- frames ---- */
 
   private hello(ws: WebSocket, att: Attachment & { state: "pending" }, hello: RelayHello): void {
+    const min = this.env.MIN_CLIENT_VERSION?.trim();
+    if (min && !meetsMinVersion(hello.client?.version, min)) {
+      send(ws, {
+        t: "error",
+        code: "upgrade_required",
+        message: `This relay needs Conveno ${min} or newer.`,
+        minVersion: min,
+      });
+      return void ws.close(1008, "upgrade required");
+    }
     if (!verifyRelayHello(hello, att.nonce)) {
       send(ws, err("bad_hello", "The hello signature is not valid."));
       return void ws.close(1008, "bad hello");

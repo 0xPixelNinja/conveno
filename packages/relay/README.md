@@ -5,6 +5,9 @@ end-to-end encrypted envelopes between one person's devices. It is part of Conve
 ciphertext and routing metadata only. Licence: AGPL-3.0-only (see `LICENSE`); it is not part of the
 npm package.
 
+To point the CLI at your own relay, set `CONVENO_RELAY_URL` where the daemon runs. See
+[Self-hosting](../account-web/README.md#self-hosting) for the account server.
+
 The wire protocol is `packages/protocol/PROTOCOL.md` section 6. The cryptography is in
 `packages/crypto`.
 
@@ -129,6 +132,8 @@ the `AccountRoom` Durable Object class (SQLite storage, migration `v1`).
    - Zone `conveno.dev`, **DNS: Edit** (a custom domain creates its DNS record and certificate)
 3. Check the `vars` in `wrangler.jsonc` against the account service: `ACCOUNT_JWKS_URL`,
    `ACCOUNT_ISSUER` and `ACCOUNT_AUDIENCE` (`conveno`, PROTOCOL.md section 8).
+   `MIN_CLIENT_VERSION` stays empty unless the relay must turn away older devices (PROTOCOL.md,
+   relay versions).
 4. `pnpm --filter @conveno/relay build && pnpm --filter @conveno/relay deploy` with
    `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` set.
 5. Add a WAF rate-limiting rule for `relay.conveno.dev/v1/connect` per IP, so floods of bad tokens

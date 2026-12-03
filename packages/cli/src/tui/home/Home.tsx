@@ -469,7 +469,9 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
             ? "running · other computers connected"
             : relay === "connecting" || relay === "disconnected"
               ? "running · reaching other computers…"
-              : "running";
+              : relay === "upgrade_required"
+                ? "running · update Conveno to reach other computers"
+                : "running";
 
   const keys: KeyHint[] = empty
     ? [

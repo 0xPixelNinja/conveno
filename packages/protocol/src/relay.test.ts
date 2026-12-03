@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { newDeviceId, newMessageId, newSessionId } from "./ids.js";
 import { parseRelayFrame, safeParse } from "./parse.js";
 import { RELAY_CIPHERTEXT_MAX_CHARS, RelayPayload } from "./relay.js";
+import { compareVersions, meetsMinVersion } from "./version.js";
 
 const b64 = (n: number) => btoa(String.fromCharCode(...new Uint8Array(n).fill(7)));
 
@@ -60,6 +61,21 @@ describe("RelayFrame", () => {
     expect(parseRelayFrame({ ...hello(), t: "ping" }).ok).toBe(false);
     expect(parseRelayFrame({ ...hello(), v: 2 }).ok).toBe(false);
     expect(parseRelayFrame({ ...envelope(), v: 0 }).ok).toBe(false);
+  });
+
+  it("takes an optional client and feature list in hello, and a minimum version in errors", () => {
+    // A hello as 0.2.0-rc.16 sends it: no client, no features.
+    const old = parseRelayFrame(hello());
+    expect(old.ok && old.value.t === "hello" && old.value.client).toBe(undefined);
+    const client = { name: "conveno-cli", version: "0.2.0" };
+    expect(parseRelayFrame({ ...hello(), client, features: ["x"] }).ok).toBe(true);
+    expect(parseRelayFrame({ ...hello(), client: { name: "conveno-cli", version: "" } }).ok).toBe(
+      false,
+    );
+    expect(parseRelayFrame({ ...hello(), features: new Array(33).fill("x") }).ok).toBe(false);
+    const e = { t: "error", code: "upgrade_required", message: "update", minVersion: "0.3.0" };
+    const r = parseRelayFrame(e);
+    expect(r.ok && r.value.t === "error" && r.value.minVersion).toBe("0.3.0");
   });
 
   it("rejects non-base64 and wrong-length keys and signatures", () => {
@@ -146,5 +162,28 @@ describe("RelayPayload", () => {
     expect(r.ok).toBe(true);
     if (r.ok && r.value.type === "sessions")
       expect(r.value.sessions[0]).not.toHaveProperty("hostPid");
+  });
+});
+
+describe("client versions", () => {
+  it("orders versions as semver does", () => {
+    expect(compareVersions("0.2.0-rc.16", "0.2.0-rc.9")).toBe(1);
+    expect(compareVersions("0.2.0-rc.16", "0.2.0")).toBe(-1);
+    expect(compareVersions("0.2.0", "0.2.0")).toBe(0);
+    expect(compareVersions("0.10.0", "0.9.9")).toBe(1);
+    expect(compareVersions("1.0.0-alpha", "1.0.0-alpha.1")).toBe(-1);
+    expect(compareVersions("1.0.0-1", "1.0.0-alpha")).toBe(-1);
+    expect(compareVersions("1.0.0+build", "1.0.0")).toBe(0);
+    expect(compareVersions("dev", "1.0.0")).toBe(undefined);
+  });
+
+  it("lets everyone in without a minimum, and no unversioned client in with one", () => {
+    expect(meetsMinVersion(undefined, undefined)).toBe(true);
+    expect(meetsMinVersion(undefined, " ")).toBe(true);
+    expect(meetsMinVersion(undefined, "0.2.0")).toBe(false);
+    expect(meetsMinVersion("garbage", "0.2.0")).toBe(false);
+    expect(meetsMinVersion("0.2.0-rc.16", "0.2.0")).toBe(false);
+    expect(meetsMinVersion("0.2.0", "0.2.0")).toBe(true);
+    expect(meetsMinVersion("0.3.1", "0.2.0")).toBe(true);
   });
 });

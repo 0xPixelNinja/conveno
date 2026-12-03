@@ -1,4 +1,4 @@
-import type { ConvenoClient } from "@conveno/core";
+import { type ConvenoClient, dataPaths, signedInAccountApi } from "@conveno/core";
 import type { IpcResult, PairStatus } from "@conveno/protocol";
 import { COMMANDS, parseFlags } from "./args.js";
 import { type Ctx, connectOpts } from "./ctx.js";
@@ -60,6 +60,7 @@ function listLine(ctx: Ctx, list: ListInfo): string {
 function conflictBlock(ctx: Ctx, c: Conflict): string {
   if (!c) return "";
   const t = ctx.theme;
+  const account = signedInAccountApi(dataPaths(ctx.platform, ctx.dataDir).account, ctx.env);
   const head = (l?: { head: string; length: number }) =>
     l
       ? `${l.head.slice(0, 16)} ${t.paint("quiet", `(${plural(l.length, "entry", "entries")})`)}`
@@ -88,7 +89,7 @@ function conflictBlock(ctx: Ctx, c: Conflict): string {
     "  If it lists only devices you recognize, type the head it shows (the full 64 characters) here:",
     `  ${cmd(t, "conveno devices accept <head>")}. Then revoke any device you do not recognize.`,
     "  If no device you trust is left, or you did not reset the devices yourself, reset them at",
-    `  https://api.conveno.dev/account. After a reset, run ${cmd(t, "conveno devices reset")} here and pair again.`,
+    `  ${account}/account. After a reset, run ${cmd(t, "conveno devices reset")} here and pair again.`,
     "",
   ];
   return `${lines.join("\n")}\n`;
@@ -384,6 +385,7 @@ const STATE_TEXT: Record<IpcResult<"relay.status">["state"], string> = {
   connected: "connected",
   disconnected: "disconnected, retrying",
   revoked: "off, this device was revoked",
+  upgrade_required: "off, Conveno needs an update",
 };
 
 export async function runRelay(ctx: Ctx, argv: string[]): Promise<number> {

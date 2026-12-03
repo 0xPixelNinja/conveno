@@ -26,6 +26,7 @@
     "deps:check": "node scripts/check-latest.mjs",
     "smoke:pack": "node scripts/pack-smoke.mjs",
     "check:release": "node scripts/check-release.mjs",
+    "release:bump": "node scripts/release-bump.mjs",
     "refs": "node scripts/refs.mjs"
   },
   "devDependencies": {

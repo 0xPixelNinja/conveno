@@ -43,8 +43,9 @@ import {
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
+import manifest from "../package.json" with { type: "json" };
 
-const SERVER_VERSION = "0.2.0-rc.16";
+const SERVER_VERSION: string = manifest.version;
 
 const MENU_NAMES_MAX = 12;
 

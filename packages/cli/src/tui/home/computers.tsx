@@ -371,6 +371,11 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
           )}
         </TitledBox>
       </Box>
+      {state.relay?.state === "upgrade_required" ? (
+        <Text wrap="wrap" color={k.c.error}>
+          {state.relay.detail ?? "Update Conveno to keep using your other computers."}
+        </Text>
+      ) : null}
       {state.devices?.conflict ? (
         <Text wrap="wrap" color={k.c.error}>
           Your computers' lists don't match. Run conveno devices for the steps.

@@ -499,14 +499,14 @@ The relay closes a connection when its token's `exp` passes, with an `error` fra
 | `t` | Direction | Fields |
 |---|---|---|
 | `challenge` | relay to device | `v, nonce` (32 random bytes, base64). First frame on every connection. |
-| `hello` | device to relay | `v, deviceId, signingKey` (Ed25519 public key, base64), `sig` (Ed25519 over the hello bytes below). |
+| `hello` | device to relay | `v, deviceId, signingKey` (Ed25519 public key, base64), `sig` (Ed25519 over the hello bytes below), and optionally `client: { name, version }` (each 1..64 chars; the daemon sends `name: "conveno-cli"` and its version) and `features: string[]` (at most 32). Neither is signed; 0.2.0-rc.16 and older send neither. |
 | `ready` | relay to device | `v, deviceId, online: DeviceId[]` (the account's other connected devices; empty for a device outside the stored list). Followed at once by `list`, then by the queued envelopes. |
 | `presence` | relay to device | `v, deviceId, online: bool`. Another device connected or left. Sent only to active members of the stored list (to every device while there is no list); a device that the list just added gets one for each device online. |
-| `envelope` | both | `v, id: MessageId, fromDevice, toDevice, ts, head` (64 hex chars), `len` (1..512), `enc` (32 bytes, base64), `ciphertext` (base64, at most 524,288 chars), `sig` (64 bytes, base64). See 7.3. The relay carries it only when both devices are active members of the stored list (`not_member`). |
+| `envelope` | both | `v, id: MessageId, fromDevice, toDevice, ts, head` (64 hex chars), `len` (1..512), `enc` (32 bytes, base64), `ciphertext` (base64, at most 524,288 chars), `sig` (64 bytes, base64). See 6.3. The relay carries it only when both devices are active members of the stored list (`not_member`). |
 | `ack` | device to relay | `id`. The device handled the envelope and stored what it must keep; the relay deletes it from the queue. |
-| `list` | both | `v, chain` (at most 512 entries), and from the relay `head?, length?`. Device to relay: publish a new version of the device list (7.4). Relay to device, after `ready` and whenever the list changes: to an active member of the stored list, the list itself (`chain`; empty when there is none); to any other device, `chain: []` with the stored list's `head` (64 hex chars) and `length`. |
+| `list` | both | `v, chain` (at most 512 entries), and from the relay `head?, length?`. Device to relay: publish a new version of the device list (6.4). Relay to device, after `ready` and whenever the list changes: to an active member of the stored list, the list itself (`chain`; empty when there is none); to any other device, `chain: []` with the stored list's `head` (64 hex chars) and `length`. |
 | `pair` | both | `v, fromDevice, toDevice?, data` (base64, at most 16,384 chars). Live only, never queued. Without `toDevice` (a device being paired looking for its inviter), the relay sends it to the active members of the stored list, or to every other connected device of the account while there is no list; an active member must name `toDevice` (`bad_frame` otherwise). |
-| `error` | relay to device | `code` (1..64 chars), `message` (<= 1000 chars). |
+| `error` | relay to device | `code` (1..64 chars), `message` (<= 1000 chars), and with `upgrade_required` `minVersion` (the oldest client version the relay accepts). |
 
 Hello bytes: the fields `"conveno/1 relay-hello"`, `nonce`, `deviceId`, `signingKey`, each as a
 4-byte big-endian length followed by its UTF-8 bytes ("field encoding" below). A device id that is
@@ -522,8 +522,17 @@ Error codes in `error` frames: `token_expired`, `bad_frame`, `bad_hello`, `devic
 `device_mismatch` (the token is bound to another device id), `device_revoked` (the stored list
 revokes this device; the connection closes), `not_ready`, `wrong_sender` (`fromDevice` is not the
 connection's device), `unknown_device` (an envelope to itself), `not_member` (sender or recipient is
-not an active member of the stored list), `list_rejected` (7.4), `rate_limited`, `queue_full`,
-`too_large`, `too_many_devices`.
+not an active member of the stored list), `list_rejected` (6.4), `rate_limited`, `queue_full`,
+`too_large`, `too_many_devices`, `upgrade_required` (see below; the connection closes).
+
+Relay versions: every frame carries `v` (currently `1`), and the endpoint path carries the same
+number (`/v1/connect`). The relay MAY set a minimum client version (the `MIN_CLIENT_VERSION` var,
+empty by default); a `hello` whose `client.version` is below it, or that has no `client`, gets
+`upgrade_required` with `minVersion`, and the connection closes. A device that gets
+`upgrade_required`, or a `challenge` or `ready` with a `v` it does not know, MUST stop reconnecting
+and tell the owner to update; a frame with an unknown `v` after `ready` is dropped and logged. A
+breaking change gets a new frame version on a new path (`/v2/connect`) served next to `/v1/connect`
+by the same Worker, so older devices keep working until the minimum version on `/v1` is raised.
 
 Relay limits (not part of the protocol; may change with a deploy): an offline queue of at most
 1,000 envelopes and 32 MiB per recipient device, and of 100 envelopes and 8 MiB per sender for each
@@ -549,13 +558,13 @@ HKDF-SHA256 `0x0001`, ChaCha20Poly1305 `0x0003`, plus an Ed25519 signature (RFC 
    followed by the header bytes, followed by the field encoding of the raw ciphertext.
 
 A receiver MUST, in this order: check `v`; check `toDevice` is itself; look up `fromDevice` among
-the active devices of its device list (7.4); refuse `ts` older than 7 days and 1 hour or more than
+the active devices of its device list (6.4); refuse `ts` older than 7 days and 1 hour or more than
 5 minutes in the future; refuse an `id` it accepted before (a cheap lookup, so a replayed
 envelope costs no signature check); verify `sig` (strict RFC 8032 encodings); open the HPKE
 ciphertext; and only then record `id` as seen, in the same transaction as storing what the
 envelope carries. Seen ids are kept for the whole acceptance window. Then it checks that `head` and `len` fit its own list: `len` is at most its
 length and its entry `len - 1` hashes to `head`. If not, the two devices hold different lists, and
-the receiver raises a `split_view` conflict (7.4) and drops the envelope. A receiver acknowledges
+the receiver raises a `split_view` conflict (6.4) and drops the envelope. A receiver acknowledges
 an envelope only after handling it: an envelope that fails a check can never succeed and is
 acknowledged and dropped; a message is acknowledged once it is in a local mailbox, or stored in
 `relay.db` to wait for its sender's `sessions` (at most 50 per device, for 2 minutes, across
@@ -593,7 +602,7 @@ the hash chain covers their signatures. Otherwise it answers `list_rejected` and
 An accepted list is stored before anything else happens; then every device it newly revokes is cut
 off (its queues to and from it are dropped, its connection gets `device_revoked` and is closed, and
 its id is refused from then on), the account service is told (section 8), and every connected
-device gets the new list (members the list, others its head and length, 7.2). So the account has
+device gets the new list (members the list, others its head and length, 6.2). So the account has
 one history, and once a revocation is stored no device can publish a list without it. The only
 other way to change the relay's list is the owner's reset (section 8), which removes it entirely.
 
@@ -601,12 +610,12 @@ A device adopts a list only from the relay, and only one that extends its own co
 makes (adding a device in pairing, a revocation) counts only once the relay sends it back. On every
 connect the relay sends its list; if it is not an extension of the device's own (shorter, different
 at some entry, or absent while the device has one), the device raises a `not_prefix` conflict. A
-`split_view` conflict comes from an envelope header (7.3). During a conflict the device sends
+`split_view` conflict comes from an envelope header (6.3). During a conflict the device sends
 nothing to other devices, accepts nothing from them, refuses to pair and to revoke, and
 `relay.status` and `devices.list` report the conflict; it is kept across restarts. To end it, the
 owner reads the head on a device that is a member of the relay's list and is not in conflict, and
 passes it to `devices.accept` on the device in conflict: the device adopts the relay's list if its
-head is that one. A device that is not a member of the relay's list gets only its head (7.2), which
+head is that one. A device that is not a member of the relay's list gets only its head (6.2), which
 is a `not_prefix` conflict while the device holds a list; after a reset the relay holds no list,
 which is one too. In both cases the device can only forget its list (`devices.reset`) and be
 paired again.
@@ -635,7 +644,7 @@ pattern of ZRTP, RFC 6189 section 4.4.1):
 
 The inviter takes a `commit` only from a device that is connected (it has seen its `presence`) and
 is neither an active nor a revoked member of its list. The relay routes a `commit` without
-`toDevice` only from a device outside the list to the list's members (7.2).
+`toDevice` only from a device outside the list to the list's members (6.2).
 
 `abort { pairingId, reason }` ends a pairing. Each side resends its last message every 2 s until
 the next step arrives; a pairing expires after 5 minutes. The other devices get the new list from
@@ -726,7 +735,7 @@ another id, 403 if the id was revoked, 401 if the session is not valid. The rout
 only from the `Authorization` header, never from a cookie.
 
 **Revocation.** There is no revoke route: a revocation exists only as a signed entry in the device
-list (7.4). When the relay stores a list that revokes a device, it calls the account service over a
+list (6.4). When the relay stores a list that revokes a device, it calls the account service over a
 Cloudflare service binding to the account Worker's named entrypoint `RelayHooks`:
 `revokeDevices(accountId, [{ deviceId, listedAt }])`, where `listedAt` is when the relay stored the
 list with the revocation (Unix ms, the relay's clock). A named entrypoint is reachable only through
@@ -753,7 +762,7 @@ both steps with a higher epoch. Once the relay answered, the account service che
 still exists; if an account deletion ran meanwhile, it calls `deleteAccount` again. The
 relay deletes the stored list, the queues and the key bindings, disconnects every device, and from
 then on refuses access tokens with a lower `rep`, and those whose `iat` is not later than the
-reset's second (7.1); a new sign-in takes at least a second. A reset also deletes the `deleted`
+reset's second (6.1); a new sign-in takes at least a second. A reset also deletes the `deleted`
 marker an account deletion that stopped part way left behind (below). The reset form lists the
 account's passkeys; the ones the owner ticks (`passkey` fields) are deleted in the same batch,
 before the epoch is incremented. When a passkey sign-in creates a session, one statement records
@@ -764,7 +773,7 @@ exchange and keeps the new session only if it still exists and the epoch is unch
 it deletes the session and answers 400 `access_denied`. The account service records the reset's time and deletes any revoked id
 reported for a list stored before it (a report can be on its way while the reset runs), and
 ignores such reports from then on. Every device sees that the relay holds no list for it and
-raises a `not_prefix` conflict (7.4); the owner signs each one in again, runs `devices.reset` on
+raises a `not_prefix` conflict (6.4); the owner signs each one in again, runs `devices.reset` on
 it and pairs it again.
 
 **Deleting a passkey.** `POST /account/passkey/delete` (a GitHub sign-in from the last 5 minutes)

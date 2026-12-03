@@ -147,7 +147,9 @@ export async function loadSetup(ctx: Ctx): Promise<{ clis: CliCheck[]; health: H
       const relay = await client["relay.status"]({}).catch(() => undefined);
       if (relay) {
         if (relay.state === "connected") sync = "online";
-        else if (relay.state === "connecting" || relay.state === "disconnected") sync = "offline";
+        else if (["connecting", "disconnected", "upgrade_required"].includes(relay.state)) {
+          sync = "offline";
+        }
       }
     } finally {
       await client.close().catch(() => undefined);

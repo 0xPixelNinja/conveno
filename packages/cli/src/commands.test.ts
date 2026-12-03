@@ -28,6 +28,14 @@ import {
   tableIo,
   testCtx,
 } from "./test-utils.js";
+import { VERSION } from "./version.js";
+
+// Snapshots hold a placeholder, so a release bump does not touch them.
+expect.addSnapshotSerializer({
+  test: (v) => typeof v === "string" && v.includes(VERSION),
+  serialize: (v: string, config, indentation, depth, refs, printer) =>
+    printer(v.replaceAll(VERSION, "<version>"), config, indentation, depth, refs),
+});
 
 beforeAll(() => {
   process.env.TZ = "UTC";
@@ -61,7 +69,7 @@ describe("help, version, unknown", () => {
   it("prints the version", async () => {
     const c = await make();
     expect(await main(["--version"], c)).toBe(0);
-    expect(c.outText()).toBe("0.2.0-rc.16\n");
+    expect(c.outText()).toBe(`${VERSION}\n`);
   });
 
   it("prints plain, short help", async () => {

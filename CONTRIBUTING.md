@@ -1,10 +1,10 @@
 # Contributing to Conveno
 
-Conveno is pre-alpha. The local mesh is implemented: protocol, daemon, client, core, MCP server and
-CLI, with the Claude, Codex and OpenCode adapters. The relay, crypto and account-web packages
-and the Antigravity adapter is planned and not implemented, so the most useful
-contributions right now are protocol review, tests, docs and adapter research. Open an issue
-before starting anything large.
+Conveno is pre-alpha. These are implemented: the protocol, daemon, client, core, MCP
+server and CLI; the ACP host for headless workers; the relay, crypto and account-web packages; and
+adapters for Claude, Codex, OpenCode, Grok and Antigravity. The most useful contributions right now
+are bug reports, tests, docs, protocol review and adapter research. Open an issue before starting
+anything large.
 
 By taking part you agree to follow the [Code of Conduct](./CODE_OF_CONDUCT.md). Report security problems
 privately, as described in [SECURITY.md](./SECURITY.md).
@@ -97,8 +97,58 @@ Use only documented, official mechanisms. Start with the CLI adapter request iss
 recorded hook payloads as test fixtures. Copy the layout of an existing adapter (`src/index.ts` plus
 focused modules and tests).
 
-Planned and not implemented yet: spawning the CLI (with ACP where it offers it), live push
-and declaring the tested CLI versions.
+### Checklist: every place a new CLI is added
+
+A CLI is listed by hand in the places below. Grok is the worked example: each line names where Grok
+is in that file, so `grep -n grok <file>` shows what to copy. `packages/cli/src/cli-coverage.test.ts`
+fails when a CLI in `CLI_KINDS` is missing from the main entry in steps 3 to 7 and the README
+tables; the "only when" items and the prose are on you. Run `pnpm typecheck` too: several
+tables are `Record<CliKind, ...>`, so the compiler lists the ones you missed.
+
+1. **The kind.** Add the id to `CLI_KINDS` in `packages/protocol/src/primitives.ts`. If the CLI
+   changes the protocol, update `packages/protocol/PROTOCOL.md`.
+2. **The adapter package.** Create `packages/adapters/grok` (`package.json` at the shared release
+   version, `tsdown.config.ts`, `src/index.ts`, tests and fixtures) and run `pnpm install`. Add
+   `"@conveno/adapter-grok": "workspace:*"` to `devDependencies` of `packages/cli/package.json`
+   (the CLI bundles it; never put it under `dependencies`).
+3. **Core tables** (`packages/core/src`):
+   - `adapter.ts`: an entry in `ONE_WINDOW_PER_HOST`.
+   - `spawn/table.ts`: an entry in `SPAWN_TABLE` (binaries, interactive flags, optional `acp` server,
+     `docs` naming where each flag is documented), and `spawn/access.ts` if the CLI words its tool
+     calls in a way the access filter must parse.
+   - `compat.json`: `clis.grok.verified`, and `minimum` only for a concrete requirement. The README
+     "Checked up to" table repeats these numbers.
+   - `launcher.ts` and `worker-models.ts` only if the CLI has launcher quoting rules or its own model
+     ids (Grok's `agentCommand` and `usesLauncher` take `"grok" | "antigravity"`).
+4. **CLI package** (`packages/cli/src`):
+   - `runtime.ts` and `hook-entry.ts`: import the adapter and add it to the `adapters` list in both.
+   - `installers.ts`: `installPlan`, `extraDirs`, and `BINARIES`. `InstallCli` is `CliKind`, so the
+     compiler flags the switches. Use only the vendor's own install route.
+   - `tui/names.ts` (`TOOL_NAMES`, the display name), `tui/onboarding/copy.ts` (`TOOL_ORDER`,
+     `SHORT_NAMES`) and `tui/onboarding/deps.ts` (the `PROCESS_NAMES` map).
+   - Only when the CLI needs them: `hook-skip.ts` (Grok runs Claude's hooks, so `GROK_HOOK_EVENT`
+     skips them), `watch.ts` and `main.ts` (Grok's idle-wake monitor), `uninstall.ts` (files the
+     adapter leaves in the data folder).
+   - `packages/cli/README.md` and `tui/DESIGN.md` where they list the tools.
+5. **Real-CLI check** (`packages/e2e/real-cli`): `clis.ts` (`CLI_IDS`, `BIN`, `LABEL`, `oneShot`, the
+   signed-out pattern), `wake.ts` (its start command), the pair and auto steps in `run.mjs`,
+   `DEFAULT_CLIS` in `perm.mjs`, the `--clis` help text in `run.mjs`, `wake.mjs` and `perm.mjs`, and
+   `real-cli/README.md`.
+6. **Nightly compatibility check:** `scripts/compat/check.mjs` (`BINARY` and a `VENDOR` entry that
+   checks the MCP server and hooks without signing in), `scripts/compat/install.mjs` (the
+   vendor's install route and the folders it uses), and `.github/workflows/compat.yml` (the
+   `cli` choice list and the `clis` matrix).
+7. **Site** (`site/src`): the page `pages/docs/clis/grok.html`, its link in `nav.mjs`, a row in
+   `pages/docs/clis/index.html` (three tables), `pages/index.html` (landing table),
+   `pages/docs/delivery.html`, `pages/docs/spawn.html` (the access table) and `uninstall.html`,
+   the CLI list in `commands.mjs` (`spawn`), plus the sentences that name the CLIs in
+   `getting-started.html`, `troubleshooting.html` and the page descriptions. Run
+   `node site/check-docs.mjs`.
+8. **Reference sources:** `scripts/refs.json`, for the vendor's docs and source (`pnpm refs`).
+9. **Root docs:** the tables in `README.md` (supported CLIs, delivery, what `init` changes, and
+   compatibility), and `CONTRIBUTING.md` above if the list of adapters changes.
+
+Finish with `pnpm build`, `pnpm typecheck`, `pnpm test` and `pnpm lint`.
 
 ## Labels
 

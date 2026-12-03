@@ -12,10 +12,13 @@ import {
   fetchAccountStatus,
   jwtClaim,
   jwtExpiry,
+  loginAccountApi,
   logoutAccount,
   pollDeviceCode,
   readAccountTokens,
+  relayUrl,
   requestDeviceCode,
+  signedInAccountApi,
   writeAccountTokens,
 } from "./account.js";
 
@@ -299,6 +302,7 @@ describe("device login", () => {
       accessToken: access,
       refreshToken: "session-9",
       expiresAt: NOW + 900_000,
+      apiBase: "https://api.conveno.dev",
     });
     expect(await readAccountTokens(file)).toEqual(tokens);
   });
@@ -343,5 +347,81 @@ describe("status and logout", () => {
 
   it("does nothing when there was no login", async () => {
     expect(await logoutAccount(file, {})).toEqual({ hadLogin: false, revoked: false });
+  });
+});
+
+describe("the account server a login came from", () => {
+  const seen: string[] = [];
+  const fetchFn = (async (u: string) => {
+    seen.push(u);
+    if (u.endsWith("/api/device/bind")) return reply(200, {});
+    return reply(200, { token: jwt(NOW / 1000 + 900) });
+  }) as unknown as typeof fetch;
+  beforeEach(() => {
+    seen.length = 0;
+  });
+
+  it("saves the server a login used, from CONVENO_API_URL", async () => {
+    const apiBase = loginAccountApi({ CONVENO_API_URL: "https://acct.example.org/" });
+    expect(apiBase).toBe("https://acct.example.org");
+    await completeLogin(file, "session-1", { apiBase, fetch: fetchFn, now: () => NOW });
+    expect((await readAccountTokens(file))?.apiBase).toBe("https://acct.example.org");
+    expect(JSON.parse(await readFile(file, "utf8")).apiBase).toBe("https://acct.example.org");
+    expect(signedInAccountApi(file, {})).toBe("https://acct.example.org");
+    expect(signedInAccountApi(file, { CONVENO_API_URL: "https://other.example" })).toBe(
+      "https://acct.example.org",
+    );
+  });
+
+  it("sends the refresh token only to the saved server, whatever the caller passes", async () => {
+    await writeAccountTokens(file, {
+      accessToken: jwt(NOW / 1000 - 10),
+      refreshToken: "r",
+      expiresAt: NOW - 10_000,
+      apiBase: "https://acct.example.org",
+    });
+    const io = { apiBase: "https://api.conveno.dev", fetch: fetchFn, now: () => NOW };
+    await currentAccessToken(file, io);
+    await bindAccountDevice(file, "dev-1", io);
+    await logoutAccount(file, io);
+    expect(seen.length).toBeGreaterThan(0);
+    for (const u of seen) expect(u.startsWith("https://acct.example.org/")).toBe(true);
+  });
+
+  it("keeps the saved server when the access token is renewed", async () => {
+    await writeAccountTokens(file, {
+      accessToken: "a",
+      refreshToken: "r",
+      expiresAt: NOW - 10_000,
+      apiBase: "https://acct.example.org",
+    });
+    await currentAccessToken(file, { fetch: fetchFn, now: () => NOW });
+    expect((await readAccountTokens(file))?.apiBase).toBe("https://acct.example.org");
+  });
+
+  it("an old file with no saved server uses CONVENO_API_URL, else the default", async () => {
+    await writeAccountTokens(file, { accessToken: "a", refreshToken: "r", expiresAt: NOW - 1 });
+    expect(JSON.parse(await readFile(file, "utf8")).apiBase).toBeUndefined();
+    expect(signedInAccountApi(file, {})).toBe("https://api.conveno.dev");
+    expect(signedInAccountApi(file, { CONVENO_API_URL: "https://acct.example.org" })).toBe(
+      "https://acct.example.org",
+    );
+    await currentAccessToken(file, {
+      apiBase: signedInAccountApi(file, {}),
+      fetch: fetchFn,
+      now: () => NOW,
+    });
+    expect(seen).toEqual(["https://api.conveno.dev/api/auth/token"]);
+  });
+
+  it("no login: the login server", () => {
+    expect(signedInAccountApi(join(dir, "missing.json"), {})).toBe("https://api.conveno.dev");
+  });
+
+  it("the relay: CONVENO_RELAY_URL, else the production relay", () => {
+    expect(relayUrl({})).toBe("wss://relay.conveno.dev/v1/connect");
+    expect(relayUrl({ CONVENO_RELAY_URL: "wss://relay.example.org/v1/connect" })).toBe(
+      "wss://relay.example.org/v1/connect",
+    );
   });
 });

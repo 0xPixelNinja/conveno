@@ -45,6 +45,6 @@ Each item is built on a branch and written up from its pull request. Search the 
   - [x] `pricing.html`: preview wording and the test-mode note; price, trial, renewal and refund lines kept.
   - [ ] Flip at live payments (the final 0.2.0, not the rc): remove the "preview" tag and the "payments are in test mode" wording from `docs/pro.html`, `docs/getting-started.html`, `docs/index.html`, `index.html` (hero, pricing card, FAQ), `docs/commands.html` (`account`) and `pricing.html`; re-check the trial wording ("14-day trial, no card") against real Stripe.
 - [x] Antigravity and Grok adapters (PR #13): `docs/clis/antigravity.html`, `docs/clis/grok.html`, tables on the landing page and `docs/clis/index.html`, the `init` summary text in `docs/getting-started.html`. Note the Grok hook-compat risk described on its page.
-- [ ] `terms.html` and `privacy.html`: final text, no placeholders left; the owner publishes them without a lawyer's review. Work through the open setup items in [`legal-review.md`](./legal-review.md) before Pro opens.
+- [ ] `terms.html` and `privacy.html`: final text, no placeholders left; the owner publishes them without a lawyer's review.
 - [x] Version and status wording: "Pre-alpha" is now "Preview" (the 0.2.0 release candidate) in the footer (`build.mjs`), hero, FAQ and `docs/index.html`.
 - [ ] Mail aliases `security@conveno.dev` and `conduct@conveno.dev` must exist before launch.

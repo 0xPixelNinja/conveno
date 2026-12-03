@@ -38,9 +38,18 @@ export const RelaySig = b64Bytes(64);
 /** Relay to device, first frame: a fresh nonce the device signs in `hello`. */
 export const RelayChallenge = z.object({ t: z.literal("challenge"), v, nonce: b64Bytes(32) });
 
+/** What sent a `hello`: the program and its version. Not signed; the relay only reads it. */
+export const RelayClientInfo = z.object({
+  name: z.string().min(1).max(64),
+  version: z.string().min(1).max(64),
+});
+export type RelayClientInfo = z.infer<typeof RelayClientInfo>;
+
 /**
  * Device to relay, answering `challenge`: proves the device owns `signingKey`. The relay binds a
  * device id to the first signing key it sees for it (per account) and refuses a different key.
+ * `client` and `features` are optional: 0.2.0-rc.16 and older send neither, and the relay accepts
+ * a hello without them.
  */
 export const RelayHello = z.object({
   t: z.literal("hello"),
@@ -50,6 +59,9 @@ export const RelayHello = z.object({
   signingKey: RelayKey32,
   /** Ed25519 signature over the canonical hello bytes (PROTOCOL.md section 6.2). */
   sig: RelaySig,
+  client: RelayClientInfo.optional(),
+  /** Optional protocol features the device supports, for the relay to branch on later. */
+  features: z.array(z.string().min(1).max(64)).max(32).optional(),
 });
 
 /** Relay to device after a good `hello`. `online` lists the account's other connected devices. */
@@ -127,6 +139,8 @@ export const RelayError = z.object({
   t: z.literal("error"),
   code: z.string().min(1).max(64),
   message: z.string().max(1_000),
+  /** With `upgrade_required`: the oldest client version the relay accepts. */
+  minVersion: z.string().min(1).max(64).optional(),
 });
 
 export const RelayFrame = z.discriminatedUnion("t", [
@@ -177,6 +191,11 @@ export const RELAY_ERROR_CODES = [
   "not_member",
   /** A published list does not verify or does not strictly extend the stored one. */
   "list_rejected",
+  /**
+   * The client is older than the relay accepts (its hello's `client.version` is below the
+   * minimum, or missing). The frame's `minVersion` names the minimum. Retrying cannot help.
+   */
+  "upgrade_required",
 ] as const;
 export type RelayErrorCode = (typeof RELAY_ERROR_CODES)[number];
 

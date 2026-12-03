@@ -6,8 +6,9 @@ import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { posix, win32 } from "node:path";
 import { type Env, findOnPath, type IsFile, planSpawn, type SpawnPlan } from "@conveno/core";
+import type { CliKind } from "@conveno/protocol";
 
-export type InstallCli = "claude" | "codex" | "opencode" | "grok" | "antigravity";
+export type InstallCli = CliKind;
 
 export interface InstallStep {
   file: string;
