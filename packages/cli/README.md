@@ -25,7 +25,7 @@ conveno init
 
 Then open two CLI sessions, for example Claude Code and Codex. Make one the lead (in the app, with `conveno lead <session>`, or by asking it to coordinate) and ask it to hand out work. The other session wakes up and starts. `conveno status` lists the sessions.
 
-Or run `conveno` with no arguments. It opens a full-screen app (Sessions, New, Devices, Setup) for the keyboard and mouse: `/` searches, `?` shows the keys. Turn the mouse off in Setup or with `CONVENO_MOUSE=0`.
+Or run `conveno` with no arguments. It opens a full-screen app for the keyboard and mouse: a table of your sessions with an Activity box and a detail pane, and a menu (`/` or ctrl+p) whose screens open as dialogs. `?` shows the keys. Turn the mouse off in Setup or with `CONVENO_MOUSE=0`.
 
 `conveno uninstall` reverts what `init` did. A file that has not changed since `init` is restored byte for byte. If a CLI has rewritten it since, only Conveno's entries are removed.
 
