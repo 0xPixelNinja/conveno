@@ -250,6 +250,15 @@ describe("sessions", () => {
     expect(sessions.find((x) => x.id === session.id)?.model).toBe("opus · max");
   });
 
+  it("strips escape and control characters from a model label", async () => {
+    const c = await h.authed();
+    const { session } = await register(c, { cli: "claude", model: "son\x1b]0;pwned\x07net\n" });
+    expect(session.model).toBe("son ]0;pwned net");
+    await c.call("session.heartbeat", { sessionId: session.id, model: "\x1b[2Jopus\r\x9b" });
+    const { sessions } = await c.call("session.list", {});
+    expect(sessions.find((x) => x.id === session.id)?.model).toBe("[2Jopus");
+  });
+
   it("returns a full wire session on register", async () => {
     const c = await h.authed();
     const { session } = await register(c, {

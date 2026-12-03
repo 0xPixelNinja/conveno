@@ -439,7 +439,7 @@ class Daemon {
       case "session.heartbeat": {
         const beat = this.heartbeat(req.params.sessionId, req.params.pid);
         if (req.params.model !== undefined)
-          this.modelLabels.set(req.params.sessionId, req.params.model);
+          this.setModelLabel(req.params.sessionId, req.params.model);
         return beat;
       }
       case "session.unregister":
@@ -711,7 +711,7 @@ class Daemon {
       return r;
     });
     this.attachedOf(row);
-    if (p.model !== undefined) this.modelLabels.set(row.id, p.model);
+    if (p.model !== undefined) this.setModelLabel(row.id, p.model);
     this.emitSession(row.id, "registered");
     this.claimPreferredLead(row);
     return { session: this.view(this.store.getSession(row.id) ?? row) };
@@ -760,6 +760,13 @@ class Daemon {
     this.offlineSince.delete(sessionId);
     this.emitSession(sessionId, "updated");
     return { lastSeenAt: at };
+  }
+
+  /** The model label a session reports, as one line of plain text (it is shown in a terminal). */
+  private setModelLabel(sessionId: SessionId, model: string): void {
+    const clean = sanitizeLine(model);
+    if (clean === "") this.modelLabels.delete(sessionId);
+    else this.modelLabels.set(sessionId, clean);
   }
 
   private depart(sessionId: SessionId, change: "unregistered" | "offline"): void {
@@ -828,6 +835,8 @@ class Daemon {
     this.offlineSince.delete(sessionId);
     this.attached.delete(sessionId);
     this.hookAt.delete(sessionId);
+    this.lastSent.delete(sessionId);
+    this.modelLabels.delete(sessionId);
     this.settleAsksOf(sessionId);
     this.emit({ event: "session.updated", data: { session: shown, change: "unregistered" } });
     this.relay?.sessionsChanged();
@@ -1148,6 +1157,8 @@ class Daemon {
     this.attached.delete(from.id);
     this.hookAt.delete(from.id);
     this.offlineSince.delete(from.id);
+    this.lastSent.delete(from.id);
+    this.modelLabels.delete(from.id);
     this.relay?.sessionsChanged();
     if (lead) {
       this.emit({
@@ -1181,6 +1192,8 @@ class Daemon {
       this.offlineSince.delete(r.id);
       this.attached.delete(r.id);
       this.hookAt.delete(r.id);
+      this.lastSent.delete(r.id);
+      this.modelLabels.delete(r.id);
     }
   }
 

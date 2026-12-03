@@ -1,8 +1,9 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  cleanModelName,
   findModelOption,
   menuFromConfigOptions,
   modelLabel,
@@ -79,6 +80,54 @@ describe("worker models", () => {
       parseWorkerModels({ claude: { model: "sonnet" }, nope: { model: "x" }, grok: { model: 3 } }),
     ).toEqual({ claude: { model: "sonnet" } });
     expect(parseWorkerModels("x")).toEqual({});
+  });
+
+  it("keeps control characters out of names, menus and remembered menus", () => {
+    expect(cleanModelName("son\x1b[31mnet")).toBeUndefined();
+    expect(cleanModelName("opus\x07")).toBeUndefined();
+    expect(cleanModelName("a\tb")).toBeUndefined();
+    expect(cleanModelName("x\x9b2J")).toBeUndefined();
+    expect(cleanModelName("gpt-5.1 mini")).toBe("gpt-5.1 mini");
+    const options = [
+      {
+        id: "model",
+        category: "model",
+        currentValue: "evil\x1b]0;t\x07",
+        options: [
+          { value: "evil\x1b]0;t\x07", name: "Evil" },
+          { value: "opus", name: "Opus\x1b[2J\n4.5" },
+          { value: "sonnet", name: "\x1b" },
+        ],
+      },
+    ];
+    expect(findModelOption(options, "model")).toEqual({
+      id: "model",
+      values: [
+        { value: "opus", name: "Opus [2J 4.5" },
+        { value: "sonnet", name: "sonnet" },
+      ],
+    });
+    const dir = mkdtempSync(join(tmpdir(), "cvn-wm-"));
+    try {
+      const path = join(dir, "worker-models.json");
+      writeFileSync(
+        path,
+        JSON.stringify({
+          claude: {
+            models: [
+              { value: "bad\x1b[0m", name: "Bad" },
+              { value: "opus", name: "O\x07pus" },
+            ],
+            efforts: [],
+            current: {},
+            at: "t",
+          },
+        }),
+      );
+      expect(readModelMenus(path).claude?.models).toEqual([{ value: "opus", name: "O pus" }]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("remembers a menu per CLI", () => {

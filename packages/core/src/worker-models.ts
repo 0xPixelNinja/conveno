@@ -34,11 +34,26 @@ export type ModelMenus = Partial<Record<CliKind, ModelMenu>>;
 
 const MAX_NAME = 200;
 
-/** A model or effort name as given by a person or an agent: trimmed, non-empty, bounded. */
+const CONTROL = /\p{Cc}/u;
+
+/**
+ * A model or effort name as given by a person or an agent: trimmed, non-empty, bounded, with no
+ * control characters (it ends up on a command line and in a terminal).
+ */
 export function cleanModelName(v: unknown): string | undefined {
   if (typeof v !== "string") return undefined;
   const s = v.trim();
-  return s.length > 0 && s.length <= MAX_NAME && !/[\r\n\0]/.test(s) ? s : undefined;
+  return s.length > 0 && s.length <= MAX_NAME && !CONTROL.test(s) ? s : undefined;
+}
+
+/**
+ * One item of a menu a CLI offered: a value with a control character is dropped, a name has them
+ * taken out (and falls back to the value when nothing is left).
+ */
+function menuItem(value: unknown, name: unknown): MenuItem | undefined {
+  if (typeof value !== "string" || value === "" || CONTROL.test(value)) return undefined;
+  const shown = typeof name === "string" ? name.replace(/\p{Cc}+/gu, " ").trim() : "";
+  return { value, name: shown === "" ? value : shown };
 }
 
 /** Parse the `workerModels` settings value; anything malformed is dropped. */
@@ -94,12 +109,14 @@ export function findModelOption(
   });
   const values: MenuItem[] = [];
   for (const x of flat as { value?: unknown; name?: unknown }[]) {
-    if (typeof x?.value !== "string") continue;
-    values.push({ value: x.value, name: typeof x.name === "string" ? x.name : x.value });
+    const item = menuItem(x?.value, x?.name);
+    if (item) values.push(item);
   }
   return {
     id: o.id,
-    ...(typeof o.currentValue === "string" ? { current: o.currentValue } : {}),
+    ...(typeof o.currentValue === "string" && !CONTROL.test(o.currentValue)
+      ? { current: o.currentValue }
+      : {}),
     values,
   };
 }
@@ -127,12 +144,11 @@ export function modelLabel(c: WorkerModelChoice | undefined): string | undefined
 
 function parseItems(v: unknown): MenuItem[] {
   if (!Array.isArray(v)) return [];
-  return v
-    .filter(
-      (x): x is MenuItem =>
-        typeof x === "object" && x !== null && typeof (x as MenuItem).value === "string",
-    )
-    .map((x) => ({ value: x.value, name: typeof x.name === "string" ? x.name : x.value }));
+  return v.flatMap((x: unknown) => {
+    if (typeof x !== "object" || x === null) return [];
+    const item = menuItem((x as MenuItem).value, (x as MenuItem).name);
+    return item ? [item] : [];
+  });
 }
 
 /** Read the remembered menus (`dataPaths(...).workerModels`). Missing or malformed: none. */
