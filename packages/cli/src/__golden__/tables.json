@@ -1,0 +1,717 @@
+{
+  "SPAWN_CLIS": [
+    "claude",
+    "codex",
+    "opencode",
+    "antigravity",
+    "grok"
+  ],
+  "ACP_CLIS": [
+    "claude",
+    "codex",
+    "opencode",
+    "antigravity",
+    "grok"
+  ],
+  "TOOL_NAMES": {
+    "claude": "Claude Code",
+    "codex": "Codex",
+    "opencode": "OpenCode",
+    "antigravity": "Antigravity",
+    "grok": "Grok Build"
+  },
+  "TOOL_ORDER": [
+    "claude",
+    "codex",
+    "opencode",
+    "antigravity",
+    "grok"
+  ],
+  "SHORT_NAMES": {
+    "claude": "claude",
+    "codex": "codex",
+    "opencode": "opencode",
+    "antigravity": "antigravity",
+    "grok": "grok"
+  },
+  "claude": {
+    "spawn": {
+      "binaries": [
+        "claude"
+      ],
+      "interactivePrompt": true,
+      "docs": [
+        "https://code.claude.com/docs/en/cli-reference (claude \"query\")"
+      ],
+      "acp": {
+        "binaries": [
+          "claude-agent-acp"
+        ],
+        "args": [],
+        "adapterPackage": "@agentclientprotocol/claude-agent-acp",
+        "modes": {
+          "read": "plan",
+          "edit": "acceptEdits",
+          "full": "bypassPermissions"
+        },
+        "note": "Claude Code has no ACP server of its own. The ACP project's npm package @agentclientprotocol/claude-agent-acp provides one and uses the Claude Code sign-in. Run conveno init to let Conveno fetch it with npx, or install it yourself.",
+        "docs": [
+          "https://github.com/agentclientprotocol/claude-agent-acp (Apache-2.0, maintained by the ACP project)",
+          "https://www.npmjs.com/package/@agentclientprotocol/claude-agent-acp (bin claude-agent-acp)"
+        ]
+      },
+      "interactive": [
+        [],
+        [
+          "t"
+        ]
+      ],
+      "modelArgs": [
+        [],
+        [
+          "--model",
+          "m"
+        ],
+        [
+          "--effort",
+          "e"
+        ],
+        [
+          "--model",
+          "m",
+          "--effort",
+          "e"
+        ]
+      ],
+      "args": [
+        [
+          "Task: -x"
+        ],
+        [
+          "--model",
+          "m",
+          "Task: -x"
+        ],
+        [
+          "--effort",
+          "e",
+          "Task: -x"
+        ],
+        [
+          "--model",
+          "m",
+          "--effort",
+          "e",
+          "Task: -x"
+        ]
+      ]
+    },
+    "oneWindowPerHost": true,
+    "install": [
+      {
+        "installable": true,
+        "steps": [
+          {
+            "file": "bash",
+            "args": [
+              "-c",
+              "curl -fsSL https://claude.ai/install.sh | bash"
+            ],
+            "display": "bash -c \"curl -fsSL https://claude.ai/install.sh | bash\""
+          }
+        ]
+      },
+      {
+        "installable": true,
+        "steps": [
+          {
+            "file": "bash",
+            "args": [
+              "-c",
+              "curl -fsSL https://claude.ai/install.sh | bash"
+            ],
+            "display": "bash -c \"curl -fsSL https://claude.ai/install.sh | bash\""
+          }
+        ]
+      },
+      {
+        "installable": true,
+        "steps": [
+          {
+            "file": "powershell",
+            "args": [
+              "-NoProfile",
+              "-ExecutionPolicy",
+              "Bypass",
+              "-Command",
+              "irm https://claude.ai/install.ps1 | iex"
+            ],
+            "display": "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm https://claude.ai/install.ps1 | iex\""
+          }
+        ]
+      }
+    ],
+    "dirs": [
+      [
+        "/h/.local/bin/claude"
+      ],
+      [
+        "/h/.local/bin/claude"
+      ],
+      [
+        "C:\\h\\.local\\bin\\claude.COM",
+        "C:\\h\\.local\\bin\\claude.EXE",
+        "C:\\h\\.local\\bin\\claude.BAT",
+        "C:\\h\\.local\\bin\\claude.CMD"
+      ],
+      [
+        "C:\\h\\.local\\bin\\claude.COM",
+        "C:\\h\\.local\\bin\\claude.EXE",
+        "C:\\h\\.local\\bin\\claude.BAT",
+        "C:\\h\\.local\\bin\\claude.CMD"
+      ]
+    ]
+  },
+  "codex": {
+    "spawn": {
+      "binaries": [
+        "codex"
+      ],
+      "interactivePrompt": true,
+      "docs": [
+        "https://developers.openai.com/codex/cli/reference (codex [PROMPT])",
+        "reference/src/codex/codex-rs/tui/src/cli.rs (the optional PROMPT argument)"
+      ],
+      "acp": {
+        "binaries": [
+          "codex-acp"
+        ],
+        "args": [],
+        "adapterPackage": "@agentclientprotocol/codex-acp",
+        "modes": {
+          "read": "read-only",
+          "edit": "workspace-write",
+          "full": "agent-full-access"
+        },
+        "note": "Codex has no ACP server of its own. The ACP project's npm package @agentclientprotocol/codex-acp provides one and uses the Codex sign-in. Run conveno init to let Conveno fetch it with npx, or install it yourself.",
+        "docs": [
+          "https://github.com/agentclientprotocol/codex-acp (Apache-2.0, built on the Codex app server)",
+          "https://www.npmjs.com/package/@agentclientprotocol/codex-acp (bin codex-acp)",
+          "reference/src/codex/codex-rs/app-server (the app server it drives)"
+        ]
+      },
+      "interactive": [
+        [],
+        [
+          "t"
+        ]
+      ],
+      "modelArgs": [
+        [],
+        [
+          "-m",
+          "m"
+        ],
+        [
+          "-c",
+          "model_reasoning_effort=e"
+        ],
+        [
+          "-m",
+          "m",
+          "-c",
+          "model_reasoning_effort=e"
+        ]
+      ],
+      "args": [
+        [
+          "Task: -x"
+        ],
+        [
+          "-m",
+          "m",
+          "Task: -x"
+        ],
+        [
+          "-c",
+          "model_reasoning_effort=e",
+          "Task: -x"
+        ],
+        [
+          "-m",
+          "m",
+          "-c",
+          "model_reasoning_effort=e",
+          "Task: -x"
+        ]
+      ]
+    },
+    "oneWindowPerHost": false,
+    "install": [
+      {
+        "installable": true,
+        "steps": [
+          {
+            "file": "npm",
+            "args": [
+              "install",
+              "-g",
+              "@openai/codex"
+            ],
+            "display": "npm install -g @openai/codex"
+          }
+        ]
+      },
+      {
+        "installable": true,
+        "steps": [
+          {
+            "file": "npm",
+            "args": [
+              "install",
+              "-g",
+              "@openai/codex"
+            ],
+            "display": "npm install -g @openai/codex"
+          }
+        ]
+      },
+      {
+        "installable": true,
+        "steps": [
+          {
+            "file": "npm.cmd",
+            "args": [
+              "install",
+              "-g",
+              "@openai/codex"
+            ],
+            "display": "npm install -g @openai/codex"
+          }
+        ]
+      }
+    ],
+    "dirs": [
+      [
+        "/npm/bin/codex"
+      ],
+      [
+        "/npm/bin/codex"
+      ],
+      [
+        "C:\\npm\\codex.COM",
+        "C:\\npm\\codex.EXE",
+        "C:\\npm\\codex.BAT",
+        "C:\\npm\\codex.CMD"
+      ],
+      [
+        "C:\\npm\\codex.COM",
+        "C:\\npm\\codex.EXE",
+        "C:\\npm\\codex.BAT",
+        "C:\\npm\\codex.CMD"
+      ]
+    ]
+  },
+  "antigravity": {
+    "spawn": {
+      "binaries": [
+        "agy"
+      ],
+      "interactivePrompt": false,
+      "docs": [
+        "https://antigravity.google/docs/cli/acp (agy)"
+      ],
+      "acp": {
+        "binaries": [
+          "agy"
+        ],
+        "args": [
+          "acp"
+        ],
+        "modes": {
+          "read": "plan",
+          "edit": "accept-edits",
+          "full": "default"
+        },
+        "note": "Uses the sign-in cached by an interactive `agy`.",
+        "docs": [
+          "https://antigravity.google/docs/cli/acp (agy acp, stdio)"
+        ]
+      },
+      "interactive": [
+        [],
+        []
+      ],
+      "modelArgs": [
+        [],
+        [
+          "--model",
+          "m"
+        ],
+        [
+          "--effort",
+          "e"
+        ],
+        [
+          "--model",
+          "m",
+          "--effort",
+          "e"
+        ]
+      ],
+      "args": [
+        [],
+        [
+          "--model",
+          "m"
+        ],
+        [
+          "--effort",
+          "e"
+        ],
+        [
+          "--model",
+          "m",
+          "--effort",
+          "e"
+        ]
+      ]
+    },
+    "oneWindowPerHost": true,
+    "install": [
+      {
+        "installable": true,
+        "steps": [
+          {
+            "file": "bash",
+            "args": [
+              "-c",
+              "curl -fsSL https://antigravity.google/cli/install.sh | bash"
+            ],
+            "display": "bash -c \"curl -fsSL https://antigravity.google/cli/install.sh | bash\""
+          }
+        ]
+      },
+      {
+        "installable": true,
+        "steps": [
+          {
+            "file": "bash",
+            "args": [
+              "-c",
+              "curl -fsSL https://antigravity.google/cli/install.sh | bash"
+            ],
+            "display": "bash -c \"curl -fsSL https://antigravity.google/cli/install.sh | bash\""
+          }
+        ]
+      },
+      {
+        "installable": true,
+        "steps": [
+          {
+            "file": "powershell",
+            "args": [
+              "-NoProfile",
+              "-ExecutionPolicy",
+              "Bypass",
+              "-Command",
+              "irm https://antigravity.google/cli/install.ps1 | iex"
+            ],
+            "display": "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm https://antigravity.google/cli/install.ps1 | iex\""
+          }
+        ]
+      }
+    ],
+    "dirs": [
+      [
+        "/h/.local/bin/agy"
+      ],
+      [
+        "/h/.local/bin/agy"
+      ],
+      [
+        "C:\\h\\AppData\\Local\\agy\\bin\\agy.COM",
+        "C:\\h\\AppData\\Local\\agy\\bin\\agy.EXE",
+        "C:\\h\\AppData\\Local\\agy\\bin\\agy.BAT",
+        "C:\\h\\AppData\\Local\\agy\\bin\\agy.CMD"
+      ],
+      [
+        "D:\\L\\agy\\bin\\agy.COM",
+        "D:\\L\\agy\\bin\\agy.EXE",
+        "D:\\L\\agy\\bin\\agy.BAT",
+        "D:\\L\\agy\\bin\\agy.CMD"
+      ]
+    ]
+  },
+  "opencode": {
+    "spawn": {
+      "binaries": [
+        "opencode"
+      ],
+      "interactivePrompt": true,
+      "docs": [
+        "https://opencode.ai/docs/cli/ (the TUI --prompt flag)",
+        "reference/src/opencode/packages/cli/src/commands/commands.ts at v2.4.3 (--prompt)"
+      ],
+      "acp": {
+        "binaries": [
+          "opencode"
+        ],
+        "args": [
+          "acp"
+        ],
+        "modes": {
+          "read": "plan",
+          "edit": "build",
+          "full": "build"
+        },
+        "note": "",
+        "docs": [
+          "https://opencode.ai/docs/cli/acp/ (opencode acp, stdio, protocol version 1)",
+          "reference/src/opencode/packages/opencode/src/cli/cmd/acp.ts"
+        ]
+      },
+      "interactive": [
+        [],
+        [
+          "--prompt",
+          "t"
+        ]
+      ],
+      "modelArgs": [
+        [],
+        [
+          "-m",
+          "m"
+        ],
+        [],
+        [
+          "-m",
+          "m"
+        ]
+      ],
+      "args": [
+        [
+          "--prompt",
+          "Task: -x"
+        ],
+        [
+          "-m",
+          "m",
+          "--prompt",
+          "Task: -x"
+        ],
+        [
+          "--prompt",
+          "Task: -x"
+        ],
+        [
+          "-m",
+          "m",
+          "--prompt",
+          "Task: -x"
+        ]
+      ]
+    },
+    "oneWindowPerHost": true,
+    "install": [
+      {
+        "installable": true,
+        "steps": [
+          {
+            "file": "npm",
+            "args": [
+              "install",
+              "-g",
+              "@opencode/cli"
+            ],
+            "display": "npm install -g @opencode/cli"
+          }
+        ]
+      },
+      {
+        "installable": true,
+        "steps": [
+          {
+            "file": "npm",
+            "args": [
+              "install",
+              "-g",
+              "@opencode/cli"
+            ],
+            "display": "npm install -g @opencode/cli"
+          }
+        ]
+      },
+      {
+        "installable": true,
+        "steps": [
+          {
+            "file": "npm.cmd",
+            "args": [
+              "install",
+              "-g",
+              "@opencode/cli"
+            ],
+            "display": "npm install -g @opencode/cli"
+          }
+        ]
+      }
+    ],
+    "dirs": [
+      [
+        "/npm/bin/opencode"
+      ],
+      [
+        "/npm/bin/opencode"
+      ],
+      [
+        "C:\\npm\\opencode.COM",
+        "C:\\npm\\opencode.EXE",
+        "C:\\npm\\opencode.BAT",
+        "C:\\npm\\opencode.CMD"
+      ],
+      [
+        "C:\\npm\\opencode.COM",
+        "C:\\npm\\opencode.EXE",
+        "C:\\npm\\opencode.BAT",
+        "C:\\npm\\opencode.CMD"
+      ]
+    ]
+  },
+  "grok": {
+    "spawn": {
+      "binaries": [
+        "grok"
+      ],
+      "interactivePrompt": true,
+      "docs": [
+        "reference/src/grok-build/crates/codegen/xai-grok-pager/src/app/cli.rs (prompt)"
+      ],
+      "acp": {
+        "binaries": [
+          "grok"
+        ],
+        "args": [
+          "agent",
+          "stdio"
+        ],
+        "note": "",
+        "docs": [
+          "reference/src/grok-build/crates/codegen/xai-grok-pager/src/app/cli.rs (grok agent stdio)",
+          "reference/src/grok-build/crates/codegen/xai-grok-pager/docs/user-guide/15-agent-mode.md"
+        ]
+      },
+      "interactive": [
+        [],
+        [
+          "t"
+        ]
+      ],
+      "modelArgs": [
+        [],
+        [
+          "-m",
+          "m"
+        ],
+        [
+          "--reasoning-effort",
+          "e"
+        ],
+        [
+          "-m",
+          "m",
+          "--reasoning-effort",
+          "e"
+        ]
+      ],
+      "args": [
+        [
+          "Task: -x"
+        ],
+        [
+          "-m",
+          "m",
+          "Task: -x"
+        ],
+        [
+          "--reasoning-effort",
+          "e",
+          "Task: -x"
+        ],
+        [
+          "-m",
+          "m",
+          "--reasoning-effort",
+          "e",
+          "Task: -x"
+        ]
+      ]
+    },
+    "oneWindowPerHost": true,
+    "install": [
+      {
+        "installable": true,
+        "steps": [
+          {
+            "file": "bash",
+            "args": [
+              "-c",
+              "curl -fsSL https://x.ai/cli/install.sh | bash"
+            ],
+            "display": "bash -c \"curl -fsSL https://x.ai/cli/install.sh | bash\""
+          }
+        ]
+      },
+      {
+        "installable": true,
+        "steps": [
+          {
+            "file": "bash",
+            "args": [
+              "-c",
+              "curl -fsSL https://x.ai/cli/install.sh | bash"
+            ],
+            "display": "bash -c \"curl -fsSL https://x.ai/cli/install.sh | bash\""
+          }
+        ]
+      },
+      {
+        "installable": true,
+        "steps": [
+          {
+            "file": "powershell",
+            "args": [
+              "-NoProfile",
+              "-ExecutionPolicy",
+              "Bypass",
+              "-Command",
+              "irm https://x.ai/cli/install.ps1 | iex"
+            ],
+            "display": "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm https://x.ai/cli/install.ps1 | iex\""
+          }
+        ]
+      }
+    ],
+    "dirs": [
+      [
+        "/h/.grok/bin/grok"
+      ],
+      [
+        "/h/.grok/bin/grok"
+      ],
+      [
+        "C:\\h\\.grok\\bin\\grok.COM",
+        "C:\\h\\.grok\\bin\\grok.EXE",
+        "C:\\h\\.grok\\bin\\grok.BAT",
+        "C:\\h\\.grok\\bin\\grok.CMD"
+      ],
+      [
+        "C:\\h\\.grok\\bin\\grok.COM",
+        "C:\\h\\.grok\\bin\\grok.EXE",
+        "C:\\h\\.grok\\bin\\grok.BAT",
+        "C:\\h\\.grok\\bin\\grok.CMD"
+      ]
+    ]
+  }
+}

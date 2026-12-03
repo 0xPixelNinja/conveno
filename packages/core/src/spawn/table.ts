@@ -1,55 +1,10 @@
+import type { SpawnCliSpec } from "../cli-descriptor.js";
 import type { WorkerModelChoice } from "../worker-models.js";
-import type { WorkerAccess } from "./access.js";
 
 // What `conveno spawn` runs for each CLI. Every flag here comes from the CLI's own documentation
 // or source; `docs` names where. Nothing here is copied code: it is a list of public flags.
 
-export interface SpawnCliSpec {
-  /** Program names to look for on PATH, preferred first. */
-  binaries: readonly string[];
-  /**
-   * Arguments (after the program) that start an interactive session, in a window. `task` is the first prompt;
-   * it is only passed when `interactivePrompt` is true.
-   */
-  interactive(task: string | undefined): string[];
-  /**
-   * Launch flags that pick the model and effort in a window, before the prompt. Each is a list of
-   * separate argv entries; a CLI without a flag for one of them leaves it out.
-   */
-  modelArgs?(choice: WorkerModelChoice): string[];
-  /** The CLI takes its first prompt on the command line in interactive mode. */
-  interactivePrompt: boolean;
-  /** Where each flag above is documented. */
-  docs: readonly string[];
-  /**
-   * The CLI's Agent Client Protocol server on stdio, when it has one. Conveno drives a worker
-   * through it for every background spawn; a window spawn runs the CLI itself.
-   */
-  acp?: AcpCliSpec;
-}
-
-/** How to start one CLI's ACP server. */
-export interface AcpCliSpec {
-  /** Program names to look for on PATH, preferred first. Can differ from the CLI's own binary. */
-  binaries: readonly string[];
-  /** Arguments that start the ACP server on stdio. */
-  args: readonly string[];
-  /**
-   * The ACP session mode id to set for each access preset. The host sets it only when the agent
-   * lists it in `session/new`. Absent: the CLI's mode is left alone.
-   */
-  modes?: Partial<Record<WorkerAccess, string>>;
-  /** What to know: an adapter package to install, how sign-in works. */
-  note: string;
-  /**
-   * The npm package that provides the ACP server, when it is not part of the CLI. Conveno never
-   * installs or bundles it. With the user's consent it runs the version pinned in `compat.json`
-   * through `npx -y`; doctor and spawn name it.
-   */
-  adapterPackage?: string;
-  /** Where the command is documented. */
-  docs: readonly string[];
-}
+export type { AcpCliSpec, SpawnCliSpec } from "../cli-descriptor.js";
 
 export const SPAWN_TABLE: Readonly<Record<string, SpawnCliSpec>> = {
   claude: {
