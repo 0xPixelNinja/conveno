@@ -813,6 +813,22 @@ a user who upgrades is `free` to the relay until the client refreshes. A relay t
 asks the client for a fresh token. A relay SHOULD refuse Pro features for `plan: "free"`, and SHOULD
 keep an existing connection open until its token's `exp` rather than cut it off at once.
 
+### The contract is the fixtures
+
+The HTTP calls between the client and the account service are pinned by JSON fixtures in
+`packages/protocol/fixtures/account-api/`, with zod schemas for every response in
+`packages/protocol/src/account-api.ts` (exported as `@conveno/protocol/account-api`): `GET
+/api/auth/token`, `POST /api/device/bind`, `GET /api/account/me`, and the device authorization
+grant (`POST /api/auth/device/code`, `POST /api/auth/device/token`). Each file lists the cases of
+one endpoint: the request, and the status and body the service answers, for success and for the
+errors a client must handle (an unknown or expired session, a revoked device, a free plan,
+`authorization_pending`, `slow_down`, `access_denied`, `expired_token`). When this section and a
+fixture disagree, the fixture is right: change both together. The client (`@conveno/core`)
+replays every fixture through its code with a fake `fetch`, and the account service's tests send
+every fixture request to the real Worker and check status, schema and, where the case says
+`exact`, the body. A change to the API starts with a change to a fixture. Responses may gain
+fields (clients ignore what they do not know); the service's tests refuse a field no schema lists.
+
 ### On the client
 
 `conveno login` runs the OAuth 2.0 device authorization grant (RFC 8628) against the account

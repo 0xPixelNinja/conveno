@@ -171,7 +171,9 @@ describe("relay device binding", () => {
     const fetch = (async (url: string, init?: RequestInit) => {
       calls.push(`${init?.method ?? "GET"} ${new URL(url).pathname} ${init?.body ?? ""}`);
       expect(new Headers(init?.headers).get("authorization")).toBe("Bearer session-token");
-      return url.endsWith("/api/auth/token") ? reply(200, { token: bound }) : reply(200, {});
+      return url.endsWith("/api/auth/token")
+        ? reply(200, { token: bound })
+        : reply(200, { ok: true, deviceId: DID });
     }) as typeof globalThis.fetch;
     const token = await bindAccountDevice(file, DID, { fetch, now: () => NOW });
     expect(jwtClaim(token, "did")).toBe(DID);
@@ -313,7 +315,16 @@ describe("status and logout", () => {
     let auth: string | null = null;
     const fetchFn = (async (_u: string, init?: RequestInit) => {
       auth = new Headers(init?.headers).get("authorization");
-      return reply(200, { plan: "pro", trialDaysLeft: 9 });
+      return reply(200, {
+        user: { id: "u1", name: "U" },
+        plan: "pro",
+        status: "trialing",
+        trialEnd: 1,
+        trialDaysLeft: 9,
+        currentPeriodEnd: null,
+        cancelAtPeriodEnd: false,
+        paymentFailed: false,
+      });
     }) as unknown as typeof fetch;
     const s = await fetchAccountStatus("session-1", { fetch: fetchFn });
     expect(s.plan).toBe("pro");
@@ -354,7 +365,8 @@ describe("the account server a login came from", () => {
   const seen: string[] = [];
   const fetchFn = (async (u: string) => {
     seen.push(u);
-    if (u.endsWith("/api/device/bind")) return reply(200, {});
+    if (u.endsWith("/api/device/bind"))
+      return reply(200, { ok: true, deviceId: "01KB0000000000000000000001" });
     return reply(200, { token: jwt(NOW / 1000 + 900) });
   }) as unknown as typeof fetch;
   beforeEach(() => {
@@ -382,7 +394,7 @@ describe("the account server a login came from", () => {
     });
     const io = { apiBase: "https://api.conveno.dev", fetch: fetchFn, now: () => NOW };
     await currentAccessToken(file, io);
-    await bindAccountDevice(file, "dev-1", io);
+    await bindAccountDevice(file, "01KB0000000000000000000001", io);
     await logoutAccount(file, io);
     expect(seen.length).toBeGreaterThan(0);
     for (const u of seen) expect(u.startsWith("https://acct.example.org/")).toBe(true);

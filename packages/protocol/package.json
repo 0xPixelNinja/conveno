@@ -26,7 +26,13 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
-    }
+    },
+    "./account-api": {
+      "types": "./dist/account-api.d.ts",
+      "import": "./dist/account-api.js"
+    },
+    "./fixtures/*": "./fixtures/*",
+    "./package.json": "./package.json"
   },
   "engines": {
     "node": ">=24"
@@ -39,5 +45,10 @@
   "dependencies": {
     "ulid": "3.0.2",
     "zod": "4.6.7"
-  }
+  },
+  "files": [
+    "dist",
+    "fixtures",
+    "PROTOCOL.md"
+  ]
 }
