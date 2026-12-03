@@ -15,6 +15,7 @@ import {
   readSettings,
   realSpawnDeps,
   SPAWN_TABLE,
+  signedInAccountApi,
   spawnSession,
   writeModelMenu,
   writeSettings,
@@ -134,7 +135,7 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
     set({ account: { signedIn: true } });
     try {
       const s = await fetchAccountStatus(tokens.refreshToken, {
-        apiBase: ctx.env.CONVENO_API_URL || "https://api.conveno.dev",
+        apiBase: signedInAccountApi(file, ctx.env),
         now: () => ctx.now().getTime(),
       });
       set({
@@ -345,7 +346,7 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
       writeModelMenu(dataPaths(ctx.platform, ctx.dataDir).workerModels, cli, menu);
     },
     async openAccountPage() {
-      const base = ctx.env.CONVENO_API_URL || "https://api.conveno.dev";
+      const base = signedInAccountApi(dataPaths(ctx.platform, ctx.dataDir).account, ctx.env);
       openInBrowser(ctx.platform, `${base}/account`);
     },
     async refreshAccount() {

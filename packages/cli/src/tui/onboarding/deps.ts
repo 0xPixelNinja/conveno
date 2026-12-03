@@ -2,12 +2,12 @@
 // the same code `conveno setup`, `uninstall` and `login` run; tests pass fakes.
 import { basename } from "node:path";
 import {
-  ACCOUNT_API,
   AccountError,
   type AccountIo,
   completeLogin,
   dataPaths,
   defaultProcessIo,
+  loginAccountApi,
   pollDeviceCode,
   readAccountTokens,
   readProcessList,
@@ -274,7 +274,7 @@ async function changeTool(
 const tokenFile = (ctx: Ctx): string => dataPaths(ctx.platform, ctx.dataDir).account;
 
 const accountIo = (ctx: Ctx): AccountIo => ({
-  apiBase: ctx.env.CONVENO_API_URL || ACCOUNT_API,
+  apiBase: loginAccountApi(ctx.env),
   now: () => ctx.now().getTime(),
 });
 

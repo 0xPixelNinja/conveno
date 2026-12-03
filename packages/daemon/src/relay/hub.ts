@@ -9,6 +9,8 @@ import {
   dataPaths,
   jwtClaim,
   readAccountTokens,
+  relayUrl,
+  signedInAccountApi,
 } from "@conveno/core";
 import {
   appendRevoke,
@@ -59,12 +61,7 @@ import {
   safeParse,
 } from "@conveno/protocol";
 import type { DaemonLog } from "../log.js";
-import {
-  type ConnectionEvents,
-  type ConnectionOptions,
-  DEFAULT_RELAY_URL,
-  RelayConnection,
-} from "./connection.js";
+import { type ConnectionEvents, type ConnectionOptions, RelayConnection } from "./connection.js";
 import { loadIdentity, RelayState, relayPaths, saveNewIdentity } from "./state.js";
 
 /** What the hub needs from the daemon. */
@@ -290,16 +287,18 @@ export class RelayHub {
     this.identitySaved = stored !== undefined;
     this.state = new RelayState(paths.database);
     this.now = o.now ?? (() => new Date());
-    this.url = o.relayUrl ?? process.env.CONVENO_RELAY_URL ?? DEFAULT_RELAY_URL;
+    this.url = o.relayUrl ?? relayUrl();
     const accountFile = dataPaths(platform, o.dataDir).account;
     this.accessToken =
       o.accessToken ??
       (async (refresh, deviceId) => {
         if (!refresh) return (await readAccountTokens(accountFile))?.accessToken ?? null;
-        const token = await currentAccessToken(accountFile);
+        // The server that issued the login, so its refresh token never goes anywhere else.
+        const io = { apiBase: signedInAccountApi(accountFile) };
+        const token = await currentAccessToken(accountFile, io);
         if (token === null || jwtClaim(token, "did") === deviceId) return token;
         // First use of this login for the relay: bind it to this device for good.
-        return bindAccountDevice(accountFile, deviceId);
+        return bindAccountDevice(accountFile, deviceId, io);
       });
     this.connectImpl = o.connect ?? ((c) => new RelayConnection(c));
     this.publishMs = o.publishIntervalMs ?? 60_000;

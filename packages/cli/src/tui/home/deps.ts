@@ -6,6 +6,7 @@ import {
   AccountError,
   completeLogin,
   dataPaths,
+  loginAccountApi,
   logoutAccount,
   pollDeviceCode,
   requestDeviceCode,
@@ -41,7 +42,7 @@ const strip = (text: string): string => text.replace(/\u001b\[[0-9;]*m/g, "");
 
 export function createHomeDeps(ctx: Ctx): HomeDeps {
   const io = () => ({
-    apiBase: ctx.env.CONVENO_API_URL || "https://api.conveno.dev",
+    apiBase: loginAccountApi(ctx.env),
     now: () => ctx.now().getTime(),
   });
   const tokenFile = () => dataPaths(ctx.platform, ctx.dataDir).account;

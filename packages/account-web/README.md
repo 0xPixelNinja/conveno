@@ -16,6 +16,21 @@ What it does:
 
 Nothing here is deployed by the repository's CI. See [Deploy](#deploy).
 
+## Self-hosting
+
+To point the CLI at your own account server and relay, set these where `conveno login` and the
+daemon run:
+
+| Variable | Default |
+|---|---|
+| `CONVENO_API_URL` | `https://api.conveno.dev` |
+| `CONVENO_RELAY_URL` | `wss://relay.conveno.dev/v1/connect` |
+
+`conveno login` saves the account server it used in `account.json`. From then on the CLI and the
+daemon send that login's tokens only to that server, even if `CONVENO_API_URL` changes or is not
+set in the daemon's environment. To switch servers, run `conveno logout`, then `conveno login`
+with the new value. A login saved before this was recorded uses `CONVENO_API_URL`, or the default.
+
 ## Access token contract
 
 This is what the relay (or any service) relies on. The same text is in

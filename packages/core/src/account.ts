@@ -1,16 +1,25 @@
-import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { readFileSync } from "node:fs";
+import { readFile, rm } from "node:fs/promises";
+import { writePrivateFile } from "./private-file.js";
+import type { Env } from "./win-spawn.js";
 
 /**
  * Conveno account tokens on this machine, and how to get and renew them.
  *
  * The account server (packages/account-web, api.conveno.dev) signs a short-lived access token, a
  * JWT, and the CLI keeps it with a long-lived refresh token in `<data dir>/account.json`
- * (mode 0600). The relay's client reads the access token with {@link currentAccessToken}.
- * The contract is in packages/account-web/README.md and packages/protocol/PROTOCOL.md.
+ * (mode 0600, a user-only ACL on Windows). The relay's client reads the access token with
+ * {@link currentAccessToken}. The contract is in packages/account-web/README.md and
+ * packages/protocol/PROTOCOL.md.
+ *
+ * A self-hosted setup points the CLI at its own servers with `CONVENO_API_URL` and
+ * `CONVENO_RELAY_URL`. The account server a login came from is saved with its tokens, and the
+ * refresh token is only ever sent back there.
  */
 
 export const ACCOUNT_API = "https://api.conveno.dev";
+/** The production relay. */
+export const RELAY_URL = "wss://relay.conveno.dev/v1/connect";
 /** The `client_id` of the device authorization grant. The server accepts only this one. */
 export const DEVICE_CLIENT_ID = "conveno-cli";
 /** Renew an access token this long before it expires, so a request never carries a dead one. */
@@ -24,6 +33,11 @@ export interface AccountTokens {
   refreshToken: string;
   /** When the access token expires, in milliseconds since the epoch. */
   expiresAt: number;
+  /**
+   * The account server that issued the tokens. Files from before it was saved have none: they
+   * came from `CONVENO_API_URL` or {@link ACCOUNT_API}.
+   */
+  apiBase?: string;
 }
 
 export type AccountErrorCode =
@@ -54,7 +68,11 @@ export interface AccountIo {
   now?: () => number;
 }
 
-const base = (io: AccountIo): string => (io.apiBase ?? ACCOUNT_API).replace(/\/+$/, "");
+const trimBase = (url: string): string => url.replace(/\/+$/, "");
+const base = (io: AccountIo): string => trimBase(io.apiBase ?? ACCOUNT_API);
+/** Where requests carrying these tokens go: the server that issued them, never another one. */
+const baseFor = (t: AccountTokens, io: AccountIo): string =>
+  t.apiBase ? trimBase(t.apiBase) : base(io);
 const doFetch = (io: AccountIo): typeof fetch => io.fetch ?? fetch;
 const clock = (io: AccountIo): number => (io.now ?? Date.now)();
 
@@ -68,9 +86,37 @@ function isTokens(v: unknown): v is AccountTokens {
     typeof t.refreshToken === "string" &&
     t.refreshToken.length > 0 &&
     typeof t.expiresAt === "number" &&
-    Number.isFinite(t.expiresAt)
+    Number.isFinite(t.expiresAt) &&
+    (t.apiBase === undefined || (typeof t.apiBase === "string" && t.apiBase.length > 0))
   );
 }
+
+// --- Which servers -------------------------------------------------------------------------
+
+/**
+ * The account server for a new login: `CONVENO_API_URL`, else {@link ACCOUNT_API}. Every other
+ * request uses {@link signedInAccountApi}.
+ */
+export const loginAccountApi = (env: Env = process.env): string =>
+  trimBase(env.CONVENO_API_URL || ACCOUNT_API);
+
+/**
+ * The account server of the saved login: the one saved in `account.json`, else
+ * `CONVENO_API_URL`, else {@link ACCOUNT_API}. Also the server whose `/account` page the user
+ * should visit.
+ */
+export function signedInAccountApi(path: string, env: Env = process.env): string {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
+    if (isTokens(parsed) && parsed.apiBase) return trimBase(parsed.apiBase);
+  } catch {
+    // No login, or an unreadable file: fall through.
+  }
+  return loginAccountApi(env);
+}
+
+/** The relay the daemon connects to: `CONVENO_RELAY_URL`, else {@link RELAY_URL}. */
+export const relayUrl = (env: Env = process.env): string => env.CONVENO_RELAY_URL || RELAY_URL;
 
 /** The saved tokens, or null when the user is not logged in or the file is unreadable. */
 export async function readAccountTokens(path: string): Promise<AccountTokens | null> {
@@ -88,32 +134,19 @@ export async function readAccountTokens(path: string): Promise<AccountTokens | n
   }
 }
 
-/**
- * Save the tokens, readable by this user only. The file is written next to its final place with
- * the mode set at creation, then renamed over it, so a reader never sees a half-written file or
- * one with looser permissions.
- */
+/** Save the tokens, readable by this user only. See {@link writePrivateFile}. */
 export async function writeAccountTokens(path: string, tokens: AccountTokens): Promise<void> {
-  await mkdir(dirname(path), { recursive: true });
-  const tmp = `${path}.${process.pid}.tmp`;
   const body = `${JSON.stringify(
     {
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken,
       expiresAt: tokens.expiresAt,
+      ...(tokens.apiBase ? { apiBase: tokens.apiBase } : {}),
     },
     null,
     2,
   )}\n`;
-  try {
-    await writeFile(tmp, body, { mode: 0o600 });
-    // writeFile's mode is masked by the umask and ignored on an existing file.
-    await chmod(tmp, 0o600);
-    await rename(tmp, path);
-  } catch (e) {
-    await rm(tmp, { force: true });
-    throw e;
-  }
+  await writePrivateFile(path, body);
 }
 
 /** Delete the saved tokens. Returns whether there was a file. */
@@ -181,8 +214,15 @@ export async function refreshAccountTokens(
 ): Promise<AccountTokens> {
   const current = await readAccountTokens(path);
   if (!current) throw new AccountError("not_logged_in", "Not logged in. Run conveno login.");
-  const fresh = await requestAccessToken(current.refreshToken, io);
-  const next: AccountTokens = { ...fresh, refreshToken: current.refreshToken };
+  const fresh = await requestAccessToken(current.refreshToken, {
+    ...io,
+    apiBase: baseFor(current, io),
+  });
+  const next: AccountTokens = {
+    ...fresh,
+    refreshToken: current.refreshToken,
+    ...(current.apiBase ? { apiBase: current.apiBase } : {}),
+  };
   await writeAccountTokens(path, next);
   return next;
 }
@@ -226,7 +266,7 @@ async function devicePost(
   const tokens = await readAccountTokens(path);
   if (!tokens) throw new AccountError("not_logged_in", "Not logged in. Run conveno login.");
   try {
-    return await doFetch(io)(`${base(io)}/api/device/${route}`, {
+    return await doFetch(io)(`${baseFor(tokens, io)}/api/device/${route}`, {
       method: "POST",
       headers: {
         authorization: `Bearer ${tokens.refreshToken}`,
@@ -410,14 +450,17 @@ export async function pollDeviceCode(code: DeviceCode, o: PollOptions = {}): Pro
   }
 }
 
-/** After approval: keep the session token as the refresh token and get a first access token. */
+/**
+ * After approval: keep the session token as the refresh token and get a first access token. The
+ * account server is saved with them, so later requests go back to it.
+ */
 export async function completeLogin(
   path: string,
   sessionToken: string,
   io: AccountIo = {},
 ): Promise<AccountTokens> {
   const fresh = await requestAccessToken(sessionToken, io);
-  const tokens: AccountTokens = { ...fresh, refreshToken: sessionToken };
+  const tokens: AccountTokens = { ...fresh, refreshToken: sessionToken, apiBase: base(io) };
   await writeAccountTokens(path, tokens);
   return tokens;
 }
@@ -433,14 +476,15 @@ export async function logoutAccount(
   const tokens = await readAccountTokens(path);
   let revoked = false;
   if (tokens) {
+    const server = baseFor(tokens, io);
     try {
-      const res = await doFetch(io)(`${base(io)}/api/auth/sign-out`, {
+      const res = await doFetch(io)(`${server}/api/auth/sign-out`, {
         ...json({}),
         headers: {
           "content-type": "application/json",
           authorization: `Bearer ${tokens.refreshToken}`,
           // Better Auth refuses a state-changing request with no Origin.
-          origin: base(io),
+          origin: server,
         },
       });
       revoked = res.ok || res.status === 401;

@@ -39,6 +39,8 @@
 
 ### Fixed
 
+- The account file (`account.json`, which holds the login's refresh token) and the daemon token are readable by you only on Windows too: they get a user-only ACL, like the device key. Before, only the POSIX mode was set, which Windows ignores.
+- Self-hosted account servers keep their tokens: `conveno login` saves the account server it used (`CONVENO_API_URL`), and the CLI and the daemon send that login's tokens only there. The daemon ignored `CONVENO_API_URL` before, so it sent a self-hosted login's refresh token to `api.conveno.dev`. Links to the account page point at the same server.
 - `conveno stop` finds a worker by its new name after a rename, as well as by the name it was spawned with. Before, only the old name worked. A name an online session has now always means that session: one that is not a worker started here is refused, never mixed up with a worker that was spawned under that name and renamed. The worker's notices to its spawner ("stopped", "could not run a prompt", "finished its turn without replying") use its name now too.
 - Home: text that wraps no longer starts a row with a space (the Account page showed " computers join your team.").
 - A worker that replied, then got a message that came in while it was replying, is no longer reported as having "finished its turn without replying" after the turn for that message.
