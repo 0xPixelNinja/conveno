@@ -13,6 +13,7 @@ import { clock, problemLine, problemsOf } from "./util.js";
 
 const ESC = "\x1b";
 const DOWN = "\x1b[B";
+const LEFT = "\x1b[D";
 
 function fakeDeps(over: Partial<HomeDeps> = {}): HomeDeps {
   return {
@@ -308,8 +309,12 @@ describe("home: keys", () => {
     await flush();
     await m.press(DOWN, m.selected("Codex api-fix"));
     await m.press("m", () => expect(m.frame()).toContain("╭─ Message Codex"));
+    expect(m.frame()).toContain("╭─ Message Codex (api-fix)");
     expect(m.frame()).toContain("what should it do?");
-    expect(m.frame()).toContain("[ Send ]");
+    // Opened with a key: Cancel, esc closes; the focus is in the box, so no button is highlighted.
+    expect(m.frame()).toContain("esc close");
+    expect(m.frame()).toContain("Cancel");
+    expect(m.frame()).not.toContain("[ Send ]");
     await type(m, "run the tests");
     await m.press("\r", () => expect(send).toHaveBeenCalledWith("api-fix", "run the tests"));
     await vi.waitFor(() => expect(m.frame()).toContain("Sent to Codex."));
@@ -322,7 +327,8 @@ describe("home: keys", () => {
     });
     const m = mount({ state: team(2), actions: { send } });
     await flush();
-    await m.press("m", () => expect(m.frame()).toContain("Message Claude Code"));
+    // The title names the session even when it is the only one of its tool.
+    await m.press("m", () => expect(m.frame()).toContain("Message Claude Code (boss)"));
     await m.press(ESC, () => expect(m.frame()).not.toContain("Message Claude Code"));
     await m.press("\r", () => expect(m.frame()).toContain("Message Claude Code"));
     await type(m, "hi");
@@ -438,7 +444,7 @@ describe("home: keys", () => {
     await flush();
     await m.press("r", () => expect(m.frame()).toContain("╭─ Rename Claude Code (boss)"));
     expect(m.frame()).toContain("› boss");
-    expect(m.frame()).toContain("[ Rename ]");
+    expect(m.frame()).not.toContain("[ Rename ]");
     await type(m, "-2");
     await m.press("\r", () => expect(rename).toHaveBeenCalledWith(sid(1), "boss-2"));
     await vi.waitFor(() => expect(m.frame()).toContain("Renamed to boss-2."));
@@ -553,6 +559,42 @@ describe("home: the menu", () => {
     await type(m, "rename");
     await m.press("\r", () => expect(m.frame()).toContain("╭─ Rename"));
     expect(m.frame()).not.toContain("What would you like to do?");
+  });
+
+  it("goes back to the menu, filter kept, from a dialog opened there; a save closes both", async () => {
+    const rename = vi.fn(async () => undefined);
+    const remove = vi.fn(async () => undefined);
+    const m = mount({ state: team(6), actions: { rename, remove } });
+    await flush();
+    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await type(m, "rename");
+    await m.press("\r", () => expect(m.frame()).toContain("╭─ Rename"));
+    expect(m.frame()).toContain("esc back");
+    expect(m.frame()).toContain("Back");
+    expect(m.frame()).not.toContain("Cancel");
+    await m.press(ESC, () => expect(m.frame()).toContain("What would you like to do?"));
+    expect(m.frame()).toContain("› rename");
+    // The Back button does the same.
+    await m.press("\r", () => expect(m.frame()).toContain("╭─ Rename"));
+    await m.press(DOWN, () => expect(m.frame()).toContain("[ Rename ]"));
+    await m.press(LEFT, () => expect(m.frame()).toContain("[ Back ]"));
+    await m.press("\r", () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press("\r", () => expect(m.frame()).toContain("╭─ Rename"));
+    await type(m, "-2");
+    await m.press("\r", () => expect(rename).toHaveBeenCalledWith(sid(1), "boss-2"));
+    await vi.waitFor(() => expect(m.frame()).toContain("Renamed to boss-2."));
+    expect(m.frame()).not.toContain("What would you like to do?");
+    // A yes/no: No and esc go back to the menu, Yes closes both.
+    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await type(m, "remove this");
+    await m.press("\r", () => expect(m.frame()).toContain("from the list?"));
+    expect(m.frame()).toContain("esc back");
+    await m.press(ESC, () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press("\r", () => expect(m.frame()).toContain("from the list?"));
+    await m.press("n", () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press("\r", () => expect(m.frame()).toContain("from the list?"));
+    await m.press("y", () => expect(remove).toHaveBeenCalled());
+    await vi.waitFor(() => expect(m.frame()).not.toContain("What would you like to do?"));
   });
 
   it("opens with a click on the key bar and runs a clicked row", async () => {

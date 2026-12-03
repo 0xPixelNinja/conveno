@@ -76,6 +76,16 @@ message moves between two of them a dot travels along the wire between them.
   line of text to type (a message, a new name, pairing words) is a `DialogPrompt`: a box, then
   Cancel and the action ("Send", "Rename", "Link") as buttons, enter submits, esc cancels, ctrl+c
   clears the text first. A wrong entry shows its reason under the box and the dialog stays open.
+  The focus starts in the box. `↓` or tab moves it to the buttons (on the action), `←→` move
+  between them, enter presses the focused one, `↑` or shift+tab goes back to the box, and typing
+  on the buttons goes back to the box with that text. Only the focused button is highlighted
+  (`[ Send ]`), so while you type no button looks pressed. Every row of buttons, the yes/no ones
+  too, moves with `←→` or tab and presses with enter.
+- A dialog opened from the menu opens over it: its label is `esc back`, a prompt's Cancel reads
+  Back, and Esc, Back or No go back to the menu with its filter kept. A finished answer (Send,
+  Rename, Yes) closes both. Opened from home with a key, the same dialog has Cancel and `esc
+  close`, and closes to home.
+- Text that wraps breaks at spaces with no space at the start of a row.
 - Only the top dialog is drawn; one opened from another hides it until it closes. Under a
   dialog the page is faint and never bold. With 256 colours or more the whole window goes dark
   (the `sunken` colour) with the page very faint on it, and the dialog sits in a filled `surface`
@@ -168,12 +178,14 @@ One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the 
   "No one's in charge. Press l to pick one."
 - Empty: "No AI tools open yet. Open any connected tool and it shows up here."
 - Keys: `↑↓` move (or click a row; double-click opens a message), `enter` or `m` message
-  (a `DialogPrompt` "Message Codex"), space details, `l` make lead and `x` remove (each asks in a
+  (a `DialogPrompt` "Message Codex (api-fix)": the titles of the message, rename and lead
+  dialogs always name the session), space details, `l` make lead and `x` remove (each asks in a
   yes/no dialog), `r` rename (a `DialogPrompt` that starts from the name), `f` fix, `ctrl+p` or `/` menu, `?` all keys, `q` quit
   (sessions keep running). Key bar items are clickable.
 - Menu (ctrl+p), a dialog you narrow by typing: Send a message · Show details · Put someone in
   charge · Rename · Remove · Set up tools · Worker access · Worker models · Other computers ·
-  Account · Uninstall Conveno · Quit. Every screen it opens is a dialog over home.
+  Account · Uninstall Conveno · Quit. Every screen and question it opens is a dialog over the
+  menu, so Esc comes back to it.
 - Other computers: account line, your computers, add one, remove one (a yes/no dialog, Keep the
   default). Adding one: the words this computer shows, and a `DialogPrompt` over the screen for
   the words the other one shows; esc there stops pairing and nothing gets linked. Without Pro: a

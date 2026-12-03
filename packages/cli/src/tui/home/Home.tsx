@@ -33,7 +33,7 @@ import {
   useViewport,
 } from "../kit/index.js";
 import { strong, tint, useKit } from "../kit/util.js";
-import { sessionLabel, shortName } from "../names.js";
+import { sessionLabel, sessionTitle, shortName } from "../names.js";
 import { cut, MouseScope } from "../ui.js";
 import { WorkerAccessScreen } from "./access.js";
 import { AccountScreen } from "./account.js";
@@ -102,7 +102,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
 
   const open = (node: ReactNode, title: string, sz: DialogSize = "large"): void =>
     dialog.push(node, { title, size: sz, dismissable: false, label: "esc back" });
-  const back = (): void => dialog.pop();
+  const goBack = (): void => dialog.pop();
   // A save closes the screen and the menu under it, back to home.
   const done = (): void => dialog.clear();
 
@@ -123,8 +123,9 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     return now;
   };
 
-  const startMessage = (pick: typeof sel): void => {
-    if (!pick) return;
+  // Each `start` opens a dialog and says whether it did; `back` when it opens over the menu.
+  const startMessage = (pick: typeof sel, back = false): boolean => {
+    if (!pick) return false;
     const label = sessionLabel(pick, all);
     dialog.push(
       <DialogPrompt
@@ -141,25 +142,26 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
           say(`Sent to ${label}.`);
         }}
       />,
-      { title: `Message ${label}`, size: "medium" },
+      { title: `Message ${sessionTitle(pick)}`, size: "medium", back },
     );
+    return true;
   };
 
-  const startLead = (): void => {
+  const startLead = (back = false): boolean => {
     const who = target();
-    if (!who) return;
+    if (!who) return false;
     const label = sessionLabel(who, all);
     if (who.isOrchestrator) {
       say(`${label} is already in charge.`, "info");
-      return;
+      return false;
     }
     if (who.remote) {
       say("That one's on another computer. Pick one here.", "warn");
-      return;
+      return false;
     }
     dialog.push(
       <DialogConfirm
-        message={`Make ${label}${label.includes("(") ? "" : ` (${shortName(who.name)})`} the lead?`}
+        message={`Make ${sessionTitle(who)} the lead?`}
         detail="The lead hands out the work to the others."
         defaultNo
         onYes={() => {
@@ -169,16 +171,17 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
           );
         }}
       />,
-      { title: "Put in charge", size: "small" },
+      { title: "Put in charge", size: "small", back },
     );
+    return true;
   };
 
-  const startRename = (): void => {
+  const startRename = (back = false): boolean => {
     const who = target();
-    if (!who) return;
+    if (!who) return false;
     if (who.remote) {
       say("That one's on another computer. Rename it there.", "warn");
-      return;
+      return false;
     }
     const label = sessionLabel(who, all);
     dialog.push(
@@ -200,16 +203,17 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
           say(`Renamed to ${name}.`);
         }}
       />,
-      { title: `Rename ${label}`, size: "small" },
+      { title: `Rename ${sessionTitle(who)}`, size: "small", back },
     );
+    return true;
   };
 
-  const startRemove = (): void => {
+  const startRemove = (back = false): boolean => {
     const who = target();
-    if (!who) return;
+    if (!who) return false;
     if (who.remote) {
       say("That one's on another computer. Remove it there.", "warn");
-      return;
+      return false;
     }
     dialog.push(
       <DialogConfirm
@@ -225,8 +229,9 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
           );
         }}
       />,
-      { title: "Remove", size: "small" },
+      { title: "Remove", size: "small", back },
     );
+    return true;
   };
 
   const startFix = (): void => {
@@ -234,7 +239,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
       say("Everything is in order.", "info");
       return;
     }
-    open(<FixScreen problems={problems} actions={actions} onBack={back} />, "Fix");
+    open(<FixScreen problems={problems} actions={actions} onBack={goBack} />, "Fix");
   };
 
   const models = (): void => {
@@ -244,7 +249,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
       <WorkerModelsScreen
         actions={actions}
         height={Math.max(5, room.height - 4)}
-        onBack={back}
+        onBack={goBack}
         onSaved={(text) => {
           done();
           say(text);
@@ -258,26 +263,22 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     );
   };
 
-  const pick = (id: string): void => {
-    if (id === "send") startMessage(target());
-    else if (id === "peek") setPeek((p) => !p);
-    else if (id === "activity") openActivity();
-    else if (id === "lead") startLead();
-    else if (id === "rename") startRename();
-    else if (id === "remove") startRemove();
-    else if (id === "fix") startFix();
-    else if (id === "menu") openMenu();
-    else if (id === "keys") openKeys();
-    else if (id === "setup") onSetup();
-    else if (id === "computers")
-      open(<ComputersScreen store={store} deps={deps} onBack={back} />, "Other computers");
+  /** Does what a menu or key list row says. True when that opened a dialog. */
+  const pick = (id: string, back = false): boolean => {
+    if (id === "send") return startMessage(target(), back);
+    if (id === "lead") return startLead(back);
+    if (id === "rename") return startRename(back);
+    if (id === "remove") return startRemove(back);
+    if (id === "activity") return openActivity(back);
+    if (id === "computers")
+      open(<ComputersScreen store={store} deps={deps} onBack={goBack} />, "Other computers");
     else if (id === "account")
-      open(<AccountScreen store={store} deps={deps} onBack={back} />, "Account", "medium");
+      open(<AccountScreen store={store} deps={deps} onBack={goBack} />, "Account", "medium");
     else if (id === "workers")
       open(
         <WorkerAccessScreen
           actions={actions}
-          onBack={back}
+          onBack={goBack}
           onSaved={(c) => {
             done();
             say(`Workers now get ${c.access} access.`);
@@ -309,16 +310,39 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
             )
           }
         />,
-        { title: "Uninstall Conveno", size: "small" },
+        { title: "Uninstall Conveno", size: "small", back },
       );
-    else if (id === "quit") onQuit();
+    else {
+      if (id === "peek") setPeek((p) => !p);
+      else if (id === "fix") startFix();
+      else if (id === "menu") openMenu();
+      else if (id === "keys") openKeys();
+      else if (id === "setup") onSetup();
+      else if (id === "quit") onQuit();
+      return false;
+    }
+    return true;
   };
 
-  // A screen opens over the menu, so Esc in it comes back to the menu. Anything else closes it.
-  const SCREENS = new Set(["workers", "models", "computers", "account", "uninstall"]);
+  // A dialog picked from the menu opens over it, so Esc and Back come back to the menu (with its
+  // filter). Anything else closes the menu first.
+  const OVER_MENU = new Set([
+    "send",
+    "lead",
+    "rename",
+    "remove",
+    "activity",
+    "workers",
+    "models",
+    "computers",
+    "account",
+    "uninstall",
+  ]);
   const fromMenu = (id: string): void => {
-    if (!SCREENS.has(id)) dialog.pop();
-    pick(id);
+    if (!OVER_MENU.has(id)) {
+      dialog.pop();
+      pick(id);
+    } else if (!pick(id, true)) dialog.pop();
   };
 
   function openMenu(): void {
@@ -337,8 +361,9 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     );
   }
 
-  function openActivity(): void {
-    dialog.push(<ActivityDialog store={store} />, { title: "Activity", size: "large" });
+  function openActivity(back = false): boolean {
+    dialog.push(<ActivityDialog store={store} />, { title: "Activity", size: "large", back });
+    return true;
   }
 
   function openKeys(): void {
