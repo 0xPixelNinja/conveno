@@ -4,6 +4,7 @@ import { defineConfig } from "vitest/config";
 // runner (Windows in particular), so they get more than the default 5 s.
 export default defineConfig({
   test: {
+    setupFiles: ["../../vitest.setup.ts"],
     testTimeout: 30_000,
     hookTimeout: 30_000,
   },
