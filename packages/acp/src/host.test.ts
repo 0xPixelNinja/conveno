@@ -435,6 +435,40 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
   });
 
+  it("does not say the worker was silent after a turn for a message it already answered", async () => {
+    const s = await start({ task: "SLOW:1000 work" });
+    const w = await waitFor("busy", async () => {
+      const x = await s.worker().catch(() => undefined);
+      return x?.status === "busy" ? x : undefined;
+    });
+    // The spawner adds to the task mid-turn, and the worker replies to both in this turn.
+    await s.bossClient["message.send"]({
+      sessionId: s.boss.id,
+      to: "w1",
+      kind: "text",
+      body: { text: "also check the tests" },
+    } as Parameters<ConvenoClient["message.send"]>[0]);
+    await s.bossClient["message.send"]({
+      sessionId: w.id,
+      to: s.boss.name,
+      kind: "text",
+      body: { text: "done, and the tests pass" },
+    } as Parameters<ConvenoClient["message.send"]>[0]);
+    // The next turn hands it the message it already answered; it sends nothing more.
+    await waitFor("the second turn", () =>
+      promptsSent().some((x) => x.includes("also check the tests")) ? true : undefined,
+    );
+    await waitFor("idle", async () => {
+      const x = await s.worker().catch(() => undefined);
+      return x?.status === "idle" ? x : undefined;
+    });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(
+      (await inboxOf(s)).filter((m) => m.kind === "text" && m.body.text.includes("[conveno]")),
+    ).toEqual([]);
+    expect(await stop(s)).toBe(0);
+  });
+
   it("always allows Conveno's own tools, whatever the access preset says", async () => {
     const s = await start({ task: "TOOL:other:mcp_conveno_send", access: "read" });
     await waitFor("the answer", () => said().some((x) => x.startsWith("permission yes")));

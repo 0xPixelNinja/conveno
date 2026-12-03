@@ -38,6 +38,7 @@ import {
 } from "@conveno/core";
 import {
   CliKind,
+  type Message,
   NATIVE_ID_MAX,
   RpcErrorCode,
   type SessionId,
@@ -166,6 +167,10 @@ class AcpHost {
   private sentThisTurn = false;
   /** The daemon's `lastSentAt` of this session when the turn began. */
   private sentAtTurnStart: string | undefined;
+  /** The messages the next turn's prompt hands over; undefined for the first task. */
+  private answering: readonly Message[] | undefined;
+  /** When the newest message from a session that the running turn hands over was sent. */
+  private askedAt: string | undefined;
   /** Status updates go out one after another, so a late one cannot overwrite a newer one. */
   private statusChain: Promise<unknown> = Promise.resolve();
   private lastStatus: string | undefined;
@@ -466,6 +471,7 @@ class AcpHost {
   private async endTurn(): Promise<string | null> {
     try {
       const r = await this.client["turn.end"]({ sessionId: this.me, allowContinue: true });
+      this.answering = r.messages;
       const next = formatContinuation(r.messages, r.orchestrator, r.remaining) || null;
       if (next === null) await this.status(undefined, this.failedText ?? this.deniedText ?? null);
       return next;
@@ -496,6 +502,12 @@ class AcpHost {
     this.denials = [];
     this.deniedText = undefined;
     this.sentThisTurn = false;
+    this.askedAt = (this.answering ?? [])
+      .filter((m) => m.kind !== "system")
+      .map((m) => m.createdAt)
+      .sort()
+      .at(-1);
+    this.answering = undefined;
     this.sentAtTurnStart = await this.lastSentAt();
     await this.status("busy", null);
     const turn = conn.agent.request(methods.agent.session.prompt, {
@@ -558,8 +570,10 @@ class AcpHost {
       while (!this.stopping) {
         dirty = false;
         const r = await this.client["turn.wake"]({ sessionId: id, listenerId });
-        if (r.messages.length > 0)
+        if (r.messages.length > 0) {
+          this.answering = r.messages;
           return formatContinuation(r.messages, r.orchestrator, r.remaining);
+        }
         if (r.superseded) {
           // Nothing else should listen for this session; take the role back with a fresh id.
           this.log("turn.wake: superseded; listening again");
@@ -738,9 +752,16 @@ class AcpHost {
     this.denials = [];
     if (!this.spec.spawnedBy) return;
     // The tool title is the fast path; the daemon knows whether this session really sent something
-    // (Codex's code mode and OpenCode name their calls in other ways).
+    // (Codex's code mode and OpenCode name their calls in other ways). A reply sent after the
+    // newest message the turn hands over counts too: a message that came in while the worker was
+    // replying in the turn before is handed over in this one, already answered.
     let silent = finished && !this.sentThisTurn;
-    if (silent && (await this.lastSentAt()) !== this.sentAtTurnStart) silent = false;
+    if (silent) {
+      const sent = await this.lastSentAt();
+      const askedAt = this.askedAt;
+      if (sent !== this.sentAtTurnStart) silent = false;
+      else if (sent !== undefined && askedAt !== undefined && sent >= askedAt) silent = false;
+    }
     if (denials.length === 0 && !silent) return;
     const who = `[conveno] Worker ${this.spec.name} (${this.spec.cli}, over ACP)`;
     const lines: string[] = [];

@@ -32,6 +32,8 @@
 
 ### Fixed
 
+- A worker that replied, then got a message that came in while it was replying, is no longer reported as having "finished its turn without replying" after the turn for that message.
+- Home: Esc on a screen opened from the menu goes back to the menu, not home. The Activity box follows new lines again once a bigger window brings it to the bottom. "Make X the lead?" starts on No. The MODEL column shows the whole model and effort before SESSION and STATE take the spare room.
 - A worker's permission request no longer gets cut off after about 45 seconds as "unanswered" with the worker briefly going offline. The daemon now keeps handling the worker's heartbeats while a request waits. If a request does end because the worker went offline, the worker is told "the worker went offline while waiting" instead of "no answer in 2 min".
 - Denying a Codex permission request no longer aborts its whole turn. Conveno now picks the "continue without running it" option instead of the one that tells Codex to do something else. A request to leave Codex's sandbox has no such option, so denying it still ends the turn.
 - An Antigravity worker no longer asks permission for the idle-wake relay. `conveno agy-relay` exits at once inside an ACP worker, and the relay command itself is allowed if it is asked anyway.
