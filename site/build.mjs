@@ -2,6 +2,7 @@
 // in the shared layout and written to dist/, next to src/static, the brand assets, the sitemap
 // and robots.txt. No dependencies. Run it with `pnpm --filter @conveno/site build`.
 
+import { createHash } from "node:crypto";
 import {
   cpSync,
   existsSync,
@@ -12,7 +13,6 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { createHash } from "node:crypto";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { COMMANDS } from "./src/commands.mjs";
@@ -28,7 +28,9 @@ const brandAssets = join(root, "..", "brand", "assets");
 const versions = new Map();
 function asset(name) {
   if (!versions.has(name)) {
-    const hash = createHash("sha256").update(readFileSync(join(src, "static", name))).digest("hex");
+    const hash = createHash("sha256")
+      .update(readFileSync(join(src, "static", name)))
+      .digest("hex");
     versions.set(name, `/${name}?v=${hash.slice(0, 10)}`);
   }
   return versions.get(name);
