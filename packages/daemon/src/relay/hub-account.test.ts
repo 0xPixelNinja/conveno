@@ -51,7 +51,9 @@ const tokenOf = (h: RelayHub) =>
 describe("the hub's account server", () => {
   it("renews and binds at the server saved with the login, not CONVENO_API_URL", async () => {
     const dir = mkdtempSync(join(tmpdir(), "conveno-hub-acct-"));
-    cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+    cleanup.push(() =>
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
+    );
     await writeAccountTokens(dataPaths(process.platform, dir).account, {
       accessToken: "old",
       refreshToken: "r",
@@ -69,7 +71,9 @@ describe("the hub's account server", () => {
 
   it("an old login with no saved server uses the default", async () => {
     const dir = mkdtempSync(join(tmpdir(), "conveno-hub-acct-"));
-    cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+    cleanup.push(() =>
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
+    );
     await writeAccountTokens(dataPaths(process.platform, dir).account, {
       accessToken: "old",
       refreshToken: "r",

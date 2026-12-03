@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { ClientError, connect } from "./index.js";
 import {
   type FakeServer,
+  removeTempDirs,
   startFakeServer,
   TOKEN,
   tempDataDir,
@@ -17,6 +18,7 @@ const closers: Array<() => Promise<void>> = [];
 afterEach(async () => {
   for (const c of closers.splice(0)) await c();
   for (const s of servers.splice(0)) await s.close();
+  removeTempDirs();
 });
 
 async function setup() {
