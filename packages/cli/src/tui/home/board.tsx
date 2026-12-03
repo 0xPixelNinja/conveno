@@ -28,14 +28,19 @@ export function Card({ session, lead, selected, width, onSelect }: CardProps) {
   const stateColour =
     word === "working" ? tint(k.c.ok) : word === "idle" ? k.quiet : tint(k.c.ink ?? k.c.quiet);
   const marker = k.ascii ? "*" : "◆";
+  const tool = cut(sessionTool(session), inner - 2, k.ascii);
+  // The worker's model, quiet after the tool name, in whatever room the name leaves.
+  const room = inner - 2 - [...tool].length - 3;
+  const model = session.model && room >= 4 ? cut(session.model, room, k.ascii) : "";
   return (
     <Box ref={ref}>
       <Panel width={width} accent={selected}>
         <Text wrap="truncate">
           {lead ? <Text {...tint(k.c.entry)}>{`${marker} `}</Text> : <Text>{"  "}</Text>}
           <Text {...strong(k)} {...k.ink}>
-            {cut(sessionTool(session), inner - 2, k.ascii)}
+            {tool}
           </Text>
+          {model ? <Text {...k.quiet}>{` ${k.ascii ? "-" : "·"} ${model}`}</Text> : null}
         </Text>
         <Text wrap="truncate" {...k.quiet}>
           {`  ${cut(shortName(session.name), inner - 2, k.ascii)}`}

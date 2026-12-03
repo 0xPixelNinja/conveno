@@ -233,6 +233,14 @@ describe("sessions", () => {
     }
   });
 
+  it("shows a worker's model label in session.list", async () => {
+    const c = await h.authed();
+    const { session } = await register(c, { cli: "claude", model: "sonnet · high" });
+    expect(session.model).toBe("sonnet · high");
+    const { sessions } = await c.call("session.list", {});
+    expect(sessions.find((x) => x.id === session.id)?.model).toBe("sonnet · high");
+  });
+
   it("returns a full wire session on register", async () => {
     const c = await h.authed();
     const { session } = await register(c, {

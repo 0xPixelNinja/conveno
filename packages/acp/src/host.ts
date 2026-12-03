@@ -28,9 +28,13 @@ import {
   accessAllows,
   type ConvenoClient,
   ConvenoError,
+  findModelOption,
   formatContinuation,
   HEARTBEAT_INTERVAL_MS,
+  menuFromConfigOptions,
+  modelLabel,
   updateSpawnRecord,
+  writeModelMenu,
 } from "@conveno/core";
 import {
   CliKind,
@@ -321,6 +325,13 @@ class AcpHost {
       }
     }
 
+    const modelState = await this.applyModel(
+      conn,
+      created.sessionId,
+      created.configOptions,
+      timeout,
+    );
+
     const spawnedBy = SessionIdSchema.safeParse(spec.spawnedBy);
     const { session } = await this.client["session.register"]({
       name: spec.name,
@@ -333,6 +344,7 @@ class AcpHost {
       acp: true,
       ...(spawnedBy.success ? { spawnedBy: spawnedBy.data } : {}),
       ...(agentVersion ? { cliVersion: agentVersion } : {}),
+      ...(modelState.label ? { model: modelState.label.slice(0, 200) } : {}),
     });
     this.sessionId = session.id;
     // The agent's own id for this conversation (the hooks that would record it are switched off).
@@ -346,7 +358,80 @@ class AcpHost {
       agentPid: agent.pid,
     });
     this.log(`registered as ${session.name} (${session.id})`);
+    for (const note of modelState.notes) {
+      await this.tell(`[conveno] Worker ${spec.name}: ${note}`);
+    }
     this.every(this.deps.heartbeatMs ?? HEARTBEAT_INTERVAL_MS, () => this.heartbeat());
+  }
+
+  /**
+   * Set the worker's model, then its effort (the effort list can change with the model), through
+   * the CLI's session config options. Never fails the worker: a name the CLI does not offer or an
+   * error keeps the CLI's default and leaves a note for the spawner.
+   */
+  private async applyModel(
+    conn: ClientConnection,
+    sessionId: string,
+    initial: unknown,
+    timeout: number,
+  ): Promise<{ label: string | undefined; notes: string[] }> {
+    const { spec } = this;
+    let options: unknown = initial;
+    const notes: string[] = [];
+    const set = async (kind: "model" | "effort", want: string | undefined) => {
+      if (!want) return;
+      const opt = findModelOption(options, kind);
+      if (!opt) return;
+      if (!opt.values.some((v) => v.value === want)) {
+        const names = opt.values.map((v) => v.value);
+        const offered =
+          names.slice(0, 20).join(", ") +
+          (names.length > 20 ? ` and ${names.length - 20} more` : "");
+        this.log(
+          `${kind}: '${want}' not offered${opt.current ? `; using ${opt.current}` : ""}. Offered: ${offered}`,
+        );
+        notes.push(
+          `${kind} '${want}' is not offered by ${spec.cli}${opt.current ? `; it uses ${opt.current}` : ""}. Offered: ${offered}.`,
+        );
+        return;
+      }
+      try {
+        const r = await this.untilStopped(
+          withTimeout(
+            conn.agent.request(methods.agent.session.setConfigOption, {
+              sessionId,
+              configId: opt.id,
+              value: want,
+            }),
+            timeout,
+            "session/set_config_option",
+          ),
+        );
+        if (Array.isArray(r?.configOptions) && r.configOptions.length > 0) {
+          options = r.configOptions;
+        }
+      } catch (e) {
+        this.log(`could not set ${kind} ${want}: ${errText(e)}`);
+        notes.push(`${kind} '${want}' could not be set on ${spec.cli}; it keeps its default.`);
+      }
+    };
+    await set("model", spec.model);
+    await set("effort", spec.effort);
+    const m = findModelOption(options, "model");
+    const e = findModelOption(options, "effort");
+    const label = modelLabel({
+      ...(m?.current ? { model: m.current } : {}),
+      ...(e?.current ? { effort: e.current } : {}),
+    });
+    if (label) this.log(`model: ${label}`);
+    if (spec.modelMenuPath && m) {
+      writeModelMenu(
+        spec.modelMenuPath,
+        CliKind.parse(spec.cli),
+        menuFromConfigOptions(options, new Date().toISOString()),
+      );
+    }
+    return { label, notes };
   }
 
   /* ---- the turn loop ---- */

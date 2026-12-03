@@ -74,6 +74,36 @@ describe("status and offline sessions", () => {
     }
   });
 
+  it("shows a worker's model after the tool name", async () => {
+    const c = await testCtx();
+    ctxs.push(c);
+    const d = await startTestDaemon(c);
+    const client = await connect({
+      kind: "mcp",
+      dataDir: c.dataDir,
+      socketPath: c.socketPath as string,
+      autoStart: false,
+    });
+    try {
+      await client["session.register"]({
+        cli: "claude",
+        cwd: "/work/a",
+        name: "worker",
+        spawned: true,
+        model: "sonnet · high",
+      });
+      expect(await main(["status"], c)).toBe(0);
+      const line = c
+        .outText()
+        .split("\n")
+        .find((l) => l.includes("worker"));
+      expect(line).toContain("· sonnet · high");
+    } finally {
+      await client.close();
+      await d.stop();
+    }
+  });
+
   it("says so when no session is online", async () => {
     const c = await testCtx();
     ctxs.push(c);

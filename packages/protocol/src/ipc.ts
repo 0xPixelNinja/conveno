@@ -78,6 +78,8 @@ const RegisterParams = z.object({
   name: SessionNameInput.optional(),
   cli: CliKind,
   cliVersion: z.string().min(1).max(64).optional(),
+  /** The worker's model and effort as a short label (`sonnet · high`), shown on its card. */
+  model: z.string().min(1).max(200).optional(),
   /** The session runs in a desktop app of `cli`. See `Session.variant`. */
   variant: SessionVariant.optional(),
   cwd: z.string().min(1),

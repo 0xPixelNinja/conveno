@@ -43,6 +43,8 @@ export const Session = z.object({
   name: z.union([SessionName, RemoteSessionName]),
   cli: CliKind,
   cliVersion: z.string().min(1).max(64).optional(),
+  /** The model and effort a background worker runs on (`sonnet · high`), when known. Not stored. */
+  model: z.string().min(1).max(200).optional(),
   /** Set when the session is a desktop app of `cli` rather than the CLI. Screens say "Antigravity app". */
   variant: SessionVariant.optional(),
   deviceId: DeviceId,

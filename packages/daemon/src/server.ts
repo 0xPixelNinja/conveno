@@ -252,6 +252,8 @@ class Daemon {
   /** Permission requests of workers that wait for their spawner, by request id. In memory only. */
   /** When each session last sent a message (since this daemon started). */
   private readonly lastSent = new Map<string, string>();
+  /** The model label a worker host reported at registration. Memory only. */
+  private readonly modelLabels = new Map<string, string>();
   private readonly asks = new Map<
     string,
     {
@@ -582,6 +584,7 @@ class Daemon {
       ),
       wakeable: tier === "live" || tier === "acp",
       ...(this.lastSent.has(row.id) ? { lastSentAt: this.lastSent.get(row.id) } : {}),
+      ...(this.modelLabels.has(row.id) ? { model: this.modelLabels.get(row.id) } : {}),
     };
   }
 
@@ -704,6 +707,7 @@ class Daemon {
       return r;
     });
     this.attachedOf(row);
+    if (p.model !== undefined) this.modelLabels.set(row.id, p.model);
     this.emitSession(row.id, "registered");
     this.claimPreferredLead(row);
     return { session: this.view(this.store.getSession(row.id) ?? row) };

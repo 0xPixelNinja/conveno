@@ -558,6 +558,78 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
   });
 
+  it("sets the model, then the effort from the list the new model offers", async () => {
+    const menuPath = join(dir, "menus.json");
+    const s = await start(
+      { task: "x", model: "opus", effort: "max", modelMenuPath: menuPath },
+      { FAKE_AGENT_MODELS: "default,opus,sonnet" },
+    );
+    const w = await waitFor("the label", async () => {
+      const x = await s.worker().catch(() => undefined);
+      return x?.model ? x : undefined;
+    });
+    expect(w.model).toBe("opus · max");
+    const sets = agentRequests().filter((r) => r.method === "session/set_config_option");
+    expect(sets.map((r) => r.params)).toMatchObject([
+      { configId: "model", value: "opus" },
+      { configId: "effort", value: "max" },
+    ]);
+    const menu = JSON.parse(readFileSync(menuPath, "utf8")) as Record<string, unknown>;
+    expect(menu.opencode).toMatchObject({
+      models: [{ value: "default" }, { value: "opus" }, { value: "sonnet" }],
+      efforts: [{ value: "low" }, { value: "high" }, { value: "max" }],
+      current: { model: "opus", effort: "max" },
+    });
+    expect(
+      (await inboxOf(s)).filter((m) => m.kind === "text" && /model|effort/.test(m.body.text)),
+    ).toHaveLength(0);
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("keeps the default for a model the CLI does not offer and tells the spawner", async () => {
+    const s = await start(
+      { task: "x", model: "opsu", effort: "high" },
+      { FAKE_AGENT_MODELS: "default,opus,sonnet" },
+    );
+    const note = await waitFor("the note", async () =>
+      (await inboxOf(s)).find((m) => m.kind === "text" && m.body.text.includes("opsu")),
+    );
+    expect(note.kind === "text" && note.body.text).toBe(
+      "[conveno] Worker w1: model 'opsu' is not offered by opencode; it uses default. Offered: default, opus, sonnet.",
+    );
+    // The effort is still applied.
+    expect((await s.worker()).model).toBe("default · high");
+    expect(
+      agentRequests()
+        .filter((r) => r.method === "session/set_config_option")
+        .map((r) => r.params.configId),
+    ).toEqual(["effort"]);
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("keeps the default and tells the spawner when setting the model fails", async () => {
+    const s = await start(
+      { task: "x", model: "opus" },
+      { FAKE_AGENT_MODELS: "default,opus", FAKE_AGENT_SET_FAIL: "1" },
+    );
+    await waitFor("the note", async () =>
+      (await inboxOf(s)).find((m) => m.kind === "text" && m.body.text.includes("could not be set")),
+    );
+    await waitFor("the answer", () => said().includes("echo: x"));
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("does nothing about a model when the agent offers no model option", async () => {
+    const s = await start({ task: "x", model: "opus", effort: "high" });
+    await waitFor("the answer", () => said().includes("echo: x"));
+    expect(agentRequests().some((r) => r.method === "session/set_config_option")).toBe(false);
+    expect((await s.worker()).model).toBeUndefined();
+    expect(
+      (await inboxOf(s)).filter((m) => m.kind === "text" && /model|effort/.test(m.body.text)),
+    ).toHaveLength(0);
+    expect(await stop(s)).toBe(0);
+  });
+
   it("leaves the mode alone when the agent does not list it", async () => {
     const s = await start(
       { task: "x", access: "full", mode: "bypassPermissions" },

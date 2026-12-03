@@ -74,6 +74,19 @@ describe("home: the board", () => {
     expect(frame()).not.toContain("╭─");
   });
 
+  it("shows a worker's model after its tool, cut to fit", () => {
+    const { frame } = mount({
+      state: {
+        sessions: [
+          fakeSession(1, { cli: "codex", name: "api", model: "gpt-5 · high" }),
+          fakeSession(2, { cli: "grok", name: "docs", model: "x".repeat(120) }),
+        ],
+      },
+    });
+    expect(frame()).toContain("gpt-5 · high");
+    expect(frame()).not.toContain("x".repeat(60));
+  });
+
   it("shows one session without a lead and says how to pick one", () => {
     const { frame } = mount({
       state: { sessions: [fakeSession(1, { cli: "codex", name: "api" })] },

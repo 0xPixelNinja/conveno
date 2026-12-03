@@ -5,6 +5,9 @@
 //   AFTER:<kind>:<title> report one more tool call after the permission answer
 //   CRASH              exit with code 3 in the middle of the turn
 //   AUTHFAIL, FAIL       refuse the prompt, as an agent that is not signed in or is rate limited would
+// With FAKE_AGENT_MODELS set (e.g. "default,opus,sonnet"), session/new offers a model config option
+// (current: the first), and an effort option (low,high; "max" is added while the model is opus).
+// With FAKE_AGENT_SET_FAIL set, session/set_config_option fails.
 // With FAKE_AGENT_FAIL_NEW set, session/new fails as an agent that is not signed in would.
 // Every turn answers with an agent message "echo: <first line of the prompt>". With FAKE_AGENT_LOG
 // set, each request it receives is appended to that file as one JSON line, and so is each agent
@@ -20,6 +23,28 @@ const record = (method, params) => {
 
 let current; // { cancel(): void } for the prompt being answered
 let n = 0;
+const picked = { model: undefined, effort: undefined };
+
+const modelOptions = () => {
+  const models = process.env.FAKE_AGENT_MODELS;
+  if (!models) return [];
+  const values = models.split(",");
+  const model = picked.model ?? values[0];
+  const efforts = model === "opus" ? ["low", "high", "max"] : ["low", "high"];
+  const effort = efforts.includes(picked.effort) ? picked.effort : "low";
+  const opt = (id, name, category, current, vals) => ({
+    id,
+    name,
+    category,
+    type: "select",
+    currentValue: current,
+    options: vals.map((value) => ({ value, name: value })),
+  });
+  return [
+    opt("model", "Model", "model", model, values),
+    opt("effort", "Effort", "thought_level", effort, efforts),
+  ];
+};
 
 const app = agent({ name: "fake-agent" })
   .onRequest(methods.agent.initialize, ({ params }) => {
@@ -37,8 +62,10 @@ const app = agent({ name: "fake-agent" })
     n += 1;
     const modes = process.env.FAKE_AGENT_MODES;
     const configModes = process.env.FAKE_AGENT_CONFIG_MODES;
+    const extra = modelOptions();
     return {
       sessionId: `fake-${n}`,
+      ...(extra.length > 0 ? { configOptions: extra } : {}),
       ...(configModes
         ? {
             configOptions: [
@@ -69,6 +96,11 @@ const app = agent({ name: "fake-agent" })
   })
   .onRequest(methods.agent.session.setConfigOption, ({ params }) => {
     record("session/set_config_option", params);
+    if (process.env.FAKE_AGENT_SET_FAIL) throw new Error("cannot set that");
+    if (params.configId === "model" || params.configId === "effort") {
+      picked[params.configId] = params.value;
+      return { configOptions: modelOptions() };
+    }
     return { configOptions: [] };
   })
   .onNotification(methods.agent.session.cancel, ({ params }) => {
