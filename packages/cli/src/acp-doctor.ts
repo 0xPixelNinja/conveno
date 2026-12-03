@@ -13,7 +13,7 @@ import {
 import type { Ctx } from "./ctx.js";
 import { columns } from "./fmt.js";
 
-export interface AcpReadiness {
+interface AcpReadiness {
   cli: string;
   /** What `conveno spawn` will run, when something can: `codex-acp`, `npx -y <pkg>@<ver>`. */
   command?: string;

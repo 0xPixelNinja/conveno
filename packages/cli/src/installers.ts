@@ -228,7 +228,7 @@ const PERMISSION = /EACCES|EPERM|permission denied/i;
 const CURL_FAILED = /curl: \((\d+)\)/;
 
 /** One friendly line for a failed run, picked from what the process printed. */
-export function friendlyReason(log: string, code: number | null): string {
+function friendlyReason(log: string, code: number | null): string {
   if (OLD_NODE.test(log)) {
     return "Needs a newer Node. Get it from nodejs.org, then try again.";
   }

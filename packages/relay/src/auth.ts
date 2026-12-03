@@ -10,16 +10,16 @@ export interface AuthEnv {
   ACCOUNT_AUDIENCE?: string;
 }
 
-export const DEFAULT_JWKS_URL = "https://api.conveno.dev/api/auth/jwks";
-export const DEFAULT_ISSUER = "https://api.conveno.dev";
+const DEFAULT_JWKS_URL = "https://api.conveno.dev/api/auth/jwks";
+const DEFAULT_ISSUER = "https://api.conveno.dev";
 /** The account service's `aud` for access tokens (PROTOCOL.md section 8). */
-export const DEFAULT_AUDIENCE = "conveno";
+const DEFAULT_AUDIENCE = "conveno";
 
 /**
  * The one algorithm the account service signs with (PROTOCOL.md section 8). Pinning it rules out
  * `none`, HMAC and algorithm confusion (RFC 8725 sections 2.1 and 3.1).
  */
-export const ACCEPTED_ALGS = ["EdDSA"];
+const ACCEPTED_ALGS = ["EdDSA"];
 /**
  * Access tokens carry no `typ` (Better Auth's JWT plugin sets only `alg` and `kid`), or `JWT`
  * (RFC 7519 section 5.1). Any other type is another kind of token signed with the same key, such

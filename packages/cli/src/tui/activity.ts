@@ -22,7 +22,7 @@ export function firstLine(text: string): string {
   return [...line].length > LINE_MAX ? `${[...line].slice(0, LINE_MAX - 1).join("")}…` : line;
 }
 
-export interface ActivityResult {
+interface ActivityResult {
   entries: ActivityEntry[];
   message?: MessageEvent;
 }

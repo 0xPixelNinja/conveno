@@ -16,7 +16,7 @@ function stateCell(theme: Theme, s: Session): { glyph: string; word: string } {
 }
 
 /** Sessions grouped by project folder, the way brand/components/terminal.md lays them out. */
-export function renderSessions(ctx: Ctx, sessions: Session[]): string {
+function renderSessions(ctx: Ctx, sessions: Session[]): string {
   const t = ctx.theme;
   const q = (w: string) => t.paint("quiet", w);
   const toolName = (cli: string) => ctx.adapters.find((a) => a.cli === cli)?.displayName ?? cli;
@@ -68,7 +68,7 @@ export function renderSessions(ctx: Ctx, sessions: Session[]): string {
 }
 
 /** The relay part of the status header line. */
-export function relaySummary(r: IpcResult<"relay.status"> | undefined): string {
+function relaySummary(r: IpcResult<"relay.status"> | undefined): string {
   if (!r) return "off";
   switch (r.state) {
     case "connected": {

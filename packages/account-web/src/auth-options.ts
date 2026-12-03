@@ -8,7 +8,7 @@ export const CLI_CLIENT_ID = "conveno-cli";
 /** `aud` claim of every access token. The relay checks it. */
 export const TOKEN_AUDIENCE = "conveno";
 /** Access tokens live this long. The CLI refreshes them. */
-export const TOKEN_TTL = "15m";
+const TOKEN_TTL = "15m";
 
 export interface AuthSettings {
   /** Anything Better Auth's built-in Kysely adapter takes: a D1 binding, or a SQLite handle. */
@@ -35,7 +35,7 @@ export interface AuthSettings {
 }
 
 /** `databaseHooks.account.*.before`: blank every OAuth credential, keep the rest of the row. */
-export async function dropTokens(account: Record<string, unknown>) {
+async function dropTokens(account: Record<string, unknown>) {
   return {
     data: {
       ...account,

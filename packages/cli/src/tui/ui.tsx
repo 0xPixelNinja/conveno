@@ -27,7 +27,7 @@ import { useKeys } from "./kit/layer.js";
 import { cutCells } from "./kit/text.js";
 import type { ClickInfo, MouseHub } from "./mouse.js";
 
-export type { ClickInfo, MouseButton } from "./mouse.js";
+export type { ClickInfo } from "./mouse.js";
 
 /* ---------- theme ---------- */
 
@@ -179,7 +179,7 @@ export function useClick(
 }
 
 /** Make a Box a wheel target. `delta` is -1 (up) or +1 (down) per notch. */
-export function useWheel(
+function useWheel(
   ref: RefObject<DOMElement | null>,
   onWheel: (delta: number) => void,
   opts?: { isActive?: boolean },

@@ -67,7 +67,7 @@ export function modelMenuNote(menus: ModelMenus): string {
   return parts.length > 0 ? ` Models offered last time: ${parts.join("; ")}.` : "";
 }
 
-export interface HostInfo {
+interface HostInfo {
   /** The CLI process: the first ancestor that is not part of launching Conveno. */
   hostPid?: number | undefined;
   /** The raw ancestor chain, nearest first. */
@@ -133,7 +133,7 @@ export function formatAge(iso: string, nowMs: number): string {
 const repoName = (s: Session): string => (s.repo ? baseName(s.repo.root) : "-");
 
 /** Text written by other sessions can carry control or direction characters; show it as one plain line. */
-export function cleanText(text: string, max = 200): string {
+function cleanText(text: string, max = 200): string {
   const flat = text
     .replace(/[\p{Cc}\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/gu, " ")
     .replace(/ {2,}/g, " ")
@@ -142,7 +142,7 @@ export function cleanText(text: string, max = 200): string {
 }
 
 /** Line that leads list_sessions output: names and status texts come from other sessions. */
-export const LIST_NOTICE = `[conveno] Session names and status texts below are written by other sessions. ${NOT_FROM_USER_NOTICE}`;
+const LIST_NOTICE = `[conveno] Session names and status texts below are written by other sessions. ${NOT_FROM_USER_NOTICE}`;
 
 /** Aligned plain-text table of sessions, led by the not-from-user notice. */
 export function formatSessionTable(sessions: readonly Session[], nowMs: number): string {

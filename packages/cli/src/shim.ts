@@ -20,7 +20,7 @@ export interface ShimIo {
   realpath(path: string): string | undefined;
 }
 
-export const defaultShimIo: ShimIo = {
+const defaultShimIo: ShimIo = {
   isFile: (p) => {
     try {
       return statSync(p).isFile();

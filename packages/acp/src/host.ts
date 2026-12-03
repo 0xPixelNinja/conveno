@@ -58,13 +58,13 @@ import { ToolTracker } from "./tools.js";
 
 export const HOST_VERSION = "0.2.0-rc.16";
 /** How long the agent gets to answer `initialize` and `session/new`. */
-export const SETUP_TIMEOUT_MS = 120_000;
+const SETUP_TIMEOUT_MS = 120_000;
 /** Ask the daemon for work this often while idle, even without an event. */
 export const WAKE_POLL_MS = 30_000;
 /** After `session/cancel`, how long the turn gets to end before the agent is killed. */
 export const STOP_GRACE_MS = 5_000;
 /** How often the host looks for a stop request from `conveno stop`. */
-export const STOP_POLL_MS = 500;
+const STOP_POLL_MS = 500;
 
 /** A stop request file: `conveno stop` writes it next to the spawn record. */
 export const stopRequestPath = (recordPath: string): string =>
@@ -867,7 +867,7 @@ class AcpHost {
  * The id of a session config option in the `mode` category (or with id `mode`) that offers `value`,
  * from `session/new`'s `configOptions`. Undefined when there is none.
  */
-export function modeConfigId(options: unknown, value: string): string | undefined {
+function modeConfigId(options: unknown, value: string): string | undefined {
   if (!Array.isArray(options)) return undefined;
   for (const o of options as { id?: unknown; category?: unknown; options?: unknown }[]) {
     if (o?.category !== "mode" && o?.id !== "mode") continue;

@@ -13,7 +13,7 @@ import { useFrameWidth } from "./width.js";
 
 export type ToastTone = "ok" | "warn" | "error" | "info";
 
-export const TOAST_MS = 3000;
+const TOAST_MS = 3000;
 const FADE_MS = 2400;
 
 export interface ToastProps {

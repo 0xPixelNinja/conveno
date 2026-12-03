@@ -15,7 +15,7 @@ import { PLAN_TEXT, PRIVACY_URL, TERMS_URL, TERMS_VERSION } from "./terms.ts";
  */
 
 export const RESEND_URL = "https://api.resend.com/emails";
-export const SUPPORT_EMAIL = "support@conveno.dev";
+const SUPPORT_EMAIL = "support@conveno.dev";
 
 /**
  * Emails sent per UTC day. Resend's free plan allows 100; the rest is left for a manual send.
@@ -23,9 +23,9 @@ export const SUPPORT_EMAIL = "support@conveno.dev";
  */
 export const DAILY_CAP = 90;
 /** Resend allows 2 requests a second by default. */
-export const SEND_GAP_MS = 600;
+const SEND_GAP_MS = 600;
 /** After this many failed tries a row is marked failed and left alone. */
-export const MAX_ATTEMPTS = 8;
+const MAX_ATTEMPTS = 8;
 const HOUR_S = 3600;
 const DAY_S = 86_400;
 
@@ -42,7 +42,7 @@ export const INACTIVE = {
 } as const;
 
 /** A change notice must go out at least this long before its effective date. */
-export const CHANGE_NOTICE_MIN_DAYS = 30;
+const CHANGE_NOTICE_MIN_DAYS = 30;
 
 export type EmailKind = "contract" | "renewal" | "inactive_warning" | "change_notice";
 
@@ -56,24 +56,24 @@ const KIND_ORDER: Record<EmailKind, number> = {
 /** The kinds the Stripe webhook may send at once. */
 export const TRANSACTIONAL_KINDS: EmailKind[] = ["contract", "renewal"];
 
-export interface ContractPayload {
+interface ContractPayload {
   interval: Interval;
   /** Unix seconds, or null when the subscription started without a trial. */
   trialEnd: number | null;
 }
-export interface RenewalPayload {
+interface RenewalPayload {
   /** Unix seconds of the coming charge. */
   renewsOn: number;
   /** In the currency's smallest unit, from Stripe's upcoming invoice. */
   amount: number | null;
   currency: string | null;
 }
-export interface InactivePayload {
+interface InactivePayload {
   /** Unix seconds. */
   lastSignIn: number;
 }
 export type ChangeTopic = "price" | "terms" | "price and terms";
-export interface ChangePayload {
+interface ChangePayload {
   topic: ChangeTopic;
   /** What changes, in plain text. */
   summary: string;
@@ -84,7 +84,7 @@ export type Payload = ContractPayload | RenewalPayload | InactivePayload | Chang
 
 // --- Transport ------------------------------------------------------------------------------
 
-export interface OutgoingEmail {
+interface OutgoingEmail {
   from: string;
   to: string;
   subject: string;
@@ -93,7 +93,7 @@ export interface OutgoingEmail {
   idempotencyKey: string;
 }
 
-export type SendResult =
+type SendResult =
   | { ok: true }
   | {
       ok: false;
@@ -183,7 +183,7 @@ export function makeTransport(
 
 // --- Templates ------------------------------------------------------------------------------
 
-export interface Rendered {
+interface Rendered {
   subject: string;
   text: string;
 }
@@ -282,7 +282,7 @@ function changeEmail(p: ChangePayload, baseUrl: string): Rendered {
 }
 
 /** Null when the row must not be sent, for example a change notice that is too close to its date. */
-export function render(
+function render(
   kind: EmailKind,
   payload: Payload,
   baseUrl: string,
@@ -343,7 +343,7 @@ export function toHtml(text: string): string {
 
 // --- Outbox ---------------------------------------------------------------------------------
 
-export function enqueueStatement(
+function enqueueStatement(
   db: D1Database,
   userId: string,
   kind: EmailKind,

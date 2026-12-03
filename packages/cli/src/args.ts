@@ -2,7 +2,7 @@ import { parseArgs } from "node:util";
 import type { Ctx } from "./ctx.js";
 import { closest, cmd, fail } from "./fmt.js";
 
-export interface FlagSpec {
+interface FlagSpec {
   type: "boolean" | "string";
   short?: string;
   /** Shown in help, e.g. `<list>`. */

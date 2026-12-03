@@ -85,7 +85,7 @@ export type SessionRow =
     };
 
 /** The group a session belongs to: this computer, or the computer it runs on. */
-export function groupOf(s: Session): string {
+function groupOf(s: Session): string {
   return s.remote ? (s.deviceName ?? "another computer") : "this computer";
 }
 

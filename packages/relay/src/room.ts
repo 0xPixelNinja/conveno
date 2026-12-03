@@ -50,7 +50,7 @@ export interface AccountHooks {
   ): Promise<unknown>;
 }
 
-export interface RoomEnv {
+interface RoomEnv {
   /** Optional so the relay still runs (and keeps retrying) without the account service. */
   ACCOUNT?: AccountHooks;
 }

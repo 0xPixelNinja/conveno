@@ -2,7 +2,7 @@
 // "Requesting Permission"). A worker is denied what its access preset and allow list do not cover.
 
 /** The option kinds of ACP's `PermissionOption`. */
-export type PermissionOptionKind = "allow_once" | "allow_always" | "reject_once" | "reject_always";
+type PermissionOptionKind = "allow_once" | "allow_always" | "reject_once" | "reject_always";
 
 export interface PermissionAsk {
   toolCallId: string;

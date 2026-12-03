@@ -8,7 +8,7 @@
 import { createContext, type ReactNode, useContext, useRef, useSyncExternalStore } from "react";
 import { useTheme } from "../ui.js";
 
-export const TICK_MS = 80;
+const TICK_MS = 80;
 /** What `useTick` returns when motion is off. Animations clamp to their own last frame. */
 export const FINAL_TICK = 1_000_000_000;
 
@@ -23,7 +23,7 @@ export interface ManualTicker extends Ticker {
 }
 
 /** The real clock: one interval shared by everything, started by the first listener. */
-export function createIntervalTicker(ms: number = TICK_MS): Ticker {
+function createIntervalTicker(ms: number = TICK_MS): Ticker {
   let n = 0;
   let timer: ReturnType<typeof setInterval> | undefined;
   const subs = new Set<() => void>();

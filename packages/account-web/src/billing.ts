@@ -11,10 +11,10 @@ export const PRICE_LOOKUP_KEYS = {
 } as const;
 export type Interval = keyof typeof PRICE_LOOKUP_KEYS;
 
-export const TRIAL_DAYS = 14;
+const TRIAL_DAYS = 14;
 
 /** Metadata on every Stripe object we create, so Conveno's rows are easy to tell apart. */
-export const BRAND_METADATA = { app: "conveno" } as const;
+const BRAND_METADATA = { app: "conveno" } as const;
 
 /**
  * The Stripe client for Workers: fetch-based HTTP and Web Crypto signatures.

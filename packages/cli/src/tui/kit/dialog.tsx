@@ -51,13 +51,13 @@ import { atLeast, breakpointOf, useViewport } from "./viewport.js";
 export type DialogSize = "small" | "medium" | "large";
 
 /** Widest a dialog of each size gets (never more than the window less 2). */
-export const DIALOG_WIDTH: Readonly<Record<DialogSize, number>> = {
+const DIALOG_WIDTH: Readonly<Record<DialogSize, number>> = {
   small: 48,
   medium: 64,
   large: 96,
 };
 
-export interface DialogOptions {
+interface DialogOptions {
   title?: string;
   /** Right-hand label in the top border. Default `esc close` (none when not dismissable). */
   label?: string;
@@ -124,7 +124,7 @@ const EntryContext = createContext<DialogEntryApi>({
   done: () => undefined,
   hold: () => undefined,
 });
-export const useDialogEntry = (): DialogEntryApi => useContext(EntryContext);
+const useDialogEntry = (): DialogEntryApi => useContext(EntryContext);
 
 /** Whether the open prompt has text, set by `DialogPrompt` and read by `drafting()`. */
 const DraftContext = createContext<{ current: boolean }>({ current: false });

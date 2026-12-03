@@ -104,9 +104,9 @@ export const DAEMON_VERSION = "0.2.0-rc.16";
 export const DEFAULT_IDLE_EXIT_MS = 10 * 60_000;
 export const SWEEP_INTERVAL_MS = 15_000;
 /** A connection that has not finished the handshake by then is closed. */
-export const AUTH_TIMEOUT_MS = 5_000;
+const AUTH_TIMEOUT_MS = 5_000;
 /** Unread messages one session may hold. */
-export const MAX_UNREAD_PER_SESSION = 1000;
+const MAX_UNREAD_PER_SESSION = 1000;
 /**
  * An offline session is removed this long after it went offline. The grace lets a session whose
  * host process is still alive come back with a heartbeat. Sessions already offline when the daemon

@@ -10,7 +10,7 @@ import { createContext, useContext } from "react";
 export const LayerContext = createContext(true);
 
 /** False while a dialog is open above this part of the tree. */
-export const useLayerActive = (): boolean => useContext(LayerContext);
+const useLayerActive = (): boolean => useContext(LayerContext);
 
 /** `useInput` that is off while a dialog is open above it. */
 export function useKeys(

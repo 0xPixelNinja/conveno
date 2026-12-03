@@ -11,7 +11,7 @@ import type { Ctx } from "../ctx.js";
 
 /* ---------- events ---------- */
 
-export type MouseButton = "left" | "middle" | "right";
+type MouseButton = "left" | "middle" | "right";
 
 export interface MouseEvent {
   kind: "press" | "release" | "wheel" | "move";
@@ -157,7 +157,7 @@ export interface MouseTarget {
 }
 
 /** Position of a box on the screen, in cells. Zero size when it is not laid out or hidden. */
-export function boxRect(node: DOMElement): { x: number; y: number; w: number; h: number } {
+function boxRect(node: DOMElement): { x: number; y: number; w: number; h: number } {
   const own = node.yogaNode;
   if (!own) return { x: 0, y: 0, w: 0, h: 0 };
   let x = own.getComputedLeft();
@@ -177,7 +177,7 @@ function depthOf(node: DOMElement): number {
   return d;
 }
 
-export const DOUBLE_CLICK_MS = 400;
+const DOUBLE_CLICK_MS = 400;
 
 export const ENABLE_SEQ = "\x1b[?1000h\x1b[?1006h";
 export const DISABLE_SEQ = "\x1b[?1006l\x1b[?1002l\x1b[?1000l";
@@ -517,7 +517,7 @@ function hintWasShown(ctx: Pick<Ctx, "platform" | "dataDir">): boolean {
 }
 
 /** `CONVENO_MOUSE=0` (or `off`, `false`) switches the mouse off whatever was saved. */
-export function mouseForcedOff(ctx: Pick<Ctx, "env">): boolean {
+function mouseForcedOff(ctx: Pick<Ctx, "env">): boolean {
   const v = ctx.env.CONVENO_MOUSE?.trim().toLowerCase();
   return v === "0" || v === "off" || v === "false" || v === "no";
 }

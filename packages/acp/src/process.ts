@@ -2,7 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import type { Readable, Writable } from "node:stream";
 
 /** Set on every agent the ACP host starts. `conveno hook` exits at once when it is set. */
-export const ACP_WORKER_ENV = "CONVENO_ACP_WORKER";
+const ACP_WORKER_ENV = "CONVENO_ACP_WORKER";
 
 /** The ACP server a host runs: its pipes, and a promise of its exit. */
 export interface AgentProcess {

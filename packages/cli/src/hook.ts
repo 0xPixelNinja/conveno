@@ -14,7 +14,7 @@ import { type Ctx, connectOpts } from "./ctx.js";
  * find the host CLI is to ask the daemon (`session.hostOf`). When the query fails or runs out, the
  * hook falls back to its direct parent as the host.
  */
-export const HOOK_ANCESTRY_TIMEOUT_MS = 1_200;
+const HOOK_ANCESTRY_TIMEOUT_MS = 1_200;
 
 const NOTHING: HookOutput = { stdout: "", exitCode: 0 };
 
@@ -76,7 +76,7 @@ async function findHostPid(
  * `ms` is the time inside `runHook`; `proc_ms` also counts process start-up (what the CLI's own
  * hook limit sees). `timeout=yes` means the hook ran past its limit and was cut off.
  */
-export function timingLine(
+function timingLine(
   cli: string,
   event: string,
   ms: number,

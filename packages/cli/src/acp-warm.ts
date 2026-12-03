@@ -18,14 +18,14 @@ import type { CliKind } from "@conveno/protocol";
 import type { Ctx } from "./ctx.js";
 
 /** Longest a download may take. */
-export const WARM_TIMEOUT_MS = 5 * 60_000;
+const WARM_TIMEOUT_MS = 5 * 60_000;
 
 export interface WarmRunner {
   /** Run a program to its end. Resolves with its exit code; null when it timed out or did not start. */
   run(file: string, args: string[], timeoutMs: number): Promise<number | null>;
 }
 
-export function realWarmRunner(ctx: Pick<Ctx, "env">): WarmRunner {
+function realWarmRunner(ctx: Pick<Ctx, "env">): WarmRunner {
   return {
     run: (file, args, timeoutMs) => {
       const plan = planSpawn(file, args);

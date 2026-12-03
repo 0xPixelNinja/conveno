@@ -7,7 +7,7 @@
  */
 
 /** A relay device id is a ULID. */
-export const DEVICE_ID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
+const DEVICE_ID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
 export type BindResult =
   | { ok: true; deviceId: string }

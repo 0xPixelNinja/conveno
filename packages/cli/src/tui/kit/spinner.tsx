@@ -15,10 +15,7 @@ const ASCII_FRAMES = ["|", "/", "-", "\\"];
 export const SPINNER_WIDTH = 6;
 
 /** The frame at a tick: the line before the point, the point, and the blank after it. */
-export function spinnerFrame(
-  tick: number,
-  ascii: boolean,
-): { line: string; point: string; rest: string } {
+function spinnerFrame(tick: number, ascii: boolean): { line: string; point: string; rest: string } {
   if (ascii) {
     return {
       line: "",

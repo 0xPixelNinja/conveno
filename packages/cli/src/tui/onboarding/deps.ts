@@ -35,7 +35,7 @@ import { applyFix, fixIdWith, planFix } from "../setup-data.js";
 import { TOOL_ORDER, toolName } from "./copy.js";
 
 /** An optional setup a tool offers that is still off. `question` is the adapter's own text. */
-export interface ToolOption {
+interface ToolOption {
   id: string;
   question: string;
   /** Pre-selected to yes. */
@@ -116,7 +116,7 @@ export interface OnboardingDeps {
 }
 
 /** What `prepareWorkers` reports while it runs. */
-export interface WorkersIo {
+interface WorkersIo {
   start(): void;
   line(text: string): void;
 }
@@ -294,7 +294,7 @@ const SERVER_ARGS =
  * The program name and the rest of a command line: `"C:\Program Files\x\codex.exe" app-server`
  * gives { name: "codex", args: "app-server" }. Lowercase, without folders or `.exe`.
  */
-export function splitCommand(command: string): { name: string; args: string } | undefined {
+function splitCommand(command: string): { name: string; args: string } | undefined {
   const line = command.trim();
   let exe: string;
   let rest: string;
@@ -320,7 +320,7 @@ export function splitCommand(command: string): { name: string; args: string } | 
  * `opencode serve --service`). Those outlive every window, so they say nothing about whether the
  * tool is open.
  */
-export function openTools(processes: { command?: string }[], clis: CliKind[]): CliKind[] {
+function openTools(processes: { command?: string }[], clis: CliKind[]): CliKind[] {
   const open = new Set<string>();
   for (const p of processes) {
     if (p.command === undefined) continue;

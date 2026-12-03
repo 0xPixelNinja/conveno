@@ -31,7 +31,7 @@ export function defaultIsAlive(pid: number): boolean {
 }
 
 /** True when something accepts connections on the socket or pipe. */
-export function probeSocket(socketPath: string, timeoutMs = 500): Promise<boolean> {
+function probeSocket(socketPath: string, timeoutMs = 500): Promise<boolean> {
   return new Promise((resolve) => {
     const s = connect(socketPath);
     const done = (alive: boolean) => {
