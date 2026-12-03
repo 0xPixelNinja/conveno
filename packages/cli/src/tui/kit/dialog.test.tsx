@@ -20,6 +20,11 @@ import { cellWidth } from "./text.js";
 import { strong } from "./util.js";
 
 const ESC = "\u001b";
+const UP = "\u001b[A";
+const DOWN = "\u001b[B";
+const RIGHT = "\u001b[C";
+const LEFT = "\u001b[D";
+const SHIFT_TAB = "\u001b[Z";
 const press = (x: number, y: number) =>
   ({
     kind: "press",
@@ -381,7 +386,9 @@ describe("DialogPrompt", () => {
     await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("Message Codex"));
     expect(r.lastFrame()).toContain("what should it do?");
     expect(r.lastFrame()).toContain("Cancel");
-    expect(r.lastFrame()).toContain("[ Send ]");
+    // The box has the focus, so no button is highlighted.
+    expect(r.lastFrame()).toContain("  Send  ");
+    expect(r.lastFrame()).not.toContain("[ Send ]");
     r.stdin.write(" ");
     await flush();
     r.stdin.write("\r");
@@ -425,6 +432,80 @@ describe("DialogPrompt", () => {
     r.stdin.write("\r");
     await vi.waitFor(() => expect(onSubmit).toHaveBeenLastCalledWith("boss2"));
     await vi.waitFor(() => expect(r.lastFrame()).not.toContain("Message Codex"));
+  });
+
+  it("moves the focus between the box and the buttons with the keys", async () => {
+    const onSubmit = vi.fn(() => undefined);
+    const onCancel = vi.fn();
+    const r = prompt(onSubmit, onCancel);
+    await flush();
+    await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("Message Codex"));
+    r.stdin.write("hi");
+    await vi.waitFor(() => expect(r.lastFrame()).toContain("› hi"));
+    // Down goes to the buttons, on Send; left and right move between them.
+    r.stdin.write(DOWN);
+    await vi.waitFor(() => expect(r.lastFrame()).toContain("[ Send ]"));
+    r.stdin.write(LEFT);
+    await vi.waitFor(() => expect(r.lastFrame()).toContain("[ Cancel ]"));
+    r.stdin.write(RIGHT);
+    await vi.waitFor(() => expect(r.lastFrame()).toContain("[ Send ]"));
+    // Up goes back to the box; tab to the buttons again, shift+tab back.
+    r.stdin.write(UP);
+    await vi.waitFor(() => expect(r.lastFrame()).not.toContain("[ Send ]"));
+    r.stdin.write("\t");
+    await vi.waitFor(() => expect(r.lastFrame()).toContain("[ Send ]"));
+    r.stdin.write(SHIFT_TAB);
+    await vi.waitFor(() => expect(r.lastFrame()).not.toContain("[ Send ]"));
+    // Typing on the buttons goes back to the box with that text, at its end.
+    r.stdin.write(DOWN);
+    await vi.waitFor(() => expect(r.lastFrame()).toContain("[ Send ]"));
+    r.stdin.write("!");
+    await vi.waitFor(() => expect(r.lastFrame()).toContain("› hi!"));
+    expect(r.lastFrame()).not.toContain("[ Send ]");
+    r.stdin.write("?");
+    await vi.waitFor(() => expect(r.lastFrame()).toContain("› hi!?"));
+    // Enter on Send submits.
+    r.stdin.write(DOWN);
+    await vi.waitFor(() => expect(r.lastFrame()).toContain("[ Send ]"));
+    r.stdin.write("\r");
+    await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledWith("hi!?"));
+    await vi.waitFor(() => expect(r.lastFrame()).not.toContain("Message Codex"));
+    // Enter on Cancel cancels.
+    await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("Message Codex"));
+    r.stdin.write(DOWN);
+    await vi.waitFor(() => expect(r.lastFrame()).toContain("[ Send ]"));
+    r.stdin.write(LEFT);
+    await vi.waitFor(() => expect(r.lastFrame()).toContain("[ Cancel ]"));
+    r.stdin.write("\r");
+    await vi.waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it("opened with back: Back and esc return to the dialog under it, a submit closes both", async () => {
+    const onSubmit = vi.fn(() => undefined);
+    const r = mountOpener((d) => {
+      d.push(<Text>the menu</Text>, { title: "Menu" });
+      d.push(<DialogPrompt action="Send" onSubmit={onSubmit} />, {
+        title: "Message Codex",
+        back: true,
+      });
+    });
+    await flush();
+    await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("Message Codex"));
+    expect(r.lastFrame()).toContain("esc back");
+    expect(r.lastFrame()).toContain("Back");
+    expect(r.lastFrame()).not.toContain("Cancel");
+    r.stdin.write(ESC);
+    await vi.waitFor(() => expect(r.lastFrame()).toContain("the menu"));
+    r.stdin.write(ESC);
+    await vi.waitFor(() => expect(r.lastFrame()).not.toContain("the menu"));
+    await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("Message Codex"));
+    r.stdin.write("hi");
+    await flush(2);
+    r.stdin.write("\r");
+    await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledWith("hi"));
+    await vi.waitFor(() => expect(r.lastFrame()).not.toContain("Message Codex"));
+    expect(r.lastFrame()).not.toContain("the menu");
   });
 
   it("submits and cancels with clicks on its buttons", async () => {

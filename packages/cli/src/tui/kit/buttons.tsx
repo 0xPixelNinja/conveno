@@ -1,7 +1,8 @@
 /**
  * A horizontal choice. Left/right or tab (shift+tab back) moves the highlight, enter submits, a
  * click submits that button. The highlighted one is drawn `[ Label ]` in the entry colour (the
- * brackets carry it without colour); the rest are ` Label `.
+ * brackets carry it without colour); the rest are ` Label `. A `value` that matches no button
+ * highlights none, for a row that does not have the focus.
  */
 
 import { Box, type DOMElement, Text } from "ink";
@@ -38,10 +39,7 @@ function Button({ label, on, onClick }: { label: string; on: boolean; onClick: (
 }
 
 export function Buttons({ items, value, onChange, onSubmit, isActive = true }: ButtonsProps) {
-  const index = Math.max(
-    0,
-    items.findIndex((i) => i.id === value),
-  );
+  const index = items.findIndex((i) => i.id === value);
   const go = (to: number): void => {
     const n = items.length;
     const next = items[((to % n) + n) % n];
@@ -52,7 +50,7 @@ export function Buttons({ items, value, onChange, onSubmit, isActive = true }: B
       if (items.length === 0) return;
       if (key.rightArrow || (key.tab && !key.shift)) go(index + 1);
       else if (key.leftArrow || (key.tab && key.shift)) go(index - 1);
-      else if (key.return) onSubmit(items[index]?.id ?? value);
+      else if (key.return && index >= 0) onSubmit(items[index]?.id ?? value);
     },
     { isActive },
   );

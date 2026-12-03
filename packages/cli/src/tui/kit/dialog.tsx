@@ -1,7 +1,8 @@
 /**
  * Dialogs over the current screen, kept in a stack. `push` opens one on top, `pop` (or Esc, or a
  * click outside it) closes the top one, `replace` swaps the top one, `clear` closes them all. A
- * dialog can open another. Only the top dialog is drawn; the ones under it keep their state and
+ * dialog can open another; one opened with `back` goes back to the one under it on Esc or its
+ * Cancel button ("Back"), and its answer closes both (`done`). Only the top dialog is drawn; the ones under it keep their state and
  * show again when it closes. While any dialog is open, keys and clicks go only to the top dialog:
  * the screen under it is drawn faint, without bold, and its `useKeys` handlers and mouse targets
  * are off. At narrow and tiny widths a dialog takes the whole window.
@@ -41,7 +42,7 @@ import type { ChoiceItem } from "./choices.js";
 import { KeyBar, type KeyHint } from "./keybar.js";
 import { LayerContext, useKeys } from "./layer.js";
 import { Overlay } from "./overlay.js";
-import { cellWidth, cutCells, padCells } from "./text.js";
+import { cellWidth, cutCells, padCells, wrapWords } from "./text.js";
 import { boxInner, TitledBox } from "./titled-box.js";
 import { strong, tint, useKit } from "./util.js";
 import { atLeast, breakpointOf, useViewport } from "./viewport.js";
@@ -62,6 +63,11 @@ export interface DialogOptions {
   size?: DialogSize;
   /** Esc and a click outside close it. Default true. */
   dismissable?: boolean;
+  /**
+   * Opened from the dialog under it (a menu): the label says `esc back`, a prompt's Cancel reads
+   * Back, and `done` closes that dialog too. Default false.
+   */
+  back?: boolean;
   /** Called when the dialog is closed by any means. */
   onClose?: () => void;
 }
@@ -75,6 +81,8 @@ export interface DialogApi {
   push(node: ReactNode, opts?: DialogOptions): void;
   replace(node: ReactNode, opts?: DialogOptions): void;
   pop(): void;
+  /** Closes the top dialog after its answer, and the ones it was opened from with `back`. */
+  done(): void;
   clear(): void;
   /** Number of open dialogs. */
   depth: number;
@@ -86,6 +94,7 @@ const NOOP: DialogApi = {
   push: () => undefined,
   replace: () => undefined,
   pop: () => undefined,
+  done: () => undefined,
   clear: () => undefined,
   depth: 0,
   drafting: () => false,
@@ -98,6 +107,9 @@ export const useDialog = (): DialogApi => useContext(DialogContext);
 /** Room for content inside the dialog this is called from. */
 const RoomContext = createContext<{ width: number; height: number }>({ width: 40, height: 10 });
 export const useDialogRoom = (): { width: number; height: number } => useContext(RoomContext);
+
+/** Whether the dialog this is called from was opened with `back`. */
+const BackContext = createContext(false);
 
 /** Whether the open prompt has text, set by `DialogPrompt` and read by `drafting()`. */
 const DraftContext = createContext<{ current: boolean }>({ current: false });
@@ -165,6 +177,12 @@ export function DialogProvider({ children }: { children: ReactNode }) {
           live.current.slice(-1),
         ),
       pop: () => set(live.current.slice(0, -1), live.current.slice(-1)),
+      done: () => {
+        const s = live.current;
+        let n = 1;
+        while (n < s.length && s[s.length - n]?.back) n++;
+        set(s.slice(0, -n), s.slice(-n).reverse());
+      },
       clear: () => set([], [...live.current].reverse()),
       depth: stack.length,
       drafting: () => stack.length > 0 && draft.current,
@@ -255,7 +273,9 @@ function DialogLayer({
   useClick(backdrop, onOutside, { isActive: active });
   useClick(panel, () => undefined, { isActive: active });
   const place = dialogBox(columns, rows, entry.size);
-  const label = entry.label ?? (entry.dismissable === false ? undefined : "esc close");
+  const label =
+    entry.label ??
+    (entry.dismissable === false ? undefined : entry.back ? "esc back" : "esc close");
   const inner = boxInner(place.width, place.maxHeight);
   // The shadow, right and bottom, one cell each: layered themes only, not over the whole window.
   const shadow = place.full ? undefined : c.shadow;
@@ -280,7 +300,11 @@ function DialogLayer({
                 {...(entry.title !== undefined ? { title: entry.title } : {})}
                 {...(label !== undefined ? { label } : {})}
               >
-                <RoomContext.Provider value={inner}>{entry.node}</RoomContext.Provider>
+                <RoomContext.Provider value={inner}>
+                  <BackContext.Provider value={entry.back === true}>
+                    {entry.node}
+                  </BackContext.Provider>
+                </RoomContext.Provider>
               </TitledBox>
             </Box>
             {shadow ? <Box width={1} marginTop={1} backgroundColor={shadow} /> : null}
@@ -425,8 +449,9 @@ export interface DialogConfirmProps {
 }
 
 /**
- * A yes/no question: `y` / `n`, `←→` and `enter`, or a click on a button. Closes itself. Esc closes
- * it with no answer (the dialog options' `onClose` still runs).
+ * A yes/no question: `y` / `n`, `←→` (or tab) and `enter`, or a click on a button. Closes itself;
+ * no goes back to the dialog it was opened from with `back`. Esc closes it with no answer (the
+ * dialog options' `onClose` still runs).
  */
 export function DialogConfirm({
   message,
@@ -442,9 +467,13 @@ export function DialogConfirm({
   const room = useDialogRoom();
   const [value, setValue] = useState(defaultNo ? "no" : "yes");
   const answer = (id: string): void => {
-    dialog.pop();
-    if (id === "yes") onYes();
-    else onNo?.();
+    if (id === "yes") {
+      dialog.done();
+      onYes();
+    } else {
+      dialog.pop();
+      onNo?.();
+    }
   };
   useKeys((input) => {
     if (input === "y" || input === "Y") answer("yes");
@@ -453,11 +482,11 @@ export function DialogConfirm({
   return (
     <Box flexDirection="column" width={room.width}>
       <Text wrap="wrap" {...strong(k)} {...k.ink}>
-        {message}
+        {wrapWords(message, room.width)}
       </Text>
       {detail ? (
         <Text wrap="wrap" {...k.quiet}>
-          {detail}
+          {wrapWords(detail, room.width)}
         </Text>
       ) : null}
       <Box marginTop={1}>
@@ -494,8 +523,12 @@ export interface DialogPromptProps {
 }
 
 /**
- * A line of text to type: a box, Cancel and the action as buttons, `enter` submits, Esc cancels.
- * Ctrl+C clears the text first (`useDialog().drafting()` tells the shell not to quit then).
+ * A line of text to type: a box, then Cancel (Back when opened with `back`) and the action as
+ * buttons. The box has the focus first and `enter` there submits. `↓` or tab moves the focus to the
+ * buttons (on the action), `←→` and tab move between them, `enter` presses the focused one, `↑` or
+ * shift+tab goes back to the box, and typing goes back to the box with that text. Only the focused
+ * button is highlighted. Esc cancels. Ctrl+C clears the text first (`useDialog().drafting()` tells
+ * the shell not to quit then).
  */
 export function DialogPrompt({
   detail,
@@ -509,7 +542,12 @@ export function DialogPrompt({
   const dialog = useDialog();
   const room = useDialogRoom();
   const draft = useContext(DraftContext);
+  const back = useContext(BackContext);
   const [value, setValue] = useState(initial);
+  // Where the focus is: the box, or the button with this id.
+  const [focus, setFocus] = useState<"box" | "cancel" | "go">("box");
+  // Bumped to put the box's cursor at the end after text typed on the buttons.
+  const [typed, setTyped] = useState(0);
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const submitted = useRef(false);
@@ -539,26 +577,52 @@ export function DialogPrompt({
       return;
     }
     submitted.current = true;
-    dialog.pop();
+    dialog.done();
   };
+  const press = (id: string): void => {
+    if (id === "go") void submit(value);
+    else dialog.pop();
+  };
+
+  useKeys(
+    (input, key) => {
+      if (focus === "box") {
+        if (key.downArrow || (key.tab && !key.shift)) setFocus("go");
+        return;
+      }
+      if (key.upArrow || (key.tab && key.shift)) setFocus("box");
+      else if (key.leftArrow || key.rightArrow || key.tab)
+        setFocus(focus === "go" ? "cancel" : "go");
+      else if (key.return) press(focus);
+      else if (input && !key.ctrl && !key.meta && !key.escape && !key.downArrow) {
+        setValue((v) => v + input.replace(/[\r\n]+/g, " "));
+        setError(undefined);
+        setTyped((n) => n + 1);
+        setFocus("box");
+      }
+    },
+    { isActive: !busy },
+  );
 
   return (
     <Box flexDirection="column" width={room.width}>
       {detail ? (
         <Text wrap="wrap" {...k.quiet}>
-          {detail}
+          {wrapWords(detail, room.width)}
         </Text>
       ) : null}
       <Box {...(detail ? { marginTop: 1 } : {})}>
         <Text {...tint(k.c.entry)}>{k.ascii ? "> " : "› "}</Text>
         <TextBox
+          key={typed}
           value={value}
           onChange={(v) => {
             setValue(v);
             setError(undefined);
           }}
           onSubmit={(v) => void submit(v)}
-          focus={!busy}
+          onFocusRequest={() => setFocus("box")}
+          focus={!busy && focus === "box"}
           {...(placeholder !== undefined ? { placeholder } : {})}
         />
       </Box>
@@ -570,12 +634,12 @@ export function DialogPrompt({
       <Box marginTop={1}>
         <Buttons
           items={[
-            { id: "cancel", label: "Cancel" },
+            { id: "cancel", label: back ? "Back" : "Cancel" },
             { id: "go", label: action },
           ]}
-          value="go"
+          value={focus}
           onChange={() => undefined}
-          onSubmit={(id) => (id === "go" ? void submit(value) : dialog.pop())}
+          onSubmit={press}
           isActive={false}
         />
       </Box>
