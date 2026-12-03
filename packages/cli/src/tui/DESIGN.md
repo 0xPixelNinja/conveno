@@ -80,7 +80,8 @@ message moves between two of them a dot travels along the wire between them.
   between them, enter presses the focused one, `↑` or shift+tab goes back to the box, and typing
   on the buttons goes back to the box with that text. Only the focused button is highlighted
   (`[ Send ]`), so while you type no button looks pressed. Every row of buttons, the yes/no ones
-  too, moves with `←→` or tab and presses with enter.
+  too, moves with `←→` or tab and presses with enter. While a send or rename runs, the dialog
+  stays open (Esc, Cancel and a click outside wait) and ctrl+c quits.
 - A dialog opened from the menu opens over it: its label is `esc back`, a prompt's Cancel reads
   Back, and Esc, Back or No go back to the menu with its filter kept. A finished answer (Send,
   Rename, Yes) closes both. Opened from home with a key, the same dialog has Cancel and `esc
@@ -169,8 +170,10 @@ One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the 
   lines it is hidden and its newest line shows on the status line when nothing more urgent is
   there. `a` opens the whole log as a dialog at any time (wheel and arrows scroll, esc closes).
 - Detail of the selected session (state, model, folder, who started it, the question waiting
-  on you, last messages, its workers): docked on the right at 140 columns and up. Below that,
-  space opens it as a dialog titled with the session; `↑↓` in it move the selection and it
+  on you, last messages, its workers; a section that does not fit is cut at the bottom, and left
+  out when none of its rows fit): docked on the right at 140 columns and up. Below that,
+  space opens it as a dialog titled with the session (the menu's "Show details" too; it is not in
+  the menu while the detail is docked); `↑↓` in it move the selection and it
   follows, enter messages the session, space or esc closes it.
 - When a message goes from one session to another, the sender's row shows `→` and the
   recipient's `←` for a moment.

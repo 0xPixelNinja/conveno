@@ -252,8 +252,9 @@ describe("home: the layout", () => {
     expect(m.frame()).toContain("spawned   by Claude Code (boss)");
     // A dialog titled with the session, centred: the page under it keeps its rows.
     expect(m.frame()).toMatch(/╭─ Codex \(api-fix\) ─+ esc close ─╮/);
-    // Cut at the bottom when too tall, never squeezed: rows keep their first character.
-    expect(m.frame()).toContain("│ Codex  api-fix");
+    // The title names it, so the body does not again; rows keep their first character.
+    expect(m.frame()).not.toContain("Codex  api-fix");
+    expect(m.frame()).toContain("│ state     ◉ waiting for you");
     expect(m.frame()).toContain("│ unread    2");
     for (const l of m.lines()) expect(cellWidth(l)).toBeLessThanOrEqual(100);
     expect(m.lines()[1]).toContain("╭─ Sessions");
@@ -272,6 +273,23 @@ describe("home: the layout", () => {
     await m.press(ESC, () => expect(m.frame()).toContain("╭─ Claude Code (boss)"));
   });
 
+  it("cuts the peek at the bottom and leaves out a heading with no rows under it", async () => {
+    for (const rows of [22, 24, 26, 30]) {
+      const m = mount({ columns: 100, rows, state: team(14) });
+      await flush();
+      await m.press(DOWN, m.selected("Codex api-fix"));
+      await m.press(" ", () => expect(m.frame()).toContain("╭─ Codex (api-fix)"));
+      const ls = m.lines();
+      const keys = ls.findIndex((l) => l.includes("↑↓ move · enter message · esc close"));
+      for (let y = 0; y < keys; y++) {
+        if (/│ ─ (Waiting on you|Last messages|Workers) ─/.test(ls[y] as string)) {
+          // A row of its own under the heading, not the blank row above the key bar.
+          expect(y + 2).toBeLessThan(keys);
+        }
+      }
+    }
+  });
+
   it("shows the details from the menu and goes back to it", async () => {
     const m = mount({ columns: 100, rows: 30, state: team(6) });
     await flush();
@@ -280,6 +298,12 @@ describe("home: the layout", () => {
     await m.press("\r", () => expect(m.frame()).toContain("esc back"));
     expect(m.frame()).toContain("╭─ Claude Code (boss)");
     await m.press(ESC, () => expect(m.frame()).toContain("What would you like to do?"));
+    // With the detail docked, the menu has no "Show details".
+    const x = mount({ columns: 140, rows: 40, state: team(6) });
+    await flush();
+    await x.press("/", () => expect(x.frame()).toContain("What would you like to do?"));
+    expect(x.frame()).not.toContain("Show details");
+    expect(x.frame()).toContain("Send a message");
   });
 
   it("asks for a taller window when home does not fit, and never draws past the last row", async () => {
@@ -345,6 +369,16 @@ describe("home: keys", () => {
     await m.press("\r", () => expect(send).toHaveBeenCalledWith("api-fix", "run the tests"));
     await vi.waitFor(() => expect(m.frame()).toContain("Sent to Codex."));
     await vi.waitFor(() => expect(m.frame()).not.toContain("Message Codex"));
+  });
+
+  it("quits on ctrl+c while a send hangs", async () => {
+    const send = vi.fn(() => new Promise<void>(() => undefined));
+    const m = mount({ state: team(2), actions: { send } });
+    await flush();
+    await m.press("m", () => expect(m.frame()).toContain("Message Claude Code"));
+    await type(m, "hi");
+    await m.press("\r", () => expect(send).toHaveBeenCalled());
+    await m.press("\x03", () => expect(m.onQuit).toHaveBeenCalled());
   });
 
   it("cancels a message with esc, and keeps the dialog open with the reason when one fails", async () => {

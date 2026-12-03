@@ -349,7 +349,8 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   function openMenu(): void {
     dialog.push(
       <DialogSelect
-        items={MENU_ITEMS.map((m) => ({
+        // With the detail docked on the right, "Show details" has nothing to open.
+        items={MENU_ITEMS.filter((m) => !(docked && m.id === "peek")).map((m) => ({
           id: m.id,
           label: m.label,
           ...(m.hint ? { hint: m.hint } : {}),
@@ -392,7 +393,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   }
 
   function openKeys(): void {
-    dialog.push(<DialogSelect items={KEY_ITEMS} filter={false} onSelect={pick} />, {
+    dialog.push(<DialogSelect items={KEY_ITEMS} filter={false} onSelect={(id) => pick(id)} />, {
       title: "All the keys",
       size: "medium",
     });
@@ -600,6 +601,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
                   all={all}
                   activity={state.activity}
                   width={boxInner(lay.detailW, bodyH).width}
+                  height={boxInner(lay.detailW, bodyH).height}
                 />
               ) : (
                 <Text {...k.quiet}>Pick a session to see it here.</Text>

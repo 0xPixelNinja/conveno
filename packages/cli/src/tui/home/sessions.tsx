@@ -1,6 +1,7 @@
 /** The pieces of the home screen: the session table's columns, the activity list and the detail. */
 import type { Session } from "@conveno/protocol";
 import { Box, Text } from "ink";
+import type { ReactNode } from "react";
 import type { ActivityEntry } from "../contract.js";
 import {
   type Cell,
@@ -10,8 +11,9 @@ import {
   padCells,
   type Tone,
   treePrefix,
+  wrapWords,
 } from "../kit/index.js";
-import { strong, tint, useKit } from "../kit/util.js";
+import { tint, useKit } from "../kit/util.js";
 import { sessionLabel, sessionTool, shortName } from "../names.js";
 import { ScrollView } from "../ui.js";
 import { age, type SessionRow } from "./layout.js";
@@ -201,18 +203,21 @@ function Rule({ title, width }: { title: string; width: number }) {
 
 /**
  * What the detail panel shows about one session: its state, model, folder, who started it, the
- * question waiting on you, its last messages and its workers. The panel clips what does not fit.
+ * question waiting on you, its last messages and its workers, in `height` rows. The panel's title
+ * names the session. A section is cut at the bottom, and left out when not one of its rows fits.
  */
 export function DetailBody({
   session: s,
   all,
   activity,
   width,
+  height,
 }: {
   session: Session;
   all: readonly Session[];
   activity: readonly ActivityEntry[];
   width: number;
+  height: number;
 }) {
   const k = useKit();
   const icon = stateIcon(s, k.ascii);
@@ -223,79 +228,116 @@ export function DetailBody({
   const mine = activity.filter((e) => e.text.includes(label)).slice(-4);
   const where = `${s.remote ? (s.deviceName ?? "another computer") : "this computer"} · ${s.cwd}`;
   const asking = needsYou(s) || wasDenied(s);
+
+  const fields: ReactNode[] = [
+    ...(s.isOrchestrator
+      ? [
+          <Field
+            key="role"
+            label="role"
+            value={k.ascii ? "* lead" : "◆ lead"}
+            width={width}
+            tone="entry"
+          />,
+        ]
+      : []),
+    <Field
+      key="state"
+      label="state"
+      value={`${icon.text} ${asking ? stateWord(s) : stateText(s)}`}
+      width={width}
+      {...(icon.tone ? { tone: icon.tone } : {})}
+    />,
+    ...(s.model ? [<Field key="model" label="model" value={s.model} width={width} />] : []),
+    <Field key="where" label="where" value={where} width={width} />,
+    ...(spawner
+      ? [
+          <Field
+            key="spawned"
+            label="spawned"
+            value={`by ${sessionLabel(spawner, all)}`}
+            width={width}
+          />,
+        ]
+      : []),
+    ...(workers.length > 0
+      ? [
+          <Field
+            key="workers"
+            label="workers"
+            value={`${workers.length} (${busy} working, ${workers.length - busy} idle)`}
+            width={width}
+          />,
+        ]
+      : []),
+    ...((s.unreadCount ?? 0) > 0
+      ? [<Field key="unread" label="unread" value={String(s.unreadCount)} width={width} />]
+      : []),
+  ];
+
+  const sections: { title: string; tone?: "error" | "warn"; rows: ReactNode[] }[] = [];
+  if (asking && s.statusText) {
+    const tone = wasDenied(s) ? "error" : "warn";
+    sections.push({
+      title: wasDenied(s) ? "Denied" : "Waiting on you",
+      tone,
+      rows: wrapWords(s.statusText, Math.max(1, width - 2))
+        .split("\n")
+        .map((line, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: wrapped lines of one text
+          <Text key={i} wrap="truncate" {...tint(k.c[tone])}>
+            {`  ${line}`}
+          </Text>
+        )),
+    });
+  }
+  if (mine.length > 0) {
+    sections.push({
+      title: "Last messages",
+      rows: mine.map((e) => (
+        <Text key={e.id} wrap="truncate" {...k.quiet}>
+          {cutCells(`${clock(e.at)}  ${e.text}`, width, k.ascii)}
+        </Text>
+      )),
+    });
+  }
+  if (workers.length > 0) {
+    sections.push({
+      title: "Workers",
+      rows: workers.map((w) => {
+        const wi = stateIcon(w, k.ascii);
+        return (
+          <Text key={w.id} wrap="truncate">
+            <Text {...(wi.tone ? tint(k.c[wi.tone]) : k.ink)}>{`${wi.text} `}</Text>
+            <Text {...k.ink}>
+              {padCells(cutCells(sessionName(w), 22, k.ascii), 23, { ascii: k.ascii })}
+            </Text>
+            <Text {...k.quiet}>{cutCells(stateText(w), Math.max(0, width - 25), k.ascii)}</Text>
+          </Text>
+        );
+      }),
+    });
+  }
+
+  // Fields first, then each section (a blank row, its heading, its rows) while one row fits.
+  let left = Math.max(0, height - fields.length);
+  const shown: ReactNode[] = [];
+  for (const sec of sections) {
+    if (left < 3) break;
+    const rows = sec.rows.slice(0, left - 2);
+    left -= 2 + rows.length;
+    shown.push(
+      <Box key={sec.title} flexDirection="column" flexShrink={0}>
+        <Text> </Text>
+        <Rule title={sec.title} width={width} />
+        {rows}
+      </Box>,
+    );
+  }
   return (
     <Box flexDirection="column" width={width}>
-      <Text wrap="truncate">
-        <Text {...strong(k)} {...k.ink}>
-          {cutCells(sessionTool(s), width, k.ascii)}
-        </Text>
-        <Text {...k.ink}>
-          {cutCells(`  ${shortName(s.name)}`, Math.max(0, width - sessionTool(s).length), k.ascii)}
-        </Text>
-        {s.isOrchestrator ? (
-          <Text {...tint(k.c.entry)}>{k.ascii ? "  * lead" : "  ◆ lead"}</Text>
-        ) : null}
-      </Text>
-      <Text> </Text>
-      <Field
-        label="state"
-        value={`${icon.text} ${asking ? stateWord(s) : stateText(s)}`}
-        width={width}
-        {...(icon.tone ? { tone: icon.tone } : {})}
-      />
-      {s.model ? <Field label="model" value={s.model} width={width} /> : null}
-      <Field label="where" value={where} width={width} />
-      {spawner ? (
-        <Field label="spawned" value={`by ${sessionLabel(spawner, all)}`} width={width} />
-      ) : null}
-      {workers.length > 0 ? (
-        <Field
-          label="workers"
-          value={`${workers.length} (${busy} working, ${workers.length - busy} idle)`}
-          width={width}
-        />
-      ) : null}
-      {(s.unreadCount ?? 0) > 0 ? (
-        <Field label="unread" value={String(s.unreadCount)} width={width} />
-      ) : null}
-      {asking && s.statusText ? (
-        <>
-          <Text> </Text>
-          <Rule title={wasDenied(s) ? "Denied" : "Waiting on you"} width={width} />
-          <Text wrap="wrap" {...tint(k.c[wasDenied(s) ? "error" : "warn"])}>
-            {`  ${s.statusText}`}
-          </Text>
-        </>
-      ) : null}
-      {mine.length > 0 ? (
-        <>
-          <Text> </Text>
-          <Rule title="Last messages" width={width} />
-          {mine.map((e) => (
-            <Text key={e.id} wrap="truncate" {...k.quiet}>
-              {cutCells(`${clock(e.at)}  ${e.text}`, width, k.ascii)}
-            </Text>
-          ))}
-        </>
-      ) : null}
-      {workers.length > 0 ? (
-        <>
-          <Text> </Text>
-          <Rule title="Workers" width={width} />
-          {workers.map((w) => {
-            const wi = stateIcon(w, k.ascii);
-            return (
-              <Text key={w.id} wrap="truncate">
-                <Text {...(wi.tone ? tint(k.c[wi.tone]) : k.ink)}>{`${wi.text} `}</Text>
-                <Text {...k.ink}>
-                  {padCells(cutCells(sessionName(w), 22, k.ascii), 23, { ascii: k.ascii })}
-                </Text>
-                <Text {...k.quiet}>{cutCells(stateText(w), Math.max(0, width - 25), k.ascii)}</Text>
-              </Text>
-            );
-          })}
-        </>
-      ) : null}
+      {fields.slice(0, height)}
+      {shown}
     </Box>
   );
 }

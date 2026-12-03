@@ -40,16 +40,18 @@ export function PeekDialog({
   });
   return (
     <Box flexDirection="column" width={room.width}>
-      {/* The key bar and the blank row above it keep their rows; the detail is cut, not squeezed. */}
-      <Box flexDirection="column" maxHeight={Math.max(1, room.height - 2)} overflow="hidden">
-        <Box flexShrink={0}>
-          {session ? (
-            <DetailBody session={session} all={sessions} activity={activity} width={room.width} />
-          ) : (
-            <Text {...k.quiet}>That session is gone.</Text>
-          )}
-        </Box>
-      </Box>
+      {/* The key bar and the blank row above it keep their rows. */}
+      {session ? (
+        <DetailBody
+          session={session}
+          all={sessions}
+          activity={activity}
+          width={room.width}
+          height={Math.max(1, room.height - 2)}
+        />
+      ) : (
+        <Text {...k.quiet}>That session is gone.</Text>
+      )}
       <Box marginTop={1}>
         <KeyBar keys={KEYS} width={room.width} />
       </Box>
