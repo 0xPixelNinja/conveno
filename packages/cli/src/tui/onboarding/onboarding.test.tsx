@@ -4,7 +4,7 @@ import { Kit, renderAt } from "../kit/harness.js";
 import { cellWidth } from "../kit/text.js";
 import { createManualTicker } from "../kit/ticker.js";
 import { MouseHub } from "../mouse.js";
-import { flush, hubReady } from "../test-helpers.js";
+import { flush, hubReady, pressUntil } from "../test-helpers.js";
 import { MouseProvider } from "../ui.js";
 import { type FakeDeps, type FakeOptions, fakeDeps, scenes, tool } from "./fakes.js";
 import { Onboarding, type OnboardingResult } from "./index.js";
@@ -1021,8 +1021,12 @@ describe("mouse", () => {
     expect(r.lastFrame()).toContain("Let's set it up");
     r.stdin.write(ENTER);
     await vi.waitFor(() => expect(r.lastFrame()).toContain("[ ] Codex"));
-    r.stdin.write(DOWN);
-    await flush();
+    // The new step takes keys once its effect has run, after the frame that shows it.
+    await pressUntil(r.stdin, DOWN, () =>
+      expect((r.lastFrame() ?? "").split("\n").find((l) => l.includes("[ ] Codex")) ?? "").toMatch(
+        /›/,
+      ),
+    );
     r.stdin.write(" ");
     await vi.waitFor(() => expect(r.lastFrame()).toContain("[x] Codex"));
   });

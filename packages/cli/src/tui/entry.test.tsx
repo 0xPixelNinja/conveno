@@ -163,8 +163,7 @@ describe("the app", () => {
     await clickUntil(m.r.stdin, m.frame, "api-fix", picked("api-fix"));
     m.r.stdin.write("m");
     await vi.waitFor(() => expect(m.frame()).toContain("Message Codex"));
-    m.r.stdin.write("\x1b");
-    await vi.waitFor(() => expect(m.frame()).not.toContain("Message Codex"));
+    await pressUntil(m.r.stdin, "\x1b", () => expect(m.frame()).not.toContain("Message Codex"));
     // Wheel down over the board goes from Codex to Grok Build.
     await clickUntil(m.r.stdin, m.frame, "api-fix", picked("Grok Build docs"), { code: 65 });
     m.r.stdin.write("m");

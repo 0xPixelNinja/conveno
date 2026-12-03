@@ -238,8 +238,10 @@ describe("DialogSelect", () => {
     await flush();
     await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("Pick a tool"));
     expect(r.lastFrame()).toContain("Type to filter");
-    for (const ch of "cod") r.stdin.write(ch);
-    await vi.waitFor(() => expect(r.lastFrame()).not.toContain("Grok Build"));
+    // The filter takes keys once its effect has run, after the frame that shows it.
+    await pressUntil(r.stdin, "c", () => expect(r.lastFrame()).not.toContain("Grok Build"));
+    for (const ch of "od") r.stdin.write(ch);
+    await vi.waitFor(() => expect(r.lastFrame()).toContain("cod"));
     expect(r.lastFrame()).toContain("Codex");
     expect(r.lastFrame()).toContain("OpenCode");
     expect(r.lastFrame()).toContain("Claude Code");
@@ -287,8 +289,7 @@ describe("DialogConfirm", () => {
     await flush();
     await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("Make Codex the lead?"));
     expect(r.lastFrame()).toContain("[ Yes (y) ]");
-    r.stdin.write("y");
-    await vi.waitFor(() => expect(onYes).toHaveBeenCalledTimes(1));
+    await pressUntil(r.stdin, "y", () => expect(onYes).toHaveBeenCalledTimes(1));
     expect(onNo).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(r.lastFrame()).not.toContain("Make Codex the lead?"));
   });
@@ -346,6 +347,7 @@ describe("DialogPrompt", () => {
     // The box has the focus, so no button is highlighted.
     expect(r.lastFrame()).toContain("  Send  ");
     expect(r.lastFrame()).not.toContain("[ Send ]");
+    await flush();
     r.stdin.write(" ");
     await flush();
     r.stdin.write("\r");
@@ -368,8 +370,7 @@ describe("DialogPrompt", () => {
     const r = prompt(onSubmit, onCancel);
     await flush();
     await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("Message Codex"));
-    r.stdin.write("x");
-    await flush(2);
+    await pressUntil(r.stdin, "x", () => expect(r.lastFrame()).toContain("› x"));
     r.stdin.write(ESC);
     await vi.waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
     expect(onSubmit).not.toHaveBeenCalled();
@@ -381,11 +382,10 @@ describe("DialogPrompt", () => {
     const r = prompt(onSubmit, vi.fn(), undefined, "boss");
     await flush();
     await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("› boss"));
-    r.stdin.write("\r");
-    await vi.waitFor(() => expect(r.lastFrame()).toContain("Pick a new name."));
+    await pressUntil(r.stdin, "\r", () => expect(r.lastFrame()).toContain("Pick a new name."));
     expect(r.lastFrame()).toContain("Message Codex");
-    r.stdin.write("2");
-    await vi.waitFor(() => expect(r.lastFrame()).not.toContain("Pick a new name."));
+    // The box takes keys again once the submit is over, an effect after this frame.
+    await pressUntil(r.stdin, "2", () => expect(r.lastFrame()).not.toContain("Pick a new name."));
     r.stdin.write("\r");
     await vi.waitFor(() => expect(onSubmit).toHaveBeenLastCalledWith("boss2"));
     await vi.waitFor(() => expect(r.lastFrame()).not.toContain("Message Codex"));
@@ -397,8 +397,7 @@ describe("DialogPrompt", () => {
     const r = prompt(onSubmit, onCancel);
     await flush();
     await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("Message Codex"));
-    r.stdin.write("hi");
-    await vi.waitFor(() => expect(r.lastFrame()).toContain("› hi"));
+    await pressUntil(r.stdin, "hi", () => expect(r.lastFrame()).toContain("› hi"));
     // Down goes to the buttons, on Send; left and right move between them.
     r.stdin.write(DOWN);
     await vi.waitFor(() => expect(r.lastFrame()).toContain("[ Send ]"));
@@ -429,8 +428,7 @@ describe("DialogPrompt", () => {
     await vi.waitFor(() => expect(r.lastFrame()).not.toContain("Message Codex"));
     // Enter on Cancel cancels.
     await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("Message Codex"));
-    r.stdin.write(DOWN);
-    await vi.waitFor(() => expect(r.lastFrame()).toContain("[ Send ]"));
+    await pressUntil(r.stdin, DOWN, () => expect(r.lastFrame()).toContain("[ Send ]"));
     r.stdin.write(LEFT);
     await vi.waitFor(() => expect(r.lastFrame()).toContain("[ Cancel ]"));
     r.stdin.write("\r");
@@ -457,8 +455,7 @@ describe("DialogPrompt", () => {
     r.stdin.write(ESC);
     await vi.waitFor(() => expect(r.lastFrame()).not.toContain("the menu"));
     await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("Message Codex"));
-    r.stdin.write("hi");
-    await flush(2);
+    await pressUntil(r.stdin, "hi", () => expect(r.lastFrame()).toContain("› hi"));
     r.stdin.write("\r");
     await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledWith("hi"));
     await vi.waitFor(() => expect(r.lastFrame()).not.toContain("Message Codex"));
@@ -484,8 +481,7 @@ describe("DialogPrompt", () => {
     }, hub);
     await flush();
     await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("Message Codex"));
-    r.stdin.write("hi");
-    await flush(2);
+    await pressUntil(r.stdin, "hi", () => expect(r.lastFrame()).toContain("› hi"));
     // Two enters before it draws again submit once.
     r.stdin.write("\r");
     r.stdin.write("\r");
@@ -521,13 +517,11 @@ describe("DialogPrompt", () => {
     );
     await flush();
     await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("Message Codex"));
-    r.stdin.write("hi");
-    await vi.waitFor(() => expect(r.lastFrame()).toContain("› hi"));
+    await pressUntil(r.stdin, "hi", () => expect(r.lastFrame()).toContain("› hi"));
     r.stdin.write("\r");
     await vi.waitFor(() => expect(r.lastFrame()).toContain("That name is taken"));
     for (const l of (r.lastFrame() ?? "").split("\n")) expect(l).not.toMatch(/│ {2}\S/);
-    r.stdin.write(DOWN);
-    await vi.waitFor(() => expect(r.lastFrame()).toContain("[ Send ]"));
+    await pressUntil(r.stdin, DOWN, () => expect(r.lastFrame()).toContain("[ Send ]"));
     r.stdin.write("\x03");
     await vi.waitFor(() => expect(r.lastFrame()).not.toContain("› hi"));
     expect(r.lastFrame()).not.toContain("[ Send ]");
@@ -542,8 +536,7 @@ describe("DialogPrompt", () => {
     const r = prompt(onSubmit, onCancel, hub);
     await flush();
     await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("Message Codex"));
-    r.stdin.write("go");
-    await vi.waitFor(() => expect(r.lastFrame()).toContain("› go"));
+    await pressUntil(r.stdin, "go", () => expect(r.lastFrame()).toContain("› go"));
     const send = find(r.lastFrame(), "Send");
     await hubReady(hub, "click", send.x, send.y);
     hub.dispatch(press(send.x, send.y));

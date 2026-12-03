@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { AppActions, ModelMenuProbe, WorkerModelsData } from "../contract.js";
 import { Kit } from "../kit/harness.js";
 import { createManualTicker } from "../kit/ticker.js";
-import { flush } from "../test-helpers.js";
+import { flush, pressUntil } from "../test-helpers.js";
 import { fakeStore } from "./fixtures.js";
 import { WorkerModelsScreen } from "./models.js";
 
@@ -59,7 +59,19 @@ function mount(over: Partial<WorkerModelsData> = {}, actions: Partial<AppActions
     r.stdin.write(k);
     await flush(4);
   };
-  return { r, frame, key, onBack, onSaved, onFailed };
+  /**
+   * For the first key on a step that just appeared: its list attaches its key handler after the
+   * frame is drawn, so the key is sent again until `check` passes.
+   */
+  const press = (k: string, check: () => void): Promise<void> => pressUntil(r.stdin, k, check);
+  /** The row that shows `text` has the selection marker. */
+  const selected = (text: string) => () =>
+    expect(
+      frame()
+        .split("\n")
+        .find((l) => l.includes(text)) ?? "",
+    ).toMatch(/› /);
+  return { r, frame, key, press, selected, onBack, onSaved, onFailed };
 }
 
 const ok = (menu: ModelMenu = MENU): ModelMenuProbe => ({ ok: true, menu });
@@ -76,8 +88,7 @@ describe("WorkerModelsScreen", () => {
     const probe = vi.fn(async () => ok());
     const m = mount({ menus: { claude: MENU } }, { probeModelMenu: probe });
     await vi.waitFor(() => expect(m.frame()).toContain("Claude Code"));
-    await m.key("\r");
-    await vi.waitFor(() => expect(m.frame()).toContain("Opus"));
+    await m.press("\r", () => expect(m.frame()).toContain("Opus"));
     expect(m.frame()).toContain("CLI default");
     expect(probe).not.toHaveBeenCalled();
   });
@@ -88,8 +99,7 @@ describe("WorkerModelsScreen", () => {
     const remember = vi.fn(async () => undefined);
     const m = mount({}, { probeModelMenu: probe, rememberModelMenu: remember });
     await vi.waitFor(() => expect(m.frame()).toContain("Claude Code"));
-    await m.key("\r");
-    await vi.waitFor(() => expect(m.frame()).toContain("Asking Claude Code for its models…"));
+    await m.press("\r", () => expect(m.frame()).toContain("Asking Claude Code for its models…"));
     answer(ok());
     await vi.waitFor(() => expect(m.frame()).toContain("Opus"));
     expect(probe).toHaveBeenCalledTimes(1);
@@ -97,8 +107,7 @@ describe("WorkerModelsScreen", () => {
     // Back and in again: remembered, not asked.
     await m.key(ESC);
     await vi.waitFor(() => expect(m.frame()).toContain("effort background workers"));
-    await m.key("\r");
-    await vi.waitFor(() => expect(m.frame()).toContain("Opus"));
+    await m.press("\r", () => expect(m.frame()).toContain("Opus"));
     expect(probe).toHaveBeenCalledTimes(1);
   });
 
@@ -107,8 +116,7 @@ describe("WorkerModelsScreen", () => {
     const probe = vi.fn(async () => ok(second));
     const m = mount({ menus: { claude: MENU } }, { probeModelMenu: probe });
     await vi.waitFor(() => expect(m.frame()).toContain("Claude Code"));
-    await m.key("\r");
-    await vi.waitFor(() => expect(m.frame()).toContain("Opus"));
+    await m.press("\r", () => expect(m.frame()).toContain("Opus"));
     await m.key("r");
     await vi.waitFor(() => expect(m.frame()).toContain("Haiku"));
     expect(m.frame()).not.toContain("Opus");
@@ -119,14 +127,12 @@ describe("WorkerModelsScreen", () => {
     const set = vi.fn(async () => undefined);
     const m = mount({ menus: { claude: MENU } }, { setWorkerModels: set });
     await vi.waitFor(() => expect(m.frame()).toContain("Claude Code"));
-    await m.key("\r");
-    await vi.waitFor(() => expect(m.frame()).toContain("Opus"));
+    await m.press("\r", () => expect(m.frame()).toContain("Opus"));
     // CLI default, Sonnet, Opus.
-    await m.key("j");
+    await m.press("j", m.selected("Sonnet"));
     await m.key("j");
     await m.key("\r");
-    await vi.waitFor(() => expect(m.frame()).toContain("Claude Code effort"));
-    await m.key("j");
+    await m.press("j", m.selected("Low"));
     await m.key("j");
     await m.key("\r");
     await vi.waitFor(() =>
@@ -145,9 +151,8 @@ describe("WorkerModelsScreen", () => {
     const menu: ModelMenu = { ...MENU, efforts: [] };
     const m = mount({ menus: { claude: menu } }, { setWorkerModels: set });
     await vi.waitFor(() => expect(m.frame()).toContain("Claude Code"));
-    await m.key("\r");
-    await vi.waitFor(() => expect(m.frame()).toContain("Opus"));
-    await m.key("j");
+    await m.press("\r", () => expect(m.frame()).toContain("Opus"));
+    await m.press("j", m.selected("Sonnet"));
     await m.key("\r");
     await vi.waitFor(() =>
       expect(set).toHaveBeenCalledWith({
@@ -163,15 +168,12 @@ describe("WorkerModelsScreen", () => {
       { choices: { codex: { model: "gpt-5" } }, menus: { codex: MENU } },
       { setWorkerModels: set },
     );
-    await vi.waitFor(() => expect(m.frame()).toContain("Codex"));
-    await m.key("j");
+    await m.press("j", m.selected("Codex"));
     await m.key("\r");
     await vi.waitFor(() => expect(m.frame()).toContain("Codex model"));
     // Starts on "CLI default" because gpt-5 is not in the menu; pick it, then default effort.
-    await m.key("\r");
-    await vi.waitFor(() => expect(m.frame()).toContain("Codex effort"));
-    await m.key("\r");
-    await vi.waitFor(() => expect(set).toHaveBeenCalledWith({}));
+    await m.press("\r", () => expect(m.frame()).toContain("Codex effort"));
+    await m.press("\r", () => expect(set).toHaveBeenCalledWith({}));
     await vi.waitFor(() => expect(m.onSaved).toHaveBeenCalledWith("Codex workers: CLI default"));
   });
 
@@ -185,12 +187,10 @@ describe("WorkerModelsScreen", () => {
     );
     const m = mount({}, { probeModelMenu: probe as AppActions["probeModelMenu"] });
     await vi.waitFor(() => expect(m.frame()).toContain("Claude Code"));
-    await m.key("\r");
-    await vi.waitFor(() => expect(signals).toHaveLength(1));
+    await m.press("\r", () => expect(signals).toHaveLength(1));
     await m.key(ESC);
     await vi.waitFor(() => expect(signals[0]?.aborted).toBe(true));
-    await m.key("\r");
-    await vi.waitFor(() => expect(signals).toHaveLength(2));
+    await m.press("\r", () => expect(signals).toHaveLength(2));
     expect(signals[1]?.aborted).toBe(false);
     m.r.unmount();
     expect(signals[1]?.aborted).toBe(true);
@@ -204,8 +204,7 @@ describe("WorkerModelsScreen", () => {
     };
     const m = mount({ menus: { claude: menu } });
     await vi.waitFor(() => expect(m.frame()).toContain("Claude Code"));
-    await m.key("\r");
-    await vi.waitFor(() => expect(m.frame()).toContain("Default"));
+    await m.press("\r", () => expect(m.frame()).toContain("Default"));
     expect(m.frame()).toContain("CLI default");
     const dupes = errors.mock.calls.filter((c) => String(c[0]).includes("same key"));
     errors.mockRestore();
@@ -221,8 +220,7 @@ describe("WorkerModelsScreen", () => {
     );
     const m = mount({}, { probeModelMenu: probe });
     await vi.waitFor(() => expect(m.frame()).toContain("Claude Code"));
-    await m.key("\r");
-    await vi.waitFor(() => expect(m.frame()).toContain("Authentication required"));
+    await m.press("\r", () => expect(m.frame()).toContain("Authentication required"));
     expect(m.frame()).toContain("Claude Code did not list its models.");
     await m.key("r");
     await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(2));
@@ -246,8 +244,7 @@ describe("WorkerModelsScreen", () => {
     const set = vi.fn(async () => undefined);
     const m = mount({ menus: { claude: long } }, { setWorkerModels: set });
     await vi.waitFor(() => expect(m.frame()).toContain("Claude Code"));
-    await m.key("\r");
-    await vi.waitFor(() => expect(m.frame()).toContain("Qwen3 Coder"));
+    await m.press("\r", () => expect(m.frame()).toContain("Qwen3 Coder"));
     expect(m.frame()).toContain("Type to filter");
     await m.key("q");
     await m.key("w");

@@ -72,6 +72,8 @@ function mount(
 }
 
 async function type(m: { r: { stdin: { write(s: string): void } } }, text: string): Promise<void> {
+  // Often right after a box opened: let its key handlers attach (an effect after the frame) first.
+  await flush();
   for (const ch of text) {
     m.r.stdin.write(ch);
     await flush(2);
@@ -202,8 +204,7 @@ describe("other computers", () => {
     expect(m.frame()).toContain("Your computers");
     expect(revokeDevice).not.toHaveBeenCalled();
     await m.press("x", () => expect(m.frame()).toContain("Remove laptop?"));
-    m.r.stdin.write(RIGHT);
-    await vi.waitFor(() => expect(m.frame()).toContain("[ Remove it (y) ]"));
+    await m.press(RIGHT, () => expect(m.frame()).toContain("[ Remove it (y) ]"));
     m.r.stdin.write("\r");
     await vi.waitFor(() => expect(revokeDevice).toHaveBeenCalledWith("id-laptop"));
     await vi.waitFor(() => expect(m.frame()).toContain("Removed laptop."));
@@ -227,10 +228,10 @@ describe("other computers", () => {
       },
     );
     await m.press("a", () => expect(m.frame()).toContain("╭─ Add a computer"));
-    await flush(10);
     expect(m.frame()).toContain("This computer shows: amber   river   stone");
     expect(m.frame()).toContain("  Link  ");
-    await type(m, "fox owl pine");
+    await m.press("f", () => expect(m.frame()).toContain("› f"));
+    await type(m, "ox owl pine");
     m.r.stdin.write("\r");
     await vi.waitFor(() => expect(confirmPair).toHaveBeenCalledWith("fox owl pine"));
     await vi.waitFor(() => expect(m.frame()).toContain("Linked."));
@@ -281,14 +282,15 @@ describe("other computers", () => {
       },
     );
     await m.press("a", () => expect(m.frame()).toContain("╭─ Add a computer"));
-    await flush(10);
-    await type(m, "nope");
+    await m.press("n", () => expect(m.frame()).toContain("› n"));
+    await type(m, "ope");
     m.r.stdin.write("\r");
     await vi.waitFor(() => expect(m.frame()).toContain("Those are not the words"));
     // Still open, with the text, to fix and send again.
     expect(m.frame()).toContain("╭─ Add a computer");
     expect(m.frame()).toContain("› nope");
-    await type(m, "s");
+    // The box takes keys again once the submit is over, an effect after this frame.
+    await m.press("s", () => expect(m.frame()).toContain("› nopes"));
     m.r.stdin.write("\r");
     await vi.waitFor(() => expect(confirmPair).toHaveBeenCalledWith("nopes"));
   });
@@ -312,8 +314,7 @@ describe("account", () => {
     expect(m.frame()).toContain("You're signed in.");
     expect(m.frame()).toContain("Plan: Pro, 1 day of trial left");
     expect(m.frame()).toContain("[ Open account page ]");
-    m.r.stdin.write(RIGHT);
-    await vi.waitFor(() => expect(m.frame()).toContain("[ Sign out ]"));
+    await m.press(RIGHT, () => expect(m.frame()).toContain("[ Sign out ]"));
     m.r.stdin.write("\r");
     // Asked first, Stay the default: enter changes nothing.
     await vi.waitFor(() => expect(m.frame()).toContain("Sign out of Conveno?"));
@@ -321,8 +322,7 @@ describe("account", () => {
     await m.press("\r", () => expect(m.frame()).not.toContain("Sign out of Conveno?"));
     expect(signOut).not.toHaveBeenCalled();
     await m.press("\r", () => expect(m.frame()).toContain("Sign out of Conveno?"));
-    m.r.stdin.write("y");
-    await vi.waitFor(() => expect(signOut).toHaveBeenCalled());
+    await m.press("y", () => expect(signOut).toHaveBeenCalled());
     await vi.waitFor(() => expect(refreshAccount).toHaveBeenCalled());
     await vi.waitFor(() => expect(m.frame()).toContain("You're signed out."));
   });

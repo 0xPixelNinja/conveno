@@ -93,6 +93,8 @@ function mount(opts: Mount = {}) {
 
 /** Type one key at a time, like a person. */
 async function type(m: { r: { stdin: { write(s: string): void } } }, text: string): Promise<void> {
+  // Often right after a box opened: let its key handlers attach (an effect after the frame) first.
+  await flush();
   for (const ch of text) {
     m.r.stdin.write(ch);
     await flush(2);

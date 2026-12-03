@@ -24,6 +24,8 @@ let daemon: DaemonHandle;
 let socketPath: string;
 let clients: ConvenoClient[];
 let agentLog: string;
+/** Hosts a test started and has not seen exit, stopped in afterEach so no agent holds `dir` open. */
+let running: Set<Started>;
 
 async function client(): Promise<ConvenoClient> {
   const c = await connect({ kind: "cli", autoStart: false, dataDir: dir, socketPath });
@@ -44,13 +46,22 @@ beforeEach(async () => {
     sweepIntervalMs: 3_600_000,
   });
   clients = [];
+  running = new Set();
   agentLog = join(dir, "agent.jsonl");
 });
 
 afterEach(async () => {
+  // A test that failed early leaves its host and agent running: stop them before removing `dir`.
+  for (const s of running) {
+    try {
+      writeFileSync(stopRequestPath(s.spec.record), "");
+    } catch {}
+    await Promise.race([s.exit.catch(() => undefined), new Promise((r) => setTimeout(r, 5_000))]);
+  }
   for (const c of clients) await c.close().catch(() => undefined);
   await daemon.close();
-  rmSync(dir, { recursive: true, force: true });
+  // Windows can hold a file for a moment after the process that had it open exits.
+  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const waitFor = async <T>(what: string, fn: () => Promise<T | undefined> | T | undefined) => {
@@ -140,7 +151,13 @@ async function start(
     if (!s) throw new Error("no worker");
     return s;
   };
-  return { spec, boss, bossClient, exit, worker };
+  const started: Started = { spec, boss, bossClient, exit, worker };
+  running.add(started);
+  void exit.then(
+    () => running.delete(started),
+    () => running.delete(started),
+  );
+  return started;
 }
 
 const stop = async (s: Started) => {
@@ -727,11 +744,15 @@ describe("conveno acp-host with a fake ACP agent", () => {
     });
     expect(w.statusText).toContain("Rate limited try later");
     expect(w.status).toBe("idle");
-    const notes = (await inboxOf(s)).filter(
-      (m) => m.kind === "text" && m.body.text.includes("could not run a prompt"),
-    );
-    expect(notes).toHaveLength(1);
+    // The note goes after the status line (it looks up the worker's name first): wait for it.
+    const failed = async () =>
+      (await inboxOf(s)).filter(
+        (m) => m.kind === "text" && m.body.text.includes("could not run a prompt"),
+      );
+    await waitFor("the note", async () => ((await failed()).length > 0 ? true : undefined));
+    // Once the worker has stopped nothing more can come: still exactly one.
     expect(await stop(s)).toBe(0);
+    expect(await failed()).toHaveLength(1);
   });
 
   it("reports a crash to the spawner and takes the session offline", async () => {
