@@ -7,9 +7,6 @@ import {
   type RelayFrame,
 } from "@conveno/protocol";
 
-/** Production relay endpoint. `CONVENO_RELAY_URL` overrides it (for a self-hosted relay or tests). */
-export const DEFAULT_RELAY_URL = "wss://relay.conveno.dev/v1/connect";
-
 export type ConnectionState = "idle" | "connecting" | "ready" | "disconnected";
 
 export interface ConnectionEvents {
