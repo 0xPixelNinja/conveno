@@ -619,14 +619,15 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
   });
 
-  it("does nothing about a model when the agent offers no model option", async () => {
+  it("sets nothing but tells the spawner when the agent offers no model option", async () => {
     const s = await start({ task: "x", model: "opus", effort: "high" });
     await waitFor("the answer", () => said().includes("echo: x"));
     expect(agentRequests().some((r) => r.method === "session/set_config_option")).toBe(false);
     expect((await s.worker()).model).toBeUndefined();
-    expect(
-      (await inboxOf(s)).filter((m) => m.kind === "text" && /model|effort/.test(m.body.text)),
-    ).toHaveLength(0);
+    await waitFor("the note", async () => {
+      const texts = (await inboxOf(s)).map((m) => m.body.text).join("\n");
+      return /model 'opus' is not offered/.test(texts) && /no effort choice/.test(texts);
+    });
     expect(await stop(s)).toBe(0);
   });
 

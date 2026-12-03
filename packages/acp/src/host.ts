@@ -381,7 +381,12 @@ class AcpHost {
     const set = async (kind: "model" | "effort", want: string | undefined) => {
       if (!want) return;
       const opt = findModelOption(options, kind);
-      if (!opt) return;
+      if (!opt) {
+        // The CLI has no such option (for example a model without effort levels): say so.
+        this.log(`${kind}: '${want}' not offered; ${spec.cli} has no ${kind} choice here`);
+        notes.push(`${kind} '${want}' is not offered by ${spec.cli}: it has no ${kind} choice here.`);
+        return;
+      }
       if (!opt.values.some((v) => v.value === want)) {
         const names = opt.values.map((v) => v.value);
         const offered =
