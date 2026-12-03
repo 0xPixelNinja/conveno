@@ -134,12 +134,8 @@ when" items and the prose are on you.
    checks the MCP server and hooks without signing in), `scripts/compat/install.mjs` (the
    vendor's install route and the folders it uses), and `.github/workflows/compat.yml` (the
    `cli` choice list and the `clis` matrix).
-7. **Site** (`site/src`): the page `pages/docs/clis/grok.html`, its link in `nav.mjs`, a row in
-   `pages/docs/clis/index.html` (three tables), `pages/index.html` (landing table),
-   `pages/docs/delivery.html`, `pages/docs/spawn.html` (the access table) and `uninstall.html`,
-   the CLI list in `commands.mjs` (`spawn`), plus the sentences that name the CLIs in
-   `getting-started.html`, `troubleshooting.html` and the page descriptions. Run
-   `node site/check-docs.mjs`.
+7. **Docs:** the pages at conveno.dev that list the CLIs: the CLI pages, the commands reference,
+   the landing page and the getting-started, delivery, spawn and troubleshooting pages.
 8. **Reference sources:** `scripts/refs.json`, for the vendor's docs and source (`pnpm refs`).
 9. **Root docs:** the tables in `README.md` (supported CLIs, delivery, what `init` changes, and
    compatibility), and `CONTRIBUTING.md` above if the list of adapters changes.

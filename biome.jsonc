@@ -29,19 +29,6 @@
       // Plain .mjs scripts get no tsc check, so a name left behind by a refactor only shows at run time.
       "includes": ["**/*.mjs"],
       "linter": { "rules": { "correctness": { "noUndeclaredVariables": "error" } } }
-    },
-    {
-      // site/ is one static page with hand-ordered rules, and its CSS is only fixed for facts.
-      // Moving rules to satisfy this check would change the page for no reader benefit.
-      "includes": ["site/**"],
-      // The terminal examples are <pre> blocks that scroll sideways on a narrow screen. A scroll
-      // region must be reachable by keyboard (WCAG 2.1.1), so they carry tabindex="0".
-      "linter": {
-        "rules": {
-          "style": { "noDescendingSpecificity": "off" },
-          "a11y": { "noNoninteractiveTabindex": "off" }
-        }
-      }
     }
   ],
   "assist": { "enabled": true, "actions": { "source": { "organizeImports": "on" } } },

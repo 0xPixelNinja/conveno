@@ -1,8 +1,8 @@
 // The CLIs Conveno supports are the descriptors in core/src/clis. Most of the code reads them, so
 // the compiler checks a new CLI there. This test checks the rest: the adapter, and the files that
-// still list the CLIs by hand (e2e, nightly scripts, site, README), which are awkward to import
+// still list the CLIs by hand (e2e, nightly scripts, README), which are awkward to import
 // and are read as text. See "Adding a CLI adapter" in CONTRIBUTING.md.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CLI_DESCRIPTORS, CLIS } from "@conveno/core";
@@ -60,20 +60,6 @@ describe.each(CLI_DESCRIPTORS.map((d) => [d.id, d] as const))("every place lists
     const workflow = read(".github/workflows/compat.yml");
     expect(workflow, "compat.yml options").toMatch(new RegExp(`options: \\[[^\\]]*\\b${cli}\\b`));
     expect(workflow, "compat.yml matrix").toContain(`"${cli}"`);
-  });
-
-  it("has a page and a table entry on the site", () => {
-    const pages = readdirSync(join(root, "site/src/pages/docs/clis"));
-    expect(
-      pages.some((f) => f.startsWith(cli) && f.endsWith(".html")),
-      `a page named ${cli}*.html in site/src/pages/docs/clis`,
-    ).toBe(true);
-    const word = firstWord;
-    expect(read("site/src/nav.mjs"), "nav.mjs").toContain(`title: "${word}`);
-    expect(read("site/src/pages/docs/clis/index.html"), "clis/index.html").toContain(`>${word}`);
-    expect(read("site/src/pages/index.html"), "landing table").toContain(`<td>${word}`);
-    expect(read("site/src/pages/docs/spawn.html"), "spawn.html").toContain(`<td>${word}`);
-    expect(read("site/src/commands.mjs"), "spawn command").toContain(`<code>${cli}</code>`);
   });
 
   it("is in the README tables", () => {
