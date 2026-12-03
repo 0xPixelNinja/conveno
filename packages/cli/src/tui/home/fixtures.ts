@@ -23,8 +23,8 @@ export function fakeSession(n: number, over: Partial<Session> = {}): Session {
 }
 
 /**
- * A team of `n` sessions (at least 2; 2, 5, 6, 12 or 14 read best) like the design mockups: a lead on this computer
- * with workers under it (one waiting for permission, one denied), loose sessions, and at 14 two on
+ * A team of `n` sessions (at least 2; 2, 5, 6, 12 or 14 read best) like the design mockups: a
+ * lead on this computer with workers under it (one waiting for permission, one denied), loose sessions, and at 14 two on
  * other computers.
  */
 const by = (n: number): Session["id"] => sid(n) as Session["id"];
@@ -105,24 +105,20 @@ export function fleet(n: number): Session[] {
 
 /** A few activity lines to go with `fleet`. */
 export function fleetActivity(): ActivityEntry[] {
-  const msg = (from: number, to: number, fromLabel: string, toLabel: string, said: string) => ({
-    text: `${fromLabel} → ${toLabel} "${said}"`,
-    msg: { from: sid(from), to: sid(to), fromLabel, toLabel, said },
-  });
-  const lines: Omit<ActivityEntry, "id" | "at">[] = [
-    msg(1, 2, "Claude Code (boss)", "Codex (api-fix)", "run the tests in api/"),
-    { text: "Codex (api-fix) is waiting for permission: pnpm test --filter api" },
-    msg(1, 5, "Claude Code (boss)", "Grok Build (docs)", "update the auth docs when api-fix lands"),
-    { text: "Antigravity (web-1) was denied: rm -rf dist" },
-    msg(3, 1, "OpenCode (login-page)", "Claude Code (boss)", "login form done, needs review"),
-    { text: "Claude Code (review) joined from studio-linux" },
-    msg(2, 1, "Codex (api-fix)", "Claude Code (boss)", "3 tests fail in api/auth"),
-    { text: "OpenCode woke up" },
+  const lines = [
+    'Claude Code (boss) → Codex (api-fix) "run the tests in api/"',
+    "Codex (api-fix) is waiting for permission: pnpm test --filter api",
+    'Claude Code (boss) → OpenCode (login-page) "start on the login page"',
+    "Antigravity (web-1) was denied: rm -rf dist",
+    'OpenCode (login-page) → Claude Code (boss) "login form done, needs review"',
+    "Claude Code (review) joined from studio-linux",
+    'Codex (api-fix) → Claude Code (boss) "3 tests fail in api/auth"',
+    "OpenCode woke up",
   ];
-  return lines.map((l, i) => ({
+  return lines.map((text, i) => ({
     id: i + 1,
     at: new Date(2026, 10, 27, 12, 3 + i).getTime(),
-    ...l,
+    text,
   }));
 }
 

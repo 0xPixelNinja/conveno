@@ -1,7 +1,7 @@
 /** Small helpers the home screens share. No Ink or React in here. */
-import { type Session, sanitizeLine } from "@conveno/protocol";
-import type { ActivityEntry, AppState, CliCheck, HealthItem } from "../contract.js";
-import { shortName, toolName } from "../names.js";
+import type { Session } from "@conveno/protocol";
+import type { AppState, CliCheck, HealthItem } from "../contract.js";
+import { toolName } from "../names.js";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -93,33 +93,4 @@ export function problemLine(problems: readonly Problem[]): string {
   if (!b) return `${a.label} needs a quick fix. Press f.`;
   if (problems.length === 2) return `${a.label} and ${b.label} need a quick fix. Press f.`;
   return `${problems.length} tools need a quick fix. Press f.`;
-}
-
-/**
- * The quiet second line of a session's row: its latest message, `→ api-fix "run the tests"  12:05`
- * for one it sent or `← boss "…"  12:04` for one it got, else its status text. Undefined when
- * there is nothing to say. One plain line; the caller cuts it to the row.
- */
-export function lastLine(
-  s: Pick<Session, "id" | "statusText">,
-  activity: readonly ActivityEntry[],
-  sessions: readonly Pick<Session, "id" | "name">[],
-  opts: { ascii?: boolean; now?: number } = {},
-): string | undefined {
-  const name = (id: string | undefined, label: string): string => {
-    const o = id ? sessions.find((x) => x.id === id) : undefined;
-    return o ? shortName(o.name) : label;
-  };
-  for (let i = activity.length - 1; i >= 0; i--) {
-    const e = activity[i] as ActivityEntry;
-    const m = e.msg;
-    if (!m || (m.from !== s.id && m.to !== s.id)) continue;
-    const sent = m.from === s.id;
-    const arrow = sent ? (opts.ascii ? "->" : "→") : opts.ascii ? "<-" : "←";
-    const who = sent ? name(m.to, m.toLabel) : name(m.from, m.fromLabel);
-    const said = m.said ? ` "${sanitizeLine(m.said)}"` : "";
-    return `${arrow} ${sanitizeLine(who)}${said}  ${clock(e.at, opts.now)}`;
-  }
-  const text = sanitizeLine(s.statusText ?? "").trim();
-  return text || undefined;
 }

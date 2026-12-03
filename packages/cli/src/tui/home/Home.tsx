@@ -41,19 +41,12 @@ import { ComputersScreen } from "./computers.js";
 import type { HomeDeps } from "./deps.js";
 import { FixScreen } from "./fix.js";
 import { useStoreState } from "./hooks.js";
-import { layoutHome, minHomeRows, secondLineOrder, sessionRows } from "./layout.js";
+import { layoutHome, minHomeRows, sessionRows } from "./layout.js";
 import { KEY_ITEMS, MENU_ITEMS } from "./menu.js";
 import { WorkerModelsScreen } from "./models.js";
-import {
-  ActivityList,
-  DetailBody,
-  FLASH_MS,
-  type Flash,
-  SecondLine,
-  sessionColumns,
-} from "./sessions.js";
+import { ActivityList, DetailBody, FLASH_MS, type Flash, sessionColumns } from "./sessions.js";
 import { UninstallScreen } from "./uninstall.js";
-import { clock, lastLine, needsYou, problemLine, problemsOf, reasonOf, wasDenied } from "./util.js";
+import { clock, needsYou, problemLine, problemsOf, reasonOf, wasDenied } from "./util.js";
 
 type Mode = "board" | "message" | "rename";
 
@@ -402,20 +395,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   const width = columns - 2;
   const heads = breakpoint !== "narrow";
   const empty = all.length === 0;
-  // Each session's quiet second line: its latest message, or its status text.
-  const line2 = new Map<string, string>();
-  for (const s of ordered) {
-    const t = lastLine(s, state.activity, all, { ascii: k.ascii });
-    if (t) line2.set(s.id, t);
-  }
-  const lay = layoutHome(
-    width,
-    rows,
-    breakpoint,
-    empty ? 2 : tableRows.length + (heads ? 1 : 0),
-    line2.size,
-  );
-  const twoLines = secondLineOrder(tableRows, sel?.id, (s) => line2.has(s.id), lay.lines2);
+  const lay = layoutHome(width, rows, breakpoint, empty ? 2 : tableRows.length + (heads ? 1 : 0));
   const showActivity = lay.activityH > 0;
   const sessIn = boxInner(lay.mainW, lay.sessionsH, lay.boxed);
   const actIn = boxInner(lay.mainW, lay.activityH, lay.boxed);
@@ -497,11 +477,6 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
       heads={heads}
       keyOf={(r) => r.key}
       heading={(r) => (r.kind === "head" ? r.text : undefined)}
-      second={(r) => {
-        const text = r.kind === "session" ? line2.get(r.session.id) : undefined;
-        if (r.kind !== "session" || !text || !twoLines.has(r.session.id)) return undefined;
-        return <SecondLine row={r} text={text} width={sessIn.width} compact={width < 80} />;
-      }}
       onSelect={(i) => {
         const r = tableRows[i];
         if (r?.kind === "session") setSelId(r.session.id);
