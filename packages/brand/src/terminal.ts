@@ -1,3 +1,4 @@
+import { release } from "node:os";
 import { terminalTheme } from "./generated/terminal-theme.js";
 import { tokens } from "./generated/tokens.js";
 
@@ -16,6 +17,8 @@ export interface TerminalContext {
   /** Is stdout a TTY. */
   isTTY: boolean;
   platform: string;
+  /** OS release string, e.g. "10.0.22631" on Windows 11. Only read on win32. */
+  osRelease?: string;
 }
 
 export interface ThemeOptions extends Partial<TerminalContext> {
@@ -34,8 +37,21 @@ const set = (v: string | undefined): v is string => v !== undefined && v !== "";
 const falsy = (v: string | undefined): boolean =>
   v === undefined || v === "" || v === "0" || v.toLowerCase() === "false";
 
+/** Windows 10 build 18362 (1903) or later: conhost has VT, 256 colours and Unicode box drawing. */
+function modernWindows(osRelease: string | undefined): boolean {
+  const m = /^(\d+)\.(\d+)\.(\d+)/.exec(osRelease ?? "");
+  if (!m) return false;
+  const major = Number(m[1]);
+  return major > 10 || (major === 10 && Number(m[3]) >= 18362);
+}
+
 function currentContext(): TerminalContext {
-  return { env: process.env, isTTY: Boolean(process.stdout.isTTY), platform: process.platform };
+  return {
+    env: process.env,
+    isTTY: Boolean(process.stdout.isTTY),
+    platform: process.platform,
+    osRelease: release(),
+  };
 }
 
 /** Precedence from brand/components/terminal-theme.json: NO_COLOR, FORCE_COLOR, flag, TTY, COLORTERM, TERM. */
@@ -66,6 +82,8 @@ export function detectColorLevel(
   else if (ctx.platform === "win32" && (set(env.WT_SESSION) || env.ConEmuANSI === "ON"))
     detected = 3;
   else if (term === "dumb") detected = 0;
+  else if (ctx.platform === "win32" && modernWindows(ctx.osRelease) && !/256color/.test(term))
+    detected = 2;
   else if (term === "" && ctx.platform !== "win32") detected = 0;
   else if (/256color/.test(term)) detected = 2;
   else detected = 1;
@@ -82,7 +100,7 @@ export function detectBackground(env: Env = process.env): Background {
   return "dark";
 }
 
-/** False for CONVENO_ASCII=1, the legacy Windows console and non-UTF-8 locales. */
+/** False for CONVENO_ASCII=1, Windows older than 10 build 18362 and non-UTF-8 locales. */
 export function detectUnicode(ctx: TerminalContext = currentContext()): boolean {
   const { env } = ctx;
   if (!falsy(env.CONVENO_ASCII)) return false;
@@ -93,7 +111,7 @@ export function detectUnicode(ctx: TerminalContext = currentContext()): boolean 
       env.ConEmuANSI === "ON" ||
       env.TERM === "xterm-256color" ||
       env.TERM === "alacritty";
-    return modern;
+    return modern || modernWindows(ctx.osRelease);
   }
   if (env.TERM === "linux") return false;
   const locale = env.LC_ALL || env.LC_CTYPE || env.LANG;
@@ -158,6 +176,9 @@ export function createTheme(opts: ThemeOptions = {}): Theme {
     env: opts.env ?? now.env,
     isTTY: opts.isTTY ?? now.isTTY,
     platform: opts.platform ?? now.platform,
+    ...((opts.osRelease ?? now.osRelease) !== undefined
+      ? { osRelease: (opts.osRelease ?? now.osRelease) as string }
+      : {}),
   };
   const colorLevel = detectColorLevel(ctx, opts.color);
   const background = opts.background ?? detectBackground(ctx.env);

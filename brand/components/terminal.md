@@ -46,7 +46,7 @@ Resolve once at startup, first match wins:
 4. stdout is not a TTY: no colour (so pipes and logs are clean). Applies to stderr separately: errors are coloured only if stderr is a TTY.
 5. `COLORTERM` is `truecolor` or `24bit`: truecolor.
 6. `TERM` is `dumb` or unset: no colour. `TERM` ends in `256color`: 256. Anything else: 16.
-7. Windows: Windows Terminal (`WT_SESSION`) and recent conhost with VT enabled get truecolor. Older conhost gets 16.
+7. Windows: Windows Terminal (`WT_SESSION`) and get truecolor. Classic conhost on Windows 10 build 18362 (1903) or later gets 256 colours; older Windows gets 16.
 
 With no colour, output is still complete and aligned: the glyphs and words carry the meaning, which is why every state has both.
 
@@ -76,7 +76,7 @@ Status shapes are exactly `tokens.status.shapes` (the orchestrator is a small c 
 
 Plain command output has no emoji, no box-drawing frames, and no vertical margin glyph. The full-screen app is the one place boxes are used (section 4). Quoted blocks are set off with a `─` rule line and a two-space indent. Redacted spans are written `[redacted]` (inverse video where colour is on). Truncation is plain `...`.
 
-Use Unicode when the locale is UTF-8 (`LC_ALL`, `LC_CTYPE`, `LANG` contains `UTF-8`) and `TERM` is not `linux`, or on Windows Terminal. Otherwise use ASCII. `CONVENO_ASCII=1` forces ASCII; `CONVENO_ASCII=0` forces Unicode.
+Use Unicode when the locale is UTF-8 (`LC_ALL`, `LC_CTYPE`, `LANG` contains `UTF-8`) and `TERM` is not `linux`, or on Windows 10 build 18362 (1903) or later, classic console included. Otherwise use ASCII. `CONVENO_ASCII=1` forces ASCII; `CONVENO_ASCII=0` forces Unicode.
 
 ### Spinner: entry-write
 

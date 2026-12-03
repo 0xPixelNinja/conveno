@@ -73,7 +73,7 @@ message moves between two of them a dot travels along the wire between them.
 - Menus, sub-screens, help and questions are dialogs over the page (`DialogProvider`), never a
   replacement for it. Esc or a click outside closes the top one.
 - Soft rounded panels (`╭╮╰╯`), thin rules. ASCII fallback (`+-|`, `*` for the point,
-  `c ----*`) when the theme says Unicode is unsafe.
+  `c ----*`) when the theme says Unicode is unsafe (CONVENO_ASCII=1, Windows older than 10 build 18362, non-UTF-8 locale).
 - State is never shown by colour alone: words carry it ("working", "idle", "waking up").
 - Bottom key bar on every screen, quiet colour, keys in ink: `space pick · enter next · esc back`.
 - Motion: one shared ticker (80 ms). The logo draws its line in and lights the point once on
