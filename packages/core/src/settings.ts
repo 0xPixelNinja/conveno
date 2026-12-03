@@ -2,6 +2,7 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { CLI_KINDS, type CliKind } from "@conveno/protocol";
 import { DEFAULT_WORKER_ACCESS, parseWorkerAccess, type WorkerAccess } from "./spawn/access.js";
+import { parseWorkerModels, type WorkerModelChoice } from "./worker-models.js";
 
 /**
  * Choices the user made, kept in `<data dir>/settings.json` (`dataPaths(...).settings`). A key
@@ -37,6 +38,11 @@ export interface Settings {
   workerUnanswered?: WorkerUnanswered;
   /** How long a worker's request waits for an answer, in seconds. Unset means 120. */
   workerAskTimeoutSec?: 60 | 120 | 300;
+  /**
+   * Default model and effort for background workers, per CLI, as the CLI's own names. A CLI or
+   * field that is absent uses the CLI's own default. See worker-models.ts.
+   */
+  workerModels?: Partial<Record<CliKind, WorkerModelChoice>>;
 }
 
 export const WORKER_UNANSWERED = ["deny", "allow"] as const;
@@ -96,6 +102,9 @@ export function readSettings(path: string): Settings {
         : {}),
       ...((WORKER_UNANSWERED as readonly unknown[]).includes(o.workerUnanswered)
         ? { workerUnanswered: o.workerUnanswered as WorkerUnanswered }
+        : {}),
+      ...(Object.keys(parseWorkerModels(o.workerModels)).length > 0
+        ? { workerModels: parseWorkerModels(o.workerModels) }
         : {}),
     };
   } catch {
