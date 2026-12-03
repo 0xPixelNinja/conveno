@@ -10,7 +10,7 @@ import type { HomeDeps } from "./deps.js";
 import { Keys, Lead, useRoom } from "./parts.js";
 import { reasonOf } from "./util.js";
 
-export const GOODBYE = "Conveno is removed. Restart any open tools to finish. Bye!";
+const GOODBYE = "Conveno is removed. Restart any open tools to finish. Bye!";
 const EXIT_MS = 900;
 
 export interface UninstallProps {

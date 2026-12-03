@@ -70,7 +70,7 @@ export interface Extras {
 }
 
 /** Where a pairing stands, as far as the screen needs to know. */
-export interface PairProgress {
+interface PairProgress {
   state: string;
   error?: string;
 }

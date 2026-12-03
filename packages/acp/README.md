@@ -2,7 +2,7 @@
 
 Private. Bundled into `@conveno/cli`, not published on its own.
 
-Drives a coding CLI's Agent Client Protocol (ACP) server as a Conveno worker session. `conveno spawn <cli>` starts `conveno acp-host <launch file>`, which runs `runAcpHostFromFile` from this package: one host process per worker. The protocol is specified in `packages/protocol/PROTOCOL.md`, section 6.8.
+Drives a coding CLI's Agent Client Protocol (ACP) server as a Conveno worker session. `conveno spawn <cli>` starts `conveno acp-host <launch file>`, which runs `runAcpHostFromFile` from this package: one host process per worker. The protocol is specified in `packages/protocol/PROTOCOL.md`, section 5.8.
 
 - `host.ts`: the host. It starts the ACP server, sends `initialize` and `session/new` (with Conveno's MCP server in `mcpServers`), registers the session with the daemon (`acp: true`), sends the first task, and then prompts the agent with whatever `turn.end` and `turn.wake` hand over. It answers `session/request_permission`, sends `session/cancel` when stopped, and reports exits to the spawning session.
 - `permission.ts`: the permission policy. `AllowListPolicy` denies by default and allows what the spawn's `--allow` patterns cover, always with `allow_once`. `PermissionPolicy` is the place for a policy that asks a person.

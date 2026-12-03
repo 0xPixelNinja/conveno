@@ -11,9 +11,9 @@ export function tilde(path: string, home: string): string {
 
 /** Length of a string without ANSI escapes. */
 // biome-ignore lint/suspicious/noControlCharactersInRegex: matching the ESC byte of ANSI sequences is the point
-export const visibleLength = (s: string): number => s.replace(/\u001b\[[0-9;]*m/g, "").length;
+const visibleLength = (s: string): number => s.replace(/\u001b\[[0-9;]*m/g, "").length;
 
-export const padEnd = (s: string, width: number): string =>
+const padEnd = (s: string, width: number): string =>
   s + " ".repeat(Math.max(0, width - visibleLength(s)));
 
 /** Pad every column to its widest cell. The last column is left unpadded. */

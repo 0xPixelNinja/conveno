@@ -11,7 +11,7 @@ import { useClick } from "../ui.js";
 import { useKeys } from "./layer.js";
 import { strong, tint, useKit } from "./util.js";
 
-export interface ButtonItem {
+interface ButtonItem {
   id: string;
   label: string;
 }

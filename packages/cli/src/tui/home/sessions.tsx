@@ -29,7 +29,7 @@ export interface Flash {
 }
 
 /** The state glyph and its colour. Words in the STATE column say the same. */
-export function stateIcon(s: Session, ascii: boolean): Cell {
+function stateIcon(s: Session, ascii: boolean): Cell {
   if (wasDenied(s)) return { text: ascii ? "x" : "✗", tone: "error" };
   if (needsYou(s)) return { text: ascii ? "@" : "◉", tone: "warn" };
   if (s.status === "busy") return { text: ascii ? "*" : "●", tone: "ok" };
@@ -45,7 +45,7 @@ function stateTone(s: Session): Tone | undefined {
 }
 
 /** "Codex api-fix", plus "lead" for the lead. */
-export function sessionName(s: Session): string {
+function sessionName(s: Session): string {
   return `${sessionTool(s)} ${shortName(s.name)}${s.isOrchestrator ? "  lead" : ""}`;
 }
 

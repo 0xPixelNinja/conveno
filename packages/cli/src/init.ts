@@ -26,7 +26,7 @@ import { closest, cmd, columns, fail, plainError, plural, seconds, tilde } from 
 import { chosenTools, saveChoice } from "./tools.js";
 import { isWorkerAccess, saveWorkerAccess } from "./worker-access.js";
 
-export const CODEX_NOTE = "Codex asks you to approve Conveno once: run /hooks inside Codex.";
+const CODEX_NOTE = "Codex asks you to approve Conveno once: run /hooks inside Codex.";
 
 export interface Found {
   adapter: Adapter;
@@ -418,7 +418,7 @@ export async function refreshManifest(backupDir: string, paths: readonly string[
 }
 
 /** The changes `with` has that `base` does not: a different file, or the same file with other text. */
-export function extraChanges(base: PlannedChange[], withOpt: PlannedChange[]): PlannedChange[] {
+function extraChanges(base: PlannedChange[], withOpt: PlannedChange[]): PlannedChange[] {
   const had = new Set(base.map((i) => `${i.change.path}\0${i.change.after}\0${i.change.kind}`));
   return withOpt.filter((i) => !had.has(`${i.change.path}\0${i.change.after}\0${i.change.kind}`));
 }

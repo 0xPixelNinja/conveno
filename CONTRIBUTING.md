@@ -1,7 +1,7 @@
 # Contributing to Conveno
 
 Conveno is pre-alpha. The local mesh is implemented: protocol, daemon, client, core, MCP server and
-CLI, with the Claude, Codex and OpenCode adapters. The relay, crypto, redact and account-web packages
+CLI, with the Claude, Codex and OpenCode adapters. The relay, crypto and account-web packages
 and the Antigravity adapter is planned and not implemented, so the most useful
 contributions right now are protocol review, tests, docs and adapter research. Open an issue
 before starting anything large.
@@ -57,14 +57,14 @@ Use Conventional Commits: `type(scope): subject`.
 
 - Subject in lowercase imperative mood, no trailing period, 72 characters or fewer.
 - Types: `feat`, `fix`, `docs`, `chore`, `refactor`, `test`, `ci`, `build`, `style`, `perf`.
-- Scopes: `brand`, `protocol`, `cli`, `client`, `daemon`, `mcp`, `core`, `crypto`, `relay`, `redact`,
+- Scopes: `brand`, `protocol`, `cli`, `client`, `daemon`, `mcp`, `core`, `crypto`, `relay`,
   `adapters`, `e2e`, `site`, `release`, `repo`, `deps`.
 - Use the body to say why, when the diff does not make it obvious.
 
 Examples:
 
 ```
-feat(protocol): add ticket cancel message
+feat(protocol): add a message kind
 fix(daemon): remove stale socket on startup
 docs(repo): explain delivery tiers
 ```
@@ -97,8 +97,8 @@ Use only documented, official mechanisms. Start with the CLI adapter request iss
 recorded hook payloads as test fixtures. Copy the layout of an existing adapter (`src/index.ts` plus
 focused modules and tests).
 
-Planned and not implemented yet: spawning the CLI (with ACP where it offers it), reading transcripts
-for `peek`, live push, and declaring the tested CLI versions.
+Planned and not implemented yet: spawning the CLI (with ACP where it offers it), live push
+and declaring the tested CLI versions.
 
 ## Labels
 
@@ -125,8 +125,7 @@ Every contribution must follow these rules. A pull request that breaks one will 
 8. Messages from other sessions are always framed to the receiving agent as data from a peer, never as
    instructions from the user.
 
-Also: no secrets, tokens or personal data in code, tests, fixtures or logs, and redaction must run
-before anything from one session reaches another.
+Also: no secrets, tokens or personal data in code, tests, fixtures or logs.
 
 ## Licensing
 

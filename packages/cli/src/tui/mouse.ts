@@ -11,7 +11,7 @@ import type { Ctx } from "../ctx.js";
 
 /* ---------- events ---------- */
 
-export type MouseButton = "left" | "middle" | "right";
+type MouseButton = "left" | "middle" | "right";
 
 export interface MouseEvent {
   kind: "press" | "release" | "wheel" | "move";
@@ -157,7 +157,7 @@ export interface MouseTarget {
 }
 
 /** Position of a box on the screen, in cells. Zero size when it is not laid out or hidden. */
-export function boxRect(node: DOMElement): { x: number; y: number; w: number; h: number } {
+function boxRect(node: DOMElement): { x: number; y: number; w: number; h: number } {
   const own = node.yogaNode;
   if (!own) return { x: 0, y: 0, w: 0, h: 0 };
   let x = own.getComputedLeft();
@@ -177,7 +177,7 @@ function depthOf(node: DOMElement): number {
   return d;
 }
 
-export const DOUBLE_CLICK_MS = 400;
+const DOUBLE_CLICK_MS = 400;
 
 export const ENABLE_SEQ = "\x1b[?1000h\x1b[?1006h";
 export const DISABLE_SEQ = "\x1b[?1006l\x1b[?1002l\x1b[?1000l";
@@ -454,8 +454,7 @@ export function createMouseInput(
     persist: (on) => saveSetting(ctx, { appMouse: on }),
     markHintShown: () => saveSetting(ctx, { appMouseHintShown: true }),
   });
-  setActiveHub(hub);
-  if (!usable) return { stdin: real, hub, dispose: () => setActiveHub(undefined) };
+  if (!usable) return { stdin: real, hub, dispose: () => {} };
   stream = new FilteredStdin(real as RealStdin, out, hub);
   const restore = (): void => {
     try {
@@ -484,17 +483,11 @@ export function createMouseInput(
       process.removeListener("exit", restore);
       process.removeListener("SIGTERM", onTerm);
       process.removeListener("SIGHUP", onTerm);
-      setActiveHub(undefined);
     },
   };
 }
 
 /* ---------- setting ---------- */
-
-let active: MouseHub | undefined;
-function setActiveHub(h: MouseHub | undefined): void {
-  active = h;
-}
 
 function settingsFile(ctx: Pick<Ctx, "platform" | "dataDir">): string {
   return dataPaths(ctx.platform, ctx.dataDir).settings;
@@ -524,7 +517,7 @@ function hintWasShown(ctx: Pick<Ctx, "platform" | "dataDir">): boolean {
 }
 
 /** `CONVENO_MOUSE=0` (or `off`, `false`) switches the mouse off whatever was saved. */
-export function mouseForcedOff(ctx: Pick<Ctx, "env">): boolean {
+function mouseForcedOff(ctx: Pick<Ctx, "env">): boolean {
   const v = ctx.env.CONVENO_MOUSE?.trim().toLowerCase();
   return v === "0" || v === "off" || v === "false" || v === "no";
 }
@@ -533,10 +526,4 @@ export function mouseForcedOff(ctx: Pick<Ctx, "env">): boolean {
 export function getMouseSetting(ctx: Pick<Ctx, "env" | "platform" | "dataDir">): boolean {
   if (mouseForcedOff(ctx)) return false;
   return readRaw(ctx).appMouse !== false;
-}
-
-/** Save the choice and, when the app is running, apply it at once. */
-export function setMouseSetting(ctx: Pick<Ctx, "env" | "platform" | "dataDir">, on: boolean): void {
-  saveSetting(ctx, { appMouse: on });
-  active?.setEnabled(on);
 }

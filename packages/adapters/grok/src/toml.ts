@@ -6,7 +6,7 @@ export const SERVER_NAME = "conveno";
 /** The pattern of the allow rule: every tool of our server, in Grok's `server__tool` spelling. */
 export const RULE_PATTERN = `${SERVER_NAME}__*`;
 
-export class ConfigParseError extends Error {}
+class ConfigParseError extends Error {}
 
 export function parseToml(path: string, text: string): Table {
   try {
@@ -37,7 +37,7 @@ export const matchesSpec = (server: Table | undefined, spec: ServerSpec): boolea
   JSON.stringify(server.args) === JSON.stringify(spec.args);
 
 /** True for the MCP allow rule Conveno writes. Extra keys on the rule make it someone else's. */
-export const isMcpRule = (r: unknown): boolean =>
+const isMcpRule = (r: unknown): boolean =>
   isTable(r) &&
   r.action === "allow" &&
   r.tool === "mcp" &&
@@ -61,7 +61,7 @@ const CONVENO_WORD = /(?:^|[/\\ ])(?:conveno(?:\.cmd|\.ps1|\.exe)?|bin\.[cm]?js)
  * launcher or script, so a user's own `/x/conveno-tools watch *` is never taken for ours.
  * Uninstall always passes exact patterns (`isOurRule`).
  */
-export const isWatchRule = (r: unknown, pattern?: string): boolean => {
+const isWatchRule = (r: unknown, pattern?: string): boolean => {
   if (
     !(isTable(r) && r.action === "allow" && r.tool === "bash") ||
     typeof r.pattern !== "string" ||
@@ -78,10 +78,10 @@ export const isWatchRule = (r: unknown, pattern?: string): boolean => {
 };
 
 /** Either of the allow rules Conveno wrote, the watch one only if its pattern is one of `watchPatterns`. */
-export const isOurRule = (r: unknown, watchPatterns: string[]): boolean =>
+const isOurRule = (r: unknown, watchPatterns: string[]): boolean =>
   isMcpRule(r) || watchPatterns.some((p) => isWatchRule(r, p));
 
-export function rulesOf(doc: Table): unknown[] | undefined {
+function rulesOf(doc: Table): unknown[] | undefined {
   const rules = isTable(doc.permission) ? doc.permission.rules : undefined;
   return Array.isArray(rules) ? rules : undefined;
 }

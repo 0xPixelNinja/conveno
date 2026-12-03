@@ -57,7 +57,7 @@ SIGINT or SIGTERM after closing cleanly.
 - Idle exit: after `idleExitMs` with no online sessions.
 - `session.unregister` marks the session offline (the row stays so old messages keep their sender).
 - `session.list` `repo` matches the repo root path or its basename.
-- `spawn.*` is not served by the daemon. Starting sessions (`conveno spawn`) does not go through it; see `packages/protocol/PROTOCOL.md` section 6.6.
+- `spawn.*` is not served by the daemon. Starting sessions (`conveno spawn`) does not go through it; see `packages/protocol/PROTOCOL.md` section 5.6.
 
 Known gap, planned: there is no socket backpressure. A client that stops reading can make the
 daemon buffer its pending writes in memory.

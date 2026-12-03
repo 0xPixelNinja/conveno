@@ -8,7 +8,7 @@
     "light": "#FBFCFD"
   },
   "attributes": {
-    "bold": "SGR 1. Used for names, ticket ids and the one key phrase of a line. Never the only signal.",
+    "bold": "SGR 1. Used for names and the one key phrase of a line. Never the only signal.",
     "dim": "Not used. 'quiet' is a colour, because SGR 2 is unreliable across terminals.",
     "underline": "SGR 4. URLs only.",
     "reset": "SGR 0 at the end of every coloured span and every line."
@@ -30,7 +30,7 @@
       }
     },
     "stamp": {
-      "use": "Needs the owner: open tickets, waiting on a question. Not an error.",
+      "use": "Needs the owner: waiting on a question. Not an error.",
       "truecolor": {
         "dark": "#FFB547",
         "light": "#9A5700"
@@ -254,7 +254,7 @@
       "COLORTERM",
       "TERM"
     ],
-    "CONVENO_NO_MOTION": "1 disables the spinner and prints the static 'c─── ●' line. CI, a non-TTY stdout, or NO_COLOR with TERM=dumb do the same."
+    "CONVENO_REDUCED_MOTION": "1 disables the spinner and prints the static 'c─── ●' line. NO_COLOR or a non-TTY stdout do the same."
   },
   "status": {
     "shapes": {
@@ -301,11 +301,6 @@
       "note": "The c and the entry line are quiet; only the final point is entry (the mark's point)."
     },
     "staticLine": "c─── ●",
-    "noMotion": "Static 'c─── ●' line when CONVENO_NO_MOTION=1, CI is set, stdout is not a TTY, or NO_COLOR with TERM=dumb."
-  },
-  "redaction": {
-    "unicode": "[redacted]",
-    "ascii": "[redacted]",
-    "note": "Fixed text, inverse video when colour is on."
+    "noMotion": "Static 'c─── ●' line when CONVENO_REDUCED_MOTION=1, NO_COLOR is set, or stdout is not a TTY."
   }
 }

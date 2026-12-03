@@ -32,82 +32,37 @@
  * they count terminal cells, so CJK and emoji line up.
  */
 
-export { type ButtonItem, Buttons, type ButtonsProps } from "./buttons.js";
-export { type ChoiceItem, Choices, type ChoicesProps } from "./choices.js";
+export { Buttons } from "./buttons.js";
+export { type ChoiceItem, Choices } from "./choices.js";
 export {
-  DIALOG_WIDTH,
-  type DialogApi,
   DialogConfirm,
-  type DialogConfirmProps,
-  type DialogEntryApi,
-  type DialogOptions,
   DialogPrompt,
-  type DialogPromptProps,
   DialogProvider,
   DialogSelect,
-  type DialogSelectProps,
   type DialogSize,
   dialogBox,
-  dimTheme,
   useDialog,
-  useDialogEntry,
   useDialogRoom,
 } from "./dialog.js";
-export {
-  HeaderBar,
-  type HeaderBarProps,
-  type HeaderCount,
-  type HeaderPlan,
-  planHeader,
-  type Tone,
-} from "./header-bar.js";
-export { fitKeys, KeyBar, type KeyBarProps, type KeyHint } from "./keybar.js";
-export { LayerContext, useKeys, useLayerActive } from "./layer.js";
-export { Mark, type MarkProps, markFinalTick } from "./mark.js";
-export { BLANK, detailDocked, detailWidth, Overlay, type OverlayProps } from "./overlay.js";
-export { Panel, type PanelProps } from "./panel.js";
-export { SPINNER_WIDTH, Spinner, SpinnerCell } from "./spinner.js";
-export { type StepRow, type StepState, Steps, type StepsProps } from "./steps.js";
-export {
-  type Cell,
-  COL_GAP,
-  type Column,
-  flattenTree,
-  MARKER_W,
-  type PlacedColumn,
-  placeColumns,
-  Table,
-  type TableProps,
-  type TreeRow,
-  treePrefix,
-} from "./table.js";
+export { HeaderBar, type HeaderCount, type Tone } from "./header-bar.js";
+export { KeyBar, type KeyHint } from "./keybar.js";
+export { useKeys } from "./layer.js";
+export { Mark } from "./mark.js";
+export { detailDocked, detailWidth, Overlay } from "./overlay.js";
+export { Panel } from "./panel.js";
+export { Spinner } from "./spinner.js";
+export { type StepRow, Steps } from "./steps.js";
+export { type Cell, type Column, flattenTree, Table, treePrefix } from "./table.js";
 export { cellWidth, cutCells, padCells, wrapWords } from "./text.js";
-export {
-  createIntervalTicker,
-  createManualTicker,
-  FINAL_TICK,
-  type ManualTicker,
-  motionAllowed,
-  TICK_MS,
-  type Ticker,
-  TickerProvider,
-  type TickerProviderProps,
-  useElapsed,
-  useMotion,
-  useTick,
-} from "./ticker.js";
-export { boxInner, TitledBox, type TitledBoxProps, topBorder } from "./titled-box.js";
-export { TOAST_MS, Toast, type ToastProps, type ToastTone } from "./toast.js";
+export { type Ticker, TickerProvider } from "./ticker.js";
+export { boxInner, TitledBox } from "./titled-box.js";
+export { Toast, type ToastTone } from "./toast.js";
 export {
   atLeast,
-  BREAKPOINTS,
   type Breakpoint,
   breakpointOf,
   budgetRows,
   TOO_NARROW,
   TOO_SHORT,
-  useTerminalSize,
   useViewport,
-  type Viewport,
 } from "./viewport.js";
-export { useFrameWidth } from "./width.js";

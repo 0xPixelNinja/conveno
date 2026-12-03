@@ -2,7 +2,7 @@ import { z } from "zod";
 import { DeviceId } from "./ids.js";
 import { IsoTimestamp } from "./primitives.js";
 
-/** Local IPC methods for the relay and the device list (PROTOCOL.md section 6.4, relay table). */
+/** Local IPC methods for the relay and the device list (PROTOCOL.md section 5.4, relay table). */
 
 export const RELAY_STATES = [
   /** Not logged in (no usable `account.json`). */

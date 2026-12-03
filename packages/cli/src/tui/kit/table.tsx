@@ -47,9 +47,9 @@ export interface PlacedColumn<T> {
 }
 
 /** Cells between columns. */
-export const COL_GAP = 2;
+const COL_GAP = 2;
 /** Cells of the `› ` marker in front of every row. */
-export const MARKER_W = 2;
+const MARKER_W = 2;
 
 /** Which columns show at `width`, and how wide each one is. The widths plus gaps fit exactly. */
 export function placeColumns<T>(

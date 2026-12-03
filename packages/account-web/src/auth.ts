@@ -90,7 +90,7 @@ export const deletionProgress = new AsyncLocalStorage<{ done: DeletionDone }>();
  * 3. our own rows (billing, devices, relay device bindings, revoked ids).
  * A failure stops it and says how far it got. Without the relay binding nothing is done.
  */
-export async function deleteAccountData(env: Env, deps: Deps, userId: string): Promise<void> {
+async function deleteAccountData(env: Env, deps: Deps, userId: string): Promise<void> {
   const relay = env.RELAY;
   if (!relay) {
     throw new DeletionIncomplete("nothing", new Error("The RELAY service binding is missing."));

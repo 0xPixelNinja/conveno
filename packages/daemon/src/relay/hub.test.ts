@@ -34,8 +34,8 @@ import {
 } from "@conveno/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { type RelayHost, RelayHub, remoteSessionName } from "./hub.js";
-import { loadOrCreateIdentity, RelayState, relayPaths } from "./state.js";
-import { FakeRelay, testToken } from "./test-relay.js";
+import { RelayState, relayPaths } from "./state.js";
+import { FakeRelay, loadOrCreateIdentity, testToken } from "./test-relay.js";
 
 const TS = Date.now();
 const token = async (_refresh: boolean, did: DeviceId) =>

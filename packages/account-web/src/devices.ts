@@ -1,5 +1,5 @@
 /**
- * Relay device binding (PROTOCOL.md section 9). One CLI session is bound to one relay device id;
+ * Relay device binding (PROTOCOL.md section 8). One CLI session is bound to one relay device id;
  * access tokens from it carry that id as `did`, and the relay lets a token connect only as that
  * device. When the relay stores a device list that revokes a device, it tells this service over a
  * service binding (`revokeDevices`): the sessions bound to that device are deleted (their refresh
@@ -7,7 +7,7 @@
  */
 
 /** A relay device id is a ULID. */
-export const DEVICE_ID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
+const DEVICE_ID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
 export type BindResult =
   | { ok: true; deviceId: string }

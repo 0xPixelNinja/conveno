@@ -37,7 +37,7 @@ export function resolveDaemonEntry(from: string | URL = import.meta.url): string
 }
 
 /** Path of this install's `bin.js` (a sibling of the bundled chunk that holds this code). */
-export function cliBinPath(): string {
+function cliBinPath(): string {
   return fileURLToPath(new URL("./bin.js", import.meta.url));
 }
 
@@ -53,7 +53,7 @@ const real = (p: string): string | undefined => {
  * The first `conveno` on PATH, when it is a link to this very install. On Windows that is a
  * `.cmd` or `.ps1` shim, which is read to see which script it starts.
  */
-export function pathConvenoIsThisInstall(
+function pathConvenoIsThisInstall(
   env: Readonly<Record<string, string | undefined>>,
   binPath: string,
   platform: NodeJS.Platform,
@@ -199,7 +199,7 @@ export function ask(
 }
 
 /** Ask for one line of text, with the same readline handling as `ask`. */
-export function promptLine(
+function promptLine(
   theme: Theme,
   question: string,
   io: PromptIo = { input: process.stdin, output: process.stderr },

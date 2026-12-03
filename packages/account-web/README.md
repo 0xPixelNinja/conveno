@@ -19,7 +19,7 @@ Nothing here is deployed by the repository's CI. See [Deploy](#deploy).
 ## Access token contract
 
 This is what the relay (or any service) relies on. The same text is in
-[`PROTOCOL.md`](../protocol/PROTOCOL.md) section 9.
+[`PROTOCOL.md`](../protocol/PROTOCOL.md) section 8.
 
 - JWKS: `https://api.conveno.dev/api/auth/jwks` (EdDSA, Ed25519). Cache it and fetch it again for an
   unknown `kid`. Keys rotate every 90 days and the old key stays published 7 days longer.
@@ -296,7 +296,7 @@ it stores is listed in [`SECURITY.md`](../../SECURITY.md).
   id, which then appears as `did` in its access tokens. It takes the session from
   `Authorization: Bearer` only. There is no revoke route: the relay, not this service, decides who
   is in the device list, and tells this service which devices it revoked through the `RelayHooks`
-  entrypoint (PROTOCOL.md section 9).
+  entrypoint (PROTOCOL.md section 8).
 - `POST /account/reset-devices` ends every other session and every device login code of the user,
   unbinds its own session, forgets the revoked ids, adds one to the relay epoch (`relay_reset.epoch`,
   the `rep` claim of every access token) and has the relay forget the device list (through the

@@ -16,7 +16,7 @@ import type { Breakpoint } from "./viewport.js";
  * A background colour Ink does not know. Ink fills the box with plain spaces for it and emits no
  * colour code, which blanks the area even with colour off.
  */
-export const BLANK = "blank";
+const BLANK = "blank";
 
 export interface OverlayProps {
   top: number;

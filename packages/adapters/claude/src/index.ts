@@ -39,7 +39,7 @@ const LEGACY_HOOK_EVENTS = ["PermissionRequest"] as const;
 /** Seconds. Hooks run before the model turn, so keep this short. */
 export const HOOK_TIMEOUT_SECONDS = 5;
 /** The background listener's `conveno hook claude <arg>`. It is armed on SessionStart and Stop. */
-export const LISTEN_EVENT = "Listen";
+const LISTEN_EVENT = "Listen";
 /**
  * Seconds. Claude Code kills a hook at its `timeout` (SIGTERM, exit 143, which wakes nothing) and
  * does not cap the value for a local command hook (checked in Claude Code 2.1.332: the schema is
@@ -55,12 +55,12 @@ export const LISTEN_MAX_MS = (LISTEN_TIMEOUT_SECONDS - 300) * 1000;
  * A listener armed on SessionStart can start before Claude Code's MCP server registered the
  * session. It looks for its session this long before it gives up.
  */
-export const LISTEN_REGISTER_WAIT_MS = 120_000;
+const LISTEN_REGISTER_WAIT_MS = 120_000;
 /**
  * First wait before a listener that lost the daemon (it restarted or was stopped) tries again;
  * doubles up to a minute. The listener keeps the session wakeable instead of exiting.
  */
-export const LISTEN_RECONNECT_MS = 5_000;
+const LISTEN_RECONNECT_MS = 5_000;
 /**
  * `CLAUDE_CODE_ENTRYPOINT` values of a non-interactive run: `claude -p` sets `sdk-cli`, the Agent
  * SDKs `sdk-ts` and `sdk-py`. Claude Code's own check for an SDK entrypoint is this set (2.1.332
@@ -88,7 +88,7 @@ const WAKE_MAX_CHARS = OUTPUT_MAX_CHARS - WAKE_LEAD.length - 2;
  * after 2 s, counted from before it connected and found the host, and a hook that has given up
  * prints nothing. Messages the daemon hands over later are put back to queued.
  */
-export const DELIVER_DEADLINE_MS = 1_200;
+const DELIVER_DEADLINE_MS = 1_200;
 
 /** The handlers Conveno wants on each event, in order: the hook itself, then a listener where one is armed. */
 const HANDLERS: Record<HookEvent, readonly string[]> = {

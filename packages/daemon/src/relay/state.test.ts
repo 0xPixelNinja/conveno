@@ -4,7 +4,8 @@ import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { newDeviceId, newSessionId } from "@conveno/protocol";
 import { afterEach, describe, expect, it } from "vitest";
-import { loadOrCreateIdentity, RelayState, restrictToUser, userOnlyAclPlan } from "./state.js";
+import { RelayState, restrictToUser, userOnlyAclPlan } from "./state.js";
+import { loadOrCreateIdentity } from "./test-relay.js";
 
 const dirs: string[] = [];
 afterEach(() => {

@@ -146,7 +146,7 @@ const BOUNCE_TEXT: Record<BounceReason, string> = {
 };
 
 /** A device name as the first part of a remote session name: `[a-z0-9][a-z0-9._-]{0,23}`. */
-export const deviceSlug = (s: string): string =>
+const deviceSlug = (s: string): string =>
   s
     .toLowerCase()
     .replace(/[^a-z0-9._-]+/g, "-")

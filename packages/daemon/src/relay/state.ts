@@ -18,7 +18,6 @@ import {
   type DeviceIdentity,
   ENVELOPE_MAX_AGE_MS,
   ENVELOPE_MAX_FUTURE_MS,
-  generateIdentity,
   parseIdentity,
   type ReplayGuard,
   serializeIdentity,
@@ -26,7 +25,6 @@ import {
 import {
   type DeviceId,
   type DeviceListConflict,
-  newDeviceId,
   newSessionId,
   type SessionId,
 } from "@conveno/protocol";
@@ -139,23 +137,11 @@ function keyStagingDir(path: string, o: IdentityFileOptions, platform: string): 
 }
 
 /**
- * Load this device's identity, creating it on first use with a new device id. The file holds the
- * Ed25519 and X25519 secret keys. A new file is written under a temporary name (mode 0600), made
- * private to the user (on Windows a user-only ACL, set before the keys can be read under the real
- * name), and then renamed into place. A key file from before the Windows ACL existed is upgraded
- * once; a marker file (`<key>.acl`) records it. The relay device id is separate from the session
- * store's, so deleting this file (with relay.db) gives the machine a fresh identity that can be
- * paired again after a revocation.
+ * The identity stored at `path`, or undefined. Upgrades an old Windows key file's ACL once (a
+ * marker file `<key>.acl` records it). The relay device id is separate from the session store's,
+ * so deleting this file (with relay.db) gives the machine a fresh identity that can be paired
+ * again after a revocation.
  */
-export function loadOrCreateIdentity(path: string, o: IdentityFileOptions = {}): DeviceIdentity {
-  const found = loadIdentity(path, o);
-  if (found) return found;
-  const id = generateIdentity(newDeviceId());
-  saveNewIdentity(path, id, o);
-  return id;
-}
-
-/** The identity stored at `path`, or undefined. Upgrades an old Windows key file's ACL once. */
 export function loadIdentity(
   path: string,
   o: IdentityFileOptions = {},

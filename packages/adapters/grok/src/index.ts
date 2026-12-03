@@ -68,24 +68,24 @@ const hooksPath = (env: AdapterEnv): string => join(grokDir(env), "hooks", "conv
 const rulesPath = (env: AdapterEnv): string => join(grokDir(env), "rules", "conveno.md");
 
 /** The agent is about to end its turn. */
-export const HOOK_EVENT = "Stop";
+const HOOK_EVENT = "Stop";
 /** A tool finished: the one point inside a turn where a hook can hand the model text. */
-export const MID_TURN_EVENT = "PostToolUse";
+const MID_TURN_EVENT = "PostToolUse";
 /** A prompt the user typed, or an automatic wake: the turn starts. Its output cannot add text. */
-export const TURN_START_EVENT = "UserPromptSubmit";
+const TURN_START_EVENT = "UserPromptSubmit";
 /** A turn ended in an error or was cancelled. Both are observe-only (10-hooks.md, StopFailure). */
-export const TURN_FAILED_EVENTS = ["StopFailure", "StopCancelled"] as const;
+const TURN_FAILED_EVENTS = ["StopFailure", "StopCancelled"] as const;
 /** Fires after any turn end, and again once the session has settled (10-hooks.md, idle_prompt). */
-export const IDLE_EVENT = "Notification";
+const IDLE_EVENT = "Notification";
 /** The `Notification` matcher: only the idle ping reaches the hook. */
-export const IDLE_MATCHER = "idle_prompt";
+const IDLE_MATCHER = "idle_prompt";
 /**
  * A conversation starts (`/new`, `/clear`, a resumed one: `source` new or load) or ends. Their
  * output cannot add text. The start moves the window's session to the conversation; the end clears
  * a turn that never reported its end.
  */
-export const SESSION_START_EVENT = "SessionStart";
-export const SESSION_END_EVENT = "SessionEnd";
+const SESSION_START_EVENT = "SessionStart";
+const SESSION_END_EVENT = "SessionEnd";
 /** Every hook event Conveno installs. */
 export const HOOK_EVENTS = [
   HOOK_EVENT,

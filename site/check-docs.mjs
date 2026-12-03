@@ -7,7 +7,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { COMMANDS, SOON_COMMANDS } from "./src/commands.mjs";
+import { COMMANDS } from "./src/commands.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const problems = [];
@@ -33,13 +33,6 @@ for (const [name, usage] of cli) {
 for (const name of documented.keys()) {
   if (!cli.has(name))
     problems.push(`command "${name}" is documented but the CLI has no such command`);
-}
-for (const c of SOON_COMMANDS) {
-  if (cli.has(c.name)) {
-    problems.push(
-      `"${c.name}" now exists in the CLI: move it from SOON_COMMANDS to COMMANDS in site/src/commands.mjs and flip its coming-soon marks (see site/README.md)`,
-    );
-  }
 }
 
 // The README table lists commands as `conveno <name> ...`.

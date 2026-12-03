@@ -9,8 +9,8 @@ import { useEffect, useState } from "react";
 export const TOO_NARROW = "Make the window a bit wider";
 export const TOO_SHORT = "Make the window a bit taller";
 
-export const DEFAULT_COLUMNS = 80;
-export const DEFAULT_ROWS = 24;
+const DEFAULT_COLUMNS = 80;
+const DEFAULT_ROWS = 24;
 
 const known = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n > 0;
 
@@ -28,7 +28,7 @@ export function readSize(
 }
 
 /** Columns and rows of the terminal, updated on resize. Rows is undefined until the terminal says. */
-export function useTerminalSize(): { columns: number; rows: number | undefined } {
+function useTerminalSize(): { columns: number; rows: number | undefined } {
   const { stdout } = useStdout();
   const tty = stdout as unknown as { columns?: number; rows?: number };
   const [size, setSize] = useState(() => readSize(tty));
@@ -64,7 +64,7 @@ export type Breakpoint = "tiny" | "narrow" | "medium" | "wide" | "xwide";
 const ORDER: readonly Breakpoint[] = ["tiny", "narrow", "medium", "wide", "xwide"];
 
 /** Lowest column count of each breakpoint. */
-export const BREAKPOINTS: Readonly<Record<Breakpoint, number>> = {
+const BREAKPOINTS: Readonly<Record<Breakpoint, number>> = {
   tiny: 0,
   narrow: 40,
   medium: 60,

@@ -26,19 +26,16 @@ advisory if you want.
 ## Scope
 
 In scope (the relay and its cryptography are unreleased, so reports about them describe the code
-on `main`, not a shipped version; peek and its redaction are shipped):
+on `main`, not a shipped version):
 
 - **Cryptography.** Device keys, pairing, sealed envelopes, signatures and the device list
   (`packages/crypto`).
 - **The relay.** Anything that lets the relay, or someone who reaches it, read, forge, replay or reorder
   message content, or learn more than account ids, device ids, timestamps and message sizes.
 - **Credential handling.** Any path where Conveno reads, stores, logs or forwards a provider login
-  token or credential file, or where a secret escapes redaction in `peek`.
+  token or credential file.
 - **Prompt injection between agents.** Ways a message from one session can be made to act as an
-  instruction from the user, or to trigger spawn, peek or an approval without the owner's consent.
-- **The permission relay** (experimental, off by default; see the threat model below). Any way for
-  one agent to approve another agent's tool call that the person did not turn on, that the
-  deny-list should have kept local, or that someone other than the bound orchestrator can do.
+  instruction from the user, or to trigger spawn or an approval without the owner's consent.
 - **Local IPC.** The daemon socket or named pipe, its permissions and the auth token. The token is
   created once, with mode 0600, and kept until the user deletes it.
 - **The account server** (`packages/account-web`, api.conveno.dev). Sign-in, sessions, passkeys,
@@ -49,32 +46,6 @@ on `main`, not a shipped version; peek and its redaction are shipped):
 
 Out of scope: vulnerabilities in the AI CLIs themselves or in their providers (report those to the
 vendor), social engineering, and denial of service against a self-hosted relay you run yourself.
-
-## Peek and redaction
-
-`conveno peek` and the `peek_session` tool let one session read the last turns of another session on
-the same machine. What to know:
-
-- **Redaction is best effort.** The daemon replaces known token formats (private keys, AWS, GitHub,
-  GitLab, Anthropic, OpenAI, Google, xAI, Stripe, npm, PyPI, Slack, SendGrid and Hugging Face keys,
-  JWTs), bearer and basic credentials, URLs with a password, secret-named assignments such as
-  `PASSWORD=...`, and long random strings next to words like `token` or `password`. It cannot find a
-  password written in prose, a secret with no recognisable shape, or a secret split across lines.
-  Redaction cannot be turned off, but treat a peek as able to leak what the other session saw.
-  Reports of a secret that passes through are in scope, with the text that did.
-- **The text is another session's record.** A peek is framed as information, not as an instruction
-  from the user, but a model may still be misled by text in it.
-- **The owner decides.** `conveno peek off [session]` stops peeks; the daemon then refuses with
-  "Peek is turned off". The default is on, because the sessions of one user on one machine already
-  share that user's account and files.
-- **Peeks are visible.** Each one is a line in `<data dir>/logs/daemon.log` with the asker, the
-  target and the number of turns and redactions, never the content.
-- **Where the files come from.** The daemon reads the CLI's own transcript files, read only: for
-  Claude Code and Codex the path a hook reported, otherwise the CLI's known folders. A hook-reported
-  path must be absolute and end in `.jsonl`; whoever can talk to the daemon already holds its token
-  and the user's files.
-- **Not shipped yet.** Peek across devices (over the relay) and the owner approval prompt; today peek
-  is local and on by default.
 
 ## Permission relay (removed)
 
@@ -164,7 +135,7 @@ The relay (Conveno Pro) connects the sessions of one person's machines. The part
 devices (each a daemon with its own keys), the relay (a Cloudflare Worker and Durable Object at
 `relay.conveno.dev`), and the account service (`api.conveno.dev`), which signs in the owner and
 issues the access tokens the relay checks. The construction is in `packages/protocol/PROTOCOL.md`
-section 7.
+section 6.
 
 ### What holds against a malicious relay or account service
 

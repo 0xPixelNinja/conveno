@@ -36,7 +36,7 @@ import type { Session } from "@conveno/protocol";
 
 export const SERVER_NAME = "conveno";
 /** The name of our entry in hooks.json. Antigravity keys hooks by an arbitrary name. */
-export const HOOK_NAME = "conveno";
+const HOOK_NAME = "conveno";
 /**
  * SessionStart fires when a conversation starts; PreInvocation before every model call; Stop when
  * the agent loop is about to stop, where a waiting message continues it.
@@ -52,9 +52,9 @@ export const HOOK_TIMEOUT_SECONDS = 5;
  * plus `rules/<name>.md` starting with `trigger: always_on`). Ours holds one rule: the one that
  * tells the agent to start the relay.
  */
-export const PLUGIN_NAME = "conveno";
+const PLUGIN_NAME = "conveno";
 /** The plugin's own version. Antigravity's marketplace lists no plugin without one. */
-export const PLUGIN_VERSION = "1.0.0";
+const PLUGIN_VERSION = "1.0.0";
 /** 0.2.0-rc.6 and the sidecar build used this id; only uninstall and clean-up still name it. */
 const SIDECAR_ID = "conveno";
 /**
@@ -66,7 +66,7 @@ const SIDECAR_ID = "conveno";
  */
 export const RELAY_SUBCOMMAND = "agy-relay";
 /** The permission rule that lets the agent call our tools without asking. */
-export const PERMISSION_RULE = `mcp(${SERVER_NAME}/*)`;
+const PERMISSION_RULE = `mcp(${SERVER_NAME}/*)`;
 
 const EMPTY: HookOutput = { stdout: "", exitCode: 0 };
 
@@ -126,7 +126,7 @@ const relayCommandOf = (env: AdapterEnv, head: string[]): string => {
   return `${env.platform === "win32" && words[0]?.startsWith('"') ? "& " : ""}${words.join(" ")}`;
 };
 
-export const relayCommand = (env: AdapterEnv): string =>
+const relayCommand = (env: AdapterEnv): string =>
   relayCommandOf(env, agentCommand(env, "antigravity"));
 
 /**
@@ -153,14 +153,14 @@ const otherRelayRules = (env: AdapterEnv): Set<string> => {
  * the exact current command, `command(<relayCommand>)`. An install removes every other relay rule
  * earlier versions wrote, and keeps the exact one the user accepted.
  */
-export const RELAY_OPTION = "antigravity-allow-relay";
-export const RELAY_QUESTION =
+const RELAY_OPTION = "antigravity-allow-relay";
+const RELAY_QUESTION =
   "Allow Conveno's helper in Antigravity now, so it doesn't ask you the first time?";
 /** The first agy that matches a `command(...)` rule on Windows exactly. */
-export const RELAY_RULE_MIN_VERSION = "1.5.8";
+const RELAY_RULE_MIN_VERSION = "1.5.8";
 
 /** The rule that lets the agent start the relay without asking: the exact command line. */
-export const relayRule = (env: AdapterEnv): string => `command(${relayCommand(env)})`;
+const relayRule = (env: AdapterEnv): string => `command(${relayCommand(env)})`;
 
 /**
  * Is the installed agy new enough for the exact relay rule. Undefined when the version cannot be
@@ -218,7 +218,7 @@ const desiredPlugin: JsonObject = {
 };
 
 /** What the agent is told, as an always-on rule. */
-export const relayRuleText = (env: AdapterEnv): string => `---
+const relayRuleText = (env: AdapterEnv): string => `---
 trigger: always_on
 ---
 
@@ -681,7 +681,7 @@ async function sessionOf(ctx: HookContext): Promise<Session | null> {
 }
 
 /** The folder the hook says the agent works in: the first of `workspacePaths`, else `cwd`. */
-export function workspaceOf(input: unknown): string | undefined {
+function workspaceOf(input: unknown): string | undefined {
   if (!isObject(input)) return undefined;
   const paths = input.workspacePaths;
   const first = Array.isArray(paths) ? paths[0] : undefined;
@@ -693,7 +693,7 @@ export function workspaceOf(input: unknown): string | undefined {
  * Is the transcript in the Antigravity desktop app's product folder (`antigravity/`), not the CLI's
  * (`antigravity-cli/`) or the IDE's (`antigravity-ide/`)? A second signal next to the process chain.
  */
-export function appTranscript(input: unknown): boolean {
+function appTranscript(input: unknown): boolean {
   const t = isObject(input) ? input.transcriptPath : undefined;
   return typeof t === "string" && t.split(/[\\/]/).includes("antigravity");
 }

@@ -162,13 +162,10 @@ describe("tools", () => {
   it("registers on connect with cli, cwd, pid, host pid and repo", async () => {
     await mkdir(join(root, "myrepo", ".git"), { recursive: true });
     await mkdir(join(root, "myrepo", "src"));
-    vi.stubEnv("CONVENO_CLI_VERSION", "1.2.3");
     await startPeer(join(root, "myrepo", "src"), "codex");
     await vi.waitFor(() => expect(daemon.sessions.size).toBe(1), { timeout: 5000 });
-    vi.unstubAllEnvs();
     const [s] = [...daemon.sessions.values()];
     expect(s?.cli).toBe("codex");
-    expect(s?.cliVersion).toBe("1.2.3");
     expect(s?.pid).toBe(process.pid);
     expect(s?.hostPid).toBe(4242);
     expect(s?.hostPids).toEqual([4242, 4241]);

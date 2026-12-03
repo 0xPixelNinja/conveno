@@ -5,13 +5,13 @@ import { createRef, type ReactNode, type RefObject, useRef } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { testCtx } from "../test-utils.js";
 import {
+  createMouseInput,
   DISABLE_SEQ,
   ENABLE_SEQ,
   FilteredStdin,
   getMouseSetting,
   MouseHub,
   MouseParser,
-  setMouseSetting,
   sgrEvent,
 } from "./mouse.js";
 import { hubReady, pressUntil } from "./test-helpers.js";
@@ -506,9 +506,11 @@ describe("mouse setting", () => {
   it("is on by default, saved as appMouse, and CONVENO_MOUSE=0 wins", async () => {
     const ctx = await testCtx();
     expect(getMouseSetting(ctx)).toBe(true);
-    setMouseSetting(ctx, false);
+    // The app saves the choice through the hub that `createMouseInput` builds.
+    const { hub } = createMouseInput(ctx);
+    hub.setEnabled(false, true);
     expect(getMouseSetting(ctx)).toBe(false);
-    setMouseSetting(ctx, true);
+    hub.setEnabled(true, true);
     expect(getMouseSetting(ctx)).toBe(true);
     expect(getMouseSetting({ ...ctx, env: { CONVENO_MOUSE: "0" } })).toBe(false);
   });

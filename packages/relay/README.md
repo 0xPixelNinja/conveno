@@ -5,12 +5,12 @@ end-to-end encrypted envelopes between one person's devices. It is part of Conve
 ciphertext and routing metadata only. Licence: AGPL-3.0-only (see `LICENSE`); it is not part of the
 npm package.
 
-The wire protocol is `packages/protocol/PROTOCOL.md` section 7. The cryptography is in
+The wire protocol is `packages/protocol/PROTOCOL.md` section 6. The cryptography is in
 `packages/crypto`.
 
 ## Access token contract
 
-The account service's side of this contract is `packages/protocol/PROTOCOL.md` section 9. Every
+The account service's side of this contract is `packages/protocol/PROTOCOL.md` section 8. Every
 connection presents the account's access token on the WebSocket upgrade:
 
 ```
@@ -69,7 +69,7 @@ Per account (in the Durable Object's SQLite storage):
   epoch and time of the owner's last reset (`epoch`, `reset_at`), which decide which access tokens
   are refused; and, once the account is deleted, only a `deleted` marker. The relay
   stores a new list only if it comes from an active member, strictly extends the stored one and its
-  new entries verify, so the list has one history (PROTOCOL.md section 7.4). Revoked devices are in
+  new entries verify, so the list has one history (PROTOCOL.md section 6.4). Revoked devices are in
   the list itself; their connections are closed, their queues dropped, and their ids refused from
   then on. Only members get the list; other devices get its head and length.
 - `account_revoke`: revoked device ids the account service has not yet confirmed. The relay tells
@@ -128,7 +128,7 @@ the `AccountRoom` Durable Object class (SQLite storage, migration `v1`).
    - Zone `conveno.dev`, **Workers Routes: Edit** (the route)
    - Zone `conveno.dev`, **DNS: Edit** (a custom domain creates its DNS record and certificate)
 3. Check the `vars` in `wrangler.jsonc` against the account service: `ACCOUNT_JWKS_URL`,
-   `ACCOUNT_ISSUER` and `ACCOUNT_AUDIENCE` (`conveno`, PROTOCOL.md section 9).
+   `ACCOUNT_ISSUER` and `ACCOUNT_AUDIENCE` (`conveno`, PROTOCOL.md section 8).
 4. `pnpm --filter @conveno/relay build && pnpm --filter @conveno/relay deploy` with
    `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` set.
 5. Add a WAF rate-limiting rule for `relay.conveno.dev/v1/connect` per IP, so floods of bad tokens

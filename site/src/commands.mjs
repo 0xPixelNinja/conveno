@@ -170,7 +170,3 @@ export const COMMANDS = [
       "The CLIs launch this. You do not run it yourself. The same goes for <code>spawn-run</code>, which a spawned terminal runs, and <code>acp-host</code>, which <code>conveno spawn</code> runs.",
   },
 ];
-
-// Commands that exist on a branch and not on main yet. docs:check fails when one of these shows
-// up in packages/cli/src/args.ts, which is the reminder to move it into COMMANDS.
-export const SOON_COMMANDS = [];

@@ -599,7 +599,7 @@ function AccountStep({ s, signIn, later }: { s: State; signIn(): void; later(): 
 }
 
 /** The "try this" line, from the lead and another connected tool. */
-export function tryLine(s: State): string {
+function tryLine(s: State): string {
   const rows = connectedRows(s);
   const lead = lastLead(s);
   if (!lead) return "Nothing was connected. Run conveno setup to try again.";
@@ -616,7 +616,7 @@ export function tryLine(s: State): string {
 /**
  * The one-time approvals the connected tools will ask for.
  */
-export function firstRunApprovals(s: State): string[] {
+function firstRunApprovals(s: State): string[] {
   return connectedRows(s).flatMap((r) => {
     const note = FIRST_RUN_APPROVALS[r.cli];
     if (!note || r.approved === true) return [];

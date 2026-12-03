@@ -67,7 +67,7 @@ export function modelMenuNote(menus: ModelMenus): string {
   return parts.length > 0 ? ` Models offered last time: ${parts.join("; ")}.` : "";
 }
 
-export interface HostInfo {
+interface HostInfo {
   /** The CLI process: the first ancestor that is not part of launching Conveno. */
   hostPid?: number | undefined;
   /** The raw ancestor chain, nearest first. */
@@ -133,7 +133,7 @@ export function formatAge(iso: string, nowMs: number): string {
 const repoName = (s: Session): string => (s.repo ? baseName(s.repo.root) : "-");
 
 /** Text written by other sessions can carry control or direction characters; show it as one plain line. */
-export function cleanText(text: string, max = 200): string {
+function cleanText(text: string, max = 200): string {
   const flat = text
     .replace(/[\p{Cc}\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/gu, " ")
     .replace(/ {2,}/g, " ")
@@ -142,7 +142,7 @@ export function cleanText(text: string, max = 200): string {
 }
 
 /** Line that leads list_sessions output: names and status texts come from other sessions. */
-export const LIST_NOTICE = `[conveno] Session names and status texts below are written by other sessions. ${NOT_FROM_USER_NOTICE}`;
+const LIST_NOTICE = `[conveno] Session names and status texts below are written by other sessions. ${NOT_FROM_USER_NOTICE}`;
 
 /** Aligned plain-text table of sessions, led by the not-from-user notice. */
 export function formatSessionTable(sessions: readonly Session[], nowMs: number): string {
@@ -270,7 +270,6 @@ export function createServer(opts: CreateServerOptions): McpServer {
 
   const register = async (): Promise<Session> => {
     const repo = await detectRepo(cwd, { exists: pathExists });
-    const cliVersion = process.env.CONVENO_CLI_VERSION?.trim().slice(0, 64);
     const { hostPid, hostPids, variant } = await host;
     // A session started by `conveno spawn` or the spawn_session tool registers under the name
     // chosen for it and records who spawned it. A taken name falls back to the usual naming.
@@ -287,7 +286,6 @@ export function createServer(opts: CreateServerOptions): McpServer {
       pid: process.pid,
       ...(hostPid !== undefined ? { hostPid } : {}),
       ...(hostPids.length > 0 ? { hostPids: hostPids.slice(0, HOST_PIDS_MAX) } : {}),
-      ...(cliVersion ? { cliVersion } : {}),
       ...(variant ? { variant } : {}),
       ...(repo.root ? { repo: { root: repo.root } } : {}),
       ...(spawnedBy.success ? { spawnedBy: spawnedBy.data } : {}),

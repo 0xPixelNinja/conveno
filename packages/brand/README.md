@@ -1,6 +1,6 @@
 # @conveno/brand
 
-Brand tokens, terminal theme and icon names for the CLI and the web apps.
+Brand tokens and terminal theme for the CLI and the web apps.
 
 Everything here is generated from `brand/` by `scripts/generate.mjs` (the turbo `generate` task); nothing is copied by hand.
 `brand/tokens.json` is the source of truth.
@@ -8,17 +8,14 @@ Everything here is generated from `brand/` by `scripts/generate.mjs` (the turbo 
 | Export | What |
 |---|---|
 | `tokens` | all of `tokens.json` as a typed const |
-| `@conveno/brand/tokens.css` | `--cv-*` custom properties; light on `:root`, dark through `prefers-color-scheme` and `[data-theme="dark"]` |
 | `@conveno/brand/tokens.json` | `tokens.json` |
-| `createTheme()` | terminal theme: `paint(role, text)`, `bold`, `glyph(name)`, `status(name)`, `mark()`, `spinner()` |
-| `detectColorLevel`, `detectUnicode`, `detectMotion`, `detectBackground` | the environment checks behind `createTheme` |
-| `IconName`, `ICON_NAMES`, `spriteId()`, `SPRITE_PATH` | icon names and the SVG sprite |
+| `createTheme()` | terminal theme: `paint(role, text)`, `bold`, `glyph(name)`, `status(name)`, `mark()` |
+| `detectColorLevel`, `detectUnicode`, `detectBackground` | the environment checks behind `createTheme` |
 
 Terminal behaviour follows `brand/components/terminal.md`:
 
 - Colour level: `NO_COLOR`, then `FORCE_COLOR=0..3`, then the `color` option, TTY, `COLORTERM`, `TERM`.
 - ASCII glyphs when `CONVENO_ASCII=1`, on Windows older than 10 build 18362, on a non-UTF-8 locale or `TERM=linux`.
-- The spinner holds still when `CONVENO_NO_MOTION`, `CI` or `TERM=dumb` is set, or stdout is not a TTY.
 
 ```ts
 import { createTheme } from "@conveno/brand";

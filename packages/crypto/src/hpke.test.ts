@@ -1,16 +1,32 @@
 import { ed25519, x25519 } from "@noble/curves/ed25519.js";
+import { expand, extract } from "@noble/hashes/hkdf.js";
+import { sha256 } from "@noble/hashes/sha2.js";
 import { describe, expect, it } from "vitest";
-import { bytesToHex, hexToBytes } from "./bytes.js";
+import { bytesToHex, concatBytes, hexToBytes, i2osp, utf8ToBytes } from "./bytes.js";
 import vectors from "./fixtures/rfc9180-a2.json" with { type: "json" };
 import {
-  deriveKeyPair,
   generateKeyPair,
   HPKE_MODE_AUTH,
   HPKE_MODE_BASE,
   type HpkeMode,
   setupRecipient,
   setupSender,
+  type X25519KeyPair,
 } from "./hpke.js";
+
+/** RFC 9180 section 7.1.3: DeriveKeyPair for X25519, written out from the RFC for the vectors. */
+function deriveKeyPair(ikm: Uint8Array): X25519KeyPair {
+  const suite = concatBytes(utf8ToBytes("KEM"), i2osp(0x0020, 2));
+  const hpkeV1 = utf8ToBytes("HPKE-v1");
+  const prk = extract(
+    sha256,
+    concatBytes(hpkeV1, suite, utf8ToBytes("dkp_prk"), ikm),
+    new Uint8Array(0),
+  );
+  const info = concatBytes(i2osp(32, 2), hpkeV1, suite, utf8ToBytes("sk"));
+  const secretKey = expand(sha256, prk, info, 32);
+  return { secretKey, publicKey: x25519.getPublicKey(secretKey) };
+}
 
 // RFC 9180 Appendix A.2: DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, ChaCha20Poly1305, modes base
 // and auth, first three encryptions each, taken from the CFRG test-vectors.json

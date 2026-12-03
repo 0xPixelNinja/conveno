@@ -1,14 +1,6 @@
 // Words the onboarding shows. Plain, warm, short (see tui/DESIGN.md, "Voice").
 import type { CliKind } from "@conveno/protocol";
-
-/** Display names. */
-export const TOOL_NAMES: Record<CliKind, string> = {
-  claude: "Claude Code",
-  codex: "Codex",
-  opencode: "OpenCode",
-  antigravity: "Antigravity",
-  grok: "Grok Build",
-};
+import { TOOL_NAMES } from "../names.js";
 
 /** The order the tools are listed in. */
 export const TOOL_ORDER: readonly CliKind[] = [

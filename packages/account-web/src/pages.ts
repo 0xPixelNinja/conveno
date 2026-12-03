@@ -2,7 +2,7 @@ import type { Plan } from "./plan.ts";
 import { PRIVACY_URL, RENEWAL_NOTICE, TERMS_URL } from "./terms.ts";
 
 /** Escape text for an HTML body or a quoted attribute. */
-export function esc(value: unknown): string {
+function esc(value: unknown): string {
   return String(value)
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
@@ -76,7 +76,7 @@ footer{margin-top:40px;color:var(--quiet);font-size:14px;display:flex;flex-wrap:
 footer a{color:var(--quiet)}
 `;
 
-export function layout(title: string, body: string, opts: { script?: boolean } = {}): string {
+function layout(title: string, body: string, opts: { script?: boolean } = {}): string {
   return `<!doctype html>
 <html lang="en">
 <head>

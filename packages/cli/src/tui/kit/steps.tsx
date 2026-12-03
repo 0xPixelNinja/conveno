@@ -11,7 +11,7 @@ import { cellWidth } from "./text.js";
 import { useKit } from "./util.js";
 import { useFrameWidth } from "./width.js";
 
-export type StepState = "waiting" | "working" | "done" | "failed" | "skipped";
+type StepState = "waiting" | "working" | "done" | "failed" | "skipped";
 
 export interface StepRow {
   id: string;

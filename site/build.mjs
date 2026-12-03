@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { COMMANDS, SOON_COMMANDS } from "./src/commands.mjs";
+import { COMMANDS } from "./src/commands.mjs";
 import { DOCS_NAV, ORIGIN, SITE_NAV } from "./src/nav.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
@@ -105,7 +105,6 @@ function expand(html) {
     .replace(/<table class="cli-table">[\s\S]*?<\/table>/g, labelCells);
   return focusable.replace(/<!--\s*generate:([a-z-]+)\s*-->/g, (_, what) => {
     if (what === "commands") return renderCommands();
-    if (what === "soon-commands") return renderSoonCommands();
     throw new Error(`unknown generate directive: ${what}`);
   });
 }
@@ -126,14 +125,6 @@ ${c.body}
 ${flags}${hidden}
 </section>`;
   }).join("\n");
-}
-
-function renderSoonCommands() {
-  if (SOON_COMMANDS.length === 0) return "<p>None right now.</p>";
-  return `<dl class="flags">${SOON_COMMANDS.map(
-    (c) =>
-      `<dt><code>${escapeHtml(c.usage)}</code> <span class="tag soon">coming soon</span></dt><dd>${c.body}</dd>`,
-  ).join("")}</dl>`;
 }
 
 const logo = (cls) => `<a class="brand" href="/" aria-label="Conveno, home">

@@ -242,8 +242,7 @@ release is made.
 [`relay`](./packages/relay) is the end-to-end encrypted relay, deployed at `relay.conveno.dev`.
 [`account-web`](./packages/account-web) is the account server for Conveno Pro (sign-in, billing, the
 account page), deployed at `api.conveno.dev`. Neither is part of the npm package. [`crypto`](./packages/crypto)
-and [`redact`](./packages/redact) are libraries the CLI bundles: the first for the encryption between
-your machines, the second for hiding secrets in text.
+is a library the CLI bundles for the encryption between your machines.
 
 ## License
 

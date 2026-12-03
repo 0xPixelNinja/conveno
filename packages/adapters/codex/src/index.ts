@@ -381,7 +381,7 @@ const CUT_NOTE =
   "\n\n[Cut to fit a command line. Read the full messages with the conveno inbox tool.]";
 
 /** What came of one `codex queue` run: success (0), a failed run with its stderr, or why it has no exit code. */
-export type QueueRunResult = 0 | { code: number; stderr: string } | "timeout" | "missing";
+type QueueRunResult = 0 | { code: number; stderr: string } | "timeout" | "missing";
 
 export interface CodexWakeArgs {
   /** The Codex thread id (the hook's `session_id`). */
@@ -519,7 +519,7 @@ const delivery = (): DeliveryCapabilities => ({ nextTurn: true, endOfTurn: true,
 
 /** The option that has setup trust Conveno's hooks in Codex, so `/hooks` never has to be run. */
 export const TRUST_OPTION = "codex-trust-hooks";
-export const TRUST_QUESTION =
+const TRUST_QUESTION =
   "Approve Conveno in Codex now, so it doesn't ask you the first time you open it?";
 /** hooks/list and config/batchWrite are quick; a stuck Codex should not hold setup for long. */
 const TRUST_TIMEOUT_MS = 15_000;

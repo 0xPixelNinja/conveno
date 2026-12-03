@@ -11,7 +11,7 @@ The code asks for a role, never a colour. Every role has a truecolor value for d
 | Role | Meaning | Truecolor dark | Truecolor light | 256 dark / light | 16-colour |
 |---|---|---|---|---|---|
 | `entry` | The accent. Orchestrator dot, live tier, links, the spinner's point | `#8CA6FF` | `#2346D9` | 111 / 26 | `34` blue |
-| `stamp` | Needs the owner: open tickets, waiting on a question | `#FFB547` | `#9A5700` | 215 / 130 | `33` yellow |
+| `stamp` | Needs the owner: waiting on a question | `#FFB547` | `#9A5700` | 215 / 130 | `33` yellow |
 | `ok` | Healthy, done, answered | `#7BD88F` | `#1E7B3A` | 114 / 28 | `32` green |
 | `warn` | Works, but will bite later. Always followed by a fix | `#FFB547` | `#8A5200` | 215 / 94 | `33` yellow |
 | `error` | Failed. Always says what happened and how to fix it | `#F2777A` | `#B3202A` | 210 / 124 | `31` red |
@@ -22,10 +22,10 @@ The code asks for a role, never a colour. Every role has a truecolor value for d
 Rules:
 
 - `ink` is the terminal's default foreground. Never set it, except with bold.
-- Bold (SGR 1) is for session names, ticket ids and the one key phrase of a line. It is never the only signal.
+- Bold (SGR 1) is for session names and the one key phrase of a line. It is never the only signal.
 - Dim (SGR 2) is not used. `quiet` is a real colour, because dim renders inconsistently.
 - Underline (SGR 4) is for URLs only.
-- `stamp` and `warn` share a hue on purpose. Context separates them: `stamp` is for tickets and waiting, `warn` is always paired with `!` and a fix line.
+- `stamp` and `warn` share a hue on purpose. Context separates them: `stamp` is for waiting, `warn` is always paired with `!` and a fix line.
 - `entry` is for the orchestrator, the live tier, links, and the spinner's point (the mark's point) only; it is never used for decoration, headings, commands or the prompt. Commands are bold ink; the prompt `›` is `quiet`. Section titles are plain bold or quiet.
 - Colour is never the only carrier of meaning. Every colour sits beside a glyph or a word (`!`, `x`, `waiting`, `orchestrator`).
 - The version is shown in `info` (`conveno 0.1.1` in `--help`). `conveno --version` alone prints the bare version, no colour.
@@ -74,7 +74,7 @@ Glyphs come from `tokens.terminal.glyphs`; their colours from `tokens.terminal.g
 
 Status shapes are exactly `tokens.status.shapes` (the orchestrator is a small c with a blue point in the UI, and `●` in entry followed by the word `orchestrator` in the terminal), the same five shapes the `status-*` icons and the UI chips use: busy is a filled dot (ink), idle a ring (quiet), waiting a dot inside a ring (stamp, `◉`), offline a short dash (quiet), error a two-stroke cross (error, `x`). The orchestrator is a filled blue dot and is the only blue status.
 
-Plain command output has no emoji, no box-drawing frames, and no vertical margin glyph. The full-screen app is the one place boxes are used (section 4). Quoted blocks are set off with a `─` rule line and a two-space indent. Redacted spans are written `[redacted]` (inverse video where colour is on). Truncation is plain `...`.
+Plain command output has no emoji, no box-drawing frames, and no vertical margin glyph. The full-screen app is the one place boxes are used (section 4). Quoted blocks are set off with a `─` rule line and a two-space indent. Truncation is plain `...`.
 
 Use Unicode when the locale is UTF-8 (`LC_ALL`, `LC_CTYPE`, `LANG` contains `UTF-8`) and `TERM` is not `linux`, or on Windows 10 build 18362 (1903) or later, classic console included. Otherwise use ASCII. `CONVENO_ASCII=1` forces ASCII; `CONVENO_ASCII=0` forces Unicode.
 
@@ -95,7 +95,7 @@ ASCII frames: `c`, `c-`, `c--`, `c---`, `c--- *`, `c--- *`. Colour: the `c` and 
 
 - Show it only after 400 ms of waiting (`showAfterMs`). Faster work prints no spinner.
 - It always ends by replacing the line with a final `✓`, `!` or `x` result line.
-- Static line, no animation: when `CONVENO_NO_MOTION=1`, when `CI` is set, when stdout is not a TTY, or when `NO_COLOR` is set with `TERM=dumb`. Print the line once as `c─── ●  Waiting for the other device`.
+- Static line, no animation: when `CONVENO_REDUCED_MOTION=1`, when `NO_COLOR` is set, or when stdout is not a TTY. Print the line once as `c─── ●  Waiting for the other device`.
 
 ## 4. Layout
 
@@ -196,7 +196,7 @@ Exit codes: `0` ok, `1` the command failed, `2` usage error or `--strict` warnin
 - Numbers have units: `10s`, `212 bytes`, `2 days`.
 - Do not say: please, simply, just, easy, magic, seamless, oops, awesome, successfully. No emoji. No exclamation marks.
 - Say "end-to-end encrypted" or "the relay sees only ciphertext". Do not say "secure" without saying how.
-- Say `orchestrator`, `ticket`, `handoff`, `peek`, `delivery tier`, `device`, `pairing`. Do not invent synonyms.
+- Say `orchestrator`, `handoff`, `delivery tier`, `device`, `pairing`. Do not invent synonyms.
 
 ## 7. Delivery tiers in text
 
@@ -209,7 +209,7 @@ Exit codes: `0` ok, `1` the command failed, `2` usage error or `--strict` warnin
 
 ## 8. Examples
 
-All examples are shown with colour off. Colour and bold follow sections 1 and 3: `✓` is green, `x` red, `!` yellow, `i` cyan, commands bold ink, the prompt `›` quiet, timestamps and heads quiet, the orchestrator dot and `live` blue, the ticket yellow.
+All examples are shown with colour off. Colour and bold follow sections 1 and 3: `✓` is green, `x` red, `!` yellow, `i` cyan, commands bold ink, the prompt `›` quiet, timestamps and heads quiet, the orchestrator dot and `live` blue.
 
 ### `conveno init`
 
@@ -305,14 +305,10 @@ daemon up 3h 12m · relay connected · end-to-end encrypted
   ◉ agy@web-1         ag   ACP        waiting  14:01:58
   - grok@web-2        gr   inbox      offline  12:20:44
 
-1 ticket open
-  T-0042 codex@api-2 asks claude@api-1  waiting 00:02:14
-  › Rename the migration or keep it?
-
-6 sessions on 2 devices · conveno peek <session> to read one
+6 sessions on 2 devices
 ```
 
-Two devices. `claude@api-1` holds the orchestrator point (blue `●`), `claude@api-4` is busy (ink `●`), idle sessions are `○`, `agy@web-1` is waiting on a question (`◉`), `grok@web-2` is offline (`-`). The open ticket is the only yellow line block.
+Two devices. `claude@api-1` holds the orchestrator point (blue `●`), `claude@api-4` is busy (ink `●`), idle sessions are `○`, `agy@web-1` is waiting on a question (`◉`), `grok@web-2` is offline (`-`).
 
 ### `conveno doctor`
 
@@ -380,7 +376,7 @@ c─── ● Waiting for approval in the browser (Ctrl+C to cancel)
 ### Errors
 
 ```text
-$ conveno peek codex@api-9
+$ conveno send codex@api-9 "hello"
 x No session named codex@api-9
   The relay knows 6 sessions on 2 devices. None has that name.
   fix  Run conveno status to list names, then try again.
@@ -396,45 +392,6 @@ x Cannot reach the relay
 
 exit 1 · ref e_relay_timeout
 ```
-
-### Peek transcript
-
-```text
-$ conveno peek codex@api-2 --recent 7
-codex@api-2 · ~/code/api · next turn · last 7 of 212 entries
-
-  14:01:32  you    Add a nullable archived_at column to projects.
-  14:01:40  codex  Reading db/migrate and app/models/project.rb.
-  14:01:52  codex  Wrote db/migrate/20261127_add_archived_at.rb.
-  14:01:58  codex  Migrating with DATABASE_URL=[redacted]
-  14:02:03  codex  Applied. Staging dashboard: [redacted]
-  14:02:09  codex  Name clashes with the earlier 0117 migration.
-  14:02:11  ticket T-0042 to claude@api-1: rename the migration?
-
-  2 spans redacted on this device before sealing: 1 secret, 1 url
-  conveno peek codex@api-2 --full  or  --summary
-```
-
-Redactions are made on the device before sealing. Each is a fixed `[redacted]`, so length is not revealed. The footer counts them by kind. The ticket line is yellow.
-
-### Ticket prompt, as seen in the orchestrator
-
-```text
-─── ticket T-0042 · codex@api-2 → claude@api-1 · 14:02:11 ──────
-  Rename the migration or keep it?
-  20261127_add_archived_at.rb is already applied in staging.
-  It clashes with 0117_add_archived.rb.
-
-  1  Keep it and add a follow-up migration
-  2  Rename it and re-run in staging
-  3  Ask the owner (phone-2 will be notified)
-
-› Answer T-0042 [1-3, or type a reply] 1
-
-✓ Answered T-0042. Sent to codex@api-2 at next turn · 14:02:48
-```
-
-The `─` header rule is quiet and the ticket id is yellow. The numbered options are the three most likely answers, and a typed reply is always accepted.
 
 ### ASCII and no colour
 
@@ -456,9 +413,5 @@ daemon up 3h 12m . relay connected . end-to-end encrypted
   @ agy@web-1         ag   ACP        waiting  14:01:58
   - grok@web-2        gr   inbox      offline  12:20:44
 
-1 ticket open
-  T-0042 codex@api-2 asks claude@api-1  waiting 00:02:14
-  > Rename the migration or keep it?
-
-6 sessions on 2 devices . conveno peek <session> to read one
+6 sessions on 2 devices
 ```

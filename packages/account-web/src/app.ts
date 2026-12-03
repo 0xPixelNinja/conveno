@@ -58,14 +58,14 @@ function redirect(location: string, from?: Response): Response {
 }
 
 /** Only same-site paths the Worker serves, so a form field cannot send a user elsewhere. */
-export function safeNext(value: unknown): string {
+function safeNext(value: unknown): string {
   if (typeof value !== "string") return "/account";
   if (!/^\/(account|device)(\/|\?|$)/.test(value) || value.includes("\\")) return "/account";
   return value;
 }
 
 /** "Reset devices" needs a session this new. */
-export const RESET_FRESH_MS = 5 * 60_000;
+const RESET_FRESH_MS = 5 * 60_000;
 
 /**
  * The Better Auth endpoints this Worker serves, under /api/auth: the ones our pages and the CLI

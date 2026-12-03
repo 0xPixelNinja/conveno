@@ -396,7 +396,7 @@ export type EntryAction = "restore" | "remove" | "edit" | "gone";
  * The backup is restored only when the file is exactly what init left; any other content means
  * someone changed it since, so only Conveno's own entries come out.
  */
-export function actionFor(entry: ManifestEntry, current: string | null): EntryAction {
+function actionFor(entry: ManifestEntry, current: string | null): EntryAction {
   if (current === null) return "gone";
   if (entry.afterSha256 !== undefined && current === entry.afterSha256) {
     return entry.backup === null ? "remove" : "restore";

@@ -5,7 +5,7 @@ import type { WorkerAccess } from "../../worker-access.js";
 import { installQuestion, updateQuestion } from "./copy.js";
 import type { StepResult, ToolInfo } from "./deps.js";
 
-export type Step =
+type Step =
   | "welcome"
   | "tools"
   | "remove"
@@ -16,9 +16,9 @@ export type Step =
   | "account"
   | "finish";
 
-export type RowState = "waiting" | "working" | "done" | "failed" | "skipped";
+type RowState = "waiting" | "working" | "done" | "failed" | "skipped";
 
-export interface Question {
+interface Question {
   id: string;
   cli: CliKind;
   kind: "install" | "update" | "option";
@@ -132,7 +132,7 @@ export const initialState = (start: "welcome" | "tools"): State => ({
 
 /* ---------- derived ---------- */
 
-export const toolOf = (s: State, cli: CliKind): ToolInfo | undefined =>
+const toolOf = (s: State, cli: CliKind): ToolInfo | undefined =>
   s.tools?.find((t) => t.cli === cli);
 
 /** Can Conveno do anything for this tool: it is here, or it can be installed. */
@@ -160,7 +160,7 @@ export const settled = (s: State): boolean =>
 
 export const hasFailed = (s: State): boolean => s.rows.some((r) => r.state === "failed");
 
-export function buildQuestions(s: State): Question[] {
+function buildQuestions(s: State): Question[] {
   const tools = activeTools(s);
   const out: Question[] = [];
   for (const t of tools) {
@@ -546,7 +546,7 @@ const STAGE_ORDER: readonly Stage[] = [
   "finish",
 ];
 
-export const stageOf = (step: Step): Stage =>
+const stageOf = (step: Step): Stage =>
   step === "remove" ? "tools" : step === "question" ? "questions" : step;
 
 /**

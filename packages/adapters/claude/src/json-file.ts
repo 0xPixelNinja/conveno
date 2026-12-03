@@ -1,3 +1,5 @@
+// Separate from @conveno/core's json-file.ts on purpose: this loader is strict JSON (comments and
+// trailing commas are refused, not rewritten) and its editor is the plain jsonc-parser one.
 import { readFile } from "node:fs/promises";
 import { applyEdits, modify } from "jsonc-parser";
 

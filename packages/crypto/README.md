@@ -27,4 +27,4 @@ path. Why a signature on top of HPKE auth mode: auth mode does not resist key-co
 impersonation (RFC 9180 section 9.1.1), and the signature ties each envelope to the signing key in
 the device list.
 
-The details and the threat model are in `packages/protocol/PROTOCOL.md` section 7 and `SECURITY.md`.
+The details and the threat model are in `packages/protocol/PROTOCOL.md` section 6 and `SECURITY.md`.
