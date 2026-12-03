@@ -1,14 +1,14 @@
 /**
  * Dialogs over the current screen, kept in a stack. `push` opens one on top, `pop` (or Esc, or a
  * click outside it) closes the top one, `replace` swaps the top one, `clear` closes them all. A
- * dialog can open another. While any dialog is open, keys and clicks go only to the top dialog:
- * the screen under it is drawn in quiet colours and its `useKeys` handlers and mouse targets are
- * off. At narrow and tiny widths a dialog takes the whole window.
+ * dialog can open another. Only the top dialog is drawn; the ones under it keep their state and
+ * show again when it closes. While any dialog is open, keys and clicks go only to the top dialog:
+ * the screen under it is drawn faint, without bold, and its `useKeys` handlers and mouse targets
+ * are off. At narrow and tiny widths a dialog takes the whole window.
  *
  * With 256 colours or more (the theme has `shadow`) the look is layered: a dark backdrop over the
- * whole window with the screen very faint on it, each dialog in a filled panel with a one-cell
- * shadow on its right and bottom, and dialogs below the top one faint too. With fewer colours
- * the screen is only dimmed.
+ * whole window with the screen very faint on it, and the dialog in a filled panel with a one-cell
+ * shadow on its right and bottom. With 16 colours the screen is only drawn in bright black.
  *
  *   const dialog = useDialog();
  *   dialog.push(<DialogConfirm message="Make Codex the lead?" onYes={lead} />, { title: "Lead" });
@@ -104,38 +104,35 @@ const DraftContext = createContext<{ current: boolean }>({ current: false });
 
 const LOUD: (keyof Colours)[] = ["ink", "entry", "stamp", "ok", "warn", "error", "info"];
 
+/** Text on the backdrop: halfway between `sunken` and `rule`, so the screen is barely there. */
+const FAINT = "#1A2432";
+/** Ink's name for SGR 90, bright black: the faint text a 16-colour terminal has. */
+const BRIGHT_BLACK = "gray";
+
 /**
- * The theme for what is under the top dialog: everything in the quiet colour. Layered (the theme
- * has `shadow`), everything in the rule colour on the `sunken` backdrop, which is fainter.
+ * The theme for the screen under a dialog: every colour faint and no bold. Layered (the theme has
+ * `shadow`), very faint on the `sunken` backdrop; with 16 colours, bright black.
  */
 export function dimTheme(t: UiTheme): UiTheme {
   if (!t.colour) return t;
   const c: Colours = { ...t.c };
-  const faint = t.c.shadow ? t.c.rule : t.c.quiet;
-  for (const n of [...LOUD, "quiet" as const]) c[n] = faint;
+  const faint = t.c.shadow ? FAINT : BRIGHT_BLACK;
+  for (const n of [...LOUD, "quiet" as const, "rule" as const]) c[n] = faint;
   delete c.select;
   if (t.c.shadow) c.fill = t.c.sunken;
-  return { ...t, c };
+  return { ...t, c, bold: false };
 }
 
-/** The same theme with dialog panels filled with `surface`, when layered. */
-const panelOf = (t: UiTheme, surface: string | undefined): UiTheme =>
-  t.c.shadow && surface ? { ...t, c: { ...t.c, fill: surface } } : t;
-
-/**
- * Where a dialog goes and how big it may be. `depth` is how many dialogs are under it: each one
- * sits a row lower, so a stack shows its layers. Pure, for tests.
- */
+/** Where a dialog goes and how big it may be. Pure, for tests. */
 export function dialogBox(
   columns: number,
   rows: number,
   size: DialogSize = "medium",
-  depth = 0,
 ): { top: number; left: number; width: number; maxHeight: number; full: boolean } {
   const full = !atLeast(breakpointOf(columns), "medium");
   if (full) return { top: 0, left: 0, width: columns, maxHeight: rows, full };
   const width = Math.min(DIALOG_WIDTH[size], columns - 2);
-  const top = Math.min(Math.max(1, Math.floor(rows / 4)) + depth, Math.max(1, rows - 4));
+  const top = Math.max(1, Math.floor(rows / 4));
   return {
     top,
     left: Math.floor((columns - width) / 2),
@@ -178,8 +175,14 @@ export function DialogProvider({ children }: { children: ReactNode }) {
   const open = stack.length > 0;
   const top = stack[stack.length - 1];
   const dim = useMemo(() => dimTheme(theme), [theme]);
-  const panel = useMemo(() => panelOf(theme, theme.c.surface), [theme]);
-  const below = useMemo(() => panelOf(dim, theme.c.surface), [dim, theme]);
+  // Layered, the dialog's panel is filled with `surface`.
+  const panel = useMemo(
+    () =>
+      theme.c.shadow && theme.c.surface
+        ? { ...theme, c: { ...theme.c, fill: theme.c.surface } }
+        : theme,
+    [theme],
+  );
 
   useKeys(
     (_input, key) => {
@@ -201,20 +204,31 @@ export function DialogProvider({ children }: { children: ReactNode }) {
           </MouseScope>
         </LayerContext.Provider>
         <DraftContext.Provider value={draft}>
-          {stack.map((e, i) => (
-            <ThemeProvider key={e.id} theme={i === stack.length - 1 ? panel : below}>
-              <DialogLayer
-                entry={e}
-                depth={i}
-                active={i === stack.length - 1}
-                columns={columns}
-                rows={rows}
-                onOutside={() => {
-                  if (e.dismissable !== false) api.pop();
-                }}
-              />
-            </ThemeProvider>
-          ))}
+          <ThemeProvider theme={panel}>
+            {stack.map((e, i) => {
+              const active = i === stack.length - 1;
+              // Dialogs under the top one stay mounted, to keep their state, but are not drawn.
+              return (
+                <Box
+                  key={e.id}
+                  position="absolute"
+                  top={0}
+                  left={0}
+                  {...(active ? {} : { display: "none" })}
+                >
+                  <DialogLayer
+                    entry={e}
+                    active={active}
+                    columns={columns}
+                    rows={rows}
+                    onOutside={() => {
+                      if (e.dismissable !== false) api.pop();
+                    }}
+                  />
+                </Box>
+              );
+            })}
+          </ThemeProvider>
         </DraftContext.Provider>
       </Box>
     </DialogContext.Provider>
@@ -223,14 +237,12 @@ export function DialogProvider({ children }: { children: ReactNode }) {
 
 function DialogLayer({
   entry,
-  depth,
   active,
   columns,
   rows,
   onOutside,
 }: {
   entry: Entry;
-  depth: number;
   active: boolean;
   columns: number;
   rows: number;
@@ -242,7 +254,7 @@ function DialogLayer({
   // A click outside the panel closes it; a click inside that nothing else takes does nothing.
   useClick(backdrop, onOutside, { isActive: active });
   useClick(panel, () => undefined, { isActive: active });
-  const place = dialogBox(columns, rows, entry.size, depth);
+  const place = dialogBox(columns, rows, entry.size);
   const label = entry.label ?? (entry.dismissable === false ? undefined : "esc close");
   const inner = boxInner(place.width, place.maxHeight);
   // The shadow, right and bottom, one cell each: layered themes only, not over the whole window.

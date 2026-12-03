@@ -17,6 +17,7 @@ import {
 import { Kit, renderAt, testTheme } from "./harness.js";
 import { useKeys } from "./layer.js";
 import { cellWidth } from "./text.js";
+import { strong } from "./util.js";
 
 const ESC = "\u001b";
 const press = (x: number, y: number) =>
@@ -168,28 +169,37 @@ describe("dialog stack", () => {
   it("dims the theme of the screen under a dialog: very faint on a backdrop with 256 colours", () => {
     const t = testTheme();
     const d = dimTheme(t);
-    expect(d.c.ink).toBe(t.c.rule);
-    expect(d.c.quiet).toBe(t.c.rule);
-    expect(d.c.entry).toBe(t.c.rule);
+    // One faint colour for all text, between the backdrop and the rule colour, and no bold.
+    expect(d.c.ink).toBe("#1A2432");
+    expect(d.c.quiet).toBe(d.c.ink);
+    expect(d.c.entry).toBe(d.c.ink);
+    expect(d.c.rule).toBe(d.c.ink);
     expect(d.c.fill).toBe(t.c.sunken);
     expect(d.c.select).toBeUndefined();
-    // 16 colours: only the quiet colour, nothing painted.
+    expect(d.bold).toBe(false);
+    expect(strong(d)).toEqual({});
+    expect(strong(t)).toEqual({ bold: true });
+    // 16 colours: bright black (SGR 90), nothing painted.
     const sixteen = level(1);
     const d16 = dimTheme(sixteen);
     expect(sixteen.c.shadow).toBeUndefined();
-    expect(d16.c.ink).toBe(sixteen.c.quiet);
+    expect(d16.c.ink).toBe("gray");
+    expect(d16.c.quiet).toBe("gray");
     expect(d16.c.fill).toBeUndefined();
     expect(level(2).c.shadow).toBeDefined();
     const plain = testTheme({ colour: false });
     expect(dimTheme(plain)).toBe(plain);
   });
 
-  it("puts each dialog in a stack a row lower than the one under it", () => {
-    const a = dialogBox(100, 24, "large");
-    const b = dialogBox(100, 24, "medium", 1);
-    expect(b.top).toBe(a.top + 1);
-    expect(b.maxHeight).toBe(a.maxHeight - 1);
-    expect(dialogBox(50, 24, "medium", 3).top).toBe(0);
+  it("draws only the top dialog, and the one under it again when it closes", async () => {
+    const r = mount(100, 24);
+    await flush();
+    await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("first dialog"));
+    await pressUntil(r.stdin, "p", () => expect(r.lastFrame()).toContain("second dialog"));
+    expect(r.lastFrame()).not.toContain("first dialog");
+    expect(r.lastFrame()).not.toContain("First");
+    await pressUntil(r.stdin, ESC, () => expect(r.lastFrame()).toContain("first dialog"));
+    expect(r.lastFrame()).not.toContain("second dialog");
   });
 
   it("casts a shadow right and below the panel with 256 colours, and none with 16", async () => {

@@ -64,6 +64,8 @@ export interface UiTheme {
   ascii: boolean;
   /** False when there is no colour at all. */
   colour: boolean;
+  /** False turns bold off (the faint screen under a dialog). */
+  bold?: boolean;
 }
 
 /** The selected-row highlight from the approved mockup. */
