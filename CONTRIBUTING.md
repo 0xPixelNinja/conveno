@@ -1,7 +1,7 @@
 # Contributing to Conveno
 
 Conveno is pre-alpha. The local mesh is implemented: protocol, daemon, client, core, MCP server and
-CLI, with the Claude, Codex and OpenCode adapters. The relay, crypto, redact and account-web packages
+CLI, with the Claude, Codex and OpenCode adapters. The relay, crypto and account-web packages
 and the Antigravity adapter is planned and not implemented, so the most useful
 contributions right now are protocol review, tests, docs and adapter research. Open an issue
 before starting anything large.
@@ -57,7 +57,7 @@ Use Conventional Commits: `type(scope): subject`.
 
 - Subject in lowercase imperative mood, no trailing period, 72 characters or fewer.
 - Types: `feat`, `fix`, `docs`, `chore`, `refactor`, `test`, `ci`, `build`, `style`, `perf`.
-- Scopes: `brand`, `protocol`, `cli`, `client`, `daemon`, `mcp`, `core`, `crypto`, `relay`, `redact`,
+- Scopes: `brand`, `protocol`, `cli`, `client`, `daemon`, `mcp`, `core`, `crypto`, `relay`,
   `adapters`, `e2e`, `site`, `release`, `repo`, `deps`.
 - Use the body to say why, when the diff does not make it obvious.
 

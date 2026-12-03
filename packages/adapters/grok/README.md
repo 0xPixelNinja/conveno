@@ -59,7 +59,3 @@ Events from a subagent (`subagentType` set) are skipped. The guide also says to 
 - Permissions: `22-permissions-and-safety.md`; rules: `12-project-rules.md`; background tasks and monitors: `20-background-tasks.md`
 - Source: `xai-grok-tools` `monitor/{tool,event,types}.rs`, `xai-grok-hooks` (`discovery.rs`, `runner/command.rs`), `xai-grok-config/src/shell.rs`
 - Not verified live: a turn needs a sign-in, so payloads and the monitor wake are from the docs and source only.
-
-## Peek
-
-Grok Build writes `$GROK_HOME/sessions/<url-encoded cwd>/<session id>/chat_history.jsonl` (default `~/.grok`; a long cwd becomes `<slug>-<hash>` with a `.cwd` file). Items are tagged `user`, `assistant`, `tool_result`, `system`, `reasoning` and carry no timestamps. Sources: reference/src/grok-build `xai-dirs/src/lib.rs`, `xai-grok-config/src/paths.rs`, `xai-grok-shell/src/session/persistence.rs`, `xai-grok-sampling-types/src/conversation.rs`. The reader is `src/transcript.ts`, exported as `@conveno/adapter-grok/transcript`.
