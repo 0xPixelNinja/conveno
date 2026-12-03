@@ -4,7 +4,7 @@
 
 ### Added
 
-- Background workers can run on a chosen model and effort: `spawn_session` and `conveno spawn` take `model` and `effort` (the CLI's own names), the home menu "Worker models" sets a default per CLI, and anything unset uses the CLI's own default. A name the CLI does not offer keeps its default, and the spawner is told what is offered.
+- Background workers can run on a chosen model and effort: `spawn_session` and `conveno spawn` take `model` and `effort` (the CLI's own names), the home menu "Worker models" sets a default per CLI, and anything unset uses the CLI's own default. The models each CLI offers are remembered and listed for the lead in `spawn_session`. A name the CLI does not offer keeps its default, and the spawner is told what is offered. The model and effort show as, for example, "sonnet · high" on the home screen and in `conveno status`. Workers in a window get them through the CLI's own launch flags.
 - When a background worker asks for a tool call it is not allowed to make, it now asks the session that spawned it. The spawner gets a "wants to run" notice and answers with the new `answer_permission` tool (allow, always or deny). The worker waits 2 minutes by default; set `workerAskTimeoutSec` to 60, 120 or 300 in the settings file to change it.
 - With no answer in time, or no spawner, a denied call stays denied. Set `workerUnanswered` to `"allow"` in the settings file to allow it instead.
 - A worker waiting for an answer shows "waiting for permission: ..." as its status, and a worker nobody spawned shows "denied: ..." after a denial.
@@ -12,7 +12,7 @@
 - You choose what background workers may do: read only (read and search files, list folders), read and edit (commands are asked), or everything (no questions). Setup asks "What may background workers do?", `conveno setup --worker-access <read|edit|full>` sets it for scripts, and `conveno setup --yes` keeps what you chose before. On the home screen, "Worker access" in the menu changes it, how long a question waits for an answer (1, 2 or 5 minutes), and whether a question nobody answered is denied or allowed. `conveno status` and `conveno doctor` show it in one line.
 - `<data dir>/logs/lead.log`: one line each time the lead changes, with the new lead, the old one and how it changed (a tool, `conveno lead`, home, the preferred tool, cleared, gone offline, removed, or merged).
 - Setup gets the Codex and Claude Code worker adapters ready when you allowed on-demand adapters, so the first `conveno spawn` does not spend minutes downloading. It shows as a quiet "Getting workers ready" row and never fails setup.
-- Home: press `x` on a card (or pick "Remove this session" in the menu) to take a dead session off the list. Its unread messages go too. A window that is still open comes back by itself.
+- Home: press `x` on a session (or pick "Remove this session" in the menu) to take a dead session off the list. Its unread messages go too. A window that is still open comes back by itself.
 - A worker driven over ACP that ends a turn without replying tells its spawner, in one note with any denied tool calls.
 - `<data dir>/logs/hooks.log`: one line per hook run with the time, CLI, event, the first 8 characters of the conversation id, the session it resolved to and what came of it. No message text. `CONVENO_HOOK_LOG=0` turns it off.
 - Setting `wakeBeforeFirstPrompt` (Claude Code only, default off): wake a window before its first prompt.
@@ -22,6 +22,7 @@
 
 ### Changed
 
+- The full-screen app has a new look. Home is a full-width Sessions table: workers sit under the session that spawned them, each row shows a status in words, the model and the age, and sessions that need you come first. An Activity box is below it, and on windows 140 columns or wider a detail pane sits on the right (space opens it over the table on narrower ones). A header bar and a footer bar show where you are and the keys that work. The menu and every other screen open as dialogs over home, and Esc or a click outside closes them. The whole app works with the mouse as well as keys (click, double-click, wheel). Boxes have titles, with an ASCII fallback for terminals that cannot draw lines. Setup and first-run onboarding use the same look, with a list of steps.
 - Removed: `conveno spawn --allow` and the `allow` option of `spawn_session`. Use `--access read`, `--access edit` or `--access full` (`access` on `spawn_session`). Passing `--allow` exits 2 with a message saying so.
 - The default for a background worker spawned without `--access` is `full` (unchanged from before); `read` and `edit` are opt-in.
 - `conveno spawn` no longer tries to find an agent that ran it from a shell: workers it starts belong to you. Agents start workers with the `spawn_session` tool.

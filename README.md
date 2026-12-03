@@ -92,7 +92,7 @@ conveno init   # shows the diff for each CLI, then asks
 conveno        # open the app
 ```
 
-Running `conveno` with no arguments opens a full-screen app: pick the CLIs to set up, see your online sessions, make one the lead, send a message, start a worker, and link your devices (Pro). It works with the keyboard and the mouse. `/` searches every action and `?` shows the keys. Turn the mouse off in Setup or with `CONVENO_MOUSE=0`. Scripts and pipes still get the help text.
+Running `conveno` with no arguments opens a full-screen app. Home is a table of your sessions, with workers listed under the session that spawned them, a status in words, the model and how long ago each was active; sessions that need you come first. Below it is an Activity box, and on windows 140 columns or wider a detail pane sits on the right (on a narrower one, space opens it over the table). The menu (`/` or ctrl+p) and every other screen open as dialogs over home, and Esc or a click outside closes them. From there you pick the CLIs to set up, make a session the lead, send a message, start a worker and link your devices (Pro). It works with the keyboard and the mouse (click, double-click, wheel). `?` shows the keys. Turn the mouse off in Setup or with `CONVENO_MOUSE=0`. Scripts and pipes still get the help text.
 
 You can also do it by hand. Open two or more CLI sessions, for example Claude Code and Codex. Make one the lead with the app or `conveno lead <session>`, then ask it to hand out work. The others wake up and start. Run `conveno status` to see everyone.
 
