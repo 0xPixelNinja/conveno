@@ -114,7 +114,7 @@ export interface SpawnResult {
   task: "argument" | "message" | "prompt" | "none";
   logPath?: string;
   terminal?: string;
-  /** Background only: what runs the server, such as `npx:@agentclientprotocol/codex-acp@2.10.0`. */
+  /** Background only: what runs the server, such as `npx:@agentclientprotocol/codex-acp@2.12.0`. */
   adapter?: string;
 }
 

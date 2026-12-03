@@ -151,11 +151,11 @@ Vendors change their config and hook formats without notice, so Conveno records 
 
 | CLI | Checked up to | Known minimum |
 |---|---|---|
-| Claude Code | 2.1.332 | 2.1.139 |
-| Codex | 0.172.0 | none |
-| OpenCode | 2.4.3 | none (1.x and 2.1 to 2.4 tested) |
-| Antigravity | 1.5.20 | 1.5.8 |
-| Grok | 1.0.92 | none |
+| Claude Code | 2.1.335 | 2.1.139 |
+| Codex | 0.173.0 | none |
+| OpenCode | 2.4.4 | none (1.x and 2.1 to 2.4 tested) |
+| Antigravity | 1.5.22 | 1.5.8 |
+| Grok | 1.0.100 | none |
 
 A minimum is set only for a concrete requirement, such as Claude Code's exec-form hook `args` (2.1.139) or Antigravity's exact-match relay rule (1.5.8). With none, an older CLI gets no warning.
 

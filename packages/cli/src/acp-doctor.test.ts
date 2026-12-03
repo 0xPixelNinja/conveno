@@ -29,8 +29,8 @@ describe("doctor: ACP workers", () => {
       "opencode",
     ]);
     expect(rows).toEqual([
-      { cli: "claude", install: "npm i -g @agentclientprotocol/claude-agent-acp@0.110.0" },
-      { cli: "codex", install: "npm i -g @agentclientprotocol/codex-acp@2.10.0" },
+      { cli: "claude", install: "npm i -g @agentclientprotocol/claude-agent-acp@0.112.0" },
+      { cli: "codex", install: "npm i -g @agentclientprotocol/codex-acp@2.12.0" },
       { cli: "opencode", command: "opencode acp", adapter: "path:opencode" },
     ]);
   });
@@ -50,8 +50,8 @@ describe("doctor: ACP workers", () => {
     const [row] = acpReadiness({ env, platform: process.platform, dataDir: dataDir() }, ["codex"]);
     expect(row).toMatchObject({
       cli: "codex",
-      command: "npx -y @agentclientprotocol/codex-acp@2.10.0",
-      adapter: "npx:@agentclientprotocol/codex-acp@2.10.0",
+      command: "npx -y @agentclientprotocol/codex-acp@2.12.0",
+      adapter: "npx:@agentclientprotocol/codex-acp@2.12.0",
       onDemand: true,
     });
   });
