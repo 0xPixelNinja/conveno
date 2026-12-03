@@ -135,7 +135,7 @@ when" items and the prose are on you.
    vendor's install route and the folders it uses), and `.github/workflows/compat.yml` (the
    `cli` choice list and the `clis` matrix).
 7. **Site** (`site/src`): the page `pages/docs/clis/grok.html`, its link in `nav.mjs`, a row in
-   `pages/docs/clis/index.html` (three tables), `pages/index.html` (landing table),
+   `pages/docs/clis/index.html` (three tables), `pages/index.html` (the "Works with" line),
    `pages/docs/delivery.html`, `pages/docs/spawn.html` (the access table) and `uninstall.html`,
    the CLI list in `commands.mjs` (`spawn`), plus the sentences that name the CLIs in
    `getting-started.html`, `troubleshooting.html` and the page descriptions. Run

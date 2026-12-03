@@ -71,7 +71,7 @@ describe.each(CLI_DESCRIPTORS.map((d) => [d.id, d] as const))("every place lists
     const word = firstWord;
     expect(read("site/src/nav.mjs"), "nav.mjs").toContain(`title: "${word}`);
     expect(read("site/src/pages/docs/clis/index.html"), "clis/index.html").toContain(`>${word}`);
-    expect(read("site/src/pages/index.html"), "landing table").toContain(`<td>${word}`);
+    expect(read("site/src/pages/index.html"), "landing page").toContain(word);
     expect(read("site/src/pages/docs/spawn.html"), "spawn.html").toContain(`<td>${word}`);
     expect(read("site/src/commands.mjs"), "spawn command").toContain(`<code>${cli}</code>`);
   });
