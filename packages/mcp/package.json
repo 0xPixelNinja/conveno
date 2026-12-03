@@ -1,6 +1,6 @@
 {
   "name": "@conveno/mcp",
-  "version": "0.2.0-rc.15",
+  "version": "0.2.0-rc.16",
   "private": true,
   "description": "MCP server that gives an AI coding CLI session the Conveno tools.",
   "license": "Apache-2.0",

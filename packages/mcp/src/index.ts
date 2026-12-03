@@ -44,7 +44,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 
-const SERVER_VERSION = "0.2.0-rc.15";
+const SERVER_VERSION = "0.2.0-rc.16";
 
 const MENU_NAMES_MAX = 12;
 

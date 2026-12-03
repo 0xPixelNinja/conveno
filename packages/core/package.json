@@ -1,6 +1,6 @@
 {
   "name": "@conveno/core",
-  "version": "0.2.0-rc.15",
+  "version": "0.2.0-rc.16",
   "private": true,
   "description": "Core library for Conveno: client interface, mailbox, naming, message formatting and data paths.",
   "license": "Apache-2.0",
