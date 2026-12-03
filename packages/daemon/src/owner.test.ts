@@ -226,3 +226,47 @@ describe("owner.send to another machine", () => {
     expect(res.deliveredTo.id).toBe(a.id);
   });
 });
+
+describe("message.recent", () => {
+  it("lists the last messages between sessions, oldest first, as one plain line each", async () => {
+    const app = await h.authed("cli");
+    const a = await peer("alpha");
+    const b = await peer("beta");
+    await a.c.call("message.send", { sessionId: a.id, to: "beta", ...text("first\nsecond line") });
+    await b.c.call("message.send", { sessionId: b.id, to: "alpha", ...text("a\u001b[31mred\tok") });
+    // Not between sessions: the owner's message, and the daemon's notice to the new lead.
+    await app.call("owner.send", { to: "alpha", text: "from you" });
+    await b.c.call("orchestrator.claim", { sessionId: b.id });
+    const { messages } = await app.call("message.recent", {});
+    expect(messages.map((m) => [m.fromName, m.toName, m.text])).toEqual([
+      ["alpha", "beta", "first"],
+      ["beta", "alpha", "a [31mred ok"],
+    ]);
+    expect(messages[0]).toMatchObject({ from: a.id, to: b.id, fromCli: "claude", toCli: "claude" });
+    const last = await app.call("message.recent", { limit: 1 });
+    expect(last.messages.map((m) => m.text)).toEqual(["a [31mred ok"]);
+  });
+
+  it("cuts a long text and uses a handoff's goal", async () => {
+    const app = await h.authed("cli");
+    const a = await peer("alpha");
+    await peer("beta");
+    await a.c.call("message.send", { sessionId: a.id, to: "beta", ...text("x".repeat(500)) });
+    await a.c.call("message.send", {
+      sessionId: a.id,
+      to: "beta",
+      kind: "handoff",
+      body: { goal: "ship it", state: "", nextSteps: [], filesTouched: [] },
+    });
+    const { messages } = await app.call("message.recent", {});
+    expect(messages[0]?.text).toHaveLength(200);
+    expect(messages[0]?.text.endsWith("…")).toBe(true);
+    expect(messages[1]?.text).toBe("ship it");
+  });
+
+  it("is for cli connections only", async () => {
+    const mcp = await h.authed("mcp");
+    const r = await mcp.rpc("message.recent", {});
+    expect(r.error?.code).toBe(RpcErrorCode.Unauthorized);
+  });
+});

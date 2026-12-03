@@ -56,6 +56,7 @@ describe("method table", () => {
         "message.inbox",
         "message.ack",
         "message.requeue",
+        "message.recent",
         "owner.send",
         "spawn.request",
         "events.subscribe",
@@ -438,6 +439,15 @@ describe("spawn.request", () => {
       req("spawn.request", { sessionId: sid, cli: "claude", prompt: "p", window: "yes" }).ok,
     ).toBe(false);
     expect(req("spawn.request", { sessionId: sid, cli: "nano", prompt: "p" }).ok).toBe(false);
+  });
+});
+
+describe("message.recent", () => {
+  it("takes a limit up to 200, default 50", () => {
+    expect(okParams("message.recent", {})).toEqual({ limit: 50 });
+    expect(okParams("message.recent", { limit: 200 })).toEqual({ limit: 200 });
+    expect(req("message.recent", { limit: 0 }).ok).toBe(false);
+    expect(req("message.recent", { limit: 201 }).ok).toBe(false);
   });
 });
 

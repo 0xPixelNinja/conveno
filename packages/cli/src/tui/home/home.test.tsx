@@ -597,7 +597,7 @@ describe("home: the mouse", () => {
         await hubReady(m.hub, "wheel", 10, row);
         m.hub.dispatch({
           kind: "wheel",
-          button: "none",
+          button: "left",
           x: 10,
           y: row,
           delta,

@@ -4,6 +4,7 @@
 
 ### Added
 
+- Home: the Activity box opens with the last 50 messages between your sessions (new daemon method `message.recent`, for the app only), then adds new ones as before. Message lines there are one plain line, with control characters taken out.
 - Background workers can run on a chosen model and effort: `spawn_session` and `conveno spawn` take `model` and `effort` (the CLI's own names), the home menu "Worker models" sets a default per CLI, and anything unset uses the CLI's own default. The models each CLI offers are remembered and listed for the lead in `spawn_session`. A name the CLI does not offer keeps its default, and the spawner is told what is offered (or, for a worker you started yourself, it is written to the worker's log). The model and effort show as, for example, "sonnet · high" on the home screen and in `conveno status`. Workers in a window get them through the CLI's own launch flags.
 - When a background worker asks for a tool call it is not allowed to make, it now asks the session that spawned it. The spawner gets a "wants to run" notice and answers with the new `answer_permission` tool (allow, always or deny). The worker waits 2 minutes by default; set `workerAskTimeoutSec` to 60, 120 or 300 in the settings file to change it.
 - With no answer in time, or no spawner, a denied call stays denied. Set `workerUnanswered` to `"allow"` in the settings file to allow it instead.

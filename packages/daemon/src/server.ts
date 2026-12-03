@@ -78,6 +78,7 @@ import {
   type ParsedIpcRequest,
   PROTOCOL_VERSION,
   parseIpcRequest,
+  RECENT_TEXT_MAX,
   RpcErrorCode,
   type RpcId,
   SESSION_ENDED_TEXT,
@@ -482,6 +483,8 @@ class Daemon {
         return this.sendMessage(req.params);
       case "owner.send":
         return this.ownerSend(conn, req.params);
+      case "message.recent":
+        return this.recent(conn, req.params);
       case "message.inbox":
         return this.inbox(req.params);
       case "message.deliver":
@@ -1487,6 +1490,34 @@ class Daemon {
     }
   }
 
+  /** The last messages between sessions, oldest first, for the app's activity list. */
+  private recent(conn: Conn, p: IpcParams<"message.recent">) {
+    this.requireCli(conn, "list recent messages");
+    const messages = this.store.recentMessages(p.limit).flatMap(({ message: m, recipient }) => {
+      if (m.kind === "system") return [];
+      const to = this.store.getSession(recipient);
+      if (!to) return [];
+      const said = sanitizeLine(m.kind === "text" ? firstLineOf(m.body.text) : m.body.goal);
+      const chars = [...said];
+      const text =
+        chars.length > RECENT_TEXT_MAX ? `${chars.slice(0, RECENT_TEXT_MAX - 1).join("")}…` : said;
+      return [
+        {
+          id: m.id,
+          from: m.from,
+          ...(m.fromName !== undefined ? { fromName: m.fromName } : {}),
+          ...(m.fromCli !== undefined ? { fromCli: m.fromCli } : {}),
+          to: to.id,
+          toName: to.name,
+          toCli: to.cli,
+          text,
+          createdAt: m.createdAt,
+        },
+      ];
+    });
+    return { messages: messages.reverse() };
+  }
+
   private ownerSend(conn: Conn, p: IpcParams<"owner.send">) {
     this.requireCli(conn, "send as the owner");
     return this.deliverFrom(
@@ -2137,4 +2168,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     releaseLock();
     throw e;
   }
+}
+
+/** The first line of a text that has something on it. */
+function firstLineOf(text: string): string {
+  return text.split(/\r?\n/).find((l) => l.trim() !== "") ?? "";
 }

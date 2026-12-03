@@ -61,6 +61,8 @@ describe("firstLine", () => {
   it("takes the first line with words in it", () => {
     expect(firstLine("\n  run the tests in api/\nthen stop")).toBe("run the tests in api/");
     expect(firstLine("")).toBe("");
+    // One plain line: control characters (an escape, a tab) become spaces.
+    expect(firstLine("a\u001b[2Jb\tc  d")).toBe("a [2Jb c d");
   });
 
   it("cuts a very long line", () => {

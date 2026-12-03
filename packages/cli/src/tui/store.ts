@@ -27,7 +27,7 @@ import { openInBrowser } from "../account.js";
 import { type Ctx, connectOpts } from "../ctx.js";
 import { chosenTools } from "../tools.js";
 import { readWorkerAccess, saveWorkerAccess } from "../worker-access.js";
-import { appendActivity, createActivityTracker } from "./activity.js";
+import { ACTIVITY_MAX, appendActivity, createActivityTracker } from "./activity.js";
 import type { AppActions, AppState, DeviceList, RelayStatus, Store } from "./contract.js";
 import { cancelPair, confirmPair, pairStatus, startPair } from "./pair.js";
 import { applyFix, getExtras, loadSetup, planFix, setHelpers } from "./setup-data.js";
@@ -166,7 +166,13 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
   /** Everything the screens need, in one pass. Safe to call again after a reconnect. */
   async function load(c: ConvenoClient): Promise<void> {
     const r = await c["session.list"]({});
-    set({ sessions: online(r.sessions as Session[]) });
+    const sessions = online(r.sessions as Session[]);
+    set({ sessions });
+    // The messages from before the app opened, once: after a reconnect the list goes on as it was.
+    if (state.activity.length > 0) return;
+    const recent = await c["message.recent"]({ limit: ACTIVITY_MAX }).catch(() => undefined);
+    if (!recent || recent.messages.length === 0 || state.activity.length > 0) return;
+    set({ activity: appendActivity([], tracker.history(recent.messages, sessions)) });
   }
 
   async function attach(c: ConvenoClient): Promise<void> {

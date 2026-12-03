@@ -512,6 +512,25 @@ export class Store {
     this.run("DELETE FROM sessions WHERE id = ?", id);
   }
 
+  /**
+   * The newest `limit` messages from one session to another, newest first, with who got each.
+   * Never system messages, nor ones to or from the owner.
+   */
+  recentMessages(limit: number): { message: Message; recipient: SessionId }[] {
+    return this.all(
+      `SELECT m.json, b.session_id FROM mailbox b JOIN messages m ON m.id = b.message_id
+       WHERE b.session_id != ? AND json_extract(m.json, '$.kind') != 'system'
+         AND json_extract(m.json, '$.from') != ?
+       ORDER BY b.queued_at DESC, b.rowid DESC LIMIT ?`,
+      OWNER_SESSION_ID,
+      OWNER_SESSION_ID,
+      limit,
+    ).map((r) => ({
+      message: Message.parse(JSON.parse(r.json as string)),
+      recipient: r.session_id as SessionId,
+    }));
+  }
+
   /** Mailbox entries of one session, optionally limited to the given states or message ids. */
   entries(
     sessionId: SessionId,
