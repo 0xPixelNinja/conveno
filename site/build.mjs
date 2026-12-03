@@ -12,6 +12,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { createHash } from "node:crypto";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { COMMANDS } from "./src/commands.mjs";
@@ -21,6 +22,17 @@ const root = dirname(fileURLToPath(import.meta.url));
 const src = join(root, "src");
 const out = join(root, "dist");
 const brandAssets = join(root, "..", "brand", "assets");
+
+// Static CSS and JS keep their names, so each link carries a hash of the file. A deploy then
+// changes the URL and no browser mixes a fresh page with a cached old stylesheet or script.
+const versions = new Map();
+function asset(name) {
+  if (!versions.has(name)) {
+    const hash = createHash("sha256").update(readFileSync(join(src, "static", name))).digest("hex");
+    versions.set(name, `/${name}?v=${hash.slice(0, 10)}`);
+  }
+  return versions.get(name);
+}
 
 // Brand files the pages and the favicon set use. Copied from brand/, never edited here.
 const BRAND_FILES = [
@@ -229,7 +241,7 @@ function layout({ path, meta, body }) {
   const scripts = (meta.scripts ?? "")
     .split(/\s+/)
     .filter(Boolean)
-    .map((f) => `<script src="/${f}" defer></script>\n`)
+    .map((f) => `<script src="${asset(f)}" defer></script>\n`)
     .join("");
   const notFound = path === "/404";
   return `<!doctype html>
@@ -261,8 +273,8 @@ ${notFound ? "" : `<meta property="og:url" content="${url}">\n`}<meta property="
 <link rel="manifest" href="/assets/site.webmanifest">
 <link rel="preload" href="/fonts/bricolage-grotesque-latin-variable.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/martian-mono-latin-variable.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/site.css">
-<script src="/theme.js"></script>
+<link rel="stylesheet" href="${asset("site.css")}">
+<script src="${asset("theme.js")}"></script>
 </head>
 <body${landing ? ' class="landing"' : ""}>
 <a class="skip" href="#content">Skip to content</a>
@@ -271,7 +283,7 @@ ${header(path)}
 ${landing ? body : main}
 </main>
 ${footer}
-<script src="/site.js" defer></script>
+<script src="${asset("site.js")}" defer></script>
 ${scripts}
 </body>
 </html>
