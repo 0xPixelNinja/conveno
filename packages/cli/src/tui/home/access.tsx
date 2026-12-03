@@ -1,5 +1,5 @@
 /** "Worker access": what background workers may do, how long a question waits, and what then. */
-import { Text, useInput } from "ink";
+import { Box } from "ink";
 import { useEffect, useState } from "react";
 import {
   ACCESS_TEXT,
@@ -14,8 +14,8 @@ import {
   waitText,
 } from "../../worker-access.js";
 import type { AppActions } from "../contract.js";
-import { Choices, Frame } from "../kit/index.js";
-import { useKit } from "../kit/util.js";
+import { useKeys } from "../kit/index.js";
+import { Keys, Lead, type ListRow, PickList, Quiet, useRoom } from "./parts.js";
 
 export interface WorkerAccessProps {
   actions: Pick<AppActions, "getWorkerAccess" | "setWorkerAccess">;
@@ -25,48 +25,22 @@ export interface WorkerAccessProps {
   onFailed(e: unknown): void;
 }
 
-/** One question: a list that starts on `current`, tracks its own focus, and answers on enter. */
-function Pick<T extends string>({
-  items,
-  current,
-  onPick,
-}: {
-  items: { id: T; label: string; hint?: string }[];
-  current: T;
-  onPick(id: T): void;
-}) {
-  const [value, setValue] = useState<T>(current);
-  const [focus, setFocus] = useState(
-    Math.max(
-      0,
-      items.findIndex((i) => i.id === current),
-    ),
-  );
-  const known = (v: string | undefined): T => items.find((i) => i.id === v)?.id ?? value;
-  return (
-    <Choices
-      items={items}
-      value={[value]}
-      onChange={(v) => setValue(known(v[0]))}
-      onSubmit={(v) => onPick(known(v[0]))}
-      focusIndex={focus}
-      onFocusChange={setFocus}
-    />
-  );
-}
-
 type Phase = "access" | "wait" | "unanswered";
 
-const KEYS = [
-  { k: "↑↓", label: "move" },
-  { k: "enter", label: "choose" },
-  { k: "esc", label: "back" },
-];
+/** What each step asks, its rows, and the row it starts on. */
+interface Step {
+  lead: string;
+  sub?: string;
+  rows: ListRow[];
+  current: string;
+  pick(id: string): void;
+}
 
 export function WorkerAccessScreen({ actions, onBack, onSaved, onFailed }: WorkerAccessProps) {
-  const k = useKit();
+  const room = useRoom();
   const [phase, setPhase] = useState<Phase>("access");
   const [access, setAccess] = useState<WorkerAccess>("edit");
+  const [focus, setFocus] = useState(() => Math.max(0, WORKER_ACCESS.indexOf("edit")));
   const [waitSec, setWaitSec] = useState<WorkerAskTimeout>(120);
   const [unanswered, setUnanswered] = useState<WorkerUnanswered>("deny");
   const [loaded, setLoaded] = useState(false);
@@ -78,6 +52,7 @@ export function WorkerAccessScreen({ actions, onBack, onSaved, onFailed }: Worke
       .then((c) => {
         if (!live) return;
         setAccess(c.access);
+        setFocus(Math.max(0, WORKER_ACCESS.indexOf(c.access)));
         setWaitSec(c.waitSec);
         setUnanswered(c.unanswered);
       })
@@ -90,82 +65,112 @@ export function WorkerAccessScreen({ actions, onBack, onSaved, onFailed }: Worke
     };
   }, [actions]);
 
-  useInput((_input, key) => {
-    if (!key.escape) return;
-    if (phase === "unanswered") setPhase("wait");
-    else if (phase === "wait") setPhase("access");
+  const back = (): void => {
+    if (phase === "unanswered") go("wait");
+    else if (phase === "wait") go("access");
     else onBack();
+  };
+  useKeys((_input, key) => {
+    if (key.escape) back();
   });
 
   const save = (choice: WorkerAccessChoice): void => {
     void actions.setWorkerAccess(choice).then(() => onSaved(choice), onFailed);
   };
 
+  const steps: Record<Phase, Step> = {
+    access: {
+      lead: "What may background workers do?",
+      rows: WORKER_ACCESS.map((id) => ({
+        id,
+        label: ACCESS_TEXT[id].label,
+        hint: ACCESS_TEXT[id].hint,
+      })),
+      current: access,
+      pick: (id) => {
+        const next = WORKER_ACCESS.find((a) => a === id) ?? access;
+        setAccess(next);
+        // Full access asks nothing, so there is nothing to wait for.
+        if (next === "full") save({ access: next, unanswered, waitSec });
+        else go("wait");
+      },
+    },
+    wait: {
+      lead: "Wait for an answer",
+      sub: "Asked requests go to the session that started the worker.",
+      rows: WORKER_ASK_TIMEOUT_CHOICES.map((sec) => ({ id: String(sec), label: waitText(sec) })),
+      current: String(waitSec),
+      pick: (id) => {
+        setWaitSec(WORKER_ASK_TIMEOUT_CHOICES.find((s) => String(s) === id) ?? waitSec);
+        go("unanswered");
+      },
+    },
+    unanswered: {
+      lead: `If nobody answers in ${waitText(waitSec)}`,
+      rows: WORKER_UNANSWERED.map((id) => ({
+        id,
+        label: UNANSWERED_TEXT[id].label,
+        hint: UNANSWERED_TEXT[id].hint,
+      })),
+      current: unanswered,
+      pick: (id) => {
+        const next = WORKER_UNANSWERED.find((u) => u === id) ?? unanswered;
+        setUnanswered(next);
+        save({ access, unanswered: next, waitSec });
+      },
+    },
+  };
+
+  /** Show a step, starting on its saved row. */
+  function go(next: Phase): void {
+    const s = steps[next];
+    setFocus(
+      Math.max(
+        0,
+        s.rows.findIndex((r) => r.id === s.current),
+      ),
+    );
+    setPhase(next);
+  }
+
+  const esc = { k: "esc", label: "back", run: back };
   if (!loaded) {
     return (
-      <Frame keys={[{ k: "esc", label: "back" }]}>
-        <Text {...k.quiet}>Reading your choice…</Text>
-      </Frame>
+      <Box flexDirection="column" width={room.width}>
+        <Quiet>Reading your choice…</Quiet>
+        <Keys keys={[esc]} width={room.width} />
+      </Box>
     );
   }
-  if (phase === "access") {
-    return (
-      <Frame title="What may background workers do?" keys={KEYS}>
-        <Pick
-          key="access"
-          items={WORKER_ACCESS.map((id) => ({
-            id,
-            label: ACCESS_TEXT[id].label,
-            hint: ACCESS_TEXT[id].hint,
-          }))}
-          current={access}
-          onPick={(next) => {
-            setAccess(next);
-            // Full access asks nothing, so there is nothing to wait for.
-            if (next === "full") save({ access: next, unanswered, waitSec });
-            else setPhase("wait");
-          }}
-        />
-      </Frame>
-    );
-  }
-  if (phase === "wait") {
-    return (
-      <Frame
-        title="Wait for an answer"
-        subtitle="Asked requests go to the session that started the worker."
-        keys={KEYS}
-      >
-        <Pick
-          key="wait"
-          items={WORKER_ASK_TIMEOUT_CHOICES.map((sec) => ({
-            id: String(sec),
-            label: waitText(sec),
-          }))}
-          current={String(waitSec)}
-          onPick={(id) => {
-            setWaitSec(WORKER_ASK_TIMEOUT_CHOICES.find((s) => String(s) === id) ?? waitSec);
-            setPhase("unanswered");
-          }}
-        />
-      </Frame>
-    );
-  }
+  const step = steps[phase];
+  const at = Math.min(focus, step.rows.length - 1);
+  const choose = (i: number): void => {
+    const row = step.rows[i];
+    if (row) step.pick(row.id);
+  };
   return (
-    <Frame title={`If nobody answers in ${waitText(waitSec)}`} keys={KEYS}>
-      <Pick
-        key="unanswered"
-        items={WORKER_UNANSWERED.map((id) => ({
-          id,
-          label: UNANSWERED_TEXT[id].label,
-          hint: UNANSWERED_TEXT[id].hint,
-        }))}
-        current={unanswered}
-        onPick={(next) => {
-          setUnanswered(next);
-          save({ access, unanswered: next, waitSec });
-        }}
+    <Box flexDirection="column" width={room.width}>
+      <Lead>{step.lead}</Lead>
+      {step.sub ? <Quiet>{step.sub}</Quiet> : null}
+      <Box marginTop={1}>
+        <PickList
+          key={phase}
+          rows={step.rows}
+          selected={at}
+          width={room.width}
+          height={Math.max(1, room.height - (step.sub ? 5 : 4))}
+          onSelect={setFocus}
+          onActivate={choose}
+        />
+      </Box>
+      <Keys
+        keys={[
+          { k: "↑↓", label: "move" },
+          { k: "enter", label: "choose", run: () => choose(at) },
+          esc,
+        ]}
+        width={room.width}
       />
-    </Frame>
+    </Box>
   );
 }

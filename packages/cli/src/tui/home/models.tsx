@@ -1,12 +1,12 @@
 /** "Worker models": the default model and effort background workers get, per CLI. */
 import { type MenuItem, type ModelMenu, modelLabel, type WorkerModelChoice } from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
-import { Text, useInput } from "ink";
+import { Box, Text } from "ink";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { AppActions, WorkerModelsData } from "../contract.js";
-import { Frame, Spinner } from "../kit/index.js";
-import { strong, tint, useKit } from "../kit/util.js";
-import { cut, ScrollList } from "../ui.js";
+import { cutCells, type KeyHint, Spinner, useKeys } from "../kit/index.js";
+import { useKit } from "../kit/util.js";
+import { Keys, Lead, type ListRow, PickList, Quiet, useRoom } from "./parts.js";
 
 export interface WorkerModelsProps {
   actions: Pick<
@@ -26,11 +26,7 @@ type View =
   | { k: "models"; cli: CliKind; state: "loading" | "ready" | "error"; message?: string }
   | { k: "efforts"; cli: CliKind; model?: string };
 
-interface Row {
-  id: string;
-  label: string;
-  hint?: string;
-}
+type Row = ListRow;
 
 const DEFAULT_ROW: Row = { id: "", label: "CLI default" };
 
@@ -47,11 +43,9 @@ const rowsOf = (items: readonly MenuItem[]): Row[] => [
 const indexOf = (rows: Row[], value: string | undefined): number =>
   Math.max(0, value === undefined ? 0 : rows.findIndex((r) => r.id === value));
 
-const KEYS = [
-  { k: "↑↓", label: "move" },
-  { k: "enter", label: "choose" },
-  { k: "esc", label: "back" },
-];
+/** True for a key that types text into the filter. */
+const typed = (input: string, key: { ctrl: boolean; meta: boolean }): boolean =>
+  input.length > 0 && !key.ctrl && !key.meta && [...input].every((ch) => ch >= " ");
 
 export function WorkerModelsScreen({
   actions,
@@ -61,9 +55,13 @@ export function WorkerModelsScreen({
   onFailed,
 }: WorkerModelsProps) {
   const k = useKit();
+  const room = useRoom();
   const [data, setData] = useState<WorkerModelsData | undefined>();
   const [view, setView] = useState<View>({ k: "clis" });
   const [focus, setFocus] = useState(0);
+  /** The filter typed over a model list. `typing` is on once a letter went in or after `/`. */
+  const [query, setQuery] = useState("");
+  const [typing, setTyping] = useState(false);
   /** Counts asks, so an answer that arrives after the person went back is dropped. */
   const asked = useRef(0);
 
@@ -98,12 +96,28 @@ export function WorkerModelsScreen({
     }
     return { rows: rowsOf(menu?.efforts ?? []), saved: choiceOf(view.cli)?.effort };
   };
-  const list = listing();
+  const listed = listing();
+  const filterable = view.k === "models";
+  const q = query.trim().toLowerCase();
+  const list =
+    listed && filterable && q
+      ? {
+          ...listed,
+          rows: listed.rows.filter((r) => `${r.label} ${r.hint ?? ""}`.toLowerCase().includes(q)),
+        }
+      : listed;
+  /** Show another step, starting on row `at`, with no filter. */
+  const show = (next: View, at: number): void => {
+    setQuery("");
+    setTyping(false);
+    setFocus(at);
+    setView(next);
+  };
 
   const ask = (cli: CliKind): void => {
     asked.current += 1;
     const n = asked.current;
-    setView({ k: "models", cli, state: "loading" });
+    show({ k: "models", cli, state: "loading" }, 0);
     const fail = (message: string): void => {
       if (n === asked.current) setView({ k: "models", cli, state: "error", message });
     };
@@ -115,8 +129,10 @@ export function WorkerModelsScreen({
         if (n !== asked.current) return;
         const menu: ModelMenu = r.menu;
         setData((d) => (d ? { ...d, menus: { ...d.menus, [cli]: menu } } : d));
-        setFocus(indexOf(rowsOf(menu.models), data?.choices[cli]?.model));
-        setView({ k: "models", cli, state: "ready" });
+        show(
+          { k: "models", cli, state: "ready" },
+          indexOf(rowsOf(menu.models), data?.choices[cli]?.model),
+        );
       },
       (e: unknown) => fail(e instanceof Error ? e.message : String(e)),
     );
@@ -128,8 +144,7 @@ export function WorkerModelsScreen({
       ask(cli);
       return;
     }
-    setFocus(indexOf(rowsOf(menu.models), choiceOf(cli)?.model));
-    setView({ k: "models", cli, state: "ready" });
+    show({ k: "models", cli, state: "ready" }, indexOf(rowsOf(menu.models), choiceOf(cli)?.model));
   };
 
   const save = (cli: CliKind, model: string | undefined, effort: string | undefined): void => {
@@ -163,134 +178,171 @@ export function WorkerModelsScreen({
         save(view.cli, model, undefined);
         return;
       }
-      setFocus(indexOf(rowsOf(menu.efforts), choiceOf(view.cli)?.effort));
-      setView({ k: "efforts", cli: view.cli, ...(model ? { model } : {}) });
+      show(
+        { k: "efforts", cli: view.cli, ...(model ? { model } : {}) },
+        indexOf(rowsOf(menu.efforts), choiceOf(view.cli)?.effort),
+      );
       return;
     }
     save(view.cli, view.model, row.id === "" ? undefined : row.id);
   };
 
-  useInput((input, key) => {
-    if (key.escape) {
-      if (view.k === "clis") return onBack();
-      asked.current += 1;
-      if (view.k === "efforts") {
-        const menu = data?.menus[view.cli];
-        setFocus(indexOf(rowsOf(menu?.models ?? []), view.model));
-        return setView({ k: "models", cli: view.cli, state: "ready" });
-      }
-      const at = data?.clis.findIndex((c) => c.cli === view.cli) ?? 0;
-      setFocus(Math.max(0, at));
-      return setView({ k: "clis" });
+  const back = (): void => {
+    if (view.k === "clis") {
+      onBack();
+      return;
     }
-    if (view.k === "models" && input === "r" && view.state !== "loading") return ask(view.cli);
-    if (!list) return;
-    const last = list.rows.length - 1;
-    if (key.downArrow || input === "j") setFocus(Math.min(last, focus + 1));
-    else if (key.upArrow || input === "k") setFocus(Math.max(0, focus - 1));
-    else if (key.return) pick(Math.min(focus, last));
+    asked.current += 1;
+    if (view.k === "efforts") {
+      const menu = data?.menus[view.cli];
+      show(
+        { k: "models", cli: view.cli, state: "ready" },
+        indexOf(rowsOf(menu?.models ?? []), view.model),
+      );
+      return;
+    }
+    const at = data?.clis.findIndex((c) => c.cli === view.cli) ?? 0;
+    show({ k: "clis" }, Math.max(0, at));
+  };
+  const again = (): void => {
+    if (view.k === "models" && view.state !== "loading") ask(view.cli);
+  };
+
+  useKeys((input, key) => {
+    if (key.escape) {
+      // The first esc clears the filter.
+      if (typing || query) {
+        setQuery("");
+        setTyping(false);
+        return setFocus(0);
+      }
+      return back();
+    }
+    if (view.k === "models" && view.state === "ready") {
+      if (key.backspace || key.delete) {
+        setQuery((s) => s.slice(0, -1));
+        return setFocus(0);
+      }
+      if (!typing && input === "/") return setTyping(true);
+      // j, k and r keep their meaning until the filter is in use.
+      if (typed(input, key) && (typing || !["j", "k", "r"].includes(input))) {
+        setTyping(true);
+        setQuery((s) => s + input);
+        return setFocus(0);
+      }
+    }
+    if (input === "r" && !typing) again();
   });
 
-  if (!data) {
-    return (
-      <Frame keys={[{ k: "esc", label: "back" }]}>
-        <Text {...k.quiet}>Reading your choices…</Text>
-      </Frame>
-    );
-  }
+  const esc: KeyHint = { k: "esc", label: "back", run: back };
+  const frame = (body: ReactNode, keys: KeyHint[]): ReactNode => (
+    <Box flexDirection="column" width={room.width}>
+      {body}
+      <Keys keys={keys} width={room.width} />
+    </Box>
+  );
 
-  const pointer = k.ascii ? ">" : "›";
-  const width = 78;
-  const renderRow = (row: Row, on: boolean, note?: (r: Row) => string | undefined): ReactNode => {
-    const tail = note?.(row);
-    const text = `${on ? pointer : " "} ${row.label}`;
-    return (
-      <Text wrap="truncate">
-        <Text {...(on ? { ...tint(k.c.entry), ...strong(k) } : k.ink)}>
-          {cut(text, width, k.ascii)}
-        </Text>
-        {row.hint ? <Text {...k.quiet}>{`  ${row.hint}`}</Text> : null}
-        {tail ? <Text {...k.quiet}>{`  ${tail}`}</Text> : null}
-      </Text>
-    );
-  };
-  const show = (note?: (r: Row) => string | undefined): ReactNode =>
-    list ? (
-      <ScrollList
-        items={list.rows}
-        selected={Math.min(focus, list.rows.length - 1)}
-        height={height}
-        keyOf={(r) => r.id || "default"}
-        renderItem={(r, on) => renderRow(r, on, note)}
+  if (!data) return frame(<Quiet>Reading your choices…</Quiet>, [esc]);
+
+  /** `fixed`: rows the step uses besides the list (lead, sub lines, blanks, filter, key bar). */
+  const listOf = (fixed: number, note?: (r: Row) => string | undefined): ReactNode =>
+    list && list.rows.length > 0 ? (
+      <PickList
+        rows={list.rows.map((r) => {
+          const n = note?.(r);
+          return n ? { ...r, note: n } : r;
+        })}
+        selected={focus}
+        width={room.width}
+        height={Math.max(1, Math.min(height, room.height - fixed))}
         onSelect={setFocus}
         onActivate={pick}
+        vim={!typing}
       />
+    ) : q ? (
+      <Quiet>Nothing matches.</Quiet>
     ) : null;
+  const keys = (extra: KeyHint[] = []): KeyHint[] => [
+    { k: "↑↓", label: "move" },
+    {
+      k: "enter",
+      label: "choose",
+      run: () => pick(Math.min(focus, (list?.rows.length ?? 1) - 1)),
+    },
+    ...extra,
+    esc,
+  ];
 
   if (view.k === "clis") {
     if (data.clis.length === 0) {
-      return (
-        <Frame title="Worker models" keys={[{ k: "esc", label: "back" }]}>
-          <Text {...k.quiet}>No tool can run in the background yet. Set up tools first.</Text>
-        </Frame>
-      );
+      return frame(<Quiet>No tool can run in the background yet. Set up tools first.</Quiet>, [
+        esc,
+      ]);
     }
-    return (
-      <Frame
-        title="Worker models"
-        subtitle="The model and effort background workers get, when nobody asks for one."
-        keys={KEYS}
-      >
-        {show((r) => modelLabel(data.choices[r.id as CliKind]) ?? "CLI default")}
-      </Frame>
+    return frame(
+      <>
+        <Quiet>The model and effort background workers get, when nobody asks for one.</Quiet>
+        <Box marginTop={1}>
+          {listOf(4, (r) => modelLabel(data.choices[r.id as CliKind]) ?? "CLI default")}
+        </Box>
+      </>,
+      keys(),
     );
   }
 
   const name = nameOf(view.cli);
   if (view.k === "models") {
     if (view.state === "loading") {
-      return (
-        <Frame title={`${name} models`} keys={[{ k: "esc", label: "back" }]}>
-          <Spinner label={`Asking ${name} for its models…`} />
-        </Frame>
-      );
+      return frame(<Spinner label={`Asking ${name} for its models…`} />, [esc]);
     }
     if (view.state === "error") {
-      return (
-        <Frame
-          title={`${name} models`}
-          keys={[
-            { k: "r", label: "try again" },
-            { k: "esc", label: "back" },
-          ]}
-        >
-          <Text {...k.ink}>{`${name} did not list its models.`}</Text>
-          <Text {...k.quiet}>{view.message}</Text>
-        </Frame>
+      return frame(
+        <>
+          <Lead>{`${name} did not list its models.`}</Lead>
+          <Quiet>{view.message}</Quiet>
+        </>,
+        [{ k: "r", label: "try again", run: again }, esc],
       );
     }
     const menu = data.menus[view.cli];
-    return (
-      <Frame
-        title={`${name} model`}
-        subtitle={menu?.at ? "From the CLI's own list. Press r to ask it again." : undefined}
-        keys={[...KEYS, { k: "r", label: "ask again" }]}
-      >
+    const pointer = k.ascii ? ">" : "›";
+    return frame(
+      <>
+        <Lead>{`${name} model`}</Lead>
+        {menu?.at ? <Quiet>From the CLI's own list. Press r to ask it again.</Quiet> : null}
         {menu && menu.models.length === 0 ? (
-          <Text {...k.quiet}>{`${name} did not offer a model choice.`}</Text>
+          <Quiet>{`${name} did not offer a model choice.`}</Quiet>
         ) : null}
-        {show((r) => (r.id === (choiceOf(view.cli)?.model ?? "") ? "current" : undefined))}
-      </Frame>
+        <Box marginTop={1}>
+          <Text wrap="truncate">
+            <Text {...k.quiet}>{`${pointer} `}</Text>
+            {query ? <Text {...k.ink}>{cutCells(query, room.width - 3, k.ascii)}</Text> : null}
+            {typing ? <Text inverse> </Text> : null}
+            {query ? null : (
+              <Text {...k.quiet}>
+                {typing ? "Type to filter" : "Type to filter (/ first for j, k or r)"}
+              </Text>
+            )}
+          </Text>
+        </Box>
+        {listOf(menu?.at ? 6 : 5, (r) =>
+          r.id === (choiceOf(view.cli)?.model ?? "") ? "current" : undefined,
+        )}
+      </>,
+      keys([{ k: "r", label: "ask again", run: again }]),
     );
   }
 
-  return (
-    <Frame
-      title={`${name} effort`}
-      subtitle={view.model ? `For ${view.model}.` : undefined}
-      keys={KEYS}
-    >
-      {show((r) => (r.id === (choiceOf(view.cli)?.effort ?? "") ? "current" : undefined))}
-    </Frame>
+  return frame(
+    <>
+      <Lead>{`${name} effort`}</Lead>
+      {view.model ? <Quiet>{`For ${view.model}.`}</Quiet> : null}
+      <Box marginTop={1}>
+        {listOf(view.model ? 5 : 4, (r) =>
+          r.id === (choiceOf(view.cli)?.effort ?? "") ? "current" : undefined,
+        )}
+      </Box>
+    </>,
+    keys(),
   );
 }

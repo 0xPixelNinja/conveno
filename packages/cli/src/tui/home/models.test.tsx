@@ -96,7 +96,7 @@ describe("WorkerModelsScreen", () => {
     expect(remember).toHaveBeenCalledWith("claude", MENU);
     // Back and in again: remembered, not asked.
     await m.key(ESC);
-    await vi.waitFor(() => expect(m.frame()).toContain("Worker models"));
+    await vi.waitFor(() => expect(m.frame()).toContain("background workers get"));
     await m.key("\r");
     await vi.waitFor(() => expect(m.frame()).toContain("Opus"));
     expect(probe).toHaveBeenCalledTimes(1);
@@ -190,8 +190,45 @@ describe("WorkerModelsScreen", () => {
     await m.key("r");
     await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(2));
     await m.key(ESC);
-    await vi.waitFor(() => expect(m.frame()).toContain("Worker models"));
+    await vi.waitFor(() => expect(m.frame()).toContain("background workers get"));
     await m.key(ESC);
     await vi.waitFor(() => expect(m.onBack).toHaveBeenCalled());
+  });
+
+  it("filters a long model list as you type, and keeps j, k and r until then", async () => {
+    const long: ModelMenu = {
+      ...MENU,
+      models: [
+        ...MENU.models,
+        { value: "kimi-k2", name: "Kimi K2" },
+        { value: "glm-4.6", name: "GLM 4.6" },
+        { value: "qwen3-coder", name: "Qwen3 Coder" },
+      ],
+      efforts: [],
+    };
+    const set = vi.fn(async () => undefined);
+    const m = mount({ menus: { claude: long } }, { setWorkerModels: set });
+    await vi.waitFor(() => expect(m.frame()).toContain("Claude Code"));
+    await m.key("\r");
+    await vi.waitFor(() => expect(m.frame()).toContain("Qwen3 Coder"));
+    expect(m.frame()).toContain("Type to filter");
+    await m.key("q");
+    await m.key("w");
+    await vi.waitFor(() => expect(m.frame()).not.toContain("Sonnet"));
+    expect(m.frame()).toContain("Qwen3 Coder");
+    // Once typing, k is a letter: "/k" finds Kimi.
+    await m.key(ESC);
+    await vi.waitFor(() => expect(m.frame()).toContain("Sonnet"));
+    await m.key("/");
+    await m.key("k");
+    await vi.waitFor(() => expect(m.frame()).not.toContain("Sonnet"));
+    expect(m.frame()).toContain("› Kimi K2");
+    await m.key("\r");
+    await vi.waitFor(() =>
+      expect(set).toHaveBeenCalledWith({
+        claude: { model: "kimi-k2" },
+        codex: { model: "gpt-5", effort: "high" },
+      }),
+    );
   });
 });
