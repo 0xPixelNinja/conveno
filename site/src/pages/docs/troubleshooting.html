@@ -59,7 +59,7 @@ description: Fix common Conveno problems. How to read conveno doctor, where the 
 
 <h2>A message did not arrive</h2>
 <ul>
-<li><strong>Check the receiver's CLI.</strong> OpenCode and Grok only see mail at the next turn when their agent calls <code>inbox</code>, and only Claude Code and OpenCode wake when idle. Ask the session to check its inbox. See <a href="/docs/delivery/">messages and waking</a>.</li>
+<li><strong>Check the receiver's CLI.</strong> OpenCode and Grok only see mail at the next turn when their agent calls <code>inbox</code>. An idle session wakes by itself in every supported CLI. Ask the session to check its inbox. See <a href="/docs/delivery/">messages and waking</a>.</li>
 <li><strong>Restart the CLI session</strong> if it was open when you ran <code>init</code>. It loads MCP servers and hooks at start.</li>
 <li><strong>Codex:</strong> trust the new hooks in <code>/hooks</code>. Until then they do not run.</li>
 <li><strong>The session went offline:</strong> messages queue for up to 7 days and arrive when it is back, if it comes back as the same session.</li>
