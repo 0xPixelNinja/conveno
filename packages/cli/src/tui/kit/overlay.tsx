@@ -24,7 +24,10 @@ export interface OverlayProps {
   width: number;
   height?: number;
   maxHeight?: number;
-  /** Paint with this colour instead of blank spaces (the theme's surface, say). */
+  /**
+   * Paint with this colour instead of blank spaces; `none` paints nothing, for content that fills
+   * its own cells and lets what is under it show elsewhere.
+   */
   background?: string | undefined;
   children?: ReactNode;
 }
@@ -46,7 +49,7 @@ export function Overlay({
       width={width}
       flexDirection="column"
       overflow="hidden"
-      backgroundColor={background ?? BLANK}
+      {...(background === "none" ? {} : { backgroundColor: background ?? BLANK })}
       {...(height !== undefined ? { height } : {})}
       {...(maxHeight !== undefined ? { maxHeight } : {})}
     >

@@ -39,6 +39,7 @@ export {
   type DialogApi,
   DialogConfirm,
   type DialogConfirmProps,
+  type DialogEntryApi,
   type DialogOptions,
   DialogPrompt,
   type DialogPromptProps,
@@ -49,6 +50,7 @@ export {
   dialogBox,
   dimTheme,
   useDialog,
+  useDialogEntry,
   useDialogRoom,
 } from "./dialog.js";
 export {
