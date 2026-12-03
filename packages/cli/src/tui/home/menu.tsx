@@ -17,6 +17,7 @@ export const MENU_ITEMS: MenuItem[] = [
   { id: "remove", label: "Remove this session" },
   { id: "setup", label: "Set up tools" },
   { id: "workers", label: "Worker access" },
+  { id: "models", label: "Worker models" },
   { id: "computers", label: "Other computers" },
   { id: "account", label: "Account" },
   { id: "uninstall", label: "Uninstall Conveno" },

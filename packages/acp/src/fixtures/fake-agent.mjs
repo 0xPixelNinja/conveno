@@ -39,6 +39,9 @@ const app = agent({ name: "fake-agent" })
     const configModes = process.env.FAKE_AGENT_CONFIG_MODES;
     return {
       sessionId: `fake-${n}`,
+      ...(process.env.FAKE_AGENT_MODEL_OPTIONS
+        ? { configOptions: JSON.parse(process.env.FAKE_AGENT_MODEL_OPTIONS) }
+        : {}),
       ...(configModes
         ? {
             configOptions: [
