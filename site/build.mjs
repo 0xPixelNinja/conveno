@@ -105,6 +105,10 @@ function expand(html) {
     .replace(/<table class="cli-table">[\s\S]*?<\/table>/g, labelCells);
   return focusable.replace(/<!--\s*generate:([a-z-]+)\s*-->/g, (_, what) => {
     if (what === "commands") return renderCommands();
+    // Shared fragments in src/partials. map-static is a snapshot of the live map, shown until
+    // map.js draws the real one and with JS off; regenerate it with `node snapshot-map.mjs`.
+    const partial = join(src, "partials", `${what}.html`);
+    if (existsSync(partial)) return readFileSync(partial, "utf8");
     throw new Error(`unknown generate directive: ${what}`);
   });
 }
@@ -119,7 +123,7 @@ function renderCommands() {
       : "";
     const hidden = c.hidden ? `<p class="note">${c.hidden}</p>` : "";
     return `<section class="command" aria-labelledby="${id}">
-<h3 id="${id}"><code>conveno ${c.name}</code></h3>
+<h2 class="command-h" id="${id}"><code>conveno ${c.name}</code></h2>
 <p class="usage"><code>${escapeHtml(c.usage)}</code></p>
 ${c.body}
 ${flags}${hidden}
@@ -127,46 +131,77 @@ ${flags}${hidden}
   }).join("\n");
 }
 
-const logo = (cls) => `<a class="brand" href="/" aria-label="Conveno, home">
-<picture><source media="(prefers-color-scheme: dark)" srcset="/assets/lockup-horizontal-dark.svg"><img class="${cls}" src="/assets/lockup-horizontal-light.svg" alt="" width="152" height="32"></picture>
-</a>`;
+// The horizontal lockup, inlined so it follows the theme toggle. The file in brand/ is the
+// source; only its two fills are swapped for the theme's ink and entry colours.
+function lockup() {
+  const svg = readFileSync(join(brandAssets, "lockup-horizontal-dark.svg"), "utf8").trim();
+  const out = svg
+    .replace(/ width="\d+" height="\d+"/, "")
+    .replace(
+      ' role="img" aria-label="Conveno"',
+      ' class="lockup" aria-hidden="true" focusable="false"',
+    )
+    .replace('fill="#E4EAF1"', 'fill="currentColor"')
+    .replace('fill="#8CA6FF"', 'class="lockup-point"');
+  if (!out.includes('fill="currentColor"') || !out.includes("lockup-point") || out.includes("#"))
+    throw new Error("brand/assets/lockup-horizontal-dark.svg changed shape; update lockup()");
+  return out;
+}
+const LOCKUP = lockup();
+
+const THEME_BUTTON = `<button class="iconbtn needs-js" type="button" id="theme" aria-label="Switch theme" title="Theme">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 5a7 7 0 0 1 0 14Z" fill="currentColor"/></svg>
+</button>`;
 
 function header(path) {
   const links = SITE_NAV.map((l) => {
     const current = l.href === "/" ? path === "/" : path.startsWith(l.href);
-    return `<li><a href="${l.href}"${current ? ' aria-current="page"' : ""}>${l.title}</a></li>`;
+    const cls = l.wide ? ' class="wide-only"' : "";
+    return `<li${cls}><a href="${l.href}"${current ? ' aria-current="page"' : ""}>${l.title}</a></li>`;
   }).join("");
   return `<header class="site-header">
-<div class="wrap bar">
-${logo("logo")}
+<div class="wrap top">
+<a class="brand" href="/" aria-label="Conveno, home">${LOCKUP}</a>
 <nav aria-label="Main"><ul>${links}</ul></nav>
+${THEME_BUTTON}
+<a class="btn small-btn install-btn" href="/#start">Install</a>
 </div>
 </header>`;
 }
 
 const footer = `<footer class="site-footer">
-<div class="wrap foot">
-<div>
-<p class="foot-title">Conveno</p>
-<p class="quiet">Every AI coding session, in one meeting. Preview.</p>
+<div class="wrap">
+<div class="foot">
+<div class="foot-brand">
+<a class="brand" href="/" aria-label="Conveno, home">${LOCKUP}</a>
+<p>Your AI coding sessions, working as a team.</p>
 </div>
-<nav aria-label="Footer">
-<ul>
-<li><a href="https://github.com/0xPixelNinja/conveno">GitHub</a></li>
-<li><a href="https://www.npmjs.com/package/@conveno/cli">npm</a></li>
-<li><a href="/docs/">Docs</a></li>
+<nav aria-label="Product"><h2 class="foot-h">Product</h2><ul>
+<li><a href="/#how">How it works</a></li>
 <li><a href="/pricing/">Pricing</a></li>
 <li><a href="/security/">Security</a></li>
-<li><a href="/privacy/">Privacy</a></li>
-<li><a href="/terms/">Terms</a></li>
-</ul>
-</nav>
-<p class="quiet small">
-<a href="mailto:security@conveno.dev">security@conveno.dev</a> for security reports.
-<a href="mailto:conduct@conveno.dev">conduct@conveno.dev</a> for the code of conduct.
-Code under <a href="https://github.com/0xPixelNinja/conveno/blob/main/LICENSE">Apache-2.0</a>.
-Name and brand assets are not covered by that license.
-</p>
+</ul></nav>
+<nav aria-label="Docs"><h2 class="foot-h">Docs</h2><ul>
+<li><a href="/docs/getting-started/">Quickstart</a></li>
+<li><a href="/docs/commands/">Commands</a></li>
+<li><a href="/docs/clis/">Supported CLIs</a></li>
+<li><a href="/docs/troubleshooting/">Troubleshooting</a></li>
+</ul></nav>
+<nav aria-label="Source"><h2 class="foot-h">Source</h2><ul>
+<li><a href="https://github.com/0xPixelNinja/conveno">GitHub</a></li>
+<li><a href="https://www.npmjs.com/package/@conveno/cli">npm</a></li>
+<li><a href="https://github.com/0xPixelNinja/conveno/issues">Issues</a></li>
+</ul></nav>
+</div>
+<div class="legal">
+<span>0.2.0 release candidate</span>
+<span>Core: <a href="https://github.com/0xPixelNinja/conveno/blob/main/LICENSE">Apache-2.0</a></span>
+<span>Relay: AGPL-3.0</span>
+<span><a href="/privacy/">Privacy</a></span>
+<span><a href="/terms/">Terms</a></span>
+<p class="aff">Security reports: <a href="mailto:security@conveno.dev">security@conveno.dev</a>. Code of conduct: <a href="mailto:conduct@conveno.dev">conduct@conveno.dev</a>.</p>
+<p class="aff">Claude Code, Codex, OpenCode, Antigravity and Grok are products of their makers. Conveno is not affiliated with any of them. The Conveno name and brand assets are not covered by the code license.</p>
+</div>
 </div>
 </footer>`;
 
@@ -191,6 +226,11 @@ function layout({ path, meta, body }) {
     ? `<div class="wrap docs">${docsSidebar(path)}<article class="prose" id="content">${body}</article></div>`
     : `<div class="wrap"><article class="prose page" id="content">${body}</article></div>`;
   const landing = meta.layout === "landing";
+  const scripts = (meta.scripts ?? "")
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((f) => `<script src="/${f}" defer></script>\n`)
+    .join("");
   const notFound = path === "/404";
   return `<!doctype html>
 <html lang="en">
@@ -219,8 +259,10 @@ ${notFound ? "" : `<meta property="og:url" content="${url}">\n`}<meta property="
 <link rel="icon" href="/assets/favicon.ico" sizes="48x48">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
 <link rel="manifest" href="/assets/site.webmanifest">
-<link rel="preload" href="/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/bricolage-grotesque-latin-variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/martian-mono-latin-variable.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/site.css">
+<script src="/theme.js"></script>
 </head>
 <body${landing ? ' class="landing"' : ""}>
 <a class="skip" href="#content">Skip to content</a>
@@ -230,6 +272,7 @@ ${landing ? body : main}
 </main>
 ${footer}
 <script src="/site.js" defer></script>
+${scripts}
 </body>
 </html>
 `;

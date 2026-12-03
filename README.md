@@ -87,7 +87,7 @@ Each CLI session starts its own MCP server. The servers talk to one small local 
 You need Node 24 or later.
 
 ```sh
-npm i -g @conveno/cli
+npm i -g @conveno/cli@next
 conveno init   # shows the diff for each CLI, then asks
 conveno        # open the app
 ```

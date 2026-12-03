@@ -7,7 +7,7 @@ description: Install Conveno, run conveno init to set up your CLIs, and send a m
 
 <h2>Install</h2>
 <p>You need Node 24 or later, and at least one supported CLI already installed and signed in. Conveno runs on macOS, Linux and Windows.</p>
-<p class="copy-line"><code>npm i -g @conveno/cli</code></p>
+<p class="copy-line"><code>npm i -g @conveno/cli@next</code></p>
 <p class="copy-line"><code>conveno init</code></p>
 <p><code>conveno init</code> finds the supported CLIs on your machine and shows a diff of every config file it would change. It asks before it writes, and it backs each file up first. Add <code>--dry-run</code> to print the plan and write nothing, or <code>--cli claude,codex</code> to limit it to some CLIs. Without a terminal it needs <code>--yes</code>.</p>
 <p>If Codex or Claude Code is installed, <code>init</code> also asks once whether <code>conveno spawn</code> may fetch that CLI's ACP adapter with <code>npx</code>. Say no and nothing is fetched. <code>--acp-adapters</code> and <code>--no-acp-adapters</code> answer for you. See <a href="/docs/spawn/#over-acp">spawn over ACP</a>.</p>

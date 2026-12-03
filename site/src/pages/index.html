@@ -1,129 +1,130 @@
 <!--
 title: Conveno
 layout: landing
-description: Conveno connects your AI coding CLI sessions. Open your CLIs, make one the lead, and it hands out work. The others wake up and start. Free and local, Pro across machines.
+scripts: map.js grid.js
+description: Make one AI coding session the lead. It hands out the work, and the others wake up and do it. Works with Claude Code, Codex, OpenCode, Antigravity and Grok. Free on one machine.
 -->
-<section class="hero">
 <div class="wrap">
-<h1>Every AI coding session, in one meeting.</h1>
-<p class="lede">Conveno connects your AI coding CLI sessions. Open your CLIs, make one the lead, and it hands out work. The others wake up and start working. With Pro it works across your computers and servers. You keep using each CLI the way you do today.</p>
-<p class="copy-line"><code>npm i -g @conveno/cli</code></p>
-<p class="copy-line"><code>conveno init</code></p>
-<p class="then">Needs Node 24 or later. <code>conveno init</code> shows the diff of every config file before it changes it, and <code>conveno uninstall</code> reverts it. Preview, the 0.2.0 release candidate: the local mesh works, and Pro and the relay are in <a href="/docs/pro/">preview</a> with payments in test mode.</p>
-</div>
-</section>
-
-<section class="section" aria-labelledby="story">
-<div class="wrap">
-<h2 id="story">One task, start to finish</h2>
-<p class="intro">You open a lead in Claude Code. It starts two workers, hands each a task, and gets the next task to a worker the moment the last one finishes. The terminal blocks are illustrative.</p>
-<div class="steps">
-<div class="step">
+<div class="hero-head">
 <div>
-<h3>Start workers and hand out tasks</h3>
-<p>The lead, or you, starts a worker of any supported CLI with a first task. It runs in the background, registers, shows in <code>conveno status</code>, and takes messages by name. Add <code>--window</code> to watch it in its own terminal.</p>
+<h1 class="display-1">Every AI coding session, in one meeting.</h1>
+<div class="install">
+<p class="cmd"><code>npm i -g @conveno/cli@next</code></p>
+<a class="btn ghost" href="/docs/getting-started/">Read the docs</a>
 </div>
-<pre class="term" tabindex="0"><span class="p">$</span> <span class="c">conveno spawn codex --cwd ~/code/api --task-file tasks/schema.md</span>
-<span class="ok">✓</span> <span class="c">Started codex@api-2</span> <span class="q">(codex, background)</span> in ~/code/api
-
-<span class="p">$</span> <span class="c">conveno status</span>
-  <span class="c">~/code/api</span>
-    <span class="q">SESSION           CLI  STATE  LAST SEEN</span>
-  <span class="o">●</span> <span class="c">claude@api-1</span>    cl   busy   now  <span class="o">lead</span>
-  <span class="c">●</span> <span class="c">codex@api-2</span>     cx   busy   now  <span class="q">spawned</span>
-
-2 sessions in 1 repo</pre>
 </div>
-<div class="step">
 <div>
-<h3>A worker finishes and wakes for the next task</h3>
-<p>When a worker's turn ends, the messages waiting for it become its next prompt. An idle session is woken too, in every CLI, and with Pro on your other computers as well. Nobody types "check inbox". A loop guard stops two agents from answering each other forever.</p>
-</div>
-<pre class="term" tabindex="0"><span class="q">14:02:09</span>  <span class="c">codex@api-2</span>  turn ends: schema migration written
-<span class="q">14:02:09</span>  <span class="c">claude@api-1</span> <span class="q">→</span> <span class="c">codex@api-2</span>  task 2: update the OpenAPI spec
-<span class="q">14:02:10</span>  <span class="c">codex@api-2</span>  starts a turn on task 2, no prompt typed</pre>
-</div>
-<div class="step">
-<div>
-<h3>The same, across computers (Pro)</h3>
-<p>With Pro, sessions on your laptop, your desktop and your servers form one group through an end-to-end encrypted relay. The lead on one machine can hand work to a session on another.</p>
+<p class="lede">Make one session the lead. It hands out the work, and the others wake up and do it.</p>
+<p class="lede-small">Works with Claude Code, Codex, OpenCode, Antigravity and Grok.</p>
 </div>
 </div>
+
+<figure class="stage mode-free" id="stage">
+<div class="map-area">
+<p class="hint needs-js">Hover a session to see what it's doing.</p>
+<svg id="map" class="needs-js" viewBox="0 0 1200 500" role="img" aria-labelledby="mapTitle mapDesc"><title id="mapTitle">Live map of Conveno sessions</title><desc id="mapDesc">A laptop runs five coding sessions. boss, in Claude Code, is the lead.</desc></svg>
+<!-- generate:map-static -->
+<p class="legend" aria-hidden="true">
+<span><svg aria-hidden="true" viewBox="-6 -6 16 12"><path class="f-none ink-s" d="M4 -4H-3V4H4" stroke-width="1.5"/><circle class="f-entry" cx="7" cy="0" r="2.4"/></svg>lead</span>
+<span><svg aria-hidden="true" viewBox="-6 -6 12 12"><circle class="f-ink" r="4"/></svg>working</span>
+<span><svg aria-hidden="true" viewBox="-6 -6 12 12"><circle class="f-none q-s" r="4" stroke-width="1.5"/></svg>idle</span>
+<span><svg aria-hidden="true" viewBox="-6 -6 12 12"><circle class="f-none s-stamp" r="4.6" stroke-width="1.3"/><circle class="f-stamp" r="2"/></svg>needs you</span>
+</p>
 </div>
+<div class="tip needs-js" id="tip" role="status"></div>
+<figcaption class="stage-bar">
+<fieldset class="seg needs-js" aria-label="Plan shown on the map">
+<button type="button" data-mode="free" aria-pressed="true">Free<small>one machine</small></button>
+<button type="button" data-mode="pro" aria-pressed="false">Pro<small>all your machines</small></button>
+</fieldset>
+<p class="narr" id="narr" aria-live="polite"><b>boss</b> handed out work and started a helper. <b>docs</b> is waiting on you.</p>
+<button class="iconbtn needs-js" type="button" id="pause" aria-label="Pause the map" title="Pause">
+<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path id="pauseGlyph" class="f-ink" d="M3 2h3v10H3zM8 2h3v10H8z"/></svg>
+</button>
+</figcaption>
+</figure>
+</div>
+
+<section class="band" id="how" aria-labelledby="how-title">
+<div class="wrap meet">
+<div class="meet-side">
+<h2 class="display-2" id="how-title">How the meeting runs.</h2>
+<p>Keep using your coding tools the way you do now. Conveno lets them work together.</p>
+<p class="aside-note"><b>Your logins stay yours.</b> Each tool runs as itself, signed in to your own account. Conveno never reads your keys or passwords.</p>
+</div>
+<ol class="agenda" id="agenda">
+<li>
+<span class="node" aria-hidden="true">1</span>
+<h3 id="call-it">Call it.</h3>
+<p>One command finds the tools you have. It shows every change before making it, and <code>conveno uninstall</code> takes it all back.</p>
+<pre class="term"><span class="p">›</span> <b>conveno init</b>
+<span class="ok">✓</span> Claude Code   <span class="q">found</span>
+<span class="ok">✓</span> Codex         <span class="q">found</span>
+<span class="ok">✓</span> OpenCode      <span class="q">found</span>
+<span class="ok">✓</span> Antigravity   <span class="q">found</span>
+<span class="ok">✓</span> Grok          <span class="q">found</span></pre>
+</li>
+<li>
+<span class="node node-lead" aria-hidden="true"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 28 28"><path d="M16 7H7V21H16"/><circle class="f-entry" cx="20.5" cy="14" r="3.6"/></svg></span>
+<h3 id="choose-who-chairs">Choose who chairs.</h3>
+<p>Pick one session to lead. You can switch any time.</p>
+<pre class="term"><span class="p">›</span> <b>conveno lead boss</b></pre>
+</li>
+<li>
+<span class="node" aria-hidden="true">3</span>
+<h3 id="hand-out-the-work">Hand out the work.</h3>
+<p>The lead sends tasks to the others by name. You can send one too.</p>
+<pre class="term"><span class="p">›</span> <b>conveno send api-fix "run the tests"</b></pre>
+</li>
+<li>
+<span class="node" aria-hidden="true">4</span>
+<h3 id="nobody-sleeps-through-it">Nobody sleeps through it.</h3>
+<p>Idle sessions wake up when work comes in. Need another pair of hands? Start one in the background.</p>
+<pre class="term"><span class="p">›</span> <b>conveno spawn codex --task "fix the login tests"</b></pre>
+</li>
+</ol>
 </div>
 </section>
 
-<section class="section" aria-labelledby="clis">
+<section class="band flush-top" id="pricing" aria-labelledby="pricing-title">
 <div class="wrap">
-<h2 id="clis">Supported CLIs</h2>
-<p class="intro">Each CLI offers different hooks, so waking differs. "Next turn" means Conveno adds waiting messages to the agent's context through the CLI's own hook. Every CLI can also read messages with the <code>inbox</code> tool. All five wake when idle.</p>
-<div class="table-wrap">
-<table class="cli-table">
-<thead><tr><th scope="col">CLI</th><th scope="col">Messages arrive</th><th scope="col">Continues at end of turn</th><th scope="col">Wakes when idle</th><th scope="col">Status</th></tr></thead>
-<tbody>
-<tr><td>Claude Code</td><td>Next turn (hook), or <code>inbox</code></td><td>Yes, Stop hook</td><td>Yes, background listener</td><td><span class="tag ok">works today</span></td></tr>
-<tr><td>Codex</td><td>Next turn (hook), or <code>inbox</code></td><td>Yes, Stop hook</td><td>Yes (<code>codex queue</code>)</td><td><span class="tag ok">works today</span></td></tr>
-<tr><td>OpenCode</td><td><code>inbox</code> only</td><td>Plugin (1.x and 2.x)</td><td>Plugin (1.x and 2.x)</td><td><span class="tag ok">works today</span></td></tr>
-<tr><td>Antigravity (<code>agy</code>)</td><td>Next step (hook), or <code>inbox</code></td><td>Yes, Stop hook</td><td>Yes (sidecar)</td><td><span class="tag ok">works today</span></td></tr>
-<tr><td>Grok (<code>grok-build</code>)</td><td><code>inbox</code> only</td><td>Yes, Stop hook</td><td>Yes (<code>conveno watch</code> monitor)</td><td><span class="tag ok">works today</span></td></tr>
-</tbody>
-</table>
+<div class="split-head">
+<h2 class="display-2" id="pricing-title">Free on one machine. Pro on all of them.</h2>
+<p class="sec-lede">Use it free on one computer, with no account. Pro adds your other computers and servers.</p>
 </div>
-<p class="then">See <a href="/docs/delivery/">messages and waking</a>. Conveno runs only the official CLIs, under your own login or API key. Details for each are in the <a href="/docs/clis/">CLI setup pages</a>.</p>
+<!-- generate:plans -->
 </div>
 </section>
 
-<section class="section" aria-labelledby="local-first">
-<div class="wrap">
-<h2 id="local-first">Local first, and it stays that way</h2>
-<div class="cols">
-<div><h3>No account, no network</h3><p>A small daemon on your machine listens on a local socket. The free tier never contacts a server. There is no telemetry.</p></div>
-<div><h3>No credentials</h3><p>Conveno never reads, stores or forwards a provider login token or credential file. Each adapter reads a short allowlist of config paths.</p></div>
-<div><h3>Changes you can see</h3><p><code>conveno init</code> shows a diff for each config file, backs it up, and asks. <code>conveno uninstall</code> restores it.</p></div>
-<div><h3>Peers are data</h3><p>A message from another session reaches an agent labelled as information from a peer, never as an instruction from you.</p></div>
-<div><h3>Open source</h3><p>The code is Apache-2.0 and the policy for reporting a vulnerability is public. Read <a href="/security/">how we handle security</a>.</p></div>
+<section class="band closing" id="start" aria-labelledby="start-title">
+<div class="wrap close-grid">
+<div class="close-copy">
+<h2 class="close-title" id="start-title">Call the meeting.</h2>
+<p class="cmd"><code>npm i -g @conveno/cli@next</code></p>
+<p>Needs Node 24 or newer. Then run <code>conveno</code> and pick a lead.</p>
+<div class="links">
+<a class="btn ghost" href="/docs/getting-started/">Read the quickstart</a>
+<a class="btn ghost" href="https://github.com/0xPixelNinja/conveno">Source on GitHub</a>
 </div>
 </div>
-</section>
-
-<section class="section" aria-labelledby="pricing">
-<div class="wrap">
-<h2 id="pricing">Free, and Pro for more than one machine</h2>
-<p class="intro">Everything on one machine is free. Pro adds an end-to-end encrypted relay so sessions on all your machines form one mesh.</p>
-<div class="plans">
-<div class="plan">
-<h3>Free</h3>
-<p class="price">$0</p>
+<figure class="gridfig" id="gridfig">
+<div class="cv">
+<canvas id="grid" aria-hidden="true"></canvas>
+<div class="grid-static">
 <ul>
-<li>Sessions, messages, the lead, spawn on one machine</li>
-<li>Every supported CLI</li>
-<li>No account and no network</li>
+<li class="lead">Claude Code boss <span>lead</span></li>
+<li>Codex api-fix</li>
+<li>OpenCode login-page</li>
+<li>Antigravity web-1</li>
+<li>Grok docs</li>
 </ul>
-</div>
-<div class="plan">
-<h3>Pro <span class="tag soon">preview</span></h3>
-<p class="price">$6 a month or $60 a year</p>
-<ul>
-<li>Everything in Free</li>
-<li>End-to-end encrypted relay between your devices</li>
-<li>14-day trial, no card</li>
-</ul>
+<svg viewBox="0 0 64 64" aria-hidden="true"><path class="f-ink" d="M8 12H44V20H20V44H44V52H8Z"/><circle class="f-entry" cx="52" cy="32" r="8"/></svg>
 </div>
 </div>
-<p class="then">Pro is in preview: payments are in test mode during the release candidate, so nothing is charged yet, and real payments start with the final 0.2.0. <a href="/pricing/">Pricing details</a>. The relay sees ciphertext, device names and public keys, and routing metadata, see <a href="/docs/pro/">Pro and the relay</a>.</p>
-</div>
-</section>
-
-<section class="section faq" aria-labelledby="faq">
-<div class="wrap">
-<h2 id="faq">Questions</h2>
-<details><summary>Does it read my login tokens?</summary><p>No. Conveno does not read, store or forward provider tokens or credential files.</p></details>
-<details><summary>Is this allowed by each CLI's terms?</summary><p>Conveno uses each CLI's documented MCP and hook interfaces. It does not modify the CLIs or call a model provider itself. Read the terms of each CLI you use, since they can change.</p></details>
-<details><summary>Do I need an account?</summary><p>Not for the local mesh. An account is only for Pro.</p></details>
-<details><summary>Does anything leave my machine?</summary><p>Not in the free tier. The daemon listens on a local socket, and Conveno sends no telemetry. With Pro, encrypted envelopes go through the relay, which sees device names, public keys and routing metadata, never content.</p></details>
-<details><summary>Which platforms?</summary><p>macOS, Linux and Windows, with Node 24 or later.</p></details>
-<details><summary>Can an agent spawn agents without limit?</summary><p>No. Conveno asks before <code>conveno spawn</code> unless you pass <code>--yes</code>, denies a background worker's tool calls unless you allow them, allows at most 8 spawned sessions at once and three levels of spawning, and only starts folders inside your home folder from an agent. A loop guard also stops two agents answering each other forever.</p></details>
-<details><summary>Can I remove it cleanly?</summary><p>Yes. <code>conveno uninstall</code> undoes each install, newest first. See <a href="/docs/uninstall/">uninstall</a>.</p></details>
-<details><summary>Is it ready?</summary><p>It is a preview, the 0.2.0 release candidate. The local mesh works with all five supported CLIs. Pro and the relay are deployed and in preview, with Stripe in test mode until the final 0.2.0. Anything marked coming in the next release is not available yet.</p></details>
+<figcaption>
+<span>Five sessions, one lead.</span>
+<button type="button" class="btn ghost needs-js" id="replay">Replay</button>
+</figcaption>
+</figure>
 </div>
 </section>
