@@ -46,6 +46,7 @@ import {
   SessionId as SessionIdSchema,
   STATUS_TEXT_MAX,
 } from "@conveno/protocol";
+import manifest from "../package.json" with { type: "json" };
 import {
   AllowListPolicy,
   ASK_TIMEOUT_MS,
@@ -56,7 +57,7 @@ import {
 import type { AgentProcess } from "./process.js";
 import { ToolTracker } from "./tools.js";
 
-export const HOST_VERSION = "0.2.0-rc.16";
+export const HOST_VERSION: string = manifest.version;
 /** How long the agent gets to answer `initialize` and `session/new`. */
 const SETUP_TIMEOUT_MS = 120_000;
 /** Ask the daemon for work this often while idle, even without an event. */
