@@ -1,0 +1,180 @@
+{
+  "endpoint": "POST /api/device/bind",
+  "cases": [
+    {
+      "name": "bound",
+      "description": "First bind of a login to a device id.",
+      "setup": "valid_session",
+      "request": {
+        "method": "POST",
+        "path": "/api/device/bind",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json",
+          "content-type": "application/json"
+        },
+        "body": {
+          "deviceId": "01KB0000000000000000000001"
+        }
+      },
+      "response": {
+        "status": 200,
+        "schema": "DeviceBindResponse",
+        "exact": true,
+        "body": {
+          "ok": true,
+          "deviceId": "01KB0000000000000000000001"
+        }
+      }
+    },
+    {
+      "name": "bound_again",
+      "description": "Binding the same id again is fine.",
+      "setup": "session_bound_to_device",
+      "request": {
+        "method": "POST",
+        "path": "/api/device/bind",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json",
+          "content-type": "application/json"
+        },
+        "body": {
+          "deviceId": "01KB0000000000000000000001"
+        }
+      },
+      "response": {
+        "status": 200,
+        "schema": "DeviceBindResponse",
+        "exact": true,
+        "body": {
+          "ok": true,
+          "deviceId": "01KB0000000000000000000001"
+        }
+      }
+    },
+    {
+      "name": "malformed_id",
+      "description": "The device id is not a ULID.",
+      "setup": "valid_session",
+      "request": {
+        "method": "POST",
+        "path": "/api/device/bind",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json",
+          "content-type": "application/json"
+        },
+        "body": {
+          "deviceId": "not-an-id"
+        }
+      },
+      "response": {
+        "status": 400,
+        "schema": "ApiError",
+        "exact": true,
+        "body": {
+          "error": "bad device id"
+        }
+      }
+    },
+    {
+      "name": "revoked_device",
+      "description": "The id was revoked in the device list: the user must log in on a device that is not revoked.",
+      "setup": "revoked_device_id",
+      "request": {
+        "method": "POST",
+        "path": "/api/device/bind",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json",
+          "content-type": "application/json"
+        },
+        "body": {
+          "deviceId": "01KB0000000000000000000001"
+        }
+      },
+      "response": {
+        "status": 403,
+        "schema": "ApiError",
+        "exact": true,
+        "body": {
+          "error": "device revoked"
+        }
+      }
+    },
+    {
+      "name": "bound_to_another",
+      "description": "The login is already bound to another device id.",
+      "setup": "session_bound_to_other_device",
+      "request": {
+        "method": "POST",
+        "path": "/api/device/bind",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json",
+          "content-type": "application/json"
+        },
+        "body": {
+          "deviceId": "01KB0000000000000000000001"
+        }
+      },
+      "response": {
+        "status": 409,
+        "schema": "ApiError",
+        "exact": true,
+        "body": {
+          "error": "session bound to another device"
+        }
+      }
+    },
+    {
+      "name": "unknown_session",
+      "description": "The refresh token is not a valid session.",
+      "setup": "unknown_session",
+      "request": {
+        "method": "POST",
+        "path": "/api/device/bind",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json",
+          "content-type": "application/json"
+        },
+        "body": {
+          "deviceId": "01KB0000000000000000000001"
+        }
+      },
+      "response": {
+        "status": 401,
+        "schema": "ApiError",
+        "exact": true,
+        "body": {
+          "error": "unauthorized"
+        }
+      }
+    },
+    {
+      "name": "no_authorization",
+      "description": "No Authorization header: the route never reads a cookie.",
+      "setup": "none",
+      "request": {
+        "method": "POST",
+        "path": "/api/device/bind",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": {
+          "deviceId": "01KB0000000000000000000001"
+        }
+      },
+      "response": {
+        "status": 401,
+        "schema": "ApiError",
+        "exact": true,
+        "body": {
+          "error": "unauthorized"
+        }
+      }
+    }
+  ]
+}

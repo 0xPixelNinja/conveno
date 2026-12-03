@@ -1,0 +1,59 @@
+{
+  "endpoint": "POST /api/auth/device/code",
+  "cases": [
+    {
+      "name": "issued",
+      "description": "A device code for the CLI client id (RFC 8628 3.2).",
+      "setup": "none",
+      "request": {
+        "method": "POST",
+        "path": "/api/auth/device/code",
+        "headers": {
+          "content-type": "application/json",
+          "accept": "application/json"
+        },
+        "body": {
+          "client_id": "conveno-cli"
+        }
+      },
+      "response": {
+        "status": 200,
+        "schema": "DeviceCodeResponse",
+        "exact": false,
+        "body": {
+          "device_code": "fixture-device-code",
+          "user_code": "ABCD1234",
+          "verification_uri": "https://api.conveno.dev/device",
+          "verification_uri_complete": "https://api.conveno.dev/device?user_code=ABCD1234",
+          "expires_in": 900,
+          "interval": 5
+        }
+      }
+    },
+    {
+      "name": "other_client",
+      "description": "Any client id but conveno-cli is refused.",
+      "setup": "none",
+      "request": {
+        "method": "POST",
+        "path": "/api/auth/device/code",
+        "headers": {
+          "content-type": "application/json",
+          "accept": "application/json"
+        },
+        "body": {
+          "client_id": "something-else"
+        }
+      },
+      "response": {
+        "status": 400,
+        "schema": "DeviceTokenError",
+        "exact": true,
+        "body": {
+          "error": "invalid_client",
+          "error_description": "Invalid client ID"
+        }
+      }
+    }
+  ]
+}

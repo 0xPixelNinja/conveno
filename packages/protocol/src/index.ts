@@ -1,3 +1,4 @@
+export * from "./account-api.js";
 export * from "./framing.js";
 export * from "./ids.js";
 export * from "./ipc.js";

@@ -1,0 +1,196 @@
+{
+  "endpoint": "POST /api/auth/device/token",
+  "cases": [
+    {
+      "name": "authorization_pending",
+      "description": "The user has not answered yet: keep polling at the interval.",
+      "setup": "device_pending",
+      "request": {
+        "method": "POST",
+        "path": "/api/auth/device/token",
+        "headers": {
+          "content-type": "application/json",
+          "accept": "application/json"
+        },
+        "body": {
+          "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+          "device_code": "{{deviceCode}}",
+          "client_id": "conveno-cli"
+        }
+      },
+      "response": {
+        "status": 400,
+        "schema": "DeviceTokenError",
+        "exact": true,
+        "body": {
+          "error": "authorization_pending",
+          "error_description": "Authorization pending"
+        }
+      }
+    },
+    {
+      "name": "slow_down",
+      "description": "Polled faster than the interval: wait 5 seconds longer from now on.",
+      "setup": "device_polled_too_fast",
+      "request": {
+        "method": "POST",
+        "path": "/api/auth/device/token",
+        "headers": {
+          "content-type": "application/json",
+          "accept": "application/json"
+        },
+        "body": {
+          "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+          "device_code": "{{deviceCode}}",
+          "client_id": "conveno-cli"
+        }
+      },
+      "response": {
+        "status": 400,
+        "schema": "DeviceTokenError",
+        "exact": true,
+        "body": {
+          "error": "slow_down",
+          "error_description": "Polling too frequently"
+        }
+      }
+    },
+    {
+      "name": "approved",
+      "description": "The user approved: access_token is the session token, the client's refresh token.",
+      "setup": "device_approved",
+      "request": {
+        "method": "POST",
+        "path": "/api/auth/device/token",
+        "headers": {
+          "content-type": "application/json",
+          "accept": "application/json"
+        },
+        "body": {
+          "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+          "device_code": "{{deviceCode}}",
+          "client_id": "conveno-cli"
+        }
+      },
+      "response": {
+        "status": 200,
+        "schema": "DeviceTokenSuccess",
+        "exact": false,
+        "body": {
+          "access_token": "fixture-session-token",
+          "token_type": "Bearer",
+          "expires_in": 2592000,
+          "scope": ""
+        }
+      }
+    },
+    {
+      "name": "access_denied",
+      "description": "The user pressed No in the browser.",
+      "setup": "device_denied",
+      "request": {
+        "method": "POST",
+        "path": "/api/auth/device/token",
+        "headers": {
+          "content-type": "application/json",
+          "accept": "application/json"
+        },
+        "body": {
+          "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+          "device_code": "{{deviceCode}}",
+          "client_id": "conveno-cli"
+        }
+      },
+      "response": {
+        "status": 400,
+        "schema": "DeviceTokenError",
+        "exact": false,
+        "body": {
+          "error": "access_denied",
+          "error_description": "Access denied"
+        }
+      }
+    },
+    {
+      "name": "expired_token",
+      "description": "The code expired before it was approved.",
+      "setup": "device_expired",
+      "request": {
+        "method": "POST",
+        "path": "/api/auth/device/token",
+        "headers": {
+          "content-type": "application/json",
+          "accept": "application/json"
+        },
+        "body": {
+          "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+          "device_code": "{{deviceCode}}",
+          "client_id": "conveno-cli"
+        }
+      },
+      "response": {
+        "status": 400,
+        "schema": "DeviceTokenError",
+        "exact": true,
+        "body": {
+          "error": "expired_token",
+          "error_description": "Device code has expired"
+        }
+      }
+    },
+    {
+      "name": "invalid_grant",
+      "description": "A device code the server does not know.",
+      "setup": "none",
+      "request": {
+        "method": "POST",
+        "path": "/api/auth/device/token",
+        "headers": {
+          "content-type": "application/json",
+          "accept": "application/json"
+        },
+        "body": {
+          "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+          "device_code": "unknown-device-code",
+          "client_id": "conveno-cli"
+        }
+      },
+      "response": {
+        "status": 400,
+        "schema": "DeviceTokenError",
+        "exact": true,
+        "body": {
+          "error": "invalid_grant",
+          "error_description": "Invalid device code"
+        }
+      }
+    },
+    {
+      "name": "other_client",
+      "description": "Any client id but conveno-cli is refused.",
+      "setup": "device_pending",
+      "request": {
+        "method": "POST",
+        "path": "/api/auth/device/token",
+        "headers": {
+          "content-type": "application/json",
+          "accept": "application/json"
+        },
+        "body": {
+          "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+          "device_code": "{{deviceCode}}",
+          "client_id": "something-else"
+        }
+      },
+      "response": {
+        "status": 400,
+        "schema": "DeviceTokenError",
+        "exact": true,
+        "body": {
+          "error": "invalid_client",
+          "error_description": "Invalid client ID"
+        }
+      }
+    }
+  ]
+}

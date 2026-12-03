@@ -1,0 +1,150 @@
+{
+  "endpoint": "GET /api/account/me",
+  "cases": [
+    {
+      "name": "never_subscribed",
+      "description": "No subscription: free, nothing else set.",
+      "setup": "free_session",
+      "request": {
+        "method": "GET",
+        "path": "/api/account/me",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json"
+        }
+      },
+      "response": {
+        "status": 200,
+        "schema": "AccountMeResponse",
+        "exact": false,
+        "body": {
+          "user": {
+            "id": "user_fixture_01",
+            "name": "Fixture User"
+          },
+          "plan": "free",
+          "status": null,
+          "trialEnd": null,
+          "trialDaysLeft": null,
+          "currentPeriodEnd": null,
+          "cancelAtPeriodEnd": false,
+          "paymentFailed": false
+        }
+      }
+    },
+    {
+      "name": "trialing",
+      "description": "A trial that runs: pro, with the trial end and days left.",
+      "setup": "trialing_session",
+      "request": {
+        "method": "GET",
+        "path": "/api/account/me",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json"
+        }
+      },
+      "response": {
+        "status": 200,
+        "schema": "AccountMeResponse",
+        "exact": false,
+        "body": {
+          "user": {
+            "id": "user_fixture_01",
+            "name": "Fixture User"
+          },
+          "plan": "pro",
+          "status": "trialing",
+          "trialEnd": 1800259200,
+          "trialDaysLeft": 3,
+          "currentPeriodEnd": null,
+          "cancelAtPeriodEnd": false,
+          "paymentFailed": false
+        }
+      }
+    },
+    {
+      "name": "active_canceling",
+      "description": "Active subscription that ends at the period end.",
+      "setup": "active_canceling_session",
+      "request": {
+        "method": "GET",
+        "path": "/api/account/me",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json"
+        }
+      },
+      "response": {
+        "status": 200,
+        "schema": "AccountMeResponse",
+        "exact": false,
+        "body": {
+          "user": {
+            "id": "user_fixture_01",
+            "name": "Fixture User"
+          },
+          "plan": "pro",
+          "status": "active",
+          "trialEnd": null,
+          "trialDaysLeft": null,
+          "currentPeriodEnd": 1802592000,
+          "cancelAtPeriodEnd": true,
+          "paymentFailed": false
+        }
+      }
+    },
+    {
+      "name": "past_due",
+      "description": "Payment failed: the plan is not pro.",
+      "setup": "past_due_session",
+      "request": {
+        "method": "GET",
+        "path": "/api/account/me",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json"
+        }
+      },
+      "response": {
+        "status": 200,
+        "schema": "AccountMeResponse",
+        "exact": false,
+        "body": {
+          "user": {
+            "id": "user_fixture_01",
+            "name": "Fixture User"
+          },
+          "plan": "free",
+          "status": "past_due",
+          "trialEnd": null,
+          "trialDaysLeft": null,
+          "currentPeriodEnd": 1802592000,
+          "cancelAtPeriodEnd": false,
+          "paymentFailed": true
+        }
+      }
+    },
+    {
+      "name": "unknown_session",
+      "description": "Not a valid session (expired, revoked or never issued).",
+      "setup": "unknown_session",
+      "request": {
+        "method": "GET",
+        "path": "/api/account/me",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json"
+        }
+      },
+      "response": {
+        "status": 401,
+        "schema": "ApiError",
+        "exact": true,
+        "body": {
+          "error": "unauthorized"
+        }
+      }
+    }
+  ]
+}

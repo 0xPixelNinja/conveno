@@ -95,6 +95,9 @@ describe("conveno login", () => {
         status: "trialing",
         trialEnd: 1_800_800_000,
         trialDaysLeft: 9,
+        currentPeriodEnd: null,
+        cancelAtPeriodEnd: false,
+        paymentFailed: false,
       },
     ];
     const ctx = await testCtx({ env: { CONVENO_API_URL: fake.url } });
