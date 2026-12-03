@@ -4,7 +4,11 @@
  * dialog can open another. While any dialog is open, keys and clicks go only to the top dialog:
  * the screen under it is drawn in quiet colours and its `useKeys` handlers and mouse targets are
  * off. At narrow and tiny widths a dialog takes the whole window.
-
+ *
+ * With 256 colours or more (the theme has `shadow`) the look is layered: a dark backdrop over the
+ * whole window with the screen very faint on it, each dialog in a filled panel with a one-cell
+ * shadow on its right and bottom, and dialogs below the top one faint too. With fewer colours
+ * the screen is only dimmed.
  *
  *   const dialog = useDialog();
  *   dialog.push(<DialogConfirm message="Make Codex the lead?" onYes={lead} />, { title: "Lead" });
@@ -100,25 +104,38 @@ const DraftContext = createContext<{ current: boolean }>({ current: false });
 
 const LOUD: (keyof Colours)[] = ["ink", "entry", "stamp", "ok", "warn", "error", "info"];
 
-/** The theme for the screen under an open dialog: everything in the quiet colour. */
+/**
+ * The theme for what is under the top dialog: everything in the quiet colour. Layered (the theme
+ * has `shadow`), everything in the rule colour on the `sunken` backdrop, which is fainter.
+ */
 export function dimTheme(t: UiTheme): UiTheme {
   if (!t.colour) return t;
   const c: Colours = { ...t.c };
-  for (const n of LOUD) c[n] = t.c.quiet;
+  const faint = t.c.shadow ? t.c.rule : t.c.quiet;
+  for (const n of [...LOUD, "quiet" as const]) c[n] = faint;
   delete c.select;
+  if (t.c.shadow) c.fill = t.c.sunken;
   return { ...t, c };
 }
 
-/** Where a dialog goes and how big it may be. Pure, for tests. */
+/** The same theme with dialog panels filled with `surface`, when layered. */
+const panelOf = (t: UiTheme, surface: string | undefined): UiTheme =>
+  t.c.shadow && surface ? { ...t, c: { ...t.c, fill: surface } } : t;
+
+/**
+ * Where a dialog goes and how big it may be. `depth` is how many dialogs are under it: each one
+ * sits a row lower, so a stack shows its layers. Pure, for tests.
+ */
 export function dialogBox(
   columns: number,
   rows: number,
   size: DialogSize = "medium",
+  depth = 0,
 ): { top: number; left: number; width: number; maxHeight: number; full: boolean } {
   const full = !atLeast(breakpointOf(columns), "medium");
   if (full) return { top: 0, left: 0, width: columns, maxHeight: rows, full };
   const width = Math.min(DIALOG_WIDTH[size], columns - 2);
-  const top = Math.max(1, Math.floor(rows / 4));
+  const top = Math.min(Math.max(1, Math.floor(rows / 4)) + depth, Math.max(1, rows - 4));
   return {
     top,
     left: Math.floor((columns - width) / 2),
@@ -161,6 +178,8 @@ export function DialogProvider({ children }: { children: ReactNode }) {
   const open = stack.length > 0;
   const top = stack[stack.length - 1];
   const dim = useMemo(() => dimTheme(theme), [theme]);
+  const panel = useMemo(() => panelOf(theme, theme.c.surface), [theme]);
+  const below = useMemo(() => panelOf(dim, theme.c.surface), [dim, theme]);
 
   useKeys(
     (_input, key) => {
@@ -171,7 +190,11 @@ export function DialogProvider({ children }: { children: ReactNode }) {
 
   return (
     <DialogContext.Provider value={api}>
-      <Box flexDirection="column" {...(open ? { minHeight: rows } : {})}>
+      <Box
+        flexDirection="column"
+        {...(open ? { minHeight: rows } : {})}
+        {...(open && dim.c.fill ? { backgroundColor: dim.c.fill } : {})}
+      >
         <LayerContext.Provider value={!open}>
           <MouseScope value={!open}>
             <ThemeProvider theme={open ? dim : theme}>{children}</ThemeProvider>
@@ -179,16 +202,18 @@ export function DialogProvider({ children }: { children: ReactNode }) {
         </LayerContext.Provider>
         <DraftContext.Provider value={draft}>
           {stack.map((e, i) => (
-            <DialogLayer
-              key={e.id}
-              entry={e}
-              active={i === stack.length - 1}
-              columns={columns}
-              rows={rows}
-              onOutside={() => {
-                if (e.dismissable !== false) api.pop();
-              }}
-            />
+            <ThemeProvider key={e.id} theme={i === stack.length - 1 ? panel : below}>
+              <DialogLayer
+                entry={e}
+                depth={i}
+                active={i === stack.length - 1}
+                columns={columns}
+                rows={rows}
+                onOutside={() => {
+                  if (e.dismissable !== false) api.pop();
+                }}
+              />
+            </ThemeProvider>
           ))}
         </DraftContext.Provider>
       </Box>
@@ -198,25 +223,30 @@ export function DialogProvider({ children }: { children: ReactNode }) {
 
 function DialogLayer({
   entry,
+  depth,
   active,
   columns,
   rows,
   onOutside,
 }: {
   entry: Entry;
+  depth: number;
   active: boolean;
   columns: number;
   rows: number;
   onOutside(): void;
 }) {
+  const { c } = useTheme();
   const backdrop = useRef<DOMElement>(null);
   const panel = useRef<DOMElement>(null);
   // A click outside the panel closes it; a click inside that nothing else takes does nothing.
   useClick(backdrop, onOutside, { isActive: active });
   useClick(panel, () => undefined, { isActive: active });
-  const place = dialogBox(columns, rows, entry.size);
+  const place = dialogBox(columns, rows, entry.size, depth);
   const label = entry.label ?? (entry.dismissable === false ? undefined : "esc close");
   const inner = boxInner(place.width, place.maxHeight);
+  // The shadow, right and bottom, one cell each: layered themes only, not over the whole window.
+  const shadow = place.full ? undefined : c.shadow;
   return (
     <LayerContext.Provider value={active}>
       <MouseScope value={active}>
@@ -224,21 +254,28 @@ function DialogLayer({
         <Overlay
           top={place.top}
           left={place.left}
-          width={place.width}
-          maxHeight={place.maxHeight}
+          width={place.width + (shadow ? 1 : 0)}
+          maxHeight={place.maxHeight + (shadow ? 1 : 0)}
+          background={shadow ? c.sunken : undefined}
           {...(place.full ? { height: rows } : {})}
         >
-          <Box ref={panel} flexDirection="column" width={place.width}>
-            <TitledBox
-              width={place.width}
-              focused={active}
-              {...(place.full ? { height: rows } : {})}
-              {...(entry.title !== undefined ? { title: entry.title } : {})}
-              {...(label !== undefined ? { label } : {})}
-            >
-              <RoomContext.Provider value={inner}>{entry.node}</RoomContext.Provider>
-            </TitledBox>
+          <Box maxHeight={place.maxHeight} overflow="hidden">
+            <Box ref={panel} flexDirection="column" width={place.width}>
+              <TitledBox
+                width={place.width}
+                focused={active}
+                {...(place.full ? { height: rows } : {})}
+                {...(entry.title !== undefined ? { title: entry.title } : {})}
+                {...(label !== undefined ? { label } : {})}
+              >
+                <RoomContext.Provider value={inner}>{entry.node}</RoomContext.Provider>
+              </TitledBox>
+            </Box>
+            {shadow ? <Box width={1} marginTop={1} backgroundColor={shadow} /> : null}
           </Box>
+          {shadow ? (
+            <Box height={1} width={place.width} marginLeft={1} backgroundColor={shadow} />
+          ) : null}
         </Overlay>
       </MouseScope>
     </LayerContext.Provider>

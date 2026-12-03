@@ -76,6 +76,12 @@ message moves between two of them a dot travels along the wire between them.
   line of text to type (a message, a new name, pairing words) is a `DialogPrompt`: a box, then
   Cancel and the action ("Send", "Rename", "Link") as buttons, enter submits, esc cancels, ctrl+c
   clears the text first. A wrong entry shows its reason under the box and the dialog stays open.
+- Dialogs are layered. With 256 colours or more the whole window goes dark under them (the
+  `sunken` colour) with the page very faint on it, each dialog sits in a filled `surface` panel
+  with a one-cell shadow on its right and bottom, and a dialog opened from another one sits a row
+  lower, over it, with the one under it faint too. With 16 colours the page under a dialog is
+  only drawn in the quiet colour; with NO_COLOR nothing changes colour. The look follows the
+  dark palette on any terminal background.
 - Soft rounded panels (`╭╮╰╯`), thin rules. ASCII fallback (`+-|`, `*` for the point,
   `c ----*`) when the theme says Unicode is unsafe (CONVENO_ASCII=1, Windows older than 10 build 18362, non-UTF-8 locale).
 - State is never shown by colour alone: words carry it ("working", "idle", "waking up").

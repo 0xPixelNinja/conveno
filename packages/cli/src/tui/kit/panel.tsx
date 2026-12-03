@@ -36,6 +36,7 @@ export function Panel({ title, accent, width, children }: PanelProps) {
       paddingX={1}
       borderStyle={k.ascii ? ASCII_BORDER : "round"}
       {...(colour ? { borderColor: colour } : {})}
+      {...(k.c.fill ? { backgroundColor: k.c.fill, borderBackgroundColor: k.c.fill } : {})}
     >
       {title ? (
         <Text wrap="truncate" {...strong(k)} {...k.ink}>

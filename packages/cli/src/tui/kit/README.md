@@ -128,9 +128,13 @@ and the `breakpoint` (`tiny` under 40, `narrow` 40-59 unboxed, `medium` 60-99, `
 Menus, sub-screens, help and questions open over the screen. Wrap the app once in
 `<DialogProvider>` (App.tsx does). `useDialog()` gives `push(node, { title, label, size,
 dismissable, onClose })`, `replace`, `pop`, `clear` and `depth`. Esc or a click outside closes the
-top one; a dialog can push another. While one is open the screen under it is drawn in quiet
-colours, its mouse targets are off, and `useKeys` handlers under it stop. Use `useKeys` instead of
-Ink's `useInput` everywhere, so this works. Under 60 columns a dialog takes the whole window.
+top one; a dialog can push another, a row lower. While one is open the screen under it is drawn
+in quiet colours, its mouse targets are off, and `useKeys` handlers under it stop. Use `useKeys`
+instead of Ink's `useInput` everywhere, so this works. Under 60 columns a dialog takes the whole
+window. With 256 colours or more (the theme has `shadow`) the window goes dark under a dialog,
+the screen very faint on it (`dimTheme`), and each dialog has a filled panel (the theme's `fill`,
+which `TitledBox` and `Panel` paint with) and a one-cell shadow right and below. With 16 colours
+there is no fill and no shadow.
 
 - `DialogSelect`: type to filter, `↑↓`, `enter`; a click selects, a second click picks.
 - `DialogConfirm`: `y` / `n`, or the Yes and No buttons (keys or clicks). Closes only itself.

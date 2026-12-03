@@ -46,6 +46,16 @@ export interface Colours {
   info?: string;
   /** Background of the selected row. Not a brand token: a step lighter than `surface`. */
   select?: string;
+  /**
+   * Set with 256 colours or more only: dialogs then sit on a dark backdrop, in a filled panel
+   * with this shadow on the right and bottom. Not a brand token: a step darker than `sunken`.
+   */
+  shadow?: string;
+  /**
+   * The background content is painted on, when it is painted: the backdrop under an open dialog,
+   * or the dialog's panel. Titled boxes and panels fill with it and give it to their borders.
+   */
+  fill?: string;
 }
 
 export interface UiTheme {
@@ -58,6 +68,8 @@ export interface UiTheme {
 
 /** The selected-row highlight from the approved mockup. */
 const SELECT_BG = "#1B2A40";
+/** The dialog shadow, darker than the backdrop (`sunken`). */
+const SHADOW_BG = "#04080D";
 
 const NAMES = [
   "ground",
@@ -90,6 +102,7 @@ export function makeUiTheme(
   if (level > 0) {
     for (const n of NAMES) c[n] = tokens.color.dark[n];
     c.select = SELECT_BG;
+    if (level >= 2) c.shadow = SHADOW_BG;
   }
   return { c, ascii: !unicode, colour: level > 0 };
 }

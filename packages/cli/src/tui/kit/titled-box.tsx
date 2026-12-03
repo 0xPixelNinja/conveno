@@ -42,8 +42,6 @@ export interface TitledBoxProps {
   focused?: boolean;
   /** False draws no border (narrow windows). Default true. */
   boxed?: boolean;
-  /** Fill the inside with the surface colour, for overlays. */
-  fill?: boolean;
   children?: ReactNode;
 }
 
@@ -100,12 +98,12 @@ export function TitledBox({
   label,
   focused,
   boxed = true,
-  fill,
   children,
 }: TitledBoxProps) {
   const k = useKit();
   const border = tint(focused ? k.c.entry : k.c.rule);
-  const bg = fill && k.c.surface ? { backgroundColor: k.c.surface } : {};
+  // Painted only when the theme says so (a dialog's panel, the backdrop under it).
+  const bg = k.c.fill ? { backgroundColor: k.c.fill } : {};
   const size = {
     width,
     ...(height !== undefined ? { height } : grow ? { flexGrow: 1 } : {}),
@@ -163,6 +161,7 @@ export function TitledBox({
         borderStyle={k.ascii ? ASCII_SIDES : "round"}
         borderTop={false}
         {...(border.color ? { borderColor: border.color } : {})}
+        {...(k.c.fill ? { borderBackgroundColor: k.c.fill } : {})}
       >
         <Box flexDirection="column" flexShrink={0}>
           {children}

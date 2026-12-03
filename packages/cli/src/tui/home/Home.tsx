@@ -238,7 +238,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   };
 
   const models = (): void => {
-    const box = dialogBox(columns, rows, "large");
+    const box = dialogBox(columns, rows, "large", dialog.depth);
     const room = boxInner(box.width, box.maxHeight);
     open(
       <WorkerModelsScreen

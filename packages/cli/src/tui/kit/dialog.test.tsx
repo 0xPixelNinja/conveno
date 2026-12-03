@@ -1,9 +1,10 @@
+import { stripVTControlCharacters } from "node:util";
 import { Box, Text } from "ink";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MouseHub } from "../mouse.js";
 import { flush, hubReady, pressUntil } from "../test-helpers.js";
-import { MouseProvider } from "../ui.js";
+import { MouseProvider, makeUiTheme, ThemeProvider, type UiTheme } from "../ui.js";
 import {
   DialogConfirm,
   DialogPrompt,
@@ -63,6 +64,23 @@ function Inner() {
     if (input === "p") dialog.push(<Text>second dialog</Text>, { title: "Second" });
   });
   return <Text>first dialog</Text>;
+}
+
+/** A theme for a colour level, as `makeUiTheme` builds it for a terminal. */
+const level = (l: 1 | 2 | 3): UiTheme => makeUiTheme({}, { colourLevel: l, unicode: true });
+
+function mountAt(columns: number, rows: number, theme: UiTheme) {
+  const r = renderAt(
+    <ThemeProvider theme={theme}>
+      <DialogProvider>
+        <Screen width={columns} rows={rows} />
+      </DialogProvider>
+    </ThemeProvider>,
+    columns,
+    rows,
+  );
+  mounted.push(r);
+  return r;
 }
 
 function mount(columns: number, rows: number, hub?: MouseHub, onA?: () => void) {
@@ -147,14 +165,59 @@ describe("dialog stack", () => {
     }
   });
 
-  it("dims the theme of the screen under a dialog", () => {
+  it("dims the theme of the screen under a dialog: very faint on a backdrop with 256 colours", () => {
     const t = testTheme();
     const d = dimTheme(t);
-    expect(d.c.ink).toBe(t.c.quiet);
-    expect(d.c.entry).toBe(t.c.quiet);
+    expect(d.c.ink).toBe(t.c.rule);
+    expect(d.c.quiet).toBe(t.c.rule);
+    expect(d.c.entry).toBe(t.c.rule);
+    expect(d.c.fill).toBe(t.c.sunken);
     expect(d.c.select).toBeUndefined();
+    // 16 colours: only the quiet colour, nothing painted.
+    const sixteen = level(1);
+    const d16 = dimTheme(sixteen);
+    expect(sixteen.c.shadow).toBeUndefined();
+    expect(d16.c.ink).toBe(sixteen.c.quiet);
+    expect(d16.c.fill).toBeUndefined();
+    expect(level(2).c.shadow).toBeDefined();
     const plain = testTheme({ colour: false });
     expect(dimTheme(plain)).toBe(plain);
+  });
+
+  it("puts each dialog in a stack a row lower than the one under it", () => {
+    const a = dialogBox(100, 24, "large");
+    const b = dialogBox(100, 24, "medium", 1);
+    expect(b.top).toBe(a.top + 1);
+    expect(b.maxHeight).toBe(a.maxHeight - 1);
+    expect(dialogBox(50, 24, "medium", 3).top).toBe(0);
+  });
+
+  it("casts a shadow right and below the panel with 256 colours, and none with 16", async () => {
+    for (const [lvl, shadow] of [
+      [3, true],
+      [1, false],
+    ] as const) {
+      const r = mountAt(100, 24, level(lvl));
+      await flush();
+      await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("first dialog"));
+      const ls = stripVTControlCharacters(r.lastFrame() ?? "").split("\n");
+      const box = dialogBox(100, 24);
+      const bottom = ls.findIndex((l, y) => y > box.top && l[box.left] === "╰");
+      expect(bottom).toBeGreaterThan(box.top);
+      const right = (y: number): string => (ls[y] as string)[box.left + box.width] as string;
+      const under = (ls[bottom + 1] as string).slice(box.left + 1, box.left + box.width + 1);
+      if (shadow) {
+        for (let y = box.top + 1; y <= bottom; y++) expect(right(y)).toBe(" ");
+        expect(under.trim()).toBe("");
+      } else {
+        expect(right(box.top + 1)).toBe("·");
+        expect(under).toContain("·");
+      }
+      // The panel itself is the same either way, and nothing goes past the window.
+      expect(ls[box.top]?.slice(box.left)).toMatch(/^╭─ First /);
+      for (const l of ls) expect(cellWidth(l)).toBeLessThanOrEqual(100);
+      r.unmount();
+    }
   });
 });
 
