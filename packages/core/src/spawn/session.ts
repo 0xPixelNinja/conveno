@@ -84,6 +84,12 @@ export interface SpawnRequest {
   window?: boolean | undefined;
   /** Background only: the access preset. Default: the settings' `workerAccess`, else full. */
   access?: WorkerAccess | undefined;
+  /**
+   * Model and effort as the CLI's own names. Each field missing falls back to the settings'
+   * `workerModels[cli]`, then to the CLI's own default.
+   */
+  model?: string | undefined;
+  effort?: string | undefined;
   /** The session that asked, when an agent did. It becomes the new session's `spawnedBy`. */
   requester?: Session | undefined;
   /** Hold an explicit cwd to the home folder (the MCP tool does). */
