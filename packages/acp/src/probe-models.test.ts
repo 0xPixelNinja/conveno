@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { probeModelMenu } from "./probe-models.js";
 
 const FAKE_AGENT = fileURLToPath(new URL("./fixtures/fake-agent.mjs", import.meta.url));
@@ -54,6 +54,15 @@ const alive = (pid: number): boolean => {
   }
 };
 
+const tempDirs: string[] = [];
+
+// Removed here, not at the end of a test, so a failing assertion leaves nothing behind.
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
 describe("probeModelMenu", () => {
   it("reads models and efforts from session/new", async () => {
     const r = await probe({ FAKE_AGENT_MODEL_OPTIONS: JSON.stringify(OPTIONS) });
@@ -86,6 +95,7 @@ describe("probeModelMenu", () => {
 
   it("stops the CLI when the signal aborts", async () => {
     const dir = mkdtempSync(join(tmpdir(), "probe-abort-"));
+    tempDirs.push(dir);
     const pidFile = join(dir, "pid");
     const script = `require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000);`;
     const ac = new AbortController();
@@ -106,7 +116,6 @@ describe("probeModelMenu", () => {
     expect(await pending).toEqual({ ok: false, message: "Cancelled." });
     expect(Date.now() - started).toBeLessThan(30_000);
     await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 10_000 });
-    rmSync(dir, { recursive: true, force: true });
   });
 
   it("does not start the CLI when the signal has already aborted", async () => {

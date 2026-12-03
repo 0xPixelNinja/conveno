@@ -14,6 +14,7 @@ import {
 } from "@conveno/core";
 import { type DaemonHandle, startDaemon } from "@conveno/daemon";
 import { CLI_KINDS, type CliKind } from "@conveno/protocol";
+import { afterAll } from "vitest";
 import type { Ctx } from "./ctx.js";
 import { settingsFile } from "./tools.js";
 
@@ -37,6 +38,24 @@ const socketIn = (dir: string): string =>
     ? `\\\\.\\pipe\\conveno-cli-test-${randomBytes(6).toString("hex")}`
     : join(dir, "d.sock");
 
+const tempRoots = new Set<string>();
+
+const removeRoot = async (root: string): Promise<void> => {
+  await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  tempRoots.delete(root);
+};
+
+// A test that forgets `ctx.cleanup()`, or fails before it, would leave its folder behind.
+afterAll(async () => {
+  for (const root of [...tempRoots]) {
+    try {
+      await removeRoot(root);
+    } catch {
+      // A leftover temp folder must not fail the test run.
+    }
+  }
+});
+
 /** A context rooted in fresh temp directories, with every side effect captured. */
 export async function testCtx(
   over: Partial<Ctx> = {},
@@ -45,6 +64,7 @@ export async function testCtx(
 ): Promise<TestCtx> {
   // Resolve symlinks and 8.3 short names (macOS /var, Windows RUNNER~1) so paths match what the code sees.
   const root = await realpath(await mkdtemp(join(tmpdir(), "conveno-cli-")));
+  tempRoots.add(root);
   const home = join(root, "home");
   await mkdir(home, { recursive: true });
   const stdout: string[] = [];
@@ -109,7 +129,7 @@ export async function testCtx(
     outText: () => norm(stdout.join("")),
     errText: () => norm(stderr.join("")),
     root,
-    cleanup: () => rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }),
+    cleanup: () => removeRoot(root),
   };
   const file = settingsFile(ctx);
   if (chosen !== null && file) {
