@@ -12,7 +12,9 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const next = process.argv[2];
 if (next === undefined || !isVersion(next)) {
-  console.error("usage: pnpm release:bump <version>   (X.Y.Z or X.Y.Z-rc.N, for example 0.2.0-rc.17)");
+  console.error(
+    "usage: pnpm release:bump <version>   (X.Y.Z or X.Y.Z-rc.N, for example 0.2.0-rc.17)",
+  );
   process.exit(2);
 }
 
@@ -42,4 +44,6 @@ for (const file of files.sort()) {
   console.log(`${rel}: ${m[2]} -> ${next}`);
   changed++;
 }
-console.log(`${changed} package.json file(s) set to ${next}. Next: pnpm check:release, then build and test.`);
+console.log(
+  `${changed} package.json file(s) set to ${next}. Next: pnpm check:release, then build and test.`,
+);
