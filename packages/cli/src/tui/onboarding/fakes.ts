@@ -4,6 +4,7 @@ import type { CliKind } from "@conveno/protocol";
 import type { WorkerAccess } from "../../worker-access.js";
 import { toolName } from "./copy.js";
 import type { OnboardingDeps, SignInResult, StepIo, StepResult, ToolInfo } from "./deps.js";
+import { type Action, initialState, reduce, type State } from "./state.js";
 
 /** A tool as `detect` reports it: installed and not connected, unless `over` says otherwise. */
 export function tool(cli: CliKind, over: Partial<ToolInfo> = {}): ToolInfo {
@@ -97,4 +98,124 @@ export function fakeDeps(opts: FakeOptions = {}): FakeDeps {
       return opts.workers.ready;
     },
   };
+}
+
+/** One screen of the onboarding, as the preview script and the render tests draw it. */
+export interface Scene {
+  /** File-name friendly: `1-welcome`, `5-working-failed`. */
+  id: string;
+  title: string;
+  state: State;
+  /** Draw with motion on, at this tick. */
+  at?: number;
+}
+
+const play = (s: State, ...actions: Action[]): State => actions.reduce(reduce, s);
+
+/** Every step, with fake tools, in order. */
+export function scenes(): Scene[] {
+  const tools = [
+    tool("claude"),
+    tool("codex", { update: { major: false } }),
+    tool("antigravity", {
+      options: [{ id: "antigravity-allow-relay", question: "Let the relay run Conveno's helper?" }],
+    }),
+    tool("opencode", { installed: false }),
+    tool("grok", { installed: false }),
+  ];
+  const loaded = (start: "welcome" | "tools", list = tools): State =>
+    play(initialState(start), { type: "loaded", tools: list, signedIn: false, chosen: [] });
+
+  const out: Scene[] = [];
+  const add = (id: string, title: string, state: State, at?: number): void => {
+    out.push({ id, title, state, ...(at !== undefined ? { at } : {}) });
+  };
+
+  add("1-welcome", "1. Welcome", loaded("welcome"));
+  const pickList = play(loaded("welcome"), { type: "begin" });
+  add("2-tools", "2. Your tools", pickList);
+
+  const picked = play(pickList, { type: "pick", ids: ["claude", "codex", "opencode"] });
+  const lead = play(picked, { type: "submitTools" });
+  add("3-lead", "3. Who's in charge", lead);
+
+  const asked = play(lead, { type: "chooseLead", cli: "claude" });
+  add("4-question-install", "4. A question (install)", asked);
+  add(
+    "4-question-option",
+    "4. A question (optional setup)",
+    play(loaded("welcome"), { type: "pick", ids: ["antigravity"] }, { type: "submitTools" }),
+  );
+  const connectedList = [
+    tool("claude", { connected: true }),
+    tool("codex", { connected: true }),
+    tool("grok", { connected: true }),
+  ];
+  add(
+    "2-remove",
+    "Remove a connected tool",
+    play(
+      loaded("tools", connectedList),
+      { type: "pick", ids: ["claude", "grok"] },
+      { type: "submitTools" },
+    ),
+  );
+
+  const access = play(asked, { type: "answer", yes: true }, { type: "answer", yes: true });
+  add("4-access", "4. What workers may do", access);
+
+  const running = play(
+    access,
+    { type: "chooseAccess", access: access.access },
+    { type: "rowStart", cli: "claude" },
+    { type: "rowDone", cli: "claude", result: { ok: true } },
+    { type: "rowStart", cli: "codex" },
+    { type: "rowLine", cli: "codex", line: "changes ~/.codex/config.toml: add the Conveno entry" },
+  );
+  add("5-working", "5. Setting things up", running, 4);
+
+  const failed = play(
+    running,
+    {
+      type: "rowDone",
+      cli: "codex",
+      result: { ok: false, reason: "Codex's settings file is locked. Close Codex and press r." },
+    },
+    { type: "rowStart", cli: "opencode" },
+    { type: "rowLine", cli: "opencode", line: "$ npm install -g @opencode/cli" },
+    { type: "rowLine", cli: "opencode", line: "added 42 packages in 9s" },
+  );
+  add(
+    "5-working-failed",
+    "5. Setting things up (a failure, with details)",
+    play(failed, { type: "toggleDetails" }),
+    2,
+  );
+
+  const settled = play(
+    failed,
+    { type: "skip" },
+    { type: "rowInstalled", cli: "opencode" },
+    { type: "rowDone", cli: "opencode", result: { ok: true } },
+  );
+  add("5-working-done", "5. Setting things up (all done)", settled);
+
+  const account = play(settled, { type: "continue" });
+  add("6-account", "6. Other computers", account);
+  add(
+    "6-account-waiting",
+    "6. Other computers (waiting for the browser)",
+    play(
+      account,
+      { type: "signInStart" },
+      { type: "signInCode", info: { url: "https://example.test", code: "ABCD-1234" } },
+    ),
+    2,
+  );
+  add(
+    "7-finish",
+    "7. Finish",
+    play(account, { type: "later" }, { type: "running", clis: ["claude"] }),
+  );
+  return out;
 }

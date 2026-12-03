@@ -1,20 +1,39 @@
-// The onboarding screens (tui/DESIGN.md, "Onboarding", steps 1 to 7). One screen per step, built
-// from the kit. State lives in `state.ts`; every side effect goes through `OnboardingDeps`.
+// The onboarding screens (tui/DESIGN.md, "Onboarding", steps 1 to 7), drawn like the home screen:
+// a header bar, the step in a titled box (the progress list on its left when wide), and a key bar.
+// State lives in `state.ts`; every side effect goes through `OnboardingDeps`.
 import type { CliKind } from "@conveno/protocol";
-import { Text, useInput } from "ink";
-import { useEffect, useReducer, useRef, useState } from "react";
+import { Box, Text } from "ink";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import { ACCESS_TEXT, WORKER_ACCESS } from "../../worker-access.js";
 import {
+  atLeast,
   Buttons,
+  boxInner,
+  budgetRows,
   Choices,
-  Frame,
+  cellWidth,
+  HeaderBar,
+  KeyBar,
   type KeyHint,
   Mark,
-  Panel,
   Spinner,
+  type StepRow,
   Steps,
-  useFrameWidth,
+  TitledBox,
+  TOO_NARROW,
+  useKeys,
+  useViewport,
 } from "../kit/index.js";
+import { strong, tint, useKit } from "../kit/util.js";
+import { WidthContext } from "../kit/width.js";
 import { cut, plain, ScrollView, useTheme } from "../ui.js";
 import { FIRST_RUN_APPROVALS, SAMPLE_TASK, SHORT_NAMES, toolName, WELCOME_LINES } from "./copy.js";
 import type { OnboardingDeps, ToolInfo } from "./deps.js";
@@ -26,12 +45,157 @@ import {
   hasFailed,
   initialState,
   lastLead,
+  progress,
   type Row,
   reduce,
   removedTools,
+  STAGE_LABELS,
   type State,
   settled,
 } from "./state.js";
+
+/* ---------- keys ---------- */
+
+// Every key in the key bar types its key when clicked, so a click and a key press do the same.
+const ENTER = "\r";
+const ESC = "\u001b";
+const QUIT: KeyHint = { k: "ctrl+c", label: "quit", priority: -1, send: "\u0003" };
+const hint = (k: string, label: string, send?: string, priority = 0): KeyHint => ({
+  k,
+  label,
+  priority,
+  ...(send !== undefined ? { send } : {}),
+});
+
+/* ---------- the page ---------- */
+
+/** Width of the progress list on the left (wide windows). */
+const STEPS_W = 24;
+/** Rows of the large mark: the block c and the word (Unicode), or two lines (ASCII). */
+const markHeight = (ascii: boolean): number => (ascii ? 2 : 6);
+
+/** The room the step gets, and how to draw its box there. */
+interface Area {
+  width: number;
+  height: number;
+  boxed: boolean;
+  /** `Step 2 of 5` on the step's box when there is no progress list. */
+  label?: string;
+}
+
+const AreaContext = createContext<Area>({ width: 60, height: 20, boxed: true });
+const useArea = (): Area => useContext(AreaContext);
+
+/** The progress list: done stages ticked, the current one pointed at, the rest waiting. */
+function StageList({ s, width, height }: { s: State; width: number; height: number }) {
+  const k = useKit();
+  const { stages, index } = progress(s);
+  const glyph = k.ascii ? { done: "+", now: ">", next: "." } : { done: "✓", now: "›", next: "·" };
+  const inner = boxInner(width, height).width;
+  return (
+    <TitledBox width={width} height={height} title="Setup">
+      {stages.map((st, i) => {
+        const done = i < index;
+        const now = i === index;
+        const mark = done ? glyph.done : now ? glyph.now : glyph.next;
+        return (
+          <Text key={st} wrap="truncate">
+            <Text {...(done ? tint(k.c.ok) : now ? tint(k.c.entry) : k.quiet)}>{`${mark} `}</Text>
+            <Text {...(now ? { ...tint(k.c.entry), ...strong(k) } : done ? k.ink : k.quiet)}>
+              {cut(STAGE_LABELS[st], inner - 2, k.ascii)}
+            </Text>
+          </Text>
+        );
+      })}
+    </TitledBox>
+  );
+}
+
+/**
+ * One full-screen page: the header bar, the step (and the progress list when wide), the key bar.
+ * The step draws itself in the `Area` it is given, with `StepBox` or several `TitledBox`es.
+ */
+function Page({ s, keys, children }: { s: State; keys: KeyHint[]; children: ReactNode }) {
+  const k = useKit();
+  const { columns, rows, breakpoint } = useViewport();
+  if (breakpoint === "tiny") {
+    return (
+      <Box width={columns}>
+        <Text wrap="truncate" {...k.ink}>
+          {cut(TOO_NARROW, columns, k.ascii)}
+        </Text>
+      </Box>
+    );
+  }
+  const { stages, index } = progress(s);
+  const [, bodyH = 0] = budgetRows(rows, [{ fixed: 1 }, { min: 3, grow: 1 }, { fixed: 1 }]);
+  const wide = atLeast(breakpoint, "wide");
+  const mainW = wide ? columns - STEPS_W - 1 : columns;
+  const count = `${index + 1} of ${stages.length}`;
+  const area: Area = {
+    width: mainW,
+    height: bodyH,
+    boxed: breakpoint !== "narrow",
+    ...(wide ? {} : { label: `Step ${count}` }),
+  };
+  return (
+    <Box flexDirection="column" width={columns} height={rows}>
+      <HeaderBar width={columns} middle="setup" counts={[count]} />
+      <Box width={columns} height={bodyH} overflow="hidden">
+        {wide ? (
+          <Box marginRight={1}>
+            <StageList s={s} width={STEPS_W} height={bodyH} />
+          </Box>
+        ) : null}
+        <Box flexDirection="column" width={mainW} height={bodyH} overflow="hidden">
+          <AreaContext.Provider value={area}>{children}</AreaContext.Provider>
+        </Box>
+      </Box>
+      <KeyBar width={columns} keys={[...keys, QUIT]} />
+    </Box>
+  );
+}
+
+/** The step's box, titled with its question, focused. Fills the area unless `height` says less. */
+function StepBox({
+  title,
+  height,
+  first = true,
+  grow,
+  children,
+}: {
+  title: string;
+  height?: number;
+  /** The first box of the step carries the `Step 2 of 5` label. */
+  first?: boolean;
+  grow?: boolean;
+  children?: ReactNode;
+}) {
+  const a = useArea();
+  const k = useKit();
+  const h = grow ? undefined : (height ?? a.height);
+  const inner = boxInner(a.width, h, a.boxed).width;
+  return (
+    <TitledBox
+      width={a.width}
+      {...(h !== undefined ? { height: h } : {})}
+      {...(grow ? { grow: true } : {})}
+      title={plain(title, k.ascii)}
+      {...(first && a.label ? { label: a.label } : {})}
+      focused={first}
+      boxed={a.boxed}
+    >
+      <WidthContext.Provider value={inner}>{children}</WidthContext.Provider>
+    </TitledBox>
+  );
+}
+
+/** Widest a list of rows gets, so a note stays near its name in a very wide window. */
+const ROWS_MAX = 80;
+
+/** Rows `text` takes when wrapped at `width`. */
+const rowsOf = (text: string, width: number): number =>
+  Math.max(1, Math.ceil(cellWidth(text) / Math.max(1, width)));
 
 /* ---------- small pieces ---------- */
 
@@ -80,86 +244,113 @@ const Gap = () => <Text> </Text>;
 
 /* ---------- steps ---------- */
 
-function Welcome({ ready, go }: { ready: boolean; go(): void }) {
+/** The large animated mark, when the page has the rows for it. */
+function BigMark({ need }: { need?: number }) {
+  const a = useArea();
+  const k = useKit();
+  // Welcome: the box, the mark and a gap, two lines, a gap and the button.
+  if (a.height < (need ?? markHeight(k.ascii) + 8)) return null;
   return (
-    <Frame keys={[{ k: "enter", label: "start" }]}>
+    <>
       <Mark animate />
       <Gap />
-      {WELCOME_LINES.map((l) => (
-        <Body key={l}>{l}</Body>
-      ))}
-      <Gap />
-      {ready ? (
-        <Buttons
-          items={[{ id: "go", label: "Let's set it up" }]}
-          value="go"
-          onChange={() => {}}
-          onSubmit={go}
-        />
-      ) : (
-        <Spinner label="Looking for your AI tools" />
-      )}
-    </Frame>
+    </>
+  );
+}
+
+function Welcome({ s, go }: { s: State; go(): void }) {
+  const ready = s.tools !== null;
+  return (
+    <Page s={s} keys={ready ? [hint("enter", "start", ENTER, 1)] : []}>
+      <StepBox title="Welcome">
+        <BigMark />
+        {WELCOME_LINES.map((l) => (
+          <Body key={l}>{l}</Body>
+        ))}
+        <Gap />
+        {ready ? (
+          <Buttons
+            items={[{ id: "go", label: "Let's set it up" }]}
+            value="go"
+            onChange={() => {}}
+            onSubmit={go}
+          />
+        ) : (
+          <Spinner label="Looking for your AI tools" />
+        )}
+      </StepBox>
+    </Page>
   );
 }
 
 function ToolsStep({ s, dispatch }: { s: State; dispatch(a: Action): void }) {
   const w = useWords();
   const tools = s.tools ?? [];
-  const keys: KeyHint[] = [
-    { k: "space", label: "pick" },
-    { k: "enter", label: "next" },
-    { k: "esc", label: "back" },
-  ];
   return (
-    <Frame
-      title="Which AI tools do you use?"
-      subtitle="Pick any. You can change this later."
-      keys={keys}
+    <Page
+      s={s}
+      keys={[
+        hint("space", "pick", " ", 2),
+        hint("enter", "next", ENTER, 2),
+        hint("esc", "back", ESC),
+      ]}
     >
-      <Choices
-        multi
-        items={tools.map((t) => ({ id: t.cli, label: t.name, hint: w(toolHint(t)) }))}
-        value={s.picked}
-        onChange={(ids) => dispatch({ type: "pick", ids: ids as CliKind[] })}
-        onSubmit={() => dispatch({ type: "submitTools" })}
-      />
-      {s.notice ? (
-        <>
-          <Gap />
-          <Line tone="warn">{s.notice}</Line>
-        </>
-      ) : null}
-    </Frame>
+      <StepBox title="Which AI tools do you use?">
+        <Quiet>Pick any. You can change this later.</Quiet>
+        <Gap />
+        <Choices
+          multi
+          items={tools.map((t) => ({ id: t.cli, label: t.name, hint: w(toolHint(t)) }))}
+          value={s.picked}
+          onChange={(ids) => dispatch({ type: "pick", ids: ids as CliKind[] })}
+          onSubmit={() => dispatch({ type: "submitTools" })}
+        />
+        {s.notice ? (
+          <>
+            <Gap />
+            <Line tone="warn">{s.notice}</Line>
+          </>
+        ) : null}
+      </StepBox>
+    </Page>
   );
 }
+
+/** Keys of a yes/no step drawn with `Buttons`. */
+const BUTTON_KEYS: KeyHint[] = [
+  hint("←→", "choose"),
+  hint("enter", "ok", ENTER, 2),
+  hint("esc", "back", ESC),
+];
 
 function RemoveStep({ s, dispatch }: { s: State; dispatch(a: Action): void }) {
   const [choice, setChoice] = useState("no");
   const names = list(removedTools(s).map((t) => t.name));
   return (
-    <Frame
-      title={`Remove Conveno from ${names}?`}
-      keys={[
-        { k: "←→", label: "choose" },
-        { k: "enter", label: "ok" },
-        { k: "esc", label: "back" },
-      ]}
-    >
-      <Body>{`Conveno will disconnect ${names}. ${removedTools(s).length > 1 ? "They keep" : "It keeps"} working as before.`}</Body>
-      <Gap />
-      <Buttons
-        items={[
-          { id: "no", label: "No, keep it" },
-          { id: "yes", label: "Yes, remove it" },
-        ]}
-        value={choice}
-        onChange={setChoice}
-        onSubmit={(id) => dispatch({ type: "confirmRemove", yes: id === "yes" })}
-      />
-    </Frame>
+    <Page s={s} keys={BUTTON_KEYS}>
+      <StepBox title={`Remove Conveno from ${names}?`}>
+        <Body>{`Conveno will disconnect ${names}. ${removedTools(s).length > 1 ? "They keep" : "It keeps"} working as before.`}</Body>
+        <Gap />
+        <Buttons
+          items={[
+            { id: "no", label: "No, keep it" },
+            { id: "yes", label: "Yes, remove it" },
+          ]}
+          value={choice}
+          onChange={setChoice}
+          onSubmit={(id) => dispatch({ type: "confirmRemove", yes: id === "yes" })}
+        />
+      </StepBox>
+    </Page>
   );
 }
+
+/** Keys of a single-choice list. */
+const LIST_KEYS: KeyHint[] = [
+  hint("↑↓", "move"),
+  hint("enter", "choose", ENTER, 2),
+  hint("esc", "back", ESC),
+];
 
 function LeadStep({ s, dispatch }: { s: State; dispatch(a: Action): void }) {
   const tools = activeTools(s);
@@ -171,27 +362,23 @@ function LeadStep({ s, dispatch }: { s: State; dispatch(a: Action): void }) {
     ),
   );
   return (
-    <Frame
-      title="Who's in charge?"
-      subtitle="Who hands out the work? You can change this later."
-      keys={[
-        { k: "↑↓", label: "move" },
-        { k: "enter", label: "choose" },
-        { k: "esc", label: "back" },
-      ]}
-    >
-      <Choices
-        items={tools.map((t) => ({ id: t.cli, label: t.name }))}
-        value={pick}
-        onChange={setPick}
-        onSubmit={(ids) => {
-          const cli = (ids[0] ?? s.lead) as CliKind | undefined;
-          if (cli) dispatch({ type: "chooseLead", cli });
-        }}
-        focusIndex={focus}
-        onFocusChange={setFocus}
-      />
-    </Frame>
+    <Page s={s} keys={LIST_KEYS}>
+      <StepBox title="Who's in charge?">
+        <Quiet>Who hands out the work? You can change this later.</Quiet>
+        <Gap />
+        <Choices
+          items={tools.map((t) => ({ id: t.cli, label: t.name }))}
+          value={pick}
+          onChange={setPick}
+          onSubmit={(ids) => {
+            const cli = (ids[0] ?? s.lead) as CliKind | undefined;
+            if (cli) dispatch({ type: "chooseLead", cli });
+          }}
+          focusIndex={focus}
+          onFocusChange={setFocus}
+        />
+      </StepBox>
+    </Page>
   );
 }
 
@@ -199,31 +386,27 @@ function AccessStep({ s, dispatch }: { s: State; dispatch(a: Action): void }) {
   const [pick, setPick] = useState<string[]>([s.access]);
   const [focus, setFocus] = useState(WORKER_ACCESS.indexOf(s.access));
   return (
-    <Frame
-      title="What may background workers do?"
-      subtitle="Workers are sessions Conveno starts for you. You can change this later."
-      keys={[
-        { k: "↑↓", label: "move" },
-        { k: "enter", label: "choose" },
-        { k: "esc", label: "back" },
-      ]}
-    >
-      <Choices
-        items={WORKER_ACCESS.map((id) => ({
-          id,
-          label: ACCESS_TEXT[id].label,
-          hint: ACCESS_TEXT[id].hint,
-        }))}
-        value={pick}
-        onChange={setPick}
-        onSubmit={(ids) => {
-          const id = WORKER_ACCESS.find((a) => a === (ids[0] ?? s.access)) ?? s.access;
-          dispatch({ type: "chooseAccess", access: id });
-        }}
-        focusIndex={focus}
-        onFocusChange={setFocus}
-      />
-    </Frame>
+    <Page s={s} keys={LIST_KEYS}>
+      <StepBox title="What may background workers do?">
+        <Quiet>Workers are sessions Conveno starts for you. You can change this later.</Quiet>
+        <Gap />
+        <Choices
+          items={WORKER_ACCESS.map((id) => ({
+            id,
+            label: ACCESS_TEXT[id].label,
+            hint: ACCESS_TEXT[id].hint,
+          }))}
+          value={pick}
+          onChange={setPick}
+          onSubmit={(ids) => {
+            const id = WORKER_ACCESS.find((a) => a === (ids[0] ?? s.access)) ?? s.access;
+            dispatch({ type: "chooseAccess", access: id });
+          }}
+          focusIndex={focus}
+          onFocusChange={setFocus}
+        />
+      </StepBox>
+    </Page>
   );
 }
 
@@ -232,30 +415,26 @@ function QuestionStep({ s, dispatch }: { s: State; dispatch(a: Action): void }) 
   const [choice, setChoice] = useState(q?.defaultYes ? "yes" : "no");
   if (!q) return null;
   return (
-    <Frame
-      title={q.title}
-      subtitle={`${s.qIndex + 1} of ${s.questions.length}`}
-      keys={[
-        { k: "←→", label: "choose" },
-        { k: "enter", label: "ok" },
-        { k: "esc", label: "back" },
-      ]}
-    >
-      <Body>{q.text}</Body>
-      <Gap />
-      <Buttons
-        key={q.id}
-        items={[
-          { id: "yes", label: "Yes" },
-          { id: "no", label: "No" },
-        ]}
-        value={choice}
-        onChange={setChoice}
-        onSubmit={(id) => {
-          dispatch({ type: "answer", yes: id === "yes" });
-        }}
-      />
-    </Frame>
+    <Page s={s} keys={BUTTON_KEYS}>
+      <StepBox title={q.title}>
+        <Quiet>{`Question ${s.qIndex + 1} of ${s.questions.length}`}</Quiet>
+        <Gap />
+        <Body>{q.text}</Body>
+        <Gap />
+        <Buttons
+          key={q.id}
+          items={[
+            { id: "yes", label: "Yes" },
+            { id: "no", label: "No" },
+          ]}
+          value={choice}
+          onChange={setChoice}
+          onSubmit={(id) => {
+            dispatch({ type: "answer", yes: id === "yes" });
+          }}
+        />
+      </StepBox>
+    </Page>
   );
 }
 
@@ -270,18 +449,21 @@ function detailLines(rows: Row[], width: number, ascii: boolean): string[] {
   return out;
 }
 
-function DetailsPanel({ rows, workers }: { rows: Row[]; workers: string[] }) {
+function DetailsBox({ rows, workers }: { rows: Row[]; workers: string[] }) {
   const { ascii, c } = useTheme();
-  const width = useFrameWidth();
-  const inner = Math.max(10, width - 4);
-  const lines = detailLines(rows, inner, ascii);
+  const a = useArea();
+  const room = boxInner(a.width, a.height, a.boxed);
+  const lines = detailLines(rows, room.width, ascii);
   if (workers.length > 0) {
-    lines.push("Getting workers ready", ...workers.map((l) => `  ${cut(l, inner - 2, ascii)}`));
+    lines.push(
+      "Getting workers ready",
+      ...workers.map((l) => `  ${cut(l, room.width - 2, ascii)}`),
+    );
   }
   return (
-    <Panel title="Details" width={width}>
+    <StepBox title="Details" first={false} height={a.height}>
       <ScrollView
-        height={8}
+        height={room.height}
         stickToBottom
         lines={lines.map((l, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: static lines
@@ -290,61 +472,88 @@ function DetailsPanel({ rows, workers }: { rows: Row[]; workers: string[] }) {
           </Text>
         ))}
       />
-    </Panel>
+    </StepBox>
   );
 }
 
+function stepRows(s: State, w: (x: string) => string): StepRow[] {
+  return s.rows.map((r) => ({
+    id: `${r.cli}:${r.kind}`,
+    label: r.name,
+    state: r.state,
+    ...(r.note ? { note: w(r.note) } : {}),
+  }));
+}
+
 function WorkingStep({ s }: { s: State }) {
-  const w = useWords();
-  const failed = s.rows.filter((r) => r.state === "failed");
-  const done = settled(s);
   const keys: KeyHint[] = [];
-  if (failed.length > 0) keys.push({ k: "r", label: "try again" }, { k: "s", label: "skip" });
-  if (done) keys.push({ k: "enter", label: "continue" });
-  keys.push({ k: "d", label: s.showDetails ? "hide details" : "details" });
+  if (hasFailed(s)) keys.push(hint("r", "try again", "r", 2), hint("s", "skip", "s", 2));
+  if (settled(s)) keys.push(hint("enter", "continue", ENTER, 3));
+  keys.push(hint("d", s.showDetails ? "hide details" : "details", "d", 1));
   return (
-    <Frame title={w("Setting things up…")} keys={keys}>
-      <Steps
-        rows={s.rows.map((r) => ({
-          id: `${r.cli}:${r.kind}`,
-          label: r.name,
-          state: r.state,
-          ...(r.note ? { note: w(r.note) } : {}),
-        }))}
-      />
-      {s.workers ? (
-        <Steps
-          rows={[
-            {
-              id: "workers",
-              label: "Getting workers ready",
-              state: s.workers.state,
-              ...(s.workers.state === "done"
-                ? { note: "ready" }
-                : s.workers.state === "skipped"
-                  ? { note: "they will download on first use" }
-                  : {}),
-            },
-          ]}
-        />
-      ) : null}
-      {failed.length > 0 ? (
+    <Page s={s} keys={keys}>
+      <WorkingBody s={s} />
+    </Page>
+  );
+}
+
+function WorkingBody({ s }: { s: State }) {
+  const w = useWords();
+  const a = useArea();
+  const failed = s.rows.filter((r) => r.state === "failed");
+  const inner = boxInner(a.width, a.height, a.boxed).width;
+  const listW = Math.min(inner, ROWS_MAX);
+  // The rows box takes what it needs; the details box gets the rest.
+  const need =
+    (a.boxed ? 2 : 1) +
+    s.rows.length +
+    (s.workers ? 1 : 0) +
+    (failed.length > 0
+      ? 1 + failed.reduce((n, r) => n + rowsOf(w(r.reason ?? "Something went wrong."), inner), 0)
+      : 0);
+  const rowsH = s.showDetails ? Math.min(a.height, need) : a.height;
+  const detailsH = a.height - rowsH - (a.boxed ? 0 : 1);
+  return (
+    <>
+      <StepBox title={w("Setting things up…")} height={rowsH}>
+        <Steps rows={stepRows(s, w)} width={listW} />
+        {s.workers ? (
+          <Steps
+            width={listW}
+            rows={[
+              {
+                id: "workers",
+                label: "Getting workers ready",
+                state: s.workers.state,
+                ...(s.workers.state === "done"
+                  ? { note: "ready" }
+                  : s.workers.state === "skipped"
+                    ? { note: "they will download on first use" }
+                    : {}),
+              },
+            ]}
+          />
+        ) : null}
+        {failed.length > 0 ? (
+          <>
+            <Gap />
+            {failed.map((r) => (
+              <Line key={r.cli} tone="error">
+                {r.reason ?? "Something went wrong."}
+              </Line>
+            ))}
+          </>
+        ) : null}
+      </StepBox>
+      {s.showDetails && detailsH >= 3 ? (
         <>
-          <Gap />
-          {failed.map((r) => (
-            <Line key={r.cli} tone="error">
-              {r.reason ?? "Something went wrong."}
-            </Line>
-          ))}
+          {a.boxed ? null : <Gap />}
+          <AreaContext.Provider value={{ ...a, height: detailsH }}>
+            <DetailsBox rows={s.rows} workers={s.workers?.log ?? []} />
+          </AreaContext.Provider>
         </>
       ) : null}
-      {s.showDetails ? (
-        <>
-          <Gap />
-          <DetailsPanel rows={s.rows} workers={s.workers?.log ?? []} />
-        </>
-      ) : null}
-    </Frame>
+    </>
   );
 }
 
@@ -352,47 +561,40 @@ function AccountStep({ s, signIn, later }: { s: State; signIn(): void; later(): 
   const [choice, setChoice] = useState("later");
   const waiting = s.signIn === "waiting";
   return (
-    <Frame
-      title="Other computers"
-      subtitle="Optional"
-      keys={
-        waiting
-          ? [{ k: "esc", label: "cancel" }]
-          : [
-              { k: "←→", label: "choose" },
-              { k: "enter", label: "ok" },
-            ]
-      }
-    >
-      <Body>Have another computer? Sign in and its tools join your team.</Body>
-      <Gap />
-      {waiting ? (
-        <>
-          <Spinner label="Approve in your browser" />
-          {s.signInCode ? <Quiet>{`Check the code matches: ${s.signInCode.code}`}</Quiet> : null}
-        </>
-      ) : (
-        <Buttons
-          items={[
-            { id: "later", label: "Maybe later" },
-            { id: "in", label: "Sign in" },
-          ]}
-          value={choice}
-          onChange={setChoice}
-          onSubmit={(id) => {
-            setChoice("later");
-            if (id === "in") signIn();
-            else later();
-          }}
-        />
-      )}
-      {s.notice && !waiting ? (
-        <>
-          <Gap />
-          <Line tone="warn">{s.notice}</Line>
-        </>
-      ) : null}
-    </Frame>
+    <Page s={s} keys={waiting ? [hint("esc", "cancel", ESC, 2)] : BUTTON_KEYS.slice(0, 2)}>
+      <StepBox title="Other computers">
+        <Quiet>Optional</Quiet>
+        <Gap />
+        <Body>Have another computer? Sign in and its tools join your team.</Body>
+        <Gap />
+        {waiting ? (
+          <>
+            <Spinner label="Approve in your browser" />
+            {s.signInCode ? <Quiet>{`Check the code matches: ${s.signInCode.code}`}</Quiet> : null}
+          </>
+        ) : (
+          <Buttons
+            items={[
+              { id: "later", label: "Maybe later" },
+              { id: "in", label: "Sign in" },
+            ]}
+            value={choice}
+            onChange={setChoice}
+            onSubmit={(id) => {
+              setChoice("later");
+              if (id === "in") signIn();
+              else later();
+            }}
+          />
+        )}
+        {s.notice && !waiting ? (
+          <>
+            <Gap />
+            <Line tone="warn">{s.notice}</Line>
+          </>
+        ) : null}
+      </StepBox>
+    </Page>
   );
 }
 
@@ -422,43 +624,88 @@ export function firstRunApprovals(s: State): string[] {
   });
 }
 
+/** The summary: one box per group (the outcome, the tools, what to restart, first-run approvals). */
 function FinishStep({ s }: { s: State }) {
+  return (
+    <Page s={s} keys={[hint("enter", "open conveno", ENTER, 2), hint("q", "quit", "q", 1)]}>
+      <FinishBody s={s} />
+    </Page>
+  );
+}
+
+function FinishBody({ s }: { s: State }) {
+  const w = useWords();
+  const a = useArea();
+  const k = useKit();
   // Only a tool whose settings this setup changed has anything to reload.
   const open = connectedRows(s).filter(
     (r) => r.changed !== false && s.runningTools.includes(r.cli),
   );
   const any = connectedRows(s).length > 0;
   const approvals = firstRunApprovals(s);
-  return (
-    <Frame
-      keys={[
-        { k: "enter", label: "open conveno" },
-        { k: "q", label: "quit" },
-      ]}
-    >
-      <Mark animate />
-      <Gap />
-      <Text bold>{any ? "You're all set." : "Setup finished."}</Text>
-      <Body>{tryLine(s)}</Body>
-      {s.signedInNow ? <Body>You're signed in, so your other computers can join.</Body> : null}
-      {open.length > 0 ? <Gap /> : null}
-      {open.map((r) => (
-        <Line key={r.cli} tone="warn">
-          {`${r.name} is open. Restart it to pick up Conveno.`}
+  const inner = boxInner(a.width, a.height, a.boxed).width;
+  // Each box is as tall as its lines; the last one takes what is left.
+  const frame = a.boxed ? 2 : 1;
+  const lines = (texts: string[]): number => texts.reduce((n, t) => n + rowsOf(w(t), inner), 0);
+  const signedLine = "You're signed in, so your other computers can join.";
+  const restart = open.map((r) => `${r.name} is open. Restart it to pick up Conveno.`);
+  // Most important first; the tool list is last and takes what is left.
+  const groups: { title: string; need: number; body: ReactNode }[] = [];
+  if (restart.length > 0) {
+    groups.push({
+      title: "Restart these",
+      need: frame + lines(restart),
+      body: restart.map((t) => (
+        <Line key={t} tone="warn">
+          {t}
         </Line>
-      ))}
-      {approvals.length > 0 ? (
-        <>
-          <Gap />
-          <Text bold>The first time you open them:</Text>
-          {approvals.map((a) => (
-            <Body key={a}>{a}</Body>
-          ))}
-        </>
-      ) : null}
-      <Gap />
-      <Quiet>Run conveno any time to see your team.</Quiet>
-    </Frame>
+      )),
+    });
+  }
+  if (approvals.length > 0) {
+    groups.push({
+      title: "The first time you open them",
+      need: frame + lines(approvals),
+      body: approvals.map((t) => <Body key={t}>{t}</Body>),
+    });
+  }
+  if (s.rows.length > 0) {
+    groups.push({
+      title: "Your tools",
+      need: frame + s.rows.length,
+      body: <Steps rows={stepRows(s, w)} width={Math.min(inner, ROWS_MAX)} />,
+    });
+  }
+  const tail = groups.reduce((n, g) => n + g.need, 0);
+  // The outcome box: the try line, the signed-in line, a gap, the last line; the mark on top when
+  // there is room for it.
+  const base = frame + lines([tryLine(s), ...(s.signedInNow ? [signedLine] : [])]) + 2;
+  const markRows = markHeight(k.ascii) + 1;
+  const mark = a.height - tail - base >= markRows;
+  const head = groups.length === 0 ? a.height : Math.min(a.height, base + (mark ? markRows : 0));
+  let left = a.height - head;
+  const heights = groups.map((g, i) => {
+    const h = i === groups.length - 1 ? left : Math.min(g.need, left);
+    left -= h;
+    return h;
+  });
+  return (
+    <>
+      <StepBox title={any ? "You're all set." : "Setup finished."} height={head}>
+        {mark ? <BigMark need={0} /> : null}
+        <Body>{tryLine(s)}</Body>
+        {s.signedInNow ? <Body>{signedLine}</Body> : null}
+        <Gap />
+        <Quiet>Run conveno any time to see your team.</Quiet>
+      </StepBox>
+      {groups.map((g, i) =>
+        (heights[i] ?? 0) > frame ? (
+          <StepBox key={g.title} title={g.title} first={false} height={heights[i]}>
+            {g.body}
+          </StepBox>
+        ) : null,
+      )}
+    </>
   );
 }
 
@@ -607,7 +854,7 @@ export function Onboarding({ deps, start, onDone }: OnboardingProps) {
     dispatch({ type: "signInCancel" });
   };
 
-  useInput((input, key) => {
+  useKeys((input, key) => {
     if (key.escape) {
       if (s.step === "account" && s.signIn === "waiting") cancelSignIn();
       else if (s.step === "tools" && s.start === "tools") onDone("home");
@@ -641,14 +888,16 @@ export function OnboardingView({
 }) {
   switch (s.step) {
     case "welcome":
-      return <Welcome ready={s.tools !== null} go={() => dispatch({ type: "begin" })} />;
+      return <Welcome s={s} go={() => dispatch({ type: "begin" })} />;
     case "tools":
       return s.tools ? (
         <ToolsStep s={s} dispatch={dispatch} />
       ) : (
-        <Frame keys={[]}>
-          <Spinner label="Looking for your AI tools" />
-        </Frame>
+        <Page s={s} keys={[]}>
+          <StepBox title="Your tools">
+            <Spinner label="Looking for your AI tools" />
+          </StepBox>
+        </Page>
       );
     case "remove":
       return <RemoveStep s={s} dispatch={dispatch} />;
