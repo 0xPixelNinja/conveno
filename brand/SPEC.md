@@ -11,7 +11,7 @@ Everything below derives from the mark's grid and the Minutes tokens.
 ## 1. Custom icon set
 One family drawn from the mark's language: 24×24 grid (also checked at 16 and 20), 1.5px stroke at 24, flat cut ends, square joins, the point uses currentColor by default; entry blue only on orchestrator, live and status-orchestrator icons (see tokens.color.accentDiscipline). Outline style by default, plus a solid state for "active". Each icon has an SVG file, a name, and a one-line meaning. No vendor logos anywhere.
 
-**Concepts:** session, orchestrator (claim / held), peer, spawn, handoff, peek (recent / full / summary), message send, inbox, unread, ack, ticket (open / answered / cancelled), question to owner, decision.
+**Concepts:** session, orchestrator (claim / held), peer, spawn, handoff, peek (recent / full / summary), message send, inbox, unread, ack, question to owner, decision.
 
 **Delivery tiers:** live, next turn, ACP, inbox.
 
@@ -30,11 +30,10 @@ One family drawn from the mark's language: 24×24 grid (also checked at 16 and 2
   2. Logo idle "listening" loop for loading states, subtle and stoppable.
   3. Handoff: an entry travels from session A's rule to session B's and lands in their record.
   4. Message sealed: the entry text resolves into a ciphertext block (E2E).
-  5. Ticket lifecycle: open, then routed to the orchestrator, answered, then closed.
-  6. Orchestrator claim: the point moves to a new session.
-  7. Working indicator: the timestamp ticks and an entry line draws.
-  8. Session joins / leaves the record.
-  9. Success / error confirmations.
+  5. Orchestrator claim: the point moves to a new session.
+  6. Working indicator: the timestamp ticks and an entry line draws.
+  7. Session joins / leaves the record.
+  8. Success / error confirmations.
 - Terminal motion: spinner frames using ASCII-safe glyphs, plus an ASCII fallback for conhost.
 
 ## 3. Components and elements

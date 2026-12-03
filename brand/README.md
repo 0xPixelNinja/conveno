@@ -11,7 +11,7 @@ components, and the asset pack (lockups, favicons, README banners, social previe
 | `mark.svg` | The mark: a lowercase c (a spine and two arms) with an accent point in its opening |
 | `SPEC.md` | The deliverables spec the brand was built against |
 | `assets/` | Marks at 16, 24, 32 and 64 px, lockups, wordmarks, favicon, app icons, README hero and banners, social preview |
-| `icons/` | 73 icons: 24 px set, hand-tuned 16 px variants, `svg-ink/` (colours baked in, for `<img>` in READMEs and docs), `sprite.svg`, `icons.json` |
+| `icons/` | 69 icons: 24 px set, hand-tuned 16 px variants, `svg-ink/` (colours baked in, for `<img>` in READMEs and docs), `sprite.svg`, `icons.json` |
 | `motion/` | Standalone animated SVGs, `motion.css`, `motion.js`, terminal spinner |
 | `components/` | `components.css`, terminal theme and design notes (`terminal.md`, `terminal-theme.json`) |
 

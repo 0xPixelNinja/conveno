@@ -30,7 +30,7 @@ From this folder, `npx wrangler deploy` runs the build and uploads `dist/`. It n
 
 ## Honesty rule
 
-The site claims only what is on `main`, or marks it with `<span class="tag soon">coming soon</span>`. When a feature merges, flip its marks and update `src/commands.mjs`. `docs:check` fails when a command listed in `SOON_COMMANDS` appears in the CLI, as a reminder.
+The site claims only what is on `main`, or marks it with `<span class="tag soon">coming soon</span>`. When a feature merges, flip its marks and update `src/commands.mjs`.
 
 ## TODO: claims to flip at launch
 

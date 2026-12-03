@@ -5,7 +5,6 @@ import {
   createTheme,
   detectBackground,
   detectColorLevel,
-  detectMotion,
   detectUnicode,
   type Env,
   type TerminalContext,
@@ -191,58 +190,5 @@ describe("glyphs", () => {
       platform: "linux",
     });
     expect(t.status("prompt")).toBe(t.paint("quiet", "›"));
-  });
-});
-
-describe("spinner gating", () => {
-  it("animates on an interactive terminal", () => {
-    expect(detectMotion(ctx({ TERM: "xterm" }))).toBe(true);
-  });
-  it.each([
-    ["CONVENO_NO_MOTION=1", { CONVENO_NO_MOTION: "1" }, {}],
-    ["CI", { CI: "true" }, {}],
-    ["TERM=dumb", { TERM: "dumb" }, {}],
-    ["no TTY", {}, { isTTY: false }],
-  ])("is static with %s", (_n, env, over) => {
-    expect(detectMotion(ctx(env, over))).toBe(false);
-  });
-  it("treats CI=0 and CI=false as unset", () => {
-    expect(detectMotion(ctx({ CI: "0" }))).toBe(true);
-    expect(detectMotion(ctx({ CI: "false" }))).toBe(true);
-  });
-  it("returns the frames from tokens, plain when there is no colour", () => {
-    const t = createTheme({
-      env: { NO_COLOR: "1", LANG: "en_US.UTF-8" },
-      isTTY: true,
-      platform: "linux",
-    });
-    const sp = t.spinner();
-    expect(sp.frames).toEqual(tokens.terminal.spinner.frames);
-    expect(sp.intervalMs).toBe(120);
-    expect(sp.showAfterMs).toBe(400);
-    expect(sp.staticLine).toBe("c─── ●");
-  });
-  it("uses the ASCII frames in ASCII mode", () => {
-    const t = createTheme({
-      env: { NO_COLOR: "1", CONVENO_ASCII: "1" },
-      isTTY: true,
-      platform: "linux",
-    });
-    const sp = t.spinner();
-    expect(sp.frames).toEqual(tokens.terminal.spinner.asciiFrames);
-    expect(sp.staticLine).toBe("c--- *");
-  });
-  it("paints the line quiet and only the point entry", () => {
-    const t = createTheme({
-      env: { TERM: "xterm", LANG: "en_US.UTF-8" },
-      isTTY: true,
-      platform: "linux",
-    });
-    expect(t.spinner().staticLine).toBe("\u001b[90mc───\u001b[0m \u001b[34m●\u001b[0m");
-    expect(t.spinner().animated).toBe(true);
-  });
-  it("is not animated under CI", () => {
-    const t = createTheme({ env: { CI: "1", TERM: "xterm" }, isTTY: true, platform: "linux" });
-    expect(t.spinner().animated).toBe(false);
   });
 });

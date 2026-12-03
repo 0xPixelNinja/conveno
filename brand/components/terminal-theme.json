@@ -254,7 +254,7 @@
       "COLORTERM",
       "TERM"
     ],
-    "CONVENO_NO_MOTION": "1 disables the spinner and prints the static 'c─── ●' line. CI, a non-TTY stdout, or NO_COLOR with TERM=dumb do the same."
+    "CONVENO_REDUCED_MOTION": "1 disables the spinner and prints the static 'c─── ●' line. NO_COLOR or a non-TTY stdout do the same."
   },
   "status": {
     "shapes": {
@@ -301,7 +301,7 @@
       "note": "The c and the entry line are quiet; only the final point is entry (the mark's point)."
     },
     "staticLine": "c─── ●",
-    "noMotion": "Static 'c─── ●' line when CONVENO_NO_MOTION=1, CI is set, stdout is not a TTY, or NO_COLOR with TERM=dumb."
+    "noMotion": "Static 'c─── ●' line when CONVENO_REDUCED_MOTION=1, NO_COLOR is set, or stdout is not a TTY."
   },
   "redaction": {
     "unicode": "[redacted]",

@@ -103,36 +103,6 @@
 .cv-m-seal.cv-play .cv-m-fr-b { animation: cv-draw-x var(--cv-dur-base) var(--cv-ease-record) calc(var(--cv-dur-stage) + var(--cv-stagger) * 6) both; }
 .cv-m-seal.cv-play .cv-m-fr-l { animation: cv-draw-y var(--cv-dur-base) var(--cv-ease-record) calc(var(--cv-dur-stage) + var(--cv-stagger) * 9) both; }
 
-/* ---- 5. Ticket lifecycle: open, routed to orchestrator, answered, closed ----
-   .cv-m-ticket > .cv-m-tk-bar + ol.cv-m-tk-track > li > .cv-m-tk-node + .cv-m-tk-name. Step k starts at k x stage. */
-.cv-m-tk-bar { background: var(--cv-quiet); }
-.cv-m-tk-track { display: grid; grid-template-columns: repeat(4, 1fr); list-style: none; margin: 0; padding: 0; }
-.cv-m-tk-track li { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; --cv-c: var(--cv-ink); }
-.cv-m-tk-track li:nth-child(1) { --cv-c: var(--cv-stamp); }
-.cv-m-tk-track li:nth-child(2) { --cv-c: var(--cv-entry); }
-.cv-m-tk-track li:nth-child(3) { --cv-c: var(--cv-ink); }
-.cv-m-tk-track li:nth-child(4) { --cv-c: var(--cv-quiet); }
-.cv-m-tk-node { width: 12px; height: 12px; background: var(--cv-c); border: 2px solid var(--cv-c); box-sizing: border-box; position: relative; z-index: 1; }
-.cv-m-tk-track li + li::before { content: ""; position: absolute; top: 5px; right: 50%; width: 100%; height: 2px; background: var(--cv-c); transform-origin: 0 50%; }
-.cv-m-tk-name { color: var(--cv-ink); }
-@keyframes cv-m-name { from { color: var(--cv-quiet); } }
-@keyframes cv-m-tk-bar {
-  0%, 31% { background-color: var(--cv-stamp); }
-  38%, 62% { background-color: var(--cv-entry); }
-  69%, 93% { background-color: var(--cv-ink); }
-  100% { background-color: var(--cv-quiet); }
-}
-.cv-m-ticket.cv-play .cv-m-tk-bar { animation: cv-m-tk-bar calc(var(--cv-dur-stage) * 3 + var(--cv-dur-quick)) var(--cv-ease-record) both; }
-.cv-m-ticket.cv-play .cv-m-tk-node { animation: cv-fill var(--cv-dur-quick) var(--cv-ease-enter) both; }
-.cv-m-ticket.cv-play .cv-m-tk-name { animation: cv-m-name var(--cv-dur-quick) var(--cv-ease-enter) both; }
-.cv-m-ticket.cv-play li + li::before { animation: cv-draw-x var(--cv-dur-slow) var(--cv-ease-record) both; }
-.cv-m-ticket.cv-play li:nth-child(2) .cv-m-tk-node, .cv-m-ticket.cv-play li:nth-child(2) .cv-m-tk-name { animation-delay: var(--cv-dur-stage); }
-.cv-m-ticket.cv-play li:nth-child(3) .cv-m-tk-node, .cv-m-ticket.cv-play li:nth-child(3) .cv-m-tk-name { animation-delay: calc(var(--cv-dur-stage) * 2); }
-.cv-m-ticket.cv-play li:nth-child(4) .cv-m-tk-node, .cv-m-ticket.cv-play li:nth-child(4) .cv-m-tk-name { animation-delay: calc(var(--cv-dur-stage) * 3); }
-.cv-m-ticket.cv-play li:nth-child(2)::before { animation-delay: var(--cv-dur-instant); }
-.cv-m-ticket.cv-play li:nth-child(3)::before { animation-delay: calc(var(--cv-dur-stage) + var(--cv-dur-instant)); }
-.cv-m-ticket.cv-play li:nth-child(4)::before { animation-delay: calc(var(--cv-dur-stage) * 2 + var(--cv-dur-instant)); }
-
 /* ---- 6. Orchestrator claim: the point moves to another session ----
    .cv-m-claim (position:relative; --cv-row; --cv-claim-rows = rows travelled) > rows + .cv-m-claim-point.
    The point rests in the NEW orchestrator's row. */

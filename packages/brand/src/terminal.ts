@@ -119,21 +119,10 @@ export function detectUnicode(ctx: TerminalContext = currentContext()): boolean 
   return true;
 }
 
-/** Spinner gate from tokens.terminal.spinner.noMotion: CONVENO_NO_MOTION, CI, non-TTY, TERM=dumb. */
-export function detectMotion(ctx: TerminalContext = currentContext()): boolean {
-  const { env } = ctx;
-  if (!falsy(env.CONVENO_NO_MOTION)) return false;
-  if (!falsy(env.CI)) return false;
-  if (!ctx.isTTY) return false;
-  if (env.TERM === "dumb") return false;
-  return true;
-}
-
 export interface Theme {
   readonly colorLevel: ColorLevel;
   readonly background: Background;
   readonly unicode: boolean;
-  readonly motion: boolean;
   /** Colour a string with a role. Optionally bold. No-op at colour level 0. */
   paint(role: Role, text: string, opts?: { bold?: boolean }): string;
   /** Bold with no colour. No-op at colour level 0 (NO_COLOR drops bold too). */
@@ -144,19 +133,6 @@ export interface Theme {
   status(name: GlyphName): string;
   /** The mark in miniature: `c` in the default foreground, point in entry. `c●`, or `c*` in ASCII. */
   mark(): string;
-  spinner(): Spinner;
-}
-
-export interface Spinner {
-  /** Animate only when true. Otherwise print `staticLine` once. */
-  readonly animated: boolean;
-  readonly intervalMs: number;
-  /** Do not show the spinner for work that finishes sooner than this. */
-  readonly showAfterMs: number;
-  /** Painted frames, in order. Rendered at the same width. */
-  readonly frames: readonly string[];
-  /** `c─── ●`, painted. */
-  readonly staticLine: string;
 }
 
 function sgr(role: Role, level: ColorLevel, bg: Background): string | undefined {
@@ -183,7 +159,6 @@ export function createTheme(opts: ThemeOptions = {}): Theme {
   const colorLevel = detectColorLevel(ctx, opts.color);
   const background = opts.background ?? detectBackground(ctx.env);
   const unicode = opts.ascii ? false : detectUnicode(ctx);
-  const motion = detectMotion(ctx);
 
   const wrap = (codes: string, text: string) => `${ESC}${codes}m${text}${RESET}`;
   const paint: Theme["paint"] = (role, text, o) => {
@@ -207,28 +182,5 @@ export function createTheme(opts: ThemeOptions = {}): Theme {
   const point = unicode ? "●" : (tokens.terminal.asciiFallback["●"] ?? "*");
   const mark = () => `${paint("ink", "c")}${paint("entry", point)}`;
 
-  const spinner = (): Spinner => {
-    const sp = tokens.terminal.spinner;
-    const raw: readonly string[] = unicode ? sp.frames : sp.asciiFrames;
-    const dot = unicode ? "●" : "*";
-    // The c and the entry line are quiet; only the final point is entry.
-    const paintFrame = (f: string) => {
-      const i = f.indexOf(dot);
-      const line = i === -1 ? f : f.slice(0, i);
-      const tail = i === -1 ? "" : paint("entry", dot);
-      return (
-        paint("quiet", line.trimEnd()) + " ".repeat(line.length - line.trimEnd().length) + tail
-      );
-    };
-    const frames = raw.map(paintFrame);
-    return {
-      animated: motion,
-      intervalMs: sp.intervalMs,
-      showAfterMs: sp.showAfterMs,
-      frames,
-      staticLine: paintFrame(raw[raw.length - 1] as string),
-    };
-  };
-
-  return { colorLevel, background, unicode, motion, paint, bold, glyph, status, mark, spinner };
+  return { colorLevel, background, unicode, paint, bold, glyph, status, mark };
 }

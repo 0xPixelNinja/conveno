@@ -270,7 +270,6 @@ export function createServer(opts: CreateServerOptions): McpServer {
 
   const register = async (): Promise<Session> => {
     const repo = await detectRepo(cwd, { exists: pathExists });
-    const cliVersion = process.env.CONVENO_CLI_VERSION?.trim().slice(0, 64);
     const { hostPid, hostPids, variant } = await host;
     // A session started by `conveno spawn` or the spawn_session tool registers under the name
     // chosen for it and records who spawned it. A taken name falls back to the usual naming.
@@ -287,7 +286,6 @@ export function createServer(opts: CreateServerOptions): McpServer {
       pid: process.pid,
       ...(hostPid !== undefined ? { hostPid } : {}),
       ...(hostPids.length > 0 ? { hostPids: hostPids.slice(0, HOST_PIDS_MAX) } : {}),
-      ...(cliVersion ? { cliVersion } : {}),
       ...(variant ? { variant } : {}),
       ...(repo.root ? { repo: { root: repo.root } } : {}),
       ...(spawnedBy.success ? { spawnedBy: spawnedBy.data } : {}),

@@ -95,7 +95,7 @@ ASCII frames: `c`, `c-`, `c--`, `c---`, `c--- *`, `c--- *`. Colour: the `c` and 
 
 - Show it only after 400 ms of waiting (`showAfterMs`). Faster work prints no spinner.
 - It always ends by replacing the line with a final `✓`, `!` or `x` result line.
-- Static line, no animation: when `CONVENO_NO_MOTION=1`, when `CI` is set, when stdout is not a TTY, or when `NO_COLOR` is set with `TERM=dumb`. Print the line once as `c─── ●  Waiting for the other device`.
+- Static line, no animation: when `CONVENO_REDUCED_MOTION=1`, when `NO_COLOR` is set, or when stdout is not a TTY. Print the line once as `c─── ●  Waiting for the other device`.
 
 ## 4. Layout
 
