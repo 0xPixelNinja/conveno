@@ -241,6 +241,15 @@ describe("sessions", () => {
     expect(sessions.find((x) => x.id === session.id)?.model).toBe("sonnet · high");
   });
 
+  it("learns a worker's model label again from its heartbeat", async () => {
+    const c = await h.authed();
+    const { session } = await register(c, { cli: "claude" });
+    expect(session.model).toBeUndefined();
+    await c.call("session.heartbeat", { sessionId: session.id, model: "opus · max" });
+    const { sessions } = await c.call("session.list", {});
+    expect(sessions.find((x) => x.id === session.id)?.model).toBe("opus · max");
+  });
+
   it("returns a full wire session on register", async () => {
     const c = await h.authed();
     const { session } = await register(c, {

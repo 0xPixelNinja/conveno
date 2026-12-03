@@ -218,7 +218,12 @@ export const ipcMethods = {
   "session.heartbeat": {
     // `pid`: the MCP process beating. A row can have several attached processes (see
     // `session.register`); a daemon that restarted learns them again from their heartbeats.
-    params: z.object({ ...sid, pid: z.number().int().positive().optional() }),
+    // `model`: an ACP worker's model label, sent again so a daemon that restarted shows it.
+    params: z.object({
+      ...sid,
+      pid: z.number().int().positive().optional(),
+      model: z.string().min(1).max(200).optional(),
+    }),
     result: z.object({ lastSeenAt: IsoTimestamp }),
   },
   // Without `pid` the session is retired: it cannot come back with a heartbeat afterwards (the

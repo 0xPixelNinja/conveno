@@ -436,8 +436,12 @@ class Daemon {
         return this.auth(conn, req.params);
       case "session.register":
         return this.registerAsync(req.params);
-      case "session.heartbeat":
-        return this.heartbeat(req.params.sessionId, req.params.pid);
+      case "session.heartbeat": {
+        const beat = this.heartbeat(req.params.sessionId, req.params.pid);
+        if (req.params.model !== undefined)
+          this.modelLabels.set(req.params.sessionId, req.params.model);
+        return beat;
+      }
       case "session.unregister":
         return this.unregister(req.params.sessionId, req.params.pid);
       case "session.remove":
