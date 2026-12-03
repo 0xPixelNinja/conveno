@@ -57,13 +57,13 @@ Usage: conveno [command]
 
 New here? Run conveno setup to connect your AI tools.
 Run conveno <command> --help for more about one command.
-conveno 0.2.0-rc.16
+conveno <version>
 "
 `;
 
 exports[`help, version, unknown > rejects an unknown command with exit 2 and a fix 1`] = `
 "x Unknown command "frobnicate"
-  conveno 0.2.0-rc.16 has: setup, uninstall, status, send.
+  conveno <version> has: setup, uninstall, status, send.
   fix  Run conveno --help to see usage.
 
 exit 2 · ref e_usage

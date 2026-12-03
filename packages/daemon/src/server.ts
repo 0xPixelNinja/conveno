@@ -88,6 +88,7 @@ import {
   socketPathTooLongMessage,
   type TurnDelivery,
 } from "@conveno/protocol";
+import manifest from "../package.json" with { type: "json" };
 import {
   acquireLock,
   clearStaleSocket,
@@ -100,7 +101,7 @@ import { createDaemonLog, type DaemonLog } from "./log.js";
 import { RelayHub, type RelayHubOptions } from "./relay/hub.js";
 import { type SessionRow, Store, toSession } from "./store.js";
 
-export const DAEMON_VERSION = "0.2.0-rc.16";
+export const DAEMON_VERSION: string = manifest.version;
 export const DEFAULT_IDLE_EXIT_MS = 10 * 60_000;
 export const SWEEP_INTERVAL_MS = 15_000;
 /** A connection that has not finished the handshake by then is closed. */
