@@ -17,6 +17,16 @@ The launch site and docs at https://conveno.dev. Plain HTML and one CSS file, bu
 | `check-links.mjs` | Fails on broken links or anchors, cross-origin loads, anything the CSP would block |
 | `preview.mjs` | Local server with clean URLs and the CSP headers |
 
+## CLI logos
+
+`src/static/brands.svg` is one sprite (monochrome, `currentColor`), used as `<use href="/brands.svg#id">`. The logos belong to their owners and are shown only to say which tools Conveno works with.
+
+- `claude`: Claude mark, from simple-icons 16.39.0 (CC0 1.0). Anthropic trademark.
+- `codex`: OpenAI mark, from simple-icons 13.0.0 (CC0 1.0). OpenAI trademark.
+- `opencode`: OpenCode mark, from simple-icons 16.39.0 (CC0 1.0). Trademark of its owner.
+- `antigravity`: Google Antigravity mark, path taken from the official favicon at https://antigravity.google/favicon.svg. Google trademark.
+- `grok`: Grok mark, path taken from the official Grok logo (the `#mark` paths of the grok.com wordmark SVG). xAI trademark.
+
 ## Commands
 
 ```sh

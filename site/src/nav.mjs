@@ -28,11 +28,11 @@ export const DOCS_NAV = [
     title: "Supported CLIs",
     items: [
       { href: "/docs/clis/", title: "Overview" },
-      { href: "/docs/clis/claude-code/", title: "Claude Code" },
-      { href: "/docs/clis/codex/", title: "Codex" },
-      { href: "/docs/clis/opencode/", title: "OpenCode" },
-      { href: "/docs/clis/antigravity/", title: "Antigravity" },
-      { href: "/docs/clis/grok/", title: "Grok" },
+      { href: "/docs/clis/claude-code/", title: "Claude Code", logo: "claude" },
+      { href: "/docs/clis/codex/", title: "Codex", logo: "codex" },
+      { href: "/docs/clis/opencode/", title: "OpenCode", logo: "opencode" },
+      { href: "/docs/clis/antigravity/", title: "Antigravity", logo: "antigravity" },
+      { href: "/docs/clis/grok/", title: "Grok", logo: "grok" },
     ],
   },
   {

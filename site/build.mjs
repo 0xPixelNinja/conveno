@@ -213,8 +213,6 @@ const footer = `<footer class="site-footer">
 <span>Relay: AGPL-3.0</span>
 <span><a href="/privacy/">Privacy</a></span>
 <span><a href="/terms/">Terms</a></span>
-<p class="aff">Security reports: <a href="mailto:security@conveno.dev">security@conveno.dev</a>. Code of conduct: <a href="mailto:conduct@conveno.dev">conduct@conveno.dev</a>.</p>
-<p class="aff">Claude Code, Codex, OpenCode, Antigravity and Grok are products of their makers. Conveno is not affiliated with any of them. The Conveno name and brand assets are not covered by the code license.</p>
 </div>
 </div>
 </footer>`;
@@ -224,7 +222,7 @@ function docsSidebar(path) {
     const items = g.items
       .map(
         (i) =>
-          `<li><a href="${i.href}"${i.href === path ? ' aria-current="page"' : ""}>${i.title}</a></li>`,
+          `<li><a href="${i.href}"${i.href === path ? ' aria-current="page"' : ""}>${i.logo ? `<svg class="brand" aria-hidden="true"><use href="/brands.svg#${i.logo}"/></svg> ` : ""}${i.title}</a></li>`,
       )
       .join("");
     return `<div class="side-group"><p class="side-title">${g.title}</p><ul>${items}</ul></div>`;

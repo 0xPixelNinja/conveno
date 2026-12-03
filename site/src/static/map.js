@@ -26,6 +26,14 @@
     agy: "Antigravity",
     grok: "Grok",
   };
+  // Ids in /brands.svg
+  const LOGO = {
+    claude: "claude",
+    codex: "codex",
+    opencode: "opencode",
+    agy: "antigravity",
+    grok: "grok",
+  };
   const MACH = {
     laptop: { label: "laptop", repo: "~/acme-api", port: [420, 250], pdir: [1, 0] },
     desktop: { label: "desktop", repo: "~/acme-web", port: [0, 150], pdir: [-1, 0] },
@@ -218,7 +226,13 @@
     el("rect", { class: "bg", width: s.w, height: s.h, rx: 6 }, g);
     const gl = el("g", { transform: `translate(${s.lead ? 15 : 17} 21)` }, g);
     const rp = el("circle", { class: "ripple", cx: 17, cy: 21, r: 4 }, g);
-    const nm = el("text", { x: 31, y: 25, class: "nm" }, g);
+    const lg = el(
+      "svg",
+      { class: "brand", "aria-hidden": "true", x: 30, y: 15, width: 12, height: 12 },
+      g,
+    );
+    el("use", { href: `/brands.svg#${LOGO[s.cli]}` }, lg);
+    const nm = el("text", { x: 47, y: 25, class: "nm" }, g);
     el("tspan", { class: "c" }, nm).textContent = `${CLI[s.cli]} `;
     el("tspan", { class: "n" }, nm).textContent = k;
     const act = el("text", { x: 12, y: s.lead ? 52 : 46, class: "act" }, g);
@@ -252,7 +266,7 @@
     for (const k in S) {
       const s = S[k];
       s.nm.removeAttribute("textLength");
-      const max = s.w - 42;
+      const max = s.w - 58;
       if (s.nm.getComputedTextLength() > max) {
         s.nm.setAttribute("textLength", max);
         s.nm.setAttribute("lengthAdjust", "spacingAndGlyphs");
@@ -856,7 +870,7 @@
           .map(([t, m]) => `<li><b>${t}</b> ${m}</li>`)
           .join("")}</ol>`
       : "";
-    tip.innerHTML = `<p class="tip-h"><span>${CLI[s.cli]}</span> ${k}</p><p class="meta">On the ${s.m}${s.worker ? ", a helper in the background" : ""}</p>
+    tip.innerHTML = `<p class="tip-h"><svg class="brand" viewBox="0 0 24 24" aria-hidden="true"><use href="/brands.svg#${LOGO[s.cli]}"/></svg><span>${CLI[s.cli]}</span> ${k}</p><p class="meta">On the ${s.m}${s.worker ? ", a helper in the background" : ""}</p>
 <div class="st">${gl}${WORDS[s.st]}</div><div class="now">${s.text.replace("\n", "<br>")}</div>${log}`;
     const r = s.g.getBoundingClientRect();
     const sr = stage.getBoundingClientRect();

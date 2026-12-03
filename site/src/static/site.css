@@ -398,13 +398,6 @@ code {
   font-stretch: 87.5%;
 }
 
-.legal .aff {
-  flex-basis: 100%;
-  margin: 0;
-  font: 400 13px / 1.5 var(--font-body);
-  max-width: 80ch;
-}
-
 .legal a {
   text-decoration: underline;
 }
@@ -700,6 +693,45 @@ code {
   stroke-width: 2;
 }
 
+.brand {
+  fill: currentColor;
+  width: 1.15em;
+  height: 1.15em;
+  flex: none;
+  vertical-align: -0.2em;
+}
+
+.card .brand {
+  color: var(--quiet);
+}
+
+.tip-h .brand {
+  color: var(--ink);
+}
+
+.cli-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin: 4px 0 0;
+  font-size: 14px;
+  padding: 0;
+  list-style: none;
+}
+
+.cli-row li,
+.cli-row b {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: inherit;
+  white-space: nowrap;
+}
+
+.cli-row .brand {
+  vertical-align: baseline;
+}
+
 .card .nm {
   font-size: 12px;
   fill: var(--ink);
@@ -919,6 +951,9 @@ code {
 }
 
 .tip-h {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin: 0;
   font: 500 13.5px var(--font-mono);
   font-stretch: 87.5%;
@@ -1374,25 +1409,14 @@ code {
   height: auto;
 }
 
-.gridfig figcaption {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 10px 14px;
-  border-top: 1px solid var(--rule);
+.gridfig .replay {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 1;
+  width: 32px;
+  height: 32px;
   background: var(--ground);
-  font-size: 14px;
-  color: var(--quiet);
-  min-height: 56px;
-}
-
-.gridfig figcaption span {
-  flex: 1;
-}
-
-.gridfig figcaption .btn {
-  padding: 8px 14px;
-  font-size: 14px;
 }
 
 /* Terminal boxes, themed */

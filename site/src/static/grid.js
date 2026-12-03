@@ -249,14 +249,6 @@
     }
     const pl = span(t, 4.95, 5.5);
     for (const p of L.point) if (p.r <= ease(pl) * 1.02) pts.push(p);
-    const nWork = L.nodes.filter((nd, i) => t >= arriveAt(nd, i)).length;
-    const msg =
-      t < 1.2
-        ? "waiting for a lead"
-        : t < 3.3
-          ? `lead: boss   ${nWork}/5 working`
-          : "5 sessions, 1 lead";
-    put(1, rows - 1, `› ${msg}`, 2);
     render(pts);
   }
   function render(pts) {
