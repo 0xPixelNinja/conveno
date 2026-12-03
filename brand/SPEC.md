@@ -11,7 +11,7 @@ Everything below derives from the mark's grid and the Minutes tokens.
 ## 1. Custom icon set
 One family drawn from the mark's language: 24×24 grid (also checked at 16 and 20), 1.5px stroke at 24, flat cut ends, square joins, the point uses currentColor by default; entry blue only on orchestrator, live and status-orchestrator icons (see tokens.color.accentDiscipline). Outline style by default, plus a solid state for "active". Each icon has an SVG file, a name, and a one-line meaning. No vendor logos anywhere.
 
-**Concepts:** session, orchestrator (claim / held), peer, spawn, handoff, peek (recent / full / summary), message send, inbox, unread, ack, question to owner, decision.
+**Concepts:** session, orchestrator (claim / held), peer, spawn, handoff, message send, inbox, unread, ack, question to owner, decision.
 
 **Delivery tiers:** live, next turn, ACP, inbox.
 
@@ -37,14 +37,14 @@ One family drawn from the mark's language: 24×24 grid (also checked at 16 and 2
 - Terminal motion: spinner frames using ASCII-safe glyphs, plus an ASCII fallback for conhost.
 
 ## 3. Components and elements
-- Session chip (name, CLI monogram, status, tier), orchestrator marker, ticket pill (3 states), delivery-tier badges, message entry row (timestamp · speaker · text), handoff card, peek panel, device row, pairing code display (6 words / QR frame), sealed-entry pair (what you see vs what the relay sees).
+- Session chip (name, CLI monogram, status, tier), orchestrator marker, delivery-tier badges, message entry row (timestamp · speaker · text), handoff card, device row, pairing code display (6 words / QR frame), sealed-entry pair (what you see vs what the relay sees).
 - Pattern and texture: a ruled-margin background, a section divider, a timestamp gutter.
 - Buttons, inputs, focus ring, toggles (for the account page), using tokens only.
 
 ## 4. Terminal design (CLI look)
 - ANSI palettes for dark and light terminals. 16-colour fallback mapping. Honours NO_COLOR, FORCE_COLOR and COLORTERM.
 - Glyph set: ✓ ● › ○ with ASCII fallbacks (`+ * > o`).
-- Layout specs and mockups for: `conveno init` (detect, then review the changes, then apply), `conveno status`, `conveno doctor`, `conveno pair`, `conveno login`, error and warning formats, a peek transcript view, the ticket prompt.
+- Layout specs and mockups for: `conveno init` (detect, then review the changes, then apply), `conveno status`, `conveno doctor`, `conveno pair`, `conveno login`, error and warning formats.
 - Output written in plain words, aligned columns, no emoji.
 
 ## 5. Asset pack (production files)
