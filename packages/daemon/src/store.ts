@@ -13,6 +13,7 @@ import {
   type SessionId,
   type SessionStatus,
 } from "@conveno/protocol";
+import { type Migration, migrate, migrationNames } from "./migrate.js";
 
 /** One row of the `sessions` table, in the shape the daemon works with. */
 export interface SessionRow {
@@ -46,7 +47,7 @@ export interface SessionRow {
   lastSeenAt: string;
 }
 
-export const MIGRATIONS: { name: string; sql: string }[] = [
+export const MIGRATIONS: Migration[] = [
   {
     name: "001_initial",
     sql: `
@@ -293,7 +294,7 @@ export class Store {
     this.db.exec("PRAGMA journal_mode = WAL");
     this.db.exec("PRAGMA synchronous = NORMAL");
     this.db.exec("PRAGMA busy_timeout = 5000");
-    this.migrate();
+    migrate(this.db, MIGRATIONS);
   }
 
   private all(sql: string, ...params: SQLInputValue[]): Row[] {
@@ -302,24 +303,6 @@ export class Store {
 
   private run(sql: string, ...params: SQLInputValue[]): void {
     this.db.prepare(sql).run(...params);
-  }
-
-  private migrate(): void {
-    this.db.exec(
-      "CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)",
-    );
-    const done = new Set(this.all("SELECT name FROM migrations").map((r) => r.name as string));
-    for (const m of MIGRATIONS) {
-      if (done.has(m.name)) continue;
-      this.tx(() => {
-        this.db.exec(m.sql);
-        this.run(
-          "INSERT INTO migrations (name, applied_at) VALUES (?, ?)",
-          m.name,
-          new Date().toISOString(),
-        );
-      });
-    }
   }
 
   tx<T>(fn: () => T): T {
@@ -339,7 +322,7 @@ export class Store {
   }
 
   migrationNames(): string[] {
-    return this.all("SELECT name FROM migrations ORDER BY name").map((r) => r.name as string);
+    return migrationNames(this.db);
   }
 
   /** The device id of this machine, generated on first start. */
