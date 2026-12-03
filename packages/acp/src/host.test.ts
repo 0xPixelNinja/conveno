@@ -306,6 +306,31 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(note.kind === "text" && note.body.text).toContain(
       `rm -rf build (execute): denied by ${s.boss.name}`,
     );
+    // The row says so too, as for a worker nobody spawned, until the worker's next turn.
+    await waitFor("the status", async () => {
+      const x = await s.worker();
+      return x.status === "idle" && x.statusText === "denied: rm -rf build" ? x : undefined;
+    });
+    await s.bossClient["message.send"]({
+      sessionId: s.boss.id,
+      to: "w1",
+      kind: "text",
+      body: { text: "try something else" },
+    } as Parameters<ConvenoClient["message.send"]>[0]);
+    await waitFor("the next turn", async () => {
+      const x = await s.worker();
+      return x.status === "idle" && x.statusText !== "denied: rm -rf build" ? x : undefined;
+    });
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("shows a denial the spawner never answered on the row", async () => {
+    const s = await start({ task: "TOOL:execute:rm -rf build", access: "read" });
+    await waitFor("the answer", () => said().some((x) => x.startsWith("permission no")));
+    await waitFor("the status", async () => {
+      const x = await s.worker();
+      return x.status === "idle" && x.statusText === "denied: rm -rf build" ? x : undefined;
+    });
     expect(await stop(s)).toBe(0);
   });
 

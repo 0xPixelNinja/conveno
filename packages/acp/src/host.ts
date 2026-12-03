@@ -161,7 +161,7 @@ class AcpHost {
   /** The status line after a failed prompt, kept until the next prompt starts. */
   private failedText: string | undefined;
   private denials: string[] = [];
-  /** A denied call of a worker nobody spawned, shown until the next turn starts. */
+  /** The last denied call, shown on the row until the next turn starts. */
   private deniedText: string | undefined;
   /** The worker called Conveno's `send` (or `handoff`) in the turn that is running. */
   private sentThisTurn = false;
@@ -645,10 +645,8 @@ class AcpHost {
     if (!decision.allowed) {
       const what = `${title ?? "a tool call"} (${kind ?? "other"})`;
       this.denials.push(`${what}: ${decision.why ?? "it was not allowed"}`);
-      if (!this.spec.spawnedBy) {
-        this.deniedText = `denied: ${title ?? what}`;
-        void this.status(undefined, this.deniedText);
-      }
+      this.deniedText = `denied: ${title ?? what}`;
+      void this.status(undefined, this.deniedText);
     }
     return { outcome: decision.outcome };
   }
