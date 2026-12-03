@@ -1,11 +1,20 @@
 // "Install this AI tool for you": the install routes for each supported CLI, a runner with
-// injected process I/O, and a re-check of where the CLI landed. No UI here. The routes are the
-// vendors' own, fact-checked on 2026-12-01; do not add others or build commands from user text.
+// injected process I/O, and a re-check of where the CLI landed. No UI here. The routes and their
+// folders are in each CLI's descriptor (core/src/clis): the vendors' own, fact-checked on
+// 2026-12-01; do not add others or build commands from user text.
 import { spawn } from "node:child_process";
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { posix, win32 } from "node:path";
-import { type Env, findOnPath, type IsFile, planSpawn, type SpawnPlan } from "@conveno/core";
+import {
+  CLIS,
+  type Env,
+  findOnPath,
+  type InstallDir,
+  type IsFile,
+  planSpawn,
+  type SpawnPlan,
+} from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
 
 export type InstallCli = CliKind;
@@ -52,34 +61,15 @@ function npmGlobal(platform: string, pkg: string): InstallStep {
 
 /** How to install `cli` on `platform`, or why Conveno cannot do it. Pure. */
 export function installPlan(cli: InstallCli, platform: string): InstallPlan {
-  switch (cli) {
-    case "claude":
-      return {
-        installable: true,
-        steps: [script(platform, "https://claude.ai/install.sh", "https://claude.ai/install.ps1")],
-      };
-    case "codex":
-      return { installable: true, steps: [npmGlobal(platform, "@openai/codex")] };
-    case "opencode":
-      // @opencode/cli is OpenCode 2. The old opencode-ai package is the 1.x line: never install it.
-      return { installable: true, steps: [npmGlobal(platform, "@opencode/cli")] };
-    case "grok":
-      return {
-        installable: true,
-        steps: [script(platform, "https://x.ai/cli/install.sh", "https://x.ai/cli/install.ps1")],
-      };
-    case "antigravity":
-      return {
-        installable: true,
-        steps: [
-          script(
-            platform,
-            "https://antigravity.google/cli/install.sh",
-            "https://antigravity.google/cli/install.ps1",
-          ),
-        ],
-      };
-  }
+  const route = CLIS[cli].install.route;
+  return {
+    installable: true,
+    steps: [
+      route.kind === "script"
+        ? script(platform, route.sh, route.ps)
+        : npmGlobal(platform, route.package),
+    ],
+  };
 }
 
 export type UpdatePlan = { available: true; steps: InstallStep[] } | { available: false };
@@ -296,14 +286,6 @@ export async function runInstall(
 
 // ---- find after install -------------------------------------------------------------------
 
-const BINARIES: Record<InstallCli, readonly string[]> = {
-  claude: ["claude"],
-  codex: ["codex"],
-  opencode: ["opencode"],
-  grok: ["grok"],
-  antigravity: ["agy"],
-};
-
 /** Run `npm prefix -g` and return its first output line. Undefined on any failure. */
 function npmPrefix(deps: InstallDeps): Promise<string | undefined> {
   const plan = planSpawn(isWin(deps.platform) ? "npm.cmd" : "npm", ["prefix", "-g"], {
@@ -345,24 +327,22 @@ function npmPrefix(deps: InstallDeps): Promise<string | undefined> {
 async function extraDirs(cli: InstallCli, deps: InstallDeps): Promise<string[]> {
   const w = isWin(deps.platform);
   const p = w ? win32 : posix;
-  const local = p.join(deps.home, ".local", "bin");
-  switch (cli) {
-    case "claude":
-      return [local];
-    case "antigravity":
-      return w
-        ? [p.join(deps.env.LOCALAPPDATA || p.join(deps.home, "AppData", "Local"), "agy", "bin")]
-        : [local];
-    case "grok":
-      // The script's default BIN_DIR: ~/.grok/bin (install.sh), %USERPROFILE%\.grok\bin (install.ps1).
-      return [p.join(deps.home, ".grok", "bin")];
-    case "codex":
-    case "opencode": {
+  const out: string[] = [];
+  const dirs: readonly InstallDir[] = CLIS[cli].install.dirs;
+  for (const dir of dirs) {
+    if (dir.from === "npmPrefix") {
       const prefix = await npmPrefix(deps);
-      if (!prefix) return [];
-      return [w ? prefix : p.join(prefix, "bin")];
+      if (prefix) out.push(w ? prefix : p.join(prefix, "bin"));
+      continue;
     }
+    if (dir.only && dir.only !== (w ? "win32" : "posix")) continue;
+    const base =
+      dir.from === "home"
+        ? deps.home
+        : deps.env.LOCALAPPDATA || p.join(deps.home, "AppData", "Local");
+    out.push(p.join(base, ...dir.path));
   }
+  return out;
 }
 
 /**
@@ -371,7 +351,7 @@ async function extraDirs(cli: InstallCli, deps: InstallDeps): Promise<string[]> 
  */
 export async function findAfterInstall(cli: InstallCli, deps: InstallDeps): Promise<string | null> {
   const search = (env: Env): string | null => {
-    for (const name of BINARIES[cli]) {
+    for (const name of CLIS[cli].binaries) {
       const hit = findOnPath(name, env, deps.platform, deps.isFile);
       if (hit) return hit;
     }

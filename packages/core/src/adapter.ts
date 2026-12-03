@@ -1,23 +1,14 @@
 import type { CliKind } from "@conveno/protocol";
 import type { ConvenoClient } from "./client.js";
+import { CLIS } from "./clis/index.js";
 import type { Launcher } from "./launcher.js";
 import type { DaemonWake } from "./waker.js";
 
 /**
- * CLIs whose window is one host process: a second MCP server under the same host process (a
- * reconnect, Grok's new MCP per `/new`) belongs to the window's session, so it attaches to it
- * instead of making a row. Codex runs every thread's MCP under one app-server process that several
- * windows may share, so only the thread id tells its windows apart.
+ * Is the CLI's window one host process, so a second MCP server under it belongs to the window's
+ * session (see `CliDescriptor.oneWindowPerHost`).
  */
-const ONE_WINDOW_PER_HOST: Record<CliKind, boolean> = {
-  claude: true,
-  opencode: true,
-  antigravity: true,
-  grok: true,
-  codex: false,
-};
-
-export const oneWindowPerHost = (cli: CliKind): boolean => ONE_WINDOW_PER_HOST[cli];
+export const oneWindowPerHost = (cli: CliKind): boolean => CLIS[cli].oneWindowPerHost;
 
 /** The part of a CLI's setup a change belongs to. */
 export type ConfigComponent = "mcp" | "hooks";

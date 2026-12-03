@@ -1,123 +1,16 @@
 import type { SpawnCliSpec } from "../cli-descriptor.js";
+import { CLI_DESCRIPTORS } from "../clis/index.js";
 import type { WorkerModelChoice } from "../worker-models.js";
-
-// What `conveno spawn` runs for each CLI. Every flag here comes from the CLI's own documentation
-// or source; `docs` names where. Nothing here is copied code: it is a list of public flags.
 
 export type { AcpCliSpec, SpawnCliSpec } from "../cli-descriptor.js";
 
-export const SPAWN_TABLE: Readonly<Record<string, SpawnCliSpec>> = {
-  claude: {
-    binaries: ["claude"],
-    interactive: (task) => (task === undefined ? [] : [task]),
-    modelArgs: (c) => [
-      ...(c.model ? ["--model", c.model] : []),
-      ...(c.effort ? ["--effort", c.effort] : []),
-    ],
-    interactivePrompt: true,
-    docs: ['https://code.claude.com/docs/en/cli-reference (claude "query")'],
-    acp: {
-      binaries: ["claude-agent-acp"],
-      args: [],
-      adapterPackage: "@agentclientprotocol/claude-agent-acp",
-      // Mode ids as claude-agent-acp 0.110.0 reports them in session/new.
-      modes: { read: "plan", edit: "acceptEdits", full: "bypassPermissions" },
-      note: "Claude Code has no ACP server of its own. The ACP project's npm package @agentclientprotocol/claude-agent-acp provides one and uses the Claude Code sign-in. Run conveno init to let Conveno fetch it with npx, or install it yourself.",
-      docs: [
-        "https://github.com/agentclientprotocol/claude-agent-acp (Apache-2.0, maintained by the ACP project)",
-        "https://www.npmjs.com/package/@agentclientprotocol/claude-agent-acp (bin claude-agent-acp)",
-      ],
-    },
-  },
-  codex: {
-    binaries: ["codex"],
-    interactive: (task) => (task === undefined ? [] : [task]),
-    // Effort is `-c model_reasoning_effort=<e>`, Codex's config key for reasoning effort.
-    modelArgs: (c) => [
-      ...(c.model ? ["-m", c.model] : []),
-      ...(c.effort ? ["-c", `model_reasoning_effort=${c.effort}`] : []),
-    ],
-    interactivePrompt: true,
-    docs: [
-      "https://developers.openai.com/codex/cli/reference (codex [PROMPT])",
-      "reference/src/codex/codex-rs/tui/src/cli.rs (the optional PROMPT argument)",
-    ],
-    acp: {
-      binaries: ["codex-acp"],
-      args: [],
-      adapterPackage: "@agentclientprotocol/codex-acp",
-      // Mode ids as codex-acp 2.10.0 reports them in session/new.
-      modes: { read: "read-only", edit: "workspace-write", full: "agent-full-access" },
-      note: "Codex has no ACP server of its own. The ACP project's npm package @agentclientprotocol/codex-acp provides one and uses the Codex sign-in. Run conveno init to let Conveno fetch it with npx, or install it yourself.",
-      docs: [
-        "https://github.com/agentclientprotocol/codex-acp (Apache-2.0, built on the Codex app server)",
-        "https://www.npmjs.com/package/@agentclientprotocol/codex-acp (bin codex-acp)",
-        "reference/src/codex/codex-rs/app-server (the app server it drives)",
-      ],
-    },
-  },
-  opencode: {
-    binaries: ["opencode"],
-    interactive: (task) => (task === undefined ? [] : ["--prompt", task]),
-    // The TUI has no effort flag; effort is ignored in a window.
-    modelArgs: (c) => (c.model ? ["-m", c.model] : []),
-    interactivePrompt: true,
-    docs: [
-      "https://opencode.ai/docs/cli/ (the TUI --prompt flag)",
-      "reference/src/opencode/packages/cli/src/commands/commands.ts at v2.4.3 (--prompt)",
-    ],
-    acp: {
-      binaries: ["opencode"],
-      args: ["acp"],
-      // opencode 2.4.3 has build and plan only; edit and full share build.
-      modes: { read: "plan", edit: "build", full: "build" },
-      note: "",
-      docs: [
-        "https://opencode.ai/docs/cli/acp/ (opencode acp, stdio, protocol version 1)",
-        "reference/src/opencode/packages/opencode/src/cli/cmd/acp.ts",
-      ],
-    },
-  },
-  antigravity: {
-    binaries: ["agy"],
-    interactive: () => [],
-    modelArgs: (c) => [
-      ...(c.model ? ["--model", c.model] : []),
-      ...(c.effort ? ["--effort", c.effort] : []),
-    ],
-    interactivePrompt: false,
-    // The docs show no way to start the interactive session with a prompt, so a window spawn
-    // sends the first task as a Conveno message once the session registers.
-    docs: ["https://antigravity.google/docs/cli/acp (agy)"],
-    acp: {
-      binaries: ["agy"],
-      args: ["acp"],
-      // agy 1.5.22 modes: default, accept-edits, plan.
-      modes: { read: "plan", edit: "accept-edits", full: "default" },
-      note: "Uses the sign-in cached by an interactive `agy`.",
-      docs: ["https://antigravity.google/docs/cli/acp (agy acp, stdio)"],
-    },
-  },
-  grok: {
-    binaries: ["grok"],
-    interactive: (task) => (task === undefined ? [] : [task]),
-    modelArgs: (c) => [
-      ...(c.model ? ["-m", c.model] : []),
-      ...(c.effort ? ["--reasoning-effort", c.effort] : []),
-    ],
-    interactivePrompt: true,
-    docs: ["reference/src/grok-build/crates/codegen/xai-grok-pager/src/app/cli.rs (prompt)"],
-    acp: {
-      binaries: ["grok"],
-      args: ["agent", "stdio"],
-      note: "",
-      docs: [
-        "reference/src/grok-build/crates/codegen/xai-grok-pager/src/app/cli.rs (grok agent stdio)",
-        "reference/src/grok-build/crates/codegen/xai-grok-pager/docs/user-guide/15-agent-mode.md",
-      ],
-    },
-  },
-};
+/**
+ * What `conveno spawn` runs for each CLI, from the descriptors in `clis/`. Every flag there comes
+ * from the CLI's own documentation or source; `docs` names where.
+ */
+export const SPAWN_TABLE: Readonly<Record<string, SpawnCliSpec>> = Object.fromEntries(
+  CLI_DESCRIPTORS.map((d) => [d.id, { binaries: d.binaries, ...d.spawn }]),
+);
 
 export const SPAWN_CLIS: readonly string[] = Object.keys(SPAWN_TABLE);
 
