@@ -5,7 +5,7 @@
     "codex": { "verified": "0.172.0" },
     "opencode": { "verified": "2.4.3" },
     "antigravity": { "verified": "1.5.20", "minimum": "1.5.8" },
-    "grok": { "verified": "1.0.92" }
+    "grok": { "verified": "1.0.100" }
   },
   "acpAdapters": {
     "@agentclientprotocol/codex-acp": "2.10.0",
