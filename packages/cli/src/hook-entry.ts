@@ -4,13 +4,9 @@
 // code than a hook ever runs. `bin.ts` imports it on demand.
 
 import { homedir } from "node:os";
-import antigravityAdapter from "@conveno/adapter-antigravity";
-import claudeAdapter from "@conveno/adapter-claude";
-import codexAdapter from "@conveno/adapter-codex";
-import grokAdapter from "@conveno/adapter-grok";
-import opencodeAdapter from "@conveno/adapter-opencode";
 import { connect } from "@conveno/client";
 import { dataDir, hookLogPath, readAncestry } from "@conveno/core";
+import { adapterList } from "./adapters.js";
 import { type HookCtx, runHook } from "./hook.js";
 
 export function readAllStdin(): Promise<string> {
@@ -43,7 +39,7 @@ export function createHookCtx(): HookCtx {
     dataDir: data,
     // On by default; CONVENO_HOOK_LOG=0 turns it off.
     ...(process.env.CONVENO_HOOK_LOG === "0" ? {} : { hookLog: hookLogPath(data) }),
-    adapters: [claudeAdapter, codexAdapter, opencodeAdapter, antigravityAdapter, grokAdapter],
+    adapters: adapterList(),
     out: (s) => void process.stdout.write(s),
     err: (s) => void process.stderr.write(s),
     readStdin: readAllStdin,

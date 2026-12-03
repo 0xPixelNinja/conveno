@@ -99,37 +99,33 @@ focused modules and tests).
 
 ### Checklist: every place a new CLI is added
 
-A CLI is listed by hand in the places below. Grok is the worked example: each line names where Grok
-is in that file, so `grep -n grok <file>` shows what to copy. `packages/cli/src/cli-coverage.test.ts`
-fails when a CLI in `CLI_KINDS` is missing from the main entry in steps 3 to 7 and the README
-tables; the "only when" items and the prose are on you. Run `pnpm typecheck` too: several
-tables are `Record<CliKind, ...>`, so the compiler lists the ones you missed.
+What Conveno knows about a CLI outside its adapter (names, binaries, install route, spawn flags)
+is one descriptor in `packages/core/src/clis/<cli>.ts`; the tables the code reads are built from
+it. Grok is the worked example: `grep -n grok <file>` shows what to copy. The compiler flags a
+`CliKind` missing from the descriptor list or the adapter map, and
+`packages/cli/src/cli-coverage.test.ts` fails when a descriptor is missing from the adapter
+package, `compat.json`, or the hand-kept lists in steps 5 to 7 and the README tables. The "only
+when" items and the prose are on you.
 
 1. **The kind.** Add the id to `CLI_KINDS` in `packages/protocol/src/primitives.ts`. If the CLI
    changes the protocol, update `packages/protocol/PROTOCOL.md`.
 2. **The adapter package.** Create `packages/adapters/grok` (`package.json` at the shared release
    version, `tsdown.config.ts`, `src/index.ts`, tests and fixtures) and run `pnpm install`. Add
    `"@conveno/adapter-grok": "workspace:*"` to `devDependencies` of `packages/cli/package.json`
-   (the CLI bundles it; never put it under `dependencies`).
-3. **Core tables** (`packages/core/src`):
-   - `adapter.ts`: an entry in `ONE_WINDOW_PER_HOST`.
-   - `spawn/table.ts`: an entry in `SPAWN_TABLE` (binaries, interactive flags, optional `acp` server,
-     `docs` naming where each flag is documented), and `spawn/access.ts` if the CLI words its tool
-     calls in a way the access filter must parse.
-   - `compat.json`: `clis.grok.verified`, and `minimum` only for a concrete requirement. The README
-     "Checked up to" table repeats these numbers.
-   - `launcher.ts` and `worker-models.ts` only if the CLI has launcher quoting rules or its own model
-     ids (Grok's `agentCommand` and `usesLauncher` take `"grok" | "antigravity"`).
-4. **CLI package** (`packages/cli/src`):
-   - `runtime.ts` and `hook-entry.ts`: import the adapter and add it to the `adapters` list in both.
-   - `installers.ts`: `installPlan`, `extraDirs`, and `BINARIES`. `InstallCli` is `CliKind`, so the
-     compiler flags the switches. Use only the vendor's own install route.
-   - `tui/names.ts` (`TOOL_NAMES`, the display name), `tui/onboarding/copy.ts` (`TOOL_ORDER`,
-     `SHORT_NAMES`) and `tui/onboarding/deps.ts` (the `PROCESS_NAMES` map).
-   - Only when the CLI needs them: `hook-skip.ts` (Grok runs Claude's hooks, so `GROK_HOOK_EVENT`
-     skips them), `watch.ts` and `main.ts` (Grok's idle-wake monitor), `uninstall.ts` (files the
-     adapter leaves in the data folder).
-   - `packages/cli/README.md` and `tui/DESIGN.md` where they list the tools.
+   (the CLI bundles it; never put it under `dependencies`), and the adapter to `ADAPTERS` in
+   `packages/cli/src/adapters.ts`.
+3. **The descriptor** (`packages/core/src/clis`): `grok.ts` and its entry in `index.ts` (the order
+   there is the order lists show). It holds the display and short names, the binaries, the
+   vendor's own install route and the folders it installs to, the spawn and ACP flags with `docs`
+   naming where each is documented, `oneWindowPerHost`, and, only if they apply, `launcher` and
+   `conversationMetaKey`. Add `clis.grok.verified` to `packages/core/src/compat.json` (and
+   `minimum` only for a concrete requirement); the README "Checked up to" table repeats these
+   numbers.
+4. **Only when the CLI needs them:** `packages/core/src/spawn/access.ts` if it words its tool
+   calls in a way the access filter must parse; in `packages/cli/src`, `hook-skip.ts` (Grok runs
+   Claude's hooks, so `GROK_HOOK_EVENT` skips them), `watch.ts` and `main.ts` (Grok's idle-wake
+   monitor), `uninstall.ts` (files the adapter leaves in the data folder). Update
+   `packages/cli/README.md` and `tui/DESIGN.md` where they list the tools.
 5. **Real-CLI check** (`packages/e2e/real-cli`): `clis.ts` (`CLI_IDS`, `BIN`, `LABEL`, `oneShot`, the
    signed-out pattern), `wake.ts` (its start command), the pair and auto steps in `run.mjs`,
    `DEFAULT_CLIS` in `perm.mjs`, the `--clis` help text in `run.mjs`, `wake.mjs` and `perm.mjs`, and

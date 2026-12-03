@@ -1,24 +1,15 @@
 // Words the onboarding shows. Plain, warm, short (see tui/DESIGN.md, "Voice").
+import { CLI_DESCRIPTORS } from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
 import { TOOL_NAMES } from "../names.js";
 
 /** The order the tools are listed in. */
-export const TOOL_ORDER: readonly CliKind[] = [
-  "claude",
-  "codex",
-  "opencode",
-  "antigravity",
-  "grok",
-];
+export const TOOL_ORDER: readonly CliKind[] = CLI_DESCRIPTORS.map((d) => d.id);
 
 /** Lowercase short names, as a person would say them in a sentence. */
-export const SHORT_NAMES: Record<CliKind, string> = {
-  claude: "claude",
-  codex: "codex",
-  opencode: "opencode",
-  antigravity: "antigravity",
-  grok: "grok",
-};
+export const SHORT_NAMES = Object.fromEntries(
+  CLI_DESCRIPTORS.map((d) => [d.id, d.shortName]),
+) as Record<CliKind, string>;
 
 export const toolName = (cli: CliKind, fallback?: string): string =>
   TOOL_NAMES[cli] ?? fallback ?? cli;

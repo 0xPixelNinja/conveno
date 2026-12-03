@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { posix, win32 } from "node:path";
 import type { AdapterEnv, ConfigChange } from "./adapter.js";
+import { CLIS, type LauncherCli } from "./clis/index.js";
 
 /**
  * A tiny script in Conveno's own data dir (`~/.conveno/bin` on macOS) that starts this install (`node bin.js "$@"`). Agents run
@@ -68,22 +69,22 @@ const fallback = (env: AdapterEnv): string[] => {
 
 /**
  * The command an agent runs for a Conveno helper of `cli`, as words (not yet quoted). Grok keeps a
- * plain `conveno` when the PATH one is this install. Antigravity on Windows prefers the PATH
- * `conveno.cmd`. In every other case it is the launcher, or the configured command when no launcher
- * is known.
+ * plain `conveno` when the PATH one is this install. A CLI with `launcher.winCmdShim`
+ * (Antigravity) prefers the PATH `conveno.cmd` on Windows. In every other case it is the launcher,
+ * or the configured command when no launcher is known.
  */
-export function agentCommand(env: AdapterEnv, cli: "grok" | "antigravity"): string[] {
+export function agentCommand(env: AdapterEnv, cli: LauncherCli): string[] {
   const l = env.conveno.launcher;
   if (!l) return env.conveno.command;
-  if (cli === "antigravity" && env.platform === "win32" && l.onPath && l.cmdShim)
-    return ["conveno.cmd"];
-  if (l.onPath && !(cli === "antigravity" && env.platform === "win32")) return ["conveno"];
+  const cmdShim = CLIS[cli].launcher.winCmdShim && env.platform === "win32";
+  if (cmdShim && l.onPath && l.cmdShim) return ["conveno.cmd"];
+  if (l.onPath && !cmdShim) return ["conveno"];
   if (l.spaced) return fallback(env);
   return [slashed(l.path, env.platform)];
 }
 
 /** Does `agentCommand` point at the launcher file. */
-export const usesLauncher = (env: AdapterEnv, cli: "grok" | "antigravity"): boolean => {
+export const usesLauncher = (env: AdapterEnv, cli: LauncherCli): boolean => {
   const l = env.conveno.launcher;
   return (
     l !== undefined && !l.spaced && agentCommand(env, cli)[0] === slashed(l.path, env.platform)
@@ -103,7 +104,7 @@ const read = (path: string): Promise<string | null> =>
 /** Write or refresh the launcher when `cli` runs it. Undefined: nothing to do. */
 export async function planLauncher(
   env: AdapterEnv,
-  cli: "grok" | "antigravity",
+  cli: LauncherCli,
 ): Promise<ConfigChange | undefined> {
   const l = env.conveno.launcher;
   if (!l || !usesLauncher(env, cli)) return undefined;
