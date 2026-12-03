@@ -33,7 +33,7 @@ import {
   type SessionId,
 } from "@conveno/protocol";
 import { afterEach, describe, expect, it } from "vitest";
-import { type RelayHost, RelayHub, remoteSessionName } from "./hub.js";
+import { type RelayHost, RelayHub, remoteSessionName, upgradeText } from "./hub.js";
 import { RelayState, relayPaths } from "./state.js";
 import { FakeRelay, loadOrCreateIdentity, testToken } from "./test-relay.js";
 
@@ -166,6 +166,7 @@ interface HubOptions {
   listTimeoutMs?: number;
   /** Do not wait for the relay to take the connection. */
   noWait?: boolean;
+  clientVersion?: string;
 }
 
 /** A hub whose stored device list is built by `chain` from its own identity; the relay holds it too. */
@@ -207,6 +208,7 @@ async function hub(
     connect: relay.connect,
     publishIntervalMs: 3_600_000,
     ...(o.listTimeoutMs ? { listTimeoutMs: o.listTimeoutMs } : {}),
+    ...(o.clientVersion ? { clientVersion: o.clientVersion } : {}),
   });
   h.start();
   let stopped = false;
@@ -701,5 +703,44 @@ describe("reset devices", () => {
     expect(A.hub.devices().devices).toHaveLength(1);
     // It can pair again from scratch.
     await expect(A.hub.pairStart({ role: "invite" })).resolves.toMatchObject({ state: "waiting" });
+  });
+});
+
+describe("a relay that wants a newer Conveno", () => {
+  /** A hub paired with a device that never connects. */
+  const paired = (relay: FakeRelay, clientVersion?: string) => {
+    const other = generateIdentity(newDeviceId());
+    return hub(
+      relay,
+      (self, pub) =>
+        appendAdd(createChain(self, pub, TS), self, publicRecord(other, "desktop"), TS),
+      { noWait: true, ...(clientVersion ? { clientVersion } : {}) },
+    );
+  };
+
+  it("stops reconnecting and says how to update", async () => {
+    const relay = new FakeRelay();
+    relay.minClientVersion = "0.3.0";
+    const A = await paired(relay, "0.2.0-rc.16");
+    const s = await until(async () => {
+      const st = await A.hub.status();
+      return st.state === "upgrade_required" ? st : undefined;
+    }, "upgrade_required");
+    expect(s.detail).toBe(upgradeText("0.2.0-rc.16", "0.3.0"));
+    expect(s.detail).toContain("npm i -g @conveno/cli@next");
+    expect(s.detail).toContain("0.3.0");
+    // The periodic check does not try again.
+    await A.hub.evaluate();
+    await settle();
+    expect(relay.attempts.get(A.self.deviceId)).toBe(1);
+    expect((await A.hub.status()).state).toBe("upgrade_required");
+  });
+
+  it("connects when its version is new enough", async () => {
+    const relay = new FakeRelay();
+    relay.minClientVersion = "0.2.0-rc.16";
+    const A = await paired(relay, "0.2.0-rc.16");
+    await until(() => relay.links.has(A.self.deviceId), "connected");
+    expect((await A.hub.status()).state).toBe("connected");
   });
 });

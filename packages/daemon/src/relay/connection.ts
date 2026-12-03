@@ -1,5 +1,11 @@
 import { type DeviceIdentity, signRelayHello } from "@conveno/crypto";
-import { type DeviceId, parseRelayFrame, type RelayFrame } from "@conveno/protocol";
+import {
+  type DeviceId,
+  parseRelayFrame,
+  RELAY_FRAME_VERSION,
+  type RelayClientInfo,
+  type RelayFrame,
+} from "@conveno/protocol";
 
 /** Production relay endpoint. `CONVENO_RELAY_URL` overrides it (for a self-hosted relay or tests). */
 export const DEFAULT_RELAY_URL = "wss://relay.conveno.dev/v1/connect";
@@ -11,8 +17,11 @@ export interface ConnectionEvents {
   ready(online: DeviceId[]): void;
   /** Every frame after `ready` (envelope, presence, pair, error). */
   frame(frame: RelayFrame): void;
-  /** The connection went away or could not be made. `detail` is for people. */
-  down(detail: string, code?: string): void;
+  /**
+   * The connection went away or could not be made. `detail` is for people. With
+   * `upgrade_required`, `minVersion` is the oldest version the relay accepts, when it said.
+   */
+  down(detail: string, code?: string, minVersion?: string): void;
 }
 
 export interface ConnectionOptions {
@@ -20,6 +29,10 @@ export interface ConnectionOptions {
   identity: DeviceIdentity;
   token: string;
   events: ConnectionEvents;
+  /** Sent in `hello`, so the relay can tell a client that is too old. */
+  client?: RelayClientInfo;
+  /** One line for the daemon log, such as a frame of a relay version this client does not know. */
+  log?: (line: string) => void;
   /** Ping period; the relay answers `ping` with `pong` without waking up. */
   pingMs?: number;
   /** Replaced in tests. */
@@ -40,6 +53,7 @@ export class RelayConnection {
   private stateValue: ConnectionState = "idle";
   private stopped = false;
   private explaining = false;
+  private loggedVersion = false;
 
   constructor(private readonly o: ConnectionOptions) {}
 
@@ -98,12 +112,31 @@ export class RelayConnection {
     } catch {
       return;
     }
+    const v = (json as { v?: unknown } | null)?.v;
+    if (typeof v === "number" && v !== RELAY_FRAME_VERSION) {
+      // A relay that speaks a newer protocol. Say so once, and during the handshake give up the
+      // way the relay's own `upgrade_required` does: this client cannot talk to it.
+      if (!this.loggedVersion) {
+        this.loggedVersion = true;
+        this.o.log?.(
+          `relay: dropped a frame of relay protocol version ${v}; this client speaks ${RELAY_FRAME_VERSION}`,
+        );
+      }
+      if (this.stateValue === "connecting") {
+        this.fail(
+          "The relay speaks a newer protocol than this version of Conveno.",
+          "upgrade_required",
+        );
+      }
+      return;
+    }
     const r = parseRelayFrame(json);
     if (!r.ok) return;
     const f = r.value;
     if (this.stateValue === "connecting") {
       if (f.t === "challenge") {
-        this.ws?.send(JSON.stringify(signRelayHello(this.o.identity, f.nonce)));
+        const hello = signRelayHello(this.o.identity, f.nonce);
+        this.ws?.send(JSON.stringify(this.o.client ? { ...hello, client: this.o.client } : hello));
       } else if (f.t === "ready") {
         if (this.handshake) clearTimeout(this.handshake);
         this.stateValue = "ready";
@@ -117,7 +150,7 @@ export class RelayConnection {
         this.pinger.unref();
         this.o.events.ready(f.online);
       } else if (f.t === "error") {
-        this.fail(f.message, f.code);
+        this.fail(f.message, f.code, f.minVersion);
       }
       return;
     }
@@ -146,11 +179,11 @@ export class RelayConnection {
     }
   }
 
-  private fail(detail: string, code?: string): void {
+  private fail(detail: string, code?: string, minVersion?: string): void {
     if (this.stopped || this.stateValue === "disconnected") return;
     this.stateValue = "disconnected";
     this.cleanup();
-    this.o.events.down(detail, code);
+    this.o.events.down(detail, code, minVersion);
   }
 
   private cleanup(): void {

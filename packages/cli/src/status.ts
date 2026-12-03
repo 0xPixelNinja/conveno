@@ -81,6 +81,8 @@ function relaySummary(r: IpcResult<"relay.status"> | undefined): string {
       return "not connected, trying again";
     case "revoked":
       return "off, this device was removed";
+    case "upgrade_required":
+      return "off, Conveno needs an update";
     case "unpaired":
       return "off, no paired devices";
     default:
@@ -123,6 +125,9 @@ export async function runStatus(ctx: Ctx, argv: string[] = []): Promise<number> 
     ctx.out(`  ${t.paint("quiet", workerAccessLine(ctx))}\n`);
     if (relay && ["connected", "connecting", "disconnected"].includes(relay.state)) {
       ctx.out(`  Your other devices: ${relaySummary(relay)}\n`);
+    } else if (relay?.state === "upgrade_required") {
+      ctx.out(`  Your other devices: ${relaySummary(relay)}\n`);
+      if (relay.detail) ctx.out(`  ${relay.detail}\n`);
     }
     if (sessions.length === 0) {
       ctx.out(

@@ -50,6 +50,7 @@ import {
   OWNER_SESSION_ID,
   type PairStatus,
   type PublishedSession,
+  RELAY_CLIENT_NAME,
   RELAY_FRAME_VERSION,
   type RelayEnvelope,
   type RelayFrame,
@@ -107,6 +108,8 @@ export interface RelayHubOptions {
   pairResendMs?: number;
   /** How long to wait for the relay to accept a new device list. */
   listTimeoutMs?: number;
+  /** This Conveno's version, sent in `hello` so the relay can ask for an update. */
+  clientVersion?: string;
 }
 
 /** Remote sessions not republished for this many publish periods are dropped. */
@@ -126,6 +129,13 @@ const AUTH_CODES = new Set([
   "device_mismatch",
   "device_revoked",
 ]);
+/** What the owner sees when the relay refuses this version of Conveno. */
+export function upgradeText(clientVersion: string | undefined, minVersion?: string): string {
+  const pkg = clientVersion?.includes("-") ? "@conveno/cli@next" : "@conveno/cli@latest";
+  const need = minVersion ? `The relay needs Conveno ${minVersion} or newer. ` : "";
+  return `${need}Update Conveno to keep using your other computers: npm i -g ${pkg}`;
+}
+
 /** Messages that arrive before the sending device's session list wait this long for it. */
 const HELD_MESSAGES_PER_DEVICE = 50;
 const HELD_MESSAGE_MS = 2 * 60_000;
@@ -257,6 +267,8 @@ export class RelayHub {
   private pendingList?: PendingList;
   /** The relay refused this device because its list revokes it. */
   private relayRevoked = false;
+  /** The relay refused this version of Conveno: what to tell the owner. No retry until restart. */
+  private upgradeRequired?: string;
   private readonly sent = new Map<MessageId, SentMessage>();
   private readonly sessionSeq = new Map<DeviceId, number>();
   private publishSeq = 0;
@@ -267,6 +279,7 @@ export class RelayHub {
   private failures = 0;
   /** The code of the last `error` frame, for the close that usually follows it. */
   private lastErrorCode?: string;
+  private lastErrorMin?: string;
   private readonly online = new Set<DeviceId>();
   private readonly remote = new Map<DeviceId, RemoteDevice>();
   private pairing?: Pairing;
@@ -436,6 +449,7 @@ export class RelayHub {
     if (this.isRevoked()) {
       return this.idle("revoked", "This device was removed from the device list.");
     }
+    if (this.upgradeRequired) return this.idle("upgrade_required", this.upgradeRequired);
     const want = this.paired() || this.pairingActive();
     const self = this.identity.deviceId;
     if (!want) {
@@ -469,9 +483,18 @@ export class RelayHub {
     const events: ConnectionEvents = {
       ready: (online) => this.onReady(online),
       frame: (f) => this.onFrame(f),
-      down: (detail, code) => this.onDown(detail, code),
+      down: (detail, code, min) => this.onDown(detail, code, min),
     };
-    this.link = this.connectImpl({ url: this.url, identity: this.identity, token, events });
+    this.link = this.connectImpl({
+      url: this.url,
+      identity: this.identity,
+      token,
+      events,
+      ...(this.o.clientVersion
+        ? { client: { name: RELAY_CLIENT_NAME, version: this.o.clientVersion } }
+        : {}),
+      log: (line) => this.o.host.log.note(line),
+    });
     this.link.start();
   }
 
@@ -509,9 +532,11 @@ export class RelayHub {
     this.pairingTick();
   }
 
-  private onDown(detail: string, frameCode?: string): void {
+  private onDown(detail: string, frameCode?: string, frameMin?: string): void {
     const code = frameCode ?? this.lastErrorCode;
+    const min = frameMin ?? this.lastErrorMin;
     this.lastErrorCode = undefined;
+    this.lastErrorMin = undefined;
     this.link = undefined;
     this.linkReady = false;
     this.listReceived = false;
@@ -523,6 +548,13 @@ export class RelayHub {
       // The relay's list revokes this device; it will not let it connect again.
       this.relayRevoked = true;
       this.idle("revoked", "The relay says the device list revokes this device.");
+      return;
+    }
+    if (code === "upgrade_required") {
+      // Retrying cannot help until Conveno is updated (which restarts the daemon).
+      this.upgradeRequired = upgradeText(this.o.clientVersion, min);
+      this.o.host.log.note(`relay: refused this version of Conveno (${detail})`);
+      this.idle("upgrade_required", this.upgradeRequired);
       return;
     }
     this.connState = "disconnected";
@@ -568,6 +600,7 @@ export class RelayHub {
       case "error":
         this.detail = `The relay reported: ${f.message}`;
         this.lastErrorCode = f.code;
+        this.lastErrorMin = f.minVersion;
         if (f.code === "list_rejected") this.failPendingList(f.message);
         return;
       default:

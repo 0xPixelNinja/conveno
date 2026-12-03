@@ -25,7 +25,11 @@
     // README.md.
     "ACCOUNT_JWKS_URL": "https://api.conveno.dev/api/auth/jwks",
     "ACCOUNT_ISSUER": "https://api.conveno.dev",
-    "ACCOUNT_AUDIENCE": "conveno"
+    "ACCOUNT_AUDIENCE": "conveno",
+    // The oldest Conveno version the relay lets in, such as "0.3.0". Empty: every version. An
+    // older device, or one that sends no version (0.2.0-rc.16 and before), gets
+    // `upgrade_required` and stops reconnecting. See PROTOCOL.md, relay versions.
+    "MIN_CLIENT_VERSION": ""
   },
   // No Workers Logs: invocation logs record request metadata the relay has no need to keep.
   "observability": { "enabled": false }

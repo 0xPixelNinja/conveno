@@ -385,6 +385,7 @@ const STATE_TEXT: Record<IpcResult<"relay.status">["state"], string> = {
   connected: "connected",
   disconnected: "disconnected, retrying",
   revoked: "off, this device was revoked",
+  upgrade_required: "off, Conveno needs an update",
 };
 
 export async function runRelay(ctx: Ctx, argv: string[]): Promise<number> {

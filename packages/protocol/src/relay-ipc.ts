@@ -17,6 +17,8 @@ export const RELAY_STATES = [
   "disconnected",
   /** This device was revoked from the device list. */
   "revoked",
+  /** The relay refuses this version of Conveno; the daemon stops trying until it is updated. */
+  "upgrade_required",
 ] as const;
 export const RelayState = z.enum(RELAY_STATES);
 export type RelayState = z.infer<typeof RelayState>;

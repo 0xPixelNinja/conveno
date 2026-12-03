@@ -2055,7 +2055,12 @@ function startRelay(
   relayOpts: Omit<RelayHubOptions, "dataDir" | "host">,
 ): void {
   try {
-    const hub = new RelayHub({ ...relayOpts, dataDir: opts.dataDir, host: daemon.relayHost() });
+    const hub = new RelayHub({
+      clientVersion: DAEMON_VERSION,
+      ...relayOpts,
+      dataDir: opts.dataDir,
+      host: daemon.relayHost(),
+    });
     hub.start();
     daemon.relay = hub;
   } catch (e) {
