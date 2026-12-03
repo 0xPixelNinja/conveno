@@ -1,12 +1,25 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
+import { Box, Text } from "ink";
 import { render } from "ink-testing-library";
-import { describe, expect, it, vi } from "vitest";
+import { type ReactNode, useEffect } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AppActions, AppState } from "../contract.js";
-import { Kit } from "../kit/harness.js";
-import { flush, pressUntil } from "../test-helpers.js";
+import { Kit, renderAt } from "../kit/harness.js";
+import { cellWidth, DialogProvider, useDialog } from "../kit/index.js";
+import { type MouseEvent, MouseHub } from "../mouse.js";
+import { flush, hubReady, pressUntil } from "../test-helpers.js";
+import { MouseProvider } from "../ui.js";
+import { WorkerAccessScreen } from "./access.js";
 import { AccountScreen, planText } from "./account.js";
 import { ComputersScreen, machinesOf, needsPro } from "./computers.js";
 import type { HomeDeps } from "./deps.js";
+import { FixScreen } from "./fix.js";
 import { fakeStore } from "./fixtures.js";
+import { WorkerModelsScreen } from "./models.js";
+import { SignIn } from "./signin.js";
+import { UninstallScreen } from "./uninstall.js";
 
 const ESC = "\x1b";
 const DOWN = "\x1b[B";
@@ -67,7 +80,7 @@ describe("other computers", () => {
       pro,
     );
     const f = m.frame();
-    expect(f).toContain("Other computers");
+    expect(f).toContain("Your computers");
     expect(f).toContain("Signed in · Pro, 12 days of trial left");
     expect(f.indexOf("desk (this one)")).toBeLessThan(f.indexOf("laptop"));
     expect(f).toContain("online · 2 sessions");
@@ -139,7 +152,7 @@ describe("other computers", () => {
     expect(m.frame()).toContain("Approve in your browser");
     finish();
     await vi.waitFor(() => expect(refreshAccount).toHaveBeenCalled());
-    await vi.waitFor(() => expect(m.frame()).toContain("Other computers"));
+    await vi.waitFor(() => expect(m.frame()).toContain("Have another computer?"));
   });
 
   it("says why signing in failed and tries again on enter", async () => {
@@ -312,5 +325,300 @@ describe("account", () => {
       "Pro, 12 days of trial left",
     );
     expect(planText({ signedIn: true })).toBe("Free");
+  });
+});
+
+/* ---------- inside a dialog, as the home screen opens them ---------- */
+
+const mounted: { unmount(): void }[] = [];
+afterEach(() => {
+  for (const m of mounted.splice(0)) m.unmount();
+});
+
+/** A stand-in home screen that opens `node` in a dialog the way the menu does. */
+function Opener({
+  node,
+  title,
+  columns,
+  rows,
+}: {
+  node: ReactNode;
+  title: string;
+  columns: number;
+  rows: number;
+}) {
+  const dialog = useDialog();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: open once, on mount
+  useEffect(() => {
+    dialog.push(node, { title, size: "large", dismissable: false, label: "esc back" });
+  }, []);
+  return (
+    <Box flexDirection="column" width={columns}>
+      {Array.from({ length: rows }, (_, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: filler rows
+        <Text key={i}>{"·".repeat(columns)}</Text>
+      ))}
+    </Box>
+  );
+}
+
+function inDialog(node: ReactNode, title: string, columns: number, rows: number, hub?: MouseHub) {
+  const tree = (
+    <Kit colour={false}>
+      <DialogProvider>
+        <Opener node={node} title={title} columns={columns} rows={rows} />
+      </DialogProvider>
+    </Kit>
+  );
+  const r = renderAt(hub ? <MouseProvider value={hub}>{tree}</MouseProvider> : tree, columns, rows);
+  mounted.push(r);
+  const frame = (): string => stripVTControlCharacters(r.lastFrame() ?? "");
+  return { r, frame };
+}
+
+/** Where `text` is on screen. */
+function find(frame: string, text: string): { x: number; y: number } {
+  const ls = frame.split("\n");
+  const y = ls.findIndex((l) => l.includes(text));
+  if (y < 0) throw new Error(`"${text}" not on screen:\n${frame}`);
+  return { x: (ls[y] as string).indexOf(text), y };
+}
+
+const click = (x: number, y: number): MouseEvent => ({
+  kind: "press",
+  button: "left",
+  x,
+  y,
+  delta: 0,
+  shift: false,
+  alt: false,
+  ctrl: false,
+});
+
+/** `CONVENO_RENDER_DIR=dir` keeps each screen's 100x30 render there, for review. */
+function keep(name: string, frame: string): void {
+  const dir = process.env.CONVENO_RENDER_DIR;
+  if (!dir) return;
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `screen-${name}.txt`), `${frame}\n`);
+}
+
+const never = <T,>(): Promise<T> => new Promise<T>(() => undefined);
+
+const SCREENS: { name: string; title: string; ready: string; node: () => ReactNode }[] = [
+  {
+    name: "access",
+    title: "Worker access",
+    ready: "What may background workers do?",
+    node: () => (
+      <WorkerAccessScreen
+        actions={fakeStore().actions}
+        onBack={() => undefined}
+        onSaved={() => undefined}
+        onFailed={() => undefined}
+      />
+    ),
+  },
+  {
+    name: "models",
+    title: "Worker models",
+    ready: "Codex",
+    node: () => (
+      <WorkerModelsScreen
+        actions={
+          fakeStore(
+            {},
+            {
+              getWorkerModels: async () => ({
+                clis: [
+                  { cli: "claude", name: "Claude Code" },
+                  { cli: "codex", name: "Codex" },
+                  { cli: "opencode", name: "OpenCode" },
+                ],
+                choices: { codex: { model: "gpt-5", effort: "high" } },
+                menus: {},
+              }),
+            },
+          ).actions
+        }
+        height={20}
+        onBack={() => undefined}
+        onSaved={() => undefined}
+        onFailed={() => undefined}
+      />
+    ),
+  },
+  {
+    name: "computers",
+    title: "Other computers",
+    ready: "laptop",
+    node: () => (
+      <ComputersScreen store={fakeStore(pro)} deps={fakeDeps()} onBack={() => undefined} />
+    ),
+  },
+  {
+    name: "account",
+    title: "Account",
+    ready: "Open account page",
+    node: () => (
+      <AccountScreen
+        store={fakeStore({ account: { signedIn: true, plan: "pro", trialDaysLeft: 12 } })}
+        deps={fakeDeps()}
+        onBack={() => undefined}
+      />
+    ),
+  },
+  {
+    name: "signin",
+    title: "Sign in",
+    ready: "ABCD-1234",
+    node: () => (
+      <SignIn
+        deps={{
+          signIn: (onCode) => {
+            onCode({ url: "https://conveno.example/device?code=ABCD1234", code: "ABCD-1234" });
+            return never();
+          },
+        }}
+        onSignedIn={() => undefined}
+        onCancel={() => undefined}
+      />
+    ),
+  },
+  {
+    name: "fix",
+    title: "Fix",
+    ready: "Some fixes failed.",
+    node: () => (
+      <FixScreen
+        problems={[
+          { fixId: "codex", label: "Codex" },
+          { fixId: "grok", label: "Grok Build" },
+        ]}
+        actions={{
+          applyFix: async (id: string) => {
+            if (id === "grok") throw new Error("Its settings file is locked.");
+          },
+        }}
+        onBack={() => undefined}
+      />
+    ),
+  },
+  {
+    name: "uninstall",
+    title: "Uninstall",
+    ready: "Keep Conveno",
+    node: () => (
+      <UninstallScreen deps={fakeDeps()} onBack={() => undefined} onFinish={() => undefined} />
+    ),
+  },
+];
+
+describe("the screens inside a dialog", () => {
+  for (const s of SCREENS) {
+    for (const [columns, rows] of [
+      [60, 24],
+      [100, 30],
+    ] as const) {
+      it(`${s.name} fits a dialog at ${columns} columns`, async () => {
+        const m = inDialog(s.node(), s.title, columns, rows);
+        await vi.waitFor(() => expect(m.frame()).toContain(s.ready));
+        await flush();
+        const f = m.frame();
+        const lines = f.split("\n");
+        expect(lines.length).toBeLessThanOrEqual(rows);
+        for (const l of lines) expect(cellWidth(l)).toBeLessThanOrEqual(columns);
+        // The dialog's own border and title, with the screen inside it.
+        expect(f).toContain(`╭─ ${s.title} `);
+        expect(f).toContain("╰");
+        if (columns === 100) keep(s.name, f);
+      });
+    }
+  }
+
+  it("picks a row with two clicks and goes back with a click on esc", async () => {
+    const hub = new MouseHub();
+    const onBack = vi.fn();
+    const m = inDialog(
+      <WorkerAccessScreen
+        actions={fakeStore().actions}
+        onBack={onBack}
+        onSaved={() => undefined}
+        onFailed={() => undefined}
+      />,
+      "Worker access",
+      100,
+      30,
+      hub,
+    );
+    await vi.waitFor(() => expect(m.frame()).toContain("Read only"));
+    const read = find(m.frame(), "Read only");
+    await hubReady(hub, "click", read.x, read.y);
+    hub.dispatch(click(read.x, read.y));
+    await vi.waitFor(() => expect(m.frame()).toMatch(/› Read only/));
+    hub.dispatch(click(read.x, read.y));
+    await vi.waitFor(() => expect(m.frame()).toContain("Wait for an answer"));
+    // The dialog's top border says "esc back" too; click the key bar's, the lower one.
+    const lines = m.frame().split("\n");
+    const y = lines.findLastIndex((l) => l.includes("esc back"));
+    const x = lines[y]?.indexOf("esc back") ?? 0;
+    await hubReady(hub, "click", x, y);
+    hub.dispatch(click(x, y));
+    await vi.waitFor(() => expect(m.frame()).toContain("What may background workers do?"));
+    expect(onBack).not.toHaveBeenCalled();
+  });
+
+  it("removes Conveno with a click on the confirm button", async () => {
+    const hub = new MouseHub();
+    const removeSetup = vi.fn(async () => undefined);
+    const m = inDialog(
+      <UninstallScreen
+        deps={fakeDeps({ removeSetup })}
+        onBack={() => undefined}
+        onFinish={() => undefined}
+      />,
+      "Uninstall",
+      100,
+      30,
+      hub,
+    );
+    await vi.waitFor(() => expect(m.frame()).toContain("[ Keep Conveno ]"));
+    const at = find(m.frame(), "Remove it");
+    await hubReady(hub, "click", at.x, at.y);
+    hub.dispatch(click(at.x, at.y));
+    await vi.waitFor(() => expect(removeSetup).toHaveBeenCalled());
+    await vi.waitFor(() => expect(m.frame()).toContain("Conveno is removed."));
+  });
+
+  it("works by keys with the mouse off", async () => {
+    const hub = new MouseHub({ enabled: false });
+    const setWorkerAccess = vi.fn(async () => undefined);
+    const m = inDialog(
+      <WorkerAccessScreen
+        actions={fakeStore({}, { setWorkerAccess }).actions}
+        onBack={() => undefined}
+        onSaved={() => undefined}
+        onFailed={() => undefined}
+      />,
+      "Worker access",
+      100,
+      30,
+      hub,
+    );
+    await vi.waitFor(() => expect(m.frame()).toContain("Everything"));
+    const at = find(m.frame(), "Everything");
+    hub.dispatch(click(at.x, at.y));
+    hub.dispatch(click(at.x, at.y));
+    await flush();
+    expect(setWorkerAccess).not.toHaveBeenCalled();
+    await pressUntil(m.r.stdin, DOWN, () => expect(m.frame()).toMatch(/› Everything/));
+    m.r.stdin.write("\r");
+    await vi.waitFor(() =>
+      expect(setWorkerAccess).toHaveBeenCalledWith({
+        access: "full",
+        unanswered: "deny",
+        waitSec: 120,
+      }),
+    );
   });
 });

@@ -1,14 +1,25 @@
 /** Other computers: yours that are linked, adding one with pairing words, and removing one. */
 import type { IpcResult } from "@conveno/protocol";
-import { Box, Text, useInput } from "ink";
-import { useEffect, useRef, useState } from "react";
+import { Box, Text } from "ink";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { AppState, Store } from "../contract.js";
-import { Buttons, Choices, Frame, Panel, Spinner } from "../kit/index.js";
+import {
+  atLeast,
+  Buttons,
+  cellWidth,
+  type KeyHint,
+  Panel,
+  Spinner,
+  TitledBox,
+  useKeys,
+  useViewport,
+} from "../kit/index.js";
 import { strong, useKit } from "../kit/util.js";
 import { TextBox } from "../ui.js";
 import { planText } from "./account.js";
 import type { HomeDeps } from "./deps.js";
 import { useStoreState } from "./hooks.js";
+import { Keys, Lead, PickList, Quiet, useRoom } from "./parts.js";
 import { SignIn } from "./signin.js";
 import { reasonOf } from "./util.js";
 
@@ -71,6 +82,8 @@ export interface ComputersProps {
 
 export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
   const k = useKit();
+  const room = useRoom();
+  const boxed = atLeast(useViewport().breakpoint, "medium");
   const state = useStoreState(store);
   const { actions } = store;
   const [phase, setPhase] = useState<Phase>({ k: "idle" });
@@ -185,7 +198,14 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
     }
   };
 
-  useInput(
+  const removeAt = (): void => {
+    const d = machines[at];
+    if (!d) return;
+    if (d.self) setNote({ text: "That's this computer. Remove it from another one.", ok: false });
+    else setAsk(d);
+  };
+
+  useKeys(
     (input, key) => {
       if (phase.k === "waiting" || phase.k === "finishing") {
         if (key.escape || input === "n") void stopPairing();
@@ -202,78 +222,70 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
       if (key.escape) return onBack();
       if (pitch) return;
       if (input === "a") void startPairing();
-      else if (input === "x") {
-        const d = machines[at];
-        if (!d) return;
-        if (d.self)
-          setNote({ text: "That's this computer. Remove it from another one.", ok: false });
-        else setAsk(d);
-      }
+      else if (input === "x") removeAt();
     },
     { isActive: phase.k !== "confirm" && phase.k !== "signing-in" },
   );
 
+  const frame = (body: ReactNode, keys: KeyHint[]): ReactNode => (
+    <Box flexDirection="column" width={room.width}>
+      {body}
+      <Keys keys={keys} width={room.width} />
+    </Box>
+  );
+  const back: KeyHint = { k: "esc", label: "back", run: onBack };
+
   if (phase.k === "signing-in") {
     return (
-      <Frame title="Sign in" keys={[{ k: "esc", label: "back" }]}>
-        <SignIn
-          deps={deps}
-          onSignedIn={() => {
-            setPhase({ k: "idle" });
-            void actions.refreshAccount();
-          }}
-          onCancel={() => setPhase({ k: "idle" })}
-        />
-      </Frame>
+      <SignIn
+        deps={deps}
+        onSignedIn={() => {
+          setPhase({ k: "idle" });
+          void actions.refreshAccount();
+        }}
+        onCancel={() => setPhase({ k: "idle" })}
+      />
     );
   }
 
   if (pitch) {
     const signedIn = state.account?.signedIn === true;
-    return (
-      <Frame
-        title="Other computers"
-        keys={[
-          { k: "enter", label: "choose" },
-          { k: "esc", label: "back" },
-        ]}
-      >
-        <Text {...k.ink}>Have another computer? Sign in and its tools join your team.</Text>
-        <Text {...k.quiet}>We only see computer names and message sizes, never the content.</Text>
-        <Text> </Text>
-        <Buttons
-          items={[
-            { id: "go", label: signedIn ? "See plans" : "Sign in" },
-            { id: "back", label: "Back" },
-          ]}
-          value={pitchButton}
-          onChange={setPitchButton}
-          onSubmit={(id) => {
-            if (id === "back") return onBack();
-            if (signedIn) void actions.openAccountPage();
-            else setPhase({ k: "signing-in" });
-          }}
-        />
-      </Frame>
+    const choose = (id: string): void => {
+      if (id === "back") onBack();
+      else if (signedIn) void actions.openAccountPage();
+      else setPhase({ k: "signing-in" });
+    };
+    return frame(
+      <>
+        <Text wrap="wrap" {...k.ink}>
+          Have another computer? Sign in and its tools join your team.
+        </Text>
+        <Quiet>We only see computer names and message sizes, never the content.</Quiet>
+        <Box marginTop={1}>
+          <Buttons
+            items={[
+              { id: "go", label: signedIn ? "See plans" : "Sign in" },
+              { id: "back", label: "Back" },
+            ]}
+            value={pitchButton}
+            onChange={setPitchButton}
+            onSubmit={choose}
+          />
+        </Box>
+      </>,
+      [{ k: "enter", label: "choose", run: () => choose(pitchButton) }, back],
     );
   }
 
   if (pairing || phase.k === "done" || phase.k === "failed") {
-    return (
-      <Frame
-        title="Add a computer"
-        keys={
-          phase.k === "confirm"
-            ? [
-                { k: "enter", label: "send words" },
-                { k: "esc", label: "stop" },
-              ]
-            : phase.k === "done" || phase.k === "failed"
-              ? [{ k: "enter", label: "back" }]
-              : [{ k: "esc", label: "stop" }]
-        }
-      >
-        <Text {...k.ink}>On your other computer, open a terminal and run:</Text>
+    const stop: KeyHint = { k: "esc", label: "stop", run: () => void stopPairing() };
+    const idle: KeyHint = { k: "enter", label: "back", run: () => setPhase({ k: "idle" }) };
+    return frame(
+      <>
+        <Lead>Add a computer</Lead>
+        <Text wrap="wrap" {...k.ink}>
+          On your other computer, open a terminal and run:
+        </Text>
         <Text {...strong(k)} {...k.ink}>
           {"  conveno devices join"}
         </Text>
@@ -282,7 +294,10 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
         {phase.k === "confirm" ? (
           <>
             <Text {...k.ink}>This computer shows these words:</Text>
-            <Panel width={40} accent>
+            <Panel
+              width={Math.min(room.width, Math.max(30, cellWidth(phase.words.join("   ")) + 4))}
+              accent
+            >
               <Text {...strong(k)} {...k.ink}>
                 {phase.words.join("   ")}
               </Text>
@@ -299,88 +314,112 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
                 placeholder="the words on the other computer"
               />
             </Box>
-            {phase.error ? <Text color={k.c.error}>{phase.error}</Text> : null}
-            <Text {...k.quiet}>Not the same ones? Press esc and nothing gets linked.</Text>
+            {phase.error ? (
+              <Text wrap="wrap" color={k.c.error}>
+                {phase.error}
+              </Text>
+            ) : null}
+            <Quiet>Not the same ones? Press esc and nothing gets linked.</Quiet>
           </>
         ) : null}
         {phase.k === "finishing" ? (
           <Spinner label="Waiting for the other computer to confirm" />
         ) : null}
         {phase.k === "done" ? (
-          <Text color={k.c.ok}>Linked. The two computers can see each other now.</Text>
+          <Text wrap="wrap" color={k.c.ok}>
+            Linked. The two computers can see each other now.
+          </Text>
         ) : null}
-        {phase.k === "failed" ? <Text color={k.c.error}>{phase.error}</Text> : null}
-      </Frame>
+        {phase.k === "failed" ? (
+          <Text wrap="wrap" color={k.c.error}>
+            {phase.error}
+          </Text>
+        ) : null}
+      </>,
+      phase.k === "confirm"
+        ? [{ k: "enter", label: "send words", run: () => void submitCode(phase.code) }, stop]
+        : phase.k === "done" || phase.k === "failed"
+          ? [idle]
+          : [stop],
     );
   }
 
   const a = state.account;
   const line = a?.signedIn ? `Signed in · ${planText(a)}` : "Checking…";
-  return (
-    <Frame
-      title="Other computers"
-      keys={
-        ask
-          ? [
-              { k: "enter", label: "choose" },
-              { k: "esc", label: "keep it" },
-            ]
-          : [
-              { k: "↑↓", label: "move" },
-              { k: "a", label: "add one" },
-              { k: "x", label: "remove" },
-              { k: "esc", label: "back" },
-            ]
-      }
-    >
-      <Text {...k.quiet}>{line}</Text>
-      <Text> </Text>
-      {machines.length === 0 ? (
-        <Text {...k.quiet}>Only this computer so far. Press a to add another.</Text>
-      ) : (
-        <Choices
-          items={machines.map((d) => ({
-            id: d.deviceId,
-            label: d.self ? `${d.name} (this one)` : d.name,
-            hint: `${d.online ? "online" : "offline"}${
-              d.self ? "" : ` · ${d.sessions} ${d.sessions === 1 ? "session" : "sessions"}`
-            }`,
-          }))}
-          value={[]}
-          onChange={() => undefined}
-          onSubmit={() => undefined}
-          focusIndex={at}
-          onFocusChange={setFocus}
-          isActive={!ask}
-        />
-      )}
+  const rows = machines.map((d) => ({
+    id: d.deviceId,
+    label: d.self ? `${d.name} (this one)` : d.name,
+    hint: `${d.online ? "online" : "offline"}${
+      d.self ? "" : ` · ${d.sessions} ${d.sessions === 1 ? "session" : "sessions"}`
+    }`,
+  }));
+  const inner = boxed ? room.width - 4 : room.width;
+  // Lead line, blank, box border (2), conflict line, blank, the bottom part (3-4), key bar (2).
+  const listH = Math.max(1, room.height - (boxed ? 2 : 1) - (ask ? 11 : 8));
+  const keep: KeyHint = { k: "esc", label: "keep it", run: () => void remove(false) };
+  return frame(
+    <>
+      <Quiet>{line}</Quiet>
+      <Box marginTop={1}>
+        <TitledBox
+          width={room.width}
+          boxed={boxed}
+          title="Your computers"
+          {...(machines.length > 0 ? { label: String(machines.length) } : {})}
+          focused={!ask}
+        >
+          {machines.length === 0 ? (
+            <Quiet>Only this computer so far. Press a to add another.</Quiet>
+          ) : (
+            <PickList
+              rows={rows}
+              selected={at}
+              width={inner}
+              height={Math.min(listH, rows.length)}
+              onSelect={setFocus}
+              isActive={!ask}
+            />
+          )}
+        </TitledBox>
+      </Box>
       {state.devices?.conflict ? (
-        <Text color={k.c.error}>
+        <Text wrap="wrap" color={k.c.error}>
           Your computers' lists don't match. Run conveno devices for the steps.
         </Text>
       ) : null}
-      <Text> </Text>
-      {ask ? (
-        <>
-          <Text {...strong(k)} {...k.ink}>{`Remove ${ask.name}?`}</Text>
-          <Text {...k.quiet}>
-            It will stop seeing your sessions and can't send messages to them.
+      <Box marginTop={1} flexDirection="column">
+        {ask ? (
+          <>
+            <Lead>{`Remove ${ask.name}?`}</Lead>
+            <Quiet>It will stop seeing your sessions and can't send messages to them.</Quiet>
+            <Box marginTop={1}>
+              <Buttons
+                items={[
+                  { id: "keep", label: "Keep it" },
+                  { id: "remove", label: "Remove it" },
+                ]}
+                value={askButton}
+                onChange={setAskButton}
+                onSubmit={(id) => void remove(id === "remove")}
+              />
+            </Box>
+          </>
+        ) : note ? (
+          <Text wrap="wrap" color={note.ok ? k.c.ok : k.c.error}>
+            {note.text}
           </Text>
-          <Buttons
-            items={[
-              { id: "keep", label: "Keep it" },
-              { id: "remove", label: "Remove it" },
-            ]}
-            value={askButton}
-            onChange={setAskButton}
-            onSubmit={(id) => void remove(id === "remove")}
-          />
-        </>
-      ) : note ? (
-        <Text color={note.ok ? k.c.ok : k.c.error}>{note.text}</Text>
-      ) : (
-        <Text {...k.quiet}>We only see computer names and message sizes, never the content.</Text>
-      )}
-    </Frame>
+        ) : (
+          <Quiet>We only see computer names and message sizes, never the content.</Quiet>
+        )}
+      </Box>
+    </>,
+    ask
+      ? [{ k: "enter", label: "choose", run: () => void remove(askButton === "remove") }, keep]
+      : [
+          { k: "↑↓", label: "move" },
+          { k: "a", label: "add one", run: () => void startPairing() },
+          { k: "x", label: "remove", run: removeAt },
+          back,
+        ],
   );
 }

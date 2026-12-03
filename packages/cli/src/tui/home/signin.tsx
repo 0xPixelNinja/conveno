@@ -1,9 +1,10 @@
 /** Signing in from inside the app: the browser opens, and this shows the code to approve. */
-import { Box, Text, useInput } from "ink";
+import { Box, Text } from "ink";
 import { useEffect, useRef, useState } from "react";
-import { Spinner } from "../kit/index.js";
+import { Spinner, useKeys } from "../kit/index.js";
 import { strong, useKit } from "../kit/util.js";
 import type { HomeDeps, SignInCode } from "./deps.js";
+import { Keys, useRoom } from "./parts.js";
 import { reasonOf } from "./util.js";
 
 export interface SignInProps {
@@ -16,6 +17,7 @@ export interface SignInProps {
 /** Starts as soon as it is shown. Enter tries again after a failure; esc stops. */
 export function SignIn({ deps, onSignedIn, onCancel }: SignInProps) {
   const k = useKit();
+  const room = useRoom();
   const [code, setCode] = useState<SignInCode | undefined>();
   const [error, setError] = useState<string | undefined>();
   const [attempt, setAttempt] = useState(0);
@@ -38,26 +40,28 @@ export function SignIn({ deps, onSignedIn, onCancel }: SignInProps) {
     return () => stop.abort();
   }, [deps, attempt]);
 
-  useInput((_input, key) => {
+  const retry = (): void => setAttempt((n) => n + 1);
+  useKeys((_input, key) => {
     if (key.escape) onCancel();
-    else if (key.return && error) setAttempt((n) => n + 1);
+    else if (key.return && error) retry();
   });
 
+  const esc = { k: "esc", label: "back", run: onCancel };
   if (error) {
     return (
-      <Box flexDirection="column">
-        <Text color={k.c.error}>{`Couldn't sign in. ${error}`}</Text>
-        <Text {...k.quiet}>Press enter to try again, or esc to go back.</Text>
+      <Box flexDirection="column" width={room.width}>
+        <Text wrap="wrap" color={k.c.error}>{`Couldn't sign in. ${error}`}</Text>
+        <Keys keys={[{ k: "enter", label: "try again", run: retry }, esc]} width={room.width} />
       </Box>
     );
   }
   return (
-    <Box flexDirection="column">
+    <Box flexDirection="column" width={room.width}>
       <Spinner label="Approve in your browser" />
       {code ? (
         <>
           <Text> </Text>
-          <Text>
+          <Text wrap="wrap">
             {"Your code is "}
             <Text {...strong(k)} {...k.ink}>
               {code.code}
@@ -69,6 +73,7 @@ export function SignIn({ deps, onSignedIn, onCancel }: SignInProps) {
           </Text>
         </>
       ) : null}
+      <Keys keys={[esc]} width={room.width} />
     </Box>
   );
 }
