@@ -1,12 +1,12 @@
-import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { readFile, rm } from "node:fs/promises";
+import { writePrivateFile } from "./private-file.js";
 
 /**
  * Conveno account tokens on this machine, and how to get and renew them.
  *
  * The account server (packages/account-web, api.conveno.dev) signs a short-lived access token, a
  * JWT, and the CLI keeps it with a long-lived refresh token in `<data dir>/account.json`
- * (mode 0600). The relay's client reads the access token with {@link currentAccessToken}.
+ * (mode 0600, a user-only ACL on Windows). The relay's client reads the access token with {@link currentAccessToken}.
  * The contract is in packages/account-web/README.md and packages/protocol/PROTOCOL.md.
  */
 
@@ -88,14 +88,8 @@ export async function readAccountTokens(path: string): Promise<AccountTokens | n
   }
 }
 
-/**
- * Save the tokens, readable by this user only. The file is written next to its final place with
- * the mode set at creation, then renamed over it, so a reader never sees a half-written file or
- * one with looser permissions.
- */
+/** Save the tokens, readable by this user only. See {@link writePrivateFile}. */
 export async function writeAccountTokens(path: string, tokens: AccountTokens): Promise<void> {
-  await mkdir(dirname(path), { recursive: true });
-  const tmp = `${path}.${process.pid}.tmp`;
   const body = `${JSON.stringify(
     {
       accessToken: tokens.accessToken,
@@ -105,15 +99,7 @@ export async function writeAccountTokens(path: string, tokens: AccountTokens): P
     null,
     2,
   )}\n`;
-  try {
-    await writeFile(tmp, body, { mode: 0o600 });
-    // writeFile's mode is masked by the umask and ignored on an existing file.
-    await chmod(tmp, 0o600);
-    await rename(tmp, path);
-  } catch (e) {
-    await rm(tmp, { force: true });
-    throw e;
-  }
+  await writePrivateFile(path, body);
 }
 
 /** Delete the saved tokens. Returns whether there was a file. */

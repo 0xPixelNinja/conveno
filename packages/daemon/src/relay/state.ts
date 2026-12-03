@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
   chmodSync,
@@ -9,10 +8,9 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { userInfo } from "node:os";
-import { dirname, join as joinPath, win32 } from "node:path";
+import { dirname, join as joinPath } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { type Env, planSpawn, type SpawnPlan } from "@conveno/core";
+import { restrictToUser } from "@conveno/core";
 import {
   type ChainEntry,
   type DeviceIdentity,
@@ -37,54 +35,6 @@ export function relayPaths(join: (...parts: string[]) => string, dataDir: string
     /** Device list, device name and seen envelope ids. Mode 0600. */
     database: join(dataDir, "relay.db"),
   };
-}
-
-/**
- * The icacls command that leaves only the current user with access to `path`: inherited entries
- * removed (`/inheritance:r`), full control granted to the user, replacing any earlier grant
- * (`/grant:r`). For a directory, `inherit` makes the grant apply to files and folders created in
- * it (`(OI)(CI)`), so they are user-only from the moment they exist.
- * See https://learn.microsoft.com/windows-server/administration/windows-commands/icacls.
- * icacls is run from System32 by absolute path, never looked up on PATH.
- */
-export function userOnlyAclPlan(
-  path: string,
-  env: Env,
-  user: string,
-  isFile?: (p: string) => boolean,
-  inherit = false,
-): SpawnPlan {
-  const systemRoot = env.SystemRoot ?? env.SYSTEMROOT ?? "C:\\Windows";
-  const icacls = win32.join(systemRoot, "System32", "icacls.exe");
-  const domain = env.USERDOMAIN;
-  const principal = domain ? `${domain}\\${user}` : user;
-  const grant = `${principal}:${inherit ? "(OI)(CI)" : ""}F`;
-  return planSpawn(icacls, [path, "/inheritance:r", "/grant:r", grant], {
-    platform: "win32",
-    env,
-    ...(isFile ? { isFile } : {}),
-  });
-}
-
-/**
- * Make a file readable by the current user only: mode 0600 on POSIX, a user-only ACL on Windows
- * (where the mode is ignored).
- */
-export function restrictToUser(
-  path: string,
-  platform: string = process.platform,
-  directory = false,
-): void {
-  if (platform !== "win32") {
-    chmodSync(path, directory ? 0o700 : 0o600);
-    return;
-  }
-  const plan = userOnlyAclPlan(path, process.env, userInfo().username, undefined, directory);
-  execFileSync(plan.file, plan.args, {
-    stdio: "ignore",
-    windowsHide: true,
-    ...(plan.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
-  });
 }
 
 const restrictIfPresent = (path: string) => {

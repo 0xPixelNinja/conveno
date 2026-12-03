@@ -2,9 +2,10 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
+import { restrictToUser } from "@conveno/core";
 import { newDeviceId, newSessionId } from "@conveno/protocol";
 import { afterEach, describe, expect, it } from "vitest";
-import { RelayState, restrictToUser, userOnlyAclPlan } from "./state.js";
+import { RelayState } from "./state.js";
 import { loadOrCreateIdentity } from "./test-relay.js";
 
 const dirs: string[] = [];
@@ -29,16 +30,6 @@ describe("relay files are private to the user", () => {
       expect(statSync(f).mode & 0o777).toBe(0o600);
     }
     st.close();
-  });
-
-  it("plans icacls from System32 with inheritance removed and only the user granted", () => {
-    const env = { SystemRoot: "C:\\Windows", USERDOMAIN: "BOX", PATH: "C:\\evil" };
-    const isFile = (p: string) => p === "C:\\Windows\\System32\\icacls.exe";
-    expect(userOnlyAclPlan("C:\\Users\\me\\key.json", env, "me", isFile)).toEqual({
-      file: "C:\\Windows\\System32\\icacls.exe",
-      args: ["C:\\Users\\me\\key.json", "/inheritance:r", "/grant:r", "BOX\\me:F"],
-    });
-    expect(userOnlyAclPlan("k", { SystemRoot: "D:\\Win" }, "me", isFile).args[3]).toBe("me:F");
   });
 
   it.skipIf(process.platform !== "win32")("on Windows, the key file has a user-only ACL", () => {

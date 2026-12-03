@@ -9,6 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { connect } from "node:net";
+import { writePrivateFileSync } from "@conveno/core";
 
 /** Thrown when another Conveno daemon already owns the lock file or answers on the socket. */
 export class DaemonAlreadyRunningError extends Error {
@@ -120,8 +121,8 @@ export async function clearStaleSocket(socketPath: string): Promise<void> {
 }
 
 /**
- * Read the auth token, creating it (32 random bytes, hex) with mode 0600 on first start.
- * On Windows the mode is ignored; the file inherits the ACL of the per-user data directory.
+ * Read the auth token, creating it (32 random bytes, hex) with mode 0600 on first start, or a
+ * user-only ACL on Windows, where the mode is ignored.
  */
 export function loadOrCreateToken(tokenPath: string): string {
   if (existsSync(tokenPath)) {
@@ -132,8 +133,7 @@ export function loadOrCreateToken(tokenPath: string): string {
     }
   }
   const token = randomBytes(32).toString("hex");
-  writeFileSync(tokenPath, `${token}\n`, { mode: 0o600 });
-  if (process.platform !== "win32") chmodSync(tokenPath, 0o600);
+  writePrivateFileSync(tokenPath, `${token}\n`);
   return token;
 }
 
