@@ -37,5 +37,6 @@ export const codex = {
   },
   // Codex runs every thread's MCP under one app-server process that several windows may share.
   oneWindowPerHost: false,
+  deliveryTier: "next_turn",
   conversationMetaKey: "threadId",
 } satisfies CliDescriptor;

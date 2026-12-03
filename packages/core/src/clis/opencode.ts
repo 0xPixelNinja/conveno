@@ -32,5 +32,6 @@ export const opencode = {
     },
   },
   oneWindowPerHost: true,
+  deliveryTier: "inbox",
   conversationMetaKey: "ai.opencode/sessionID",
 } satisfies CliDescriptor;

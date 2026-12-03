@@ -1,6 +1,6 @@
 import type { CliKind } from "@conveno/protocol";
 import type { ConvenoClient } from "./client.js";
-import { CLIS } from "./clis/index.js";
+import { CLIS, cliDescriptor } from "./clis/index.js";
 import type { Launcher } from "./launcher.js";
 import type { DaemonWake } from "./waker.js";
 
@@ -9,6 +9,10 @@ import type { DaemonWake } from "./waker.js";
  * session (see `CliDescriptor.oneWindowPerHost`).
  */
 export const oneWindowPerHost = (cli: CliKind): boolean => CLIS[cli].oneWindowPerHost;
+
+/** The delivery tier of a CLI's own (non-ACP) sessions; an unknown CLI gets `inbox`. */
+export const cliDeliveryTier = (cli: string): "next_turn" | "inbox" =>
+  cliDescriptor(cli)?.deliveryTier ?? "inbox";
 
 /** The part of a CLI's setup a change belongs to. */
 export type ConfigComponent = "mcp" | "hooks";

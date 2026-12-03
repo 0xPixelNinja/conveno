@@ -35,4 +35,5 @@ export const claude = {
     },
   },
   oneWindowPerHost: true,
+  deliveryTier: "next_turn",
 } satisfies CliDescriptor;

@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import {
   baseName,
   ConvenoError,
+  cliDeliveryTier,
   detectRepo,
   effectiveHolder,
   generateSessionName,
@@ -12,7 +13,6 @@ import {
   validateRename,
 } from "@conveno/core";
 import {
-  type DeliveryTier,
   type IpcParams,
   newSessionId,
   RpcErrorCode,
@@ -27,12 +27,6 @@ import { emit, emitSession } from "./events.js";
 import { claimPreferredLead, leadName, logLead } from "./lead.js";
 import { settleAsksOf } from "./permissions.js";
 import { stalledWoken, tierFor } from "./wake.js";
-
-const CLI_TIER: Record<string, DeliveryTier> = {
-  claude: "next_turn",
-  codex: "next_turn",
-  antigravity: "next_turn",
-};
 
 export function namedOf(rows: SessionRow[]): NamedSession[] {
   return rows.map((r) => ({ id: r.id, name: r.name, status: r.status }));
@@ -146,7 +140,7 @@ export function register(
       deviceId: daemon.deviceId,
       cwd: p.cwd,
       status: "idle",
-      deliveryTier: p.acp ? "acp" : (CLI_TIER[p.cli] ?? "inbox"),
+      deliveryTier: p.acp ? "acp" : cliDeliveryTier(p.cli),
       spawned: p.spawned,
       spawnDepth: parent ? parent.spawnDepth + 1 : 0,
       autoRuns: [],

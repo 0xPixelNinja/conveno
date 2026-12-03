@@ -33,6 +33,7 @@ export const grok = {
     },
   },
   oneWindowPerHost: true,
+  deliveryTier: "inbox",
   // Grok treats a command whose first word is an interpreter (`node`) as unsafe, so its hooks and
   // allow rules run the launcher.
   launcher: { winCmdShim: false },

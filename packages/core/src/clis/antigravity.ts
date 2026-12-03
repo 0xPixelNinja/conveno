@@ -36,6 +36,7 @@ export const antigravity = {
     },
   },
   oneWindowPerHost: true,
+  deliveryTier: "next_turn",
   launcher: { winCmdShim: true },
   conversationMetaKey: "antigravity.google/root_conversation_id",
 } satisfies CliDescriptor;

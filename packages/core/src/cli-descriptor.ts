@@ -1,4 +1,4 @@
-import type { CliKind } from "@conveno/protocol";
+import type { CliKind, DeliveryTier } from "@conveno/protocol";
 import type { WorkerAccess } from "./spawn/access.js";
 import type { WorkerModelChoice } from "./worker-models.js";
 
@@ -107,6 +107,12 @@ export interface CliDescriptor {
    * app-server), where only the thread id tells them apart.
    */
   oneWindowPerHost: boolean;
+  /**
+   * How a message reaches an idle session of this CLI: `next_turn` when its hooks can hand text to
+   * the agent at the next turn, `inbox` when the agent has to pull it. Background (ACP) workers
+   * are always `acp`; the daemon sets that itself.
+   */
+  deliveryTier: Extract<DeliveryTier, "next_turn" | "inbox">;
   /** The agent runs Conveno helpers through the launcher. Absent: it does not. */
   launcher?: LauncherUse;
   /** The `_meta` key of an MCP request that names the CLI's conversation. Absent: none. */
