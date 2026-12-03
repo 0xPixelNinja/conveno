@@ -3,7 +3,7 @@
  *
  * `GET /v1/connect` with `Authorization: Bearer <access token>` and a WebSocket upgrade. The
  * Worker verifies the token (see auth.ts and README.md) and hands the connection to the account's
- * Durable Object, which speaks the relay frames of PROTOCOL.md section 7.
+ * Durable Object, which speaks the relay frames of PROTOCOL.md section 6.
  */
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { type AuthEnv, bearerToken, verifyAccessToken } from "./auth.js";

@@ -64,7 +64,7 @@ Use Conventional Commits: `type(scope): subject`.
 Examples:
 
 ```
-feat(protocol): add ticket cancel message
+feat(protocol): add a message kind
 fix(daemon): remove stale socket on startup
 docs(repo): explain delivery tiers
 ```
@@ -97,8 +97,8 @@ Use only documented, official mechanisms. Start with the CLI adapter request iss
 recorded hook payloads as test fixtures. Copy the layout of an existing adapter (`src/index.ts` plus
 focused modules and tests).
 
-Planned and not implemented yet: spawning the CLI (with ACP where it offers it), reading transcripts
-for `peek`, live push, and declaring the tested CLI versions.
+Planned and not implemented yet: spawning the CLI (with ACP where it offers it), live push
+and declaring the tested CLI versions.
 
 ## Labels
 
@@ -125,8 +125,7 @@ Every contribution must follow these rules. A pull request that breaks one will 
 8. Messages from other sessions are always framed to the receiving agent as data from a peer, never as
    instructions from the user.
 
-Also: no secrets, tokens or personal data in code, tests, fixtures or logs, and redaction must run
-before anything from one session reaches another.
+Also: no secrets, tokens or personal data in code, tests, fixtures or logs.
 
 ## Licensing
 

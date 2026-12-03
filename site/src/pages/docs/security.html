@@ -36,7 +36,7 @@ description: The Conveno threat model. What the local daemon protects, what an a
 <p><code>conveno init</code> shows a diff of every file, backs each up, and asks. It edits the file's own text so only its keys change. <code>conveno uninstall</code> restores a file that has not changed since byte for byte, and otherwise removes only Conveno's entries. Invalid config makes it stop and name the file instead of guessing.</p>
 
 <h2>Pro: what the relay can see and do</h2>
-<p>The relay (<code>relay.conveno.dev</code>) and the account server (<code>api.conveno.dev</code>) are for Pro. They are deployed, and payments are in test mode during the 0.2.0 release candidate. The construction is in the repository's <code>PROTOCOL.md</code> (section 7) and the threat model in <code>SECURITY.md</code>, which governs if this page differs.</p>
+<p>The relay (<code>relay.conveno.dev</code>) and the account server (<code>api.conveno.dev</code>) are for Pro. They are deployed, and payments are in test mode during the 0.2.0 release candidate. The construction is in the repository's <code>PROTOCOL.md</code> (section 6) and the threat model in <code>SECURITY.md</code>, which governs if this page differs.</p>
 <h3>Can see</h3>
 <p>Your account id, your device list (each device's id, name and public keys, and who added or revoked whom), which device sends to which and when, envelope ids, sizes and timestamps, the device list head each envelope was sent under, when devices connect, and IP addresses as any web server does (not stored). During pairing, both devices' public keys and nonces.</p>
 <h3>Cannot see</h3>

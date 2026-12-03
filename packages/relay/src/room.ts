@@ -510,7 +510,7 @@ export class AccountRoom implements DurableObject {
   /**
    * The list as one device may see it: the whole list for an active member; for any other device
    * only the stored list's head and length, which is what a device being paired needs to check
-   * the list its inviter sends it (PROTOCOL.md section 7.4).
+   * the list its inviter sends it (PROTOCOL.md section 6.4).
    */
   private listFrame(deviceId: string): string {
     const l = this.list();

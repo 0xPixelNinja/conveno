@@ -12,11 +12,11 @@ export interface AuthEnv {
 
 export const DEFAULT_JWKS_URL = "https://api.conveno.dev/api/auth/jwks";
 export const DEFAULT_ISSUER = "https://api.conveno.dev";
-/** The account service's `aud` for access tokens (PROTOCOL.md section 9). */
+/** The account service's `aud` for access tokens (PROTOCOL.md section 8). */
 export const DEFAULT_AUDIENCE = "conveno";
 
 /**
- * The one algorithm the account service signs with (PROTOCOL.md section 9). Pinning it rules out
+ * The one algorithm the account service signs with (PROTOCOL.md section 8). Pinning it rules out
  * `none`, HMAC and algorithm confusion (RFC 8725 sections 2.1 and 3.1).
  */
 export const ACCEPTED_ALGS = ["EdDSA"];
@@ -100,7 +100,7 @@ export async function verifyAccessToken(token: string, env: AuthEnv): Promise<Au
     if (typeof payload.sub !== "string" || payload.sub === "" || payload.sub.length > 128) {
       return unauthorized("The access token has no usable subject.");
     }
-    // Each account session is bound to one device id (PROTOCOL.md section 9), so a token from a
+    // Each account session is bound to one device id (PROTOCOL.md section 8), so a token from a
     // revoked device's session cannot be used to connect under another id.
     if (typeof payload.did !== "string" || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(payload.did)) {
       return unauthorized("The access token is not bound to a device.");

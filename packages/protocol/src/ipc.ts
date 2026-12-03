@@ -95,7 +95,7 @@ const RegisterParams = z.object({
   spawned: z.boolean().default(false),
   /**
    * A `conveno acp-host` registers the session it drives over the Agent Client Protocol: the
-   * session's delivery tier is `acp`, and its host prompts it with waiting messages (section 6.8).
+   * session's delivery tier is `acp`, and its host prompts it with waiting messages (section 5.8).
    */
   acp: z.boolean().default(false),
 });

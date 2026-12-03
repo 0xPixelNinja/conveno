@@ -112,4 +112,4 @@ Not verified: the 1.x plugin against a running OpenCode 1.x (it is loaded as an 
 
 ## ACP worker
 
-`conveno spawn opencode --acp` runs `opencode acp` (https://opencode.ai/docs/cli/acp/, `packages/opencode/src/cli/cmd/acp.ts` in the reference clone) and drives it over stdio. OpenCode 1.19.6 was checked live here with `initialize` and `session/new` only, no prompt: it answered protocol version 1, created a session without a sign-in, started the Conveno MCP server passed in `session/new`, and exited when its stdin closed. See `packages/protocol/PROTOCOL.md`, section 6.8.
+`conveno spawn opencode --acp` runs `opencode acp` (https://opencode.ai/docs/cli/acp/, `packages/opencode/src/cli/cmd/acp.ts` in the reference clone) and drives it over stdio. OpenCode 1.19.6 was checked live here with `initialize` and `session/new` only, no prompt: it answered protocol version 1, created a session without a sign-in, started the Conveno MCP server passed in `session/new`, and exited when its stdin closed. See `packages/protocol/PROTOCOL.md`, section 5.8.

@@ -48,7 +48,7 @@ export const RelayHello = z.object({
   deviceId: DeviceId,
   /** Ed25519 public key, base64. */
   signingKey: RelayKey32,
-  /** Ed25519 signature over the canonical hello bytes (PROTOCOL.md section 7.2). */
+  /** Ed25519 signature over the canonical hello bytes (PROTOCOL.md section 6.2). */
   sig: RelaySig,
 });
 
@@ -71,7 +71,7 @@ export const RelayPresence = z.object({
 /**
  * An end-to-end encrypted message addressed to one device. The relay never sees plaintext.
  * `enc` is the HPKE encapsulated key; `ciphertext` is the HPKE (auth mode) output; `sig` is the
- * sender's Ed25519 signature over the header and ciphertext. See PROTOCOL.md section 7.3.
+ * sender's Ed25519 signature over the header and ciphertext. See PROTOCOL.md section 6.3.
  */
 export const RelayEnvelope = z.object({
   t: z.literal("envelope"),
@@ -104,7 +104,7 @@ export const RelayPair = z.object({
 });
 
 /**
- * The account's signed device list (PROTOCOL.md section 7.4). Device to relay: publish a new
+ * The account's signed device list (PROTOCOL.md section 6.4). Device to relay: publish a new
  * version, which the relay stores only if it verifies and strictly extends the stored one.
  * Relay to device: sent after `ready` and to every connected device whenever the list changes.
  * An active member gets the whole list (`chain`; empty when the account has none). Any other
