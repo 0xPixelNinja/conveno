@@ -30,8 +30,11 @@ const jwt = (expSeconds: number) =>
     JSON.stringify({ sub: "u1", plan: "pro", exp: expSeconds }),
   ).toString("base64url")}.sig`;
 
-const reply = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+const reply = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json", ...headers },
+  });
 
 let dir: string;
 let file: string;
@@ -246,6 +249,92 @@ describe("device login", () => {
     ]);
     await pollDeviceCode(dc, { fetch: p.fetchFn, sleep: p.sleep, now: () => NOW });
     expect(p.sleeps).toEqual([5000, 10_000, 10_000]);
+  });
+
+  it("treats a 429 like slow_down and keeps polling", async () => {
+    const p = poller([
+      () => reply(429, { message: "rate limited" }),
+      pending,
+      () => reply(200, { access_token: "s" }),
+    ]);
+    const token = await pollDeviceCode(dc, { fetch: p.fetchFn, sleep: p.sleep, now: () => NOW });
+    expect(token).toBe("s");
+    expect(p.sleeps).toEqual([5000, 10_000, 10_000]);
+  });
+
+  it("waits for Retry-After on a 429 when it is longer, then goes back to the interval", async () => {
+    const p = poller([
+      () => reply(429, {}, { "retry-after": "30" }),
+      pending,
+      () => reply(200, { access_token: "s" }),
+    ]);
+    await pollDeviceCode(dc, { fetch: p.fetchFn, sleep: p.sleep, now: () => NOW });
+    expect(p.sleeps).toEqual([5000, 30_000, 10_000]);
+  });
+
+  it("ignores a Retry-After it cannot read, and caps a huge one", async () => {
+    const p = poller([
+      () => reply(429, {}, { "retry-after": "Wed, 21 Oct 2026 07:28:00 GMT" }),
+      () => reply(429, {}, { "retry-after": "99999" }),
+      () => reply(200, { access_token: "s" }),
+    ]);
+    await pollDeviceCode(dc, { fetch: p.fetchFn, sleep: p.sleep, now: () => NOW });
+    expect(p.sleeps).toEqual([5000, 10_000, 120_000]);
+  });
+
+  it("still stops at its own deadline while rate limited", async () => {
+    let now = NOW;
+    const p = poller(Array.from({ length: 100 }, () => () => reply(429, {})));
+    await expect(
+      pollDeviceCode(dc, {
+        fetch: p.fetchFn,
+        now: () => now,
+        sleep: async (ms) => {
+          now += ms;
+        },
+      }),
+    ).rejects.toMatchObject({ code: "expired" });
+  });
+
+  it("retries the device code request once after a 429, as Retry-After says", async () => {
+    const answers = [() => reply(429, {}, { "retry-after": "7" }), () => reply(200, code)];
+    let i = 0;
+    const fetchFn = (async () => answers[i++]?.()) as unknown as typeof fetch;
+    const sleeps: number[] = [];
+    const got = await requestDeviceCode({
+      fetch: fetchFn,
+      apiBase: "https://account.test",
+      sleep: async (ms) => void sleeps.push(ms),
+    });
+    expect(got.userCode).toBe("ABCD1234");
+    expect(sleeps).toEqual([7000]);
+  });
+
+  it("says so plainly when the device code request stays rate limited", async () => {
+    let calls = 0;
+    const fetchFn = (async () => {
+      calls += 1;
+      return reply(429, {});
+    }) as unknown as typeof fetch;
+    await expect(
+      requestDeviceCode({ fetch: fetchFn, apiBase: "https://account.test", sleep: async () => {} }),
+    ).rejects.toMatchObject({
+      code: "server",
+      message: "Too many sign-in attempts from this network. Try again in a minute.",
+    });
+    expect(calls).toBe(2);
+  });
+
+  it("does not wait out a long Retry-After on the device code request", async () => {
+    let calls = 0;
+    const fetchFn = (async () => {
+      calls += 1;
+      return reply(429, {}, { "retry-after": "90" });
+    }) as unknown as typeof fetch;
+    await expect(
+      requestDeviceCode({ fetch: fetchFn, apiBase: "https://account.test", sleep: async () => {} }),
+    ).rejects.toThrow(/Too many sign-in attempts/);
+    expect(calls).toBe(1);
   });
 
   it("stops when the user denies", async () => {
