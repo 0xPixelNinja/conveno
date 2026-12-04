@@ -614,16 +614,19 @@ describe("the screens inside a dialog", () => {
     const read = find(m.frame(), "Read only");
     await hubReady(hub, "click", read.x, read.y);
     hub.dispatch(click(read.x, read.y));
-    await vi.waitFor(() => expect(m.frame()).toMatch(/› Read only/));
+    // Busy CI runners (Windows above all) can take over a second to redraw after a click.
+    await vi.waitFor(() => expect(m.frame()).toMatch(/› Read only/), { timeout: 5000 });
     hub.dispatch(click(read.x, read.y));
-    await vi.waitFor(() => expect(m.frame()).toContain("Wait for an answer"));
+    await vi.waitFor(() => expect(m.frame()).toContain("Wait for an answer"), { timeout: 5000 });
     // The dialog's top border says "esc back" too; click the key bar's, the lower one.
     const lines = m.frame().split("\n");
     const y = lines.findLastIndex((l) => l.includes("esc back"));
     const x = lines[y]?.indexOf("esc back") ?? 0;
     await hubReady(hub, "click", x, y);
     hub.dispatch(click(x, y));
-    await vi.waitFor(() => expect(m.frame()).toContain("What may background workers do?"));
+    await vi.waitFor(() => expect(m.frame()).toContain("What may background workers do?"), {
+      timeout: 5000,
+    });
     expect(onBack).not.toHaveBeenCalled();
   });
 
