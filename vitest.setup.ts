@@ -6,3 +6,15 @@ const PREFIXES = ["CLAUDE_CODE_", "CODEX_", "OPENCODE_", "GROK_", "ANTIGRAVITY_"
 for (const name of Object.keys(process.env)) {
   if (PREFIXES.some((p) => name.startsWith(p))) delete process.env[name];
 }
+
+// Ink redraws after a key or click take a few hundred ms, and busy CI runners (Windows most of
+// all) can push that past vitest's 1 s waitFor default. Give every waitFor 5 s unless a test asks
+// for something else. A passing wait still returns as soon as it passes.
+import { vi } from "vitest";
+
+const waitFor = vi.waitFor.bind(vi);
+vi.waitFor = ((callback, options) =>
+  waitFor(
+    callback,
+    typeof options === "number" ? options : { timeout: 5000, ...options },
+  )) as typeof vi.waitFor;
