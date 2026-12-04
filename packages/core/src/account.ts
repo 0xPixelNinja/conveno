@@ -76,6 +76,8 @@ export interface AccountIo {
   apiBase?: string;
   fetch?: typeof fetch;
   now?: () => number;
+  /** Wait this many milliseconds. Tests pass a fake that returns at once. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 const trimBase = (url: string): string => url.replace(/\/+$/, "");
@@ -84,6 +86,7 @@ const base = (io: AccountIo): string => trimBase(io.apiBase ?? ACCOUNT_API);
 const baseFor = (t: AccountTokens, io: AccountIo): string =>
   t.apiBase ? trimBase(t.apiBase) : base(io);
 const doFetch = (io: AccountIo): typeof fetch => io.fetch ?? fetch;
+const realSleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const clock = (io: AccountIo): number => (io.now ?? Date.now)();
 
 // --- The token file -------------------------------------------------------------------------
@@ -379,14 +382,30 @@ const json = (body: unknown): RequestInit => ({
 
 /** Ask the server for a device code. RFC 8628 section 3.1. */
 export async function requestDeviceCode(io: AccountIo = {}): Promise<DeviceCode> {
-  let res: Response;
-  try {
-    res = await doFetch(io)(
-      `${base(io)}/api/auth/device/code`,
-      json({ client_id: DEVICE_CLIENT_ID }),
-    );
-  } catch {
-    throw new AccountError("network", "Could not reach the Conveno account server.");
+  const ask = async (): Promise<Response> => {
+    try {
+      return await doFetch(io)(
+        `${base(io)}/api/auth/device/code`,
+        json({ client_id: DEVICE_CLIENT_ID }),
+      );
+    } catch {
+      throw new AccountError("network", "Could not reach the Conveno account server.");
+    }
+  };
+  let res = await ask();
+  if (res.status === 429) {
+    // Several logins behind one address can trip the limit. Wait as asked, once, then say so.
+    const wait = retryAfterSeconds(res) ?? 5;
+    if (wait <= 30) {
+      await (io.sleep ?? realSleep)(wait * 1000);
+      res = await ask();
+    }
+    if (res.status === 429) {
+      throw new AccountError(
+        "server",
+        "Too many sign-in attempts from this network. Try again in a minute.",
+      );
+    }
   }
   if (!res.ok) throw new AccountError("server", `The account server answered ${res.status}.`);
   const parsed = DeviceCodeResponse.safeParse(await res.json().catch(() => null));
@@ -405,24 +424,33 @@ export async function requestDeviceCode(io: AccountIo = {}): Promise<DeviceCode>
 }
 
 export interface PollOptions extends AccountIo {
-  /** Wait this many milliseconds. Tests pass a fake that returns at once. */
-  sleep?: (ms: number) => Promise<void>;
   signal?: AbortSignal;
 }
 
-const realSleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+/** The longest `Retry-After` we act on, in seconds. A server asking for more gets this much. */
+const MAX_RETRY_AFTER_S = 120;
+
+/** `Retry-After` in whole seconds (the delay form; a date is ignored), or undefined. */
+function retryAfterSeconds(res: Response): number | undefined {
+  const raw = res.headers.get("retry-after")?.trim();
+  if (!raw || !/^\d+$/.test(raw)) return undefined;
+  return Math.min(Number(raw), MAX_RETRY_AFTER_S);
+}
 
 /**
  * Poll until the user approves the code. Returns the session token, which becomes the refresh
  * token. Follows RFC 8628 section 3.5: keep the interval, add 5 seconds on `slow_down`, stop on
- * `access_denied` or `expired_token`.
+ * `access_denied` or `expired_token`. An HTTP 429 counts as `slow_down` (logins sharing an
+ * address can hit the limit), and waits at least as long as its `Retry-After` says.
  */
 export async function pollDeviceCode(code: DeviceCode, o: PollOptions = {}): Promise<string> {
   const sleep = o.sleep ?? realSleep;
   let interval = code.interval;
   const deadline = clock(o) + code.expiresIn * 1000;
+  let waitFor = interval;
   for (;;) {
-    await sleep(interval * 1000);
+    await sleep(waitFor * 1000);
+    waitFor = interval;
     if (o.signal?.aborted) throw new AccountError("denied", "Login cancelled.");
     if (clock(o) > deadline)
       throw new AccountError("expired", "The code expired before it was approved.");
@@ -440,6 +468,11 @@ export async function pollDeviceCode(code: DeviceCode, o: PollOptions = {}): Pro
       // A dropped connection is not a refusal. Try again at the next interval.
       continue;
     }
+    if (res.status === 429) {
+      interval += 5;
+      waitFor = Math.max(interval, retryAfterSeconds(res) ?? 0);
+      continue;
+    }
     const raw: unknown = await res.json().catch(() => null);
     const granted = DeviceTokenSuccess.safeParse(raw);
     if (res.ok && granted.success) return granted.data.access_token;
@@ -449,6 +482,7 @@ export async function pollDeviceCode(code: DeviceCode, o: PollOptions = {}): Pro
         continue;
       case "slow_down":
         interval += 5;
+        waitFor = interval;
         continue;
       case "access_denied":
         throw new AccountError("denied", "The login was denied in the browser.");
