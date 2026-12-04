@@ -552,7 +552,8 @@ const inboxHas = (token) => probeInbox.some((m) => m.text.includes(token));
  */
 const sendHint = (cli) =>
   cli === "antigravity"
-    ? ` (call it with call_mcp_tool: ServerName "conveno", ToolName "send", Arguments {"to": "<session>", "text": "<text>"}; never use the shell)`
+    ? // No quotes, braces or angle brackets: on Windows this prompt passes through cmd.exe.
+      " (call it with call_mcp_tool, ServerName conveno, ToolName send, and Arguments with the fields to and text; never use the shell)"
     : "";
 
 const firstPrompt = (token, cli) =>
