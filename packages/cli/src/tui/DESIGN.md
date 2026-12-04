@@ -51,7 +51,7 @@ from the tools that already have Conveno's setup, and saved.
   orchestrator on a normal screen.
 - File paths, commands and technical reasons appear only in the details view (`d`).
 - Errors say what happened and what to do, in one or two lines: "Couldn't connect Codex. Its
-  settings file is locked by another program. Close Codex and press r to try again."
+  settings file is locked by another program. Close Codex and try again."
 - Never show a CLI's internal id where a name fits: "Claude Code", "Codex",
   "OpenCode", "Antigravity", "Grok Build".
 
@@ -67,6 +67,8 @@ message moves between two of them a dot travels along the wire between them.
 - Every page uses the whole window: no maximum width, no centred column. Content sits in titled
   boxes (`TitledBox`), one of them focused (accent border), the rest muted. A header bar on top,
   a key bar at the bottom, boxes in between, sized to the exact rows and columns of the window.
+  The one exception is the onboarding, a short run of questions: it is a centred card (see
+  "Onboarding").
 - Breakpoints (`kit/viewport.ts`): under 40 columns only "Make the window a bit wider"; 40-59 no
   boxes and optional columns dropped; 60-99 titled boxes in one column; 100-139 every table
   column, the detail opens as a dialog; 140 and up the detail is docked on the right.
@@ -108,46 +110,111 @@ message moves between two of them a dot travels along the wire between them.
 
 ## Onboarding
 
-Each step is one full-width page: header bar (`setup`, `2 of 5`), a titled box with the question,
-one or two lines of text and the choices, and the key bar. From 100 columns a list of the stages
-sits on the left; below that the box carries a `Step 2 of 5` label.
-`esc` goes back a step (never out of the Working step). `ctrl+c` quits; nothing is changed until
-the Working step.
+The onboarding is the exception to "every page uses the whole window": each step is one rounded
+card in the middle of the window (`kit/card.tsx`), and the home screen is untouched.
 
-1. **Welcome.** Animated mark and `conveno`. "Your AI coding tools, working as one team. Claude
-   Code hands out work, the others pick it up, and idle ones wake up when something arrives."
-   One button: "Let's set it up" (enter).
-2. **Your tools.** "Which AI tools do you use? Pick as many as you like. You can change this
-   later." One row per supported CLI, multi-select, with a quiet state on the right:
-   `on this computer`, `not installed · I can install it`, `needs an update`,
-   `already connected`. Every supported tool is listed, installed or not. The first time nothing is
-   ticked; on a later run exactly the saved choice is ticked (a connected tool that needs an update
-   is updated). Ticked rows show `[x]`, unticked `[ ]`, in the accent colour when ticked. Can't
-   continue with none picked ("Pick at least one").
-3. **Who's in charge.** Only when 2+ tools are picked. "Who should hand out the work? You can
-   change this any time." Single-select among the picked tools; Claude Code first and chosen by
-   default when picked, else the first. Saved as the preferred lead once the setup worked: the first
-   session of that tool that opens becomes the lead automatically. When the tool is dropped later,
-   the saved lead is cleared.
-4. **A few questions.** Only when needed, one per screen, yes/no with the safe default:
-   - each picked tool that is not installed: "Codex isn't on this computer yet. Install it for
-     you? It takes about a minute." (default yes; no = drop the tool).
-   - each optional setup a picked adapter offers (`Adapter.optional`), with the adapter's
-     question. Approvals for Codex and Antigravity default to yes, other extras to no.
+```
+        c● conveno                                   step 2 of 6
+        ╭─ Which AI tools do you use? ──────────────────────────╮
+        │                                                       │
+        │   Pick the ones you use. You can change this later.   │
+        │                                                       │
+        │   › [x] Claude Code                                   │
+        │     [ ] Codex                                         │
+        │                                                       │
+        │   [ Next ]  Back                                      │
+        ╰───────────────────────────────────────────────────────╯
+                        ●  ◆  ○  ○  ○  ○
+              space pick · ↓ next · esc back · ctrl+c quit
+```
+
+- The card has an entry-blue border and is `min(64, columns - 4)` wide, as tall as its content, and
+  centred across and down. Its title is the step's question (the Welcome card has none). Inside:
+  one cell of padding, a two-space indent, and a blank row under the title.
+- Above its top-left: `c● conveno`; above its top-right, quiet: `step 2 of 6`. Under it, centred,
+  a dot per stage from `progress(s)`: done `●` (ok), current `◆` (entry), upcoming `○` (quiet),
+  two spaces apart (ASCII: `*`, `>`, `.`). The key bar is the last row, centred.
+- Under 40 columns: "Make the window a bit wider". Short windows: the dots row goes first, then
+  the header line; then the card takes the rows there are and clips (the details of the Working
+  step and the Done step scroll, and the buttons stay on screen). The Done step drops its last
+  quiet line and its blank rows before it scrolls.
+- Buttons sit at the bottom of the card's content. The focused one is filled with the entry colour
+  inside `[ ]`; while the list has the focus, the primary button shows `[ Label ]` in the entry
+  colour.
+- Nothing changes until the Working step. `ctrl+c` quits everywhere.
+
+### Keys and focus
+
+One focus model for every card (`useCardFocus` in `kit/card.tsx`): the focus is on a list row or
+on a button, never both.
+
+- On the list: `↓`, `j` and `tab` go to the next row, and from the last row onto the primary
+  button. `↑`, `k` and `shift+tab` go back. `→` jumps to the buttons. `space` and `enter` act on
+  the row: they tick or untick it in a multi-select list (tools), and choose it and go on in a
+  single-select one (lead, workers' access).
+- On the buttons: `←` and `→` move between them (they wrap); `tab` and `↓` go on; `↑`, `k` and
+  `shift+tab` go back to the last row of the list (a card with no list has only buttons, and these
+  keys move between them the other way). `enter` and `space` press the focused one.
+- Yes/no cards: `←→` and `tab` choose, `enter` presses, `y` and `n` answer at once.
+- A button that appears or goes away (Try again, Continue) never leaves the focus on nothing:
+  it falls back to the primary button, the first one.
+- `esc` is Back on every step that has a back, with the same move as the reducer's `back` (and on
+  the first list of `conveno setup` it leaves for home); never on Working or Done. While a
+  sign-in waits, `esc` cancels it.
+- The mouse does the same: a click on a row ticks or chooses it, a click on a button presses it,
+  and key bar items type their key.
+- The key bar says what the focused element does: on the tools list
+  `space pick · ↓ next · esc back`, on the Next button `enter next · ↑ list · esc back`.
+
+### Steps
+
+Each step is one card. `esc` goes back a step (never out of the Working step).
+
+1. **Welcome.** The large animated mark centred in the card (left out when rows are short), "Your
+   AI coding tools, working as one team." (ink) and "One leads, the others pick up the work."
+   (quiet), then the centred button "Let's set it up". It works at once: it does not wait for the
+   tools to be found.
+2. **Your tools.** "Which AI tools do you use?" with "Pick the ones you use. You can change this
+   later." Every supported tool is listed (`TOOL_ORDER`, by its name), multi-select, with no detail
+   beside it: no "on this computer", "needs an update" or "not installed". The first time nothing
+   is ticked; on a later run exactly the saved choice is ticked (otherwise unticking would ask to
+   remove). Ticked rows show `[x]`, unticked `[ ]`. Buttons: Next, Back. Next with nothing ticked
+   says "Pick at least one." in the card.
+   The tools are looked for in the background. Next before they are found shows "Checking your
+   tools…" in the card (esc goes back) and goes on by itself when they arrive (`pendingSubmit` in
+   `state.ts`). Anything the person ticked meanwhile is kept.
+3. **Who's in charge.** Only when 2+ tools are picked. "Who's in charge?" "Who hands out the work?
+   You can change this later." Single-select among the picked tools; Claude Code first and chosen
+   by default when picked, else the first. Saved as the preferred lead once the setup worked: the
+   first session of that tool that opens becomes the lead automatically. When the tool is dropped
+   later, the saved lead is cleared.
+4. **A few questions.** Only when needed, one per card, with the safe default:
+   - each picked tool that is not installed and cannot be installed by Conveno: "Codex isn't
+     installed", the installer's hint (or "Install it, then run conveno setup again."), buttons
+     "Skip it" (default; drops the tool) and "Back to the list".
+   - each picked tool that is not installed but can be: "Install Codex?" yes/no (default yes; no =
+     drop the tool).
+   - an update for a picked tool, then each optional setup a picked adapter offers
+     (`Adapter.optional`), with the adapter's question. Approvals for Codex and Antigravity default
+     to yes, other extras to no.
+   - When everything picked ends up dropped, the list comes back with "Pick a tool to go on."
 5. **Setting up.** "Setting things up…" One row per tool: spinner → `✓ connected` /
    `✓ installed and connected` / `✗ couldn't connect`. Install runs first, then the setup plan is
-   applied (backups as today). `d` shows the details (files changed, commands run, output). On a
-   failure: the row says why in one line; `r` retries, `s` skips it; continue when all are done.
-6. **Other computers** (optional). "Got another computer or a server? Sign in to Conveno and
-   their AI tools join the same team." Choices: "Maybe later" (default), "Sign in". Sign in uses
-   the existing login flow (browser) with a waiting animation; failure falls back to "Maybe
-   later" with one line. Skipped when already signed in.
-7. **Finish.** Animated wire. "You're all set." "Open Claude Code like you normally do and try:
-   'ask codex to write tests for the login page'" (uses the lead's name and another picked tool;
-   with one tool: "…and it can talk to sessions on your other computers" or a plain line).
-   For each picked tool already running: "Claude Code is already open. Close it and open it
-   again so it picks up Conveno." Last line: "Run conveno any time to see your team." Enter
-   opens the home screen; q quits.
+   applied (backups as today). Buttons: Details (also `d`) shows the details (files changed,
+   commands run, output). On a failure (an install, an update, a connection or a removal) the card
+   says why in plain words under the rows, and the buttons are Try again (`r`), Skip (`s`) and
+   Details; Continue appears when all are done.
+6. **Other computers** (optional). "Have another computer? Sign in and its tools join your team."
+   Buttons: "Maybe later" (default), "Sign in". Sign in uses the existing login flow (browser) with
+   a waiting animation and a Cancel button (esc too); failure falls back to "Maybe later" with one
+   line. Skipped when already signed in, and when nothing was set up.
+7. **Done.** "Conveno is ready." in bold, the connected tools as `✓ Name   note` rows, "Open Claude
+   Code as usual and try:" with the example in the entry colour (the lead's name and another
+   picked tool), the signed-in line, a warning for each connected tool that is open ("Claude Code
+   is open. Restart it to pick up Conveno."), the first-run approval notes, and "Run conveno any
+   time to see your team." Focused button: "Open my team" (enter opens the home screen); `q` quits.
+   When nothing got connected or removed it does not claim success: "Nothing was set up." with the
+   buttons "Back to the list" and "Quit".
 
 ## Home
 
@@ -202,7 +269,8 @@ One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the 
 
 - `tui/kit/`: viewport and breakpoints, theme hook, ticker, `HeaderBar`, `KeyBar`, `TitledBox`,
   `Table`, dialogs (`DialogProvider`, `DialogSelect`, `DialogConfirm`, `DialogPrompt`), `Mark`,
-  `Spinner`, `Steps`, `Choices`, `Buttons`, `Toast`. Pure presentational; no daemon access. `ui.tsx` keeps
+  `Spinner`, `Steps`, `Choices`, `Buttons`, `Toast`, and the card (`CardFrame`, `CardButtons`,
+  `useCardFocus`). Pure presentational; no daemon access. `ui.tsx` keeps
   the shared basics (theme, mouse hooks, `ScrollList`, `ScrollView`, `TextBox`).
 - `tui/onboarding/`: the steps above, driven by a reducer; side effects through an injected
   `OnboardingDeps` (detect, plan, apply, install, login, setLead, runningTools) so tests run with

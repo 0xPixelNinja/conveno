@@ -33,6 +33,8 @@ export interface ChoicesProps {
   onFocusChange?(index: number): void;
   /** Turn off the keys (another box has focus). The mouse still works. */
   isActive?: boolean;
+  /** Draw the focus marker. False while another part of the card has the focus. Default true. */
+  showFocus?: boolean;
   width?: number;
 }
 
@@ -59,6 +61,7 @@ export function Choices({
   focusIndex,
   onFocusChange,
   isActive = true,
+  showFocus = true,
   width,
 }: ChoicesProps) {
   const k = useKit();
@@ -113,7 +116,7 @@ export function Choices({
   return (
     <Box flexDirection="column">
       {items.map((item, i) => {
-        const focused = i === focus && !item.disabled;
+        const focused = showFocus && i === focus && !item.disabled;
         const picked = value.includes(item.id);
         const lead = focused ? pointer : " ";
         const room = Math.max(0, full - 2 - (mark ? 4 : 0));

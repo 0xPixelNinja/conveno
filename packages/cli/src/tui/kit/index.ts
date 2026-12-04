@@ -28,11 +28,26 @@
  *    opens, the wheel moves), key bar items, buttons, dialog rows and the backdrop. With the mouse
  *    off nothing changes except that clicks do nothing.
  *
+ * The onboarding is the exception: a short run of questions drawn as one centred card (`card.tsx`:
+ * `CardFrame`, `CardButtons`, `useCardFocus`), not a page that fills the window.
+ *
  * Measure text with `cellWidth` and cut it with `cutCells` / `padCells` (or `cut` from ui.tsx):
  * they count terminal cells, so CJK and emoji line up.
  */
 
 export { Buttons } from "./buttons.js";
+export {
+  type CardButtonItem,
+  CardButtons,
+  type CardFocus,
+  CardFrame,
+  type CardStage,
+  cardInner,
+  cardWidth,
+  useCardFocus,
+  useCardRoom,
+  wrapLines,
+} from "./card.js";
 export { type ChoiceItem, Choices } from "./choices.js";
 export {
   DialogConfirm,
@@ -45,7 +60,7 @@ export {
   useDialogRoom,
 } from "./dialog.js";
 export { HeaderBar, type HeaderCount, type Tone } from "./header-bar.js";
-export { KeyBar, type KeyHint } from "./keybar.js";
+export { KeyBar, type KeyHint, keysWidth } from "./keybar.js";
 export { useKeys } from "./layer.js";
 export { Mark } from "./mark.js";
 export { detailDocked, detailWidth, Overlay } from "./overlay.js";

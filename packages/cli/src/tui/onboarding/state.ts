@@ -2,7 +2,7 @@
 // does the work through OnboardingDeps and dispatches what happened.
 import type { CliKind } from "@conveno/protocol";
 import type { WorkerAccess } from "../../worker-access.js";
-import { installQuestion, updateQuestion } from "./copy.js";
+import { installQuestion, MISSING_TEXT, updateQuestion } from "./copy.js";
 import type { StepResult, ToolInfo } from "./deps.js";
 
 type Step =
@@ -21,7 +21,8 @@ type RowState = "waiting" | "working" | "done" | "failed" | "skipped";
 interface Question {
   id: string;
   cli: CliKind;
-  kind: "install" | "update" | "option";
+  /** `missing`: picked, not installed, and Conveno cannot install it. */
+  kind: "install" | "update" | "option" | "missing";
   optionId?: string;
   title: string;
   text: string;
@@ -68,6 +69,10 @@ export interface State {
   showDetails: boolean;
   signIn: "idle" | "waiting";
   signInCode?: { url: string; code: string };
+  /** The person pressed Next before the tools were found: go on as soon as they are. */
+  pendingSubmit: boolean;
+  /** The person has ticked or unticked something, so a late `loaded` leaves their picks alone. */
+  touched: boolean;
   /** One quiet line for the current screen. */
   notice?: string;
   signedInNow: boolean;
@@ -88,6 +93,7 @@ export type Action =
   | { type: "begin" }
   | { type: "pick"; ids: CliKind[] }
   | { type: "submitTools" }
+  | { type: "backToTools" }
   | { type: "confirmRemove"; yes: boolean }
   | { type: "chooseLead"; cli: CliKind }
   | { type: "answer"; yes: boolean }
@@ -124,6 +130,8 @@ export const initialState = (start: "welcome" | "tools"): State => ({
   qIndex: 0,
   answers: {},
   rows: [],
+  pendingSubmit: false,
+  touched: false,
   showDetails: false,
   signIn: "idle",
   signedInNow: false,
@@ -145,6 +153,13 @@ export function activeTools(s: State): ToolInfo[] {
   );
 }
 
+/** Picked tools that are not here and that Conveno cannot install. */
+function missingTools(s: State): ToolInfo[] {
+  return (s.tools ?? []).filter(
+    (t) => s.picked.includes(t.cli) && !usable(t) && !s.dropped.includes(t.cli),
+  );
+}
+
 /** Connected tools the person unticked. */
 export function removedTools(s: State): ToolInfo[] {
   return (s.tools ?? []).filter((t) => t.connected && !s.picked.includes(t.cli));
@@ -155,6 +170,9 @@ export function connectedRows(s: State): Row[] {
   return s.rows.filter((r) => r.kind === "setup" && r.state === "done");
 }
 
+/** Something was connected or removed. */
+export const didSomething = (s: State): boolean => s.rows.some((r) => r.state === "done");
+
 export const settled = (s: State): boolean =>
   s.rows.every((r) => r.state === "done" || r.state === "skipped");
 
@@ -163,6 +181,16 @@ export const hasFailed = (s: State): boolean => s.rows.some((r) => r.state === "
 function buildQuestions(s: State): Question[] {
   const tools = activeTools(s);
   const out: Question[] = [];
+  for (const t of missingTools(s)) {
+    out.push({
+      id: `missing:${t.cli}`,
+      cli: t.cli,
+      kind: "missing",
+      title: `${t.name} isn't installed`,
+      text: t.installHint ?? MISSING_TEXT,
+      defaultYes: true,
+    });
+  }
   for (const t of tools) {
     if (!t.installed) {
       out.push({
@@ -203,8 +231,6 @@ function buildQuestions(s: State): Question[] {
   return out;
 }
 
-const SKIP_NOTE = "can't be set up here";
-
 function buildRows(s: State): Row[] {
   const rows: Row[] = [];
   const blank = {
@@ -215,19 +241,8 @@ function buildRows(s: State): Row[] {
   for (const cli of s.picked) {
     const t = toolOf(s, cli);
     if (!t || s.dropped.includes(cli)) continue;
-    if (!usable(t)) {
-      rows.push({
-        cli,
-        name: t.name,
-        kind: "setup",
-        state: "skipped",
-        note: t.installHint ?? SKIP_NOTE,
-        install: false,
-        update: false,
-        ...blank,
-      });
-      continue;
-    }
+    // A tool Conveno cannot install was asked about and dropped before it gets here.
+    if (!usable(t)) continue;
     rows.push({
       cli,
       name: t.name,
@@ -311,29 +326,48 @@ const pushLog = (r: Row, lines: string[]): Row => ({
 export function reduce(s: State, a: Action): State {
   switch (a.type) {
     case "loaded": {
-      // The first setup starts with nothing ticked. A later one ticks what was chosen before.
+      // The first setup starts with nothing ticked. A later one ticks what was chosen before,
+      // unless the person already ticked something while the tools were being looked up.
       const known = new Set(a.tools.map((t) => t.cli));
-      return {
+      const loaded: State = {
         ...s,
         tools: a.tools,
         signedIn: a.signedIn,
-        picked: a.chosen.filter((c) => known.has(c)),
+        picked: s.touched ? s.picked : a.chosen.filter((c) => known.has(c)),
+        pendingSubmit: false,
         ...(a.access ? { access: a.access } : {}),
       };
+      return s.pendingSubmit ? reduce(loaded, { type: "submitTools" }) : loaded;
     }
     case "chooseAccess":
       return s.step === "access" ? runRows({ ...s, access: a.access }) : s;
     case "begin":
-      return s.step === "welcome" && s.tools ? { ...s, step: "tools" } : s;
+      return s.step === "welcome" ? { ...s, step: "tools" } : s;
     case "pick": {
       const { notice: _n, ...rest } = s;
-      return { ...rest, picked: a.ids };
+      return { ...rest, picked: a.ids, touched: true };
     }
     case "submitTools": {
       if (s.picked.length === 0) return { ...s, notice: "Pick at least one." };
       const { notice: _n, ...rest } = s;
+      // The tools are still being looked up: wait for them, then go on by itself.
+      if (!s.tools) return { ...rest, pendingSubmit: true };
       if (removedTools(rest).length > 0) return { ...rest, step: "remove" };
       return afterTools({ ...rest, dropped: [], answers: {} });
+    }
+    case "backToTools": {
+      const { notice: _n, workers: _w, ...rest } = s;
+      return {
+        ...rest,
+        step: "tools",
+        rows: [],
+        questions: [],
+        qIndex: 0,
+        answers: {},
+        dropped: [],
+        showDetails: false,
+        runningTools: [],
+      };
     }
     case "confirmRemove":
       return a.yes ? afterTools({ ...s, dropped: [], answers: {} }) : { ...s, step: "tools" };
@@ -343,7 +377,8 @@ export function reduce(s: State, a: Action): State {
       const q = s.questions[s.qIndex];
       if (!q) return s;
       let next: State = { ...s, answers: { ...s.answers, [q.id]: a.yes } };
-      if (q.kind === "install" && !a.yes) {
+      // "yes" to a missing tool is "skip it": it drops out like a declined install.
+      if ((q.kind === "install" && !a.yes) || q.kind === "missing") {
         next = {
           ...next,
           dropped: [...s.dropped, q.cli],
@@ -359,6 +394,7 @@ export function reduce(s: State, a: Action): State {
       const { notice: _n, ...rest } = s;
       switch (s.step) {
         case "tools":
+          if (s.pendingSubmit) return { ...rest, pendingSubmit: false };
           return s.start === "welcome" ? { ...rest, step: "welcome" } : s;
         case "remove":
           return { ...rest, step: "tools" };
@@ -455,7 +491,12 @@ export function reduce(s: State, a: Action): State {
       return { ...s, showDetails: !s.showDetails };
     case "continue": {
       if (s.step !== "working" || !settled(s)) return s;
-      return { ...s, step: s.signedIn ? "finish" : "account", showDetails: false };
+      // Nothing was set up: there is nothing to sign in for.
+      return {
+        ...s,
+        step: s.signedIn || !didSomething(s) ? "finish" : "account",
+        showDetails: false,
+      };
     }
     case "signInStart": {
       const { notice: _n, signInCode: _c, ...rest } = s;
@@ -498,7 +539,9 @@ function toQuestionsAt(s: State, index: number): State {
   const all = buildQuestions({ ...s, dropped: [] });
   const keep = new Set(all.slice(0, index).map((q) => q.id));
   for (const [k, v] of Object.entries(s.answers)) if (keep.has(k)) answers[k] = v;
-  const dropped = s.dropped.filter((c) => answers[`install:${c}`] === false);
+  const dropped = s.dropped.filter(
+    (c) => answers[`install:${c}`] === false || answers[`missing:${c}`] === true,
+  );
   const next = { ...s, answers, dropped };
   const questions = buildQuestions(next);
   return { ...next, step: "question", questions, qIndex: Math.min(index, questions.length - 1) };
