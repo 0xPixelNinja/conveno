@@ -545,8 +545,19 @@ const inboxHas = (token) => probeInbox.some((m) => m.text.includes(token));
 
 /* ---------- one CLI ---------- */
 
-const firstPrompt = (token) =>
-  `Use the conveno MCP tool named send to send the exact text READY-${token} to the session named ${probeName}. ` +
+/**
+ * How a CLI exposes its MCP tools. Antigravity lists none by name: the model calls them through
+ * `call_mcp_tool`, and without the argument names it guesses (`session` for `to`) and then falls
+ * back to the shell.
+ */
+const sendHint = (cli) =>
+  cli === "antigravity"
+    ? // No quotes, braces or angle brackets: on Windows this prompt passes through cmd.exe.
+      " (call it with call_mcp_tool, ServerName conveno, ToolName send, and Arguments with the fields to and text; never use the shell)"
+    : "";
+
+const firstPrompt = (token, cli) =>
+  `Use the conveno MCP tool named send${sendHint(cli)} to send the exact text READY-${token} to the session named ${probeName}. ` +
   `Then reply with the single word ready and stop. ` +
   `Later, when a message arrives in this conversation that contains WAKE-${token}-N, where N is a number, ` +
   `use the conveno send tool to send the exact text ACK-${token}-N to the session named ${probeName}, then reply with the word done and stop.`;
@@ -565,7 +576,7 @@ async function wakeCli(cli) {
 
   const undoTrust = trustFolder(cli, repo);
   const logFrom = existsSync(HOOK_LOG) ? readFileSync(HOOK_LOG, "utf8").length : 0;
-  const [bin, binArgs] = interactiveCommand(cli, firstPrompt(token), HOOK_LOG);
+  const [bin, binArgs] = interactiveCommand(cli, firstPrompt(token, cli), HOOK_LOG);
   const t0 = Date.now();
   const since = () => Date.now() - t0;
   const data = { session: null, phases: {}, rounds: [] };
