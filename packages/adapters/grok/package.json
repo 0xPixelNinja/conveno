@@ -39,6 +39,6 @@
   },
   "dependencies": {
     "@conveno/core": "workspace:*",
-    "@decimalturn/toml-patch": "3.3.3"
+    "@decimalturn/toml-patch": "3.3.5"
   }
 }
