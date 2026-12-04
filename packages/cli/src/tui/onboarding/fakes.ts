@@ -22,6 +22,8 @@ export function tool(cli: CliKind, over: Partial<ToolInfo> = {}): ToolInfo {
 
 export interface FakeOptions {
   tools?: ToolInfo[];
+  /** Replaces `detect`, to hold the tools back (the "Checking your tools…" case). */
+  detect?: () => Promise<ToolInfo[]>;
   /** The tools saved from an earlier setup. Default none: the first setup. */
   chosen?: CliKind[];
   signedIn?: boolean;
@@ -59,7 +61,7 @@ export function fakeDeps(opts: FakeOptions = {}): FakeDeps {
   return {
     calls,
     access,
-    detect: async () => opts.tools ?? [tool("claude")],
+    detect: async () => (opts.detect ? opts.detect() : (opts.tools ?? [tool("claude")])),
     install: async (cli, io) => {
       calls.push(`install:${cli}`);
       return run(`install:${cli}`, io);
@@ -118,7 +120,14 @@ export function scenes(): Scene[] {
     tool("claude"),
     tool("codex", { update: { major: false } }),
     tool("antigravity", {
-      options: [{ id: "antigravity-allow-relay", question: "Let the relay run Conveno's helper?" }],
+      options: [
+        {
+          id: "antigravity-allow-relay",
+          question:
+            "Allow Conveno's helper in Antigravity now, so it doesn't ask you the first time?",
+          defaultYes: true,
+        },
+      ],
     }),
     tool("opencode", { installed: false }),
     tool("grok", { installed: false }),
@@ -145,6 +154,34 @@ export function scenes(): Scene[] {
     "4-question-option",
     "4. A question (optional setup)",
     play(loaded("welcome"), { type: "pick", ids: ["antigravity"] }, { type: "submitTools" }),
+  );
+  const noInstaller = [
+    tool("claude"),
+    tool("grok", {
+      installed: false,
+      installable: false,
+      installHint: "Install Grok Build from its website, then run conveno setup again.",
+    }),
+  ];
+  add(
+    "4-question-missing",
+    "4. A tool that cannot be installed",
+    play(
+      loaded("tools", noInstaller),
+      { type: "pick", ids: ["claude", "grok"] },
+      { type: "submitTools" },
+    ),
+  );
+  add(
+    "2-tools-checking",
+    "2. Your tools (still checking)",
+    play(initialState("tools"), { type: "pick", ids: ["claude"] }, { type: "submitTools" }),
+    3,
+  );
+  add(
+    "2-tools-empty",
+    "2. Your tools (nothing picked)",
+    play(loaded("welcome"), { type: "begin" }, { type: "submitTools" }),
   );
   const connectedList = [
     tool("claude", { connected: true }),
@@ -179,7 +216,7 @@ export function scenes(): Scene[] {
     {
       type: "rowDone",
       cli: "codex",
-      result: { ok: false, reason: "Codex's settings file is locked. Close Codex and press r." },
+      result: { ok: false, reason: "Codex's settings file is locked. Close Codex and try again." },
     },
     { type: "rowStart", cli: "opencode" },
     { type: "rowLine", cli: "opencode", line: "$ npm install -g @opencode/cli" },
@@ -192,6 +229,25 @@ export function scenes(): Scene[] {
     2,
   );
 
+  add(
+    "5-working-failed-short",
+    "5. Setting things up (a failure, with buttons)",
+    play(
+      loaded("tools", [tool("claude"), tool("codex")]),
+      { type: "pick", ids: ["claude", "codex"] },
+      { type: "submitTools" },
+      { type: "chooseLead", cli: "claude" },
+      { type: "chooseAccess", access: "edit" },
+      { type: "rowStart", cli: "claude" },
+      { type: "rowDone", cli: "claude", result: { ok: true } },
+      { type: "rowStart", cli: "codex" },
+      {
+        type: "rowDone",
+        cli: "codex",
+        result: { ok: false, reason: "Couldn't connect Codex. Close Codex and try again." },
+      },
+    ),
+  );
   const settled = play(
     failed,
     { type: "skip" },
@@ -217,5 +273,38 @@ export function scenes(): Scene[] {
     "7. Finish",
     play(account, { type: "later" }, { type: "running", clis: ["claude"] }),
   );
+  const approvals = play(
+    loaded("tools", [tool("claude"), tool("codex"), tool("antigravity")]),
+    { type: "pick", ids: ["claude", "codex", "antigravity"] },
+    { type: "submitTools" },
+    { type: "chooseLead", cli: "claude" },
+    { type: "chooseAccess", access: "edit" },
+    ...(["claude", "codex", "antigravity"] as const).flatMap((cli): Action[] => [
+      { type: "rowStart", cli },
+      { type: "rowDone", cli, result: { ok: true } },
+    ]),
+    { type: "continue" },
+    { type: "later" },
+    { type: "running", clis: ["claude", "codex"] },
+  );
+  add("7-finish-approvals", "7. Finish (first-run notes, tools open)", approvals);
+  const nothing = play(
+    loaded("tools", [tool("claude"), tool("codex")]),
+    { type: "pick", ids: ["claude", "codex"] },
+    { type: "submitTools" },
+    { type: "chooseLead", cli: "claude" },
+    { type: "chooseAccess", access: "edit" },
+    { type: "rowStart", cli: "claude" },
+    {
+      type: "rowDone",
+      cli: "claude",
+      result: { ok: false, reason: "Couldn't connect Claude Code." },
+    },
+    { type: "rowStart", cli: "codex" },
+    { type: "rowDone", cli: "codex", result: { ok: false, reason: "Couldn't connect Codex." } },
+    { type: "skip" },
+    { type: "continue" },
+  );
+  add("7-finish-nothing", "7. Nothing was set up", nothing);
   return out;
 }

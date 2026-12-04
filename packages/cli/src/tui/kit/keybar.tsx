@@ -51,6 +51,14 @@ export function fitKeys(keys: KeyHint[], width: number, ascii: boolean): KeyHint
   return kept;
 }
 
+/** Cells the keys take on one row, separators included. */
+export function keysWidth(keys: KeyHint[], ascii: boolean): number {
+  return keys.reduce(
+    (a, h, i) => a + cellWidth(plain(h.k, ascii)) + 1 + cellWidth(h.label) + (i ? SEP : 0),
+    0,
+  );
+}
+
 function Hint({ hint, first }: { hint: KeyHint; first: boolean }) {
   const k = useKit();
   const hub = useMouseHub();

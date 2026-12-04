@@ -265,7 +265,7 @@ async function changeTool(
     io.line(msg);
     return {
       ok: false,
-      reason: `Couldn't ${failed} ${name}. ${msg} Close ${name} and press r to try again.`,
+      reason: `Couldn't ${failed} ${name}. ${msg} Close ${name} and try again.`,
     };
   }
 }

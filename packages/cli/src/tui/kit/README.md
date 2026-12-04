@@ -167,3 +167,7 @@ The terminal reports clicks and the wheel, not plain pointer moves, so there is 
 `testTheme`, and `renderAt(tree, columns, rows)`, which renders at any size (ink-testing-library is
 fixed at 100 columns) and has `stdout.resize()` and a `stdin` to type into. Motion is off unless a test passes `motion` with a manual ticker. After
 `ticker.step()`, `await flush()` from `../test-helpers.js` before reading the frame.
+
+## The centred card
+
+`card.tsx` is for a short run of questions that should not fill the window (the onboarding): `CardFrame` draws one rounded card, centred, with the header line, the progress dots and the key bar; `CardButtons` draws its buttons; `useCardFocus` is the one focus model (a list, then a row of buttons; see "Keys and focus" in `tui/DESIGN.md`). Give `CardFrame` the rows the body needs (`need`); the body reads its room with `useCardRoom()`.

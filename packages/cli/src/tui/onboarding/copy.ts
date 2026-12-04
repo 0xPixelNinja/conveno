@@ -16,11 +16,14 @@ export const toolName = (cli: CliKind, fallback?: string): string =>
 
 export const WELCOME_LINES = [
   "Your AI coding tools, working as one team.",
-  "One leads, the others pick up the work, even when idle.",
+  "One leads, the others pick up the work.",
 ];
 
 export const installQuestion = (name: string): string =>
   `${name} isn't installed. Install it now? It takes about a minute.`;
+
+/** Shown under "{Name} isn't installed" when the installer has no hint of its own. */
+export const MISSING_TEXT = "Install it, then run conveno setup again.";
 
 export const updateQuestion = (name: string, major: boolean): string =>
   major
