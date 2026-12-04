@@ -120,7 +120,14 @@ export function scenes(): Scene[] {
     tool("claude"),
     tool("codex", { update: { major: false } }),
     tool("antigravity", {
-      options: [{ id: "antigravity-allow-relay", question: "Let the relay run Conveno's helper?" }],
+      options: [
+        {
+          id: "antigravity-allow-relay",
+          question:
+            "Allow Conveno's helper in Antigravity now, so it doesn't ask you the first time?",
+          defaultYes: true,
+        },
+      ],
     }),
     tool("opencode", { installed: false }),
     tool("grok", { installed: false }),
