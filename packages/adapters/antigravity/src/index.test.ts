@@ -127,6 +127,8 @@ describe("plan", () => {
     const rule = at(changes, rulesPath()).after;
     expect(rule.startsWith("---\ntrigger: always_on\n---\n")).toBe(true);
     expect(rule).toContain("run `conveno agy-relay`");
+    expect(rule).toContain("call_mcp_tool");
+    expect(rule).toContain('"to": "<session name>"');
     expect(changes.every((c) => c.before === null)).toBe(true);
     expect(JSON.parse(at(changes, mcpPath()).after)).toEqual({
       mcpServers: { conveno: { command: "conveno", args: ["mcp", "--cli", "antigravity"] } },

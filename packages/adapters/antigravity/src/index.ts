@@ -222,7 +222,19 @@ const relayRuleText = (env: AdapterEnv): string => `---
 trigger: always_on
 ---
 
-# Conveno relay
+# Conveno
+
+## Using Conveno's tools
+
+Conveno's tools (send, inbox, list_sessions, whoami and the rest) are MCP tools of the server
+\`conveno\`. Antigravity lists no MCP tool by name: call them with \`call_mcp_tool\`, with
+\`ServerName\` \`conveno\` and \`ToolName\` the tool's name, for example \`send\` with the arguments
+\`{"to": "<session name>", "text": "<message>"}\`. If you are unsure of a tool's arguments, read its
+schema file, \`mcp/conveno/<tool>.json\` in Antigravity's data folder, or call \`list_resources\`.
+Never use a shell command (run_command) to reach Conveno's tools; the \`conveno\` command is not
+for you.
+
+## Relay
 
 Conveno connects this conversation to the user's other AI coding sessions. Messages from them can
 wake you while you are idle only while Conveno's relay runs in this conversation.
