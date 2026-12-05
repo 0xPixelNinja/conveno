@@ -162,7 +162,11 @@ export async function startFakeServer(): Promise<FakeServer> {
         } else if (req.method === "session.heartbeat") {
           send(makeResult(req.id, { lastSeenAt: NOW }));
         } else if (req.method === "orchestrator.claim") {
-          send(makeError(req.id, RpcErrorCode.Conflict, "Another session holds the role."));
+          send(
+            makeError(req.id, RpcErrorCode.Conflict, "Another session holds the role.", {
+              reason: "list_conflict",
+            }),
+          );
         } else if (req.method === "session.unregister") {
           send(makeResult(req.id, { ok: "not-true" }));
         } else if (req.method === "events.subscribe") {

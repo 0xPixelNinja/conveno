@@ -15,10 +15,10 @@ const make = async (over: Parameters<typeof testCtx>[0] = {}): Promise<TestCtx> 
 };
 
 describe("conveno spawn: usage", () => {
-  it("is hidden from the help but has its own options", async () => {
+  it("is listed for technical users and has its own options", async () => {
     const c = await make();
     expect(await main(["--help"], c)).toBe(0);
-    expect(c.outText()).not.toContain("spawn");
+    expect(c.outText()).toMatch(/For scripts and technical users[\s\S]*\n {2}spawn /);
     c.stdout.length = 0;
     expect(await main(["spawn", "--help"], c)).toBe(0);
     const help = c.outText();

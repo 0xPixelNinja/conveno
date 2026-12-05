@@ -135,7 +135,7 @@ async function list(ctx: Ctx): Promise<number> {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * Pair this device with another one. Each device shows its own 8-digit code, and the owner types
+ * Pair this device with another one. Each device shows its own code of 8 digits, and the owner types
  * the code from the other screen. There is deliberately no flag to skip that, since the check is
  * what stops a relay from slipping in its own key, and no yes/no question to answer by habit.
  */
