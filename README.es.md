@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:e3db7494907b22f2cee8e8ca7a2b905eaa598c3cffb037f876f5e045ca6d628a synced: 2026-12-05 -->
+<!-- source: README.md sha256:7db9e57ba42c5865bb1a6467a7c583eb9835ffb2feb13a0e96981bc1a5d0f5d9 synced: 2026-12-05 -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-hero-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="brand/assets/readme-hero-light.svg">
@@ -59,7 +59,7 @@ Con Conveno Pro, las sesiones de tu laptop, tu computadora de escritorio y tus s
 ## Privacidad y desinstalación
 
 - Conveno nunca lee, guarda ni envía tus claves de API ni el inicio de sesión de tus herramientas.
-- Sin telemetría. Sin Pro, nada sale de tu computadora.
+- Sin telemetría. Conveno consulta npm una vez al día para ver si hay actualizaciones, y puedes desactivarlo con `CONVENO_NO_UPDATE_CHECK=1`. Sin Pro, nada más sale de tu computadora.
 - `conveno uninstall` quita todo lo que agregó la configuración.
 - ¿Encontraste un problema de seguridad? Lee [SECURITY.md](SECURITY.md).
 

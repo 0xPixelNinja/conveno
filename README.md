@@ -56,7 +56,7 @@ With Conveno Pro, sessions on your laptop, desktop and servers work as one team.
 ## Privacy and removal
 
 - Conveno never reads, stores or sends your API keys or tool logins.
-- No telemetry. Without Pro, nothing leaves your computer.
+- No telemetry. Conveno checks npm for updates once a day, and you can turn that off with `CONVENO_NO_UPDATE_CHECK=1`. Without Pro, nothing else leaves your computer.
 - `conveno uninstall` removes everything setup added.
 - Found a security problem? See [SECURITY.md](SECURITY.md).
 

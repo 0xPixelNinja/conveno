@@ -146,6 +146,7 @@ export function fakeStore(
     rename: none,
     remove: none,
     spawn: async () => ({}),
+    canOpenWindow: () => false,
     workFolder: () => "~/code",
     stop: none,
     getCheckup: async () => ({ groups: [] }),
@@ -167,6 +168,8 @@ export function fakeStore(
     rememberModelMenu: none,
     openAccountPage: none,
     startTrial: none,
+    checkUpdate: async () => ({ current: "0.2.1" }),
+    installUpdate: async () => ({ kind: "done" }),
     refreshAccount: none,
     ...actions,
   };

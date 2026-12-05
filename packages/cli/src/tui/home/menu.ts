@@ -24,6 +24,7 @@ export const MENU_ITEMS: MenuItem[] = [
   { id: "models", label: "Worker models" },
   { id: "computers", label: "Other computers" },
   { id: "account", label: "Account" },
+  { id: "update", label: "Update Conveno", hint: "u" },
   { id: "uninstall", label: "Uninstall Conveno" },
   { id: "quit", label: "Quit", hint: "q" },
 ];
@@ -41,6 +42,7 @@ export const KEY_ITEMS: ChoiceItem[] = [
   { id: "remove", label: "x", hint: "take it off the list" },
   { id: "check", label: "c", hint: "check your setup" },
   { id: "fix", label: "f", hint: "fix a tool that needs it" },
+  { id: "update", label: "u", hint: "update Conveno" },
   { id: "menu", label: "ctrl+p or /", hint: "the menu" },
   { id: "keys", label: "?", hint: "this list" },
   { id: "quit", label: "q", hint: "quit (your tools keep running)" },

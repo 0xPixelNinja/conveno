@@ -20,14 +20,23 @@ export interface StartHelperProps {
   actions: Pick<AppActions, "spawn" | "workFolder" | "getWorkerAccess" | "getWorkerModels">;
   /** The tools that are set up and can run in the background. */
   tools: HelperTool[];
+  /** A terminal window can open on this computer: offer "Where". */
+  windows?: boolean;
   onBack(): void;
   /** Called once it started, with the name it registered under. */
   onStarted(label: string, name?: string): void;
 }
 
-type Phase = "tool" | "task" | "options" | "access" | "model" | "working" | "failed";
+type Phase = "tool" | "task" | "options" | "where" | "access" | "model" | "working" | "failed";
+type Where = "background" | "window";
 
-export function StartHelperScreen({ actions, tools, onBack, onStarted }: StartHelperProps) {
+export function StartHelperScreen({
+  actions,
+  tools,
+  windows = false,
+  onBack,
+  onStarted,
+}: StartHelperProps) {
   const k = useKit();
   const room = useRoom();
   const [phase, setPhase] = useState<Phase>(tools.length === 1 ? "task" : "tool");
@@ -37,6 +46,7 @@ export function StartHelperScreen({ actions, tools, onBack, onStarted }: StartHe
   const [task, setTask] = useState("");
   const [access, setAccess] = useState<WorkerAccess | undefined>();
   const [model, setModel] = useState("");
+  const [chosenWhere, setWhere] = useState<Where>("background");
   const [focus, setFocus] = useState(0);
   const [error, setError] = useState<string | undefined>();
   const [saved, setSaved] = useState<{ access: WorkerAccess; models?: WorkerModelsData }>({
@@ -60,6 +70,15 @@ export function StartHelperScreen({ actions, tools, onBack, onStarted }: StartHe
     });
   }, [actions]);
 
+  const where: Where = windows ? chosenWhere : "background";
+  const optionIds = [
+    "start",
+    ...(windows ? ["where"] : []),
+    ...(where === "window" ? [] : ["access"]),
+    "model",
+  ];
+  const optAt = (id: string): number => Math.max(0, optionIds.indexOf(id));
+
   const go = (next: Phase, at = 0): void => {
     setFocus(at);
     setPhase(next);
@@ -75,8 +94,9 @@ export function StartHelperScreen({ actions, tools, onBack, onStarted }: StartHe
         ),
       );
     else if (phase === "options") go("task");
-    else if (phase === "access") go("options", 1);
-    else if (phase === "model") go("options", 2);
+    else if (phase === "where") go("options", optAt("where"));
+    else if (phase === "access") go("options", optAt("access"));
+    else if (phase === "model") go("options", optAt("model"));
     else if (phase === "failed") go("options");
   };
   useKeys((_input, key) => {
@@ -97,9 +117,9 @@ export function StartHelperScreen({ actions, tools, onBack, onStarted }: StartHe
       .spawn({
         cli: picked.cli,
         cwd: "",
-        window: false,
+        window: where === "window",
         prompt: task.trim(),
-        ...(access ? { access } : {}),
+        ...(access && where === "background" ? { access } : {}),
         ...(cleanModel ? { model: cleanModel } : {}),
       })
       .then(
@@ -120,7 +140,9 @@ export function StartHelperScreen({ actions, tools, onBack, onStarted }: StartHe
   if (phase === "working") {
     return (
       <Box flexDirection="column" width={room.width}>
-        <Spinner label={`Starting ${tool?.name ?? "the helper"}…`} />
+        <Spinner
+          label={`${where === "window" ? "Opening a window for" : "Starting"} ${tool?.name ?? "the helper"}…`}
+        />
         <Quiet>The first start can take a minute.</Quiet>
       </Box>
     );
@@ -213,12 +235,46 @@ export function StartHelperScreen({ actions, tools, onBack, onStarted }: StartHe
           <TextBox
             value={model}
             onChange={setModel}
-            onSubmit={() => go("options", 2)}
+            onSubmit={() => go("options", optAt("model"))}
             focus
             placeholder={defaultModel ?? "the tool's own default"}
           />
         </Box>
         <Keys keys={[{ k: "enter", label: "done" }, esc]} width={room.width} />
+      </Box>
+    );
+  }
+
+  if (phase === "where") {
+    const rows: ListRow[] = [
+      { id: "background", label: "In the background", hint: "no window; it reports back to you" },
+      { id: "window", label: "In a new window", hint: "you can watch it and type to it" },
+    ];
+    const choose = (i: number): void => {
+      setWhere(i === 1 ? "window" : "background");
+      go("options", optAt("where"));
+    };
+    return (
+      <Box flexDirection="column" width={room.width}>
+        <Lead>Where should it run?</Lead>
+        <Box marginTop={1}>
+          <PickList
+            rows={rows}
+            selected={focus}
+            width={room.width}
+            height={listH}
+            onSelect={setFocus}
+            onActivate={choose}
+          />
+        </Box>
+        <Keys
+          keys={[
+            { k: "↑↓", label: "move" },
+            { k: "enter", label: "choose", run: () => choose(focus) },
+            esc,
+          ]}
+          width={room.width}
+        />
       </Box>
     );
   }
@@ -236,7 +292,7 @@ export function StartHelperScreen({ actions, tools, onBack, onStarted }: StartHe
       const row = rows[i];
       if (!row) return;
       setAccess(WORKER_ACCESS.find((a) => a === row.id));
-      go("options", 1);
+      go("options", optAt("access"));
     };
     return (
       <Box flexDirection="column" width={room.width}>
@@ -264,16 +320,25 @@ export function StartHelperScreen({ actions, tools, onBack, onStarted }: StartHe
   }
 
   // options: the summary and the button.
-  const rows: ListRow[] = [
-    { id: "start", label: `Start ${tool?.name ?? "it"}` },
-    { id: "access", label: "What it may do", note: accessLabel },
-    { id: "model", label: "Model", note: model.trim() || defaultModel || "default" },
-  ];
+  const rows: ListRow[] = optionIds.map((id) =>
+    id === "start"
+      ? { id, label: `Start ${tool?.name ?? "it"}` }
+      : id === "where"
+        ? {
+            id,
+            label: "Where",
+            note: where === "window" ? "in a new window" : "in the background",
+          }
+        : id === "access"
+          ? { id, label: "What it may do", note: accessLabel }
+          : { id, label: "Model", note: model.trim() || defaultModel || "default" },
+  );
   const choose = (i: number): void => {
-    const row = rows[i];
-    if (row?.id === "start") start();
-    else if (row?.id === "access") go("access", access ? WORKER_ACCESS.indexOf(access) + 1 : 0);
-    else if (row?.id === "model") go("model");
+    const id = rows[i]?.id;
+    if (id === "start") start();
+    else if (id === "where") go("where", where === "window" ? 1 : 0);
+    else if (id === "access") go("access", access ? WORKER_ACCESS.indexOf(access) + 1 : 0);
+    else if (id === "model") go("model");
   };
   return (
     <Box flexDirection="column" width={room.width}>
