@@ -268,8 +268,12 @@ One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the 
   checks again.
 - Helper downloads: On or Off for letting Conveno download the small add-on Claude Code and Codex
   need to run as helpers (what `conveno init --acp-adapters` sets).
-- Other computers: account line, your computers, add one, remove one (a yes/no dialog, Keep the
-  default). Adding or joining one: the code this computer shows, and a `DialogPrompt` over the screen for
+- Other computers: account line, your computers, add one, rename this one (`r`, a `DialogPrompt`;
+  another computer is renamed on that computer), remove one (a yes/no dialog, Keep the default),
+  `i` shows this computer's list code. When the lists do not match, `f` walks through it: what
+  happened, then "Use the other list" (type the list code another computer shows) or "Start over on
+  this computer" (a yes/no dialog, Keep it the default); after a start over, Join with a code is
+  offered first. Adding or joining one: the code this computer shows, and a `DialogPrompt` over the screen for
   the code the other one shows; esc there stops pairing and nothing gets linked. Without Pro: a
   short pitch with "Sign in", or "Start 14-day trial" once signed in without Pro.
 - Account: signing out asks first in a yes/no dialog, "Stay signed in" the default.

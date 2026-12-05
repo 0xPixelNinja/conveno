@@ -330,6 +330,20 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
       await live()["devices.revoke"]({ device: deviceId });
       await pollRelay(live());
     },
+    async renameDevice(name) {
+      const r = await live()["devices.rename"]({ name });
+      await pollRelay(live());
+      return r.name;
+    },
+    async acceptDeviceList(head) {
+      const r = await live()["devices.accept"]({ head });
+      await pollRelay(live());
+      return { member: r.member };
+    },
+    async resetDeviceList() {
+      await live()["devices.reset"]({});
+      await pollRelay(live());
+    },
     async getWorkerAccess() {
       return readWorkerAccess(ctx);
     },
