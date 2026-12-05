@@ -112,6 +112,30 @@ export function touchHook(daemon: Daemon, id: string): void {
   daemon.hookAt.set(id, daemon.now().getTime());
 }
 
+/** How long a removed session's name is kept for its window to come back under it. */
+const REMOVED_NAME_MS = 10 * 60_000;
+
+/** The name a removed session had, when this registration is its window coming back. */
+function nameBeforeRemoval(
+  daemon: Daemon,
+  p: IpcParams<"session.register">,
+): { key: string; name: string } | undefined {
+  const now = daemon.now().getTime();
+  for (const [key, r] of daemon.removedNames) {
+    if (r.until <= now) {
+      daemon.removedNames.delete(key);
+      continue;
+    }
+    const same =
+      r.cli === p.cli &&
+      samePath(r.cwd, p.cwd, daemon.platform) &&
+      p.pid !== undefined &&
+      r.pids.has(p.pid);
+    if (same) return { key, name: r.name };
+  }
+  return undefined;
+}
+
 export function register(
   daemon: Daemon,
   p: IpcParams<"session.register">,
@@ -128,7 +152,17 @@ export function register(
   const row = daemon.store.tx(() => {
     const named = namedOf(daemon.store.allSessions());
     const base = baseName(repo?.root ?? p.cwd);
-    const name =
+    const before = p.name === undefined ? nameBeforeRemoval(daemon, p) : undefined;
+    let name: string | undefined;
+    if (before) {
+      daemon.removedNames.delete(before.key);
+      try {
+        name = validateRename(id, before.name, named);
+      } catch {
+        // Taken meanwhile: the usual naming below.
+      }
+    }
+    name ??=
       p.name !== undefined
         ? validateRename(id, p.name, named)
         : generateSessionName(p.cli, base, named);
@@ -261,6 +295,17 @@ export function unregister(daemon: Daemon, sessionId: SessionId, pid?: number) {
 export function remove(daemon: Daemon, sessionId: SessionId) {
   const row = requireSession(daemon, sessionId);
   const shown = { ...view(daemon, row), status: "offline" as const };
+  // A window that is still open registers again: it keeps this name, which may be one the person chose.
+  if (row.status !== "offline" && !daemon.retired.has(sessionId)) {
+    const pids = new Set(attachedOf(daemon, row));
+    daemon.removedNames.set(sessionId, {
+      cli: row.cli,
+      cwd: row.cwd,
+      pids,
+      name: row.name,
+      until: daemon.now().getTime() + REMOVED_NAME_MS,
+    });
+  }
   const before = daemon.store.holder();
   const after = holderAfterDeparture(before, sessionId);
   const prevName = leadName(daemon, before);

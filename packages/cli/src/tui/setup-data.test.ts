@@ -153,10 +153,20 @@ describe("loadSetup", () => {
     expect((await loadSetup(c)).clis[0]).toMatchObject({ status: "blocked" });
   });
 
-  it("is blocked when the CLI is older than the minimum, and a bit newer is fine", async () => {
+  it("warns, never blocks, when the CLI is older than the minimum (as doctor does)", async () => {
     const { c } = await make(() => []);
     c.compat = { codex: { minimum: "2.0.0", verified: "0.5.0" } } as never;
-    expect((await loadSetup(c)).clis[0]).toMatchObject({ status: "blocked" });
+    const old = await loadSetup(c);
+    expect(old.clis[0]).toMatchObject({ olderThan: "2.0.0" });
+    expect(old.clis[0]?.status).not.toBe("blocked");
+    expect(old.health.some((h) => h.level === "warn" && h.text.includes("older than 2.0.0"))).toBe(
+      true,
+    );
+    expect(old.health.some((h) => h.level === "error")).toBe(false);
+  });
+
+  it("a bit newer than tested is fine", async () => {
+    const { c } = await make(() => []);
     c.compat = { codex: { minimum: "0.1.0", verified: "0.5.0" } } as never;
     c.adapters = [
       fakeAdapter({

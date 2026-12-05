@@ -56,18 +56,13 @@ export function checkFromRow(r: Row, compat: Parameters<typeof compatStatus>[2])
       note: "we can't read its settings file",
     };
   }
-  if (c.kind === "older") {
-    return {
-      ...base,
-      ...withVersion,
-      status: "blocked",
-      note: `too old, update it first (needs ${c.minimum} or newer)`,
-    };
-  }
+  // An old version is a warning, as in `conveno doctor`: the set-up decides the status.
+  const old = c.kind === "older" ? { olderThan: c.minimum } : {};
   if (ready(r)) {
     return {
       ...base,
       ...withVersion,
+      ...old,
       status: "ready",
       ...(c.kind === "newer" && c.minor
         ? { note: "a bit newer than we tested, should be fine" }
@@ -79,8 +74,14 @@ export function checkFromRow(r: Row, compat: Parameters<typeof compatStatus>[2])
   return {
     ...base,
     ...withVersion,
+    ...old,
     status: allMissing ? "not-set-up" : "needs-update",
   };
+}
+
+/** The plain warning for a tool older than the version Conveno wants. */
+function olderText(label: string, minimum: string): string {
+  return `${label} is older than ${minimum}. Some features need that version, so update it when you can.`;
 }
 
 /** The checkup list. Exported for tests. */
@@ -126,6 +127,9 @@ export function healthFrom(input: {
   if (input.sync === "online") out.push({ level: "ok", text: "Sync is online" });
   else if (input.sync === "offline") {
     out.push({ level: "warn", text: "Sync is offline, it keeps trying" });
+  }
+  for (const c of installed) {
+    if (c.olderThan) out.push({ level: "warn", text: olderText(c.label, c.olderThan) });
   }
   if (fixes === 0) out.push({ level: "ok", text: "Up to date" });
   return out;
@@ -240,6 +244,7 @@ export async function loadCheckup(ctx: Ctx): Promise<Checkup> {
       lines.push({ level: "info", text: deliveryWords(tiers) });
       if (check.note) lines.push({ level: "info", text: check.note });
     }
+    if (check.olderThan) lines.push({ level: "warn", text: olderText(name, check.olderThan) });
     for (const n of row.adapterNotes ?? []) lines.push({ level: "info", text: n });
     groups.push({
       title: name,

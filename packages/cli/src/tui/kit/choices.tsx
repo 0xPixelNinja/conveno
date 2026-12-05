@@ -8,6 +8,7 @@ import { Box, type DOMElement, Text } from "ink";
 import { useRef, useState } from "react";
 import { cut, useClick } from "../ui.js";
 import { useKeys } from "./layer.js";
+import { useLive } from "./live.js";
 import { cellWidth } from "./text.js";
 import { strong, tint, useKit } from "./util.js";
 import { useFrameWidth } from "./width.js";
@@ -73,37 +74,47 @@ export function Choices({
   );
   const [own, setOwn] = useState(firstOpen);
   const focus = Math.min(focusIndex ?? own, Math.max(0, items.length - 1));
+  // Several keys can arrive before a render: keep the focus and the picks as the last key left them.
+  const liveFocus = useLive(focus);
+  const liveValue = useLive(value);
   const move = (i: number): void => {
+    liveFocus.set(i);
     setOwn(i);
     onFocusChange?.(i);
+  };
+  const change = (next: string[]): void => {
+    liveValue.set(next);
+    onChange(next);
   };
 
   const toggle = (i: number): void => {
     const item = items[i];
     if (!item || item.disabled) return;
     if (multi) {
-      onChange(value.includes(item.id) ? value.filter((v) => v !== item.id) : [...value, item.id]);
+      const now = liveValue.get();
+      change(now.includes(item.id) ? now.filter((v) => v !== item.id) : [...now, item.id]);
     } else {
-      onChange([item.id]);
+      change([item.id]);
     }
   };
   const submit = (i: number): void => {
     const item = items[i];
     if (!item || item.disabled) return;
     if (multi) {
-      onSubmit(value);
+      onSubmit(liveValue.get());
       return;
     }
-    onChange([item.id]);
+    change([item.id]);
     onSubmit([item.id]);
   };
 
   useKeys(
     (input, key) => {
-      if (key.downArrow || input === "j") move(step(items, focus, 1));
-      else if (key.upArrow || input === "k") move(step(items, focus, -1));
-      else if (input === " ") toggle(focus);
-      else if (key.return) submit(focus);
+      const at = liveFocus.get();
+      if (key.downArrow || input === "j") move(step(items, at, 1));
+      else if (key.upArrow || input === "k") move(step(items, at, -1));
+      else if (input === " ") toggle(at);
+      else if (key.return) submit(at);
     },
     { isActive },
   );

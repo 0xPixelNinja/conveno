@@ -725,6 +725,28 @@ describe("session.remove", () => {
     expect(again.error?.code).toBe(RpcErrorCode.NotFound);
   });
 
+  it("gives a window that comes back its name again, even a renamed one", async () => {
+    const c = await h.authed();
+    const x = (await register(c, { pid: 4242 })).session;
+    await c.call("session.rename", { sessionId: x.id, name: "api-fix" });
+    await c.call("session.remove", { sessionId: x.id });
+    const back = (await register(c, { pid: 4242 })).session;
+    expect(back.id).not.toBe(x.id);
+    expect(back.name).toBe("api-fix");
+  });
+
+  it("keeps the name only for the same process, and only if it is free", async () => {
+    const c = await h.authed();
+    const x = (await register(c, { pid: 4242 })).session;
+    await c.call("session.rename", { sessionId: x.id, name: "api-fix" });
+    await c.call("session.remove", { sessionId: x.id });
+    const other = (await register(c, { pid: 5151 })).session;
+    expect(other.name).not.toBe("api-fix");
+    await c.call("session.rename", { sessionId: other.id, name: "api-fix" });
+    const back = (await register(c, { pid: 4242 })).session;
+    expect(back.name).not.toBe("api-fix");
+  });
+
   it("lets a window that is still open register again", async () => {
     const c = await h.authed();
     const x = (await register(c)).session;

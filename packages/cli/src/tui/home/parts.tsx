@@ -14,6 +14,7 @@ import {
   useKeys,
   wrapWords,
 } from "../kit/index.js";
+import { useLive } from "../kit/live.js";
 import { strong, tint, useKit } from "../kit/util.js";
 import { useViewport } from "../kit/viewport.js";
 import { cut, ScrollList } from "../ui.js";
@@ -71,12 +72,19 @@ export function PickList({
   const k = useKit();
   const last = rows.length - 1;
   const at = Math.max(0, Math.min(selected, last));
+  // Several keys can arrive before a render: step from where the last key left the selection.
+  const live = useLive(at);
+  const go = (to: number): void => {
+    live.set(to);
+    onSelect(to);
+  };
   useKeys(
     (input, key) => {
       if (rows.length === 0) return;
-      if (key.downArrow || (vim && input === "j")) onSelect(Math.min(last, at + 1));
-      else if (key.upArrow || (vim && input === "k")) onSelect(Math.max(0, at - 1));
-      else if (key.return) onActivate?.(at);
+      const now = live.get();
+      if (key.downArrow || (vim && input === "j")) go(Math.min(last, now + 1));
+      else if (key.upArrow || (vim && input === "k")) go(Math.max(0, now - 1));
+      else if (key.return) onActivate?.(now);
     },
     { isActive },
   );

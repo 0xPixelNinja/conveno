@@ -32,6 +32,7 @@ import {
   useKeys,
   useViewport,
 } from "../kit/index.js";
+import { useLive } from "../kit/live.js";
 import { strong, tint, useKit } from "../kit/util.js";
 import { sessionLabel, sessionTitle, shortName } from "../names.js";
 import { cut } from "../ui.js";
@@ -99,7 +100,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   const tableRows = sessionRows(all);
   const ordered = tableRows.flatMap((r) => (r.kind === "session" ? [r.session] : []));
   const sel = ordered.find((s) => s.id === selId) ?? ordered[0];
-  const selIdx = sel ? ordered.indexOf(sel) : -1;
+  const liveSel = useLive(sel?.id);
   const problems = problemsOf(state.setup);
   const lead = all.find((s) => s.isOrchestrator);
 
@@ -222,7 +223,11 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     }
     dialog.push(
       <DialogConfirm
-        message={`Remove ${who.name} from the list?`}
+        message={
+          who.status === "offline"
+            ? `Remove ${who.name} from the list?`
+            : `${who.name} is still running. It will come back when it next checks in. Remove it anyway?`
+        }
         detail="Its unread messages go too."
         yes="Remove"
         no="Keep"
@@ -505,8 +510,11 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
           const now = sessionRows(store.getState().sessions).flatMap((r) =>
             r.kind === "session" ? [r.session] : [],
           );
-          const next = now[now.findIndex((s) => s.id === from.id) + by];
+          // From the selection as the last key left it: several keys can arrive before a render.
+          const at = now.findIndex((s) => s.id === (liveSel.get() ?? from.id));
+          const next = now[at + by];
           if (!next) return;
+          liveSel.set(next.id);
           setSelId(next.id);
           openPeek(back, next, dialog.replace);
         }}
@@ -531,9 +539,14 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
 
   /* ---------- keys ---------- */
 
-  const move = (to: number): void => {
-    const next = ordered[Math.max(0, Math.min(ordered.length - 1, to))];
-    if (next) setSelId(next.id);
+  // Several keys can arrive before a render, so step from the selection the last key left.
+  const move = (by: number): void => {
+    const from = ordered.findIndex((s) => s.id === liveSel.get());
+    const next = ordered[Math.max(0, Math.min(ordered.length - 1, (from < 0 ? 0 : from) + by))];
+    if (next) {
+      liveSel.set(next.id);
+      setSelId(next.id);
+    }
   };
 
   useInput((input, key) => {
@@ -544,8 +557,8 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   useKeys((input, key) => {
     if (key.ctrl && input === "p") return openMenu();
     if (key.ctrl) return;
-    if (key.upArrow) return move(selIdx - 1);
-    if (key.downArrow) return move(selIdx + 1);
+    if (key.upArrow) return move(-1);
+    if (key.downArrow) return move(1);
     if (key.return || input === "m") return startMessage(target());
     if (input === " ") return openPeek();
     if (input === "a") return openActivity();

@@ -42,6 +42,7 @@ import { Buttons } from "./buttons.js";
 import type { ChoiceItem } from "./choices.js";
 import { KeyBar, type KeyHint } from "./keybar.js";
 import { LayerContext, useKeys } from "./layer.js";
+import { useLiveState } from "./live.js";
 import { Overlay } from "./overlay.js";
 import { cellWidth, cutCells, padCells, wrapWords } from "./text.js";
 import { boxInner, TitledBox } from "./titled-box.js";
@@ -381,23 +382,27 @@ export function DialogSelect({
   const k = useKit();
   const entry = useDialogEntry();
   const room = useDialogRoom();
-  const [query, setQuery] = useState("");
-  const [index, setIndex] = useState(0);
-  const q = query.trim().toLowerCase();
-  const shown = q
-    ? items.filter((i) => `${i.label} ${i.hint ?? ""}`.toLowerCase().includes(q))
-    : items;
+  // The query and the row are read back through getters: several keys can arrive before a render.
+  const [query, setQuery, getQuery] = useLiveState("");
+  const [index, setIndex, getIndex] = useLiveState(0);
+  const narrow = (text: string): ChoiceItem[] => {
+    const t = text.trim().toLowerCase();
+    return t ? items.filter((i) => `${i.label} ${i.hint ?? ""}`.toLowerCase().includes(t)) : items;
+  };
+  const shown = narrow(query);
   const at = Math.min(index, Math.max(0, shown.length - 1));
   const pick = (i: number): void => {
-    const item = shown[i];
+    const item = narrow(getQuery())[i];
     if (!item || item.disabled) return;
     if (closeOnSelect) entry.close();
     onSelect(item.id);
   };
   useKeys((input, key) => {
-    if (key.upArrow) setIndex(Math.max(0, at - 1));
-    else if (key.downArrow) setIndex(Math.min(shown.length - 1, at + 1));
-    else if (key.return) pick(at);
+    const list = narrow(getQuery());
+    const now = Math.min(getIndex(), Math.max(0, list.length - 1));
+    if (key.upArrow) setIndex(Math.max(0, now - 1));
+    else if (key.downArrow) setIndex(Math.max(0, Math.min(list.length - 1, now + 1)));
+    else if (key.return) pick(now);
     else if (!filter) return;
     else if (key.backspace || key.delete) {
       setQuery((s) => s.slice(0, -1));
@@ -581,7 +586,7 @@ export function DialogPrompt({
   const draft = useContext(DraftContext);
   const [value, setValue] = useState(initial);
   // Where the focus is: the box, or the button with this id.
-  const [focus, setFocus] = useState<"box" | "cancel" | "go">("box");
+  const [focus, setFocus, getFocus] = useLiveState<"box" | "cancel" | "go">("box");
   // Bumped to put the box's cursor at the end after text typed on the buttons.
   const [typed, setTyped] = useState(0);
   const [error, setError] = useState<string | undefined>();
@@ -636,6 +641,7 @@ export function DialogPrompt({
         setFocus("box");
         return;
       }
+      const focus = getFocus();
       if (focus === "box") {
         if (key.downArrow || (key.tab && !key.shift)) setFocus("go");
         return;

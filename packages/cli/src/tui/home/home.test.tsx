@@ -479,20 +479,30 @@ describe("home: keys", () => {
     const m = mount({ state: team(6), actions: { remove } });
     await flush();
     await m.press(DOWN, m.selected("Codex api-fix"));
-    await m.press("x", () => expect(m.frame()).toContain("Remove api-fix from the list?"));
+    await m.press("x", () => expect(m.frame()).toContain("api-fix is still running."));
+    expect(m.frame()).toContain("It will come back");
+    expect(m.frame()).toContain("Remove it anyway?");
     await m.click("Remove (y)");
     await vi.waitFor(() => expect(remove).toHaveBeenCalledWith(sid(2)));
     await vi.waitFor(() => expect(m.frame()).toContain("Removed api-fix."));
+  });
+
+  it("does not warn when the session is already offline", async () => {
+    const sessions = fleet(1).map((x) => ({ ...x, status: "offline" as const }));
+    const m = mount({ state: { sessions } });
+    await flush();
+    await m.press("x", () => expect(m.frame()).toContain("Remove boss from the list?"));
+    expect(m.frame()).not.toContain("still running");
   });
 
   it("removes nothing when the answer is n or esc", async () => {
     const remove = vi.fn(async () => undefined);
     const m = mount({ state: team(6), actions: { remove } });
     await flush();
-    await m.press("x", () => expect(m.frame()).toContain("from the list?"));
-    await m.press("n", () => expect(m.frame()).not.toContain("from the list?"));
-    await m.press("x", () => expect(m.frame()).toContain("from the list?"));
-    await m.press(ESC, () => expect(m.frame()).not.toContain("from the list?"));
+    await m.press("x", () => expect(m.frame()).toContain("Remove it anyway?"));
+    await m.press("n", () => expect(m.frame()).not.toContain("Remove it anyway?"));
+    await m.press("x", () => expect(m.frame()).toContain("Remove it anyway?"));
+    await m.press(ESC, () => expect(m.frame()).not.toContain("Remove it anyway?"));
     expect(remove).not.toHaveBeenCalled();
   });
 
@@ -651,12 +661,12 @@ describe("home: the menu", () => {
     // A yes/no: No and esc go back to the menu, Yes closes both.
     await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
     await type(m, "remove this");
-    await m.press("\r", () => expect(m.frame()).toContain("from the list?"));
+    await m.press("\r", () => expect(m.frame()).toContain("Remove it anyway?"));
     expect(m.frame()).toContain("esc back");
     await m.press(ESC, () => expect(m.frame()).toContain("What would you like to do?"));
-    await m.press("\r", () => expect(m.frame()).toContain("from the list?"));
+    await m.press("\r", () => expect(m.frame()).toContain("Remove it anyway?"));
     await m.press("n", () => expect(m.frame()).toContain("What would you like to do?"));
-    await m.press("\r", () => expect(m.frame()).toContain("from the list?"));
+    await m.press("\r", () => expect(m.frame()).toContain("Remove it anyway?"));
     await m.press("y", () => expect(remove).toHaveBeenCalled());
     await vi.waitFor(() => expect(m.frame()).not.toContain("What would you like to do?"));
   });
@@ -969,5 +979,20 @@ describe("clock", () => {
     expect(clock(new Date(2026, 11, 3, 9, 5).getTime(), now)).toBe("09:05");
     expect(clock(new Date(2026, 11, 2, 14, 5).getTime(), now)).toBe("yesterday 14:05");
     expect(clock(new Date(2026, 10, 28, 14, 5).getTime(), now)).toBe("Nov 28 14:05");
+  });
+});
+
+describe("home: keys that arrive together", () => {
+  it("moves the selection once per arrow when four come in one write", async () => {
+    const m = mount({ state: team(8), columns: 120, rows: 30 });
+    await flush();
+    const first = m.lines().findIndex((l) => /› /.test(l));
+    m.r.stdin.write(DOWN.repeat(4));
+    await flush();
+    const now = m.lines().findIndex((l) => /› /.test(l));
+    expect(now - first).toBe(4);
+    m.r.stdin.write(UP.repeat(2));
+    await flush();
+    expect(m.lines().findIndex((l) => /› /.test(l)) - first).toBe(2);
   });
 });
