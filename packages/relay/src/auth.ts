@@ -1,9 +1,6 @@
 import { createRemoteJWKSet, errors, type JWTVerifyGetKey, jwtVerify } from "jose";
 
-/**
- * Access-token verification. The token is a JWT issued by the account service and checked
- * against its JSON Web Key Set (RFC 7517, RFC 7519). The contract is in README.md.
- */
+/** Access-token verification against the account service's JWKS. The contract is in README.md. */
 export interface AuthEnv {
   ACCOUNT_JWKS_URL?: string;
   ACCOUNT_ISSUER?: string;
@@ -15,16 +12,11 @@ const DEFAULT_ISSUER = "https://api.conveno.dev";
 /** The account service's `aud` for access tokens (PROTOCOL.md section 8). */
 const DEFAULT_AUDIENCE = "conveno";
 
-/**
- * The one algorithm the account service signs with (PROTOCOL.md section 8). Pinning it rules out
- * `none`, HMAC and algorithm confusion (RFC 8725 sections 2.1 and 3.1).
- */
+/** Pinning one algorithm rules out `none`, HMAC and algorithm confusion (RFC 8725 2.1, 3.1). */
 const ACCEPTED_ALGS = ["EdDSA"];
 /**
- * Access tokens carry no `typ` (Better Auth's JWT plugin sets only `alg` and `kid`), or `JWT`
- * (RFC 7519 section 5.1). Any other type is another kind of token signed with the same key, such
- * as Better Auth's session cookie cache (`better-auth.session-cache+jwt`), and is refused
- * (explicit typing, RFC 8725 section 3.11).
+ * Access tokens carry no `typ`, or `JWT`. Any other type is a different token signed with the
+ * same key and is refused (explicit typing, RFC 8725 section 3.11).
  */
 const ACCEPTED_TYP = new Set([undefined, "jwt"]);
 const CLOCK_TOLERANCE_S = 30;
@@ -50,8 +42,7 @@ export type AuthResult =
       message: string;
     };
 
-// One key set per URL per isolate. jose caches the keys and refetches on an unknown `kid`, with a
-// cooldown, so key rotation on the account service works without a relay deploy.
+// One key set per URL per isolate. jose refetches on an unknown `kid`, so keys can rotate.
 const keySets = new Map<string, JWTVerifyGetKey>();
 function keySet(url: string): JWTVerifyGetKey {
   let ks = keySets.get(url);
@@ -90,7 +81,7 @@ export async function verifyAccessToken(token: string, env: AuthEnv): Promise<Au
         clockTolerance: CLOCK_TOLERANCE_S,
       },
     );
-    // A key set with one key would match a token without `kid`; the account service always sets it.
+    // A key set with one key would otherwise match a token without `kid`.
     if (typeof protectedHeader.kid !== "string" || protectedHeader.kid === "") {
       return unauthorized("The access token names no signing key.");
     }
@@ -100,8 +91,7 @@ export async function verifyAccessToken(token: string, env: AuthEnv): Promise<Au
     if (typeof payload.sub !== "string" || payload.sub === "" || payload.sub.length > 128) {
       return unauthorized("The access token has no usable subject.");
     }
-    // Each account session is bound to one device id (PROTOCOL.md section 8), so a token from a
-    // revoked device's session cannot be used to connect under another id.
+    // A login is bound to one device id, so a revoked device's token cannot connect as another.
     if (typeof payload.did !== "string" || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(payload.did)) {
       return unauthorized("The access token is not bound to a device.");
     }

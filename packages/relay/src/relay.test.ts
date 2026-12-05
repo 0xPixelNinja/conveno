@@ -1,7 +1,7 @@
 // Runs the built Worker (dist/index.js) in workerd through Miniflare, with a SQLite-backed Durable
-// Object, and talks to it over real WebSockets. The account service's JWKS is served by
-// `outboundService`; its RelayHooks entrypoint is a small stand-in Worker bound to the relay both
-// ways, as in production. https://developers.cloudflare.com/workers/testing/miniflare/
+// Object, and talks to it over real WebSockets. The JWKS is served by `outboundService`, and a
+// small stand-in account service is bound to the relay both ways.
+// https://developers.cloudflare.com/workers/testing/miniflare/
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { request as httpRequest } from "node:http";
@@ -61,8 +61,8 @@ beforeAll(async () => {
 let keys: object[] = [];
 
 /**
- * A stand-in for the account service: its RelayHooks entrypoint records what the relay reports,
- * and `POST /reset?account=` calls the relay's AccountAdmin entrypoint as the real one does.
+ * A stand-in account service: its RelayHooks entrypoint records what the relay reports, and
+ * `POST /reset?account=` and the like call the relay's AccountAdmin entrypoint.
  */
 const ACCOUNT_SERVICE = `
 import { WorkerEntrypoint } from "cloudflare:workers";
@@ -98,9 +98,21 @@ export default {
 
 /**
  * The relay in workerd; with `persist`, its Durable Object storage is kept in that directory.
- * `vars` adds to the wrangler vars, such as MIN_CLIENT_VERSION.
+ * `vars` adds to the wrangler vars, such as MIN_CLIENT_VERSION. `account: false` leaves out the
+ * account service and its binding.
  */
-function startRelay(persist?: string, vars: Record<string, string> = {}): Miniflare {
+function startRelay(
+  persist?: string,
+  vars: Record<string, string> = {},
+  { account = true }: { account?: boolean } = {},
+): Miniflare {
+  const accountWorker = {
+    name: "account",
+    modules: true,
+    script: ACCOUNT_SERVICE,
+    compatibilityDate: COMPAT_DATE,
+    serviceBindings: { RELAY: { name: "relay", entrypoint: "AccountAdmin" } },
+  };
   return new Miniflare({
     ...(persist ? { durableObjectsPersist: persist } : {}),
     workers: [
@@ -116,19 +128,15 @@ function startRelay(persist?: string, vars: Record<string, string> = {}): Minifl
           ACCOUNT_AUDIENCE: "conveno",
           ...vars,
         },
-        serviceBindings: { ACCOUNT: { name: "account", entrypoint: "RelayHooks" } },
+        ...(account
+          ? { serviceBindings: { ACCOUNT: { name: "account", entrypoint: "RelayHooks" } } }
+          : {}),
         outboundService: (req: Request) =>
           new URL(req.url).pathname === "/api/auth/jwks"
             ? MfResponse.json({ keys })
             : new MfResponse("not found", { status: 404 }),
       },
-      {
-        name: "account",
-        modules: true,
-        script: ACCOUNT_SERVICE,
-        compatibilityDate: COMPAT_DATE,
-        serviceBindings: { RELAY: { name: "relay", entrypoint: "AccountAdmin" } },
-      },
+      ...(account ? [accountWorker] : []),
     ],
   });
 }
@@ -821,8 +829,7 @@ describe("account room", () => {
         reports: [{ deviceId: b.deviceId, listedAt: expect.any(Number) }],
       },
     ]);
-    // When the relay stored the list, by its own clock: the account service compares it with
-    // the time of the owner's last reset.
+    // When the relay stored the list, by its own clock.
     expect(reports[0]?.reports[0]?.listedAt).toBeLessThanOrEqual(Date.now() + 1_000);
     await back.c.close();
     await ca.c.close();
@@ -959,6 +966,54 @@ describe("account room", () => {
       base = saved;
       await closeLeftovers();
       await mf2.dispose();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("without an account service, enforces a revocation and queues no report", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "conveno-relay-persist-"));
+    const saved = base;
+    const mf2 = startRelay(dir, {}, { account: false });
+    let running = true;
+    try {
+      base = await mf2.ready;
+      const a = device();
+      const b = device();
+      const {
+        conns: [ca, cb],
+        chain,
+      } = await account("user-standalone", a, b);
+      if (!ca || !cb) throw new Error("not connected");
+      await publish(ca.c, appendRevoke(chain, a, b.deviceId, Date.now()));
+      expect((await cb.c.next("error")).code).toBe("device_revoked");
+      await cb.c.waitClosed();
+      expect(await helloError(b, "user-standalone")).toBe("device_revoked");
+      await ca.c.close();
+      await closeLeftovers();
+      await mf2.dispose();
+      running = false;
+      let rooms = 0;
+      const files = readdirSync(dir, { recursive: true, encoding: "utf8" }).filter(
+        (f) => f.endsWith(".sqlite") && !f.includes("metadata"),
+      );
+      for (const f of files) {
+        const db = new DatabaseSync(join(dir, f));
+        try {
+          const isRoom = db
+            .prepare("SELECT 1 FROM sqlite_master WHERE name = 'account_revoke'")
+            .get();
+          if (!isRoom) continue;
+          rooms++;
+          expect(db.prepare("SELECT COUNT(*) AS n FROM account_revoke").get()).toEqual({ n: 0 });
+        } finally {
+          db.close();
+        }
+      }
+      expect(rooms).toBe(1);
+    } finally {
+      base = saved;
+      await closeLeftovers();
+      if (running) await mf2.dispose();
       rmSync(dir, { recursive: true, force: true });
     }
   });
