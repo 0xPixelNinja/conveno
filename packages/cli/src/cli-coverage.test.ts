@@ -62,10 +62,10 @@ describe.each(CLI_DESCRIPTORS.map((d) => [d.id, d] as const))("every place lists
     expect(workflow, "compat.yml matrix").toContain(`"${cli}"`);
   });
 
-  it("is in the README tables", () => {
+  it("is in the README table", () => {
     const rows = read("README.md")
       .split("\n")
       .filter((l) => l.startsWith("|"));
-    expect(rows.filter((l) => l.includes(firstWord)).length, "README rows").toBeGreaterThan(2);
+    expect(rows.filter((l) => l.includes(firstWord)).length, "README rows").toBeGreaterThan(0);
   });
 });
