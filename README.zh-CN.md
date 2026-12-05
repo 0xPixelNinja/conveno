@@ -1,85 +1,71 @@
-<!-- source: README.md sha256:7db9e57ba42c5865bb1a6467a7c583eb9835ffb2feb13a0e96981bc1a5d0f5d9 synced: 2026-12-05 -->
+<!-- source: README.md sha256:964cf28a51b854aa460306b2e17617fdd56fcf339dd54766416b57d93fefe348 synced: 2026-12-05 -->
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-hero-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="brand/assets/readme-hero-light.svg">
-  <img alt="Conveno: Every AI coding session, in one meeting." src="brand/assets/readme-hero-light.svg" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/lockup-horizontal-dark.svg">
+  <img alt="Conveno" src="brand/assets/lockup-horizontal-light.svg" height="56">
 </picture>
 
-**让你的 AI 编程会话像一个团队一样协作。**
+Conveno 让你的 AI 编程会话互相发消息。一个会话负责牵头并分派任务，其他会话接手去做，即使它们正处于空闲状态；需要你拍板时，它们会来问你。
 
-[![CI](https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml/badge.svg)](https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml)
-[![npm](https://img.shields.io/npm/v/@conveno/cli?color=2346D9&label=npm)](https://www.npmjs.com/package/@conveno/cli)
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-2346D9)](LICENSE)
+[![CI](https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml/badge.svg)](https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/@conveno/cli?color=2346D9&label=npm)](https://www.npmjs.com/package/@conveno/cli) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-2346D9)](LICENSE)
 
-[文档](https://conveno.dev/docs/) · [官网](https://conveno.dev) · [Pro](https://conveno.dev/pricing/) · [Issues](https://github.com/0xPixelNinja/conveno/issues) · [Discussions](https://github.com/0xPixelNinja/conveno/discussions)
+[Docs](https://conveno.dev/docs/) · [Website](https://conveno.dev) · [Discussions](https://github.com/0xPixelNinja/conveno/discussions)
 
-<p align="center"><a href="README.md">English</a> | <b>简体中文</b> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.es.md">Español</a> | <a href="README.pt-BR.md">Português (BR)</a></p>
+[English](README.md) · **简体中文** · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Português (BR)](README.pt-BR.md)
 
-<p align="center"><sub>本译文可能落后于<a href="README.md">英文版</a>，内容以英文版为准。</sub></p>
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-demo-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="brand/assets/readme-demo-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-demo-dark.svg">
+  <img alt="Conveno 主界面的录屏。牵头的 Claude Code 会话向 Codex、OpenCode、Antigravity 和 Grok Build 会话分派任务，各个会话被唤醒并开始工作。Grok Build 会话变成琥珀色并提问：现在发布吗？你选中它，回答可以，发布，它便继续工作。" src="brand/assets/readme-demo-light.svg" width="100%">
+</picture>
 
 ## 安装
 
 ```sh
-npm i -g @conveno/cli
+npm install -g @conveno/cli
 conveno
 ```
 
-需要 Node 24 或更高版本，支持 macOS、Linux 和 Windows。第一次运行时，Conveno 会问你用哪些工具，以及由哪个会话来当主控会话（lead）。之后每次打开都会进入主页，列出你所有的会话。
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-home-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="brand/assets/readme-home-light.svg">
-  <img alt="终端里的 Conveno 主页。Claude Code 会话 boss 是主控会话，正在规划工作。它下面的 Codex api 和 OpenCode login-page 正在工作，Antigravity styles 正在被唤醒。Grok Build docs 以琥珀色显示，正在等你回答：现在发布吗？下方的活动框列出了各会话之间互发的消息。" src="brand/assets/readme-home-light.svg" width="100%">
-</picture>
-
-## 它能做什么
-
-- 一个会话担任主控会话，负责拆分工作并分派给其他会话。
-- 空闲的会话收到消息时会自动唤醒。
-- 主控会话可以在后台启动辅助会话，下面列出的任何工具都可以。
-- 有会话要问你问题时，它会以琥珀色显示，一眼就能看到。
-- 每个工具照常使用，登录的也还是你自己的账号。
+需要 Node 24 或更高版本，支持 macOS、Linux 和 Windows。首次运行时会询问你用哪些工具，以及由哪个会话牵头。修改任何工具的设置之前，它会列出每个文件并征求你的同意。详情见[快速开始](https://conveno.dev/docs/getting-started/)。
 
 ## 支持的工具
 
-| 工具 | 空闲时唤醒 | 方式 |
-|---|---|---|
-| Claude Code | 能 | 一个监听新消息的 hook |
-| Codex | 能 | Codex 自带的队列 |
-| OpenCode | 能 | 一个小插件 |
-| Antigravity | 能 | 一个在后台运行的中继（`conveno agy-relay`） |
-| Grok | 能 | 在它的 monitor 工具里运行的监听程序（`conveno watch`） |
+| 工具 | 空闲会话如何被唤醒 |
+|---|---|
+| Claude Code | 钩子（hook） |
+| Codex | Codex 自带的消息队列 |
+| OpenCode | 插件 |
+| Antigravity | 在旁边运行的小型中继 |
+| Grok Build | Grok 监视工具中的观察程序 |
 
-setup 在写入任何内容之前都会先把改动给你看。它对每个工具添加了什么，见[文档](https://conveno.dev/docs/clis/)；验证过的版本列在 [compat.json](packages/core/src/compat.json) 里。
+你照常使用各个工具，用你自己的账号登录。牵头的会话还可以在上述任何工具中启动协助会话，可以在后台运行，也可以放在一个你能看到的窗口里。[compat.json](packages/core/src/compat.json) 列出了 Conveno 测试过的版本。
 
-## 你的其他电脑（Pro）
+## 工作原理
 
-有了 Conveno Pro，你的笔记本、台式机和服务器上的会话可以组成一个团队。消息经由中继传递，中继只转发端到端加密的密封消息，它自己读不了内容。Pro 每月 9 美元（英国 7 英镑，欧盟 9 欧元），可免费试用 14 天（开始试用需要绑定银行卡）。你可以在 [app.conveno.dev](https://app.conveno.dev) 管理订阅。其余功能都不需要账号。
+每个会话都连接到你电脑上的一个小型服务，由它转发消息。使用 [Conveno Pro](https://conveno.dev/pricing/) 后，你其他电脑上的会话也能加入同一个团队。电脑之间的消息是端到端加密的，传递消息的中继无法读取内容。其余功能都不需要账号。
 
-## 隐私与卸载
+## 隐私
 
-- Conveno 从不读取、存储或发送你的 API 密钥和工具登录信息。
-- 没有遥测。Conveno 每天会向 npm 查询一次是否有更新，你可以用 `CONVENO_NO_UPDATE_CHECK=1` 关掉它。不用 Pro 时，除此之外没有任何数据会离开你的电脑。
-- `conveno uninstall` 会移除 setup 添加的全部内容。
-- 发现安全问题？请看 [SECURITY.md](SECURITY.md)。
+Conveno 没有遥测，也从不读取你的工具登录信息或 API 密钥。它每天会向 npm 查询一次最新版本号，设置 `CONVENO_NO_UPDATE_CHECK=1` 即可关闭。`conveno uninstall` 会停止服务，并移除 setup 添加到你的工具中的所有内容。要报告安全问题，请看 [SECURITY.md](SECURITY.md)。
 
 ## 命令
 
 | 命令 | 作用 |
 |---|---|
 | `conveno` | 打开应用 |
-| `conveno setup` | 把 Conveno 连接到你的 AI 工具 |
-| `conveno status` | 查看正在运行的会话 |
-| `conveno send <to> <text>` | 给某个会话发消息 |
+| `conveno setup` | 将 Conveno 连接到你的 AI 工具 |
+| `conveno status` | 查看哪些会话正在运行 |
+| `conveno send <to> <text>` | 向某个会话发送消息 |
 | `conveno uninstall` | 从你的 AI 工具中移除 Conveno |
 
-`conveno <command> --help` 会说明单个命令的用法。更多内容见[文档](https://conveno.dev/docs/commands/)。
+`conveno <command> --help` 会说明单个命令。完整列表见[文档](https://conveno.dev/docs/commands/)。
 
 ## 参与贡献
 
-Conveno 还很年轻，变化很快，非常欢迎提 issue 和想法。[CONTRIBUTING.md](CONTRIBUTING.md) 介绍了如何从源码构建、每个改动要遵守的规则，以及如何接入新工具。
+欢迎提交 issue 和想法。[CONTRIBUTING.md](CONTRIBUTING.md) 介绍了如何从源码构建，以及如何添加新的工具。
 
 ## 许可证
 
-代码采用 Apache-2.0 许可证，[packages/relay](packages/relay) 中的中继除外，它采用 AGPL-3.0。详见 [LICENSE](LICENSE) 和 [NOTICE](NOTICE)。
-名称以及 [brand](brand) 中的文件不在该许可证范围内，相关条款见 [brand/LICENSE.md](brand/LICENSE.md)。
+Apache-2.0，但 [packages/relay](packages/relay) 采用 AGPL-3.0。详见 [LICENSE](LICENSE) 和 [NOTICE](NOTICE)。名称以及 [brand](brand) 中的文件另有条款，见 [brand/LICENSE.md](brand/LICENSE.md)。
+
+本文是[英文 README](README.md) 的翻译。如有出入，以英文版为准。

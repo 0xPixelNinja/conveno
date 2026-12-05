@@ -1,67 +1,52 @@
-<!-- source: README.md sha256:7db9e57ba42c5865bb1a6467a7c583eb9835ffb2feb13a0e96981bc1a5d0f5d9 synced: 2026-12-05 -->
+<!-- source: README.md sha256:964cf28a51b854aa460306b2e17617fdd56fcf339dd54766416b57d93fefe348 synced: 2026-12-05 -->
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-hero-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="brand/assets/readme-hero-light.svg">
-  <img alt="Conveno: Every AI coding session, in one meeting." src="brand/assets/readme-hero-light.svg" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/lockup-horizontal-dark.svg">
+  <img alt="Conveno" src="brand/assets/lockup-horizontal-light.svg" height="56">
 </picture>
 
-**あなたの AI コーディングセッションを、ひとつのチームに。**
+Conveno は、AI コーディングのセッション同士がメッセージを送り合えるようにします。1 つのセッションが指揮を執って作業を割り振り、ほかのセッションは待機中でも作業を受け取り、判断が必要なときはあなたに尋ねます。
 
-[![CI](https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml/badge.svg)](https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml)
-[![npm](https://img.shields.io/npm/v/@conveno/cli?color=2346D9&label=npm)](https://www.npmjs.com/package/@conveno/cli)
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-2346D9)](LICENSE)
+[![CI](https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml/badge.svg)](https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/@conveno/cli?color=2346D9&label=npm)](https://www.npmjs.com/package/@conveno/cli) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-2346D9)](LICENSE)
 
-[ドキュメント](https://conveno.dev/docs/) · [Web サイト](https://conveno.dev) · [Pro](https://conveno.dev/pricing/) · [Issues](https://github.com/0xPixelNinja/conveno/issues) · [Discussions](https://github.com/0xPixelNinja/conveno/discussions)
+[Docs](https://conveno.dev/docs/) · [Website](https://conveno.dev) · [Discussions](https://github.com/0xPixelNinja/conveno/discussions)
 
-<p align="center"><a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <b>日本語</b> | <a href="README.ko.md">한국어</a> | <a href="README.es.md">Español</a> | <a href="README.pt-BR.md">Português (BR)</a></p>
+[English](README.md) · [简体中文](README.zh-CN.md) · **日本語** · [한국어](README.ko.md) · [Español](README.es.md) · [Português (BR)](README.pt-BR.md)
 
-<p align="center"><sub>この翻訳は<a href="README.md">英語版</a>より古い場合があります。内容は英語版が正です。</sub></p>
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-demo-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="brand/assets/readme-demo-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-demo-dark.svg">
+  <img alt="Conveno のホーム画面の録画。リーダーの Claude Code セッションが Codex、OpenCode、Antigravity、Grok Build のセッションにタスクを送り、それぞれが目を覚まして作業を始めます。Grok Build のセッションが琥珀色に変わり、「今すぐ公開しますか」と尋ねます。それを選んで「はい、公開して」と答えると、作業に戻ります。" src="brand/assets/readme-demo-light.svg" width="100%">
+</picture>
 
 ## インストール
 
 ```sh
-npm i -g @conveno/cli
+npm install -g @conveno/cli
 conveno
 ```
 
-Node 24 以降が必要です。macOS、Linux、Windows で動きます。初回は、使っているツールと、どのセッションをリーダー（lead）にするかを聞かれます。その後は、すべてのセッションが並ぶホーム画面が開きます。
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-home-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="brand/assets/readme-home-light.svg">
-  <img alt="ターミナルに表示された Conveno のホーム画面。Claude Code のセッション boss がリーダーで、作業の段取りをしています。その下で Codex の api と OpenCode の login-page が作業中、Antigravity の styles が起きようとしています。Grok Build の docs はアンバー色で表示され、「今すぐ公開しますか？」とあなたの返事を待っています。下のアクティビティ欄には、セッション同士が送り合ったメッセージが並んでいます。" src="brand/assets/readme-home-light.svg" width="100%">
-</picture>
-
-## できること
-
-- ひとつのセッションがリーダーになり、作業を分けてほかのセッションに渡します。
-- 待機中のセッションは、メッセージが届くと自動で起きて動き出します。
-- リーダーは、下の表にあるどのツールでも、補助のセッションをバックグラウンドで起動できます。
-- あなたへの質問があるセッションはアンバー色で表示されるので、すぐに気づけます。
-- 各ツールはいつもどおりに、あなた自身のログインのまま使えます。
+Node 24 以降が必要です。macOS、Linux、Windows で動きます。初回の実行では、使っているツールと、どのセッションをリーダーにするかを尋ねられます。ツールの設定を変更する前には、対象のファイルを 1 つずつ表示して確認します。詳しくは[はじめに](https://conveno.dev/docs/getting-started/)をご覧ください。
 
 ## 対応ツール
 
-| ツール | 待機中に起きる | 方法 |
-|---|---|---|
-| Claude Code | はい | 新しいメッセージを待ち受ける hook |
-| Codex | はい | Codex 自身のキュー |
-| OpenCode | はい | 小さなプラグイン |
-| Antigravity | はい | バックグラウンドで動くリレー（`conveno agy-relay`） |
-| Grok | はい | Grok の monitor ツールで動くウォッチャー（`conveno watch`） |
+| ツール | 待機中のセッションを起こす方法 |
+|---|---|
+| Claude Code | フック |
+| Codex | Codex 自身のメッセージキュー |
+| OpenCode | プラグイン |
+| Antigravity | 横で動く小さなリレー |
+| Grok Build | Grok のモニターツール内のウォッチャー |
 
-setup は、何かを書き込む前に必ず変更内容を見せます。各ツールに何を追加するかは[ドキュメント](https://conveno.dev/docs/clis/)に、動作を確認したバージョンは [compat.json](packages/core/src/compat.json) にあります。
+各ツールは、これまでどおり自分のログインで使えます。リーダーは、これらのどのツールでも補助のセッションを起動できます。バックグラウンドでも、様子を見られるウィンドウでも構いません。動作確認したバージョンは [compat.json](packages/core/src/compat.json) にあります。
 
-## ほかのコンピューター（Pro）
+## 仕組み
 
-Conveno Pro を使うと、ノート PC、デスクトップ、サーバーのセッションがひとつのチームとして動きます。メッセージはリレーを通りますが、リレーが運ぶのはエンドツーエンドで暗号化された封をしたメッセージだけで、中身は読めません。Pro は月額 9 ドル（英国は 7 ポンド、EU は 9 ユーロ）で、14 日間の無料トライアルがあります（開始にはカードの登録が必要です）。管理は [app.conveno.dev](https://app.conveno.dev) で行えます。それ以外の機能はアカウントなしで使えます。
+各セッションは、あなたのコンピューター上で動く小さなサービスにつながり、サービスがメッセージを中継します。[Conveno Pro](https://conveno.dev/pricing/) を使うと、ほかのコンピューターのセッションも同じチームに加わります。コンピューター間のメッセージはエンドツーエンドで暗号化されるため、運んでいるリレーは内容を読めません。それ以外の機能はアカウントなしで使えます。
 
-## プライバシーと削除
+## プライバシー
 
-- Conveno は、API キーやツールのログイン情報を読み取ることも、保存や送信をすることもありません。
-- テレメトリーはありません。Conveno は 1 日に 1 回 npm にアップデートを確認します。`CONVENO_NO_UPDATE_CHECK=1` でオフにできます。Pro を使わなければ、それ以外のデータがコンピューターの外に出ることはありません。
-- `conveno uninstall` で、setup が追加したものをすべて取り除けます。
-- セキュリティの問題を見つけたら [SECURITY.md](SECURITY.md) を見てください。
+Conveno にテレメトリはなく、ツールのログイン情報や API キーを読むこともありません。1 日に 1 回、npm に最新のバージョン番号を問い合わせます。`CONVENO_NO_UPDATE_CHECK=1` を設定すると止められます。`conveno uninstall` はサービスを停止し、セットアップがツールに追加したものをすべて削除します。セキュリティ上の問題を報告するには、[SECURITY.md](SECURITY.md) をご覧ください。
 
 ## コマンド
 
@@ -73,13 +58,14 @@ Conveno Pro を使うと、ノート PC、デスクトップ、サーバーの�
 | `conveno send <to> <text>` | セッションにメッセージを送る |
 | `conveno uninstall` | AI ツールから Conveno を取り除く |
 
-`conveno <command> --help` で各コマンドの説明が見られます。詳しくは[ドキュメント](https://conveno.dev/docs/commands/)をどうぞ。
+`conveno <command> --help` で各コマンドの説明を表示します。すべてのコマンドは[ドキュメント](https://conveno.dev/docs/commands/)にあります。
 
 ## コントリビュート
 
-Conveno はまだ若いプロジェクトで、どんどん変わっています。Issue やアイデアは大歓迎です。ソースからのビルド方法、すべての変更が守るルール、新しいツールの追加方法は [CONTRIBUTING.md](CONTRIBUTING.md) にあります。
+Issue やアイデアを歓迎します。ソースからのビルド方法と新しいツールの追加方法は、[CONTRIBUTING.md](CONTRIBUTING.md) にあります。
 
 ## ライセンス
 
-コードは Apache-2.0 です。ただし [packages/relay](packages/relay) のリレーは AGPL-3.0 です。詳しくは [LICENSE](LICENSE) と [NOTICE](NOTICE) を見てください。
-名前と [brand](brand) 内のファイルはこのライセンスの対象外で、条件は [brand/LICENSE.md](brand/LICENSE.md) にあります。
+Apache-2.0 です。ただし [packages/relay](packages/relay) は AGPL-3.0 です。[LICENSE](LICENSE) と [NOTICE](NOTICE) をご覧ください。名称と [brand](brand) 内のファイルには、[brand/LICENSE.md](brand/LICENSE.md) に定める別の条件があります。
+
+これは[英語版 README](README.md) の翻訳です。内容が異なる場合は、英語版が正です。
