@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:cff614c0cd27a2318ff8a7cbc22553658e524cb95e211d21fcb1b38e8797c3dc synced: 2026-12-05 -->
+<!-- source: README.md sha256:9e570f23d6f4db7d4d9239093765b5fa907e26c679775d846462744f454d77dc synced: 2026-12-05 -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/lockup-horizontal-dark.svg">
   <img alt="Conveno" src="brand/assets/lockup-horizontal-light.svg" height="56">
@@ -35,10 +35,10 @@ Necesitas Node 24 o posterior, en macOS, Linux o Windows. La primera vez que lo 
 | Herramienta | Cómo se despierta una sesión inactiva |
 |---|---|
 | Claude Code | Un hook |
-| Codex | `codex queue` |
+| Codex | La cola de mensajes del propio Codex |
 | OpenCode | Un plugin |
-| Antigravity | `conveno agy-relay`, mientras se ejecuta en la conversación |
-| Grok Build | `conveno watch`, mientras se ejecuta en el monitor de Grok |
+| Antigravity | Un pequeño relay que se ejecuta a su lado |
+| Grok Build | Un vigilante en la herramienta de monitor de Grok |
 
 Sigues usando cada herramienta como ahora, con tu propio inicio de sesión. El líder también puede iniciar sesiones auxiliares en cualquiera de ellas, en segundo plano o en una ventana que puedas ver. [compat.json](packages/core/src/compat.json) lista las versiones con las que se probó Conveno.
 

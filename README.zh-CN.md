@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:cff614c0cd27a2318ff8a7cbc22553658e524cb95e211d21fcb1b38e8797c3dc synced: 2026-12-05 -->
+<!-- source: README.md sha256:9e570f23d6f4db7d4d9239093765b5fa907e26c679775d846462744f454d77dc synced: 2026-12-05 -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/lockup-horizontal-dark.svg">
   <img alt="Conveno" src="brand/assets/lockup-horizontal-light.svg" height="56">
@@ -35,10 +35,10 @@ conveno
 | 工具 | 空闲会话如何被唤醒 |
 |---|---|
 | Claude Code | 钩子（hook） |
-| Codex | `codex queue` |
+| Codex | Codex 自带的消息队列 |
 | OpenCode | 插件 |
-| Antigravity | `conveno agy-relay`，在对话中运行时 |
-| Grok Build | `conveno watch`，在 Grok 的监视器中运行时 |
+| Antigravity | 在旁边运行的小型中继 |
+| Grok Build | Grok 监视工具中的观察程序 |
 
 你照常使用各个工具，用你自己的账号登录。牵头的会话还可以在上述任何工具中启动协助会话，可以在后台运行，也可以放在一个你能看到的窗口里。[compat.json](packages/core/src/compat.json) 列出了 Conveno 测试过的版本。
 

@@ -34,10 +34,10 @@ You need Node 24 or later, on macOS, Linux or Windows. The first run asks which 
 | Tool | How an idle session wakes up |
 |---|---|
 | Claude Code | A hook |
-| Codex | `codex queue` |
+| Codex | Codex's own message queue |
 | OpenCode | A plugin |
-| Antigravity | `conveno agy-relay`, while it runs in the conversation |
-| Grok Build | `conveno watch`, while it runs in Grok's monitor |
+| Antigravity | A small relay that runs next to it |
+| Grok Build | A watcher in Grok's monitor tool |
 
 You keep using each tool as you do now, with your own login. The lead can also start helper sessions in any of these tools, in the background or in a window you can watch. [compat.json](packages/core/src/compat.json) lists the versions Conveno was tested with.
 

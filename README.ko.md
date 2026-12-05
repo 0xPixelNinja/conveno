@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:cff614c0cd27a2318ff8a7cbc22553658e524cb95e211d21fcb1b38e8797c3dc synced: 2026-12-05 -->
+<!-- source: README.md sha256:9e570f23d6f4db7d4d9239093765b5fa907e26c679775d846462744f454d77dc synced: 2026-12-05 -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/lockup-horizontal-dark.svg">
   <img alt="Conveno" src="brand/assets/lockup-horizontal-light.svg" height="56">
@@ -35,10 +35,10 @@ Node 24 이상이 필요하며, macOS, Linux, Windows에서 사용할 수 있습
 | 도구 | 대기 중인 세션을 깨우는 방법 |
 |---|---|
 | Claude Code | 훅 |
-| Codex | `codex queue` |
+| Codex | Codex 자체 메시지 대기열 |
 | OpenCode | 플러그인 |
-| Antigravity | `conveno agy-relay` (대화 안에서 실행되는 동안) |
-| Grok Build | `conveno watch` (Grok의 모니터에서 실행되는 동안) |
+| Antigravity | 옆에서 실행되는 작은 릴레이 |
+| Grok Build | Grok 모니터 도구 안의 감시 프로그램 |
 
 각 도구는 지금처럼 본인의 로그인으로 계속 쓰면 됩니다. 리더는 이 도구들 중 어느 것에서든 보조 세션을 시작할 수 있으며, 백그라운드로 실행해도 되고 직접 볼 수 있는 창에서 실행해도 됩니다. Conveno를 테스트한 버전은 [compat.json](packages/core/src/compat.json)에 나와 있습니다.
 

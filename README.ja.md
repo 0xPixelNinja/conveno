@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:cff614c0cd27a2318ff8a7cbc22553658e524cb95e211d21fcb1b38e8797c3dc synced: 2026-12-05 -->
+<!-- source: README.md sha256:9e570f23d6f4db7d4d9239093765b5fa907e26c679775d846462744f454d77dc synced: 2026-12-05 -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/lockup-horizontal-dark.svg">
   <img alt="Conveno" src="brand/assets/lockup-horizontal-light.svg" height="56">
@@ -35,10 +35,10 @@ Node 24 以降が必要です。macOS、Linux、Windows で動きます。初回
 | ツール | 待機中のセッションを起こす方法 |
 |---|---|
 | Claude Code | フック |
-| Codex | `codex queue` |
+| Codex | Codex 自身のメッセージキュー |
 | OpenCode | プラグイン |
-| Antigravity | `conveno agy-relay`（会話の中で実行している間） |
-| Grok Build | `conveno watch`（Grok のモニターで実行している間） |
+| Antigravity | 横で動く小さなリレー |
+| Grok Build | Grok のモニターツール内のウォッチャー |
 
 各ツールは、これまでどおり自分のログインで使えます。リーダーは、これらのどのツールでも補助のセッションを起動できます。バックグラウンドでも、様子を見られるウィンドウでも構いません。動作確認したバージョンは [compat.json](packages/core/src/compat.json) にあります。
 
