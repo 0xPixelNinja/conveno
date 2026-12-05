@@ -23,6 +23,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -145,6 +146,33 @@ const readText = (file) => {
     return "";
   }
 };
+
+/**
+ * Claude Code 2.1.337 and later skip the health check of `claude mcp list` ("Not checked (folder
+ * not trusted; run `claude` here)") in a folder whose trust dialog was never accepted. A real user
+ * accepts it once per folder; the throwaway HOME has no user, so the check records the acceptance
+ * the way Claude Code does: `projects[<folder>].hasTrustDialogAccepted` in ~/.claude.json. The
+ * folder is written as given, resolved (macOS temp folders sit behind a symlink) and with forward
+ * slashes (the form Claude Code keeps on Windows), since the key is compared as a string.
+ */
+function trustClaudeFolder(folder) {
+  const keys = new Set([folder, folder.replaceAll("\\", "/")]);
+  try {
+    const real = realpathSync(folder);
+    keys.add(real);
+    keys.add(real.replaceAll("\\", "/"));
+  } catch {}
+  const file = join(home, ".claude.json");
+  let config = {};
+  try {
+    config = JSON.parse(readFileSync(file, "utf8"));
+  } catch {}
+  config.projects = config.projects ?? {};
+  for (const key of keys) {
+    config.projects[key] = { ...config.projects[key], hasTrustDialogAccepted: true };
+  }
+  writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`);
+}
 
 const sha256 = (file) => createHash("sha256").update(readFileSync(file)).digest("hex");
 
@@ -398,6 +426,9 @@ if (!existsSync(convenoBin)) {
   console.error(`${convenoBin} is missing: run pnpm build first`);
   process.exit(2);
 }
+
+// Written before init, so init's own edit of the file keeps it and uninstall leaves it alone.
+if (cli === "claude") trustClaudeFolder(proj);
 
 await step("init", async () => {
   const r = conveno(["init", "--yes", "--cli", cli]);

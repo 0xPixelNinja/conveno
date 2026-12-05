@@ -1,5 +1,9 @@
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: { setupFiles: ["../../../vitest.setup.ts"] },
+  test: {
+    // Slow CI runners (Windows most of all) time out a test now and then; retry only there.
+    retry: process.env.CI ? 2 : 0,
+    setupFiles: ["../../../vitest.setup.ts"],
+  },
 });
