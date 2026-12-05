@@ -1,6 +1,6 @@
 <!-- PR title: Conventional Commits, `type(scope): subject`, e.g. `fix(daemon): remove stale socket on startup`.
      Types: feat, fix, docs, chore, refactor, test, ci, build, style, perf.
-     Scopes: brand, protocol, cli, daemon, mcp, core, crypto, relay, adapters, repo, deps. -->
+     Scopes: acp, brand, protocol, cli, client, daemon, mcp, core, crypto, relay, adapters, e2e, release, repo, deps. -->
 
 ## Summary
 

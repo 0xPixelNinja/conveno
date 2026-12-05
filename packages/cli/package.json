@@ -20,7 +20,11 @@
     "mcp",
     "claude-code",
     "codex",
-    "opencode"
+    "opencode",
+    "antigravity",
+    "grok",
+    "multi-agent",
+    "model-context-protocol"
   ],
   "type": "module",
   "bin": {
