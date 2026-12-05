@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+
+- The app can now start a helper (`n`, or "Start a helper" in the menu): pick a tool, type the task, and optionally what it may do and which model. A helper you started can be stopped from the app (`s`) with a question first, separate from removing it from the list.
+- "Check setup" (`c`) shows what `conveno doctor` finds in plain words, grouped per tool, with a Fix on each thing that needs one.
+- "Helper downloads" in the menu turns on or off letting Conveno download the small add-on Claude Code and Codex need to run helpers, the same switch as `conveno init --acp-adapters`.
+
 ### Changed
 
 - Onboarding is now one centred card that fits any window size. The tools step lists the supported tools with nothing ticked on first run, and you can pick before the check finishes. A tool that cannot be installed here gets its own card. A failed install shows Try again, Skip and Details as buttons, and if nothing was set up the last screen says so. Arrows, tab, space and enter, esc to go back and mouse clicks work the same on every card.

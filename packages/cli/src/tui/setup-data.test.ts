@@ -16,9 +16,11 @@ import { problemsOf } from "./home/util.js";
 import {
   applyFix,
   checkFromRow,
+  deliveryWords,
   fixIdWith,
   getExtras,
   healthFrom,
+  loadCheckup,
   loadSetup,
   parseFixId,
   planFix,
@@ -312,5 +314,43 @@ describe("optional setups in the Setup screen data", () => {
     });
     expect(fixIdWith("grok", ["a", "b"])).toBe("init:grok:a,b");
     expect(fixIdWith("grok", [])).toBe("init:grok");
+  });
+});
+
+describe("loadCheckup", () => {
+  const titles = (c: Awaited<ReturnType<typeof loadCheckup>>) => c.groups.map((g) => g.title);
+
+  it("groups Conveno, each tool and the helpers", async () => {
+    const { c } = await make(() => []);
+    const check = await loadCheckup(c);
+    expect(titles(check)).toEqual(["Conveno", "Codex", "Helpers"]);
+    const codex = check.groups.find((g) => g.title === "Codex");
+    expect(codex?.lines[0]).toEqual({ level: "ok", text: "Set up and working" });
+    expect(codex?.lines.every((l) => !l.fixId)).toBe(true);
+  });
+
+  it("puts a fix on what needs one", async () => {
+    const { c } = await make((f) => [change(f, "mcp", "add"), change(f, "hooks", "add")]);
+    const codex = (await loadCheckup(c)).groups.find((g) => g.title === "Codex");
+    expect(codex?.lines).toContainEqual({
+      level: "warn",
+      text: "Not set up yet",
+      fixId: "init:codex",
+    });
+  });
+
+  it("explains a plan that cannot be read, with no fix", async () => {
+    const { c } = await make(() => {
+      throw new Error("bad file");
+    });
+    const codex = (await loadCheckup(c)).groups.find((g) => g.title === "Codex");
+    expect(codex?.lines[0]?.level).toBe("error");
+    expect(codex?.lines.some((l) => l.fixId)).toBe(false);
+  });
+
+  it("says in plain words how messages arrive", () => {
+    expect(deliveryWords(["idle wake", "next turn"])).toBe("It wakes up when a message comes in.");
+    expect(deliveryWords(["next turn"])).toBe("Messages arrive at your next prompt.");
+    expect(deliveryWords(["inbox"])).toBe("It reads messages when it is asked to.");
   });
 });

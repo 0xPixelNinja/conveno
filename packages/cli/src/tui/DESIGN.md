@@ -251,12 +251,22 @@ One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the 
 - Keys: `↑↓` move (or click a row; double-click opens a message), `enter` or `m` message
   (a `DialogPrompt` "Message Codex (api-fix)": the titles of the message, rename and lead
   dialogs always name the session), space details, `l` make lead and `x` remove (each asks in a
-  yes/no dialog), `r` rename (a `DialogPrompt` that starts from the name), `f` fix, `ctrl+p` or `/` menu, `?` all keys, `q` quit
+  yes/no dialog), `r` rename (a `DialogPrompt` that starts from the name), `n` start a helper, `s` stop a helper (a yes/no dialog, Keep it the default; only for helpers Conveno started in the background), `c` check setup, `f` fix, `ctrl+p` or `/` menu, `?` all keys, `q` quit
   (sessions keep running). Key bar items are clickable.
-- Menu (ctrl+p), a dialog you narrow by typing: Send a message · Show details · Put someone in
-  charge · Rename · Remove · Set up tools · Worker access · Worker models · Other computers ·
-  Account · Uninstall Conveno · Quit. Every screen and question it opens is a dialog over the
+- Menu (ctrl+p), a dialog you narrow by typing: Send a message · Show details · Show all the
+  activity · Put someone in charge · Rename · Start a helper · Stop this helper · Remove ·
+  Set up tools · Check setup · Worker access · Helper downloads · Worker models · Other computers
+  · Account · Uninstall Conveno · Quit. Every screen and question it opens is a dialog over the
   menu, so Esc comes back to it.
+- Start a helper (`n`): pick a tool (only ones that are set up and can run in the background; one
+  tool skips the question), type the task, then a summary with Start, What it may do (defaults to
+  Worker access) and Model (typed, empty means the default). Progress while it starts, and a
+  failure says why with Try again. The new session appears on the list.
+- Check setup (`c`): what `conveno doctor` finds, in plain words, grouped as Conveno, one group per
+  tool, Helpers. A line that can be fixed has `fix`: enter fixes that one, `f` all of them, `r`
+  checks again.
+- Helper downloads: On or Off for letting Conveno download the small add-on Claude Code and Codex
+  need to run as helpers (what `conveno init --acp-adapters` sets).
 - Other computers: account line, your computers, add one, remove one (a yes/no dialog, Keep the
   default). Adding one: the words this computer shows, and a `DialogPrompt` over the screen for
   the words the other one shows; esc there stops pairing and nothing gets linked. Without Pro: a

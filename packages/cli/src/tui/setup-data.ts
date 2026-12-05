@@ -5,11 +5,12 @@
  * No Ink or React in here: the store imports it.
  */
 import { type Adapter, compatStatus, dataPaths, readSettings, writeSettings } from "@conveno/core";
+import { acpReadiness } from "../acp-doctor.js";
 import { applyChanges, type PlannedChange, StaleError } from "../apply.js";
 import { adapterEnv, type Ctx, connectOpts } from "../ctx.js";
 import { daemonProblem } from "../daemonError.js";
 import { unifiedDiff } from "../diff.js";
-import { inspect, type Row } from "../doctor.js";
+import { inspect, type Row, toolStatus } from "../doctor.js";
 import { plainError, tilde } from "../fmt.js";
 import {
   applyOptions,
@@ -21,7 +22,17 @@ import {
   renewedApprovals,
 } from "../init.js";
 import { chosenTools, connectedTools } from "../tools.js";
-import type { CliCheck, Extras, FixFile, FixOption, FixPlan, HealthItem } from "./contract.js";
+import { ACCESS_TEXT, readWorkerAccess } from "../worker-access.js";
+import type {
+  Checkup,
+  CheckupLine,
+  CliCheck,
+  Extras,
+  FixFile,
+  FixOption,
+  FixPlan,
+  HealthItem,
+} from "./contract.js";
 
 /* ---------- reading ---------- */
 
@@ -122,6 +133,13 @@ export function healthFrom(input: {
 
 /** The same facts as `conveno doctor`, as friendly rows. Never throws. */
 export async function loadSetup(ctx: Ctx): Promise<{ clis: CliCheck[]; health: HealthItem[] }> {
+  const { clis, health } = await readSetup(ctx);
+  return { clis, health };
+}
+
+async function readSetup(
+  ctx: Ctx,
+): Promise<{ clis: CliCheck[]; health: HealthItem[]; rows: Row[] }> {
   const rows = await Promise.all(ctx.adapters.map((a) => inspect(ctx, a)));
   const chosen = new Set(await chosenTools(ctx));
   const connected = new Set(await connectedTools(ctx));
@@ -157,7 +175,110 @@ export async function loadSetup(ctx: Ctx): Promise<{ clis: CliCheck[]; health: H
   } catch (e) {
     daemon = daemonProblem(ctx.theme, e).notRunning ? "stopped" : "unreachable";
   }
-  return { clis, health: healthFrom({ daemon, ...(sync ? { sync } : {}), clis }) };
+  return { clis, rows, health: healthFrom({ daemon, ...(sync ? { sync } : {}), clis }) };
+}
+
+/* ---------- the setup check ---------- */
+
+/** How messages reach a tool, in plain words. */
+export function deliveryWords(tiers: readonly string[]): string {
+  if (tiers.includes("idle wake")) return "It wakes up when a message comes in.";
+  if (tiers.includes("end of turn")) return "Messages arrive when it finishes a turn.";
+  if (tiers.includes("next turn")) return "Messages arrive at your next prompt.";
+  return "It reads messages when it is asked to.";
+}
+
+/**
+ * What `conveno doctor` reports, as plain lines grouped for the app: Conveno, each tool (with a
+ * fix id on what the app can fix), then the helpers. Never throws.
+ */
+export async function loadCheckup(ctx: Ctx): Promise<Checkup> {
+  const { clis, health, rows } = await readSetup(ctx);
+  const groups: Checkup["groups"] = [];
+
+  const general: CheckupLine[] = health
+    .filter((h) => !h.fixId && h.text !== "Up to date" && !/ CLIs? ready$/.test(h.text))
+    .map((h) => ({ level: h.level, text: h.text }));
+  const ancestry = await ctx.ancestry(5_000).catch(() => ({ complete: true }));
+  if (!ancestry.complete) {
+    general.push({
+      level: "warn",
+      text: "Can't tell which tool is which. Messages still arrive when a tool asks.",
+    });
+  }
+  groups.push({ title: "Conveno", lines: general });
+
+  const quiet: CheckupLine[] = [];
+  for (const row of rows) {
+    const check = clis.find((c) => c.cli === row.adapter.cli);
+    if (!check) continue;
+    const name = check.label;
+    if (check.chosen === false) {
+      if (check.status !== "not-installed") {
+        quiet.push({ level: "info", text: `${name} is not set up (you did not pick it)` });
+      }
+      continue;
+    }
+    const lines: CheckupLine[] = [];
+    const fixId = `init:${check.cli}`;
+    if (check.status === "not-installed") {
+      lines.push({
+        level: check.connected ? "ok" : "info",
+        text: check.connected
+          ? "Connected, but the program is not on this computer"
+          : "Not on this computer",
+      });
+    } else if (check.status === "blocked") {
+      lines.push({ level: "error", text: `Blocked: ${check.note ?? "see Set up tools"}` });
+    } else if (check.status === "not-set-up") {
+      lines.push({ level: "warn", text: "Not set up yet", fixId });
+    } else if (check.status === "needs-update") {
+      lines.push({ level: "warn", text: "Needs a quick update", fixId });
+    } else {
+      const { tiers } = toolStatus(row, ctx.compat);
+      lines.push({ level: "ok", text: "Set up and working" });
+      lines.push({ level: "info", text: deliveryWords(tiers) });
+      if (check.note) lines.push({ level: "info", text: check.note });
+    }
+    for (const n of row.adapterNotes ?? []) lines.push({ level: "info", text: n });
+    groups.push({
+      title: name,
+      ...(check.version ? { note: check.version } : {}),
+      lines,
+    });
+  }
+  if (quiet.length > 0) groups.push({ title: "Other tools", lines: quiet });
+
+  // Helpers: which of the ready tools can run in the background, and what they may do.
+  const ready = clis.filter((c) => c.status === "ready" && c.chosen !== false).map((c) => c.cli);
+  const helpers: CheckupLine[] = [];
+  for (const r of acpReadiness(ctx, ready)) {
+    const name = clis.find((c) => c.cli === r.cli)?.label ?? r.cli;
+    if (r.command) {
+      helpers.push({
+        level: "ok",
+        text: r.onDemand
+          ? `${name} can run helpers (the first start downloads a small add-on)`
+          : `${name} can run helpers`,
+      });
+    } else if (r.noNpx) {
+      helpers.push({
+        level: "warn",
+        text: `${name} needs Node.js before it can run helpers`,
+      });
+    } else {
+      helpers.push({
+        level: "info",
+        text: `${name} needs a small add-on to run helpers. Turn on Helper downloads in the menu.`,
+      });
+    }
+  }
+  helpers.push({
+    level: "info",
+    text: `Helpers may: ${ACCESS_TEXT[readWorkerAccess(ctx).access].label.toLowerCase()}`,
+  });
+  groups.push({ title: "Helpers", lines: helpers });
+  return { groups };
 }
 
 /* ---------- changing ---------- */

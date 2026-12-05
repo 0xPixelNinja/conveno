@@ -4,6 +4,7 @@
  * docked on the right in wide windows (space opens it as a dialog otherwise). Menus,
  * questions and the other screens open as dialogs over it.
  */
+import { SPAWN_TABLE } from "@conveno/core";
 import { SESSION_NAME_PATTERN } from "@conveno/protocol";
 import { Box, Text, useInput } from "ink";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -37,15 +38,18 @@ import { cut } from "../ui.js";
 import { WorkerAccessScreen } from "./access.js";
 import { AccountScreen } from "./account.js";
 import { ActivityDialog } from "./activity-dialog.js";
+import { CheckupScreen } from "./checkup.js";
 import { ComputersScreen } from "./computers.js";
 import type { HomeDeps } from "./deps.js";
 import { FixScreen } from "./fix.js";
+import { HelperDownloadsScreen } from "./helpers.js";
 import { useStoreState } from "./hooks.js";
 import { layoutHome, minHomeRows, sessionRows } from "./layout.js";
 import { KEY_ITEMS, MENU_ITEMS } from "./menu.js";
 import { WorkerModelsScreen } from "./models.js";
 import { PeekDialog } from "./peek-dialog.js";
 import { ActivityList, DetailBody, FLASH_MS, type Flash, sessionColumns } from "./sessions.js";
+import { type HelperTool, StartHelperScreen } from "./start.js";
 import { UninstallScreen } from "./uninstall.js";
 import { clock, needsYou, problemLine, problemsOf, reasonOf, wasDenied } from "./util.js";
 
@@ -234,6 +238,89 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     return true;
   };
 
+  /** Tools that are set up here and can run in the background. */
+  const helperTools = (): HelperTool[] =>
+    (state.setup?.clis ?? []).flatMap((c) =>
+      c.chosen !== false && c.status === "ready" && SPAWN_TABLE[c.cli]?.acp
+        ? [{ cli: c.cli, name: c.label }]
+        : [],
+    );
+
+  const startHelper = (back = false): boolean => {
+    const tools = helperTools();
+    if (tools.length === 0) {
+      say("No tool is ready to run a helper yet. Try Check setup.", "warn");
+      return false;
+    }
+    dialog.push(
+      <StartHelperScreen
+        actions={actions}
+        tools={tools}
+        onBack={goBack}
+        onStarted={(label, name) => {
+          done();
+          say(`Started ${name ?? label}. It shows up on the list soon.`);
+        }}
+      />,
+      { title: "Start a helper", size: "large", dismissable: false, label: "esc back", back },
+    );
+    return true;
+  };
+
+  const startStop = (back = false): boolean => {
+    const who = target();
+    if (!who) return false;
+    if (who.remote) {
+      say("That one's on another computer. Stop it there.", "warn");
+      return false;
+    }
+    if (!who.spawned) {
+      say("Conveno didn't start that one, so it can't stop it. Use x to remove it.", "warn");
+      return false;
+    }
+    dialog.push(
+      <DialogConfirm
+        message={`Stop ${who.name}?`}
+        detail="It ends what it is doing and goes offline. You can start another one any time."
+        yes="Stop it"
+        no="Keep it"
+        defaultNo
+        onYes={() => {
+          say(`Stopping ${who.name}…`, "info");
+          actions.stop(who.id).then(
+            () => say(`Stopped ${who.name}.`),
+            (e: unknown) => say(reasonOf(e, "That did not stop."), "error"),
+          );
+        }}
+      />,
+      { title: "Stop", size: "small", back },
+    );
+    return true;
+  };
+
+  const startCheck = (): void => {
+    open(
+      <CheckupScreen
+        actions={actions}
+        onBack={goBack}
+        onFix={(list, after) =>
+          open(
+            <FixScreen
+              problems={list}
+              actions={actions}
+              onBack={() => {
+                goBack();
+                after();
+              }}
+            />,
+            "Fix",
+          )
+        }
+      />,
+      "Check setup",
+    );
+  };
+
   const startFix = (): void => {
     if (problems.length === 0) {
       say("Everything is in order.", "info");
@@ -269,6 +356,8 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     if (id === "lead") return startLead(back);
     if (id === "rename") return startRename(back);
     if (id === "remove") return startRemove(back);
+    if (id === "start") return startHelper(back);
+    if (id === "stop") return startStop(back);
     if (id === "activity") return openActivity(back);
     if (id === "peek") return openPeek(back);
     if (id === "computers")
@@ -292,6 +381,28 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
         "Worker access",
       );
     else if (id === "models") models();
+    else if (id === "check") startCheck();
+    else if (id === "downloads")
+      open(
+        <HelperDownloadsScreen
+          actions={actions}
+          onBack={goBack}
+          onSaved={(on) => {
+            done();
+            say(
+              on
+                ? "Conveno will download helper add-ons when needed."
+                : "Helper downloads are off.",
+            );
+          }}
+          onFailed={(e) => {
+            done();
+            say(reasonOf(e, "That did not save."), "error");
+          }}
+        />,
+        "Helper downloads",
+        "medium",
+      );
     else if (id === "uninstall")
       dialog.push(
         <DialogConfirm
@@ -332,6 +443,10 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     "lead",
     "rename",
     "remove",
+    "start",
+    "stop",
+    "check",
+    "downloads",
     "activity",
     "workers",
     "models",
@@ -422,6 +537,9 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     if (input === "l") return startLead();
     if (input === "r") return startRename();
     if (input === "x") return startRemove();
+    if (input === "n") return startHelper();
+    if (input === "s") return startStop();
+    if (input === "c") return startCheck();
     if (input === "f") return startFix();
     if (input === "/") return openMenu();
     if (input === "?") return openKeys();
@@ -476,6 +594,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   const keys: KeyHint[] = empty
     ? [
         { k: "a", label: "activity", send: "a", priority: 4 },
+        { k: "n", label: "new helper", send: "n", priority: 3 },
         { k: "/", label: "menu", send: "/", priority: 5 },
         { k: "?", label: "keys", send: "?" },
         { k: "q", label: "quit", send: "q", priority: 1 },
@@ -487,6 +606,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
         ...(docked ? [] : [{ k: "space", label: "peek", send: " ", priority: 7 }]),
         { k: "l", label: "lead", send: "l", priority: 4 },
         { k: "r", label: "rename", send: "r", priority: 3 },
+        { k: "n", label: "new helper", send: "n", priority: 3 },
         { k: "x", label: "remove", send: "x", priority: 2 },
         ...(problems.length > 0 ? [{ k: "f", label: "fix", send: "f", priority: 8 }] : []),
         { k: "/", label: "menu", send: "/", priority: 10 },

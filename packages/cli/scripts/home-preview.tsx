@@ -20,7 +20,7 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { AppState } from "../src/tui/contract.js";
+import type { AppActions, AppState } from "../src/tui/contract.js";
 import { fakeStore, fleet, fleetActivity } from "../src/tui/home/fixtures.js";
 import { Home } from "../src/tui/home/Home.js";
 import { DialogProvider } from "../src/tui/kit/dialog.js";
@@ -53,10 +53,11 @@ interface Case {
   rows: number;
   /** Keys to type once drawn. */
   keys?: string[];
+  actions?: Partial<AppActions>;
 }
 
 async function show(c: Case): Promise<void> {
-  const store = fakeStore(c.state);
+  const store = fakeStore(c.state, c.actions);
   const home = (
     <DialogProvider>
       <Home
@@ -213,5 +214,85 @@ await show({
   columns: 100,
   rows: 30,
   keys: ["/", ..."other", "\r", "a"],
+});
+const helperTeam = (): Partial<AppState> => ({
+  ...team(5),
+  setup: {
+    clis: [
+      { cli: "claude", label: "Claude Code", status: "ready" },
+      { cli: "codex", label: "Codex", status: "ready" },
+    ],
+    health: [],
+  },
+});
+const checkup = {
+  getCheckup: async () => ({
+    groups: [
+      { title: "Conveno", lines: [{ level: "ok" as const, text: "Conveno is running" }] },
+      {
+        title: "Codex",
+        note: "0.5.0",
+        lines: [{ level: "warn" as const, text: "Needs a quick update", fixId: "init:codex" }],
+      },
+      {
+        title: "Claude Code",
+        note: "2.1.0",
+        lines: [
+          { level: "ok" as const, text: "Set up and working" },
+          { level: "info" as const, text: "It wakes up when a message comes in." },
+        ],
+      },
+      {
+        title: "Helpers",
+        lines: [{ level: "info" as const, text: "Helpers may: read and edit" }],
+      },
+    ],
+  }),
+};
+for (const [columns, rows] of [
+  [80, 24],
+  [60, 20],
+] as const) {
+  await show({
+    title: `${columns}x${rows}, start a helper (n), the task`,
+    file: `home-${columns}x${rows}-start.txt`,
+    state: helperTeam(),
+    columns,
+    rows,
+    keys: ["n", "\r", ..."check the tests in api/"],
+  });
+  await show({
+    title: `${columns}x${rows}, start a helper, the details`,
+    file: `home-${columns}x${rows}-start-options.txt`,
+    state: helperTeam(),
+    columns,
+    rows,
+    keys: ["n", "\r", ..."check the tests in api/", "\r"],
+  });
+  await show({
+    title: `${columns}x${rows}, check setup (c)`,
+    file: `home-${columns}x${rows}-check.txt`,
+    state: helperTeam(),
+    columns,
+    rows,
+    keys: ["c"],
+    actions: checkup,
+  });
+}
+await show({
+  title: "80x24, stop (s)",
+  file: "home-80x24-stop.txt",
+  state: helperTeam(),
+  columns: 80,
+  rows: 24,
+  keys: ["\x1b[B", "s"],
+});
+await show({
+  title: "80x24, helper downloads (menu)",
+  file: "home-80x24-downloads.txt",
+  state: helperTeam(),
+  columns: 80,
+  rows: 24,
+  keys: ["/", ..."downloads", "\r"],
 });
 await show({ title: "Too small (36 columns)", state: team(6), columns: 36, rows: 10 });

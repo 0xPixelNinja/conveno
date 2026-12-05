@@ -15,7 +15,9 @@ import {
   readSettings,
   realSpawnDeps,
   SPAWN_TABLE,
+  SpawnError,
   signedInAccountApi,
+  spawnRecordOfSession,
   spawnSession,
   writeModelMenu,
   writeSettings,
@@ -23,12 +25,13 @@ import {
 import type { EventPayload, Session } from "@conveno/protocol";
 import { openInBrowser } from "../account.js";
 import { type Ctx, connectOpts } from "../ctx.js";
+import { tilde } from "../fmt.js";
 import { chosenTools } from "../tools.js";
 import { readWorkerAccess, saveWorkerAccess } from "../worker-access.js";
 import { ACTIVITY_MAX, appendActivity, createActivityTracker } from "./activity.js";
 import type { AppActions, AppState, DeviceList, RelayStatus, Store } from "./contract.js";
 import { cancelPair, confirmPair, pairStatus, startPair } from "./pair.js";
-import { applyFix, getExtras, loadSetup, planFix, setHelpers } from "./setup-data.js";
+import { applyFix, getExtras, loadCheckup, loadSetup, planFix, setHelpers } from "./setup-data.js";
 
 const POLL_MS = 15_000;
 const WATCH_MS = 5_000;
@@ -262,17 +265,37 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
         client: c,
         runner,
       });
-      const res = await spawnSession(deps, {
-        cli: p.cli,
-        callerCwd: ctx.cwd,
-        cwd: p.cwd,
-        name: p.name,
-        task: p.prompt,
-        window: p.window,
-        confineToHome: false,
-      });
-      return { sessionId: res.id };
+      try {
+        const res = await spawnSession(deps, {
+          cli: p.cli,
+          callerCwd: ctx.cwd,
+          cwd: p.cwd,
+          name: p.name,
+          task: p.prompt,
+          window: p.window,
+          access: p.access,
+          model: p.model,
+          confineToHome: false,
+        });
+        return { sessionId: res.id, name: res.name };
+      } catch (e) {
+        // A SpawnError carries what happened and what to do; the screens show one line.
+        if (e instanceof SpawnError) throw new Error(e.fix ? `${e.message} ${e.fix}` : e.message);
+        throw e;
+      }
     },
+    workFolder: () => tilde(ctx.cwd, ctx.home),
+    async stop(sessionId) {
+      const s = state.sessions.find((x) => x.id === sessionId);
+      if (!s) throw new Error("That one is gone already.");
+      if (s.remote) throw new Error("That one is on another computer. Stop it there.");
+      const rec = spawnRecordOfSession(ctx.dataDir, sessionId);
+      if (!rec) throw new Error("Conveno didn't start that one, so it can't stop it.");
+      if (!rec.acp)
+        throw new Error("That one runs in its own window. Close the window to stop it.");
+      await (await import("../acp.js")).stopWorker(ctx, rec);
+    },
+    getCheckup: () => loadCheckup(ctx),
     async refreshSetup() {
       await loadSetupData();
     },

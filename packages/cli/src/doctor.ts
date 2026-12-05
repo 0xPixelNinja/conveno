@@ -76,6 +76,36 @@ export function activeTiers(
   ];
 }
 
+/**
+ * What doctor and the app's setup check say about one installed CLI that is set up or should be:
+ * whether it is `good`, how it was found against the version floor, the delivery tiers that work
+ * now and a one-line `note`.
+ */
+export function toolStatus(
+  r: Row,
+  compatTable: Parameters<typeof compatStatus>[2],
+): { good: boolean; compat: CompatStatus; tiers: string[]; note: string } {
+  const good = r.mcp === "ok" && (r.hooks === null || r.hooks === "ok") && !r.planError;
+  const compat = compatStatus(r.adapter.cli, r.detection.version, compatTable);
+  const tiers = activeTiers(r);
+  let note = tiers.includes("idle wake")
+    ? "wakes idle sessions"
+    : tiers.includes("end of turn")
+      ? "wakes at the end of a turn, no idle wake"
+      : tiers.includes("next turn")
+        ? "delivered at the next prompt"
+        : "read through the inbox tool";
+  if (!good) {
+    note = r.planError
+      ? "config could not be read"
+      : r.mcp === "outdated" || r.hooks === "outdated"
+        ? "needs an update"
+        : "not fully configured";
+  }
+  if (compat.kind === "older") note = `older than ${compat.minimum}, which Conveno needs`;
+  return { good, compat, tiers, note };
+}
+
 export async function inspect(ctx: Ctx, adapter: Adapter): Promise<Row> {
   const env = adapterEnv(ctx);
   let detection: Detection;
@@ -291,24 +321,7 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
       ]);
       continue;
     }
-    const good = r.mcp === "ok" && (r.hooks === null || r.hooks === "ok") && !r.planError;
-    const compat = compatStatus(adapter.cli, detection.version, ctx.compat);
-    const tiers = activeTiers(r);
-    let note = tiers.includes("idle wake")
-      ? "wakes idle sessions"
-      : tiers.includes("end of turn")
-        ? "wakes at the end of a turn, no idle wake"
-        : tiers.includes("next turn")
-          ? "delivered at the next prompt"
-          : "read through the inbox tool";
-    if (!good) {
-      note = r.planError
-        ? "config could not be read"
-        : r.mcp === "outdated" || r.hooks === "outdated"
-          ? "needs an update"
-          : "not fully configured";
-    }
-    if (compat.kind === "older") note = `older than ${compat.minimum}, which Conveno needs`;
+    const { good, compat, tiers, note } = toolStatus(r, ctx.compat);
     const glyph = good && compat.kind !== "older" ? t.status("ok") : t.status("warn");
     table.push([
       `  ${glyph} ${adapter.cli}`,

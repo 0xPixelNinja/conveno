@@ -1,3 +1,5 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { RecentMessage } from "@conveno/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { testCtx } from "../test-utils.js";
@@ -182,6 +184,30 @@ describe("store: actions", () => {
     await store.actions.remove(ID(2));
     expect(client.calls["session.remove"]).toHaveBeenCalledWith({ sessionId: ID(2) });
     expect(store.getState().sessions.map((s) => s.id)).toEqual([ID(1)]);
+  });
+});
+
+describe("store: stop a helper", () => {
+  const record = (dir: string, name: string, body: object) => {
+    mkdirSync(join(dir, "spawn"), { recursive: true });
+    writeFileSync(join(dir, "spawn", `${name}.json`), JSON.stringify(body));
+  };
+
+  it("says why a session that is not a worker cannot be stopped", async () => {
+    const { store } = await make(fakeClient({ sessions: [session(1)] }));
+    await expect(store.actions.stop(ID(1))).rejects.toThrow("Conveno didn't start that one");
+    await expect(store.actions.stop(ID(9))).rejects.toThrow("gone already");
+  });
+
+  it("will not stop a worker that runs in a window", async () => {
+    const { store, ctx } = await make(fakeClient({ sessions: [session(1)] }));
+    record(ctx.dataDir, "worker-1", {
+      name: "worker-1",
+      cli: "claude",
+      startedAt: "2026-11-27T12:00:00.000Z",
+      sessionId: ID(1),
+    });
+    await expect(store.actions.stop(ID(1))).rejects.toThrow("runs in its own window");
   });
 });
 
