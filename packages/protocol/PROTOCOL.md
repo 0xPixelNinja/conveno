@@ -465,8 +465,7 @@ account's devices and never sees content. Everything below is version `v = 1`.
   `https://api.conveno.dev/api/auth/jwks`), with:
   - `alg` exactly `EdDSA` (the account service's algorithm; never `none`, HMAC or another
     asymmetric algorithm, RFC 8725 sections 2.1 and 3.1), and a `kid` that is in the key set;
-  - `typ` absent or `JWT`. Any other type (such as Better Auth's session cookie cache,
-    `better-auth.session-cache+jwt`) is another kind of token signed with the same key and is
+  - `typ` absent or `JWT`. Any other type is another kind of token signed with the same key and is
     refused (explicit typing, RFC 8725 section 3.11);
   - `iss` equal to `ACCOUNT_ISSUER` (default `https://api.conveno.dev`) and `aud` containing
     `ACCOUNT_AUDIENCE` (default `conveno`), as section 8 specifies;
@@ -500,7 +499,7 @@ The relay closes a connection when its token's `exp` passes, with an `error` fra
 | `t` | Direction | Fields |
 |---|---|---|
 | `challenge` | relay to device | `v, nonce` (32 random bytes, base64). First frame on every connection. |
-| `hello` | device to relay | `v, deviceId, signingKey` (Ed25519 public key, base64), `sig` (Ed25519 over the hello bytes below), and optionally `client: { name, version }` (each 1..64 chars; the daemon sends `name: "conveno-cli"` and its version) and `features: string[]` (at most 32). Neither is signed; 0.2.0-rc.16 and older send neither. |
+| `hello` | device to relay | `v, deviceId, signingKey` (Ed25519 public key, base64), `sig` (Ed25519 over the hello bytes below), and optionally `client: { name, version }` (each 1..64 chars; the daemon sends `name: "conveno-cli"` and its version) and `features: string[]` (at most 32). Neither is signed, and both may be absent. |
 | `ready` | relay to device | `v, deviceId, online: DeviceId[]` (the account's other connected devices; empty for a device outside the stored list). Followed at once by `list`, then by the queued envelopes. |
 | `presence` | relay to device | `v, deviceId, online: bool`. Another device connected or left. Sent only to active members of the stored list (to every device while there is no list); a device that the list just added gets one for each device online. |
 | `envelope` | both | `v, id: MessageId, fromDevice, toDevice, ts, head` (64 hex chars), `len` (1..512), `enc` (32 bytes, base64), `ciphertext` (base64, at most 524,288 chars), `sig` (64 bytes, base64). See 6.3. The relay carries it only when both devices are active members of the stored list (`not_member`). |
@@ -716,15 +715,15 @@ that:
 
 ## 8. Account access tokens
 
-Conveno Pro accounts are run by the account server, at `https://api.conveno.dev`. A service
+Conveno Pro accounts are run by the account service, at `https://api.conveno.dev`. A service
 that needs to know who a user is and whether they have Pro, such as the relay, takes an access
-token from the client and verifies it offline. It never calls the account server per request.
+token from the client and verifies it offline. It never calls the account service per request.
 
-A token is a JWT signed with EdDSA (Ed25519) by Better Auth's JWT plugin. Verify it with a JWKS:
+A token is a JWT signed with EdDSA (Ed25519) by the account service. Verify it with a JWKS:
 
 | | |
 |---|---|
-| JWKS | `https://api.conveno.dev/api/auth/jwks`. Cache it. Fetch it again when a token names a `kid` you do not hold. Keys rotate every 90 days, and the old key stays published for 7 days after. |
+| JWKS | `https://api.conveno.dev/api/auth/jwks`. Cache it. Fetch it again when a token names a `kid` you do not hold. Keys can rotate; the old key stays published for a while after. |
 | `iss` | `https://api.conveno.dev`. Check it. |
 | `aud` | `conveno`. Check it. |
 | `sub` | The user id, an opaque string. This is the account id. |
@@ -735,7 +734,7 @@ A token is a JWT signed with EdDSA (Ed25519) by Better Auth's JWT plugin. Verify
 
 No other claim is present. The token holds no email and no name.
 
-**Device binding.** A login (a Better Auth session) is bound to one relay device id, once, before
+**Device binding.** A login (an account session) is bound to one relay device id, once, before
 the device first connects to the relay: `POST /api/device/bind` with `{ "deviceId" }` and
 `Authorization: Bearer <refreshToken>`. The account service answers 200 and adds `did` to the
 tokens of that session from then on, 400 for a malformed id, 409 if the session is bound to
@@ -743,78 +742,37 @@ another id, 403 if the id was revoked, 401 if the session is not valid. The rout
 only from the `Authorization` header, never from a cookie.
 
 **Revocation.** There is no revoke route: a revocation exists only as a signed entry in the device
-list (6.4). When the relay stores a list that revokes a device, it calls the account service over a
-Cloudflare service binding to the account Worker's named entrypoint `RelayHooks`:
-`revokeDevices(accountId, [{ deviceId, listedAt }])`, where `listedAt` is when the relay stored the
-list with the revocation (Unix ms, the relay's clock). A named entrypoint is reachable only through
-a binding, never from the internet. The account service records each id as revoked for the account
-and deletes every session bound to it, so the revoked device can no longer renew its token, and
-refuses to bind the id again. It ignores a report whose `listedAt` is not later than the account's
-last reset (below). The relay keeps the reports until the call succeeds and retries every minute. The account
-service does not read the relay's list: the relay is the authority on membership, and this call
-only ends the revoked device's login (the relay already refuses it).
+list (6.4). When the relay stores a list that revokes a device, it reports the revocation to the
+account service (device id and the time the relay stored the list). The account service then ends
+the revoked device's login: it can no longer renew its token and cannot bind the id again. The
+relay keeps the report until it is delivered and retries it. The account service does not read the
+relay's list: the relay is the authority on membership, and the report only ends the device's login
+(the relay already refuses it).
 
 **Reset devices.** The owner's way back when no device they trust is left in the list (for example
-when a stolen device revoked theirs): a form on `/account`, `POST /account/reset-devices` with
-`confirm=reset`. It needs a browser session created in the last 5 minutes by a GitHub sign-in
-(a passkey sign-in does not count: GitHub is the account's root of trust) and refuses a request
-with an `Authorization` header. In one batch, the account
-service deletes every other session of the account, bound to a device or not, and every device
-authorization code of the user (pending or approved, RFC 8628), unbinds the session that made the
-request (its tokens carry no `did` until it binds a new device), deletes every revoked id of the
-account, and increments the account's relay epoch, which every access token minted from then on
-carries as `rep`. Then it calls the relay's named entrypoint `AccountAdmin` over a service binding:
-`resetAccount(accountId, epoch)`, which answers the reset's time by the relay's clock (Unix ms). If
-the call fails, the sign-ins have ended but the relay still has the list; a second reset repeats
-both steps with a higher epoch. Once the relay answered, the account service checks that the user
-still exists; if an account deletion ran meanwhile, it calls `deleteAccount` again. The
-relay deletes the stored list, the queues and the key bindings, disconnects every device, and from
-then on refuses access tokens with a lower `rep`, and those whose `iat` is not later than the
-reset's second (6.1); a new sign-in takes at least a second. A reset also deletes the `deleted`
-marker an account deletion that stopped part way left behind (below). The reset form lists the
-account's passkeys; the ones the owner ticks (`passkey` fields) are deleted in the same batch,
-before the epoch is incremented. When a passkey sign-in creates a session, one statement records
-it only if the passkey and the session both still exist; otherwise the session is deleted and the
-sign-in refused, so a sign-in verified while such a batch ran cannot survive it. Likewise for
-`/api/auth/device/token`: the account service reads the code's user and relay epoch before the
-exchange and keeps the new session only if it still exists and the epoch is unchanged; otherwise
-it deletes the session and answers 400 `access_denied`. The account service records the reset's time and deletes any revoked id
-reported for a list stored before it (a report can be on its way while the reset runs), and
-ignores such reports from then on. Every device sees that the relay holds no list for it and
-raises a `not_prefix` conflict (6.4); the owner signs each one in again, runs `devices.reset` on
-it and pairs it again.
+when a stolen device revoked theirs). It needs a recent GitHub sign-in on the account page. The
+account service ends every other login of the account, forgets the revoked ids, and raises the
+account's relay epoch, which every access token minted from then on carries as `rep`. It tells the
+relay, which deletes the stored list, the queues and the key bindings, disconnects every device,
+and from then on refuses access tokens with a lower `rep` and those issued before the reset (6.1).
+If the relay cannot be reached, the logins have still ended, and a second reset repeats the step
+with a higher epoch. Every device sees that the relay holds no list for it and raises a
+`not_prefix` conflict (6.4); the owner signs each one in again, runs `devices.reset` on it and
+pairs it again.
 
-**Deleting a passkey.** `POST /account/passkey/delete` (a GitHub sign-in from the last 5 minutes)
-is a smaller reset, since the passkey may already have signed someone in. In one batch, the
-account service deletes the passkey, every other session and every device authorization code of
-the user, and increments the relay epoch. Then it calls `AccountAdmin.raiseEpoch(accountId,
-epoch)`: the relay stores the larger of the two epochs, closes the connections opened with a lower
-`rep` and refuses such tokens from then on. The device list, the queues and the revoked ids stay.
-If the relay call fails, the page says so, and `POST /account/relay-epoch` sends the stored epoch
-again; repeating it is harmless. Adding a passkey also needs a GitHub sign-in from the last 5
-minutes.
+**Passkeys.** Removing a passkey also needs a recent GitHub sign-in. It ends the account's other
+logins and raises the relay epoch, so the relay closes connections opened with a lower `rep` and
+refuses such tokens. The device list, the queues and the revoked ids stay.
 
-**Better Auth endpoints.** Under `/api/auth` the account service serves only the GitHub callback,
-the passkey sign-in and registration endpoints, the device authorization endpoints, `/token`,
-`/jwks` and `/sign-out`; every other endpoint answers 404.
+**Auth endpoints.** Under `/api/auth` the account service serves only the sign-in callbacks, the
+device authorization endpoints, `/token`, `/jwks` and `/sign-out`; every other endpoint answers 404.
 
-**Account deletion.** Deleting the account (on `/account`, or by the account service's
-inactive-account rule) runs these steps in order, stopping at the first failure: delete the
-Stripe customer (a customer Stripe no longer has counts as deleted), so a surviving account is
-not billed; `AccountAdmin.deleteAccount(accountId)`; delete the account's rows; delete the user;
-`deleteAccount` again, in case a reset in between lifted the marker. On the page it needs a
-GitHub sign-in from the last 5 minutes.
-The relay closes every connection of the account and deletes its list, queues, key bindings and
-pending revocation reports, keeping only a `deleted` marker that refuses every later connection
-for that account id (tokens issued before the deletion last up to 15 minutes). Every step can be
-repeated, so a retry finishes the deletion; the account page names the steps that were done
-(`error=delete`, `delete-stripe`, `delete-relay`, `delete-rows`). Without the relay binding
-nothing is done. If a deletion stops after the relay step, the account can still reset its
-devices, which lifts the marker.
-
-Service bindings and named entrypoints:
-https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/ and
-https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/rpc/.
+**Account deletion.** Deleting the account needs a recent GitHub sign-in. It removes the account's
+data from the account service, and the relay forgets the account: it closes every connection and
+deletes the list, queues, key bindings and pending revocation reports. It keeps only a `deleted`
+marker that refuses every later connection for that account id (tokens issued before the deletion
+last up to 15 minutes). A failed deletion can be retried until it finishes. If it stops part way,
+the account can still reset its devices, which lifts the marker.
 
 `plan` is the plan when the token was issued, so a change reaches a verifier within 15 minutes:
 a user who upgrades is `free` to the relay until the client refreshes. A relay that must act sooner
@@ -832,17 +790,16 @@ one endpoint: the request, and the status and body the service answers, for succ
 errors a client must handle (an unknown or expired session, a revoked device, a free plan,
 `authorization_pending`, `slow_down`, `access_denied`, `expired_token`). When this section and a
 fixture disagree, the fixture is right: change both together. The client (`@conveno/core`)
-replays every fixture through its code with a fake `fetch`, and the account service's tests send
-every fixture request to the real Worker and check status, schema and, where the case says
-`exact`, the body. A change to the API starts with a change to a fixture. Responses may gain
-fields (clients ignore what they do not know); the service's tests refuse a field no schema lists.
+replays every fixture through its code with a fake `fetch`, and the account service is tested
+against the same fixtures. A change to the API starts with a change to a fixture. Responses may gain
+fields (clients ignore what they do not know).
 
 ### On the client
 
 `conveno login` runs the OAuth 2.0 device authorization grant (RFC 8628) against the account
-server and saves `{ accessToken, refreshToken, expiresAt }` in `<data dir>/account.json`, mode
+service and saves `{ accessToken, refreshToken, expiresAt }` in `<data dir>/account.json`, mode
 0600. `expiresAt` is the access token's expiry in milliseconds since the epoch. The refresh token
-is a Better Auth session token and is only ever sent to `api.conveno.dev`, as
+is a session token and is only ever sent to `api.conveno.dev`, as
 `Authorization: Bearer <refreshToken>` on `GET /api/auth/token`, which answers `{ "token": "<jwt>" }`.
 A client renews the access token when it is within 60 seconds of `expiresAt`. A `401` from that call
 means the login was revoked: the user runs `conveno login` again. Before connecting to the relay,
