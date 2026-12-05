@@ -25,6 +25,7 @@ import {
   type SessionId,
   sanitizeLine,
 } from "@conveno/protocol";
+import { relayDownMessage, type Unreachable } from "../relay/hub-sessions.js";
 import type { SessionRow } from "../store.js";
 import type { Conn, Daemon } from "./context.js";
 import { emitMessage } from "./events.js";
@@ -35,6 +36,26 @@ import { tierFor } from "./wake.js";
 
 /** Unread messages one session may hold. */
 export const MAX_UNREAD_PER_SESSION = 1000;
+
+/** The error for a message to a computer that cannot be reached, or undefined if it can. */
+function unreachableError(u: Unreachable | undefined): ConvenoError | undefined {
+  if (!u) return undefined;
+  if (u.why === "unknown") {
+    return new ConvenoError(
+      RpcErrorCode.NotFound,
+      `No linked computer is named "${u.prefix}". Run list_sessions to see who is available.`,
+      "no_such_device",
+    );
+  }
+  if (u.why === "relay_down") {
+    return new ConvenoError(RpcErrorCode.NotFound, relayDownMessage(u.computer), "relay_offline");
+  }
+  return new ConvenoError(
+    RpcErrorCode.NotFound,
+    `${u.computer} is offline, so the message wasn't sent.`,
+    "computer_offline",
+  );
+}
 
 export function sendMessage(daemon: Daemon, p: IpcParams<"message.send">) {
   const sender = requireSession(daemon, p.sessionId);
@@ -123,7 +144,12 @@ export function deliverFrom(
       e instanceof ConvenoError && e.code === RpcErrorCode.NotFound
         ? daemon.relay?.resolveRemote(p.to)
         : undefined;
-    if (!remote) throw e;
+    if (!remote) {
+      if (e instanceof ConvenoError && e.code === RpcErrorCode.NotFound) {
+        throw unreachableError(daemon.relay?.unreachable?.(p.to)) ?? e;
+      }
+      throw e;
+    }
     return sendToRemote(daemon, make(p.to), remote, sender.hops);
   }
   const targetRow = rows.find((r) => r.id === target.id) as SessionRow;

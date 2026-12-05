@@ -1001,6 +1001,68 @@ describe("messages", () => {
     expect(bad.error?.message).toContain("01HZZZZZZZZZZZZZZZZZZZZZZZ");
   });
 
+  describe("a session on another computer that cannot be reached", () => {
+    const stand = (u: unknown) =>
+      h.daemon.testRelay.set({
+        resolveRemote: () => undefined,
+        unreachable: () => u as never,
+        stop: () => undefined,
+      });
+
+    it("says the relay is down, naming the computer", async () => {
+      const c = await h.authed();
+      const a = (await register(c)).session;
+      stand({ why: "relay_down", computer: "desktop" });
+      const r = await c.rpc("message.send", text("desktop:api", a.id));
+      expect(r.error?.code).toBe(RpcErrorCode.NotFound);
+      expect(r.error?.message).toBe(
+        "Can't reach desktop right now, so the message wasn't sent. Try again when it's back online.",
+      );
+      expect((r.error?.data as { reason?: string } | undefined)?.reason).toBe("relay_offline");
+    });
+
+    it("says the computer is offline when the relay is up", async () => {
+      const c = await h.authed();
+      const a = (await register(c)).session;
+      stand({ why: "offline", computer: "desktop" });
+      const r = await c.rpc("message.send", text("desktop:api", a.id));
+      expect(r.error?.message).toBe("desktop is offline, so the message wasn't sent.");
+      expect((r.error?.data as { reason?: string } | undefined)?.reason).toBe("computer_offline");
+    });
+
+    it("says no linked computer has that name", async () => {
+      const c = await h.authed();
+      const a = (await register(c)).session;
+      stand({ why: "unknown", prefix: "laptop" });
+      const r = await c.rpc("message.send", text("laptop:api", a.id));
+      expect(r.error?.message).toBe(
+        'No linked computer is named "laptop". Run list_sessions to see who is available.',
+      );
+      expect((r.error?.data as { reason?: string } | undefined)?.reason).toBe("no_such_device");
+    });
+
+    it("keeps the plain not-found error for a local name and for an online computer", async () => {
+      const c = await h.authed();
+      const a = (await register(c)).session;
+      stand(undefined);
+      for (const to of ["ghost", "desktop:api"]) {
+        const r = await c.rpc("message.send", text(to, a.id));
+        expect(r.error?.message).toBe(
+          `No session named "${to}". Run list_sessions to see who is available.`,
+        );
+      }
+    });
+
+    it("does not touch a local session", async () => {
+      const c = await h.authed();
+      const a = (await register(c)).session;
+      const b = (await register(c, { name: "beta" })).session;
+      stand({ why: "relay_down", computer: "desktop" });
+      const ok = await c.call("message.send", text("beta", a.id));
+      expect(ok.deliveredTo.id).toBe(b.id);
+    });
+  });
+
   it("gives unknown, offline and missing recipients the documented errors", async () => {
     const c = await h.authed();
     const a = (await register(c)).session;

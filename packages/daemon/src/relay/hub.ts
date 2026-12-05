@@ -35,6 +35,8 @@ import {
   remoteSessions,
   resolveRemote,
   sessionsChanged,
+  type Unreachable,
+  unreachable,
 } from "./hub-sessions.js";
 import { devices, rename, sanitizeName, status } from "./hub-status.js";
 import { loadIdentity, RelayState } from "./state.js";
@@ -221,6 +223,11 @@ export class RelayHub {
   /** A remote session by its local alias id or its full `<device>:<name>`. */
   resolveRemote(to: string): Session | undefined {
     return resolveRemote(this, to);
+  }
+
+  /** Why a `<computer>:<name>` that matched no remote session cannot be reached, if it can't. */
+  unreachable(to: string): Unreachable | undefined {
+    return unreachable(this, to);
   }
 
   /** Send a message to a session on another device. Throws when that cannot be done now. */

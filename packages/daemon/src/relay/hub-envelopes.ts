@@ -16,7 +16,7 @@ import {
 } from "@conveno/protocol";
 import type { RelayHub } from "./hub.js";
 import { member, setConflict } from "./hub-chain.js";
-import { remoteSessionName } from "./hub-sessions.js";
+import { relayDownMessage, remoteSessionName } from "./hub-sessions.js";
 
 /** Messages that arrive before the sending device's session list wait this long for it. */
 const HELD_MESSAGES_PER_DEVICE = 50;
@@ -261,7 +261,7 @@ export function sendRemote(hub: RelayHub, target: Session, message: Message, hop
   if (!ok) {
     throw new ConvenoError(
       RpcErrorCode.NotFound,
-      `Session "${target.name}" is on ${target.deviceName ?? "another device"}, and the relay is not connected. Run "conveno relay status".`,
+      relayDownMessage(target.deviceName ?? "that computer"),
       "relay_offline",
     );
   }
