@@ -163,6 +163,7 @@ export function fakeStore(
     probeModelMenu: async () => ({ ok: false, message: "No probe in this test." }),
     rememberModelMenu: none,
     openAccountPage: none,
+    startTrial: none,
     refreshAccount: none,
     ...actions,
   };

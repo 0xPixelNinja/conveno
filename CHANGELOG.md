@@ -2,12 +2,18 @@
 
 ## Unreleased
 
+### Added
+
+- The app can link a second computer on its own: Other computers has "Add a computer" and "Join with a code" (keys `a` and `j`), so nobody has to type `conveno devices join`. The add screen says what to do on the other computer, and a computer with no links yet offers Join first.
+- "Start 14-day trial" on Account and Other computers opens the billing page in the browser. Both screens read the account again when they open, on `r`, and every few seconds while you finish in the browser, so the plan and days left update without a restart.
+
 ### Changed
 
 - Onboarding is now one centred card that fits any window size. The tools step lists the supported tools with nothing ticked on first run, and you can pick before the check finishes. A tool that cannot be installed here gets its own card. A failed install shows Try again, Skip and Details as buttons, and if nothing was set up the last screen says so. Arrows, tab, space and enter, esc to go back and mouse clicks work the same on every card.
 
 ### Fixed
 
+- The last onboarding screen no longer says your tool can reach your other computers right after sign-in. It says what to do next.
 - Antigravity: the Conveno rule now tells agy how to call Conveno's tools (`call_mcp_tool`, server `conveno`, `send` takes `to` and `text`) and not to use the shell, so agy no longer guesses wrong argument names or stops at a permission prompt.
 - `conveno login` keeps polling when the account server answers HTTP 429, backing off as the server asks, instead of stopping with "answered 429". Starting a login retries once, and if the network is still limited it says "Too many sign-in attempts from this network. Try again in a minute."
 - Tests: the full-screen app test no longer fails on slow machines.
