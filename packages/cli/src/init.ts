@@ -701,7 +701,7 @@ async function initSetup(
       ctx,
       installed.map((f) => f.adapter.cli),
     );
-  ctx.out(`  Next: ${cmd(t, "conveno status")} lists your sessions.\n`);
+  ctx.out(`  Next: type ${cmd(t, "conveno")} to open the app and see your sessions.\n`);
   outcome.offer = installed.map((f) => f.adapter);
   return 0;
 }

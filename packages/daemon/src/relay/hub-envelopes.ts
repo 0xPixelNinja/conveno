@@ -247,6 +247,7 @@ export function sendRemote(hub: RelayHub, target: Session, message: Message, hop
     throw new ConvenoError(
       RpcErrorCode.Conflict,
       'The device list has a conflict, so nothing is sent to other devices. Run "conveno devices".',
+      "list_conflict",
     );
   }
   const real = hub.state.unalias(target.id);
@@ -261,6 +262,7 @@ export function sendRemote(hub: RelayHub, target: Session, message: Message, hop
     throw new ConvenoError(
       RpcErrorCode.NotFound,
       `Session "${target.name}" is on ${target.deviceName ?? "another device"}, and the relay is not connected. Run "conveno relay status".`,
+      "relay_offline",
     );
   }
   hub.sent.set(message.id, {

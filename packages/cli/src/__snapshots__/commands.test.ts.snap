@@ -47,15 +47,33 @@ exports[`help, version, unknown > prints plain, short help 1`] = `
 
 Usage: conveno [command]
 
-  conveno              Open the Conveno app
-  setup                Connect Conveno to your AI tools
-  uninstall            Remove Conveno from your AI tools
-  status               See which AI sessions are running
-  send <to> <text...>  Send a message to a running session
-  --help               Show this help
-  --version            Show the version
+The app
+  conveno                      Open the Conveno app (start here)
 
-New here? Run conveno setup to connect your AI tools.
+Everyday commands
+  setup                        Connect Conveno to your AI tools
+  uninstall                    Remove Conveno from your AI tools
+  status                       See which AI sessions are running
+  send <to> <text...>          Send a message to a running session
+
+For scripts and technical users
+  rename <session> <new-name>  Give an online session a new name
+  lead <session>               Make a session the lead, or clear the lead
+  spawn <cli>                  Start a worker session of any CLI
+  stop <worker>                Stop a background worker
+  devices                      Pair your machines over the relay (Pro)
+  relay status                 Show the relay connection
+  doctor                       Check each CLI and the daemon
+  login                        Sign in to your Conveno account
+  logout                       Sign out and delete the saved tokens
+  account                      Show your plan and trial
+  daemon start|stop|status     Manage the background daemon
+
+Options
+  --help                       Show this help
+  --version                    Show the version
+
+New here? Type conveno to open the app.
 Run conveno <command> --help for more about one command.
 conveno <version>
 "
@@ -606,7 +624,7 @@ Conveno will change 4 files.
   Restart open sessions so they pick up Conveno.
 i Couldn't approve Conveno in Codex. It will ask you the first time you open it.
 i Codex asks you to approve Conveno once: run /hooks inside Codex.
-  Next: conveno status lists your sessions.
+  Next: type conveno to open the app and see your sessions.
 
 ACP workers let conveno spawn <cli> drive a worker over the Agent Client Protocol.
   Claude Code and Codex need a separate adapter for that. Adapters are third-party npm packages
@@ -642,14 +660,14 @@ exports[`status > says when there are no sessions 1`] = `
 "✓ Conveno is running. 0 sessions online.
   Workers: full · no questions
 
-No sessions yet. Open an AI tool you have connected with conveno setup and it appears here.
+No sessions yet. Open an AI tool you have connected (type conveno to set one up) and it appears here.
 "
 `;
 
 exports[`status > warns with a fix when no daemon is running 1`] = `
 "! Conveno is not running right now.
   why  Sessions are listed by Conveno's background service, and it is not running.
-  fix  Open one of your AI tools and it starts by itself. If you have not connected your AI tools yet, run conveno setup.
+  fix  Open one of your AI tools and it starts by itself. If you have not connected your AI tools yet, type conveno to open the app.
 "
 `;
 

@@ -160,7 +160,8 @@ export function scenes(): Scene[] {
     tool("grok", {
       installed: false,
       installable: false,
-      installHint: "Install Grok Build from its website, then run conveno setup again.",
+      installHint:
+        "Install Grok Build from its website, then open Conveno again and choose Set up tools.",
     }),
   ];
   add(

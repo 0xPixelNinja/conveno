@@ -22,6 +22,7 @@ import {
   EventPayload,
   encodeFrame,
   ipcMethods,
+  isErrorReason,
   isSocketPathTooLong,
   PROTOCOL_VERSION,
   RpcErrorCode,
@@ -289,7 +290,14 @@ class Connection {
     this.pending.delete(res.data.id);
     clearTimeout(p.timer);
     if ("error" in res.data) {
-      p.reject(new ConvenoError(rpcErrorCode(res.data.error.code), res.data.error.message));
+      const data = res.data.error.data as { reason?: unknown } | undefined;
+      p.reject(
+        new ConvenoError(
+          rpcErrorCode(res.data.error.code),
+          res.data.error.message,
+          isErrorReason(data?.reason) ? data.reason : undefined,
+        ),
+      );
     } else {
       p.resolve(res.data.result);
     }
