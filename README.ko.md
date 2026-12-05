@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:9e570f23d6f4db7d4d9239093765b5fa907e26c679775d846462744f454d77dc synced: 2026-12-05 -->
+<!-- source: README.md sha256:964cf28a51b854aa460306b2e17617fdd56fcf339dd54766416b57d93fefe348 synced: 2026-12-05 -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/lockup-horizontal-dark.svg">
   <img alt="Conveno" src="brand/assets/lockup-horizontal-light.svg" height="56">
@@ -6,9 +6,7 @@
 
 Conveno는 AI 코딩 세션끼리 서로 메시지를 주고받게 해 줍니다. 한 세션이 리더가 되어 작업을 나눠 주고, 나머지 세션은 대기 중이어도 그 작업을 받아 처리하며, 결정이 필요하면 사용자에게 물어봅니다.
 
-[![CI](https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml/badge.svg)](https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml)
-[![npm](https://img.shields.io/npm/v/@conveno/cli?color=2346D9&label=npm)](https://www.npmjs.com/package/@conveno/cli)
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-2346D9)](LICENSE)
+[![CI](https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml/badge.svg)](https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/@conveno/cli?color=2346D9&label=npm)](https://www.npmjs.com/package/@conveno/cli) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-2346D9)](LICENSE)
 
 [Docs](https://conveno.dev/docs/) · [Website](https://conveno.dev) · [Discussions](https://github.com/0xPixelNinja/conveno/discussions)
 
