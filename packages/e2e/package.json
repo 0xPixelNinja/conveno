@@ -9,7 +9,12 @@
     "url": "git+https://github.com/0xPixelNinja/conveno.git",
     "directory": "packages/e2e"
   },
-  "homepage": "https://github.com/0xPixelNinja/conveno#readme",
+  "homepage": "https://conveno.dev",
+  "keywords": [
+    "conveno",
+    "e2e",
+    "tests"
+  ],
   "bugs": {
     "url": "https://github.com/0xPixelNinja/conveno/issues"
   },

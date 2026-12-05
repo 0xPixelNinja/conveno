@@ -30,9 +30,9 @@ Codex runs the command with a JSON object on stdin. The adapter ignores that inp
 
 `hookEventName` is `UserPromptSubmit` for that event, which also calls `turn.start` first. It prints nothing and exits 0 when there is no session, no messages, an unknown event, or any error.
 
-`Stop` calls `turn.end`. In auto mode with messages waiting it prints `{"decision":"block","reason":"<formatContinuation output>"}`. Codex turns a blocking Stop's `reason` into a continuation prompt and runs it in the same turn (`codex-rs/core/src/session/turn.rs`: the `stop_outcome.should_block` branch records the hook prompt and continues the loop with `stop_hook_active = true`). The output shape is `StopCommandOutputWire` in `codex-rs/hooks/src/schema.rs` (`decision` is `"block"`, `reason` must be non-empty; `parse_stop` in `codex-rs/hooks/src/engine/output_parser.rs`).
+`Stop` calls `turn.end`. In auto mode with messages waiting it prints `{"decision":"block","reason":"<formatContinuation output>"}`. Codex turns a blocking Stop's `reason` into a continuation prompt and runs it in the same turn (upstream source, `codex-rs/core/src/session/turn.rs`: the `stop_outcome.should_block` branch records the hook prompt and continues the loop with `stop_hook_active = true`). The output shape is `StopCommandOutputWire` in the upstream `codex-rs/hooks/src/schema.rs` (`decision` is `"block"`, `reason` must be non-empty; `parse_stop` in `codex-rs/hooks/src/engine/output_parser.rs`).
 
-## Auto mode on Codex: end of turn, no idle wake
+## Auto mode on Codex: end of turn, and idle wake through `codex queue`
 
 | Tier | How |
 | --- | --- |
@@ -40,9 +40,9 @@ Codex runs the command with a JSON object on stdin. The adapter ignores that inp
 | End of turn | `Stop` returns `decision: "block"` (auto mode) |
 | Idle wake | `codex queue --thread <id> --message=<text>` (daemon) |
 
-Codex has no hook that can start a turn in an idle session. The only way to keep a Codex session waiting for work is a `Stop` hook that does not return: Codex shows the turn as running while it waits, the user cannot type, and Esc would have to interrupt a hook. Conveno does not do that. A Codex session in auto mode gets waiting messages when its current turn ends, or with the next prompt the user types; `conveno status` and `list_sessions` show its unread count.
+No Codex hook can start a turn in an idle session, so Conveno does it from the daemon: `codex queue --thread <id> --message=<text>` starts a turn as if you had typed the message. A `Stop` hook that waits for work would show the turn as running, stop the user from typing and make Esc interrupt a hook, so Conveno does not use one. In auto mode a session also gets waiting messages when its current turn ends, or with the next prompt the user types; `conveno status` and `list_sessions` show its unread count.
 
-Unlike Claude Code, the `Stop` hook also continues when `stop_hook_active` is true. A message that arrives during a continuation would otherwise wait for a person, since nothing can wake Codex later. Codex has no cap of its own on Stop continuations in the source read; Conveno's auto-mode limit (20 automatic turns per hour, and per chain) bounds it.
+Unlike Claude Code, the `Stop` hook also continues when `stop_hook_active` is true. A message that arrives during a continuation would otherwise wait for a person, since a message arriving then would otherwise wait for the next prompt. Codex has no cap of its own on Stop continuations in the source read; Conveno's auto-mode limit (20 automatic turns per hour, and per chain) bounds it.
 
 ### Limits of the idle wake
 
@@ -56,7 +56,7 @@ Codex asks the user to review and trust new or changed hooks (`/hooks`) before t
 
 ## Sources
 
-- Stop hook: https://learn.chatgpt.com/docs/hooks ("`decision: "block"` ... creates a new continuation prompt that acts as a new user prompt"), and the source files named in "Hook contract" at tag `rust-v0.172.0` (`reference/src/codex`)
+- Stop hook: https://learn.chatgpt.com/docs/hooks ("`decision: "block"` ... creates a new continuation prompt that acts as a new user prompt"), and the source files named in "Hook contract" at tag `rust-v0.172.0` of the upstream source
 - Hooks: https://learn.chatgpt.com/docs/hooks (locations `$CODEX_HOME/hooks.json` or `~/.codex/hooks.json`, `[hooks]` in `config.toml`, matcher groups, `timeout` in seconds, stdin fields, `hookSpecificOutput.additionalContext`, trust by hash, no feature flag needed)
 - MCP: https://learn.chatgpt.com/docs/extend/mcp?surface=cli (formerly https://developers.openai.com/codex/mcp; `[mcp_servers.<name>]` with `command`, `args`, `env`; `codex mcp add <name> -- <command>`; `default_tools_approval_mode` and `tools.<tool>.approval_mode`)
 - Config reference: https://developers.openai.com/codex/config-reference (`mcp_servers.<id>.default_tools_approval_mode`: auto, prompt, writes, approve)
@@ -69,4 +69,4 @@ The Codex hooks page (https://learn.chatgpt.com/docs/hooks) does not say which s
 
 ## ACP worker
 
-`conveno spawn codex --acp` drives Codex through `codex-acp`, the ACP adapter maintained by the Agent Client Protocol project (https://github.com/agentclientprotocol/codex-acp, npm `@agentclientprotocol/codex-acp`, Apache-2.0), which is built on the Codex app server (`codex-rs/app-server` in the reference clone). Codex itself has no ACP mode. Install the adapter with `npm i -g @agentclientprotocol/codex-acp`; it uses your Codex sign-in. Conveno does not depend on it and does not install it. Over ACP an idle Codex worker is woken the moment a message arrives, which the hooks cannot do. Without the adapter, `--acp` says what to install and `--headless` falls back to `codex exec`. Read from the adapter's repository and npm metadata only, not run here. See `packages/protocol/PROTOCOL.md`, section 5.8.
+`conveno spawn codex` drives Codex through `codex-acp`, the ACP adapter maintained by the Agent Client Protocol project (https://github.com/agentclientprotocol/codex-acp, npm `@agentclientprotocol/codex-acp`, Apache-2.0), which is built on the Codex app server (`codex-rs/app-server` in the upstream source). Codex itself has no ACP mode. Install the adapter with `npm i -g @agentclientprotocol/codex-acp`; it uses your Codex sign-in. Conveno does not depend on it and does not install it. Over ACP an idle Codex worker is woken the moment a message arrives, which the hooks cannot do. Without the adapter, spawn says what to install. Read from the adapter's repository and npm metadata only, not run here. See `packages/protocol/PROTOCOL.md`, section 5.8.

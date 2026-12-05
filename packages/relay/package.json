@@ -9,7 +9,13 @@
     "url": "git+https://github.com/0xPixelNinja/conveno.git",
     "directory": "packages/relay"
   },
-  "homepage": "https://github.com/0xPixelNinja/conveno#readme",
+  "homepage": "https://conveno.dev",
+  "keywords": [
+    "conveno",
+    "relay",
+    "cloudflare-workers",
+    "e2ee"
+  ],
   "bugs": {
     "url": "https://github.com/0xPixelNinja/conveno/issues"
   },

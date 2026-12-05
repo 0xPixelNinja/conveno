@@ -329,7 +329,7 @@ $ conveno doctor
 
 ! agy@web-1 does not answer over ACP, so its entries wait in the inbox.
   why  Antigravity 1.3.0 is running without its ACP server.
-  fix  Restart it with agy --acp, then run conveno doctor again.
+  fix  Restart it with agy acp, then run conveno doctor again.
 
 7 ok, 1 warning, 0 problems
 ```
