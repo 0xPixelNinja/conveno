@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- The relay can run on your own server with workerd (`packages/relay/self-host/workerd.capnp`), as well as on Cloudflare Workers. See `packages/relay/README.md`.
+
+### Changed
+
+- The relay runs without an account service binding. Revocations are still enforced at the relay; they are just not reported anywhere. `wrangler.jsonc` is now a plain self-host config.
+
 ### Fixed
 
 - Pressing ctrl+c while Conveno sets up your tools now stops the work between files, puts back anything half done, closes the app and exits at once. It prints one line saying what happened, such as "Setup stopped. Nothing was changed." Before, the screen went blank and setup kept writing for up to a minute.
