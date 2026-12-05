@@ -184,7 +184,7 @@ const behaviour: Record<string, Behaviour> = {
   "device-bind/bound": () => bound("bound"),
   "device-bind/bound_again": () => bound("bound_again"),
   "device-bind/malformed_id": () => bindFails("malformed_id", "server"),
-  "device-bind/revoked_device": () => bindFails("revoked_device", "session_expired"),
+  "device-bind/revoked_device": () => bindFails("revoked_device", "device_revoked"),
   "device-bind/bound_to_another": () => bindFails("bound_to_another", "session_expired"),
   "device-bind/unknown_session": () => bindFails("unknown_session", "session_expired"),
   // A 401 for a request with no Authorization header: the client always sends one.

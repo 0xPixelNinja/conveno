@@ -249,20 +249,22 @@ Relay and device methods. They are answered by the daemon's relay client (sectio
 |---|---|---|
 | `relay.status` | `{}` | `{ state, detail?, relayUrl, device: { deviceId, name, fingerprint }, peers: DeviceInfo[], list?, conflict? }`. `state` is `logged_out`, `not_pro`, `unpaired`, `connecting`, `connected`, `disconnected` or `revoked`. |
 | `devices.list` | `{}` | `{ devices: DeviceInfo[], revoked: { deviceId, name, revokedAt, revokedBy }[], list?, conflict? }` |
-| `devices.pair` | `{ role: "invite"\|"join" }` | `PairStatus`. Starts a pairing (section 6.4). -32003 when not logged in to Pro; -32006 when joining while already paired. |
+| `devices.pair` | `{ role: "invite"\|"join" }` | `PairStatus`. Starts a pairing (section 6.4). -32003 when not logged in to Pro (reason `signed_out` when the login is missing or unusable); -32006 when the device is revoked (`device_removed`), when the list has a conflict (`list_conflict`), and when joining while already paired (`already_paired`), checked in that order. |
 | `devices.pairStatus` | `{ pairingId }` | `PairStatus` |
-| `devices.pairConfirm` | `{ pairingId, accept, code? }` | `PairStatus`. Only in state `confirm`. `accept: false` aborts on both devices. With `accept: true`, `code` is the code the other device shows, as the owner typed it. A wrong code leaves the state at `confirm` with an `error`; the third wrong code fails the pairing on both devices. |
+| `devices.pairConfirm` | `{ pairingId, accept, code? }` | `PairStatus`. `accept: false` stops the pairing in any state and tells the other device; it is a no-op once the pairing is `done` or `failed`, and -32006 while the inviter waits for the relay to take the new list. With `accept: true`, `code` is the code the other device shows, as the owner typed it, in state `confirm`; in `waiting_peer`, `done` or `failed` the call returns the status unchanged, and in `waiting` it is -32006. A wrong code leaves the state at `confirm` with an `error`; the third wrong code fails the pairing on both devices. The device's own code gets an `error` too, without using up a try. |
 | `devices.revoke` | `{ device }` (id or exact name) | `{ revoked: { deviceId, name } }`. Appends a `revoke` entry and returns once the relay accepted the new list (section 6.4); the relay then tells the account service (section 8). -32006 when the relay refuses the list or does not answer within 15 s; nothing is changed then. |
-| `devices.rename` | `{ name }` | `{ name }`. This device's display name, used for new pairings and session publishes. |
+| `devices.rename` | `{ name }` | `{ name }`. This device's display name, used for new pairings and session publishes. Only while the device is in no device list: the name is part of its signed `add` entry, and the list has no rename entry, so -32006 (`name_locked`) once it is. -32006 while a pairing runs. |
 | `devices.accept` | `{ head }` (64 hex chars) | `{ list, member }`. Ends a device list conflict (section 6.4) by adopting the list the relay holds, only if its head is `head`. `member` says whether this device is in it. -32006 without a conflict or when the relay's head differs; -32002 when the relay sent no list this device may adopt (it holds none, or one without this device). |
-| `devices.reset` | `{}` | `{ reset: true }`. Forgets this device's copy of the list, after the owner reset the account's devices (section 8) or when the relay's list no longer holds this device. The device is then unpaired and can be paired again. -32006 unless there is a conflict or the device is revoked. |
+| `devices.reset` | `{}` | `{ reset: true, newIdentity? }`. Forgets this device's copy of the list, after the owner reset the account's devices (section 8), when the relay's list no longer holds this device, or after it was revoked. The device is then unpaired and can be paired again. A revoked id stays revoked and an active member cannot pair in again, so unless the device is connected and the relay's list is known to leave its id out (it sent only a head, or no list), the device starts over with a new id and new keys (`newIdentity: true`); its login is bound to the old id, so the owner signs in again. -32006 unless there is a conflict or the device is revoked. |
 
 `DeviceInfo = { deviceId, name, fingerprint, self, online, sessions, addedAt?, addedBy? }`,
 where `fingerprint` is the first 16 bytes of SHA-256 over the device's public keys, as hex in groups
 of four.
-`PairStatus = { pairingId, role, state, sas?, peer?: { deviceId, name, fingerprint }, error? }`
+`PairStatus = { pairingId, role, state, sas?, peer?: { deviceId, name, fingerprint }, error?, notice? }`
 with `state` one of `waiting`, `confirm` (show `sas`, ask for the other device's code),
-`waiting_peer`, `done`, `failed`. `list = { head, length }` is the hex hash of the device list's last
+`waiting_peer`, `done`, `failed`. `notice`, only in `waiting`, is a plain hint: the relay is out of
+reach, both devices chose to invite (or to join), a removed device tried to join, or, after 20 s,
+what to do on the other device. `list = { head, length }` is the hex hash of the device list's last
 entry and its length, for the owner to compare across devices. `conflict = { kind, detail, local?,
 relay?, peer?: { deviceId, name, head, length }, at }` is present while the device list has an
 unresolved conflict: `kind` is `not_prefix` (the relay's list does not extend this device's) or
@@ -642,10 +644,17 @@ pattern of ZRTP, RFC 6189 section 4.4.1):
    are the welcome list's own.
 
 The inviter takes a `commit` only from a device that is connected (it has seen its `presence`) and
-is neither an active nor a revoked member of its list. The relay routes a `commit` without
-`toDevice` only from a device outside the list to the list's members (6.2).
+is neither an active nor a revoked member of its list. To a revoked one it answers
+`abort { reason: "removed" }` and keeps waiting; a joiner that has no offer yet takes only that
+abort from a device it has not met. The relay routes a `commit` without `toDevice` only from a
+device outside the list to the list's members (6.2).
 
-`abort { pairingId, reason }` ends a pairing. Each side resends its last message every 2 s until
+`abort { pairingId, reason }` ends a pairing. `reason` is a short token (`cancelled`, `wrong_code`,
+`timeout`, `removed`, `replaced`, `failed`); the receiver shows its own words for it, never the
+text, since an abort is not authenticated. An inviter that has no candidate yet sends
+`invite {}` every 2 s to each connected device outside its list, so a device that is inviting too
+reports that both are waiting (`PairStatus.notice`); a joiner that sees another device's `commit`
+reports that both are joining. Older versions drop `invite` as malformed. Each side resends its last message every 2 s until
 the next step arrives; a pairing expires after 5 minutes. The other devices get the new list from
 the relay.
 

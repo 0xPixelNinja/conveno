@@ -1,6 +1,14 @@
+import { ConvenoError } from "@conveno/core";
 import { chainHead, deviceFingerprint } from "@conveno/crypto";
-import type { DeviceId, DeviceInfo, IpcParams, IpcResult } from "@conveno/protocol";
+import {
+  type DeviceId,
+  type DeviceInfo,
+  type IpcParams,
+  type IpcResult,
+  RpcErrorCode,
+} from "@conveno/protocol";
 import type { RelayHub } from "./hub.js";
+import { pairingActive } from "./hub-pairing.js";
 
 export async function status(hub: RelayHub): Promise<IpcResult<"relay.status">> {
   // Answer with the outcome of a check in progress (such as the one right after start).
@@ -61,7 +69,26 @@ export function devices(hub: RelayHub): IpcResult<"devices.list"> {
   return out;
 }
 
+/**
+ * Rename this device, only while it is in no device list. Once it is, its name is part of the
+ * signed list the other devices check, and the list has no rename entry (only add and revoke, and
+ * the relay and every released version accept nothing else), so a later name would show only
+ * here. To change it then: remove the device on another one, start over here, rename, pair again.
+ */
 export function rename(hub: RelayHub, p: IpcParams<"devices.rename">): IpcResult<"devices.rename"> {
+  if (hub.chainState?.members.has(hub.identity.deviceId)) {
+    throw new ConvenoError(
+      RpcErrorCode.Conflict,
+      "This device is already paired, so its name is part of the signed device list and can't change. To rename it, revoke it on another device, reset it here, rename it and pair it again.",
+      "name_locked",
+    );
+  }
+  if (pairingActive(hub)) {
+    throw new ConvenoError(
+      RpcErrorCode.Conflict,
+      "A pairing is running. Finish or stop it, then rename this device.",
+    );
+  }
   const name = sanitizeName(p.name);
   hub.state.setDeviceName(name);
   return { name };

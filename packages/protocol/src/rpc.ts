@@ -29,6 +29,12 @@ export const ERROR_REASONS = [
   "list_reset",
   "no_such_device",
   "relay_offline",
+  /** This device was removed from the device list; it can start over as a new device. */
+  "device_removed",
+  /** Not signed in, or the login cannot be used on this device any more. */
+  "signed_out",
+  /** The device is in a device list, so its name cannot change. */
+  "name_locked",
 ] as const;
 export type ErrorReason = (typeof ERROR_REASONS)[number];
 export const isErrorReason = (v: unknown): v is ErrorReason =>

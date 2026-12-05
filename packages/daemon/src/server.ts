@@ -43,7 +43,10 @@ export const SWEEP_INTERVAL_MS = 15_000;
 export interface DaemonOptions {
   dataDir: string;
   socketPath?: string;
-  /** Exit after this long with no online sessions. Default 10 minutes; `Infinity` disables. */
+  /**
+   * Exit after this long with no online sessions, no app connected (a client that follows every
+   * event) and no pairing running. Default 10 minutes; `Infinity` disables.
+   */
   idleExitMs?: number;
   now?: () => Date;
   isAlive?: (pid: number) => boolean;

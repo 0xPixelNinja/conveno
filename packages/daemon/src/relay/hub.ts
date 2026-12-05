@@ -29,7 +29,7 @@ import { accountAccessToken } from "./hub-account.js";
 import { accept, loadChain, type PendingList, reset, revoke } from "./hub-chain.js";
 import { type SentMessage, sendRemote } from "./hub-envelopes.js";
 import { evaluate, start, stop } from "./hub-link.js";
-import { type Pairing, pairConfirm, pairStart, pairStatus } from "./hub-pairing.js";
+import { type Pairing, pairConfirm, pairingActive, pairStart, pairStatus } from "./hub-pairing.js";
 import {
   type RemoteDevice,
   remoteSessions,
@@ -103,7 +103,8 @@ export interface RelayHubOptions {
  * sends nothing until the owner accepts the relay's head (`devices.accept`).
  */
 export class RelayHub {
-  readonly identity: DeviceIdentity;
+  /** This device's keys. Replaced only by a reset that starts over as a new device. */
+  identity: DeviceIdentity;
   /** Where the identity is kept, and whether it is there yet. */
   readonly identityPath: string;
   identitySaved: boolean;
@@ -256,8 +257,9 @@ export class RelayHub {
   }
 
   /**
-   * Forget this device's copy of the list after the owner reset the account's devices, or when
-   * the relay's list no longer includes it. The device is then unpaired and can pair again.
+   * Forget this device's copy of the list after the owner reset the account's devices, when the
+   * relay's list no longer includes it, or after it was revoked. The device is then unpaired and
+   * can pair again, under a new identity unless its id is known to be free in the relay's list.
    */
   reset(): IpcResult<"devices.reset"> {
     return reset(this);
@@ -273,5 +275,10 @@ export class RelayHub {
 
   pairConfirm(q: IpcParams<"devices.pairConfirm">): PairStatus {
     return pairConfirm(this, q);
+  }
+
+  /** A pairing is running: the daemon must not exit for being idle meanwhile. */
+  pairingActive(): boolean {
+    return pairingActive(this);
   }
 }

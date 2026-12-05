@@ -54,7 +54,8 @@ SIGINT or SIGTERM after closing cleanly.
 - Status text is reduced to one line: control characters become spaces and whitespace collapses.
 - Clients cannot send `system` messages, and `conveno`, `orchestrator`, `system` and `user` are
   reserved session names. Binding a session to the connection that registered it is planned.
-- Idle exit: after `idleExitMs` with no online sessions.
+- Idle exit: after `idleExitMs` with no online sessions, no client that follows every event (the app)
+  and no pairing running.
 - `session.unregister` marks the session offline (the row stays so old messages keep their sender).
 - `session.list` `repo` matches the repo root path or its basename.
 - `spawn.*` is not served by the daemon. Starting sessions (`conveno spawn`) does not go through it; see `packages/protocol/PROTOCOL.md` section 5.6.

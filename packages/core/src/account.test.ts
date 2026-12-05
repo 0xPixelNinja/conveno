@@ -184,13 +184,14 @@ describe("relay device binding", () => {
     expect((await readAccountTokens(file))?.accessToken).toBe(bound);
   });
 
-  it("says session_expired for a revoked id or a login bound elsewhere", async () => {
+  it("says device_revoked for a revoked id, and session_expired for a login bound elsewhere", async () => {
     await writeAccountTokens(file, saved());
-    for (const status of [403, 409]) {
+    for (const [status, code] of [
+      [403, "device_revoked"],
+      [409, "session_expired"],
+    ] as const) {
       const fetch = (async () => reply(status, {})) as unknown as typeof globalThis.fetch;
-      await expect(bindAccountDevice(file, DID, { fetch })).rejects.toMatchObject({
-        code: "session_expired",
-      });
+      await expect(bindAccountDevice(file, DID, { fetch })).rejects.toMatchObject({ code });
     }
   });
 });

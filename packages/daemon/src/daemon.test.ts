@@ -1419,6 +1419,28 @@ describe("idle exit", () => {
     await expect(RawClient.connect(h.socketPath)).rejects.toThrow();
   });
 
+  it("does not exit while the app is connected, and does once it closes", async () => {
+    await h.stop();
+    let exited = 0;
+    h = await startHarness({ idleExitMs: 60_000, onIdleExit: () => exited++ });
+    // The app follows every event; a short command does not subscribe.
+    const app = await h.authed();
+    await app.call("events.subscribe", {});
+    const command = await h.authed();
+    await command.call("session.list", {});
+    for (let i = 0; i < 3; i++) {
+      h.clock.ms += 61_000;
+      h.daemon.sweep();
+    }
+    expect(exited).toBe(0);
+    app.close();
+    await new Promise((r) => setTimeout(r, 50));
+    h.clock.ms += 61_000;
+    h.daemon.sweep();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(exited).toBe(1);
+  });
+
   it("does not exit while a session is online", async () => {
     await h.stop();
     let exited = 0;

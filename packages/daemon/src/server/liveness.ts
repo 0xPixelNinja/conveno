@@ -57,6 +57,15 @@ export function clearStuckBusy(daemon: Daemon, row: SessionRow, nowMs: number): 
   emitSession(daemon, row.id, "updated");
 }
 
+/**
+ * A client that follows every event, such as the app, is connected. Short commands never
+ * subscribe, so they do not keep the daemon up.
+ */
+function appOpen(daemon: Daemon): boolean {
+  for (const c of daemon.conns) if (c.authed && c.sub && c.sub.sessionId === undefined) return true;
+  return false;
+}
+
 export function sweep(daemon: Daemon): void {
   const nowMs = daemon.now().getTime();
   removeOffline(daemon, OFFLINE_GRACE_MS);
@@ -77,7 +86,7 @@ export function sweep(daemon: Daemon): void {
     if (pids) for (const q of [...pids]) if (!daemon.isAlive(q)) pids.delete(q);
     clearStuckBusy(daemon, row, nowMs);
   }
-  if (online > 0) {
+  if (online > 0 || appOpen(daemon) || daemon.relay?.pairingActive()) {
     daemon.idleSince = nowMs;
   } else if (nowMs - daemon.idleSince >= daemon.idleExitMs) {
     daemon.requestIdleExit();

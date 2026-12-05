@@ -10,7 +10,7 @@ import type { RelayHub } from "./hub.js";
 import { NOT_PRO } from "./hub-account.js";
 import { failPendingList, greet, isRevoked, onRelayList, paired } from "./hub-chain.js";
 import { expireHeld, onEnvelope } from "./hub-envelopes.js";
-import { onPair, pairingActive, pairingTick } from "./hub-pairing.js";
+import { failPairing, onPair, PAIR_TEXT, pairingActive, pairingTick } from "./hub-pairing.js";
 import { expireRemote, publishAll } from "./hub-sessions.js";
 import { saveNewIdentity } from "./state.js";
 
@@ -86,7 +86,7 @@ export function evaluate(hub: RelayHub): Promise<void> {
 export async function evaluateOnce(hub: RelayHub): Promise<void> {
   if (hub.stopped) return;
   if (isRevoked(hub)) {
-    return idle(hub, "revoked", "This device was removed from the device list.");
+    return idle(hub, "revoked", REVOKED_TEXT);
   }
   if (hub.upgradeRequired) return idle(hub, "upgrade_required", hub.upgradeRequired);
   const want = paired(hub) || pairingActive(hub);
@@ -95,6 +95,7 @@ export async function evaluateOnce(hub: RelayHub): Promise<void> {
     // No network: the stored token is enough to say why the relay is off.
     const stored = await hub.accessToken(false, self);
     if (!stored) return idle(hub, "logged_out", 'Not logged in. Run "conveno login".');
+    if (boundElsewhere(stored, self)) return idle(hub, "logged_out", SIGN_IN_AGAIN);
     if (jwtClaim(stored, "plan") !== "pro") return idle(hub, "not_pro", NOT_PRO);
     return idle(hub, "unpaired", 'Pair this device first: "conveno devices pair".');
   }
@@ -102,6 +103,12 @@ export async function evaluateOnce(hub: RelayHub): Promise<void> {
   try {
     token = await hub.accessToken(true, self);
   } catch (e) {
+    if (e instanceof AccountError && e.code === "device_revoked") {
+      // The account server knows the list revoked this device: the relay would refuse it too.
+      hub.relayRevoked = true;
+      if (pairingActive(hub)) failPairing(hub, PAIR_TEXT.removed, false);
+      return idle(hub, "revoked", REVOKED_TEXT);
+    }
     if (e instanceof AccountError && e.code === "session_expired") {
       return idle(hub, "logged_out", `${e.message} Run "conveno login" again.`);
     }
@@ -135,6 +142,19 @@ export async function evaluateOnce(hub: RelayHub): Promise<void> {
     log: (line) => hub.o.host.log.note(line),
   });
   hub.link.start();
+}
+
+export const REVOKED_TEXT = "This device was removed from the device list.";
+const SIGN_IN_AGAIN =
+  'This device started over with a new identity, so its login must be renewed. Run "conveno login" again.';
+
+/**
+ * The login is bound to another device id (its `did` claim): this device started over with a new
+ * identity. The account server never binds a login twice, so only a new login helps.
+ */
+function boundElsewhere(token: string, self: DeviceId): boolean {
+  const did = jwtClaim(token, "did");
+  return typeof did === "string" && did !== self;
 }
 
 export function saveIdentity(hub: RelayHub): void {
@@ -186,6 +206,8 @@ export function onDown(hub: RelayHub, detail: string, frameCode?: string, frameM
   if (code === "device_revoked") {
     // The relay's list revokes this device; it will not let it connect again.
     hub.relayRevoked = true;
+    // A pairing cannot go on: say why instead of waiting until it times out.
+    if (pairingActive(hub)) failPairing(hub, PAIR_TEXT.removed, false);
     idle(hub, "revoked", "The relay says the device list revokes this device.");
     return;
   }
