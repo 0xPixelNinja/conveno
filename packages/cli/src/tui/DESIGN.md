@@ -143,6 +143,9 @@ card in the middle of the window (`kit/card.tsx`), and the home screen is untouc
   inside `[ ]`; while the list has the focus, the primary button shows `[ Label ]` in the entry
   colour.
 - Nothing changes until the Working step. `ctrl+c` quits everywhere.
+- The step count is stable: until the person goes on from the list, nothing found in the
+  background (the tools, the sign-in) changes it. It changes only when they tick a second tool (the
+  lead question) or a later answer adds or removes a step.
 
 ### Keys and focus
 
@@ -205,6 +208,18 @@ Each step is one card. `esc` goes back a step (never out of the Working step).
    commands run, output). On a failure (an install, an update, a connection or a removal) the card
    says why in plain words under the rows, and the buttons are Try again (`r`), Skip (`s`) and
    Details; Continue appears when all are done.
+   The tools are looked at all at once when the work starts (one `--version` probe each, 8 seconds
+   at most, shared by every later question). A tool that takes more than 4 seconds gets "Still
+   checking Codex… Press s to skip it." under the rows and a Skip it button (`s`); skipping stops
+   that tool before anything is written and the row reads "skipped, it was slow".
+   Details use the width the window has (up to 110 columns) and scroll (wheel, PgUp, PgDn), with
+   "↑ more above" and "↓ more below" beside their title. In a window too small for the rows and
+   the details together, the details take the card.
+   `ctrl+c` here stops the work between files: what the current tool wrote is put back from its
+   backup, nothing starts after, the card says "Stopping. One moment." and, after the app
+   closes, one line says what happened: "Setup stopped. Nothing was changed." or "Setup stopped.
+   Codex was set up; the rest wasn't." A step that does not stop within 4 seconds is named: "Codex
+   may not have finished. Run conveno doctor to check." The process then exits at once.
 6. **Other computers** (optional). "Have another computer? Sign in and its tools join your team."
    Buttons: "Maybe later" (default), "Sign in". Sign in uses the existing login flow (browser) with
    a waiting animation and a Cancel button (esc too); failure falls back to "Maybe later" with one
@@ -216,6 +231,10 @@ Each step is one card. `esc` goes back a step (never out of the Working step).
    time to see your team." Focused button: "Open my team" (enter opens the home screen); `q` quits.
    When nothing got connected or removed it does not claim success: "Nothing was set up." with the
    buttons "Back to the list" and "Quit".
+   When the tool picked to lead did not connect (its install failed, or it was skipped), Done says
+   so ("Codex didn't connect, so no one is in charge yet.") instead of "Open Codex as usual", and
+   offers Try again (sets that tool up once more) and Pick another lead (back to the lead
+   question) before Open my team.
 
 ## Home
 

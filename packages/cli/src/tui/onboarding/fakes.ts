@@ -34,6 +34,8 @@ export interface FakeOptions {
   workers?: { ready: boolean; lines?: string[] };
   /** Results by `install:<cli>`, `update:<cli>`, `connect:<cli>`, `disconnect:<cli>`. Default ok. */
   results?: Record<string, StepResult | (() => StepResult | Promise<StepResult>)>;
+  /** Runs when the working step looks at all the tools at once. Hold it back to fake a slow tool. */
+  probe?: (clis: CliKind[]) => Promise<void>;
   /** Lines each step reports while it runs. */
   lines?: Record<string, string[]>;
   signIn?: (opts: {
@@ -47,11 +49,14 @@ export interface FakeDeps extends OnboardingDeps {
   calls: string[];
   /** What was saved for worker access, in order. */
   access: WorkerAccess[];
+  /** How many times the probes were reset (a retry looks again). */
+  resets: { count: number };
 }
 
 export function fakeDeps(opts: FakeOptions = {}): FakeDeps {
   const calls: string[] = [];
   const access: WorkerAccess[] = [];
+  const resets = { count: 0 };
   const run = async (key: string, io: StepIo): Promise<StepResult> => {
     for (const l of opts.lines?.[key] ?? []) io.line(l);
     const r = opts.results?.[key];
@@ -61,6 +66,7 @@ export function fakeDeps(opts: FakeOptions = {}): FakeDeps {
   return {
     calls,
     access,
+    resets,
     detect: async () => (opts.detect ? opts.detect() : (opts.tools ?? [tool("claude")])),
     install: async (cli, io) => {
       calls.push(`install:${cli}`);
@@ -92,6 +98,13 @@ export function fakeDeps(opts: FakeOptions = {}): FakeDeps {
       return opts.signIn ? opts.signIn(o) : { ok: true };
     },
     running: async (clis) => clis.filter((c) => opts.running?.includes(c)),
+    probe: async (clis) => {
+      if (opts.probe) calls.push(`probe:${clis.join(",")}`);
+      await opts.probe?.(clis);
+    },
+    resetProbes: () => {
+      resets.count++;
+    },
     prepareWorkers: async (clis, io) => {
       if (!opts.workers) return true;
       calls.push(`workers:${clis.join(",")}`);

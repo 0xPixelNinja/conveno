@@ -18,8 +18,11 @@ export interface AppProps {
   theme?: UiTheme;
   /** The mouse hub fed by the stream in front of Ink. Without it the app makes its own. */
   mouse?: MouseHub;
-  /** Called once when the app ends, with a last line to print, if any. */
-  onQuit?: (farewell?: string) => void;
+  /**
+   * Called once when the app ends, with a last line to print, if any. `stopped` says the person
+   * stopped the setup in the middle, so the process must not wait for work still in the air.
+   */
+  onQuit?: (farewell?: string, stopped?: boolean) => void;
   /** Fixed size for tests. Otherwise the terminal's. */
   size?: { columns: number; rows: number };
   /** Replaced in tests. */
@@ -84,15 +87,28 @@ function Shell({ ctx, store, start, mouse, onQuit, size, homeDeps, onboardingDep
     return setup.current;
   };
 
-  const quit = (farewell?: string): void => {
-    onQuit?.(farewell);
+  const quit = (farewell?: string, stopped?: boolean): void => {
+    onQuit?.(farewell, stopped);
     exit();
   };
 
-  // The onboarding handles its own keys; ctrl+c leaves from there.
+  // The onboarding handles its own keys; ctrl+c leaves from there, but while the tools are being
+  // set up it first stops the work and says what happened.
+  const stopSetup = useRef<(() => Promise<string | undefined>) | undefined>(undefined);
+  const stopping = useRef(false);
   useInput(
     (input, key) => {
-      if (key.ctrl && input === "c") quit();
+      if (!(key.ctrl && input === "c")) return;
+      const stop = stopSetup.current;
+      if (!stop) return quit();
+      if (stopping.current) return;
+      stopping.current = true;
+      void stop().then((line) => {
+        if (line === undefined) {
+          stopping.current = false;
+          quit();
+        } else quit(line, true);
+      });
     },
     { isActive: screen === "onboarding" },
   );
@@ -104,6 +120,7 @@ function Shell({ ctx, store, start, mouse, onQuit, size, homeDeps, onboardingDep
           <Onboarding
             deps={setupDepsNow()}
             start={from}
+            stopRef={stopSetup}
             onDone={(result) => {
               if (result === "quit") return quit();
               void store.actions.refreshSetup();

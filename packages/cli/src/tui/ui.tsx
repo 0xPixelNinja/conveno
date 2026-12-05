@@ -329,6 +329,7 @@ export function ScrollView({
   isActive = true,
   onAtBottomChange,
   onReachTop,
+  onWindow,
   handleRef,
   wheelStep = 3,
 }: {
@@ -339,6 +340,8 @@ export function ScrollView({
   onAtBottomChange?(atBottom: boolean): void;
   /** A scroll up (wheel, PgUp, Home) that lands on or stays at the first line. */
   onReachTop?(): void;
+  /** Where the view is: lines hidden above it and below it. Called when either changes. */
+  onWindow?(hidden: { above: number; below: number }): void;
   handleRef?: Ref<ScrollViewHandle>;
   wheelStep?: number;
 }) {
@@ -390,6 +393,14 @@ export function ScrollView({
   useEffect(() => {
     if (stickToBottom && !pos.pinned && pos.top >= max) setPos({ top: max, pinned: true });
   }, [h, lines.length]);
+  const windowed = useRef("");
+  useEffect(() => {
+    const hidden = { above: top, below: Math.max(0, lines.length - top - h) };
+    const key = `${hidden.above}:${hidden.below}`;
+    if (windowed.current === key) return;
+    windowed.current = key;
+    onWindow?.(hidden);
+  });
   const told = useRef<boolean | undefined>(undefined);
   useEffect(() => {
     if (told.current === atBottom) return;

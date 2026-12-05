@@ -1494,7 +1494,7 @@ describe("layout", () => {
         // One card, min(64, columns - 4) wide, centred across the window.
         const top = lines.findIndex((l) => l.includes("╭"));
         expect(top).toBeGreaterThanOrEqual(0);
-        const width = Math.min(64, size.columns - 4);
+        const width = Math.min(scene.state.showDetails ? 110 : 64, size.columns - 4);
         const left = (lines[top] ?? "").indexOf("╭");
         expect(Math.abs(left - (size.columns - width) / 2)).toBeLessThanOrEqual(1);
         expect(cellWidth((lines[top] ?? "").trim())).toBe(width);
