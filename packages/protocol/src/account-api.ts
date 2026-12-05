@@ -2,19 +2,19 @@ import { z } from "zod";
 
 /**
  * The HTTP contract between the open client (`@conveno/core`, `conveno login`) and the account
- * server (api.conveno.dev). PROTOCOL.md section 8 describes it; the JSON files under
+ * service (api.conveno.dev). PROTOCOL.md section 8 describes it; the JSON files under
  * `fixtures/account-api/` pin it. The client replays every fixture through its own code, and the
- * account server's tests check that the real Worker answers the same way.
+ * account service is tested against the same fixtures.
  *
  * Response schemas are lenient (unknown fields are ignored) so a newer server does not break an
- * older client. The server-side tests additionally refuse fields a schema does not list.
+ * older client. The account service is also tested to send no field a schema omits.
  */
 
 /** The `client_id` of the device authorization grant. The server accepts only this one. */
 export const ACCOUNT_DEVICE_CLIENT_ID = "conveno-cli";
 /** The `grant_type` of a device token poll (RFC 8628 section 3.4). */
 export const DEVICE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code";
-/** The `iss` claim of an access token on the production server. */
+/** The `iss` claim of an access token. */
 export const ACCESS_TOKEN_ISSUER = "https://api.conveno.dev";
 /** The `aud` claim of every access token. */
 export const ACCESS_TOKEN_AUDIENCE = "conveno";
@@ -52,12 +52,12 @@ export type AccessTokenClaims = z.infer<typeof AccessTokenClaims>;
 export const ApiError = z.object({ error: z.string().min(1) });
 export type ApiError = z.infer<typeof ApiError>;
 
-/** The error body of the Better Auth routes (`/api/auth/token`, `/api/auth/sign-out`). */
-export const BetterAuthError = z.object({
+/** The error body of the auth routes (`/api/auth/token`, `/api/auth/sign-out`). */
+export const AccountErrorBody = z.object({
   message: z.string().min(1),
   code: z.string().optional(),
 });
-export type BetterAuthError = z.infer<typeof BetterAuthError>;
+export type AccountErrorBody = z.infer<typeof AccountErrorBody>;
 
 // --- GET /api/auth/token -----------------------------------------------------------------------
 
@@ -75,7 +75,7 @@ export type DeviceBindResponse = z.infer<typeof DeviceBindResponse>;
 export const AccountMeResponse = z.object({
   user: z.object({ id: z.string(), name: z.string() }),
   plan: AccountPlan,
-  /** Stripe's subscription status, or null when the user never subscribed. */
+  /** The subscription status, or null when the user never subscribed. */
   status: z.string().nullable(),
   /** Unix seconds, set while a trial runs. */
   trialEnd: z.number().nullable(),
@@ -139,7 +139,7 @@ export const accountApiSchemas = {
   AccountMeResponse,
   ApiError,
   AuthTokenResponse,
-  BetterAuthError,
+  AccountErrorBody,
   DeviceBindResponse,
   DeviceCodeResponse,
   DeviceTokenError,
