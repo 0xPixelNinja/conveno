@@ -8,7 +8,7 @@
 
 [Docs](https://conveno.dev/docs/) · [Website](https://conveno.dev) · [Pro](https://conveno.dev/pricing/) · [Issues](https://github.com/0xPixelNinja/conveno/issues) · [Discussions](https://github.com/0xPixelNinja/conveno/discussions)
 
-<p align="center"><a href="https://github.com/0xPixelNinja/conveno#readme">English</a> | <a href="https://github.com/0xPixelNinja/conveno/blob/main/README.zh-CN.md">简体中文</a> | <a href="https://github.com/0xPixelNinja/conveno/blob/main/README.ja.md">日本語</a> | <a href="https://github.com/0xPixelNinja/conveno/blob/main/README.ko.md">한국어</a></p>
+<p align="center"><a href="https://github.com/0xPixelNinja/conveno#readme">English</a> | <a href="https://github.com/0xPixelNinja/conveno/blob/main/README.zh-CN.md">简体中文</a> | <a href="https://github.com/0xPixelNinja/conveno/blob/main/README.ja.md">日本語</a> | <a href="https://github.com/0xPixelNinja/conveno/blob/main/README.ko.md">한국어</a> | <a href="https://github.com/0xPixelNinja/conveno/blob/main/README.es.md">Español</a> | <a href="https://github.com/0xPixelNinja/conveno/blob/main/README.pt-BR.md">Português (BR)</a></p>
 
 ## Install
 

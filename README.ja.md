@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:c269bec3ee62dd043bab5ee8f237d562b899ca906b8a9b3e2ed15068f4ea0e0a synced: 2026-12-05 -->
+<!-- source: README.md sha256:e3db7494907b22f2cee8e8ca7a2b905eaa598c3cffb037f876f5e045ca6d628a synced: 2026-12-05 -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-hero-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="brand/assets/readme-hero-light.svg">
@@ -13,7 +13,7 @@
 
 [ドキュメント](https://conveno.dev/docs/) · [Web サイト](https://conveno.dev) · [Pro](https://conveno.dev/pricing/) · [Issues](https://github.com/0xPixelNinja/conveno/issues) · [Discussions](https://github.com/0xPixelNinja/conveno/discussions)
 
-<p align="center"><a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <b>日本語</b> | <a href="README.ko.md">한국어</a></p>
+<p align="center"><a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <b>日本語</b> | <a href="README.ko.md">한국어</a> | <a href="README.es.md">Español</a> | <a href="README.pt-BR.md">Português (BR)</a></p>
 
 <p align="center"><sub>この翻訳は<a href="README.md">英語版</a>より古い場合があります。内容は英語版が正です。</sub></p>
 
