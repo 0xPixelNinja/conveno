@@ -277,11 +277,7 @@ describe("linking, from the QA run", () => {
     const pair = vi.fn(async () => ({ words: ["1", "2"], expiresAt: "2999-01-01T00:00:00Z" }));
     const m = mount(conflicted, { pair });
     for (const key of ["a", "j"]) {
-      await m.press(key, () =>
-        expect(m.frame()).toContain(
-          "Your computers' lists don't match, so linking is paused. Press f to fix it.",
-        ),
-      );
+      await m.press(key, () => expect(m.frame()).toContain("Fix the lists first. Press f."));
     }
     expect(m.frame()).not.toContain("already linked");
     expect(m.frame()).not.toContain("Open Other computers");

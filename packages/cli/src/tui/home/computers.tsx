@@ -194,7 +194,8 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
     setRole(as);
     // The most specific reason first: removed, then a list conflict, then already linked.
     if (removed) return setNote({ text: REMOVED_NOTE, ok: false });
-    if (conflict) return setNote({ text: CONFLICT_NOTE, ok: false });
+    // The conflict line is already on screen: the note only says what comes first.
+    if (conflict) return setNote({ text: "Fix the lists first. Press f.", ok: false });
     if (as === "join" && linked) return setNote({ text: LINKED_NOTE, ok: false });
     if (!state.relay) {
       setNote({ text: "Linking computers isn't on for this one yet. Sign in first.", ok: false });
