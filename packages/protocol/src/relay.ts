@@ -48,8 +48,7 @@ export type RelayClientInfo = z.infer<typeof RelayClientInfo>;
 /**
  * Device to relay, answering `challenge`: proves the device owns `signingKey`. The relay binds a
  * device id to the first signing key it sees for it (per account) and refuses a different key.
- * `client` and `features` are optional: 0.2.0-rc.16 and older send neither, and the relay accepts
- * a hello without them.
+ * `client` and `features` are optional, and the relay accepts a hello without them.
  */
 export const RelayHello = z.object({
   t: z.literal("hello"),

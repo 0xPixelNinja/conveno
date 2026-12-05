@@ -50,7 +50,7 @@ describe("account API fixtures", () => {
           const parsed = accountApiSchemas[c.response.schema].safeParse(c.response.body);
           expect(parsed.success).toBe(true);
           // An error status carries an error schema; a 200 never does.
-          const isErrorSchema = ["ApiError", "BetterAuthError", "DeviceTokenError"].includes(
+          const isErrorSchema = ["ApiError", "AccountErrorBody", "DeviceTokenError"].includes(
             c.response.schema,
           );
           expect(isErrorSchema).toBe(c.response.status >= 400);
