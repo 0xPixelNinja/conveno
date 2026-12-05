@@ -1,16 +1,18 @@
-<!-- source: README.md sha256:964cf28a51b854aa460306b2e17617fdd56fcf339dd54766416b57d93fefe348 synced: 2026-12-05 -->
+<!-- source: README.md sha256:b5ca1cbfe38e4b5b914c7d8d86085bae05395dc75efd321138ec634963677aca synced: 2026-12-05 -->
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/lockup-horizontal-dark.svg">
-  <img alt="Conveno" src="brand/assets/lockup-horizontal-light.svg" height="56">
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-dark.svg">
+  <img alt="Conveno. Deja de ser el mensajero. Tus sesiones de programación con IA se envían mensajes entre sí." src="brand/assets/readme-poster-light.svg" width="100%">
 </picture>
 
-Conveno hace que tus sesiones de programación con IA se envíen mensajes entre sí. Una sesión lidera y reparte el trabajo. Las demás lo reciben, incluso cuando están inactivas, y te preguntan cuando necesitan que decidas.
+<p align="center">Deja de copiar mensajes entre tus sesiones de programación con IA. Conveno reúne a Claude Code, Codex, OpenCode, Antigravity y Grok Build en un solo equipo. Una sesión lidera, las demás recogen el trabajo y responden, y tú intervienes solo cuando una te lo pide.</p>
 
-[![CI](https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml/badge.svg)](https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/@conveno/cli?color=2346D9&label=npm)](https://www.npmjs.com/package/@conveno/cli) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-2346D9)](LICENSE)
+<p align="center"><a href="https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml/badge.svg"></a> <a href="https://www.npmjs.com/package/@conveno/cli"><img alt="npm" src="https://img.shields.io/npm/v/@conveno/cli?color=2346D9&label=npm"></a> <a href="packages/cli/package.json"><img alt="Node 24 o posterior" src="https://img.shields.io/badge/node-24%2B-2346D9"></a> <a href="LICENSE"><img alt="Licencia: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-2346D9"></a></p>
 
-[Docs](https://conveno.dev/docs/) · [Website](https://conveno.dev) · [Discussions](https://github.com/0xPixelNinja/conveno/discussions)
+<p align="center"><a href="https://conveno.dev/docs/">Docs</a> · <a href="https://conveno.dev">Website</a> · <a href="https://conveno.dev/pricing/">Pricing</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="https://github.com/0xPixelNinja/conveno/discussions">Discussions</a></p>
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · **Español** · [Português (BR)](README.pt-BR.md)
+<p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <b>Español</b> · <a href="README.pt-BR.md">Português (BR)</a></p>
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-demo-narrow-dark.svg">
@@ -26,7 +28,73 @@ npm install -g @conveno/cli
 conveno
 ```
 
-Necesitas Node 24 o posterior, en macOS, Linux o Windows. La primera vez que lo ejecutas, te pregunta qué herramientas usas y qué sesión debe liderar. Antes de cambiar la configuración de una herramienta, te muestra cada archivo y te pide permiso. [Primeros pasos](https://conveno.dev/docs/getting-started/) tiene los detalles.
+Necesitas Node 24 o posterior, en macOS, Linux o Windows. La primera vez que lo ejecutas, te guía por la configuración. [Primeros pasos](https://conveno.dev/docs/getting-started/) tiene los detalles.
+
+## Un ejemplo
+
+Le pides a Claude Code, tu líder, que arregle las pruebas de autenticación que fallan y termine la página de inicio de sesión antes del almuerzo. Envía las pruebas a una sesión de Codex y el formulario a una sesión de OpenCode que lleva inactiva desde la mañana. Las dos se despiertan y empiezan. Codex avisa cuando termina. Grok Build, que escribe la documentación, tiene una pregunta que solo tú puedes responder, así que su fila se pone ámbar. El registro de actividad se lee como el acta de esa reunión:
+
+```text
+10:27  Claude Code (boss) → Codex (api) "fix the failing auth tests"
+10:28  Claude Code (boss) → OpenCode (login-page) "build the login form"
+10:28  OpenCode (login-page) woke up
+10:41  Codex (api) → Claude Code (boss) "all three fixed, tests pass"
+10:44  Grok Build (docs) is waiting for you: publish now?
+```
+
+Respondiste una sola pregunta. Nadie copió nada de una ventana a otra.
+
+## Funciones
+
+### Una configuración que nombra cada archivo
+
+La primera vez, te pregunta qué herramientas usas y cuál debe liderar. Después conecta cada herramienta y lista todos los archivos que cambió, con una copia de seguridad de cada uno. `conveno setup --dry-run` muestra los cambios como un diff y no escribe nada, y `conveno uninstall` devuelve los archivos a como estaban.
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-setup-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="brand/assets/readme-setup-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-setup-dark.svg">
+  <img alt="La primera ejecución de Conveno, durante la configuración. Claude Code, Codex y OpenCode muestran cada uno una marca de verificación y el estado conectado. Los detalles de abajo lista cada archivo que cambió para cada herramienta y dónde quedaron las copias de seguridad." src="brand/assets/readme-setup-light.svg">
+</picture>
+
+### Todo el equipo en una pantalla
+
+Inicio lista todas las sesiones con lo que hace cada una, con el líder primero y debajo los auxiliares que inició. Una sesión que te necesita se pone ámbar, y la barra superior cuenta cuántas son. Selecciónala para leer su pregunta y responder, o pulsa la barra espaciadora para ver en qué está trabajando.
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-home-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="brand/assets/readme-home-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-home-dark.svg">
+  <img alt="La pantalla de inicio de Conveno. La sesión boss de Claude Code es la líder. Debajo, Codex api y OpenCode login-page están trabajando y Antigravity styles se está despertando. Grok Build docs te está esperando, en ámbar, y pregunta: ¿publicar ahora? Un cuadro de actividad más abajo lista los mensajes que las sesiones se enviaron entre sí." src="brand/assets/readme-home-light.svg">
+</picture>
+
+### Auxiliares cuando el líder necesita más manos
+
+Pulsa `n`, elige una herramienta y dale una tarea. Un auxiliar se ejecuta en segundo plano, o en una ventana de terminal que puedes mirar y tomar el control. El líder también puede iniciar auxiliares por su cuenta. En segundo plano, un auxiliar le pregunta a la sesión que lo inició antes de hacer algo que su nivel de acceso no cubre.
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-helper-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="brand/assets/readme-helper-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-helper-dark.svg">
+  <img alt="Inicio de un auxiliar desde la pantalla de inicio de Conveno. Un cuadro de diálogo te pide revisar los detalles: una sesión de Codex en ~/code/shop, en segundo plano, con permiso para leer y editar, y la tarea: escribir pruebas para el carrito." src="brand/assets/readme-helper-light.svg">
+</picture>
+
+### Otros ordenadores, con Pro
+
+Inicia sesión en cada ordenador y vincúlalos escribiendo en uno el código corto que muestra el otro. Sus sesiones se unen al mismo equipo, así que el líder de tu ordenador de escritorio puede pasarle trabajo a una sesión de tu portátil. Los mensajes entre ordenadores van cifrados de extremo a extremo.
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-computers-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="brand/assets/readme-computers-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-computers-dark.svg">
+  <img alt="La pantalla Otros ordenadores de Conveno. Hay dos ordenadores vinculados: desk, en el que estás, y laptop, que tiene dos sesiones en el equipo." src="brand/assets/readme-computers-light.svg">
+</picture>
+
+## ¿Por qué no subagentes o tmux?
+
+Los subagentes viven dentro de una sola herramienta y usan los modelos de esa herramienta. Son la opción más simple cuando una herramienta puede hacer todo el trabajo. Conveno es para cuando quieres que Codex arregle las pruebas mientras Claude Code planifica el siguiente paso.
+
+Cada sesión es la herramienta que ya usas, con tu inicio de sesión y su propio contexto. Con tmux puedes pasar texto entre paneles, pero alguien tiene que darse cuenta de la respuesta. Conveno despierta una sesión inactiva cuando llega un mensaje, y el líder reparte el trabajo y recoge las respuestas, así que ese alguien no tiene que ser tú.
 
 ## Herramientas compatibles
 
@@ -38,15 +106,72 @@ Necesitas Node 24 o posterior, en macOS, Linux o Windows. La primera vez que lo 
 | Antigravity | Un pequeño relay que se ejecuta a su lado |
 | Grok Build | Un vigilante en la herramienta de monitor de Grok |
 
-Sigues usando cada herramienta como ahora, con tu propio inicio de sesión. El líder también puede iniciar sesiones auxiliares en cualquiera de ellas, en segundo plano o en una ventana que puedas ver. [compat.json](packages/core/src/compat.json) lista las versiones con las que se probó Conveno.
+Sigues usando cada herramienta como ahora. [compat.json](packages/core/src/compat.json) lista las versiones con las que se probó Conveno.
 
 ## Cómo funciona
 
-Cada sesión se conecta a un pequeño servicio en tu ordenador, y ese servicio pasa los mensajes. Con [Conveno Pro](https://conveno.dev/pricing/), las sesiones de tus otros ordenadores se unen al mismo equipo. Los mensajes entre ordenadores van cifrados de extremo a extremo, así que el relay que los transporta no puede leerlos. Todo lo demás funciona sin una cuenta.
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="brand/assets/readme-diagram-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-dark.svg">
+  <img alt="En este ordenador, cinco sesiones (Claude Code como líder, Codex, OpenCode, Antigravity y Grok Build) se conectan cada una por MCP al servicio de Conveno, que se ejecuta en segundo plano, mantiene la lista del equipo, guarda los mensajes hasta que se leen, despierta las sesiones inactivas e inicia auxiliares. Sin Pro, nada sale de este ordenador. Con Pro, el servicio también se conecta a través de un relay con el servicio de Conveno de otro ordenador, y los mensajes entre ellos van cifrados de extremo a extremo." src="brand/assets/readme-diagram-light.svg" width="100%">
+</picture>
+
+La configuración añade el servidor MCP de Conveno a cada herramienta. Cuando una sesión arranca, su herramienta inicia ese servidor, que se conecta al servicio de Conveno: un proceso en segundo plano en tu ordenador, al que se llega por un socket local que solo tu usuario puede abrir. Por MCP, cada sesión recibe herramientas como `list_sessions`, `send`, `inbox` y `spawn_session`. El servicio mantiene la lista del equipo, guarda cada mensaje hasta que se lee y despierta las sesiones inactivas de la manera que describe la tabla anterior. Los auxiliares que se ejecutan en segundo plano se manejan con el [Agent Client Protocol](https://agentclientprotocol.com). Sin Pro, nada sale de tu ordenador.
+
+Con Pro, el servicio también se conecta a un relay. Cada mensaje se sella para el ordenador al que va (HPKE con X25519 y ChaCha20-Poly1305, firmado con Ed25519). El relay ve qué ordenador le escribe a cuál, cuándo y cuánto. No puede ver qué dice un mensaje ni para qué sesión es. Un ordenador se une solo después de que escribes los códigos que se muestran los dos ordenadores. [PROTOCOL.md](packages/protocol/PROTOCOL.md) tiene los detalles.
 
 ## Privacidad
 
-Conveno no tiene telemetría y nunca lee los inicios de sesión ni las claves de API de tus herramientas. Una vez al día le pregunta a npm cuál es la última versión; `CONVENO_NO_UPDATE_CHECK=1` lo desactiva. `conveno uninstall` detiene el servicio y elimina todo lo que setup añadió a tus herramientas. Para informar de un problema de seguridad, consulta [SECURITY.md](SECURITY.md).
+Conveno no tiene telemetría y nunca lee los inicios de sesión ni las claves de API de tus herramientas. Una vez al día le pregunta a npm cuál es el número de la última versión; `CONVENO_NO_UPDATE_CHECK=1` lo desactiva. `conveno uninstall` detiene el servicio y elimina todo lo que la configuración añadió a tus herramientas, y `npm uninstall -g @conveno/cli` elimina después el propio Conveno. Para informar de un problema de seguridad, consulta [SECURITY.md](SECURITY.md).
+
+## Estado
+
+Conveno está en la versión 0.x y cambia rápido, así que lee el [changelog](CHANGELOG.md) antes de actualizar. El envío de mensajes entre sesiones y el despertar de las inactivas son las partes estables, y cada versión se prueba con las herramientas reales en las versiones de compat.json. La compatibilidad con Windows es más reciente que la de macOS y Linux. Antigravity y Grok Build se despiertan mediante un proceso que se ejecuta a su lado (un relay y un vigilante), lo cual es menos directo que los hooks y plugins que usan las otras herramientas.
+
+## Preguntas frecuentes
+
+<details>
+<summary><b>¿Es gratis?</b></summary>
+
+Sí, en un ordenador, y el código es abierto. Pro vincula tus ordenadores en un solo equipo y es un plan de pago con una prueba gratuita. Consulta los [precios](https://conveno.dev/pricing/).
+
+</details>
+
+<details>
+<summary><b>¿Necesito una cuenta?</b></summary>
+
+No. Todo lo que ocurre en un ordenador funciona sin iniciar sesión. Solo inicias sesión para usar Pro.
+
+</details>
+
+<details>
+<summary><b>¿Usa mis créditos de API?</b></summary>
+
+Conveno no hace llamadas a modelos por su cuenta y no tiene clave de API. Cada sesión se ejecuta en su propia herramienta, con tu plan o tu clave, como hasta ahora. Un mensaje que una sesión lee cuenta para el uso de esa sesión como cualquier otra instrucción, y un auxiliar usa el plan de la herramienta en la que se ejecuta.
+
+</details>
+
+<details>
+<summary><b>¿Qué herramienta debería liderar?</b></summary>
+
+La que prefieras para planificar. Cualquiera de las cinco puede liderar. Lo eliges durante la configuración y puedes cambiarlo después en la aplicación o con `conveno lead <name>`.
+
+</details>
+
+<details>
+<summary><b>¿Puedo ejecutar mi propio relay?</b></summary>
+
+Sí. El relay está en [packages/relay](packages/relay), y su README explica cómo ejecutarlo en tu propio servidor y apuntar Conveno hacia él con `CONVENO_RELAY_URL`. Comprueba un token de inicio de sesión en cada conexión, de tu cuenta de Conveno por defecto o de tu propio emisor.
+
+</details>
+
+<details>
+<summary><b>¿Puede ser compatible con otra herramienta?</b></summary>
+
+Si la herramienta puede usar un servidor MCP y tiene una forma de entregar un mensaje a una sesión, probablemente. [CONTRIBUTING.md](CONTRIBUTING.md) explica cómo añadir una.
+
+</details>
 
 ## Comandos
 

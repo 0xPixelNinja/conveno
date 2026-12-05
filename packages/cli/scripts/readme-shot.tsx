@@ -1,7 +1,8 @@
 /**
- * Draws the home screen with a small made-up team and writes it as two SVGs for the README:
- * brand/assets/readme-home-dark.svg and readme-home-light.svg. Both show the app on a dark
- * terminal; only the window frame around it follows the page theme.
+ * Draws the home screen with a small made-up team and writes it as SVGs for the README:
+ * brand/assets/readme-home-dark.svg and readme-home-light.svg, and readme-home-narrow-*.svg (the
+ * app in a 52-column window, for phones). All show the app on a dark terminal; only the window
+ * frame around it follows the page theme.
  *
  * Run from packages/cli after `pnpm build`:
  *
@@ -26,7 +27,6 @@ process.env.TZ = "UTC";
 const NOW = Date.parse("2026-12-05T10:30:00.000Z");
 Date.now = () => NOW;
 
-const COLUMNS = 88;
 const ROWS = 18;
 const ago = (min: number): string => new Date(NOW - min * 60_000).toISOString();
 const by = (n: number): Session["id"] => sid(n) as Session["id"];
@@ -98,34 +98,37 @@ const flush = async (): Promise<void> => {
   for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r));
 };
 
-const r = renderAt(
-  <Kit colour>
-    <DialogProvider>
-      <Home
-        store={fakeStore({ sessions, activity })}
-        deps={{
-          signIn: async () => undefined,
-          signOut: async () => undefined,
-          stopService: async () => undefined,
-          removeSetup: async () => undefined,
-        }}
-        onSetup={() => undefined}
-        onQuit={() => undefined}
-      />
-    </DialogProvider>
-  </Kit>,
-  COLUMNS,
-  ROWS,
-);
-await flush();
-const frame = r.lastFrame() ?? "";
-r.unmount();
-assertColour(frame);
+async function draw(columns: number): Promise<string> {
+  const r = renderAt(
+    <Kit colour>
+      <DialogProvider>
+        <Home
+          store={fakeStore({ sessions, activity })}
+          deps={{
+            signIn: async () => undefined,
+            signOut: async () => undefined,
+            stopService: async () => undefined,
+            removeSetup: async () => undefined,
+          }}
+          onSetup={() => undefined}
+          onQuit={() => undefined}
+        />
+      </DialogProvider>
+    </Kit>,
+    columns,
+    ROWS,
+  );
+  await flush();
+  const frame = r.lastFrame() ?? "";
+  r.unmount();
+  assertColour(frame);
+  return frame;
+}
 
 const ALT =
   "The Conveno home screen in a terminal. Claude Code session boss is the lead and is planning the work. Under it, Codex api and OpenCode login-page are working and Antigravity styles is waking up. Grok Build docs is waiting for you, in amber, asking: publish now? An activity box below lists the messages the sessions sent each other.";
 
-function svg(page: "light" | "dark"): string {
+function svg(frame: string, page: "light" | "dark"): string {
   const cells = parse(frame);
   const cols = Math.max(...cells.map((r) => r.length));
   const body = cells.map((row, y) => rowSvg(row, y)).join("");
@@ -133,8 +136,14 @@ function svg(page: "light" | "dark"): string {
 }
 
 const out = join(process.cwd(), "../../brand/assets");
-writeFileSync(join(out, "readme-home-dark.svg"), svg("dark"));
-writeFileSync(join(out, "readme-home-light.svg"), svg("light"));
-// biome-ignore lint/suspicious/noControlCharactersInRegex: strips colour codes.
-if (process.argv.includes("--txt")) console.log(frame.replace(/\x1b\[[0-9;]*m/g, ""));
-console.log(`Wrote readme-home-dark.svg and readme-home-light.svg to ${out}`);
+for (const [suffix, columns] of [
+  ["", 88],
+  ["-narrow", 52],
+] as const) {
+  const frame = await draw(columns);
+  writeFileSync(join(out, `readme-home${suffix}-dark.svg`), svg(frame, "dark"));
+  writeFileSync(join(out, `readme-home${suffix}-light.svg`), svg(frame, "light"));
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: strips colour codes.
+  if (process.argv.includes("--txt")) console.log(frame.replace(/\x1b\[[0-9;]*m/g, ""));
+}
+console.log(`Wrote readme-home and readme-home-narrow (light and dark) to ${out}`);

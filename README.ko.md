@@ -1,16 +1,18 @@
-<!-- source: README.md sha256:964cf28a51b854aa460306b2e17617fdd56fcf339dd54766416b57d93fefe348 synced: 2026-12-05 -->
+<!-- source: README.md sha256:b5ca1cbfe38e4b5b914c7d8d86085bae05395dc75efd321138ec634963677aca synced: 2026-12-05 -->
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/lockup-horizontal-dark.svg">
-  <img alt="Conveno" src="brand/assets/lockup-horizontal-light.svg" height="56">
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-dark.svg">
+  <img alt="Conveno. 더 이상 전달자 노릇을 하지 않아도 됩니다. AI 코딩 세션끼리 서로 메시지를 주고받습니다." src="brand/assets/readme-poster-light.svg" width="100%">
 </picture>
 
-Conveno는 AI 코딩 세션끼리 서로 메시지를 주고받게 해 줍니다. 한 세션이 리더가 되어 작업을 나눠 주고, 나머지 세션은 대기 중이어도 그 작업을 받아 처리하며, 결정이 필요하면 사용자에게 물어봅니다.
+<p align="center">AI 코딩 세션 사이에서 메시지를 복사해 나르지 않아도 됩니다. Conveno는 Claude Code, Codex, OpenCode, Antigravity, Grok Build를 하나의 팀으로 묶습니다. 한 세션이 리더가 되고, 나머지 세션은 작업을 받아 답장합니다. 사용자는 세션이 물어볼 때만 나서면 됩니다.</p>
 
-[![CI](https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml/badge.svg)](https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/@conveno/cli?color=2346D9&label=npm)](https://www.npmjs.com/package/@conveno/cli) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-2346D9)](LICENSE)
+<p align="center"><a href="https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml/badge.svg"></a> <a href="https://www.npmjs.com/package/@conveno/cli"><img alt="npm" src="https://img.shields.io/npm/v/@conveno/cli?color=2346D9&label=npm"></a> <a href="packages/cli/package.json"><img alt="Node 24 이상" src="https://img.shields.io/badge/node-24%2B-2346D9"></a> <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-2346D9"></a></p>
 
-[Docs](https://conveno.dev/docs/) · [Website](https://conveno.dev) · [Discussions](https://github.com/0xPixelNinja/conveno/discussions)
+<p align="center"><a href="https://conveno.dev/docs/">Docs</a> · <a href="https://conveno.dev">Website</a> · <a href="https://conveno.dev/pricing/">Pricing</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="https://github.com/0xPixelNinja/conveno/discussions">Discussions</a></p>
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · **한국어** · [Español](README.es.md) · [Português (BR)](README.pt-BR.md)
+<p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <b>한국어</b> · <a href="README.es.md">Español</a> · <a href="README.pt-BR.md">Português (BR)</a></p>
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-demo-narrow-dark.svg">
@@ -26,27 +28,150 @@ npm install -g @conveno/cli
 conveno
 ```
 
-Node 24 이상이 필요하며, macOS, Linux, Windows에서 사용할 수 있습니다. 처음 실행하면 어떤 도구를 쓰는지, 어느 세션을 리더로 할지 묻습니다. 도구의 설정을 바꾸기 전에는 해당 파일을 하나씩 보여 주고 확인을 받습니다. 자세한 내용은 [시작하기](https://conveno.dev/docs/getting-started/)를 참고하세요.
+Node 24 이상이 필요하며, macOS, Linux, Windows에서 사용할 수 있습니다. 처음 실행하면 설정을 차례대로 안내합니다. 자세한 내용은 [시작하기](https://conveno.dev/docs/getting-started/)를 참고하세요.
+
+## 사용 예시
+
+리더인 Claude Code에게 점심 전까지 실패하는 인증 테스트를 고치고 로그인 페이지를 마무리해 달라고 합니다. Claude Code는 테스트를 Codex 세션에, 폼을 아침부터 쉬고 있던 OpenCode 세션에 맡깁니다. 두 세션이 모두 깨어나 작업을 시작합니다. Codex는 끝나면 결과를 알려 줍니다. 문서를 쓰는 Grok Build는 사용자만 답할 수 있는 질문이 생겨서 해당 행이 호박색으로 바뀝니다. 활동 로그는 그 회의의 회의록처럼 읽힙니다.
+
+```text
+10:27  Claude Code (boss) → Codex (api) "fix the failing auth tests"
+10:28  Claude Code (boss) → OpenCode (login-page) "build the login form"
+10:28  OpenCode (login-page) woke up
+10:41  Codex (api) → Claude Code (boss) "all three fixed, tests pass"
+10:44  Grok Build (docs) is waiting for you: publish now?
+```
+
+사용자가 답한 질문은 하나뿐입니다. 한 창에서 다른 창으로 무언가를 복사한 사람은 없습니다.
+
+## 기능
+
+### 바꾸는 파일을 모두 알려 주는 설정
+
+처음 실행하면 어떤 도구를 쓰는지, 어느 도구를 리더로 할지 묻습니다. 그런 다음 각 도구를 연결하고, 바꾼 파일을 모두 나열하며, 파일마다 백업을 남깁니다. `conveno setup --dry-run`은 변경 사항을 diff로 보여 주기만 하고 아무것도 쓰지 않으며, `conveno uninstall`을 실행하면 파일이 원래대로 돌아갑니다.
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-setup-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="brand/assets/readme-setup-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-setup-dark.svg">
+  <img alt="Conveno를 처음 실행해 설정하는 화면입니다. Claude Code, Codex, OpenCode에 각각 체크 표시와 연결됨이 나타납니다. 아래 세부 정보에는 도구마다 바꾼 모든 파일과 백업이 저장된 위치가 나열되어 있습니다." src="brand/assets/readme-setup-light.svg">
+</picture>
+
+### 팀 전체를 한 화면에서
+
+홈에는 모든 세션이 각자 하는 일과 함께 나열됩니다. 리더가 맨 위에 있고, 리더가 시작한 헬퍼가 그 아래에 있습니다. 사용자가 필요한 세션은 호박색으로 바뀌고, 상단 바에 그 개수가 표시됩니다. 세션을 선택하면 질문을 읽고 답할 수 있으며, 스페이스 키를 누르면 그 세션이 무엇을 하고 있는지 볼 수 있습니다.
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-home-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="brand/assets/readme-home-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-home-dark.svg">
+  <img alt="Conveno 홈 화면입니다. Claude Code 세션 boss가 리더입니다. 그 아래에서 Codex api와 OpenCode login-page가 작업 중이고, Antigravity styles는 깨어나는 중입니다. Grok Build docs는 호박색으로 사용자를 기다리며 지금 배포할까요라고 묻고 있습니다. 아래 활동 상자에는 세션끼리 주고받은 메시지가 나열되어 있습니다." src="brand/assets/readme-home-light.svg">
+</picture>
+
+### 리더의 손이 모자랄 때 쓰는 헬퍼
+
+`n`을 누르고 도구를 고른 다음 작업을 맡깁니다. 헬퍼는 백그라운드에서 실행되거나, 지켜보다가 직접 이어받을 수 있는 터미널 창에서 실행됩니다. 리더가 스스로 헬퍼를 시작할 수도 있습니다. 백그라운드 헬퍼는 접근 수준이 허용하지 않는 작업을 하기 전에, 자신을 시작한 세션에 먼저 물어봅니다.
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-helper-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="brand/assets/readme-helper-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-helper-dark.svg">
+  <img alt="Conveno 홈 화면에서 헬퍼를 시작하는 모습입니다. 대화 상자가 세부 정보를 확인해 달라고 요청합니다. ~/code/shop에서 실행할 Codex 세션이고, 백그라운드로 실행하며, 읽기와 편집을 허용하고, 작업은 장바구니 테스트 작성입니다." src="brand/assets/readme-helper-light.svg">
+</picture>
+
+### Pro로 다른 컴퓨터까지
+
+각 컴퓨터에서 로그인한 다음, 컴퓨터마다 표시되는 짧은 코드를 서로 상대방에게 입력해 연결합니다. 세션이 같은 팀에 합류하므로, 데스크톱의 리더가 노트북의 세션에 작업을 넘길 수 있습니다. 컴퓨터 사이의 메시지는 종단 간 암호화됩니다.
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-computers-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="brand/assets/readme-computers-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-computers-dark.svg">
+  <img alt="Conveno의 다른 컴퓨터 화면입니다. 컴퓨터 두 대가 연결되어 있습니다. 지금 사용 중인 desk와, 팀에 세션 두 개가 있는 laptop입니다." src="brand/assets/readme-computers-light.svg">
+</picture>
+
+## 서브에이전트나 tmux로는 안 되나요?
+
+서브에이전트는 한 도구 안에서만 동작하며 그 도구의 모델을 씁니다. 도구 하나로 전체 작업을 끝낼 수 있다면 서브에이전트가 더 간단합니다. Conveno는 Codex가 테스트를 고치는 동안 Claude Code가 다음 단계를 계획하게 하고 싶을 때 쓰는 도구입니다.
+
+각 세션은 이미 쓰고 있는 그 도구 그대로이며, 사용자의 로그인과 세션별 컨텍스트를 사용합니다. tmux로는 창(pane) 사이에 텍스트를 넘길 수 있지만, 답장이 왔는지 살피는 사람이 여전히 필요합니다. Conveno는 메시지가 도착하면 대기 중인 세션을 깨우고, 리더가 작업을 나눠 주고 답을 모읍니다. 그래서 그 일을 사용자가 할 필요가 없습니다.
 
 ## 지원하는 도구
 
 | 도구 | 대기 중인 세션을 깨우는 방법 |
 |---|---|
 | Claude Code | 훅 |
-| Codex | Codex 자체 메시지 대기열 |
+| Codex | Codex의 자체 메시지 큐 |
 | OpenCode | 플러그인 |
 | Antigravity | 옆에서 실행되는 작은 릴레이 |
-| Grok Build | Grok 모니터 도구 안의 감시 프로그램 |
+| Grok Build | Grok의 모니터 도구 안에서 동작하는 감시 프로그램 |
 
-각 도구는 지금처럼 본인의 로그인으로 계속 쓰면 됩니다. 리더는 이 도구들 중 어느 것에서든 보조 세션을 시작할 수 있으며, 백그라운드로 실행해도 되고 직접 볼 수 있는 창에서 실행해도 됩니다. Conveno를 테스트한 버전은 [compat.json](packages/core/src/compat.json)에 나와 있습니다.
+각 도구는 지금처럼 그대로 쓰면 됩니다. [compat.json](packages/core/src/compat.json)에 Conveno로 테스트한 버전이 나와 있습니다.
 
 ## 동작 방식
 
-각 세션은 컴퓨터에서 실행되는 작은 서비스에 연결되고, 이 서비스가 메시지를 전달합니다. [Conveno Pro](https://conveno.dev/pricing/)를 쓰면 다른 컴퓨터의 세션도 같은 팀에 들어올 수 있습니다. 컴퓨터 사이의 메시지는 종단 간 암호화되므로, 메시지를 중계하는 릴레이는 내용을 읽을 수 없습니다. 그 밖의 기능은 계정 없이 동작합니다.
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="brand/assets/readme-diagram-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-dark.svg">
+  <img alt="이 컴퓨터에서는 세션 다섯 개(리더인 Claude Code와 Codex, OpenCode, Antigravity, Grok Build)가 각각 MCP로 Conveno 서비스에 연결됩니다. 서비스는 백그라운드에서 실행되며, 팀 목록을 관리하고, 메시지가 읽힐 때까지 보관하고, 대기 중인 세션을 깨우고, 헬퍼를 시작합니다. Pro를 쓰지 않으면 어떤 것도 이 컴퓨터 밖으로 나가지 않습니다. Pro를 쓰면 서비스가 릴레이를 거쳐 다른 컴퓨터의 Conveno 서비스에도 연결되고, 그 사이의 메시지는 종단 간 암호화됩니다." src="brand/assets/readme-diagram-light.svg" width="100%">
+</picture>
+
+설정은 각 도구에 Conveno의 MCP 서버를 추가합니다. 세션이 시작되면 그 도구가 이 서버를 실행하고, 서버는 Conveno 서비스에 연결됩니다. Conveno 서비스는 컴퓨터에서 도는 백그라운드 프로세스이며, 사용자 본인만 열 수 있는 로컬 소켓으로 접속합니다. 각 세션은 MCP를 통해 `list_sessions`, `send`, `inbox`, `spawn_session` 같은 도구를 얻습니다. 서비스는 팀 목록을 관리하고, 메시지가 읽힐 때까지 보관하며, 위 표에 적힌 방식으로 대기 중인 세션을 깨웁니다. 백그라운드에서 실행되는 헬퍼는 [Agent Client Protocol](https://agentclientprotocol.com)로 제어합니다. Pro를 쓰지 않으면 어떤 것도 컴퓨터 밖으로 나가지 않습니다.
+
+Pro를 쓰면 서비스가 릴레이에도 연결됩니다. 각 메시지는 받을 컴퓨터용으로 봉인됩니다(X25519와 ChaCha20-Poly1305를 쓰는 HPKE이며, 서명은 Ed25519입니다). 릴레이는 어느 컴퓨터가 어느 컴퓨터로, 언제, 얼마나 보냈는지는 볼 수 있습니다. 하지만 메시지 내용이 무엇인지, 어느 세션으로 가는지는 볼 수 없습니다. 컴퓨터는 두 컴퓨터가 보여 주는 코드를 서로 입력한 뒤에야 합류합니다. 자세한 내용은 [PROTOCOL.md](packages/protocol/PROTOCOL.md)를 참고하세요.
 
 ## 개인정보
 
-Conveno에는 텔레메트리가 없으며, 도구의 로그인 정보나 API 키를 읽지 않습니다. 하루에 한 번 npm에 최신 버전 번호를 물어보는데, `CONVENO_NO_UPDATE_CHECK=1`로 끌 수 있습니다. `conveno uninstall`은 서비스를 멈추고, setup이 도구에 추가한 모든 것을 제거합니다. 보안 문제를 알리려면 [SECURITY.md](SECURITY.md)를 참고하세요.
+Conveno에는 텔레메트리가 없으며, 도구의 로그인 정보나 API 키를 읽지 않습니다. 하루에 한 번 npm에 최신 버전 번호를 물어보며, `CONVENO_NO_UPDATE_CHECK=1`로 끌 수 있습니다. `conveno uninstall`은 서비스를 멈추고 설정이 도구에 추가한 것을 모두 제거합니다. 그다음 `npm uninstall -g @conveno/cli`로 Conveno 자체를 지울 수 있습니다. 보안 문제를 알리려면 [SECURITY.md](SECURITY.md)를 참고하세요.
+
+## 상태
+
+Conveno는 0.x 버전이고 변화가 빠르므로, 업그레이드하기 전에 [변경 내역](CHANGELOG.md)을 읽어 주세요. 세션 사이의 메시지 전달과 대기 중인 세션을 깨우는 기능은 안정된 부분이며, 릴리스마다 compat.json에 적힌 버전의 실제 도구로 확인합니다. Windows 지원은 macOS와 Linux보다 나중에 추가되었습니다. Antigravity와 Grok Build는 함께 실행되는 프로세스(릴레이와 감시 프로그램)를 통해 깨우는데, 다른 도구가 쓰는 훅이나 플러그인보다는 덜 직접적인 방식입니다.
+
+## 자주 묻는 질문
+
+<details>
+<summary><b>무료인가요?</b></summary>
+
+컴퓨터 한 대에서는 무료이고, 코드는 오픈 소스입니다. Pro는 여러 컴퓨터를 하나의 팀으로 연결하는 유료 요금제이며 무료 체험이 있습니다. [요금](https://conveno.dev/pricing/)을 참고하세요.
+
+</details>
+
+<details>
+<summary><b>계정이 필요한가요?</b></summary>
+
+아니요. 컴퓨터 한 대에서 쓰는 기능은 모두 로그인 없이 동작합니다. 로그인은 Pro를 쓸 때만 필요합니다.
+
+</details>
+
+<details>
+<summary><b>내 API 크레딧을 쓰나요?</b></summary>
+
+Conveno는 모델을 직접 호출하지 않으며 API 키도 없습니다. 각 세션은 지금처럼 자기 도구 안에서 사용자의 요금제나 키로 실행됩니다. 세션이 읽은 메시지는 다른 프롬프트와 똑같이 그 세션의 사용량에 포함되고, 헬퍼는 자신이 실행되는 도구의 요금제를 사용합니다.
+
+</details>
+
+<details>
+<summary><b>어느 도구가 리더를 맡아야 하나요?</b></summary>
+
+계획을 세울 때 쓰기 편한 도구면 됩니다. 다섯 개 중 어느 것이든 리더가 될 수 있습니다. 설정할 때 고르고, 나중에 앱에서 또는 `conveno lead <name>`으로 바꿀 수 있습니다.
+
+</details>
+
+<details>
+<summary><b>릴레이를 직접 운영할 수 있나요?</b></summary>
+
+네. 릴레이는 [packages/relay](packages/relay)에 있으며, 그 README에 직접 운영하는 서버에서 실행하고 `CONVENO_RELAY_URL`로 Conveno가 그 서버를 쓰게 하는 방법이 나와 있습니다. 릴레이는 연결할 때마다 로그인 토큰을 확인하며, 토큰은 기본적으로 Conveno 계정에서 발급되고 직접 운영하는 발급처의 토큰도 쓸 수 있습니다.
+
+</details>
+
+<details>
+<summary><b>다른 도구도 지원할 수 있나요?</b></summary>
+
+그 도구가 MCP 서버를 쓸 수 있고 세션에 메시지를 전달할 방법이 있다면 아마 가능합니다. 추가하는 방법은 [CONTRIBUTING.md](CONTRIBUTING.md)에 설명되어 있습니다.
+
+</details>
 
 ## 명령어
 
@@ -58,14 +183,14 @@ Conveno에는 텔레메트리가 없으며, 도구의 로그인 정보나 API �
 | `conveno send <to> <text>` | 세션에 메시지 보내기 |
 | `conveno uninstall` | AI 도구에서 Conveno 제거 |
 
-`conveno <command> --help`는 명령어 하나를 설명합니다. 전체 목록은 [문서](https://conveno.dev/docs/commands/)에 있습니다.
+`conveno <command> --help`는 명령어 하나를 설명해 줍니다. 전체 목록은 [문서](https://conveno.dev/docs/commands/)에 있습니다.
 
 ## 기여하기
 
-이슈와 아이디어는 언제든 환영합니다. 소스에서 빌드하는 방법과 새 도구를 추가하는 방법은 [CONTRIBUTING.md](CONTRIBUTING.md)에 있습니다.
+이슈와 아이디어를 환영합니다. 소스에서 빌드하는 방법과 새 도구를 추가하는 방법은 [CONTRIBUTING.md](CONTRIBUTING.md)에 있습니다.
 
 ## 라이선스
 
-Apache-2.0이며, [packages/relay](packages/relay)만 AGPL-3.0입니다. [LICENSE](LICENSE)와 [NOTICE](NOTICE)를 참고하세요. 이름과 [brand](brand)의 파일에는 [brand/LICENSE.md](brand/LICENSE.md)에 따로 정한 조건이 있습니다.
+Apache-2.0이며, AGPL-3.0인 [packages/relay](packages/relay)는 예외입니다. [LICENSE](LICENSE)와 [NOTICE](NOTICE)를 참고하세요. 이름과 [brand](brand)의 파일에는 [brand/LICENSE.md](brand/LICENSE.md)에 따로 정한 조건이 있습니다.
 
 이 문서는 [영어 README](README.md)를 번역한 것입니다. 내용이 다르면 영어 문서가 맞습니다.
