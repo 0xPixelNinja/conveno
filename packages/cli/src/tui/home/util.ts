@@ -29,6 +29,11 @@ export const REASON_TEXT: Record<ErrorReason, string> = {
   list_reset: "Your list of computers was cleared. Open Other computers to link them again.",
   no_such_device: "That computer isn't on your list. Open Other computers to see them.",
   relay_offline: "Your other computers can't be reached right now. Try again in a moment.",
+  device_removed:
+    "This computer was removed from your linked computers. Open Other computers to start over.",
+  signed_out: "Sign in again on this computer. Open Other computers to sign in.",
+  name_locked:
+    "Its name can't change while it's linked. To rename it, remove it on another computer, start over here, rename it, then link again.",
 };
 
 /** What the app says for each account error that tells the person to sign in. */

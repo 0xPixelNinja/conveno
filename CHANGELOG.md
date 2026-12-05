@@ -30,6 +30,15 @@
 - ASCII mode no longer shows "·" and "→" in the session details, the helper list and the activity dialog.
 - The home folder shows as `~` when letter case differs on Windows and macOS. Fixes #142.
 - `conveno uninstall` takes out the empty `"mcpServers": {}` it would leave in `.claude.json`, and the `.claude` and `.codex` folders it created, when nothing else is in them.
+- Sending to a session on another computer (`desktop:api`) no longer says "The daemon returned an unexpected result for message.send" after the message was delivered.
+- A computer that was removed from your linked computers now says so in Other computers and offers "Start over on this computer". It becomes a new computer with new keys (the removed one stays removed for good), and after signing in again it can be linked like any other. A computer that adds tells a removed one trying to join why it can't, instead of both waiting until the time runs out.
+- Renaming a computer is only offered before it is linked. Its name is part of the signed list your other computers check, and that list has no rename step, so a later name showed only on this computer. The app and `conveno devices rename` now say so and how to rename it anyway.
+- Esc while waiting for the other computer now really stops linking. Stopping works at every step, the other computer shows "The other computer stopped linking." at once, and typing a code after that no longer shows an internal state name.
+- When both computers choose Add a computer, both now say "Both computers are waiting. On one of them choose Join with a code instead." (and the same for Join). After 20 seconds with no answer the app says what to do on the other computer, and while the relay can't be reached it says that instead of "Waiting for it".
+- A wrong code says "That code doesn't match. Check both screens and try again." and empties the box. Typing this computer's own code says so without using up a try. The warning that someone may be in between is kept for a check that really failed, not for a typo.
+- In a list conflict, Add and Join point at the fix (`f`) on the same screen, and "Use the other list" no longer sends you to a command when that list can't be used here.
+- The Conveno service no longer stops for being idle while you link computers or while the app is open.
+- The list of computers shows a newly linked computer as soon as it says "Linked.", on both computers.
 
 ## 0.2.1 (2026-12-05)
 

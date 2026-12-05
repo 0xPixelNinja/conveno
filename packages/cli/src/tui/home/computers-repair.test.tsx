@@ -118,12 +118,14 @@ describe("rename a computer", () => {
     expect(renameDevice).not.toHaveBeenCalled();
   });
 
-  it("says another computer is renamed on that computer", async () => {
+  it("says a linked computer's name can't change", async () => {
     const renameDevice = vi.fn(async (n: string) => n);
     const m = mount(base, { renameDevice });
     m.r.stdin.write(DOWN);
     await flush();
-    await m.press("r", () => expect(m.frame()).toContain("renamed on that computer"));
+    await m.press("r", () =>
+      expect(m.frame()).toContain("laptop is linked, so its name can't change"),
+    );
     expect(m.frame()).not.toContain("Rename this computer");
   });
 
@@ -181,7 +183,7 @@ describe("fix a list that does not match", () => {
   });
 
   it("starts over only after a confirm that defaults to keeping", async () => {
-    const resetDeviceList = vi.fn(async () => undefined);
+    const resetDeviceList = vi.fn(async () => ({ newIdentity: false }));
     const m = mount(conflicted, { resetDeviceList });
     await m.press("f", () => expect(m.frame()).toContain("See the choices"));
     await m.press("\r", () => expect(m.frame()).toContain("Use the other list"));
@@ -205,7 +207,7 @@ describe("fix a list that does not match", () => {
 
   it("does nothing on Not now", async () => {
     const acceptDeviceList = vi.fn(async () => ({ member: true }));
-    const resetDeviceList = vi.fn(async () => undefined);
+    const resetDeviceList = vi.fn(async () => ({ newIdentity: false }));
     const m = mount(conflicted, { acceptDeviceList, resetDeviceList });
     await m.press("f", () => expect(m.frame()).toContain("See the choices"));
     await m.press(ESC, () => expect(m.frame()).not.toContain("See the choices"));
@@ -229,5 +231,127 @@ describe("fix a list that does not match", () => {
       devices: { ...(base.devices as object), list: { head: HEAD, length: 2 } } as never,
     });
     await m.press("i", () => expect(m.frame()).toContain("1a2b 3c4d 5e6f 7a8b"));
+  });
+});
+
+describe("linking, from the QA run", () => {
+  const removedState: Partial<AppState> = {
+    ...base,
+    relay: { ...(relay as object), state: "revoked" } as never,
+  };
+  const linkedState: Partial<AppState> = {
+    ...base,
+    devices: {
+      devices: [
+        { ...device("desk", true), addedAt: "2026-12-01T00:00:00.000Z" },
+        { ...device("laptop"), addedAt: "2026-12-01T00:00:00.000Z" },
+      ],
+    } as never,
+  };
+
+  it("a removed computer says so, and a and j point at starting over", async () => {
+    const pair = vi.fn(async () => ({ words: ["1", "2"], expiresAt: "2999-01-01T00:00:00Z" }));
+    const m = mount(removedState, { pair });
+    expect(m.frame()).toContain("This computer was removed from your linked computers.");
+    expect(m.frame()).toContain("[ Start over on this computer ]");
+    expect(m.frame()).toContain("f start over");
+    // The stale list is not shown as if both were just offline.
+    expect(m.frame()).not.toContain("laptop");
+    await m.press("a", () => expect(m.frame()).toContain("Press f to start over"));
+    await m.press("j", () => expect(m.frame()).toContain("Press f to start over"));
+    expect(m.frame()).not.toContain("Sign in first");
+    expect(pair).not.toHaveBeenCalled();
+  });
+
+  it("starts over as a new computer from the button, after a question", async () => {
+    const resetDeviceList = vi.fn(async () => ({ newIdentity: true }));
+    const m = mount(removedState, { resetDeviceList });
+    await m.press("\r", () => expect(m.frame()).toContain("Start over on this computer?"));
+    await m.press(RIGHT, () => expect(m.frame()).toContain("[ Start over (y) ]"));
+    m.r.stdin.write("\r");
+    await vi.waitFor(() => expect(resetDeviceList).toHaveBeenCalled());
+    await vi.waitFor(() => expect(m.frame()).toContain("This is a new computer now."));
+  });
+
+  it("in a list conflict, a and j point at the fix here, before anything else", async () => {
+    const pair = vi.fn(async () => ({ words: ["1", "2"], expiresAt: "2999-01-01T00:00:00Z" }));
+    const m = mount(conflicted, { pair });
+    for (const key of ["a", "j"]) {
+      await m.press(key, () =>
+        expect(m.frame()).toContain(
+          "Your computers' lists don't match, so linking is paused. Press f to fix it.",
+        ),
+      );
+    }
+    expect(m.frame()).not.toContain("already linked");
+    expect(m.frame()).not.toContain("Open Other computers");
+    expect(pair).not.toHaveBeenCalled();
+  });
+
+  it("does not offer a list that was cleared", async () => {
+    const cleared: Partial<AppState> = {
+      ...base,
+      devices: {
+        devices: [device("desk", true)],
+        conflict: { kind: "not_prefix", detail: "x" },
+      } as never,
+    };
+    const m = mount(cleared);
+    await m.press("f", () => expect(m.frame()).toContain("See the choices"));
+    await m.press("\r", () => expect(m.frame()).toContain("Use the other list"));
+    await m.press("\r", () => expect(m.frame()).toContain("That list was cleared."));
+  });
+
+  it("a linked computer explains why its name can't change", async () => {
+    const renameDevice = vi.fn(async (n: string) => n);
+    const m = mount(linkedState, { renameDevice });
+    await m.press("r", () =>
+      expect(m.frame()).toContain("Its name can't change while it's linked."),
+    );
+    expect(m.frame()).not.toContain("Rename this computer");
+    expect(renameDevice).not.toHaveBeenCalled();
+  });
+
+  it("shows the daemon's hint while waiting, such as both computers choosing Add", async () => {
+    const pair = vi.fn(
+      (_role?: "invite" | "join", onNotice?: (n: string | undefined) => void) =>
+        new Promise<{ words: string[]; expiresAt: string }>(() => {
+          onNotice?.("Both computers are waiting. On one of them choose Join with a code instead.");
+        }),
+    );
+    const m = mount(base, { pair });
+    await m.press("a", () =>
+      expect(m.frame()).toContain("Both computers are waiting. On one of them choose Join"),
+    );
+    expect(m.frame()).not.toContain("Waiting for it");
+  });
+
+  it("closes the code prompt and says so when the other computer stops", async () => {
+    let state = "confirm";
+    const pair = vi.fn(async () => ({
+      words: ["1234", "5678"],
+      expiresAt: "2999-01-01T00:00:00Z",
+    }));
+    const pairStatus = vi.fn(async () => ({
+      state,
+      ...(state === "failed" ? { error: "The other computer stopped linking." } : {}),
+    }));
+    const cancelPair = vi.fn(async () => "stopped" as const);
+    const m = mount(base, { pair, pairStatus, cancelPair });
+    await m.press("a", () => expect(m.frame()).toContain("This computer shows: 1234 5678"));
+    state = "failed";
+    await vi.waitFor(() => expect(m.frame()).toContain("The other computer stopped linking."));
+    expect(m.frame()).not.toContain("This computer shows: 1234 5678");
+    expect(cancelPair).not.toHaveBeenCalled();
+  });
+
+  it("does not claim nothing got linked when stopping is refused", async () => {
+    const cancelPair = vi.fn(async (): Promise<"stopped" | "linked"> => {
+      throw new Error("Linking is almost done, so it can't be stopped now.");
+    });
+    const m = mount(base, { pair: () => new Promise(() => undefined), cancelPair });
+    await m.press("a", () => expect(m.frame()).toContain("Waiting for it"));
+    await m.press(ESC, () => expect(m.frame()).toContain("almost done"));
+    expect(m.frame()).not.toContain("Nothing got linked.");
   });
 });

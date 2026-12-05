@@ -203,7 +203,7 @@ async function pair(ctx: Ctx, role: "invite" | "join"): Promise<number> {
     return fail(ctx, {
       what: "Pairing did not finish",
       detail: [s.error ?? (s.state === "failed" ? "The pairing failed." : "It timed out.")],
-      fix: "Start it again on both devices. If a code did not match although you typed it carefully, someone may be in between.",
+      fix: "Start it again on both devices.",
       exit: 1,
       ref: "e_pair",
     });
@@ -337,10 +337,15 @@ async function reset(ctx: Ctx, yes: boolean): Promise<number> {
     }
   }
   return withClient(ctx, true, async (c) => {
-    await c["devices.reset"]({});
+    const r = await c["devices.reset"]({});
     ctx.out(
       `${t.status("ok")} This device forgot its device list. Pair it with ${cmd(t, "conveno devices pair")} on a device you trust and ${cmd(t, "conveno devices join")} here.\n`,
     );
+    if (r.newIdentity) {
+      ctx.out(
+        `  It starts over as a new device with new keys, so sign in again first: ${cmd(t, "conveno login")}.\n`,
+      );
+    }
     return 0;
   });
 }
