@@ -15,7 +15,8 @@ who has never heard of MCP, hooks, daemons or config files.
 - `conveno setup` in a terminal: the onboarding again, starting at "Which AI tools do you use?",
   with the tools chosen last time ticked.
 - Not a terminal (piped, CI, `TERM=dumb`), or `--help`: print the help text.
-- Visible commands (help lists only these): `conveno`, `conveno setup`, `conveno status`,
+- `conveno --help` groups the commands: the app, everyday commands, then "For scripts and technical users" (rename, lead, spawn, stop, devices, relay, doctor, login, logout, account, daemon). `init`, `mcp`, `hook` and the rest are left out.
+- Everyday commands: `conveno`, `conveno setup`, `conveno status`,
   `conveno send <to> <text>`, `conveno uninstall`, plus `--help` and `--version`.
   Everything else stays as a hidden command (agents, hooks, tests and support use them):
   `init` (alias of `setup --yes`), `doctor`, `lead`, `rename`, `spawn`, `stop`, `devices`, `relay`,

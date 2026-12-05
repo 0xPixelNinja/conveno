@@ -26,7 +26,7 @@ const execClaude = async (_cmd: string, args: string[]) =>
   args[0] === "--version" ? { code: 0, stdout: "2.1.4\n" } : { code: 1, stdout: "" };
 
 describe("help", () => {
-  it("lists only the visible commands", async () => {
+  it("groups the commands: app, everyday, then technical", async () => {
     const c = await make();
     const text = helpText(c);
     for (const shown of [
@@ -40,24 +40,28 @@ describe("help", () => {
     ]) {
       expect(text).toContain(shown);
     }
-    for (const hidden of [
-      "init",
-      "doctor",
-      "lead",
+    for (const technical of [
       "rename",
+      "lead",
       "spawn",
       "stop",
       "devices",
       "relay",
+      "doctor",
       "login",
       "logout",
       "account",
       "daemon",
-      "mcp",
-      "hook",
     ]) {
-      expect(text, hidden).not.toMatch(new RegExp(`^  ${hidden}\\b`, "m"));
+      expect(text, technical).toMatch(
+        new RegExp(`For scripts and technical users[\\s\\S]*\\n  ${technical}\\b`),
+      );
     }
+    for (const internal of ["init", "mcp", "hook"]) {
+      expect(text, internal).not.toMatch(new RegExp(`^  ${internal}\\b`, "m"));
+    }
+    expect(text.indexOf("The app")).toBeLessThan(text.indexOf("Everyday commands"));
+    expect(text.indexOf("Everyday commands")).toBeLessThan(text.indexOf("For scripts"));
   });
 
   it("still answers --help for a hidden command", async () => {

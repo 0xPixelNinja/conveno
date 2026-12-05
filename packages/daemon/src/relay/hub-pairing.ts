@@ -66,12 +66,14 @@ export async function pairStart(hub: RelayHub, p: IpcParams<"devices.pair">): Pr
     throw new ConvenoError(
       RpcErrorCode.Conflict,
       'This device is already paired. Run "conveno devices pair" here to add another device instead.',
+      "already_paired",
     );
   }
   if (hub.conflict) {
     throw new ConvenoError(
       RpcErrorCode.Conflict,
       'The device list has a conflict. Run "conveno devices" and resolve it first.',
+      "list_conflict",
     );
   }
   if (p.role === "invite" && hub.chainState && !hub.chainState.members.has(hub.identity.deviceId)) {

@@ -195,6 +195,7 @@ export function accept(hub: RelayHub, p: IpcParams<"devices.accept">): IpcResult
       hub.relayHead
         ? 'The relay\'s device list does not include this device. Run "conveno devices reset", then pair it again.'
         : 'The relay holds no device list (the devices were reset). Run "conveno devices reset", then pair again.',
+      hub.relayHead ? "device_not_in_list" : "list_reset",
     );
   }
   const head = chainHead(relay);
@@ -225,6 +226,7 @@ export async function revoke(
     throw new ConvenoError(
       RpcErrorCode.Conflict,
       'The device list has a conflict. Run "conveno devices" to resolve it first.',
+      "list_conflict",
     );
   }
   const s = hub.chainState;
@@ -244,6 +246,7 @@ export async function revoke(
     throw new ConvenoError(
       RpcErrorCode.NotFound,
       `No active device "${p.device}". Run "conveno devices" to list them.`,
+      "no_such_device",
     );
   }
   let next: ChainEntry[];

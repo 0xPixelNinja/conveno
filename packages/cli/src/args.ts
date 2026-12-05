@@ -209,7 +209,7 @@ export const COMMANDS: CommandSpec[] = [
     notes: [
       "conveno devices lists your devices. revoke takes a device name or id, rename a new name.",
       "pair runs on a device you already use, join on the new one, at the same time.",
-      "Each device shows an 8-digit code. Type the code from the other screen on each device.",
+      "Each device shows a code of two groups of four digits. Type the code from the other screen on each device.",
       "revoke removes a device for good: it can no longer read or send for your sessions.",
       "accept <head> ends a device list conflict by taking the relay's list with that head.",
       "reset forgets this device's list after you reset your devices on the account page.",
@@ -291,6 +291,24 @@ export const COMMANDS: CommandSpec[] = [
     hidden: true,
   },
 ];
+
+/**
+ * Commands that stay hidden from the app's menus but are listed in `conveno --help` under "For
+ * scripts and technical users". The rest of the hidden ones (mcp, hook, init) are for tools.
+ */
+export const TECHNICAL_COMMANDS = [
+  "rename",
+  "lead",
+  "spawn",
+  "stop",
+  "devices",
+  "relay",
+  "doctor",
+  "login",
+  "logout",
+  "account",
+  "daemon",
+] as const;
 
 export const COMMAND_NAMES = COMMANDS.filter((c) => !c.hidden).map((c) => c.name);
 /** Every command that works, shown in help or not. Used for "Did you mean". */

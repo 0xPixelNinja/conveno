@@ -107,7 +107,7 @@ export async function runStatus(ctx: Ctx, argv: string[] = []): Promise<number> 
         ? warnBlock(
             t,
             "Conveno is not running right now.",
-            `Open one of your AI tools and it starts by itself. If you have not connected your AI tools yet, run ${cmd(t, "conveno setup")}.`,
+            `Open one of your AI tools and it starts by itself. If you have not connected your AI tools yet, type ${cmd(t, "conveno")} to open the app.`,
             "Sessions are listed by Conveno's background service, and it is not running.",
           )
         : warnBlock(t, "Conveno's background service cannot be reached.", problem.fix, problem.why),
@@ -131,7 +131,7 @@ export async function runStatus(ctx: Ctx, argv: string[] = []): Promise<number> 
     }
     if (sessions.length === 0) {
       ctx.out(
-        `\nNo sessions yet. Open an AI tool you have connected with ${cmd(t, "conveno setup")} and it appears here.\n`,
+        `\nNo sessions yet. Open an AI tool you have connected (type ${cmd(t, "conveno")} to set one up) and it appears here.\n`,
       );
       return 0;
     }

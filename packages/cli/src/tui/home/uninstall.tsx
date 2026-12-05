@@ -73,7 +73,7 @@ export function UninstallScreen({ deps, beforeRun, onFinish }: UninstallProps) {
   }, [phase]);
 
   const close = (): void =>
-    finish.current(`${failure} Run conveno uninstall in a terminal to finish.`);
+    finish.current(`${failure} Open Conveno again and choose Uninstall Conveno to try once more.`);
   useKeys((_input, key) => {
     if (phase === "done") finish.current(GOODBYE);
     else if (phase === "failed" && (key.return || key.escape)) close();
