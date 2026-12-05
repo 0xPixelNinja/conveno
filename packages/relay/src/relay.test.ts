@@ -167,6 +167,7 @@ async function eventually<T>(f: () => Promise<T | undefined>, what: string): Pro
 }
 
 afterAll(async () => {
+  await closeLeftovers();
   await mf?.dispose();
 });
 
@@ -188,6 +189,28 @@ async function token(
 
 const wsUrl = () => `${base.href.replace(/^http/, "ws")}v1/connect`;
 
+/** Clients and daemon connections a test left open, so teardown can close them before workerd stops. */
+const openClients = new Set<{ ws: WebSocket; waitClosed(): Promise<void> }>();
+const openConnections = new Set<RelayConnection>();
+
+/**
+ * Close every socket still open, and wait for the close. Disposing Miniflare with sockets open
+ * makes workerd reset them, which on Windows prints "WSARecv ... network name is no longer
+ * available" to stderr from the test process.
+ */
+async function closeLeftovers(): Promise<void> {
+  for (const conn of openConnections) conn.stop();
+  openConnections.clear();
+  const pending = [...openClients];
+  for (const c of pending) c.ws.close();
+  await Promise.all(
+    pending.map((c) =>
+      Promise.race([c.waitClosed(), new Promise<void>((r) => setTimeout(r, 2_000))]),
+    ),
+  );
+  openClients.clear();
+}
+
 /** A test client: collects every frame, lets a test wait for the next one matching a predicate. */
 class Client {
   readonly frames: RelayFrame[] = [];
@@ -196,6 +219,7 @@ class Client {
   private readonly closedP: Promise<void>;
 
   constructor(readonly ws: WebSocket) {
+    openClients.add(this);
     ws.addEventListener("message", (e) => {
       if (e.data === "pong") return;
       const r = parseRelayFrame(JSON.parse(String(e.data)));
@@ -210,6 +234,7 @@ class Client {
     this.closedP = new Promise((resolve) =>
       ws.addEventListener("close", (e) => {
         this.closed = { code: e.code, reason: e.reason };
+        openClients.delete(this);
         resolve();
       }),
     );
@@ -896,6 +921,7 @@ describe("account room", () => {
       cs.c.send(seal(sender, idle, "stale"));
       await new Promise((r) => setTimeout(r, 200));
       await cs.c.close();
+      await closeLeftovers();
       await mf2.dispose();
       // Age the idle device by 31 days, as if time had passed.
       const files = readdirSync(dir, { recursive: true, encoding: "utf8" }).filter(
@@ -931,6 +957,7 @@ describe("account room", () => {
       await back.c.close();
     } finally {
       base = saved;
+      await closeLeftovers();
       await mf2.dispose();
       rmSync(dir, { recursive: true, force: true });
     }
@@ -1082,6 +1109,7 @@ describe("the daemon's relay client against the relay", () => {
         down: (detail, code) => ev.down.push(code === undefined ? { detail } : { detail, code }),
       },
     });
+    openConnections.add(conn);
     conn.start();
     return { conn, ev };
   }
@@ -1132,6 +1160,7 @@ describe("a relay with a minimum client version", () => {
     minUrl = `${(await mfMin.ready).href.replace(/^http/, "ws")}v1/connect`;
   }, 60_000);
   afterAll(async () => {
+    await closeLeftovers();
     await mfMin?.dispose();
   });
 

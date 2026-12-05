@@ -1,5 +1,11 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Questions and ideas
+    url: https://github.com/0xPixelNinja/conveno/discussions
+    about: Ask a question or share an idea in Discussions.
+  - name: Docs
+    url: https://conveno.dev/docs/
+    about: Read the Conveno docs.
   - name: Report a security vulnerability
     url: https://github.com/0xPixelNinja/conveno/security/advisories/new
     about: Report vulnerabilities privately. Do not open a public issue. See SECURITY.md.

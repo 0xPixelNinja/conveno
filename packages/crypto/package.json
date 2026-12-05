@@ -9,7 +9,13 @@
     "url": "git+https://github.com/0xPixelNinja/conveno.git",
     "directory": "packages/crypto"
   },
-  "homepage": "https://github.com/0xPixelNinja/conveno#readme",
+  "homepage": "https://conveno.dev",
+  "keywords": [
+    "conveno",
+    "crypto",
+    "hpke",
+    "e2ee"
+  ],
   "bugs": {
     "url": "https://github.com/0xPixelNinja/conveno/issues"
   },
