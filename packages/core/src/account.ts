@@ -28,7 +28,7 @@ import type { Env } from "./win-spawn.js";
  */
 
 export const ACCOUNT_API = "https://api.conveno.dev";
-/** The production relay. */
+/** The hosted relay. */
 export const RELAY_URL = "wss://relay.conveno.dev/v1/connect";
 /** The `client_id` of the device authorization grant. The server accepts only this one. */
 export const DEVICE_CLIENT_ID = ACCOUNT_DEVICE_CLIENT_ID;
@@ -193,7 +193,7 @@ export const isFresh = (t: AccountTokens, nowMs: number): boolean =>
 
 /**
  * Trade the refresh token for a new access token: `GET /api/auth/token` with the refresh token
- * as a Bearer token (the Better Auth JWT plugin, https://www.better-auth.com/docs/plugins/jwt).
+ * as a Bearer token.
  */
 export async function requestAccessToken(
   refreshToken: string,
@@ -327,7 +327,7 @@ export async function bindAccountDevice(
 export interface AccountStatus {
   user: { id: string; name: string };
   plan: "free" | "pro";
-  /** Stripe's subscription status, or null when the user never subscribed. */
+  /** The subscription status, or null when the user never subscribed. */
   status: string | null;
   /** Unix seconds, set while a trial runs. */
   trialEnd: number | null;
@@ -527,7 +527,7 @@ export async function logoutAccount(
         headers: {
           "content-type": "application/json",
           authorization: `Bearer ${tokens.refreshToken}`,
-          // Better Auth refuses a state-changing request with no Origin.
+          // The server refuses a state-changing request with no Origin.
           origin: server,
         },
       });

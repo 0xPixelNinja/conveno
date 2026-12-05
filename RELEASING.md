@@ -9,23 +9,7 @@ Every release goes out as a release candidate first. A version with a prerelease
 `latest`, which is what `npm install -g @conveno/cli` installs. The workflow derives the dist-tag
 from the version, so a candidate cannot reach `latest` by accident.
 
-## One-time setup on npmjs.com
-
-The release workflow publishes with npm trusted publishing: it holds no npm token. The package owner
-adds the publisher once, on npmjs.com, under the `@conveno/cli` package settings, "Trusted
-publishing", GitHub Actions:
-
-- Organization or user: `0xPixelNinja`
-- Repository: `conveno`
-- Workflow filename: `release.yml`
-- Environment name: leave empty
-- Allowed actions: allow `npm publish`
-
-The fields are case-sensitive and npm does not check them when you save, so a typo shows up as a
-failed publish. A new configuration must be used for a successful publish within two days or it
-expires. The repository must be public for npm to attach provenance. See
-[Trusted publishing](https://docs.npmjs.com/trusted-publishers) and
-[Generating provenance statements](https://docs.npmjs.com/generating-provenance-statements).
+The release workflow publishes with npm trusted publishing, so it holds no npm token.
 
 ## Release candidate
 
@@ -78,13 +62,8 @@ trusted publishing needs, downloads the tarball and runs
 repository code. Every action in both workflows is pinned to a full commit SHA, and Dependabot
 keeps the pins current.
 
-Why the tag is explicit: the npm `tag` config for publish defaults to `latest`, so without `--tag`
-a prerelease would land on `latest` too. See the npm docs for
-[`npm publish --tag`](https://docs.npmjs.com/cli/v11/commands/npm-publish) and
-[dist-tags](https://docs.npmjs.com/adding-dist-tags-to-packages). Vite does the same: its release
-scripts read the prerelease part of the version and publish it under that dist-tag
-([vitejs/release-scripts, `src/publish.ts`](https://github.com/vitejs/release-scripts/blob/main/src/publish.ts)).
-The name `next` for candidates is common practice, and Conveno uses it for every prerelease.
+The tag is passed explicitly because `npm publish` defaults to `latest`, which a prerelease must
+not reach ([`npm publish --tag`](https://docs.npmjs.com/cli/v11/commands/npm-publish)).
 
 `pnpm smoke:pack` packs `@conveno/cli`, installs the tarball into a clean project with `npm`, checks
 that only the promised files and no other `@conveno` package were installed, and runs the installed
