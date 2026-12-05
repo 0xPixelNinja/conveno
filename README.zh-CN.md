@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:e3db7494907b22f2cee8e8ca7a2b905eaa598c3cffb037f876f5e045ca6d628a synced: 2026-12-05 -->
+<!-- source: README.md sha256:7db9e57ba42c5865bb1a6467a7c583eb9835ffb2feb13a0e96981bc1a5d0f5d9 synced: 2026-12-05 -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-hero-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="brand/assets/readme-hero-light.svg">
@@ -59,7 +59,7 @@ setup 在写入任何内容之前都会先把改动给你看。它对每个工�
 ## 隐私与卸载
 
 - Conveno 从不读取、存储或发送你的 API 密钥和工具登录信息。
-- 没有遥测。不用 Pro 时，任何数据都不会离开你的电脑。
+- 没有遥测。Conveno 每天会向 npm 查询一次是否有更新，你可以用 `CONVENO_NO_UPDATE_CHECK=1` 关掉它。不用 Pro 时，除此之外没有任何数据会离开你的电脑。
 - `conveno uninstall` 会移除 setup 添加的全部内容。
 - 发现安全问题？请看 [SECURITY.md](SECURITY.md)。
 

@@ -247,22 +247,37 @@ One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the 
   recipient's `←` for a moment.
 - Under 40 columns: "Make the window a bit wider". 40-59: no boxes.
 - Status line over the key bar: a toast, the problem ("Codex needs a quick fix. Press f."), or
-  "No one's in charge. Press l to pick one."
+  "No one's in charge. Press l to pick one.", or, when a newer Conveno is out, "Conveno 0.2.2 is
+  out. Press u to update." (in the entry colour; a problem comes first).
 - Empty: "No AI tools open yet. Open any connected tool and it shows up here."
 - Keys: `↑↓` move (or click a row; double-click opens a message), `enter` or `m` message
   (a `DialogPrompt` "Message Codex (api-fix)": the titles of the message, rename and lead
   dialogs always name the session), space details, `l` make lead and `x` remove (each asks in a
-  yes/no dialog), `r` rename (a `DialogPrompt` that starts from the name), `n` start a helper, `s` stop a helper (a yes/no dialog, Keep it the default; only for helpers Conveno started in the background), `c` check setup, `f` fix, `ctrl+p` or `/` menu, `?` all keys, `q` quit
-  (sessions keep running). Key bar items are clickable.
+  yes/no dialog), `r` rename (a `DialogPrompt` that starts from the name), `n` start a helper, `s` stop a helper (a yes/no dialog, Keep it the default; only for helpers Conveno started in the background), `u` update Conveno, `c` check setup, `f` fix, `ctrl+p` or `/` menu, `?` all keys, `q` quit
+  (sessions keep running). Key bar items are clickable. At 80 columns the bar shows `↑↓ move ·
+  enter message · space peek · n new helper · / menu · ? keys`; keys are dropped lowest priority
+  first (`q`, `x`, `r`, `l`, then `a`), at 60 only `enter`, `n`, `/` and `?` stay. `u update`
+  joins the bar, and stays, while an update waits.
 - Menu (ctrl+p), a dialog you narrow by typing: Send a message · Show details · Show all the
   activity · Put someone in charge · Rename · Start a helper · Stop this helper · Remove ·
-  Set up tools · Check setup · Worker access · Helper downloads · Worker models · Other computers
+  Set up tools · Check setup · Update Conveno · Worker access · Helper downloads · Worker models · Other computers
   · Account · Uninstall Conveno · Quit. Every screen and question it opens is a dialog over the
   menu, so Esc comes back to it.
 - Start a helper (`n`): pick a tool (only ones that are set up and can run in the background; one
-  tool skips the question), type the task, then a summary with Start, What it may do (defaults to
-  Worker access) and Model (typed, empty means the default). Progress while it starts, and a
+  tool skips the question), type the task, then a summary with Start, Where (in the background, or
+  in a new window; only when a terminal window can open on this computer, `canOpenWindow`), What it
+  may do (background only; defaults to Worker access) and Model (typed, empty means the default). Progress while it starts, and a
   failure says why with Try again. The new session appears on the list.
+- Update Conveno (`u`, or the menu): once a day, in the background, the app asks npm for the newest
+  `@conveno/cli` (`update.ts`: one plain GET, cached in the data folder, 4 s timeout, silent on every
+  error; off with `CONVENO_NO_UPDATE_CHECK=1` or `updateCheck: false` in the settings). A newer one
+  shows the status line notice and the `u` key. `u` installs it with the package manager that
+  installed Conveno (npm, pnpm, yarn or bun, read from where the script lives), with progress and a
+  plain result: "Conveno 0.2.2 is installed. Close Conveno and open it again to use it." The
+  background service is replaced by the new one the next time Conveno opens
+  (`replaceStaleDaemon`). When the install method is unknown (npx, a project folder), the dialog
+  shows the one command to run. Without a known update, `u` asks npm right then, even when the daily
+  check is off.
 - Check setup (`c`): what `conveno doctor` finds, in plain words, grouped as Conveno, one group per
   tool, Helpers. A line that can be fixed has `fix`: enter fixes that one, `f` all of them, `r`
   checks again.

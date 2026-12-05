@@ -9,6 +9,8 @@
 - "Check setup" (`c`) shows what `conveno doctor` finds in plain words, grouped per tool, with a Fix on each thing that needs one.
 - "Helper downloads" in the menu turns on or off letting Conveno download the small add-on Claude Code and Codex need to run helpers, the same switch as `conveno init --acp-adapters`.
 - The app can link a second computer on its own: Other computers has "Add a computer" and "Join with a code" (keys `a` and `j`), so nobody has to type `conveno devices join`. The add screen says what to do on the other computer, and a computer with no links yet offers Join first.
+- The app tells you when a newer Conveno is out ("Conveno 0.2.2 is out. Press u to update."). `u`, or "Update Conveno" in the menu, installs it with the same package manager that installed Conveno (npm, pnpm, yarn or bun) and tells you to open Conveno again. When it cannot tell how Conveno was installed, it shows the one command to run. Conveno checks npm for the newest version at most once a day, with a plain request that carries nothing about you, never slows startup, and says nothing when offline. Turn it off with `CONVENO_NO_UPDATE_CHECK=1` or `"updateCheck": false` in the settings file.
+- Start a helper has a "Where" choice, in the background or in a new window, when a terminal window can open on this computer. A helper in a window uses the tool's own access settings.
 - `pnpm --filter @conveno/cli computers-preview` draws Other computers and Account in every state, for checking by eye.
 - "Start 14-day trial" on Account and Other computers opens the billing page in the browser. Both screens read the account again when they open, on `r`, and every few seconds while you finish in the browser, so the plan and days left update without a restart.
 
@@ -19,6 +21,7 @@
 
 ### Fixed
 
+- The home key bar at 80 columns now keeps `n new helper` and drops `l`, `r`, `x` and `q` first. `?` still lists every key.
 - The last onboarding screen no longer says your tool can reach your other computers right after sign-in. It says what to do next.
 - Antigravity: the Conveno rule now tells agy how to call Conveno's tools (`call_mcp_tool`, server `conveno`, `send` takes `to` and `text`) and not to use the shell, so agy no longer guesses wrong argument names or stops at a permission prompt.
 - `conveno login` keeps polling when the account server answers HTTP 429, backing off as the server asks, instead of stopping with "answered 429". Starting a login retries once, and if the network is still limited it says "Too many sign-in attempts from this network. Try again in a minute."

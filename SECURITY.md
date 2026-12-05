@@ -46,6 +46,13 @@ In scope:
 Out of scope: vulnerabilities in the AI CLIs themselves or in their providers (report those to the
 vendor), social engineering, and denial of service against a self-hosted relay you run yourself.
 
+## Update check
+
+Conveno looks for a newer `@conveno/cli` at most once a day, with one plain GET of the public package
+page on registry.npmjs.org. The request carries no identifier, account or setting, and the answer is
+cached in the data folder. Turn it off with `CONVENO_NO_UPDATE_CHECK=1` or `"updateCheck": false` in
+`settings.json`. It is not telemetry: nothing about you is sent.
+
 ## Permission relay (removed)
 
 Conveno no longer relays a CLI's own permission prompt to another agent, and `conveno setup` no

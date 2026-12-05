@@ -4,12 +4,14 @@
  * devices). When the daemon goes away it says so and reconnects with a growing wait.
  */
 
+import { realpathSync } from "node:fs";
 import { probeModelMenu } from "@conveno/acp";
 import {
   type ConvenoClient,
   dataPaths,
   fetchAccountStatus,
   findOnPath,
+  planTerminal,
   readAccountTokens,
   readModelMenus,
   readSettings,
@@ -26,7 +28,10 @@ import type { EventPayload, Session } from "@conveno/protocol";
 import { openInBrowser } from "../account.js";
 import { type Ctx, connectOpts } from "../ctx.js";
 import { tilde } from "../fmt.js";
-import { chosenTools } from "../tools.js";
+import { realInstallDeps } from "../installers.js";
+import { chosenTools, settingsFile } from "../tools.js";
+import { isNewer, latestVersion, runUpdate } from "../update.js";
+import { VERSION } from "../version.js";
 import { readWorkerAccess, saveWorkerAccess } from "../worker-access.js";
 import { ACTIVITY_MAX, appendActivity, createActivityTracker } from "./activity.js";
 import type { AppActions, AppState, DeviceList, RelayStatus, Store } from "./contract.js";
@@ -287,6 +292,15 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
         throw e;
       }
     },
+    canOpenWindow: () =>
+      planTerminal({
+        platform: ctx.platform,
+        env: ctx.env,
+        cwd: ctx.cwd,
+        title: "conveno",
+        runner: ctx.spawnRunner ?? [process.execPath, process.argv[1] ?? "conveno"],
+        which: (name) => findOnPath(name, ctx.env, ctx.platform),
+      }).ok,
     workFolder: () => tilde(ctx.cwd, ctx.home),
     async stop(sessionId) {
       const s = state.sessions.find((x) => x.id === sessionId);
@@ -392,11 +406,48 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
     async startTrial() {
       openInBrowser(ctx.platform, BILLING_URL);
     },
+    async checkUpdate() {
+      const latest = await latestVersion(updateDeps(), { force: true });
+      if (latest && isNewer(latest, VERSION)) set({ update: { current: VERSION, latest } });
+      return { current: VERSION, ...(latest ? { latest } : {}) };
+    },
+    async installUpdate(onLine) {
+      const out = await runUpdate({
+        scriptPath: realScript(),
+        install: realInstallDeps(),
+        onLine: onLine ?? (() => undefined),
+      });
+      const u = state.update;
+      if (out.kind === "done" && u) set({ update: { ...u, installed: true } });
+      return out;
+    },
     async refreshAccount() {
       await loadAccount();
       if (client) await pollRelay(client);
     },
   };
+
+  /* ---------- updates ---------- */
+
+  const updateDeps = () => ({
+    settingsFile: settingsFile(ctx),
+    env: ctx.env,
+    now: () => ctx.now().getTime(),
+  });
+  const realScript = (): string | undefined => {
+    try {
+      return process.argv[1] ? realpathSync(process.argv[1]) : undefined;
+    } catch {
+      return process.argv[1];
+    }
+  };
+
+  /** Once a day at most, in the background, and silent when it cannot ask. */
+  async function loadUpdate(): Promise<void> {
+    const latest = await latestVersion(updateDeps());
+    if (latest && isNewer(latest, VERSION) && !closed)
+      set({ update: { current: VERSION, latest } });
+  }
 
   /* ---------- start ---------- */
 
@@ -407,6 +458,7 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
     void reconnect();
   }
   if (!opts.skipExtras) {
+    void loadUpdate();
     void loadAccount();
     void loadSetupData();
   }

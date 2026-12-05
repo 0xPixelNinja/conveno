@@ -122,7 +122,16 @@ export interface AppState {
   activity: ActivityEntry[];
   /** The latest message between two sessions. */
   lastMessage?: MessageEvent;
+  /** A newer Conveno on npm. `installed` once the update ran: the new one starts on the next open. */
+  update?: { current: string; latest: string; installed?: boolean };
 }
+
+/** What `installUpdate` came to. */
+export type UpdateOutcome =
+  | { kind: "done" }
+  | { kind: "failed"; reason: string; command: string }
+  /** Conveno cannot tell how it was installed: the person runs `command`. */
+  | { kind: "manual"; command: string };
 
 export interface WorkerModelsData {
   /** The chosen CLIs that can run in the background, with the name to show. */
@@ -155,6 +164,8 @@ export interface AppActions {
     /** The tool's own model name. Default: what Worker models says, else the tool's own. */
     model?: string;
   }): Promise<{ sessionId?: string; name?: string }>;
+  /** Can a helper open in a terminal window on this computer (a terminal program is there). */
+  canOpenWindow(): boolean;
   /** The folder a new helper works in, as shown (`~` for the home folder). */
   workFolder(): string;
   /**
@@ -204,6 +215,10 @@ export interface AppActions {
   probeModelMenu(cli: CliKind, signal?: AbortSignal): Promise<ModelMenuProbe>;
   /** Remember a menu the CLI offered, so the next visit does not ask again. */
   rememberModelMenu(cli: CliKind, menu: ModelMenu): Promise<void>;
+  /** Ask npm now (even when the daily check is off) for the newest Conveno. Never throws. */
+  checkUpdate(): Promise<{ current: string; latest?: string }>;
+  /** Install the newest Conveno the way this one was installed. `onLine` gets progress lines. */
+  installUpdate(onLine?: (line: string) => void): Promise<UpdateOutcome>;
   /** Read the account and the other computers again, such as after signing in or out. */
   refreshAccount(): Promise<void>;
 }

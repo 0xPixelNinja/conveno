@@ -51,6 +51,7 @@ import { PeekDialog } from "./peek-dialog.js";
 import { ActivityList, DetailBody, FLASH_MS, type Flash, sessionColumns } from "./sessions.js";
 import { type HelperTool, StartHelperScreen } from "./start.js";
 import { UninstallScreen } from "./uninstall.js";
+import { UpdateScreen } from "./update.js";
 import { clock, needsYou, problemLine, problemsOf, reasonOf, wasDenied } from "./util.js";
 
 export interface HomeProps {
@@ -256,6 +257,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
       <StartHelperScreen
         actions={actions}
         tools={tools}
+        windows={actions.canOpenWindow()}
         onBack={goBack}
         onStarted={(label, name) => {
           done();
@@ -264,6 +266,17 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
       />,
       { title: "Start a helper", size: "large", dismissable: false, label: "esc back", back },
     );
+    return true;
+  };
+
+  const startUpdate = (back = false): boolean => {
+    dialog.push(<UpdateScreen actions={actions} update={state.update} onBack={goBack} />, {
+      title: "Update Conveno",
+      size: "medium",
+      dismissable: false,
+      label: "esc back",
+      back,
+    });
     return true;
   };
 
@@ -358,6 +371,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     if (id === "remove") return startRemove(back);
     if (id === "start") return startHelper(back);
     if (id === "stop") return startStop(back);
+    if (id === "update") return startUpdate(back);
     if (id === "activity") return openActivity(back);
     if (id === "peek") return openPeek(back);
     if (id === "computers")
@@ -445,6 +459,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     "remove",
     "start",
     "stop",
+    "update",
     "check",
     "downloads",
     "activity",
@@ -539,6 +554,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     if (input === "x") return startRemove();
     if (input === "n") return startHelper();
     if (input === "s") return startStop();
+    if (input === "u") return startUpdate();
     if (input === "c") return startCheck();
     if (input === "f") return startFix();
     if (input === "/") return openMenu();
@@ -591,11 +607,15 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
                 ? "running · update Conveno to reach other computers"
                 : "running";
 
+  // At 80 columns the list fits down to "n new helper"; lower priorities go first (see DESIGN.md).
+  const update = state.update && !state.update.installed ? state.update : undefined;
+  const updateKey: KeyHint[] = update ? [{ k: "u", label: "update", send: "u", priority: 11 }] : [];
   const keys: KeyHint[] = empty
     ? [
         { k: "a", label: "activity", send: "a", priority: 4 },
-        { k: "n", label: "new helper", send: "n", priority: 3 },
-        { k: "/", label: "menu", send: "/", priority: 5 },
+        { k: "n", label: "new helper", send: "n", priority: 8 },
+        ...updateKey,
+        { k: "/", label: "menu", send: "/", priority: 10 },
         { k: "?", label: "keys", send: "?" },
         { k: "q", label: "quit", send: "q", priority: 1 },
       ]
@@ -606,9 +626,10 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
         ...(docked ? [] : [{ k: "space", label: "peek", send: " ", priority: 7 }]),
         { k: "l", label: "lead", send: "l", priority: 4 },
         { k: "r", label: "rename", send: "r", priority: 3 },
-        { k: "n", label: "new helper", send: "n", priority: 3 },
+        { k: "n", label: "new helper", send: "n", priority: 8 },
         { k: "x", label: "remove", send: "x", priority: 2 },
         ...(problems.length > 0 ? [{ k: "f", label: "fix", send: "f", priority: 8 }] : []),
+        ...updateKey,
         { k: "/", label: "menu", send: "/", priority: 10 },
         { k: "?", label: "keys", send: "?" },
         { k: "q", label: "quit", send: "q", priority: 1 },
@@ -666,6 +687,19 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     status = (
       <Text wrap="truncate" {...tint(k.c.warn)}>
         {cut(`${k.ascii ? "!" : "▲"} ${problemLine(problems)}`, width, k.ascii)}
+      </Text>
+    );
+  } else if (state.update) {
+    const u = state.update;
+    status = (
+      <Text wrap="truncate" {...tint(k.c.entry)}>
+        {cut(
+          u.installed
+            ? `Conveno ${u.latest} is installed. Restart Conveno to use it.`
+            : `Conveno ${u.latest} is out. Press u to update.`,
+          width,
+          k.ascii,
+        )}
       </Text>
     );
   } else if (!lead && !empty) {

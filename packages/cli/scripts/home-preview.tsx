@@ -136,6 +136,33 @@ for (const [columns, rows] of [
   });
 }
 await show({
+  title: "80x24, an update waits",
+  file: "home-80x24-update.txt",
+  state: { ...team(5), setup: undefined, update: { current: "0.2.1", latest: "0.2.2" } },
+  columns: 80,
+  rows: 24,
+});
+await show({
+  title: "100x30, the update dialog after u",
+  file: "home-100x30-update.txt",
+  state: { ...team(5), setup: undefined, update: { current: "0.2.1", latest: "0.2.2" } },
+  columns: 100,
+  rows: 30,
+  keys: ["u"],
+});
+await show({
+  title: "100x30, Where (a window can open)",
+  file: "home-100x30-where.txt",
+  state: {
+    ...team(5),
+    setup: { clis: [{ cli: "codex", label: "Codex", status: "ready", chosen: true }], health: [] },
+  },
+  columns: 100,
+  rows: 30,
+  actions: { canOpenWindow: () => true },
+  keys: ["n", "\r", ..."check the tests", "\r"],
+});
+await show({
   title: "100x30, space: the detail as a dialog",
   file: "home-100x30-peek.txt",
   state: team(14),

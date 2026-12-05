@@ -43,6 +43,11 @@ export interface Settings {
    * field that is absent uses the CLI's own default. See worker-models.ts.
    */
   workerModels?: Partial<Record<CliKind, WorkerModelChoice>>;
+  /**
+   * Check npm once a day for a newer Conveno (a plain GET of the public package page, nothing about
+   * you). `false` turns the check off. `CONVENO_NO_UPDATE_CHECK=1` does the same.
+   */
+  updateCheck?: boolean;
 }
 
 export const WORKER_UNANSWERED = ["deny", "allow"] as const;
@@ -103,6 +108,7 @@ export function readSettings(path: string): Settings {
       ...((WORKER_UNANSWERED as readonly unknown[]).includes(o.workerUnanswered)
         ? { workerUnanswered: o.workerUnanswered as WorkerUnanswered }
         : {}),
+      ...(typeof o.updateCheck === "boolean" ? { updateCheck: o.updateCheck } : {}),
       ...(Object.keys(parseWorkerModels(o.workerModels)).length > 0
         ? { workerModels: parseWorkerModels(o.workerModels) }
         : {}),

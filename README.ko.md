@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:e3db7494907b22f2cee8e8ca7a2b905eaa598c3cffb037f876f5e045ca6d628a synced: 2026-12-05 -->
+<!-- source: README.md sha256:7db9e57ba42c5865bb1a6467a7c583eb9835ffb2feb13a0e96981bc1a5d0f5d9 synced: 2026-12-05 -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-hero-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="brand/assets/readme-hero-light.svg">
@@ -59,7 +59,7 @@ Conveno Pro를 쓰면 노트북, 데스크톱, 서버에 있는 세션이 하나
 ## 개인정보와 제거
 
 - Conveno는 API 키나 도구 로그인 정보를 읽거나, 저장하거나, 보내지 않습니다.
-- 텔레메트리가 없습니다. Pro를 쓰지 않으면 어떤 데이터도 내 컴퓨터 밖으로 나가지 않습니다.
+- 텔레메트리가 없습니다. Conveno는 하루에 한 번 npm에서 업데이트를 확인하며, `CONVENO_NO_UPDATE_CHECK=1`로 끌 수 있습니다. Pro를 쓰지 않으면 그 밖의 데이터는 내 컴퓨터 밖으로 나가지 않습니다.
 - `conveno uninstall`을 실행하면 setup이 추가한 것을 모두 지웁니다.
 - 보안 문제를 발견했다면 [SECURITY.md](SECURITY.md)를 봐 주세요.
 
