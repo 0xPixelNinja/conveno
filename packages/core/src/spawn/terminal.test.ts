@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { appleScriptEscape, posixQuote, wtArg } from "./quote.js";
-import { planTerminal, type TerminalInput } from "./terminal.js";
+import { planTerminal, type TerminalInput, windowBlock } from "./terminal.js";
 
 const runner = [
   "/usr/bin/node",
@@ -141,6 +141,34 @@ describe("planTerminal on macOS", () => {
   });
 });
 
+describe("windowBlock", () => {
+  it("lets a Windows desktop session open windows", () => {
+    expect(windowBlock("win32", { SESSIONNAME: "Console" })).toBeUndefined();
+    expect(windowBlock("win32", { SESSIONNAME: "RDP-Tcp#1" })).toBeUndefined();
+  });
+  it("blocks Windows with no session name (service, session 0) or over SSH", () => {
+    expect(windowBlock("win32", {})).toMatch(/No window can open/);
+    expect(windowBlock("win32", { SESSIONNAME: "Console", SSH_CONNECTION: "1 2 3 4" })).toMatch(
+      /remote/,
+    );
+  });
+  it("blocks a Mac reached over SSH only", () => {
+    expect(windowBlock("darwin", {})).toBeUndefined();
+    expect(windowBlock("darwin", { SSH_TTY: "/dev/ttys001" })).toMatch(/remote/);
+  });
+  it("blocks Linux with no display unless inside tmux", () => {
+    expect(windowBlock("linux", {})).toMatch(/no graphical display/);
+    expect(windowBlock("linux", { DISPLAY: ":0" })).toBeUndefined();
+    expect(windowBlock("linux", { WAYLAND_DISPLAY: "wayland-0" })).toBeUndefined();
+    expect(windowBlock("linux", { TMUX: "/tmp/tmux-1/default,1,0" })).toBeUndefined();
+  });
+  it("makes planTerminal refuse, with the way out", () => {
+    const r = planTerminal(base({ platform: "win32", env: {} }));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.message).toMatch(/background/);
+  });
+});
+
 describe("planTerminal on Windows", () => {
   const win = (over: Partial<TerminalInput>): TerminalInput =>
     base({
@@ -153,6 +181,7 @@ describe("planTerminal on Windows", () => {
         "C:\\d\\w1.json",
       ],
       ...over,
+      env: { SESSIONNAME: "Console", ...over.env },
     });
   const wt = (n: string) => (n === "wt.exe" ? "C:\\wt.exe" : undefined);
 

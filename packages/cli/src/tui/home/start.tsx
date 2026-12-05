@@ -3,7 +3,7 @@ import { cleanModelName } from "@conveno/core";
 import { Box, Text } from "ink";
 import { useEffect, useRef, useState } from "react";
 import { ACCESS_TEXT, WORKER_ACCESS, type WorkerAccess } from "../../worker-access.js";
-import type { AppActions, WorkerModelsData } from "../contract.js";
+import type { AppActions, HelperBlock, WorkerModelsData } from "../contract.js";
 import { cutCells, Spinner, useKeys } from "../kit/index.js";
 import { tint, useKit } from "../kit/util.js";
 import { TextBox } from "../ui.js";
@@ -14,6 +14,33 @@ export interface HelperTool {
   cli: string;
   /** The name to show, such as "Codex". */
   name: string;
+  /** Set up, but cannot run in the background yet. Shown greyed with the reason. */
+  blocked?: HelperBlock;
+}
+
+/** Why a tool is greyed in the list, in a few words. */
+const BLOCKED_WORDS: Record<HelperBlock, string> = {
+  "adapter-missing": "needs its helper add-on",
+  "no-npx": "needs Node.js first",
+  "acp-missing": "can't run in the background yet",
+};
+
+/** A refused start in app words. Codes come from core's `SpawnError`; anything else is shown as is. */
+function startErrorText(code: string | undefined, tool: string): string | undefined {
+  switch (code) {
+    case "outside-home":
+      return "This folder is outside your home folder. Helpers can only start inside it.";
+    case "adapter-missing":
+      return `${tool} needs its helper add-on. Turn on Helper downloads in the menu, or choose another tool.`;
+    case "no-npx":
+      return `${tool} needs Node.js to get its helper add-on. Install Node.js, or choose another tool.`;
+    case "acp-missing":
+      return `${tool} can't run as a helper here yet. Choose another tool.`;
+    case "no-window":
+      return "A window can't open on this computer. Start it in the background instead.";
+    default:
+      return undefined;
+  }
 }
 
 export interface StartHelperProps {
@@ -22,6 +49,8 @@ export interface StartHelperProps {
   tools: HelperTool[];
   /** A terminal window can open on this computer: offer "Where". */
   windows?: boolean;
+  /** Opens the Helper downloads setting. Offered when a tool needs its add-on. */
+  onOpenDownloads?(): void;
   onBack(): void;
   /** Called once it started, with the name it registered under. */
   onStarted(label: string, name?: string): void;
@@ -34,21 +63,22 @@ export function StartHelperScreen({
   actions,
   tools,
   windows = false,
+  onOpenDownloads,
   onBack,
   onStarted,
 }: StartHelperProps) {
   const k = useKit();
   const room = useRoom();
-  const [phase, setPhase] = useState<Phase>(tools.length === 1 ? "task" : "tool");
-  const [tool, setTool] = useState<HelperTool | undefined>(
-    tools.length === 1 ? tools[0] : undefined,
-  );
+  const only = tools.length === 1 && !tools[0]?.blocked ? tools[0] : undefined;
+  const [phase, setPhase] = useState<Phase>(only ? "task" : "tool");
+  const [tool, setTool] = useState<HelperTool | undefined>(only);
   const [task, setTask] = useState("");
   const [access, setAccess] = useState<WorkerAccess | undefined>();
   const [model, setModel] = useState("");
   const [chosenWhere, setWhere] = useState<Where>("background");
   const [focus, setFocus] = useState(0);
   const [error, setError] = useState<string | undefined>();
+  const [errorCode, setErrorCode] = useState<string | undefined>();
   const [saved, setSaved] = useState<{ access: WorkerAccess; models?: WorkerModelsData }>({
     access: "edit",
   });
@@ -80,11 +110,14 @@ export function StartHelperScreen({
   const optAt = (id: string): number => Math.max(0, optionIds.indexOf(id));
 
   const go = (next: Phase, at = 0): void => {
+    // Whatever went wrong on the step we leave is not about the one we land on.
+    setError(undefined);
+    setErrorCode(undefined);
     setFocus(at);
     setPhase(next);
   };
   const back = (): void => {
-    if (phase === "tool" || (phase === "task" && tools.length === 1)) onBack();
+    if (phase === "tool" || (phase === "task" && only)) onBack();
     else if (phase === "task")
       go(
         "tool",
@@ -128,7 +161,12 @@ export function StartHelperScreen({
         },
         (e: unknown) => {
           if (!live.current) return;
-          setError(reasonOf(e, `Couldn't start ${picked.name}.`));
+          const code = (e as { code?: unknown } | null)?.code;
+          setErrorCode(typeof code === "string" ? code : undefined);
+          setError(
+            startErrorText(typeof code === "string" ? code : undefined, picked.name) ??
+              reasonOf(e, `Couldn't start ${picked.name}.`),
+          );
           setPhase("failed");
         },
       );
@@ -155,17 +193,33 @@ export function StartHelperScreen({
         <Text wrap="wrap" {...tint(k.c.error)}>
           {error}
         </Text>
-        <Keys keys={[{ k: "enter", label: "try again", run: start }, esc]} width={room.width} />
-        <RetryKey onEnter={start} />
+        <Keys
+          keys={[
+            { k: "enter", label: "try again", run: start },
+            ...(errorCode === "adapter-missing" && onOpenDownloads
+              ? [{ k: "d", label: "open Helper downloads", run: onOpenDownloads }]
+              : []),
+            esc,
+          ]}
+          width={room.width}
+        />
+        <RetryKey
+          onEnter={start}
+          onD={errorCode === "adapter-missing" ? onOpenDownloads : undefined}
+        />
       </Box>
     );
   }
 
   if (phase === "tool") {
-    const rows: ListRow[] = tools.map((t) => ({ id: t.cli, label: t.name }));
+    const rows: ListRow[] = tools.map((t) => ({
+      id: t.cli,
+      label: t.name,
+      ...(t.blocked ? { muted: true, hint: BLOCKED_WORDS[t.blocked] } : {}),
+    }));
     const choose = (i: number): void => {
       const t = tools[i];
-      if (!t) return;
+      if (!t || t.blocked) return;
       setTool(t);
       go("task");
     };
@@ -369,10 +423,11 @@ export function StartHelperScreen({
   );
 }
 
-/** Enter on the failed page tries again. */
-function RetryKey({ onEnter }: { onEnter(): void }) {
-  useKeys((_input, key) => {
+/** Enter on the failed page tries again; d opens the setting a tool needs. */
+function RetryKey({ onEnter, onD }: { onEnter(): void; onD?: (() => void) | undefined }) {
+  useKeys((input, key) => {
     if (key.return) onEnter();
+    else if (input === "d" && onD) onD();
   });
   return null;
 }

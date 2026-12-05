@@ -207,6 +207,14 @@ export async function writeAtomic(
   }
 }
 
+/** The person stopped the setup. Thrown between files, after what was written has been put back. */
+export class StoppedError extends Error {
+  constructor() {
+    super("Setup was stopped.");
+    this.name = "StoppedError";
+  }
+}
+
 /** A write failed. `rolledBack` says whether every file written before it was put back. */
 export class ApplyError extends Error {
   constructor(
@@ -246,8 +254,9 @@ async function currentIfUnchanged(change: ConfigChange): Promise<Buffer | null> 
 export async function applyChanges(
   ctx: Ctx,
   items: PlannedChange[],
-  opts: { markRestored?: boolean; io?: WriteIo } = {},
+  opts: { markRestored?: boolean; io?: WriteIo; signal?: AbortSignal } = {},
 ): Promise<Applied> {
+  if (opts.signal?.aborted) throw new StoppedError();
   const paths = dataPaths(ctx.platform, ctx.dataDir);
   const unique = items.filter(
     (it, i) => items.findIndex((o) => o.change.path === it.change.path) === i,
@@ -300,6 +309,8 @@ export async function applyChanges(
   const touched: string[] = [];
   try {
     for (const item of unique) {
+      // Stopping is only ever done between files: never in the middle of one.
+      if (opts.signal?.aborted) throw new StoppedError();
       const { cli, change } = item;
       let done = false;
       touched.push(change.path);
@@ -345,6 +356,7 @@ export async function applyChanges(
       e.rolledBack = rolledBack;
       throw e;
     }
+    if (e instanceof StoppedError) throw e;
     throw new ApplyError(
       e instanceof Error ? e.message : String(e),
       rolledBack,

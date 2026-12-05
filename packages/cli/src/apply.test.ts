@@ -9,6 +9,7 @@ import {
   type PlannedChange,
   realIo,
   StaleError,
+  StoppedError,
   type WriteIo,
   writeAtomic,
 } from "./apply.js";
@@ -123,6 +124,40 @@ describe("applyChanges is all or nothing", () => {
       after,
       description: `edit ${name}`,
     },
+  });
+
+  it("stopped between two files: the first is put back, nothing is left, and it says it stopped", async () => {
+    const c = await make();
+    const a = plan(c, ".claude.json", '{"a":1}', '{"a":2}');
+    const b = plan(c, "settings.json", '{"b":1}', '{"b":2}');
+    await writeFile(a.change.path, a.change.before ?? "");
+    await writeFile(b.change.path, b.change.before ?? "");
+    const ctl = new AbortController();
+    const io: WriteIo = {
+      ...realIo,
+      platform: "linux",
+      // The person stops right after the first file lands.
+      rename: async (from, to) => {
+        await realIo.rename(from, to);
+        if (to === a.change.path) ctl.abort();
+      },
+    };
+    const err = await applyChanges(c, [a, b], { io, signal: ctl.signal }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(StoppedError);
+    expect(await readFile(a.change.path, "utf8")).toBe('{"a":1}');
+    expect(await readFile(b.change.path, "utf8")).toBe('{"b":1}');
+    expect((await readdir(c.home)).filter((n) => n.endsWith(".tmp"))).toEqual([]);
+  });
+
+  it("stopped before anything is written: no file is touched and no backup is made", async () => {
+    const c = await make();
+    const a = plan(c, ".claude.json", '{"a":1}', '{"a":2}');
+    await writeFile(a.change.path, a.change.before ?? "");
+    const ctl = new AbortController();
+    ctl.abort();
+    const err = await applyChanges(c, [a], { signal: ctl.signal }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(StoppedError);
+    expect(await readFile(a.change.path, "utf8")).toBe('{"a":1}');
   });
 
   it("puts the first file back and drops the backups when the second write fails", async () => {

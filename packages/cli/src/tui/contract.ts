@@ -30,6 +30,25 @@ export interface CliCheck {
    * still works with what its version supports, so the status is the set-up's, never "blocked".
    */
   olderThan?: string;
+  /** Ready, but it cannot run as a helper in the background yet, and why. */
+  helperBlock?: HelperBlock;
+}
+
+/** Why a ready tool cannot start as a background helper right now. */
+export type HelperBlock = "adapter-missing" | "no-npx" | "acp-missing";
+
+/**
+ * A helper that would not start. `code` is the stable reason from core (see `SpawnErrorCode`), so
+ * the screen can say it in its own words; `message` is the command-style text, the fallback.
+ */
+export class HelperStartError extends Error {
+  constructor(
+    message: string,
+    readonly code?: string,
+  ) {
+    super(message);
+    this.name = "HelperStartError";
+  }
 }
 
 export interface HealthItem {

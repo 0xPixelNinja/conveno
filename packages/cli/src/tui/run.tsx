@@ -42,6 +42,7 @@ export async function runTui(ctx: Ctx, opts: { start?: "setup" } = {}): Promise<
   // back the plain stdin and a hub that is off.
   const input = createMouseInput(ctx);
   let farewell: string | undefined;
+  let stopped = false;
   try {
     const start = await chooseStart(ctx, opts);
     const app = render(
@@ -51,8 +52,9 @@ export async function runTui(ctx: Ctx, opts: { start?: "setup" } = {}): Promise<
         start={start}
         theme={uiThemeFrom(ctx.theme)}
         mouse={input.hub}
-        onQuit={(line) => {
+        onQuit={(line, midSetup) => {
           farewell = line;
+          stopped = midSetup === true;
         }}
       />,
       {
@@ -78,5 +80,11 @@ export async function runTui(ctx: Ctx, opts: { start?: "setup" } = {}): Promise<
     // The screen is gone by now, so this stays in the terminal.
     if (farewell) ctx.out(`${farewell}\n`);
     if (restarted) ctx.out(`${restarted}\n`);
+    // Stopped in the middle of the setup: leave now, whatever a tool that does not answer is
+    // still doing. What was written is already safe on disk.
+    if (stopped) {
+      await new Promise<void>((resolve) => process.stdout.write("", () => resolve()));
+      process.exit(130);
+    }
   }
 }

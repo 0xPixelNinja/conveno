@@ -10,6 +10,7 @@ import {
   SpawnError,
   spawnSession,
   WORKER_ACCESS,
+  windowBlock,
 } from "@conveno/core";
 import { COMMANDS, parseFlags } from "./args.js";
 import { adapterEnv, type Ctx, connectOpts } from "./ctx.js";
@@ -129,6 +130,18 @@ export async function runSpawn(ctx: Ctx, argv: string[]): Promise<number> {
       what: `${adapter.displayName} is not installed`,
       detail: [`conveno could not run ${cli} --version.`],
       fix: "Install it, or check that its folder is on PATH.",
+      exit: 1,
+      ref: "e_spawn",
+    });
+  }
+
+  // A window nobody can see would look like success, so say so before asking anything.
+  const noWindow = window ? windowBlock(ctx.platform, ctx.env) : undefined;
+  if (noWindow) {
+    return fail(ctx, {
+      what: "Could not start the session",
+      detail: [noWindow],
+      fix: `Run it in the background: drop ${cmd(t, "--window")}.`,
       exit: 1,
       ref: "e_spawn",
     });

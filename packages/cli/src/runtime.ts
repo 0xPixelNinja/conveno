@@ -20,6 +20,7 @@ import { defaultIsAlive } from "@conveno/daemon";
 import { runStdio } from "@conveno/mcp";
 import { adapterList } from "./adapters.js";
 import type { Ctx } from "./ctx.js";
+import { PromptCancelled } from "./fmt.js";
 import { readAllStdin } from "./hook-entry.js";
 import { type ShimIo, windowsCmdShimOnPath, windowsConvenoIsThisInstall } from "./shim.js";
 
@@ -185,8 +186,13 @@ export function ask(
 ): Promise<boolean> {
   const rl = createInterface({ input: io.input, output: io.output });
   const choices = theme.paint("quiet", defaultYes ? "[Y/n]" : "[y/N]");
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
+    let answered = false;
+    rl.on("close", () => {
+      if (!answered) reject(new PromptCancelled());
+    });
     rl.question(`${theme.status("prompt")} ${question} ${choices} `, (answer) => {
+      answered = true;
       rl.close();
       const a = answer.trim().toLowerCase();
       resolve(a === "" ? defaultYes : a === "y" || a === "yes");
@@ -201,8 +207,13 @@ function promptLine(
   io: PromptIo = { input: process.stdin, output: process.stderr },
 ): Promise<string> {
   const rl = createInterface({ input: io.input, output: io.output });
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
+    let answered = false;
+    rl.on("close", () => {
+      if (!answered) reject(new PromptCancelled());
+    });
     rl.question(`${theme.status("prompt")} ${question} `, (answer) => {
+      answered = true;
       rl.close();
       resolve(answer.trim());
     });

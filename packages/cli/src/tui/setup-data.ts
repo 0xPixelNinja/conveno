@@ -6,7 +6,7 @@
  */
 import { type Adapter, compatStatus, dataPaths, readSettings, writeSettings } from "@conveno/core";
 import { acpReadiness } from "../acp-doctor.js";
-import { applyChanges, type PlannedChange, StaleError } from "../apply.js";
+import { applyChanges, type PlannedChange, StaleError, StoppedError } from "../apply.js";
 import { adapterEnv, type Ctx, connectOpts } from "../ctx.js";
 import { daemonProblem } from "../daemonError.js";
 import { unifiedDiff } from "../diff.js";
@@ -158,6 +158,14 @@ async function readSetup(
         : {}),
     };
   });
+
+  // A ready tool that cannot run as a helper yet: the helper list greys it out with the reason.
+  const readyIds = clis.filter((c) => c.status === "ready").map((c) => c.cli);
+  for (const r of acpReadiness(ctx, readyIds)) {
+    if (r.command) continue;
+    const c = clis.find((x) => x.cli === r.cli);
+    if (c) c.helperBlock = r.noNpx ? "no-npx" : r.install ? "adapter-missing" : "acp-missing";
+  }
 
   let daemon: "running" | "stopped" | "unreachable" = "stopped";
   let sync: "online" | "offline" | undefined;
@@ -373,8 +381,10 @@ export async function planFix(ctx: Ctx, fixId: string): Promise<FixPlan> {
 export async function applyFix(
   ctx: Ctx,
   fixId: string,
+  opts: { signal?: AbortSignal } = {},
 ): Promise<{ approved?: boolean; problems: string[] }> {
   const { items, error } = await planFor(ctx, fixId);
+  if (opts.signal?.aborted) throw new StoppedError();
   if (error) throw new Error(error);
   const parsed = parseFixId(fixId);
   const adapter = parsed && ctx.adapters.find((x) => x.cli === parsed.cli);
@@ -387,13 +397,13 @@ export async function applyFix(
     try {
       const writes = init ? await approvalWrites(ctx, [init], ids, items) : { backups: [] };
       backupDir = (
-        await applyChanges(
-          ctx,
-          [...items, ...writes.backups],
-          parsed?.kind === "uninstall" ? { markRestored: true } : {},
-        )
+        await applyChanges(ctx, [...items, ...writes.backups], {
+          ...(parsed?.kind === "uninstall" ? { markRestored: true } : {}),
+          ...(opts.signal ? { signal: opts.signal } : {}),
+        })
       ).backupDir;
     } catch (e) {
+      if (e instanceof StoppedError) throw e;
       if (e instanceof StaleError) {
         throw new Error("A settings file changed while we waited. Press f to try again.");
       }

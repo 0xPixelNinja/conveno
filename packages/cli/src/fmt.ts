@@ -175,3 +175,11 @@ export function warnBlock(theme: Theme, what: string, fix: string, why?: string)
 
 /** A command to run, in bold ink. */
 export const cmd = (theme: Theme, text: string): string => theme.bold(text);
+
+/** The person closed a prompt (Ctrl+C or Ctrl+D) instead of answering. The CLI exits 130, quietly. */
+export class PromptCancelled extends Error {
+  constructor() {
+    super("The prompt was closed.");
+    this.name = "PromptCancelled";
+  }
+}
