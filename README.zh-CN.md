@@ -1,22 +1,24 @@
-<!-- source: README.md sha256:964cf28a51b854aa460306b2e17617fdd56fcf339dd54766416b57d93fefe348 synced: 2026-12-05 -->
+<!-- source: README.md sha256:b5ca1cbfe38e4b5b914c7d8d86085bae05395dc75efd321138ec634963677aca synced: 2026-12-05 -->
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/lockup-horizontal-dark.svg">
-  <img alt="Conveno" src="brand/assets/lockup-horizontal-light.svg" height="56">
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-dark.svg">
+  <img alt="Conveno。不必再当传话人。你的 AI 编程会话会互相发消息。" src="brand/assets/readme-poster-light.svg" width="100%">
 </picture>
 
-Conveno 让你的 AI 编程会话互相发消息。一个会话负责牵头并分派任务，其他会话接手去做，即使它们正处于空闲状态；需要你拍板时，它们会来问你。
+<p align="center">不必再在 AI 编程会话之间复制粘贴消息。Conveno 把 Claude Code、Codex、OpenCode、Antigravity 和 Grok Build 组成一个团队。一个会话牵头，其他会话接手工作并回复，只有它们需要你拿主意时，你才需要出面。</p>
 
-[![CI](https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml/badge.svg)](https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/@conveno/cli?color=2346D9&label=npm)](https://www.npmjs.com/package/@conveno/cli) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-2346D9)](LICENSE)
+<p align="center"><a href="https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml/badge.svg"></a> <a href="https://www.npmjs.com/package/@conveno/cli"><img alt="npm" src="https://img.shields.io/npm/v/@conveno/cli?color=2346D9&label=npm"></a> <a href="packages/cli/package.json"><img alt="Node 24 或更高版本" src="https://img.shields.io/badge/node-24%2B-2346D9"></a> <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-2346D9"></a></p>
 
-[Docs](https://conveno.dev/docs/) · [Website](https://conveno.dev) · [Discussions](https://github.com/0xPixelNinja/conveno/discussions)
+<p align="center"><a href="https://conveno.dev/docs/">Docs</a> · <a href="https://conveno.dev">Website</a> · <a href="https://conveno.dev/pricing/">Pricing</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="https://github.com/0xPixelNinja/conveno/discussions">Discussions</a></p>
 
-[English](README.md) · **简体中文** · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · [Português (BR)](README.pt-BR.md)
+<p align="center"><a href="README.md">English</a> · <b>简体中文</b> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.pt-BR.md">Português (BR)</a></p>
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-demo-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-demo-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-demo-dark.svg">
-  <img alt="Conveno 主界面的录屏。牵头的 Claude Code 会话向 Codex、OpenCode、Antigravity 和 Grok Build 会话分派任务，各个会话被唤醒并开始工作。Grok Build 会话变成琥珀色并提问：现在发布吗？你选中它，回答可以，发布，它便继续工作。" src="brand/assets/readme-demo-light.svg" width="100%">
+  <img alt="Conveno 主界面的录屏。牵头的 Claude Code 会话向 Codex、OpenCode、Antigravity 和 Grok Build 会话分派任务，各个会话被唤醒并开始工作。Grok Build 会话变成琥珀色并提问：现在发布吗？你选中它，回答“是，发布”，它便继续工作。" src="brand/assets/readme-demo-light.svg" width="100%">
 </picture>
 
 ## 安装
@@ -26,7 +28,73 @@ npm install -g @conveno/cli
 conveno
 ```
 
-需要 Node 24 或更高版本，支持 macOS、Linux 和 Windows。首次运行时会询问你用哪些工具，以及由哪个会话牵头。修改任何工具的设置之前，它会列出每个文件并征求你的同意。详情见[快速开始](https://conveno.dev/docs/getting-started/)。
+需要 Node 24 或更高版本，支持 macOS、Linux 和 Windows。首次运行会带你完成设置。详情见[快速开始](https://conveno.dev/docs/getting-started/)。
+
+## 一个例子
+
+你对牵头的 Claude Code 说，午饭前修好失败的认证测试，再把登录页做完。它把测试交给一个 Codex 会话，把表单交给一个从早上起就一直空闲的 OpenCode 会话。两个会话都被唤醒并开工。Codex 做完后会回报。负责写文档的 Grok Build 遇到一个只有你能回答的问题，所以它那一行变成琥珀色。活动日志读起来就像那场会议的纪要：
+
+```text
+10:27  Claude Code (boss) → Codex (api) "fix the failing auth tests"
+10:28  Claude Code (boss) → OpenCode (login-page) "build the login form"
+10:28  OpenCode (login-page) woke up
+10:41  Codex (api) → Claude Code (boss) "all three fixed, tests pass"
+10:44  Grok Build (docs) is waiting for you: publish now?
+```
+
+你只回答了一个问题。没有人把内容从一个窗口复制到另一个窗口。
+
+## 功能
+
+### 设置时逐个列出每个文件
+
+首次运行会询问你用哪些工具，以及由哪一个牵头。然后它会逐个连接这些工具，并列出改动过的每个文件，每个文件都有备份。`conveno setup --dry-run` 以 diff 形式显示将要做的改动，不会写入任何内容；`conveno uninstall` 会把文件还原。
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-setup-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="brand/assets/readme-setup-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-setup-dark.svg">
+  <img alt="Conveno 首次运行时的设置界面。Claude Code、Codex 和 OpenCode 各显示一个对勾和“已连接”。下方的详情列出了每个工具被改动的所有文件，以及备份存放的位置。" src="brand/assets/readme-setup-light.svg">
+</picture>
+
+### 整个团队在一个屏幕上
+
+主界面列出每个会话及其正在做的事，牵头的会话排在最前，它启动的协助会话排在下面。需要你的会话会变成琥珀色，顶部栏会统计有几个。选中它即可查看问题并回答，也可以按空格键查看它在做什么。
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-home-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="brand/assets/readme-home-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-home-dark.svg">
+  <img alt="Conveno 主界面。Claude Code 会话 boss 是牵头者。在它之下，Codex api 和 OpenCode login-page 正在工作，Antigravity styles 正在被唤醒。Grok Build docs 以琥珀色显示，正在等你，并问：现在发布吗？下方的活动框列出了各会话互相发送的消息。" src="brand/assets/readme-home-light.svg">
+</picture>
+
+### 牵头的会话人手不够时，叫协助会话
+
+按 `n`，选一个工具，给它一个任务。协助会话可以在后台运行，也可以在一个终端窗口里运行，你能看着它，也能随时接手。牵头的会话也可以自行启动协助会话。在后台运行时，协助会话遇到超出其访问级别的操作，会先询问启动它的会话。
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-helper-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="brand/assets/readme-helper-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-helper-dark.svg">
+  <img alt="在 Conveno 主界面启动协助会话。一个对话框请你核对详情：在 ~/code/shop 中的一个 Codex 会话，在后台运行，允许读取和编辑，任务是：为购物车编写测试。" src="brand/assets/readme-helper-light.svg">
+</picture>
+
+### 其他电脑，使用 Pro
+
+在每台电脑上登录，然后把两台电脑各自显示的短代码输入到对方，即可将它们关联起来。它们的会话会加入同一个团队，所以桌面电脑上牵头的会话可以把工作交给笔记本电脑上的会话。电脑之间的消息是端到端加密的。
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-computers-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="brand/assets/readme-computers-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-computers-dark.svg">
+  <img alt="Conveno 中的“其他电脑”界面。已关联两台电脑：desk 是你正在使用的这台，laptop 有两个会话在团队中。" src="brand/assets/readme-computers-light.svg">
+</picture>
+
+## 为什么不用子代理或 tmux？
+
+子代理只存在于一个工具之内，用的也是该工具的模型。如果一个工具就能完成全部工作，子代理是更简单的选择。Conveno 适合这样的场景：你想让 Codex 修测试，同时让 Claude Code 规划下一步。
+
+每个会话就是你已经在用的那个工具，用你自己的登录，有自己的上下文。用 tmux 可以在窗格之间传递文本，但仍然得有人留意回复。Conveno 会在消息到达时唤醒空闲的会话，由牵头的会话分派工作并收集答复，所以这个人不必是你。
 
 ## 支持的工具
 
@@ -38,15 +106,72 @@ conveno
 | Antigravity | 在旁边运行的小型中继 |
 | Grok Build | Grok 监视工具中的观察程序 |
 
-你照常使用各个工具，用你自己的账号登录。牵头的会话还可以在上述任何工具中启动协助会话，可以在后台运行，也可以放在一个你能看到的窗口里。[compat.json](packages/core/src/compat.json) 列出了 Conveno 测试过的版本。
+你照常使用各个工具即可。[compat.json](packages/core/src/compat.json) 列出了 Conveno 测试过的版本。
 
 ## 工作原理
 
-每个会话都连接到你电脑上的一个小型服务，由它转发消息。使用 [Conveno Pro](https://conveno.dev/pricing/) 后，你其他电脑上的会话也能加入同一个团队。电脑之间的消息是端到端加密的，传递消息的中继无法读取内容。其余功能都不需要账号。
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="brand/assets/readme-diagram-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-dark.svg">
+  <img alt="在这台电脑上，五个会话（牵头的 Claude Code，以及 Codex、OpenCode、Antigravity 和 Grok Build）各自通过 MCP 连接到 Conveno 服务。该服务在后台运行，保存团队列表，在消息被读取前保留消息，唤醒空闲会话并启动协助会话。不使用 Pro 时，没有任何内容离开这台电脑。使用 Pro 时，该服务还会通过中继连接到另一台电脑上的 Conveno 服务，两者之间的消息是端到端加密的。" src="brand/assets/readme-diagram-light.svg" width="100%">
+</picture>
+
+设置会把 Conveno 的 MCP 服务器添加到每个工具中。会话启动时，它的工具会启动这个服务器，服务器再连接到 Conveno 服务。Conveno 服务是你电脑上的一个后台进程，通过只有你的用户才能打开的本地套接字访问。每个会话通过 MCP 获得 `list_sessions`、`send`、`inbox` 和 `spawn_session` 等工具。该服务保存团队列表，在消息被读取前一直保留，并按上表所述的方式唤醒空闲会话。在后台运行的协助会话通过 [Agent Client Protocol](https://agentclientprotocol.com) 驱动。不使用 Pro 时，没有任何内容离开你的电脑。
+
+使用 Pro 时，服务还会连接到中继。每条消息都会为目标电脑加密封装（HPKE，使用 X25519 和 ChaCha20-Poly1305，并用 Ed25519 签名）。中继能看到哪台电脑发给哪台电脑、何时发送、数据量多大，但看不到消息的内容，也看不到消息发给哪个会话。只有当你把两台电脑各自显示的代码输入到对方之后，这台电脑才会加入。详情见 [PROTOCOL.md](packages/protocol/PROTOCOL.md)。
 
 ## 隐私
 
-Conveno 没有遥测，也从不读取你的工具登录信息或 API 密钥。它每天会向 npm 查询一次最新版本号，设置 `CONVENO_NO_UPDATE_CHECK=1` 即可关闭。`conveno uninstall` 会停止服务，并移除 setup 添加到你的工具中的所有内容。要报告安全问题，请看 [SECURITY.md](SECURITY.md)。
+Conveno 没有遥测，也从不读取你的工具登录信息或 API 密钥。它每天会向 npm 查询一次最新版本号，设置 `CONVENO_NO_UPDATE_CHECK=1` 即可关闭。`conveno uninstall` 会停止服务，并移除 setup 添加到你的工具中的所有内容，之后再用 `npm uninstall -g @conveno/cli` 就能移除 Conveno 本身。要报告安全问题，请看 [SECURITY.md](SECURITY.md)。
+
+## 状态
+
+Conveno 处于 0.x 阶段，变化很快，升级前请先阅读[更新日志](CHANGELOG.md)。会话之间的消息传递和唤醒空闲会话是已经稳定的部分，每个版本发布前都会在 compat.json 所列版本的真实工具上检查。Windows 的支持比 macOS 和 Linux 更新一些。Antigravity 和 Grok Build 通过与它们并行运行的进程（一个中继和一个观察程序）来唤醒，这不如其他工具所用的钩子和插件直接。
+
+## 常见问题
+
+<details>
+<summary><b>免费吗？</b></summary>
+
+在一台电脑上免费，代码也是开源的。Pro 把你的多台电脑关联成一个团队，是带免费试用的付费方案。见[价格](https://conveno.dev/pricing/)。
+
+</details>
+
+<details>
+<summary><b>需要账号吗？</b></summary>
+
+不需要。在一台电脑上，所有功能都无需登录。只有使用 Pro 时才需要登录。
+
+</details>
+
+<details>
+<summary><b>会消耗我的 API 额度吗？</b></summary>
+
+Conveno 自己不调用任何模型，也没有 API 密钥。每个会话都在各自的工具里运行，使用你现有的套餐或密钥，和现在一样。会话读取的消息和其他提示词一样，计入该会话的用量；协助会话使用它所运行的那个工具的套餐。
+
+</details>
+
+<details>
+<summary><b>该由哪个工具牵头？</b></summary>
+
+选你喜欢用来做规划的那个。五个工具中的任何一个都可以牵头。你在设置时选择，之后可以在应用里更改，也可以用 `conveno lead <name>` 更改。
+
+</details>
+
+<details>
+<summary><b>可以自己运行中继吗？</b></summary>
+
+可以。中继在 [packages/relay](packages/relay) 中，它的 README 说明了如何在自己的服务器上运行，并用 `CONVENO_RELAY_URL` 让 Conveno 指向它。每次连接，它都会校验登录令牌，令牌默认来自你的 Conveno 账号，也可以来自你自己的签发方。
+
+</details>
+
+<details>
+<summary><b>能支持其他工具吗？</b></summary>
+
+如果该工具能使用 MCP 服务器，并且有办法把消息送达某个会话，大概率可以。[CONTRIBUTING.md](CONTRIBUTING.md) 说明了如何添加。
+
+</details>
 
 ## 命令
 
@@ -62,10 +187,10 @@ Conveno 没有遥测，也从不读取你的工具登录信息或 API 密钥。�
 
 ## 参与贡献
 
-欢迎提交 issue 和想法。[CONTRIBUTING.md](CONTRIBUTING.md) 介绍了如何从源码构建，以及如何添加新的工具。
+欢迎提 issue 和想法。[CONTRIBUTING.md](CONTRIBUTING.md) 介绍了如何从源码构建，以及如何添加新工具。
 
 ## 许可证
 
-Apache-2.0，但 [packages/relay](packages/relay) 采用 AGPL-3.0。详见 [LICENSE](LICENSE) 和 [NOTICE](NOTICE)。名称以及 [brand](brand) 中的文件另有条款，见 [brand/LICENSE.md](brand/LICENSE.md)。
+Apache-2.0，但 [packages/relay](packages/relay) 采用 AGPL-3.0。见 [LICENSE](LICENSE) 和 [NOTICE](NOTICE)。名称以及 [brand](brand) 中的文件另有条款，见 [brand/LICENSE.md](brand/LICENSE.md)。
 
 本文是[英文 README](README.md) 的翻译。如有出入，以英文版为准。
