@@ -140,7 +140,7 @@ mouse targets are off, and `useKeys` handlers under it stop. Use `useKeys` inste
 `useInput` everywhere, so this works. Under 60 columns a dialog takes the whole window. With 256
 colours or more (the theme has `shadow`) the window goes dark under a dialog with the screen very
 faint on it, and the dialog has a filled panel (the theme's `fill`, which `TitledBox` and `Panel`
-paint with) and a one-cell shadow right and below. With 16 colours the screen is bright black,
+paint with) and a one-cell shadow on the right (none below). With 16 colours the screen is bright black,
 with no fill and no shadow.
 
 - `DialogSelect`: type to filter, `↑↓`, `enter`; a click selects, a second click picks.

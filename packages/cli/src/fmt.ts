@@ -1,10 +1,25 @@
 import type { Theme } from "@conveno/brand";
 
-/** Shorten the home directory to `~`. */
-export function tilde(path: string, home: string): string {
-  if (path === home) return "~";
+/**
+ * Shorten the home directory to `~`. Windows and macOS file names ignore letter case, so there
+ * `c:\\users\\Ann` is the home folder of `C:\\Users\\ann`; on Linux case counts. A trailing
+ * separator on `home` is ignored.
+ */
+export function tilde(
+  path: string,
+  home: string,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const base = home.length > 1 ? home.replace(/[\\/]+$/, "") : home;
+  if (base === "") return path;
+  const fold = platform === "win32" || platform === "darwin";
+  const same = (a: string, b: string): boolean =>
+    fold ? a.toLowerCase() === b.toLowerCase() : a === b;
+  if (same(path, base)) return "~";
   for (const sep of ["/", "\\"]) {
-    if (path.startsWith(home + sep)) return `~${sep}${path.slice(home.length + 1)}`;
+    if (path.length > base.length && same(path.slice(0, base.length + 1), base + sep)) {
+      return `~${sep}${path.slice(base.length + 1)}`;
+    }
   }
   return path;
 }

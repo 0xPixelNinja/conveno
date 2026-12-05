@@ -105,6 +105,14 @@ export class Daemon {
    * Their heartbeats are refused, so a leftover MCP process cannot bring them back online.
    */
   readonly retired = new Set<string>();
+  /**
+   * Sessions the app removed while their window was still open: the name they had, kept for a
+   * while so the window keeps it when it registers again. In memory only.
+   */
+  readonly removedNames = new Map<
+    string,
+    { cli: string; cwd: string; pids: Set<number>; name: string; until: number }
+  >();
 
   constructor(
     readonly store: Store,

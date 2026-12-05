@@ -13,6 +13,15 @@
 - Start a helper lists only the tools that can start now at the top; a tool that still needs its add-on or Node.js is greyed with a one-line reason.
 - `conveno spawn --window` and the app's "In a new window" choice are refused where no window can be seen (Windows over SSH or in a service session, Linux with no display and no tmux, a Mac reached over SSH). Before, the window opened where nobody could see it and the start looked like it worked.
 - Ctrl+C (or Ctrl+D) at a `conveno` question now exits quietly with code 130, instead of printing "Warning: Detected unsettled top-level await" and exiting 13.
+- Keys that arrive together (a paste, SSH, tmux) are all used now. Four down arrows move four rows in the home table, the menu, lists, buttons, the onboarding card and the text boxes, and typed letters are no longer dropped.
+- Removing a session that is still running now asks first ("api-fix is still running. It will come back when it next checks in. Remove it anyway?"). A window that comes back after it was removed keeps the name it had, including one you chose with rename.
+- An old Claude Code, Codex or other tool version is a warning in the app's Check setup, as it is in `conveno doctor`. It was shown as "Blocked" and counted as a problem.
+- Dialogs no longer blank the row under them, which erased frame edges and part of the key bar. Check setup lines up with the box behind it at 80 to 102 columns.
+- The Other computers screen keeps its bottom border at 60 by 20 when the lists don't match, and the privacy line reads the same everywhere: "We only see names and message sizes, never content."
+- The sessions table drops the MODEL column when no session has a model, so STATE gets the room.
+- ASCII mode no longer shows "·" and "→" in the session details, the helper list and the activity dialog.
+- The home folder shows as `~` when letter case differs on Windows and macOS. Fixes #142.
+- `conveno uninstall` takes out the empty `"mcpServers": {}` it would leave in `.claude.json`, and the `.claude` and `.codex` folders it created, when nothing else is in them.
 
 ## 0.2.1 (2026-12-05)
 

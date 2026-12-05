@@ -89,11 +89,15 @@ message moves between two of them a dot travels along the wire between them.
   Back, and Esc, Back or No go back to the menu with its filter kept. A finished answer (Send,
   Rename, Yes) closes both. Opened from home with a key, the same dialog has Cancel and `esc
   close`, and closes to home.
+- Several keys can arrive in one read (a paste, SSH, tmux), before React renders. A key handler
+  never reads the selection, focus or text from its closure: it uses `useLive` or `useLiveState`
+  (`kit/live.ts`), which keep the latest value in a ref, so each key applies to the result of the
+  one before. Tests send a burst in one `stdin.write`.
 - Text that wraps breaks at spaces with no space at the start of a row.
 - Only the top dialog is drawn; one opened from another hides it until it closes. Under a
   dialog the page is faint and never bold. With 256 colours or more the whole window goes dark
   (the `sunken` colour) with the page very faint on it, and the dialog sits in a filled `surface`
-  panel with a one-cell shadow on its right and bottom. With 16 colours the page is drawn in
+  panel with a one-cell shadow on its right (none below, so the page's frame edges and key bar stay whole). With 16 colours the page is drawn in
   bright black; with NO_COLOR nothing changes colour. The look follows the dark palette on any
   terminal background.
 - Soft rounded panels (`╭╮╰╯`), thin rules. ASCII fallback (`+-|`, `*` for the point,

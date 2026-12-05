@@ -10,7 +10,7 @@
  *
  * With 256 colours or more (the theme has `shadow`) the look is layered: a dark backdrop over the
  * whole window with the screen very faint on it, and the dialog in a filled panel with a one-cell
- * shadow on its right and bottom. With 16 colours the screen is only drawn in bright black.
+ * shadow on its right (none below: that row is the page's). With 16 colours the screen is only drawn in bright black.
  *
  *   const dialog = useDialog();
  *   dialog.push(<DialogConfirm message="Make Codex the lead?" onYes={lead} />, { title: "Lead" });
@@ -42,6 +42,7 @@ import { Buttons } from "./buttons.js";
 import type { ChoiceItem } from "./choices.js";
 import { KeyBar, type KeyHint } from "./keybar.js";
 import { LayerContext, useKeys } from "./layer.js";
+import { useLiveState } from "./live.js";
 import { Overlay } from "./overlay.js";
 import { cellWidth, cutCells, padCells, wrapWords } from "./text.js";
 import { boxInner, TitledBox } from "./titled-box.js";
@@ -158,7 +159,11 @@ export function dialogBox(
 ): { top: number; left: number; width: number; maxHeight: number; full: boolean } {
   const full = !atLeast(breakpointOf(columns), "medium");
   if (full) return { top: 0, left: 0, width: columns, maxHeight: rows, full };
-  const width = Math.min(DIALOG_WIDTH[size], columns - 2);
+  // The page's boxes span the window less a column each side. A dialog a few cells short of that
+  // would sit one or two columns off their edge, so it takes the whole span instead.
+  const span = columns - 2;
+  const wanted = Math.min(DIALOG_WIDTH[size], span);
+  const width = span - wanted <= 4 ? span : wanted;
   const top = Math.max(1, Math.floor(rows / 4));
   return {
     top,
@@ -314,7 +319,8 @@ function DialogLayer({
     entry.label ??
     (entry.dismissable === false ? undefined : entry.back ? "esc back" : "esc close");
   const inner = boxInner(place.width, place.maxHeight);
-  // The shadow, right and bottom, one cell each: layered themes only, not over the whole window.
+  // The shadow, one cell on the right: layered themes only, not over the whole window. There is
+  // none below: that row belongs to the page (its frame edges and key bar) and must stay whole.
   const shadow = place.full ? undefined : c.shadow;
   return (
     <LayerContext.Provider value={active}>
@@ -324,9 +330,9 @@ function DialogLayer({
           top={place.top}
           left={place.left}
           width={place.width + (shadow ? 1 : 0)}
-          maxHeight={place.maxHeight + (shadow ? 1 : 0)}
-          // Layered, the panel and the shadow paint their own cells, and the two corners the
-          // shadow leaves out keep the backdrop.
+          maxHeight={place.maxHeight}
+          // Layered, the panel and the shadow paint their own cells; the corner the shadow
+          // leaves out keeps the backdrop.
           background={shadow ? "none" : undefined}
           {...(place.full ? { height: rows } : {})}
         >
@@ -346,9 +352,6 @@ function DialogLayer({
             </Box>
             {shadow ? <Box width={1} marginTop={1} backgroundColor={shadow} /> : null}
           </Box>
-          {shadow ? (
-            <Box height={1} width={place.width} marginLeft={1} backgroundColor={shadow} />
-          ) : null}
         </Overlay>
       </MouseScope>
     </LayerContext.Provider>
@@ -381,23 +384,27 @@ export function DialogSelect({
   const k = useKit();
   const entry = useDialogEntry();
   const room = useDialogRoom();
-  const [query, setQuery] = useState("");
-  const [index, setIndex] = useState(0);
-  const q = query.trim().toLowerCase();
-  const shown = q
-    ? items.filter((i) => `${i.label} ${i.hint ?? ""}`.toLowerCase().includes(q))
-    : items;
+  // The query and the row are read back through getters: several keys can arrive before a render.
+  const [query, setQuery, getQuery] = useLiveState("");
+  const [index, setIndex, getIndex] = useLiveState(0);
+  const narrow = (text: string): ChoiceItem[] => {
+    const t = text.trim().toLowerCase();
+    return t ? items.filter((i) => `${i.label} ${i.hint ?? ""}`.toLowerCase().includes(t)) : items;
+  };
+  const shown = narrow(query);
   const at = Math.min(index, Math.max(0, shown.length - 1));
   const pick = (i: number): void => {
-    const item = shown[i];
+    const item = narrow(getQuery())[i];
     if (!item || item.disabled) return;
     if (closeOnSelect) entry.close();
     onSelect(item.id);
   };
   useKeys((input, key) => {
-    if (key.upArrow) setIndex(Math.max(0, at - 1));
-    else if (key.downArrow) setIndex(Math.min(shown.length - 1, at + 1));
-    else if (key.return) pick(at);
+    const list = narrow(getQuery());
+    const now = Math.min(getIndex(), Math.max(0, list.length - 1));
+    if (key.upArrow) setIndex(Math.max(0, now - 1));
+    else if (key.downArrow) setIndex(Math.max(0, Math.min(list.length - 1, now + 1)));
+    else if (key.return) pick(now);
     else if (!filter) return;
     else if (key.backspace || key.delete) {
       setQuery((s) => s.slice(0, -1));
@@ -581,7 +588,7 @@ export function DialogPrompt({
   const draft = useContext(DraftContext);
   const [value, setValue] = useState(initial);
   // Where the focus is: the box, or the button with this id.
-  const [focus, setFocus] = useState<"box" | "cancel" | "go">("box");
+  const [focus, setFocus, getFocus] = useLiveState<"box" | "cancel" | "go">("box");
   // Bumped to put the box's cursor at the end after text typed on the buttons.
   const [typed, setTyped] = useState(0);
   const [error, setError] = useState<string | undefined>();
@@ -636,6 +643,7 @@ export function DialogPrompt({
         setFocus("box");
         return;
       }
+      const focus = getFocus();
       if (focus === "box") {
         if (key.downArrow || (key.tab && !key.shift)) setFocus("go");
         return;

@@ -19,6 +19,7 @@ import {
   pendingHookContext,
   planProgram,
   planSpawn,
+  pruneIfNew,
   type SpawnPlan,
   startTurnContext,
   type WakeOutcome,
@@ -207,6 +208,7 @@ async function planHooks(env: AdapterEnv): Promise<ConfigChange[]> {
       path,
       before,
       after: json({ ...doc, hooks: next }),
+      ...pruneIfNew(path),
       description: `Add SessionStart, UserPromptSubmit, Stop and SessionEnd hooks that deliver Conveno messages on the next turn and at the end of a turn, and take a closed window offline. Codex asks you to trust new hooks: review them with /hooks.`,
     },
   ];
@@ -269,6 +271,7 @@ async function planMcp(env: AdapterEnv): Promise<ConfigChange[]> {
       path,
       before,
       after: addServer(path, before ?? "", spec),
+      ...pruneIfNew(path),
       description: `${existing ? "Update" : "Add"} the "${SERVER_NAME}" MCP server in Codex config (mcp_servers.${SERVER_NAME}). It lets Codex call Conveno's own tools without asking each time (default_tools_approval_mode = "${spec.approval}", this server only).`,
       // No viaCommand: `codex mcp add` has no flag for the approval mode, so Conveno writes the whole entry.
     },

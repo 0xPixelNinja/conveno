@@ -25,6 +25,11 @@ export interface CliCheck {
   connected?: boolean;
   /** Short, friendly note. No jargon. */
   note?: string;
+  /**
+   * The installed version is older than this. A warning only, as in `conveno doctor`: the tool
+   * still works with what its version supports, so the status is the set-up's, never "blocked".
+   */
+  olderThan?: string;
   /** Ready, but it cannot run as a helper in the background yet, and why. */
   helperBlock?: HelperBlock;
 }

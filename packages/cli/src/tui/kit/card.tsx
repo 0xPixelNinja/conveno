@@ -20,10 +20,11 @@
  */
 
 import { Box, type DOMElement, Text } from "ink";
-import { createContext, type ReactNode, useContext, useRef, useState } from "react";
+import { createContext, type ReactNode, useContext, useRef } from "react";
 import { useClick } from "../ui.js";
 import { fitKeys, KeyBar, type KeyHint, keysWidth } from "./keybar.js";
 import { useKeys } from "./layer.js";
+import { useLiveState } from "./live.js";
 import { Mark } from "./mark.js";
 import { wrapWords } from "./text.js";
 import { TitledBox } from "./titled-box.js";
@@ -301,14 +302,21 @@ export function useCardFocus(o: CardFocusOptions): CardFocus {
   const count = o.items ?? 0;
   const ids = o.buttons ?? [];
   const primary = o.primary !== undefined && ids.includes(o.primary) ? o.primary : ids[0];
-  const [zoneIs, setZone] = useState<"list" | "buttons">(count > 0 ? "list" : "buttons");
-  const [item, setItem] = useState(o.start ?? 0);
-  const [picked, setButton] = useState<string | undefined>(undefined);
+  const [zoneIs, setZone, getZone] = useLiveState<"list" | "buttons">(
+    count > 0 ? "list" : "buttons",
+  );
+  const [item, setItem, getItem] = useLiveState(o.start ?? 0);
+  const [picked, setButton, getPicked] = useLiveState<string | undefined>(undefined);
 
-  const zone: "list" | "buttons" =
-    count > 0 && (zoneIs === "list" || ids.length === 0) ? "list" : "buttons";
-  const row = Math.min(item, Math.max(0, count - 1));
-  const button = picked !== undefined && ids.includes(picked) ? picked : primary;
+  // Key handlers read through the getters: several keys can arrive before a render.
+  const zoneOf = (z: "list" | "buttons"): "list" | "buttons" =>
+    count > 0 && (z === "list" || ids.length === 0) ? "list" : "buttons";
+  const rowOf = (i: number): number => Math.min(i, Math.max(0, count - 1));
+  const buttonOf = (b: string | undefined): string | undefined =>
+    b !== undefined && ids.includes(b) ? b : primary;
+  const zone = zoneOf(zoneIs);
+  const row = rowOf(item);
+  const button = buttonOf(picked);
 
   const toButtons = (id?: string): void => {
     setZone("buttons");
@@ -316,7 +324,7 @@ export function useCardFocus(o: CardFocusOptions): CardFocus {
   };
   const toList = (): void => setZone("list");
   const moveButton = (by: number): void => {
-    const at = Math.max(0, ids.indexOf(button ?? ""));
+    const at = Math.max(0, ids.indexOf(buttonOf(getPicked()) ?? ""));
     const next = ids[(((at + by) % ids.length) + ids.length) % ids.length];
     if (next !== undefined) setButton(next);
   };
@@ -324,6 +332,9 @@ export function useCardFocus(o: CardFocusOptions): CardFocus {
   useKeys(
     (input, key) => {
       if (key.ctrl || key.meta || key.escape) return;
+      const zone = zoneOf(getZone());
+      const row = rowOf(getItem());
+      const button = buttonOf(getPicked());
       const shortcut = o.shortcuts?.[input];
       if (shortcut !== undefined && ids.includes(shortcut)) {
         o.onPress(shortcut);

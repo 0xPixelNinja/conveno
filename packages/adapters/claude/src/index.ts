@@ -3,6 +3,7 @@ import { join } from "node:path";
 import {
   type Adapter,
   type AdapterEnv,
+  type Baseline,
   CLAUDE_PENDING_TURN_FOLDER,
   type ConfigChange,
   type DeliveryCapabilities,
@@ -10,6 +11,7 @@ import {
   dataDir,
   dataPaths,
   endTurnContinuation,
+  existedBefore,
   type HookContext,
   type HookOutput,
   hostAlive,
@@ -17,6 +19,7 @@ import {
   parseCliVersion,
   pendingHookContext,
   pendingTurn,
+  pruneIfNew,
   readSettings,
   requeueMessages,
   startTurnContext,
@@ -288,25 +291,31 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
         setFile,
         missing.map((e) => ({ path: ["hooks", e], value: next[e] })),
       ),
+      ...pruneIfNew(p.settings),
       description: `Add Conveno's ${listed(missing)} hooks to Claude Code. They deliver messages at the next prompt, after a tool call, at the end of a turn, or by waking an idle session through a background listener.`,
     });
   }
   return changes;
 }
 
-async function uninstallPlan(env: AdapterEnv): Promise<ConfigChange[]> {
+async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<ConfigChange[]> {
   const p = paths(env);
   const changes: ConfigChange[] = [];
 
   const mcpFile = await loadJson(p.mcp);
   const servers = mcpObject(mcpFile.value, p.mcp);
   if (SERVER_NAME in servers) {
+    // Ours was the only server: the empty `mcpServers` goes too, unless it was there before.
+    const onlyOurs =
+      Object.keys(servers).length === 1 && !existedBefore(baseline?.get(p.mcp), ["mcpServers"]);
     changes.push({
       component: "mcp",
       kind: "remove",
       path: p.mcp,
       before: mcpFile.raw,
-      after: editJson(mcpFile, [{ path: ["mcpServers", SERVER_NAME], value: undefined }]),
+      after: editJson(mcpFile, [
+        { path: onlyOurs ? ["mcpServers"] : ["mcpServers", SERVER_NAME], value: undefined },
+      ]),
       description: `Remove the "${SERVER_NAME}" MCP server from user scope.`,
       viaCommand: ["claude", "mcp", "remove", "--scope", "user", SERVER_NAME],
     });

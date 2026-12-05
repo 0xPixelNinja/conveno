@@ -114,7 +114,7 @@ describe("other computers", () => {
     );
     const f = m.frame().replace(/\s+/g, " ");
     expect(f).toContain("Have another computer? Sign in and its tools join your team.");
-    expect(f).toContain("We only see computer names and message sizes");
+    expect(f).toContain("We only see names and message sizes, never content.");
     expect(f).toContain("[ Sign in ]");
     expect(f).not.toContain("this one");
   });
