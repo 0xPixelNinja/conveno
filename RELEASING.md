@@ -78,13 +78,8 @@ trusted publishing needs, downloads the tarball and runs
 repository code. Every action in both workflows is pinned to a full commit SHA, and Dependabot
 keeps the pins current.
 
-Why the tag is explicit: the npm `tag` config for publish defaults to `latest`, so without `--tag`
-a prerelease would land on `latest` too. See the npm docs for
-[`npm publish --tag`](https://docs.npmjs.com/cli/v11/commands/npm-publish) and
-[dist-tags](https://docs.npmjs.com/adding-dist-tags-to-packages). Vite does the same: its release
-scripts read the prerelease part of the version and publish it under that dist-tag
-([vitejs/release-scripts, `src/publish.ts`](https://github.com/vitejs/release-scripts/blob/main/src/publish.ts)).
-The name `next` for candidates is common practice, and Conveno uses it for every prerelease.
+The tag is passed explicitly because `npm publish` defaults to `latest`, which a prerelease must
+not reach ([`npm publish --tag`](https://docs.npmjs.com/cli/v11/commands/npm-publish)).
 
 `pnpm smoke:pack` packs `@conveno/cli`, installs the tarball into a clean project with `npm`, checks
 that only the promised files and no other `@conveno` package were installed, and runs the installed
