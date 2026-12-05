@@ -15,3 +15,4 @@ packages/cli/NOTICE
 
 # Read-only reference library of other CLIs (scripts/refs.mjs)
 /reference/
+packages/relay/data/

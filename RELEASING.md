@@ -9,23 +9,7 @@ Every release goes out as a release candidate first. A version with a prerelease
 `latest`, which is what `npm install -g @conveno/cli` installs. The workflow derives the dist-tag
 from the version, so a candidate cannot reach `latest` by accident.
 
-## One-time setup on npmjs.com
-
-The release workflow publishes with npm trusted publishing: it holds no npm token. The package owner
-adds the publisher once, on npmjs.com, under the `@conveno/cli` package settings, "Trusted
-publishing", GitHub Actions:
-
-- Organization or user: `0xPixelNinja`
-- Repository: `conveno`
-- Workflow filename: `release.yml`
-- Environment name: leave empty
-- Allowed actions: allow `npm publish`
-
-The fields are case-sensitive and npm does not check them when you save, so a typo shows up as a
-failed publish. A new configuration must be used for a successful publish within two days or it
-expires. The repository must be public for npm to attach provenance. See
-[Trusted publishing](https://docs.npmjs.com/trusted-publishers) and
-[Generating provenance statements](https://docs.npmjs.com/generating-provenance-statements).
+The release workflow publishes with npm trusted publishing, so it holds no npm token.
 
 ## Release candidate
 

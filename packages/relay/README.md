@@ -97,22 +97,49 @@ Both are optional. A relay without them works on its own.
 
 ## Self-hosting
 
-Point the CLI at your relay with `CONVENO_RELAY_URL` where the daemon runs.
-
-`wrangler.jsonc` is a working starting point. By default the relay accepts tokens from the
-Conveno account service; set `ACCOUNT_JWKS_URL`, `ACCOUNT_ISSUER` and `ACCOUNT_AUDIENCE` to use
-your own. `MIN_CLIENT_VERSION` turns away older clients (PROTOCOL.md, relay versions).
+Build the bundle first:
 
 ```sh
 pnpm --filter @conveno/relay build
+```
+
+By default the relay accepts access tokens from the Conveno account service. Set
+`ACCOUNT_JWKS_URL`, `ACCOUNT_ISSUER` and `ACCOUNT_AUDIENCE` to use your own. `MIN_CLIENT_VERSION`
+turns away older clients (PROTOCOL.md, relay versions).
+
+Then point each daemon at your relay, for example
+`CONVENO_RELAY_URL=wss://relay.example.com/v1/connect`.
+
+### On Cloudflare Workers
+
+`wrangler.jsonc` is a working starting point. Set the variables there, then:
+
+```sh
 pnpm --filter @conveno/relay deploy
 ```
+
+### On your own server
+
+`self-host/workerd.capnp` runs the same bundle with
+[workerd](https://github.com/cloudflare/workerd), the open-source Workers runtime, which has
+builds for Linux, macOS and Windows. Durable Object storage is SQLite files in a directory you
+choose. The variables are read from the environment.
+
+```sh
+cd packages/relay
+mkdir -p data
+pnpm exec workerd serve self-host/workerd.capnp --directory-path data=data
+```
+
+It listens on `127.0.0.1:8787` without TLS. Put a reverse proxy in front of it that terminates TLS
+for your domain and passes WebSocket upgrades through. `src/self-host.test.ts` runs this config in
+CI.
 
 ## Development
 
 ```sh
 pnpm --filter @conveno/relay build     # bundles dist/index.js for workerd
-pnpm --filter @conveno/relay test      # runs the built Worker in workerd through Miniflare
+pnpm --filter @conveno/relay test      # runs the built Worker in workerd
 ```
 
 The tests use a SQLite-backed Durable Object and real WebSockets, sign tokens with a throwaway
