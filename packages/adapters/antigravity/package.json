@@ -1,6 +1,6 @@
 {
   "name": "@conveno/adapter-antigravity",
-  "version": "0.2.2-rc.1",
+  "version": "0.2.2",
   "private": true,
   "description": "Conveno adapter for Antigravity CLI.",
   "license": "Apache-2.0",
