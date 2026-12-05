@@ -497,11 +497,11 @@ describe("spawnSession in the background", () => {
     expect((err as SpawnError).message).toMatch(/npx was not found/);
   });
 
-  it("points at conveno init and the manual commands when nothing may run", async () => {
+  it("points at conveno setup and the manual commands when nothing may run", async () => {
     const err = await spawnSession(deps({ which: noAdapter }), req({ name: "x2" })).catch(
       (e: unknown) => e,
     );
-    expect((err as SpawnError).fix).toMatch(/conveno init/);
+    expect((err as SpawnError).fix).toMatch(/conveno setup/);
     expect((err as SpawnError).fix).toMatch(/npx -y @agentclientprotocol\/claude-agent-acp@/);
   });
 

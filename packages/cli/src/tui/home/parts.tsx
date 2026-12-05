@@ -95,7 +95,15 @@ export function PickList({
       {...(onActivate ? { onActivate } : {})}
       isActive={isActive}
       renderItem={(r, on) => {
-        const room = Math.max(0, width - 2 - labelW);
+        // A row without a hint has no column to line up with, so its label may take the room the
+        // hint would have used. Otherwise long lines, such as Check setup's, are cut early.
+        const lw = r.hint
+          ? labelW
+          : Math.max(
+              labelW,
+              Math.min(cellWidth(r.label), width - 2 - (r.note ? cellWidth(r.note) + 2 : 0)),
+            );
+        const room = Math.max(0, width - 2 - lw);
         const note = r.note ? cut(r.note, Math.max(0, room - 2), k.ascii) : "";
         const noteW = note ? cellWidth(note) + 2 : 0;
         const hint = r.hint ? cut(`  ${r.hint}`, Math.max(0, room - noteW), k.ascii) : "";
@@ -105,7 +113,7 @@ export function PickList({
             <Text wrap="truncate">
               <Text {...tint(k.c.entry)}>{on ? `${pointer} ` : "  "}</Text>
               <Text {...(on ? { ...tint(k.c.entry), ...strong(k) } : k.ink)}>
-                {padCells(r.label, labelW, { ascii: k.ascii })}
+                {padCells(r.label, lw, { ascii: k.ascii })}
               </Text>
               <Text {...k.quiet}>{`${hint}${" ".repeat(gap)}${note}`}</Text>
             </Text>

@@ -80,7 +80,7 @@ export async function probeModelMenu(opts: ProbeOptions): Promise<ProbeResult> {
         message:
           res.reason === "no-npx"
             ? `${opts.cli} needs npx to start, and npx was not found. Install Node.js.`
-            : `${opts.cli} is not installed for background workers. Run conveno init to set it up.`,
+            : `${opts.cli} is not installed for background workers. Run conveno setup to set it up.`,
       };
     }
     if (res.run.source.startsWith("npx:") && opts.timeoutMs === undefined) {

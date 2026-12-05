@@ -184,7 +184,7 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
     throw new SpawnError(
       `${cli}'s ACP server is not installed (looked for ${spec.acp.binaries.join(" or ")} on PATH).`,
       pkg
-        ? `Run conveno init to let Conveno fetch it with npx, or install it: ${adapterInstallCommand(pkg)} (npx form: ${adapterNpxCommand(pkg)}). Or use --window.`
+        ? `Run conveno setup to let Conveno fetch it with npx, or install it: ${adapterInstallCommand(pkg)} (npx form: ${adapterNpxCommand(pkg)}). Or use --window.`
         : spec.acp.note || "Install it, or check that its folder is on PATH.",
     );
   }

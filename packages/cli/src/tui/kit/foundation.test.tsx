@@ -2,7 +2,7 @@ import { Box, Text } from "ink";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MouseHub } from "../mouse.js";
 import { flush, hubReady, pressUntil } from "../test-helpers.js";
-import { cut, MouseProvider } from "../ui.js";
+import { cut, MouseProvider, plain } from "../ui.js";
 import { Kit, renderAt } from "./harness.js";
 import { HeaderBar, planHeader } from "./header-bar.js";
 import { fitKeys, KeyBar } from "./keybar.js";
@@ -564,5 +564,16 @@ describe("useKeys", () => {
     await flush();
     await pressUntil(r.stdin, "a", () => expect(seen).toContain("a"));
     expect(off).toEqual([]);
+  });
+});
+
+describe("plain", () => {
+  it("swaps every arrow for plain text in ASCII and leaves Unicode alone", () => {
+    expect(plain("↑↓ move · ↓ next · ←→ choose", true)).toBe(
+      "Up/Down move - Down next - Left/Right choose",
+    );
+    expect(plain("you → Codex", true)).toBe("you -> Codex");
+    expect(plain("↑ ← →", true)).toBe("Up <- ->");
+    expect(plain("↓ next", false)).toBe("↓ next");
   });
 });

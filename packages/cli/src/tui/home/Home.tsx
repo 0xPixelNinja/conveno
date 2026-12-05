@@ -198,7 +198,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
           const now = still(who.id, label);
           if (!now || name === now.name) return;
           if (!SESSION_NAME_PATTERN.test(name)) {
-            return "Use lowercase letters, numbers, dots or dashes.";
+            return "Use lowercase letters, numbers, dots, dashes or @.";
           }
           try {
             await actions.rename(now.id, name);
@@ -336,7 +336,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
 
   const startFix = (): void => {
     if (problems.length === 0) {
-      say("Everything is in order.", "info");
+      say("Nothing here needs a fix. Press c to check your setup.", "info");
       return;
     }
     open(<FixScreen problems={problems} actions={actions} onBack={goBack} />, "Fix");

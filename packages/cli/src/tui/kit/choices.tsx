@@ -121,7 +121,7 @@ export function Choices({
         const lead = focused ? pointer : " ";
         const room = Math.max(0, full - 2 - (mark ? 4 : 0));
         const label = cut(item.label, Math.min(labelW, room), k.ascii);
-        const hintRoom = room - cellWidth(label) - 2;
+        const hintRoom = room - Math.min(labelW, room) - 2;
         const labelProps = item.disabled
           ? tint(k.c.quiet)
           : focused
