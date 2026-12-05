@@ -50,12 +50,14 @@ export function resolveSpawnCwd(i: CwdInput): string {
     throw new SpawnError(
       `The current folder ${dir} is outside your home folder, so nothing is started here.`,
       "Pass --cwd <folder> to say where the new session should work.",
+      "outside-home",
     );
   }
   if (explicit && i.confineToHome && !isInside(i.home, dir, i.platform)) {
     throw new SpawnError(
       `${dir} is outside your home folder.`,
       "Spawn from a project inside your home folder, or ask the user to run conveno spawn --cwd themselves.",
+      "outside-home",
     );
   }
   if (!i.isDir(dir)) {

@@ -20,7 +20,7 @@ import {
   writeSpawnRecord,
 } from "./registry.js";
 import { ACP_CLIS, buildCliArgs, isSpawnCli, SPAWN_CLIS, SPAWN_TABLE } from "./table.js";
-import { planTerminal, type TerminalPlan } from "./terminal.js";
+import { planTerminal, type TerminalPlan, windowBlock } from "./terminal.js";
 
 export const DEFAULT_REGISTER_TIMEOUT_MS = 60_000;
 /**
@@ -179,6 +179,7 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
       throw new SpawnError(
         `${cli}'s ACP adapter is set to run with npx, but npx was not found on PATH.`,
         `Install Node.js, or install the adapter yourself: ${adapterInstallCommand(pkg)}`,
+        "no-npx",
       );
     }
     throw new SpawnError(
@@ -186,6 +187,7 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
       pkg
         ? `Run conveno setup to let Conveno fetch it with npx, or install it: ${adapterInstallCommand(pkg)} (npx form: ${adapterNpxCommand(pkg)}). Or use --window.`
         : spec.acp.note || "Install it, or check that its folder is on PATH.",
+      pkg ? "adapter-missing" : "acp-missing",
     );
   }
   if (req.requester && req.requester.spawnDepth >= MAX_SPAWN_DEPTH) {
@@ -210,6 +212,12 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
       `${cli} is not installed (looked for ${spec.binaries.join(" or ")} on PATH).`,
       "Install it, or check that its folder is on PATH.",
     );
+  }
+
+  if (window) {
+    const blocked = windowBlock(deps.platform, deps.env);
+    if (blocked)
+      throw new SpawnError(blocked, "Drop --window to run it in the background.", "no-window");
   }
 
   const limit = maxSpawned(deps.env);
@@ -316,7 +324,7 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
         runner: [...deps.runner, "spawn-run", launchPath],
         which: deps.which,
       });
-      if (!opened.ok) throw new SpawnError(opened.message);
+      if (!opened.ok) throw new SpawnError(opened.message, undefined, "no-window");
       terminal = opened.plan.terminal;
       await deps.launchTerminal(opened.plan);
     }

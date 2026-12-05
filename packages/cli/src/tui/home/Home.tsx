@@ -239,11 +239,32 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     return true;
   };
 
+  const openDownloads = (): void =>
+    open(
+      <HelperDownloadsScreen
+        actions={actions}
+        onBack={goBack}
+        onSaved={(on) => {
+          done();
+          void actions.refreshSetup();
+          say(
+            on ? "Conveno will download helper add-ons when needed." : "Helper downloads are off.",
+          );
+        }}
+        onFailed={(e) => {
+          done();
+          say(reasonOf(e, "That did not save."), "error");
+        }}
+      />,
+      "Helper downloads",
+      "medium",
+    );
+
   /** Tools that are set up here and can run in the background. */
   const helperTools = (): HelperTool[] =>
     (state.setup?.clis ?? []).flatMap((c) =>
       c.chosen !== false && c.status === "ready" && SPAWN_TABLE[c.cli]?.acp
-        ? [{ cli: c.cli, name: c.label }]
+        ? [{ cli: c.cli, name: c.label, ...(c.helperBlock ? { blocked: c.helperBlock } : {}) }]
         : [],
     );
 
@@ -258,6 +279,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
         actions={actions}
         tools={tools}
         windows={actions.canOpenWindow()}
+        onOpenDownloads={openDownloads}
         onBack={goBack}
         onStarted={(label, name) => {
           done();
@@ -396,27 +418,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
       );
     else if (id === "models") models();
     else if (id === "check") startCheck();
-    else if (id === "downloads")
-      open(
-        <HelperDownloadsScreen
-          actions={actions}
-          onBack={goBack}
-          onSaved={(on) => {
-            done();
-            say(
-              on
-                ? "Conveno will download helper add-ons when needed."
-                : "Helper downloads are off.",
-            );
-          }}
-          onFailed={(e) => {
-            done();
-            say(reasonOf(e, "That did not save."), "error");
-          }}
-        />,
-        "Helper downloads",
-        "medium",
-      );
+    else if (id === "downloads") openDownloads();
     else if (id === "uninstall")
       dialog.push(
         <DialogConfirm

@@ -155,6 +155,14 @@ async function readSetup(
     };
   });
 
+  // A ready tool that cannot run as a helper yet: the helper list greys it out with the reason.
+  const readyIds = clis.filter((c) => c.status === "ready").map((c) => c.cli);
+  for (const r of acpReadiness(ctx, readyIds)) {
+    if (r.command) continue;
+    const c = clis.find((x) => x.cli === r.cli);
+    if (c) c.helperBlock = r.noNpx ? "no-npx" : r.install ? "adapter-missing" : "acp-missing";
+  }
+
   let daemon: "running" | "stopped" | "unreachable" = "stopped";
   let sync: "online" | "offline" | undefined;
   try {

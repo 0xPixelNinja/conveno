@@ -1,6 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { PromptCancelled } from "./fmt.js";
 import { main } from "./main.js";
 import { fakeAdapter, type TestCtx, testCtx } from "./test-utils.js";
 
@@ -143,6 +144,7 @@ describe("conveno spawn: guards", () => {
     let asked = "";
     const c = await make({
       interactive: true,
+      env: { DISPLAY: ":0" },
       confirm: async (q) => {
         asked = q;
         return false;
@@ -152,6 +154,34 @@ describe("conveno spawn: guards", () => {
     expect(asked).toBe("Start claude in ~ in the background with a first task?");
     await main(["spawn", "claude", "--window", "--task", "x"], c);
     expect(asked).toBe("Start claude in ~ with a first task?");
+  });
+
+  it("refuses a window with no desktop, before it asks anything", async () => {
+    let asked = false;
+    const c = await make({
+      platform: "win32",
+      env: { SSH_CONNECTION: "1 2 3 4" },
+      interactive: true,
+      confirm: async () => {
+        asked = true;
+        return true;
+      },
+    });
+    expect(await main(["spawn", "opencode", "--window", "--yes"], c)).toBe(1);
+    expect(c.errText()).toContain("No window can open here");
+    expect(c.errText()).toContain("background");
+    expect(asked).toBe(false);
+  });
+
+  it("exits 130 when the confirm prompt is closed with Ctrl+C", async () => {
+    const c = await make({
+      interactive: true,
+      confirm: async () => {
+        throw new PromptCancelled();
+      },
+    });
+    expect(await main(["spawn", "claude", "--task", "x"], c)).toBe(130);
+    expect(c.errText()).not.toMatch(/stopped before it could finish|unsettled/);
   });
 
   it("stops when the adapter says the CLI is not installed", async () => {

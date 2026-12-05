@@ -37,6 +37,8 @@ export interface ListRow {
   hint?: string;
   /** Quiet text at the right end of the row. */
   note?: string;
+  /** Greyed: it can be looked at but does nothing. */
+  muted?: boolean;
 }
 
 export interface PickListProps {
@@ -112,7 +114,7 @@ export function PickList({
           <Box width={width} {...(on && k.c.select ? { backgroundColor: k.c.select } : {})}>
             <Text wrap="truncate">
               <Text {...tint(k.c.entry)}>{on ? `${pointer} ` : "  "}</Text>
-              <Text {...(on ? { ...tint(k.c.entry), ...strong(k) } : k.ink)}>
+              <Text {...(r.muted ? k.quiet : on ? { ...tint(k.c.entry), ...strong(k) } : k.ink)}>
                 {padCells(r.label, lw, { ascii: k.ascii })}
               </Text>
               <Text {...k.quiet}>{`${hint}${" ".repeat(gap)}${note}`}</Text>
