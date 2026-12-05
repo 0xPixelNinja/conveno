@@ -14,6 +14,7 @@ import {
   DeliveryTier,
   IsoTimestamp,
   OWNER_ALIAS,
+  RemoteSessionName,
   SessionName,
   SessionNameInput,
   SessionStatus,
@@ -158,11 +159,17 @@ const SendParams = z.discriminatedUnion("kind", [
   SystemContent.extend(sendShape),
 ]);
 
-/** `deliveredTo.name` is `you` when the message went to the owner. */
+/**
+ * `deliveredTo.name` is `you` when the message went to the owner, and `<device>:<name>` when it
+ * went to a session on another computer.
+ */
 const SendResult = z.object({
   message: Message,
   delivery: DeliveryTier,
-  deliveredTo: z.object({ id: SessionId, name: z.union([SessionName, z.literal(OWNER_ALIAS)]) }),
+  deliveredTo: z.object({
+    id: SessionId,
+    name: z.union([SessionName, RemoteSessionName, z.literal(OWNER_ALIAS)]),
+  }),
 });
 
 export const INBOX_DEFAULT_LIMIT = 50;

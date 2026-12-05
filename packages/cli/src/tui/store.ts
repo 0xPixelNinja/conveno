@@ -334,20 +334,33 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
     async setHelpers(on) {
       setHelpers(ctx, on);
     },
-    pair: async (role) => {
-      const r = await startPair(live(), role ? { role } : {});
+    pair: async (role, onNotice) => {
+      const r = await startPair(live(), {
+        ...(role ? { role } : {}),
+        ...(onNotice ? { onStatus: (s: { notice?: string }) => onNotice(s.notice) } : {}),
+      });
       return { words: r.words, expiresAt: r.expiresAt };
     },
     async pairStatus() {
       const s = await pairStatus(live());
-      return s ? { state: s.state, ...(s.error ? { error: s.error } : {}) } : undefined;
+      // Linked: show the new computer in the list at once, not at the next poll.
+      if (s?.state === "done") await pollRelay(live());
+      return s
+        ? {
+            state: s.state,
+            ...(s.error ? { error: s.error } : {}),
+            ...(s.notice ? { notice: s.notice } : {}),
+          }
+        : undefined;
     },
     async confirmPair(code) {
       await confirmPair(live(), true, code);
       await pollRelay(live());
     },
     async cancelPair() {
-      await cancelPair(live());
+      const r = await cancelPair(live());
+      if (r === "linked") await pollRelay(live());
+      return r;
     },
     async revokeDevice(deviceId) {
       await live()["devices.revoke"]({ device: deviceId });
@@ -364,8 +377,9 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
       return { member: r.member };
     },
     async resetDeviceList() {
-      await live()["devices.reset"]({});
+      const r = await live()["devices.reset"]({});
       await pollRelay(live());
+      return { newIdentity: r.newIdentity === true };
     },
     async getWorkerAccess() {
       return readWorkerAccess(ctx);

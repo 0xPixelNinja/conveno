@@ -57,6 +57,12 @@ export const PairMessage = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("welcome"), pairingId: PairingId, chain: DeviceChain }),
   z.object({ type: z.literal("abort"), pairingId: PairingId, reason: z.string().max(200) }),
+  /**
+   * An inviter that has no candidate yet tells the other connected devices outside its list, so a
+   * device that is inviting too can tell its owner that both are waiting. A hint only: it starts
+   * nothing and carries nothing secret. Older versions fail to decode it and drop it.
+   */
+  z.object({ type: z.literal("invite") }),
 ]);
 export type PairMessage = z.infer<typeof PairMessage>;
 

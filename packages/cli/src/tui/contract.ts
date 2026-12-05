@@ -110,6 +110,8 @@ export interface Extras {
 interface PairProgress {
   state: string;
   error?: string;
+  /** While nobody has answered: a plain hint, such as both computers choosing Add. */
+  notice?: string;
 }
 
 /** One line of the activity list under the board. */
@@ -209,19 +211,28 @@ export interface AppActions {
    * Start pairing: `invite` (the default) on the computer that adds, `join` on the computer that
    * joins. Returns when the other machine has answered, with this machine's code.
    */
-  pair(role?: "invite" | "join"): Promise<{ words: string[]; expiresAt: string }>;
+  pair(
+    role?: "invite" | "join",
+    onNotice?: (notice: string | undefined) => void,
+  ): Promise<{ words: string[]; expiresAt: string }>;
   pairStatus(): Promise<PairProgress | undefined>;
   /** `code` is what the other machine shows, as typed. Throws with a plain reason when wrong. */
   confirmPair(code: string): Promise<void>;
-  /** Stop pairing. Nothing gets linked. */
-  cancelPair(): Promise<void>;
+  /**
+   * Stop pairing, at any step. `linked` when it had already finished; else nothing got linked.
+   * Throws with a plain reason when it cannot stop now.
+   */
+  cancelPair(): Promise<"stopped" | "linked">;
   revokeDevice(deviceId: string): Promise<void>;
   /** Rename this computer. Returns the name the daemon saved. Throws with a plain reason. */
   renameDevice(name: string): Promise<string>;
   /** Take the relay's list after a conflict, by its full head. `member` is false when this computer is not in it. */
   acceptDeviceList(head: string): Promise<{ member: boolean }>;
-  /** Forget this computer's copy of the list, so it can be linked again. */
-  resetDeviceList(): Promise<void>;
+  /**
+   * Forget this computer's copy of the list, so it can be linked again. `newIdentity` when it
+   * started over as a new computer, which needs a new sign-in.
+   */
+  resetDeviceList(): Promise<{ newIdentity: boolean }>;
   openAccountPage(): Promise<void>;
   /** Open the page where the 14-day trial starts, in the browser. */
   startTrial(): Promise<void>;

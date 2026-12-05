@@ -12,7 +12,7 @@ import {
   spawnRecordPath,
   writeSpawnRecord,
 } from "@conveno/core";
-import { RpcErrorCode, type Session, type SessionId } from "@conveno/protocol";
+import { newSessionId, RpcErrorCode, type Session, type SessionId } from "@conveno/protocol";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -206,6 +206,22 @@ describe("tools", () => {
     const id = /Message id: (\w+)/.exec(inbox.text)?.[1] ?? "";
     const acked = await b.text("ack", { ids: [id] });
     expect(acked.text).toBe("Acknowledged 1 message.");
+  });
+
+  it("send reaches a session on another computer and reports its full name", async () => {
+    const a = await startPeer(root);
+    await a.text("whoami");
+    const local = [...daemon.sessions.values()][0] as Session;
+    const remoteId = newSessionId();
+    daemon.sessions.set(remoteId, {
+      ...local,
+      id: remoteId,
+      name: "desktop:api" as Session["name"],
+    });
+    const sent = await a.text("send", { to: "desktop:api", text: "hello over there" });
+    expect(sent.text).not.toMatch(/unexpected result/);
+    expect(sent.isError).toBe(false);
+    expect(sent.text).toMatch(/^Sent to desktop:api \(message id \w+\)\./);
   });
 
   it("refuses `you` as a recipient with a plain error", async () => {

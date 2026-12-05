@@ -58,7 +58,9 @@ export type AccountErrorCode =
   | "denied"
   | "expired"
   | "network"
-  | "server";
+  | "server"
+  /** The account server says the device list revoked the device this login is bound to. */
+  | "device_revoked";
 
 export class AccountError extends Error {
   constructor(
@@ -309,7 +311,7 @@ export async function bindAccountDevice(
     throw new AccountError("session_expired", "The login has expired or was revoked.");
   }
   if (res.status === 403) {
-    throw new AccountError("session_expired", "This device was revoked from your device list.");
+    throw new AccountError("device_revoked", "This device was revoked from your device list.");
   }
   if (res.status === 409) {
     throw new AccountError(

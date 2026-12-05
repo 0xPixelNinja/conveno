@@ -12,6 +12,7 @@ import {
 } from "@conveno/core";
 import {
   type DeviceId,
+  ipcMethods,
   type Message,
   newDeviceId,
   newMessageId,
@@ -49,7 +50,16 @@ export class FakeDaemon {
       <P, R>(method: string, fn: (p: P) => R) =>
       async (params: P): Promise<R> => {
         this.calls.push({ method, params });
-        return fn(params);
+        const result = await fn(params);
+        // Like the real client: a result that breaks the protocol schema is an error.
+        const schema = ipcMethods[method as keyof typeof ipcMethods]?.result;
+        if (schema && !schema.safeParse(result).success) {
+          throw new ConvenoError(
+            RpcErrorCode.InternalError,
+            `The daemon returned an unexpected result for ${method}.`,
+          );
+        }
+        return result;
       };
     const notImpl = async () => {
       throw new Error("not implemented in FakeDaemon");

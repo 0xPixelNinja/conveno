@@ -229,7 +229,9 @@ describe("other computers", () => {
       words: ["1234", "5678"],
       expiresAt: "2999-01-01T00:00:00Z",
     }));
-    const pairStatus = vi.fn(async () => ({ state: "done" }));
+    const pairStatus = vi.fn(async () => ({
+      state: confirmPair.mock.calls.length > 0 ? "done" : "confirm",
+    }));
     const m = mount(
       (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
       pro,
@@ -251,7 +253,7 @@ describe("other computers", () => {
   });
 
   it("stops pairing on esc and says nothing got linked", async () => {
-    const cancelPair = vi.fn(async () => undefined);
+    const cancelPair = vi.fn(async () => "stopped" as const);
     const m = mount(
       (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
       pro,
@@ -266,7 +268,7 @@ describe("other computers", () => {
   });
 
   it("closes the words prompt when the code runs out, without stopping twice", async () => {
-    const cancelPair = vi.fn(async () => undefined);
+    const cancelPair = vi.fn(async () => "stopped" as const);
     const pair = vi.fn(async () => ({
       words: ["1234", "5678"],
       expiresAt: new Date(Date.now() + 300).toISOString(),
@@ -298,13 +300,13 @@ describe("other computers", () => {
     await type(m, "ope");
     m.r.stdin.write("\r");
     await vi.waitFor(() => expect(m.frame()).toContain("That is not the code"));
-    // Still open, with the text, to fix and send again.
+    // Still open, with the box emptied for the next try.
     expect(m.frame()).toContain("╭─ Add a computer");
-    expect(m.frame()).toContain("› nope");
+    expect(m.frame()).not.toContain("› nope");
     // The box takes keys again once the submit is over, an effect after this frame.
-    await m.press("s", () => expect(m.frame()).toContain("› nopes"));
+    await m.press("1", () => expect(m.frame()).toContain("› 1"));
     m.r.stdin.write("\r");
-    await vi.waitFor(() => expect(confirmPair).toHaveBeenCalledWith("nopes"));
+    await vi.waitFor(() => expect(confirmPair).toHaveBeenCalledWith("1"));
   });
 
   it("tells the person what to do on the other computer, in the app", async () => {
@@ -344,14 +346,18 @@ describe("other computers", () => {
       words: ["1234", "5678"],
       expiresAt: "2999-01-01T00:00:00Z",
     }));
-    const pairStatus = vi.fn(async () => ({ state: "done" }));
+    const pairStatus = vi.fn(async () => ({
+      state: confirmPair.mock.calls.length > 0 ? "done" : "confirm",
+    }));
+    // Only a computer that is not linked yet joins.
+    const alone = { ...pro, devices: { devices: [device("desk", { self: true })] } as never };
     const m = mount(
       (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
-      pro,
+      alone,
       { pair, confirmPair, pairStatus },
     );
     await m.press("j", () => expect(m.frame()).toContain("╭─ Join with a code"));
-    expect(pair).toHaveBeenCalledWith("join");
+    expect(pair.mock.calls[0]?.[0]).toBe("join");
     expect(m.frame()).toContain("This computer shows: 1234   5678");
     expect(m.frame()).toContain("Type the code the other computer shows");
     await m.press("8", () => expect(m.frame()).toContain("› 8"));
@@ -372,18 +378,19 @@ describe("other computers", () => {
       alone,
       { pair },
     );
-    await m.press("\r", () => expect(pair).toHaveBeenCalledWith("join"));
+    await m.press("\r", () => expect(pair.mock.calls[0]?.[0]).toBe("join"));
     await vi.waitFor(() => expect(m.frame()).toContain("╭─ Join with a code"));
   });
 
   it("join: a wrong code shows its reason and stays open; esc stops, nothing linked", async () => {
-    const cancelPair = vi.fn(async () => undefined);
+    const cancelPair = vi.fn(async () => "stopped" as const);
     const confirmPair = vi.fn(async () => {
       throw new Error("That is not the code the other computer shows.");
     });
+    const alone = { ...pro, devices: { devices: [device("desk", { self: true })] } as never };
     const m = mount(
       (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
-      pro,
+      alone,
       { confirmPair, cancelPair },
     );
     await m.press("j", () => expect(m.frame()).toContain("╭─ Join with a code"));

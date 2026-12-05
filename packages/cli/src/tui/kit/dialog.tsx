@@ -564,6 +564,8 @@ export interface DialogPromptProps {
   onSubmit(text: string): string | undefined | Promise<string | undefined>;
   /** Called when it closes without a submit: Esc, Cancel, a click outside. */
   onCancel?(): void;
+  /** Empty the box when `onSubmit` keeps the dialog open with an error, such as a wrong code. */
+  clearOnError?: boolean;
 }
 
 /**
@@ -581,6 +583,7 @@ export function DialogPrompt({
   action,
   onSubmit,
   onCancel,
+  clearOnError = false,
 }: DialogPromptProps) {
   const k = useKit();
   const entry = useDialogEntry();
@@ -621,6 +624,11 @@ export function DialogPrompt({
     inFlight.current = false;
     if (typeof result === "string") {
       setError(result);
+      if (clearOnError) {
+        setValue("");
+        setTyped((n) => n + 1);
+        setFocus("box");
+      }
       setBusy(false);
       return;
     }
