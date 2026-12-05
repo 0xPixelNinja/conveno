@@ -33,14 +33,18 @@ import { WidthContext } from "./width.js";
 
 /** The widest a card gets. */
 const CARD_MAX = 64;
+/** The widest a wide card gets (long lines, such as the details of a step). */
+const CARD_WIDE_MAX = 110;
 /** Border, padding and a two-space indent on the left: what the card takes from its width. */
 const CARD_CHROME = 6;
 
 /** Width of the card in a window of `columns`. */
-export const cardWidth = (columns: number): number => Math.max(0, Math.min(CARD_MAX, columns - 4));
+export const cardWidth = (columns: number, wide = false): number =>
+  Math.max(0, Math.min(wide ? CARD_WIDE_MAX : CARD_MAX, columns - 4));
 
 /** Columns of text inside the card. */
-export const cardInner = (columns: number): number => Math.max(0, cardWidth(columns) - CARD_CHROME);
+export const cardInner = (columns: number, wide = false): number =>
+  Math.max(0, cardWidth(columns, wide) - CARD_CHROME);
 
 /** The lines `text` takes when wrapped at `width`. */
 export const wrapLines = (text: string, width: number): string[] =>
@@ -85,11 +89,13 @@ export interface CardFrameProps {
   keys: KeyHint[];
   /** Rows the body needs, not counting the borders or the blank row under the title. */
   need: number;
+  /** Use the width the window has (up to 110 columns) instead of the usual 64. */
+  wide?: boolean;
   children?: ReactNode;
 }
 
 /** The card, its header line, the dots under it and the key bar, laid out for this window. */
-export function CardFrame({ title, stage, keys, need, children }: CardFrameProps) {
+export function CardFrame({ title, stage, keys, need, wide = false, children }: CardFrameProps) {
   const k = useKit();
   const { columns, rows } = useViewport();
   if (columns < 40) {
@@ -101,7 +107,7 @@ export function CardFrame({ title, stage, keys, need, children }: CardFrameProps
       </Box>
     );
   }
-  const w = cardWidth(columns);
+  const w = cardWidth(columns, wide);
   const avail = Math.max(1, rows - 1);
   // Borders and the blank row under the title come on top of the body.
   const full = need + 3;
@@ -110,7 +116,7 @@ export function CardFrame({ title, stage, keys, need, children }: CardFrameProps
   const above = showHeader ? 1 : 0;
   const below = showDots ? 2 : 0;
   const height = Math.max(1, Math.min(full, avail - above - below));
-  const inner = cardInner(columns);
+  const inner = cardInner(columns, wide);
   const fitted = fitKeys(keys, columns, k.ascii);
   return (
     <Box flexDirection="column" width={columns} height={rows}>

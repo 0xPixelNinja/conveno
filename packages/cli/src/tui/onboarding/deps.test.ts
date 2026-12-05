@@ -180,3 +180,51 @@ describe("createOnboardingDeps", () => {
     expect(await createOnboardingDeps(ctx).running(["claude"])).toEqual([]);
   });
 });
+
+describe("probing the tools", () => {
+  const counted = async (
+    exec: (cmd: string, args: string[]) => Promise<{ code: number; stdout: string }>,
+  ) => {
+    const calls: string[] = [];
+    ctx = await testCtx({
+      adapters: [adapter("claude"), adapter("codex")],
+    });
+    ctx.exec = (cmd, args) => {
+      calls.push(`${cmd} ${args.join(" ")}`);
+      return exec(cmd, args);
+    };
+    return calls;
+  };
+
+  it("asks every tool at once, and each tool once however often it is asked", async () => {
+    const calls = await counted(async () => ({ code: 0, stdout: "1.0.0" }));
+    if (!ctx) throw new Error("no ctx");
+    const deps = createOnboardingDeps(ctx);
+    await deps.probe(["claude", "codex"], {});
+    await deps.probe(["claude", "codex"], {});
+    expect(calls.sort()).toEqual(["claude --version", "codex --version"]);
+    deps.resetProbes();
+    await deps.probe(["claude"], {});
+    expect(calls.filter((c) => c === "claude --version")).toHaveLength(2);
+  });
+
+  it("a tool that never answers does not hold the others, and stopping lets go at once", async () => {
+    await counted((cmd) =>
+      cmd === "codex"
+        ? new Promise<never>(() => {})
+        : Promise.resolve({ code: 0, stdout: "1.0.0" }),
+    );
+    if (!ctx) throw new Error("no ctx");
+    const deps = createOnboardingDeps(ctx);
+    const ctl = new AbortController();
+    let finished = false;
+    const all = deps.probe(["claude", "codex"], { signal: ctl.signal }).then(() => {
+      finished = true;
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(finished).toBe(false);
+    ctl.abort();
+    await all;
+    expect(finished).toBe(true);
+  });
+});

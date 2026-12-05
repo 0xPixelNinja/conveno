@@ -17,6 +17,7 @@ import {
 import type { CliKind } from "@conveno/protocol";
 import { openInBrowser, showCode } from "../../account.js";
 import { warmAcpAdapters } from "../../acp-warm.js";
+import { StoppedError } from "../../apply.js";
 import { adapterEnv, type Ctx } from "../../ctx.js";
 import { partState } from "../../doctor.js";
 import { plainError, tilde } from "../../fmt.js";
@@ -63,6 +64,8 @@ export interface ToolInfo {
 /** Hands a step's output lines to the Details view while it runs. */
 export interface StepIo {
   line(text: string): void;
+  /** Aborted when the person stops the setup or skips this tool. Steps stop between files. */
+  signal?: AbortSignal;
 }
 
 export type StepResult =
@@ -108,6 +111,13 @@ export interface OnboardingDeps {
   }): Promise<SignInResult>;
   /** Which of these tools are running right now. */
   running(clis: CliKind[]): Promise<CliKind[]>;
+  /**
+   * Look at all these tools at once (their version probes run in parallel, each with a time cap),
+   * so the steps that follow find the answers ready. Never rejects.
+   */
+  probe(clis: CliKind[], io: { signal?: AbortSignal }): Promise<void>;
+  /** Forget what the probes found, so a retry looks again. */
+  resetProbes(): void;
   /**
    * Get the workers' adapters ready (see `acp-warm.ts`). `io.start` is called only when there is
    * something to download, which is when the row shows. Never rejects; resolves with whether
@@ -190,21 +200,101 @@ async function detectTools(ctx: Ctx): Promise<ToolInfo[]> {
   return tools.sort((a, b) => rank(a.cli) - rank(b.cli));
 }
 
+/* ---------- probes ---------- */
+
+/** The longest one `--version` probe may take. A tool that does not answer by then is not there. */
+const PROBE_CAP_MS = 8_000;
+
+type ExecResult = { code: number; stdout: string };
+
+function capped(p: Promise<ExecResult>, ms: number): Promise<ExecResult> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("The tool did not answer in time.")), ms);
+    timer.unref?.();
+    p.then(
+      (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      (e: unknown) => {
+        clearTimeout(timer);
+        reject(e);
+      },
+    );
+  });
+}
+
+function abortable<T>(p: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return p;
+  if (signal.aborted) return Promise.reject(new StoppedError());
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => reject(new StoppedError());
+    signal.addEventListener("abort", onAbort, { once: true });
+    p.then(
+      (v) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(v);
+      },
+      (e: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(e);
+      },
+    );
+  });
+}
+
+/**
+ * `ctx` with `--version` probes shared and capped: each program is asked once per setup, however
+ * many times the adapters ask, and a program that hangs costs one cap, not one per question.
+ * Any other command runs as before.
+ */
+function probing(ctx: Ctx) {
+  const cache = new Map<string, Promise<ExecResult>>();
+  const exec =
+    (signal?: AbortSignal): Ctx["exec"] =>
+    (cmd, args) => {
+      if (args.length !== 1 || args[0] !== "--version") {
+        return signal?.aborted ? Promise.reject(new StoppedError()) : ctx.exec(cmd, args);
+      }
+      let hit = cache.get(cmd);
+      if (!hit) {
+        hit = capped(ctx.exec(cmd, args), PROBE_CAP_MS);
+        hit.catch(() => undefined);
+        cache.set(cmd, hit);
+      }
+      return abortable(hit, signal);
+    };
+  return {
+    scoped: (signal?: AbortSignal): Ctx => ({ ...ctx, exec: exec(signal) }),
+    reset: () => cache.clear(),
+  };
+}
+
 /* ---------- changing ---------- */
 
-const installIo = (ctx: Ctx) => ({
-  ...realInstallDeps(),
-  platform: ctx.platform,
-  env: ctx.env,
-  home: ctx.home,
-});
+const installIo = (ctx: Ctx, signal?: AbortSignal) => {
+  const base = realInstallDeps();
+  return {
+    ...base,
+    platform: ctx.platform,
+    env: ctx.env,
+    home: ctx.home,
+    // Stopping ends the installer too, so nothing keeps going after the app is gone.
+    spawn: ((plan, env) => {
+      const proc = base.spawn(plan, env);
+      if (signal?.aborted) proc.kill();
+      else signal?.addEventListener("abort", () => proc.kill(), { once: true });
+      return proc;
+    }) as typeof base.spawn,
+  };
+};
 
 async function installTool(ctx: Ctx, cli: CliKind, io: StepIo): Promise<StepResult> {
   const name = toolName(cli);
   const plan = installPlan(cli as InstallCli, ctx.platform);
   if (!plan.installable) return { ok: false, reason: plan.hint };
   for (const s of plan.steps) io.line(`$ ${s.display}`);
-  const deps = installIo(ctx);
+  const deps = installIo(ctx, io.signal);
   const r = await runInstall(cli as InstallCli, deps, (l) => io.line(l));
   if (!r.ok) return { ok: false, reason: `Couldn't install ${name}. ${r.reason}` };
   const where = await findAfterInstall(cli as InstallCli, deps);
@@ -229,7 +319,7 @@ async function updateTool(ctx: Ctx, cli: CliKind, io: StepIo): Promise<StepResul
   const plan = updatePlan(cli as InstallCli, found?.detection.version);
   if (!plan.available) return { ok: true };
   for (const s of plan.steps) io.line(`$ ${s.display}`);
-  const r = await runSteps(plan.steps, installIo(ctx), (l) => io.line(l));
+  const r = await runSteps(plan.steps, installIo(ctx, io.signal), (l) => io.line(l));
   return r.ok ? { ok: true } : { ok: false, reason: `Couldn't update ${name}. ${r.reason}` };
 }
 
@@ -252,7 +342,7 @@ async function changeTool(
     );
   }
   try {
-    const done = await applyFix(ctx, fixId);
+    const done = await applyFix(ctx, fixId, io.signal ? { signal: io.signal } : {});
     for (const p of done.problems) io.line(p);
     return {
       ok: true,
@@ -261,6 +351,7 @@ async function changeTool(
       ...(done.approved === undefined ? {} : { approved: done.approved }),
     };
   } catch (e) {
+    if (e instanceof StoppedError) return { ok: false, reason: "Stopped." };
     const msg = plainError(e);
     io.line(msg);
     return {
@@ -340,12 +431,26 @@ const SIGN_IN_FAILED = "Couldn't sign you in. You can try again any time from Ot
 
 /** The real side effects for `ctx`. */
 export function createOnboardingDeps(ctx: Ctx): OnboardingDeps {
+  const probes = probing(ctx);
+  // Installing or updating changes what a probe finds.
+  const afterChange = async (r: Promise<StepResult>): Promise<StepResult> => {
+    const done = await r;
+    if (done.ok) probes.reset();
+    return done;
+  };
   return {
-    detect: () => detectTools(ctx).catch(() => []),
-    install: (cli, io) => installTool(ctx, cli, io),
-    update: (cli, io) => updateTool(ctx, cli, io),
-    connect: (cli, accept, io) => changeTool(ctx, cli, fixIdWith(cli, accept), "connect", io),
-    disconnect: (cli, io) => changeTool(ctx, cli, `uninstall:${cli}`, "remove Conveno from", io),
+    detect: () => detectTools(probes.scoped()).catch(() => []),
+    install: (cli, io) => afterChange(installTool(probes.scoped(io.signal), cli, io)),
+    update: (cli, io) => afterChange(updateTool(probes.scoped(io.signal), cli, io)),
+    connect: (cli, accept, io) =>
+      changeTool(probes.scoped(io.signal), cli, fixIdWith(cli, accept), "connect", io),
+    disconnect: (cli, io) =>
+      changeTool(probes.scoped(io.signal), cli, `uninstall:${cli}`, "remove Conveno from", io),
+    probe: async (clis, io) => {
+      const exec = probes.scoped(io.signal).exec;
+      await Promise.allSettled(clis.map((c) => exec(processName(c), ["--version"])));
+    },
+    resetProbes: () => probes.reset(),
     chosen: () => chosenTools(ctx),
     saveChoice: async (tools, lead) => {
       saveChoice(ctx, tools, lead);

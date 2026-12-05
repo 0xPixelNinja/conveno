@@ -41,6 +41,7 @@ import {
   didSomething,
   initialState,
   lastLead,
+  leadLost,
   progress,
   type Row,
   reduce,
@@ -102,12 +103,14 @@ function Page({
   title,
   keys,
   need,
+  wide = false,
   children,
 }: {
   s: State;
   title?: string;
   keys: KeyHint[];
   need: number;
+  wide?: boolean;
   children?: ReactNode;
 }) {
   const k = useKit();
@@ -118,6 +121,7 @@ function Page({
       stage={{ index, count: stages.length }}
       keys={[...keys, QUIT]}
       need={need}
+      {...(wide ? { wide } : {})}
     >
       {children}
     </CardFrame>
@@ -458,48 +462,77 @@ function stepRows(s: State, w: (x: string) => string): StepRow[] {
   }));
 }
 
+/** Wait this long on one tool before saying it is still being checked. */
+const SLOW_MS = 4000;
+
 function WorkingStep({ s, dispatch }: { s: State; dispatch(a: Action): void }) {
   const w = useWords();
-  const inner = useInner();
+  const { columns } = useViewport();
   const { ascii } = useTheme();
+  // The details use the width the window has; the rest of the card keeps its usual width.
+  const inner = cardInner(columns, s.showDetails);
   const failed = s.rows.filter((r) => r.state === "failed");
+  const slow = s.rows.filter((r) => r.state === "working" && r.slow);
   const buttons: ButtonDef[] = [];
-  if (failed.length > 0) {
+  if (s.stopping) {
+    // Nothing to press while it stops.
+  } else if (failed.length > 0) {
     buttons.push({ id: "retry", label: "Try again" }, { id: "skip", label: "Skip" });
+  } else if (slow.length > 0) {
+    buttons.push({ id: "skipslow", label: "Skip it" });
   } else if (settled(s)) {
     buttons.push({ id: "continue", label: "Continue" });
   }
-  buttons.push({ id: "details", label: "Details" });
+  if (!s.stopping) buttons.push({ id: "details", label: "Details" });
   const focus = useCardFocus({
     buttons: buttons.map((b) => b.id),
     shortcuts: {
       ...(failed.length > 0 ? { r: "retry", s: "skip" } : {}),
+      ...(failed.length === 0 && slow.length > 0 ? { s: "skipslow" } : {}),
       d: "details",
     },
     onPress: (id) => {
       if (id === "retry") dispatch({ type: "retry" });
       else if (id === "skip") dispatch({ type: "skip" });
-      else if (id === "details") dispatch({ type: "toggleDetails" });
+      else if (id === "skipslow") {
+        for (const r of slow) dispatch({ type: "rowSkipped", cli: r.cli });
+      } else if (id === "details") dispatch({ type: "toggleDetails" });
       else dispatch({ type: "continue" });
     },
   });
+  const notes = [
+    ...slow.map((r) => `Still checking ${r.name}… Press s to skip it.`),
+    ...(s.stopping ? ["Stopping. One moment."] : []),
+  ];
   const reasons = failed.flatMap((r) =>
     wrapLines(w(r.reason ?? "Something went wrong."), inner).map((line) => ({ cli: r.cli, line })),
   );
   const fixed =
-    s.rows.length + (s.workers ? 1 : 0) + (reasons.length > 0 ? 1 + reasons.length : 0) + 2;
+    s.rows.length +
+    (s.workers ? 1 : 0) +
+    (reasons.length > 0 ? 1 + reasons.length : 0) +
+    notes.length +
+    2;
   const lines = s.showDetails ? detailLines(s.rows, s.workers?.log ?? [], inner, ascii) : [];
   const need = fixed + (s.showDetails ? 2 + Math.max(4, Math.min(lines.length, 12)) : 0);
   return (
     <Page
       s={s}
       title={w("Setting things up…")}
-      keys={buttonKeys(focus, buttons, {
-        extra: [hint("d", s.showDetails ? "hide details" : "details", "d", 1)],
-      })}
+      wide={s.showDetails}
+      keys={
+        s.stopping
+          ? []
+          : buttonKeys(focus, buttons, {
+              extra: [
+                ...(failed.length === 0 && slow.length > 0 ? [hint("s", "skip", "s", 2)] : []),
+                hint("d", s.showDetails ? "hide details" : "details", "d", 1),
+              ],
+            })
+      }
       need={need}
     >
-      <WorkingBody s={s} reasons={reasons} lines={lines} fixed={fixed}>
+      <WorkingBody s={s} reasons={reasons} notes={notes} lines={lines} fixed={fixed}>
         <CardButtons items={buttons} {...focus.buttons} />
       </WorkingBody>
     </Page>
@@ -509,25 +542,32 @@ function WorkingStep({ s, dispatch }: { s: State; dispatch(a: Action): void }) {
 function WorkingBody({
   s,
   reasons,
+  notes,
   lines,
   fixed,
   children,
 }: {
   s: State;
   reasons: { cli: CliKind; line: string }[];
+  notes: string[];
   lines: string[];
   fixed: number;
   children: ReactNode;
 }) {
   const w = useWords();
   const k = useKit();
-  const inner = useInner();
   const room = useCardRoom();
-  const detailsH = room.height - fixed - 2;
+  const inner = room.width;
+  // In a small window the details take the card: the rows above them give way, because the
+  // details name every tool themselves.
+  const roomy = room.height - fixed - 2;
+  const tight = s.showDetails && roomy < 4;
+  const detailsH = tight ? room.height - notes.length - 3 : roomy;
+  const [hidden, setHidden] = useState({ above: 0, below: 0 });
   return (
     <>
-      <Steps rows={stepRows(s, w)} width={inner} />
-      {s.workers ? (
+      {tight ? null : <Steps rows={stepRows(s, w)} width={inner} />}
+      {s.workers && !tight ? (
         <Steps
           width={inner}
           rows={[
@@ -544,7 +584,7 @@ function WorkingBody({
           ]}
         />
       ) : null}
-      {reasons.length > 0 ? (
+      {reasons.length > 0 && !tight ? (
         <>
           <Gap />
           {reasons.map((r, i) => (
@@ -555,13 +595,24 @@ function WorkingBody({
           ))}
         </>
       ) : null}
+      {notes.map((n) => (
+        <Text key={n} wrap="truncate" {...k.quiet}>
+          {w(n)}
+        </Text>
+      ))}
       {s.showDetails && detailsH >= 2 ? (
         <>
-          <Gap />
-          <Text {...k.quiet}>{plain("Details", k.ascii)}</Text>
+          {tight ? null : <Gap />}
+          <Text wrap="truncate" {...k.quiet}>
+            {plain(
+              `Details${hidden.above > 0 ? "   ↑ more above" : ""}${hidden.below > 0 ? "   ↓ more below" : ""}`,
+              k.ascii,
+            )}
+          </Text>
           <ScrollView
             height={detailsH}
             stickToBottom
+            onWindow={setHidden}
             lines={lines.map((l, i) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: static lines
               <Text key={i} wrap="truncate" {...k.quiet}>
@@ -699,6 +750,9 @@ function FinishStep({
   const connected = connectedRows(s);
   const done = s.rows.filter((r) => r.state === "done");
   const nothing = !didSomething(s);
+  // The tool the person put in charge did not connect: say so, and offer to fix it.
+  const leadMissing = leadLost(s);
+  const leadName = s.lead ? toolName(s.lead) : "";
   const { rows } = useViewport();
   // `level` 0 is the full page; 1 leaves out the last quiet line; 2 leaves out the blank rows too.
   const build = (level: number): ReactNode[] => {
@@ -723,10 +777,18 @@ function FinishStep({
           </Text>,
         );
       }
-      const tryIt = tryParts(s);
-      if (tryIt.text) {
-        lines.push(...blank(2), ...text(tryIt.text));
-        if (tryIt.example) lines.push(...text(tryIt.example, "entry"));
+      if (leadMissing) {
+        lines.push(
+          ...blank(2),
+          ...text(`${leadName} didn't connect, so no one is in charge yet.`, "warn"),
+          ...text("Try it again, or pick another tool to lead.", "quiet"),
+        );
+      } else {
+        const tryIt = tryParts(s);
+        if (tryIt.text) {
+          lines.push(...blank(2), ...text(tryIt.text));
+          if (tryIt.example) lines.push(...text(tryIt.example, "entry"));
+        }
       }
       if (s.signedInNow) {
         lines.push(
@@ -764,11 +826,19 @@ function FinishStep({
         { id: "back", label: "Back to the list" },
         { id: "quit", label: "Quit" },
       ]
-    : [{ id: "home", label: "Open my team" }];
+    : leadMissing
+      ? [
+          { id: "again", label: "Try again" },
+          { id: "another", label: "Pick another lead" },
+          { id: "home", label: "Open my team" },
+        ]
+      : [{ id: "home", label: "Open my team" }];
   const focus = useCardFocus({
     buttons: items.map((b) => b.id),
     onPress: (id) => {
       if (id === "back") dispatch({ type: "backToTools" });
+      else if (id === "again") dispatch({ type: "leadAgain", mode: "retry" });
+      else if (id === "another") dispatch({ type: "leadAgain", mode: "another" });
       else onDone(id === "quit" ? "quit" : "home");
     },
   });
@@ -800,9 +870,55 @@ function FinishBody({ lines, children }: { lines: ReactNode[]; children: ReactNo
 
 /* ---------- the app ---------- */
 
-export function Onboarding({ deps, start, onDone }: OnboardingProps) {
+/** How long ctrl+c waits for the step that is running to finish before it gives up on it. */
+const STOP_WAIT_MS = 4000;
+
+/** One step of the work, running now. */
+interface Running {
+  cli: CliKind;
+  ctl: AbortController;
+  /** The person skipped this tool while it ran. */
+  skipped: boolean;
+  promise: Promise<void>;
+}
+
+/** The line printed after the app closes, from what the stopped setup did. */
+function stopLine(
+  done: { set: string[]; removed: string[] },
+  unfinished: string | undefined,
+): string {
+  const parts: string[] = [];
+  if (done.set.length > 0) {
+    parts.push(`${list(done.set)} ${done.set.length > 1 ? "were" : "was"} set up`);
+  }
+  if (done.removed.length > 0) parts.push(`Conveno was taken out of ${list(done.removed)}`);
+  const first =
+    parts.length === 0
+      ? "Setup stopped. Nothing was changed."
+      : `Setup stopped. ${parts.join(", ")}; the rest wasn't.`;
+  return unfinished
+    ? `${first} ${unfinished} may not have finished. Run conveno doctor to check.`
+    : first;
+}
+
+export function Onboarding({
+  deps,
+  start,
+  onDone,
+  slowMs = SLOW_MS,
+  stopWaitMs = STOP_WAIT_MS,
+  stopRef,
+}: OnboardingProps) {
   const [s, dispatch] = useReducer(reduce, start, initialState);
+  const sRef = useRef(s);
+  sRef.current = s;
   const live = useRef(true);
+  const running = useRef<Running | null>(null);
+  const stopping = useRef(false);
+  const probeCtl = useRef<AbortController | null>(null);
+  const probed = useRef(false);
+  const finished = useRef<{ set: string[]; removed: string[] }>({ set: [], removed: [] });
+  const [tick, bump] = useState(0);
   const depsRef = useRef<OnboardingDeps>(deps);
   depsRef.current = deps;
   const abort = useRef<AbortController | null>(null);
@@ -813,8 +929,37 @@ export function Onboarding({ deps, start, onDone }: OnboardingProps) {
     return () => {
       live.current = false;
       abort.current?.abort();
+      probeCtl.current?.abort();
+      running.current?.ctl.abort();
     };
   }, []);
+
+  // ctrl+c while the tools are being set up: stop between files (what was written is put back),
+  // wait a moment for the step that is running, and say what happened. Elsewhere it just leaves.
+  useEffect(() => {
+    if (!stopRef) return;
+    stopRef.current = async () => {
+      if (sRef.current.step !== "working") return undefined;
+      if (stopping.current) return undefined;
+      stopping.current = true;
+      dispatch({ type: "stopping" });
+      probeCtl.current?.abort();
+      const run = running.current;
+      run?.ctl.abort();
+      let unfinished: string | undefined;
+      if (run) {
+        const quick = await Promise.race([
+          run.promise.then(() => true),
+          new Promise<boolean>((resolve) => setTimeout(() => resolve(false), stopWaitMs)),
+        ]);
+        if (!quick) unfinished = sRef.current.rows.find((r) => r.cli === run.cli)?.name;
+      }
+      return stopLine(finished.current, unfinished);
+    };
+    return () => {
+      stopRef.current = undefined;
+    };
+  }, [stopRef, stopWaitMs]);
 
   // Look at what is on this computer.
   useEffect(() => {
@@ -843,38 +988,55 @@ export function Onboarding({ deps, start, onDone }: OnboardingProps) {
     void depsRef.current.saveChoice(tools, lead).catch(() => {});
   }, [s]);
 
-  // Work through the rows, one at a time: install, update, then connect.
+  // Look at every tool at once, so one that hangs costs one wait, not one for each question.
   useEffect(() => {
-    if (s.step !== "working") return;
+    if (s.step !== "working" || probed.current) return;
+    probed.current = true;
+    const clis = s.rows.filter((r) => r.kind === "setup").map((r) => r.cli);
+    if (clis.length === 0) return;
+    const ctl = new AbortController();
+    probeCtl.current = ctl;
+    void depsRef.current.probe(clis, { signal: ctl.signal }).catch(() => undefined);
+  }, [s.step, s.rows]);
+
+  // Work through the rows, one at a time: install, update, then connect.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `tick` re-runs this when a step ends.
+  useEffect(() => {
+    if (s.step !== "working" || stopping.current || running.current) return;
     if (s.rows.some((r) => r.state === "working")) return;
     const next = s.rows.find((r) => r.state === "waiting");
     if (!next) return;
     const d = depsRef.current;
     const cli = next.cli;
-    const io = { line: (line: string) => live.current && dispatch({ type: "rowLine", cli, line }) };
+    const ctl = new AbortController();
+    const io = {
+      line: (line: string) => live.current && dispatch({ type: "rowLine", cli, line }),
+      signal: ctl.signal,
+    };
     dispatch({ type: "rowStart", cli });
-    void (async () => {
-      const finish = (result: Action) => {
-        if (live.current) dispatch(result);
-      };
+    const timer = setTimeout(() => {
+      if (live.current && !stopping.current) dispatch({ type: "rowSlow", cli });
+    }, slowMs);
+    const run = { cli, ctl, skipped: false } as Running;
+    const step = async (): Promise<Action> => {
       try {
-        if (next.kind === "remove") {
-          finish({ type: "rowDone", cli, result: await d.disconnect(cli, io) });
-          return;
-        }
+        if (next.kind === "remove")
+          return { type: "rowDone", cli, result: await d.disconnect(cli, io) };
         if (next.install) {
           const r = await d.install(cli, io);
-          if (!r.ok) return finish({ type: "rowDone", cli, result: r });
-          finish({ type: "rowInstalled", cli });
+          if (!r.ok) return { type: "rowDone", cli, result: r };
+          if (live.current && !stopping.current && !run.skipped)
+            dispatch({ type: "rowInstalled", cli });
         }
         if (next.update) {
           const r = await d.update(cli, io);
-          if (!r.ok) return finish({ type: "rowDone", cli, result: r });
-          finish({ type: "rowUpdated", cli });
+          if (!r.ok) return { type: "rowDone", cli, result: r };
+          if (live.current && !stopping.current && !run.skipped)
+            dispatch({ type: "rowUpdated", cli });
         }
-        finish({ type: "rowDone", cli, result: await d.connect(cli, next.accept, io) });
+        return { type: "rowDone", cli, result: await d.connect(cli, next.accept, io) };
       } catch (e) {
-        finish({
+        return {
           type: "rowDone",
           cli,
           result: {
@@ -882,10 +1044,24 @@ export function Onboarding({ deps, start, onDone }: OnboardingProps) {
             reason: `Couldn't set up ${next.name}. Try again, or skip it.`,
             details: [e instanceof Error ? e.message : String(e)],
           },
-        });
+        };
       }
-    })();
-  }, [s.step, s.rows]);
+    };
+    run.promise = step().then((result) => {
+      clearTimeout(timer);
+      running.current = null;
+      if (result.type === "rowDone" && result.result.ok && result.result.changed !== false) {
+        finished.current[next.kind === "remove" ? "removed" : "set"].push(next.name);
+      }
+      if (live.current && !stopping.current) {
+        // A tool the person skipped stays skipped, unless it got connected after all.
+        const ok = result.type === "rowDone" && result.result.ok;
+        if (!run.skipped || ok) dispatch(result);
+        bump((n) => n + 1);
+      }
+    });
+    running.current = run;
+  }, [s.step, s.rows, tick, slowMs]);
 
   // Get the workers' adapters ready while the tools are set up. Quiet: it only shows when there is
   // something to download, and nothing it does can fail the setup.
@@ -910,9 +1086,15 @@ export function Onboarding({ deps, start, onDone }: OnboardingProps) {
 
   // Back on the list (after "Nothing was set up"): the next run saves and warms up again.
   useEffect(() => {
-    if (s.step !== "tools") return;
+    if (s.step !== "tools" && s.step !== "lead") return;
     led.current = false;
     warmed.current = false;
+    probed.current = false;
+  }, [s.step]);
+
+  // Working again after a try again from the finish screen: save the result again.
+  useEffect(() => {
+    if (s.step === "working") led.current = false;
   }, [s.step]);
 
   // Which of the connected tools are open right now.
@@ -952,6 +1134,18 @@ export function Onboarding({ deps, start, onDone }: OnboardingProps) {
 
   // Back on the first list leaves for home when the onboarding was opened from there.
   const send = (a: Action): void => {
+    if (a.type === "rowSkipped") {
+      const run = running.current;
+      if (run && run.cli === a.cli) {
+        run.skipped = true;
+        run.ctl.abort();
+      }
+    }
+    if (a.type === "retry" || (a.type === "leadAgain" && a.mode === "retry")) {
+      // Look again: what a hanging tool did last time is not an answer.
+      depsRef.current.resetProbes();
+      probed.current = false;
+    }
     if (a.type === "back" && s.step === "tools" && s.start === "tools" && !s.pendingSubmit) {
       onDone("home");
     } else dispatch(a);

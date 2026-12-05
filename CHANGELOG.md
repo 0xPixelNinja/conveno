@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Pressing ctrl+c while Conveno sets up your tools now stops the work between files, puts back anything half done, closes the app and exits at once. It prints one line saying what happened, such as "Setup stopped. Nothing was changed." Before, the screen went blank and setup kept writing for up to a minute.
+- If the tool you picked to lead could not be set up, the last screen now says no one is in charge yet and offers Try again or Pick another lead, instead of "Open Codex as usual".
+- A tool that does not answer no longer holds setup for a minute. Conveno checks all tools at once, waits at most 8 seconds for each, says "Still checking Codex…" when one is slow, and lets you skip it with `s`.
+- The details view during setup now uses the width of the window, scrolls, and shows "more above" and "more below". In small windows it no longer cuts off the top.
+- The onboarding no longer changes its step count (for example from "1 of 6" to "1 of 7") when your tools are found.
+
 ## 0.2.1 (2026-12-05)
 
 ### Added

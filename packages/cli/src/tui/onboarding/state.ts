@@ -49,6 +49,8 @@ export interface Row {
   approved?: boolean;
   /** Setup changed this tool's settings (false: it was already connected). Unset: assume it did. */
   changed?: boolean;
+  /** The step has taken a while: the row says it is still checking and can be skipped. */
+  slow?: boolean;
 }
 
 export interface State {
@@ -79,6 +81,8 @@ export interface State {
   runningTools: CliKind[];
   /** The "Getting workers ready" row. Absent when there is nothing to download. */
   workers?: { state: "working" | "done" | "skipped"; log: string[] };
+  /** The person pressed ctrl+c during setup: the card says it is stopping. */
+  stopping: boolean;
 }
 
 export type Action =
@@ -105,6 +109,10 @@ export type Action =
   | { type: "rowDone"; cli: CliKind; result: StepResult }
   | { type: "retry" }
   | { type: "skip" }
+  | { type: "rowSlow"; cli: CliKind }
+  | { type: "rowSkipped"; cli: CliKind }
+  | { type: "stopping" }
+  | { type: "leadAgain"; mode: "retry" | "another" }
   | { type: "toggleDetails" }
   | { type: "continue" }
   | { type: "signInStart" }
@@ -136,6 +144,7 @@ export const initialState = (start: "welcome" | "tools"): State => ({
   signIn: "idle",
   signedInNow: false,
   runningTools: [],
+  stopping: false,
 });
 
 /* ---------- derived ---------- */
@@ -474,7 +483,7 @@ export function reduce(s: State, a: Action): State {
         ...s,
         rows: s.rows.map((r) => {
           if (r.state !== "failed") return r;
-          const { reason: _r, ...rest } = r;
+          const { reason: _r, slow: _s, ...rest } = r;
           return { ...rest, state: "waiting", note: "waiting" };
         }),
       };
@@ -487,6 +496,44 @@ export function reduce(s: State, a: Action): State {
           return { ...rest, state: "skipped", note: "skipped" };
         }),
       };
+    case "rowSlow":
+      return patchRow(s, a.cli, (r) => (r.state === "working" ? { ...r, slow: true } : r));
+    case "rowSkipped":
+      return patchRow(s, a.cli, (r) => {
+        const { reason: _r, slow: _s, ...rest } = r;
+        return { ...rest, state: "skipped", note: "skipped, it was slow" };
+      });
+    case "stopping":
+      return { ...s, stopping: true };
+    case "leadAgain": {
+      // The lead did not connect. Try it once more, or hand the lead to a tool that did.
+      if (a.mode === "another") {
+        const next = connectedRows(s).find((r) => r.cli !== s.lead)?.cli;
+        const { lead: _l, ...rest } = s;
+        return {
+          ...rest,
+          ...(next ? { lead: next } : {}),
+          step: "lead",
+          rows: [],
+          questions: [],
+          qIndex: 0,
+          answers: {},
+          dropped: [],
+          showDetails: false,
+          runningTools: [],
+        };
+      }
+      return {
+        ...s,
+        step: "working",
+        showDetails: false,
+        rows: s.rows.map((r) => {
+          if (r.cli !== s.lead || r.state === "done") return r;
+          const { reason: _r, slow: _s, ...rest } = r;
+          return { ...rest, state: "waiting", note: "waiting" };
+        }),
+      };
+    }
     case "toggleDetails":
       return { ...s, showDetails: !s.showDetails };
     case "continue": {
@@ -547,6 +594,12 @@ function toQuestionsAt(s: State, index: number): State {
   return { ...next, step: "question", questions, qIndex: Math.min(index, questions.length - 1) };
 }
 
+/** The person picked a lead, and that tool did not end up connected. */
+export function leadLost(s: State): boolean {
+  if (!s.lead || !didSomething(s)) return false;
+  return !connectedRows(s).some((r) => r.cli === s.lead);
+}
+
 /** Text of the finish screen's "try this" line. */
 export function lastLead(s: State): CliKind | undefined {
   const done = connectedRows(s).map((r) => r.cli);
@@ -599,16 +652,23 @@ const stageOf = (step: Step): Stage =>
 export function progress(s: State): { stages: Stage[]; index: number } {
   const current = stageOf(s.step);
   const past = (stage: Stage): boolean => STAGE_ORDER.indexOf(current) > STAGE_ORDER.indexOf(stage);
+  // Until the person has gone on from the list, nothing found in the background may change the
+  // count (the tools and the sign-in arrive while they read the welcome): only what they ticked
+  // themselves counts, and the other computers step is assumed. From then on it is what it is.
+  const decided = past("tools");
+  const ticked = s.touched
+    ? (s.tools ?? []).filter((t) => s.picked.includes(t.cli) && (t.installed || t.installable))
+    : [];
   const has: Record<Stage, boolean> = {
     welcome: s.start === "welcome",
     tools: true,
-    lead: current === "lead" || (past("tools") ? s.lead !== undefined : activeTools(s).length >= 2),
+    lead: current === "lead" || (decided ? s.lead !== undefined : ticked.length >= 2),
     questions:
       current === "questions" ||
-      (past("lead") ? s.questions.length > 0 : buildQuestions(s).length > 0),
+      (past("lead") ? s.questions.length > 0 : decided && buildQuestions(s).length > 0),
     access: true,
     working: true,
-    account: current === "account" || !s.signedIn || s.signedInNow,
+    account: current === "account" || !decided || !s.signedIn || s.signedInNow,
     finish: true,
   };
   const stages = STAGE_ORDER.filter((x) => has[x]);
