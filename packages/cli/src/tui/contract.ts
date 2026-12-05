@@ -170,8 +170,11 @@ export interface AppActions {
   applyFix(fixId: string): Promise<void>;
   getExtras(): Promise<Extras>;
   setHelpers(on: boolean): Promise<void>;
-  /** Start pairing. Returns when the other machine has joined, with this machine's code. */
-  pair(): Promise<{ words: string[]; expiresAt: string }>;
+  /**
+   * Start pairing: `invite` (the default) on the computer that adds, `join` on the computer that
+   * joins. Returns when the other machine has answered, with this machine's code.
+   */
+  pair(role?: "invite" | "join"): Promise<{ words: string[]; expiresAt: string }>;
   pairStatus(): Promise<PairProgress | undefined>;
   /** `code` is what the other machine shows, as typed. Throws with a plain reason when wrong. */
   confirmPair(code: string): Promise<void>;
@@ -179,6 +182,8 @@ export interface AppActions {
   cancelPair(): Promise<void>;
   revokeDevice(deviceId: string): Promise<void>;
   openAccountPage(): Promise<void>;
+  /** Open the page where the 14-day trial starts, in the browser. */
+  startTrial(): Promise<void>;
   /** What background workers may do, as saved (the defaults when never chosen). */
   getWorkerAccess(): Promise<WorkerAccessChoice>;
   setWorkerAccess(choice: WorkerAccessChoice): Promise<void>;

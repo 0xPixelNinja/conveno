@@ -3,7 +3,6 @@
  * in tests. No Ink or React in here.
  */
 import {
-  AccountError,
   completeLogin,
   dataPaths,
   loginAccountApi,
@@ -48,16 +47,11 @@ export function createHomeDeps(ctx: Ctx): HomeDeps {
   const tokenFile = () => dataPaths(ctx.platform, ctx.dataDir).account;
   return {
     async signIn(onCode, signal) {
-      try {
-        const code = await requestDeviceCode(io());
-        onCode({ url: code.verificationUriComplete, code: showCode(code.userCode) });
-        openInBrowser(ctx.platform, code.verificationUriComplete);
-        const session = await pollDeviceCode(code, { ...io(), signal });
-        await completeLogin(tokenFile(), session, io());
-      } catch (e) {
-        if (e instanceof AccountError) throw new Error(e.message);
-        throw e;
-      }
+      const code = await requestDeviceCode(io());
+      onCode({ url: code.verificationUriComplete, code: showCode(code.userCode) });
+      openInBrowser(ctx.platform, code.verificationUriComplete);
+      const session = await pollDeviceCode(code, { ...io(), signal });
+      await completeLogin(tokenFile(), session, io());
     },
     async signOut() {
       await logoutAccount(tokenFile(), io());
@@ -76,7 +70,7 @@ export function createHomeDeps(ctx: Ctx): HomeDeps {
         throw new Error(
           why
             ? `Couldn't take Conveno out of your AI tools. ${why.trim()}`
-            : "Couldn't take Conveno out of your AI tools. Run conveno uninstall in a terminal to see why.",
+            : "Couldn't take Conveno out of your AI tools. Close your AI tools and try again.",
         );
       }
     },

@@ -596,7 +596,12 @@ describe("sign in", () => {
     await t.see("ABCD-1234");
     approve?.();
     await t.see("Conveno is ready.");
-    expect(t.frame()).toContain("You're signed in");
+    const f = squash(t.frame());
+    expect(f).toContain("You're signed in.");
+    expect(f).toContain("start your 14-day trial or link another computer");
+    expect(f).toContain("choose Other computers in Conveno");
+    expect(f).not.toContain("can now reach your other computers");
+    expect(f).not.toContain("can join");
   });
 
   it("a failed sign in says why and stays on Maybe later", async () => {
@@ -638,7 +643,7 @@ describe("sign in", () => {
     await next(t);
     await through(t);
     await t.see("Conveno is ready.");
-    expect(squash(t.frame())).toContain("It can now reach your other computers.");
+    expect(squash(t.frame())).not.toContain("reach your other computers");
   });
 });
 
@@ -832,7 +837,9 @@ describe("a tool that cannot be installed", () => {
   it("says what to do when the installer has no hint", async () => {
     const t = start({ tools: [tool("claude"), { ...opencode, installHint: undefined as never }] });
     await toCard(t);
-    expect(squash(t.frame())).toContain("Install it, then run conveno setup again.");
+    expect(squash(t.frame())).toContain(
+      "Install it, then open Conveno again and choose Set up tools.",
+    );
   });
 
   it("when everything picked is dropped, the list comes back with a notice", async () => {

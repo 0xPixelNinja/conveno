@@ -154,7 +154,7 @@ export function fakeStore(
     applyFix: none,
     getExtras: async () => ({ helpers: false }),
     setHelpers: none,
-    pair: async () => ({ words: ["amber", "river", "stone"], expiresAt: "2999-01-01T00:00:00Z" }),
+    pair: async () => ({ words: ["1234", "5678"], expiresAt: "2999-01-01T00:00:00Z" }),
     pairStatus: async () => undefined,
     confirmPair: none,
     cancelPair: none,
@@ -166,6 +166,7 @@ export function fakeStore(
     probeModelMenu: async () => ({ ok: false, message: "No probe in this test." }),
     rememberModelMenu: none,
     openAccountPage: none,
+    startTrial: none,
     refreshAccount: none,
     ...actions,
   };

@@ -108,6 +108,7 @@ describe("connect", () => {
     expect(err).toBeInstanceOf(ConvenoError);
     expect(err.code).toBe(RpcErrorCode.Conflict);
     expect(err.message).toBe("Another session holds the role.");
+    expect(err.reason).toBe("list_conflict");
   });
 
   it("fails when the daemon returns a result that breaks the schema", async () => {

@@ -1,4 +1,8 @@
-/** Other computers: yours that are linked, adding one with pairing words, and removing one. */
+/**
+ * Other computers: yours that are linked, adding one or joining one with a pairing code, and
+ * removing one. Two clear actions: "Add a computer" (this one invites) and "Join with a code"
+ * (this one is the new computer and joins).
+ */
 import type { IpcResult } from "@conveno/protocol";
 import { Box, Text } from "ink";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -16,9 +20,10 @@ import {
   useDialog,
   useKeys,
   useViewport,
+  wrapWords,
 } from "../kit/index.js";
 import { strong, useKit } from "../kit/util.js";
-import { planText } from "./account.js";
+import { canStartTrial, planText, useAccountRefresh } from "./account.js";
 import type { HomeDeps } from "./deps.js";
 import { useStoreState } from "./hooks.js";
 import { Keys, Lead, PickList, Quiet, useRoom } from "./parts.js";
@@ -69,6 +74,9 @@ type Phase =
 const MAX_TIMER = 2_147_483_647;
 const EXPIRED = "Time ran out. Start again on both computers.";
 
+type Role = "invite" | "join";
+const TITLE: Record<Role, string> = { invite: "Add a computer", join: "Join with a code" };
+
 export interface ComputersProps {
   store: Store;
   deps: HomeDeps;
@@ -86,6 +94,9 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
   const [focus, setFocus] = useState(0);
   const [note, setNote] = useState<{ text: string; ok: boolean } | undefined>();
   const [pitchButton, setPitchButton] = useState("go");
+  const [role, setRole] = useState<Role>("invite");
+  const [actionButton, setActionButton] = useState("");
+  const [trialOpened, setTrialOpened] = useState(false);
   const cancelled = useRef(false);
   const startCount = useRef(0);
   // The prompt for the other computer's words is open over this screen.
@@ -93,11 +104,13 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
 
   const machines = machinesOf(state);
   const pitch = needsPro(state);
+  useAccountRefresh(store, pitch && state.account?.signedIn === true && trialOpened);
   const at = Math.min(focus, Math.max(0, machines.length - 1));
   const pairing = phase.k === "waiting" || phase.k === "confirm" || phase.k === "finishing";
 
-  const startPairing = async (): Promise<void> => {
+  const startPairing = async (as: Role): Promise<void> => {
     if (pairing) return;
+    setRole(as);
     if (!state.relay || state.relay.state === "revoked") {
       setNote({ text: "Linking computers isn't on for this one yet. Sign in first.", ok: false });
       return;
@@ -108,14 +121,14 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
     setNote(undefined);
     setPhase({ k: "waiting", since });
     try {
-      const r = await actions.pair();
+      const r = await actions.pair(as);
       if (cancelled.current) return;
       setPhase({
         k: "confirm",
         words: r.words,
         expiresAt: Date.parse(r.expiresAt) || since + 300_000,
       });
-      askWords(r.words);
+      askWords(r.words, as);
     } catch (e) {
       if (!cancelled.current)
         setPhase({ k: "failed", error: reasonOf(e, "Pairing did not start.") });
@@ -130,12 +143,12 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
   };
 
   // The words go in a prompt over this screen. A wrong guess stays in it; esc stops pairing.
-  const askWords = (words: string[]): void => {
+  const askWords = (words: string[], as: Role): void => {
     asking.current = true;
     dialog.push(
       <DialogPrompt
-        detail={`This computer shows: ${words.join("   ")}\nType the words the other computer shows. Not the same ones? Press esc and nothing gets linked.`}
-        placeholder="the words on the other computer"
+        detail={`This computer shows: ${words.join("   ")}\nType the code the other computer shows. To stop, press esc and nothing gets linked.`}
+        placeholder="the code on the other computer"
         action="Link"
         onSubmit={async (code) => {
           try {
@@ -152,7 +165,7 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
           void stopPairing();
         }}
       />,
-      { title: "Add a computer", size: "medium" },
+      { title: TITLE[as], size: "medium" },
     );
   };
 
@@ -234,7 +247,9 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
       }
       if (key.escape) return onBack();
       if (pitch) return;
-      if (input === "a") void startPairing();
+      if (input === "a") void startPairing("invite");
+      else if (input === "j") void startPairing("join");
+      else if (input === "r") void actions.refreshAccount();
       else if (input === "x") removeAt();
     },
     { isActive: phase.k !== "signing-in" },
@@ -263,21 +278,45 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
 
   if (pitch) {
     const signedIn = state.account?.signedIn === true;
+    const trial = canStartTrial(state.account);
     const choose = (id: string): void => {
       if (id === "back") onBack();
-      else if (signedIn) void actions.openAccountPage();
-      else setPhase({ k: "signing-in" });
+      else if (!signedIn) setPhase({ k: "signing-in" });
+      else if (trial) {
+        void (async () => {
+          try {
+            await actions.startTrial();
+            setTrialOpened(true);
+            setNote({ text: "Opened the trial page in your browser.", ok: true });
+          } catch (e) {
+            setNote({ text: reasonOf(e, "That did not work."), ok: false });
+          }
+        })();
+      } else void actions.openAccountPage();
     };
     return frame(
       <>
         <Text wrap="wrap" {...k.ink}>
-          Have another computer? Sign in and its tools join your team.
+          {wrapWords(
+            trial
+              ? "Linking computers is part of Pro. Try it free for 14 days."
+              : "Have another computer? Sign in and its tools join your team.",
+            room.width,
+          )}
         </Text>
+        <Quiet>
+          {trial
+            ? "Start the trial in your browser, then come back here. This page updates by itself."
+            : "Setting up a new one? Sign in with the same account there."}
+        </Quiet>
         <Quiet>We only see computer names and message sizes, never the content.</Quiet>
         <Box marginTop={1}>
           <Buttons
             items={[
-              { id: "go", label: signedIn ? "See plans" : "Sign in" },
+              {
+                id: "go",
+                label: !signedIn ? "Sign in" : trial ? "Start 14-day trial" : "See plans",
+              },
               { id: "back", label: "Back" },
             ]}
             value={pitchButton}
@@ -285,8 +324,19 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
             onSubmit={choose}
           />
         </Box>
+        {note ? (
+          <Text wrap="wrap" color={note.ok ? k.c.ok : k.c.error}>
+            {note.text}
+          </Text>
+        ) : null}
       </>,
-      [{ k: "enter", label: "choose", run: () => choose(pitchButton) }, back],
+      [
+        { k: "enter", label: "choose", run: () => choose(pitchButton) },
+        ...(signedIn
+          ? [{ k: "r", label: "refresh", run: () => void actions.refreshAccount() }]
+          : []),
+        back,
+      ],
     );
   }
 
@@ -295,18 +345,20 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
     const idle: KeyHint = { k: "enter", label: "back", run: () => setPhase({ k: "idle" }) };
     return frame(
       <>
-        <Lead>Add a computer</Lead>
+        <Lead>{TITLE[role]}</Lead>
         <Text wrap="wrap" {...k.ink}>
-          On your other computer, open a terminal and run:
-        </Text>
-        <Text {...strong(k)} {...k.ink}>
-          {"  conveno devices join"}
+          {wrapWords(
+            role === "invite"
+              ? "On the other computer, open Conveno, choose Other computers, then Join with a code. Don't choose Add a computer there."
+              : "On the computer you are joining, open Conveno, choose Other computers, then Add a computer.",
+            room.width,
+          )}
         </Text>
         <Text> </Text>
         {phase.k === "waiting" ? <Spinner label="Waiting for it" /> : null}
         {phase.k === "confirm" ? (
           <>
-            <Text {...k.ink}>This computer shows these words:</Text>
+            <Text {...k.ink}>This computer shows this code:</Text>
             <Panel
               width={Math.min(room.width, Math.max(30, cellWidth(phase.words.join("   ")) + 4))}
               accent
@@ -347,6 +399,16 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
   const inner = boxed ? room.width - 4 : room.width;
   // Lead line, blank, box border (2), conflict line, blank, the bottom part (3-4), key bar (2).
   const listH = Math.max(1, room.height - (boxed ? 2 : 1) - 8);
+  // A computer that is not linked to any yet is most likely the new one: Join comes first.
+  const actions2 = [
+    { id: "add", label: "Add a computer" },
+    { id: "join", label: "Join with a code" },
+  ];
+  const actionItems = machines.length <= 1 ? [...actions2].reverse() : actions2;
+  const actionNow = actionItems.some((i) => i.id === actionButton)
+    ? actionButton
+    : (actionItems[0]?.id ?? "add");
+  const runAction = (id: string): void => void startPairing(id === "join" ? "join" : "invite");
   return frame(
     <>
       <Quiet>{line}</Quiet>
@@ -359,7 +421,7 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
           focused
         >
           {machines.length === 0 ? (
-            <Quiet>Only this computer so far. Press a to add another.</Quiet>
+            <Quiet>Only this computer so far. Add one, or join one that is already set up.</Quiet>
           ) : (
             <PickList
               rows={rows}
@@ -371,29 +433,39 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
           )}
         </TitledBox>
       </Box>
+      <Box marginTop={1}>
+        <Buttons
+          items={actionItems}
+          value={actionNow}
+          onChange={setActionButton}
+          onSubmit={runAction}
+        />
+      </Box>
       {state.relay?.state === "upgrade_required" ? (
         <Text wrap="wrap" color={k.c.error}>
-          {state.relay.detail ?? "Update Conveno to keep using your other computers."}
+          Update Conveno to keep using your other computers.
         </Text>
       ) : null}
       {state.devices?.conflict ? (
         <Text wrap="wrap" color={k.c.error}>
-          Your computers' lists don't match. Run conveno devices for the steps.
+          Your computers' lists don't match, so linking is paused. For now, run conveno devices in a
+          terminal for the steps.
         </Text>
       ) : null}
-      <Box marginTop={1} flexDirection="column">
+      <Box flexDirection="column">
         {note ? (
           <Text wrap="wrap" color={note.ok ? k.c.ok : k.c.error}>
             {note.text}
           </Text>
         ) : (
-          <Quiet>We only see computer names and message sizes, never the content.</Quiet>
+          <Quiet>We only see computer names and sizes, never content.</Quiet>
         )}
       </Box>
     </>,
     [
       { k: "↑↓", label: "move" },
-      { k: "a", label: "add one", run: () => void startPairing() },
+      { k: "a", label: "add", run: () => void startPairing("invite") },
+      { k: "j", label: "join", run: () => void startPairing("join") },
       { k: "x", label: "remove", run: removeAt },
       back,
     ],
