@@ -10,6 +10,7 @@
 
 ### Changed
 
+- The app no longer tells people to type commands. Errors about signing in, linking computers and the list of computers now come with a stable reason, and the app shows its own wording that points at Other computers. The commands keep their command-style text. Tool install and uninstall messages say to open Conveno again, `conveno --help` is grouped (the app, everyday commands, then "For scripts and technical users"), and the hints in `conveno status` and setup point to typing `conveno`.
 - Onboarding is now one centred card that fits any window size. The tools step lists the supported tools with nothing ticked on first run, and you can pick before the check finishes. A tool that cannot be installed here gets its own card. A failed install shows Try again, Skip and Details as buttons, and if nothing was set up the last screen says so. Arrows, tab, space and enter, esc to go back and mouse clicks work the same on every card.
 
 ### Fixed

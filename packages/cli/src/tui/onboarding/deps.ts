@@ -211,7 +211,7 @@ async function installTool(ctx: Ctx, cli: CliKind, io: StepIo): Promise<StepResu
   if (!where) {
     return {
       ok: false,
-      reason: `${name} is installed. Open a new terminal and run conveno setup again.`,
+      reason: `${name} is installed. Close this window, open a new one, type conveno, and choose Set up tools.`,
     };
   }
   io.line(`Found it at ${tilde(where, ctx.home)}`);
@@ -336,7 +336,7 @@ async function runningTools(ctx: Ctx, clis: CliKind[]): Promise<CliKind[]> {
   }
 }
 
-const SIGN_IN_FAILED = "Couldn't sign you in. You can try again any time with conveno login.";
+const SIGN_IN_FAILED = "Couldn't sign you in. You can try again any time from Other computers.";
 
 /** The real side effects for `ctx`. */
 export function createOnboardingDeps(ctx: Ctx): OnboardingDeps {

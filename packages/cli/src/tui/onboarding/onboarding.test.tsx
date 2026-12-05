@@ -837,7 +837,9 @@ describe("a tool that cannot be installed", () => {
   it("says what to do when the installer has no hint", async () => {
     const t = start({ tools: [tool("claude"), { ...opencode, installHint: undefined as never }] });
     await toCard(t);
-    expect(squash(t.frame())).toContain("Install it, then run conveno setup again.");
+    expect(squash(t.frame())).toContain(
+      "Install it, then open Conveno again and choose Set up tools.",
+    );
   });
 
   it("when everything picked is dropped, the list comes back with a notice", async () => {

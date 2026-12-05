@@ -137,7 +137,7 @@ export async function onFrame(
 
 export function sendError(daemon: Daemon, conn: Conn, id: RpcId, method: string, e: unknown): void {
   if (e instanceof ConvenoError) {
-    send(conn, makeError(id, e.code, e.message));
+    send(conn, makeError(id, e.code, e.message, e.reason ? { reason: e.reason } : undefined));
   } else {
     daemon.log.error(`internal error in ${method}`, e);
     send(

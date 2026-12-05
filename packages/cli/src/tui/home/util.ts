@@ -1,5 +1,6 @@
 /** Small helpers the home screens share. No Ink or React in here. */
-import type { Session } from "@conveno/protocol";
+import { AccountError, type AccountErrorCode, ConvenoError } from "@conveno/core";
+import type { ErrorReason, RelayState, Session } from "@conveno/protocol";
 import type { AppState, CliCheck, HealthItem } from "../contract.js";
 import { toolName } from "../names.js";
 
@@ -19,8 +20,39 @@ export function clock(at: number, now: number = Date.now()): string {
   return `${MONTHS[d.getMonth()]} ${d.getDate()} ${hm}`;
 }
 
-/** The reason an action failed, in the words it came with. */
+/** What the app says for each stable reason a daemon error carries. */
+export const REASON_TEXT: Record<ErrorReason, string> = {
+  already_paired: "This computer is already linked. Open Other computers to add another one.",
+  list_conflict: "Your computers' lists don't match. Open Other computers to sort it out.",
+  device_not_in_list:
+    "This computer isn't on your list any more. Open Other computers to link it again.",
+  list_reset: "Your list of computers was cleared. Open Other computers to link them again.",
+  no_such_device: "That computer isn't on your list. Open Other computers to see them.",
+  relay_offline: "Your other computers can't be reached right now. Try again in a moment.",
+};
+
+/** What the app says for each account error that tells the person to sign in. */
+export const ACCOUNT_TEXT: Partial<Record<AccountErrorCode, string>> = {
+  not_logged_in: "You're not signed in. Sign in from Other computers.",
+  session_expired: "You were signed out. Sign in again from Other computers.",
+};
+
+/** Why the link to other computers is off, by relay state, in the app's words. */
+export const RELAY_TEXT: Partial<Record<RelayState, string>> = {
+  logged_out: "You're not signed in. Sign in from Other computers.",
+  unpaired: "This computer isn't linked yet. Open Other computers to link it.",
+  upgrade_required: "Conveno needs an update to keep using your other computers.",
+};
+
+/** The relay's state in plain words, or its own detail when the app has nothing to add. */
+export function relayReason(state: RelayState, detail?: string): string | undefined {
+  return RELAY_TEXT[state] ?? detail;
+}
+
+/** The reason an action failed. Known reasons and codes get the app's wording, others their own. */
 export function reasonOf(e: unknown, fallback = "That did not work."): string {
+  if (e instanceof ConvenoError && e.reason) return REASON_TEXT[e.reason];
+  if (e instanceof AccountError && ACCOUNT_TEXT[e.code]) return ACCOUNT_TEXT[e.code] as string;
   const text = e instanceof Error ? e.message : typeof e === "string" ? e : "";
   const line = text.split("\n")[0]?.trim();
   return line ? line : fallback;

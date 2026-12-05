@@ -1,6 +1,13 @@
 import { CLI_KINDS, type CliKind } from "@conveno/protocol";
 import { runAccount, runLogin, runLogout } from "./account.js";
-import { ALL_COMMAND_NAMES, COMMAND_NAMES, COMMANDS, commandHelp, parseFlags } from "./args.js";
+import {
+  ALL_COMMAND_NAMES,
+  COMMAND_NAMES,
+  COMMANDS,
+  commandHelp,
+  parseFlags,
+  TECHNICAL_COMMANDS,
+} from "./args.js";
 import type { Ctx } from "./ctx.js";
 import { runDaemon } from "./daemon.js";
 import { daemonProblem } from "./daemonError.js";
@@ -29,22 +36,33 @@ export function helpText(ctx: Ctx): string {
       .replace(/^conveno /, "")
       .split(/\s+[[|]/)[0]
       ?.trim() ?? usage;
-  const rows = [
-    ["conveno", "Open the Conveno app"] as const,
-    ...COMMANDS.filter((c) => !c.hidden).map((c) => [label(c.usage), c.summary] as const),
-    ["--help", "Show this help"] as const,
-    ["--version", "Show the version"] as const,
-  ];
-  const width = Math.max(...rows.map(([u]) => u.length)) + 2;
+  const spec = (name: string) => COMMANDS.find((c) => c.name === name);
+  const rowOf = (c: { usage: string; summary: string }) => [label(c.usage), c.summary] as const;
+  const app = [["conveno", "Open the Conveno app (start here)"] as const];
+  const everyday = COMMANDS.filter((c) => !c.hidden).map(rowOf);
+  const technical = TECHNICAL_COMMANDS.flatMap((n) => {
+    const c = spec(n);
+    return c ? [rowOf(c)] : [];
+  });
+  const other = [["--help", "Show this help"] as const, ["--version", "Show the version"] as const];
+  const width =
+    Math.max(...[...app, ...everyday, ...technical, ...other].map(([u]) => u.length)) + 2;
   const row = (c: string, d: string) => `  ${t.bold(c.padEnd(width))}${d}`;
+  const group = (title: string, rows: readonly (readonly [string, string])[]) => [
+    title,
+    ...rows.map(([u, d]) => row(u, d)),
+    "",
+  ];
   return [
     DESCRIPTION,
     "",
     "Usage: conveno [command]",
     "",
-    ...rows.map(([u, d]) => row(u, d)),
-    "",
-    `New here? Run ${cmd(t, "conveno setup")} to connect your AI tools.`,
+    ...group("The app", app),
+    ...group("Everyday commands", everyday),
+    ...group("For scripts and technical users", technical),
+    ...group("Options", other),
+    `New here? Type ${cmd(t, "conveno")} to open the app.`,
     `Run ${cmd(t, "conveno <command> --help")} for more about one command.`,
     `conveno ${t.paint("info", VERSION)}`,
     "",

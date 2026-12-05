@@ -18,6 +18,22 @@ export const RpcErrorCode = {
 } as const;
 export type RpcErrorCode = (typeof RpcErrorCode)[keyof typeof RpcErrorCode];
 
+/**
+ * Stable reasons a daemon error can carry in `error.data.reason`, next to its RPC code. The message
+ * stays command-style for the CLI; an app maps the reason to its own wording.
+ */
+export const ERROR_REASONS = [
+  "already_paired",
+  "list_conflict",
+  "device_not_in_list",
+  "list_reset",
+  "no_such_device",
+  "relay_offline",
+] as const;
+export type ErrorReason = (typeof ERROR_REASONS)[number];
+export const isErrorReason = (v: unknown): v is ErrorReason =>
+  typeof v === "string" && (ERROR_REASONS as readonly string[]).includes(v);
+
 export const RpcId = z.union([z.string().min(1), z.number().int()]);
 export type RpcId = z.infer<typeof RpcId>;
 
