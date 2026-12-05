@@ -34,6 +34,19 @@ export interface HealthItem {
   fixId?: string;
 }
 
+/** One line of the setup check. */
+export interface CheckupLine {
+  level: "ok" | "warn" | "error" | "info";
+  text: string;
+  /** Present when the app can fix it. */
+  fixId?: string;
+}
+
+/** The setup check: Conveno itself, then each tool, then the helpers, as plain lines. */
+export interface Checkup {
+  groups: { title: string; note?: string; lines: CheckupLine[] }[];
+}
+
 /** One file a fix would change, as the Setup screen shows it. */
 export interface FixFile {
   /** With `~` for the home folder. */
@@ -137,7 +150,20 @@ export interface AppActions {
     window: boolean;
     name?: string;
     prompt: string;
-  }): Promise<{ sessionId?: string }>;
+    /** Background only. Default: what Worker access says. */
+    access?: "read" | "edit" | "full";
+    /** The tool's own model name. Default: what Worker models says, else the tool's own. */
+    model?: string;
+  }): Promise<{ sessionId?: string; name?: string }>;
+  /** The folder a new helper works in, as shown (`~` for the home folder). */
+  workFolder(): string;
+  /**
+   * Stop a helper Conveno started in the background, and wait until it has ended. Throws with a
+   * plain reason for anything else (a window, another computer, a session Conveno did not start).
+   */
+  stop(sessionId: string): Promise<void>;
+  /** Read the whole setup check again. */
+  getCheckup(): Promise<Checkup>;
   refreshSetup(): Promise<void>;
   /** What `applyFix` would change, without changing anything. */
   planFix(fixId: string): Promise<FixPlan>;

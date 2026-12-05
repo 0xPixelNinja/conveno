@@ -114,6 +114,21 @@ async function byCurrentName(ctx: Ctx, name: string): Promise<SpawnRecord | null
 }
 
 /**
+ * Ask a background worker to stop and wait for it: its host cancels a running turn and ends the
+ * agent. After `STOP_WAIT_MS` the process trees are ended.
+ */
+export async function stopWorker(ctx: Ctx, rec: SpawnRecord): Promise<void> {
+  const alive = () => rec.pid !== undefined && ctx.isAlive(rec.pid);
+  writeFileSync(stopRequestPath(spawnRecordPath(ctx.dataDir, rec.name)), "", { mode: 0o600 });
+  const end = Date.now() + STOP_WAIT_MS;
+  while (alive() && Date.now() < end) await new Promise((r) => setTimeout(r, 100));
+  if (alive() && rec.pid !== undefined) killProcessTree(rec.pid, ctx.platform);
+  if (rec.agentPid !== undefined && ctx.isAlive(rec.agentPid)) {
+    killProcessTree(rec.agentPid, ctx.platform);
+  }
+}
+
+/**
  * `conveno stop <worker>`. An ACP worker gets a stop request: its host sends `session/cancel` for
  * a running turn, ends the agent, reports to the spawner and takes the session offline. A worker in a
  * terminal window is the user's to close.
@@ -136,14 +151,7 @@ export async function runStop(ctx: Ctx, argv: string[]): Promise<number> {
       ref: "e_spawn",
     });
   }
-  const alive = () => rec.pid !== undefined && ctx.isAlive(rec.pid);
-  writeFileSync(stopRequestPath(spawnRecordPath(ctx.dataDir, rec.name)), "", { mode: 0o600 });
-  const end = Date.now() + STOP_WAIT_MS;
-  while (alive() && Date.now() < end) await new Promise((r) => setTimeout(r, 100));
-  if (alive() && rec.pid !== undefined) killProcessTree(rec.pid, ctx.platform);
-  if (rec.agentPid !== undefined && ctx.isAlive(rec.agentPid)) {
-    killProcessTree(rec.agentPid, ctx.platform);
-  }
+  await stopWorker(ctx, rec);
   ctx.out(`${t.status("ok")} ${t.bold(`Stopped ${name ?? rec.name}`)}\n`);
   return 0;
 }
