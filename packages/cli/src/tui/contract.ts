@@ -192,6 +192,12 @@ export interface AppActions {
   /** Stop pairing. Nothing gets linked. */
   cancelPair(): Promise<void>;
   revokeDevice(deviceId: string): Promise<void>;
+  /** Rename this computer. Returns the name the daemon saved. Throws with a plain reason. */
+  renameDevice(name: string): Promise<string>;
+  /** Take the relay's list after a conflict, by its full head. `member` is false when this computer is not in it. */
+  acceptDeviceList(head: string): Promise<{ member: boolean }>;
+  /** Forget this computer's copy of the list, so it can be linked again. */
+  resetDeviceList(): Promise<void>;
   openAccountPage(): Promise<void>;
   /** Open the page where the 14-day trial starts, in the browser. */
   startTrial(): Promise<void>;

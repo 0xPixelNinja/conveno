@@ -56,6 +56,14 @@ const free: Partial<AppState> = {
   relay: { ...(relay as object), state: "not_pro" } as never,
   devices: { devices: [device("desk", true)] } as never,
 };
+const head = `1a2b3c4d5e6f7a8b${"0".repeat(48)}`;
+const conflicted: Partial<AppState> = {
+  ...linked,
+  devices: {
+    devices: [device("desk", true), device("laptop", false)],
+    conflict: { kind: "not_prefix", detail: "x", relay: { head, length: 3 } },
+  } as never,
+};
 const words = { words: ["1234", "5678"], expiresAt: "2999-01-01T00:00:00Z" };
 
 function Opener({ node, title }: { node: ReactNode; title: string }) {
@@ -143,6 +151,28 @@ const cases: Case[] = [
       pair: async () => ({ ...words, expiresAt: new Date(Date.now() + 50).toISOString() }),
     },
     keys: ["j", "WAIT"],
+  },
+  { title: "Rename this computer", screen: "computers", state: linked, keys: ["r"] },
+  {
+    title: "Rename, name already in use",
+    screen: "computers",
+    state: linked,
+    keys: ["r", "\r"],
+  },
+  { title: "Lists don't match", screen: "computers", state: conflicted },
+  { title: "Fix: what happened", screen: "computers", state: conflicted, keys: ["f"] },
+  { title: "Fix: the choices", screen: "computers", state: conflicted, keys: ["f", "\r"] },
+  {
+    title: "Fix: use the other list",
+    screen: "computers",
+    state: conflicted,
+    keys: ["f", "\r", "\r"],
+  },
+  {
+    title: "Fix: start over, confirm",
+    screen: "computers",
+    state: conflicted,
+    keys: ["f", "\r", "\x1b[B", "\r"],
   },
   { title: "Account, signed out", screen: "account", state: { account: { signedIn: false } } },
   { title: "Account, signed in without Pro", screen: "account", state: free },

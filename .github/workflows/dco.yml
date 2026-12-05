@@ -1,0 +1,49 @@
+name: DCO
+
+# Every commit in a pull request needs a `Signed-off-by:` line that matches its author
+# (`git commit -s`). See "Sign your work" in CONTRIBUTING.md. This runs only on pull requests, so
+# squash commits on main and the release flow are not checked again. It has no path filter on
+# purpose: a docs-only pull request needs a sign-off too.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dco-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dco:
+    name: sign-off
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Bots do not sign off.
+    if: github.actor != 'dependabot[bot]' && github.actor != 'github-actions[bot]'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check Signed-off-by lines
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          failed=0
+          for sha in $(git rev-list --no-merges "$BASE_SHA..$HEAD_SHA"); do
+            name=$(git log -1 --format=%an "$sha")
+            email=$(git log -1 --format=%ae "$sha")
+            case "$email" in
+              *"[bot]@users.noreply.github.com") continue ;;
+            esac
+            if ! git log -1 --format=%B "$sha" | grep -qxF "Signed-off-by: $name <$email>"; then
+              echo "::error::Commit ${sha:0:12} is missing 'Signed-off-by: $name <$email>'"
+              failed=1
+            fi
+          done
+          if [ "$failed" -ne 0 ]; then
+            echo "Sign your commits with 'git commit -s'. To fix existing ones: 'git rebase --signoff origin/main' then force-push."
+            exit 1
+          fi
