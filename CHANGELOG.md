@@ -9,6 +9,10 @@
 - A tool that does not answer no longer holds setup for a minute. Conveno checks all tools at once, waits at most 8 seconds for each, says "Still checking Codex…" when one is slow, and lets you skip it with `s`.
 - The details view during setup now uses the width of the window, scrolls, and shows "more above" and "more below". In small windows it no longer cuts off the top.
 - The onboarding no longer changes its step count (for example from "1 of 6" to "1 of 7") when your tools are found.
+- Start a helper words its errors for the app: a folder outside your home folder and a missing helper add-on no longer say "Pass --cwd" or "Run conveno init". The add-on error offers to open Helper downloads. Spawn errors now carry a stable reason (`outside-home`, `adapter-missing`, `no-npx`, `acp-missing`, `no-window`); the command line keeps its command-style text. An error no longer stays on screen after you go back a step.
+- Start a helper lists only the tools that can start now at the top; a tool that still needs its add-on or Node.js is greyed with a one-line reason.
+- `conveno spawn --window` and the app's "In a new window" choice are refused where no window can be seen (Windows over SSH or in a service session, Linux with no display and no tmux, a Mac reached over SSH). Before, the window opened where nobody could see it and the start looked like it worked.
+- Ctrl+C (or Ctrl+D) at a `conveno` question now exits quietly with code 130, instead of printing "Warning: Detected unsettled top-level await" and exiting 13.
 
 ## 0.2.1 (2026-12-05)
 

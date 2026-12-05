@@ -77,6 +77,8 @@ describe("loadSetup", () => {
         status: "ready",
         chosen: true,
         connected: true,
+        // Nothing for Codex's ACP add-on is on this computer, and downloads are not allowed.
+        helperBlock: "adapter-missing",
       },
     ]);
     expect(s.health.map((h) => h.text)).toEqual([

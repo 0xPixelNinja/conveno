@@ -287,6 +287,12 @@ One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the 
   in a new window; only when a terminal window can open on this computer, `canOpenWindow`), What it
   may do (background only; defaults to Worker access) and Model (typed, empty means the default). Progress while it starts, and a
   failure says why with Try again. The new session appears on the list.
+  A tool that is set up but cannot run in the background yet (it needs its add-on, or Node.js) is
+  listed greyed with a one-line reason and cannot be picked. `canOpenWindow` is false where no
+  window can be seen (`windowBlock` in core: Windows with no desktop session or over SSH, Linux with
+  no display and no tmux, a Mac over SSH), so Where is not offered. A refused start is worded from
+  core's `SpawnError.code`, never the command-line text (no `--cwd`, no `conveno init`); a missing
+  add-on adds `d` to open Helper downloads. Going back a step clears the error.
 - Update Conveno (`u`, or the menu): once a day, in the background, the app asks npm for the newest
   `@conveno/cli` (`update.ts`: one plain GET, cached in the data folder, 4 s timeout, silent on every
   error; off with `CONVENO_NO_UPDATE_CHECK=1` or `updateCheck: false` in the settings). A newer one

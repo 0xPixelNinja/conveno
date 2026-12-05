@@ -176,6 +176,105 @@ describe("start a helper", () => {
   });
 });
 
+describe("start a helper: plain errors and greyed tools", () => {
+  const codexAlone = (spawn: AppActions["spawn"], extra: { onOpenDownloads?: () => void } = {}) =>
+    mountScreen(
+      (s) => (
+        <StartHelperScreen
+          actions={s.actions}
+          tools={tools.slice(1)}
+          onBack={() => undefined}
+          onStarted={() => undefined}
+          {...extra}
+        />
+      ),
+      { spawn },
+    );
+
+  it("words a folder outside home in plain words, without --cwd", async () => {
+    const spawn = vi.fn().mockRejectedValue(
+      Object.assign(
+        new Error("The current folder /srv is outside your home folder. Pass --cwd <folder>."),
+        {
+          code: "outside-home",
+        },
+      ),
+    );
+    const m = codexAlone(spawn);
+    await type(m, "go");
+    await m.press("\r", () => expect(m.frame()).toContain("Start Codex?"));
+    await m.press("\r", () => expect(m.frame()).toContain("Couldn't start Codex."));
+    expect(m.frame()).toContain("This folder is outside your home folder.");
+    expect(m.frame()).not.toContain("--cwd");
+  });
+
+  it("offers to open Helper downloads when the add-on is missing", async () => {
+    const spawn = vi.fn().mockRejectedValue(
+      Object.assign(new Error("Run conveno init ... Or use --window."), {
+        code: "adapter-missing",
+      }),
+    );
+    const onOpenDownloads = vi.fn();
+    const m = codexAlone(spawn, { onOpenDownloads });
+    await type(m, "go");
+    await m.press("\r", () => expect(m.frame()).toContain("Start Codex?"));
+    await m.press("\r", () => expect(m.frame()).toContain("Codex needs its helper add-on."));
+    expect(m.frame()).not.toContain("--window");
+    expect(m.frame()).toContain("open Helper downloads");
+    await m.press("d", () => expect(onOpenDownloads).toHaveBeenCalled());
+  });
+
+  it("clears the error when going back a step", async () => {
+    const m = mountScreen((s) => (
+      <StartHelperScreen
+        actions={s.actions}
+        tools={tools}
+        onBack={() => undefined}
+        onStarted={() => undefined}
+      />
+    ));
+    await m.press("\r", () => expect(m.frame()).toContain("What should Claude Code do?"));
+    await m.press("\r", () => expect(m.frame()).toContain("Say what it should do."));
+    await m.press(ESC, () => expect(m.frame()).toContain("Which tool should do the work?"));
+    expect(m.frame()).not.toContain("Say what it should do.");
+    await m.press("\r", () => expect(m.frame()).toContain("What should Claude Code do?"));
+    expect(m.frame()).not.toContain("Say what it should do.");
+  });
+
+  it("lists a tool that needs its add-on greyed with the reason, and does not pick it", async () => {
+    const m = mountScreen((s) => (
+      <StartHelperScreen
+        actions={s.actions}
+        tools={[
+          tools[0] as (typeof tools)[0],
+          { ...(tools[1] as (typeof tools)[0]), blocked: "adapter-missing" },
+        ]}
+        onBack={() => undefined}
+        onStarted={() => undefined}
+      />
+    ));
+    expect(m.frame()).toContain("Codex");
+    expect(m.frame()).toContain("needs its helper add-on");
+    await m.press(DOWN, () => expect(m.frame()).toMatch(/› Codex/));
+    await m.press("\r", () => undefined);
+    await flush();
+    expect(m.frame()).toContain("Which tool should do the work?");
+  });
+
+  it("does not skip the tool step for a single tool that cannot start", async () => {
+    const m = mountScreen((s) => (
+      <StartHelperScreen
+        actions={s.actions}
+        tools={[{ cli: "codex", name: "Codex", blocked: "no-npx" }]}
+        onBack={() => undefined}
+        onStarted={() => undefined}
+      />
+    ));
+    expect(m.frame()).toContain("Which tool should do the work?");
+    expect(m.frame()).toContain("needs Node.js first");
+  });
+});
+
 describe("check setup", () => {
   const checkup: Checkup = {
     groups: [

@@ -14,7 +14,7 @@ import { daemonProblem } from "./daemonError.js";
 import { runDevices, runRelay } from "./devices.js";
 import { runDoctor } from "./doctor.js";
 import { rawMessage, writeErrorLog } from "./errorLog.js";
-import { closest, cmd, fail, tilde } from "./fmt.js";
+import { closest, cmd, fail, PromptCancelled, tilde } from "./fmt.js";
 import { runHook } from "./hook.js";
 import { runInit, runSetup } from "./init.js";
 import { runLead } from "./lead.js";
@@ -220,6 +220,11 @@ export async function main(argv: string[], ctx: Ctx): Promise<number> {
   try {
     return await dispatch(command, rest, ctx);
   } catch (e) {
+    // Ctrl+C at a question: the shell's own code for it, no message.
+    if (e instanceof PromptCancelled) {
+      ctx.err("\n");
+      return 130;
+    }
     // An unexpected error must show its cause. `plainError` would hide a TypeError behind
     // "internal error", so print the message itself and keep the stack in a log file.
     const log = await writeErrorLog(ctx, argv, e);
