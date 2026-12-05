@@ -30,6 +30,7 @@ node packages/cli/dist/bin.js setup
 | `pnpm format` | Biome format, writes changes |
 | `pnpm deps:check` | List outdated dependencies across the workspace (`pnpm outdated -r`); exits 1 when any are |
 | `pnpm typecheck` | `tsc` in every package, through turbo |
+| `pnpm check:licenses` | Check that the production dependencies of `@conveno/cli` use allowed licences |
 | `pnpm smoke:pack` | Pack `@conveno/cli`, install the tarball with npm in a temp project and run the installed `conveno` |
 | `pnpm build` | `tsdown` in every package, through turbo |
 | `pnpm test` | `vitest run` in every package, through turbo, two packages at a time (more starves the daemon, relay and workerd tests of CPU and they time out) |
@@ -69,12 +70,32 @@ fix(daemon): remove stale socket on startup
 docs(repo): explain delivery tiers
 ```
 
+## Sign your work
+
+Conveno uses the [Developer Certificate of Origin](https://developercertificate.org/) (DCO) 1.1. It
+is a short statement that you wrote the change or have the right to submit it under the project's
+licence. You agree to it by adding a `Signed-off-by` line to every commit:
+
+```sh
+git commit -s -m "fix(daemon): remove stale socket on startup"
+```
+
+The line uses your Git name and email and looks like this:
+
+```
+Signed-off-by: Jane Doe <jane@example.com>
+```
+
+A CI check fails a pull request when a commit has no sign-off or the line does not match the
+commit author. To fix commits you already made, run `git rebase --signoff origin/main` and
+force-push. Bot commits (Dependabot, GitHub Actions) are skipped.
+
 ## Pull requests
 
 1. Fork the repository and branch from `main`.
 2. Keep the change focused. Unrelated cleanups go in a separate pull request.
 3. Add or update tests, and docs where behaviour changes.
-4. Make sure lint, typecheck, build and test pass.
+4. Make sure lint, typecheck, build and test pass, and that every commit is signed off.
 5. Open the pull request. Its title follows the same Conventional Commits format as a commit, because
    it becomes the squash commit message. Fill in the template.
 6. Respond to review. We squash merge once every CI job is green.
@@ -172,5 +193,5 @@ Also: no secrets, tokens or personal data in code, tests, fixtures or logs.
 ## Licensing
 
 Contributions are licensed under the licence of the package they change: Apache-2.0, or AGPL-3.0-only
-for `packages/relay`. The brand assets in `brand/` are covered by `brand/LICENSE.md` and are not open
+for `packages/relay`. The DCO sign-off applies to both. The brand assets in `brand/` are covered by `brand/LICENSE.md` and are not open
 for reuse in other products.
