@@ -23,7 +23,7 @@ who has never heard of MCP, hooks, daemons or config files.
   `login`, `logout`, `account`, `daemon`, `mcp`, `hook`, `watch`, `agy-relay`, `acp-host`,
   `spawn-run`.
 - `conveno setup --yes --cli <list> [--accept <ids>] [--lead <cli>] [--install]` is the scripted
-  setup (what `init --yes` does today, plus the lead and installing missing CLIs). Without
+  setup, with the lead and installing missing CLIs. Without
   `--cli` it uses the saved choice (see "The choice of tools"); with none saved it asks for
   `--cli` and lists the choices. `--cli` becomes the saved choice.
 
@@ -62,7 +62,7 @@ Our own identity, built on the Conveno mark: the lowercase `c` and its point, jo
 `c ────●`. Conveno connects things, so the app is drawn as wires: tools are plugged in, and when a
 message moves between two of them a dot travels along the wire between them.
 
-- Colours from `@conveno/brand` tokens (dark palette, as `ui.tsx` does today). Ground, ink, quiet,
+- Colours from `@conveno/brand` tokens (dark palette). Ground, ink, quiet,
   rule. One accent, `entry` blue, and only for: the mark's point, the lead marker `◆`, a dot in
   flight on a wire, the focused choice, links. ok/warn/error only for state.
 - Every page uses the whole window: no maximum width, no centred column. Content sits in titled
@@ -208,7 +208,7 @@ Each step is one card. `esc` goes back a step (never out of the Working step).
    - When everything picked ends up dropped, the list comes back with "Pick a tool to go on."
 5. **Setting up.** "Setting things up…" One row per tool: spinner → `✓ connected` /
    `✓ installed and connected` / `✗ couldn't connect`. Install runs first, then the setup plan is
-   applied (backups as today). Buttons: Details (also `d`) shows the details (files changed,
+   applied, with backups. Buttons: Details (also `d`) shows the details (files changed,
    commands run, output). On a failure (an install, an update, a connection or a removal) the card
    says why in plain words under the rows, and the buttons are Try again (`r`), Skip (`s`) and
    Details; Continue appears when all are done.
