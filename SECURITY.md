@@ -4,10 +4,10 @@
 
 | Version | Supported |
 |---|---|
-| 0.1.x | Yes |
+| 0.2.x | Yes |
 | Earlier | No |
 
-Fixes land in the latest 0.1.x release.
+Fixes land in the latest 0.2.x release.
 
 ## Reporting a vulnerability
 
@@ -25,8 +25,7 @@ advisory if you want.
 
 ## Scope
 
-In scope (the relay and its cryptography are unreleased, so reports about them describe the code
-on `main`, not a shipped version):
+In scope:
 
 - **Cryptography.** Device keys, pairing, sealed envelopes, signatures and the device list
   (`packages/crypto`).
@@ -38,10 +37,10 @@ on `main`, not a shipped version):
   instruction from the user, or to trigger spawn or an approval without the owner's consent.
 - **Local IPC.** The daemon socket or named pipe, its permissions and the auth token. The token is
   created once, with mode 0600, and kept until the user deletes it.
-- **The account server** (api.conveno.dev, a hosted service). Sign-in, sessions, passkeys,
+- **The account service** (api.conveno.dev, Conveno's hosted service). Sign-in, sessions, passkeys,
   the device login, the access-token signing keys, the Stripe webhook and anything that lets one
   user read or change another user's account, plan or devices.
-- **Installers.** `conveno init` and `uninstall` changing files they should not, or failing to
+- **Installers.** `conveno setup` and `uninstall` changing files they should not, or failing to
   restore them.
 
 Out of scope: vulnerabilities in the AI CLIs themselves or in their providers (report those to the
@@ -49,42 +48,42 @@ vendor), social engineering, and denial of service against a self-hosted relay y
 
 ## Permission relay (removed)
 
-Conveno no longer relays a CLI's own permission prompt to another agent, and `conveno init` no
+Conveno no longer relays a CLI's own permission prompt to another agent, and `conveno setup` no
 longer installs a `PermissionRequest` hook. `conveno uninstall` still removes one an older version
 installed. A background worker's calls outside its access preset go to the session that spawned it as
 a "wants to run" notice, answered with `answer_permission`; with no spawner, or no answer in time, the
 call is denied unless `workerUnanswered` is `"allow"`.
 
-## What the account server stores
+## What the account service stores
 
-The local mesh never contacts it. The account server exists only for Conveno Pro, and it holds
+The local mesh never contacts it. The account service is Conveno's hosted service. It exists only for Conveno Pro, and it holds
 the least it needs to sign people in and bill them. It runs on Cloudflare Workers with a D1
 database.
 
 Stored per user:
 
 - **Sign-in.** The user id, the name and email GitHub returns, the GitHub account id, and the avatar
-  URL. The GitHub access and refresh tokens are not stored: a Better Auth hook blanks them before
-  the account row is written (migration `0003` cleared older ones). Passkeys keep the
+  URL. The GitHub access and refresh tokens are not stored: they are blanked before
+  the account row is written, and older ones have been cleared. Passkeys keep the
   public key, credential id, counter and device type, never a private key. For each browser
   session, whether it signed in with GitHub or with a passkey, and which one.
 - **Sessions.** One row per sign-in, with the session token, expiry, IP address and user agent. The
   CLI's refresh token is such a session token. Deleting a session (`conveno logout`, sign out)
   ends it at once.
 - **Access-token signing keys.** An Ed25519 key pair. The private key is encrypted with
-  `BETTER_AUTH_SECRET`. Access tokens carry only the user id, the plan and, once the CLI has bound
+  a server secret. Access tokens carry only the user id, the plan and, once the CLI has bound
 its login to a relay device, that device id.
 - **Billing.** The Stripe customer id, subscription id, status, trial end, period end, price lookup
   key and the time of the last failed payment. No card data ever reaches Conveno: it stays with
   Stripe. Conveno gives Stripe the email address so receipts reach the user.
-- **Devices.** The name, platform and last-seen time of each paired device. The relay agent owns
-  this table; message content and device keys are not stored here.
+- **Devices.** The name, platform and last-seen time of each paired device. Message content and device keys
+  are not stored here.
 - **Relay device bindings.** Which session (login) belongs to which relay device id, deleted with
   that session, and the device ids the relay reported revoked from the device list, kept while the
   account exists (or until the owner resets the devices) so a revoked device cannot sign in again
   under the same id.
 - **Webhook ledger.** Stripe event ids and types, to ignore a repeated delivery.
-- **Email queue and last sign-in.** Emails the account server sends (the subscription
+- **Email queue and last sign-in.** Emails the account service sends (the subscription
   confirmation, the yearly renewal reminder, notices of price or terms changes, the warning before
   an inactive account is deleted) go through Resend. The queue holds the user id, the kind, a few
   dates and, for a change notice, its text; never the address, which is read from the user row when
@@ -92,7 +91,7 @@ its login to a relay device, that device id.
   of the last sign-in, so an account with no sign-in for 24 months can be warned at 23 months and
   deleted. Resend receives the address and the email text.
 
-The Worker's logs hold event ids and error names. They never hold a token, an email address, or a
+The service's logs hold event ids and error names. They never hold a token, an email address, or a
 request or webhook body.
 
 Deleting the account on `/account` deletes the sign-in, sessions, passkeys, devices, relay device
@@ -119,14 +118,14 @@ account) need a browser session that signed in with GitHub in the last 5 minutes
 convenience sign-in: it signs the owner in, but never counts for these, so a thief who added a
 passkey to a stolen session cannot use it to reset the devices, remove the owner's passkeys or add
 more. A device's CLI login (a Bearer token) never counts either. How each session signed in is
-recorded when the session is created (`session_signin`); a session without a record counts as
+recorded when the session is created; a session without a record counts as
 neither.
 
-The Worker serves only the Better Auth endpoints its pages and the CLI call: the GitHub callback,
+The service serves only the sign-in endpoints its pages and the CLI call: the GitHub callback,
 passkey sign-in and registration, the device code flow, `/token`, `/jwks` and sign-out. Every
-other endpoint Better Auth defines (listing, renaming and deleting passkeys, listing and revoking
+other endpoint of its sign-in library (listing, renaming and deleting passkeys, listing and revoking
 sessions, linking accounts, updating the user) answers 404, so a session token alone, such as a
-stolen CLI login, reaches none of them. A test walks Better Auth's endpoint list and checks this.
+stolen CLI login, reaches none of them.
 Passkeys are deleted only through the account page, which applies the rules below.
 
 ## Relay threat model
@@ -147,14 +146,13 @@ device to your list: a new device is only added after you type each device's 8-d
 other one (an attacker in the middle has one chance in 10^8 per attempt), and every entry of the
 list is signed by a device already in it.
 
-What the relay sees: the account id; each device's id, public keys and name (the device list is
-stored at the relay, signed, so the relay can check it); which device sends to which and when;
-envelope ids, sizes and timestamps and the list head each envelope was sent under; when devices
-connect; IP addresses as any web server does (not stored). During pairing it sees both devices'
-public keys and nonces.
+What the relay sees: ciphertext and routing metadata only. That is the account id; each device's
+id, name and public keys (the device list is stored at the relay, signed, so the relay can check
+it); which device sends to which and when; envelope ids, sizes and timestamps and the list head each
+envelope was sent under; when devices connect; and IP addresses, as any web server sees them (not
+stored). During pairing it sees both devices' public keys and nonces.
 
-What the relay cannot see: session names, CLIs, repositories, paths, status texts, message kinds or
-text, or which session talks to which. All of that is inside the sealed envelopes.
+What the relay cannot see: message content, session names, CLIs, repositories, paths, status texts, message kinds, or which session talks to which. All of that is inside the sealed envelopes.
 
 ### Revocation depends on the services being up and honest
 
@@ -178,7 +176,7 @@ Once the relay accepts it, the relay closes the revoked device's connection, dro
 and what waits for it, and refuses its id from then on, whatever key or token it presents. The
 relay then tells the account service, which deletes every session bound to that device id and
 refuses to bind the id again. That call is server to server, over a Cloudflare service binding to
-a named entrypoint of the account Worker (`RelayHooks`), which is not reachable from the internet
+a named entrypoint of the account service, which is not reachable from the internet
 ([service bindings](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/),
 [RPC entrypoints](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/rpc/)).
 The relay keeps the revoked ids until the call succeeds and retries every minute. There is no
@@ -217,7 +215,7 @@ every pending or approved `conveno login` code (an approved one would otherwise 
 session when its terminal polls), unbinds the session that ran the reset from any device (it gets
 no relay token until it binds a new one), forgets the revoked ids, and adds one to the account's
 relay epoch. Every access token carries the epoch it was issued under (claim `rep`). The account
-service then calls the relay over a second service binding (`AccountAdmin`, also not reachable
+service then calls the relay over a second service binding (also not reachable
 from the internet) with the new epoch; if that call fails, the page says the sign-ins ended but
 the relay was not reset, and another reset repeats both steps with a higher epoch. The relay forgets the device list, the queues and the key
 bindings, disconnects every device, and from then on refuses every token with an older epoch,
@@ -231,16 +229,16 @@ cannot keep the owner's device ids refused afterwards.
 A thief who used a stolen session to add a passkey could sign in with it right after the reset,
 before the owner deletes it, so the reset form lists every passkey to tick. The ticked passkeys
 are deleted in the same batch as the sessions and login codes, before the epoch is counted, so
-none can open a session the reset misses. A passkey sign-in that Better Auth was verifying while
+none can open a session the reset misses. A passkey sign-in that was being verified while
 the batch ran fails closed: when the sign-in creates its session, one statement records it only
 if both the passkey and the new session still exist (the batch deletes every session created
 before it, and the passkey for any after it); otherwise the session is deleted and the sign-in
 refused. A `conveno login` exchanging its code while the batch ran is held to the same rule:
-Better Auth consumes the code before it creates the session, so the account service reads the
+the sign-in library consumes the code before it creates the session, so the account service reads the
 code's account and relay epoch first, and keeps the new session only if it still exists and the
 epoch has not moved; otherwise it deletes it and refuses the login. Deleting a passkey later, from the passkey list, is a smaller reset: with a fresh GitHub
 sign-in, one batch deletes the passkey, every other session and every login code and adds one to
-the relay epoch; then the account service tells the relay (`AccountAdmin.raiseEpoch`; the relay
+the relay epoch; then the account service tells the relay (the relay
 closes the connections opened with an older token and refuses those tokens from then on). If the
 relay cannot be told, the page says so and offers to tell it again; until then a connection
 already open with an older token can last until the token expires, at most 15 minutes. A session

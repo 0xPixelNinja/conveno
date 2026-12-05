@@ -1,7 +1,7 @@
 # Contributing to Conveno
 
-Conveno is pre-alpha. These are implemented: the protocol, daemon, client, core, MCP
-server and CLI; the ACP host for headless workers; the relay and crypto packages; and
+Conveno is young and moving fast. It has a protocol, daemon, client, core, MCP
+server and CLI; an ACP host for background workers; the relay and crypto packages; and
 adapters for Claude, Codex, OpenCode, Grok and Antigravity. The most useful contributions right now
 are bug reports, tests, docs, protocol review and adapter research. Open an issue before starting
 anything large.
@@ -21,7 +21,7 @@ To run the CLI from a checkout, build first and call the bin directly:
 
 ```sh
 pnpm build
-node packages/cli/dist/bin.js init
+node packages/cli/dist/bin.js setup
 ```
 
 | Script | What it does |
@@ -58,7 +58,7 @@ Use Conventional Commits: `type(scope): subject`.
 - Subject in lowercase imperative mood, no trailing period, 72 characters or fewer.
 - Types: `feat`, `fix`, `docs`, `chore`, `refactor`, `test`, `ci`, `build`, `style`, `perf`.
 - Scopes: `brand`, `protocol`, `cli`, `client`, `daemon`, `mcp`, `core`, `crypto`, `relay`,
-  `adapters`, `e2e`, `site`, `release`, `repo`, `deps`.
+  `adapters`, `e2e`, `release`, `repo`, `deps`.
 - Use the body to say why, when the diff does not make it obvious.
 
 Examples:
@@ -86,7 +86,7 @@ Adapters live in `packages/adapters/<cli>` and implement the `Adapter` interface
 
 1. `detect(env)` reports whether the CLI is installed, its version and the config paths it uses.
 2. `plan(env)` returns the `ConfigChange` list that adds the Conveno MCP server entry and hooks to the
-   CLI's config. It is idempotent: empty when already installed. `conveno init` applies it and backs up
+   CLI's config. It is idempotent: empty when already installed. `conveno setup` applies it and backs up
    every file it changes. `uninstallPlan(env, baseline?)` returns the reverse, for `conveno uninstall`; `baseline` holds the files as they were before the install when a backup exists, for `existedBefore` and `dropFromList`.
 3. `hook(event, input, ctx)` handles a hook call from the CLI and returns its output. An adapter with
    `deliveryTier: "next_turn"` injects pending messages into the next turn. One with
@@ -134,10 +134,10 @@ when" items and the prose are on you.
    checks the MCP server and hooks without signing in), `scripts/compat/install.mjs` (the
    vendor's install route and the folders it uses), and `.github/workflows/compat.yml` (the
    `cli` choice list and the `clis` matrix).
-7. **Docs:** the pages at conveno.dev that list the CLIs: the CLI pages, the commands reference,
-   the landing page and the getting-started, delivery, spawn and troubleshooting pages.
+7. **Docs:** say in the PR which conveno.dev pages need updating (the CLI pages, the commands
+   reference, the landing page and the getting-started, delivery, spawn and troubleshooting pages).
 8. **Reference sources:** `scripts/refs.json`, for the vendor's docs and source (`pnpm refs`).
-9. **Root docs:** the tables in `README.md` (supported CLIs, delivery, what `init` changes, and
+9. **Root docs:** the tables in `README.md` (supported CLIs, delivery, what setup changes, and
    compatibility), and `CONTRIBUTING.md` above if the list of adapters changes.
 
 Finish with `pnpm build`, `pnpm typecheck`, `pnpm test` and `pnpm lint`.

@@ -385,10 +385,9 @@ them.
 
 ### 5.8 Workers driven over ACP
 
-`conveno spawn <cli> --acp` (and `--headless` when the CLI's ACP server is installed, and the
-`spawn_session` modes `acp` and `headless`) runs a worker through the CLI's Agent Client Protocol
-server instead of hooks. The ACP references are to the v1 spec, `reference/src/acp/docs/protocol/v1`
-(schema 1.35.0); Conveno uses the official TypeScript library, `@agentclientprotocol/sdk`.
+`conveno spawn <cli>` and the `spawn_session` tool run a worker through the CLI's Agent Client
+Protocol server instead of hooks, unless `--window` (`window` on the tool) opens the real CLI in a
+terminal. The ACP references are to the v1 spec (schema 1.35.0); Conveno uses the official TypeScript library, `@agentclientprotocol/sdk`.
 
 The spawner writes the spawn record (with `acp: true`) and an ACP launch file, then starts
 `conveno acp-host <launch file>` detached, with its output in `<data dir>/logs/spawn/<name>.log`.
@@ -406,7 +405,7 @@ The record's `pid` is the host. One host drives one worker:
 3. It registers the session itself with `session.register` (`acp: true`, `spawned: true`, the
    record's `name` and `spawnedBy`, `hostPid` = the host's pid, `cliVersion` from `agentInfo`), and
    writes the session id and the ACP server's pid into the record (`sessionId`, `agentPid`). The
-   daemon gives the session the `acp` tier. Hooks of the CLI, if the user ran `conveno init`, find
+   daemon gives the session the `acp` tier. Hooks of the CLI, if the user ran `conveno setup`, find
    no session for their host process (the CLI, not the host), so they do nothing for this worker.
 4. With a task it sends it as the first `session/prompt`. Each time a prompt turn ends (the
    `session/prompt` response), it calls `turn.end`; messages handed over become the next prompt,

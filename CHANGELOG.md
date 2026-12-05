@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Onboarding is now one centred card that fits any window size. The tools step lists the supported tools with nothing ticked on first run, and you can pick before the check finishes. A tool that cannot be installed here gets its own card. A failed install shows Try again, Skip and Details as buttons, and if nothing was set up the last screen says so. Arrows, tab, space and enter, esc to go back and mouse clicks work the same on every card.
+
+### Fixed
+
+- Antigravity: the Conveno rule now tells agy how to call Conveno's tools (`call_mcp_tool`, server `conveno`, `send` takes `to` and `text`) and not to use the shell, so agy no longer guesses wrong argument names or stops at a permission prompt.
+- `conveno login` keeps polling when the account server answers HTTP 429, backing off as the server asks, instead of stopping with "answered 429". Starting a login retries once, and if the network is still limited it says "Too many sign-in attempts from this network. Try again in a minute."
+- Tests: the full-screen app test no longer fails on slow machines.
+
 ## 0.2.0 (2026-12-03)
 
 ### Added
@@ -17,7 +29,7 @@
 - A worker driven over ACP that ends a turn without replying tells its spawner, in one note with any denied tool calls.
 - `<data dir>/logs/hooks.log`: one line per hook run with the time, CLI, event, the first 8 characters of the conversation id, the session it resolved to and what came of it. No message text. `CONVENO_HOOK_LOG=0` turns it off.
 - Setting `wakeBeforeFirstPrompt` (Claude Code only, default off): wake a window before its first prompt.
-- Idle wake in every supported CLI, on by default. A message to an idle session starts a turn as if you had typed it. Codex: `codex queue`, using the hook's thread id. Grok: a monitor running `conveno watch <session>`, with an allow rule for that command and a `~/.grok/rules/conveno.md` that starts it. Antigravity: a sidecar (`conveno sidecar antigravity`). OpenCode 2.x: queued prompts at idle. Claude Code: the listener is re-armed before the hook limit. A failed wake puts the messages back (`message.requeue`).
+- Idle wake in every supported CLI, on by default. A message to an idle session starts a turn as if you had typed it. Codex: `codex queue`, using the hook's thread id. Grok: a monitor running `conveno watch <session>`, with an allow rule for that command and a `~/.grok/rules/conveno.md` that starts it. Antigravity: a helper (`conveno agy-relay`). OpenCode 2.x: queued prompts at idle. Claude Code: the listener is re-armed before the hook limit. A failed wake puts the messages back (`message.requeue`).
 - Pro: a message from a session on one machine wakes the target session on another the same way as a local message. Tests cover the relay wake and a local idle wake for each CLI.
 - Docs: the per-CLI tables and pages describe how each CLI is woken. Sending to another machine's session works from a session; `conveno send` and spawning stay on this machine.
 - Relay versions: the daemon now says which Conveno it is in the relay `hello` (optional `client` and `features`; older devices that send neither still connect). The relay can turn away versions older than its `MIN_CLIENT_VERSION` var (empty, so off, by default) with the new error `upgrade_required`. A device that gets it, or a relay frame of a protocol version it does not know during connect, stops reconnecting and shows "Update Conveno to keep using your other computers: npm i -g @conveno/cli@latest (or @next on a release candidate)" in `conveno relay status`, `conveno status`, `conveno doctor` and the app. PROTOCOL.md section 6.2 says how a future `/v2/connect` runs next to `/v1/connect`.
