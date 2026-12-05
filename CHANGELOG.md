@@ -4,6 +4,7 @@
 
 ### Added
 
+- Other computers can rename this computer (`r`) and fix lists that don't match (`f`) without leaving the app: it explains what happened, offers "Use the other list" or "Start over on this computer" with a question first, and then guides you to link again. `i` shows this computer's list code for the other side. The "run conveno devices" line is gone from the app.
 - The app can now start a helper (`n`, or "Start a helper" in the menu): pick a tool, type the task, and optionally what it may do and which model. A helper you started can be stopped from the app (`s`) with a question first, separate from removing it from the list.
 - "Check setup" (`c`) shows what `conveno doctor` finds in plain words, grouped per tool, with a Fix on each thing that needs one.
 - "Helper downloads" in the menu turns on or off letting Conveno download the small add-on Claude Code and Codex need to run helpers, the same switch as `conveno init --acp-adapters`.

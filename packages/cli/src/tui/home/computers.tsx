@@ -1,6 +1,6 @@
 /**
- * Other computers: yours that are linked, adding one or joining one with a pairing code, and
- * removing one. Two clear actions: "Add a computer" (this one invites) and "Join with a code"
+ * Other computers: yours that are linked, adding one or joining one with a pairing code,
+ * renaming this one, removing one, and fixing a list that does not match. Two clear actions: "Add a computer" (this one invites) and "Join with a code"
  * (this one is the new computer and joins).
  */
 import type { IpcResult } from "@conveno/protocol";
@@ -13,6 +13,7 @@ import {
   cellWidth,
   DialogConfirm,
   DialogPrompt,
+  DialogSelect,
   type KeyHint,
   Panel,
   Spinner,
@@ -73,6 +74,43 @@ type Phase =
 
 const MAX_TIMER = 2_147_483_647;
 const EXPIRED = "Time ran out. Start again on both computers.";
+
+/** A computer's name: 1 to 64 characters, no control characters. Returns the reason when wrong. */
+export function nameProblem(text: string, current: string): string | undefined {
+  const name = text.trim();
+  if (name === "") return "Type a name for this computer.";
+  if ([...name].length > 64) return "Keep it to 64 characters or fewer.";
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: rejecting control characters is the point
+  if (/[\u0000-\u001f\u007f]/.test(name)) return "Use letters, numbers and spaces only.";
+  if (name === current) return "That is already its name.";
+  return undefined;
+}
+
+/** The list code shown on a computer: the first 16 characters of the list's head, in fours. */
+export function listCode(head: string): string {
+  return (head.slice(0, 16).match(/.{1,4}/g) ?? []).join(" ");
+}
+
+/**
+ * What the person typed as a list code against the relay's list: at least 16 characters of its
+ * head. Returns the full head to send, or the reason it does not fit.
+ */
+export function matchListCode(
+  typed: string,
+  relayHead: string | undefined,
+): { head: string } | { error: string } {
+  const t = typed.replace(/\s+/g, "").toLowerCase();
+  if (!/^[0-9a-f]*$/.test(t))
+    return { error: "A list code has only the numbers 0 to 9 and letters a to f." };
+  if (relayHead) {
+    if (t.length < 16) return { error: "Type all 16 characters of the code, spaces are fine." };
+    if (!relayHead.startsWith(t))
+      return { error: "That is not the other list. Check the code on the computer you trust." };
+    return { head: relayHead };
+  }
+  if (t.length !== 64) return { error: "Type the full code, all 64 characters." };
+  return { head: t };
+}
 
 type Role = "invite" | "join";
 const TITLE: Record<Role, string> = { invite: "Add a computer", join: "Join with a code" };
@@ -235,6 +273,163 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
       );
   };
 
+  const renameThis = (): void => {
+    const d = machines[at];
+    if (!d) return;
+    if (!d.self) {
+      setNote({
+        text: `A computer is renamed on that computer. Open Conveno on ${d.name} and press r.`,
+        ok: false,
+      });
+      return;
+    }
+    dialog.push(
+      <DialogPrompt
+        detail="This is the name your other computers see."
+        placeholder="a name for this computer"
+        initial={d.name}
+        action="Rename"
+        onSubmit={async (text) => {
+          const bad = nameProblem(text, d.name);
+          if (bad) return bad;
+          try {
+            const saved = await actions.renameDevice(text.trim());
+            setNote({ text: `This computer is now called ${saved}.`, ok: true });
+          } catch (e) {
+            return reasonOf(e, "Couldn't rename it. Try again.");
+          }
+          return undefined;
+        }}
+      />,
+      { title: "Rename this computer", size: "medium" },
+    );
+  };
+
+  const showListCode = (): void => {
+    const head = state.devices?.list?.head;
+    if (!head) {
+      setNote({ text: "This computer has no list yet. Link a computer first.", ok: false });
+      return;
+    }
+    dialog.push(
+      <DialogConfirm
+        message={`This computer's list code: ${listCode(head)}`}
+        detail="If another computer says its lists don't match, type this code there to use this list."
+        yes="Close"
+        no="Back"
+        onYes={() => undefined}
+      />,
+      { title: "List code", size: "medium" },
+    );
+  };
+
+  const conflict = state.devices?.conflict;
+
+  const forget = (): void => {
+    dialog.push(
+      <DialogConfirm
+        message="Forget this computer's list?"
+        detail="This computer leaves your linked computers and has to be linked again. Your other computers aren't changed."
+        yes="Forget it"
+        no="Keep it"
+        defaultNo
+        onYes={() => {
+          void (async () => {
+            try {
+              await actions.resetDeviceList();
+              setActionButton("join");
+              setNote({
+                text: "Done. This computer forgot the list. Choose Join with a code here, and Add a computer on one you trust.",
+                ok: true,
+              });
+            } catch (e) {
+              setNote({ text: reasonOf(e, "Couldn't reset the list. Try again."), ok: false });
+            }
+          })();
+        }}
+      />,
+      { title: "Start over on this computer", size: "small" },
+    );
+  };
+
+  const chooseOtherList = (): void => {
+    const relayHead = conflict?.relay?.head;
+    dialog.push(
+      <DialogPrompt
+        detail={
+          "On a computer you trust that shows no warning, open Other computers and press i. Type the list code it shows. Only do this if you recognize every computer in that list."
+        }
+        placeholder="the list code from that computer"
+        action="Use that list"
+        onSubmit={async (text) => {
+          const m = matchListCode(text, relayHead);
+          if ("error" in m) return m.error;
+          try {
+            const r = await actions.acceptDeviceList(m.head);
+            if (r.member) {
+              setNote({
+                text: "Done. Your lists match again. Remove any computer you don't know.",
+                ok: true,
+              });
+            } else {
+              setActionButton("join");
+              setNote({
+                text: "Done, but this computer isn't in that list. Choose Join with a code to link it again.",
+                ok: true,
+              });
+            }
+          } catch (e) {
+            return reasonOf(e, "Couldn't use that list. Try again.");
+          }
+          return undefined;
+        }}
+      />,
+      { title: "Use the other list", size: "medium" },
+    );
+  };
+
+  const fixConflict = (): void => {
+    if (!conflict) return;
+    const why =
+      conflict.kind === "split_view"
+        ? `${conflict.peer?.name ?? "Another computer"} has a different list than this one, so Conveno can't tell which is right.`
+        : "The list on the internet has changes this computer can't follow, for example after your computers were reset.";
+    dialog.push(
+      <DialogConfirm
+        message="Your computers' lists don't match."
+        detail={`${why} Linking stays paused until you fix it.\nUse the other list keeps your links. Start over forgets the list on this computer, and you link it again.`}
+        yes="See the choices"
+        no="Not now"
+        onYes={() =>
+          dialog.push(
+            <DialogSelect
+              filter={false}
+              items={[
+                {
+                  id: "use",
+                  label: "Use the other list",
+                  hint: "Keeps your links",
+                },
+                {
+                  id: "reset",
+                  label: "Start over on this computer",
+                  hint: "Link this one again",
+                },
+                { id: "no", label: "Not now" },
+              ]}
+              onSelect={(id) => {
+                if (id === "use") chooseOtherList();
+                else if (id === "reset") forget();
+              }}
+            />,
+            { title: "Fix the lists", size: "medium" },
+          )
+        }
+      />,
+      { title: "Fix the lists", size: "medium" },
+    );
+  };
+
   useKeys(
     (input, key) => {
       if (phase.k === "waiting" || phase.k === "finishing") {
@@ -249,7 +444,9 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
       if (pitch) return;
       if (input === "a") void startPairing("invite");
       else if (input === "j") void startPairing("join");
-      else if (input === "r") void actions.refreshAccount();
+      else if (input === "r") renameThis();
+      else if (input === "f") fixConflict();
+      else if (input === "i") showListCode();
       else if (input === "x") removeAt();
     },
     { isActive: phase.k !== "signing-in" },
@@ -446,10 +643,9 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
           Update Conveno to keep using your other computers.
         </Text>
       ) : null}
-      {state.devices?.conflict ? (
+      {conflict ? (
         <Text wrap="wrap" color={k.c.error}>
-          Your computers' lists don't match, so linking is paused. For now, run conveno devices in a
-          terminal for the steps.
+          Your computers' lists don't match, so linking is paused. Press f to fix it.
         </Text>
       ) : null}
       <Box flexDirection="column">
@@ -466,7 +662,10 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
       { k: "↑↓", label: "move" },
       { k: "a", label: "add", run: () => void startPairing("invite") },
       { k: "j", label: "join", run: () => void startPairing("join") },
+      { k: "r", label: "rename", run: renameThis },
       { k: "x", label: "remove", run: removeAt },
+      ...(conflict ? [{ k: "f", label: "fix", run: fixConflict }] : []),
+      { k: "i", label: "list code", run: showListCode },
       back,
     ],
   );
