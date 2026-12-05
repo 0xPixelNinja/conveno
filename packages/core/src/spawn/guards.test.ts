@@ -32,6 +32,11 @@ describe("resolveSpawnCwd", () => {
 
   it("refuses the caller's folder outside home", () => {
     expect(() => resolveSpawnCwd({ ...base, callerCwd: "/srv/x" })).toThrow(/outside your home/);
+    try {
+      resolveSpawnCwd({ ...base, callerCwd: "/srv/x" });
+    } catch (e) {
+      expect((e as { code?: string }).code).toBe("outside-home");
+    }
   });
 
   it("accepts an explicit folder anywhere for a person", () => {

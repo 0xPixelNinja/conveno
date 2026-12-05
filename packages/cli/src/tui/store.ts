@@ -34,7 +34,14 @@ import { isNewer, latestVersion, runUpdate } from "../update.js";
 import { VERSION } from "../version.js";
 import { readWorkerAccess, saveWorkerAccess } from "../worker-access.js";
 import { ACTIVITY_MAX, appendActivity, createActivityTracker } from "./activity.js";
-import type { AppActions, AppState, DeviceList, RelayStatus, Store } from "./contract.js";
+import {
+  type AppActions,
+  type AppState,
+  type DeviceList,
+  HelperStartError,
+  type RelayStatus,
+  type Store,
+} from "./contract.js";
 import { cancelPair, confirmPair, pairStatus, startPair } from "./pair.js";
 import { applyFix, getExtras, loadCheckup, loadSetup, planFix, setHelpers } from "./setup-data.js";
 
@@ -288,7 +295,9 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
         return { sessionId: res.id, name: res.name };
       } catch (e) {
         // A SpawnError carries what happened and what to do; the screens show one line.
-        if (e instanceof SpawnError) throw new Error(e.fix ? `${e.message} ${e.fix}` : e.message);
+        if (e instanceof SpawnError) {
+          throw new HelperStartError(e.fix ? `${e.message} ${e.fix}` : e.message, e.code);
+        }
         throw e;
       }
     },

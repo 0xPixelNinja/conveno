@@ -207,6 +207,14 @@ describe("spawnSession", () => {
     const fails = (over: Partial<SpawnRequest>, d: Partial<SpawnDeps> = {}) =>
       spawnSession(deps(d), req(over));
 
+    it("refuses a window where none can open, with a stable code", async () => {
+      const err = await fails({ window: true }, { platform: "win32", env: {} }).catch((e) => e);
+      expect(err).toBeInstanceOf(SpawnError);
+      expect((err as SpawnError).code).toBe("no-window");
+      expect((err as SpawnError).message).toMatch(/No window can open/);
+      expect(opened).toHaveLength(0);
+    });
+
     it("refuses unknown CLIs", async () => {
       await expect(fails({ cli: "bash", task: "x" })).rejects.toThrow(
         /not a CLI Conveno can start/,
@@ -433,6 +441,7 @@ describe("spawnSession in the background", () => {
     );
     expect((err as SpawnError).message).toMatch(/claude-agent-acp/);
     expect((err as SpawnError).fix).toMatch(/npm i -g @agentclientprotocol\/claude-agent-acp/);
+    expect((err as SpawnError).code).toBe("adapter-missing");
   });
 
   it("runs the pinned adapter with npx when the user allowed it, and records it", async () => {
