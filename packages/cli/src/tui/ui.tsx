@@ -201,6 +201,11 @@ export function plain(text: string, ascii: boolean): string {
     .replace(/·/g, "-")
     .replace(/⏎/g, "Enter")
     .replace(/↑↓/g, "Up/Down")
+    .replace(/←→/g, "Left/Right")
+    .replace(/↑/g, "Up")
+    .replace(/↓/g, "Down")
+    .replace(/←/g, "<-")
+    .replace(/→/g, "->")
     .replace(/›/g, ">")
     .replace(/…/g, "...");
 }

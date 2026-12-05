@@ -359,7 +359,7 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
           .join(" and ");
       const missing = list("missing");
       const outdated = list("outdated");
-      const fix = `Run ${cmd(t, "conveno init")}, then restart open ${adapter.displayName} sessions.`;
+      const fix = `Run ${cmd(t, "conveno setup")}, then restart open ${adapter.displayName} sessions.`;
       // init shows its diff first, and for an outdated part the diff is only the lines that changed.
       notes.push(
         missing && outdated
@@ -374,7 +374,7 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
                 t,
                 `${adapter.displayName} needs an update.`,
                 fix,
-                `Conveno's setup for ${outdated} is from an older version. ${cmd(t, "conveno init")} shows exactly which lines change.`,
+                `Conveno's setup for ${outdated} is from an older version. ${cmd(t, "conveno setup")} shows exactly which lines change.`,
               ),
       );
     }
@@ -396,7 +396,7 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
       warnBlock(
         t,
         "No supported AI coding CLI was found on PATH.",
-        "Install Claude Code, Codex CLI or OpenCode, then run conveno init.",
+        "Install Claude Code, Codex CLI or OpenCode, then run conveno setup.",
       ),
     );
     warnings++;

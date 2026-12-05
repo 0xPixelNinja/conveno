@@ -105,7 +105,7 @@ describe("init: offering the ACP adapters", () => {
     expect(await main(["init", "--yes"], c)).toBe(0);
     expect(asked).toEqual([]);
     expect(settings(c)).toEqual({});
-    expect(c.outText()).toContain("conveno init --acp-adapters");
+    expect(c.outText()).toContain("conveno setup --acp-adapters");
     expect(c.outText()).toMatch(/npm i -g @agentclientprotocol\/codex-acp@/);
   });
 

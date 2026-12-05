@@ -52,7 +52,7 @@ describe("doctor: configured, not configured, needs an update", () => {
     expect(c.outText()).toContain("not configured");
     expect(c.outText()).not.toContain("needs update");
     expect(c.errText()).toContain("Codex is missing the MCP server and the hooks.");
-    expect(c.errText()).toContain("conveno init");
+    expect(c.errText()).toContain("conveno setup");
   });
 
   it("says an out of date MCP entry needs an update, not that it is missing", async () => {
@@ -66,7 +66,7 @@ describe("doctor: configured, not configured, needs an update", () => {
     expect(err).toContain("Codex needs an update.");
     expect(err).toContain("the MCP server");
     expect(err).not.toContain("is missing");
-    expect(err).toContain("fix  Run conveno init");
+    expect(err).toContain("fix  Run conveno setup");
     expect(out).toMatch(/^0 ok, 2 warnings, 0 problems$/m);
   });
 
@@ -164,7 +164,7 @@ describe("doctor after an upgrade that adds default_tools_approval_mode (Codex)"
     expect(c.outText()).toMatch(/codex\s+Codex\s+\S+\s+needs update\s+yes/);
     expect(c.errText()).toContain("Codex needs an update.");
     expect(c.errText()).not.toContain("is missing");
-    expect(c.errText()).toContain("conveno init");
+    expect(c.errText()).toContain("conveno setup");
 
     // What init would write: the one new line and nothing else.
     c.stdout.length = 0;

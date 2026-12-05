@@ -15,7 +15,7 @@ import {
 } from "../kit/index.js";
 import { tint, useKit } from "../kit/util.js";
 import { sessionLabel, sessionTool, shortName } from "../names.js";
-import { ScrollView } from "../ui.js";
+import { plain, ScrollView } from "../ui.js";
 import { age, type SessionRow } from "./layout.js";
 import { clock, needsYou, stateText, stateWord, wasDenied } from "./util.js";
 
@@ -162,7 +162,7 @@ export function ActivityList({
   }
   const lines = entries.map((e) => (
     <Text key={e.id} wrap="truncate" {...k.quiet}>
-      {cutCells(`${clock(e.at)}  ${e.text}`, width, k.ascii)}
+      {cutCells(`${clock(e.at)}  ${plain(e.text, k.ascii)}`, width, k.ascii)}
     </Text>
   ));
   return <ScrollView lines={lines} height={height} stickToBottom />;
@@ -194,9 +194,11 @@ function Field({
 function Rule({ title, width }: { title: string; width: number }) {
   const k = useKit();
   const h = k.ascii ? "-" : "─";
+  // The line fills the width exactly, so it is never cut with dots.
+  const head = cutCells(`${h} ${title} `, width, k.ascii);
   return (
     <Text wrap="truncate" {...k.quiet}>
-      {cutCells(`${h} ${title} ${h.repeat(Math.max(0, width))}`, width, k.ascii)}
+      {head + h.repeat(Math.max(0, width - cellWidth(head)))}
     </Text>
   );
 }
@@ -296,7 +298,7 @@ export function DetailBody({
       title: "Last messages",
       rows: mine.map((e) => (
         <Text key={e.id} wrap="truncate" {...k.quiet}>
-          {cutCells(`${clock(e.at)}  ${e.text}`, width, k.ascii)}
+          {cutCells(`${clock(e.at)}  ${plain(e.text, k.ascii)}`, width, k.ascii)}
         </Text>
       )),
     });

@@ -27,7 +27,7 @@ export const codex = {
       adapterPackage: "@agentclientprotocol/codex-acp",
       // Mode ids as codex-acp 2.10.0 reports them in session/new.
       modes: { read: "read-only", edit: "workspace-write", full: "agent-full-access" },
-      note: "Codex has no ACP server of its own. The ACP project's npm package @agentclientprotocol/codex-acp provides one and uses the Codex sign-in. Run conveno init to let Conveno fetch it with npx, or install it yourself.",
+      note: "Codex has no ACP server of its own. The ACP project's npm package @agentclientprotocol/codex-acp provides one and uses the Codex sign-in. Run conveno setup to let Conveno fetch it with npx, or install it yourself.",
       docs: [
         "https://github.com/agentclientprotocol/codex-acp (Apache-2.0, built on the Codex app server)",
         "https://www.npmjs.com/package/@agentclientprotocol/codex-acp (bin codex-acp)",

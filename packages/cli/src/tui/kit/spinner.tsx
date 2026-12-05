@@ -5,6 +5,7 @@
  */
 
 import { Text } from "ink";
+import { plain } from "../ui.js";
 import { useMotion, useTick } from "./ticker.js";
 import { useKit } from "./util.js";
 
@@ -41,7 +42,7 @@ export function Spinner({ label }: { label?: string }) {
       {f.line ? <Text {...k.quiet}>{f.line}</Text> : null}
       <Text {...(k.ascii ? k.quiet : k.c.entry ? { color: k.c.entry } : {})}>{f.point}</Text>
       <Text>{f.rest}</Text>
-      {label ? <Text {...k.ink}>{` ${label}`}</Text> : null}
+      {label ? <Text {...k.ink}>{` ${plain(label, k.ascii)}`}</Text> : null}
     </Text>
   );
 }

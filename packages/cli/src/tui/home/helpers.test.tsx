@@ -9,6 +9,7 @@ import type { HomeDeps } from "./deps.js";
 import { fakeSession, fakeStore } from "./fixtures.js";
 import { Home } from "./Home.js";
 import { HelperDownloadsScreen } from "./helpers.js";
+import { PickList } from "./parts.js";
 import { StartHelperScreen } from "./start.js";
 
 const ESC = "\x1b";
@@ -412,5 +413,28 @@ describe("on home", () => {
     const m = mountHome({ sessions: [boss], setup }, {}, { columns: 60, rows: 20 });
     await m.press("n", () => expect(m.frame()).toContain("Which tool should do the work?"));
     for (const l of m.frame().split("\n")) expect(l.length).toBeLessThanOrEqual(60);
+  });
+});
+
+describe("PickList", () => {
+  it("gives a line without a hint the whole width, so it is not cut early", () => {
+    const text = "Blocked: too old, update it first (needs 2.1.139 or newer)";
+    const r = renderAt(
+      <Kit>
+        <PickList
+          rows={[
+            { id: "a", label: "Claude Code", note: "1.0.0" },
+            { id: "b", label: `  ✗ ${text}` },
+          ]}
+          selected={0}
+          width={76}
+          height={5}
+          onSelect={() => undefined}
+        />
+      </Kit>,
+      80,
+    );
+    expect(r.lastFrame()).toContain(text);
+    expect(r.lastFrame()).toMatch(/Claude Code +1\.0\.0/);
   });
 });

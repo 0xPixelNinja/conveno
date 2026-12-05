@@ -287,6 +287,8 @@ describe("home: the layout", () => {
         if (/│ ─ (Waiting on you|Last messages|Workers) ─/.test(ls[y] as string)) {
           // A row of its own under the heading, not the blank row above the key bar.
           expect(y + 2).toBeLessThan(keys);
+          // The heading's line fills the width, with no dots at its end.
+          expect(ls[y]).not.toContain("…");
         }
       }
     }
@@ -936,10 +938,10 @@ describe("home: problems and the fix", () => {
     await m.press("f", () => expect(m.frame()).toContain("╭─ Fix"));
   });
 
-  it("says all is in order when f has nothing to do", async () => {
+  it("says there is nothing to fix when f has nothing to do", async () => {
     const m = mount({ state: team(2) });
     await flush();
-    await m.press("f", () => expect(m.frame()).toContain("Everything is in order."));
+    await m.press("f", () => expect(m.frame()).toContain("Nothing here needs a fix."));
   });
 
   it("asks before uninstalling, Keep the default, and removes on a click on Remove", async () => {

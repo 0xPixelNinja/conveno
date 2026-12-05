@@ -92,7 +92,7 @@ export async function offerAcpAdapters(ctx: Ctx, opts: AcpOfferOptions): Promise
   );
   if (!ctx.interactive || opts.yes) {
     ctx.out(
-      `${t.status("info")} Not asked. Run ${cmd(t, "conveno init --acp-adapters")} to allow npx, or install by hand:\n`,
+      `${t.status("info")} Not asked. Run ${cmd(t, "conveno setup --acp-adapters")} to allow npx, or install by hand:\n`,
     );
     printManual(ctx, missing);
     return;

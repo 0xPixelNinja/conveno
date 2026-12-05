@@ -76,7 +76,7 @@ describe("doctor: ACP workers", () => {
       expect(missing).toContain(
         "to enable, install the ACP adapter: npm i -g @agentclientprotocol/claude-agent-acp@",
       );
-      expect(missing).toContain("or run conveno init to fetch it with npx");
+      expect(missing).toContain("or run conveno setup to fetch it with npx");
       expect(missing).toContain(
         "Adapters are third-party npm packages, fetched by npx on first use.",
       );
