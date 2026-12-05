@@ -30,6 +30,9 @@ import type { AppActions, AppState, DeviceList, RelayStatus, Store } from "./con
 import { cancelPair, confirmPair, pairStatus, startPair } from "./pair.js";
 import { applyFix, getExtras, loadSetup, planFix, setHelpers } from "./setup-data.js";
 
+/** Where the 14-day trial starts. */
+export const BILLING_URL = "https://app.conveno.dev/billing";
+
 const POLL_MS = 15_000;
 const WATCH_MS = 5_000;
 const BACKOFF_MS = [500, 1_000, 2_000, 4_000, 8_000];
@@ -285,8 +288,8 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
     async setHelpers(on) {
       setHelpers(ctx, on);
     },
-    pair: async () => {
-      const r = await startPair(live());
+    pair: async (role) => {
+      const r = await startPair(live(), role ? { role } : {});
       return { words: r.words, expiresAt: r.expiresAt };
     },
     async pairStatus() {
@@ -348,6 +351,9 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
     async openAccountPage() {
       const base = signedInAccountApi(dataPaths(ctx.platform, ctx.dataDir).account, ctx.env);
       openInBrowser(ctx.platform, `${base}/account`);
+    },
+    async startTrial() {
+      openInBrowser(ctx.platform, BILLING_URL);
     },
     async refreshAccount() {
       await loadAccount();

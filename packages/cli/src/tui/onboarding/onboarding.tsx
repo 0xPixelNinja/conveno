@@ -663,7 +663,7 @@ function tryParts(s: State): { text: string; example?: string } {
   }
   return {
     text: s.signedIn
-      ? `Open ${name} as usual. It can now reach your other computers.`
+      ? `Open ${name} as usual.`
       : `Open ${name} as usual. Add more tools any time with conveno setup.`,
   };
 }
@@ -729,7 +729,11 @@ function FinishStep({
         if (tryIt.example) lines.push(...text(tryIt.example, "entry"));
       }
       if (s.signedInNow) {
-        lines.push(...text("You're signed in, so your other computers can join."));
+        lines.push(
+          ...text(
+            "You're signed in. To start your 14-day trial or link another computer, choose Other computers in Conveno.",
+          ),
+        );
       }
       // Only a tool whose settings this setup changed has anything to reload.
       const open = connected.filter((r) => r.changed !== false && s.runningTools.includes(r.cli));

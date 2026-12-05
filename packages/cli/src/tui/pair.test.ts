@@ -35,6 +35,12 @@ describe("pair", () => {
     expect(wordsOf("1234 5678")).toEqual(["1234", "5678"]);
   });
 
+  it("starts as the joining side when asked", async () => {
+    const { client, seen } = fake([status({ role: "join", state: "confirm", sas: "1234 5678" })]);
+    await startPair(client, { pollMs: 1, role: "join" });
+    expect(seen[0]).toEqual({ role: "join" });
+  });
+
   it("waits for the other machine, then gives the code and an expiry", async () => {
     const { client, seen } = fake([
       status({}),
