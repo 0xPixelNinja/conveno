@@ -50,8 +50,9 @@ function sessionName(s: Session): string {
 }
 
 /**
- * The table's columns. Narrow windows lose AGE first, then MODEL (`drop`); the tree prefix gets
- * two cells a level under 80 columns.
+ * The table's columns. Narrow windows lose AGE first, then MODEL (`drop`); MODEL is left out when
+ * no session has one, so STATE gets its room. The tree prefix gets two cells a level under 80
+ * columns.
  */
 export function sessionColumns(opts: {
   ascii: boolean;
@@ -70,9 +71,11 @@ export function sessionColumns(opts: {
     32,
   );
   const modelW = longest((r) => r.session.model ?? "", 16);
+  // No session reports a model: the column would only take room from STATE.
+  const hasModel = sessions.length === 0 || sessions.some((r) => r.session.model);
   const only = (row: SessionRow): Session | undefined =>
     row.kind === "session" ? row.session : undefined;
-  return [
+  const cols: Column<SessionRow>[] = [
     {
       id: "icon",
       min: 1,
@@ -139,6 +142,7 @@ export function sessionColumns(opts: {
       },
     },
   ];
+  return hasModel ? cols : cols.filter((c) => c.id !== "model");
 }
 
 /** The activity list, newest last, following new lines until you scroll up. */
@@ -185,7 +189,7 @@ function Field({
     <Text wrap="truncate">
       <Text {...k.quiet}>{padCells(label, 10, { ascii: k.ascii })}</Text>
       <Text {...(tone ? tint(k.c[tone]) : k.ink)}>
-        {cutCells(value, Math.max(1, width - 10), k.ascii)}
+        {cutCells(plain(value, k.ascii), Math.max(1, width - 10), k.ascii)}
       </Text>
     </Text>
   );
@@ -283,7 +287,7 @@ export function DetailBody({
     sections.push({
       title: wasDenied(s) ? "Denied" : "Waiting on you",
       tone,
-      rows: wrapWords(s.statusText, Math.max(1, width - 2))
+      rows: wrapWords(plain(s.statusText, k.ascii), Math.max(1, width - 2))
         .split("\n")
         .map((line, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: wrapped lines of one text
@@ -314,7 +318,9 @@ export function DetailBody({
             <Text {...k.ink}>
               {padCells(cutCells(sessionName(w), 22, k.ascii), 23, { ascii: k.ascii })}
             </Text>
-            <Text {...k.quiet}>{cutCells(stateText(w), Math.max(0, width - 25), k.ascii)}</Text>
+            <Text {...k.quiet}>
+              {cutCells(plain(stateText(w), k.ascii), Math.max(0, width - 25), k.ascii)}
+            </Text>
           </Text>
         );
       }),

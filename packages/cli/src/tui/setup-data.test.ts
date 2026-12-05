@@ -339,6 +339,18 @@ describe("loadCheckup", () => {
     expect(codex?.lines.every((l) => !l.fixId)).toBe(true);
   });
 
+  it("grades an old version as a warning under a tool that is set up, as doctor does", async () => {
+    const { c } = await make(() => []);
+    c.compat = { codex: { minimum: "2.0.0", verified: "0.5.0" } } as never;
+    const codex = (await loadCheckup(c)).groups.find((g) => g.title === "Codex");
+    expect(codex?.lines[0]).toEqual({ level: "ok", text: "Set up and working" });
+    expect(codex?.lines).toContainEqual({
+      level: "warn",
+      text: "Codex is older than 2.0.0. Some features need that version, so update it when you can.",
+    });
+    expect(codex?.lines.some((l) => l.level === "error")).toBe(false);
+  });
+
   it("puts a fix on what needs one", async () => {
     const { c } = await make((f) => [change(f, "mcp", "add"), change(f, "hooks", "add")]);
     const codex = (await loadCheckup(c)).groups.find((g) => g.title === "Codex");

@@ -572,3 +572,20 @@ describe("mouse off", () => {
     await vi.waitFor(() => expect(onYes).toHaveBeenCalledTimes(1));
   });
 });
+
+describe("dialogBox against the page behind it", () => {
+  it("takes the page's whole span when it would fall a few columns short", () => {
+    // The page's boxes run from column 1 to column `columns - 2`.
+    for (const columns of [60, 64, 66, 80, 98, 99, 100, 101, 102]) {
+      const size = columns <= 66 ? "medium" : "large";
+      const box = dialogBox(columns, 30, size);
+      expect(box.left, `${columns} columns`).toBe(1);
+      expect(box.left + box.width, `${columns} columns`).toBe(columns - 1);
+    }
+  });
+
+  it("stays centred and at its own width when the window is much wider", () => {
+    expect(dialogBox(120, 30, "large")).toMatchObject({ left: 12, width: 96 });
+    expect(dialogBox(100, 30, "small")).toMatchObject({ left: 26, width: 48 });
+  });
+});

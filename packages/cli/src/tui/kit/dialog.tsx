@@ -10,7 +10,7 @@
  *
  * With 256 colours or more (the theme has `shadow`) the look is layered: a dark backdrop over the
  * whole window with the screen very faint on it, and the dialog in a filled panel with a one-cell
- * shadow on its right and bottom. With 16 colours the screen is only drawn in bright black.
+ * shadow on its right (none below: that row is the page's). With 16 colours the screen is only drawn in bright black.
  *
  *   const dialog = useDialog();
  *   dialog.push(<DialogConfirm message="Make Codex the lead?" onYes={lead} />, { title: "Lead" });
@@ -159,7 +159,11 @@ export function dialogBox(
 ): { top: number; left: number; width: number; maxHeight: number; full: boolean } {
   const full = !atLeast(breakpointOf(columns), "medium");
   if (full) return { top: 0, left: 0, width: columns, maxHeight: rows, full };
-  const width = Math.min(DIALOG_WIDTH[size], columns - 2);
+  // The page's boxes span the window less a column each side. A dialog a few cells short of that
+  // would sit one or two columns off their edge, so it takes the whole span instead.
+  const span = columns - 2;
+  const wanted = Math.min(DIALOG_WIDTH[size], span);
+  const width = span - wanted <= 4 ? span : wanted;
   const top = Math.max(1, Math.floor(rows / 4));
   return {
     top,
@@ -315,7 +319,8 @@ function DialogLayer({
     entry.label ??
     (entry.dismissable === false ? undefined : entry.back ? "esc back" : "esc close");
   const inner = boxInner(place.width, place.maxHeight);
-  // The shadow, right and bottom, one cell each: layered themes only, not over the whole window.
+  // The shadow, one cell on the right: layered themes only, not over the whole window. There is
+  // none below: that row belongs to the page (its frame edges and key bar) and must stay whole.
   const shadow = place.full ? undefined : c.shadow;
   return (
     <LayerContext.Provider value={active}>
@@ -325,9 +330,9 @@ function DialogLayer({
           top={place.top}
           left={place.left}
           width={place.width + (shadow ? 1 : 0)}
-          maxHeight={place.maxHeight + (shadow ? 1 : 0)}
-          // Layered, the panel and the shadow paint their own cells, and the two corners the
-          // shadow leaves out keep the backdrop.
+          maxHeight={place.maxHeight}
+          // Layered, the panel and the shadow paint their own cells; the corner the shadow
+          // leaves out keeps the backdrop.
           background={shadow ? "none" : undefined}
           {...(place.full ? { height: rows } : {})}
         >
@@ -347,9 +352,6 @@ function DialogLayer({
             </Box>
             {shadow ? <Box width={1} marginTop={1} backgroundColor={shadow} /> : null}
           </Box>
-          {shadow ? (
-            <Box height={1} width={place.width} marginLeft={1} backgroundColor={shadow} />
-          ) : null}
         </Overlay>
       </MouseScope>
     </LayerContext.Provider>

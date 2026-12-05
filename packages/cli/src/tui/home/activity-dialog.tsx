@@ -7,7 +7,7 @@ import { useRef } from "react";
 import type { Store } from "../contract.js";
 import { cutCells, KeyBar, type KeyHint, useDialogRoom, useKeys } from "../kit/index.js";
 import { useKit } from "../kit/util.js";
-import { ScrollView, type ScrollViewHandle } from "../ui.js";
+import { plain, ScrollView, type ScrollViewHandle } from "../ui.js";
 import { useStoreState } from "./hooks.js";
 import { clock } from "./util.js";
 
@@ -27,7 +27,7 @@ export function ActivityDialog({ store }: { store: Store }) {
   });
   const lines = activity.map((e) => (
     <Text key={e.id} wrap="truncate" {...k.quiet}>
-      {cutCells(`${clock(e.at)}  ${e.text}`, room.width, k.ascii)}
+      {cutCells(`${clock(e.at)}  ${plain(e.text, k.ascii)}`, room.width, k.ascii)}
     </Text>
   ));
   // The key bar and the blank row above it.

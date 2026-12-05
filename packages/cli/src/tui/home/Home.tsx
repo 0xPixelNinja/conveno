@@ -542,7 +542,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   // Several keys can arrive before a render, so step from the selection the last key left.
   const move = (by: number): void => {
     const from = ordered.findIndex((s) => s.id === liveSel.get());
-    const next = ordered[Math.max(0, Math.min(ordered.length - 1, (from < 0 ? 0 : from) + by))];
+    const next = ordered[Math.max(0, Math.min(ordered.length - 1, Math.max(from, 0) + by))];
     if (next) {
       liveSel.set(next.id);
       setSelId(next.id);

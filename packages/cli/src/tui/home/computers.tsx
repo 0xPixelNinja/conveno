@@ -73,6 +73,9 @@ type Phase =
   | { k: "failed"; error: string };
 
 const MAX_TIMER = 2_147_483_647;
+/** The one wording of what the service can see. Short enough for a 60-column window. */
+const PRIVACY_LINE = "We only see names and message sizes, never content.";
+const CONFLICT_LINE = "Your computers' lists don't match, so linking is paused. Press f to fix it.";
 const EXPIRED = "Time ran out. Start again on both computers.";
 
 /** A computer's name: 1 to 64 characters, no control characters. Returns the reason when wrong. */
@@ -506,7 +509,7 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
             ? "Start the trial in your browser, then come back here. This page updates by itself."
             : "Setting up a new one? Sign in with the same account there."}
         </Quiet>
-        <Quiet>We only see computer names and message sizes, never the content.</Quiet>
+        <Quiet>{PRIVACY_LINE}</Quiet>
         <Box marginTop={1}>
           <Buttons
             items={[
@@ -595,7 +598,16 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
   }));
   const inner = boxed ? room.width - 4 : room.width;
   // Lead line, blank, box border (2), conflict line, blank, the bottom part (3-4), key bar (2).
-  const listH = Math.max(1, room.height - (boxed ? 2 : 1) - 8);
+  // The rows under the list: the buttons, the privacy line, the key bar, and any warning (which
+  // wraps when the room is narrow).
+  const warnRows =
+    (conflict ? wrapWords(CONFLICT_LINE, room.width).split("\n").length : 0) +
+    (state.relay?.state === "upgrade_required" ? 1 : 0);
+  const spare = room.height - (boxed ? 2 : 1) - 8 - warnRows;
+  // With a warning showing and no row to spare, the privacy line gives up its row, so the dialog
+  // keeps its bottom edge.
+  const tight = spare < 1 && !note;
+  const listH = Math.max(1, spare + (tight ? 1 : 0));
   // A computer that is not linked to any yet is most likely the new one: Join comes first.
   const actions2 = [
     { id: "add", label: "Add a computer" },
@@ -645,7 +657,7 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
       ) : null}
       {conflict ? (
         <Text wrap="wrap" color={k.c.error}>
-          Your computers' lists don't match, so linking is paused. Press f to fix it.
+          {CONFLICT_LINE}
         </Text>
       ) : null}
       <Box flexDirection="column">
@@ -653,8 +665,8 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
           <Text wrap="wrap" color={note.ok ? k.c.ok : k.c.error}>
             {note.text}
           </Text>
-        ) : (
-          <Quiet>We only see computer names and sizes, never content.</Quiet>
+        ) : tight ? null : (
+          <Quiet>{PRIVACY_LINE}</Quiet>
         )}
       </Box>
     </>,

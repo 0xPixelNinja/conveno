@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { chmod, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import claudeAdapter from "@conveno/adapter-claude";
+import codexWithApproval from "@conveno/adapter-codex";
 import { connect } from "@conveno/client";
 import { dataPaths } from "@conveno/core";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -65,11 +66,67 @@ describe("uninstall keeps what changed since init", () => {
     const after = JSON.parse(await readFile(claudeJson(c), "utf8"));
     expect(after.theme).toBe("dark");
     expect(after.newSetting).toEqual({ later: true });
-    expect(after.mcpServers ?? {}).not.toHaveProperty("conveno");
+    // Ours was the only server and `mcpServers` was not there before: no empty one is left.
+    expect(after).not.toHaveProperty("mcpServers");
     expect(c.outText()).toContain("Edited, not restored");
     expect(c.outText()).toContain("~/.claude.json");
     // The untouched file was still restored (it did not exist before init).
     expect(existsSync(claudeSettings(c))).toBe(false);
+  });
+
+  it("keeps an empty mcpServers that was there before Conveno", async () => {
+    const c = await make({ exec: detect() });
+    await seed(claudeJson(c), '{\n  "mcpServers": {}\n}\n');
+    await main(["init", "--yes"], c);
+    const edited = JSON.parse(await readFile(claudeJson(c), "utf8"));
+    edited.later = 1;
+    await writeFile(claudeJson(c), `${JSON.stringify(edited, null, 2)}\n`);
+    expect(await main(["uninstall", "--yes"], c)).toBe(0);
+    expect(JSON.parse(await readFile(claudeJson(c), "utf8"))).toEqual({
+      mcpServers: {},
+      later: 1,
+    });
+  });
+
+  it("removes the .claude folder it created, and only when it is empty", async () => {
+    const c = await make({ exec: detect() });
+    const dir = join(c.home, ".claude");
+    expect(existsSync(dir)).toBe(false);
+    await main(["init", "--yes"], c);
+    expect(existsSync(claudeSettings(c))).toBe(true);
+    expect(await main(["uninstall", "--yes"], c)).toBe(0);
+    expect(existsSync(claudeSettings(c))).toBe(false);
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  it("removes the .codex folder it created", async () => {
+    const codex = { ...codexWithApproval, optional: [] };
+    const c = await make({
+      adapters: [codex],
+      exec: async (cmd: string, args: string[]) =>
+        cmd === "codex" && args[0] === "--version"
+          ? { code: 0, stdout: "0.130.0\n" }
+          : { code: 1, stdout: "" },
+    });
+    expect(existsSync(join(c.home, ".codex"))).toBe(false);
+    await main(["init", "--yes"], c);
+    expect(existsSync(join(c.home, ".codex", "config.toml"))).toBe(true);
+    expect(await main(["uninstall", "--yes"], c)).toBe(0);
+    expect(existsSync(join(c.home, ".codex"))).toBe(false);
+  });
+
+  it("leaves a .claude folder that was there already, and one with other files", async () => {
+    const empty = await make({ exec: detect() });
+    await mkdir(join(empty.home, ".claude"));
+    await main(["init", "--yes"], empty);
+    await main(["uninstall", "--yes"], empty);
+    expect(existsSync(join(empty.home, ".claude"))).toBe(true);
+
+    const busy = await make({ exec: detect() });
+    await main(["init", "--yes"], busy);
+    await writeFile(join(busy.home, ".claude", "notes.txt"), "mine");
+    await main(["uninstall", "--yes"], busy);
+    expect(existsSync(join(busy.home, ".claude", "notes.txt"))).toBe(true);
   });
 
   it("restores every manifest, newest to oldest", async () => {

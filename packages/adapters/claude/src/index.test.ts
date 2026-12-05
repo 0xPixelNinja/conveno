@@ -404,6 +404,15 @@ describe("uninstallPlan", () => {
     await apply(await claudeAdapter.plan(env()));
     await apply(await claudeAdapter.uninstallPlan(env()));
     expect(await readJson(settingsPath())).toEqual({});
+    // Ours was the only server and `mcpServers` was not there before: it goes too.
+    expect(await readJson(mcpPath())).toEqual({});
+  });
+
+  it("keeps an empty mcpServers that the baseline says was there before", async () => {
+    const before = '{\n  "mcpServers": {}\n}\n';
+    await writeFile(mcpPath(), before);
+    await apply(await claudeAdapter.plan(env()));
+    await apply(await claudeAdapter.uninstallPlan(env(), new Map([[mcpPath(), before]])));
     expect(await readJson(mcpPath())).toEqual({ mcpServers: {} });
   });
 });

@@ -29,6 +29,66 @@ function mount(node: React.ReactNode) {
 
 const ITEMS = ["a", "b", "c", "d", "e", "f"].map((id) => ({ id, label: `Item ${id}` }));
 
+const BUTTONS = [
+  { id: "a", label: "One" },
+  { id: "b", label: "Two" },
+  { id: "c", label: "Three" },
+  { id: "d", label: "Four" },
+];
+const ROWS = ITEMS.map((i) => ({ id: i.id, label: i.label }));
+
+function MultiHost({ seen }: { seen: string[][] }) {
+  const [v, setV] = useState<string[]>([]);
+  return (
+    <Choices
+      items={ITEMS}
+      multi
+      value={v}
+      onChange={(n) => {
+        seen.push(n);
+        setV(n);
+      }}
+      onSubmit={() => {}}
+    />
+  );
+}
+
+function ListHost() {
+  const [at, setAt] = useState(0);
+  return <PickList rows={ROWS} selected={at} width={40} height={8} onSelect={setAt} />;
+}
+
+function ButtonsHost() {
+  const [v, setV] = useState("a");
+  return (
+    <>
+      <Buttons items={BUTTONS} value={v} onChange={setV} onSubmit={() => {}} />
+      <Text>{`on ${v}`}</Text>
+    </>
+  );
+}
+
+function CardHost() {
+  const f = useCardFocus({ items: 4, buttons: ["next", "back"], onPress: () => {} });
+  return (
+    <>
+      <Text>{`zone ${f.zone} row ${f.item} button ${f.button}`}</Text>
+      <CardButtons
+        {...f.buttons}
+        items={[
+          { id: "next", label: "Next" },
+          { id: "back", label: "Back" },
+        ]}
+      />
+    </>
+  );
+}
+
+function BoxHost() {
+  const [v, setV] = useState("");
+  return <TextBox value={v} onChange={setV} onSubmit={() => {}} focus />;
+}
+
 describe("a burst of keys in one write", () => {
   it("Choices moves once per arrow", async () => {
     const r = mount(<Choices items={ITEMS} value={[]} onChange={() => {}} onSubmit={() => {}} />);
@@ -43,22 +103,7 @@ describe("a burst of keys in one write", () => {
 
   it("Choices toggles each space on the latest picks", async () => {
     const seen: string[][] = [];
-    function Host() {
-      const [v, setV] = useState<string[]>([]);
-      return (
-        <Choices
-          items={ITEMS}
-          multi
-          value={v}
-          onChange={(n) => {
-            seen.push(n);
-            setV(n);
-          }}
-          onSubmit={() => {}}
-        />
-      );
-    }
-    const r = mount(<Host />);
+    const r = mount(<MultiHost seen={seen} />);
     await flush();
     r.stdin.write(` ${DOWN} ${DOWN} `);
     await flush();
@@ -66,12 +111,7 @@ describe("a burst of keys in one write", () => {
   });
 
   it("PickList moves once per arrow", async () => {
-    const rows = ITEMS.map((i) => ({ id: i.id, label: i.label }));
-    function Host() {
-      const [at, setAt] = useState(0);
-      return <PickList rows={rows} selected={at} width={40} height={8} onSelect={setAt} />;
-    }
-    const r = mount(<Host />);
+    const r = mount(<ListHost />);
     await flush();
     r.stdin.write(DOWN.repeat(4));
     await flush();
@@ -79,22 +119,7 @@ describe("a burst of keys in one write", () => {
   });
 
   it("Buttons moves once per arrow", async () => {
-    const items = [
-      { id: "a", label: "One" },
-      { id: "b", label: "Two" },
-      { id: "c", label: "Three" },
-      { id: "d", label: "Four" },
-    ];
-    function Host() {
-      const [v, setV] = useState("a");
-      return (
-        <>
-          <Buttons items={items} value={v} onChange={setV} onSubmit={() => {}} />
-          <Text>{`on ${v}`}</Text>
-        </>
-      );
-    }
-    const r = mount(<Host />);
+    const r = mount(<ButtonsHost />);
     await flush();
     r.stdin.write(RIGHT.repeat(3));
     await flush();
@@ -105,22 +130,7 @@ describe("a burst of keys in one write", () => {
   });
 
   it("the card focus walks the list and into the buttons", async () => {
-    function Host() {
-      const f = useCardFocus({ items: 4, buttons: ["next", "back"], onPress: () => {} });
-      return (
-        <>
-          <Text>{`zone ${f.zone} row ${f.item} button ${f.button}`}</Text>
-          <CardButtons
-            {...f.buttons}
-            items={[
-              { id: "next", label: "Next" },
-              { id: "back", label: "Back" },
-            ]}
-          />
-        </>
-      );
-    }
-    const r = mount(<Host />);
+    const r = mount(<CardHost />);
     await flush();
     r.stdin.write(DOWN.repeat(3));
     await flush();
@@ -147,11 +157,7 @@ describe("a burst of keys in one write", () => {
   });
 
   it("TextBox keeps every typed character", async () => {
-    function Host() {
-      const [v, setV] = useState("");
-      return <TextBox value={v} onChange={setV} onSubmit={() => {}} focus />;
-    }
-    const r = mount(<Host />);
+    const r = mount(<BoxHost />);
     await flush();
     for (const ch of "hello") r.stdin.write(ch);
     r.stdin.write("!!");

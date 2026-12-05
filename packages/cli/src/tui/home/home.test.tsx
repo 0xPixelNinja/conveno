@@ -996,3 +996,84 @@ describe("home: keys that arrive together", () => {
     expect(m.lines().findIndex((l) => /› /.test(l)) - first).toBe(2);
   });
 });
+
+describe("home: the table columns", () => {
+  it("leaves out MODEL when no session has one, so STATE can use the room", async () => {
+    const sessions = fleet(6).map((x) => {
+      const { model: _model, ...rest } = x;
+      return rest as typeof x;
+    });
+    const m = mount({ state: { sessions }, columns: 80, rows: 24 });
+    await flush();
+    const head = m.lines().find((l) => l.includes("STATE")) ?? "";
+    expect(head).not.toContain("MODEL");
+    // The longest state is shown whole at 80 columns, where it was cut before.
+    expect(m.frame()).toContain("working · reviewing api/auth");
+  });
+
+  it("keeps MODEL when a session has one", async () => {
+    const m = mount({ state: { sessions: fleet(6) }, columns: 100, rows: 30 });
+    await flush();
+    expect(m.lines().find((l) => l.includes("STATE")) ?? "").toContain("MODEL");
+  });
+});
+
+describe("home: ASCII mode", () => {
+  const OUTSIDE = /[\u0080-\uffff]/;
+  it("draws only plain characters on the page and in each dialog", async () => {
+    const m = mount({
+      state: { ...team(14), account: { signedIn: true, plan: "pro" } as never },
+      ascii: true,
+      columns: 140,
+      rows: 40,
+    });
+    await flush();
+    expect(m.frame()).not.toMatch(OUTSIDE);
+    for (const key of ["a", "/", "?", "c", " "]) {
+      await m.press(key, () => expect(m.frame()).not.toBe(""));
+      await flush();
+      const bad = m.lines().filter((l) => OUTSIDE.test(l));
+      expect(bad, `after "${key}"`).toEqual([]);
+      await m.press(ESC, () => undefined);
+      await flush();
+    }
+  });
+});
+
+describe("home: Other computers when the lists do not match", () => {
+  it("keeps the dialog's bottom edge at 60 by 20", async () => {
+    const device = (name: string, self: boolean) => ({
+      deviceId: `id-${name}`,
+      name,
+      fingerprint: "ab:cd",
+      self,
+      online: true,
+      sessions: 2,
+    });
+    const m = mount({
+      state: {
+        account: { signedIn: true, plan: "pro" } as never,
+        relay: {
+          state: "connected",
+          device: { deviceId: "id-desk", name: "desk", fingerprint: "ab:cd" },
+          peers: [],
+        } as never,
+        devices: {
+          devices: [device("desk", true), device("laptop", false)],
+          conflict: { kind: "not_prefix", detail: "x", relay: { head: "a".repeat(64), length: 3 } },
+        } as never,
+        sessions: fleet(3),
+      },
+      columns: 60,
+      rows: 20,
+    });
+    await flush();
+    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await type(m, "other computers");
+    await m.press("\r", () => expect(m.frame()).toContain("lists don't match"));
+    const ls = m.lines();
+    const keys = ls.findIndex((l) => l.includes("f fix"));
+    expect(keys).toBeGreaterThan(0);
+    expect(ls[keys + 1]).toMatch(/^ ╰─+╯/);
+  });
+});

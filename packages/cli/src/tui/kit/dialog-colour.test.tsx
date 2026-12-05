@@ -60,7 +60,7 @@ const bgOf = (hex: string): string =>
   `48;2;${[1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)).join(";")}`;
 
 describe("dialog shadow", () => {
-  it("casts a shadow right and below the panel with 256 colours, corners keep the backdrop", async () => {
+  it("casts a shadow on the right of the panel with 256 colours, and none below", async () => {
     const theme = makeUiTheme({}, { colourLevel: 3, unicode: true });
     const shadow = bgOf(theme.c.shadow as string);
     const r = renderAt(
@@ -80,13 +80,15 @@ describe("dialog shadow", () => {
     const bottom = ls.findIndex((l, y) => y > box.top && l[box.left]?.ch === "╰");
     expect(bottom).toBeGreaterThan(box.top);
     const right = box.left + box.width;
-    for (let y = box.top + 1; y <= bottom + 1; y++) expect(ls[y]?.[right]?.bg).toBe(shadow);
-    for (let x = box.left + 1; x <= right; x++) expect(ls[bottom + 1]?.[x]?.bg).toBe(shadow);
-    // The two corners the shadow leaves out show the faint screen, not the shadow.
-    for (const at of [ls[box.top]?.[right], ls[bottom + 1]?.[box.left]]) {
-      expect(at?.ch).toBe("·");
-      expect(at?.bg).not.toBe(shadow);
+    for (let y = box.top + 1; y <= bottom; y++) expect(ls[y]?.[right]?.bg).toBe(shadow);
+    // The row below belongs to the page: its cells are not painted over.
+    for (let x = box.left; x <= right; x++) {
+      expect(ls[bottom + 1]?.[x]?.ch).toBe("·");
+      expect(ls[bottom + 1]?.[x]?.bg).not.toBe(shadow);
     }
+    // The corner above the shadow shows the faint screen, not the shadow.
+    expect(ls[box.top]?.[right]?.ch).toBe("·");
+    expect(ls[box.top]?.[right]?.bg).not.toBe(shadow);
   });
 
   it("casts none with 16 colours", async () => {

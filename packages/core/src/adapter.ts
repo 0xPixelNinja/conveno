@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { dirname } from "node:path";
 import type { CliKind } from "@conveno/protocol";
 import type { ConvenoClient } from "./client.js";
 import { CLIS, cliDescriptor } from "./clis/index.js";
@@ -54,6 +56,15 @@ export interface ConfigChange {
   pruneEmptyDir?: true | number;
   /** POSIX file mode for the written file (such as 0o755 for a script). Absent: keep the file's mode, or 0o644. */
   mode?: number;
+}
+
+/**
+ * `pruneEmptyDir` for a file Conveno writes into a folder that is not there yet, so uninstall
+ * takes the folder away again once it is empty. A folder that already exists is not Conveno's:
+ * nothing is set for it. Call it while planning, before anything is written.
+ */
+export function pruneIfNew(file: string): { pruneEmptyDir: true } | Record<string, never> {
+  return existsSync(dirname(file)) ? {} : { pruneEmptyDir: true };
 }
 
 export interface Detection {
