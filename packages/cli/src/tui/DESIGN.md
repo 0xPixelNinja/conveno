@@ -75,7 +75,7 @@ message moves between two of them a dot travels along the wire between them.
 - Menus, sub-screens, help and questions are dialogs over the page (`DialogProvider`), never a
   replacement for it. Esc or a click outside closes the top one. Yes/no questions are a
   `DialogConfirm`, with the safe answer as the default for anything that removes something; a
-  line of text to type (a message, a new name, pairing words) is a `DialogPrompt`: a box, then
+  line of text to type (a message, a new name, a pairing code) is a `DialogPrompt`: a box, then
   Cancel and the action ("Send", "Rename", "Link") as buttons, enter submits, esc cancels, ctrl+c
   clears the text first. A wrong entry shows its reason under the box and the dialog stays open.
   The focus starts in the box. `↓` or tab moves it to the buttons (on the action), `←→` move
@@ -258,9 +258,9 @@ One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the 
   Account · Uninstall Conveno · Quit. Every screen and question it opens is a dialog over the
   menu, so Esc comes back to it.
 - Other computers: account line, your computers, add one, remove one (a yes/no dialog, Keep the
-  default). Adding one: the words this computer shows, and a `DialogPrompt` over the screen for
-  the words the other one shows; esc there stops pairing and nothing gets linked. Without Pro: a
-  two-line pitch and "Sign in".
+  default). Adding or joining one: the code this computer shows, and a `DialogPrompt` over the screen for
+  the code the other one shows; esc there stops pairing and nothing gets linked. Without Pro: a
+  short pitch with "Sign in", or "Start 14-day trial" once signed in without Pro.
 - Account: signing out asks first in a yes/no dialog, "Stay signed in" the default.
 - Uninstall: a yes/no dialog ("This removes Conveno from all your AI tools and stops it. Your
   tools keep working as before.", Keep Conveno the default), then Working rows, then exits.

@@ -5,6 +5,7 @@
 ### Added
 
 - The app can link a second computer on its own: Other computers has "Add a computer" and "Join with a code" (keys `a` and `j`), so nobody has to type `conveno devices join`. The add screen says what to do on the other computer, and a computer with no links yet offers Join first.
+- `pnpm --filter @conveno/cli computers-preview` draws Other computers and Account in every state, for checking by eye.
 - "Start 14-day trial" on Account and Other computers opens the billing page in the browser. Both screens read the account again when they open, on `r`, and every few seconds while you finish in the browser, so the plan and days left update without a restart.
 
 ### Changed

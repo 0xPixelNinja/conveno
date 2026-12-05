@@ -223,10 +223,10 @@ describe("other computers", () => {
     expect(m.frame()).not.toContain("Remove laptop?");
   });
 
-  it("adds a computer with pairing words", async () => {
+  it("adds a computer with a pairing code", async () => {
     const confirmPair = vi.fn(async () => undefined);
     const pair = vi.fn(async () => ({
-      words: ["amber", "river", "stone"],
+      words: ["1234", "5678"],
       expiresAt: "2999-01-01T00:00:00Z",
     }));
     const pairStatus = vi.fn(async () => ({ state: "done" }));
@@ -240,12 +240,12 @@ describe("other computers", () => {
       },
     );
     await m.press("a", () => expect(m.frame()).toContain("╭─ Add a computer"));
-    expect(m.frame()).toContain("This computer shows: amber   river   stone");
+    expect(m.frame()).toContain("This computer shows: 1234   5678");
     expect(m.frame()).toContain("  Link  ");
-    await m.press("f", () => expect(m.frame()).toContain("› f"));
-    await type(m, "ox owl pine");
+    await m.press("8", () => expect(m.frame()).toContain("› 8"));
+    await type(m, "765 4321");
     m.r.stdin.write("\r");
-    await vi.waitFor(() => expect(confirmPair).toHaveBeenCalledWith("fox owl pine"));
+    await vi.waitFor(() => expect(confirmPair).toHaveBeenCalledWith("8765 4321"));
     await vi.waitFor(() => expect(m.frame()).toContain("Linked."));
     await m.press("\r", () => expect(m.frame()).toContain("Signed in"));
   });
@@ -265,10 +265,10 @@ describe("other computers", () => {
     expect(m.frame()).not.toContain("╭─ Add a computer");
   });
 
-  it("closes the words prompt when the words run out, without stopping twice", async () => {
+  it("closes the words prompt when the code runs out, without stopping twice", async () => {
     const cancelPair = vi.fn(async () => undefined);
     const pair = vi.fn(async () => ({
-      words: ["amber", "river", "stone"],
+      words: ["1234", "5678"],
       expiresAt: new Date(Date.now() + 300).toISOString(),
     }));
     const m = mount(
@@ -284,7 +284,7 @@ describe("other computers", () => {
 
   it("shows a wrong code's reason and lets you type again", async () => {
     const confirmPair = vi.fn(async () => {
-      throw new Error("Those are not the words the other computer shows.");
+      throw new Error("That is not the code the other computer shows.");
     });
     const m = mount(
       (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
@@ -297,7 +297,7 @@ describe("other computers", () => {
     await m.press("n", () => expect(m.frame()).toContain("› n"));
     await type(m, "ope");
     m.r.stdin.write("\r");
-    await vi.waitFor(() => expect(m.frame()).toContain("Those are not the words"));
+    await vi.waitFor(() => expect(m.frame()).toContain("That is not the code"));
     // Still open, with the text, to fix and send again.
     expect(m.frame()).toContain("╭─ Add a computer");
     expect(m.frame()).toContain("› nope");
@@ -338,10 +338,10 @@ describe("other computers", () => {
     );
   });
 
-  it("joins with a code: joins as the joining side, shows the words, asks for the other's", async () => {
+  it("joins with a code: joins as the joining side, shows the code, asks for the other's", async () => {
     const confirmPair = vi.fn(async () => undefined);
     const pair = vi.fn(async (_role?: "invite" | "join") => ({
-      words: ["amber", "river", "stone"],
+      words: ["1234", "5678"],
       expiresAt: "2999-01-01T00:00:00Z",
     }));
     const pairStatus = vi.fn(async () => ({ state: "done" }));
@@ -352,18 +352,18 @@ describe("other computers", () => {
     );
     await m.press("j", () => expect(m.frame()).toContain("╭─ Join with a code"));
     expect(pair).toHaveBeenCalledWith("join");
-    expect(m.frame()).toContain("This computer shows: amber   river   stone");
-    expect(m.frame()).toContain("Type the words the other computer shows");
-    await m.press("f", () => expect(m.frame()).toContain("› f"));
-    await type(m, "ox owl pine");
+    expect(m.frame()).toContain("This computer shows: 1234   5678");
+    expect(m.frame()).toContain("Type the code the other computer shows");
+    await m.press("8", () => expect(m.frame()).toContain("› 8"));
+    await type(m, "765 4321");
     m.r.stdin.write("\r");
-    await vi.waitFor(() => expect(confirmPair).toHaveBeenCalledWith("fox owl pine"));
+    await vi.waitFor(() => expect(confirmPair).toHaveBeenCalledWith("8765 4321"));
     await vi.waitFor(() => expect(m.frame()).toContain("Linked."));
   });
 
   it("joins from the Join button with enter, and adds from the Add button", async () => {
     const pair = vi.fn(async (_role?: "invite" | "join") => ({
-      words: ["amber", "river", "stone"],
+      words: ["1234", "5678"],
       expiresAt: "2999-01-01T00:00:00Z",
     }));
     const alone = { ...pro, devices: { devices: [device("desk", { self: true })] } as never };
@@ -379,7 +379,7 @@ describe("other computers", () => {
   it("join: a wrong code shows its reason and stays open; esc stops, nothing linked", async () => {
     const cancelPair = vi.fn(async () => undefined);
     const confirmPair = vi.fn(async () => {
-      throw new Error("Those are not the words the other computer shows.");
+      throw new Error("That is not the code the other computer shows.");
     });
     const m = mount(
       (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
@@ -390,15 +390,15 @@ describe("other computers", () => {
     await m.press("n", () => expect(m.frame()).toContain("› n"));
     await type(m, "ope");
     m.r.stdin.write("\r");
-    await vi.waitFor(() => expect(m.frame()).toContain("Those are not the words"));
+    await vi.waitFor(() => expect(m.frame()).toContain("That is not the code"));
     expect(m.frame()).toContain("╭─ Join with a code");
     await m.press(ESC, () => expect(cancelPair).toHaveBeenCalled());
     await vi.waitFor(() => expect(m.frame()).toContain("Nothing got linked."));
   });
 
-  it("join: says so when the words run out", async () => {
+  it("join: says so when the code runs out", async () => {
     const pair = vi.fn(async (_role?: "invite" | "join") => ({
-      words: ["amber", "river", "stone"],
+      words: ["1234", "5678"],
       expiresAt: new Date(Date.now() + 300).toISOString(),
     }));
     const m = mount(
@@ -421,6 +421,26 @@ describe("other computers", () => {
       { pair },
     );
     await m.press("j", () => expect(m.frame()).toContain("Nobody joined in time."));
+  });
+
+  it("says plainly when Conveno needs an update or the lists do not match", () => {
+    const m = mount(
+      (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
+      {
+        ...pro,
+        relay: {
+          ...(pro.relay as object),
+          state: "upgrade_required",
+          detail: "min 9.9.9",
+        } as never,
+        devices: { devices: [device("desk", { self: true })], conflict: {} } as never,
+      },
+    );
+    const f = m.frame().replace(/\s+/g, " ");
+    expect(f).toContain("Update Conveno to keep using your other computers.");
+    expect(f).not.toContain("min 9.9.9");
+    expect(f).toContain("Your computers' lists don't match, so linking is paused.");
+    expect(f).not.toMatch(/\bwords\b/);
   });
 
   it("goes back on esc", async () => {

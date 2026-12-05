@@ -1,5 +1,5 @@
 /**
- * Other computers: yours that are linked, adding one or joining one with pairing words, and
+ * Other computers: yours that are linked, adding one or joining one with a pairing code, and
  * removing one. Two clear actions: "Add a computer" (this one invites) and "Join with a code"
  * (this one is the new computer and joins).
  */
@@ -20,6 +20,7 @@ import {
   useDialog,
   useKeys,
   useViewport,
+  wrapWords,
 } from "../kit/index.js";
 import { strong, useKit } from "../kit/util.js";
 import { canStartTrial, planText, useAccountRefresh } from "./account.js";
@@ -146,8 +147,8 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
     asking.current = true;
     dialog.push(
       <DialogPrompt
-        detail={`This computer shows: ${words.join("   ")}\nType the words the other computer shows. Not the same ones? Press esc and nothing gets linked.`}
-        placeholder="the words on the other computer"
+        detail={`This computer shows: ${words.join("   ")}\nType the code the other computer shows. To stop, press esc and nothing gets linked.`}
+        placeholder="the code on the other computer"
         action="Link"
         onSubmit={async (code) => {
           try {
@@ -296,9 +297,12 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
     return frame(
       <>
         <Text wrap="wrap" {...k.ink}>
-          {trial
-            ? "Linking computers is part of Pro. Try it free for 14 days."
-            : "Have another computer? Sign in and its tools join your team."}
+          {wrapWords(
+            trial
+              ? "Linking computers is part of Pro. Try it free for 14 days."
+              : "Have another computer? Sign in and its tools join your team.",
+            room.width,
+          )}
         </Text>
         <Quiet>
           {trial
@@ -343,15 +347,18 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
       <>
         <Lead>{TITLE[role]}</Lead>
         <Text wrap="wrap" {...k.ink}>
-          {role === "invite"
-            ? "On the other computer, open Conveno, choose Other computers, then Join with a code. Don't choose Add a computer there."
-            : "On the computer you are joining, open Conveno, choose Other computers, then Add a computer."}
+          {wrapWords(
+            role === "invite"
+              ? "On the other computer, open Conveno, choose Other computers, then Join with a code. Don't choose Add a computer there."
+              : "On the computer you are joining, open Conveno, choose Other computers, then Add a computer.",
+            room.width,
+          )}
         </Text>
         <Text> </Text>
         {phase.k === "waiting" ? <Spinner label="Waiting for it" /> : null}
         {phase.k === "confirm" ? (
           <>
-            <Text {...k.ink}>This computer shows these words:</Text>
+            <Text {...k.ink}>This computer shows this code:</Text>
             <Panel
               width={Math.min(room.width, Math.max(30, cellWidth(phase.words.join("   ")) + 4))}
               accent
@@ -391,7 +398,7 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
   }));
   const inner = boxed ? room.width - 4 : room.width;
   // Lead line, blank, box border (2), conflict line, blank, the bottom part (3-4), key bar (2).
-  const listH = Math.max(1, room.height - (boxed ? 2 : 1) - 10);
+  const listH = Math.max(1, room.height - (boxed ? 2 : 1) - 8);
   // A computer that is not linked to any yet is most likely the new one: Join comes first.
   const actions2 = [
     { id: "add", label: "Add a computer" },
@@ -436,21 +443,22 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
       </Box>
       {state.relay?.state === "upgrade_required" ? (
         <Text wrap="wrap" color={k.c.error}>
-          {state.relay.detail ?? "Update Conveno to keep using your other computers."}
+          Update Conveno to keep using your other computers.
         </Text>
       ) : null}
       {state.devices?.conflict ? (
         <Text wrap="wrap" color={k.c.error}>
-          Your computers' lists don't match. Run conveno devices in a terminal to fix it.
+          Your computers' lists don't match, so linking is paused. For now, run conveno devices in a
+          terminal for the steps.
         </Text>
       ) : null}
-      <Box marginTop={1} flexDirection="column">
+      <Box flexDirection="column">
         {note ? (
           <Text wrap="wrap" color={note.ok ? k.c.ok : k.c.error}>
             {note.text}
           </Text>
         ) : (
-          <Quiet>We only see computer names and message sizes, never the content.</Quiet>
+          <Quiet>We only see computer names and sizes, never content.</Quiet>
         )}
       </Box>
     </>,
