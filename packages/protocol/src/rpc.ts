@@ -29,6 +29,8 @@ export const ERROR_REASONS = [
   "list_reset",
   "no_such_device",
   "relay_offline",
+  /** The other computer is not connected to the relay right now. */
+  "computer_offline",
   /** This device was removed from the device list; it can start over as a new device. */
   "device_removed",
   /** Not signed in, or the login cannot be used on this device any more. */

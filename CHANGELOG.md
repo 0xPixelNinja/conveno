@@ -8,6 +8,7 @@
 
 ### Changed
 
+- Sending a message to a session on another computer now says why it was not sent: the computer can't be reached right now, the computer is offline, or no linked computer has that name. It no longer says "No session named".
 - The relay runs without an account service binding. Revocations are still enforced at the relay; they are just not reported anywhere. `wrangler.jsonc` is now a plain self-host config.
 
 ### Fixed

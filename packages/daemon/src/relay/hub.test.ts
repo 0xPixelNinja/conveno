@@ -360,6 +360,23 @@ describe("messages from another device", () => {
   });
 });
 
+describe("reaching another computer", () => {
+  it("tells apart an unknown computer, a down relay and an offline computer", async () => {
+    const { A, B } = await twoDevices();
+    B.send(A.pub, { type: "sessions", deviceName: "desktop", seq: 1, sessions: [] });
+    await until(() => A.hub.linkReady && A.hub.listReceived, "link");
+    A.hub.online.add(B.pub.deviceId as never);
+    // Online and no such session: the session name is what is wrong.
+    expect(A.hub.unreachable("desktop:api")).toBeUndefined();
+    expect(A.hub.unreachable("laptop:api")).toEqual({ why: "unknown", prefix: "laptop" });
+    expect(A.hub.unreachable("api")).toBeUndefined();
+    A.hub.online.delete(B.pub.deviceId as never);
+    expect(A.hub.unreachable("desktop:api")).toEqual({ why: "offline", computer: "desktop" });
+    A.hub.linkReady = false;
+    expect(A.hub.unreachable("desktop:api")).toEqual({ why: "relay_down", computer: "desktop" });
+  });
+});
+
 describe("bounces", () => {
   it("accepts a bounce only for a message this device sent there, with fixed text", async () => {
     const { A, B } = await twoDevices();

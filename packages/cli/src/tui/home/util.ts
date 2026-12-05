@@ -29,6 +29,7 @@ export const REASON_TEXT: Record<ErrorReason, string> = {
   list_reset: "Your list of computers was cleared. Open Other computers to link them again.",
   no_such_device: "That computer isn't on your list. Open Other computers to see them.",
   relay_offline: "Your other computers can't be reached right now. Try again in a moment.",
+  computer_offline: "That computer is offline, so the message wasn't sent.",
   device_removed:
     "This computer was removed from your linked computers. Open Other computers to start over.",
   signed_out: "Sign in again on this computer. Open Other computers to sign in.",

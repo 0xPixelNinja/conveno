@@ -102,3 +102,30 @@ export function resolveRemote(hub: RelayHub, to: string): Session | undefined {
   const all = remoteSessions(hub).filter((s) => s.status !== "offline");
   return all.find((s) => s.id === to) ?? all.find((s) => s.name === to);
 }
+
+/** Why a message to `<computer>:<name>` cannot be sent, when that is not just a wrong session name. */
+export type Unreachable =
+  | { why: "unknown"; prefix: string }
+  | { why: "relay_down" | "offline"; computer: string };
+
+/**
+ * For a name shaped `<computer>:<name>` that matched no remote session: whether the computer is
+ * unknown, known but out of reach because the relay is not connected, or known and offline.
+ * Undefined when the computer is online, so the session name is what is wrong.
+ */
+export function unreachable(hub: RelayHub, to: string): Unreachable | undefined {
+  const i = to.indexOf(":");
+  if (i <= 0) return undefined;
+  const prefix = to.slice(0, i);
+  const members = [...(hub.chainState?.members.values() ?? [])].filter(
+    (m) => m.deviceId !== hub.identity.deviceId,
+  );
+  const found = members.find((m) => deviceSlug(m.name) === prefix);
+  if (!found) return { why: "unknown", prefix };
+  if (!hub.linkReady || !hub.listReceived) return { why: "relay_down", computer: found.name };
+  if (!hub.online.has(found.deviceId)) return { why: "offline", computer: found.name };
+  return undefined;
+}
+
+export const relayDownMessage = (computer: string): string =>
+  `Can't reach ${computer} right now, so the message wasn't sent. Try again when it's back online.`;

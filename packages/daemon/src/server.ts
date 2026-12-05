@@ -90,7 +90,7 @@ export interface DaemonHandle {
     set: (
       relay:
         | (Pick<RelayHub, "resolveRemote" | "stop"> &
-            Partial<Pick<RelayHub, "sendRemote" | "sessionsChanged">>)
+            Partial<Pick<RelayHub, "sendRemote" | "sessionsChanged" | "unreachable">>)
         | undefined,
     ) => void;
   };
