@@ -119,6 +119,20 @@ describe("connect", () => {
     });
   });
 
+  it("accepts a send result for a local session, another computer's session and the owner", async () => {
+    const s = await setup();
+    const c = await client(s);
+    for (const to of ["api", "desktop:api", "you"]) {
+      const r = await c["message.send"]({
+        sessionId: newSessionId(),
+        to,
+        kind: "text",
+        body: { text: "hi" },
+      });
+      expect(r.deliveredTo.name).toBe(to);
+    }
+  });
+
   it("treats a daemon with a different token as not the daemon", async () => {
     const s = await setup();
     await writeFile(join(s.dataDir, "daemon.token"), "wrong");

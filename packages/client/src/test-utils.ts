@@ -11,6 +11,7 @@ import {
   makeEventNotification,
   makeResult,
   newDeviceId,
+  newMessageId,
   newSessionId,
   PROTOCOL_VERSION,
   RpcErrorCode,
@@ -159,6 +160,24 @@ export async function startFakeServer(): Promise<FakeServer> {
           send(makeError(req.id, RpcErrorCode.Unauthorized, "Finish the handshake first."));
         } else if (req.method === "session.list") {
           send(makeResult(req.id, { sessions: [sessionFixture()] }));
+        } else if (req.method === "message.send") {
+          // Delivered to whatever name was asked for: a local one, `<computer>:<name>` or `you`.
+          const to = String(req.params.to);
+          send(
+            makeResult(req.id, {
+              message: {
+                id: newMessageId(),
+                kind: "text",
+                body: req.params.body,
+                from: req.params.sessionId,
+                to,
+                urgent: false,
+                createdAt: NOW,
+              },
+              delivery: "inbox",
+              deliveredTo: { id: newSessionId(), name: to },
+            }),
+          );
         } else if (req.method === "session.heartbeat") {
           send(makeResult(req.id, { lastSeenAt: NOW }));
         } else if (req.method === "orchestrator.claim") {

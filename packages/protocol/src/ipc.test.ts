@@ -295,6 +295,21 @@ describe("message.*", () => {
     expect(schema.safeParse({ message: messageFixture(), delivery: "inbox" }).success).toBe(false);
   });
 
+  it("send result names a local session, a session on another computer, or the owner", () => {
+    const schema = ipcMethods["message.send"].result;
+    const ok = (name: string) =>
+      schema.safeParse({
+        message: messageFixture(),
+        delivery: "inbox",
+        deliveredTo: { id: newSessionId(), name },
+      }).success;
+    expect(ok("api")).toBe(true);
+    expect(ok("desktop:api")).toBe(true);
+    expect(ok("you")).toBe(true);
+    expect(ok("desktop:")).toBe(false);
+    expect(ok("a:b:c")).toBe(false);
+  });
+
   it("register: hostPid is one positive int, hostPids a chain of 1 to 8", () => {
     const reg = (over: Record<string, unknown>) =>
       req("session.register", { cli: "codex", cwd: "/r", ...over });
