@@ -1,67 +1,54 @@
-<!-- source: README.md sha256:7db9e57ba42c5865bb1a6467a7c583eb9835ffb2feb13a0e96981bc1a5d0f5d9 synced: 2026-12-05 -->
+<!-- source: README.md sha256:cff614c0cd27a2318ff8a7cbc22553658e524cb95e211d21fcb1b38e8797c3dc synced: 2026-12-05 -->
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-hero-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="brand/assets/readme-hero-light.svg">
-  <img alt="Conveno: Every AI coding session, in one meeting." src="brand/assets/readme-hero-light.svg" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/lockup-horizontal-dark.svg">
+  <img alt="Conveno" src="brand/assets/lockup-horizontal-light.svg" height="56">
 </picture>
 
-**Suas sessões de programação com IA, trabalhando como uma só equipe.**
+O Conveno faz suas sessões de programação com IA trocarem mensagens entre si. Uma sessão lidera e distribui o trabalho. As outras o pegam, mesmo quando estão ociosas, e perguntam a você quando precisam de uma decisão.
 
 [![CI](https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml/badge.svg)](https://github.com/0xPixelNinja/conveno/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/@conveno/cli?color=2346D9&label=npm)](https://www.npmjs.com/package/@conveno/cli)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-2346D9)](LICENSE)
 
-[Documentação](https://conveno.dev/docs/) · [Site](https://conveno.dev) · [Pro](https://conveno.dev/pricing/) · [Issues](https://github.com/0xPixelNinja/conveno/issues) · [Discussions](https://github.com/0xPixelNinja/conveno/discussions)
+[Docs](https://conveno.dev/docs/) · [Website](https://conveno.dev) · [Discussions](https://github.com/0xPixelNinja/conveno/discussions)
 
-<p align="center"><a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.es.md">Español</a> | <b>Português (BR)</b></p>
+[English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Español](README.es.md) · **Português (BR)**
 
-<p align="center"><sub>Esta tradução pode estar atrasada em relação à <a href="README.md">versão em inglês</a>. Em caso de diferença, vale a versão em inglês.</sub></p>
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-demo-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="brand/assets/readme-demo-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-demo-dark.svg">
+  <img alt="Gravação da tela inicial do Conveno. A líder, uma sessão do Claude Code, envia tarefas para sessões do Codex, OpenCode, Antigravity e Grok Build, e cada uma acorda e começa a trabalhar. A sessão do Grok Build fica âmbar e pergunta: publicar agora? Você a seleciona, responde que sim, que publique, e ela volta ao trabalho." src="brand/assets/readme-demo-light.svg" width="100%">
+</picture>
 
 ## Instalação
 
 ```sh
-npm i -g @conveno/cli
+npm install -g @conveno/cli
 conveno
 ```
 
-Precisa do Node 24 ou mais recente, no macOS, Linux ou Windows. Na primeira vez, o Conveno pergunta quais ferramentas você usa e qual sessão vai ser a líder (lead). Depois disso, ele abre numa tela inicial com todas as suas sessões.
+Você precisa do Node 24 ou posterior, no macOS, Linux ou Windows. Na primeira execução, ele pergunta quais ferramentas você usa e qual sessão deve liderar. Antes de alterar a configuração de uma ferramenta, mostra cada arquivo e pede sua confirmação. O [guia de primeiros passos](https://conveno.dev/docs/getting-started/) tem os detalhes.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-home-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="brand/assets/readme-home-light.svg">
-  <img alt="A tela inicial do Conveno num terminal. A sessão boss do Claude Code é a líder e está planejando o trabalho. Abaixo dela, api do Codex e login-page do OpenCode estão trabalhando, e styles do Antigravity está acordando. docs do Grok Build está esperando por você, em âmbar, com a pergunta: publicar agora? Uma caixa de atividade embaixo mostra as mensagens que as sessões trocaram entre si." src="brand/assets/readme-home-light.svg" width="100%">
-</picture>
+## Ferramentas compatíveis
 
-## O que ele faz
+| Ferramenta | Como uma sessão ociosa acorda |
+|---|---|
+| Claude Code | Um hook |
+| Codex | `codex queue` |
+| OpenCode | Um plugin |
+| Antigravity | `conveno agy-relay`, enquanto roda na conversa |
+| Grok Build | `conveno watch`, enquanto roda no monitor do Grok |
 
-- Uma sessão é a líder. Ela divide o trabalho e passa para as outras.
-- Sessões paradas acordam sozinhas quando chega uma mensagem.
-- A líder pode iniciar sessões auxiliares em segundo plano, em qualquer uma das ferramentas abaixo.
-- Quando uma sessão tem uma pergunta para você, ela aparece em âmbar para você notar logo.
-- Você continua usando cada ferramenta do jeito de sempre, com o seu próprio login.
+Você continua usando cada ferramenta como hoje, com o seu próprio login. O líder também pode iniciar sessões auxiliares em qualquer uma delas, em segundo plano ou em uma janela que você possa acompanhar. O [compat.json](packages/core/src/compat.json) lista as versões com as quais o Conveno foi testado.
 
-## Funciona com
+## Como funciona
 
-| Ferramenta | Acorda quando parada | Como |
-|---|---|---|
-| Claude Code | Sim | Um hook que escuta novas mensagens |
-| Codex | Sim | A fila própria do Codex |
-| OpenCode | Sim | Um pequeno plugin |
-| Antigravity | Sim | Um relay rodando em segundo plano (`conveno agy-relay`) |
-| Grok | Sim | Um observador na ferramenta monitor dele (`conveno watch`) |
+Cada sessão se conecta a um pequeno serviço no seu computador, e o serviço repassa as mensagens. Com o [Conveno Pro](https://conveno.dev/pricing/), as sessões dos seus outros computadores entram no mesmo time. As mensagens entre computadores são criptografadas de ponta a ponta, então o relay que as transporta não consegue lê-las. Todo o resto funciona sem conta.
 
-A configuração mostra cada alteração antes de gravar qualquer coisa. A [documentação](https://conveno.dev/docs/clis/) lista o que ela adiciona em cada ferramenta, e o [compat.json](packages/core/src/compat.json) lista as versões em que foi testada.
+## Privacidade
 
-## Seus outros computadores (Pro)
-
-Com o Conveno Pro, as sessões do seu notebook, do seu desktop e dos seus servidores trabalham como uma só equipe. As mensagens passam por um relay que só transporta mensagens lacradas, com criptografia de ponta a ponta, que ele não consegue ler. O Pro custa US$ 9 por mês (£ 7 no Reino Unido, € 9 na UE) com 14 dias de teste grátis (é preciso um cartão para começar). Você gerencia tudo em [app.conveno.dev](https://app.conveno.dev). Todo o resto funciona sem conta.
-
-## Privacidade e remoção
-
-- O Conveno nunca lê, guarda nem envia suas chaves de API ou o login das suas ferramentas.
-- Sem telemetria. O Conveno consulta o npm uma vez por dia para ver se há atualizações, e você pode desativar isso com `CONVENO_NO_UPDATE_CHECK=1`. Sem o Pro, nada mais sai do seu computador.
-- `conveno uninstall` remove tudo o que a configuração adicionou.
-- Encontrou um problema de segurança? Veja o [SECURITY.md](SECURITY.md).
+O Conveno não tem telemetria e nunca lê os logins nem as chaves de API das suas ferramentas. Uma vez por dia, ele pergunta ao npm qual é a versão mais recente; `CONVENO_NO_UPDATE_CHECK=1` desativa isso. `conveno uninstall` para o serviço e remove tudo o que o setup adicionou às suas ferramentas. Para relatar um problema de segurança, veja [SECURITY.md](SECURITY.md).
 
 ## Comandos
 
@@ -69,17 +56,18 @@ Com o Conveno Pro, as sessões do seu notebook, do seu desktop e dos seus servid
 |---|---|
 | `conveno` | Abre o app |
 | `conveno setup` | Conecta o Conveno às suas ferramentas de IA |
-| `conveno status` | Mostra quais sessões estão rodando |
+| `conveno status` | Mostra quais sessões estão em execução |
 | `conveno send <to> <text>` | Envia uma mensagem para uma sessão |
 | `conveno uninstall` | Remove o Conveno das suas ferramentas de IA |
 
-`conveno <command> --help` explica um comando. Mais detalhes na [documentação](https://conveno.dev/docs/commands/).
+`conveno <command> --help` explica um comando. A [documentação](https://conveno.dev/docs/commands/) lista todos.
 
-## Como contribuir
+## Contribuindo
 
-O Conveno é um projeto novo e muda rápido, então issues e ideias são muito bem-vindas. O [CONTRIBUTING.md](CONTRIBUTING.md) explica como compilar a partir do código-fonte, as regras que toda alteração segue e como adicionar uma ferramenta nova.
+Issues e ideias são bem-vindos. O [CONTRIBUTING.md](CONTRIBUTING.md) explica como compilar a partir do código-fonte e como adicionar uma ferramenta nova.
 
 ## Licença
 
-O código é Apache-2.0, exceto o relay em [packages/relay](packages/relay), que é AGPL-3.0. Veja [LICENSE](LICENSE) e [NOTICE](NOTICE).
-O nome e os arquivos em [brand](brand) não são cobertos por essa licença; os termos deles estão em [brand/LICENSE.md](brand/LICENSE.md).
+Apache-2.0, exceto o [packages/relay](packages/relay), que é AGPL-3.0. Veja [LICENSE](LICENSE) e [NOTICE](NOTICE). O nome e os arquivos em [brand](brand) têm termos próprios em [brand/LICENSE.md](brand/LICENSE.md).
+
+Esta é uma tradução do [README em inglês](README.md). Se houver diferenças, o README em inglês é o correto.
