@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.2 (2026-12-05)
+
 ### Added
 
 - The relay can run on your own server with workerd (`packages/relay/self-host/workerd.capnp`), as well as on Cloudflare Workers. See `packages/relay/README.md`.
