@@ -241,7 +241,7 @@ export async function loadCheckup(ctx: Ctx): Promise<Checkup> {
           : "Not on this computer",
       });
     } else if (check.status === "blocked") {
-      lines.push({ level: "error", text: `Blocked: ${check.note ?? "see Set up tools"}` });
+      lines.push({ level: "error", text: `Blocked: ${check.note ?? "see Your tools"}` });
     } else if (check.status === "not-set-up") {
       lines.push({ level: "warn", text: "Not set up yet", fixId });
     } else if (check.status === "needs-update") {
@@ -282,7 +282,7 @@ export async function loadCheckup(ctx: Ctx): Promise<Checkup> {
     } else {
       helpers.push({
         level: "info",
-        text: `${name} needs a small add-on to run helpers. Turn on Helper downloads in the menu.`,
+        text: `${name} needs a small add-on to run helpers. Turn on Helper downloads under Helper settings in the menu.`,
       });
     }
   }

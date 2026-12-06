@@ -1,32 +1,64 @@
 /** The menu (ctrl+p or /) and the key list (?): both open as a `DialogSelect` over home. */
 import type { ChoiceItem } from "../kit/index.js";
 
-export interface MenuItem {
-  id: string;
-  label: string;
-  /** The key that does the same from home. */
-  hint?: string;
+/** What the menu needs to know to leave out what does not apply. */
+export interface MenuContext {
+  /** A session is selected. Empty home has none, and "This session" goes. */
+  session?: {
+    /** On another computer: it cannot be stopped from here. */
+    remote: boolean;
+    /** Conveno started it in the background: it can be stopped. */
+    spawned: boolean;
+  };
+  /** The detail is docked on the right, so "Show details" has nothing to open. */
+  docked: boolean;
+  /** A newer Conveno is known and not installed yet. */
+  update: boolean;
 }
 
-export const MENU_ITEMS: MenuItem[] = [
-  { id: "send", label: "Send a message", hint: "enter" },
-  { id: "peek", label: "Show details", hint: "space" },
-  { id: "activity", label: "Show all the activity", hint: "a" },
-  { id: "lead", label: "Put someone in charge", hint: "l" },
-  { id: "rename", label: "Rename", hint: "r" },
-  { id: "start", label: "Start a helper", hint: "n" },
-  { id: "stop", label: "Stop this helper", hint: "s" },
-  { id: "remove", label: "Remove this session", hint: "x" },
-  { id: "setup", label: "Set up tools" },
-  { id: "check", label: "Check setup", hint: "c" },
+const item = (group: string, id: string, label: string, hint?: string): ChoiceItem => ({
+  id,
+  label,
+  group,
+  ...(hint ? { hint } : {}),
+});
+
+/**
+ * The menu (ctrl+p or /), in groups. A group's heading is drawn left of its first row and is
+ * never selectable. Keys on rows are the same keys home has.
+ */
+export function menuItems(ctx: MenuContext): ChoiceItem[] {
+  const s = ctx.session;
+  const here = "This session";
+  return [
+    ...(s
+      ? [
+          item(here, "send", "Send a message", "enter"),
+          ...(ctx.docked ? [] : [item(here, "peek", "Show details", "space")]),
+          item(here, "lead", "Put in charge", "l"),
+          item(here, "rename", "Rename", "r"),
+          // Stop is for helpers this computer started. Remove works for any session here.
+          ...(s.remote || !s.spawned ? [] : [item(here, "stop", "Stop this helper", "s")]),
+          item(here, "remove", "Remove this session", "x"),
+        ]
+      : []),
+    item("Team", "start", "Start a helper", "n"),
+    item("Team", "activity", "Show all the activity", "a"),
+    item("Settings", "check", "Your tools", "c"),
+    item("Settings", "helpers", "Helper settings"),
+    item("Settings", "account", "Account"),
+    item("Settings", "computers", "Other computers"),
+    ...(ctx.update ? [item("Conveno", "update", "Update Conveno", "u")] : []),
+    item("Conveno", "uninstall", "Uninstall Conveno"),
+    item("Conveno", "quit", "Quit", "q"),
+  ];
+}
+
+/** Helper settings: the three screens that used to sit in the menu. */
+export const HELPER_SETTINGS: ChoiceItem[] = [
   { id: "workers", label: "Worker access" },
-  { id: "downloads", label: "Helper downloads" },
   { id: "models", label: "Worker models" },
-  { id: "computers", label: "Other computers" },
-  { id: "account", label: "Account" },
-  { id: "update", label: "Update Conveno", hint: "u" },
-  { id: "uninstall", label: "Uninstall Conveno" },
-  { id: "quit", label: "Quit", hint: "q" },
+  { id: "downloads", label: "Helper downloads" },
 ];
 
 /** The key list. Picking a row does what the key does. */
@@ -40,7 +72,7 @@ export const KEY_ITEMS: ChoiceItem[] = [
   { id: "start", label: "n", hint: "start a new helper" },
   { id: "stop", label: "s", hint: "stop a helper you started" },
   { id: "remove", label: "x", hint: "take it off the list" },
-  { id: "check", label: "c", hint: "check your setup" },
+  { id: "check", label: "c", hint: "check your tools" },
   { id: "fix", label: "f", hint: "fix a tool that needs it" },
   { id: "update", label: "u", hint: "update Conveno" },
   { id: "menu", label: "ctrl+p or /", hint: "the menu" },

@@ -149,10 +149,15 @@ describe("the update action", () => {
     await m.press("u", () => expect(m.frame()).toContain("Couldn't check for updates."));
   });
 
-  it("is in the menu", async () => {
-    const m = mount();
+  it("is in the menu only while a newer one is known", async () => {
+    const none = mount();
+    await none.press("/", () => expect(none.frame()).toContain("What would you like to do?"));
+    await flush();
+    expect(none.frame()).not.toContain("Update Conveno");
+    const m = mount({ state: { update: OUT } });
     await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
     await flush();
+    expect(m.frame()).toContain("Update Conveno");
     for (const ch of "update") m.r.stdin.write(ch);
     await vi.waitFor(() => expect(m.frame()).toContain("Update Conveno"));
   });

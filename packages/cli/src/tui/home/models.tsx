@@ -290,9 +290,12 @@ export function WorkerModelsScreen({
 
   if (view.k === "clis") {
     if (data.clis.length === 0) {
-      return frame(<Quiet>No tool can run in the background yet. Set up tools first.</Quiet>, [
-        esc,
-      ]);
+      return frame(
+        <Quiet>
+          No tool can run in the background yet. Use Your tools in the menu to set up first.
+        </Quiet>,
+        [esc],
+      );
     }
     return frame(
       <>

@@ -31,7 +31,7 @@ function startErrorText(code: string | undefined, tool: string): string | undefi
     case "outside-home":
       return "This folder is outside your home folder. Helpers can only start inside it.";
     case "adapter-missing":
-      return `${tool} needs its helper add-on. Turn on Helper downloads in the menu, or choose another tool.`;
+      return `${tool} needs its helper add-on. Turn on Helper downloads under Helper settings in the menu, or choose another tool.`;
     case "no-npx":
       return `${tool} needs Node.js to get its helper add-on. Install Node.js, or choose another tool.`;
     case "acp-missing":

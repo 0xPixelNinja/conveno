@@ -277,6 +277,46 @@ describe("DialogSelect", () => {
   });
 });
 
+describe("DialogSelect key bar", () => {
+  it("says esc close, or esc back when it was opened from another dialog", async () => {
+    const root = mountOpener((d) =>
+      d.push(<DialogSelect items={tools} onSelect={() => undefined} />, { title: "Pick" }),
+    );
+    await flush();
+    await pressUntil(root.stdin, "o", () =>
+      expect(root.lastFrame()).toContain("enter pick · esc close"),
+    );
+    const over = mountOpener((d) =>
+      d.push(<DialogSelect items={tools} onSelect={() => undefined} />, {
+        title: "Pick",
+        back: true,
+      }),
+    );
+    await flush();
+    await pressUntil(over.stdin, "o", () =>
+      expect(over.lastFrame()).toContain("enter pick · esc back"),
+    );
+    expect(over.lastFrame()).not.toContain("esc close");
+  });
+
+  it("shows a group's heading once, on its first row, and arrows move over rows only", async () => {
+    const grouped = [
+      { id: "a", label: "Alpha", group: "One" },
+      { id: "b", label: "Beta", group: "One" },
+      { id: "c", label: "Gamma", group: "Two" },
+    ];
+    const r = mountOpener((d) =>
+      d.push(<DialogSelect items={grouped} onSelect={() => undefined} />, { title: "Pick" }),
+    );
+    await flush();
+    await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toMatch(/One\s+› Alpha/));
+    expect((r.lastFrame() ?? "").match(/One/g)?.length).toBe(1);
+    r.stdin.write(`${ESC}[B`);
+    r.stdin.write(`${ESC}[B`);
+    await vi.waitFor(() => expect(r.lastFrame()).toMatch(/Two\s+› Gamma/));
+  });
+});
+
 describe("DialogConfirm", () => {
   it("answers with y and closes", async () => {
     const onYes = vi.fn();

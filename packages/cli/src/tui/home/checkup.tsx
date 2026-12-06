@@ -1,4 +1,4 @@
-/** "Check setup": what Conveno found, tool by tool, with a fix for each thing that needs one. */
+/** "Your tools" (menu and `c`): what Conveno found, tool by tool, with a fix for each thing that needs one. */
 import { Box } from "ink";
 import { useEffect, useRef, useState } from "react";
 import type { AppActions, Checkup, CheckupLine } from "../contract.js";
@@ -12,6 +12,8 @@ export interface CheckupProps {
   actions: Pick<AppActions, "getCheckup">;
   /** Fix these. Call `after` when the fix screen closes, so the check reads again. */
   onFix(problems: Problem[], after: () => void): void;
+  /** Run the setup flow again. */
+  onSetUp(): void;
   onBack(): void;
 }
 
@@ -22,7 +24,7 @@ interface Row extends ListRow {
   group: string;
 }
 
-export function CheckupScreen({ actions, onFix, onBack }: CheckupProps) {
+export function CheckupScreen({ actions, onFix, onSetUp, onBack }: CheckupProps) {
   const k = useKit();
   const room = useRoom();
   const [data, setData] = useState<Checkup | undefined>();
@@ -72,14 +74,16 @@ export function CheckupScreen({ actions, onFix, onBack }: CheckupProps) {
     if (key.escape) onBack();
     else if (input === "f") fix(fixable);
     else if (input === "r") again();
+    else if (input === "s") onSetUp();
   });
 
   const esc = { k: "esc", label: "back", run: onBack };
+  const setUp = { k: "s", label: "set up again", run: onSetUp };
   if (failed) {
     return (
       <Box flexDirection="column" width={room.width}>
         <Quiet>{failed}</Quiet>
-        <Keys keys={[{ k: "r", label: "try again", run: again }, esc]} width={room.width} />
+        <Keys keys={[{ k: "r", label: "try again", run: again }, setUp, esc]} width={room.width} />
       </Box>
     );
   }
@@ -120,6 +124,7 @@ export function CheckupScreen({ actions, onFix, onBack }: CheckupProps) {
               ]
             : []),
           { k: "r", label: "check again", run: again },
+          setUp,
           esc,
         ]}
         width={room.width}

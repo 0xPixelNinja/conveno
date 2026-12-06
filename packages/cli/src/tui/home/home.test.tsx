@@ -6,7 +6,7 @@ import { MouseHub } from "../mouse.js";
 import { flush, hubReady, pressUntil } from "../test-helpers.js";
 import { MouseProvider } from "../ui.js";
 import type { HomeDeps } from "./deps.js";
-import { fakeStore, fleet, fleetActivity, sid } from "./fixtures.js";
+import { fakeSession, fakeStore, fleet, fleetActivity, sid } from "./fixtures.js";
 import { Home } from "./Home.js";
 import { FLASH_MS } from "./sessions.js";
 import { clock, problemLine, problemsOf } from "./util.js";
@@ -619,10 +619,10 @@ describe("home: the menu", () => {
     // q and arrows go to the menu, not to home.
     await type(m, "q");
     expect(m.onQuit).not.toHaveBeenCalled();
-    expect(m.frame()).toContain("› Quit");
+    expect(m.frame()).toMatch(/› Quit/);
     expect(m.frame()).not.toContain("Send a message");
-    m.selected("Claude Code boss")();
     await m.press(ESC, () => expect(m.frame()).not.toContain("What would you like to do?"));
+    m.selected("Claude Code boss")();
     await m.press("\x10", () => expect(m.frame()).toContain("What would you like to do?"));
   });
 
@@ -676,7 +676,7 @@ describe("home: the menu", () => {
     await flush();
     await m.click("/ menu");
     await vi.waitFor(() => expect(m.frame()).toContain("What would you like to do?"));
-    await m.click("Put someone in charge", true);
+    await m.click("Put in charge", true);
     await vi.waitFor(() => expect(m.frame()).toContain("is already in charge."));
   });
 
@@ -684,12 +684,17 @@ describe("home: the menu", () => {
     const m = mount({ state: team(6) });
     await flush();
     await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
-    await type(m, "worker models");
+    await type(m, "helper settings");
+    await m.press("\r", () => expect(m.frame()).toContain("╭─ Helper settings"));
+    await m.press(DOWN, () => expect(m.frame()).toMatch(/› Worker models/));
     await m.press("\r", () => expect(m.frame()).toContain("╭─ Worker models"));
     // Home is still there under it.
     expect(m.lines()[1]).toContain("╭─ Sessions");
-    // Esc goes back one step: to the menu first, then home.
+    // Esc goes back one step: to Helper settings, then the menu, then home.
     await m.press(ESC, () => expect(m.frame()).not.toContain("╭─ Worker models"));
+    expect(m.frame()).toContain("╭─ Helper settings");
+    expect(m.frame()).toMatch(/› Worker models/);
+    await m.press(ESC, () => expect(m.frame()).not.toContain("╭─ Helper settings"));
     expect(m.frame()).toContain("What would you like to do?");
     expect(m.frame()).toContain("╭─ Sessions");
     await m.press(ESC, () => expect(m.frame()).not.toContain("What would you like to do?"));
@@ -699,7 +704,7 @@ describe("home: the menu", () => {
     const m = mount({ state: team(6) });
     await flush();
     for (const [query, title] of [
-      ["worker access", "╭─ Worker access"],
+      ["your tools", "╭─ Your tools"],
       ["other computers", "╭─ Other computers"],
       ["account", "╭─ Account"],
       ["uninstall", "╭─ Uninstall Conveno"],
@@ -718,7 +723,8 @@ describe("home: the menu", () => {
     const m = mount({ state: team(6), actions: { setWorkerAccess } });
     await flush();
     await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
-    await type(m, "worker access");
+    await type(m, "helper settings");
+    await m.press("\r", () => expect(m.frame()).toContain("╭─ Helper settings"));
     await m.press("\r", () => expect(m.frame()).toContain("› Read and edit"));
     await m.press(DOWN, () => expect(m.frame()).toContain("› Everything"));
     await m.press("\r", () => expect(m.frame()).toContain("Workers now get full access."));
@@ -729,20 +735,192 @@ describe("home: the menu", () => {
     const m = mount({ state: team(6) });
     await flush();
     await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
-    await type(m, "put someone");
+    await type(m, "put in");
     await m.press("\r", () => expect(m.frame()).toContain("is already in charge."));
     expect(m.frame()).not.toContain("What would you like to do?");
   });
 
-  it("opens the tool picker for set up tools, and quits from the menu", async () => {
+  it("runs the setup again from Your tools, and quits from the menu", async () => {
     const m = mount({ state: team(2) });
     await flush();
     await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
-    await type(m, "set up");
-    await m.press("\r", () => expect(m.onSetup).toHaveBeenCalled());
+    await type(m, "your tools");
+    await m.press("\r", () => expect(m.frame()).toContain("set up again"));
+    await m.press("s", () => expect(m.onSetup).toHaveBeenCalled());
     await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
     await type(m, "quit");
     await m.press("\r", () => expect(m.onQuit).toHaveBeenCalled());
+  });
+});
+
+/** The rows of the open menu, in order, as the headings and labels the frame shows. */
+function menuRows(m: { lines(): string[] }): string[] {
+  const lines = m.lines();
+  const top = lines.findIndex((l) => l.includes("What would you like to do?"));
+  const end = lines.findIndex((l, i) => i > top && l.includes("esc close"));
+  return lines.slice(top + 2, end - 1).map((l) => l.replace(/^[^│]*│\s?|\s*│.*$/g, "").trim());
+}
+describe("home: the menu groups", () => {
+  const empty = ["Start a helper", "Show all the activity", "Your tools", "Helper settings"];
+  it("leaves out This session on empty home", async () => {
+    const m = mount({ rows: 40, state: {} });
+    await flush();
+    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    const f = m.frame();
+    expect(f).not.toContain("This session");
+    expect(f).not.toContain("Send a message");
+    for (const l of empty) expect(f).toContain(l);
+    expect(f).not.toContain("Update Conveno");
+  });
+
+  it("shows This session for a normal session, with Remove but not Stop", async () => {
+    const m = mount({ rows: 40, state: team(2) });
+    await flush();
+    await m.press("/", () => expect(m.frame()).toContain("This session"));
+    const f = m.frame();
+    expect(f).toContain("Put in charge");
+    expect(f).toContain("Remove this session");
+    expect(f).not.toContain("Stop this helper");
+    expect(f).not.toContain("Update Conveno");
+  });
+
+  it("shows Stop only for a helper this computer started", async () => {
+    const m = mount({
+      rows: 40,
+      state: { sessions: [fakeSession(1, { name: "api-fix", spawned: true })] },
+    });
+    await flush();
+    await m.press("/", () => expect(m.frame()).toContain("This session"));
+    expect(m.frame()).toContain("Stop this helper");
+    expect(m.frame()).toContain("Remove this session");
+  });
+
+  it("shows the groups in order, with Update Conveno when one is known", async () => {
+    const m = mount({
+      rows: 40,
+      state: { ...team(2), update: { current: "0.2.1", latest: "0.2.2" } },
+    });
+    await flush();
+    await m.press("/", () => expect(m.frame()).toContain("This session"));
+    const f = m.frame();
+    const at = ["This session", "Team", "Settings", "Conveno  "].map((h) => f.indexOf(h));
+    expect(at.every((n) => n >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(f.indexOf("Update Conveno")).toBeLessThan(f.indexOf("Uninstall Conveno"));
+    expect(f).not.toContain("Worker access");
+    expect(f).not.toContain("Set up tools");
+  });
+
+  it("heads each group once, on its first row, and moves over every row", async () => {
+    const m = mount({ rows: 40, state: team(2) });
+    await flush();
+    await m.press("/", () => expect(m.frame()).toContain("This session"));
+    const rows = menuRows(m);
+    // One heading per group, never a row of its own.
+    for (const h of ["This session", "Team", "Settings", "Conveno"]) {
+      expect(rows.filter((r) => r.startsWith(h)).length).toBe(1);
+    }
+    expect(rows.some((r) => /^(This session|Team|Settings|Conveno)$/.test(r))).toBe(false);
+    // Down from the last row of a group lands on the first of the next.
+    await m.press(DOWN, () => expect(m.frame()).toMatch(/› Show details/));
+    for (let i = 0; i < 4; i++) await m.press(DOWN, () => undefined);
+    await vi.waitFor(() => expect(m.frame()).toMatch(/› Start a helper/));
+  });
+
+  it("filters across groups and keeps each match's heading", async () => {
+    const m = mount({ rows: 40, state: team(2) });
+    await flush();
+    await m.press("/", () => expect(m.frame()).toContain("This session"));
+    await type(m, "re");
+    const f = m.frame();
+    expect(f).toContain("Rename");
+    expect(f).toContain("Remove this session");
+    expect(f).not.toContain("Send a message");
+    expect(f).toMatch(/This session\s+› Rename/);
+    await type(m, "zzz");
+    expect(m.frame()).toContain("Nothing matches.");
+  });
+
+  it("keeps every shortcut on its row", async () => {
+    const m = mount({
+      rows: 40,
+      state: { ...team(2), update: { current: "0.2.1", latest: "0.2.2" } },
+    });
+    await flush();
+    await m.press("/", () => expect(m.frame()).toContain("This session"));
+    const f = m.frame();
+    const hints: Record<string, string> = {
+      "Send a message": "enter",
+      "Show details": "space",
+      "Put in charge": "l",
+      Rename: "r",
+      "Remove this session": "x",
+      "Start a helper": "n",
+      "Show all the activity": "a",
+      "Your tools": "c",
+      "Update Conveno": "u",
+      Quit: "q",
+    };
+    for (const [label, key] of Object.entries(hints)) {
+      expect(f.split("\n").find((l) => l.includes(label))).toMatch(
+        new RegExp(`${label}\\s+${key}\\b`),
+      );
+    }
+  });
+
+  it("opens Helper settings with its three rows, and each opens its screen", async () => {
+    const m = mount({ rows: 40, state: team(2) });
+    await flush();
+    for (const [downs, title] of [
+      [0, "╭─ Worker access"],
+      [1, "╭─ Worker models"],
+      [2, "╭─ Helper downloads"],
+    ] as const) {
+      await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+      await type(m, "helper settings");
+      await m.press("\r", () => expect(m.frame()).toContain("╭─ Helper settings"));
+      for (const w of ["Worker access", "Worker models", "Helper downloads"]) {
+        expect(m.frame()).toContain(w);
+      }
+      // Opened over the menu, so Esc goes back and the key bar says so.
+      expect(m.frame()).toContain("enter pick · esc back");
+      expect(m.frame()).not.toContain("esc close");
+      for (let i = 0; i < downs; i++) await m.press(DOWN, () => undefined);
+      await m.press("\r", () => expect(m.frame()).toContain(title));
+      await m.press(ESC, () => expect(m.frame()).not.toContain(title));
+      expect(m.frame()).toContain("╭─ Helper settings");
+      await m.press(ESC, () => expect(m.frame()).not.toContain("╭─ Helper settings"));
+      await m.press(ESC, () => expect(m.frame()).not.toContain("What would you like to do?"));
+    }
+  });
+
+  it("fits the full menu at 80x24 and 80x25 for a helper, and 120x30", async () => {
+    for (const [columns, rows] of [
+      [80, 24],
+      [80, 25],
+      [120, 30],
+    ] as const) {
+      const m = mount({
+        columns,
+        rows,
+        state: { sessions: [fakeSession(1, { name: "api-fix", spawned: true })] },
+      });
+      await flush();
+      await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+      const f = m.frame();
+      for (const l of [
+        "Send a message",
+        "Stop this helper",
+        "Remove this session",
+        "Show all the activity",
+        "Helper settings",
+        "Other computers",
+        "Uninstall Conveno",
+        "Quit",
+      ]) {
+        expect(f, `${columns}x${rows} ${l}`).toContain(l);
+      }
+    }
   });
 });
 

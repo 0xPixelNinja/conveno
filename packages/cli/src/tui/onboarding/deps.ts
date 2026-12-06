@@ -301,7 +301,7 @@ async function installTool(ctx: Ctx, cli: CliKind, io: StepIo): Promise<StepResu
   if (!where) {
     return {
       ok: false,
-      reason: `${name} is installed. Close this window, open a new one, type conveno, and choose Set up tools.`,
+      reason: `${name} is installed. Close this window, open a new one, type conveno, and choose Your tools, then Set up again.`,
     };
   }
   io.line(`Found it at ${tilde(where, ctx.home)}`);

@@ -296,7 +296,14 @@ describe("check setup", () => {
 
   it("groups the lines per tool and starts on the one that needs a fix", async () => {
     const m = mountScreen(
-      (s) => <CheckupScreen actions={s.actions} onFix={() => undefined} onBack={() => undefined} />,
+      (s) => (
+        <CheckupScreen
+          actions={s.actions}
+          onFix={() => undefined}
+          onBack={() => undefined}
+          onSetUp={() => undefined}
+        />
+      ),
       {
         getCheckup: async () => checkup,
       },
@@ -315,7 +322,14 @@ describe("check setup", () => {
     const getCheckup = vi.fn(async () => checkup);
     const onFix = vi.fn((_p: unknown, after: () => void) => after());
     const m = mountScreen(
-      (s) => <CheckupScreen actions={s.actions} onFix={onFix} onBack={() => undefined} />,
+      (s) => (
+        <CheckupScreen
+          actions={s.actions}
+          onFix={onFix}
+          onBack={() => undefined}
+          onSetUp={() => undefined}
+        />
+      ),
       {
         getCheckup,
       },
@@ -329,7 +343,14 @@ describe("check setup", () => {
   it("says everything is fine when nothing needs a look, and goes back with esc", async () => {
     const onBack = vi.fn();
     const m = mountScreen(
-      (s) => <CheckupScreen actions={s.actions} onFix={() => undefined} onBack={onBack} />,
+      (s) => (
+        <CheckupScreen
+          actions={s.actions}
+          onFix={() => undefined}
+          onBack={onBack}
+          onSetUp={() => undefined}
+        />
+      ),
       {
         getCheckup: async () => ({ groups: [checkup.groups[0] as never] }),
       },
@@ -344,7 +365,14 @@ describe("check setup", () => {
       .mockRejectedValueOnce(new Error("Conveno can't be reached."))
       .mockResolvedValueOnce(checkup);
     const m = mountScreen(
-      (s) => <CheckupScreen actions={s.actions} onFix={() => undefined} onBack={() => undefined} />,
+      (s) => (
+        <CheckupScreen
+          actions={s.actions}
+          onFix={() => undefined}
+          onBack={() => undefined}
+          onSetUp={() => undefined}
+        />
+      ),
       {
         getCheckup,
       },
@@ -449,14 +477,15 @@ describe("on home", () => {
   it("the menu lists the new items", async () => {
     const m = mountHome({ sessions: [boss], setup });
     await m.press("/", () => expect(m.frame()).toContain("Start a helper"));
-    expect(m.frame()).toContain("Check setup");
+    expect(m.frame()).toContain("Your tools");
+    expect(m.frame()).toContain("Helper settings");
   });
 
   it("the key list explains the new keys", async () => {
     const m = mountHome({ sessions: [boss], setup }, {}, { columns: 100, rows: 40 });
     await m.press("?", () => expect(m.frame()).toContain("start a new helper"));
     expect(m.frame()).toContain("stop a helper you started");
-    expect(m.frame()).toContain("check your setup");
+    expect(m.frame()).toContain("check your tools");
   });
 
   it("says so when no tool is ready to run a helper", async () => {

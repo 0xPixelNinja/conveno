@@ -30,7 +30,7 @@ who has never heard of MCP, hooks, daemons or config files.
 ## The choice of tools
 
 Conveno acts on the AI tools the person chose in the onboarding, never on every tool installed.
-The choice is `tools` in the settings file. Only the onboarding (menu: "Set up tools", or
+The choice is `tools` in the settings file. Only the onboarding (menu: "Your tools", then `s` set up again, or
 `conveno setup`) and `conveno setup --cli` write it, and only after the setup worked, with the
 tools that were set up. Installs from before the choice existed have none saved: it is taken once
 from the tools that already have Conveno's setup, and saved.
@@ -102,7 +102,7 @@ message moves between two of them a dot travels along the wire between them.
   An ellipsis is fine for something shown in full elsewhere (a long session name or state in a
   table row: the details show it; a home Activity line: `a` shows the log wrapped), and below
   those sizes where the content does not fit. A list row cut that way shows whole under the list
-  while it is selected (Check setup, Worker access, the menu's hints). A choice's hint wraps
+  while it is selected (Your tools, Worker access, the menu's hints). A choice's hint wraps
   beside its label, or in a narrow window shows under the focused one. A card title too long for
   its border goes inside the card, wrapped. Buttons that do not fit go onto another row, each
   one whole. `pnpm --filter @conveno/cli fit-audit` draws every screen at these sizes and checks.
@@ -302,11 +302,24 @@ One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the 
   enter message · space peek · n new helper · / menu · ? keys`; keys are dropped lowest priority
   first (`q`, `x`, `r`, `l`, then `a`), at 60 only `enter`, `n`, `/` and `?` stay. `u update`
   joins the bar, and stays, while an update waits.
-- Menu (ctrl+p), a dialog you narrow by typing: Send a message · Show details · Show all the
-  activity · Put someone in charge · Rename · Start a helper · Stop this helper · Remove ·
-  Set up tools · Check setup · Update Conveno · Worker access · Helper downloads · Worker models · Other computers
-  · Account · Uninstall Conveno · Quit. Every screen and question it opens is a dialog over the
-  menu, so Esc comes back to it.
+- Menu (ctrl+p or `/`), a large dialog you narrow by typing, in groups. A group's heading is a
+  quiet sentence-case word in a column left of the group's first row, so a heading costs no row,
+  is never selectable and the arrows only visit rows. Filtering keeps the heading on the first
+  match of each group; the heading text itself is not searched. Groups, in order:
+  - This session: Send a message · Show details · Put in charge · Rename · Stop this helper (only
+    a helper this computer started) · Remove this session. With nothing selected (empty home) the
+    group is gone. Show details is also gone while the detail is docked.
+  - Team: Start a helper · Show all the activity.
+  - Settings: Your tools (`c`, the Check setup screen; its key bar has `s set up again`, which
+    closes everything and runs the onboarding from the tool question) · Helper settings (a small
+    list of Worker access, Worker models and Helper downloads, each opening over it, so Esc goes
+    back to Helper settings, then to the menu) · Account · Other computers.
+  - Conveno: Update Conveno (only while a newer version is known and not installed; `u` works
+    always) · Uninstall Conveno · Quit.
+  Every row shows the key home has for it. Every screen and question the menu opens is a dialog
+  over it, so Esc comes back. A `DialogSelect` opened with `back` says `esc back` in its key bar, not `esc close`. At 80x24 the longest menu (a helper selected) fits whole; with an
+  update on top it scrolls by one row. `fit-audit` has the menu cases (empty, helper, update,
+  filtering).
 - Start a helper (`n`): pick a tool (only ones that are set up and can run in the background; one
   tool skips the question), type the task, then a summary with Start, Where (in the background, or
   in a new window; only when a terminal window can open on this computer, `canOpenWindow`), What it
@@ -328,7 +341,7 @@ One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the 
   (`replaceStaleDaemon`). When the install method is unknown (npx, a project folder), the dialog
   shows the one command to run. Without a known update, `u` asks npm right then, even when the daily
   check is off.
-- Check setup (`c`): what `conveno doctor` finds, in plain words, grouped as Conveno, one group per
+- Your tools (`c`, the screen that was called Check setup): what `conveno doctor` finds, in plain words, grouped as Conveno, one group per
   tool, Helpers. A line that can be fixed has `fix`: enter fixes that one, `f` all of them, `r`
   checks again.
 - Helper downloads: On or Off for letting Conveno download the small add-on Claude Code and Codex
