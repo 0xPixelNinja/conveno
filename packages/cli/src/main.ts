@@ -26,7 +26,7 @@ import { runUninstall } from "./uninstall.js";
 import { VERSION } from "./version.js";
 
 export const DESCRIPTION =
-  "Conveno lets AI coding sessions on one machine find each other and exchange messages.";
+  "Conveno lets AI coding sessions on one computer find and message each other.";
 
 export function helpText(ctx: Ctx): string {
   const t = ctx.theme;

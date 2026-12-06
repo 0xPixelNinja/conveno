@@ -105,19 +105,51 @@ export interface Failure {
   didYouMean?: string;
 }
 
-/** Error block: what happened, detail, fix, then `exit N · ref e_code`. Goes to stderr. */
-export function errorBlock(theme: Theme, f: Failure): string {
-  const lines = [`${theme.status("error")} ${f.what}`];
-  for (const d of f.detail ?? []) lines.push(`  ${d}`);
-  if (f.fix) lines.push(`  ${theme.paint("quiet", "fix")}  ${f.fix}`);
-  if (f.didYouMean) lines.push(`  ${f.didYouMean}`);
+/**
+ * `text` after `lead`, wrapped at spaces to `width` columns with the rows after the first
+ * indented to line up under it. A word longer than a row (a path, a URL, a command) is kept whole
+ * on a row of its own and left to the terminal. No `width`: one row, as before.
+ */
+export function hang(lead: string, text: string, width?: number): string {
+  if (!width) return `${lead}${text}`;
+  const indent = " ".repeat(visibleLength(lead));
+  const rows: string[] = [];
+  let row = lead;
+  let empty = true;
+  for (const word of text.split(" ")) {
+    if (!empty && visibleLength(`${row} ${word}`) > width) {
+      rows.push(row);
+      row = indent + word;
+    } else {
+      row = empty ? row + word : `${row} ${word}`;
+    }
+    empty = false;
+  }
+  rows.push(row);
+  return rows.join("\n");
+}
+
+/** Columns to wrap stderr text to: the terminal's width, or none when it is not a terminal. */
+export function errWidth(): number | undefined {
+  return process.stderr.isTTY && process.stderr.columns ? process.stderr.columns : undefined;
+}
+
+/**
+ * Error block: what happened, detail, fix, then `exit N · ref e_code`. Goes to stderr. With a
+ * `width` the detail and fix lines wrap under themselves instead of running past the window.
+ */
+export function errorBlock(theme: Theme, f: Failure, width?: number): string {
+  const lines = [hang(`${theme.status("error")} `, f.what, width)];
+  for (const d of f.detail ?? []) lines.push(hang("  ", d, width));
+  if (f.fix) lines.push(hang(`  ${theme.paint("quiet", "fix")}  `, f.fix, width));
+  if (f.didYouMean) lines.push(hang("  ", f.didYouMean, width));
   lines.push("", theme.paint("quiet", `exit ${f.exit} ${theme.glyph("bullet")} ref ${f.ref}`));
   return `${lines.join("\n")}\n`;
 }
 
 /** Print an error block on stderr and return its exit code. */
 export function fail(ctx: { theme: Theme; err(text: string): void }, f: Failure): number {
-  ctx.err(errorBlock(ctx.theme, f));
+  ctx.err(errorBlock(ctx.theme, f, errWidth()));
   return f.exit;
 }
 
@@ -166,10 +198,16 @@ export function plainError(e: unknown): string {
     .replace(/\.\.$/, ".");
 }
 
-export function warnBlock(theme: Theme, what: string, fix: string, why?: string): string {
-  const lines = [`${theme.status("warn")} ${what}`];
-  if (why) lines.push(`  ${theme.paint("quiet", "why")}  ${why}`);
-  lines.push(`  ${theme.paint("quiet", "fix")}  ${fix}`);
+export function warnBlock(
+  theme: Theme,
+  what: string,
+  fix: string,
+  why?: string,
+  width: number | undefined = errWidth(),
+): string {
+  const lines = [hang(`${theme.status("warn")} `, what, width)];
+  if (why) lines.push(hang(`  ${theme.paint("quiet", "why")}  `, why, width));
+  lines.push(hang(`  ${theme.paint("quiet", "fix")}  `, fix, width));
   return `${lines.join("\n")}\n`;
 }
 

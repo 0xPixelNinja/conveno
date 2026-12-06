@@ -26,7 +26,7 @@ import { fitKeys, KeyBar, type KeyHint, keysWidth } from "./keybar.js";
 import { useKeys } from "./layer.js";
 import { useLiveState } from "./live.js";
 import { Mark } from "./mark.js";
-import { wrapWords } from "./text.js";
+import { cellWidth, wrapRows } from "./text.js";
 import { TitledBox } from "./titled-box.js";
 import { strong, tint, useKit } from "./util.js";
 import { TOO_NARROW, useViewport } from "./viewport.js";
@@ -47,9 +47,8 @@ export const cardWidth = (columns: number, wide = false): number =>
 export const cardInner = (columns: number, wide = false): number =>
   Math.max(0, cardWidth(columns, wide) - CARD_CHROME);
 
-/** The lines `text` takes when wrapped at `width`. */
-export const wrapLines = (text: string, width: number): string[] =>
-  wrapWords(text, Math.max(1, width)).split("\n");
+/** The lines `text` takes when wrapped at `width`. A word too long for a row is broken, never cut. */
+export const wrapLines = (text: string, width: number): string[] => wrapRows(text, width);
 
 /** Where the card sits in the run: `index` is zero-based. */
 export interface CardStage {
@@ -110,14 +109,19 @@ export function CardFrame({ title, stage, keys, need, wide = false, children }: 
   }
   const w = cardWidth(columns, wide);
   const avail = Math.max(1, rows - 1);
+  const inner = cardInner(columns, wide);
+  // A title too long for the top border (the question a step asks, in a narrow window) is not
+  // cut there: it goes inside the card, wrapped, in bold.
+  const titleInside = title !== undefined && cellWidth(title) > w - 6;
+  // The title's rows and a blank row under them.
+  const titleRows = titleInside ? [...wrapRows(title, inner), ""] : [];
   // Borders and the blank row under the title come on top of the body.
-  const full = need + 3;
+  const full = need + 3 + titleRows.length;
   const showDots = 1 + full + 2 <= avail;
   const showHeader = 1 + full <= avail;
   const above = showHeader ? 1 : 0;
   const below = showDots ? 2 : 0;
   const height = Math.max(1, Math.min(full, avail - above - below));
-  const inner = cardInner(columns, wide);
   const fitted = fitKeys(keys, columns, k.ascii);
   return (
     <Box flexDirection="column" width={columns} height={rows}>
@@ -140,11 +144,19 @@ export function CardFrame({ title, stage, keys, need, wide = false, children }: 
             <Text {...k.quiet}>{`step ${stage.index + 1} of ${stage.count}`}</Text>
           </Box>
         ) : null}
-        <TitledBox width={w} height={height} {...(title ? { title } : {})} focused>
+        <TitledBox width={w} height={height} {...(title && !titleInside ? { title } : {})} focused>
           <Box flexDirection="column" width={w - 4} paddingLeft={2}>
             <Text> </Text>
+            {titleRows.map((row, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: rows of one title
+              <Text key={i} {...strong(k)} {...k.ink}>
+                {row || " "}
+              </Text>
+            ))}
             <WidthContext.Provider value={inner}>
-              <RoomContext.Provider value={{ width: inner, height: Math.max(0, height - 3) }}>
+              <RoomContext.Provider
+                value={{ width: inner, height: Math.max(0, height - 3 - titleRows.length) }}
+              >
                 {children}
               </RoomContext.Provider>
             </WidthContext.Provider>

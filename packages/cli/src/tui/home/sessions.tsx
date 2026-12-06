@@ -11,6 +11,7 @@ import {
   padCells,
   type Tone,
   treePrefix,
+  wrapRows,
   wrapWords,
 } from "../kit/index.js";
 import { tint, useKit } from "../kit/util.js";
@@ -159,9 +160,15 @@ export function ActivityList({
   if (height <= 0) return null;
   if (entries.length === 0) {
     return (
-      <Text wrap="truncate" {...k.quiet}>
-        {cutCells("Messages between your tools show up here.", width, k.ascii)}
-      </Text>
+      <Box flexDirection="column">
+        {wrapRows("Messages between your tools show up here.", width)
+          .slice(0, height)
+          .map((row) => (
+            <Text key={row} wrap="truncate" {...k.quiet}>
+              {row}
+            </Text>
+          ))}
+      </Box>
     );
   }
   const lines = entries.map((e) => (
@@ -172,28 +179,28 @@ export function ActivityList({
   return <ScrollView lines={lines} height={height} stickToBottom />;
 }
 
-/** One `label  value` line of the detail. */
-function Field({
-  label,
-  value,
-  width,
-  tone,
-}: {
-  label: string;
-  value: string;
-  width: number;
-  tone?: Tone;
-}) {
-  const k = useKit();
-  return (
-    <Text wrap="truncate">
-      <Text {...k.quiet}>{padCells(label, 10, { ascii: k.ascii })}</Text>
-      <Text {...(tone ? tint(k.c[tone]) : k.ink)}>
-        {cutCells(plain(value, k.ascii), Math.max(1, width - 10), k.ascii)}
+/**
+ * One `label  value` field of the detail, as rows: the value wraps under itself and is never cut
+ * (a folder path, a long model name, what a session is doing).
+ */
+function fieldRows(
+  k: ReturnType<typeof useKit>,
+  f: { key: string; label: string; value: string; width: number; tone?: Tone },
+): ReactNode[] {
+  const rows = wrapRows(plain(f.value, k.ascii), Math.max(1, f.width - LABEL_W));
+  return rows.map((row, i) => (
+    // biome-ignore lint/suspicious/noArrayIndexKey: rows of one field, in order
+    <Text key={`${f.key}${i}`} wrap="truncate">
+      <Text {...k.quiet}>
+        {i === 0 ? padCells(f.label, LABEL_W, { ascii: k.ascii }) : " ".repeat(LABEL_W)}
       </Text>
+      <Text {...(f.tone ? tint(k.c[f.tone]) : k.ink)}>{row}</Text>
     </Text>
-  );
+  ));
 }
+
+/** Cells for a field's label. */
+const LABEL_W = 10;
 
 function Rule({ title, width }: { title: string; width: number }) {
   const k = useKit();
@@ -235,50 +242,18 @@ export function DetailBody({
   const where = `${s.remote ? (s.deviceName ?? "another computer") : "this computer"} · ${s.cwd}`;
   const asking = needsYou(s) || wasDenied(s);
 
+  const field = (key: string, value: string, tone?: Tone): ReactNode[] =>
+    fieldRows(k, { key, label: key, value, width, ...(tone ? { tone } : {}) });
   const fields: ReactNode[] = [
-    ...(s.isOrchestrator
-      ? [
-          <Field
-            key="role"
-            label="role"
-            value={k.ascii ? "* lead" : "◆ lead"}
-            width={width}
-            tone="entry"
-          />,
-        ]
-      : []),
-    <Field
-      key="state"
-      label="state"
-      value={`${icon.text} ${asking ? stateWord(s) : stateText(s)}`}
-      width={width}
-      {...(icon.tone ? { tone: icon.tone } : {})}
-    />,
-    ...(s.model ? [<Field key="model" label="model" value={s.model} width={width} />] : []),
-    <Field key="where" label="where" value={where} width={width} />,
-    ...(spawner
-      ? [
-          <Field
-            key="spawned"
-            label="spawned"
-            value={`by ${sessionLabel(spawner, all)}`}
-            width={width}
-          />,
-        ]
-      : []),
+    ...(s.isOrchestrator ? field("role", k.ascii ? "* lead" : "◆ lead", "entry") : []),
+    ...field("state", `${icon.text} ${asking ? stateWord(s) : stateText(s)}`, icon.tone),
+    ...(s.model ? field("model", s.model) : []),
+    ...field("where", where),
+    ...(spawner ? field("spawned", `by ${sessionLabel(spawner, all)}`) : []),
     ...(workers.length > 0
-      ? [
-          <Field
-            key="workers"
-            label="workers"
-            value={`${workers.length} (${busy} working, ${workers.length - busy} idle)`}
-            width={width}
-          />,
-        ]
+      ? field("workers", `${workers.length} (${busy} working, ${workers.length - busy} idle)`)
       : []),
-    ...((s.unreadCount ?? 0) > 0
-      ? [<Field key="unread" label="unread" value={String(s.unreadCount)} width={width} />]
-      : []),
+    ...((s.unreadCount ?? 0) > 0 ? field("unread", String(s.unreadCount)) : []),
   ];
 
   const sections: { title: string; tone?: "error" | "warn"; rows: ReactNode[] }[] = [];

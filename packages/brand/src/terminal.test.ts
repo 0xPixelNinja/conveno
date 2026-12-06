@@ -7,6 +7,8 @@ import {
   detectColorLevel,
   detectUnicode,
   type Env,
+  glyphSwaps,
+  swapGlyphs,
   type TerminalContext,
 } from "./terminal.js";
 
@@ -190,5 +192,38 @@ describe("glyphs", () => {
       platform: "linux",
     });
     expect(t.status("prompt")).toBe(t.paint("quiet", "›"));
+  });
+});
+
+describe("glyphSwaps", () => {
+  const win = (env: Record<string, string>) => ({
+    env,
+    isTTY: true,
+    platform: "win32",
+    osRelease: "10.0.19045",
+  });
+
+  it("swaps what Consolas lacks in the classic console, one cell for one cell", () => {
+    const swaps = glyphSwaps(win({}));
+    expect(swapGlyphs("✓ ok ✗ no ◉ wait ◆ lead ● ╭─╮", swaps)).toBe(
+      "√ ok × no ◙ wait ♦ lead ● ╭─╮",
+    );
+    for (const [from, to] of Object.entries(swaps)) expect(to.length).toBe(from.length);
+  });
+
+  it("swaps only the cross in Windows Terminal", () => {
+    expect(glyphSwaps(win({ WT_SESSION: "x" }))).toEqual({ "✗": "×" });
+  });
+
+  it("swaps nothing elsewhere, in terminals with their own fallback, or in ASCII", () => {
+    expect(glyphSwaps({ env: {}, isTTY: true, platform: "linux" })).toEqual({});
+    expect(glyphSwaps(win({ TERM_PROGRAM: "vscode" }))).toEqual({});
+    expect(glyphSwaps(win({ CONVENO_ASCII: "1" }))).toEqual({});
+  });
+
+  it("feeds the theme's glyphs", () => {
+    const t = createTheme({ env: {}, platform: "win32", osRelease: "10.0.19045", isTTY: true });
+    expect(t.glyph("ok")).toBe("√");
+    expect(t.glyph("waiting")).toBe("◙");
   });
 });

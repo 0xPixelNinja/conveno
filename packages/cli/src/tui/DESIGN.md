@@ -94,6 +94,18 @@ message moves between two of them a dot travels along the wire between them.
   (`kit/live.ts`), which keep the latest value in a ref, so each key applies to the result of the
   one before. Tests send a burst in one `stdin.write`.
 - Text that wraps breaks at spaces with no space at the start of a row.
+- Fit at the sizes people start with: 120x30 (Windows Terminal), 80x25 (the classic Windows
+  console) and 80x24. There everything that matters shows in full: wrap it, give it a row of its
+  own, use the width. A URL, a code, a command, a file path (Windows paths are long) or the
+  reason something failed is never cut with `…` while wrapping fits on screen: it goes in
+  `WholeText`, on a row of its own with no label in front, so it can be selected and copied.
+  An ellipsis is fine for something shown in full elsewhere (a long session name or state in a
+  table row: the details show it; a home Activity line: `a` shows the log wrapped), and below
+  those sizes where the content does not fit. A list row cut that way shows whole under the list
+  while it is selected (Check setup, Worker access, the menu's hints). A choice's hint wraps
+  beside its label, or in a narrow window shows under the focused one. A card title too long for
+  its border goes inside the card, wrapped. Buttons that do not fit go onto another row, each
+  one whole. `pnpm --filter @conveno/cli fit-audit` draws every screen at these sizes and checks.
 - Only the top dialog is drawn; one opened from another hides it until it closes. Under a
   dialog the page is faint and never bold. With 256 colours or more the whole window goes dark
   (the `sunken` colour) with the page very faint on it, and the dialog sits in a filled `surface`
@@ -102,11 +114,16 @@ message moves between two of them a dot travels along the wire between them.
   terminal background.
 - Soft rounded panels (`╭╮╰╯`), thin rules. ASCII fallback (`+-|`, `*` for the point,
   `c ----*`) when the theme says Unicode is unsafe (CONVENO_ASCII=1, Windows older than 10 build 18362, non-UTF-8 locale).
+- Glyphs and Windows fonts: every glyph is checked against the default fonts. Consolas (the
+  classic console) has the box drawing, rounded corners, arrows, `●○▲·…›` but not `✓✗◉◆`; in the
+  classic console (no WT_SESSION, TERM_PROGRAM or TERM) the app writes `√ × ◙ ♦` instead, one
+  cell for one cell (`glyphSwaps` in `@conveno/brand`, applied to the app's output and the
+  commands' glyphs). Cascadia Mono (Windows Terminal) lacks only `✗`, written `×` there.
 - State is never shown by colour alone: words carry it ("working", "idle", "waking up").
 - Bottom key bar on every screen, quiet colour, keys in ink: `space pick · enter next · esc back`.
 - Motion: one shared ticker (80 ms). The logo draws its line in and lights the point once on
-  Welcome and Finish. Spinners are the point pulsing on a short line (`c ─●`, `c ──●`, ...) or
-  braille; a wire dot moves one cell per tick. `CONVENO_REDUCED_MOTION=1`, `NO_COLOR`, or a
+  Welcome and Finish. Spinners are the point travelling along a short line (`●──`, `─●─`, `──●`; no
+  `c` in front, which beside a label reads as a typo); a wire dot moves one cell per tick. `CONVENO_REDUCED_MOTION=1`, `NO_COLOR`, or a
   non-TTY: no animation, final frame only. Animation must never make tests flaky: the ticker is
   injectable and tests step it.
 - Mouse and keys do the same things: clicks on choices, buttons, table rows (click selects,
@@ -226,7 +243,10 @@ Each step is one card. `esc` goes back a step (never out of the Working step).
    may not have finished. Run conveno doctor to check." The process then exits at once.
 6. **Other computers** (optional). "Have another computer? Sign in and its tools join your team."
    Buttons: "Maybe later" (default), "Sign in". Sign in uses the existing login flow (browser) with
-   a waiting animation and a Cancel button (esc too); failure falls back to "Maybe later" with one
+   a waiting animation and a Cancel button (esc too). It shows the code to check and, for when the
+   browser does not open, "Didn't open? Go to this page and type the code:" with the page's
+   short address (no code in it) on a row of its own; the home Account screen does the same.
+   Failure falls back to "Maybe later" with one
    line. Skipped when already signed in, and when nothing was set up.
 7. **Done.** "Conveno is ready." in bold, the connected tools as `✓ Name   note` rows, "Open Claude
    Code as usual and try:" with the example in the entry colour (the lead's name and another
@@ -269,7 +289,8 @@ One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the 
 - When a message goes from one session to another, the sender's row shows `→` and the
   recipient's `←` for a moment.
 - Under 40 columns: "Make the window a bit wider". 40-59: no boxes.
-- Status line over the key bar: a toast, the problem ("Codex needs a quick fix. Press f."), or
+- Status line over the key bar: a toast (it wraps onto up to three rows, taken from the Sessions
+  box, and a long one stays longer, up to 10 s), the problem ("Codex needs a quick fix. Press f."), or
   "No one's in charge. Press l to pick one.", or, when a newer Conveno is out, "Conveno 0.2.2 is
   out. Press u to update." (in the entry colour; a problem comes first).
 - Empty: "No AI tools open yet. Open any connected tool and it shows up here."

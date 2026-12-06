@@ -6,8 +6,9 @@ import { flush, hubReady, pressUntil } from "../test-helpers.js";
 import { MouseProvider } from "../ui.js";
 import { Buttons } from "./buttons.js";
 import { type ChoiceItem, Choices } from "./choices.js";
+import { showsWhole } from "./fit-check.js";
 import { Kit } from "./harness.js";
-import { Steps } from "./steps.js";
+import { Steps, stepsHeight } from "./steps.js";
 import { createManualTicker } from "./ticker.js";
 
 const ESC = "\u001b";
@@ -84,7 +85,7 @@ describe("Steps", () => {
     expect(r.lastFrame()).toBe("/ Write");
   });
 
-  it("cuts a long note to fit and never wraps", () => {
+  it("moves a note too long for its row under the label, wrapped, never cut", () => {
     const r = render(
       <Kit>
         <Steps
@@ -96,9 +97,17 @@ describe("Steps", () => {
       </Kit>,
     );
     const frame = r.lastFrame() ?? "";
-    expect(frame.split("\n")).toHaveLength(1);
-    expect([...frame].length).toBeLessThanOrEqual(30);
-    expect(frame).toContain("…");
+    const rows = frame.split("\n");
+    expect(rows.length).toBe(
+      stepsHeight(
+        [{ id: "a", label: "Files", state: "done", note: "a very long note that cannot fit" }],
+        30,
+      ),
+    );
+    expect(rows.length).toBeGreaterThan(1);
+    for (const row of rows) expect([...row].length).toBeLessThanOrEqual(30);
+    expect(frame).not.toContain("…");
+    expect(showsWhole(frame, "a very long note that cannot fit")).toBe(true);
   });
 
   it("has no colour codes without colour", () => {

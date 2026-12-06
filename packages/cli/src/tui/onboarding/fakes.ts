@@ -278,7 +278,14 @@ export function scenes(): Scene[] {
     play(
       account,
       { type: "signInStart" },
-      { type: "signInCode", info: { url: "https://example.test", code: "ABCD-1234" } },
+      {
+        type: "signInCode",
+        info: {
+          url: "https://app.conveno.dev/device?user_code=ABCD1234",
+          page: "https://app.conveno.dev/device",
+          code: "ABCD-1234",
+        },
+      },
     ),
     2,
   );

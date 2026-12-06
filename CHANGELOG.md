@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixed
+
+- Signing in from the app no longer cuts the address to open when the browser does not: it shows the page's short address on a row of its own, and you type the code shown above it. The setup screens show it too.
+- The sign-in spinner no longer starts with a lone "c" that read like a typo.
+- At the usual window sizes (120x30 in Windows Terminal, 80x25 in the classic Windows console, 80x24) URLs, codes, commands, file paths and error reasons in the app are wrapped instead of cut with "…": the session details, Check setup, Fix, Update, messages on the status line (now up to three rows, shown longer when long), the activity log, the setup details and the worker access choices. A list row too long for its line shows whole under the list while it is selected. In smaller windows, titles and buttons wrap instead of being cut.
+- In the classic Windows console, `✓`, `✗`, `◉` and `◆` showed as empty boxes because its font, Consolas, does not have them. Conveno now writes `√`, `×`, `◙` and `♦` there, and `×` in Windows Terminal, whose font lacks `✗`.
+- Error and warning lines from the commands wrap under themselves to the width of the terminal instead of running past it.
+
 ## 0.2.2 (2026-12-05)
 
 ### Added

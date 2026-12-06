@@ -9,7 +9,7 @@ import { useRef, useState } from "react";
 import { cut, useClick } from "../ui.js";
 import { useKeys } from "./layer.js";
 import { useLive } from "./live.js";
-import { cellWidth } from "./text.js";
+import { cellWidth, wrapRows } from "./text.js";
 import { strong, tint, useKit } from "./util.js";
 import { useFrameWidth } from "./width.js";
 
@@ -43,6 +43,39 @@ function ChoiceRow({ onClick, children }: { onClick: () => void; children: React
   const ref = useRef<DOMElement>(null);
   useClick(ref, onClick);
   return <Box ref={ref}>{children}</Box>;
+}
+
+/** Narrower than this, a hint that needs more than one row goes under its label instead. */
+const MIN_HINT = 16;
+
+/**
+ * Where each row's hint goes in `full` cells: beside the label (wrapped in the room left) or, in a
+ * narrow window, under it. A hint is never cut: it explains the choice.
+ */
+function hintLayout(items: ChoiceItem[], full: number, multi: boolean) {
+  const room = Math.max(0, full - 2 - (multi ? 4 : 0));
+  const labelW = Math.min(room, Math.max(0, ...items.map((i) => cellWidth(i.label))));
+  const besideW = room - labelW - 2;
+  const indent = 2 + (multi ? 4 : 0) + 2;
+  const fits = items.every((i) => !i.hint || cellWidth(i.hint) <= besideW);
+  const under = !fits && besideW < MIN_HINT;
+  const hintW = under ? Math.max(1, full - indent) : besideW;
+  return { room, labelW, under, hintW, indent };
+}
+
+/**
+ * Rows the list takes at `width`, hints included. With the hints under their labels only the
+ * focused row shows its hint, so the list stays short: room for the longest one is kept.
+ */
+export function choiceRows(items: ChoiceItem[], width: number, multi = false): number {
+  const l = hintLayout(items, width, multi);
+  if (l.under) {
+    return (
+      items.length +
+      Math.max(0, ...items.map((i) => (i.hint ? wrapRows(i.hint, l.hintW).length : 0)))
+    );
+  }
+  return items.reduce((n, i) => n + (i.hint ? wrapRows(i.hint, l.hintW).length : 1), 0);
 }
 
 /** The next enabled index from `from` in `dir`, staying put when there is none. */
@@ -122,7 +155,8 @@ export function Choices({
   // Plain brackets read clearly in every terminal and font, so there is no Unicode variant.
   const mark = multi ? { on: "[x]", off: "[ ]", no: "[-]" } : undefined;
   const pointer = k.ascii ? ">" : "›";
-  const labelW = Math.max(0, ...items.map((i) => cellWidth(i.label)));
+  const layout = hintLayout(items, full, multi);
+  const { labelW } = layout;
 
   return (
     <Box flexDirection="column">
@@ -130,9 +164,8 @@ export function Choices({
         const focused = showFocus && i === focus && !item.disabled;
         const picked = value.includes(item.id);
         const lead = focused ? pointer : " ";
-        const room = Math.max(0, full - 2 - (mark ? 4 : 0));
-        const label = cut(item.label, Math.min(labelW, room), k.ascii);
-        const hintRoom = room - Math.min(labelW, room) - 2;
+        const label = cut(item.label, labelW, k.ascii);
+        const hintRows = item.hint ? wrapRows(item.hint, layout.hintW) : [];
         const labelProps = item.disabled
           ? tint(k.c.quiet)
           : focused
@@ -150,24 +183,44 @@ export function Choices({
               else submit(i);
             }}
           >
-            <Text wrap="truncate">
-              <Text {...(focused ? tint(k.c.entry) : k.quiet)}>{`${lead} `}</Text>
-              {mark ? (
-                <Text
-                  {...(item.disabled
-                    ? k.quiet
-                    : picked
-                      ? { ...tint(k.c.entry), ...strong(k) }
-                      : k.quiet)}
-                >
-                  {`${item.disabled ? mark.no : picked ? mark.on : mark.off} `}
+            <Box flexDirection="column">
+              <Box>
+                <Text wrap="truncate">
+                  <Text {...(focused ? tint(k.c.entry) : k.quiet)}>{`${lead} `}</Text>
+                  {mark ? (
+                    <Text
+                      {...(item.disabled
+                        ? k.quiet
+                        : picked
+                          ? { ...tint(k.c.entry), ...strong(k) }
+                          : k.quiet)}
+                    >
+                      {`${item.disabled ? mark.no : picked ? mark.on : mark.off} `}
+                    </Text>
+                  ) : null}
+                  <Text {...labelProps}>
+                    {label + " ".repeat(Math.max(0, labelW - cellWidth(label)))}
+                  </Text>
+                  {hintRows.length > 0 && !layout.under ? <Text>{"  "}</Text> : null}
                 </Text>
-              ) : null}
-              <Text {...labelProps}>{label.padEnd(Math.min(labelW, room))}</Text>
-              {item.hint && hintRoom > 3 ? (
-                <Text {...k.quiet}>{`  ${cut(item.hint, hintRoom, k.ascii)}`}</Text>
-              ) : null}
-            </Text>
+                {hintRows.length > 0 && !layout.under ? (
+                  <Box flexDirection="column">
+                    {hintRows.map((h, j) => (
+                      // biome-ignore lint/suspicious/noArrayIndexKey: rows of one hint
+                      <Text key={j} {...k.quiet}>
+                        {h}
+                      </Text>
+                    ))}
+                  </Box>
+                ) : null}
+              </Box>
+              {layout.under && i === focus
+                ? hintRows.map((h, j) => (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: rows of one hint
+                    <Text key={j} {...k.quiet}>{`${" ".repeat(layout.indent)}${h}`}</Text>
+                  ))
+                : null}
+            </Box>
           </ChoiceRow>
         );
       })}

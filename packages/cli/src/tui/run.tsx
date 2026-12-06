@@ -1,4 +1,5 @@
 /** Opens the app: connects to the daemon, draws the screen and puts the terminal back on exit. */
+import { swapGlyphs } from "@conveno/brand";
 import { render } from "ink";
 import type { Ctx } from "../ctx.js";
 import { connectOpts } from "../ctx.js";
@@ -10,6 +11,31 @@ import { chooseStart } from "./entry.js";
 import { createMouseInput } from "./mouse.js";
 import { createStore } from "./store.js";
 import { uiThemeFrom } from "./ui.js";
+
+/**
+ * stdout with the glyphs the console's font lacks swapped for ones it has (the classic Windows
+ * console's Consolas has no `✓`, `✗`, `◉` or `◆`). One cell for one cell, so the layout is the
+ * same. Plain stdout when there is nothing to swap.
+ */
+export function glyphSafeStdout(
+  out: NodeJS.WriteStream,
+  swaps: Readonly<Record<string, string>>,
+): NodeJS.WriteStream {
+  if (Object.keys(swaps).length === 0) return out;
+  return new Proxy(out, {
+    get(target, prop) {
+      if (prop === "write") {
+        return (chunk: unknown, ...rest: unknown[]) =>
+          (target.write as (...a: unknown[]) => boolean)(
+            typeof chunk === "string" ? swapGlyphs(chunk, swaps) : chunk,
+            ...rest,
+          );
+      }
+      const v = Reflect.get(target, prop, target);
+      return typeof v === "function" ? v.bind(target) : v;
+    },
+  });
+}
 
 /** `start: "setup"` opens the onboarding at the tool list; otherwise it picks onboarding or home. */
 export async function runTui(ctx: Ctx, opts: { start?: "setup" } = {}): Promise<number> {
@@ -59,6 +85,7 @@ export async function runTui(ctx: Ctx, opts: { start?: "setup" } = {}): Promise<
       />,
       {
         stdin: input.stdin,
+        stdout: glyphSafeStdout(process.stdout, ctx.theme.swaps ?? {}),
         alternateScreen: true,
         exitOnCtrlC: false,
         patchConsole: true,

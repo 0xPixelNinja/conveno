@@ -1,0 +1,536 @@
+/**
+ * Draws every screen and dialog at the window sizes people start with, and checks each frame for
+ * text that is cut, runs past the window or breaks a box's border. For finding and fixing layout
+ * bugs; the rules it checks are in src/tui/DESIGN.md ("Text that matters is never cut").
+ *
+ *   pnpm --filter @conveno/cli fit-audit                    every case at every size, a report
+ *   pnpm --filter @conveno/cli fit-audit -- --out DIR       also write each frame to DIR/*.txt
+ *   pnpm --filter @conveno/cli fit-audit -- --only signin   cases whose id starts with that
+ *   pnpm --filter @conveno/cli fit-audit -- --size 80x25    one size
+ *
+ * Sizes: 120x30 (Windows Terminal), 80x25 (the classic Windows console), 80x24, 100x30, 60x20
+ * and 40x15 (the smallest the app draws for). A case lists the strings that must show whole
+ * (URLs, codes, commands, paths, reasons): the check joins wrapped rows, so wrapping is fine and
+ * cutting is not.
+ */
+
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
+import type { Session } from "@conveno/protocol";
+import { Box, Text } from "ink";
+import { type ReactNode, useEffect } from "react";
+import type { AppActions, AppState } from "../src/tui/contract.js";
+import { AccountScreen } from "../src/tui/home/account.js";
+import { ComputersScreen } from "../src/tui/home/computers.js";
+import type { HomeDeps } from "../src/tui/home/deps.js";
+import { fakeSession, fakeStore, fleet, fleetActivity, sid } from "../src/tui/home/fixtures.js";
+import { Home } from "../src/tui/home/Home.js";
+import { DialogProvider, useDialog } from "../src/tui/kit/dialog.js";
+import { checkFrame, type FrameIssue } from "../src/tui/kit/fit-check.js";
+import { Kit, renderAt } from "../src/tui/kit/harness.js";
+import { createManualTicker } from "../src/tui/kit/ticker.js";
+import { scenes } from "../src/tui/onboarding/fakes.js";
+import { OnboardingView } from "../src/tui/onboarding/onboarding.js";
+
+const argv = process.argv.slice(2);
+const value = (name: string): string | undefined => {
+  const i = argv.indexOf(name);
+  return i >= 0 ? argv[i + 1] : undefined;
+};
+const out = value("--out");
+const only = value("--only");
+const ascii = argv.includes("--ascii");
+const SIZES: [number, number][] = value("--size")
+  ? [value("--size")?.split("x").map(Number) as [number, number]]
+  : [
+      [120, 30],
+      [80, 25],
+      [80, 24],
+      [100, 30],
+      [60, 20],
+      [40, 15],
+    ];
+
+const turns = async (n = 10): Promise<void> => {
+  for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r));
+};
+
+/* ---------- data ---------- */
+
+const WINPATH = "C:\\Users\\Alexandra.Whitfield\\AppData\\Roaming\\npm\\node_modules\\conveno";
+const WINPROJ = "C:\\Users\\Alexandra.Whitfield\\Documents\\GitHub\\payments-service\\api";
+const URL_FULL = "https://app.conveno.dev/device?user_code=56PD79JH";
+const CODE = "56PD-79JH";
+
+const neverDone = (): Promise<never> => new Promise(() => undefined);
+
+function deps(over: Partial<HomeDeps> = {}): HomeDeps {
+  return {
+    signIn: async () => undefined,
+    signOut: async () => undefined,
+    stopService: async () => undefined,
+    removeSetup: async () => undefined,
+    ...over,
+  };
+}
+const codeDeps = deps({
+  signIn: (onCode) => {
+    onCode({ url: URL_FULL, page: "https://app.conveno.dev/device", code: CODE } as never);
+    return neverDone();
+  },
+});
+const failDeps = deps({
+  signIn: async () => {
+    throw new Error(
+      `Couldn't reach https://api.conveno.dev (ECONNREFUSED). Check your connection and try again.`,
+    );
+  },
+});
+
+const team = (n: number): Partial<AppState> => ({
+  sessions: fleet(n),
+  activity: fleetActivity(),
+  relay: { state: "connected" } as AppState["relay"],
+  setup: {
+    clis: [
+      { cli: "claude", label: "Claude Code", status: "ready" },
+      { cli: "codex", label: "Codex", status: "needs-update" },
+    ],
+    health: [{ level: "warn", text: "Codex needs an update", fixId: "init:codex" }],
+  },
+});
+
+const by = (n: number): Session["id"] => sid(n) as Session["id"];
+const longTeam = (): Partial<AppState> => ({
+  ...team(5),
+  sessions: [
+    fakeSession(1, {
+      name: "refactor-the-authentication-module-for-windows-users",
+      isOrchestrator: true,
+      status: "busy",
+      statusText: "reading C:\\Users\\Alexandra.Whitfield\\Documents\\GitHub\\payments-service",
+      model: "claude-opus-4-1-20250805 · high reasoning",
+      cwd: WINPROJ,
+    }),
+    fakeSession(2, {
+      name: "write-integration-tests-for-the-payment-webhooks",
+      cli: "codex",
+      status: "idle",
+      model: "gpt-5.1-codex-max · xhigh",
+      cwd: WINPROJ,
+      spawnedBy: by(1),
+      spawned: true,
+      spawnDepth: 1,
+    }),
+    fakeSession(3, {
+      name: "opencode-docs",
+      cli: "opencode",
+      model: "kimi-k2-thinking-turbo",
+      cwd: WINPROJ,
+    }),
+  ],
+});
+
+const relay = {
+  state: "connected",
+  device: { deviceId: "desk", name: "desk", fingerprint: "ab:cd" },
+  peers: [],
+} as never;
+const device = (name: string, self: boolean, over: Record<string, unknown> = {}) => ({
+  deviceId: name,
+  name,
+  fingerprint: "ab:cd",
+  self,
+  online: true,
+  sessions: 2,
+  ...over,
+});
+const linked: Partial<AppState> = {
+  account: { signedIn: true, plan: "pro" },
+  relay,
+  devices: {
+    devices: [
+      device("desk", true),
+      device("alexandras-surface-laptop-studio-2-work", false),
+      device("old-tower", false, { online: false }),
+    ],
+  } as never,
+};
+const alone: Partial<AppState> = {
+  account: { signedIn: true, plan: "pro", trialDaysLeft: 9 },
+  relay,
+  devices: { devices: [device("desk", true)] } as never,
+};
+const free: Partial<AppState> = {
+  account: { signedIn: true, plan: "free" },
+  relay: { ...(relay as object), state: "not_pro" } as never,
+  devices: { devices: [device("desk", true)] } as never,
+};
+const conflicted: Partial<AppState> = {
+  ...linked,
+  devices: {
+    devices: [device("desk", true), device("laptop", false)],
+    conflict: {
+      kind: "not_prefix",
+      detail: "x",
+      relay: { head: `1a2b3c4d5e6f7a8b${"0".repeat(48)}`, length: 3 },
+    },
+  } as never,
+};
+const words = { words: ["1234", "5678"], expiresAt: "2999-01-01T00:00:00Z" };
+
+const checkup: Partial<AppActions> = {
+  getCheckup: async () => ({
+    groups: [
+      { title: "Conveno", lines: [{ level: "ok" as const, text: "Conveno is running" }] },
+      {
+        title: "Codex",
+        note: "0.5.0",
+        lines: [
+          {
+            level: "warn" as const,
+            text: `Codex's settings file has an error: ${"C:\\Users\\Alexandra.Whitfield\\.codex\\config.toml"} line 12`,
+            fixId: "init:codex",
+          },
+        ],
+      },
+      {
+        title: "Claude Code",
+        note: "2.1.0",
+        lines: [
+          { level: "ok" as const, text: "Set up and working" },
+          { level: "info" as const, text: "It wakes up when a message comes in." },
+        ],
+      },
+      {
+        title: "Gemini CLI",
+        lines: [
+          {
+            level: "error" as const,
+            text: "Not found. Install it with: npm install -g @google/gemini-cli",
+          },
+        ],
+      },
+    ],
+  }),
+};
+
+const helperTeam = (): Partial<AppState> => ({
+  ...team(5),
+  setup: {
+    clis: [
+      { cli: "claude", label: "Claude Code", status: "ready" },
+      { cli: "codex", label: "Codex", status: "ready" },
+      { cli: "gemini", label: "Gemini CLI", status: "not-installed" },
+      { cli: "cursor", label: "Cursor", status: "blocked", note: "needs a newer version" },
+    ] as never,
+    health: [],
+  },
+});
+
+/* ---------- cases ---------- */
+
+interface Case {
+  id: string;
+  /** What to draw, or Home with this state. */
+  node?: () => ReactNode;
+  state?: Partial<AppState>;
+  actions?: Partial<AppActions>;
+  deps?: HomeDeps;
+  keys?: (string | "WAIT")[];
+  /** Strings that must show whole. */
+  must?: string[];
+}
+
+function Opener({ node, title, size }: { node: ReactNode; title: string; size?: "medium" }) {
+  const dialog = useDialog();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: open once, on mount
+  useEffect(() => {
+    dialog.push(node, { title, size: size ?? "large", dismissable: false, label: "esc back" });
+  }, []);
+  return (
+    <Box>
+      <Text> </Text>
+    </Box>
+  );
+}
+const screen =
+  (
+    kind: "computers" | "account",
+    state: Partial<AppState>,
+    a: Partial<AppActions> = {},
+    d = deps(),
+  ) =>
+  (): ReactNode => {
+    const store = fakeStore(state, a);
+    return (
+      <DialogProvider>
+        {kind === "computers" ? (
+          <Opener
+            title="Other computers"
+            node={<ComputersScreen store={store} deps={d} onBack={() => undefined} />}
+          />
+        ) : (
+          <Opener
+            title="Account"
+            size="medium"
+            node={<AccountScreen store={store} deps={d} onBack={() => undefined} />}
+          />
+        )}
+      </DialogProvider>
+    );
+  };
+
+const DOWN = "\x1b[B";
+const menu = (label: string): string[] => ["/", ...label, "\r"];
+
+const cases: Case[] = [
+  // Home
+  { id: "home-empty", state: {} },
+  { id: "home-14", state: team(14) },
+  { id: "home-long", state: longTeam(), must: [] },
+  { id: "home-update", state: { ...team(5), update: { current: "0.2.1", latest: "0.2.2" } } },
+  {
+    id: "home-daemon-down",
+    state: {
+      ...team(0),
+      sessions: [],
+      connection: "daemon-down",
+      connectionDetail: `Couldn't start the background part: EACCES ${WINPATH}\\dist\\daemon.js`,
+    },
+  },
+  { id: "peek-long", state: longTeam(), keys: [" "], must: [WINPROJ] },
+  { id: "menu", state: team(14), keys: ["/"] },
+  { id: "keys", state: team(14), keys: ["?"] },
+  { id: "activity", state: team(14), keys: ["a"] },
+  { id: "message", state: longTeam(), keys: ["m", ..."run the tests"] },
+  { id: "rename", state: team(14), keys: [DOWN, "r"] },
+  { id: "remove", state: longTeam(), keys: ["x"] },
+  { id: "lead", state: team(14), keys: [DOWN, DOWN, "l"] },
+  { id: "stop", state: helperTeam(), keys: [DOWN, "s"] },
+  {
+    id: "send-error",
+    state: longTeam(),
+    actions: {
+      send: async () => {
+        throw new Error(`Couldn't write to ${WINPATH}\\state\\inbox.db: EPERM`);
+      },
+    },
+    keys: ["m", ..."hi", "\r", "WAIT"],
+    must: [`${WINPATH}\\state\\inbox.db`],
+  },
+  { id: "start", state: helperTeam(), keys: ["n"] },
+  { id: "start-task", state: helperTeam(), keys: ["n", "\r", ..."check the tests in api/"] },
+  {
+    id: "start-where",
+    state: helperTeam(),
+    actions: { canOpenWindow: () => true, workFolder: () => WINPROJ },
+    keys: ["n", "\r", ..."check the tests", "\r"],
+    must: [WINPROJ],
+  },
+  {
+    id: "start-error",
+    state: helperTeam(),
+    actions: {
+      workFolder: () => WINPROJ,
+      spawn: async () => {
+        throw new Error(`Codex didn't start: spawn ${WINPATH}\\codex.cmd ENOENT`);
+      },
+    },
+    keys: ["n", "\r", ..."check the tests", "\r", "\r", "WAIT"],
+    must: [`${WINPATH}\\codex.cmd`],
+  },
+  {
+    id: "check",
+    state: helperTeam(),
+    actions: checkup,
+    keys: ["c"],
+    must: [
+      "npm install -g @google/gemini-cli",
+      "C:\\Users\\Alexandra.Whitfield\\.codex\\config.toml",
+    ],
+  },
+  {
+    id: "fix-failed",
+    state: team(5),
+    actions: {
+      applyFix: async () => {
+        throw new Error(
+          "Codex's settings file is locked: C:\\Users\\Alexandra.Whitfield\\.codex\\config.toml",
+        );
+      },
+    },
+    keys: ["f", "WAIT"],
+    must: ["C:\\Users\\Alexandra.Whitfield\\.codex\\config.toml"],
+  },
+  { id: "downloads", state: helperTeam(), keys: menu("downloads") },
+  { id: "models", state: helperTeam(), keys: menu("models") },
+  { id: "workers", state: helperTeam(), keys: menu("worker access") },
+  { id: "uninstall", state: team(5), keys: menu("uninstall") },
+  {
+    id: "update-dialog",
+    state: { ...team(5), update: { current: "0.2.1", latest: "0.2.2" } },
+    keys: ["u"],
+  },
+  {
+    id: "update-failed",
+    state: { ...team(5), update: { current: "0.2.1", latest: "0.2.2" } },
+    actions: {
+      checkUpdate: async () => ({ current: "0.2.1", latest: "0.2.2" }) as never,
+      installUpdate: async () => ({
+        kind: "failed",
+        reason: `npm couldn't write to ${WINPATH} (EPERM)`,
+        command: "npm install -g conveno@latest",
+      }),
+    },
+    keys: ["u", "WAIT", "\r", "WAIT"],
+    must: ["npm install -g conveno@latest", WINPATH],
+  },
+  {
+    id: "update-manual",
+    state: { ...team(5), update: { current: "0.2.1", latest: "0.2.2" } },
+    actions: {
+      checkUpdate: async () => ({ current: "0.2.1", latest: "0.2.2" }) as never,
+      installUpdate: async () => ({ kind: "manual", command: "pnpm add -g conveno@latest" }),
+    },
+    keys: ["u", "WAIT"],
+    must: ["pnpm add -g conveno@latest"],
+  },
+  // Account (through home, as the menu opens it)
+  { id: "account-out", state: { ...team(5), account: { signedIn: false } }, keys: menu("account") },
+  {
+    id: "signin-code",
+    state: { ...team(5), account: { signedIn: false } },
+    deps: codeDeps,
+    keys: [...menu("account"), "\r", "WAIT"],
+    must: [CODE, "https://app.conveno.dev/device"],
+  },
+  {
+    id: "signin-error",
+    state: { ...team(5), account: { signedIn: false } },
+    deps: failDeps,
+    keys: [...menu("account"), "\r", "WAIT"],
+    must: ["https://api.conveno.dev", "ECONNREFUSED"],
+  },
+  { id: "account-free", node: screen("account", free) },
+  { id: "account-trial", node: screen("account", alone) },
+  { id: "account-pro", node: screen("account", linked) },
+  // Other computers
+  { id: "computers-out", node: screen("computers", { account: { signedIn: false } }) },
+  { id: "computers-free", node: screen("computers", free) },
+  { id: "computers-alone", node: screen("computers", alone) },
+  { id: "computers-linked", node: screen("computers", linked) },
+  {
+    id: "computers-signin-code",
+    node: screen("computers", { account: { signedIn: false } }, {}, codeDeps),
+    keys: ["\r", "WAIT"],
+    must: [CODE, "https://app.conveno.dev/device"],
+  },
+  { id: "add-wait", node: screen("computers", linked, { pair: neverDone }), keys: ["a"] },
+  {
+    id: "add-code",
+    node: screen("computers", linked, { pair: async () => words }),
+    keys: ["a"],
+    must: ["1234", "5678"],
+  },
+  { id: "join-code", node: screen("computers", alone, { pair: async () => words }), keys: ["j"] },
+  {
+    id: "join-wrong",
+    node: screen("computers", alone, {
+      pair: async () => words,
+      confirmPair: async () => {
+        throw new Error("That is not the code the other computer shows.");
+      },
+    }),
+    keys: ["j", "n", "o", "\r", "WAIT"],
+    must: ["That is not the code the other computer shows."],
+  },
+  { id: "rename-computer", node: screen("computers", linked), keys: ["r"] },
+  { id: "conflict", node: screen("computers", conflicted) },
+  { id: "conflict-fix", node: screen("computers", conflicted), keys: ["f"] },
+  { id: "conflict-choices", node: screen("computers", conflicted), keys: ["f", "\r"] },
+  {
+    id: "conflict-startover",
+    node: screen("computers", conflicted),
+    keys: ["f", "\r", DOWN, "\r"],
+  },
+];
+
+/* ---------- run ---------- */
+
+interface Result {
+  id: string;
+  size: string;
+  issues: FrameIssue[];
+}
+const results: Result[] = [];
+
+async function draw(
+  id: string,
+  node: ReactNode,
+  keys: (string | "WAIT")[],
+  columns: number,
+  rows: number,
+  must: string[],
+) {
+  const r = renderAt(node, columns, rows);
+  await turns();
+  for (const key of keys) {
+    if (key === "WAIT") await new Promise((res) => setTimeout(res, 120));
+    else r.stdin.write(key);
+    await turns();
+  }
+  await turns();
+  const frame = stripVTControlCharacters(r.lastFrame() ?? "");
+  r.unmount();
+  const issues = checkFrame(frame, { columns, rows, must });
+  results.push({ id, size: `${columns}x${rows}`, issues });
+  if (out) {
+    mkdirSync(out, { recursive: true });
+    writeFileSync(join(out, `${id}-${columns}x${rows}.txt`), `${frame}\n`);
+  }
+}
+
+for (const [columns, rows] of SIZES) {
+  for (const scene of scenes()) {
+    const id = `onboarding-${scene.id}`;
+    if (only && !id.startsWith(only)) continue;
+    const ticker = createManualTicker(scene.at ?? 0);
+    await draw(
+      id,
+      <Kit ascii={ascii} ticker={ticker}>
+        <OnboardingView s={scene.state} dispatch={() => {}} signIn={() => {}} />
+      </Kit>,
+      [],
+      columns,
+      rows,
+      [],
+    );
+  }
+  for (const c of cases) {
+    if (only && !c.id.startsWith(only)) continue;
+    const node = c.node ? (
+      c.node()
+    ) : (
+      <DialogProvider>
+        <Home
+          store={fakeStore(c.state ?? {}, c.actions)}
+          deps={c.deps ?? deps()}
+          onSetup={() => undefined}
+          onQuit={() => undefined}
+        />
+      </DialogProvider>
+    );
+    await draw(c.id, <Kit ascii={ascii}>{node}</Kit>, c.keys ?? [], columns, rows, c.must ?? []);
+  }
+}
+
+let bad = 0;
+for (const r of results) {
+  if (r.issues.length === 0) continue;
+  bad++;
+  process.stdout.write(`${r.id} @ ${r.size}\n`);
+  for (const i of r.issues) process.stdout.write(`  ${i.kind}: ${i.detail}\n`);
+}
+process.stdout.write(`\n${results.length} frames, ${bad} with issues\n`);

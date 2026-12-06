@@ -70,7 +70,7 @@ export interface State {
   rows: Row[];
   showDetails: boolean;
   signIn: "idle" | "waiting";
-  signInCode?: { url: string; code: string };
+  signInCode?: { url: string; page?: string; code: string };
   /** The person pressed Next before the tools were found: go on as soon as they are. */
   pendingSubmit: boolean;
   /** The person has ticked or unticked something, so a late `loaded` leaves their picks alone. */
@@ -116,7 +116,7 @@ export type Action =
   | { type: "toggleDetails" }
   | { type: "continue" }
   | { type: "signInStart" }
-  | { type: "signInCode"; info: { url: string; code: string } }
+  | { type: "signInCode"; info: { url: string; page?: string; code: string } }
   | { type: "signInFailed"; reason: string }
   | { type: "signInDone" }
   | { type: "signInCancel" }

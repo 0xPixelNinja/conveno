@@ -16,8 +16,13 @@ import { stopDaemonIfRunning } from "../../daemon.js";
 import { runUninstall } from "../../uninstall.js";
 
 export interface SignInCode {
-  /** The page to approve on. */
+  /** The page to approve on, with the code in it: what the browser opens. */
   url: string;
+  /**
+   * The same page without the code, short enough to read and type: it asks for the code. Shown
+   * for when the browser does not open. Absent: `url` is shown.
+   */
+  page?: string;
   /** What the page should show, as `ABCD-1234`. */
   code: string;
 }
@@ -48,7 +53,11 @@ export function createHomeDeps(ctx: Ctx): HomeDeps {
   return {
     async signIn(onCode, signal) {
       const code = await requestDeviceCode(io());
-      onCode({ url: code.verificationUriComplete, code: showCode(code.userCode) });
+      onCode({
+        url: code.verificationUriComplete,
+        page: code.verificationUri,
+        code: showCode(code.userCode),
+      });
       openInBrowser(ctx.platform, code.verificationUriComplete);
       const session = await pollDeviceCode(code, { ...io(), signal });
       await completeLogin(tokenFile(), session, io());

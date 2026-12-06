@@ -3,7 +3,7 @@ import { Box, Text } from "ink";
 import { useEffect, useRef, useState } from "react";
 import { isNewer } from "../../update.js";
 import type { AppActions, AppState } from "../contract.js";
-import { cutCells, Spinner, useKeys } from "../kit/index.js";
+import { cutCells, Spinner, useKeys, WholeText } from "../kit/index.js";
 import { tint, useKit } from "../kit/util.js";
 import { Keys, Lead, Quiet, useRoom } from "./parts.js";
 import { reasonOf } from "./util.js";
@@ -155,9 +155,7 @@ export function UpdateScreen({ actions, update, onBack }: UpdateScreenProps) {
           Conveno can't tell how it was installed. Run this in a terminal, then open Conveno again:
         </Quiet>
         <Box marginTop={1}>
-          <Text wrap="truncate" {...tint(k.c.entry)}>
-            {cutCells(phase.command, w, k.ascii)}
-          </Text>
+          <WholeText text={phase.command} width={w} {...tint(k.c.entry)} />
         </Box>
         <Keys keys={[{ k: "enter", label: "ok", run: onBack }]} width={w} />
       </Box>
@@ -169,7 +167,12 @@ export function UpdateScreen({ actions, update, onBack }: UpdateScreenProps) {
       <Text wrap="wrap" {...tint(k.c.error)}>
         {phase.reason}
       </Text>
-      {phase.command ? <Quiet>{`You can also run: ${phase.command}`}</Quiet> : null}
+      {phase.command ? (
+        <>
+          <Quiet>You can also run this in a terminal:</Quiet>
+          <WholeText text={phase.command} width={w} {...tint(k.c.entry)} />
+        </>
+      ) : null}
       <Keys
         keys={[{ k: "enter", label: "try again", run: () => install(phase.latest) }, esc]}
         width={w}
