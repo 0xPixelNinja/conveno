@@ -123,7 +123,8 @@ describe("the update action", () => {
     });
     await vi.waitFor(() => expect(m.frame()).toContain("Couldn't update Conveno to 0.2.2."));
     expect(m.frame()).toContain("No internet.");
-    expect(m.frame()).toContain("You can also run: npm install -g @conveno/cli@latest");
+    expect(m.frame()).toContain("You can also run this in a terminal:");
+    expect(m.frame()).toContain("npm install -g @conveno/cli@latest");
     await m.press("\r", () => expect(installUpdate).toHaveBeenCalledTimes(2));
   });
 

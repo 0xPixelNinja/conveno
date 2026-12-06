@@ -1,10 +1,11 @@
 import { Text } from "ink";
 import { render } from "ink-testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { showsWhole } from "./fit-check.js";
 import { Kit } from "./harness.js";
 import { KeyBar } from "./keybar.js";
 import { Panel } from "./panel.js";
-import { Toast } from "./toast.js";
+import { Toast, toastMs, toastRows } from "./toast.js";
 
 const ESC = "\u001b";
 const keys = [
@@ -145,15 +146,37 @@ describe("Toast", () => {
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
-  it("cuts a long text to one line", () => {
+  it("wraps a long text onto up to three rows instead of cutting it", () => {
+    const path = "C:\\Users\\someone\\AppData\\Roaming\\npm";
     const r = render(
       <Kit>
-        <Toast text={"x".repeat(80)} tone="info" width={20} />
+        <Toast text={`Couldn't write to ${path}`} tone="error" width={20} />
       </Kit>,
     );
     const frame = r.lastFrame() ?? "";
-    expect(frame.split("\n")).toHaveLength(1);
-    expect([...frame]).toHaveLength(20);
+    const rows = frame.split("\n");
+    expect(rows.length).toBeGreaterThan(1);
+    expect(rows.length).toBeLessThanOrEqual(3);
+    for (const row of rows) expect([...row].length).toBeLessThanOrEqual(20);
+    expect(showsWhole(frame, path)).toBe(true);
+    expect(toastRows(`Couldn't write to ${path}`, 20)).toBe(rows.length);
+  });
+
+  it("cuts only past three rows", () => {
+    const r = render(
+      <Kit>
+        <Toast text={"word ".repeat(40)} tone="info" width={20} />
+      </Kit>,
+    );
+    const rows = (r.lastFrame() ?? "").split("\n");
+    expect(rows).toHaveLength(3);
+    expect(rows[2]).toContain("…");
+  });
+
+  it("stays longer when it is longer", () => {
+    expect(toastMs("Saved.")).toBe(3000);
+    expect(toastMs("x".repeat(100))).toBe(6000);
+    expect(toastMs("x".repeat(1000))).toBe(10_000);
   });
 
   it("restarts when the text changes", async () => {

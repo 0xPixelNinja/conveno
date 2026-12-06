@@ -6,7 +6,8 @@
  *   Sessions          a titled box with the session table, one row a session (rows go here first)
  *   Activity          a titled box with the rows left, at most 10 with its border; hidden when
  *                     fewer than 3 lines would show (the status line and `a` stand in for it)
- *   status line       1 row: the message box, a toast, the problem line or a hint
+ *   status line       1 row: the message box, a toast, the problem line or a hint (a toast
+ *                     that does not fit in one row takes up to 3, from the Sessions box)
  *   key bar           1 row
  *
  * At xwide the detail panel is docked on the right, beside both boxes.
@@ -51,6 +52,8 @@ export function layoutHome(
   rows: number,
   breakpoint: Breakpoint,
   tableRows: number,
+  /** Rows of the status line: more than 1 while a long toast shows. */
+  statusRows = 1,
 ): HomeLayout {
   const boxed = breakpoint !== "narrow" && breakpoint !== "tiny";
   const docked = detailDocked(breakpoint);
@@ -58,8 +61,8 @@ export function layoutHome(
   const mainW = detailW > 0 ? contentW - detailW - 1 : contentW;
   const frame = boxed ? 2 : 1;
   const actMin = frame + ACTIVITY_MIN_LINES;
-  // Header, status line and key bar take one row each.
-  const room = Math.max(0, rows - 3);
+  // Header and key bar take one row each, the status line its rows.
+  const room = Math.max(0, rows - 2 - statusRows);
   const base = Math.min(room, Math.max(frame + 1, tableRows + frame));
   const activityH = room - base >= actMin ? Math.min(ACTIVITY_MAX_ROWS, room - base) : 0;
   return {

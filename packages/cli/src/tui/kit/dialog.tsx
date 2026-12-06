@@ -44,7 +44,7 @@ import { KeyBar, type KeyHint } from "./keybar.js";
 import { LayerContext, useKeys } from "./layer.js";
 import { useLiveState } from "./live.js";
 import { Overlay } from "./overlay.js";
-import { cellWidth, cutCells, padCells, wrapWords } from "./text.js";
+import { cellWidth, cutCells, padCells, wrapRows, wrapWords } from "./text.js";
 import { boxInner, TitledBox } from "./titled-box.js";
 import { strong, tint, useKit } from "./util.js";
 import { atLeast, breakpointOf, useViewport } from "./viewport.js";
@@ -164,7 +164,9 @@ export function dialogBox(
   const span = columns - 2;
   const wanted = Math.min(DIALOG_WIDTH[size], span);
   const width = span - wanted <= 4 ? span : wanted;
-  const top = Math.max(1, Math.floor(rows / 4));
+  // A large dialog holds a screen's worth (Check setup, Other computers): it starts higher, so a
+  // 24-row window has room for its whole list.
+  const top = Math.max(1, Math.floor(rows / (size === "large" ? 8 : 4)));
   return {
     top,
     left: Math.floor((columns - width) / 2),
@@ -416,7 +418,18 @@ export function DialogSelect({
   });
   const pointer = k.ascii ? ">" : "›";
   const fixed = (filter ? 2 : 0) + 2;
-  const listH = Math.max(1, Math.min(shown.length || 1, room.height - fixed));
+  const labelW = Math.min(room.width - 2, Math.max(0, ...shown.map((s) => cellWidth(s.label))));
+  // A hint cut in its row shows whole under the list while its row is selected.
+  const current = shown[at];
+  const hintCut =
+    current?.hint !== undefined && cellWidth(current.hint) + 2 > room.width - 2 - labelW;
+  const whole = hintCut && current?.hint ? wrapRows(current.hint, room.width - 2) : [];
+  const roomH = room.height - fixed;
+  const wholeRows = roomH - 1 - whole.length >= 1 ? whole : [];
+  const listH = Math.max(
+    1,
+    Math.min(shown.length || 1, roomH - (wholeRows.length > 0 ? wholeRows.length + 1 : 0)),
+  );
   const keys: KeyHint[] = [
     { k: "↑↓", label: "move" },
     { k: "enter", label: "pick" },
@@ -447,10 +460,6 @@ export function DialogSelect({
           onActivate={pick}
           renderItem={(item, sel) => {
             const hint = item.hint ? `  ${item.hint}` : "";
-            const labelW = Math.min(
-              room.width - 2,
-              Math.max(...shown.map((s) => cellWidth(s.label))),
-            );
             return (
               <Box
                 width={room.width}
@@ -473,6 +482,14 @@ export function DialogSelect({
           }}
         />
       )}
+      {wholeRows.length > 0 ? (
+        <Box flexDirection="column" marginTop={1}>
+          {wholeRows.map((row, n) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: rows of one hint
+            <Text key={n} {...k.quiet}>{`  ${row}`}</Text>
+          ))}
+        </Box>
+      ) : null}
       <Box marginTop={1}>
         <KeyBar keys={keys} width={room.width} />
       </Box>

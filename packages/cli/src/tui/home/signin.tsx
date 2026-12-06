@@ -1,7 +1,7 @@
 /** Signing in from inside the app: the browser opens, and this shows the code to approve. */
 import { Box, Text } from "ink";
 import { useEffect, useRef, useState } from "react";
-import { Spinner, useKeys } from "../kit/index.js";
+import { Spinner, useKeys, WholeText } from "../kit/index.js";
 import { strong, useKit } from "../kit/util.js";
 import type { HomeDeps, SignInCode } from "./deps.js";
 import { Keys, useRoom } from "./parts.js";
@@ -68,9 +68,12 @@ export function SignIn({ deps, onSignedIn, onCancel }: SignInProps) {
             </Text>
             {". Approve only if the page shows the same one."}
           </Text>
-          <Text wrap="truncate" {...k.quiet}>
-            {`Didn't open? Go to ${code.url}`}
+          <Text> </Text>
+          <Text wrap="wrap" {...k.quiet}>
+            {code.page ? "Didn't open? Go to this page and type the code:" : "Didn't open? Go to:"}
           </Text>
+          {/* A row of its own, never cut, so it can be read and copied. */}
+          <WholeText text={code.page ?? code.url} width={room.width} {...k.ink} />
         </>
       ) : null}
       <Keys keys={[esc]} width={room.width} />

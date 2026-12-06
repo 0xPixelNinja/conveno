@@ -32,7 +32,9 @@
  * `CardFrame`, `CardButtons`, `useCardFocus`), not a page that fills the window.
  *
  * Measure text with `cellWidth` and cut it with `cutCells` / `padCells` (or `cut` from ui.tsx):
- * they count terminal cells, so CJK and emoji line up.
+ * they count terminal cells, so CJK and emoji line up. Cut only what is shown whole somewhere else
+ * (a long name in a table row). A URL, code, command, path or error reason goes in `WholeText`,
+ * which wraps and never cuts; `wrapRows` gives the rows it takes, for layout.
  */
 
 export { Buttons } from "./buttons.js";
@@ -48,7 +50,7 @@ export {
   useCardRoom,
   wrapLines,
 } from "./card.js";
-export { type ChoiceItem, Choices } from "./choices.js";
+export { type ChoiceItem, Choices, choiceRows } from "./choices.js";
 export {
   DialogConfirm,
   DialogPrompt,
@@ -66,12 +68,12 @@ export { Mark } from "./mark.js";
 export { detailDocked, detailWidth, Overlay } from "./overlay.js";
 export { Panel } from "./panel.js";
 export { Spinner } from "./spinner.js";
-export { type StepRow, Steps } from "./steps.js";
+export { type StepRow, Steps, stepsHeight } from "./steps.js";
 export { type Cell, type Column, flattenTree, Table, treePrefix } from "./table.js";
-export { cellWidth, cutCells, padCells, wrapWords } from "./text.js";
+export { cellWidth, cutCells, padCells, wrapRows, wrapWords } from "./text.js";
 export { type Ticker, TickerProvider } from "./ticker.js";
 export { boxInner, TitledBox } from "./titled-box.js";
-export { Toast, type ToastTone } from "./toast.js";
+export { Toast, type ToastTone, toastRows } from "./toast.js";
 export {
   atLeast,
   type Breakpoint,
@@ -81,3 +83,4 @@ export {
   TOO_SHORT,
   useViewport,
 } from "./viewport.js";
+export { WholeText } from "./whole-text.js";

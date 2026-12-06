@@ -11,19 +11,23 @@ import {
   CardFrame,
   Choices,
   cardInner,
+  cellWidth,
+  choiceRows,
   type KeyHint,
   Mark,
   Spinner,
   type StepRow,
   Steps,
+  stepsHeight,
   useCardFocus,
   useCardRoom,
   useKeys,
   useViewport,
   wrapLines,
+  wrapRows,
 } from "../kit/index.js";
 import { strong, tint, useKit } from "../kit/util.js";
-import { cut, plain, ScrollView, useTheme } from "../ui.js";
+import { plain, ScrollView, useTheme } from "../ui.js";
 import {
   FIRST_RUN_APPROVALS,
   SAMPLE_TASK,
@@ -359,6 +363,7 @@ function LeadStep({ s, dispatch }: { s: State; dispatch(a: Action): void }) {
 
 function AccessStep({ s, dispatch }: { s: State; dispatch(a: Action): void }) {
   const count = useRows();
+  const inner = useInner();
   const sub = "Workers are sessions Conveno starts for you. You can change this later.";
   const [pick, setPick] = useState<string[]>([s.access]);
   const choose = (id: string | undefined): void => {
@@ -371,21 +376,22 @@ function AccessStep({ s, dispatch }: { s: State; dispatch(a: Action): void }) {
     onPress: () => {},
     onItem: (i) => choose(WORKER_ACCESS[i]),
   });
+  const items = WORKER_ACCESS.map((id) => ({
+    id,
+    label: ACCESS_TEXT[id].label,
+    hint: ACCESS_TEXT[id].hint,
+  }));
   return (
     <Page
       s={s}
       title="What may background workers do?"
       keys={LIST_KEYS}
-      need={count(sub) + 1 + WORKER_ACCESS.length}
+      need={count(sub) + 1 + choiceRows(items, inner)}
     >
       <Para tone="quiet">{sub}</Para>
       <Gap />
       <Choices
-        items={WORKER_ACCESS.map((id) => ({
-          id,
-          label: ACCESS_TEXT[id].label,
-          hint: ACCESS_TEXT[id].hint,
-        }))}
+        items={items}
         value={pick}
         onChange={setPick}
         onSubmit={(ids) => choose(ids[0])}
@@ -440,15 +446,20 @@ function QuestionStep({ s, dispatch }: { s: State; dispatch(a: Action): void }) 
 }
 
 /** The details panel's lines: every row's commands, files, backups and output. */
-function detailLines(rows: Row[], workers: string[], width: number, ascii: boolean): string[] {
+/** The details, wrapped: a command, a path or an error in them is never cut. They scroll. */
+function detailLines(rows: Row[], workers: string[], width: number): string[] {
   const out: string[] = [];
+  const add = (l: string): void => {
+    out.push(...wrapRows(l, width - 2).map((row) => `  ${row}`));
+  };
   for (const r of rows) {
     out.push(`${r.name}`);
     if (r.log.length === 0) out.push("  nothing to show yet");
-    for (const l of r.log) out.push(`  ${cut(l, width - 2, ascii)}`);
+    for (const l of r.log) add(l);
   }
   if (workers.length > 0) {
-    out.push("Getting workers ready", ...workers.map((l) => `  ${cut(l, width - 2, ascii)}`));
+    out.push("Getting workers ready");
+    for (const l of workers) add(l);
   }
   return out;
 }
@@ -468,7 +479,6 @@ const SLOW_MS = 4000;
 function WorkingStep({ s, dispatch }: { s: State; dispatch(a: Action): void }) {
   const w = useWords();
   const { columns } = useViewport();
-  const { ascii } = useTheme();
   // The details use the width the window has; the rest of the card keeps its usual width.
   const inner = cardInner(columns, s.showDetails);
   const failed = s.rows.filter((r) => r.state === "failed");
@@ -508,12 +518,12 @@ function WorkingStep({ s, dispatch }: { s: State; dispatch(a: Action): void }) {
     wrapLines(w(r.reason ?? "Something went wrong."), inner).map((line) => ({ cli: r.cli, line })),
   );
   const fixed =
-    s.rows.length +
+    stepsHeight(stepRows(s, w), inner) +
     (s.workers ? 1 : 0) +
     (reasons.length > 0 ? 1 + reasons.length : 0) +
     notes.length +
     2;
-  const lines = s.showDetails ? detailLines(s.rows, s.workers?.log ?? [], inner, ascii) : [];
+  const lines = s.showDetails ? detailLines(s.rows, s.workers?.log ?? [], inner) : [];
   const need = fixed + (s.showDetails ? 2 + Math.max(4, Math.min(lines.length, 12)) : 0);
   return (
     <Page
@@ -683,16 +693,29 @@ function AccountWaiting({ s, cancel }: { s: State; cancel(): void }) {
   const count = useRows();
   const items = [{ id: "cancel", label: "Cancel" }];
   const focus = useCardFocus({ buttons: ["cancel"], onPress: cancel });
-  const code = s.signInCode ? `Check the code matches: ${s.signInCode.code}` : undefined;
+  const info = s.signInCode;
+  const code = info ? `Check the code matches: ${info.code}` : undefined;
+  const lost = info?.page
+    ? "Didn't open? Go to this page and type the code:"
+    : "Didn't open? Go to:";
+  // The address has a row of its own, never cut, so it can be read and copied.
+  const page = info ? (info.page ?? info.url) : undefined;
   return (
     <Page
       s={s}
       title="Other computers"
       keys={[hint("enter", "cancel", ENTER, 4), hint("esc", "cancel", ESC, 1)]}
-      need={1 + (code ? count(code) : 0) + 2}
+      need={1 + (code && page ? count(code) + 1 + count(lost) + count(page) : 0) + 2}
     >
       <Spinner label="Approve in your browser" />
-      {code ? <Para tone="quiet">{code}</Para> : null}
+      {code && page ? (
+        <>
+          <Para tone="quiet">{code}</Para>
+          <Gap />
+          <Para tone="quiet">{lost}</Para>
+          <Para>{page}</Para>
+        </>
+      ) : null}
       <Gap />
       <Choice items={items} focus={focus} />
     </Page>
@@ -769,13 +792,24 @@ function FinishStep({
       lines.push(...blank(1));
       const labelW = Math.max(0, ...done.map((r) => r.name.length));
       for (const r of done) {
+        const note = w(r.note ?? "");
+        // A note too long for the row goes under the name, wrapped, never cut.
+        const under = note !== "" && 2 + labelW + 3 + cellWidth(note) > inner;
         lines.push(
           <Text key={`${r.cli}:${r.kind}`} wrap="truncate">
             <Text {...tint(k.c.ok)}>{k.ascii ? "+ " : "✓ "}</Text>
             <Text {...k.ink}>{r.name.padEnd(labelW)}</Text>
-            <Text {...k.quiet}>{`   ${w(r.note ?? "")}`}</Text>
+            {under ? null : <Text {...k.quiet}>{`   ${note}`}</Text>}
           </Text>,
         );
+        if (under) {
+          lines.push(
+            ...wrapRows(note, inner - 2).map((row, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: rows of one note
+              <Text key={`${r.cli}:${r.kind}:${i}`} {...k.quiet}>{`  ${row}`}</Text>
+            )),
+          );
+        }
       }
       if (leadMissing) {
         lines.push(

@@ -28,9 +28,11 @@ import {
   TOO_SHORT,
   Toast,
   type ToastTone,
+  toastRows,
   useDialog,
   useKeys,
   useViewport,
+  wrapRows,
 } from "../kit/index.js";
 import { useLive } from "../kit/live.js";
 import { strong, tint, useKit } from "../kit/util.js";
@@ -592,7 +594,13 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   const width = columns - 2;
   const heads = breakpoint !== "narrow";
   const empty = all.length === 0;
-  const lay = layoutHome(width, rows, breakpoint, empty ? 2 : tableRows.length + (heads ? 1 : 0));
+  const lay = layoutHome(
+    width,
+    rows,
+    breakpoint,
+    empty ? 2 : tableRows.length + (heads ? 1 : 0),
+    toast ? toastRows(toast.text, width) : 1,
+  );
   const showActivity = lay.activityH > 0;
   const sessIn = boxInner(lay.mainW, lay.sessionsH, lay.boxed);
   const actIn = boxInner(lay.mainW, lay.activityH, lay.boxed);
@@ -658,9 +666,13 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
       <Text wrap="truncate" {...strong(k)} {...k.ink}>
         {cut("No AI tools open yet.", sessIn.width, k.ascii)}
       </Text>
-      <Text wrap="truncate" {...k.quiet}>
-        {cut("Open any connected tool and it shows up here.", sessIn.width, k.ascii)}
-      </Text>
+      {wrapRows("Open any connected tool and it shows up here.", sessIn.width)
+        .slice(0, Math.max(1, sessIn.height - 1))
+        .map((row) => (
+          <Text key={row} wrap="truncate" {...k.quiet}>
+            {row}
+          </Text>
+        ))}
     </Box>
   ) : (
     <Table

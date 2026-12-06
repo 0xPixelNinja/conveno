@@ -107,7 +107,7 @@ export interface OnboardingDeps {
   /** Browser sign-in. `onCode` gets the page and the code to check. Aborting cancels. */
   signIn(opts: {
     signal: AbortSignal;
-    onCode(info: { url: string; code: string }): void;
+    onCode(info: { url: string; page?: string; code: string }): void;
   }): Promise<SignInResult>;
   /** Which of these tools are running right now. */
   running(clis: CliKind[]): Promise<CliKind[]>;
@@ -464,7 +464,11 @@ export function createOnboardingDeps(ctx: Ctx): OnboardingDeps {
       const io = accountIo(ctx);
       try {
         const code = await requestDeviceCode(io);
-        onCode({ url: code.verificationUriComplete, code: showCode(code.userCode) });
+        onCode({
+          url: code.verificationUriComplete,
+          page: code.verificationUri,
+          code: showCode(code.userCode),
+        });
         openInBrowser(ctx.platform, code.verificationUriComplete);
         const session = await pollDeviceCode(code, { ...io, signal });
         if (signal.aborted) return { ok: false, reason: "Sign-in was cancelled." };

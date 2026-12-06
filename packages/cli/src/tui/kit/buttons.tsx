@@ -31,7 +31,7 @@ function Button({ label, on, onClick }: { label: string; on: boolean; onClick: (
   const ref = useRef<DOMElement>(null);
   useClick(ref, onClick);
   return (
-    <Box ref={ref}>
+    <Box ref={ref} flexShrink={0}>
       <Text {...(on ? { ...tint(k.c.entry), ...strong(k) } : k.ink)}>
         {on ? `[ ${label} ]` : `  ${label}  `}
       </Text>
@@ -61,8 +61,9 @@ export function Buttons({ items, value, onChange, onSubmit, isActive = true }: B
     },
     { isActive },
   );
+  // In a narrow window the buttons go onto more rows, each one whole.
   return (
-    <Box>
+    <Box flexWrap="wrap">
       {items.map((item, i) => (
         <Button
           key={item.id}
