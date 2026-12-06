@@ -150,6 +150,27 @@ describe("other computers", () => {
     expect(m.frame()).toContain("Signed in · Pro, 12 days of trial left");
   });
 
+  it("says an ended plan plainly, and offers Subscribe instead of a second trial", async () => {
+    const openAccountPage = vi.fn(async () => undefined);
+    const startTrial = vi.fn(async () => undefined);
+    const state = {
+      ...pro,
+      account: { signedIn: true, plan: "free", status: "canceled" },
+      relay: { ...(pro.relay as object), state: "not_pro" } as never,
+    };
+    const m = mount(
+      (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
+      state,
+      { openAccountPage, startTrial, refreshAccount: vi.fn(async () => undefined) },
+    );
+    const f = m.frame().replace(/\s+/g, " ");
+    expect(f).toContain("Your Pro plan has ended, so your computers can't reach each other.");
+    expect(f).toContain("[ Subscribe ]");
+    expect(f).not.toContain("14 days");
+    await m.press("\r", () => expect(openAccountPage).toHaveBeenCalled());
+    expect(startTrial).not.toHaveBeenCalled();
+  });
+
   it("signs in from the pitch: shows the code, then reads the account again", async () => {
     let finish: () => void = () => undefined;
     const refreshAccount = vi.fn(async () => undefined);

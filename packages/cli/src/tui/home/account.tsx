@@ -23,9 +23,17 @@ export function planText(a: NonNullable<AppState["account"]>): string {
   return plan ? plan[0]?.toUpperCase() + plan.slice(1) : "Free";
 }
 
-/** Signed in on a plan that is not Pro or a trial: the 14-day trial can start. */
+/**
+ * Signed in, not on Pro, and never subscribed: the 14-day trial can start. A returning customer
+ * gets no second trial (Checkout charges at once), so an ended plan does not offer one.
+ */
 export function canStartTrial(a: AppState["account"]): boolean {
-  return a?.signedIn === true && !/pro/i.test(a.plan ?? "");
+  return a?.signedIn === true && !/pro/i.test(a.plan ?? "") && !a.status;
+}
+
+/** Signed in and the Pro subscription has ended. */
+export function proEnded(a: AppState["account"]): boolean {
+  return a?.signedIn === true && !/pro/i.test(a.plan ?? "") && a.status === "canceled";
 }
 
 /** How often the account is read again while the person may be in the browser. */
