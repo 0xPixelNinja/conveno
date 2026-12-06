@@ -202,7 +202,7 @@ export const COMMANDS: CommandSpec[] = [
   {
     name: "devices",
     usage: "conveno devices [pair|join|revoke|rename|accept|reset]",
-    summary: "Pair your machines over the relay (Pro)",
+    summary: "Link your computers over the relay (Pro)",
     flags: {
       yes: { type: "boolean", short: "y", help: "Revoke, accept or reset without asking" },
     },

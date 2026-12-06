@@ -61,7 +61,7 @@ For scripts and technical users
   lead <session>               Make a session the lead, or clear the lead
   spawn <cli>                  Start a worker session of any CLI
   stop <worker>                Stop a background worker
-  devices                      Pair your machines over the relay (Pro)
+  devices                      Link your computers over the relay (Pro)
   relay status                 Show the relay connection
   doctor                       Check each CLI and the daemon
   login                        Sign in to your Conveno account
