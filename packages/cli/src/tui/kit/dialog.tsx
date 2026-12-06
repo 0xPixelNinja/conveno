@@ -445,7 +445,7 @@ export function DialogSelect({
   const keys: KeyHint[] = [
     { k: "↑↓", label: "move" },
     { k: "enter", label: "pick" },
-    { k: "esc", label: "close", priority: 1 },
+    { k: "esc", label: entry.back ? "back" : "close", priority: 1 },
   ];
   return (
     <Box flexDirection="column" width={room.width}>

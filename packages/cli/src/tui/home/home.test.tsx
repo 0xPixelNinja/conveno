@@ -803,9 +803,7 @@ describe("home: the menu groups", () => {
     await flush();
     await m.press("/", () => expect(m.frame()).toContain("This session"));
     const f = m.frame();
-    const at = ["This session", "Team", "Your tools", "Helpers", "Account", "Conveno  "].map((h) =>
-      f.indexOf(h),
-    );
+    const at = ["This session", "Team", "Settings", "Conveno  "].map((h) => f.indexOf(h));
     expect(at.every((n) => n >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
     expect(f.indexOf("Update Conveno")).toBeLessThan(f.indexOf("Uninstall Conveno"));
@@ -819,10 +817,10 @@ describe("home: the menu groups", () => {
     await m.press("/", () => expect(m.frame()).toContain("This session"));
     const rows = menuRows(m);
     // One heading per group, never a row of its own.
-    for (const h of ["This session", "Team", "Helpers", "Account"]) {
+    for (const h of ["This session", "Team", "Settings", "Conveno"]) {
       expect(rows.filter((r) => r.startsWith(h)).length).toBe(1);
     }
-    expect(rows.some((r) => /^(This session|Team|Helpers|Account|Conveno)$/.test(r))).toBe(false);
+    expect(rows.some((r) => /^(This session|Team|Settings|Conveno)$/.test(r))).toBe(false);
     // Down from the last row of a group lands on the first of the next.
     await m.press(DOWN, () => expect(m.frame()).toMatch(/› Show details/));
     for (let i = 0; i < 4; i++) await m.press(DOWN, () => undefined);
@@ -884,6 +882,9 @@ describe("home: the menu groups", () => {
       for (const w of ["Worker access", "Worker models", "Helper downloads"]) {
         expect(m.frame()).toContain(w);
       }
+      // Opened over the menu, so Esc goes back and the key bar says so.
+      expect(m.frame()).toContain("enter pick · esc back");
+      expect(m.frame()).not.toContain("esc close");
       for (let i = 0; i < downs; i++) await m.press(DOWN, () => undefined);
       await m.press("\r", () => expect(m.frame()).toContain(title));
       await m.press(ESC, () => expect(m.frame()).not.toContain(title));

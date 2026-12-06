@@ -310,15 +310,14 @@ One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the 
     a helper this computer started) · Remove this session. With nothing selected (empty home) the
     group is gone. Show details is also gone while the detail is docked.
   - Team: Start a helper · Show all the activity.
-  - Your tools: "Your tools" (`c`), the Check setup screen. Its key bar has `s set up again`, which
-    closes everything and runs the onboarding from the tool question.
-  - Helpers: "Helper settings", a small list of Worker access, Worker models and Helper downloads.
-    Each opens its screen over it, so Esc goes back to Helper settings, then to the menu.
-  - Account: Account · Other computers.
+  - Settings: Your tools (`c`, the Check setup screen; its key bar has `s set up again`, which
+    closes everything and runs the onboarding from the tool question) · Helper settings (a small
+    list of Worker access, Worker models and Helper downloads, each opening over it, so Esc goes
+    back to Helper settings, then to the menu) · Account · Other computers.
   - Conveno: Update Conveno (only while a newer version is known and not installed; `u` works
     always) · Uninstall Conveno · Quit.
   Every row shows the key home has for it. Every screen and question the menu opens is a dialog
-  over it, so Esc comes back. At 80x24 the longest menu (a helper selected) fits whole; with an
+  over it, so Esc comes back. A `DialogSelect` opened with `back` says `esc back` in its key bar, not `esc close`. At 80x24 the longest menu (a helper selected) fits whole; with an
   update on top it scrolls by one row. `fit-audit` has the menu cases (empty, helper, update,
   filtering).
 - Start a helper (`n`): pick a tool (only ones that are set up and can run in the background; one
