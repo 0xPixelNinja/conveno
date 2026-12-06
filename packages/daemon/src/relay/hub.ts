@@ -79,7 +79,11 @@ export interface RelayHubOptions {
    * `deviceId` (its `did` claim), to connect. Default: @conveno/core on `account.json`, which
    * binds the login to this device on first use (`bindAccountDevice`).
    */
-  accessToken?: (refresh: boolean, deviceId: DeviceId) => Promise<string | null>;
+  accessToken?: (
+    refresh: boolean,
+    deviceId: DeviceId,
+    minValidMs?: number,
+  ) => Promise<string | null>;
   /**
    * Renews the stored access token over the network without binding the login to a device, so a
    * plan bought after login shows up while this device is not paired. Returns the new token, or
@@ -123,7 +127,11 @@ export class RelayHub {
   readonly state: RelayState;
   readonly now: () => Date;
   readonly url: string;
-  readonly accessToken: (refresh: boolean, deviceId: DeviceId) => Promise<string | null>;
+  readonly accessToken: (
+    refresh: boolean,
+    deviceId: DeviceId,
+    minValidMs?: number,
+  ) => Promise<string | null>;
   readonly renewToken: () => Promise<string | null>;
   readonly renewMs: number;
   readonly renewProMs: number;
@@ -158,6 +166,13 @@ export class RelayHub {
   publishSeq = 0;
   link?: RelayLink;
   linkReady = false;
+  /** The access token `link` connected with. */
+  linkToken?: string;
+  /** A second connection with a fresher token, opened before `link`'s token runs out. */
+  nextLink?: RelayLink;
+  /** `link` was closed by the relay while `nextLink` was connecting (it replaces older sockets). */
+  linkReplaced = false;
+  rotateTimer?: NodeJS.Timeout;
   connState: RelayStateName = "logged_out";
   detail?: string;
   failures = 0;

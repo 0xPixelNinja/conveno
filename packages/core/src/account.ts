@@ -120,6 +120,8 @@ function validDetails(d: DeviceDetails | undefined): DeviceDetails {
 
 /** Things a test replaces. Production code passes none of them. */
 export interface AccountIo {
+  /** Renew an access token that has less than this left. Default {@link REFRESH_SKEW_MS}. */
+  minValidMs?: number;
   /** The account server. Defaults to {@link ACCOUNT_API}. */
   apiBase?: string;
   fetch?: typeof fetch;
@@ -245,8 +247,11 @@ export function jwtExpiry(jwt: string): number | null {
 }
 
 /** Is the access token good for at least {@link REFRESH_SKEW_MS} more. */
-export const isFresh = (t: AccountTokens, nowMs: number): boolean =>
-  t.expiresAt - nowMs > REFRESH_SKEW_MS;
+export const isFresh = (
+  t: AccountTokens,
+  nowMs: number,
+  skewMs: number = REFRESH_SKEW_MS,
+): boolean => t.expiresAt - nowMs > skewMs;
 
 /**
  * Trade the refresh token for a new access token: `GET /api/auth/token` with the refresh token
@@ -307,7 +312,7 @@ export async function refreshAccountTokens(
 export async function currentAccessToken(path: string, io: AccountIo = {}): Promise<string | null> {
   const tokens = await readAccountTokens(path);
   if (!tokens) return null;
-  if (isFresh(tokens, clock(io))) return tokens.accessToken;
+  if (isFresh(tokens, clock(io), io.minValidMs)) return tokens.accessToken;
   return (await refreshAccountTokens(path, io)).accessToken;
 }
 

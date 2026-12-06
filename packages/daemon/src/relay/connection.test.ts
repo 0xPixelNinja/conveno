@@ -22,12 +22,16 @@ class ScriptedSocket {
     this.sent.push(data);
   }
   close(): void {}
+  receiveRaw(data: string): void {
+    for (const f of this.listeners.get("message") ?? []) f({ data });
+  }
   receive(frame: object): void {
     for (const f of this.listeners.get("message") ?? []) f({ data: JSON.stringify(frame) });
   }
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -88,4 +92,48 @@ it("passes the relay's upgrade_required and its minimum version on", () => {
   c.ws.receive({ t: "challenge", v: 1, nonce: NONCE });
   c.ws.receive({ t: "error", code: "upgrade_required", message: "too old", minVersion: "0.3.0" });
   expect(c.down).toEqual([{ detail: "too old", code: "upgrade_required", min: "0.3.0" }]);
+});
+
+function ready() {
+  const c = start();
+  c.ws.receive({ t: "challenge", v: 1, nonce: NONCE });
+  c.ws.receive({ t: "ready", v: 1, deviceId: newDeviceId(), online: [] });
+  return c;
+}
+
+it("pings every 20 seconds and stays up while the relay answers", () => {
+  vi.useFakeTimers();
+  const c = ready();
+  const pings = () => c.ws.sent.filter((m) => m === "ping").length;
+  for (let i = 1; i <= 6; i++) {
+    vi.advanceTimersByTime(20_000);
+    expect(pings()).toBe(i);
+    c.ws.receiveRaw("pong");
+  }
+  expect(c.down).toEqual([]);
+  c.conn.stop();
+});
+
+it("fails the connection when no pong came for two ping periods", () => {
+  vi.useFakeTimers();
+  const c = ready();
+  vi.advanceTimersByTime(20_000);
+  expect(c.down).toEqual([]);
+  vi.advanceTimersByTime(19_999);
+  expect(c.down).toEqual([]);
+  vi.advanceTimersByTime(1);
+  expect(c.down).toHaveLength(1);
+  expect(c.down[0]?.detail).toContain("stopped answering");
+  expect(c.conn.state).toBe("disconnected");
+});
+
+it("counts a late pong: one lost pong is not a dead connection", () => {
+  vi.useFakeTimers();
+  const c = ready();
+  vi.advanceTimersByTime(20_000); // ping 1, never answered
+  vi.advanceTimersByTime(10_000);
+  c.ws.receiveRaw("pong");
+  vi.advanceTimersByTime(10_000); // 40 s after ready, 10 s after the pong
+  expect(c.down).toEqual([]);
+  c.conn.stop();
 });
