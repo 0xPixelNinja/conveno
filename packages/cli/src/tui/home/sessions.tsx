@@ -112,7 +112,8 @@ export function sessionColumns(opts: {
     {
       id: "state",
       head: "state",
-      min: 16,
+      // Wide enough for "waiting for permission", the state that matters most.
+      min: 23,
       ideal: 28,
       grow: true,
       cell: (row) => {

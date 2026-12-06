@@ -50,7 +50,7 @@
     "onboarding-preview": "tsdown -c false scripts/onboarding-preview.tsx -d node_modules/.onboarding-preview --platform node --target node24 --no-dts --clean && node node_modules/.onboarding-preview/onboarding-preview.js",
     "computers-preview": "tsdown -c false scripts/computers-preview.tsx -d node_modules/.computers-preview --platform node --target node24 --no-dts --clean && node node_modules/.computers-preview/computers-preview.js",
     "home-preview": "tsdown -c false scripts/home-preview.tsx -d node_modules/.home-preview --platform node --target node24 --no-dts --clean && node node_modules/.home-preview/home-preview.js",
-    "fit-audit": "tsdown -c false scripts/fit-audit.tsx -d node_modules/.fit-audit --platform node --target node24 --no-dts --clean && node node_modules/.fit-audit/fit-audit.js",
+    "fit-audit": "tsdown --no-config scripts/fit-audit.tsx -d node_modules/.fit-audit --platform node --target node24 --no-dts --clean && node node_modules/.fit-audit/fit-audit.mjs",
     "prepack": "node ../../scripts/copy-legal.mjs"
   },
   "dependencies": {

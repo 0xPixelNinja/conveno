@@ -625,7 +625,7 @@ describe("dialogBox against the page behind it", () => {
   });
 
   it("stays centred and at its own width when the window is much wider", () => {
-    expect(dialogBox(120, 30, "large")).toMatchObject({ left: 12, width: 96 });
+    expect(dialogBox(140, 30, "large")).toMatchObject({ left: 15, width: 110 });
     expect(dialogBox(100, 30, "small")).toMatchObject({ left: 26, width: 48 });
   });
 });

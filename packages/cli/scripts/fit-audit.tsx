@@ -7,6 +7,9 @@
  *   pnpm --filter @conveno/cli fit-audit -- --out DIR       also write each frame to DIR/*.txt
  *   pnpm --filter @conveno/cli fit-audit -- --only signin   cases whose id starts with that
  *   pnpm --filter @conveno/cli fit-audit -- --size 80x25    one size
+ *   pnpm --filter @conveno/cli fit-audit -- --strict        exit 1 if a frame at 120x30, 80x25 or
+ *                                                           80x24 has an issue (the smaller sizes
+ *                                                           are reported but do not fail)
  *
  * Sizes: 120x30 (Windows Terminal), 80x25 (the classic Windows console), 80x24, 100x30, 60x20
  * and 40x15 (the smallest the app draws for). A case lists the strings that must show whole
@@ -27,7 +30,7 @@ import type { HomeDeps } from "../src/tui/home/deps.js";
 import { fakeSession, fakeStore, fleet, fleetActivity, sid } from "../src/tui/home/fixtures.js";
 import { Home } from "../src/tui/home/Home.js";
 import { DialogProvider, useDialog } from "../src/tui/kit/dialog.js";
-import { checkFrame, type FrameIssue } from "../src/tui/kit/fit-check.js";
+import { checkFrame, type FrameIssue, readable } from "../src/tui/kit/fit-check.js";
 import { Kit, renderAt } from "../src/tui/kit/harness.js";
 import { createManualTicker } from "../src/tui/kit/ticker.js";
 import { scenes } from "../src/tui/onboarding/fakes.js";
@@ -41,6 +44,9 @@ const value = (name: string): string | undefined => {
 const out = value("--out");
 const only = value("--only");
 const ascii = argv.includes("--ascii");
+const strict = argv.includes("--strict");
+// The sizes people really start with. --strict fails only on these.
+const DEFAULT_SIZES = new Set(["120x30", "80x25", "80x24"]);
 const SIZES: [number, number][] = value("--size")
   ? [value("--size")?.split("x").map(Number) as [number, number]]
   : [
@@ -52,6 +58,59 @@ const SIZES: [number, number][] = value("--size")
       [40, 15],
     ];
 
+/**
+ * Cuts that are on purpose. Each rule names the screens and the region of the frame it covers; the
+ * checker still reports every other "…". "missing:" issues are never allowed.
+ */
+const PROGRESS =
+  /\b(Checking your tools|Setting things up|updating|installing|reconnecting|connecting)…/g;
+interface AllowRule {
+  why: string;
+  screens: RegExp;
+  /** The row (trimmed) the "…" is on, and the whole frame. */
+  row: (row: string, frame: string) => boolean;
+}
+const ALLOW: AllowRule[] = [
+  {
+    why: "a progress label ends in …, nothing is cut (the strings are in the app source)",
+    screens: /./,
+    row: (row) => !row.replace(PROGRESS, "").includes("…"),
+  },
+  {
+    why: "session table cells: the full value is in peek. The words 'waiting for permission' are never cut",
+    screens: /^(?!onboarding)/,
+    row: (row) =>
+      /^│ [› ] \S {1,2}\S/.test(row) &&
+      (row.match(/waiting for p[a-z]*…/)?.[0] ?? "waiting for permission…") ===
+        "waiting for permission…",
+  },
+  {
+    why: "Activity rows on home: the full text is in the entry itself (a)",
+    screens: /^(?!onboarding)/,
+    row: (row) => /^│ [A-Z][a-z]{2} \d/.test(row),
+  },
+  {
+    why: "a session name in a dialog title",
+    screens: /^(?!onboarding)/,
+    row: (row) => /╭─ [^╮]*\([^)╮]*… ─+╮/.test(row),
+  },
+  {
+    why: "the list says how many more rows there are",
+    screens: /^(?!onboarding)/,
+    row: (row) => /│ … \d+ more\b/.test(row),
+  },
+  {
+    why: "Your tools: the selected line is shown whole under the list",
+    screens: /^check/,
+    row: (row, frame) => {
+      const head = row
+        .match(/([^│…]{12,}?)…/)?.[1]
+        ?.trim()
+        .slice(-20);
+      return head ? readable(frame).split(head).length > 2 : false;
+    },
+  },
+];
 const turns = async (n = 10): Promise<void> => {
   for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r));
 };
@@ -493,7 +552,14 @@ async function draw(
   await turns();
   const frame = stripVTControlCharacters(r.lastFrame() ?? "");
   r.unmount();
-  const issues = checkFrame(frame, { columns, rows, must });
+  const issues = checkFrame(frame, { columns, rows, must }).filter(
+    (i) =>
+      i.kind !== "ellipsis" ||
+      !ALLOW.some((a) => {
+        const row = i.detail.replace(/^row \d+: /, "");
+        return a.screens.test(id) && a.row(row, frame);
+      }),
+  );
   results.push({ id, size: `${columns}x${rows}`, issues });
   if (out) {
     mkdirSync(out, { recursive: true });
@@ -536,10 +602,16 @@ for (const [columns, rows] of SIZES) {
 }
 
 let bad = 0;
+let badAtDefault = 0;
 for (const r of results) {
   if (r.issues.length === 0) continue;
   bad++;
+  if (DEFAULT_SIZES.has(r.size)) badAtDefault++;
   process.stdout.write(`${r.id} @ ${r.size}\n`);
   for (const i of r.issues) process.stdout.write(`  ${i.kind}: ${i.detail}\n`);
 }
 process.stdout.write(`\n${results.length} frames, ${bad} with issues\n`);
+if (strict && badAtDefault > 0) {
+  process.stdout.write(`${badAtDefault} frames with issues at the default sizes\n`);
+  process.exitCode = 1;
+}
