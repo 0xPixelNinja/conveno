@@ -55,7 +55,7 @@ export type DialogSize = "small" | "medium" | "large";
 const DIALOG_WIDTH: Readonly<Record<DialogSize, number>> = {
   small: 48,
   medium: 64,
-  large: 96,
+  large: 110,
 };
 
 interface DialogOptions {
