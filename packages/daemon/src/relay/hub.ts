@@ -25,7 +25,7 @@ import {
 } from "@conveno/protocol";
 import type { DaemonLog } from "../log.js";
 import { type ConnectionOptions, RelayConnection } from "./connection.js";
-import { accountAccessToken } from "./hub-account.js";
+import { accountAccessToken, accountRenewToken } from "./hub-account.js";
 import { accept, loadChain, type PendingList, reset, revoke } from "./hub-chain.js";
 import { type SentMessage, sendRemote } from "./hub-envelopes.js";
 import { evaluate, start, stop } from "./hub-link.js";
@@ -80,6 +80,16 @@ export interface RelayHubOptions {
    * binds the login to this device on first use (`bindAccountDevice`).
    */
   accessToken?: (refresh: boolean, deviceId: DeviceId) => Promise<string | null>;
+  /**
+   * Renews the stored access token over the network without binding the login to a device, so a
+   * plan bought after login shows up while this device is not paired. Returns the new token, or
+   * null when not logged in; throws `AccountError`. Default: @conveno/core on `account.json`.
+   */
+  renewToken?: () => Promise<string | null>;
+  /** Least time between two such renewals while the plan is not Pro or the token ran out. Default 60 s. */
+  renewIntervalMs?: number;
+  /** The same while the stored token says Pro and is still good, so a cancellation shows too. Default 15 min. */
+  renewProIntervalMs?: number;
   connect?: (o: ConnectionOptions) => RelayLink;
   /** How often sessions are republished, and the check period for login and pairing. */
   publishIntervalMs?: number;
@@ -114,6 +124,11 @@ export class RelayHub {
   readonly now: () => Date;
   readonly url: string;
   readonly accessToken: (refresh: boolean, deviceId: DeviceId) => Promise<string | null>;
+  readonly renewToken: () => Promise<string | null>;
+  readonly renewMs: number;
+  readonly renewProMs: number;
+  /** When the plan was last looked up on the account server while unpaired. */
+  lastRenewAt = Number.NEGATIVE_INFINITY;
   evaluating?: Promise<void>;
   evaluateAgain = false;
   readonly connectImpl: (o: ConnectionOptions) => RelayLink;
@@ -169,7 +184,10 @@ export class RelayHub {
     this.state = new RelayState(paths.relayDatabase);
     this.now = o.now ?? (() => new Date());
     this.url = o.relayUrl ?? relayUrl();
-    this.accessToken = o.accessToken ?? accountAccessToken(dataPaths(platform, o.dataDir).account);
+    this.accessToken = o.accessToken ?? accountAccessToken(paths.account);
+    this.renewToken = o.renewToken ?? accountRenewToken(paths.account);
+    this.renewMs = o.renewIntervalMs ?? 60_000;
+    this.renewProMs = o.renewProIntervalMs ?? 900_000;
     this.connectImpl = o.connect ?? ((c) => new RelayConnection(c));
     this.publishMs = o.publishIntervalMs ?? 60_000;
     this.pairResendMs = o.pairResendMs ?? 2_000;
