@@ -5,6 +5,7 @@
 ### Fixed
 
 - Buying Pro (or cancelling it) now shows up in Conveno within a few minutes (at once on the account screen), without restarting it or pairing a computer.
+- Your computers now show up in the web app. A computer is listed as soon as you sign in with `conveno login`, with its name and system, and the app shows when it was added and when it was last active. Before, the list stayed empty.
 - When a Pro subscription has ended, the app no longer offers a 14-day trial on Other computers (a returning customer gets none; Checkout charges at once). It says "Your Pro plan has ended, so your computers can't reach each other." with a Subscribe button, and the header says "running · other computers need Pro" instead of a bare "running" while linked computers can't be reached.
 - `conveno account` no longer tells a trial user that no card is on file: the trial takes a card up front. It now says the card is charged when the trial ends, says Pro stops when a cancelled trial ends, and offers "Subscribe again" instead of a second trial once a subscription has ended.
 

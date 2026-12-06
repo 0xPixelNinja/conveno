@@ -28,6 +28,88 @@
       }
     },
     {
+      "name": "bound_with_details",
+      "description": "First bind with the computer name and platform: the account service lists the computer.",
+      "setup": "valid_session",
+      "request": {
+        "method": "POST",
+        "path": "/api/device/bind",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json",
+          "content-type": "application/json"
+        },
+        "body": {
+          "deviceId": "01KB0000000000000000000001",
+          "name": "Work laptop",
+          "platform": "linux"
+        }
+      },
+      "response": {
+        "status": 200,
+        "schema": "DeviceBindResponse",
+        "exact": true,
+        "body": {
+          "ok": true,
+          "deviceId": "01KB0000000000000000000001"
+        }
+      }
+    },
+    {
+      "name": "bad_name",
+      "description": "The name is empty, longer than 64 characters or holds a control character.",
+      "setup": "valid_session",
+      "request": {
+        "method": "POST",
+        "path": "/api/device/bind",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json",
+          "content-type": "application/json"
+        },
+        "body": {
+          "deviceId": "01KB0000000000000000000001",
+          "name": "",
+          "platform": "linux"
+        }
+      },
+      "response": {
+        "status": 400,
+        "schema": "ApiError",
+        "exact": true,
+        "body": {
+          "error": "bad device name"
+        }
+      }
+    },
+    {
+      "name": "bad_platform",
+      "description": "The platform is not macos, linux or windows.",
+      "setup": "valid_session",
+      "request": {
+        "method": "POST",
+        "path": "/api/device/bind",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json",
+          "content-type": "application/json"
+        },
+        "body": {
+          "deviceId": "01KB0000000000000000000001",
+          "name": "Work laptop",
+          "platform": "beos"
+        }
+      },
+      "response": {
+        "status": 400,
+        "schema": "ApiError",
+        "exact": true,
+        "body": {
+          "error": "bad platform"
+        }
+      }
+    },
+    {
       "name": "bound_again",
       "description": "Binding the same id again is fine.",
       "setup": "session_bound_to_device",

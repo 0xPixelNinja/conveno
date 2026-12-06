@@ -1,11 +1,14 @@
 import { readFileSync } from "node:fs";
 import { readFile, rm } from "node:fs/promises";
+import { hostname } from "node:os";
 import {
   ACCOUNT_DEVICE_CLIENT_ID,
   AccountMeResponse,
   AuthTokenResponse,
   DEVICE_GRANT_TYPE,
   DeviceCodeResponse,
+  DeviceName,
+  DevicePlatform,
   DeviceTokenError,
   DeviceTokenSuccess,
 } from "@conveno/protocol";
@@ -25,6 +28,10 @@ import type { Env } from "./win-spawn.js";
  * A self-hosted setup points the CLI at its own servers with `CONVENO_API_URL`,
  * `CONVENO_APP_URL` and `CONVENO_RELAY_URL`. The account server a login came from is saved with its tokens, and the
  * refresh token is only ever sent back there.
+ *
+ * The computer reports itself to the account server: its name and platform go with the device
+ * bind and with every access token renewal, and the platform goes with the device code request.
+ * Every field is optional, and an invalid one is dropped, never sent.
  */
 
 export const ACCOUNT_API = "https://api.conveno.dev";
@@ -74,6 +81,43 @@ export class AccountError extends Error {
   }
 }
 
+/** How this computer reports itself to the account server. */
+export interface DeviceDetails {
+  name?: string;
+  platform?: DevicePlatform;
+}
+
+/** The platform as the account server names it, from `process.platform` by default. */
+export function devicePlatform(p: string = process.platform): DevicePlatform | undefined {
+  if (p === "darwin") return "macos";
+  if (p === "win32") return "windows";
+  if (p === "linux") return "linux";
+  return undefined;
+}
+
+/**
+ * How this computer reports itself before it has a name in a device list: its host name, cleaned
+ * the way the daemon cleans the name it shows (letters, digits, `._-` and spaces; 64 characters).
+ */
+export function localDeviceDetails(host: string = hostname(), p?: string): DeviceDetails {
+  const name = host
+    .replace(/[^\p{L}\p{N}._ -]/gu, "")
+    .trim()
+    .slice(0, 64);
+  const platform = devicePlatform(p);
+  return { name: name || "device", ...(platform ? { platform } : {}) };
+}
+
+/** The details that are valid to send: a name that is not a {@link DeviceName} is dropped. */
+function validDetails(d: DeviceDetails | undefined): DeviceDetails {
+  const out: DeviceDetails = {};
+  const name = DeviceName.safeParse(d?.name?.trim());
+  if (name.success) out.name = name.data;
+  const platform = DevicePlatform.safeParse(d?.platform);
+  if (platform.success) out.platform = platform.data;
+  return out;
+}
+
 /** Things a test replaces. Production code passes none of them. */
 export interface AccountIo {
   /** The account server. Defaults to {@link ACCOUNT_API}. */
@@ -82,6 +126,12 @@ export interface AccountIo {
   now?: () => number;
   /** Wait this many milliseconds. Tests pass a fake that returns at once. */
   sleep?: (ms: number) => Promise<void>;
+  /**
+   * What this computer tells the account server about itself. Only `requestAccessToken` and
+   * `bindAccountDevice` send the name. `requestDeviceCode` sends this machine's platform unless
+   * this field is set, and then sends only what it holds.
+   */
+  device?: DeviceDetails;
 }
 
 const trimBase = (url: string): string => url.replace(/\/+$/, "");
@@ -208,7 +258,8 @@ export async function requestAccessToken(
 ): Promise<{ accessToken: string; expiresAt: number }> {
   let res: Response;
   try {
-    res = await doFetch(io)(`${base(io)}/api/auth/token`, {
+    const query = new URLSearchParams(validDetails(io.device) as Record<string, string>).toString();
+    res = await doFetch(io)(`${base(io)}/api/auth/token${query ? `?${query}` : ""}`, {
       headers: { authorization: `Bearer ${refreshToken}`, accept: "application/json" },
     });
   } catch {
@@ -293,7 +344,7 @@ async function devicePost(
         "content-type": "application/json",
         accept: "application/json",
       },
-      body: JSON.stringify({ deviceId }),
+      body: JSON.stringify({ deviceId, ...validDetails(io.device) }),
     });
   } catch {
     throw new AccountError("network", "Could not reach the Conveno account server.");
@@ -389,11 +440,15 @@ const json = (body: unknown): RequestInit => ({
 
 /** Ask the server for a device code. RFC 8628 section 3.1. */
 export async function requestDeviceCode(io: AccountIo = {}): Promise<DeviceCode> {
+  const platform = io.device ? validDetails(io.device).platform : devicePlatform();
   const ask = async (): Promise<Response> => {
     try {
       return await doFetch(io)(
         `${base(io)}/api/auth/device/code`,
-        json({ client_id: DEVICE_CLIENT_ID }),
+        json({
+          client_id: DEVICE_CLIENT_ID,
+          ...(platform ? { platform } : {}),
+        }),
       );
     } catch {
       throw new AccountError("network", "Could not reach the Conveno account server.");

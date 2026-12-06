@@ -6,6 +6,7 @@ import {
   completeLogin,
   dataPaths,
   fetchAccountStatus,
+  localDeviceDetails,
   loginAccountApi,
   logoutAccount,
   pollDeviceCode,
@@ -104,7 +105,8 @@ export async function runLogin(
   const parsed = parseFlags(ctx, spec, argv);
   if (typeof parsed === "number") return parsed;
   const t = ctx.theme;
-  const aio = accountIo(ctx, io, loginAccountApi(ctx.env));
+  // The computer reports itself with the login, so the web app lists it at once.
+  const aio = { ...accountIo(ctx, io, loginAccountApi(ctx.env)), device: localDeviceDetails() };
   try {
     const code = await requestDeviceCode(aio);
     ctx.err(
