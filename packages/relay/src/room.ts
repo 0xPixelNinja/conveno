@@ -602,8 +602,10 @@ export class AccountRoom implements DurableObject {
         hello.deviceId,
       );
     }
-    // A device has one connection: a new one replaces the old.
-    for (const other of this.socketsOf(hello.deviceId)) other.close(1000, "replaced");
+    // A device has one connection: a new one replaces the old. The old ones are closed only after
+    // the new one has its `ready`, so a client that switches connections before its token runs
+    // out has the new connection before it loses the old one.
+    const replaced = this.socketsOf(hello.deviceId);
     ws.serializeAttachment({
       state: "ready",
       deviceId: hello.deviceId,
@@ -631,6 +633,7 @@ export class AccountRoom implements DurableObject {
       online: true,
     });
     this.flush(ws, hello.deviceId);
+    for (const other of replaced) other.close(1000, "replaced");
   }
 
   /**
@@ -685,6 +688,11 @@ export class AccountRoom implements DurableObject {
     }
     const frame = JSON.stringify(env);
     const now = Date.now();
+    // Online recipients get it before it is stored: a storage write holds back everything sent
+    // after it until the write is durable. The copy in the queue stays until the recipient acks
+    // it (and is sent again on its next connection if it never does), so nothing is lost. A
+    // sender's repeat of an id is sent again; the recipient drops it as a replay.
+    for (const r of this.socketsOf(env.toDevice)) safeSend(r, frame);
     const inserted = this.sql.exec(
       `INSERT INTO queue (id, to_device, from_device, size, enqueued_at, frame)
          VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
@@ -696,7 +704,6 @@ export class AccountRoom implements DurableObject {
       frame,
     ).rowsWritten;
     if (!inserted) return;
-    for (const r of this.socketsOf(env.toDevice)) safeSend(r, frame);
     void this.scheduleAlarm(now + LIMITS.queueTtlMs + 1_000);
   }
 

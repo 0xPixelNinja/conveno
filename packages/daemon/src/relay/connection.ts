@@ -30,13 +30,17 @@ export interface ConnectionOptions {
   client?: RelayClientInfo;
   /** One line for the daemon log, such as a frame of a relay version this client does not know. */
   log?: (line: string) => void;
-  /** Ping period; the relay answers `ping` with `pong` without waking up. */
+  /**
+   * Ping period (default 20 s); the relay answers `ping` with `pong` without waking up. A
+   * connection that has heard no `pong` for two periods is treated as dead.
+   */
   pingMs?: number;
   /** Replaced in tests. */
   fetchImpl?: typeof fetch;
 }
 
 const HANDSHAKE_TIMEOUT_MS = 15_000;
+const DEFAULT_PING_MS = 20_000;
 
 /**
  * One WebSocket to the relay: challenge, signed hello, then frames. It does not reconnect by
@@ -51,6 +55,7 @@ export class RelayConnection {
   private stopped = false;
   private explaining = false;
   private loggedVersion = false;
+  private lastPong = 0;
 
   constructor(private readonly o: ConnectionOptions) {}
 
@@ -102,7 +107,12 @@ export class RelayConnection {
   }
 
   private onMessage(data: unknown): void {
-    if (typeof data !== "string" || data === "pong") return;
+    if (this.stopped) return;
+    if (data === "pong") {
+      this.lastPong = Date.now();
+      return;
+    }
+    if (typeof data !== "string") return;
     let json: unknown;
     try {
       json = JSON.parse(data);
@@ -137,13 +147,21 @@ export class RelayConnection {
       } else if (f.t === "ready") {
         if (this.handshake) clearTimeout(this.handshake);
         this.stateValue = "ready";
+        const pingMs = this.o.pingMs ?? DEFAULT_PING_MS;
+        this.lastPong = Date.now();
         this.pinger = setInterval(() => {
+          // A connection can die without a close (a sleeping laptop, a dropped network): nothing
+          // would say so, and sends would go nowhere.
+          if (Date.now() - this.lastPong >= 2 * pingMs) {
+            this.fail("The relay stopped answering.");
+            return;
+          }
           try {
             this.ws?.send("ping");
           } catch {
             // the close handler reports it
           }
-        }, this.o.pingMs ?? 30_000);
+        }, pingMs);
         this.pinger.unref();
         this.o.events.ready(f.online);
       } else if (f.t === "error") {

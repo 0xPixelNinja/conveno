@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Linked computers no longer drop off the relay for a moment every 15 minutes. Conveno now switches to a fresh sign-in before the old one runs out, so messages between your computers keep flowing.
+- A connection to the relay that went quiet (a sleeping laptop, a lost network) is noticed within about 40 seconds and replaced, instead of staying "connected" while nothing gets through.
+- After a lost connection Conveno now retries within 15 seconds at most (it used to wait up to a minute), and straight away when only the sign-in had run out.
+- The relay keeps working when the account service is busy and refuses to send its signing keys for a while.
+- Messages between your computers arrive a little faster.
+- `conveno --version`, `conveno status` and other quick commands start about twice as fast.
+
 ## 0.2.4 (2026-12-06)
 
 ### Fixed

@@ -1133,6 +1133,21 @@ describe("account room", () => {
     expect(c.closed?.code).toBe(4001);
   });
 
+  it("keeps the old connection until the new one has its ready, then closes it as replaced", async () => {
+    const a = device();
+    const { c: old } = await connect(a, "user-swap");
+    const second = await open(await token({ sub: "user-swap", did: a.deviceId }));
+    second.send(signRelayHello(a, (await second.next("challenge")).nonce));
+    await second.next("ready");
+    await old.waitClosed();
+    expect(old.closed?.code).toBe(1000);
+    expect(old.closed?.reason).toBe("replaced");
+    // The new connection works and the device is still online.
+    second.send({ t: "ack", id: newMessageId() });
+    await second.next("list");
+    await second.close();
+  });
+
   it("answers ping with pong without a frame", async () => {
     const a = device();
     const { c } = await connect(a, "user-ping");

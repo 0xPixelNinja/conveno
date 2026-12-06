@@ -47,3 +47,13 @@ export function statusAfterLiveness(
 }
 
 export const isOnline = (s: { status: SessionStatus }): boolean => s.status !== "offline";
+
+/** `kill(pid, 0)` liveness: EPERM means the process exists but belongs to someone else. */
+export function defaultIsAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+}

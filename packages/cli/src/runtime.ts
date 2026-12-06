@@ -8,6 +8,7 @@ import { createTheme, type Theme } from "@conveno/brand";
 import { connect } from "@conveno/client";
 import {
   dataDir,
+  defaultIsAlive,
   type Launcher,
   launcherPath,
   launcherText,
@@ -16,8 +17,6 @@ import {
   readAncestry,
   readCommandLine,
 } from "@conveno/core";
-import { defaultIsAlive } from "@conveno/daemon";
-import { runStdio } from "@conveno/mcp";
 import { adapterList } from "./adapters.js";
 import type { Ctx } from "./ctx.js";
 import { PromptCancelled } from "./fmt.js";
@@ -257,7 +256,8 @@ export function createRuntimeCtx(): Ctx {
     commandLineOf: (pid) => readCommandLine(pid),
     kill: (pid) => process.kill(pid),
     stopTimeoutMs: 5_000,
-    runMcp: runStdio,
+    // The MCP SDK is large; only `conveno mcp` needs it.
+    runMcp: async (o) => (await import("@conveno/mcp")).runStdio(o),
     hookTimeoutMs: 2_000,
   };
 }

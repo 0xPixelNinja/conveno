@@ -6,7 +6,7 @@ import {
   type RelayState as RelayStateName,
 } from "@conveno/protocol";
 import type { ConnectionEvents } from "./connection.js";
-import type { RelayHub } from "./hub.js";
+import type { RelayHub, RelayLink } from "./hub.js";
 import { NOT_PRO } from "./hub-account.js";
 import { failPendingList, greet, isRevoked, onRelayList, paired } from "./hub-chain.js";
 import { expireHeld, onEnvelope } from "./hub-envelopes.js";
@@ -14,14 +14,19 @@ import { failPairing, onPair, PAIR_TEXT, pairingActive, pairingTick } from "./hu
 import { expireRemote, publishAll } from "./hub-sessions.js";
 import { saveNewIdentity } from "./state.js";
 
-const MAX_BACKOFF_MS = 60_000;
+const MAX_BACKOFF_MS = 15_000;
 
 /**
- * Relay error codes after which retrying soon cannot help. `token_expired` is not one: the next
- * attempt renews the token.
+ * How long before the access token runs out the connection is handed over to one with a fresh
+ * token. The relay closes a socket when its token expires.
+ */
+const ROTATE_AHEAD_MS = 120_000;
+
+/**
+ * Relay refusals that retrying soon cannot fix, so they wait the longest. `unauthorized` and
+ * `token_expired` are not among them: the next attempt renews the token.
  */
 const AUTH_CODES = new Set([
-  "unauthorized",
   "plan_required",
   "device_key_mismatch",
   "device_mismatch",
@@ -122,7 +127,10 @@ export async function evaluateOnce(hub: RelayHub): Promise<void> {
   }
   let token: string | null;
   try {
-    token = await hub.accessToken(true, self);
+    // While connected, renew early enough to switch to the new token before the old one expires.
+    token = hub.link
+      ? await hub.accessToken(true, self, ROTATE_AHEAD_MS)
+      : await hub.accessToken(true, self);
   } catch (e) {
     if (e instanceof AccountError && e.code === "device_revoked") {
       // The account server knows the list revoked this device: the relay would refuse it too.
@@ -143,16 +151,40 @@ export async function evaluateOnce(hub: RelayHub): Promise<void> {
   if (hub.stopped) return;
   if (!token) return idle(hub, "logged_out", 'Not logged in. Run "conveno login".');
   if (jwtClaim(token, "plan") !== "pro") return idle(hub, "not_pro", NOT_PRO);
-  if (hub.link || hub.retryTimer) return;
+  if (hub.retryTimer) return;
+  if (hub.link) {
+    rotate(hub, token);
+    return;
+  }
   saveIdentity(hub);
   hub.connState = "connecting";
   hub.detail = undefined;
-  const events: ConnectionEvents = {
-    ready: (online) => onReady(hub, online),
-    frame: (f) => onFrame(hub, f),
-    down: (detail, code, min) => onDown(hub, detail, code, min),
-  };
-  hub.link = hub.connectImpl({
+  const link: RelayLink = open(hub, token, {
+    ready: (online) => {
+      if (hub.link === link) onReady(hub, online);
+    },
+    frame: (f) => {
+      if (hub.link === link) onFrame(hub, f);
+    },
+    down: (detail, code, min) => {
+      if (hub.link !== link) return;
+      if (hub.nextLink) {
+        // The relay closed this socket because the one with the fresh token took its place. The
+        // new one decides what happens next.
+        hub.linkReplaced = true;
+        return;
+      }
+      onDown(hub, detail, code, min);
+    },
+  });
+  hub.link = link;
+  hub.linkToken = token;
+  link.start();
+  scheduleRotate(hub);
+}
+
+function open(hub: RelayHub, token: string, events: ConnectionEvents): RelayLink {
+  return hub.connectImpl({
     url: hub.url,
     identity: hub.identity,
     token,
@@ -162,7 +194,75 @@ export async function evaluateOnce(hub: RelayHub): Promise<void> {
       : {}),
     log: (line) => hub.o.host.log.note(line),
   });
-  hub.link.start();
+}
+
+/**
+ * Switch to a connection with a fresher token, make-before-break: the new one connects while
+ * the old one keeps working, and takes over once the relay accepted it. Nothing is sent or
+ * received through a gap, and the relay's own close of the older socket is not a failure.
+ */
+function rotate(hub: RelayHub, token: string): void {
+  if (hub.nextLink || !hub.linkReady || token === hub.linkToken) return;
+  const next: RelayLink = open(hub, token, {
+    ready: (online) => {
+      if (hub.nextLink !== next) return;
+      const old = hub.link;
+      hub.nextLink = undefined;
+      hub.linkReplaced = false;
+      hub.link = next;
+      hub.linkToken = token;
+      old?.stop();
+      // The device list and the sessions are unchanged: only the socket is new. The relay sends
+      // its list and anything queued again, which the hub treats as it always does.
+      hub.linkReady = true;
+      hub.failures = 0;
+      hub.connState = "connected";
+      hub.detail = undefined;
+      hub.lastErrorCode = undefined;
+      hub.lastErrorMin = undefined;
+      hub.online.clear();
+      for (const d of online) hub.online.add(d);
+      pairingTick(hub);
+      scheduleRotate(hub);
+    },
+    frame: (f) => {
+      if (hub.link === next) onFrame(hub, f);
+    },
+    down: (detail, code, min) => {
+      if (hub.nextLink === next) {
+        hub.nextLink = undefined;
+        hub.o.host.log.note(`relay: switching to a new access token failed (${detail})`);
+        // The old socket is already gone: this is an ordinary failure now.
+        if (hub.linkReplaced) {
+          hub.linkReplaced = false;
+          onDown(hub, detail, code, min);
+        }
+        return;
+      }
+      if (hub.link === next) onDown(hub, detail, code, min);
+    },
+  });
+  hub.nextLink = next;
+  hub.linkReplaced = false;
+  next.start();
+}
+
+/** Wake up shortly before the token of the current connection runs low. */
+function scheduleRotate(hub: RelayHub): void {
+  if (hub.rotateTimer) clearTimeout(hub.rotateTimer);
+  hub.rotateTimer = undefined;
+  const exp = hub.linkToken ? jwtClaim(hub.linkToken, "exp") : undefined;
+  if (typeof exp !== "number") return;
+  const wait = exp * 1000 - ROTATE_AHEAD_MS - hub.ms();
+  if (wait <= 0) return; // the regular check takes care of it
+  hub.rotateTimer = setTimeout(
+    () => {
+      hub.rotateTimer = undefined;
+      void evaluate(hub);
+    },
+    Math.min(wait + 1_000, 2_147_483_647),
+  );
+  hub.rotateTimer.unref();
 }
 
 export const REVOKED_TEXT = "This device was removed from the device list.";
@@ -193,11 +293,21 @@ export function idle(hub: RelayHub, state: RelayStateName, detail: string): void
 export function disconnect(hub: RelayHub): void {
   hub.link?.stop();
   hub.link = undefined;
+  dropNext(hub);
   hub.linkReady = false;
   hub.listReceived = false;
   hub.online.clear();
   hub.remote.clear();
   failPendingList(hub, "The relay connection closed.");
+}
+
+function dropNext(hub: RelayHub): void {
+  hub.nextLink?.stop();
+  hub.nextLink = undefined;
+  hub.linkReplaced = false;
+  hub.linkToken = undefined;
+  if (hub.rotateTimer) clearTimeout(hub.rotateTimer);
+  hub.rotateTimer = undefined;
 }
 
 export function onReady(hub: RelayHub, online: DeviceId[]): void {
@@ -218,6 +328,7 @@ export function onDown(hub: RelayHub, detail: string, frameCode?: string, frameM
   hub.lastErrorCode = undefined;
   hub.lastErrorMin = undefined;
   hub.link = undefined;
+  dropNext(hub);
   hub.linkReady = false;
   hub.listReceived = false;
   hub.online.clear();
@@ -241,12 +352,18 @@ export function onDown(hub: RelayHub, detail: string, frameCode?: string, frameM
   }
   hub.connState = "disconnected";
   hub.detail = detail;
-  hub.failures++;
-  const backoff =
-    code !== undefined && AUTH_CODES.has(code)
-      ? MAX_BACKOFF_MS
-      : Math.min(MAX_BACKOFF_MS, 1_000 * 2 ** Math.min(hub.failures - 1, 6));
-  const delay = Math.round(backoff * (0.5 + Math.random() / 2));
+  let delay: number;
+  if (code === "token_expired") {
+    // Not a failure: the token ran out. The next attempt renews it, so there is nothing to wait for.
+    delay = 0;
+  } else {
+    hub.failures++;
+    const backoff =
+      code !== undefined && AUTH_CODES.has(code)
+        ? MAX_BACKOFF_MS
+        : Math.min(MAX_BACKOFF_MS, 1_000 * 2 ** Math.min(hub.failures - 1, 6));
+    delay = Math.round(backoff * (0.5 + Math.random() / 2));
+  }
   hub.retryTimer = setTimeout(() => {
     hub.retryTimer = undefined;
     evaluate(hub);
