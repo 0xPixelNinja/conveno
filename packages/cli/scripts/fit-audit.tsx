@@ -30,7 +30,7 @@ import type { HomeDeps } from "../src/tui/home/deps.js";
 import { fakeSession, fakeStore, fleet, fleetActivity, sid } from "../src/tui/home/fixtures.js";
 import { Home } from "../src/tui/home/Home.js";
 import { DialogProvider, useDialog } from "../src/tui/kit/dialog.js";
-import { checkFrame, type FrameIssue } from "../src/tui/kit/fit-check.js";
+import { checkFrame, type FrameIssue, readable } from "../src/tui/kit/fit-check.js";
 import { Kit, renderAt } from "../src/tui/kit/harness.js";
 import { createManualTicker } from "../src/tui/kit/ticker.js";
 import { scenes } from "../src/tui/onboarding/fakes.js";
@@ -58,6 +58,59 @@ const SIZES: [number, number][] = value("--size")
       [40, 15],
     ];
 
+/**
+ * Cuts that are on purpose. Each rule names the screens and the region of the frame it covers; the
+ * checker still reports every other "…". "missing:" issues are never allowed.
+ */
+const PROGRESS =
+  /\b(Checking your tools|Setting things up|updating|installing|reconnecting|connecting)…/g;
+interface AllowRule {
+  why: string;
+  screens: RegExp;
+  /** The row (trimmed) the "…" is on, and the whole frame. */
+  row: (row: string, frame: string) => boolean;
+}
+const ALLOW: AllowRule[] = [
+  {
+    why: "a progress label ends in …, nothing is cut (the strings are in the app source)",
+    screens: /./,
+    row: (row) => !row.replace(PROGRESS, "").includes("…"),
+  },
+  {
+    why: "session table cells: the full value is in peek. The words 'waiting for permission' are never cut",
+    screens: /^(?!onboarding)/,
+    row: (row) =>
+      /^│ [› ] \S {1,2}\S/.test(row) &&
+      (row.match(/waiting for p[a-z]*…/)?.[0] ?? "waiting for permission…") ===
+        "waiting for permission…",
+  },
+  {
+    why: "Activity rows on home: the full text is in the entry itself (a)",
+    screens: /^(?!onboarding)/,
+    row: (row) => /^│ [A-Z][a-z]{2} \d/.test(row),
+  },
+  {
+    why: "a session name in a dialog title",
+    screens: /^(?!onboarding)/,
+    row: (row) => /╭─ [^╮]*\([^)╮]*… ─+╮/.test(row),
+  },
+  {
+    why: "the list says how many more rows there are",
+    screens: /^(?!onboarding)/,
+    row: (row) => /│ … \d+ more\b/.test(row),
+  },
+  {
+    why: "Your tools: the selected line is shown whole under the list",
+    screens: /^check/,
+    row: (row, frame) => {
+      const head = row
+        .match(/([^│…]{12,}?)…/)?.[1]
+        ?.trim()
+        .slice(-20);
+      return head ? readable(frame).split(head).length > 2 : false;
+    },
+  },
+];
 const turns = async (n = 10): Promise<void> => {
   for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r));
 };
@@ -499,7 +552,14 @@ async function draw(
   await turns();
   const frame = stripVTControlCharacters(r.lastFrame() ?? "");
   r.unmount();
-  const issues = checkFrame(frame, { columns, rows, must });
+  const issues = checkFrame(frame, { columns, rows, must }).filter(
+    (i) =>
+      i.kind !== "ellipsis" ||
+      !ALLOW.some((a) => {
+        const row = i.detail.replace(/^row \d+: /, "");
+        return a.screens.test(id) && a.row(row, frame);
+      }),
+  );
   results.push({ id, size: `${columns}x${rows}`, issues });
   if (out) {
     mkdirSync(out, { recursive: true });
