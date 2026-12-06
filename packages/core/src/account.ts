@@ -22,12 +22,14 @@ import type { Env } from "./win-spawn.js";
  * (`account-api.ts`) and the JSON fixtures under packages/protocol/fixtures/account-api pin it,
  * and every response below is checked against those schemas.
  *
- * A self-hosted setup points the CLI at its own servers with `CONVENO_API_URL` and
- * `CONVENO_RELAY_URL`. The account server a login came from is saved with its tokens, and the
+ * A self-hosted setup points the CLI at its own servers with `CONVENO_API_URL`,
+ * `CONVENO_APP_URL` and `CONVENO_RELAY_URL`. The account server a login came from is saved with its tokens, and the
  * refresh token is only ever sent back there.
  */
 
 export const ACCOUNT_API = "https://api.conveno.dev";
+/** The hosted web app, where billing lives. */
+export const APP_URL = "https://app.conveno.dev";
 /** The hosted relay. */
 export const RELAY_URL = "wss://relay.conveno.dev/v1/connect";
 /** The `client_id` of the device authorization grant. The server accepts only this one. */
@@ -129,6 +131,9 @@ export function signedInAccountApi(path: string, env: Env = process.env): string
   }
   return loginAccountApi(env);
 }
+
+/** The web app: `CONVENO_APP_URL`, else {@link APP_URL}. Dev and test setups point it at their own app. */
+export const appUrl = (env: Env = process.env): string => trimBase(env.CONVENO_APP_URL || APP_URL);
 
 /** The relay the daemon connects to: `CONVENO_RELAY_URL`, else {@link RELAY_URL}. */
 export const relayUrl = (env: Env = process.env): string => env.CONVENO_RELAY_URL || RELAY_URL;

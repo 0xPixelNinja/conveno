@@ -4,7 +4,7 @@ import type { RecentMessage } from "@conveno/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { testCtx } from "../test-utils.js";
 import type { Store } from "./contract.js";
-import { createStore } from "./store.js";
+import { billingUrl, createStore } from "./store.js";
 import { fakeClient, ID, session } from "./test-helpers.js";
 
 const stores: Store[] = [];
@@ -326,5 +326,14 @@ describe("store: activity", () => {
     const list = store.getState().activity;
     expect(list).toHaveLength(50);
     expect(list[49]?.text).toContain("m59");
+  });
+});
+
+describe("billingUrl", () => {
+  it("opens production billing by default and the configured app otherwise", () => {
+    expect(billingUrl({})).toBe("https://app.conveno.dev/billing");
+    expect(billingUrl({ CONVENO_APP_URL: "http://localhost:5173/" })).toBe(
+      "http://localhost:5173/billing",
+    );
   });
 });

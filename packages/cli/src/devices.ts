@@ -95,6 +95,12 @@ function conflictBlock(ctx: Ctx, c: Conflict): string {
   return `${lines.join("\n")}\n`;
 }
 
+/**
+ * A device that has not paired yet makes its keys when it first pairs, so a fingerprint shown
+ * before then can change (for example if the daemon restarts). Show it only once the device is in a list.
+ */
+const FINGERPRINT_LATER = "set when you pair";
+
 function deviceTable(ctx: Ctx, list: IpcResult<"devices.list">): string {
   const t = ctx.theme;
   const q = (w: string) => t.paint("quiet", w);
@@ -103,7 +109,7 @@ function deviceTable(ctx: Ctx, list: IpcResult<"devices.list">): string {
     `${d.online ? t.status("idle") : t.status("offline")} ${t.bold(d.name)}${d.self ? q(" (this device)") : ""}`,
     d.online ? "online" : "offline",
     d.self ? "" : String(d.sessions),
-    q(d.fingerprint),
+    q(d.self && !list.list ? FINGERPRINT_LATER : d.fingerprint),
     d.addedAt ? q(localStamp(d.addedAt)) : "",
   ]);
   const lines = columns([head, ...rows]).map((l) => `  ${l}`);
@@ -414,7 +420,9 @@ export async function runRelay(ctx: Ctx, argv: string[]): Promise<number> {
     const glyph = r.state === "connected" ? t.status("ok") : t.status("info");
     ctx.out(`${glyph} relay: ${t.bold(STATE_TEXT[r.state])} ${q(r.relayUrl)}\n`);
     if (r.detail) ctx.out(`  ${r.detail}\n`);
-    ctx.out(`  this device: ${t.bold(r.device.name)} ${q(r.device.fingerprint)}\n`);
+    ctx.out(
+      `  this device: ${t.bold(r.device.name)} ${q(r.list ? r.device.fingerprint : `fingerprint ${FINGERPRINT_LATER}`)}\n`,
+    );
     ctx.out(listLine(ctx, r.list));
     if (r.peers.length > 0) {
       ctx.out(`  ${plural(r.peers.length, "other device")}:\n`);

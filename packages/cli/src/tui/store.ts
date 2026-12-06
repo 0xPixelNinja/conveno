@@ -7,6 +7,7 @@
 import { realpathSync } from "node:fs";
 import { probeModelMenu } from "@conveno/acp";
 import {
+  appUrl,
   type ConvenoClient,
   dataPaths,
   fetchAccountStatus,
@@ -45,8 +46,8 @@ import {
 import { cancelPair, confirmPair, pairStatus, startPair } from "./pair.js";
 import { applyFix, getExtras, loadCheckup, loadSetup, planFix, setHelpers } from "./setup-data.js";
 
-/** Where the 14-day trial starts. */
-export const BILLING_URL = "https://app.conveno.dev/billing";
+/** Where the 14-day trial starts: the billing page of the web app (`CONVENO_APP_URL`, else production). */
+export const billingUrl = (env: NodeJS.ProcessEnv): string => `${appUrl(env)}/billing`;
 
 const POLL_MS = 15_000;
 const WATCH_MS = 5_000;
@@ -428,7 +429,7 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
       openInBrowser(ctx.platform, `${base}/account`);
     },
     async startTrial() {
-      openInBrowser(ctx.platform, BILLING_URL);
+      openInBrowser(ctx.platform, billingUrl(ctx.env));
     },
     async checkUpdate() {
       const latest = await latestVersion(updateDeps(), { force: true });

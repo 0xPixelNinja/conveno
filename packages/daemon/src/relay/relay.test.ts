@@ -299,6 +299,7 @@ describe("two devices through the relay", { timeout: 30_000 }, () => {
     const relay = new FakeRelay();
     const A = await device(relay);
     const B = await device(relay);
+    await A.c.call("devices.rename", { name: "laptop" });
     await pair(A.c, B.c);
     await register(A.c, { name: "web" });
     const b1 = (await register(B.c, { name: "api" })).session;
@@ -311,7 +312,7 @@ describe("two devices through the relay", { timeout: 30_000 }, () => {
     }, "owner message on B");
     const m = inbox.messages[0];
     expect(m?.from).toBe(OWNER_SESSION_ID);
-    expect(m?.fromName).toBe("you");
+    expect(m?.fromName).toBe("laptop:you");
     expect(m?.fromCli).toBeUndefined();
     expect(bodyOf(m).text).toBe("from me");
   });

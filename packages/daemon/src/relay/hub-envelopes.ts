@@ -214,7 +214,12 @@ export function onMessage(
           fromName: remoteSessionName(sender.name, device),
           fromCli: sender.cli,
         }
-      : { ...rest, from: OWNER_SESSION_ID, to: p.toSession, fromName: OWNER_ALIAS }
+      : {
+          ...rest,
+          from: OWNER_SESSION_ID,
+          to: p.toSession,
+          fromName: remoteSessionName(OWNER_ALIAS, device),
+        }
   ) as Message;
   const reason = hub.o.host.deliverLocal(message, p.toSession, p.hops ?? 0);
   if (reason !== undefined) bounce(hub, from, p, reason);
