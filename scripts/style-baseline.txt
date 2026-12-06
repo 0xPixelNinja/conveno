@@ -1,4 +1,2 @@
 # Known violations. CI tolerates these and fails on anything new. Fix one, delete its line.
 # path<TAB>rule<TAB>source line
-packages/cli/src/tui/pair.ts	computer	throw new Error(s.error ?? "That is not the code the other machine shows.");
-packages/cli/src/tui/setup-data.ts	computer	? { level: "warn", text: "No supported CLI found on this machine" }

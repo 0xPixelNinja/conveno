@@ -106,7 +106,7 @@ export function healthFrom(input: {
     mine.length === 0
       ? { level: "warn", text: "No AI tools chosen yet" }
       : installed.length === 0
-        ? { level: "warn", text: "No supported CLI found on this machine" }
+        ? { level: "warn", text: "No supported AI tool found on this computer" }
         : {
             level: good === installed.length ? "ok" : "info",
             text: `${good} of ${installed.length} CLIs ready`,

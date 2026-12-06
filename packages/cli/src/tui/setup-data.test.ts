@@ -118,7 +118,7 @@ describe("loadSetup", () => {
     });
     const s = await loadSetup(c);
     expect(s.clis[0]).toMatchObject({ status: "not-installed" });
-    expect(s.health.map((h) => h.text)).toContain("No supported CLI found on this machine");
+    expect(s.health.map((h) => h.text)).toContain("No supported AI tool found on this computer");
   });
 
   it("still shows a connected tool whose program is gone, and counts it ready", async () => {

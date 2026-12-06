@@ -103,7 +103,7 @@ export async function confirmPair(
     return s;
   }
   if (s.state === "confirm") {
-    throw new Error(s.error ?? "That is not the code the other machine shows.");
+    throw new Error(s.error ?? "That is not the code the other computer shows.");
   }
   if (s.state === "failed") throw new Error(s.error ?? "The pairing failed.");
   if (s.state === "done") current.delete(client);
