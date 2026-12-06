@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- `conveno account` no longer tells a trial user that no card is on file: the trial takes a card up front. It now says the card is charged when the trial ends, says Pro stops when a cancelled trial ends, and offers "Subscribe again" instead of a second trial once a subscription has ended.
+
 ## 0.2.3 (2026-12-06)
 
 ### Changed
