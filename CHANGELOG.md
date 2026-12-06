@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.3 (2026-12-06)
+
 ### Changed
 
 - The menu (`/` or ctrl+p) is grouped under quiet headings: This session, Team, Settings and Conveno. It leaves out what does not apply: no "This session" group on an empty home, "Stop this helper" only for a helper this computer started, and "Update Conveno" only while a newer version is known (`u` still works). It fits whole at 80x24.
