@@ -83,6 +83,16 @@ export function evaluate(hub: RelayHub): Promise<void> {
   return hub.evaluating;
 }
 
+/**
+ * How long to wait between renewals while unpaired: short while the stored token is not Pro or
+ * has run out (a plan bought after login shows only in a new token), long while it is Pro.
+ */
+function renewEvery(hub: RelayHub, token: string): number {
+  const exp = jwtClaim(token, "exp");
+  const expired = typeof exp === "number" && exp * 1000 <= hub.ms();
+  return jwtClaim(token, "plan") !== "pro" || expired ? hub.renewMs : hub.renewProMs;
+}
+
 export async function evaluateOnce(hub: RelayHub): Promise<void> {
   if (hub.stopped) return;
   if (isRevoked(hub)) {
@@ -92,8 +102,19 @@ export async function evaluateOnce(hub: RelayHub): Promise<void> {
   const want = paired(hub) || pairingActive(hub);
   const self = hub.identity.deviceId;
   if (!want) {
-    // No network: the stored token is enough to say why the relay is off.
-    const stored = await hub.accessToken(false, self);
+    let stored = await hub.accessToken(false, self);
+    if (stored && hub.ms() - hub.lastRenewAt >= renewEvery(hub, stored)) {
+      // A plan bought after login only shows in a new token. Renew it, but never bind the login.
+      hub.lastRenewAt = hub.ms();
+      try {
+        stored = (await hub.renewToken()) ?? stored;
+      } catch (e) {
+        if (e instanceof AccountError && e.code === "session_expired") {
+          return idle(hub, "logged_out", `${e.message} Run "conveno login" again.`);
+        }
+        // The account server is unreachable: keep what the stored token says.
+      }
+    }
     if (!stored) return idle(hub, "logged_out", 'Not logged in. Run "conveno login".');
     if (boundElsewhere(stored, self)) return idle(hub, "logged_out", SIGN_IN_AGAIN);
     if (jwtClaim(stored, "plan") !== "pro") return idle(hub, "not_pro", NOT_PRO);
