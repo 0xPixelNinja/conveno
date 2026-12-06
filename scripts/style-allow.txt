@@ -1,0 +1,3 @@
+# Exceptions for scripts/check-style.mjs. One per line: path:pattern # reason
+# path is a glob, pattern is a regex run on the source line. Start the pattern with "@rule " to allow one rule only.
+packages/cli/src/tui/kit/steps.tsx:@dash skipped: "–" # status glyph for a skipped step, drawn like the check and cross, not prose
