@@ -25,7 +25,7 @@ import {
   wrapWords,
 } from "../kit/index.js";
 import { strong, useKit } from "../kit/util.js";
-import { canStartTrial, planText, useAccountRefresh } from "./account.js";
+import { canStartTrial, planText, proEnded, useAccountRefresh } from "./account.js";
 import type { HomeDeps } from "./deps.js";
 import { useStoreState } from "./hooks.js";
 import { Keys, Lead, PickList, Quiet, useRoom } from "./parts.js";
@@ -575,10 +575,21 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
   if (pitch) {
     const signedIn = state.account?.signedIn === true;
     const trial = canStartTrial(state.account);
+    const ended = proEnded(state.account);
     const choose = (id: string): void => {
       if (id === "back") onBack();
       else if (!signedIn) setPhase({ k: "signing-in" });
-      else if (trial) {
+      else if (ended) {
+        void (async () => {
+          try {
+            await actions.openAccountPage();
+            setTrialOpened(true);
+            setNote({ text: "Opened your account page in the browser.", ok: true });
+          } catch (e) {
+            setNote({ text: reasonOf(e, "That did not work."), ok: false });
+          }
+        })();
+      } else if (trial) {
         void (async () => {
           try {
             await actions.startTrial();
@@ -596,14 +607,18 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
           {wrapWords(
             trial
               ? "Linking computers is part of Pro. Try it free for 14 days."
-              : "Have another computer? Sign in and its tools join your team.",
+              : ended
+                ? "Your Pro plan has ended, so your computers can't reach each other."
+                : "Have another computer? Sign in and its tools join your team.",
             room.width,
           )}
         </Text>
         <Quiet>
           {trial
             ? "Start the trial in your browser, then come back here. This page updates by itself."
-            : "Setting up a new one? Sign in with the same account there."}
+            : ended
+              ? "Subscribe in your browser to link them again. This page updates by itself."
+              : "Setting up a new one? Sign in with the same account there."}
         </Quiet>
         <Quiet>{PRIVACY_LINE}</Quiet>
         <Box marginTop={1}>
@@ -611,7 +626,13 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
             items={[
               {
                 id: "go",
-                label: !signedIn ? "Sign in" : trial ? "Start 14-day trial" : "See plans",
+                label: !signedIn
+                  ? "Sign in"
+                  : trial
+                    ? "Start 14-day trial"
+                    : ended
+                      ? "Subscribe"
+                      : "See plans",
               },
               { id: "back", label: "Back" },
             ]}

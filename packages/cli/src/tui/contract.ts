@@ -142,7 +142,8 @@ export interface AppState {
   sessions: Session[];
   relay?: RelayStatus;
   devices?: DeviceList;
-  account?: { signedIn: boolean; plan?: string; trialDaysLeft?: number };
+  /** `status` is the subscription's (Stripe) status; `canceled` once a subscription has ended. */
+  account?: { signedIn: boolean; plan?: string; status?: string; trialDaysLeft?: number };
   setup?: { clis: CliCheck[]; health: HealthItem[] };
   /** The last 50 things that happened, oldest first. */
   activity: ActivityEntry[];

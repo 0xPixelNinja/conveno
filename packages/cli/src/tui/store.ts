@@ -160,6 +160,7 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
         account: {
           signedIn: true,
           plan: s.plan,
+          ...(s.status ? { status: s.status } : {}),
           ...(s.status === "trialing" && s.trialDaysLeft !== null && s.trialDaysLeft !== undefined
             ? { trialDaysLeft: s.trialDaysLeft }
             : {}),

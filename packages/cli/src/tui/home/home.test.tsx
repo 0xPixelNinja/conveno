@@ -1255,3 +1255,38 @@ describe("home: Other computers when the lists do not match", () => {
     expect(ls[keys + 1]).toMatch(/^ ╰─+╯/);
   });
 });
+
+describe("the header after Pro ends", () => {
+  it("says other computers need Pro when this one has linked computers", async () => {
+    const peer = {
+      deviceId: "id-laptop",
+      name: "laptop",
+      fingerprint: "ab:cd",
+      online: false,
+      sessions: 0,
+    };
+    const relay = (peers: unknown[]) =>
+      ({
+        state: "not_pro",
+        device: { deviceId: "id-desk", name: "desk", fingerprint: "ab:cd" },
+        peers,
+      }) as never;
+    const linked = mount({
+      state: {
+        account: { signedIn: true, plan: "free", status: "canceled" } as never,
+        relay: relay([peer]),
+      },
+      columns: 120,
+      rows: 30,
+    });
+    await flush();
+    expect(linked.frame()).toContain("running · other computers need Pro");
+    const alone = mount({
+      state: { account: { signedIn: true, plan: "free" } as never, relay: relay([]) },
+      columns: 120,
+      rows: 30,
+    });
+    await flush();
+    expect(alone.frame()).not.toContain("need Pro");
+  });
+});

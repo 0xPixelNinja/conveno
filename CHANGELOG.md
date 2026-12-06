@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- When a Pro subscription has ended, the app no longer offers a 14-day trial on Other computers (a returning customer gets none; Checkout charges at once). It says "Your Pro plan has ended, so your computers can't reach each other." with a Subscribe button, and the header says "running · other computers need Pro" instead of a bare "running" while linked computers can't be reached.
+
 ## 0.2.3 (2026-12-06)
 
 ### Changed
