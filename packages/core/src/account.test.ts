@@ -407,6 +407,36 @@ describe("device login", () => {
     });
     expect(await readAccountTokens(file)).toEqual(tokens);
   });
+
+  it("signing in again ends the old login on the server", async () => {
+    const access = jwt(NOW / 1000 + 900);
+    const calls: { url: string; auth: string | null }[] = [];
+    const fetchFn = (async (u: string, init?: RequestInit) => {
+      calls.push({ url: String(u), auth: new Headers(init?.headers).get("authorization") });
+      return String(u).endsWith("/sign-out") ? reply(200, {}) : reply(200, { token: access });
+    }) as unknown as typeof fetch;
+    await completeLogin(file, "session-old", { fetch: fetchFn, now: () => NOW });
+    expect(calls.some((c) => c.url.endsWith("/sign-out"))).toBe(false);
+    await completeLogin(file, "session-new", { fetch: fetchFn, now: () => NOW });
+    const out = calls.filter((c) => c.url.endsWith("/sign-out"));
+    expect(out).toEqual([
+      { url: "https://api.conveno.dev/api/auth/sign-out", auth: "Bearer session-old" },
+    ]);
+    expect((await readAccountTokens(file))?.refreshToken).toBe("session-new");
+  });
+
+  it("a failed sign-out of the old login does not fail the new one", async () => {
+    const access = jwt(NOW / 1000 + 900);
+    let fail = false;
+    const fetchFn = (async (u: string) => {
+      if (String(u).endsWith("/sign-out") && fail) throw new Error("offline");
+      return reply(200, { token: access });
+    }) as unknown as typeof fetch;
+    await completeLogin(file, "session-a", { fetch: fetchFn, now: () => NOW });
+    fail = true;
+    const tokens = await completeLogin(file, "session-b", { fetch: fetchFn, now: () => NOW });
+    expect(tokens.refreshToken).toBe("session-b");
+  });
 });
 
 describe("status and logout", () => {

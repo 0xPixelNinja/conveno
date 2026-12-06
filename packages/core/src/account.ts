@@ -565,10 +565,31 @@ export async function completeLogin(
   sessionToken: string,
   io: AccountIo = {},
 ): Promise<AccountTokens> {
+  const previous = await readAccountTokens(path);
   const fresh = await requestAccessToken(sessionToken, io);
   const tokens: AccountTokens = { ...fresh, refreshToken: sessionToken, apiBase: base(io) };
   await writeAccountTokens(path, tokens);
+  // Signing in again replaces the old login: end it on the server, so the computer is not listed
+  // twice. Best effort: it expires on its own anyway.
+  if (previous && previous.refreshToken !== sessionToken) {
+    await signOutOnServer(previous, io).catch(() => false);
+  }
   return tokens;
+}
+
+/** End one login on the server. True when the server heard it (or no longer knew it). */
+async function signOutOnServer(tokens: AccountTokens, io: AccountIo): Promise<boolean> {
+  const server = baseFor(tokens, io);
+  const res = await doFetch(io)(`${server}/api/auth/sign-out`, {
+    ...json({}),
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${tokens.refreshToken}`,
+      // The server refuses a state-changing request with no Origin.
+      origin: server,
+    },
+  });
+  return res.ok || res.status === 401;
 }
 
 /**
@@ -582,18 +603,8 @@ export async function logoutAccount(
   const tokens = await readAccountTokens(path);
   let revoked = false;
   if (tokens) {
-    const server = baseFor(tokens, io);
     try {
-      const res = await doFetch(io)(`${server}/api/auth/sign-out`, {
-        ...json({}),
-        headers: {
-          "content-type": "application/json",
-          authorization: `Bearer ${tokens.refreshToken}`,
-          // The server refuses a state-changing request with no Origin.
-          origin: server,
-        },
-      });
-      revoked = res.ok || res.status === 401;
+      revoked = await signOutOnServer(tokens, io);
     } catch {
       revoked = false;
     }
