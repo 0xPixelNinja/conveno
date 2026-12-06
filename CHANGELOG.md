@@ -1,11 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.2.4 (2026-12-06)
 
 ### Fixed
 
 - Buying Pro (or cancelling it) now shows up in Conveno within a few minutes (at once on the account screen), without restarting it or pairing a computer.
-- Your computers now show up in the web app. A computer is listed as soon as you sign in with `conveno login`, with its name and system, and the app shows when it was added and when it was last active. Before, the list stayed empty.
+- Your computers now show up in the web app. A computer is listed as soon as you sign in, with `conveno login` or from the app, with its name and system, and the app shows when it was added and when it was last active. Before, the list stayed empty. Signing in again on the same computer now ends the old sign-in, so the computer is listed once.
 - When a Pro subscription has ended, the app no longer offers a 14-day trial on Other computers (a returning customer gets none; Checkout charges at once). It says "Your Pro plan has ended, so your computers can't reach each other." with a Subscribe button, and the header says "running · other computers need Pro" instead of a bare "running" while linked computers can't be reached.
 - `conveno account` no longer tells a trial user that no card is on file: the trial takes a card up front. It now says the card is charged when the trial ends, says Pro stops when a cancelled trial ends, and offers "Subscribe again" instead of a second trial once a subscription has ended.
 
@@ -15,6 +15,7 @@
 
 - The menu (`/` or ctrl+p) is grouped under quiet headings: This session, Team, Settings and Conveno. It leaves out what does not apply: no "This session" group on an empty home, "Stop this helper" only for a helper this computer started, and "Update Conveno" only while a newer version is known (`u` still works). It fits whole at 80x24.
 - "Set up tools" and "Check setup" are one item, "Your tools" (`c`); its screen has a new `s set up again` key. "Worker access", "Worker models" and "Helper downloads" now sit under "Helper settings". "Put someone in charge" is now "Put in charge".
+
 ### Fixed
 
 - Signing in from the app no longer cuts the address to open when the browser does not: it shows the page's short address on a row of its own, and you type the code shown above it. The setup screens show it too.
