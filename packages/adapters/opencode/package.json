@@ -1,6 +1,6 @@
 {
   "name": "@conveno/adapter-opencode",
-  "version": "0.2.3-rc.1",
+  "version": "0.2.3",
   "private": true,
   "description": "Conveno adapter for OpenCode.",
   "license": "Apache-2.0",
