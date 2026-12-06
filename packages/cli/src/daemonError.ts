@@ -26,7 +26,9 @@ export function daemonProblem(
   t: Theme,
   e: unknown,
   platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
 ): DaemonProblem {
+  const overSsh = platform === "win32" && Boolean(env.SSH_CONNECTION || env.SSH_CLIENT);
   const why = plainError(e);
   const kind = e instanceof ClientError ? e.kind : undefined;
   const start = cmd(t, "conveno daemon start");
@@ -81,7 +83,7 @@ export function daemonProblem(
         why,
         fix:
           `Run ${start}. It also starts when a CLI opens the Conveno MCP server.` +
-          (platform === "win32" ? ` ${WINDOWS_SSH_NOTE}` : ""),
+          (overSsh ? ` ${WINDOWS_SSH_NOTE}` : ""),
         notRunning: true,
       };
     default:

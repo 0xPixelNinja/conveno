@@ -36,10 +36,12 @@ describe("daemonProblem: every fix matches its why", () => {
     expect(p.fix).toMatch(fix);
     expect(p.notRunning).toBe(kind === "no_daemon");
   });
-  it("adds the SSH note for a Windows daemon that is not running, and only there", () => {
+  it("adds the SSH note only for Windows over SSH with no daemon", () => {
     const e = new ClientError("why", { kind: "no_daemon" });
-    expect(daemonProblem(t, e, "win32").fix).toContain("stops when the SSH session closes");
-    expect(daemonProblem(t, e, "linux").fix).not.toContain("SSH");
+    const ssh = { SSH_CONNECTION: "1.2.3.4 5 6.7.8.9 22" };
+    expect(daemonProblem(t, e, "win32", ssh).fix).toContain("stops when the SSH session closes");
+    expect(daemonProblem(t, e, "win32", {}).fix).not.toContain("SSH");
+    expect(daemonProblem(t, e, "linux", ssh).fix).not.toContain("SSH");
   });
   it("sends an unknown error to doctor, never to daemon start", () => {
     expect(daemonProblem(t, new Error("odd")).fix).toMatch(/conveno doctor/);
