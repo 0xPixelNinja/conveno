@@ -48,7 +48,7 @@ import { FixScreen } from "./fix.js";
 import { HelperDownloadsScreen } from "./helpers.js";
 import { useStoreState } from "./hooks.js";
 import { layoutHome, minHomeRows, sessionRows } from "./layout.js";
-import { KEY_ITEMS, MENU_ITEMS } from "./menu.js";
+import { HELPER_SETTINGS, KEY_ITEMS, menuItems } from "./menu.js";
 import { WorkerModelsScreen } from "./models.js";
 import { PeekDialog } from "./peek-dialog.js";
 import { ActivityList, DetailBody, FLASH_MS, type Flash, sessionColumns } from "./sessions.js";
@@ -278,7 +278,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   const startHelper = (back = false): boolean => {
     const tools = helperTools();
     if (tools.length === 0) {
-      say("No tool is ready to run a helper yet. Try Check setup.", "warn");
+      say("No tool is ready to run a helper yet. Try Your tools (press c).", "warn");
       return false;
     }
     dialog.push(
@@ -340,11 +340,28 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     return true;
   };
 
-  const startCheck = (): void => {
-    open(
+  // Worker access, Worker models and Helper downloads. Each opens over this; Esc comes back here.
+  const openHelperSettings = (back = false): void => {
+    dialog.push(
+      <DialogSelect
+        items={HELPER_SETTINGS}
+        filter={false}
+        closeOnSelect={false}
+        onSelect={(id) => pick(id)}
+      />,
+      { title: "Helper settings", size: "small", back },
+    );
+  };
+
+  const startCheck = (back = false): void => {
+    dialog.push(
       <CheckupScreen
         actions={actions}
         onBack={goBack}
+        onSetUp={() => {
+          dialog.clear();
+          onSetup();
+        }}
         onFix={(list, after) =>
           open(
             <FixScreen
@@ -359,7 +376,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
           )
         }
       />,
-      "Check setup",
+      { title: "Your tools", size: "large", dismissable: false, label: "esc back", back },
     );
   };
 
@@ -424,7 +441,8 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
         "Worker access",
       );
     else if (id === "models") models();
-    else if (id === "check") startCheck();
+    else if (id === "check") startCheck(back);
+    else if (id === "helpers") openHelperSettings(back);
     else if (id === "downloads") openDownloads();
     else if (id === "uninstall")
       dialog.push(
@@ -451,7 +469,6 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
       if (id === "fix") startFix();
       else if (id === "menu") openMenu();
       else if (id === "keys") openKeys();
-      else if (id === "setup") onSetup();
       else if (id === "quit") onQuit();
       return false;
     }
@@ -470,10 +487,8 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     "stop",
     "update",
     "check",
-    "downloads",
+    "helpers",
     "activity",
-    "workers",
-    "models",
     "computers",
     "account",
     "uninstall",
@@ -488,17 +503,16 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   function openMenu(): void {
     dialog.push(
       <DialogSelect
-        // With the detail docked on the right, "Show details" has nothing to open.
-        items={MENU_ITEMS.filter((m) => !(docked && m.id === "peek")).map((m) => ({
-          id: m.id,
-          label: m.label,
-          ...(m.hint ? { hint: m.hint } : {}),
-        }))}
+        items={menuItems({
+          ...(sel ? { session: { remote: !!sel.remote, spawned: !!sel.spawned } } : {}),
+          docked,
+          update: !!state.update && !state.update.installed,
+        })}
         onSelect={fromMenu}
         closeOnSelect={false}
         placeholder="Type to narrow the list"
       />,
-      { title: "What would you like to do?", size: "medium" },
+      { title: "What would you like to do?", size: "large" },
     );
   }
 

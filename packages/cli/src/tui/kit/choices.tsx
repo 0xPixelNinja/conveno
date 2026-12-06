@@ -18,6 +18,11 @@ export interface ChoiceItem {
   label: string;
   hint?: string;
   disabled?: boolean;
+  /**
+   * A quiet heading for a run of rows (`DialogSelect`): it sits in a column left of the first row
+   * of the run, so a heading costs no row and is never selectable.
+   */
+  group?: string;
 }
 
 export interface ChoicesProps {

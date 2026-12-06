@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- The menu (`/` or ctrl+p) is grouped under quiet headings: This session, Team, Your tools, Helpers, Account and Conveno. It leaves out what does not apply: no "This session" group on an empty home, "Stop this helper" only for a helper this computer started, and "Update Conveno" only while a newer version is known (`u` still works). It fits whole at 80x24.
+- "Set up tools" and "Check setup" are one item, "Your tools" (`c`); its screen has a new `s set up again` key. "Worker access", "Worker models" and "Helper downloads" now sit under "Helper settings". "Put someone in charge" is now "Put in charge".
 ### Fixed
 
 - Signing in from the app no longer cuts the address to open when the browser does not: it shows the page's short address on a row of its own, and you type the code shown above it. The setup screens show it too.

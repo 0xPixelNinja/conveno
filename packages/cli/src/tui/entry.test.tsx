@@ -138,14 +138,16 @@ describe("the app", () => {
     await m.ctx.cleanup();
   });
 
-  it("opens the tool list from the home menu and comes back to home", async () => {
+  it("opens the tool list from Your tools in the menu and comes back to home", async () => {
     const m = await mount("home");
     await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
-    for (const ch of "set up") {
+    for (const ch of "your tools") {
       m.r.stdin.write(ch);
       await new Promise((r) => setTimeout(r, 15));
     }
     m.r.stdin.write("\r");
+    await vi.waitFor(() => expect(m.frame()).toContain("set up again"));
+    m.r.stdin.write("s");
     await vi.waitFor(() => expect(m.frame()).toContain("onboarding at tools"));
     await m.press("h", () => expect(m.frame()).toContain("1 open · 0 need you"));
     await m.ctx.cleanup();

@@ -174,7 +174,7 @@ export function scenes(): Scene[] {
       installed: false,
       installable: false,
       installHint:
-        "Install Grok Build from its website, then open Conveno again and choose Set up tools.",
+        "Install Grok Build from its website, then open Conveno again and choose Your tools, then Set up again.",
     }),
   ];
   add(

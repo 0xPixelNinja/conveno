@@ -23,7 +23,8 @@ export const installQuestion = (name: string): string =>
   `${name} isn't installed. Install it now? It takes about a minute.`;
 
 /** Shown under "{Name} isn't installed" when the installer has no hint of its own. */
-export const MISSING_TEXT = "Install it, then open Conveno again and choose Set up tools.";
+export const MISSING_TEXT =
+  "Install it, then open Conveno again and choose Your tools, then Set up again.";
 
 export const updateQuestion = (name: string, major: boolean): string =>
   major
