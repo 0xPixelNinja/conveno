@@ -7,6 +7,9 @@
  *   pnpm --filter @conveno/cli fit-audit -- --out DIR       also write each frame to DIR/*.txt
  *   pnpm --filter @conveno/cli fit-audit -- --only signin   cases whose id starts with that
  *   pnpm --filter @conveno/cli fit-audit -- --size 80x25    one size
+ *   pnpm --filter @conveno/cli fit-audit -- --strict        exit 1 if a frame at 120x30, 80x25 or
+ *                                                           80x24 has an issue (the smaller sizes
+ *                                                           are reported but do not fail)
  *
  * Sizes: 120x30 (Windows Terminal), 80x25 (the classic Windows console), 80x24, 100x30, 60x20
  * and 40x15 (the smallest the app draws for). A case lists the strings that must show whole
@@ -41,6 +44,9 @@ const value = (name: string): string | undefined => {
 const out = value("--out");
 const only = value("--only");
 const ascii = argv.includes("--ascii");
+const strict = argv.includes("--strict");
+// The sizes people really start with. --strict fails only on these.
+const DEFAULT_SIZES = new Set(["120x30", "80x25", "80x24"]);
 const SIZES: [number, number][] = value("--size")
   ? [value("--size")?.split("x").map(Number) as [number, number]]
   : [
@@ -536,10 +542,16 @@ for (const [columns, rows] of SIZES) {
 }
 
 let bad = 0;
+let badAtDefault = 0;
 for (const r of results) {
   if (r.issues.length === 0) continue;
   bad++;
+  if (DEFAULT_SIZES.has(r.size)) badAtDefault++;
   process.stdout.write(`${r.id} @ ${r.size}\n`);
   for (const i of r.issues) process.stdout.write(`  ${i.kind}: ${i.detail}\n`);
 }
 process.stdout.write(`\n${results.length} frames, ${bad} with issues\n`);
+if (strict && badAtDefault > 0) {
+  process.stdout.write(`${badAtDefault} frames with issues at the default sizes\n`);
+  process.exitCode = 1;
+}
