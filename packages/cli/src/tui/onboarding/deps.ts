@@ -8,6 +8,7 @@ import {
   completeLogin,
   dataPaths,
   defaultProcessIo,
+  localDeviceDetails,
   loginAccountApi,
   pollDeviceCode,
   readAccountTokens,
@@ -461,7 +462,8 @@ export function createOnboardingDeps(ctx: Ctx): OnboardingDeps {
     },
     signedIn: async () => (await readAccountTokens(tokenFile(ctx)).catch(() => null)) !== null,
     signIn: async ({ signal, onCode }) => {
-      const io = accountIo(ctx);
+      // The computer reports itself with the login, so the web app lists it at once.
+      const io = { ...accountIo(ctx), device: localDeviceDetails() };
       try {
         const code = await requestDeviceCode(io);
         onCode({

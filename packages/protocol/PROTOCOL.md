@@ -741,6 +741,18 @@ tokens of that session from then on, 400 for a malformed id, 409 if the session 
 another id, 403 if the id was revoked, 401 if the session is not valid. The route takes the session
 only from the `Authorization` header, never from a cookie.
 
+**The computer reports itself.** The bind body may also carry `name` and `platform`. `name` is 1
+to 64 characters with no control characters: the device's name in the signed device list once it
+is in one, else its local name. `platform` is `macos`, `linux` or `windows`. The account service
+answers 400 for a name or platform that is not valid. Once the login is bound, `GET /api/auth/token`
+takes the same two as optional query parameters (`?name=...&platform=...`), bound or not: `conveno
+login` sends them with its first token request, so a computer is listed as soon as it signs in. The
+service records them with the time as the computer's last seen; it ignores a value that is not valid, and issues
+the token either way. The device code request may carry `platform` too, so the approval page can
+say which system is asking. All of these are optional: an older client sends none, and an older
+service ignores them. The service lists the computer by these fields, and removes it when its
+sign-in ends, when the relay reports it revoked, on a reset, and when the account is deleted.
+
 **Revocation.** There is no revoke route: a revocation exists only as a signed entry in the device
 list (6.4). When the relay stores a list that revokes a device, it reports the revocation to the
 account service (device id and the time the relay stored the list). The account service then ends
@@ -804,6 +816,8 @@ is a session token and is only ever sent to `api.conveno.dev`, as
 A client renews the access token when it is within 60 seconds of `expiresAt`. A `401` from that call
 means the login was revoked: the user runs `conveno login` again. Before connecting to the relay,
 the daemon binds the login to its device id if the token has no matching `did`
-(`bindAccountDevice`). `@conveno/core` has the functions
+(`bindAccountDevice`), and sends its name and platform with the bind and with every renewal. The
+daemon renews the token on its minute check while connected, so the service sees it about every 15
+minutes. `@conveno/core` has the functions
 (`currentAccessToken` for a ready token, `readAccountTokens` for the file); the relay's client
 sends the access token and never the refresh token.

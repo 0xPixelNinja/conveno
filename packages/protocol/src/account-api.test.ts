@@ -8,8 +8,12 @@ import {
   ACCOUNT_FIXTURE_FILES,
   AccessTokenClaims,
   AccountFixtureFile,
+  accountApiQuerySchemas,
   accountApiRequestSchemas,
   accountApiSchemas,
+  DEVICE_PLATFORMS,
+  DeviceName,
+  DevicePlatform,
 } from "./account-api.js";
 
 const files: Record<(typeof ACCOUNT_FIXTURE_FILES)[number], unknown> = {
@@ -47,6 +51,15 @@ describe("account API fixtures", () => {
           )[c.request.path];
           if (c.request.method === "POST")
             expect(reqSchema?.safeParse(c.request.body).success).toBe(true);
+          if (c.request.query) {
+            const querySchema = (
+              accountApiQuerySchemas as Record<
+                string,
+                { safeParse(v: unknown): { success: boolean } }
+              >
+            )[c.request.path];
+            expect(querySchema?.safeParse(c.request.query).success).toBe(true);
+          }
           const parsed = accountApiSchemas[c.response.schema].safeParse(c.response.body);
           expect(parsed.success).toBe(true);
           // An error status carries an error schema; a 200 never does.
@@ -82,5 +95,21 @@ describe("account API fixtures", () => {
     for (const e of ["authorization_pending", "slow_down", "access_denied", "expired_token"]) {
       expect(errors).toContain(e);
     }
+  });
+});
+
+describe("device details", () => {
+  it("accepts names like the device list's, and refuses empty, long or control characters", () => {
+    expect(DeviceName.safeParse("Work laptop").success).toBe(true);
+    expect(DeviceName.safeParse("Ordinateur de Zoé").success).toBe(true);
+    expect(DeviceName.safeParse("x".repeat(64)).success).toBe(true);
+    expect(DeviceName.safeParse("").success).toBe(false);
+    expect(DeviceName.safeParse("x".repeat(65)).success).toBe(false);
+    expect(DeviceName.safeParse("bad\nname").success).toBe(false);
+  });
+
+  it("knows exactly three platforms", () => {
+    expect(DEVICE_PLATFORMS).toEqual(["macos", "linux", "windows"]);
+    expect(DevicePlatform.safeParse("darwin").success).toBe(false);
   });
 });

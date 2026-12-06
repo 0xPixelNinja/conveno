@@ -1,5 +1,5 @@
 import { hostname } from "node:os";
-import { dataPaths, relayUrl } from "@conveno/core";
+import { dataPaths, devicePlatform, relayUrl } from "@conveno/core";
 import {
   type ChainEntry,
   type ChainState,
@@ -184,8 +184,17 @@ export class RelayHub {
     this.state = new RelayState(paths.relayDatabase);
     this.now = o.now ?? (() => new Date());
     this.url = o.relayUrl ?? relayUrl();
-    this.accessToken = o.accessToken ?? accountAccessToken(paths.account);
-    this.renewToken = o.renewToken ?? accountRenewToken(paths.account);
+    const accountFile = paths.account;
+    const details = () => {
+      const p = devicePlatform(platform);
+      return {
+        // The name in the signed device list wins once this device is in one.
+        name: this.chainState?.members.get(this.identity.deviceId)?.name ?? this.deviceName(),
+        ...(p ? { platform: p } : {}),
+      };
+    };
+    this.accessToken = o.accessToken ?? accountAccessToken(accountFile, details);
+    this.renewToken = o.renewToken ?? accountRenewToken(accountFile, details);
     this.renewMs = o.renewIntervalMs ?? 5 * 60_000;
     this.renewProMs = o.renewProIntervalMs ?? 900_000;
     this.connectImpl = o.connect ?? ((c) => new RelayConnection(c));

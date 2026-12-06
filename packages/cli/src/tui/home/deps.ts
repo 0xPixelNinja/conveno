@@ -5,6 +5,7 @@
 import {
   completeLogin,
   dataPaths,
+  localDeviceDetails,
   loginAccountApi,
   logoutAccount,
   pollDeviceCode,
@@ -52,15 +53,17 @@ export function createHomeDeps(ctx: Ctx): HomeDeps {
   const tokenFile = () => dataPaths(ctx.platform, ctx.dataDir).account;
   return {
     async signIn(onCode, signal) {
-      const code = await requestDeviceCode(io());
+      // The computer reports itself with the login, so the web app lists it at once.
+      const aio = { ...io(), device: localDeviceDetails() };
+      const code = await requestDeviceCode(aio);
       onCode({
         url: code.verificationUriComplete,
         page: code.verificationUri,
         code: showCode(code.userCode),
       });
       openInBrowser(ctx.platform, code.verificationUriComplete);
-      const session = await pollDeviceCode(code, { ...io(), signal });
-      await completeLogin(tokenFile(), session, io());
+      const session = await pollDeviceCode(code, { ...aio, signal });
+      await completeLogin(tokenFile(), session, aio);
     },
     async signOut() {
       await logoutAccount(tokenFile(), io());

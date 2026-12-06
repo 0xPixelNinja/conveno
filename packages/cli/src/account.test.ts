@@ -2,7 +2,7 @@ import { mkdir, readFile, stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname } from "node:path";
-import { dataPaths, readAccountTokens, writeAccountTokens } from "@conveno/core";
+import { dataPaths, devicePlatform, readAccountTokens, writeAccountTokens } from "@conveno/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runAccount, runLogin, runLogout } from "./account.js";
 import { main } from "./main.js";
@@ -64,7 +64,7 @@ async function fakeAccountServer(): Promise<Fake> {
       ];
       return send(status, payload);
     }
-    if (path === "/api/auth/token") {
+    if (path.split("?")[0] === "/api/auth/token") {
       return send(200, { token: jwt(1_800_000_000 + 900) });
     }
     if (path === "/api/account/me") return send(...fake.me);
@@ -122,7 +122,19 @@ describe("conveno login", () => {
       });
       if (process.platform !== "win32") expect((await stat(file)).mode & 0o777).toBe(0o600);
 
-      // The device code request names the CLI client, and the token request uses the code.
+      // The device code request names the CLI client and this machine's platform.
+      const asked = fake.requests.find((r) => r.path === "/api/auth/device/code");
+      const platform = devicePlatform();
+      expect(JSON.parse(asked?.body ?? "{}")).toEqual({
+        client_id: "conveno-cli",
+        ...(platform ? { platform } : {}),
+      });
+      // The first token request reports this computer, so the web app lists it at once.
+      const renewed = fake.requests.find((r) => r.path.startsWith("/api/auth/token"));
+      const query = new URL(renewed?.path ?? "", "http://x").searchParams;
+      expect(query.get("name")).toBeTruthy();
+      expect(query.get("platform")).toBe(platform ?? null);
+      // The token request uses the code.
       const polled = fake.requests.find((r) => r.path === "/api/auth/device/token");
       expect(JSON.parse(polled?.body ?? "{}")).toMatchObject({
         grant_type: "urn:ietf:params:oauth:grant-type:device_code",

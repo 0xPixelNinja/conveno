@@ -22,12 +22,60 @@
       }
     },
     {
+      "name": "free_unbound_with_details",
+      "description": "A login not linked to another computer yet renews its token and reports its computer name and platform: the account service lists it under the login and drops it when the login ends. The token is the same.",
+      "setup": "free_session",
+      "request": {
+        "method": "GET",
+        "path": "/api/auth/token",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json"
+        },
+        "query": {
+          "name": "Work laptop",
+          "platform": "linux"
+        }
+      },
+      "response": {
+        "status": 200,
+        "schema": "AuthTokenResponse",
+        "body": {
+          "token": "eyJhbGciOiJFZERTQSIsImtpZCI6ImZpeHR1cmUta2V5IiwidHlwIjoiSldUIn0.eyJzdWIiOiJ1c2VyX2ZpeHR1cmVfMDEiLCJyZXAiOjAsImlhdCI6MTgwMDAwMDAwMCwiZXhwIjoxODAwMDAwOTAwLCJpc3MiOiJodHRwczovL2FwaS5jb252ZW5vLmRldiIsImF1ZCI6ImNvbnZlbm8iLCJwbGFuIjoiZnJlZSJ9.AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ"
+        }
+      }
+    },
+    {
       "name": "pro_bound",
       "description": "A Pro account whose login is bound to a relay device: the token carries did.",
       "setup": "pro_bound_session",
       "request": {
         "method": "GET",
         "path": "/api/auth/token",
+        "headers": {
+          "authorization": "Bearer {{refreshToken}}",
+          "accept": "application/json"
+        }
+      },
+      "response": {
+        "status": 200,
+        "schema": "AuthTokenResponse",
+        "body": {
+          "token": "eyJhbGciOiJFZERTQSIsImtpZCI6ImZpeHR1cmUta2V5IiwidHlwIjoiSldUIn0.eyJzdWIiOiJ1c2VyX2ZpeHR1cmVfMDEiLCJyZXAiOjIsImlhdCI6MTgwMDAwMDAwMCwiZXhwIjoxODAwMDAwOTAwLCJpc3MiOiJodHRwczovL2FwaS5jb252ZW5vLmRldiIsImF1ZCI6ImNvbnZlbm8iLCJwbGFuIjoicHJvIiwiZGlkIjoiMDFLQjAwMDAwMDAwMDAwMDAwMDAwMDAwMDEifQ.AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ"
+        }
+      }
+    },
+    {
+      "name": "pro_bound_with_details",
+      "description": "A bound login renewing its token and reporting its computer name and platform: the account service records them and when it was seen.",
+      "setup": "pro_bound_session",
+      "request": {
+        "method": "GET",
+        "path": "/api/auth/token",
+        "query": {
+          "name": "Work laptop",
+          "platform": "linux"
+        },
         "headers": {
           "authorization": "Bearer {{refreshToken}}",
           "accept": "application/json"

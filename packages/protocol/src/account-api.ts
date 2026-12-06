@@ -26,6 +26,22 @@ export type AccountPlan = z.infer<typeof AccountPlan>;
 /** A relay device id: a ULID. */
 const DeviceIdString = z.string().regex(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
 
+/** The systems a computer reports itself as. */
+export const DEVICE_PLATFORMS = ["macos", "linux", "windows"] as const;
+export const DevicePlatform = z.enum(DEVICE_PLATFORMS);
+export type DevicePlatform = z.infer<typeof DevicePlatform>;
+
+/**
+ * A computer's name as it reports it: the name in the signed device list once it is in one (it
+ * cannot change there), else its local name. 1 to 64 characters, like a name in the device list,
+ * and no control characters.
+ */
+export const DeviceName = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[^\p{Cc}]+$/u);
+
 // --- Access token claims (the JWT the relay verifies) --------------------------------------------
 
 /** The claims of an access token. No email, no name: nothing else is ever present. */
@@ -61,12 +77,31 @@ export type AccountErrorBody = z.infer<typeof AccountErrorBody>;
 
 // --- GET /api/auth/token -----------------------------------------------------------------------
 
+/**
+ * Optional query parameters of `GET /api/auth/token`: the computer reporting itself (name and
+ * platform), once its login is bound to a device. The account service records them with the time
+ * as "last seen" and ignores values that are not valid; the token is issued either way.
+ */
+export const AuthTokenQuery = z.object({
+  name: DeviceName.optional(),
+  platform: DevicePlatform.optional(),
+});
+
 export const AuthTokenResponse = z.object({ token: z.string().min(1) });
 export type AuthTokenResponse = z.infer<typeof AuthTokenResponse>;
 
 // --- POST /api/device/bind ---------------------------------------------------------------------
 
-export const DeviceBindRequest = z.object({ deviceId: z.string() });
+/**
+ * `name` and `platform` are optional (older clients send neither). The account service lists the
+ * computer under them. A name that is not a {@link DeviceName} or a platform that is not a
+ * {@link DevicePlatform} is refused with 400, so the wire shape here is any string.
+ */
+export const DeviceBindRequest = z.object({
+  deviceId: z.string(),
+  name: z.string().optional(),
+  platform: z.string().optional(),
+});
 export const DeviceBindResponse = z.object({ ok: z.literal(true), deviceId: DeviceIdString });
 export type DeviceBindResponse = z.infer<typeof DeviceBindResponse>;
 
@@ -88,7 +123,14 @@ export type AccountMeResponse = z.infer<typeof AccountMeResponse>;
 
 // --- Device authorization grant (RFC 8628) -----------------------------------------------------
 
-export const DeviceCodeRequest = z.object({ client_id: z.string() });
+/**
+ * `platform` is optional: the approval page shows it ("Conveno on Windows"). One that is not a
+ * {@link DevicePlatform} is ignored.
+ */
+export const DeviceCodeRequest = z.object({
+  client_id: z.string(),
+  platform: z.string().optional(),
+});
 export const DeviceCodeResponse = z.object({
   device_code: z.string().min(1),
   user_code: z.string().min(1),
@@ -155,6 +197,11 @@ export const accountApiRequestSchemas = {
   "/api/auth/device/token": DeviceTokenRequest,
 } as const;
 
+/** What a fixture's query parameters must satisfy, by endpoint path. */
+export const accountApiQuerySchemas = {
+  "/api/auth/token": AuthTokenQuery,
+} as const;
+
 /**
  * One request and the answer the account server gives. `setup` names the server state the case
  * needs (the account server's tests build it); the client ignores it. `schema` is the
@@ -168,6 +215,8 @@ export const AccountFixtureCase = z.object({
   request: z.object({
     method: z.enum(["GET", "POST"]),
     path: z.string().startsWith("/"),
+    /** Query parameters, sent URL-encoded after `path`. */
+    query: z.record(z.string(), z.string()).optional(),
     headers: z.record(z.string(), z.string()).optional(),
     body: z.unknown().optional(),
   }),

@@ -31,6 +31,36 @@
       }
     },
     {
+      "name": "issued_with_platform",
+      "description": "A device code requested with the platform, which the approval page shows.",
+      "setup": "none",
+      "request": {
+        "method": "POST",
+        "path": "/api/auth/device/code",
+        "headers": {
+          "content-type": "application/json",
+          "accept": "application/json"
+        },
+        "body": {
+          "client_id": "conveno-cli",
+          "platform": "windows"
+        }
+      },
+      "response": {
+        "status": 200,
+        "schema": "DeviceCodeResponse",
+        "exact": false,
+        "body": {
+          "device_code": "fixture-device-code",
+          "user_code": "ABCD1234",
+          "verification_uri": "https://api.conveno.dev/device",
+          "verification_uri_complete": "https://api.conveno.dev/device?user_code=ABCD1234",
+          "expires_in": 900,
+          "interval": 5
+        }
+      }
+    },
+    {
       "name": "other_client",
       "description": "Any client id but conveno-cli is refused.",
       "setup": "none",
