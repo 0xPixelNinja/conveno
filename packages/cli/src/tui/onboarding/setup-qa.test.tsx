@@ -520,7 +520,7 @@ describe("the step count", () => {
     expect(progress(s).stages).toEqual(first);
   });
 
-  it("grows only when the person picks a second tool", () => {
+  it("does not change while the person ticks tools", () => {
     let s = reduce(initialState("welcome"), {
       type: "loaded",
       tools: [tool("claude"), tool("codex")],
@@ -531,6 +531,6 @@ describe("the step count", () => {
     const one = progress(reduce(s, { type: "pick", ids: ["claude" as CliKind] })).stages.length;
     const two = progress(reduce(s, { type: "pick", ids: ["claude", "codex"] as CliKind[] })).stages
       .length;
-    expect(two).toBe(one + 1);
+    expect(two).toBe(one);
   });
 });

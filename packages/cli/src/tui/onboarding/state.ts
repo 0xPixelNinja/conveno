@@ -662,7 +662,8 @@ export function progress(s: State): { stages: Stage[]; index: number } {
   const has: Record<Stage, boolean> = {
     welcome: s.start === "welcome",
     tools: true,
-    lead: current === "lead" || (decided ? s.lead !== undefined : ticked.length >= 2),
+    // Assumed until they leave the list, so ticking tools never changes the count on screen.
+    lead: current === "lead" || (decided ? s.lead !== undefined : true),
     questions:
       current === "questions" ||
       (past("lead") ? s.questions.length > 0 : decided && buildQuestions(s).length > 0),
