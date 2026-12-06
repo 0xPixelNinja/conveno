@@ -216,7 +216,7 @@ export interface AppActions {
     onNotice?: (notice: string | undefined) => void,
   ): Promise<{ words: string[]; expiresAt: string }>;
   pairStatus(): Promise<PairProgress | undefined>;
-  /** `code` is what the other machine shows, as typed. Throws with a plain reason when wrong. */
+  /** `code` is what the other computer shows, as typed. Throws with a plain reason when wrong. */
   confirmPair(code: string): Promise<void>;
   /**
    * Stop pairing, at any step. `linked` when it had already finished; else nothing got linked.
