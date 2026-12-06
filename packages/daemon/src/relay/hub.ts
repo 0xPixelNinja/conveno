@@ -86,7 +86,7 @@ export interface RelayHubOptions {
    * null when not logged in; throws `AccountError`. Default: @conveno/core on `account.json`.
    */
   renewToken?: () => Promise<string | null>;
-  /** Least time between two such renewals while the plan is not Pro or the token ran out. Default 60 s. */
+  /** Least time between two such renewals while the plan is not Pro or the token ran out. Default 5 min. */
   renewIntervalMs?: number;
   /** The same while the stored token says Pro and is still good, so a cancellation shows too. Default 15 min. */
   renewProIntervalMs?: number;
@@ -186,7 +186,7 @@ export class RelayHub {
     this.url = o.relayUrl ?? relayUrl();
     this.accessToken = o.accessToken ?? accountAccessToken(paths.account);
     this.renewToken = o.renewToken ?? accountRenewToken(paths.account);
-    this.renewMs = o.renewIntervalMs ?? 60_000;
+    this.renewMs = o.renewIntervalMs ?? 5 * 60_000;
     this.renewProMs = o.renewProIntervalMs ?? 900_000;
     this.connectImpl = o.connect ?? ((c) => new RelayConnection(c));
     this.publishMs = o.publishIntervalMs ?? 60_000;
