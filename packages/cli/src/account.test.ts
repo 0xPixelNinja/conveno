@@ -247,9 +247,40 @@ describe("conveno account", () => {
       expect(ctx.outText()).toMatch(/Account\s+Ada/);
       expect(ctx.outText()).toMatch(/Plan\s+Pro \(trial\)/);
       expect(ctx.outText()).toMatch(/Trial\s+9 days left, until 2027-01-/);
-      expect(ctx.outText()).toContain("No card is on file");
+      expect(ctx.outText()).toContain("Your card is charged when the trial ends");
+      expect(ctx.outText()).not.toContain("No card");
       const req = fake.requests.find((r) => r.path === "/api/account/me");
       expect(req?.auth).toBe("Bearer session-abc");
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  it("says a cancelled trial stops, and does not offer a second trial", async () => {
+    const me = {
+      user: { id: "u1", name: "Ada" },
+      plan: "pro",
+      status: "trialing",
+      trialEnd: 1_800_800_000,
+      trialDaysLeft: 9,
+      currentPeriodEnd: 1_800_800_000,
+      cancelAtPeriodEnd: true,
+      paymentFailed: false,
+    };
+    fake.me = [200, me];
+    const ctx = await testCtx({ env: { CONVENO_API_URL: fake.url } });
+    try {
+      await loggedIn(ctx);
+      expect(await runAccount(ctx, [])).toBe(0);
+      expect(ctx.outText()).toContain("Pro stops when the trial ends");
+      expect(ctx.outText()).not.toContain("charged");
+      fake.me = [
+        200,
+        { ...me, plan: "free", status: "canceled", trialEnd: null, trialDaysLeft: null },
+      ];
+      expect(await runAccount(ctx, [])).toBe(0);
+      expect(ctx.outText()).toContain("Subscribe again at");
+      expect(ctx.outText()).not.toContain("14-day trial");
     } finally {
       await ctx.cleanup();
     }
