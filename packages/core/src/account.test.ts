@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   AccountError,
   type AccountTokens,
+  APP_URL,
+  appUrl,
   bindAccountDevice,
   clearAccountTokens,
   completeLogin,
@@ -525,5 +527,13 @@ describe("the account server a login came from", () => {
     expect(relayUrl({ CONVENO_RELAY_URL: "wss://relay.example.org/v1/connect" })).toBe(
       "wss://relay.example.org/v1/connect",
     );
+  });
+});
+
+describe("appUrl", () => {
+  it("defaults to production and follows CONVENO_APP_URL", () => {
+    expect(appUrl({})).toBe(APP_URL);
+    expect(appUrl({ CONVENO_APP_URL: "" })).toBe(APP_URL);
+    expect(appUrl({ CONVENO_APP_URL: "http://localhost:5173/" })).toBe("http://localhost:5173");
   });
 });

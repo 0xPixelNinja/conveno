@@ -60,6 +60,14 @@ describe("message format", () => {
     expect(header).not.toContain("(system)");
     expect(header).not.toContain("another session");
   });
+  it("names the computer when the owner's message came from another one", () => {
+    const m = textMessage("go ahead", { from: OWNER_SESSION_ID, fromName: "desktop:you" });
+    const header = formatFramedMessage(m).split("\n")[0] ?? "";
+    expect(header).toContain('Message from the user, sent from their computer "desktop"');
+    expect(header).not.toContain("the person at this computer");
+    expect(header).toContain(FROM_USER_NOTICE);
+    expect(formatHookContext([m])).toContain("from the user, through Conveno");
+  });
   it("always carries the not-from-the-user line, for every kind, variant and entry point", () => {
     expect(NOT_FROM_USER_NOTICE).toContain("not from the user");
     for (const m of kinds) {

@@ -36,6 +36,11 @@ describe("daemonProblem: every fix matches its why", () => {
     expect(p.fix).toMatch(fix);
     expect(p.notRunning).toBe(kind === "no_daemon");
   });
+  it("adds the SSH note for a Windows daemon that is not running, and only there", () => {
+    const e = new ClientError("why", { kind: "no_daemon" });
+    expect(daemonProblem(t, e, "win32").fix).toContain("stops when the SSH session closes");
+    expect(daemonProblem(t, e, "linux").fix).not.toContain("SSH");
+  });
   it("sends an unknown error to doctor, never to daemon start", () => {
     expect(daemonProblem(t, new Error("odd")).fix).toMatch(/conveno doctor/);
     expect(daemonProblem(t, new Error("odd")).fix).not.toMatch(/daemon start/);

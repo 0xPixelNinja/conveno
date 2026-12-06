@@ -20,7 +20,16 @@ export const FROM_USER_NOTICE =
  * stored sender id is not the owner's mailbox id.
  */
 export const isFromOwner = (m: Message): boolean =>
-  m.from === OWNER_SESSION_ID || m.fromName === OWNER_ALIAS;
+  m.from === OWNER_SESSION_ID || ownerDevice(m) !== undefined || m.fromName === OWNER_ALIAS;
+
+/**
+ * The computer an owner message was sent from, when it was not this one. The relay names such a
+ * sender `<computer>:you`; a local owner message is just `you`, and so has no computer.
+ */
+export function ownerDevice(m: Message): string | undefined {
+  const suffix = `:${OWNER_ALIAS}`;
+  return m.fromName?.endsWith(suffix) ? m.fromName.slice(0, -suffix.length) : undefined;
+}
 
 /**
  * The notice on a task the orchestrator sent to a session. It still says the text is
@@ -100,8 +109,13 @@ export function formatFramedMessage(message: Message, options: FrameOptions = {}
     : lead
       ? "Reply from the orchestrator"
       : "Message from";
+  const device = ownerDevice(message);
+  const ownerLabel =
+    device === undefined
+      ? "Message from the user (the person at this computer)"
+      : `Message from the user, sent from their computer "${device}"`;
   const header = isFromOwner(message)
-    ? `[conveno] Message from the user (the person at this computer) at ${when}.${reply} ${FROM_USER_NOTICE}`
+    ? `[conveno] ${ownerLabel} at ${when}.${reply} ${FROM_USER_NOTICE}`
     : `[conveno] ${label} ${sender.name} (${sender.cli}) at ${when}.${reply} ${asTask ? ORCHESTRATOR_TASK_NOTICE : NOT_FROM_USER_NOTICE}`;
   const meta = [`Message id: ${message.id}`];
   if (message.urgent) meta.push("Marked urgent by the sender.");
