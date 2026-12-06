@@ -91,7 +91,7 @@ Conveno has no telemetry and never reads your tool logins or API keys. Once a da
 
 ## Status
 
-Conveno is at 0.x and changes quickly, so read the [changelog](https://github.com/0xPixelNinja/conveno/blob/main/CHANGELOG.md) before you upgrade. Messaging between sessions and waking idle ones are the settled parts, and each release is checked against the real tools at the versions in compat.json. Windows support is newer than macOS and Linux. Over SSH, Windows ends everything started in the session when it closes, so the daemon stops too: start it in a desktop session, keep the SSH session open, or run it from a scheduled task. Antigravity and Grok Build wake through a process that runs alongside them (a relay and a watcher), which is less direct than the hooks and plugins the other tools use.
+Conveno is at 0.x and changes quickly, so read the [changelog](https://github.com/0xPixelNinja/conveno/blob/main/CHANGELOG.md) before you upgrade. Messaging between sessions and waking idle ones are the settled parts, and each release is checked against the real tools at the versions in compat.json. Windows support is newer than macOS and Linux. Antigravity and Grok Build wake through a process that runs alongside them (a relay and a watcher), which is less direct than the hooks and plugins the other tools use.
 
 ## FAQ
 
