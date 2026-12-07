@@ -11,6 +11,9 @@
 - The lead can ask to be told once when a helper finishes, and can send a message "record only" so it waits for the next turn without waking anyone.
 - Codex: when Codex's background server is running, Conveno hands messages to it directly and sees the moment Codex starts working on them, so a message shows as delivered instead of a guess. Without it, Conveno uses `codex queue` as before.
 - Codex: when a Codex window waits for your permission or has a question, Conveno's screen shows it, with a note to answer in the Codex window.
+- Claude Code: an idle session is now woken through Claude Code's own inbox, which works in every permission mode. The background hook stays as the fallback, for older Claude Code versions and when Claude Code is set to hold messages from other sessions.
+- Claude Code: when Claude asks for permission or asks you a question, Conveno knows the session is waiting for you. You can answer from Conveno's screen or in the window, whichever comes first. Forms from other tools can only be answered in the window.
+- `conveno doctor` says how idle Claude Code sessions are woken, and warns when Claude Code holds or drops messages from your other sessions.
 
 ### Changed
 
@@ -31,6 +34,7 @@
 - An OpenCode session wakes up for new messages again after OpenCode restarts or the plugin reloads, without you typing anything first.
 - A prompt you type in OpenCode now marks the session as working right away, and starts a fresh count for automatic turns.
 - An OpenCode session that you archive or move to another folder is let go, like a deleted one.
+- `conveno uninstall` now leaves an empty hook list in Claude Code's settings if it was there before you set Conveno up.
 
 ## 0.2.5 (2026-12-06)
 
