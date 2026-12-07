@@ -21,6 +21,8 @@
 - Version checks now use a lowest supported version for each tool and a list of versions with known problems, kept up to date online. `conveno doctor` tells you in one line when a tool is too old or has a known problem. Supported: Claude Code 2.1.224 or newer (2.1.239 on Windows), Codex 0.149.0, OpenCode 2.2.1, Antigravity 1.5.8 and Grok Build 2.0.5.
 - OpenCode 1 is no longer supported. Conveno now needs OpenCode 2.2.1 or newer. If you have an older OpenCode, setup asks you to update it first (`opencode upgrade --major` from OpenCode 1). `conveno uninstall` still removes what an older Conveno set up for OpenCode 1.
 - Conveno follows `OPENCODE_CONFIG_DIR` when you set it, for both the OpenCode config and the Conveno plugin.
+- When an OpenCode session asks for permission or asks you a question, it shows up in Conveno and you can answer it there. Questions with more than one field, and anything that looks like a password, stay in OpenCode. Answering questions from Conveno needs OpenCode 2.4.5 or newer.
+- Conveno now knows how far a message to an OpenCode session got: waiting in OpenCode's queue, shown to the AI, or unknown when OpenCode stopped answering.
 
 ### Fixed
 

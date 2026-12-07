@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AdapterEnv, ConvenoClient } from "@conveno/core";
 import { parse } from "jsonc-parser";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MIN_VERSION, opencodeAdapter } from "./index.js";
 import { PLUGIN_MARKER, pluginSource } from "./plugin.js";
 
@@ -643,7 +643,7 @@ describe("hook (run by the plugin)", () => {
       },
     );
     expect(replaced).toEqual({ stdout: "", exitCode: 0 });
-    expect(opencodeAdapter.listenEvents).toEqual(["Listen", "Rearm"]);
+    expect(opencodeAdapter.listenEvents).toEqual(["Listen", "Rearm", "Ask"]);
   });
 
   describe("hostPid from the plugin", () => {
@@ -689,7 +689,7 @@ describe("hook (run by the plugin)", () => {
     });
   });
 
-  describe("Start, Rearm, Delivered and turnStart", () => {
+  describe("Start, Rearm and turnStart", () => {
     const wakeBase = {
       "session.byHost": async () => ({ session }),
       "events.subscribe": async () => ({ subscribed: [] }),
@@ -750,7 +750,7 @@ describe("hook (run by the plugin)", () => {
       expect(out.stdout.startsWith("#conveno-ids ")).toBe(true);
     });
 
-    it("Delivered prints nothing and calls nothing", async () => {
+    it("Delivered is no longer an event: it prints nothing and calls nothing", async () => {
       const calls: string[] = [];
       const client = new Proxy(
         {},
@@ -787,6 +787,298 @@ describe("hook (run by the plugin)", () => {
         await opencodeAdapter.hook(event, { sessionID: "ses_2" }, ctx);
       }
       expect(binds.map((b) => b.turnStart)).toEqual([true, true, true, true, false]);
+    });
+  });
+
+  describe("Report", () => {
+    const setup = (report?: (p: unknown) => Promise<unknown>) => {
+      const reports: unknown[] = [];
+      const client = {
+        "session.bind": async () => ({ session }),
+        "message.report": async (p: unknown) => {
+          reports.push(p);
+          return report ? report(p) : {};
+        },
+      } as unknown as ConvenoClient;
+      return { reports, ctx: { client, hostPid: 9 } };
+    };
+    const ids = [ulid(1), ulid(2)];
+
+    it("reports delivered with no detail", async () => {
+      const t = setup();
+      const out = await opencodeAdapter.hook(
+        "Report",
+        { sessionID: "ses_2", ids, state: "delivered" },
+        t.ctx,
+      );
+      expect(out).toEqual({ stdout: "", exitCode: 0 });
+      expect(t.reports).toEqual([{ sessionId: session.id, ids, state: "delivered" }]);
+    });
+
+    it("reports held and unknown with a detail", async () => {
+      const t = setup();
+      for (const state of ["held", "unknown"]) {
+        await opencodeAdapter.hook("Report", { sessionID: "ses_2", ids, state }, t.ctx);
+      }
+      expect(t.reports).toHaveLength(2);
+      for (const [i, state] of ["held", "unknown"].entries()) {
+        expect(t.reports[i]).toMatchObject({ sessionId: session.id, ids, state });
+        expect(typeof (t.reports[i] as { detail?: unknown }).detail).toBe("string");
+        expect((t.reports[i] as { detail: string }).detail).not.toBe("");
+      }
+    });
+
+    it("reports nothing for an invalid state or empty ids", async () => {
+      const t = setup();
+      await opencodeAdapter.hook("Report", { sessionID: "ses_2", ids, state: "lost" }, t.ctx);
+      await opencodeAdapter.hook("Report", { sessionID: "ses_2", ids, state: 5 }, t.ctx);
+      await opencodeAdapter.hook("Report", { sessionID: "ses_2", ids: [], state: "held" }, t.ctx);
+      await opencodeAdapter.hook("Report", { sessionID: "ses_2", state: "held" }, t.ctx);
+      expect(t.reports).toEqual([]);
+    });
+
+    it("reports nothing when no session owns the process", async () => {
+      const t = setup();
+      const client = { ...t.ctx.client, "session.bind": async () => ({ session: null }) };
+      await opencodeAdapter.hook(
+        "Report",
+        { sessionID: "ses_2", ids, state: "held" },
+        { client: client as unknown as ConvenoClient, hostPid: 9 },
+      );
+      expect(t.reports).toEqual([]);
+    });
+
+    it("swallows a client that throws, as an older daemon would", async () => {
+      const t = setup(async () => {
+        throw new Error("method not found");
+      });
+      const out = await opencodeAdapter.hook(
+        "Report",
+        { sessionID: "ses_2", ids, state: "held" },
+        t.ctx,
+      );
+      expect(out).toEqual({ stdout: "", exitCode: 0 });
+    });
+  });
+
+  describe("Ask and Settled", () => {
+    type Wait = { outcome: "answered" | "timeout" | "cleared"; answer?: unknown };
+    const permissionRequest = { id: "per_1", action: "bash", resources: ["ls"], save: ["x"] };
+
+    const setup = (opts: { waits?: Array<Wait | Error>; setError?: boolean } = {}) => {
+      const sets: Array<{ sessionId: string; need: { id: string; answerable: string } }> = [];
+      const waits: unknown[] = [];
+      const clears: unknown[] = [];
+      const queue = [...(opts.waits ?? [])];
+      const client = {
+        "session.bind": async () => ({ session }),
+        "needs.set": async (p: never) => {
+          if (opts.setError) throw new Error("no such method");
+          sets.push(p);
+          return {};
+        },
+        "needs.wait": async (p: unknown) => {
+          waits.push(p);
+          const next = queue.shift();
+          if (next === undefined) return { outcome: "cleared" };
+          if (next instanceof Error) throw next;
+          return next;
+        },
+        "needs.clear": async (p: unknown) => {
+          clears.push(p);
+          return {};
+        },
+      } as unknown as ConvenoClient;
+      return { sets, waits, clears, ctx: { client, hostPid: 9 } };
+    };
+    const input = (over: Record<string, unknown> = {}) => ({
+      sessionID: "ses_2",
+      kind: "permission",
+      request: permissionRequest,
+      canAnswer: true,
+      ...over,
+    });
+
+    it("is a listen event", () => {
+      expect(opencodeAdapter.listenEvents).toContain("Ask");
+    });
+
+    it("sets the mapped need and waits; a timeout then an answer prints the reply", async () => {
+      const t = setup({
+        waits: [{ outcome: "timeout" }, { outcome: "answered", answer: { optionId: "once" } }],
+      });
+      const out = await opencodeAdapter.hook("Ask", input(), t.ctx);
+      expect(out).toEqual({ stdout: '{"permission":{"decision":"once"}}', exitCode: 0 });
+      expect(t.sets).toHaveLength(1);
+      expect(t.sets[0]?.sessionId).toBe(session.id);
+      expect(t.sets[0]?.need).toMatchObject({
+        id: "per_1",
+        kind: "permission",
+        answerable: "here",
+      });
+      expect(t.waits).toHaveLength(2);
+      expect(t.waits[0]).toMatchObject({ sessionId: session.id, id: "per_1" });
+    });
+
+    it("prints a form reply as JSON", async () => {
+      const t = setup({ waits: [{ outcome: "answered", answer: { optionId: "Blue" } }] });
+      const out = await opencodeAdapter.hook(
+        "Ask",
+        input({
+          kind: "form",
+          request: {
+            id: "frm_x",
+            title: "Questions",
+            fields: [{ key: "q0", title: "Pick", type: "string", options: [{ value: "Blue" }] }],
+          },
+        }),
+        t.ctx,
+      );
+      expect(JSON.parse(out.stdout)).toEqual({ form: { answer: { q0: "Blue" } } });
+    });
+
+    it("an in-window need is set but not waited for, and prints nothing", async () => {
+      const t = setup();
+      const out = await opencodeAdapter.hook("Ask", input({ canAnswer: false }), t.ctx);
+      expect(out).toEqual({ stdout: "", exitCode: 0 });
+      expect(t.sets[0]?.need.answerable).toBe("in-window");
+      expect(t.waits).toEqual([]);
+    });
+
+    it("prints nothing when the need was cleared", async () => {
+      const t = setup({ waits: [{ outcome: "cleared" }] });
+      expect(await opencodeAdapter.hook("Ask", input(), t.ctx)).toEqual({
+        stdout: "",
+        exitCode: 0,
+      });
+      expect(t.waits).toHaveLength(1);
+    });
+
+    it("prints nothing when the answer does not fit", async () => {
+      const t = setup({ waits: [{ outcome: "answered", answer: { optionId: "bogus" } }] });
+      expect(await opencodeAdapter.hook("Ask", input(), t.ctx)).toEqual({
+        stdout: "",
+        exitCode: 0,
+      });
+    });
+
+    it("prints nothing for an unknown kind or a request that is not one", async () => {
+      const t = setup();
+      expect((await opencodeAdapter.hook("Ask", input({ kind: "other" }), t.ctx)).stdout).toBe("");
+      expect((await opencodeAdapter.hook("Ask", input({ request: {} }), t.ctx)).stdout).toBe("");
+      expect(t.sets).toEqual([]);
+    });
+
+    it("needs.set throwing: nothing printed and no wait", async () => {
+      const t = setup({ setError: true });
+      expect(await opencodeAdapter.hook("Ask", input(), t.ctx)).toEqual({
+        stdout: "",
+        exitCode: 0,
+      });
+      expect(t.waits).toEqual([]);
+    });
+
+    it("needs.wait throwing once, then answered: waits 5s and never sets again", async () => {
+      vi.useFakeTimers();
+      try {
+        const t = setup({
+          waits: [new Error("closed"), { outcome: "answered", answer: { optionId: "reject" } }],
+        });
+        const pending = opencodeAdapter.hook("Ask", input(), t.ctx);
+        await vi.advanceTimersByTimeAsync(4_900);
+        expect(t.waits).toHaveLength(1);
+        await vi.advanceTimersByTimeAsync(200);
+        const out = await pending;
+        expect(t.waits).toHaveLength(2);
+        expect(t.sets).toHaveLength(1);
+        expect(out.stdout).toBe('{"permission":{"decision":"reject"}}');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("needs.wait throwing, then cleared: sets the need again and waits for the answer", async () => {
+      vi.useFakeTimers();
+      try {
+        const t = setup({
+          waits: [
+            new Error("closed"),
+            { outcome: "cleared" },
+            { outcome: "answered", answer: { optionId: "once" } },
+          ],
+        });
+        const pending = opencodeAdapter.hook("Ask", input(), t.ctx);
+        await vi.advanceTimersByTimeAsync(5_100);
+        const out = await pending;
+        expect(t.sets).toHaveLength(2);
+        expect(t.waits).toHaveLength(3);
+        expect(out.stdout).toBe('{"permission":{"decision":"once"}}');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("a second cleared after the re-set stops without setting again", async () => {
+      vi.useFakeTimers();
+      try {
+        const t = setup({
+          waits: [new Error("closed"), { outcome: "cleared" }, { outcome: "cleared" }],
+        });
+        const pending = opencodeAdapter.hook("Ask", input(), t.ctx);
+        await vi.advanceTimersByTimeAsync(5_100);
+        expect((await pending).stdout).toBe("");
+        expect(t.sets).toHaveLength(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("a plain cleared without an earlier error stops and sets nothing more", async () => {
+      const t = setup({ waits: [{ outcome: "cleared" }] });
+      expect((await opencodeAdapter.hook("Ask", input(), t.ctx)).stdout).toBe("");
+      expect(t.sets).toHaveLength(1);
+      expect(t.waits).toHaveLength(1);
+    });
+
+    it("Settled clears the need with its reason", async () => {
+      const t = setup();
+      const out = await opencodeAdapter.hook(
+        "Settled",
+        { sessionID: "ses_2", needId: "per_1", reason: "answered_elsewhere" },
+        t.ctx,
+      );
+      expect(out).toEqual({ stdout: "", exitCode: 0 });
+      expect(t.clears).toEqual([
+        { sessionId: session.id, id: "per_1", reason: "answered_elsewhere" },
+      ]);
+    });
+
+    it("Settled maps an unknown reason to cancelled and ignores a missing id", async () => {
+      const t = setup();
+      await opencodeAdapter.hook(
+        "Settled",
+        { sessionID: "ses_2", needId: "per_1", reason: "whatever" },
+        t.ctx,
+      );
+      await opencodeAdapter.hook("Settled", { sessionID: "ses_2", reason: "expired" }, t.ctx);
+      expect(t.clears).toEqual([{ sessionId: session.id, id: "per_1", reason: "cancelled" }]);
+    });
+
+    it("Settled swallows a client that throws", async () => {
+      const t = setup();
+      const client = {
+        ...t.ctx.client,
+        "needs.clear": async () => {
+          throw new Error("no");
+        },
+      } as unknown as ConvenoClient;
+      await expect(
+        opencodeAdapter.hook(
+          "Settled",
+          { sessionID: "ses_2", needId: "per_1", reason: "expired" },
+          { client, hostPid: 9 },
+        ),
+      ).resolves.toEqual({ stdout: "", exitCode: 0 });
     });
   });
 });
