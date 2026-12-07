@@ -16,7 +16,6 @@ import {
 } from "@conveno/core";
 import { applyEdits, modify, type ParseError, parse, printParseErrorCode } from "jsonc-parser";
 import { PLUGIN_MARKER_PREFIX, pluginSource } from "./plugin.js";
-import { pluginSourceV2 } from "./plugin-v2.js";
 
 const SERVER_NAME = "conveno";
 const FORMAT = { insertSpaces: true, tabSize: 2, eol: "\n" } as const;
@@ -30,19 +29,24 @@ interface ConfigFile {
 interface ServerEntry {
   type: "local";
   command: string[];
-  enabled?: true;
 }
 
-type Shape = "v1" | "v2";
+/**
+ * The oldest OpenCode Conveno supports: 2.2.1 is the first release with the `experimental.idle`
+ * plugin hook (it is not in 2.2.0's `packages/plugin/src/promise/session.ts`). There were no 2.0.x
+ * or 2.1.x releases; OpenCode 1 is not supported.
+ */
+export const MIN_VERSION: readonly [number, number, number] = [2, 2, 1];
+const MIN_TEXT = MIN_VERSION.join(".");
 
 /**
- * First OpenCode release that reads `mcp.servers` and gets the 2.x plugin. There were no 2.0.x or
- * 2.1.x releases.
+ * The global config directory: `OPENCODE_CONFIG_DIR` when it is an absolute path (OpenCode then
+ * reads its config and plugins there instead, `packages/util/src/global.ts` at v2.4.5), else
+ * `$XDG_CONFIG_HOME/opencode` when XDG_CONFIG_HOME is an absolute path, else `~/.config/opencode`.
  */
-const V2_MIN: readonly [number, number, number] = [2, 2, 0];
-
-/** `$XDG_CONFIG_HOME/opencode` when XDG_CONFIG_HOME is an absolute path, else `~/.config/opencode`. */
 function configDir(env: AdapterEnv): string {
+  const own = env.env.OPENCODE_CONFIG_DIR;
+  if (own && isAbsolute(own)) return own;
   const xdg = env.env.XDG_CONFIG_HOME;
   const base = xdg && isAbsolute(xdg) ? xdg : join(env.home, ".config");
   return join(base, "opencode");
@@ -96,9 +100,8 @@ function parseConfig(file: ConfigFile): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-function serverEntry(env: AdapterEnv, shape: Shape): ServerEntry {
-  const command = [...env.conveno.command, "mcp", "--cli", "opencode"];
-  return shape === "v1" ? { type: "local", command, enabled: true } : { type: "local", command };
+function serverEntry(env: AdapterEnv): ServerEntry {
+  return { type: "local", command: [...env.conveno.command, "mcp", "--cli", "opencode"] };
 }
 
 function parseVersion(text: string): [number, number, number] | undefined {
@@ -113,9 +116,7 @@ function atLeast(v: readonly [number, number, number], min: readonly [number, nu
   return true;
 }
 
-function isV2OrLater(v: [number, number, number]): boolean {
-  return atLeast(v, V2_MIN);
-}
+const supported = (v: [number, number, number]): boolean => atLeast(v, MIN_VERSION);
 
 async function installedVersion(env: AdapterEnv): Promise<[number, number, number] | undefined> {
   try {
@@ -126,33 +127,22 @@ async function installedVersion(env: AdapterEnv): Promise<[number, number, numbe
   }
 }
 
-async function chooseShape(
-  config: Record<string, unknown>,
-  version: [number, number, number] | undefined,
-): Promise<Shape> {
-  if (version) return isV2OrLater(version) ? "v2" : "v1";
-  // Unknown version: keep V2 only when the config already has the `mcp.servers` envelope.
-  // Otherwise V1, which every 1.x release reads (1.19.x also reads V2).
-  return servers(config) !== undefined ? "v2" : "v1";
-}
-
-function v1Entry(config: Record<string, unknown>): unknown {
+/** The entry an OpenCode 1 setup wrote directly under `mcp`. OpenCode 2 still reads it, so it is removed. */
+function legacyEntry(config: Record<string, unknown>): unknown {
   const mcp = config.mcp;
   if (mcp === null || typeof mcp !== "object" || Array.isArray(mcp)) return undefined;
   return (mcp as Record<string, unknown>)[SERVER_NAME];
 }
 
-function pathFor(shape: Shape): string[] {
-  return shape === "v1" ? ["mcp", SERVER_NAME] : ["mcp", "servers", SERVER_NAME];
-}
+const ENTRY_PATH = ["mcp", "servers", SERVER_NAME];
+const LEGACY_PATH = ["mcp", SERVER_NAME];
 
 function sameEntry(found: unknown, want: ServerEntry): boolean {
   if (found === null || typeof found !== "object") return false;
-  const f = found as { type?: unknown; command?: unknown; disabled?: unknown; enabled?: unknown };
+  const f = found as { type?: unknown; command?: unknown; disabled?: unknown };
   return (
     f.type === want.type &&
     f.disabled !== true &&
-    (want.enabled === undefined || f.enabled === true) &&
     Array.isArray(f.command) &&
     f.command.length === want.command.length &&
     f.command.every((c, i) => c === want.command[i])
@@ -184,7 +174,7 @@ async function detect(env: AdapterEnv): Promise<Detection> {
 
 /* ---------- plugin ---------- */
 
-/** `<config dir>/plugins/conveno.js`, the global plugin folder OpenCode 1.x and 2.x load. */
+/** `<config dir>/plugins/conveno.js`, in the global plugin folder OpenCode loads. */
 const pluginPath = (env: AdapterEnv): string => join(configDir(env), "plugins", "conveno.js");
 
 async function readText(path: string): Promise<string | null> {
@@ -196,27 +186,25 @@ async function readText(path: string): Promise<string | null> {
   }
 }
 
-/**
- * The plugin API differs between the lines (https://opencode.ai/docs/build/plugins/migrate-v1/), so
- * each gets its own source at the same path. An unknown version gets nothing rather than a file
- * that might not load.
- */
-const pluginFor = (
-  env: AdapterEnv,
-  version: [number, number, number] | undefined,
-): string | undefined => {
-  if (version === undefined) return undefined;
-  return isV2OrLater(version)
-    ? pluginSourceV2(env.conveno.command)
-    : pluginSource(env.conveno.command);
-};
+/** Setup refuses an OpenCode older than the minimum: the plugin would not load there. */
+function tooOld(version: [number, number, number]): Error {
+  const how = version[0] < 2 ? "opencode upgrade --major" : "opencode upgrade";
+  return new Error(
+    `OpenCode ${version.join(".")} is too old for Conveno, which needs OpenCode ${MIN_TEXT} or newer. ` +
+      `Update it with ${how}, then run conveno setup again. Nothing was changed.`,
+  );
+}
 
+/**
+ * The plugin, for a known supported version. An unknown version gets none rather than a file that
+ * might not load. An OpenCode 1 plugin Conveno wrote at the same path is replaced.
+ */
 async function planPlugin(
   env: AdapterEnv,
   version: [number, number, number] | undefined,
 ): Promise<ConfigChange[]> {
-  const want = pluginFor(env, version);
-  if (want === undefined) return [];
+  if (version === undefined) return [];
+  const want = pluginSource(env.conveno.command);
   const path = pluginPath(env);
   const before = await readText(path);
   if (before === want) return [];
@@ -233,11 +221,12 @@ async function planPlugin(
       path,
       before,
       after: want,
-      description: `${before === null ? "Add" : "Update"} the Conveno plugin for OpenCode ${version && isV2OrLater(version) ? "2.x" : "1.x"}. It hands waiting messages to a session when its turn ends or while it is idle.`,
+      description: `${before === null ? "Add" : "Update"} the Conveno plugin for OpenCode. It hands waiting messages to a session when its turn ends or while it is idle.`,
     },
   ];
 }
 
+/** Removes the plugin, including an OpenCode 1 plugin an older Conveno wrote at the same path. */
 async function uninstallPlugin(env: AdapterEnv): Promise<ConfigChange[]> {
   const path = pluginPath(env);
   const before = await readText(path);
@@ -257,50 +246,38 @@ async function uninstallPlugin(env: AdapterEnv): Promise<ConfigChange[]> {
 
 async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
   const version = await installedVersion(env);
-  return [...(await planMcp(env, version)), ...(await planPlugin(env, version))];
+  if (version !== undefined && !supported(version)) throw tooOld(version);
+  return [...(await planMcp(env)), ...(await planPlugin(env, version))];
 }
 
 async function uninstallPlan(env: AdapterEnv): Promise<ConfigChange[]> {
   return [...(await uninstallMcp(env)), ...(await uninstallPlugin(env))];
 }
 
-async function planMcp(
-  env: AdapterEnv,
-  version: [number, number, number] | undefined,
-): Promise<ConfigChange[]> {
+async function planMcp(env: AdapterEnv): Promise<ConfigChange[]> {
   const file = await locateConfig(env);
   const config = parseConfig(file);
-  const shape = await chooseShape(config, version);
-  const want = serverEntry(env, shape);
-  const current = shape === "v1" ? v1Entry(config) : servers(config)?.[SERVER_NAME];
-  if (sameEntry(current, want)) return [];
+  const want = serverEntry(env);
+  const current = servers(config)?.[SERVER_NAME];
+  const legacy = legacyEntry(config);
+  if (sameEntry(current, want) && legacy === undefined) return [];
   let text = file.text === null || file.text.trim() === "" ? "{}\n" : file.text;
-  // Keep exactly one conveno entry: drop ours from the other shape.
-  const otherShape: Shape = shape === "v1" ? "v2" : "v1";
-  const other = otherShape === "v1" ? v1Entry(config) : servers(config)?.[SERVER_NAME];
-  if (other !== undefined) {
-    text = applyEdits(
-      text,
-      modify(text, pathFor(otherShape), undefined, { formattingOptions: FORMAT }),
-    );
+  // Keep exactly one conveno entry: drop the one an OpenCode 1 setup wrote under `mcp`.
+  if (legacy !== undefined) {
+    text = applyEdits(text, modify(text, LEGACY_PATH, undefined, { formattingOptions: FORMAT }));
   }
-  let after = applyEdits(text, modify(text, pathFor(shape), want, { formattingOptions: FORMAT }));
+  let after = applyEdits(text, modify(text, ENTRY_PATH, want, { formattingOptions: FORMAT }));
   if (!after.endsWith("\n")) after += "\n";
-  const where = shape === "v1" ? `mcp.${SERVER_NAME}` : `mcp.servers.${SERVER_NAME}`;
+  const kind = current !== undefined || legacy !== undefined ? "update" : "add";
   return [
     {
       component: "mcp",
-      kind: current !== undefined || other !== undefined ? "update" : "add",
-      parts: [
-        {
-          name: "MCP server",
-          kind: current !== undefined || other !== undefined ? "update" : "add",
-        },
-      ],
+      kind,
+      parts: [{ name: "MCP server", kind }],
       path: file.path,
       before: file.text,
       after,
-      description: `Add the conveno MCP server (${where}) to the OpenCode global config`,
+      description: `Add the conveno MCP server (mcp.servers.${SERVER_NAME}) to the OpenCode global config`,
     },
   ];
 }
@@ -312,11 +289,11 @@ async function uninstallMcp(env: AdapterEnv): Promise<ConfigChange[]> {
   let text = file.text;
   const removed: string[] = [];
   if (servers(config)?.[SERVER_NAME] !== undefined) {
-    text = applyEdits(text, modify(text, pathFor("v2"), undefined, { formattingOptions: FORMAT }));
+    text = applyEdits(text, modify(text, ENTRY_PATH, undefined, { formattingOptions: FORMAT }));
     removed.push(`mcp.servers.${SERVER_NAME}`);
   }
-  if (v1Entry(config) !== undefined) {
-    text = applyEdits(text, modify(text, pathFor("v1"), undefined, { formattingOptions: FORMAT }));
+  if (legacyEntry(config) !== undefined) {
+    text = applyEdits(text, modify(text, LEGACY_PATH, undefined, { formattingOptions: FORMAT }));
     removed.push(`mcp.${SERVER_NAME}`);
   }
   if (removed.length === 0) return [];
@@ -335,38 +312,59 @@ async function uninstallMcp(env: AdapterEnv): Promise<ConfigChange[]> {
 const EMPTY: HookOutput = { stdout: "", exitCode: 0 };
 
 /**
+ * How long `Rearm` looks for its session. The plugin loads when the server first serves the folder,
+ * a few seconds before the MCP server it starts has registered (2.4.5: about 1 to 5 seconds).
+ */
+const REARM_REGISTER_WAIT_MS = 120_000;
+/** First wait before a listener that lost the daemon tries again; doubles up to a minute. */
+const LISTEN_RECONNECT_MS = 5_000;
+
+/**
  * Run by the plugin, never by OpenCode itself. Each prints the prompt to send as plain text, which
- * the plugin sends to the session (1.x `client.session.promptAsync`, 2.x `ctx.session.prompt`).
+ * the plugin sends to the session with `ctx.session.prompt`.
  * - Idle: the session's turn ended. With messages waiting, the prompt to continue with.
  * - Stopped: the turn failed or the user interrupted it. Records the end and never continues.
  * - Listen: the background listener. Waits for work while the session is idle.
- * - Requeue: the plugin could not send the prompt; puts the messages (`ids` in the input) back to queued.
+ * - Rearm: Listen after a server restart or a plugin reload, for the newest session of the folder.
+ * - Start: the user sent a prompt. The session is busy and a new chain of messages starts.
+ * - Delivered: OpenCode showed the prompt with the messages (`ids` in the input) to the agent.
+ * - Requeue: the server refused the prompt, or the user removed it from the queue; puts the
+ *   messages (`ids` in the input) back to queued.
  * - Deleted: the OpenCode session was deleted; records that its turn is over. The window's Conveno
  *   session stays: it follows whichever OpenCode session the user is in next.
  * - Title: prints the session's Conveno name, which the plugin sets as the OpenCode session title.
  */
 async function hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput> {
-  // The 2.x plugin sends its folder: one server process hosts every folder, so the pid alone is
-  // ambiguous. The 1.x plugin sends none, and each 1.x folder has its own process.
+  // The plugin sends its folder: one server process hosts every folder, so the pid alone is
+  // ambiguous.
   const dir =
     typeof input === "object" && input !== null
       ? (input as { directory?: unknown }).directory
       : undefined;
   if (typeof dir === "string" && dir !== "") ctx = { ...ctx, cwd: dir };
+  // The plugin runs in the server process that hosts the MCP servers and sends its pid.
+  const hostPid =
+    typeof input === "object" && input !== null
+      ? (input as { hostPid?: unknown }).hostPid
+      : undefined;
+  if (typeof hostPid === "number" && Number.isInteger(hostPid) && hostPid > 0) {
+    ctx = { ...ctx, hostPid };
+  }
   // The plugin names the OpenCode session; the daemon matches it to the right Conveno session.
   const native =
     typeof input === "object" && input !== null
       ? (input as { sessionID?: unknown }).sessionID
       : undefined;
   // The window is one session that follows the conversation. A session that finished a turn
-  // (Idle, Stopped) is the one the user is in, so those may move the window to it; the rest only
-  // reach the session that already holds the conversation.
+  // (Idle, Stopped), the one the user just prompted (Start) and the newest one after a restart
+  // (Rearm) are the one the user is in, so those may move the window to it; the rest only reach the
+  // session that already holds the conversation.
   if (typeof native === "string" && native !== "") {
     ctx = {
       ...ctx,
       cli: ctx.cli ?? "opencode",
       nativeId: native,
-      turnStart: event === "Idle" || event === "Stopped",
+      turnStart: event === "Idle" || event === "Stopped" || event === "Start" || event === "Rearm",
     };
   }
   if (event === "Deleted") {
@@ -377,14 +375,24 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
     await requeue(ctx, input);
     return EMPTY;
   }
+  if (event === "Start") {
+    await start(ctx);
+    return EMPTY;
+  }
+  if (event === "Delivered") return EMPTY;
   // Remember which messages a call hands over, so the plugin can give them back if sending fails.
   const ids: string[] = [];
   if (ctx.client) ctx = { ...ctx, client: recordIds(ctx.client, ids) };
   let text: string | null = null;
   if (event === "Idle") text = await endTurnContinuation(ctx);
   else if (event === "Stopped") await endTurnContinuation(ctx, { allowContinue: false });
-  else if (event === "Listen") text = await waitForWork(ctx);
-  else if (event === "Title") text = await sessionName(ctx);
+  else if (event === "Listen" || event === "Rearm") {
+    text = await waitForWork(ctx, {
+      // After a server restart the plugin arms before the MCP server has registered.
+      registerWaitMs: event === "Rearm" ? REARM_REGISTER_WAIT_MS : 0,
+      reconnectMs: LISTEN_RECONNECT_MS,
+    });
+  } else if (event === "Title") text = await sessionName(ctx);
   if (text === null) return EMPTY;
   return { stdout: ids.length > 0 ? `#conveno-ids ${ids.join(",")}\n${text}` : text, exitCode: 0 };
 }
@@ -416,6 +424,16 @@ async function release(ctx: HookContext, input: unknown): Promise<void> {
   await endTurnContinuation(ctx, { allowContinue: false });
 }
 
+/** `Start`: the user sent a prompt, so the session is busy and its hop count starts again. */
+async function start(ctx: HookContext): Promise<void> {
+  try {
+    const session = await ownSession(ctx);
+    if (session) await ctx.client["turn.start"]({ sessionId: session.id });
+  } catch {
+    // The turn still runs; the next end of turn records it.
+  }
+}
+
 /** `Requeue`: sending the prompt failed, so the messages go back to queued for the next turn. */
 async function requeue(ctx: HookContext, input: unknown): Promise<void> {
   try {
@@ -438,11 +456,11 @@ async function sessionName(ctx: HookContext): Promise<string | null> {
   }
 }
 
-/** Only the plugin delivers, on 1.x and 2.x alike; it adds nothing to a prompt the user types. */
+/** Only the plugin delivers, from OpenCode 2.2.1; it adds nothing to a prompt the user types. */
 function delivery(detection: Detection): DeliveryCapabilities {
-  const supported =
-    detection.version !== undefined && parseVersion(detection.version) !== undefined;
-  return { nextTurn: false, endOfTurn: supported, idleWake: supported };
+  const v = detection.version === undefined ? undefined : parseVersion(detection.version);
+  const ok = v !== undefined && supported(v);
+  return { nextTurn: false, endOfTurn: ok, idleWake: ok };
 }
 
 export const opencodeAdapter: Adapter = {
@@ -453,7 +471,7 @@ export const opencodeAdapter: Adapter = {
   plan,
   uninstallPlan,
   hook,
-  listenEvents: ["Listen"],
+  listenEvents: ["Listen", "Rearm"],
   delivery,
 };
 
