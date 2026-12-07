@@ -3,6 +3,7 @@ import type { SessionRow } from "../store.js";
 import type { Daemon } from "./context.js";
 import { emitSession } from "./events.js";
 import { forgetNeeds } from "./needs.js";
+import { syncObserved } from "./observe.js";
 import { depart } from "./sessions.js";
 import { retryDaemonWakes } from "./wake.js";
 
@@ -73,6 +74,7 @@ export function sweep(daemon: Daemon): void {
   const nowMs = daemon.now().getTime();
   removeOffline(daemon, OFFLINE_GRACE_MS);
   retryDaemonWakes(daemon, nowMs);
+  syncObserved(daemon);
   let online = 0;
   const rows = daemon.store.allSessions();
   for (const row of rows) {

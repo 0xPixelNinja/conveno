@@ -88,6 +88,12 @@ export type DaemonWake = (a: {
   text: string;
   messages: Message[];
   nativeId?: string;
+  /**
+   * Chosen by the daemon for this wake ([A-Za-z0-9_-], up to 64). A waker that can tag the text
+   * with it (Codex: `clientUserMessageId`) lets the CLI's observer confirm the turn started
+   * (`ObserverSink.wakeStarted`).
+   */
+  wakeId?: string;
 }) => Promise<WakeOutcome>;
 
 const DEFAULT_POLL_MS = 30_000;

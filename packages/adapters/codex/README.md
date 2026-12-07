@@ -41,11 +41,23 @@ Codex runs the command with a JSON object on stdin. The adapter ignores that inp
 | --- | --- |
 | Next turn | `SessionStart` and `UserPromptSubmit` add `additionalContext` |
 | End of turn | `Stop` returns `decision: "block"` (auto mode) |
-| Idle wake | `codex queue --thread <id> --message=<text>` (daemon) |
+| Idle wake | `thread/queue/add` on Codex's app-server daemon when it runs, else `codex queue --thread <id> --message=<text>` (daemon) |
 
 No Codex hook can start a turn in an idle session, so Conveno does it from the daemon: `codex queue --thread <id> --message=<text>` starts a turn as if you had typed the message. A `Stop` hook that waits for work would show the turn as running, stop the user from typing and make Esc interrupt a hook, so Conveno does not use one. In auto mode a session also gets waiting messages when its current turn ends, or with the next prompt the user types; `conveno status` and `list_sessions` show its unread count.
 
 Unlike Claude Code, the `Stop` hook also continues when `stop_hook_active` is true. A message that arrives during a continuation would otherwise wait for a person, since a message arriving then would otherwise wait for the next prompt. Codex has no cap of its own on Stop continuations in the source read; Conveno's auto-mode limit (20 automatic turns per hour, and per chain) bounds it.
+
+### The app-server observer
+
+Codex's TUI runs its threads in a shared background app-server daemon by default (not with `--no-daemon`, as administrator on Windows, with a Windows-mounted WSL `CODEX_HOME`, or during the gateway sign-in wizard; `codex-rs/tui/src/lib.rs`, `daemon_startup.rs`, `startup_orchestration.rs`). That daemon listens on `$CODEX_HOME/app-server-control/app-server-control.sock`: a WebSocket upgrade on a Unix socket, then JSON-RPC (`codex-rs/app-server-transport/src/transport/unix_socket.rs`). On Windows, where Node cannot open AF_UNIX sockets, Conveno runs `codex app-server proxy`, which relays its stdio to the socket (`codex-rs/cli/src/app_server_proxy.rs`).
+
+While a Codex session is online, the Conveno daemon keeps one read-only connection to it (`src/observer.ts`, `src/app-server/`). It never calls `thread/resume`, `thread/start` or `turn/start`, and never answers a request.
+
+- Wake: `thread/queue/add` with `clientUserMessageId = conveno-<wake id>` (needs `experimentalApi` at `initialize`). Codex starts it like `codex queue` does. A timeout counts as `unknown`; an ephemeral thread as `unsupported`; anything else, or no daemon, falls back to `codex queue`.
+- Delivery: an outside connection gets no turn notifications, only `thread/status/changed` (sent to every connection). On each change, and every 10 s while a wake waits, Conveno reads the thread's last turns (`thread/turns/list`, summary view) and looks for its `clientId`. When found, the wake's messages go from `held` to `delivered`, with or without the hooks.
+- Needs you: `thread/read` and `thread/status/changed` carry `waitingOnApproval` and `waitingOnUserInput`. Conveno shows them as a need on the session ("Codex is waiting for your permission. Answer it in the Codex window."), `answerable: "in-window"`, and clears it when the flag goes. Conveno cannot answer them: approval and question requests go only to clients that opened the thread (`thread/start` or `thread/resume`), and the details (command, question) are not readable from outside until they are answered. A `PermissionRequest` hook could answer tool approvals, but it runs before the window shows the prompt, so the window would show nothing while Conveno waits; Conveno does not install it.
+
+Checked live with codex-cli 0.174.0, the real TUI and the Conveno daemon from this tree (scratch `CODEX_HOME` and data folder, no sign-in, a local fake model): a message woke the TUI's thread through `thread/queue/add` and showed as delivered; a pending approval in the TUI showed as a need and cleared when answered in the window. The Windows proxy path was not run.
 
 ### Limits of the idle wake
 

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import {
   autoCandidates,
   type DaemonWake,
@@ -10,6 +11,7 @@ import type { SessionRow } from "../store.js";
 import type { Conn, Daemon } from "./context.js";
 import { recordDelivery } from "./delivery.js";
 import { emitSession } from "./events.js";
+import { rememberWake } from "./observe.js";
 import { requireSession, view } from "./sessions.js";
 import { continueWith } from "./turns.js";
 
@@ -84,6 +86,7 @@ export function daemonWake(daemon: Daemon, id: SessionId): void {
   }
   markWoken(daemon, id, d.messages);
   daemon.daemonWaking.add(id);
+  const wakeId = randomBytes(12).toString("base64url");
   const text = formatContinuation(d.messages, d.orchestrator, d.remaining);
   const session = view(daemon, requireSession(daemon, id));
   void (async () => {
@@ -94,6 +97,7 @@ export function daemonWake(daemon: Daemon, id: SessionId): void {
         text,
         messages: d.messages,
         ...(row.nativeId !== undefined ? { nativeId: row.nativeId } : {}),
+        wakeId,
       });
     } catch (e) {
       daemon.log.error(`${row.cli} waker failed`, e);
@@ -105,6 +109,8 @@ export function daemonWake(daemon: Daemon, id: SessionId): void {
       if (!daemon.stopping) {
         // `queued`: the tool holds them until its turn starts. `unknown`: never handed over again.
         const ids = d.messages.map((m) => m.id);
+        // An observer of the CLI's server may confirm the turn started with this wake.
+        rememberWake(daemon, wakeId, id, ids);
         if (outcome === "queued") recordDelivery(daemon, id, ids, "held", "queued in the tool");
         else recordDelivery(daemon, id, ids, "unknown", "the wake did not answer in time");
       }

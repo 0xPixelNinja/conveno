@@ -5,10 +5,10 @@ import { type DaemonOptions, startDaemon } from "./server.js";
 
 /**
  * Run convenod as this process: start the daemon in the user's data directory, and exit when it
- * stops. Whoever starts the process passes the per-CLI wakers, so the daemon does not depend on
- * the adapters.
+ * stops. Whoever starts the process passes the per-CLI wakers and observers, so the daemon does
+ * not depend on the adapters.
  */
-export function runConvenod(opts: Pick<DaemonOptions, "wakers"> = {}): void {
+export function runConvenod(opts: Pick<DaemonOptions, "wakers" | "observers"> = {}): void {
   main(opts).catch((e: unknown) => {
     if (e instanceof DaemonAlreadyRunningError) {
       process.stderr.write(`${e.message}\n`);
@@ -21,10 +21,11 @@ export function runConvenod(opts: Pick<DaemonOptions, "wakers"> = {}): void {
   });
 }
 
-async function main(opts: Pick<DaemonOptions, "wakers">): Promise<void> {
+async function main(opts: Pick<DaemonOptions, "wakers" | "observers">): Promise<void> {
   const handle = await startDaemon({
     dataDir: dataDir(process.platform, process.env, homedir()),
     ...(opts.wakers ? { wakers: opts.wakers } : {}),
+    ...(opts.observers ? { observers: opts.observers } : {}),
     onIdleExit: () => {
       process.stderr.write("convenod: no sessions for a while, exiting.\n");
       process.exit(0);

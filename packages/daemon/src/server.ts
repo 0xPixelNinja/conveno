@@ -6,6 +6,7 @@ import {
   type AutoLimits,
   autoLimitsFromEnv,
   createWmiWalker,
+  type DaemonObserver,
   type DaemonWake,
   dataPaths,
   defaultProcessIo,
@@ -31,6 +32,7 @@ import type { RelayHub, RelayHubOptions } from "./relay/hub.js";
 import { AUTH_TIMEOUT_MS, Daemon } from "./server/context.js";
 import { attach } from "./server/ipc.js";
 import { removeAllOffline, sweep } from "./server/liveness.js";
+import { startObservers, stopObservers } from "./server/observe.js";
 import { relayHost, startRelay } from "./server/relay.js";
 import { Store } from "./store.js";
 
@@ -77,6 +79,11 @@ export interface DaemonOptions {
    * `codex queue`). See `DaemonWake` and `Adapter.daemonWake`.
    */
   wakers?: Partial<Record<CliKind, DaemonWake>>;
+  /**
+   * Per-CLI observers of the CLI's own background server (Codex app-server), read only. They
+   * confirm daemon wakes and report a conversation waiting on the person. See `DaemonObserver`.
+   */
+  observers?: Partial<Record<CliKind, DaemonObserver>>;
 }
 
 export interface DaemonHandle {
@@ -149,6 +156,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       leadLogPath(opts.dataDir),
     );
     removeAllOffline(daemon);
+    daemon.observers = opts.observers ?? {};
 
     const srv = createServer((socket) => attach(daemon, socket));
     server = srv;
@@ -161,6 +169,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     if (platform !== "win32" && !socketPath.startsWith("\\\\")) chmodSync(socketPath, 0o600);
 
     if (opts.relay !== false) startRelay(daemon, opts, opts.relay ?? {});
+    startObservers(daemon);
 
     timer = setInterval(() => sweep(daemon), opts.sweepIntervalMs ?? SWEEP_INTERVAL_MS);
     timer.unref();
@@ -171,6 +180,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         if (timer) clearInterval(timer);
         daemon.stopping = true;
         walker?.close();
+        await stopObservers(daemon);
         daemon.relay?.stop();
         // Stop accepting first, then drop the open connections, then let go of the files.
         const stopped = new Promise<void>((resolve) => srv.close(() => resolve()));
