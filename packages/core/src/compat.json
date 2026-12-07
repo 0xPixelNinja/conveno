@@ -5,7 +5,12 @@
     "codex": { "minimum": "0.149.0" },
     "opencode": { "minimum": "2.2.1" },
     "antigravity": { "minimum": "1.5.25" },
-    "grok": { "minimum": "1.0.100" }
+    "grok": {
+      "minimum": "1.0.100",
+      "broken": [
+        { "from": "2.0.0", "through": "2.0.4", "why": "Grok Build 2 needs 2.0.5 or newer" }
+      ]
+    }
   },
   "acpAdapters": {
     "@agentclientprotocol/codex-acp": "2.12.0",
