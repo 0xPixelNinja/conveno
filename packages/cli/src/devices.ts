@@ -1,4 +1,4 @@
-import { type ConvenoClient, dataPaths, signedInAccountApi } from "@conveno/core";
+import { type ConvenoClient, ConvenoError, dataPaths, signedInAccountApi } from "@conveno/core";
 import type { IpcResult, PairStatus } from "@conveno/protocol";
 import { COMMANDS, parseFlags } from "./args.js";
 import { type Ctx, connectOpts } from "./ctx.js";
@@ -35,6 +35,7 @@ async function withClient(
   try {
     return await run(client);
   } catch (e) {
+    if (e instanceof ConvenoError && e.reason === "device_limit") return limitFail(ctx, e.message);
     return fail(ctx, {
       what: "The background service refused the request",
       detail: [plainError(e)],
@@ -45,6 +46,18 @@ async function withClient(
   } finally {
     await client.close().catch(() => undefined);
   }
+}
+
+/** The plan links no more computers: say so, and where to change the plan. */
+function limitFail(ctx: Ctx, text: string): number {
+  const account = signedInAccountApi(dataPaths(ctx.platform, ctx.dataDir).account, ctx.env);
+  return fail(ctx, {
+    what: text,
+    detail: ["Pro starts with a 14-day trial. Your computers stay linked."],
+    fix: `Change your plan at ${account}/account, then link the computer again.`,
+    exit: 1,
+    ref: "e_pair",
+  });
 }
 
 type ListInfo = IpcResult<"devices.list">["list"];
@@ -206,6 +219,7 @@ async function pair(ctx: Ctx, role: "invite" | "join"): Promise<number> {
       );
       return 0;
     }
+    if (s.reason === "device_limit") return limitFail(ctx, s.error ?? "The plan is full.");
     return fail(ctx, {
       what: "Pairing did not finish",
       detail: [s.error ?? (s.state === "failed" ? "The pairing failed." : "It timed out.")],
@@ -390,11 +404,11 @@ export async function runDevices(ctx: Ctx, argv: string[]): Promise<number> {
 
 const STATE_TEXT: Record<IpcResult<"relay.status">["state"], string> = {
   logged_out: "off, not logged in",
-  not_pro: "off, the account is not on Pro",
   unpaired: "off, no paired devices",
   connecting: "connecting",
   connected: "connected",
   disconnected: "disconnected, retrying",
+  device_limit: "off, the plan links no more computers",
   revoked: "off, this device was revoked",
   upgrade_required: "off, Conveno needs an update",
 };

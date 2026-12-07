@@ -180,7 +180,7 @@ afterAll(async () => {
 });
 
 async function token(
-  claims: JWTPayload & { plan?: string; did?: string; rep?: number } = {},
+  claims: JWTPayload & { plan?: string; did?: string; rep?: number; mdv?: number } = {},
   expSeconds = 600,
   header: { alg: string; kid?: string; typ?: string } = { alg: "EdDSA", kid: "k1" },
 ) {
@@ -415,11 +415,12 @@ describe("worker", () => {
         headers: { Authorization: `Bearer ${bearer}` },
       });
     expect((await plain(await token())).status).toBe(426);
-    expect((await plain(await token({ plan: "free" }))).status).toBe(403);
+    expect((await plain(await token({ plan: "free" }))).status).toBe(426);
+    expect((await plain(await token({ plan: "team" }))).status).toBe(401);
     expect((await mf.dispatchFetch(new URL("/v1/connect", base))).status).toBe(401);
   });
 
-  it("refuses a missing, forged, expired, foreign or free-plan token", async () => {
+  it("refuses a missing, forged, expired, foreign or unknown-plan token", async () => {
     expect(await connectError()).toEqual({ status: 401, code: "unauthorized" });
     expect(await connectError("not.a.jwt")).toEqual({ status: 401, code: "unauthorized" });
     const good = await token();
@@ -437,9 +438,13 @@ describe("worker", () => {
       status: 401,
       code: "unauthorized",
     });
-    expect(await connectError(await token({ plan: "free" }))).toEqual({
-      status: 403,
-      code: "plan_required",
+    expect(await connectError(await token({ plan: "team" }))).toEqual({
+      status: 401,
+      code: "unauthorized",
+    });
+    expect(await connectError(await token({ mdv: 0 }))).toEqual({
+      status: 401,
+      code: "unauthorized",
     });
   });
 
@@ -1213,12 +1218,131 @@ describe("the daemon's relay client against the relay", () => {
   });
 
   it("explains a refused upgrade with the relay's error code", async () => {
-    const C = client(device(), await token({ sub: "user-free", plan: "free" }));
-    await until(() => C.ev.down.length > 0, "down");
-    expect(C.ev.down[0]?.code).toBe("plan_required");
     const D = client(device(), await token({ sub: "user-exp" }, -120));
     await until(() => D.ev.down.length > 0, "down");
     expect(D.ev.down[0]?.code).toBe("token_expired");
+  });
+});
+
+describe("the device limit of the plan", () => {
+  /** Connect `id` on a login with the given plan claims. */
+  async function connectAs(
+    id: DeviceIdentity,
+    sub: string,
+    claims: { plan?: string; mdv?: number },
+  ) {
+    const c = await open(await token({ sub, did: id.deviceId, ...claims }));
+    c.send(signRelayHello(id, (await c.next("challenge")).nonce));
+    return c;
+  }
+
+  it("lets a free account link two computers and refuses a third", async () => {
+    const [a, b, c] = [device(), device(), device()] as [
+      DeviceIdentity,
+      DeviceIdentity,
+      DeviceIdentity,
+    ];
+    const ca = await connectAs(a, "user-free-2", { plan: "free" });
+    await ca.next("ready");
+    const cb = await connectAs(b, "user-free-2", { plan: "free" });
+    await cb.next("ready");
+    const cc = await connectAs(c, "user-free-2", { plan: "free" });
+    const e = await cc.next("error");
+    expect(e).toMatchObject({ code: "device_limit", maxDevices: 2 });
+    await cc.waitClosed();
+    expect(cc.closed?.code).toBe(1008);
+    // The two it has keep working, and a known device reconnects.
+    await ca.close();
+    const again = await connectAs(a, "user-free-2", { plan: "free" });
+    await again.next("ready");
+    await again.close();
+    await cb.close();
+  });
+
+  it("takes a revoked device's place back", async () => {
+    const [a, b, c] = [device(), device(), device()] as [
+      DeviceIdentity,
+      DeviceIdentity,
+      DeviceIdentity,
+    ];
+    const sub = "user-free-revoke";
+    const { conns, chain } = await account(sub, a, b);
+    const [ca] = conns as { c: Client }[];
+    if (!ca) throw new Error("not connected");
+    const revoked = appendRevoke(chain, a, b.deviceId, Date.now());
+    await publish(ca.c, revoked);
+    const cc = await connectAs(c, sub, { plan: "free" });
+    await cc.next("ready");
+    for (const x of [ca, ...conns.slice(1)]) await x.c.close();
+    await cc.close();
+  });
+
+  it("refuses a device list that grows past the limit, and lets it shrink", async () => {
+    const [a, b, c] = [device(), device(), device()] as [
+      DeviceIdentity,
+      DeviceIdentity,
+      DeviceIdentity,
+    ];
+    const sub = "user-free-list";
+    const ca = await connectAs(a, sub, { plan: "pro" });
+    await ca.next("ready");
+    await ca.next("list");
+    // A pro login stores three members, then the same account on a free login cannot add a fourth.
+    const three = listOf(a, b, c);
+    await publish(ca, three);
+    await ca.close();
+    const free = await connectAs(a, sub, { plan: "free" });
+    await free.next("ready");
+    await free.next("list");
+    const four = appendAdd(three, a, publicRecord(device(), "x"), Date.now());
+    free.send({ t: "list", v: 1, chain: four });
+    expect(await free.next("error")).toMatchObject({ code: "device_limit", maxDevices: 2 });
+    // Shrinking is always allowed.
+    await publish(free, appendRevoke(three, a, c.deviceId, Date.now()));
+    await free.close();
+  });
+
+  it("follows the token's own limit, and the plan's default without one", async () => {
+    const [a, b, c] = [device(), device(), device()] as [
+      DeviceIdentity,
+      DeviceIdentity,
+      DeviceIdentity,
+    ];
+    for (const claims of [{ plan: "pro" }, { plan: "free", mdv: 3 }]) {
+      const sub = `user-limit-${claims.mdv ?? claims.plan}`;
+      const open3 = [];
+      for (const id of [a, b, c]) {
+        const x = await connectAs(id, sub, claims);
+        await x.next("ready");
+        open3.push(x);
+      }
+      for (const x of open3) await x.close();
+    }
+    const one = await connectAs(a, "user-one", { plan: "pro", mdv: 1 });
+    await one.next("ready");
+    const two = await connectAs(b, "user-one", { plan: "pro", mdv: 1 });
+    expect((await two.next("error")).code).toBe("device_limit");
+    await one.close();
+  });
+
+  it("the daemon's client reports device_limit and stops retrying fast", async () => {
+    const sub = "user-free-daemon";
+    for (const id of [device(), device()]) {
+      const x = await connectAs(id, sub, { plan: "free" });
+      await x.next("ready");
+    }
+    const id = device();
+    const down: { code?: string }[] = [];
+    const conn = new RelayConnection({
+      url: wsUrl(),
+      identity: id,
+      token: await token({ sub, did: id.deviceId, plan: "free" }),
+      events: { ready: () => {}, frame: () => {}, down: (_d, code) => down.push({ code }) },
+    });
+    conn.start();
+    await eventually(async () => down[0], "down");
+    expect(down[0]).toEqual({ code: "device_limit" });
+    conn.stop();
   });
 });
 

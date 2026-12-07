@@ -1,3 +1,4 @@
+import { FREE_MAX_DEVICES, RELAY_MAX_DEVICES } from "@conveno/protocol";
 import {
   createLocalJWKSet,
   createRemoteJWKSet,
@@ -34,7 +35,9 @@ export type AuthResult =
       accountId: string;
       /** The `did` claim: the device the account session behind this token is bound to. */
       deviceId: string;
-      plan: "pro";
+      plan: "free" | "pro";
+      /** The `mdv` claim, or what the plan gives without it: how many devices the account may link. */
+      maxDevices: number;
       /** Unix ms. */
       expiresAt: number;
       /** The `iat` claim in Unix ms: a token from before the owner reset the devices is refused. */
@@ -45,7 +48,7 @@ export type AuthResult =
   | {
       ok: false;
       status: 401 | 403;
-      code: "unauthorized" | "token_expired" | "plan_required";
+      code: "unauthorized" | "token_expired";
       message: string;
     };
 
@@ -141,19 +144,24 @@ export async function verifyAccessToken(token: string, env: AuthEnv): Promise<Au
     if (typeof payload.rep !== "number" || !Number.isSafeInteger(payload.rep) || payload.rep < 0) {
       return unauthorized("The access token has no relay epoch.");
     }
-    if (payload.plan !== "pro") {
-      return {
-        ok: false,
-        status: 403,
-        code: "plan_required",
-        message: "The relay is part of Conveno Pro. Upgrade the account to connect devices.",
-      };
+    if (payload.plan !== "free" && payload.plan !== "pro") {
+      return unauthorized("The access token has no usable plan.");
+    }
+    // The account service says how many devices the plan links. A token without it (an older
+    // service, or a self-hosted one) gets the plan's default.
+    let maxDevices = payload.plan === "pro" ? RELAY_MAX_DEVICES : FREE_MAX_DEVICES;
+    if (payload.mdv !== undefined) {
+      if (!Number.isSafeInteger(payload.mdv) || (payload.mdv as number) < 1) {
+        return unauthorized("The access token has no usable device limit.");
+      }
+      maxDevices = Math.min(payload.mdv as number, RELAY_MAX_DEVICES);
     }
     return {
       ok: true,
       accountId: payload.sub,
       deviceId: payload.did,
-      plan: "pro",
+      plan: payload.plan,
+      maxDevices,
       expiresAt: (payload.exp ?? 0) * 1000,
       issuedAt: (payload.iat ?? 0) * 1000,
       epoch: payload.rep,

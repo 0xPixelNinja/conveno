@@ -1256,37 +1256,27 @@ describe("home: Other computers when the lists do not match", () => {
   });
 });
 
-describe("the header after Pro ends", () => {
-  it("says other computers need Pro when this one has linked computers", async () => {
-    const peer = {
-      deviceId: "id-laptop",
-      name: "laptop",
-      fingerprint: "ab:cd",
-      online: false,
-      sessions: 0,
-    };
-    const relay = (peers: unknown[]) =>
+describe("the header at the computer limit", () => {
+  it("says the limit is reached when the relay turned this computer away", async () => {
+    const relay = (state: string) =>
       ({
-        state: "not_pro",
+        state,
         device: { deviceId: "id-desk", name: "desk", fingerprint: "ab:cd" },
-        peers,
+        peers: [],
       }) as never;
-    const linked = mount({
-      state: {
-        account: { signedIn: true, plan: "free", status: "canceled" } as never,
-        relay: relay([peer]),
-      },
+    const limited = mount({
+      state: { account: { signedIn: true, plan: "free" } as never, relay: relay("device_limit") },
       columns: 120,
       rows: 30,
     });
     await flush();
-    expect(linked.frame()).toContain("running · other computers need Pro");
-    const alone = mount({
-      state: { account: { signedIn: true, plan: "free" } as never, relay: relay([]) },
+    expect(limited.frame()).toContain("running · computer limit reached");
+    const free = mount({
+      state: { account: { signedIn: true, plan: "free" } as never, relay: relay("unpaired") },
       columns: 120,
       rows: 30,
     });
     await flush();
-    expect(alone.frame()).not.toContain("need Pro");
+    expect(free.frame()).not.toContain("limit");
   });
 });

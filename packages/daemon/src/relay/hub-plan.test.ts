@@ -1,8 +1,7 @@
-// An unpaired device notices a plan bought after login, without pairing or restarting.
+// A free account links devices like any other: an unpaired device is just unpaired.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AccountError } from "@conveno/core";
 import type { DeviceId } from "@conveno/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { type RelayHost, RelayHub } from "./hub.js";
@@ -46,7 +45,6 @@ function setup(renew: () => Promise<string | null>, first = free()) {
       return t;
     },
     renewIntervalMs: 60_000,
-    renewProIntervalMs: 900_000,
   });
   cleanup.push(() => {
     hub.stop();
@@ -56,69 +54,23 @@ function setup(renew: () => Promise<string | null>, first = free()) {
 }
 
 describe("an unpaired device and the plan", () => {
-  it("leaves not_pro once the account server says pro, without binding", async () => {
-    let server = free();
-    const { hub, calls } = setup(async () => server);
-    await evaluateOnce(hub);
-    expect((await hub.status()).state).toBe("not_pro");
-    server = pro();
-    expect(calls.renew).toBe(1);
-    expect(calls.bind).toBe(0);
-  });
-
-  it("renews at most once per interval", async () => {
-    let server = free();
-    const { hub, calls, tick } = setup(async () => server);
-    await evaluateOnce(hub);
-    server = pro();
+  it("is just unpaired on the free plan, and asks the account server for nothing", async () => {
+    const { hub, calls } = setup(async () => pro());
     await evaluateOnce(hub);
     await evaluateOnce(hub);
-    expect(calls.renew).toBe(1);
-    expect((await hub.status()).state).toBe("not_pro");
-    tick(60_000);
-    await evaluateOnce(hub);
-    expect(calls.renew).toBe(2);
     expect((await hub.status()).state).toBe("unpaired");
+    expect(calls.renew).toBe(0);
     expect(calls.bind).toBe(0);
   });
 
-  it("checks a Pro token less often, and sees a cancellation", async () => {
-    let server = pro();
-    const { hub, calls, tick } = setup(async () => server, pro());
+  it("is unpaired on Pro too", async () => {
+    const { hub } = setup(async () => pro(), pro());
     await evaluateOnce(hub);
-    expect(calls.renew).toBe(1);
     expect((await hub.status()).state).toBe("unpaired");
-    tick(120_000);
-    await evaluateOnce(hub);
-    expect(calls.renew).toBe(1);
-    server = free();
-    tick(900_000);
-    await evaluateOnce(hub);
-    expect(calls.renew).toBe(2);
-    expect((await hub.status()).state).toBe("not_pro");
-    expect(calls.bind).toBe(0);
   });
 
-  it("renews an expired Pro token on the short interval", async () => {
-    const old = testToken({ sub: "u", plan: "pro", exp: 1 });
-    const { hub, calls } = setup(async () => pro(), old);
-    await evaluateOnce(hub);
-    expect(calls.renew).toBe(1);
-  });
-
-  it("keeps its state when the account server is unreachable", async () => {
-    const { hub, calls } = setup(async () => {
-      throw new AccountError("network", "offline");
-    });
-    await evaluateOnce(hub);
-    expect((await hub.status()).state).toBe("not_pro");
-    expect(calls.bind).toBe(0);
-  });
-
-  it("reports logged_out when the login is no longer valid", async () => {
-    const { hub } = setup(async () => {
-      throw new AccountError("session_expired", "Your login has expired.");
-    });
+  it("reports logged_out without a login", async () => {
+    const { hub } = setup(async () => null, "");
     await evaluateOnce(hub);
     expect((await hub.status()).state).toBe("logged_out");
   });

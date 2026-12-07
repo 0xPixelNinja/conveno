@@ -352,8 +352,9 @@ One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the 
   happened, then "Use the other list" (type the list code another computer shows) or "Start over on
   this computer" (a yes/no dialog, Keep it the default); after a start over, Join with a code is
   offered first. Adding or joining one: the code this computer shows, and a `DialogPrompt` over the screen for
-  the code the other one shows; esc there stops pairing and nothing gets linked. Without Pro: a
-  short pitch with "Sign in", or "Start 14-day trial" once signed in without Pro.
+  the code the other one shows; esc there stops pairing and nothing gets linked. Signed out: a
+  short prompt with "Sign in". The free plan links 2 computers: a third one is turned away, and the
+  list offers "Start 14-day trial" (or "Subscribe" after a plan ended) next to the note.
 - Account: signing out asks first in a yes/no dialog, "Stay signed in" the default.
 - Uninstall: a yes/no dialog ("This removes Conveno from all your AI tools and stops it. Your
   tools keep working as before.", Keep Conveno the default), then Working rows, then exits.

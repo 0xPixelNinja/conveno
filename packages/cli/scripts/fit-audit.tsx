@@ -223,7 +223,7 @@ const alone: Partial<AppState> = {
 };
 const free: Partial<AppState> = {
   account: { signedIn: true, plan: "free" },
-  relay: { ...(relay as object), state: "not_pro" } as never,
+  relay: { ...(relay as object), state: "unpaired" } as never,
   devices: { devices: [device("desk", true)] } as never,
 };
 const conflicted: Partial<AppState> = {

@@ -37,6 +37,8 @@ export const ERROR_REASONS = [
   "signed_out",
   /** The device is in a device list, so its name cannot change. */
   "name_locked",
+  /** The account's plan links no more computers than it has now. */
+  "device_limit",
 ] as const;
 export type ErrorReason = (typeof ERROR_REASONS)[number];
 export const isErrorReason = (v: unknown): v is ErrorReason =>

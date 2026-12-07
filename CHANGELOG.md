@@ -26,6 +26,7 @@
 - Conveno follows `OPENCODE_CONFIG_DIR` when you set it, for both the OpenCode config and the Conveno plugin.
 - When an OpenCode session asks for permission or asks you a question, it shows up in Conveno and you can answer it there. Questions with more than one field, and anything that looks like a password, stay in OpenCode. Answering questions from Conveno needs OpenCode 2.4.5 or newer.
 - Conveno now knows how far a message to an OpenCode session got: waiting in OpenCode's queue, shown to the AI, or unknown when OpenCode stopped answering.
+- The free plan now links 2 computers, and Pro links as many as you like. Before, linking computers needed Pro. A third computer on the free plan is turned away with "Free links 2 computers. Pro links as many as you like." and a button to start the 14-day trial. Computers you linked before keep working, and when Pro ends the account goes back to the free plan.
 
 ### Fixed
 

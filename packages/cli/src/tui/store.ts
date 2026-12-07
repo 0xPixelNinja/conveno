@@ -352,6 +352,7 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
         ? {
             state: s.state,
             ...(s.error ? { error: s.error } : {}),
+            ...(s.reason ? { reason: s.reason } : {}),
             ...(s.notice ? { notice: s.notice } : {}),
           }
         : undefined;

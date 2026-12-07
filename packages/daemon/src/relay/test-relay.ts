@@ -58,6 +58,8 @@ export class FakeRelay {
   readonly accountRevoked: DeviceId[] = [];
   /** Like the relay's MIN_CLIENT_VERSION: older clients get `upgrade_required`. */
   minClientVersion?: string;
+  /** Devices the relay has let in, which count against the plan's device limit. */
+  readonly bound = new Set<DeviceId>();
   /** Connection attempts, by device. */
   readonly attempts = new Map<DeviceId, number>();
 
@@ -245,6 +247,16 @@ class FakeLink implements RelayLink {
       if (this.relay.isRevoked(this.deviceId)) {
         return void this.o.events.down("device_revoked", "device_revoked");
       }
+      // Like the relay: a new device past the plan's limit (`mdv`, else 2 for free, 64 for pro).
+      const mdv = claim(this.o.token, "mdv");
+      const max = typeof mdv === "number" ? mdv : claim(this.o.token, "plan") === "pro" ? 64 : 2;
+      if (!this.relay.bound.has(this.deviceId)) {
+        const active = [...this.relay.bound].filter((d) => !this.relay.isRevoked(d)).length;
+        if (active >= max && max < 64) {
+          return void this.o.events.down("device limit", "device_limit", undefined, max);
+        }
+        this.relay.bound.add(this.deviceId);
+      }
       const online = [...this.relay.links.keys()];
       this.relay.links.set(this.deviceId, this);
       this.up = true;
@@ -263,6 +275,8 @@ class FakeLink implements RelayLink {
   stop(): void {
     if (!this.up) return;
     this.up = false;
+    // A newer connection of the same device (a token rotation) has replaced this one.
+    if (this.relay.links.get(this.deviceId) !== this) return;
     this.relay.links.delete(this.deviceId);
     for (const d of this.relay.links.keys()) {
       if (!this.relay.seesAccount(d)) continue;

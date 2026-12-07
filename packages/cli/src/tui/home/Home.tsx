@@ -685,8 +685,8 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
               ? "running · reaching other computers…"
               : relay === "upgrade_required"
                 ? "running · update Conveno to reach other computers"
-                : relay === "not_pro" && (state.relay?.peers.length ?? 0) > 0
-                  ? "running · other computers need Pro"
+                : relay === "device_limit"
+                  ? "running · computer limit reached"
                   : "running";
 
   // At 80 columns the list fits down to "n new helper"; lower priorities go first (see DESIGN.md).

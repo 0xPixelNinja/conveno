@@ -13,6 +13,7 @@ import {
   EPOCH_PATH,
   EXPIRY_HEADER,
   ISSUED_HEADER,
+  MAX_DEVICES_HEADER,
   RESET_PATH,
 } from "./room.js";
 
@@ -103,6 +104,7 @@ export default {
       [EXPIRY_HEADER]: String(auth.expiresAt),
       [ISSUED_HEADER]: String(auth.issuedAt),
       [EPOCH_HEADER]: String(auth.epoch),
+      [MAX_DEVICES_HEADER]: String(auth.maxDevices),
     });
     const stub = env.ACCOUNT_ROOM.get(env.ACCOUNT_ROOM.idFromName(auth.accountId));
     return stub.fetch(new Request("https://room/connect", { headers }));

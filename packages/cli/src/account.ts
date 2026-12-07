@@ -180,7 +180,9 @@ export async function runAccount(
   if (!tokens) {
     return fail(ctx, {
       what: "You are not signed in",
-      detail: ["Conveno works without an account. Pro adds the encrypted relay."],
+      detail: [
+        "Conveno works without an account. An account links your computers: 2 free, as many as you like with Pro.",
+      ],
       fix: `Run ${cmd(t, "conveno login")}.`,
       exit: 1,
       ref: "e_account_not_logged_in",

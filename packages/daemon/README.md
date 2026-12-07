@@ -67,12 +67,14 @@ No runtime dependencies beyond `protocol` and `core`.
 
 ## Relay client
 
-`src/relay/` connects this machine to the owner's other machines through the relay (Conveno Pro).
+`src/relay/` connects this machine to the owner's other machines through the relay.
 `server.ts` only wires it in: remote sessions are added to `session.list`, `message.send` falls back
 to them when no local session matches, and `relay.status` and `devices.*` are answered by it.
 
-- It connects only when this device is paired (or a pairing runs) and `account.json` holds a Pro
-  login. The access token comes from `currentAccessToken` in `@conveno/core`, which renews it when
+- It connects only when this device is paired (or a pairing runs) and `account.json` holds a
+  login. Any plan connects: the relay turns a new device away (`device_limit`) once the plan's
+  limit is reached (2 computers on the free plan), and the daemon then looks for a fresh token
+  every few minutes, since a plan bought meanwhile shows only in a new one. The access token comes from `currentAccessToken` in `@conveno/core`, which renews it when
   it is about to expire; only then is the account server contacted. When the relay closes the
   connection at the token's expiry, the next attempt uses a renewed token. Otherwise
   `relay.status` says why the relay is off, from the stored token alone.
@@ -86,7 +88,7 @@ to them when no local session matches, and `relay.status` and `devices.*` are an
   for their sender's session list, and the local alias ids of remote sessions). The relay device id is
   separate from the session store's. Deleting both files (with the daemon stopped) gives the machine
   a new identity, which is how a revoked machine can be paired again.
-- Before it first connects, it binds the Pro login to this device id at the account service, so
+- Before it first connects, it binds the login to this device id at the account service, so
   the access token carries it as `did`. It reconnects with exponential backoff up to 60 seconds, and
   waits 60 seconds after an authentication error. When the relay says the list revokes this device,
   it stops.

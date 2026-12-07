@@ -9,7 +9,11 @@ import {
 } from "@conveno/core";
 import type { DeviceId } from "@conveno/protocol";
 
-export const NOT_PRO = "The relay is part of Conveno Pro. This account is on the free plan.";
+/** What the owner sees when the account's plan links no more computers. */
+export const limitText = (max: number | undefined): string =>
+  max === undefined || max === 2
+    ? "Free links 2 computers. Pro links as many as you like."
+    : `This account links ${max} computers. Pro links as many as you like.`;
 
 /**
  * The default `RelayHubOptions.accessToken`, on the login in `accountFile`. With `refresh` false,
