@@ -119,25 +119,32 @@ export function NeedDialog({ who, need, more = 0, elsewhere, onAnswer }: NeedDia
   const textRows = wrapRows(plain(need.text, k.ascii), w);
   const optionRows = options.map((o) => wrapRows(plain(o.label, k.ascii), Math.max(1, w - 2)));
   const expires = need.expiresAt ? clock(Date.parse(need.expiresAt)) : undefined;
-  const expiryLine = expires && inline ? `It stops waiting at ${expires}.` : undefined;
+  const expiryText = expires && inline ? `It stops waiting at ${expires}.` : undefined;
   const closeNote = elsewhere
     ? `Answer this on ${elsewhere}.`
     : need.answerable === "in-window" || total === 0
       ? "Answer this in its own window."
       : undefined;
-  const fixed =
+  const errorRows = error ? wrapRows(error, w).length : 0;
+  // Rows besides the text. When the text would be cut, the spare rows go first: the time it
+  // stops waiting, the blank under the text, then the blank above the key bar.
+  const rowsFor = (level: number): number =>
     head.length +
     (need.tool ? wrapRows(`Tool  ${need.tool}`, w).length : 0) +
-    1 + // blank under the text
+    (level >= 2 ? 0 : 1) + // blank under the text
     (inline
       ? optionRows.reduce((n, r) => n + r.length, 0) +
         (box ? 1 : 0) +
-        (error ? wrapRows(error, w).length : 0) +
-        (expiryLine ? 1 : 0)
+        errorRows +
+        (expiryText && level < 1 ? 1 : 0)
       : wrapRows(closeNote ?? "", w).length + 1) +
     (more > 0 ? 1 : 0) +
-    2; // the blank row and the key bar
-  const budget = Math.max(2, room.height - fixed);
+    (level >= 3 ? 0 : 1) + // the blank above the key bar
+    1; // the key bar
+  let level = 0;
+  while (level < 3 && textRows.length > Math.max(2, room.height - rowsFor(level))) level++;
+  const expiryLine = level < 1 ? expiryText : undefined;
+  const budget = Math.max(2, room.height - rowsFor(level));
   const shownText =
     textRows.length > budget
       ? [...textRows.slice(0, budget - 1), `${textRows[budget - 1]?.trimEnd() ?? ""}…`]
@@ -170,7 +177,7 @@ export function NeedDialog({ who, need, more = 0, elsewhere, onAnswer }: NeedDia
           {more === 1 ? "1 more is waiting after this." : `${more} more are waiting after this.`}
         </Text>
       ) : null}
-      <Text> </Text>
+      {level >= 2 ? null : <Text> </Text>}
       {inline ? (
         <Box flexDirection="column">
           {options.map((o, i) => {
@@ -234,7 +241,7 @@ export function NeedDialog({ who, need, more = 0, elsewhere, onAnswer }: NeedDia
           </Box>
         </Box>
       )}
-      <Box marginTop={1}>
+      <Box marginTop={level >= 3 ? 0 : 1}>
         <KeyBar keys={keys} width={w} />
       </Box>
     </Box>

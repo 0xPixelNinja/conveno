@@ -423,7 +423,7 @@ export function DialogSelect({
   const fixed = (filter ? (grouped ? 1 : 2) : 0) + 2;
   const gutterW = grouped
     ? Math.min(
-        Math.floor(room.width / 3),
+        Math.floor((room.width * 2) / 5),
         Math.max(0, ...items.map((i) => cellWidth(i.group ?? ""))) + 2,
       )
     : 0;
@@ -494,7 +494,9 @@ export function DialogSelect({
                     {padCells(item.label, labelW, { ascii: k.ascii })}
                   </Text>
                   <Text {...k.quiet}>
-                    {cutCells(hint, Math.max(0, room.width - 2 - gutterW - labelW), k.ascii)}
+                    {room.width - 2 - gutterW - labelW < Math.min(4, cellWidth(hint))
+                      ? ""
+                      : cutCells(hint, room.width - 2 - gutterW - labelW, k.ascii)}
                   </Text>
                 </Text>
               </Box>

@@ -111,8 +111,8 @@ export function WorkerAccessScreen({ actions, onBack, onSaved, onFailed }: Worke
         })),
         {
           id: LEAD_ROW,
-          label: "Let the lead answer",
-          hint: leadAnswers ? "the lead can answer helpers' requests" : "only you answer",
+          label: "Lead answers",
+          hint: leadAnswers ? "the lead can answer too" : "only you answer",
           note: leadAnswers ? "on" : "off",
         },
       ],
