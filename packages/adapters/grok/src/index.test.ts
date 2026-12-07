@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import grokDefault, { grokAdapter as grok, WATCHER_REQUEST, watcherRequest } from "./index.js";
 
 interface Doc {
-  mcp_servers: Record<string, { command: string; args: string[] }>;
+  mcp_servers: Record<string, { command: string; args: string[]; env?: Record<string, string> }>;
   permission: { rules: Record<string, unknown>[] };
 }
 
@@ -38,10 +38,12 @@ const allHooks = (bin = "conveno") => ({
   UserPromptSubmit: [stopGroup(`${bin} hook grok UserPromptSubmit`)],
   StopFailure: [stopGroup(`${bin} hook grok StopFailure`)],
   StopCancelled: [stopGroup(`${bin} hook grok StopCancelled`)],
-  Notification: [{ matcher: "idle_prompt", ...stopGroup(`${bin} hook grok Notification`) }],
+  Notification: [{ matcher: IDLE_MATCHER, ...stopGroup(`${bin} hook grok Notification`) }],
   SessionStart: [stopGroup(`${bin} hook grok SessionStart`)],
   SessionEnd: [stopGroup(`${bin} hook grok SessionEnd`)],
+  PreToolUse: [{ matcher: "ask_user_question", ...stopGroup(`${bin} hook grok PreToolUse`) }],
 });
+const IDLE_MATCHER = "idle_prompt|permission_prompt|elicitation_dialog";
 const WATCH_RULE = { action: "allow", tool: "bash", pattern: "conveno watch *" };
 const MCP_RULE = { action: "allow", tool: "mcp", pattern: "conveno__*" };
 const at = (changes: ConfigChange[], path: string) =>
@@ -79,6 +81,17 @@ afterEach(async () => {
   await rm(home, { recursive: true, force: true });
 });
 
+/** What Conveno passes to its MCP server outside Windows. */
+const grokVar = (name: string): string => `\${${name}:-}`;
+const SERVER_ENV = {
+  XDG_RUNTIME_DIR: grokVar("XDG_RUNTIME_DIR"),
+  XDG_DATA_HOME: grokVar("XDG_DATA_HOME"),
+};
+
+/** The need text of the first `set` call; the mock is typed with no arguments. */
+const firstNeedText = (set: { mock: { calls: unknown[] } }): string | undefined =>
+  (set.mock.calls[0] as unknown as [{ need: { text: string } }] | undefined)?.[0].need.text;
+
 describe("metadata", () => {
   it("is exported by name and as default; the next turn is reached through the inbox", async () => {
     expect(grokDefault).toBe(grok);
@@ -105,6 +118,31 @@ describe("detect", () => {
     expect(exec).toHaveBeenCalledWith("grok", ["--version"]);
     expect(d).toMatchObject({ installed: true, version: "1.0.92", binary: "grok" });
     expect(d.configPaths).toEqual([cfg()]);
+  });
+
+  it("reports Grok 2 with its own version, not the public one", async () => {
+    const exec = vi.fn(async () => ({
+      code: 0,
+      stdout: "grok 2.0.13 (c886b8920efa, public 1.0.104) [unified]\n",
+    }));
+    expect(await grok.detect(env({ exec }))).toMatchObject({
+      installed: true,
+      version: "2.0.13",
+      binary: "grok",
+    });
+  });
+
+  it("falls back to cursor-agent only when it prints [unified]", async () => {
+    const withCursor = (out: string) =>
+      vi.fn(async (bin: string) =>
+        bin === "grok" ? { code: 127, stdout: "" } : { code: 0, stdout: out },
+      );
+    const ok = await grok.detect(
+      env({ exec: withCursor("grok 2.0.13 (c886b8920efa, public 1.0.104) [unified]\n") }),
+    );
+    expect(ok).toMatchObject({ installed: true, version: "2.0.13", binary: "cursor-agent" });
+    const real = await grok.detect(env({ exec: withCursor("2026.01.02-abcdef\n") }));
+    expect(real.installed).toBe(false);
   });
 
   it("looks at nothing else: the hook file is one Conveno writes", async () => {
@@ -148,6 +186,7 @@ describe("plan", () => {
         "[mcp_servers.conveno]",
         'command = "conveno"',
         'args = ["mcp", "--cli", "grok"]',
+        `env = { XDG_RUNTIME_DIR = "${grokVar("XDG_RUNTIME_DIR")}", XDG_DATA_HOME = "${grokVar("XDG_DATA_HOME")}" }`,
         "",
         "[[permission.rules]]",
         'action = "allow"',
@@ -168,7 +207,11 @@ describe("plan", () => {
     const r = at(changes, rulesFile());
     expect(r).toMatchObject({ component: "hooks", kind: "add", before: null });
     expect(r.after.startsWith("<!-- Written by Conveno.")).toBe(true);
-    expect(r.after).toContain("`monitor` tool once with `persistent: true`");
+    expect(r.after).toContain("`Shell` tool once");
+    expect(r.after).toContain("`monitor` tool, call it with `persistent` true");
+    expect(r.after).toContain("`block_until_ms` 0");
+    expect(r.after).toContain("notify_on_output");
+    expect(r.after).toContain(String.raw`"pattern": "^\\[conveno\\].*"`);
     expect(r.after).toContain("`conveno watch <your session name>`");
     expect(r.after).toContain("unless its last line says not to start it again");
     expect(r.after).toContain("The user's request always comes first");
@@ -296,6 +339,7 @@ describe("plan", () => {
     expect(t.mcp_servers.conveno).toEqual({
       command: "/new/conveno",
       args: ["mcp", "--cli", "grok"],
+      env: SERVER_ENV,
     });
     expect(t.permission.rules).toEqual([
       MCP_RULE,
@@ -309,7 +353,28 @@ describe("plan", () => {
     expect((await toml()).mcp_servers.conveno).toEqual({
       command: "/opt/my node/node",
       args: ["/c/cli.js", "mcp", "--cli", "grok"],
+      env: SERVER_ENV,
     });
+    expect(await grok.plan(e)).toEqual([]);
+  });
+
+  it("passes the socket and data folder variables to the server, which Grok 2 starts without them", async () => {
+    // An install from before this change has no env table: it is updated.
+    await put(
+      cfg(),
+      '[mcp_servers.conveno]\ncommand = "conveno"\nargs = ["mcp", "--cli", "grok"]\n',
+    );
+    const c = at(await grok.plan(env()), cfg());
+    expect(c).toMatchObject({ component: "mcp", kind: "update" });
+    await apply(await grok.plan(env()));
+    expect((await toml()).mcp_servers.conveno?.env).toEqual(SERVER_ENV);
+    expect(await grok.plan(env())).toEqual([]);
+  });
+
+  it("writes no env table on Windows", async () => {
+    const e = env({ platform: "win32" });
+    await apply(await grok.plan(e));
+    expect((await toml()).mcp_servers.conveno?.env).toBeUndefined();
     expect(await grok.plan(e)).toEqual([]);
   });
 
@@ -497,11 +562,15 @@ describe("the Stop hook file", () => {
     expect(await grok.plan(env())).toEqual([]);
   });
 
-  it("has a matcher only on Notification, because Grok ignores one on Stop and UserPromptSubmit", async () => {
+  it("has a matcher only on Notification and the question hook, because Grok ignores one on Stop and UserPromptSubmit", async () => {
     await apply(await grok.plan(env()));
     const { hooks } = await readJson(hooksFile());
+    const want: Record<string, string> = {
+      Notification: IDLE_MATCHER,
+      PreToolUse: "ask_user_question",
+    };
     for (const event of Object.keys(hooks)) {
-      expect(hooks[event][0].matcher).toBe(event === "Notification" ? "idle_prompt" : undefined);
+      expect(hooks[event][0].matcher).toBe(want[event]);
     }
   });
 
@@ -511,6 +580,7 @@ describe("the Stop hook file", () => {
       [
         "Notification",
         "PostToolUse",
+        "PreToolUse",
         "SessionEnd",
         "SessionStart",
         "Stop",
@@ -554,7 +624,8 @@ describe("the Stop hook file", () => {
     await put(hooksFile(), mine);
     await apply(await grok.plan(env()));
     const j = await readJson(hooksFile());
-    expect(j.hooks.PreToolUse).toHaveLength(1);
+    expect(j.hooks.PreToolUse).toHaveLength(2);
+    expect(j.hooks.PreToolUse[0].hooks[0].command).toBe("x.sh");
     expect(j.hooks.Stop).toHaveLength(2);
     expect(j.hooks.Stop[0].hooks[0].command).toBe("mine.sh");
     await apply(await grok.uninstallPlan(env(), new Map([[hooksFile(), mine]])));
@@ -925,6 +996,24 @@ describe("the watcher request at the end of a turn", { timeout: 30_000 }, () => 
     });
   });
 
+  it("does not ask for the Grok 2 payload of a running background Shell watcher", async () => {
+    const { client } = setup({ ...base, deliveryTier: "inbox" });
+    const tasks = [
+      { id: "167552", type: "shell", status: "running", description: "Conveno messages" },
+    ];
+    expect(await run(client, { ...stopInput, backgroundTasks: tasks })).toEqual({
+      stdout: "",
+      exitCode: 0,
+    });
+    const noStatus = [{ id: "1", type: "shell", description: "Conveno messages" }];
+    expect(await run(client, { ...stopInput, backgroundTasks: noStatus })).toEqual({
+      stdout: "",
+      exitCode: 0,
+    });
+    const done = [{ id: "1", type: "shell", status: "completed", description: "Conveno messages" }];
+    expect(asked(await run(client, { ...stopInput, backgroundTasks: done }))).toBe(true);
+  });
+
   it("does not ask when the payload shows a watch monitor, even before it has connected", async () => {
     const { client } = setup({ ...base, deliveryTier: "inbox" });
     const tasks = [
@@ -1241,5 +1330,222 @@ describe("one window, many conversations", () => {
       expect(watcherRequest("a b; rm")).toBe(WATCHER_REQUEST);
       expect(watcherRequest()).toBe(WATCHER_REQUEST);
     });
+  });
+});
+
+describe("needs you", () => {
+  const me = { id: "ses_grok1", name: "grok@web", cli: "grok", deliveryTier: "inbox" };
+  const NOTHING = { stdout: "", exitCode: 0 };
+  const methodNotFound = Object.assign(new Error("method not found"), { code: -32601 });
+  const setup = (session: Record<string, unknown> = me, over: Record<string, unknown> = {}) => {
+    const set = vi.fn(async () => ({}));
+    const clear = vi.fn(async () => ({ cleared: 1 }));
+    const turnEnd = vi.fn(async () => ({ messages: [], remaining: 0, orchestrator: null }));
+    const client = {
+      "session.bind": async () => ({ session }),
+      "turn.end": turnEnd,
+      "message.deliver": async () => ({ messages: [] }),
+      "needs.set": set,
+      "needs.clear": clear,
+      ...over,
+    } as unknown as ConvenoClient;
+    return { client, set, clear, turnEnd };
+  };
+  const run = (client: ConvenoClient, event: string, input: unknown) =>
+    grok.hook(event, input, { client, hostPid: 7, cli: "grok" });
+  const call = (name: string, input: unknown) =>
+    `${JSON.stringify({ role: "assistant", message: { content: [{ type: "tool_use", id: "call_1", name, input }] } })}\n`;
+  const transcript = async (text: string) => {
+    const path = join(home, "t.jsonl");
+    await put(path, text);
+    return path;
+  };
+  const notify = (notificationType: string, transcriptPath?: string) => ({
+    sessionId: "g1",
+    notificationType,
+    message: "x",
+    ...(transcriptPath === undefined ? {} : { transcriptPath }),
+  });
+
+  it("sets an in-window permission need from the pending call", async () => {
+    const lines =
+      '{"role":"user","message":{"content":"hi"}}\n' +
+      call("Shell", { command: "rm -f other-file.txt", description: "remove other file" });
+    const { client, set, turnEnd } = setup();
+    const out = await run(
+      client,
+      "Notification",
+      notify("permission_prompt", await transcript(lines)),
+    );
+    expect(out).toEqual(NOTHING);
+    expect(turnEnd).not.toHaveBeenCalled();
+    expect(set).toHaveBeenCalledWith({
+      sessionId: me.id,
+      need: {
+        id: "grok-permission",
+        kind: "permission",
+        answerable: "in-window",
+        allowText: false,
+        text: "Grok wants to run: rm -f other-file.txt",
+        tool: "Shell",
+      },
+    });
+  });
+
+  it("words MCP and file calls plainly", async () => {
+    const cases: [string, unknown, string, string | undefined][] = [
+      [
+        "CallMcpTool",
+        { server: "conveno", toolName: "whoami", arguments: {} },
+        "Grok wants to use conveno whoami",
+        "conveno whoami",
+      ],
+      ["StrReplace", { path: "src/a.ts" }, "Grok wants to edit src/a.ts", "StrReplace"],
+      ["Delete", { path: "src/b.ts" }, "Grok wants to delete src/b.ts", "Delete"],
+    ];
+    for (const [name, input, text, tool] of cases) {
+      const { client, set } = setup();
+      await run(
+        client,
+        "Notification",
+        notify("permission_prompt", await transcript(call(name, input))),
+      );
+      const need = (set.mock.calls[0] as unknown as [{ need: Record<string, unknown> }])[0].need;
+      expect(need.text).toBe(text);
+      expect(need.tool).toBe(tool);
+    }
+  });
+
+  it("uses the title for a question call without question text", async () => {
+    const { client, set } = setup();
+    await run(client, "PreToolUse", {
+      sessionId: "g1",
+      toolName: "ask_user_question",
+      toolInput: { title: "Pick a color", questions: [] },
+    });
+    const need = (set.mock.calls[0] as unknown as [{ need: Record<string, unknown> }])[0].need;
+    expect(need.text).toBe("Pick a color");
+  });
+
+  it("sets a question need with the options of the first question", async () => {
+    const q = {
+      title: "Pick",
+      questions: [
+        {
+          id: "q1",
+          prompt: "Which color?",
+          options: [
+            { id: "a", label: "Red" },
+            { id: "b", label: "Blue" },
+          ],
+          allow_multiple: false,
+        },
+      ],
+    };
+    const { client, set } = setup();
+    await run(client, "PreToolUse", {
+      sessionId: "g1",
+      toolName: "ask_user_question",
+      toolInput: q,
+    });
+    expect(set).toHaveBeenCalledWith({
+      sessionId: me.id,
+      need: {
+        id: "grok-question",
+        kind: "question",
+        answerable: "in-window",
+        allowText: false,
+        text: "Which color?",
+        options: [
+          { id: "a", label: "Red", effect: "other" },
+          { id: "b", label: "Blue", effect: "other" },
+        ],
+      },
+    });
+  });
+
+  it("ignores a call from before the latest prompt or tool result", async () => {
+    const lines =
+      call("Shell", { command: "old command", description: "old" }) +
+      '{"role":"user","message":{"content":[{"type":"tool_result","content":"done"}]}}\n';
+    const { client, set } = setup();
+    await run(client, "Notification", notify("permission_prompt", await transcript(lines)));
+    expect(firstNeedText(set)).toBe("Grok is asking to use a tool.");
+  });
+
+  it("adds a plain question need on the notice only when the question hook set none", async () => {
+    const { client, set } = setup();
+    await run(client, "Notification", notify("elicitation_dialog"));
+    expect(firstNeedText(set)).toBe("Grok is asking you a question.");
+  });
+
+  it("falls back to a plain line without a readable transcript", async () => {
+    for (const path of [undefined, join(home, "missing.jsonl"), await transcript("not json\n")]) {
+      const p = setup();
+      await run(p.client, "Notification", notify("permission_prompt", path));
+      expect(
+        (p.set.mock.calls[0] as unknown as [{ need: { text: string; tool?: string } }])[0].need,
+      ).toMatchObject({
+        text: "Grok is asking to use a tool.",
+      });
+      const q = setup();
+      await run(q.client, "Notification", notify("elicitation_dialog", path));
+      expect((q.set.mock.calls[0] as unknown as [{ need: { text: string } }])[0].need.text).toBe(
+        "Grok is asking you a question.",
+      );
+    }
+  });
+
+  it("still marks idle on idle_prompt and sets nothing", async () => {
+    const { client, set, turnEnd } = setup();
+    await run(client, "Notification", notify("idle_prompt"));
+    expect(turnEnd).toHaveBeenCalledWith({ sessionId: me.id, allowContinue: false });
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it("clears both needs when the tool ran, or the turn ended or was cancelled", async () => {
+    const open = { ...me, needsYou: [{ id: "grok-permission" }, { id: "grok-question" }] };
+    const cases: [string, string][] = [
+      ["PostToolUse", "answered_elsewhere"],
+      ["StopCancelled", "cancelled"],
+      ["StopFailure", "cancelled"],
+      ["Stop", "cancelled"],
+      ["SessionEnd", "cancelled"],
+      ["UserPromptSubmit", "cancelled"],
+    ];
+    for (const [event, reason] of cases) {
+      const { client, clear } = setup(open);
+      await run(client, event, { sessionId: "g1" });
+      expect(clear).toHaveBeenCalledWith({ sessionId: me.id, id: "grok-permission", reason });
+      expect(clear).toHaveBeenCalledWith({ sessionId: me.id, id: "grok-question", reason });
+    }
+    const idle = setup();
+    await run(idle.client, "PostToolUse", { sessionId: "g1" });
+    expect(idle.clear).not.toHaveBeenCalled();
+  });
+
+  it("skips a subagent's payloads", async () => {
+    const { client, set, clear } = setup({ ...me, needsYou: [{ id: "grok-permission" }] });
+    await run(client, "Notification", { ...notify("permission_prompt"), subagentType: "explore" });
+    await run(client, "PostToolUse", { sessionId: "g1", subagentType: "explore" });
+    expect(set).not.toHaveBeenCalled();
+    expect(clear).not.toHaveBeenCalled();
+  });
+
+  it("changes nothing with an older daemon that has no needs methods", async () => {
+    const gone = async () => {
+      throw methodNotFound;
+    };
+    const { client, turnEnd } = setup(
+      { ...me, needsYou: [{ id: "grok-permission" }] },
+      {
+        "needs.set": gone,
+        "needs.clear": gone,
+      },
+    );
+    expect(await run(client, "Notification", notify("permission_prompt"))).toEqual(NOTHING);
+    expect(await run(client, "PostToolUse", { sessionId: "g1" })).toEqual(NOTHING);
+    expect(await run(client, "StopCancelled", { sessionId: "g1" })).toEqual(NOTHING);
+    expect(turnEnd).toHaveBeenCalledTimes(1);
   });
 });

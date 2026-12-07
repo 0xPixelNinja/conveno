@@ -4,6 +4,7 @@ export const grok = {
   id: "grok",
   name: "Grok Build",
   shortName: "grok",
+  beta: "beta on 2.0",
   binaries: ["grok"],
   install: {
     route: {
@@ -11,7 +12,8 @@ export const grok = {
       sh: "https://x.ai/cli/install.sh",
       ps: "https://x.ai/cli/install.ps1",
     },
-    // The script's default BIN_DIR: ~/.grok/bin (install.sh), %USERPROFILE%\.grok\bin (install.ps1).
+    // The stable installer gives Grok Build 1.x and the unified one (x.ai/cli/unified/install.sh) gives 2.x; both are
+    // supported. Both put grok in ~/.grok/bin (%USERPROFILE%\.grok\bin on Windows).
     dirs: [{ from: "home", path: [".grok", "bin"] }],
   },
   spawn: {
@@ -21,14 +23,14 @@ export const grok = {
       ...(c.effort ? ["--reasoning-effort", c.effort] : []),
     ],
     interactivePrompt: true,
-    docs: ["reference/src/grok-build/crates/codegen/xai-grok-pager/src/app/cli.rs (prompt)"],
+    docs: ["https://docs.grok.com/build (cli/headless-scripting)"],
     acp: {
       binaries: ["grok"],
-      args: ["agent", "stdio"],
+      args: ["agent", "--no-leader", "stdio"],
       note: "",
       docs: [
-        "reference/src/grok-build/crates/codegen/xai-grok-pager/src/app/cli.rs (grok agent stdio)",
-        "reference/src/grok-build/crates/codegen/xai-grok-pager/docs/user-guide/15-agent-mode.md",
+        "https://docs.grok.com/build (cli/headless-scripting)",
+        "~/.grok/docs/user-guide/15-agent-mode.md (grok agent stdio)",
       ],
     },
   },

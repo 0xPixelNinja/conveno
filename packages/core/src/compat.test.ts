@@ -169,6 +169,16 @@ describe("Claude Code minimum", () => {
   });
 });
 
+describe("Grok minimum", () => {
+  // Grok Build 1 from 1.0.100 and Grok Build 2 (beta) from 2.0.5, until 2.0 is on the stable channel.
+  it("accepts Grok 1 from 1.0.100 and Grok 2 from 2.0.5", () => {
+    expect(compatStatus("grok", "1.0.99").kind).toBe("older");
+    expect(compatStatus("grok", "1.0.100").kind).toBe("ok");
+    expect(compatStatus("grok", "2.0.4").kind).toBe("broken");
+    expect(compatStatus("grok", "2.0.5").kind).toBe("ok");
+  });
+});
+
 describe("Codex minimum", () => {
   // 0.149.0 added `codex queue` and the dispatch of messages queued by another process, which
   // the idle wake needs (upstream release notes rust-v0.149.0, #39092 and #39034).

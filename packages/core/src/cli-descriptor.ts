@@ -95,6 +95,8 @@ export interface CliDescriptor {
   name: string;
   /** Lowercase, as a person would say it in a sentence. */
   shortName: string;
+  /** The CLI's support is in beta: setup, doctor and status show this note in parentheses next to its name. */
+  beta?: string;
   /**
    * Program names to look for on PATH, preferred first. The first is also the name of the window
    * process onboarding looks for.

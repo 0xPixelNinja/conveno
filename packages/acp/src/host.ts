@@ -19,6 +19,7 @@ import {
   type ClientConnection,
   type CreateElicitationRequest,
   type CreateElicitationResponse,
+  type EnvVariable,
   methods,
   ndJsonStream,
   type RequestPermissionRequest,
@@ -97,6 +98,27 @@ export type StopReason =
   | { kind: "agent-exit"; code: number | null; signal: string | null }
   | { kind: "session-gone"; detail: string }
   | { kind: "failed"; detail: string };
+
+/** The variables Conveno reads to find its daemon socket and data folder. */
+const PATH_ENV_NAMES = [
+  "XDG_RUNTIME_DIR",
+  "XDG_DATA_HOME",
+  "HOME",
+  "USERPROFILE",
+  "LOCALAPPDATA",
+  "USERNAME",
+] as const;
+
+/**
+ * Env for the Conveno MCP server an ACP agent starts. Some agents (Grok Build 2) start it with a
+ * scrubbed environment, and without these it would look for a different daemon.
+ */
+export function mcpPathEnv(env: Readonly<Record<string, string | undefined>>): EnvVariable[] {
+  return PATH_ENV_NAMES.flatMap((name) => {
+    const value = env[name];
+    return value ? [{ name, value }] : [];
+  });
+}
 
 function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -290,12 +312,20 @@ class AcpHost {
     // The session is created before Conveno's session is registered, so a worker whose agent
     // cannot start a session (not signed in, say) never shows up, and the spawner gets the failure
     // with the log. The MCP server the agent starts here waits for the registration (acp-attach).
+    const mcpEnv = mcpPathEnv(process.env);
     const created = await this.untilStopped(
       withTimeout(
         conn.agent.request(methods.agent.session.new, {
           cwd: spec.cwd,
           mcpServers: spec.mcp
-            ? [{ name: "conveno", command: spec.mcp.command, args: spec.mcp.args, env: [] }]
+            ? [
+                {
+                  name: "conveno",
+                  command: spec.mcp.command,
+                  args: spec.mcp.args,
+                  env: mcpEnv,
+                },
+              ]
             : [],
         }),
         timeout,

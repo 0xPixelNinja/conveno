@@ -145,8 +145,34 @@ describe("plan", () => {
           { type: "command", command: "conveno hook antigravity PreInvocation", timeout: 5 },
         ],
         Stop: [{ type: "command", command: "conveno hook antigravity Stop", timeout: 5 }],
+        PreToolUse: [
+          {
+            matcher: "ask_question",
+            hooks: [
+              { type: "command", command: "conveno hook antigravity PreToolUse", timeout: 150 },
+            ],
+          },
+        ],
+        PostToolUse: [
+          {
+            matcher: "ask_question",
+            hooks: [
+              { type: "command", command: "conveno hook antigravity PostToolUse", timeout: 5 },
+            ],
+          },
+        ],
       },
     });
+    expect(rule).toContain("IsDaemon true");
+    expect(START_RELAY_TEXT).toContain("IsDaemon true");
+  });
+
+  it("removes the tool hook groups on uninstall, and installs again from nothing to nothing", async () => {
+    await apply(await agy.plan(env()));
+    expect(await agy.plan(env())).toEqual([]);
+    await apply(await agy.uninstallPlan(env()));
+    const left = await readFile(hooksPath(), "utf8").catch(() => "{}");
+    expect(left).not.toContain("antigravity");
   });
 
   it("keeps other servers, other hooks, other permissions and comments", async () => {
@@ -1150,5 +1176,219 @@ describe("change component and kind", () => {
       ["hooks", "remove"],
       ["hooks", "remove"],
     ]);
+  });
+});
+
+describe("ask_question", () => {
+  const id = "ec33ebf9-0cba-4100-8142-c61503f6c587";
+  const input = {
+    toolCall: {
+      id: "call_1",
+      name: "ask_question",
+      args: {
+        questions: [
+          {
+            question: "Which color do you prefer?",
+            options: ["Red", "Blue"],
+            is_multi_select: false,
+          },
+        ],
+      },
+    },
+    stepIdx: 3,
+    conversationId: id,
+    hookEventName: "PreToolUse",
+  };
+  const helper = {
+    id: newSessionId(),
+    name: "agy@web",
+    cli: "antigravity",
+    spawnedBy: newSessionId(),
+  };
+  const plain = { id: newSessionId(), name: "agy@web", cli: "antigravity" };
+  const ALLOW = { stdout: '{"decision":"allow"}', exitCode: 0 };
+  const methodNotFound = Object.assign(new Error("method not found"), { code: -32601 });
+  const clientFor = (session: unknown, over: Record<string, unknown> = {}) => {
+    const set = vi.fn(async () => ({}));
+    const clear = vi.fn(async () => ({ cleared: 1 }));
+    const wait = vi.fn(async () => ({ outcome: "timeout" }));
+    const client = {
+      "session.bind": async () => ({ session }),
+      "session.setCwd": async () => ({}),
+      "needs.set": set,
+      "needs.clear": clear,
+      "needs.wait": wait,
+      ...over,
+    } as unknown as ConvenoClient;
+    return { client, set, clear, wait };
+  };
+  const run = (client: ConvenoClient, event = "PreToolUse", payload: unknown = input) =>
+    agy.hook(event, payload, { client, hostPid: 1 });
+
+  it("a helper's question is answered from Conveno: deny with the answer", async () => {
+    const { client, set, wait } = clientFor(helper, {
+      "needs.wait": vi.fn(async () => ({ outcome: "answered", answer: { optionId: "0" } })),
+    });
+    const out = await run(client);
+    expect(JSON.parse(out.stdout)).toEqual({
+      decision: "deny",
+      reason:
+        "The user already answered this question through Conveno. Which color do you prefer? Answer: Red",
+    });
+    expect(set).toHaveBeenCalledTimes(1);
+    const need = (set.mock.calls[0] as unknown as [{ need: Record<string, unknown> }])[0].need;
+    expect(need).toMatchObject({
+      id: "agy-question",
+      kind: "question",
+      answerable: "here",
+      allowText: true,
+      text: "Which color do you prefer?",
+      options: [
+        { id: "0", label: "Red", effect: "other" },
+        { id: "1", label: "Blue", effect: "other" },
+      ],
+    });
+    expect(typeof need.expiresAt).toBe("string");
+    expect(wait).not.toHaveBeenCalled();
+  });
+
+  it("includes a typed answer, and both when both are given", async () => {
+    for (const [answer, tail] of [
+      [{ text: "Green" }, "typed: Green"],
+      [{ optionId: "1", text: "dark" }, "Blue, typed: dark"],
+    ] as const) {
+      const { client } = clientFor(helper, {
+        "needs.wait": async () => ({ outcome: "answered", answer }),
+      });
+      expect(JSON.parse((await run(client)).stdout).reason).toMatch(new RegExp(`Answer: ${tail}$`));
+    }
+  });
+
+  it("a cleared need lets the card show", async () => {
+    const { client, clear } = clientFor(helper, {
+      "needs.wait": async () => ({ outcome: "cleared" }),
+    });
+    expect(await run(client)).toEqual(ALLOW);
+    expect(clear).not.toHaveBeenCalled();
+  });
+
+  it("when the wait is used up, the need turns in-window and the card shows", async () => {
+    vi.useFakeTimers();
+    try {
+      let now = Date.now();
+      const wait = vi.fn(async (p: { timeoutMs: number }) => {
+        now += p.timeoutMs;
+        vi.setSystemTime(now);
+        return { outcome: "timeout" };
+      });
+      const { client, set, clear } = clientFor(helper, { "needs.wait": wait });
+      expect(await run(client)).toEqual(ALLOW);
+      expect(wait.mock.calls.length).toBeGreaterThan(0);
+      expect(clear).toHaveBeenCalledWith({
+        sessionId: helper.id,
+        id: "agy-question",
+        reason: "expired",
+      });
+      const last = (set.mock.calls.at(-1) as unknown as [{ need: Record<string, unknown> }])[0]
+        .need;
+      expect(last).toMatchObject({ id: "agy-question", answerable: "in-window" });
+      expect(last.expiresAt).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a failing wait falls back to the window", async () => {
+    const { client, set, clear } = clientFor(helper, {
+      "needs.wait": async () => {
+        throw new Error("down");
+      },
+    });
+    expect(await run(client)).toEqual(ALLOW);
+    expect(clear).toHaveBeenCalledTimes(1);
+    expect(
+      (set.mock.calls.at(-1) as unknown as [{ need: { answerable: string } }])[0].need.answerable,
+    ).toBe("in-window");
+  });
+
+  it("a session that is not a helper shows in-window and allows at once", async () => {
+    const { client, set, wait } = clientFor(plain);
+    expect(await run(client)).toEqual(ALLOW);
+    expect(wait).not.toHaveBeenCalled();
+    expect(set).toHaveBeenCalledWith({
+      sessionId: plain.id,
+      need: {
+        id: "agy-question",
+        kind: "question",
+        text: "Which color do you prefer?",
+        allowText: false,
+        answerable: "in-window",
+      },
+    });
+  });
+
+  it("allows on any failure: an old daemon, no session, a bad payload", async () => {
+    const gone = async () => {
+      throw methodNotFound;
+    };
+    const old = clientFor(plain, { "needs.set": gone, "needs.clear": gone, "needs.wait": gone });
+    expect(await run(old.client)).toEqual(ALLOW);
+    const oldHelper = clientFor(helper, {
+      "needs.set": gone,
+      "needs.clear": gone,
+      "needs.wait": gone,
+    });
+    expect(await run(oldHelper.client)).toEqual(ALLOW);
+    expect(await run(clientFor(null).client)).toEqual(ALLOW);
+    expect(await run(clientFor(helper).client, "PreToolUse", { conversationId: id })).toEqual(
+      ALLOW,
+    );
+    const down = {
+      "session.bind": async () => {
+        throw new Error("down");
+      },
+      "session.byHost": async () => {
+        throw new Error("down");
+      },
+    } as unknown as ConvenoClient;
+    expect(await run(down)).toEqual(ALLOW);
+  });
+
+  it("PostToolUse clears the need as answered elsewhere", async () => {
+    const { client, clear } = clientFor(plain);
+    expect(await run(client, "PostToolUse")).toEqual({ stdout: "", exitCode: 0 });
+    expect(clear).toHaveBeenCalledWith({
+      sessionId: plain.id,
+      id: "agy-question",
+      reason: "answered_elsewhere",
+    });
+    const gone = clientFor(plain, {
+      "needs.clear": async () => {
+        throw methodNotFound;
+      },
+    });
+    expect(await run(gone.client, "PostToolUse")).toEqual({ stdout: "", exitCode: 0 });
+  });
+
+  it("Stop clears an open question need and still records the turn end", async () => {
+    const open = { ...plain, needsYou: [{ id: "agy-question" }] };
+    const turnEnd = vi.fn(async () => ({ messages: [], remaining: 0, orchestrator: null }));
+    const { client, clear } = clientFor(open, { "turn.end": turnEnd });
+    const out = await run(client, "Stop", {
+      conversationId: id,
+      terminationReason: "NO_TOOL_CALL",
+    });
+    expect(out).toEqual({ stdout: "", exitCode: 0 });
+    expect(turnEnd).toHaveBeenCalledTimes(1);
+    expect(clear).toHaveBeenCalledWith({
+      sessionId: plain.id,
+      id: "agy-question",
+      reason: "cancelled",
+    });
+  });
+
+  it("asks for a long hook budget for PreToolUse only", () => {
+    expect(agy.hookBudgetMs?.("PreToolUse")).toBeGreaterThan(120_000);
+    expect(agy.hookBudgetMs?.("Stop")).toBeUndefined();
   });
 });
