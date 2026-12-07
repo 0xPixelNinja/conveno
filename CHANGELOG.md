@@ -7,7 +7,7 @@
 - Groundwork for "needs you": a helper can tell Conveno it is waiting on you for a permission or a question, and Conveno keeps track of the answer. Only you can answer, from Conveno's screen.
 - Grok: when Grok asks to approve a tool call or asks you a question, Conveno shows it as waiting in Grok's own window.
 - Antigravity: when a helper session asks you a question, you can answer it from Conveno's screen. Any other question shows as waiting in Antigravity's window.
-- Antigravity: the relay that wakes an idle conversation now runs as a background daemon task.
+- Antigravity: the relay that wakes an idle conversation now runs as a background service, so Antigravity no longer counts the conversation as busy while it waits.
 - Conveno now keeps a clearer record of each message: stored, delivered, held by the tool, refused, unknown or read. A message that may already have arrived is never sent again by itself.
 - When a helper is waiting on you, its row on Conveno's screen says "needs you" with the question. Press `y` to answer: allow or deny a request, pick a choice, or type an answer. If only the helper's own window can answer, Conveno says so.
 - Background helpers now ask you, not the lead, when they want to do something their access does not cover, and they can ask you questions too. The lead hears that a helper is waiting for you but cannot answer for you. To let the lead answer again, turn on "Let the lead answer" in worker access.
@@ -44,12 +44,11 @@
 
 - Grok Build 1 is no longer supported. Support for Grok Build 2 is in beta, and Conveno shows "(beta)" next to its name.
 - Conveno now installs Grok from the unified installer (x.ai/cli/unified/install.sh). Grok runs Conveno's hooks only in folders you trust, and asks you once per folder.
-- Conveno now asks for Antigravity CLI 1.5.25 or newer.
 
 ### Fixed
 
 - Grok: Conveno's tools now find the same Conveno as its hooks on Linux and macOS computers that set XDG_RUNTIME_DIR. Grok 2 starts tools without most of your environment, so Conveno passes that setting on.
-- Antigravity: Conveno no longer counts a message as delivered when Antigravity does not know the conversation it was sent to.
+- Antigravity: Conveno no longer counts a message as delivered when Antigravity does not know the conversation it was sent to. A message Antigravity did not confirm in time is marked as unknown and is never sent twice.
 
 ## 0.2.5 (2026-12-06)
 

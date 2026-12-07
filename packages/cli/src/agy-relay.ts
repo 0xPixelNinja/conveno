@@ -156,17 +156,46 @@ export async function sendToConversation(
   conversationId: string,
   text: string,
 ): Promise<boolean> {
-  if (io.platform === "win32" && !/\.exe$/i.test(exe)) return false;
+  return (await sendOutcome(io, exe, conversationId, text)) !== "failed";
+}
+
+/**
+ * How a send went: `sent` (agy took it for this conversation), `failed` (no turn started) or
+ * `unknown` (killed at the time limit, so agy may have taken it).
+ */
+export async function sendOutcome(
+  io: { platform: NodeJS.Platform; run?: SendRun },
+  exe: string,
+  conversationId: string,
+  text: string,
+): Promise<SendResult> {
+  if (io.platform === "win32" && !/\.exe$/i.test(exe)) return "failed";
   try {
     const r = await (io.run ?? runSend)(
       exe,
       ["agentapi", "send-message", conversationId, text],
       SEND_TIMEOUT_MS,
     );
-    if (r.result === "failed") return false;
-    return r.result === "unknown" || replyNamesRecipient(r.stdout, conversationId);
+    if (r.result !== "sent") return r.result;
+    return replyNamesRecipient(r.stdout, conversationId) ? "sent" : "failed";
   } catch {
-    return false;
+    return "failed";
+  }
+}
+
+/**
+ * Tells the daemon that agy may or may not have these messages: a send that was cut off. They are
+ * then never sent again by themselves, and stay readable with the inbox tool. Best effort: an older
+ * daemon has no `message.report`.
+ */
+async function reportUnknown(client: ConvenoClient, sessionId: string, ids: string[]) {
+  for (let i = 0; i < ids.length; i += 100) {
+    await client["message.report"]({
+      sessionId,
+      ids: ids.slice(i, i + 100),
+      state: "unknown",
+      detail: "Antigravity did not answer in time.",
+    } as never).catch(() => undefined);
   }
 }
 
@@ -269,6 +298,7 @@ export async function runAgyRelay(
         continue;
       }
       const hostPid = session.hostPid;
+      const sessionId = session.id;
       const reason = await runWaker({
         client: c,
         sessionId: session.id,
@@ -283,7 +313,15 @@ export async function runAgyRelay(
             controller.abort();
             return false;
           }
-          return sendToConversation(io, exe, conversationId, relayText(text, messages.length));
+          const r = await sendOutcome(io, exe, conversationId, relayText(text, messages.length));
+          if (r === "unknown") {
+            await reportUnknown(
+              c,
+              sessionId,
+              messages.map((m) => m.id),
+            );
+          }
+          return r !== "failed";
         },
       });
       if (gone) return end(END.gone as string);

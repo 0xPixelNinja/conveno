@@ -100,6 +100,13 @@ const QUESTION_NEED = "grok-question";
 const SESSION_START_EVENT = "SessionStart";
 const SESSION_END_EVENT = "SessionEnd";
 /** Every hook event Conveno installs. */
+/**
+ * A question is about to be asked: `PreToolUse` limited to Grok's question tool, whose input holds
+ * the questions (the transcript gets the call only once it is answered, seen live on 2.0.13).
+ */
+const QUESTION_TOOL_EVENT = "PreToolUse";
+const QUESTION_TOOL = "ask_user_question";
+/** Every hook event Conveno installs. */
 export const HOOK_EVENTS = [
   HOOK_EVENT,
   MID_TURN_EVENT,
@@ -108,6 +115,7 @@ export const HOOK_EVENTS = [
   IDLE_EVENT,
   SESSION_START_EVENT,
   SESSION_END_EVENT,
+  QUESTION_TOOL_EVENT,
 ] as const;
 /** Seconds. Grok's own default for these two is 600, but Conveno's hook answers at once. */
 export const HOOK_TIMEOUT_SECONDS = 5;
@@ -134,7 +142,11 @@ const hookCommand = (env: AdapterEnv, event: string): string =>
  * `UserPromptSubmit` is ignored with a warning, 10-hooks.md, matcher).
  */
 const desiredGroup = (env: AdapterEnv, event: string): JsonObject => ({
-  ...(event === IDLE_EVENT ? { matcher: IDLE_MATCHER } : {}),
+  ...(event === IDLE_EVENT
+    ? { matcher: IDLE_MATCHER }
+    : event === QUESTION_TOOL_EVENT
+      ? { matcher: QUESTION_TOOL }
+      : {}),
   hooks: [{ type: "command", command: hookCommand(env, event), timeout: HOOK_TIMEOUT_SECONDS }],
 });
 
@@ -567,6 +579,8 @@ async function pendingCall(path: unknown): Promise<{ name: string; input: JsonOb
         } catch {
           continue;
         }
+        // A prompt or a tool result comes after any call that is no longer waiting.
+        if (isObject(row) && row.role === "user") break;
         const message = isObject(row) ? row.message : undefined;
         const content = isObject(message) ? message.content : undefined;
         if (!Array.isArray(content)) continue;
@@ -651,12 +665,19 @@ function questionNeed(call: { name: string; input: JsonObject } | null): {
  * Says the session waits on the person in Grok's own window. Grok lets no hook answer, so every
  * need is `in-window`. Best effort: an older daemon has no `needs.set`, and nothing here throws.
  */
-async function setNeed(kind: "permission" | "question", data: JsonObject, ctx: HookContext) {
+async function setNeed(
+  kind: "permission" | "question",
+  findCall: () => Promise<{ name: string; input: JsonObject } | null>,
+  ctx: HookContext,
+  { unlessOpen = false }: { unlessOpen?: boolean } = {},
+) {
   try {
-    const call = await pendingCall(data.transcriptPath);
+    const call = await findCall();
     if (late(ctx, {})) return;
     const session = await ownSession(ctx);
     if (!session) return;
+    // The question notice follows the question hook, which already set a fuller need.
+    if (unlessOpen && (session.needsYou ?? []).some((n) => n.id === QUESTION_NEED)) return;
     const need =
       kind === "permission"
         ? { id: PERMISSION_NEED, kind, answerable: "in-window" as const, ...permissionNeed(call) }
@@ -793,9 +814,18 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
     case IDLE_EVENT: {
       if (inSubagent(data)) return EMPTY;
       const type = data.notificationType;
-      if (type === PERMISSION_NOTICE) await setNeed("permission", data, ctx);
-      else if (type === QUESTION_NOTICE) await setNeed("question", data, ctx);
-      else await markIdle(ctx);
+      if (type === PERMISSION_NOTICE) {
+        await setNeed("permission", () => pendingCall(data.transcriptPath), ctx);
+      } else if (type === QUESTION_NOTICE) {
+        await setNeed("question", async () => null, ctx, { unlessOpen: true });
+      } else await markIdle(ctx);
+      return EMPTY;
+    }
+    case QUESTION_TOOL_EVENT: {
+      // Only the question tool reaches this hook. Its output says nothing, so the call goes on.
+      if (inSubagent(data) || data.toolName !== QUESTION_TOOL) return EMPTY;
+      const input = isObject(data.toolInput) ? data.toolInput : {};
+      await setNeed("question", async () => ({ name: "AskQuestion", input }), ctx);
       return EMPTY;
     }
     case "StopFailure":

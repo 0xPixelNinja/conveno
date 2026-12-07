@@ -10,6 +10,7 @@ import {
   runSend,
   SEND_TIMEOUT_MS,
   type SendRun,
+  sendOutcome,
   sendToConversation,
 } from "./agy-relay.js";
 import { startTestDaemon, type TestCtx, testCtx } from "./test-utils.js";
@@ -72,6 +73,14 @@ describe("sendToConversation", () => {
     expect(await sendToConversation({ run: error, platform: "linux" }, "/agy", CONV, "x")).toBe(
       false,
     );
+  });
+  it("tells a cut-off send from a sent one", async () => {
+    const slow = vi.fn<SendRun>(async () => ({ result: "unknown", stdout: "" }));
+    expect(await sendOutcome({ run: slow, platform: "linux" }, "/agy", CONV, "x")).toBe("unknown");
+    const sent = vi.fn<SendRun>(async () => ok(sentTo(CONV)));
+    expect(await sendOutcome({ run: sent, platform: "linux" }, "/agy", CONV, "x")).toBe("sent");
+    const other = vi.fn<SendRun>(async () => ok(sentTo("someone-else")));
+    expect(await sendOutcome({ run: other, platform: "linux" }, "/agy", CONV, "x")).toBe("failed");
   });
   it("gives a slow send far longer than the old 15 s", () => {
     expect(SEND_TIMEOUT_MS).toBeGreaterThanOrEqual(60_000);
@@ -231,6 +240,57 @@ describe("runAgyRelay", () => {
       stop.abort();
       expect(await relay).toBe(0);
       expect(c.outText()).toBe("");
+    } finally {
+      stop.abort();
+      await client.close();
+      await d.stop();
+    }
+  });
+
+  it("reports a send cut off at the time limit as unknown, so it is never sent twice", async () => {
+    const exec = vi.fn<SendRun>(async (_file, args) =>
+      args[1] === "send-message" ? { result: "unknown", stdout: "" } : ok("{}"),
+    );
+    const c = await make();
+    const d = await startTestDaemon(c);
+    const client = await connect({
+      kind: "mcp",
+      dataDir: c.dataDir,
+      socketPath: c.socketPath as string,
+      autoStart: false,
+    });
+    const stop = new AbortController();
+    try {
+      const reg = (cli: string, cwd: string) =>
+        client["session.register"]({ cli, cwd, pid: process.pid } as never);
+      const me = await reg("antigravity", "/work/agy");
+      const peer = await reg("claude", "/work/peer");
+      await client["session.setNative"]({ sessionId: me.session.id, nativeId: CONV });
+      await client["turn.end"]({ sessionId: me.session.id, allowContinue: false });
+      const relay = runAgyRelay(c, [], { signal: stop.signal, pollMs: 10, run: exec });
+      await vi.waitFor(async () => {
+        const { sessions } = await client["session.list"]({ cli: "antigravity" });
+        expect(sessions.find((s) => s.id === me.session.id)?.deliveryTier).toBe("live");
+      });
+      const sent = (await client["message.send"]({
+        sessionId: peer.session.id,
+        to: me.session.name,
+        kind: "text",
+        body: { text: "slow one" },
+      } as never)) as { message: { id: string } };
+      const id = sent.message.id;
+      await vi.waitFor(
+        async () => {
+          const { statuses } = await client["message.status"]({
+            sessionId: peer.session.id,
+            ids: [id],
+          });
+          expect(statuses[0]?.state).toBe("unknown");
+        },
+        { timeout: 5_000 },
+      );
+      stop.abort();
+      expect(await relay).toBe(0);
     } finally {
       stop.abort();
       await client.close();

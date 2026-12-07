@@ -41,6 +41,7 @@ const allHooks = (bin = "conveno") => ({
   Notification: [{ matcher: IDLE_MATCHER, ...stopGroup(`${bin} hook grok Notification`) }],
   SessionStart: [stopGroup(`${bin} hook grok SessionStart`)],
   SessionEnd: [stopGroup(`${bin} hook grok SessionEnd`)],
+  PreToolUse: [{ matcher: "ask_user_question", ...stopGroup(`${bin} hook grok PreToolUse`) }],
 });
 const IDLE_MATCHER = "idle_prompt|permission_prompt|elicitation_dialog";
 const WATCH_RULE = { action: "allow", tool: "bash", pattern: "conveno watch *" };
@@ -557,11 +558,15 @@ describe("the Stop hook file", () => {
     expect(await grok.plan(env())).toEqual([]);
   });
 
-  it("has a matcher only on Notification, because Grok ignores one on Stop and UserPromptSubmit", async () => {
+  it("has a matcher only on Notification and the question hook, because Grok ignores one on Stop and UserPromptSubmit", async () => {
     await apply(await grok.plan(env()));
     const { hooks } = await readJson(hooksFile());
+    const want: Record<string, string> = {
+      Notification: IDLE_MATCHER,
+      PreToolUse: "ask_user_question",
+    };
     for (const event of Object.keys(hooks)) {
-      expect(hooks[event][0].matcher).toBe(event === "Notification" ? IDLE_MATCHER : undefined);
+      expect(hooks[event][0].matcher).toBe(want[event]);
     }
   });
 
@@ -571,6 +576,7 @@ describe("the Stop hook file", () => {
       [
         "Notification",
         "PostToolUse",
+        "PreToolUse",
         "SessionEnd",
         "SessionStart",
         "Stop",
@@ -614,7 +620,8 @@ describe("the Stop hook file", () => {
     await put(hooksFile(), mine);
     await apply(await grok.plan(env()));
     const j = await readJson(hooksFile());
-    expect(j.hooks.PreToolUse).toHaveLength(1);
+    expect(j.hooks.PreToolUse).toHaveLength(2);
+    expect(j.hooks.PreToolUse[0].hooks[0].command).toBe("x.sh");
     expect(j.hooks.Stop).toHaveLength(2);
     expect(j.hooks.Stop[0].hooks[0].command).toBe("mine.sh");
     await apply(await grok.uninstallPlan(env(), new Map([[hooksFile(), mine]])));
@@ -1421,11 +1428,11 @@ describe("needs you", () => {
       ],
     };
     const { client, set } = setup();
-    await run(
-      client,
-      "Notification",
-      notify("elicitation_dialog", await transcript(call("AskQuestion", q))),
-    );
+    await run(client, "PreToolUse", {
+      sessionId: "g1",
+      toolName: "ask_user_question",
+      toolInput: q,
+    });
     expect(set).toHaveBeenCalledWith({
       sessionId: me.id,
       need: {
@@ -1440,6 +1447,24 @@ describe("needs you", () => {
         ],
       },
     });
+  });
+
+  it("ignores a call from before the latest prompt or tool result", async () => {
+    const lines =
+      call("Shell", { command: "old command", description: "old" }) +
+      '{"role":"user","message":{"content":[{"type":"tool_result","content":"done"}]}}\n';
+    const { client, set } = setup();
+    await run(client, "Notification", notify("permission_prompt", await transcript(lines)));
+    const need = (set.mock.calls[0]?.[0] as { need: { text: string } }).need;
+    expect(need.text).toBe("Grok is asking to use a tool.");
+  });
+
+  it("adds a plain question need on the notice only when the question hook set none", async () => {
+    const { client, set } = setup();
+    await run(client, "Notification", notify("elicitation_dialog"));
+    expect((set.mock.calls[0]?.[0] as { need: { text: string } }).need.text).toBe(
+      "Grok is asking you a question.",
+    );
   });
 
   it("falls back to a plain line without a readable transcript", async () => {
