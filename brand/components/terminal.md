@@ -234,8 +234,8 @@ Conveno will change 4 files. Nothing else is touched.
     + [mcp_servers.conveno]
   ~/.config/agy/mcp.json
     + servers.conveno
-  ~/.config/opencode/config.json
-    + mcp.conveno
+  ~/.config/opencode/opencode.json
+    + mcp.servers.conveno
 
   Backups go to ~/.conveno/backups/2026-11-27T14-02-07/
   Undo any time with: conveno uninstall

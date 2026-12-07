@@ -1,12 +1,12 @@
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AdapterEnv, ConvenoClient } from "@conveno/core";
 import { parse } from "jsonc-parser";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { opencodeAdapter } from "./index.js";
+import { MIN_VERSION, opencodeAdapter } from "./index.js";
 import { PLUGIN_MARKER, pluginSource } from "./plugin.js";
-import { PLUGIN_MARKER_V2, pluginSourceV2 } from "./plugin-v2.js";
 
 let home: string;
 beforeEach(async () => {
@@ -180,156 +180,281 @@ describe("opencodeAdapter", () => {
   });
 });
 
-describe("opencodeAdapter V1 fallback", () => {
-  const V1_ENTRY = { ...ENTRY, enabled: true };
-  const v1Config = JSON.stringify({
-    mcp: { other: { type: "local", command: ["a"], enabled: true } },
+const ver = (v: string | null): AdapterEnv =>
+  envFor(async () => {
+    if (v === null) throw new Error("ENOENT");
+    return { code: 0, stdout: `${v}\n` };
   });
-  const ver = (v: string | null): AdapterEnv =>
-    envFor(async () => {
-      if (v === null) throw new Error("ENOENT");
-      return { code: 0, stdout: `${v}\n` };
-    });
+const pluginFile = () => join(home, ".config", "opencode", "plugins", "conveno.js");
+const seedPlugin = async (text: string) => {
+  await mkdir(join(home, ".config", "opencode", "plugins"), { recursive: true });
+  await writeFile(pluginFile(), text);
+};
 
-  it("writes V1 for a 1.x version when the config uses V1 keys", async () => {
-    await seed("opencode.json", v1Config);
-    const [c] = await opencodeAdapter.plan(ver("1.19.6"));
-    const after = parsed(c?.after);
-    expect(at(after, "mcp", "conveno")).toEqual(V1_ENTRY);
-    expect(at(after, "mcp", "servers")).toBeUndefined();
-    expect(at(after, "mcp", "other")).toBeDefined();
-  });
+describe("MCP entry", () => {
+  const LEGACY = { type: "local", command: ["conveno", "mcp", "--cli", "opencode"], enabled: true };
 
-  it("writes V1 for a 1.x version with no config at all", async () => {
-    const [c] = await opencodeAdapter.plan(ver("1.19.6"));
-    expect(parsed(c?.after)).toEqual({ mcp: { conveno: V1_ENTRY } });
-  });
-
-  it("writes V1 for a 1.x version even when the config has mcp.servers", async () => {
-    await seed(
-      "opencode.json",
-      JSON.stringify({ mcp: { servers: { x: { type: "local", command: ["x"] } } } }),
-    );
-    const [c] = await opencodeAdapter.plan(ver("1.19.6"));
-    const after = parsed(c?.after);
-    expect(at(after, "mcp", "conveno")).toEqual(V1_ENTRY);
-    expect(at(after, "mcp", "servers", "x")).toBeDefined();
-  });
-
-  it("unknown version: V1 when there is no mcp key", async () => {
-    await seed("opencode.json", "{}");
-    const [c] = await opencodeAdapter.plan(ver(null));
-    expect(at(parsed(c?.after), "mcp", "conveno")).toEqual(V1_ENTRY);
-  });
-
-  it("unknown version: V1 when the config uses V1 keys or an empty mcp", async () => {
-    await seed("opencode.json", v1Config);
-    expect(at(parsed((await opencodeAdapter.plan(ver(null)))[0]?.after), "mcp", "conveno")).toEqual(
-      V1_ENTRY,
-    );
-    await seed("opencode.json", '{"mcp":{}}');
-    expect(at(parsed((await opencodeAdapter.plan(ver(null)))[0]?.after), "mcp", "conveno")).toEqual(
-      V1_ENTRY,
-    );
-  });
-
-  it("unknown version: V2 when the config has the mcp.servers envelope", async () => {
-    await seed(
-      "opencode.json",
-      JSON.stringify({ mcp: { servers: { x: { type: "local", command: ["x"] } } } }),
-    );
-    const [c] = await opencodeAdapter.plan(ver(null));
-    expect(at(parsed(c?.after), "mcp", "servers", "conveno")).toEqual(ENTRY);
-  });
-
-  it("writes V2 for 2.2.0 and later even when the config has V1 keys", async () => {
-    await seed("opencode.json", v1Config);
-    for (const v of ["2.2.0", "2.4.2", "3.0.0"]) {
-      const [c] = await opencodeAdapter.plan(ver(v));
-      expect(at(parsed(c?.after), "mcp", "servers", "conveno")).toEqual(ENTRY);
-    }
-  });
-
-  it("on 2.3.2 leaves other mcp.<name> entries alone and adds ours under mcp.servers", async () => {
-    // A real 2.x config written in the legacy layout. OpenCode 2.3.2 reads both layouts and merges
-    // them (packages/core/src/config/normalize.ts), so the legacy entries keep working.
-    const text = `{
-  // my servers
-  "mcp": {
-    "docs": { "type": "local", "command": ["npx", "-y", "docs-mcp"], "enabled": true },
-    "remote": { "type": "remote", "url": "https://example.com/mcp" }
-  }
-}
-`;
-    await seed("opencode.jsonc", text);
-    const [c] = await opencodeAdapter.plan(ver("2.3.2"));
+  it("writes only mcp.servers.conveno, without `enabled`", async () => {
+    const [c] = await opencodeAdapter.plan(ver("2.4.5"));
     const after = parsed(c?.after);
     expect(at(after, "mcp", "servers", "conveno")).toEqual(ENTRY);
-    expect(at(after, "mcp", "docs")).toEqual({
-      type: "local",
-      command: ["npx", "-y", "docs-mcp"],
-      enabled: true,
-    });
-    expect(at(after, "mcp", "remote", "url")).toBe("https://example.com/mcp");
+    expect(at(after, "mcp", "servers", "conveno", "enabled")).toBeUndefined();
     expect(at(after, "mcp", "conveno")).toBeUndefined();
-    expect(c?.after).toContain("// my servers");
-    expect(c?.description).toContain("mcp.servers.conveno");
-    // Planning again on the result finds nothing to do, and uninstall leaves the legacy entries.
-    await seed("opencode.jsonc", c?.after ?? "");
-    expect(await mcpOnly(ver("2.3.2"))).toEqual([]);
-    const [u] = await opencodeAdapter.uninstallPlan(ver("2.3.2"));
-    expect(at(parsed(u?.after), "mcp", "docs", "enabled")).toBe(true);
-    expect(at(parsed(u?.after), "mcp", "servers", "conveno")).toBeUndefined();
   });
 
-  it("treats 2.1.9 as V1", async () => {
-    await seed("opencode.json", "{}");
-    const [c] = await opencodeAdapter.plan(ver("2.1.9"));
-    expect(at(parsed(c?.after), "mcp", "conveno")).toEqual(V1_ENTRY);
-  });
-
-  it("is idempotent for an installed V1 entry on an old version", async () => {
-    await seed("opencode.json", JSON.stringify({ mcp: { conveno: V1_ENTRY } }));
-    // Only the plugin is left to add on 1.x.
-    const changes = await opencodeAdapter.plan(ver("1.19.6"));
-    expect(changes.map((c) => c.component)).toEqual(["hooks"]);
-  });
-
-  it("moves a V1 entry to V2 on a new version", async () => {
-    await seed("opencode.json", JSON.stringify({ mcp: { conveno: V1_ENTRY } }));
-    const [c] = await opencodeAdapter.plan(ver("2.4.2"));
-    const after = parsed(c?.after);
-    expect(at(after, "mcp", "conveno")).toBeUndefined();
-    expect(at(after, "mcp", "servers", "conveno")).toEqual(ENTRY);
-  });
-
-  it("uninstall removes a V1 entry and keeps the rest", async () => {
+  it("removes a legacy mcp.conveno entry in the same change", async () => {
     await seed(
       "opencode.jsonc",
-      `{ // c\n "mcp": { "other": { "type": "local", "command": ["a"] }, "conveno": ${JSON.stringify(V1_ENTRY)} } }`,
+      `{ // keep\n "mcp": { "other": { "type": "local", "command": ["a"] }, "conveno": ${JSON.stringify(LEGACY)} } }`,
     );
-    const [c] = await opencodeAdapter.uninstallPlan(envFor());
-    const after = parsed(c?.after);
+    const changes = await mcpOnly(ver("2.4.5"));
+    expect(changes).toHaveLength(1);
+    const after = parsed(changes[0]?.after);
     expect(at(after, "mcp", "conveno")).toBeUndefined();
+    expect(at(after, "mcp", "servers", "conveno")).toEqual(ENTRY);
     expect(at(after, "mcp", "other")).toBeDefined();
-    expect(c?.after).toContain("// c");
+    expect(changes[0]?.after).toContain("// keep");
+    expect(changes[0]?.kind).toBe("update");
   });
 
-  it("uninstall removes both shapes when both exist", async () => {
+  it("removes a legacy entry even when the correct one is already there", async () => {
     await seed(
       "opencode.json",
-      JSON.stringify({
-        mcp: {
-          conveno: V1_ENTRY,
-          servers: { conveno: ENTRY, keep: { type: "local", command: ["k"] } },
-        },
-      }),
+      JSON.stringify({ mcp: { conveno: LEGACY, servers: { conveno: ENTRY } } }),
+    );
+    const [c] = await mcpOnly(ver("2.4.5"));
+    const after = parsed(c?.after);
+    expect(at(after, "mcp", "conveno")).toBeUndefined();
+    expect(at(after, "mcp", "servers", "conveno")).toEqual(ENTRY);
+  });
+
+  it("changes nothing when correct and there is no legacy entry", async () => {
+    await seed("opencode.json", JSON.stringify({ mcp: { servers: { conveno: ENTRY } } }));
+    expect(await mcpOnly(ver("2.4.5"))).toEqual([]);
+  });
+
+  it("leaves other legacy mcp.<name> entries alone", async () => {
+    await seed(
+      "opencode.json",
+      JSON.stringify({ mcp: { docs: { type: "local", command: ["d"], enabled: true } } }),
+    );
+    const [c] = await mcpOnly(ver("2.4.5"));
+    const after = parsed(c?.after);
+    expect(at(after, "mcp", "docs", "enabled")).toBe(true);
+    expect(at(after, "mcp", "servers", "conveno")).toEqual(ENTRY);
+  });
+
+  it("a disabled entry is rewritten", async () => {
+    await seed(
+      "opencode.json",
+      JSON.stringify({ mcp: { servers: { conveno: { ...ENTRY, disabled: true } } } }),
+    );
+    const [c] = await mcpOnly(ver("2.4.5"));
+    expect(at(parsed(c?.after), "mcp", "servers", "conveno")).toEqual(ENTRY);
+  });
+});
+
+describe("version gate", () => {
+  it("exports 2.2.1 as the minimum", () => {
+    expect([...MIN_VERSION]).toEqual([2, 2, 1]);
+  });
+
+  it("refuses 1.x and points to `opencode upgrade --major`, writing nothing", async () => {
+    const err = await opencodeAdapter.plan(ver("1.19.6")).catch((e: Error) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toContain("too old");
+    expect((err as Error).message).toContain("2.2.1");
+    expect((err as Error).message).toContain("opencode upgrade --major");
+    expect(existsSync(join(home, ".config"))).toBe(false);
+  });
+
+  it("refuses 2.2.0 and points to plain `opencode upgrade`", async () => {
+    const err = (await opencodeAdapter.plan(ver("2.2.0")).catch((e: Error) => e)) as Error;
+    expect(err.message).toContain("too old");
+    expect(err.message).toContain("2.2.1");
+    expect(err.message).toContain("opencode upgrade");
+    expect(err.message).not.toContain("--major");
+  });
+
+  it("accepts 2.2.1 exactly", async () => {
+    const changes = await opencodeAdapter.plan(ver("2.2.1"));
+    expect(changes.map((c) => c.component)).toEqual(["mcp", "hooks"]);
+  });
+
+  it("an unknown version plans the MCP entry but no plugin", async () => {
+    const changes = await opencodeAdapter.plan(ver(null));
+    expect(changes.map((c) => c.component)).toEqual(["mcp"]);
+    const failing = await opencodeAdapter.plan(envFor(async () => ({ code: 1, stdout: "" })));
+    expect(failing.some((c) => c.path === pluginFile())).toBe(false);
+  });
+});
+
+describe("config directory", () => {
+  it("OPENCODE_CONFIG_DIR (absolute) holds the config and the plugin", async () => {
+    const dir = join(home, "custom-dir");
+    const env = { ...ver("2.4.5"), env: { OPENCODE_CONFIG_DIR: dir } };
+    const changes = await opencodeAdapter.plan(env);
+    expect(changes.map((c) => c.path)).toEqual([
+      join(dir, "opencode.json"),
+      join(dir, "plugins", "conveno.js"),
+    ]);
+    expect((await opencodeAdapter.detect(env)).configPaths).toEqual([
+      join(dir, "opencode.jsonc"),
+      join(dir, "opencode.json"),
+    ]);
+  });
+
+  it("OPENCODE_CONFIG_DIR finds an existing opencode.jsonc there", async () => {
+    const dir = join(home, "custom-dir");
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, "opencode.jsonc"), "{}");
+    const env = { ...ver("2.4.5"), env: { OPENCODE_CONFIG_DIR: dir } };
+    expect((await opencodeAdapter.plan(env))[0]?.path).toBe(join(dir, "opencode.jsonc"));
+  });
+
+  it("a relative OPENCODE_CONFIG_DIR is ignored", async () => {
+    const env = { ...ver("2.4.5"), env: { OPENCODE_CONFIG_DIR: "relative/dir" } };
+    const changes = await opencodeAdapter.plan(env);
+    expect(changes.map((c) => c.path)).toEqual([
+      join(home, ".config", "opencode", "opencode.json"),
+      pluginFile(),
+    ]);
+  });
+
+  it("a relative OPENCODE_CONFIG_DIR falls back to XDG_CONFIG_HOME", async () => {
+    const xdg = join(home, "xdg");
+    const env = { ...ver("2.4.5"), env: { OPENCODE_CONFIG_DIR: "rel", XDG_CONFIG_HOME: xdg } };
+    const changes = await opencodeAdapter.plan(env);
+    expect(changes.map((c) => c.path)).toEqual([
+      join(xdg, "opencode", "opencode.json"),
+      join(xdg, "opencode", "plugins", "conveno.js"),
+    ]);
+  });
+
+  it("OPENCODE_CONFIG names the config file while the plugin stays in the config dir", async () => {
+    const file = join(home, "elsewhere", "oc.json");
+    const dir = join(home, "custom-dir");
+    const env = {
+      ...ver("2.4.5"),
+      env: { OPENCODE_CONFIG: file, OPENCODE_CONFIG_DIR: dir },
+    };
+    const changes = await opencodeAdapter.plan(env);
+    expect(changes.map((c) => c.path)).toEqual([file, join(dir, "plugins", "conveno.js")]);
+  });
+});
+
+describe("plugin file", () => {
+  it("is planned for a known supported version with the command baked in", async () => {
+    const plugin = (await opencodeAdapter.plan(ver("2.4.5"))).find((c) => c.path === pluginFile());
+    expect(plugin?.component).toBe("hooks");
+    expect(plugin?.kind).toBe("add");
+    expect(plugin?.before).toBeNull();
+    expect(plugin?.after).toBe(pluginSource(["conveno"]));
+    expect(plugin?.after.startsWith(PLUGIN_MARKER)).toBe(true);
+    expect(plugin?.after).toContain('const COMMAND = ["conveno"];');
+  });
+
+  it("is idempotent and updates a stale copy", async () => {
+    await seedPlugin(pluginSource(["conveno"]));
+    expect((await opencodeAdapter.plan(ver("2.4.5"))).some((c) => c.path === pluginFile())).toBe(
+      false,
+    );
+    await seedPlugin(pluginSource(["/old/conveno"]));
+    const update = (await opencodeAdapter.plan(ver("2.4.5"))).find((c) => c.path === pluginFile());
+    expect(update?.kind).toBe("update");
+    expect(update?.after).toBe(pluginSource(["conveno"]));
+  });
+
+  it("replaces an OpenCode 1 Conveno plugin with the 2 plugin", async () => {
+    await seedPlugin("// conveno-plugin: 1\nexport const ConvenoPlugin = async () => ({});\n");
+    const update = (await opencodeAdapter.plan(ver("2.4.5"))).find((c) => c.path === pluginFile());
+    expect(update?.kind).toBe("update");
+    expect(update?.after).toBe(pluginSource(["conveno"]));
+  });
+
+  it("a file Conveno did not write makes plan throw", async () => {
+    await seedPlugin("export default { id: 'mine', setup() {} }\n");
+    await expect(opencodeAdapter.plan(ver("2.4.5"))).rejects.toThrow(/not written by Conveno/);
+  });
+
+  it("a foreign file does not matter when the version is unknown", async () => {
+    await seedPlugin("export default { id: 'mine', setup() {} }\n");
+    await expect(opencodeAdapter.plan(ver(null))).resolves.toBeDefined();
+  });
+
+  it("parses as an ES module whose default export is { id, setup }", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "conveno-oc-plugin-"));
+    const file = join(dir, "conveno.mjs");
+    await writeFile(file, pluginSource(["node", "C:\\x y\\bin.js"]));
+    const mod = await import(file);
+    expect(Object.keys(mod)).toEqual(["default"]);
+    expect(mod.default.id).toBe("conveno");
+    await rm(dir, { recursive: true, force: true });
+  });
+});
+
+describe("uninstall", () => {
+  it("removes mcp.servers.conveno and the legacy mcp.conveno, keeping the rest", async () => {
+    await seed(
+      "opencode.jsonc",
+      `{ // c
+  "mcp": {
+    "other": { "type": "local", "command": ["a"] },
+    "conveno": { "type": "local", "command": ["conveno"], "enabled": true },
+    "servers": { "conveno": ${JSON.stringify(ENTRY)}, "keep": { "type": "local", "command": ["k"] } }
+  }
+}`,
     );
     const [c] = await opencodeAdapter.uninstallPlan(envFor());
     const after = parsed(c?.after);
     expect(at(after, "mcp", "conveno")).toBeUndefined();
     expect(at(after, "mcp", "servers", "conveno")).toBeUndefined();
     expect(at(after, "mcp", "servers", "keep")).toBeDefined();
+    expect(at(after, "mcp", "other")).toBeDefined();
+    expect(c?.after).toContain("// c");
+  });
+
+  it("removes only the legacy entry when that is all there is", async () => {
+    await seed(
+      "opencode.json",
+      JSON.stringify({ mcp: { conveno: { type: "local", command: ["conveno"], enabled: true } } }),
+    );
+    const [c] = await opencodeAdapter.uninstallPlan(envFor());
+    expect(at(parsed(c?.after), "mcp", "conveno")).toBeUndefined();
+    expect(c?.kind).toBe("remove");
+  });
+
+  it("deletes the plugin file whether it starts with marker 1 or 2", async () => {
+    for (const text of [
+      "// conveno-plugin: 1\nold\n",
+      pluginSource(["conveno"]),
+      "// conveno-plugin: 2\nx\n",
+    ]) {
+      await seedPlugin(text);
+      const [c] = (await opencodeAdapter.uninstallPlan(envFor())).filter(
+        (x) => x.path === pluginFile(),
+      );
+      expect(c?.deleteFile).toBe(true);
+      expect(c?.kind).toBe("remove");
+      expect(c?.before).toBe(text);
+    }
+  });
+
+  it("leaves a foreign plugin file alone", async () => {
+    await seedPlugin("export default { id: 'mine', setup() {} }\n");
+    expect(
+      (await opencodeAdapter.uninstallPlan(envFor())).some((x) => x.path === pluginFile()),
+    ).toBe(false);
+    expect(await readFile(pluginFile(), "utf8")).toContain("mine");
+  });
+
+  it("uninstall uses OPENCODE_CONFIG_DIR for the plugin too", async () => {
+    const dir = join(home, "custom-dir");
+    await mkdir(join(dir, "plugins"), { recursive: true });
+    await writeFile(join(dir, "plugins", "conveno.js"), pluginSource(["conveno"]));
+    const env = { ...envFor(), env: { OPENCODE_CONFIG_DIR: dir } };
+    const changes = await opencodeAdapter.uninstallPlan(env);
+    expect(changes.map((c) => c.path)).toEqual([join(dir, "plugins", "conveno.js")]);
   });
 });
 
@@ -346,7 +471,7 @@ describe("change component and kind", () => {
     const changes = await mcpOnly(envFor());
     expect(changes.map((c) => [c.component, c.kind])).toEqual([["mcp", "update"]]);
   });
-  it("marks an entry in the other config shape as an update", async () => {
+  it("marks a legacy-only entry as an update", async () => {
     await seed(
       "opencode.json",
       '{"mcp":{"conveno":{"type":"local","command":["conveno"],"enabled":true}}}',
@@ -361,202 +486,25 @@ describe("change component and kind", () => {
   });
 });
 
-describe("plugin (OpenCode 1.x)", () => {
-  const pluginFile = () => join(home, ".config", "opencode", "plugins", "conveno.js");
-  const v1 = (): AdapterEnv => envFor(async () => ({ code: 0, stdout: "1.19.6\n" }));
-
-  it("is planned for 1.x with the conveno command baked in", async () => {
-    const changes = await opencodeAdapter.plan(v1());
-    const plugin = changes.find((c) => c.path === pluginFile());
-    expect(plugin?.component).toBe("hooks");
-    expect(plugin?.kind).toBe("add");
-    expect(plugin?.before).toBeNull();
-    expect(plugin?.after).toBe(pluginSource(["conveno"]));
-    expect(plugin?.after.startsWith(PLUGIN_MARKER)).toBe(true);
-    expect(plugin?.after).toContain('const COMMAND = ["conveno"];');
-  });
-
-  it("is not planned for an unknown version", async () => {
-    const unknown = await opencodeAdapter.plan(envFor(async () => ({ code: 1, stdout: "" })));
-    expect(unknown.some((c) => c.path === pluginFile())).toBe(false);
-  });
-
-  it("is idempotent, updates a stale copy, and refuses a file it did not write", async () => {
-    await mkdir(join(home, ".config", "opencode", "plugins"), { recursive: true });
-    await writeFile(pluginFile(), pluginSource(["conveno"]));
-    expect((await opencodeAdapter.plan(v1())).some((c) => c.path === pluginFile())).toBe(false);
-    await writeFile(pluginFile(), pluginSource(["/old/conveno"]));
-    const update = (await opencodeAdapter.plan(v1())).find((c) => c.path === pluginFile());
-    expect(update?.kind).toBe("update");
-    await writeFile(pluginFile(), "export const Mine = async () => ({})\n");
-    await expect(opencodeAdapter.plan(v1())).rejects.toThrow(/not written by Conveno/);
-  });
-
-  it("uninstall deletes our plugin file and leaves someone else's", async () => {
-    await mkdir(join(home, ".config", "opencode", "plugins"), { recursive: true });
-    await writeFile(pluginFile(), pluginSource(["conveno"]));
-    const [c] = (await opencodeAdapter.uninstallPlan(envFor())).filter(
-      (x) => x.path === pluginFile(),
-    );
-    expect(c?.deleteFile).toBe(true);
-    expect(c?.kind).toBe("remove");
-    await writeFile(pluginFile(), "export const Mine = async () => ({})\n");
-    expect(
-      (await opencodeAdapter.uninstallPlan(envFor())).some((x) => x.path === pluginFile()),
-    ).toBe(false);
-    expect(await readFile(pluginFile(), "utf8")).toContain("Mine");
-  });
-
-  it("reports delivery tiers by version", () => {
-    const tiers = (version?: string) =>
-      opencodeAdapter.delivery?.({
-        installed: true,
-        configPaths: [],
-        ...(version ? { version } : {}),
-      });
-    const on = { nextTurn: false, endOfTurn: true, idleWake: true };
-    expect(tiers("1.19.6")).toEqual(on);
-    expect(tiers("2.4.3")).toEqual(on);
-    expect(tiers("2.1.0")).toEqual(on);
-    expect(tiers("2.3.2")).toEqual(on);
-    expect(tiers()).toEqual({ nextTurn: false, endOfTurn: false, idleWake: false });
-  });
-
-  it("the plugin source parses as an ES module exporting one function", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "conveno-oc-plugin-"));
-    const file = join(dir, "conveno.mjs");
-    await writeFile(file, pluginSource(["node", "C:\\x y\\bin.js"]));
-    const mod = await import(file);
-    expect(Object.keys(mod)).toEqual(["ConvenoPlugin"]);
-    expect(typeof mod.ConvenoPlugin).toBe("function");
-    const hooks = await mod.ConvenoPlugin({ client: {} });
-    expect(typeof hooks.event).toBe("function");
-    await hooks.dispose();
-    await rm(dir, { recursive: true, force: true });
-  });
-});
-
-describe("plugin (OpenCode 2.x)", () => {
-  const pluginFile = () => join(home, ".config", "opencode", "plugins", "conveno.js");
-  const v2 = (): AdapterEnv => envFor(async () => ({ code: 0, stdout: "2.4.3\n" }));
-  const v1 = (): AdapterEnv => envFor(async () => ({ code: 0, stdout: "1.19.6\n" }));
-
-  it("is planned for 2.x with its own source", async () => {
-    const plugin = (await opencodeAdapter.plan(v2())).find((c) => c.path === pluginFile());
-    expect(plugin?.component).toBe("hooks");
-    expect(plugin?.kind).toBe("add");
-    expect(plugin?.after).toBe(pluginSourceV2(["conveno"]));
-    expect(plugin?.after.startsWith(PLUGIN_MARKER_V2)).toBe(true);
-    expect(plugin?.after).toContain('const COMMAND = ["conveno"];');
-    expect(plugin?.description).toContain("2.x");
-  });
-
-  it("swaps our 1.x plugin for the 2.x one and back, and is idempotent", async () => {
-    await mkdir(join(home, ".config", "opencode", "plugins"), { recursive: true });
-    await writeFile(pluginFile(), pluginSource(["conveno"]));
-    const up = (await opencodeAdapter.plan(v2())).find((c) => c.path === pluginFile());
-    expect(up?.kind).toBe("update");
-    expect(up?.after).toBe(pluginSourceV2(["conveno"]));
-    await writeFile(pluginFile(), pluginSourceV2(["conveno"]));
-    expect((await opencodeAdapter.plan(v2())).some((c) => c.path === pluginFile())).toBe(false);
-    const down = (await opencodeAdapter.plan(v1())).find((c) => c.path === pluginFile());
-    expect(down?.after).toBe(pluginSource(["conveno"]));
-  });
-
-  it("refuses a file it did not write and uninstalls only its own", async () => {
-    await mkdir(join(home, ".config", "opencode", "plugins"), { recursive: true });
-    await writeFile(pluginFile(), "export default { id: 'mine', setup() {} }\n");
-    await expect(opencodeAdapter.plan(v2())).rejects.toThrow(/not written by Conveno/);
-    expect((await opencodeAdapter.uninstallPlan(v2())).some((x) => x.path === pluginFile())).toBe(
-      false,
-    );
-    await writeFile(pluginFile(), pluginSourceV2(["conveno"]));
-    const [c] = (await opencodeAdapter.uninstallPlan(v2())).filter((x) => x.path === pluginFile());
-    expect(c?.deleteFile).toBe(true);
-    expect(c?.before).toBe(pluginSourceV2(["conveno"]));
-  });
-
-  it("parses as an ES module whose default export is { id, setup }", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "conveno-oc-plugin-"));
-    const file = join(dir, "conveno.mjs");
-    await writeFile(file, pluginSourceV2(["node", "C:\\x y\\bin.js"]));
-    const mod = await import(file);
-    expect(Object.keys(mod)).toEqual(["default"]);
-    expect(mod.default.id).toBe("conveno");
-    await rm(dir, { recursive: true, force: true });
-  });
-
-  it("listens for execution events, skips other sessions, and prompts with what the hook prints", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "conveno-oc-plugin-"));
-    const script = join(dir, "fake-conveno.mjs");
-    // Prints a prompt for Idle and nothing for any other event.
-    await writeFile(
-      script,
-      'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const i=JSON.parse(s);if(i.hook_event_name==="Idle")process.stdout.write("CONTINUE "+i.sessionID+" "+i.directory);});\n',
-    );
-    const file = join(dir, "conveno.mjs");
-    await writeFile(file, pluginSourceV2([process.execPath, script]));
-    const mod = await import(file);
-
-    const prompts: Array<{ sessionID: string; text: string; delivery?: string }> = [];
-    let push: (e: unknown) => void = () => undefined;
-    let subscribed: { types?: string[] } | undefined;
-    const ctx = {
-      location: { directory: "/here" },
-      session: {
-        get: async ({ sessionID }: { sessionID: string }) => ({
-          id: sessionID,
-          ...(sessionID === "sub" ? { parentID: "ses_main" } : {}),
-          location: { directory: sessionID === "elsewhere" ? "/other" : "/here" },
-        }),
-        prompt: async (p: { sessionID: string; text: string; delivery?: string }) => {
-          prompts.push(p);
-        },
-      },
-      event: {
-        subscribe: (o: { types?: string[]; signal: AbortSignal }) => {
-          subscribed = o;
-          return {
-            async *[Symbol.asyncIterator]() {
-              const queue: unknown[] = [];
-              let wake: (() => void) | undefined;
-              push = (e) => {
-                queue.push(e);
-                wake?.();
-              };
-              while (!o.signal.aborted) {
-                if (queue.length === 0) await new Promise<void>((r) => (wake = r));
-                const next = queue.shift();
-                if (next) yield next;
-              }
-            },
-          };
-        },
-      },
-    };
-    const cleanup = mod.default.setup(ctx);
-    expect(subscribed?.types).toEqual([
-      "session.execution.started",
-      "session.execution.succeeded",
-      "session.execution.failed",
-      "session.execution.interrupted",
-      "session.deleted",
-    ]);
-    const ended = (sessionID: string) => ({
-      type: "session.execution.succeeded",
-      data: { sessionID },
+describe("delivery", () => {
+  const tiers = (version?: string) =>
+    opencodeAdapter.delivery?.({
+      installed: true,
+      configPaths: [],
+      ...(version ? { version } : {}),
     });
-    push(ended("elsewhere"));
-    push(ended("sub"));
-    push(ended("ses_main"));
-    for (let i = 0; i < 100 && prompts.length === 0; i++) {
-      await new Promise((r) => setTimeout(r, 50));
-    }
-    expect(prompts).toEqual([
-      { sessionID: "ses_main", text: "CONTINUE ses_main /here", delivery: "queue" },
-    ]);
-    cleanup();
-    await rm(dir, { recursive: true, force: true });
+  const on = { nextTurn: false, endOfTurn: true, idleWake: true };
+  const off = { nextTurn: false, endOfTurn: false, idleWake: false };
+
+  it("is on from 2.2.1", () => {
+    expect(tiers("2.2.1")).toEqual(on);
+    expect(tiers("2.4.5")).toEqual(on);
+  });
+
+  it("is off below 2.2.1 and for an unknown version", () => {
+    expect(tiers("2.2.0")).toEqual(off);
+    expect(tiers("1.19.6")).toEqual(off);
+    expect(tiers()).toEqual(off);
   });
 });
 
@@ -695,6 +643,150 @@ describe("hook (run by the plugin)", () => {
       },
     );
     expect(replaced).toEqual({ stdout: "", exitCode: 0 });
-    expect(opencodeAdapter.listenEvents).toEqual(["Listen"]);
+    expect(opencodeAdapter.listenEvents).toEqual(["Listen", "Rearm"]);
+  });
+
+  describe("hostPid from the plugin", () => {
+    const setup = () => {
+      const binds: Array<{ hostPid?: number }> = [];
+      const client = {
+        "session.bind": async (p: { hostPid?: number }) => {
+          binds.push(p);
+          return { session };
+        },
+        "turn.start": async () => ({}),
+      } as unknown as ConvenoClient;
+      let resolved = 0;
+      const resolveHostPid = async () => {
+        resolved++;
+        return 9;
+      };
+      return { binds, client, resolveHostPid, resolved: () => resolved };
+    };
+
+    it("uses a positive integer hostPid and does not walk the process tree", async () => {
+      const t = setup();
+      await opencodeAdapter.hook(
+        "Start",
+        { sessionID: "ses_2", hostPid: 4242 },
+        { client: t.client, resolveHostPid: t.resolveHostPid },
+      );
+      expect(t.binds.map((b) => b.hostPid)).toEqual([4242]);
+      expect(t.resolved()).toBe(0);
+    });
+
+    it("ignores a hostPid that is not a positive integer", async () => {
+      for (const bad of ["77", -1, 0, 1.5, null]) {
+        const t = setup();
+        await opencodeAdapter.hook(
+          "Start",
+          { sessionID: "ses_2", hostPid: bad },
+          { client: t.client, resolveHostPid: t.resolveHostPid },
+        );
+        expect(t.binds.map((b) => b.hostPid)).toEqual([9]);
+        expect(t.resolved()).toBe(1);
+      }
+    });
+  });
+
+  describe("Start, Rearm, Delivered and turnStart", () => {
+    const wakeBase = {
+      "session.byHost": async () => ({ session }),
+      "events.subscribe": async () => ({ subscribed: [] }),
+      onEvent: () => () => undefined,
+    };
+
+    it("Start calls turn.start for the owned session and prints nothing", async () => {
+      const started: unknown[] = [];
+      const client = {
+        "session.bind": async () => ({ session }),
+        "turn.start": async (p: unknown) => {
+          started.push(p);
+          return {};
+        },
+      } as unknown as ConvenoClient;
+      const out = await opencodeAdapter.hook(
+        "Start",
+        { sessionID: "ses_2" },
+        { client, hostPid: 9 },
+      );
+      expect(out).toEqual({ stdout: "", exitCode: 0 });
+      expect(started).toEqual([{ sessionId: session.id }]);
+    });
+
+    it("Start does nothing when no session owns the process", async () => {
+      const started: unknown[] = [];
+      const client = {
+        "session.bind": async () => ({ session: null }),
+        "turn.start": async (p: unknown) => void started.push(p),
+      } as unknown as ConvenoClient;
+      const out = await opencodeAdapter.hook(
+        "Start",
+        { sessionID: "ses_2" },
+        { client, hostPid: 9 },
+      );
+      expect(out).toEqual({ stdout: "", exitCode: 0 });
+      expect(started).toEqual([]);
+    });
+
+    it("Rearm behaves like Listen: waits for work and prints the prompt", async () => {
+      let waited = 0;
+      const client = {
+        ...wakeBase,
+        "session.bind": async () => ({ session }),
+        "turn.wake": async () => {
+          waited++;
+          return { ...turn([message("wake")]), superseded: false };
+        },
+      } as unknown as ConvenoClient;
+      const out = await opencodeAdapter.hook(
+        "Rearm",
+        { sessionID: "ses_2" },
+        { client, hostPid: 9 },
+      );
+      expect(waited).toBe(1);
+      expect(out.exitCode).toBe(0);
+      expect(out.stdout).toContain("wake");
+      expect(out.stdout.startsWith("#conveno-ids ")).toBe(true);
+    });
+
+    it("Delivered prints nothing and calls nothing", async () => {
+      const calls: string[] = [];
+      const client = new Proxy(
+        {},
+        {
+          get: (_t, prop) => async () => {
+            calls.push(String(prop));
+            return {};
+          },
+        },
+      ) as unknown as ConvenoClient;
+      const out = await opencodeAdapter.hook(
+        "Delivered",
+        { sessionID: "ses_2", ids: ["a"] },
+        { client, hostPid: 9 },
+      );
+      expect(out).toEqual({ stdout: "", exitCode: 0 });
+      expect(calls).toEqual([]);
+    });
+
+    it("passes turnStart true for Idle, Stopped, Start and Rearm and false for Listen", async () => {
+      const binds: Array<{ turnStart: boolean }> = [];
+      const client = {
+        ...wakeBase,
+        "session.bind": async (p: { turnStart: boolean }) => {
+          binds.push(p);
+          return { session };
+        },
+        "turn.end": async () => turn([]),
+        "turn.start": async () => ({}),
+        "turn.wake": async () => ({ ...turn([]), superseded: true }),
+      } as unknown as ConvenoClient;
+      const ctx = { client, hostPid: 9 };
+      for (const event of ["Idle", "Stopped", "Start", "Rearm", "Listen"]) {
+        await opencodeAdapter.hook(event, { sessionID: "ses_2" }, ctx);
+      }
+      expect(binds.map((b) => b.turnStart)).toEqual([true, true, true, true, false]);
+    });
   });
 });
