@@ -4,7 +4,7 @@ export const grok = {
   id: "grok",
   name: "Grok Build",
   shortName: "grok",
-  beta: "beta on 2.0",
+  betaFrom: "2.0.0",
   binaries: ["grok"],
   install: {
     route: {

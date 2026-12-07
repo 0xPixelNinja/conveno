@@ -846,7 +846,7 @@ const context = (hookEventName: string, additionalContext: string): HookOutput =
 
 export const grokAdapter: Adapter = {
   cli: "grok",
-  displayName: "Grok Build (beta on 2.0)",
+  displayName: "Grok Build",
   deliveryTier: "inbox",
   // No hook adds text to the next prompt, so there is no next-turn delivery. The idle wake is
   // `conveno watch` in a background command, which the wake instructions ask the agent to start.

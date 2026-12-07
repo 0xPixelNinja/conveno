@@ -13,8 +13,7 @@ export const SHORT_NAMES = Object.fromEntries(
 
 export const toolName = (cli: CliKind, fallback?: string): string => {
   const name = TOOL_NAMES[cli] ?? fallback ?? cli;
-  const beta = CLI_DESCRIPTORS.find((d) => d.id === cli)?.beta;
-  return beta ? `${name} (${beta})` : name;
+  return name;
 };
 
 export const WELCOME_LINES = [

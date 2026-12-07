@@ -259,21 +259,14 @@ describe("version gate", () => {
     expect([...MIN_VERSION]).toEqual([2, 2, 1]);
   });
 
-  it("refuses 1.x and points to `opencode upgrade --major`, writing nothing", async () => {
-    const err = await opencodeAdapter.plan(ver("1.19.6")).catch((e: Error) => e);
-    expect(err).toBeInstanceOf(Error);
-    expect((err as Error).message).toContain("too old");
-    expect((err as Error).message).toContain("2.2.1");
-    expect((err as Error).message).toContain("opencode upgrade --major");
-    expect(existsSync(join(home, ".config"))).toBe(false);
+  it("an old 1.x plans like any other version and does not throw (the CLI warns about the version)", async () => {
+    const changes = await opencodeAdapter.plan(ver("1.19.6"));
+    expect(changes.map((c) => c.component)).toEqual(["mcp", "hooks"]);
   });
 
-  it("refuses 2.2.0 and points to plain `opencode upgrade`", async () => {
-    const err = (await opencodeAdapter.plan(ver("2.2.0")).catch((e: Error) => e)) as Error;
-    expect(err.message).toContain("too old");
-    expect(err.message).toContain("2.2.1");
-    expect(err.message).toContain("opencode upgrade");
-    expect(err.message).not.toContain("--major");
+  it("2.2.0 plans too, so setup and doctor see an ordinary config", async () => {
+    const changes = await opencodeAdapter.plan(ver("2.2.0"));
+    expect(changes.map((c) => c.component)).toEqual(["mcp", "hooks"]);
   });
 
   it("accepts 2.2.1 exactly", async () => {

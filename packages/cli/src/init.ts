@@ -3,6 +3,7 @@ import { join } from "node:path";
 import {
   type Adapter,
   type Baseline,
+  compatStatus,
   type Detection,
   dataPaths,
   writeSettings,
@@ -24,6 +25,7 @@ import { adapterEnv, type Ctx } from "./ctx.js";
 import { replaceStaleDaemon } from "./daemon.js";
 import { closest, cmd, columns, fail, plainError, plural, seconds, tilde } from "./fmt.js";
 import { chosenTools, saveChoice } from "./tools.js";
+import { loadRules, versionBlock } from "./versions.js";
 import { isWorkerAccess, saveWorkerAccess } from "./worker-access.js";
 
 const CODEX_NOTE = "Codex asks you to approve Conveno once: run /hooks inside Codex.";
@@ -559,6 +561,15 @@ async function initSetup(
   const found = await detectAll(ctx, chosen);
   printDetections(ctx, found);
   const installed = found.filter((f) => f.detection.installed);
+  // A tool that is too old or has a known problem is still set up, so it works once it is updated.
+  if (installed.length > 0) {
+    const rules = await loadRules(ctx);
+    for (const { adapter, detection } of installed) {
+      const status = compatStatus(adapter.cli, detection.version, rules, ctx.platform);
+      const warning = versionBlock(t, adapter, detection.version, status, `conveno ${name}`);
+      if (warning) ctx.err(`${warning.trimEnd()}\n\n`);
+    }
+  }
   if (installed.length === 0) {
     return fail(ctx, {
       what: "No supported AI tool was found",

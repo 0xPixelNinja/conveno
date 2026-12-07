@@ -1408,7 +1408,7 @@ describe("reducer", () => {
     expect(s.step).toBe("question");
     expect(s.questions[0]).toMatchObject({
       kind: "missing",
-      title: "Grok Build (beta on 2.0) isn't installed",
+      title: "Grok Build isn't installed",
     });
     s = reduce(s, { type: "answer", yes: true });
     expect(s.step).toBe("access");

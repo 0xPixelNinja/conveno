@@ -8,6 +8,7 @@ import {
   compareVersions,
   compatStatus,
   parseCompat,
+  versionLabel,
   versionParts,
 } from "./compat.js";
 
@@ -186,5 +187,13 @@ describe("Codex minimum", () => {
     expect(COMPAT.codex?.minimum).toBe("0.149.0");
     expect(compatStatus("codex", "0.148.0")).toEqual({ kind: "older", minimum: "0.149.0" });
     expect(compatStatus("codex", "0.149.0").kind).not.toBe("older");
+  });
+});
+
+describe("versionLabel", () => {
+  it("marks only a Grok Build 2 version as beta", () => {
+    expect(versionLabel("grok", "2.0.13")).toBe("2.0.13 (beta)");
+    expect(versionLabel("grok", "1.0.50")).toBe("1.0.50");
+    expect(versionLabel("codex", "0.150.0")).toBe("0.150.0");
   });
 });

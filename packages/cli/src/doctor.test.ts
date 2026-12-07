@@ -1,6 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import codexAdapter from "@conveno/adapter-codex";
+import opencodeAdapter from "@conveno/adapter-opencode";
 import type { ConfigChange } from "@conveno/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { main } from "./main.js";
@@ -370,5 +371,90 @@ describe("doctor: adapter wake note and warnings", () => {
     });
     expect(await main(["doctor"], c)).toBe(0);
     expect(c.outText()).toMatch(/^1 ok, 1 warning, 0 problems$/m);
+  });
+});
+
+describe("setup and doctor: version warnings share one wording", () => {
+  const at = (cli: "codex" | "grok", displayName: string, version: string) =>
+    fakeAdapter({
+      cli,
+      displayName,
+      deliveryTier: "next_turn",
+      detect: async () => ({ installed: true, version, binary: cli, configPaths: [] }),
+      plan: async () => [change("mcp", "add"), change("hooks", "add")],
+    });
+  const compat = {
+    codex: { minimum: "0.149.0" },
+    grok: {
+      minimum: "1.0.100",
+      broken: [{ from: "2.0.0", through: "2.0.4", why: "Grok Build 2 needs 2.0.5 or newer" }],
+    },
+  };
+
+  it("setup warns that a too-old tool is too old, and still plans its changes", async () => {
+    const c = await make({ compat, adapters: [at("codex", "Codex", "0.148.0")] });
+    expect(await main(["setup", "--dry-run", "--cli", "codex"], c)).toBe(0);
+    expect(c.errText()).toContain("Codex 0.148.0 is too old for Conveno.");
+    expect(c.errText()).toContain("Update it to 0.149.0 or newer, then run conveno setup again.");
+    expect(c.outText()).toContain("Conveno would change 1 file");
+  });
+
+  it("setup warns about a known problem, with the version marked beta for Grok Build 2", async () => {
+    const c = await make({ compat, adapters: [at("grok", "Grok Build", "2.0.3")] });
+    expect(await main(["setup", "--dry-run", "--cli", "grok"], c)).toBe(0);
+    expect(c.errText()).toContain(
+      "Grok Build 2.0.3 (beta) has a known problem with Conveno: Grok Build 2 needs 2.0.5 or newer.",
+    );
+    expect(c.errText()).not.toContain("beta on 2.0");
+  });
+
+  it("setup says a Grok Build 1 version too old is too old, without a beta mark", async () => {
+    const c = await make({ compat, adapters: [at("grok", "Grok Build", "1.0.50")] });
+    expect(await main(["setup", "--dry-run", "--cli", "grok"], c)).toBe(0);
+    expect(c.errText()).toContain("Grok Build 1.0.50 is too old for Conveno.");
+    expect(c.errText()).not.toContain("beta");
+  });
+
+  it("setup is quiet about a good version", async () => {
+    const c = await make({ compat, adapters: [at("codex", "Codex", "0.150.0")] });
+    expect(await main(["setup", "--dry-run", "--cli", "codex"], c)).toBe(0);
+    expect(c.errText()).not.toContain("too old");
+  });
+
+  it("doctor does not call an unsupported version ready as a helper", async () => {
+    const c = await make({ compat, adapters: [at("codex", "Codex", "0.148.0")] });
+    await main(["doctor", "--cli", "codex"], c);
+    expect(c.outText()).not.toMatch(/codex\s+ready/);
+  });
+});
+
+describe("doctor: OpenCode below the minimum", () => {
+  for (const version of ["2.2.0", "1.14.3"]) {
+    it(`${version}: says it is too old once, with no config error`, async () => {
+      const c = await make({
+        adapters: [opencodeAdapter],
+        compat: { opencode: { minimum: "2.2.1" } },
+        exec: async (cmd: string) =>
+          cmd === "opencode" ? { code: 0, stdout: `${version}\n` } : { code: 1, stdout: "" },
+      });
+      expect(await main(["doctor", "--cli", "opencode"], c)).toBe(0);
+      expect(c.errText()).toContain(`OpenCode ${version} is too old for Conveno.`);
+      expect(c.errText()).not.toContain("could not be read");
+      expect(c.errText()).not.toContain("e_config");
+      expect(c.outText()).not.toMatch(/opencode\s+ready/);
+      expect(c.errText().match(/too old/g)?.length).toBe(1);
+    });
+  }
+
+  it("setup warns and does not stop with a plan error", async () => {
+    const c = await make({
+      adapters: [opencodeAdapter],
+      compat: { opencode: { minimum: "2.2.1" } },
+      exec: async (cmd: string) =>
+        cmd === "opencode" ? { code: 0, stdout: "2.2.0\n" } : { code: 1, stdout: "" },
+    });
+    expect(await main(["setup", "--dry-run", "--cli", "opencode"], c)).toBe(0);
+    expect(c.errText()).toContain("OpenCode 2.2.0 is too old for Conveno.");
+    expect(c.errText()).not.toContain("e_plan");
   });
 });

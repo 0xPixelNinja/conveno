@@ -68,24 +68,31 @@ export function acpReadiness(
 }
 
 /** The lines doctor prints. Informational: a missing ACP server is not a warning. */
-export function acpDoctorLines(ctx: Ctx, clis: readonly string[]): string[] {
+export function acpDoctorLines(
+  ctx: Ctx,
+  clis: readonly string[],
+  /** CLIs whose version is too old or known broken: not "ready" until updated. */
+  unsupported: ReadonlySet<string> = new Set(),
+): string[] {
   const rows = acpReadiness(ctx, clis);
   if (rows.length === 0) return [];
   const t = ctx.theme;
   const q = (w: string) => t.paint("quiet", w);
   const table = rows.map((r) => [
-    `  ${r.command ? t.status("ok") : t.glyph("offline")} ${r.cli}`,
-    r.command
-      ? r.onDemand
-        ? `ready: ${r.command} (on demand; the first start downloads the package, which can take minutes)`
-        : r.adapter?.startsWith("override:")
-          ? `ready: ${r.command} (${acpOverrideVar(r.cli)})`
-          : `ready: ${r.command}`
-      : r.noNpx
-        ? `npx was not found on PATH. Install Node.js, or install the ACP adapter: ${r.install}`
-        : r.install
-          ? `to enable, install the ACP adapter: ${r.install} (or run conveno setup to fetch it with npx)`
-          : q("its ACP server was not found on PATH"),
+    `  ${r.command ? (unsupported.has(r.cli) ? t.status("warn") : t.status("ok")) : t.glyph("offline")} ${r.cli}`,
+    r.command && unsupported.has(r.cli)
+      ? q("not used as a helper until you update it")
+      : r.command
+        ? r.onDemand
+          ? `ready: ${r.command} (on demand; the first start downloads the package, which can take minutes)`
+          : r.adapter?.startsWith("override:")
+            ? `ready: ${r.command} (${acpOverrideVar(r.cli)})`
+            : `ready: ${r.command}`
+        : r.noNpx
+          ? `npx was not found on PATH. Install Node.js, or install the ACP adapter: ${r.install}`
+          : r.install
+            ? `to enable, install the ACP adapter: ${r.install} (or run conveno setup to fetch it with npx)`
+            : q("its ACP server was not found on PATH"),
   ]);
   return [
     "",

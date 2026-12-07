@@ -4,7 +4,14 @@
  *
  * No Ink or React in here: the store imports it.
  */
-import { type Adapter, compatStatus, dataPaths, readSettings, writeSettings } from "@conveno/core";
+import {
+  type Adapter,
+  compatStatus,
+  dataPaths,
+  readSettings,
+  versionLabel,
+  writeSettings,
+} from "@conveno/core";
 import { acpReadiness } from "../acp-doctor.js";
 import { applyChanges, type PlannedChange, StaleError, StoppedError } from "../apply.js";
 import { adapterEnv, type Ctx, connectOpts } from "../ctx.js";
@@ -253,7 +260,7 @@ export async function loadCheckup(ctx: Ctx): Promise<Checkup> {
     for (const n of row.adapterNotes ?? []) lines.push({ level: "info", text: n });
     groups.push({
       title: name,
-      ...(check.version ? { note: check.version } : {}),
+      ...(check.version ? { note: versionLabel(row.adapter.cli, check.version) } : {}),
       lines,
     });
   }

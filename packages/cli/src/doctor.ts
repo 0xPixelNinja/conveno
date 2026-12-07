@@ -7,8 +7,6 @@ import {
   type DeliveryCapabilities,
   type Detection,
   type DoctorWarning,
-  dataPaths,
-  fetchCompat,
 } from "@conveno/core";
 import { acpDoctorLines } from "./acp-doctor.js";
 import { COMMANDS, parseFlags } from "./args.js";
@@ -16,9 +14,9 @@ import { adapterEnv, type Ctx, connectOpts } from "./ctx.js";
 import { daemonProblem } from "./daemonError.js";
 import { cmd, columns, errorBlock, fail, plainError, plural, warnBlock } from "./fmt.js";
 import { cliListExample, parseCliList } from "./init.js";
-import { chosenTools, settingsFile } from "./tools.js";
-import { updateCheckOff } from "./update.js";
+import { chosenTools } from "./tools.js";
 import { VERSION } from "./version.js";
+import { flagged, loadRules, versionBlock } from "./versions.js";
 import { workerAccessLine } from "./worker-access.js";
 
 /** `ok`: set up. `missing`: not set up. `outdated`: set up by an older Conveno and needs `init`. */
@@ -166,35 +164,6 @@ export async function inspect(ctx: Ctx, adapter: Adapter): Promise<Row> {
   }
 }
 
-/**
- * A warning for a tool that is too old or has a known problem. Nothing else is flagged: a version
- * newer than any Conveno knows gets no warning, and doctor never exits 1 for a version.
- */
-function versionBlock(
-  t: Ctx["theme"],
-  adapter: Adapter,
-  version: string | undefined,
-  status: CompatStatus,
-): string | undefined {
-  const name = adapter.displayName;
-  if (status.kind === "older") {
-    return warnBlock(
-      t,
-      `${name} ${version} is too old for Conveno.`,
-      `Update it to ${status.minimum} or newer, then run ${cmd(t, "conveno doctor")} again.`,
-    );
-  }
-  if (status.kind === "broken") {
-    const why = status.why.replace(/[.\s]+$/, "");
-    return warnBlock(
-      t,
-      `${name} ${version} has a known problem with Conveno: ${why}.`,
-      `Update it, then run ${cmd(t, "conveno doctor")} again.`,
-    );
-  }
-  return undefined;
-}
-
 export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> {
   const t = ctx.theme;
   const spec = COMMANDS.find((c) => c.name === "doctor");
@@ -228,16 +197,7 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
 
   // The version rules: the one the test gave, else the public copy (3 s at most), else the
   // cached or bundled one. Doctor is the one command that may wait for the fetch.
-  const rules =
-    ctx.compat ??
-    (
-      await fetchCompat({
-        cacheFile: settingsFile(ctx) ? dataPaths(ctx.platform, ctx.dataDir).compatCache : undefined,
-        now: ctx.now().getTime(),
-        disabled: updateCheckOff({ env: ctx.env, settingsFile: settingsFile(ctx) }),
-        ...(ctx.compatFetch ? { fetch: ctx.compatFetch } : {}),
-      })
-    ).tools;
+  const rules = await loadRules(ctx);
 
   // Daemon.
   let daemonLine: string[];
@@ -359,8 +319,8 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
       continue;
     }
     const { good, compat, tiers, note } = toolStatus(r, rules, ctx.platform);
-    const flagged = compat.kind === "older" || compat.kind === "broken";
-    const glyph = good && !flagged ? t.status("ok") : t.status("warn");
+    const isFlagged = flagged(compat);
+    const glyph = good && !isFlagged ? t.status("ok") : t.status("warn");
     table.push([
       `  ${glyph} ${adapter.cli}`,
       adapter.displayName,
@@ -387,7 +347,7 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
         }),
       );
     } else if (good) {
-      if (!flagged) ok++;
+      if (!isFlagged) ok++;
     } else {
       warnings++;
       const named = [
@@ -420,7 +380,7 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
               ),
       );
     }
-    const versionNote = versionBlock(t, adapter, detection.version, compat);
+    const versionNote = versionBlock(t, adapter, detection.version, compat, "conveno doctor");
     if (versionNote) {
       notes.push(versionNote);
       warnings++;
@@ -430,6 +390,13 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
   const acpLines = acpDoctorLines(
     ctx,
     rows.filter((r) => r.detection.installed).map((r) => r.adapter.cli),
+    new Set(
+      rows
+        .filter((r) =>
+          flagged(compatStatus(r.adapter.cli, r.detection.version, rules, ctx.platform)),
+        )
+        .map((r) => r.adapter.cli),
+    ),
   );
   if (acpLines.length > 0) ctx.out(`${acpLines.join("\n")}\n`);
   ctx.out(`${t.paint("quiet", workerAccessLine(ctx))}\n`);
