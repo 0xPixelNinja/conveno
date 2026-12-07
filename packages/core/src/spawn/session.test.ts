@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { newDeviceId, newSessionId, type Session } from "@conveno/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { decodeAcpLaunchSpec } from "./acp-launch.js";
 import { SpawnError } from "./command.js";
 import {
   readSpawnRecord,
@@ -151,6 +152,22 @@ describe("spawnSession", () => {
       acp: true,
       pid: 4321,
     });
+  });
+
+  it("hands a codex worker the user's own codex through CODEX_PATH", async () => {
+    registerAs = (name) => sessions.push(session(name, { cli: "codex" }));
+    await spawnSession(
+      deps({ which: (n) => (n === "codex-acp" || n === "codex" ? `/bin/${n}` : undefined) }),
+      req({ cli: "codex", name: "cx", task: "go" }),
+    );
+    const text = readFileSync(join(root, "launch", "cx.json"), "utf8");
+    expect(JSON.parse(text).env).toEqual({ CODEX_PATH: "/bin/codex" });
+    expect(decodeAcpLaunchSpec(text).env).toEqual({ CODEX_PATH: "/bin/codex" });
+    // A launch file never carries anything but plain NAME=value strings.
+    const odd = decodeAcpLaunchSpec(
+      JSON.stringify({ ...JSON.parse(text), env: { "A B": "x", N: 1, OK: "y" } }),
+    );
+    expect(odd.env).toEqual({ OK: "y" });
   });
 
   it("uses the usual naming when no name is given", async () => {

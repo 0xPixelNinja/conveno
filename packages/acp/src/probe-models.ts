@@ -64,6 +64,7 @@ export async function probeModelMenu(opts: ProbeOptions): Promise<ProbeResult> {
   const platform = opts.platform;
   const spec = SPAWN_TABLE[opts.cli]?.acp;
   let launch: { file: string; args: string[]; windowsVerbatimArguments?: true };
+  let extraEnv: Record<string, string> | undefined;
   let timeout = opts.timeoutMs ?? PROBE_TIMEOUT_MS;
   if (opts.command) {
     launch = { file: opts.command.file, args: opts.command.args };
@@ -86,6 +87,7 @@ export async function probeModelMenu(opts: ProbeOptions): Promise<ProbeResult> {
     if (res.run.source.startsWith("npx:") && opts.timeoutMs === undefined) {
       timeout = NPX_SETUP_TIMEOUT_MS;
     }
+    extraEnv = res.run.env;
     launch = planProgram(res.run.program, [...res.run.args, ...spec.args], {
       platform,
       env: opts.env as NodeJS.ProcessEnv,
@@ -109,7 +111,7 @@ export async function probeModelMenu(opts: ProbeOptions): Promise<ProbeResult> {
       file: launch.file,
       args: launch.args,
       cwd: opts.home,
-      env: opts.env as NodeJS.ProcessEnv,
+      env: { ...(opts.env as NodeJS.ProcessEnv), ...extraEnv },
       platform,
       stderr: new Writable({ write: (_c, _e, done) => done() }),
       ...(launch.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),

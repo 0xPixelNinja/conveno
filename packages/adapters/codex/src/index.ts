@@ -13,6 +13,7 @@ import {
   findOnPath,
   type HookContext,
   type HookOutput,
+  interruptedTurn,
   type OptionalSetup,
   ownSession,
   parseCliVersion,
@@ -46,16 +47,28 @@ import {
   untrustHooks,
 } from "./trust.js";
 
-const HOOK_EVENTS = ["SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"] as const;
+const HOOK_EVENTS = [
+  "SessionStart",
+  "UserPromptSubmit",
+  "Stop",
+  "SessionEnd",
+  "Interrupt",
+] as const;
 /** Older versions also installed a PermissionRequest hook; uninstall still removes it. */
 const LEGACY_HOOK_EVENTS = ["PermissionRequest"] as const;
 type HookEvent = (typeof HOOK_EVENTS)[number] | (typeof LEGACY_HOOK_EVENTS)[number];
 /** Seconds. The hook gives up after 2 s on its own; this leaves room for Node startup. Same as Claude. */
 const HOOK_TIMEOUT_SECONDS = 5;
-/** Codex runs SessionEnd while a thread unloads and caps it at 3 s (default 1 s). */
-const SESSION_END_TIMEOUT_SECONDS = 3;
+/**
+ * Codex caps SessionEnd (run while a thread unloads) and Interrupt (run when the person stops a
+ * turn) at 3 s, default 1 s (`hooks/src/engine/discovery.rs`). Codex before 0.150.0 has no
+ * Interrupt event and skips the entry without a warning (checked with 0.149.0).
+ */
+const SHORT_HOOK_TIMEOUT_SECONDS = 3;
 const timeoutFor = (event: HookEvent): number =>
-  event === "SessionEnd" ? SESSION_END_TIMEOUT_SECONDS : HOOK_TIMEOUT_SECONDS;
+  event === "SessionEnd" || event === "Interrupt"
+    ? SHORT_HOOK_TIMEOUT_SECONDS
+    : HOOK_TIMEOUT_SECONDS;
 
 type Json = Record<string, unknown>;
 
@@ -209,7 +222,7 @@ async function planHooks(env: AdapterEnv): Promise<ConfigChange[]> {
       before,
       after: json({ ...doc, hooks: next }),
       ...pruneIfNew(path),
-      description: `Add SessionStart, UserPromptSubmit, Stop and SessionEnd hooks that deliver Conveno messages on the next turn and at the end of a turn, and take a closed window offline. Codex asks you to trust new hooks: review them with /hooks.`,
+      description: `Add SessionStart, UserPromptSubmit, Stop, SessionEnd and Interrupt hooks that deliver Conveno messages on the next turn and at the end of a turn, notice when you stop a turn, and take a closed window offline. Codex asks you to trust new hooks: review them with /hooks.`,
     },
   ];
 }
@@ -319,6 +332,10 @@ const EMPTY: HookOutput = { stdout: "", exitCode: 0 };
 async function hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput> {
   ctx = withThread(input, ctx, event);
   if (event === "SessionEnd") return retireThread(ctx);
+  if (event === "Interrupt") {
+    await interruptedTurn(ctx);
+    return EMPTY;
+  }
   if (event === "Stop") {
     const reason = await endTurnContinuation(ctx);
     if (reason === null) return EMPTY;
@@ -615,6 +632,7 @@ const STATE_EVENTS: Record<HookEvent, string> = {
   UserPromptSubmit: "user_prompt_submit",
   Stop: "stop",
   SessionEnd: "session_end",
+  Interrupt: "interrupt",
   PermissionRequest: "permission_request",
 };
 

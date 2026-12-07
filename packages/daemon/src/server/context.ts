@@ -76,6 +76,11 @@ export class Daemon {
   readonly wakersOff = new Set<string>();
   /** When each session's last daemon wake was handed over, to tell a wake that never became a turn. */
   readonly wokenAt = new Map<string, number>();
+  /**
+   * Sessions whose last turn the person interrupted. Codex then keeps queued input until the
+   * person continues, so no daemon wake is tried until a turn starts again. In memory only.
+   */
+  readonly interrupted = new Set<string>();
   idleSince: number;
   readonly startedMs: number;
   /** When each session last sent a message (since this daemon started). */

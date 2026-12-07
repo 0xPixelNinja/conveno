@@ -52,6 +52,12 @@ export interface AcpCliSpec {
    * through `npx -y`; doctor and spawn name it.
    */
   adapterPackage?: string;
+  /**
+   * The environment variable through which the adapter runs the user's own CLI, and the program
+   * names to look for on PATH. Without it an adapter package runs the CLI copy it bundles, which
+   * can be older or newer than the one the user signed in with. A value the user set is kept.
+   */
+  cliPath?: { env: string; binaries: readonly string[] };
   /** Where the command is documented. */
   docs: readonly string[];
 }

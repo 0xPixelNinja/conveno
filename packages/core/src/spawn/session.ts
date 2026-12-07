@@ -281,6 +281,7 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
       const launch: AcpLaunchSpec = {
         file: plan.file,
         args: plan.args,
+        ...(acpRun?.env ? { env: acpRun.env } : {}),
         ...(plan.windowsVerbatimArguments ? { windowsVerbatimArguments: true as const } : {}),
         cwd,
         cli,

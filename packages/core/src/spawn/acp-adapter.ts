@@ -18,6 +18,8 @@ export interface AcpProgram {
    * `override:<command>`.
    */
   source: string;
+  /** Variables to add to the server's environment: the user's own CLI (`AcpCliSpec.cliPath`). */
+  env?: Record<string, string>;
 }
 
 export interface AcpResolveDeps {
@@ -51,6 +53,31 @@ export function resolveAcpProgram(
   acp: AcpCliSpec,
   deps: AcpResolveDeps,
 ): AcpResolution {
+  const found = findAcpProgram(cli, acp, deps);
+  if (!found.ok) return found;
+  const env = cliPathEnv(acp, deps);
+  return env ? { ok: true, run: { ...found.run, env } } : found;
+}
+
+/**
+ * `{ CODEX_PATH: <codex on PATH> }` for an adapter that can run the user's own CLI, so a worker
+ * uses the same Codex as the user's windows. Nothing when the user set the variable already or the
+ * CLI is not on PATH: the adapter then runs the copy it bundles.
+ */
+export function cliPathEnv(
+  acp: AcpCliSpec,
+  deps: Pick<AcpResolveDeps, "env" | "which">,
+): Record<string, string> | undefined {
+  const spec = acp.cliPath;
+  if (!spec || deps.env[spec.env]?.trim()) return undefined;
+  for (const bin of spec.binaries) {
+    const path = deps.which(bin);
+    if (path) return { [spec.env]: path };
+  }
+  return undefined;
+}
+
+function findAcpProgram(cli: string, acp: AcpCliSpec, deps: AcpResolveDeps): AcpResolution {
   const override = deps.env[acpOverrideVar(cli)]?.trim();
   if (override) {
     const [first, ...rest] = override.split(/\s+/);

@@ -168,6 +168,25 @@ export async function startTurnContext(
 }
 
 /**
+ * The person interrupted the turn (Codex's `Interrupt` hook, which runs instead of `Stop`). Records
+ * the end without continuing, so the session is idle, and tells the daemon the CLI holds back what
+ * a wake handed it until the person continues. Never throws; an older daemon just ends the turn.
+ */
+export async function interruptedTurn(ctx: HookContext): Promise<void> {
+  try {
+    const session = await ownSession(ctx);
+    if (!session) return;
+    await ctx.client["turn.end"]({
+      sessionId: session.id,
+      allowContinue: false,
+      interrupted: true,
+    });
+  } catch {
+    // The person is at the keyboard; the next prompt delivers what waits.
+  }
+}
+
+/**
  * A turn ended. With messages waiting (and the limit not reached), returns the
  * prompt the CLI should continue with. Otherwise records that the session is idle and returns null.
  * `allowContinue: false` only records the end. Past `deadline`, handed messages go back to queued

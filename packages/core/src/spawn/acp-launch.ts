@@ -9,6 +9,8 @@ export interface AcpLaunchSpec {
   /** The ACP server to start (after Windows shim resolution) and its arguments. */
   file: string;
   args: string[];
+  /** Variables added to the server's environment (`AcpProgram.env`). */
+  env?: Record<string, string>;
   windowsVerbatimArguments?: true;
   cwd: string;
   cli: string;
@@ -63,6 +65,7 @@ export function decodeAcpLaunchSpec(text: string): AcpLaunchSpec {
   return {
     file: str("file"),
     args: o.args,
+    ...(envRecord(o.env) ? { env: envRecord(o.env) as Record<string, string> } : {}),
     ...(o.windowsVerbatimArguments === true ? { windowsVerbatimArguments: true as const } : {}),
     cwd: str("cwd"),
     cli: str("cli"),
@@ -90,6 +93,15 @@ export function decodeAcpLaunchSpec(text: string): AcpLaunchSpec {
       ? { modelMenuPath: o.modelMenuPath }
       : {}),
   };
+}
+
+/** A non-empty `{ NAME: value }` of strings, or undefined. */
+function envRecord(v: unknown): Record<string, string> | undefined {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined;
+  const entries = Object.entries(v).filter(
+    (e): e is [string, string] => /^[A-Za-z_][A-Za-z0-9_]*$/.test(e[0]) && typeof e[1] === "string",
+  );
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 }
 
 /** Write an ACP launch file readable by the owner only. */

@@ -759,7 +759,61 @@ describe("SessionEnd", () => {
     );
     const changes = await codexAdapter.plan(env());
     const hooks = changes.find((c) => c.component === "hooks");
-    expect(hooks?.parts?.map((p) => p.name)).toEqual(["SessionEnd hook"]);
+    expect(hooks?.parts?.map((p) => p.name)).toEqual(["SessionEnd hook", "Interrupt hook"]);
+  });
+});
+
+describe("Interrupt", () => {
+  const sid = newSessionId();
+  const clientFor = (holder: boolean) => {
+    const end = vi.fn(async () => ({ messages: [], remaining: 0 }));
+    const bind = vi.fn(async () => ({ session: holder ? { id: sid, cli: "codex" } : null }));
+    const client = { "session.bind": bind, "turn.end": end } as unknown as ConvenoClient;
+    return { client, end, bind };
+  };
+
+  it("ends the session's turn as interrupted, without continuing", async () => {
+    const { client, end, bind } = clientFor(true);
+    const out = await named.hook(
+      "Interrupt",
+      { session_id: "thread-1", turn_id: "t1", hook_event_name: "Interrupt" },
+      { client, hostPid: 1, cli: "codex" },
+    );
+    expect(out).toEqual({ stdout: "", exitCode: 0 });
+    expect(bind).toHaveBeenCalledWith({
+      cli: "codex",
+      nativeId: "thread-1",
+      hostPid: 1,
+      turnStart: false,
+    });
+    expect(end).toHaveBeenCalledWith({ sessionId: sid, allowContinue: false, interrupted: true });
+  });
+
+  it("does nothing for a thread no session holds, and never throws", async () => {
+    const { client, end } = clientFor(false);
+    await named.hook("Interrupt", { session_id: "old" }, { client, hostPid: 1, cli: "codex" });
+    expect(end).not.toHaveBeenCalled();
+    const broken = {
+      "session.bind": async () => {
+        throw new Error("gone");
+      },
+    } as unknown as ConvenoClient;
+    const out = await named.hook("Interrupt", { session_id: "x" }, { client: broken, hostPid: 1 });
+    expect(out).toEqual({ stdout: "", exitCode: 0 });
+  });
+
+  it("is in the plan with a 3 s timeout, and uninstall removes it", async () => {
+    const changes = await codexAdapter.plan(env());
+    const doc = JSON.parse(changes.find((c) => c.component === "hooks")?.after ?? "");
+    expect(doc.hooks.Interrupt[0].hooks[0]).toEqual({
+      type: "command",
+      command: "conveno hook codex Interrupt",
+      timeout: 3,
+    });
+    await apply(changes);
+    const un = await named.uninstallPlan(env());
+    const after = JSON.parse(un.find((c) => c.component === "hooks")?.after ?? "{}");
+    expect(after.hooks?.Interrupt).toBeUndefined();
   });
 });
 

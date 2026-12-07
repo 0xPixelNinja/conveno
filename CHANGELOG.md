@@ -12,6 +12,8 @@
 
 ### Changed
 
+- Codex: when you press Esc on a running turn, Conveno now sees it at once. Messages it had handed to Codex show as unread straight away, and new ones wait for your next prompt instead of piling up in Codex.
+- Codex helpers started in the background now use the same Codex as your own windows, not the copy that comes with the helper package.
 - Conveno now stops waking a Claude Code window after 7 quick wake-ups in a row, just under Claude Code's own limit, and says so on its row and in the window instead of going quiet. Typing in the window starts it again.
 - Automatic turns are limited to 60 an hour per session (was 20), so a lead with several busy helpers keeps going. Back-and-forth between sessions still stops after 20 rounds with nobody typing. The row now says when a limit stopped a session.
 - Version checks now use a lowest supported version for each tool and a list of versions with known problems, kept up to date online. `conveno doctor` tells you in one line when a tool is too old or has a known problem. Supported: Claude Code 2.1.224 or newer (2.1.239 on Windows), Codex 0.149.0, OpenCode 2.2.1, Antigravity 1.5.8 and Grok Build 2.0.5.

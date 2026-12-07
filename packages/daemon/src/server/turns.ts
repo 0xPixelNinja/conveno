@@ -23,7 +23,7 @@ import { emit, emitSession } from "./events.js";
 import { orchestratorNow } from "./lead.js";
 import { countQuickWake, mayQuickWake, personTyped, resumeWaking, stopWaking } from "./loop.js";
 import { requireOnline, requireSession, touchHook, view } from "./sessions.js";
-import { listenerConnected, markWoken } from "./wake.js";
+import { clearInterrupted, listenerConnected, markInterrupted, markWoken } from "./wake.js";
 
 /** Retired listener ids remembered per session, so an old listener learns it was replaced. */
 const RETIRED_LISTENERS_MAX = 64;
@@ -40,6 +40,7 @@ export function turnStart(daemon: Daemon, sessionId: SessionId) {
   const fromWake = daemon.woken.has(sessionId) && row.status === "busy";
   settleHeld(daemon, sessionId, daemon.woken.get(sessionId) ?? []);
   daemon.woken.delete(sessionId);
+  clearInterrupted(daemon, sessionId);
   if (!fromWake) personTyped(daemon, sessionId);
   daemon.store.updateSession(
     sessionId,
@@ -125,8 +126,15 @@ export function continueWith(
 export function turnEnd(daemon: Daemon, p: IpcParams<"turn.end">): TurnDelivery {
   const row = requireOnline(daemon, p.sessionId);
   touchHook(daemon, p.sessionId);
+  if (p.interrupted) {
+    // What a wake handed over stays with the CLI until the person continues: keep it as woken,
+    // counted unread now. The session is idle and is not woken again until a turn starts.
+    markInterrupted(daemon, p.sessionId);
+    return continueWith(daemon, row, false, true);
+  }
   settleHeld(daemon, p.sessionId, daemon.woken.get(p.sessionId) ?? []);
   daemon.woken.delete(p.sessionId);
+  clearInterrupted(daemon, p.sessionId);
   // A session waiting on a question stays that way; only a busy turn ends.
   if (row.status === "waiting_on_question") return continueWith(daemon, row, false, false);
   return continueWith(daemon, row, p.allowContinue, true, RESPONSE_BUDGET_BYTES, p.maxChars);

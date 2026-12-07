@@ -22,6 +22,7 @@ const SNAKE: Record<string, string> = {
   UserPromptSubmit: "user_prompt_submit",
   Stop: "stop",
   SessionEnd: "session_end",
+  Interrupt: "interrupt",
 };
 const isOurs = ownHookFilter({
   file: HOOKS,
@@ -153,6 +154,11 @@ describe("ownHookFilter", () => {
   it("recognises the SessionEnd hook (key session_end) as Conveno's", () => {
     expect(isOurs(ours(0, "untrusted", "SessionEnd"))).toBe(true);
     expect(parseHookKey(`${HOOKS}:session_end:0:0`)).toEqual({ file: HOOKS, event: "SessionEnd" });
+  });
+
+  it("recognises the Interrupt hook (key interrupt) as Conveno's", () => {
+    expect(isOurs(ours(0, "untrusted", "Interrupt"))).toBe(true);
+    expect(parseHookKey(`${HOOKS}:interrupt:0:0`)).toEqual({ file: HOOKS, event: "Interrupt" });
   });
 
   it("compares the path with one separator, and without case on Windows", () => {
