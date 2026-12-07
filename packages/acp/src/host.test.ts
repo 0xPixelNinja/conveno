@@ -14,7 +14,7 @@ import {
 import { type DaemonHandle, startDaemon } from "@conveno/daemon";
 import type { Message, Session } from "@conveno/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { runAcpHost, stopRequestPath } from "./host.js";
+import { mcpPathEnv, runAcpHost, stopRequestPath } from "./host.js";
 import { startAgentProcess } from "./process.js";
 
 const FAKE_AGENT = fileURLToPath(new URL("./fixtures/fake-agent.mjs", import.meta.url));
@@ -211,7 +211,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
           name: "conveno",
           command: process.execPath,
           args: ["/conveno.js", "mcp", "--cli", "opencode"],
-          env: [],
+          env: mcpPathEnv(process.env),
         },
       ],
     });
@@ -938,5 +938,21 @@ describe("conveno acp-host with a fake ACP agent", () => {
       (m) => m.kind === "text" && m.body.text.includes("stopped"),
     );
     expect(note?.kind === "text" && note.body.text).toMatch(/^\[conveno\] Worker planner \(/);
+  });
+});
+
+describe("mcpPathEnv", () => {
+  it("passes only the set variables Conveno uses to find its daemon", () => {
+    expect(
+      mcpPathEnv({
+        XDG_RUNTIME_DIR: "/run/user/1",
+        HOME: "/home/a",
+        XDG_DATA_HOME: "",
+        SECRET: "x",
+      }),
+    ).toEqual([
+      { name: "XDG_RUNTIME_DIR", value: "/run/user/1" },
+      { name: "HOME", value: "/home/a" },
+    ]);
   });
 });
