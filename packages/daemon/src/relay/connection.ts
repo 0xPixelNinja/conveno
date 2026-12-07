@@ -16,9 +16,10 @@ export interface ConnectionEvents {
   frame(frame: RelayFrame): void;
   /**
    * The connection went away or could not be made. `detail` is for people. With
-   * `upgrade_required`, `minVersion` is the oldest version the relay accepts, when it said.
+   * `upgrade_required`, `minVersion` is the oldest version the relay accepts, when it said; with
+   * `device_limit`, `maxDevices` is how many computers the plan links.
    */
-  down(detail: string, code?: string, minVersion?: string): void;
+  down(detail: string, code?: string, minVersion?: string, maxDevices?: number): void;
 }
 
 export interface ConnectionOptions {
@@ -165,7 +166,7 @@ export class RelayConnection {
         this.pinger.unref();
         this.o.events.ready(f.online);
       } else if (f.t === "error") {
-        this.fail(f.message, f.code, f.minVersion);
+        this.fail(f.message, f.code, f.minVersion, f.maxDevices);
       }
       return;
     }
@@ -194,11 +195,11 @@ export class RelayConnection {
     }
   }
 
-  private fail(detail: string, code?: string, minVersion?: string): void {
+  private fail(detail: string, code?: string, minVersion?: string, maxDevices?: number): void {
     if (this.stopped || this.stateValue === "disconnected") return;
     this.stateValue = "disconnected";
     this.cleanup();
-    this.o.events.down(detail, code, minVersion);
+    this.o.events.down(detail, code, minVersion, maxDevices);
   }
 
   private cleanup(): void {

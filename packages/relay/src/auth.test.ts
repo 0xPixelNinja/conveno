@@ -10,8 +10,8 @@ const jwksUrl = () => `https://accounts.test/${n++}/jwks`;
 async function signer(kid: string) {
   const { publicKey, privateKey } = await generateKeyPair("EdDSA", { extractable: true });
   const jwk = { ...(await exportJWK(publicKey)), kid, alg: "EdDSA", use: "sig" };
-  const token = () =>
-    new SignJWT({ plan: "pro", did: DID, rep: 0 })
+  const token = (claims: Record<string, unknown> = {}) =>
+    new SignJWT({ plan: "pro", did: DID, rep: 0, ...claims })
       .setProtectedHeader({ alg: "EdDSA", kid })
       .setSubject("acct")
       .setIssuer("https://accounts.test")
@@ -95,4 +95,21 @@ it("fails when the keys never could be fetched", async () => {
   vi.stubGlobal("fetch", async () => new Response("no", { status: 500 }));
   const r = await verifyAccessToken(await a.token(), env(url));
   expect(r.ok).toBe(false);
+});
+
+it("gives each plan its device limit, unless the token names one", async () => {
+  const url = jwksUrl();
+  const a = await signer("k1");
+  vi.stubGlobal("fetch", async () => Response.json({ keys: [a.jwk] }));
+  const limit = async (claims: Record<string, unknown>) => {
+    const r = await verifyAccessToken(await a.token(claims), env(url));
+    return r.ok ? r.maxDevices : r.code;
+  };
+  expect(await limit({})).toBe(64);
+  expect(await limit({ plan: "free" })).toBe(2);
+  expect(await limit({ plan: "free", mdv: 5 })).toBe(5);
+  expect(await limit({ plan: "pro", mdv: 100 })).toBe(64);
+  expect(await limit({ plan: "free", mdv: 0 })).toBe("unauthorized");
+  expect(await limit({ plan: "free", mdv: "2" })).toBe("unauthorized");
+  expect(await limit({ plan: "enterprise" })).toBe("unauthorized");
 });

@@ -32,7 +32,13 @@ async function device(
   token: (refresh: boolean, did: string) => Promise<string | null> = pro,
 ) {
   const h = await startHarness({
-    relay: { connect: relay.connect, accessToken: token, pairResendMs: 25 },
+    relay: {
+      connect: relay.connect,
+      accessToken: token,
+      renewToken: async () => null,
+      renewIntervalMs: 50,
+      pairResendMs: 25,
+    },
   });
   harnesses.push(h);
   return { h, c: await h.authed() };
@@ -83,12 +89,12 @@ const remoteNamed = async (c: RawClient, name: string) =>
   }, `remote session ${name}`);
 
 describe("relay status", () => {
-  it("reports logged out, not pro and unpaired without connecting", async () => {
+  it("reports logged out and unpaired, on any plan, without connecting", async () => {
     const relay = new FakeRelay();
     const out = await device(relay, async () => null);
     expect((await out.c.call("relay.status")).state).toBe("logged_out");
     const free = await device(relay, async () => jwt({ sub: "u", plan: "free", exp: 1 }));
-    expect((await free.c.call("relay.status")).state).toBe("not_pro");
+    expect((await free.c.call("relay.status")).state).toBe("unpaired");
     const pro = await device(relay);
     const s = await pro.c.call("relay.status");
     expect(s.state).toBe("unpaired");
@@ -96,7 +102,7 @@ describe("relay status", () => {
     expect(relay.links.size).toBe(0);
   });
 
-  it("refuses to pair when not on Pro", async () => {
+  it("refuses to pair when not logged in", async () => {
     const relay = new FakeRelay();
     const out = await device(relay, async () => null);
     const r = await out.c.rpc("devices.pair", { role: "invite" });
@@ -115,6 +121,86 @@ describe("relay status", () => {
     // The id it showed is the one it keeps.
     expect((await c.call("relay.status")).device.deviceId).toBe(before);
     if (process.platform !== "win32") expect(statSync(key).mode & 0o777).toBe(0o600);
+  });
+});
+
+/** A login on `plan`, bound to the device that asks for it. */
+const login =
+  (plan: string, extra: object = {}) =>
+  async (_refresh: boolean, did: string) =>
+    jwt({ sub: "u1", plan, exp: 4_000_000_000, did, ...extra });
+
+describe("the free plan links two computers", { timeout: 30_000 }, () => {
+  it("pairs two, tells a third the limit, and lets it in once the plan is Pro", async () => {
+    const relay = new FakeRelay();
+    let plan = "free";
+    const token = async (_r: boolean, did: string) =>
+      jwt({ sub: "u1", plan, exp: 4_000_000_000, did });
+    const A = await device(relay, token);
+    const B = await device(relay, token);
+    const C = await device(relay, token);
+    await pair(A.c, B.c);
+    expect((await A.c.call("relay.status")).state).toBe("connected");
+
+    // The inviter says so at once, before anything waits for the third computer.
+    const early = await A.c.rpc("devices.pair", { role: "invite" });
+    expect(early.error?.message).toBe("Free links 2 computers. Pro links as many as you like.");
+    expect((early.error?.data as { reason?: string } | undefined)?.reason).toBe("device_limit");
+
+    // The third one is refused by the relay and says why.
+    const join = await C.c.call("devices.pair", { role: "join" });
+    const failed = await until(async () => {
+      const s = await C.c.call("devices.pairStatus", { pairingId: join.pairingId });
+      return s.state === "failed" ? s : undefined;
+    }, "pairing failed");
+    expect(failed.error).toBe("Free links 2 computers. Pro links as many as you like.");
+
+    // Upgrading shows in the next token: the inviter now starts, and the third computer joins.
+    plan = "pro";
+    const second = await pair(A.c, C.c);
+    expect(second.joiner.peer).toBeDefined();
+    expect((await C.c.call("relay.status")).state).toBe("connected");
+  });
+
+  it("pauses the least recently used computer when Pro ends, and brings it back with Pro", async () => {
+    const relay = new FakeRelay();
+    let plan = "pro";
+    const token = async (_r: boolean, did: string) =>
+      jwt({ sub: "u1", plan, exp: 4_000_000_000, did, ...(plan === "free" ? { mdv: 2 } : {}) });
+    const A = await device(relay, token);
+    const B = await device(relay, token);
+    const C = await device(relay, token);
+    await pair(A.c, B.c);
+    await pair(A.c, C.c);
+    // Everyone is connected; A connected first, so it is the least recently used.
+    plan = "free";
+    const idA = (await A.c.call("relay.status")).device.deviceId;
+    relay.links.get(idA)?.kick("token_expired");
+    const paused = await until(async () => {
+      const s = await A.c.call("relay.status");
+      return s.state === "device_limit" ? s : undefined;
+    }, "A paused");
+    expect(paused.detail).toContain("Free links 2 computers. Pro links as many as you like.");
+    expect(paused.detail).toContain("Remove a computer or subscribe");
+    // The list is untouched, and the other two keep working.
+    expect((await A.c.call("devices.list")).devices).toHaveLength(3);
+    expect((await B.c.call("relay.status")).state).toBe("connected");
+    plan = "pro";
+    await until(
+      async () => ((await A.c.call("relay.status")).state === "connected" ? true : undefined),
+      "A back",
+    );
+  });
+
+  it("a token that names its own limit decides", async () => {
+    const relay = new FakeRelay();
+    const token = login("free", { mdv: 3 });
+    const A = await device(relay, token);
+    const B = await device(relay, token);
+    const C = await device(relay, token);
+    await pair(A.c, B.c);
+    await pair(A.c, C.c);
+    expect((await C.c.call("relay.status")).state).toBe("connected");
   });
 });
 

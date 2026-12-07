@@ -49,6 +49,11 @@ export const AccessTokenClaims = z.object({
   /** The user id, an opaque string: the account id. */
   sub: z.string().min(1),
   plan: AccountPlan,
+  /**
+   * How many computers the account may link. Present for the free plan (2); a Pro token has none,
+   * and the relay then allows as many as it holds.
+   */
+  mdv: z.number().int().min(1).max(64).optional(),
   /** The relay device id the login is bound to. Absent before `POST /api/device/bind`. */
   did: DeviceIdString.optional(),
   /** The account's relay epoch: how many times the owner reset the devices. */

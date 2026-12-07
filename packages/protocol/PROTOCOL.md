@@ -259,7 +259,7 @@ Relay and device methods. They are answered by the daemon's relay client (sectio
 
 | Method | Params | Result |
 |---|---|---|
-| `relay.status` | `{}` | `{ state, detail?, relayUrl, device: { deviceId, name, fingerprint }, peers: DeviceInfo[], list?, conflict? }`. `state` is `logged_out`, `not_pro`, `unpaired`, `connecting`, `connected`, `disconnected` or `revoked`. |
+| `relay.status` | `{}` | `{ state, detail?, relayUrl, device: { deviceId, name, fingerprint }, peers: DeviceInfo[], list?, conflict? }`. `state` is `logged_out`, `unpaired`, `connecting`, `connected`, `disconnected`, `device_limit` (the relay refused this device because the plan links no more computers), `revoked` or `upgrade_required`. |
 | `devices.list` | `{}` | `{ devices: DeviceInfo[], revoked: { deviceId, name, revokedAt, revokedBy }[], list?, conflict? }` |
 | `devices.pair` | `{ role: "invite"\|"join" }` | `PairStatus`. Starts a pairing (section 6.4). -32003 when not logged in to Pro (reason `signed_out` when the login is missing or unusable); -32006 when the device is revoked (`device_removed`), when the list has a conflict (`list_conflict`), and when joining while already paired (`already_paired`), checked in that order. |
 | `devices.pairStatus` | `{ pairingId }` | `PairStatus` |
@@ -564,7 +564,15 @@ account's devices and never sees content. Everything below is version `v = 1`.
     `ACCOUNT_AUDIENCE` (default `conveno`), as section 8 specifies;
   - `exp` present and in the future (30 s leeway);
   - `sub`: the account (user) id, a non-empty string of at most 128 characters;
-  - `plan`: `"free"` or `"pro"`, required. Only `"pro"` may connect;
+  - `plan`: `"free"` or `"pro"`, required. Both connect;
+  - `mdv`: how many devices the account may link, an integer from 1 to 64, optional. Without it
+    the limit is 2 for `"free"` and 64 for `"pro"`. The relay refuses a device it has not seen
+    before once the account has that many active devices (`device_limit`, or `too_many_devices`
+    at the relay's own cap of 64), and a device list that adds members beyond it. A device that is
+    already bound keeps connecting, unless the account has more active devices than the limit
+    (Pro ended): then only the `mdv` most recently connected ones connect (ties go to the earlier
+    first seen, then the lower id) and the rest get `device_limit` until the account is under the
+    limit or the plan allows more. Nothing is deleted. A list may always shrink;
   - `did`: the relay device id the login is bound to (section 8), required. The device's `hello`
     must name this id (`device_mismatch` otherwise);
   - `iat`, required. After the owner reset the account's devices (section 8), the relay refuses
@@ -581,7 +589,7 @@ account's devices and never sees content. Everything below is version `v = 1`.
 |---|---|---|
 | 401 | `unauthorized` | No token, a token that does not verify, one without `did`, `iat` or `rep`, one from before the devices were reset (older `rep`, or `iat` no later than the reset's second), or any token of a deleted account |
 | 401 | `token_expired` | `exp` has passed; refresh and reconnect |
-| 403 | `plan_required` | The account is not on Pro |
+| 403 | `plan_required` | No longer sent. Older relays sent it for a token that was not `"pro"` |
 | 426 | `upgrade_required` | The token is fine; connect with a WebSocket upgrade |
 
 The relay closes a connection when its token's `exp` passes, with an `error` frame
@@ -599,7 +607,7 @@ The relay closes a connection when its token's `exp` passes, with an `error` fra
 | `ack` | device to relay | `id`. The device handled the envelope and stored what it must keep; the relay deletes it from the queue. |
 | `list` | both | `v, chain` (at most 512 entries), and from the relay `head?, length?`. Device to relay: publish a new version of the device list (6.4). Relay to device, after `ready` and whenever the list changes: to an active member of the stored list, the list itself (`chain`; empty when there is none); to any other device, `chain: []` with the stored list's `head` (64 hex chars) and `length`. |
 | `pair` | both | `v, fromDevice, toDevice?, data` (base64, at most 16,384 chars). Live only, never queued. Without `toDevice` (a device being paired looking for its inviter), the relay sends it to the active members of the stored list, or to every other connected device of the account while there is no list; an active member must name `toDevice` (`bad_frame` otherwise). |
-| `error` | relay to device | `code` (1..64 chars), `message` (<= 1000 chars), and with `upgrade_required` `minVersion` (the oldest client version the relay accepts). |
+| `error` | relay to device | `code` (1..64 chars), `message` (<= 1000 chars), and with `upgrade_required` `minVersion` (the oldest client version the relay accepts), with `device_limit` `maxDevices`. |
 
 Hello bytes: the fields `"conveno/1 relay-hello"`, `nonce`, `deviceId`, `signingKey`, each as a
 4-byte big-endian length followed by its UTF-8 bytes ("field encoding" below). A device id that is
@@ -616,7 +624,7 @@ Error codes in `error` frames: `token_expired`, `bad_frame`, `bad_hello`, `devic
 revokes this device; the connection closes), `not_ready`, `wrong_sender` (`fromDevice` is not the
 connection's device), `unknown_device` (an envelope to itself), `not_member` (sender or recipient is
 not an active member of the stored list), `list_rejected` (6.4), `rate_limited`, `queue_full`,
-`too_large`, `too_many_devices`, `upgrade_required` (see below; the connection closes).
+`too_large`, `too_many_devices`, `device_limit` (the account's plan links fewer devices than this would make; `maxDevices` says how many; a new device is refused and the connection closes, a device list that grows too far is refused and the connection stays), `upgrade_required` (see below; the connection closes).
 
 Relay versions: every frame carries `v` (currently `1`), and the endpoint path carries the same
 number (`/v1/connect`). The relay MAY set a minimum client version (the `MIN_CLIENT_VERSION` var,

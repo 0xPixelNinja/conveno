@@ -1,6 +1,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
+import { ConvenoError } from "@conveno/core";
+import { RpcErrorCode } from "@conveno/protocol";
 import { Box, Text } from "ink";
 import { render } from "ink-testing-library";
 import { type ReactNode, useEffect } from "react";
@@ -13,7 +15,7 @@ import { flush, hubReady, pressUntil } from "../test-helpers.js";
 import { MouseProvider } from "../ui.js";
 import { WorkerAccessScreen } from "./access.js";
 import { AccountScreen, planText } from "./account.js";
-import { ComputersScreen, machinesOf, needsPro } from "./computers.js";
+import { ComputersScreen, machinesOf, needsSignIn } from "./computers.js";
 import type { HomeDeps } from "./deps.js";
 import { FixScreen } from "./fix.js";
 import { fakeStore } from "./fixtures.js";
@@ -105,7 +107,7 @@ describe("other computers", () => {
     expect(machinesOf({})).toEqual([]);
   });
 
-  it("pitches in two lines without Pro, with a Sign in button", () => {
+  it("asks to sign in when signed out, with a Sign in button", () => {
     const m = mount(
       (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
       {
@@ -113,62 +115,78 @@ describe("other computers", () => {
       },
     );
     const f = m.frame().replace(/\s+/g, " ");
-    expect(f).toContain("Have another computer? Sign in and its tools join your team.");
+    expect(f).toContain("Link your other computers. Free links 2, Pro links as many as you like.");
     expect(f).toContain("We only see names and message sizes, never content.");
     expect(f).toContain("[ Sign in ]");
     expect(f).not.toContain("this one");
   });
 
-  it("pitches when signed in without Pro, and starts the trial from the button", async () => {
-    const startTrial = vi.fn(async () => undefined);
-    const refreshAccount = vi.fn(async () => undefined);
+  it("shows the list to a signed-in free account, which links 2 computers", () => {
     const state = {
       ...pro,
       account: { signedIn: true, plan: "free" },
-      relay: { state: "not_pro" } as never,
+      relay: { ...(pro.relay as object), state: "unpaired" } as never,
     };
-    expect(needsPro(fakeStore(state).getState())).toBe(true);
+    expect(needsSignIn(fakeStore(state).getState())).toBe(false);
     const m = mount(
       (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
       state,
-      {
-        startTrial,
-        refreshAccount,
-      },
     );
-    expect(m.frame()).toContain("[ Start 14-day trial ]");
-    expect(m.frame()).toContain("Try it free for 14 days");
-    // The account is read when the screen opens.
-    expect(refreshAccount).toHaveBeenCalled();
-    await m.press("\r", () => expect(startTrial).toHaveBeenCalled());
-    await vi.waitFor(() => expect(m.frame()).toContain("Opened the trial page"));
-    // After checkout the account says Pro; `r` reads it again and the list shows.
-    const before = refreshAccount.mock.calls.length;
-    await m.press("r", () => expect(refreshAccount.mock.calls.length).toBeGreaterThan(before));
-    m.store.set({ ...pro, relay: pro.relay as never });
-    await vi.waitFor(() => expect(m.frame()).toContain("Your computers"));
-    expect(m.frame()).toContain("Signed in · Pro, 12 days of trial left");
+    const f = m.frame().replace(/\s+/g, " ");
+    expect(f).toContain("Signed in · Free, links 2 computers");
+    expect(f).toContain("Your computers");
+    expect(f).toContain("Add a computer");
+    expect(f).not.toContain("Start 14-day trial");
   });
 
-  it("says an ended plan plainly, and offers Subscribe instead of a second trial", async () => {
+  it("turns a third computer away with the plan's limit and offers the trial", async () => {
+    const startTrial = vi.fn(async () => undefined);
+    const state = {
+      ...pro,
+      account: { signedIn: true, plan: "free" },
+      relay: { ...(pro.relay as object), state: "connected" } as never,
+    };
+    const pair = vi.fn(async () => {
+      throw new ConvenoError(
+        RpcErrorCode.Conflict,
+        "Free links 2 computers. Pro links as many as you like.",
+        "device_limit",
+      );
+    });
+    const m = mount(
+      (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
+      state,
+      { startTrial, pair, refreshAccount: vi.fn(async () => undefined) },
+    );
+    expect(m.frame()).not.toContain("Start 14-day trial");
+    await m.press("a", () => expect(pair).toHaveBeenCalled());
+    await vi.waitFor(() =>
+      expect(m.frame().replace(/\s+/g, " ")).toContain(
+        "Free links 2 computers. Pro links as many as you like.",
+      ),
+    );
+    expect(m.frame()).toContain("Start 14-day trial");
+  });
+
+  it("offers Subscribe, not a second trial, once a Pro plan has ended", async () => {
     const openAccountPage = vi.fn(async () => undefined);
     const startTrial = vi.fn(async () => undefined);
     const state = {
       ...pro,
       account: { signedIn: true, plan: "free", status: "canceled" },
-      relay: { ...(pro.relay as object), state: "not_pro" } as never,
+      relay: { ...(pro.relay as object), state: "connected" } as never,
     };
+    const pair = vi.fn(async () => {
+      throw new ConvenoError(RpcErrorCode.Conflict, "limit", "device_limit");
+    });
     const m = mount(
       (s) => <ComputersScreen store={s} deps={fakeDeps()} onBack={() => undefined} />,
       state,
-      { openAccountPage, startTrial, refreshAccount: vi.fn(async () => undefined) },
+      { openAccountPage, startTrial, pair, refreshAccount: vi.fn(async () => undefined) },
     );
-    const f = m.frame().replace(/\s+/g, " ");
-    expect(f).toContain("Your Pro plan has ended, so your computers can't reach each other.");
-    expect(f).toContain("[ Subscribe ]");
-    expect(f).not.toContain("14 days");
-    await m.press("\r", () => expect(openAccountPage).toHaveBeenCalled());
-    expect(startTrial).not.toHaveBeenCalled();
+    await m.press("a", () => expect(pair).toHaveBeenCalled());
+    await vi.waitFor(() => expect(m.frame()).toContain("Subscribe"));
+    expect(m.frame()).not.toContain("14-day");
   });
 
   it("signs in from the pitch: shows the code, then reads the account again", async () => {
@@ -192,7 +210,7 @@ describe("other computers", () => {
     expect(m.frame()).toContain("Approve in your browser");
     finish();
     await vi.waitFor(() => expect(refreshAccount).toHaveBeenCalled());
-    await vi.waitFor(() => expect(m.frame()).toContain("Have another computer?"));
+    await vi.waitFor(() => expect(m.frame()).toContain("Link your other computers"));
   });
 
   it("says why signing in failed and tries again on enter", async () => {
@@ -512,11 +530,11 @@ describe("account", () => {
       66,
       24,
     );
-    await vi.waitFor(() => expect(m.frame()).toContain("other computers."));
+    await vi.waitFor(() => expect(m.frame()).toContain("to link more."));
     const row = m
       .frame()
       .split("\n")
-      .find((l) => l.includes("other computers."));
+      .find((l) => l.includes("to link more."));
     expect(row).toMatch(/│ \S/);
   });
 

@@ -31,7 +31,8 @@ service's JSON Web Key Set (RFC 7517). The relay checks:
 | `aud` | contains `ACCOUNT_AUDIENCE`, default `conveno` |
 | `exp` | required, in the future, 30 seconds of clock leeway |
 | `sub` | required: the user id, a non-empty string of at most 128 characters. One Durable Object per `sub`. |
-| `plan` | required: `"free"` or `"pro"`. Only `"pro"` connects. |
+| `plan` | required: `"free"` or `"pro"`. Both connect. |
+| `mdv` | optional: how many devices the account may link (1 to 64). Without it, 2 for `free` and 64 for `pro`. A new device past the limit gets `device_limit`; known devices keep connecting, but with more active devices than the limit only the most recently connected ones do, and the rest get `device_limit`. |
 | `did` | required: the relay device id the login is bound to. The hello must name it. |
 | `iat` | required. After a reset, only a later second than the reset's connects. |
 | `rep` | required: the account's relay epoch (count of device resets). One below the last reset's is refused. |
@@ -42,7 +43,7 @@ Answers before the upgrade are JSON `{ "error": { "code": "...", "message": "...
 |---|---|---|
 | 401 | `unauthorized` | No bearer token, bad signature, unknown key, wrong algorithm, no `kid`, another `typ`, wrong issuer or audience, missing claims |
 | 401 | `token_expired` | `exp` passed. The client should refresh the token and reconnect. |
-| 403 | `plan_required` | `plan` is not `"pro"` |
+| 403 | `plan_required` | No longer sent. Older relays sent it when `plan` was not `"pro"` |
 | 426 | `upgrade_required` | The token is valid but the request was not a WebSocket upgrade |
 
 The token is checked before the upgrade header, so a client whose upgrade failed can repeat the

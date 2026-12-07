@@ -110,6 +110,8 @@ export interface Extras {
 interface PairProgress {
   state: string;
   error?: string;
+  /** With `failed`: the plan links no more computers, so the screen offers the upgrade. */
+  reason?: "device_limit";
   /** While nobody has answered: a plain hint, such as both computers choosing Add. */
   notice?: string;
 }

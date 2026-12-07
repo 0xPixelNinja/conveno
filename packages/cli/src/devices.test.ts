@@ -139,6 +139,17 @@ describe("conveno devices pair", () => {
     expect(c.errText()).toContain("Pairing did not finish");
   });
 
+  it("says the plan's limit and where to change it when the relay turns a computer away", async () => {
+    const text = "Free links 2 computers. Pro links as many as you like.";
+    const { c } = await ctxWith([
+      { pairingId: "P1", role: "join", state: "failed", error: text, reason: "device_limit" },
+    ]);
+    expect(await main(["devices", "join"], c)).toBe(1);
+    expect(c.errText()).toContain(text);
+    expect(c.errText()).toContain("/account");
+    expect(c.errText()).not.toContain("Pairing did not finish");
+  });
+
   it("needs a terminal and has no flag to skip the comparison", async () => {
     const { c, calls } = await ctxWith(flow, { interactive: false });
     expect(await main(["devices", "pair", "--yes"], c)).toBe(2);

@@ -7,7 +7,7 @@ import {
 } from "@conveno/protocol";
 import type { ConnectionEvents } from "./connection.js";
 import type { RelayHub, RelayLink } from "./hub.js";
-import { NOT_PRO } from "./hub-account.js";
+import { limitText } from "./hub-account.js";
 import { failPendingList, greet, isRevoked, onRelayList, paired } from "./hub-chain.js";
 import { expireHeld, onEnvelope } from "./hub-envelopes.js";
 import { failPairing, onPair, PAIR_TEXT, pairingActive, pairingTick } from "./hub-pairing.js";
@@ -26,12 +26,7 @@ const ROTATE_AHEAD_MS = 120_000;
  * Relay refusals that retrying soon cannot fix, so they wait the longest. `unauthorized` and
  * `token_expired` are not among them: the next attempt renews the token.
  */
-const AUTH_CODES = new Set([
-  "plan_required",
-  "device_key_mismatch",
-  "device_mismatch",
-  "device_revoked",
-]);
+const AUTH_CODES = new Set(["device_key_mismatch", "device_mismatch", "device_revoked"]);
 
 /** What the owner sees when the relay refuses this version of Conveno. */
 export function upgradeText(clientVersion: string | undefined, minVersion?: string): string {
@@ -88,16 +83,6 @@ export function evaluate(hub: RelayHub): Promise<void> {
   return hub.evaluating;
 }
 
-/**
- * How long to wait between renewals while unpaired: short while the stored token is not Pro or
- * has run out (a plan bought after login shows only in a new token), long while it is Pro.
- */
-function renewEvery(hub: RelayHub, token: string): number {
-  const exp = jwtClaim(token, "exp");
-  const expired = typeof exp === "number" && exp * 1000 <= hub.ms();
-  return jwtClaim(token, "plan") !== "pro" || expired ? hub.renewMs : hub.renewProMs;
-}
-
 export async function evaluateOnce(hub: RelayHub): Promise<void> {
   if (hub.stopped) return;
   if (isRevoked(hub)) {
@@ -107,23 +92,23 @@ export async function evaluateOnce(hub: RelayHub): Promise<void> {
   const want = paired(hub) || pairingActive(hub);
   const self = hub.identity.deviceId;
   if (!want) {
-    let stored = await hub.accessToken(false, self);
-    if (stored && hub.ms() - hub.lastRenewAt >= renewEvery(hub, stored)) {
-      // A plan bought after login only shows in a new token. Renew it, but never bind the login.
-      hub.lastRenewAt = hub.ms();
-      try {
-        stored = (await hub.renewToken()) ?? stored;
-      } catch (e) {
-        if (e instanceof AccountError && e.code === "session_expired") {
-          return idle(hub, "logged_out", `${e.message} Run "conveno login" again.`);
-        }
-        // The account server is unreachable: keep what the stored token says.
-      }
-    }
+    const stored = await hub.accessToken(false, self);
     if (!stored) return idle(hub, "logged_out", 'Not logged in. Run "conveno login".');
     if (boundElsewhere(stored, self)) return idle(hub, "logged_out", SIGN_IN_AGAIN);
-    if (jwtClaim(stored, "plan") !== "pro") return idle(hub, "not_pro", NOT_PRO);
     return idle(hub, "unpaired", 'Pair this device first: "conveno devices pair".');
+  }
+  // The relay said the plan links no more computers. A plan bought since shows only in a new
+  // token, so look for one now and then; the retry below connects with it.
+  if (hub.deviceLimit && !hub.retryTimer && hub.ms() - hub.lastRenewAt >= hub.renewMs) {
+    hub.lastRenewAt = hub.ms();
+    try {
+      await hub.renewToken();
+    } catch (e) {
+      if (e instanceof AccountError && e.code === "session_expired") {
+        return idle(hub, "logged_out", `${e.message} Run "conveno login" again.`);
+      }
+      // The account server is unreachable: connect with what is stored.
+    }
   }
   let token: string | null;
   try {
@@ -150,7 +135,6 @@ export async function evaluateOnce(hub: RelayHub): Promise<void> {
   }
   if (hub.stopped) return;
   if (!token) return idle(hub, "logged_out", 'Not logged in. Run "conveno login".');
-  if (jwtClaim(token, "plan") !== "pro") return idle(hub, "not_pro", NOT_PRO);
   if (hub.retryTimer) return;
   if (hub.link) {
     rotate(hub, token);
@@ -166,7 +150,7 @@ export async function evaluateOnce(hub: RelayHub): Promise<void> {
     frame: (f) => {
       if (hub.link === link) onFrame(hub, f);
     },
-    down: (detail, code, min) => {
+    down: (detail, code, min, max) => {
       if (hub.link !== link) return;
       if (hub.nextLink) {
         // The relay closed this socket because the one with the fresh token took its place. The
@@ -174,7 +158,7 @@ export async function evaluateOnce(hub: RelayHub): Promise<void> {
         hub.linkReplaced = true;
         return;
       }
-      onDown(hub, detail, code, min);
+      onDown(hub, detail, code, min, max);
     },
   });
   hub.link = link;
@@ -220,6 +204,8 @@ function rotate(hub: RelayHub, token: string): void {
       hub.detail = undefined;
       hub.lastErrorCode = undefined;
       hub.lastErrorMin = undefined;
+      hub.lastErrorMax = undefined;
+      hub.deviceLimit = false;
       hub.online.clear();
       for (const d of online) hub.online.add(d);
       pairingTick(hub);
@@ -228,18 +214,18 @@ function rotate(hub: RelayHub, token: string): void {
     frame: (f) => {
       if (hub.link === next) onFrame(hub, f);
     },
-    down: (detail, code, min) => {
+    down: (detail, code, min, max) => {
       if (hub.nextLink === next) {
         hub.nextLink = undefined;
         hub.o.host.log.note(`relay: switching to a new access token failed (${detail})`);
         // The old socket is already gone: this is an ordinary failure now.
         if (hub.linkReplaced) {
           hub.linkReplaced = false;
-          onDown(hub, detail, code, min);
+          onDown(hub, detail, code, min, max);
         }
         return;
       }
-      if (hub.link === next) onDown(hub, detail, code, min);
+      if (hub.link === next) onDown(hub, detail, code, min, max);
     },
   });
   hub.nextLink = next;
@@ -316,17 +302,26 @@ export function onReady(hub: RelayHub, online: DeviceId[]): void {
   hub.failures = 0;
   hub.connState = "connected";
   hub.detail = undefined;
+  hub.deviceLimit = false;
   hub.online.clear();
   for (const d of online) hub.online.add(d);
   // Sessions go out once the relay's list has arrived and checked out (`onRelayList`).
   pairingTick(hub);
 }
 
-export function onDown(hub: RelayHub, detail: string, frameCode?: string, frameMin?: string): void {
+export function onDown(
+  hub: RelayHub,
+  detail: string,
+  frameCode?: string,
+  frameMin?: string,
+  frameMax?: number,
+): void {
   const code = frameCode ?? hub.lastErrorCode;
   const min = frameMin ?? hub.lastErrorMin;
+  const max = frameMax ?? hub.lastErrorMax;
   hub.lastErrorCode = undefined;
   hub.lastErrorMin = undefined;
+  hub.lastErrorMax = undefined;
   hub.link = undefined;
   dropNext(hub);
   hub.linkReady = false;
@@ -350,13 +345,30 @@ export function onDown(hub: RelayHub, detail: string, frameCode?: string, frameM
     idle(hub, "upgrade_required", hub.upgradeRequired);
     return;
   }
-  hub.connState = "disconnected";
-  hub.detail = detail;
   let delay: number;
-  if (code === "token_expired") {
+  if (code === "device_limit") {
+    // Only a plan change or a removed computer helps, so look again every few minutes, not every
+    // few seconds. A pairing that needed the place stops here, and the next one looks at once.
+    hub.deviceLimit = true;
+    const text = limitText(max);
+    if (pairingActive(hub)) {
+      if (hub.pairing) hub.pairing.limit = true;
+      failPairing(hub, text, false);
+      idle(hub, "device_limit", text);
+      return;
+    }
+    hub.connState = "device_limit";
+    // Paired and turned away: the plan links fewer computers than are linked (Pro ended).
+    hub.detail = `${text} Remove a computer or subscribe to use this one.`;
+    delay = hub.renewMs;
+  } else if (code === "token_expired") {
     // Not a failure: the token ran out. The next attempt renews it, so there is nothing to wait for.
+    hub.connState = "disconnected";
+    hub.detail = detail;
     delay = 0;
   } else {
+    hub.connState = "disconnected";
+    hub.detail = detail;
     hub.failures++;
     const backoff =
       code !== undefined && AUTH_CODES.has(code)
@@ -401,6 +413,7 @@ export function onFrame(hub: RelayHub, f: RelayFrame): void {
       hub.detail = `The relay reported: ${f.message}`;
       hub.lastErrorCode = f.code;
       hub.lastErrorMin = f.minVersion;
+      hub.lastErrorMax = f.maxDevices;
       if (f.code === "list_rejected") failPendingList(hub, f.message);
       return;
     default:

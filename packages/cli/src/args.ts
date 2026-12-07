@@ -202,7 +202,7 @@ export const COMMANDS: CommandSpec[] = [
   {
     name: "devices",
     usage: "conveno devices [pair|join|revoke|rename|accept|reset]",
-    summary: "Link your computers over the relay (Pro)",
+    summary: "Link your computers over the relay",
     flags: {
       yes: { type: "boolean", short: "y", help: "Revoke, accept or reset without asking" },
     },
@@ -213,7 +213,7 @@ export const COMMANDS: CommandSpec[] = [
       "revoke removes a device for good: it can no longer read or send for your sessions.",
       "accept <head> ends a device list conflict by taking the relay's list with that head.",
       "reset forgets this device's list after you reset your devices on the account page.",
-      "Needs a Conveno Pro login on both devices.",
+      "Needs a Conveno login on both devices. Free links 2 computers, Pro links as many as you like.",
     ],
     positionals: true,
     hidden: true,
@@ -246,7 +246,7 @@ export const COMMANDS: CommandSpec[] = [
     flags: { "no-browser": { type: "boolean", help: "Print the sign-in link, do not open it" } },
     notes: [
       "login shows a code and a link. Approve the code in your browser and the terminal signs in.",
-      "The account is only for Conveno Pro. Everything on this machine works without one.",
+      "The account links your computers and holds the plan. Everything on this machine works without one.",
       "The tokens are kept in the data dir, in account.json, readable by you only.",
     ],
     hidden: true,

@@ -78,9 +78,9 @@ Press `n`, pick a tool and give it a task. A helper runs in the background, or i
   <img alt="Starting a helper from the Conveno home screen. A dialog asks you to check the details: a Codex session in ~/code/shop, in the background, allowed to read and edit, with the task: write tests for the cart." src="brand/assets/readme-helper-light.svg">
 </picture>
 
-### Other computers, with Pro
+### Other computers
 
-Sign in on each computer, then link them by typing the short code each one shows into the other. Their sessions join the same team, so the lead on your desktop can hand work to a session on your laptop. Messages between computers are encrypted end to end.
+Sign in on each computer (the free plan links 2, Pro links as many as you like), then link them by typing the short code each one shows into the other. Their sessions join the same team, so the lead on your desktop can hand work to a session on your laptop. Messages between computers are encrypted end to end.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-computers-narrow-dark.svg">
@@ -113,12 +113,12 @@ You keep using each tool as you do now. [compat.json](packages/core/src/compat.j
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-diagram-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-dark.svg">
-  <img alt="On this computer, five sessions (Claude Code as the lead, Codex, OpenCode, Antigravity and Grok Build) each connect over MCP to the Conveno service, which runs in the background, keeps the team list, holds messages until they are read, wakes idle sessions and starts helpers. Without Pro, nothing leaves this computer. With Pro, the service also connects through a relay to the Conveno service on another computer, and messages between them are encrypted end to end." src="brand/assets/readme-diagram-light.svg" width="100%">
+  <img alt="On this computer, five sessions (Claude Code as the lead, Codex, OpenCode, Antigravity and Grok Build) each connect over MCP to the Conveno service, which runs in the background, keeps the team list, holds messages until they are read, wakes idle sessions and starts helpers. With no linked computer, nothing leaves this computer. Once you link another one, the service also connects through a relay to the Conveno service on that computer, and messages between them are encrypted end to end." src="brand/assets/readme-diagram-light.svg" width="100%">
 </picture>
 
-Setup adds Conveno's MCP server to each tool. When a session starts, its tool launches that server, which connects to the Conveno service: a background process on your computer, reached through a local socket that only your user can open. Over MCP, each session gets tools such as `list_sessions`, `send`, `inbox` and `spawn_session`. The service keeps the team list, holds each message until it is read and wakes idle sessions in the way the table above describes. Helpers that run in the background are driven over the [Agent Client Protocol](https://agentclientprotocol.com). Without Pro, nothing leaves your computer.
+Setup adds Conveno's MCP server to each tool. When a session starts, its tool launches that server, which connects to the Conveno service: a background process on your computer, reached through a local socket that only your user can open. Over MCP, each session gets tools such as `list_sessions`, `send`, `inbox` and `spawn_session`. The service keeps the team list, holds each message until it is read and wakes idle sessions in the way the table above describes. Helpers that run in the background are driven over the [Agent Client Protocol](https://agentclientprotocol.com). With no linked computer, nothing leaves your computer.
 
-With Pro, the service also connects to a relay. Each message is sealed for the computer it goes to (HPKE with X25519 and ChaCha20-Poly1305, signed with Ed25519). The relay sees which computer sends to which, when and how much. It can't see what a message says or which session it is for. A computer joins only after you type the codes the two computers show into each other. [PROTOCOL.md](packages/protocol/PROTOCOL.md) has the details.
+Once you link another computer, the service also connects to a relay. Each message is sealed for the computer it goes to (HPKE with X25519 and ChaCha20-Poly1305, signed with Ed25519). The relay sees which computer sends to which, when and how much. It can't see what a message says or which session it is for. A computer joins only after you type the codes the two computers show into each other. [PROTOCOL.md](packages/protocol/PROTOCOL.md) has the details.
 
 ## Privacy
 
@@ -133,14 +133,14 @@ Conveno is at 0.x and changes quickly, so read the [changelog](CHANGELOG.md) bef
 <details>
 <summary><b>Is it free?</b></summary>
 
-Yes, on one computer, and the code is open source. Pro links your computers into one team and is a paid plan with a free trial. See [pricing](https://conveno.dev/pricing/).
+Yes, on one computer, and the code is open source. The free plan links 2 computers into one team. Pro links as many as you like and has a 14-day free trial. See [pricing](https://conveno.dev/pricing/).
 
 </details>
 
 <details>
 <summary><b>Do I need an account?</b></summary>
 
-No. Everything on one computer works without signing in. You sign in only to use Pro.
+No. Everything on one computer works without signing in. You sign in only to link computers.
 
 </details>
 

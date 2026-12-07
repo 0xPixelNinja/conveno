@@ -32,6 +32,11 @@ export const EXPIRY_HEADER = "X-Conveno-Token-Expires";
 export const ISSUED_HEADER = "X-Conveno-Token-Issued";
 /** The access token's relay epoch (`rep`), also set by the Worker; and the reset's new epoch. */
 export const EPOCH_HEADER = "X-Conveno-Relay-Epoch";
+/**
+ * How many devices the account may link, from the access token's `mdv` claim or its plan; also
+ * set by the Worker.
+ */
+export const MAX_DEVICES_HEADER = "X-Conveno-Max-Devices";
 /** Room paths only the AccountAdmin entrypoint calls. */
 export const RESET_PATH = "/reset";
 export const DELETE_PATH = "/delete";
@@ -62,8 +67,24 @@ interface RoomEnv {
 /** `exp` is when the connection's access token expires; the connection is closed then. */
 /** `epoch`: the relay epoch of the access token the connection was opened with. */
 type Attachment =
-  | { state: "pending"; nonce: string; since: number; exp: number; did: string; epoch: number }
-  | { state: "ready"; deviceId: DeviceId; since: number; exp: number; epoch: number };
+  | {
+      state: "pending";
+      nonce: string;
+      since: number;
+      exp: number;
+      did: string;
+      epoch: number;
+      /** The token's device limit. Absent on a connection from before the limit existed. */
+      max?: number;
+    }
+  | {
+      state: "ready";
+      deviceId: DeviceId;
+      since: number;
+      exp: number;
+      epoch: number;
+      max?: number;
+    };
 
 /** What the room keeps of the stored device list besides the list itself. */
 interface ListState {
@@ -180,6 +201,9 @@ export class AccountRoom implements DurableObject {
     if (pending.length >= LIMITS.maxPendingConnections) {
       return new Response("Too many connections.", { status: 429 });
     }
+    const limit = Number(req.headers.get(MAX_DEVICES_HEADER));
+    const max =
+      Number.isSafeInteger(limit) && limit >= 1 ? Math.min(limit, LIMITS.maxDevices) : undefined;
     const pair = new WebSocketPair();
     const [client, server] = [pair[0], pair[1]];
     this.ctx.acceptWebSocket(server);
@@ -191,6 +215,7 @@ export class AccountRoom implements DurableObject {
       exp,
       did,
       epoch,
+      ...(max !== undefined ? { max } : {}),
     } satisfies Attachment);
     send(server, { t: "challenge", v: RELAY_FRAME_VERSION, nonce });
     await this.scheduleAlarm(Math.min(Date.now() + LIMITS.helloTimeoutMs, exp + 1_000));
@@ -346,6 +371,16 @@ export class AccountRoom implements DurableObject {
     }
     if (!stored && !next.members.has(from)) {
       return void refuse("The first device list must include the device that publishes it.");
+    }
+    // A list may always shrink. It may grow only up to what the plan links.
+    const max = attachment(ws)?.max ?? LIMITS.maxDevices;
+    if (next.members.size > max && next.members.size > (stored?.members.size ?? 0)) {
+      return void send(ws, {
+        t: "error",
+        code: "device_limit",
+        message: `This account can link ${max} ${max === 1 ? "computer" : "computers"}.`,
+        maxDevices: max,
+      });
     }
     const keys: Record<string, string> = {};
     for (const [id, m] of next.members) keys[id] = m.signingKey;
@@ -576,10 +611,32 @@ export class AccountRoom implements DurableObject {
       send(ws, err("device_key_mismatch", "This device id is bound to a different key."));
       return void ws.close(1008, "device key mismatch");
     }
+    if (known && this.isPaused(hello.deviceId, att.max ?? LIMITS.maxDevices, now)) {
+      // The plan links fewer computers than this account has (Pro ended): only the most recently
+      // used ones connect. Nothing is deleted, and the others return when the limit allows.
+      const max = att.max ?? LIMITS.maxDevices;
+      send(ws, {
+        t: "error",
+        code: "device_limit",
+        message: `This account can link ${max} ${max === 1 ? "computer" : "computers"}, and this one is paused. Remove a computer or subscribe to bring it back.`,
+        maxDevices: max,
+      });
+      return void ws.close(1008, "device limit");
+    }
     if (!known) {
       // A new device takes a place: idle ones give theirs up (and their queues) first.
       this.pruneIdle(now);
-      if (this.activeDeviceCount(now) >= LIMITS.maxDevices) {
+      const max = att.max ?? LIMITS.maxDevices;
+      if (this.activeDeviceCount(now) >= max) {
+        if (max < LIMITS.maxDevices) {
+          send(ws, {
+            t: "error",
+            code: "device_limit",
+            message: `This account can link ${max} ${max === 1 ? "computer" : "computers"}.`,
+            maxDevices: max,
+          });
+          return void ws.close(1008, "device limit");
+        }
         send(
           ws,
           err("too_many_devices", `An account can connect at most ${LIMITS.maxDevices} devices.`),
@@ -612,6 +669,7 @@ export class AccountRoom implements DurableObject {
       since: now,
       exp: att.exp,
       epoch: att.epoch ?? 0,
+      ...(att.max !== undefined ? { max: att.max } : {}),
     } satisfies Attachment);
     // Which devices are online is the members' business: a device outside the list learns none.
     const online = this.seesAccount(hello.deviceId)
@@ -640,6 +698,32 @@ export class AccountRoom implements DurableObject {
    * Bound devices that take a place: not revoked and seen within `deviceIdleMs`. Idle bindings
    * stay (with their key) but do not count.
    */
+  /**
+   * True when more computers are active than `max` and this one is not among the `max` most
+   * recently connected. Ties go to the earlier-linked computer, then the lower id, so the choice
+   * is the same every time.
+   */
+  private isPaused(deviceId: string, max: number, now: number): boolean {
+    const rows = this.sql
+      .exec<{ device_id: string; first_seen: number; last_seen: number }>(
+        "SELECT device_id, first_seen, last_seen FROM devices",
+      )
+      .toArray()
+      .filter(
+        (r) =>
+          !this.isRevoked(r.device_id) &&
+          (r.device_id === deviceId || r.last_seen >= now - LIMITS.deviceIdleMs),
+      );
+    if (rows.length <= max) return false;
+    rows.sort(
+      (x, y) =>
+        y.last_seen - x.last_seen ||
+        x.first_seen - y.first_seen ||
+        (x.device_id < y.device_id ? -1 : 1),
+    );
+    return !rows.slice(0, max).some((r) => r.device_id === deviceId);
+  }
+
   private activeDeviceCount(now: number): number {
     const rows = this.sql
       .exec<{ device_id: string }>(
