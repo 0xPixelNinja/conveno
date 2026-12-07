@@ -231,6 +231,11 @@ export interface Adapter {
    */
   listenEvents?: readonly string[];
   /**
+   * Hook events that may wait for the person (Claude Code's PermissionRequest): `conveno hook` gives
+   * them no 2 s budget and prints what they return on stdout, exit 0.
+   */
+  waitEvents?: readonly string[];
+  /**
    * What delivery this adapter sets up for the detected CLI once `plan` is empty. Absent: only
    * what `deliveryTier` says.
    */

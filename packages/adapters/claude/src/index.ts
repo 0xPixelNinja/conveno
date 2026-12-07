@@ -1,5 +1,6 @@
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   type Adapter,
   type AdapterEnv,
@@ -31,8 +32,17 @@ import {
   startTurnContext,
   waitForWorkBatch,
 } from "@conveno/core";
-import type { Session } from "@conveno/protocol";
+import { NEED_WAIT_MAX_MS, type Session } from "@conveno/protocol";
 import { editJson, isObject, type JsonEdit, type JsonObject, loadJson } from "./json-file.js";
+import {
+  type ClaudeNeed,
+  decisionFor,
+  ELICITATION_NEED_ID,
+  needForNotification,
+  needForPermission,
+  needIdFor,
+  PROMPT_NEED_ID,
+} from "./needs.js";
 
 export const SERVER_NAME = "conveno";
 /** Claude Code events Conveno installs hooks for. */
@@ -40,14 +50,29 @@ export const HOOK_EVENTS = [
   "SessionStart",
   "UserPromptSubmit",
   "PostToolUse",
+  "PostToolUseFailure",
+  "PermissionRequest",
+  "PermissionDenied",
+  "Notification",
   "Stop",
   "SessionEnd",
 ] as const;
 type HookEvent = (typeof HOOK_EVENTS)[number];
-/** Older versions also installed a PermissionRequest hook; uninstall still removes it. */
-const LEGACY_HOOK_EVENTS = ["PermissionRequest"] as const;
+/** Events of older versions that this one no longer installs; uninstall still removes them. */
+const LEGACY_HOOK_EVENTS = [] as const;
 /** Seconds. Hooks run before the model turn, so keep this short. */
 export const HOOK_TIMEOUT_SECONDS = 5;
+/**
+ * Seconds a PermissionRequest hook may wait for an answer from Conveno's screen. Claude Code shows
+ * its own dialog meanwhile, so the window can answer at any time; the hook gives up a little before
+ * this and leaves the question to the window.
+ */
+export const PERMISSION_HOOK_TIMEOUT_SECONDS = 3600;
+const PERMISSION_WAIT_MS = (PERMISSION_HOOK_TIMEOUT_SECONDS - 30) * 1000;
+/** `<data dir>/<folder>` marks the conversations that have shown a need (`markNeeds`). */
+const NEEDS_MARKER_FOLDER = "claude-needs";
+/** Notification types Conveno shows as "needs you". */
+export const NOTIFICATION_MATCHER = "permission_prompt|elicitation_dialog";
 /** The background listener's `conveno hook claude <arg>`. It is armed on SessionStart and Stop. */
 const LISTEN_EVENT = "Listen";
 /**
@@ -105,9 +130,21 @@ const HANDLERS: Record<HookEvent, readonly string[]> = {
   SessionStart: ["SessionStart", LISTEN_EVENT],
   UserPromptSubmit: ["UserPromptSubmit"],
   PostToolUse: ["PostToolUse"],
+  PostToolUseFailure: ["PostToolUseFailure"],
+  PermissionRequest: ["PermissionRequest"],
+  PermissionDenied: ["PermissionDenied"],
+  Notification: ["Notification"],
   Stop: ["Stop", LISTEN_EVENT],
   SessionEnd: ["SessionEnd"],
 };
+/** The `matcher` of Conveno's group on an event, where it has one. */
+const MATCHERS: Partial<Record<HookEvent, string>> = { Notification: NOTIFICATION_MATCHER };
+
+/** One group as written to settings.json: the matcher, if any, and one handler. */
+const groupFor = (env: AdapterEnv, e: HookEvent, arg: string): JsonObject => ({
+  ...(MATCHERS[e] ? { matcher: MATCHERS[e] } : {}),
+  hooks: [handlerFor(env, arg)],
+});
 
 const EMPTY: HookOutput = { stdout: "", exitCode: 0 };
 
@@ -141,9 +178,12 @@ function hookProgram(env: AdapterEnv, event: string): { command: string; args: s
 /** One hook handler as written to settings.json. The listener runs in the background (`asyncRewake`). */
 function handlerFor(env: AdapterEnv, arg: string): JsonObject {
   const { command, args } = hookProgram(env, arg);
-  return arg === LISTEN_EVENT
-    ? { type: "command", command, args, asyncRewake: true, timeout: LISTEN_TIMEOUT_SECONDS }
-    : { type: "command", command, args, timeout: HOOK_TIMEOUT_SECONDS };
+  if (arg === LISTEN_EVENT) {
+    return { type: "command", command, args, asyncRewake: true, timeout: LISTEN_TIMEOUT_SECONDS };
+  }
+  const timeout =
+    arg === "PermissionRequest" ? PERMISSION_HOOK_TIMEOUT_SECONDS : HOOK_TIMEOUT_SECONDS;
+  return { type: "command", command, args, timeout };
 }
 
 const mcpArgs = (env: AdapterEnv): string[] => [...env.conveno.command, "mcp", "--cli", "claude"];
@@ -154,7 +194,7 @@ const desiredServer = (env: AdapterEnv): JsonObject => {
 };
 
 const OUR_EVENTS =
-  /^(SessionStart|UserPromptSubmit|PostToolUse|Stop|SessionEnd|Listen|PermissionRequest)$/;
+  /^(SessionStart|UserPromptSubmit|PostToolUse|PostToolUseFailure|PermissionRequest|PermissionDenied|Notification|Stop|SessionEnd|Listen)$/;
 
 /**
  * Recognizes our hook handler even if the conveno path changed since install: exec form (`args`
@@ -177,15 +217,24 @@ function groupsOf(hooks: JsonObject, event: string): unknown[] {
   return Array.isArray(g) ? g : [];
 }
 
-function hasExactHook(hooks: JsonObject, event: string, handler: JsonObject): boolean {
+function hasExactHook(
+  hooks: JsonObject,
+  event: string,
+  handler: JsonObject,
+  matcher: string | undefined,
+): boolean {
   return groupsOf(hooks, event).some(
-    (g) => isObject(g) && Array.isArray(g.hooks) && g.hooks.some((h) => sameJson(h, handler)),
+    (g) =>
+      isObject(g) &&
+      (g.matcher === undefined || g.matcher === "" ? undefined : g.matcher) === matcher &&
+      Array.isArray(g.hooks) &&
+      g.hooks.some((h) => sameJson(h, handler)),
   );
 }
 
 /** Every handler Conveno wants on `event` is there, exactly. */
 const eventComplete = (env: AdapterEnv, hooks: JsonObject, event: HookEvent): boolean =>
-  HANDLERS[event].every((arg) => hasExactHook(hooks, event, handlerFor(env, arg)));
+  HANDLERS[event].every((arg) => hasExactHook(hooks, event, handlerFor(env, arg), MATCHERS[event]));
 
 /** The name `conveno doctor --verbose` shows for one event. Start and Stop also arm the listener. */
 const hookPartName = (e: HookEvent): string =>
@@ -277,7 +326,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
     for (const e of missing) {
       next[e] = [
         ...stripOurHooks(groupsOf(hooks, e)),
-        ...HANDLERS[e].map((arg) => ({ hooks: [handlerFor(env, arg)] })),
+        ...HANDLERS[e].map((arg) => groupFor(env, e, arg)),
       ];
     }
     const installed = [...HOOK_EVENTS, ...LEGACY_HOOK_EVENTS].some((e) =>
@@ -299,7 +348,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
         missing.map((e) => ({ path: ["hooks", e], value: next[e] })),
       ),
       ...pruneIfNew(p.settings),
-      description: `Add Conveno's ${listed(missing)} hooks to Claude Code. They deliver messages at the next prompt, after a tool call, at the end of a turn, or by waking an idle session through a background listener.`,
+      description: `Add Conveno's ${listed(missing)} hooks to Claude Code. They deliver messages at the next prompt, after a tool call, at the end of a turn, or by waking an idle session through a background listener, and show on Conveno's screen when Claude is waiting for you.`,
     });
   }
   return changes;
@@ -332,25 +381,29 @@ async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<Conf
   const hooks = hooksObject(setFile.value, p.settings);
   const next: JsonObject = { ...hooks };
   const edits: JsonEdit[] = [];
+  const before = baseline?.get(p.settings);
   for (const e of [...HOOK_EVENTS, ...LEGACY_HOOK_EVENTS]) {
     const groups = groupsOf(hooks, e);
     const stripped = stripOurHooks(groups);
     if (sameJson(groups, stripped)) continue;
-    if (stripped.length > 0) next[e] = stripped;
+    // An event left empty goes, unless it was there (empty) before the install.
+    const value = stripped.length > 0 || existedBefore(before, ["hooks", e]) ? stripped : undefined;
+    if (value !== undefined) next[e] = value;
     else delete next[e];
-    edits.push({ path: ["hooks", e], value: stripped.length > 0 ? stripped : undefined });
+    edits.push({ path: ["hooks", e], value });
   }
   if (edits.length > 0) {
-    // Dropping the last event takes the empty `hooks` object with it.
-    if (Object.keys(next).length === 0) edits.push({ path: ["hooks"], value: undefined });
+    // Dropping the last event takes the empty `hooks` object with it, unless it was there before.
+    if (Object.keys(next).length === 0 && !existedBefore(before, ["hooks"])) {
+      edits.push({ path: ["hooks"], value: undefined });
+    }
     changes.push({
       component: "hooks",
       kind: "remove",
       path: p.settings,
       before: setFile.raw,
       after: editJson(setFile, edits),
-      description:
-        "Remove the Conveno SessionStart, UserPromptSubmit, PostToolUse, Stop and SessionEnd hooks and the listener.",
+      description: "Remove Conveno's Claude Code hooks and the listener.",
     });
   }
   return changes;
@@ -525,13 +578,33 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
       const onNoSession = async () => {
         if (id !== undefined) await pendingTurns().mark(id);
       };
-      return contextOutput(event, await startTurnContext(own, { ...opts, onNoSession }));
+      const out = contextOutput(event, await startTurnContext(own, { ...opts, onNoSession }));
+      // A new prompt: nothing from before it still waits on the person.
+      await clearNeeds(ctx, input, "all", "cancelled");
+      return out;
     }
     case "PostToolUse":
-      if (inSubagent(input)) return EMPTY;
+    case "PostToolUseFailure":
+    case "PermissionDenied": {
+      // The call went ahead (answered in the window) or was turned down: its need is over. This
+      // also runs inside a subagent, whose calls ask for permission too.
+      await clearNeeds(
+        ctx,
+        input,
+        toolNeedIds(input),
+        event === "PermissionDenied" ? "cancelled" : "answered_elsewhere",
+      );
+      if (event !== "PostToolUse" || inSubagent(input)) return EMPTY;
       return contextOutput(event, await pendingHookContext(withSessionId(ctx, input, false), opts));
+    }
+    case "PermissionRequest":
+      return await permissionRequest(input, ctx);
+    case "Notification":
+      await notificationNeed(input, ctx);
+      return EMPTY;
     case "Stop": {
       await clearPendingTurn(input);
+      await clearNeeds(ctx, input, "all", "cancelled");
       const reason = await endTurnContinuation(withSessionId(ctx, input, false), {
         ...opts,
         allowContinue: !stopHookActive(input),
@@ -540,6 +613,7 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
     }
     case "SessionEnd":
       await clearPendingTurn(input);
+      await clearNeeds(ctx, input, "all", "cancelled");
       // The conversation ended (exit, /clear, resume into another): a turn that never reported its
       // end must not leave the window busy. Records the end only; nothing is handed over.
       await endTurnContinuation(withSessionId(ctx, input, false), { allowContinue: false });
@@ -579,6 +653,199 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
     }
     default:
       return EMPTY;
+  }
+}
+
+/** The needs a tool event can end: its own call's, and the window-only ones set by notifications. */
+function toolNeedIds(input: unknown): string[] {
+  const ids = [PROMPT_NEED_ID, ELICITATION_NEED_ID];
+  if (isObject(input) && typeof input.tool_name === "string") {
+    ids.unshift(needIdFor(input.tool_name, input.tool_input));
+  }
+  return ids;
+}
+
+/**
+ * "This conversation has shown a need": one empty file per Claude Code conversation in
+ * `<data dir>/claude-needs`, left by the hooks that set needs. The hooks that clear them run on
+ * every tool call and turn, so they ask the daemon only while the file is there.
+ */
+function needsMarker(input: unknown): string | undefined {
+  const id = claudeSessionId(input);
+  if (id === undefined) return undefined;
+  return join(
+    dataDir(process.platform, process.env, homedir()),
+    NEEDS_MARKER_FOLDER,
+    id.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 128),
+  );
+}
+
+function markNeeds(input: unknown): void {
+  const f = needsMarker(input);
+  if (f === undefined) return;
+  try {
+    mkdirSync(dirname(f), { recursive: true });
+    writeFileSync(f, "");
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Clear this session's needs (`all`, or the listed ids that are open). Only asks the daemon when
+ * this conversation has shown one. Never throws: an older daemon has no needs at all.
+ */
+async function clearNeeds(
+  ctx: HookContext,
+  input: unknown,
+  ids: readonly string[] | "all",
+  reason: "answered_elsewhere" | "expired" | "cancelled",
+): Promise<void> {
+  const marker = needsMarker(input);
+  if (marker === undefined || !existsSync(marker)) return;
+  const done = () => rmSync(marker, { force: true });
+  try {
+    const session = await ownSession(withSessionId(ctx, input, false));
+    const open = session?.needsYou ?? [];
+    if (!session || open.length === 0) return done();
+    if (ids === "all") {
+      await ctx.client["needs.clear"]({ sessionId: session.id, reason });
+      return done();
+    }
+    const gone = open.filter((n) => ids.includes(n.id));
+    for (const n of gone) {
+      await ctx.client["needs.clear"]({ sessionId: session.id, id: n.id, reason });
+    }
+    if (gone.length === open.length) done();
+  } catch {
+    // ignore
+  }
+}
+
+const needParams = (need: ClaudeNeed, expiresAt?: string) => ({
+  id: need.id,
+  kind: need.kind,
+  text: need.text,
+  ...(need.options ? { options: need.options } : {}),
+  ...(need.allowText ? { allowText: true } : {}),
+  ...(need.tool ? { tool: need.tool } : {}),
+  answerable: need.answerable,
+  ...(expiresAt ? { expiresAt } : {}),
+});
+
+/** The hook runs in a non-interactive run (`claude -p`, the Agent SDK, an ACP worker). */
+const nonInteractive = (): boolean => {
+  const entry = process.env.CLAUDE_CODE_ENTRYPOINT;
+  return entry !== undefined && NON_INTERACTIVE_ENTRYPOINTS.has(entry);
+};
+
+/**
+ * Claude Code ends a waiting PermissionRequest hook when the person turns the request down in the
+ * window (checked in 2.1.337), and at the hook's timeout. The need must not stay answerable then:
+ * `cleanup` runs, and the process exits. Returns the function that removes the handlers.
+ */
+function onEndSignal(cleanup: () => Promise<unknown>): () => void {
+  const signals = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
+  const handler = () => {
+    setTimeout(() => process.exit(0), 1_500).unref();
+    void cleanup()
+      .catch(() => undefined)
+      .finally(() => process.exit(0));
+  };
+  for (const s of signals) process.once(s, handler);
+  return () => {
+    for (const s of signals) process.off(s, handler);
+  };
+}
+
+/**
+ * PermissionRequest: Claude Code asks the person, and its dialog is on screen. Show the need on
+ * Conveno's screen and wait for an answer there; the window can answer at any time, which ends the
+ * need (PostToolUse) and this wait. No answer in time: the need stays as one only the window can
+ * answer, and the hook says nothing, so Claude Code's own dialog decides. Not in a run with no
+ * person at a window (an ACP worker's host asks Conveno itself).
+ */
+async function permissionRequest(
+  input: unknown,
+  ctx: HookContext,
+  waitMs = PERMISSION_WAIT_MS,
+): Promise<HookOutput> {
+  if (nonInteractive()) return EMPTY;
+  const need = needForPermission(input);
+  if (!need) return EMPTY;
+  let shown: string | undefined;
+  let stopOnSignal: (() => void) | undefined;
+  try {
+    const session = await ownSession(withSessionId(ctx, input, false));
+    if (!session) return EMPTY;
+    const sessionId = session.id;
+    const until = Date.now() + waitMs;
+    const here = need.answerable === "here";
+    await ctx.client["needs.set"]({
+      sessionId,
+      need: needParams(need, here ? new Date(until).toISOString() : undefined),
+    });
+    markNeeds(input);
+    if (!here) return EMPTY;
+    shown = sessionId;
+    stopOnSignal = onEndSignal(() =>
+      ctx.client["needs.clear"]({ sessionId, id: need.id, reason: "cancelled" }),
+    );
+    for (;;) {
+      const left = until - Date.now();
+      if (left <= 0) break;
+      const r = await ctx.client["needs.wait"]({
+        sessionId,
+        id: need.id,
+        timeoutMs: Math.min(left, NEED_WAIT_MAX_MS),
+      });
+      if (r.outcome === "cleared") return EMPTY;
+      if (r.outcome === "answered" && r.answer) {
+        const decision = decisionFor(input, need, r.answer);
+        if (!decision) return EMPTY;
+        return {
+          stdout: JSON.stringify({
+            hookSpecificOutput: { hookEventName: "PermissionRequest", decision },
+          }),
+          exitCode: 0,
+        };
+      }
+    }
+  } catch {
+    // An older daemon (no needs) or a lost connection: the window's dialog decides.
+  } finally {
+    stopOnSignal?.();
+  }
+  // Out of time, or the wait failed: the window still asks, so the need stays, answerable there
+  // only.
+  if (shown !== undefined) {
+    await ctx.client["needs.set"]({
+      sessionId: shown,
+      need: needParams({ ...need, answerable: "in-window", allowText: false }),
+    }).catch(() => undefined);
+  }
+  return EMPTY;
+}
+
+/**
+ * Notification: a prompt has waited in the window for a while. A permission prompt shows on
+ * Conveno's screen already when its PermissionRequest hook ran; this covers the prompts that have
+ * none (a sandboxed command's network request) and MCP elicitation forms, which only the window
+ * can answer.
+ */
+async function notificationNeed(input: unknown, ctx: HookContext): Promise<void> {
+  const need = needForNotification(input);
+  if (!need) return;
+  try {
+    const session = await ownSession(withSessionId(ctx, input, false));
+    if (!session) return;
+    if (need.kind === "permission" && session.needsYou?.some((n) => n.kind === "permission")) {
+      return;
+    }
+    await ctx.client["needs.set"]({ sessionId: session.id, need: needParams(need) });
+    markNeeds(input);
+  } catch {
+    // ignore
   }
 }
 
@@ -640,6 +907,7 @@ export const claudeAdapter: Adapter = {
   hook,
   hookWithoutSession,
   listenEvents: [LISTEN_EVENT],
+  waitEvents: ["PermissionRequest"],
   delivery,
   wakeNote,
   doctorWarnings,
