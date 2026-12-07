@@ -239,11 +239,11 @@ describe("the lead's switch in Worker access", () => {
     mounted.push(r);
     const frame = (): string => stripVTControlCharacters(r.lastFrame() ?? "");
     (globalThis as { __open?: () => void }).__open?.();
-    await vi.waitFor(() => expect(frame()).toContain("Let the lead answer"));
+    await vi.waitFor(() => expect(frame()).toContain("Lead answers"));
     expect(frame()).toContain("only you answer");
     await pressUntil(r.stdin, DOWN, () => expect(frame()).toMatch(/› Read and edit/));
     await pressUntil(r.stdin, DOWN, () => expect(frame()).toMatch(/› Everything/));
-    await pressUntil(r.stdin, DOWN, () => expect(frame()).toMatch(/› Let the lead answer/));
+    await pressUntil(r.stdin, DOWN, () => expect(frame()).toMatch(/› Lead answers/));
     r.stdin.write("\r");
     await vi.waitFor(() => expect(setLeadAnswers).toHaveBeenCalledWith(true));
     await vi.waitFor(() => expect(frame()).toContain("the lead can answer"));
