@@ -174,9 +174,22 @@ async function readIfExists(path: string): Promise<string | null> {
   }
 }
 
+/**
+ * Grok 2 starts MCP servers with almost none of its own environment (HOME, PATH, SHELL, TERM and
+ * the like; checked live on 2.0.13), while hooks get all of it. The server is given the variables
+ * that place Conveno's socket and data folder, so it finds the same daemon as the hooks. Grok fills
+ * in `${NAME:-}` when it loads the config, with an empty value when the variable is unset, which
+ * Conveno reads as unset. Not on Windows, where this was not checked.
+ */
+const grokVar = (name: string): string => `\${${name}:-}`;
+const SERVER_ENV: Record<string, string> = {
+  XDG_RUNTIME_DIR: grokVar("XDG_RUNTIME_DIR"),
+  XDG_DATA_HOME: grokVar("XDG_DATA_HOME"),
+};
+
 const specOf = (env: AdapterEnv): ServerSpec => {
   const [command = "conveno", ...args] = [...env.conveno.command, "mcp", "--cli", "grok"];
-  return { command, args };
+  return { command, args, ...(env.platform === "win32" ? {} : { env: SERVER_ENV }) };
 };
 
 async function detect(env: AdapterEnv): Promise<Detection> {

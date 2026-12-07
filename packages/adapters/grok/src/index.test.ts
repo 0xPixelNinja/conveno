@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import grokDefault, { grokAdapter as grok, WATCHER_REQUEST, watcherRequest } from "./index.js";
 
 interface Doc {
-  mcp_servers: Record<string, { command: string; args: string[] }>;
+  mcp_servers: Record<string, { command: string; args: string[]; env?: Record<string, string> }>;
   permission: { rules: Record<string, unknown>[] };
 }
 
@@ -78,6 +78,13 @@ beforeEach(async () => {
 afterEach(async () => {
   await rm(home, { recursive: true, force: true });
 });
+
+/** What Conveno passes to its MCP server outside Windows. */
+const grokVar = (name: string): string => `\${${name}:-}`;
+const SERVER_ENV = {
+  XDG_RUNTIME_DIR: grokVar("XDG_RUNTIME_DIR"),
+  XDG_DATA_HOME: grokVar("XDG_DATA_HOME"),
+};
 
 describe("metadata", () => {
   it("is exported by name and as default; the next turn is reached through the inbox", async () => {
@@ -173,6 +180,7 @@ describe("plan", () => {
         "[mcp_servers.conveno]",
         'command = "conveno"',
         'args = ["mcp", "--cli", "grok"]',
+        `env = { XDG_RUNTIME_DIR = "${grokVar("XDG_RUNTIME_DIR")}", XDG_DATA_HOME = "${grokVar("XDG_DATA_HOME")}" }`,
         "",
         "[[permission.rules]]",
         'action = "allow"',
@@ -325,6 +333,7 @@ describe("plan", () => {
     expect(t.mcp_servers.conveno).toEqual({
       command: "/new/conveno",
       args: ["mcp", "--cli", "grok"],
+      env: SERVER_ENV,
     });
     expect(t.permission.rules).toEqual([
       MCP_RULE,
@@ -338,7 +347,28 @@ describe("plan", () => {
     expect((await toml()).mcp_servers.conveno).toEqual({
       command: "/opt/my node/node",
       args: ["/c/cli.js", "mcp", "--cli", "grok"],
+      env: SERVER_ENV,
     });
+    expect(await grok.plan(e)).toEqual([]);
+  });
+
+  it("passes the socket and data folder variables to the server, which Grok 2 starts without them", async () => {
+    // An install from before this change has no env table: it is updated.
+    await put(
+      cfg(),
+      '[mcp_servers.conveno]\ncommand = "conveno"\nargs = ["mcp", "--cli", "grok"]\n',
+    );
+    const c = at(await grok.plan(env()), cfg());
+    expect(c).toMatchObject({ component: "mcp", kind: "update" });
+    await apply(await grok.plan(env()));
+    expect((await toml()).mcp_servers.conveno?.env).toEqual(SERVER_ENV);
+    expect(await grok.plan(env())).toEqual([]);
+  });
+
+  it("writes no env table on Windows", async () => {
+    const e = env({ platform: "win32" });
+    await apply(await grok.plan(e));
+    expect((await toml()).mcp_servers.conveno?.env).toBeUndefined();
     expect(await grok.plan(e)).toEqual([]);
   });
 

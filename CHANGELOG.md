@@ -45,6 +45,7 @@
 
 ### Fixed
 
+- Grok: Conveno's tools now find the same Conveno as its hooks on Linux and macOS computers that set XDG_RUNTIME_DIR. Grok 2 starts tools without most of your environment, so Conveno passes that setting on.
 - Antigravity: Conveno no longer counts a message as delivered when Antigravity does not know the conversation it was sent to.
 
 ## 0.2.5 (2026-12-06)
