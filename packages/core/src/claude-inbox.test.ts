@@ -268,7 +268,7 @@ describe("claudeInboundSetting", () => {
 
   it("reads the user settings, from CLAUDE_CONFIG_DIR when set", () => {
     expect(setting({ [user]: val("accept") })).toEqual({ value: "accept", source: user });
-    const alt = "/cfg/settings.json";
+    const alt = join("/cfg", "settings.json");
     expect(claudeUserSettingsPath({ home, env: { CLAUDE_CONFIG_DIR: "/cfg" } })).toBe(alt);
     expect(
       setting(

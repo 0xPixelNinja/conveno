@@ -1273,7 +1273,10 @@ describe("hook events for needs you", () => {
 
 describe("needs you in hooks", () => {
   let dataRoot: string;
-  const marker = (id = "abc123") => join(dataRoot, "conveno", "claude-needs", id);
+  // Where the adapter keeps markers on this OS (XDG on Linux, Library on macOS, LOCALAPPDATA on
+  // Windows), with the variables stubbed below.
+  const marker = (id = "abc123") =>
+    join(dataDir(process.platform, process.env), "claude-needs", id);
   const markerExists = () => existsSync(marker());
 
   beforeEach(async () => {
