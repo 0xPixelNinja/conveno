@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -31,6 +31,28 @@ interface HookRun {
 
 const EVENTS_FILE = () => join(dir, "events.jsonl");
 const STOPPED_FILE = () => join(dir, "stopped");
+const HUNG_PIDS_FILE = () => join(dir, "hung-pids");
+
+/**
+ * Every hanging hook was stopped. On Windows `child.kill()` ends the process without running its
+ * SIGTERM handler, so the "stopped" file is not written there: a hook whose process is gone counts.
+ */
+function hungStopped(): boolean {
+  if (existsSync(STOPPED_FILE())) return true;
+  if (!existsSync(HUNG_PIDS_FILE())) return false;
+  const pids = readFileSync(HUNG_PIDS_FILE(), "utf8").split("\n").filter(Boolean).map(Number);
+  return (
+    pids.length > 0 &&
+    pids.every((pid) => {
+      try {
+        process.kill(pid, 0);
+        return false;
+      } catch {
+        return true;
+      }
+    })
+  );
+}
 
 /**
  * A stand-in for `conveno`. It appends the stdin JSON of every hook run to events.jsonl, prints
@@ -48,7 +70,7 @@ let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{
 const i=JSON.parse(s);const e=i.hook_event_name;
 fs.appendFileSync(${JSON.stringify(EVENTS_FILE())},s+"\\n");
 if(cfg.out[e]!==undefined)process.stdout.write(cfg.out[e]);
-if(cfg.hang.includes(e)){process.on("SIGTERM",()=>{fs.appendFileSync(${JSON.stringify(STOPPED_FILE())},"1");process.exit(0);});setInterval(()=>{},1000);}
+if(cfg.hang.includes(e)){fs.appendFileSync(${JSON.stringify(HUNG_PIDS_FILE())},process.pid+"\\n");process.on("SIGTERM",()=>{fs.appendFileSync(${JSON.stringify(STOPPED_FILE())},"1");process.exit(0);});setInterval(()=>{},1000);}
 });\n`,
   );
   return script;
@@ -264,10 +286,10 @@ describe("OpenCode 2 plugin: the listener", () => {
     const cleanup = plugin.setup(t.ctx);
     t.ended();
     await until(async () => (await ran("Listen")).length > 0);
-    expect(existsSync(STOPPED_FILE())).toBe(false);
+    expect(hungStopped()).toBe(false);
     t.push({ type: "session.execution.started", data: { sessionID: "ses_main" } });
-    await until(() => existsSync(STOPPED_FILE()));
-    expect(existsSync(STOPPED_FILE())).toBe(true);
+    await until(() => hungStopped());
+    expect(hungStopped()).toBe(true);
     cleanup();
   });
 
@@ -290,8 +312,8 @@ describe("OpenCode 2 plugin: the listener", () => {
     t.ended();
     await until(async () => (await ran("Listen")).length > 0);
     cleanup();
-    await until(() => existsSync(STOPPED_FILE()));
-    expect(existsSync(STOPPED_FILE())).toBe(true);
+    await until(() => hungStopped());
+    expect(hungStopped()).toBe(true);
   });
 });
 
@@ -587,8 +609,8 @@ describe("OpenCode 2 plugin: session lifecycle events", () => {
     });
     await until(async () => (await ran("Deleted")).length > 0);
     expect((await ran("Deleted"))[0]?.sessionID).toBe("ses_main");
-    await until(() => existsSync(STOPPED_FILE()));
-    expect(existsSync(STOPPED_FILE())).toBe(true);
+    await until(() => hungStopped());
+    expect(hungStopped()).toBe(true);
     cleanup();
   });
 
