@@ -748,10 +748,11 @@ Conveno will change 4 files.
 
   ~/.codex/config.toml  (new file)
     Add the "conveno" MCP server in Codex config (mcp_servers.conveno). It lets Codex call Conveno's own tools without asking each time (default_tools_approval_mode = "approve", this server only).
-    @@ -0,0 +1,4 @@
+    @@ -0,0 +1,5 @@
     +[mcp_servers.conveno]
     +command = "conveno"
     +args = ["mcp", "--cli", "codex"]
+    +env_vars = ["XDG_RUNTIME_DIR", "XDG_DATA_HOME", "CODEX_HOME"]
     +default_tools_approval_mode = "approve"
 
   ~/.codex/hooks.json  (new file)
