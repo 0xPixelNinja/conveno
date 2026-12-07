@@ -10,6 +10,9 @@ export const INBOX_MAX_CHARS = 50_000;
 /** Posts in a row that fail before the inbox is given up for this process. */
 export const INBOX_MAX_FAILURES = 3;
 const RETRY_MS = 5_000;
+/** The `message.report` detail for a held batch. */
+export const HELD_DETAIL =
+  "Claude Code is holding it: crossSessionInbound is set to hold messages from other sessions.";
 
 /** Why the inbox waker stopped for good. */
 export type InboxStop = WakeStop | "failed" | "held" | "stopped";
@@ -25,8 +28,9 @@ export interface InboxWakerOptions {
    */
   ready?: (signal: AbortSignal) => Promise<boolean>;
   /**
-   * Hand one batch to Claude Code. False: not handed over. `held`: handed over, but no turn started,
-   * so Claude Code keeps such messages from Claude; the inbox is given up at once.
+   * Hand one batch to Claude Code. False: not handed over (requeued). `held`: handed over, but no
+   * turn started, so Claude Code keeps such messages from Claude: they are reported held, not
+   * requeued, and the inbox is given up at once.
    */
   post: (text: string, msgId: string) => Promise<boolean | "held">;
   isHostAlive?: () => boolean;
@@ -99,10 +103,24 @@ export function startInboxWaker(o: InboxWakerOptions): InboxWaker {
           ...(o.isHostAlive ? { isHostAlive: o.isHostAlive } : {}),
           inject: async (text, messages) => {
             const res = await o.post(text, msgIdFor(messages)).catch(() => false);
+            if (res === "held") {
+              // Claude Code has the messages but keeps them from Claude. Not requeued: it may
+              // still show them (the person approves, or a setting changes), and they must not
+              // arrive twice. Reported as held so the sender sees it.
+              gaveUp = "held";
+              r.abort();
+              await client?.["message.report"]({
+                sessionId,
+                ids: messages.slice(0, 100).map((m) => m.id),
+                state: "held",
+                detail: HELD_DETAIL,
+              }).catch(() => undefined);
+              return true;
+            }
             const ok = res === true;
             failures = ok ? 0 : failures + 1;
-            if (res === "held" || failures >= INBOX_MAX_FAILURES) {
-              gaveUp = res === "held" ? "held" : "failed";
+            if (failures >= INBOX_MAX_FAILURES) {
+              gaveUp = "failed";
               r.abort();
             }
             return ok;
