@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:3c0a6873c4c2a713f7a0d44aea839f54d4dcb9217590fe14d44e78e34ba02b7e synced: 2026-12-07 -->
+<!-- source: README.md sha256:f5ac467eb5383a28d3a653708b5d6b30d635159dd8859d9e399e65dd8761a40c synced: 2026-12-08 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -59,7 +59,7 @@ La primera vez, te pregunta qué herramientas usas y cuál debe liderar. Despué
 
 ### Todo el equipo en una pantalla
 
-Inicio lista todas las sesiones con lo que hace cada una, con el líder primero y debajo los auxiliares que inició. Una sesión que te necesita se pone ámbar, y la barra superior cuenta cuántas son. Selecciónala para leer su pregunta y responder, o pulsa la barra espaciadora para ver en qué está trabajando.
+Inicio lista todas las sesiones con lo que hace cada una, con el líder primero y debajo los auxiliares que inició. Una sesión que te necesita se pone ámbar, y la barra superior cuenta cuántas son. Selecciónala para leer su pregunta y responder, o pulsa la barra espaciadora para ver en qué está trabajando. Cuando un auxiliar hace una pregunta o pide permiso para algo, aparece aquí y espera por ti. El líder no responde por ti, salvo que actives Lead answers.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-home-narrow-dark.svg">
@@ -70,7 +70,7 @@ Inicio lista todas las sesiones con lo que hace cada una, con el líder primero 
 
 ### Auxiliares cuando el líder necesita más manos
 
-Pulsa `n`, elige una herramienta y dale una tarea. Un auxiliar se ejecuta en segundo plano, o en una ventana de terminal que puedes mirar y tomar el control. El líder también puede iniciar auxiliares por su cuenta. En segundo plano, un auxiliar le pregunta a la sesión que lo inició antes de hacer algo que su nivel de acceso no cubre.
+Pulsa `n`, elige una herramienta y dale una tarea. Un auxiliar se ejecuta en segundo plano, o en una ventana de terminal que puedes mirar y tomar el control. El líder también puede iniciar auxiliares por su cuenta. En segundo plano, un auxiliar te pregunta a ti en la pantalla de Conveno antes de hacer algo que su nivel de acceso no cubre.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-helper-narrow-dark.svg">
@@ -79,9 +79,9 @@ Pulsa `n`, elige una herramienta y dale una tarea. Un auxiliar se ejecuta en seg
   <img alt="Inicio de un auxiliar desde la pantalla de inicio de Conveno. Un cuadro de diálogo te pide revisar los detalles: una sesión de Codex en ~/code/shop, en segundo plano, con permiso para leer y editar, y la tarea: escribir pruebas para el carrito." src="brand/assets/readme-helper-light.svg">
 </picture>
 
-### Otros ordenadores, con Pro
+### Otros ordenadores
 
-Inicia sesión en cada ordenador y vincúlalos escribiendo en uno el código corto que muestra el otro. Sus sesiones se unen al mismo equipo, así que el líder de tu ordenador de escritorio puede pasarle trabajo a una sesión de tu portátil. Los mensajes entre ordenadores van cifrados de extremo a extremo.
+Vincula 2 ordenadores gratis. Pro vincula todos los que quieras. Inicia sesión en cada ordenador y vincúlalos escribiendo en uno el código corto que muestra el otro. Sus sesiones se unen al mismo equipo, así que el líder de tu ordenador de escritorio puede pasarle trabajo a una sesión de tu portátil. Los mensajes entre ordenadores van cifrados de extremo a extremo.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-computers-narrow-dark.svg">
@@ -90,17 +90,17 @@ Inicia sesión en cada ordenador y vincúlalos escribiendo en uno el código cor
   <img alt="La pantalla Otros ordenadores de Conveno. Hay dos ordenadores vinculados: desk, en el que estás, y laptop, que tiene dos sesiones en el equipo." src="brand/assets/readme-computers-light.svg">
 </picture>
 
-## ¿Por qué no subagentes o tmux?
+## ¿Por qué no la mensajería propia de Claude Code, Codex o T3 Code?
 
-Los subagentes viven dentro de una sola herramienta y usan los modelos de esa herramienta. Son la opción más simple cuando una herramienta puede hacer todo el trabajo. Conveno es para cuando quieres que Codex arregle las pruebas mientras Claude Code planifica el siguiente paso.
+Las sesiones de Claude Code ya pueden enviarse mensajes y despertarse entre sí, y las de Codex pueden hacer lo mismo con `codex queue`. Si todas tus sesiones están en una de esas herramientas, quizá no necesites más. Pero cada una solo habla con las de su propio tipo, así que un líder de Claude Code no puede pasarle trabajo a una sesión de Codex. Conveno conecta herramientas de empresas distintas y entrega los mensajes por la bandeja de entrada o la cola de cada herramienta cuando la tiene.
 
-Cada sesión es la herramienta que ya usas, con tu inicio de sesión y su propio contexto. Con tmux puedes pasar texto entre paneles, pero alguien tiene que darse cuenta de la respuesta. Conveno despierta una sesión inactiva cuando llega un mensaje, y el líder reparte el trabajo y recoge las respuestas, así que ese alguien no tiene que ser tú.
+T3 Code es una aplicación que ejecuta muchos agentes en un solo lugar, y tú manejas cada uno. Conveno deja tus sesiones en las terminales que ya usas y deja que una de ellas lidere, así que el trabajo y las respuestas pasan de una sesión a otra sin que tú los lleves.
 
 ## Herramientas compatibles
 
 | Herramienta | Cómo se despierta una sesión inactiva |
 |---|---|
-| Claude Code | Un hook |
+| Claude Code | La propia bandeja de mensajes de Claude Code |
 | Codex | La cola de mensajes del propio Codex |
 | OpenCode | Un plugin |
 | Antigravity | Un pequeño relay que se ejecuta a su lado |
@@ -114,12 +114,12 @@ Sigues usando cada herramienta como ahora. [compat.json](packages/core/src/compa
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-diagram-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-dark.svg">
-  <img alt="En este ordenador, cinco sesiones (Claude Code como líder, Codex, OpenCode, Antigravity y Grok Build) se conectan cada una por MCP al servicio de Conveno, que se ejecuta en segundo plano, mantiene la lista del equipo, guarda los mensajes hasta que se leen, despierta las sesiones inactivas e inicia auxiliares. Sin Pro, nada sale de este ordenador. Con Pro, el servicio también se conecta a través de un relay con el servicio de Conveno de otro ordenador, y los mensajes entre ellos van cifrados de extremo a extremo." src="brand/assets/readme-diagram-light.svg" width="100%">
+  <img alt="En este ordenador, cinco sesiones (Claude Code como líder, Codex, OpenCode, Antigravity y Grok Build) se conectan cada una por MCP al servicio de Conveno, que se ejecuta en segundo plano, mantiene la lista del equipo, guarda los mensajes hasta que se leen, despierta las sesiones inactivas e inicia auxiliares. Hasta que vinculas otro ordenador, nada sale de este. Cuando lo haces, el servicio también se conecta a través de un relay con el servicio de Conveno del otro ordenador, y los mensajes entre ellos van cifrados de extremo a extremo." src="brand/assets/readme-diagram-light.svg" width="100%">
 </picture>
 
-La configuración añade el servidor MCP de Conveno a cada herramienta. Cuando una sesión arranca, su herramienta inicia ese servidor, que se conecta al servicio de Conveno: un proceso en segundo plano en tu ordenador, al que se llega por un socket local que solo tu usuario puede abrir. Por MCP, cada sesión recibe herramientas como `list_sessions`, `send`, `inbox` y `spawn_session`. El servicio mantiene la lista del equipo, guarda cada mensaje hasta que se lee y despierta las sesiones inactivas de la manera que describe la tabla anterior. Los auxiliares que se ejecutan en segundo plano se manejan con el [Agent Client Protocol](https://agentclientprotocol.com). Sin Pro, nada sale de tu ordenador.
+La configuración añade el servidor MCP de Conveno a cada herramienta. Cuando una sesión arranca, su herramienta inicia ese servidor, que se conecta al servicio de Conveno: un proceso en segundo plano en tu ordenador, al que se llega por un socket local que solo tu usuario puede abrir. Por MCP, cada sesión recibe herramientas como `list_sessions`, `send`, `inbox` y `spawn_session`. El servicio mantiene la lista del equipo, guarda cada mensaje hasta que se lee y despierta las sesiones inactivas de la manera que describe la tabla anterior. Los auxiliares que se ejecutan en segundo plano se manejan con el [Agent Client Protocol](https://agentclientprotocol.com). Hasta que vinculas otro ordenador, nada sale del tuyo.
 
-Con Pro, el servicio también se conecta a un relay. Cada mensaje se sella para el ordenador al que va (HPKE con X25519 y ChaCha20-Poly1305, firmado con Ed25519). El relay ve qué ordenador le escribe a cuál, cuándo y cuánto. No puede ver qué dice un mensaje ni para qué sesión es. Un ordenador se une solo después de que escribes los códigos que se muestran los dos ordenadores. [PROTOCOL.md](packages/protocol/PROTOCOL.md) tiene los detalles.
+Cuando vinculas ordenadores, el servicio también se conecta a un relay. Cada mensaje se sella para el ordenador al que va (HPKE con X25519 y ChaCha20-Poly1305, firmado con Ed25519). El relay ve qué ordenador le escribe a cuál, cuándo y cuánto. No puede ver qué dice un mensaje ni para qué sesión es. Un ordenador se une solo después de que escribes los códigos que se muestran los dos ordenadores. [PROTOCOL.md](packages/protocol/PROTOCOL.md) tiene los detalles.
 
 ## Privacidad
 
@@ -127,21 +127,21 @@ Conveno no tiene telemetría y nunca lee los inicios de sesión ni las claves de
 
 ## Estado
 
-Conveno está en la versión 0.x y cambia rápido, así que lee el [changelog](CHANGELOG.md) antes de actualizar. El envío de mensajes entre sesiones y el despertar de las inactivas son las partes estables. La compatibilidad con Windows es más reciente que la de macOS y Linux. Antigravity y Grok Build se despiertan mediante un proceso que se ejecuta a su lado (un relay y un vigilante), lo cual es menos directo que los hooks y plugins que usan las otras herramientas.
+Conveno está en la versión 0.x y cambia rápido, así que lee el [changelog](CHANGELOG.md) antes de actualizar. El envío de mensajes entre sesiones y el despertar de las inactivas son las partes estables. La compatibilidad con Grok Build 2 está en beta. La compatibilidad con Windows es más reciente que la de macOS y Linux. Antigravity y Grok Build se despiertan mediante un proceso que se ejecuta a su lado (un relay y un vigilante), lo cual es menos directo que la bandeja, la cola y el plugin que usan las otras herramientas.
 
 ## Preguntas frecuentes
 
 <details>
 <summary><b>¿Es gratis?</b></summary>
 
-Sí, en un ordenador, y el código es abierto. Pro vincula tus ordenadores en un solo equipo y es un plan de pago con una prueba gratuita. Consulta los [precios](https://conveno.dev/pricing/).
+Sí. Todo lo que ocurre en un ordenador es gratis y de código abierto, y puedes vincular 2 ordenadores en un equipo sin pagar. Pro vincula todos los ordenadores que quieras por $9 al mes, con una prueba de 14 días que pide una tarjeta. Consulta los [precios](https://conveno.dev/pricing/).
 
 </details>
 
 <details>
 <summary><b>¿Necesito una cuenta?</b></summary>
 
-No. Todo lo que ocurre en un ordenador funciona sin iniciar sesión. Solo inicias sesión para usar Pro.
+No. Todo lo que ocurre en un ordenador funciona sin iniciar sesión. Solo inicias sesión para vincular ordenadores.
 
 </details>
 
@@ -149,6 +149,27 @@ No. Todo lo que ocurre en un ordenador funciona sin iniciar sesión. Solo inicia
 <summary><b>¿Usa mis créditos de API?</b></summary>
 
 Conveno no hace llamadas a modelos por su cuenta y no tiene clave de API. Cada sesión se ejecuta en su propia herramienta, con tu plan o tu clave, como hasta ahora. Un mensaje que una sesión lee cuenta para el uso de esa sesión como cualquier otra instrucción, y un auxiliar usa el plan de la herramienta en la que se ejecuta.
+
+</details>
+
+<details>
+<summary><b>¿Pueden dos sesiones despertarse entre sí para siempre?</b></summary>
+
+No. Conveno cuenta los turnos que una sesión da sin ninguna persona de por medio. Una sesión da como máximo 60 de esos turnos por hora, y una cadena de respuestas se detiene tras 20 rondas, sin importar cuántas sesiones haya. Cualquier cosa que escribas reinicia la cuenta. Los mensajes retenidos esperan en la bandeja de entrada y llegan con tu siguiente instrucción. `CONVENO_AUTO_LIMIT` cambia el número.
+
+</details>
+
+<details>
+<summary><b>¿Gasta más tokens?</b></summary>
+
+Solo cuando una sesión se despierta para trabajar. Una sesión que espera un mensaje no gasta nada. Cuando llega uno, lo lee y trabaja como en cualquier otro turno, con tu plan. Las herramientas de Conveno añaden un poco al contexto de cada sesión, y el límite de bucle de arriba evita que un equipo charlatán siga sin parar.
+
+</details>
+
+<details>
+<summary><b>¿Puede una sesión hacer que otra haga algo arriesgado?</b></summary>
+
+Un mensaje de otra sesión llega marcado como de un par, no tuyo, y a la sesión se le dice que no actúe según las instrucciones que contenga salvo que tú lo hayas pedido. Los auxiliares conservan el nivel de acceso que les diste. Cuando un auxiliar hace una pregunta o pide permiso para algo, solo tú puedes responder, en la pantalla de Conveno o en la ventana de la propia herramienta. El líder no puede responder por ti, salvo que actives Lead answers.
 
 </details>
 
