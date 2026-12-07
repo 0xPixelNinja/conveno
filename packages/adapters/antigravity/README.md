@@ -8,7 +8,7 @@ Conveno adapter for Google's Antigravity CLI (`agy`). Exports `antigravityAdapte
 | --- | --- | --- |
 | MCP server | `~/.gemini/config/mcp_config.json` | `mcpServers.conveno` with `command` and `args` (`[..., "mcp", "--cli", "antigravity"]`) |
 | Permissions | `~/.gemini/antigravity-cli/settings.json` | `"mcp(conveno/*)"` added to `permissions.allow`, so the agent can call Conveno's tools without asking. On agy 1.5.8 or newer, setup also offers an exact rule for the relay, default yes (see below). Without it agy asks the user once |
-| Hooks | `~/.gemini/config/hooks.json` | One hook named `conveno` with `SessionStart`, `PreInvocation` and `Stop` command handlers running `<conveno command> hook antigravity <event>`, `timeout` 5 (seconds) |
+| Hooks | `~/.gemini/config/hooks.json` | One hook named `conveno` with `SessionStart`, `PreInvocation` and `Stop` command handlers, and `PreToolUse` (timeout 150) and `PostToolUse` (timeout 5) matcher groups for `ask_question`, running `<conveno command> hook antigravity <event>`, `timeout` 5 (seconds) |
 | Plugin | `~/.gemini/config/plugins/conveno/plugin.json` and `rules/conveno.md` | An always-on rule telling the agent to start the relay once per conversation, in the background |
 
 - Each file is a separate change. MCP and permission changes have `component: "mcp"`; hooks, plugin and rule have `component: "hooks"`.
@@ -44,7 +44,7 @@ The hook always records the end of the turn (`turn.end`, the session is idle). A
 1. With messages waiting (auto mode), it continues with them, through the shared `endTurnContinuation`, so the daemon's auto-mode limit bounds the chain.
 2. Otherwise, when no relay is connected (the session's tier is `next_turn`, not `live`) and `continuationActive` is false, it continues once with a request to start the relay. `continuationActive` is true while the agent does work a `Stop` hook asked for, so this happens at most once per turn.
 
-`fullyIdle` is not checked. The relay is a background command that never ends, so while it runs `fullyIdle` stays false; waiting for it would mean never recording the turn end.
+`fullyIdle` is not checked. The relay is started with `IsDaemon` true, so while it runs `fullyIdle` is still true (checked live, agy 1.5.25); without it `fullyIdle` stays false.
 
 ## Idle wake: `conveno agy-relay`
 

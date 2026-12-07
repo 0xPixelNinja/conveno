@@ -5,6 +5,9 @@
 ### Added
 
 - Groundwork for "needs you": a helper can tell Conveno it is waiting on you for a permission or a question, and Conveno keeps track of the answer. Only you can answer, from Conveno's screen.
+- Grok: when Grok asks to approve a tool call or asks you a question, Conveno shows it as waiting in Grok's own window.
+- Antigravity: when a helper session asks you a question, you can answer it from Conveno's screen. Any other question shows as waiting in Antigravity's window.
+- Antigravity: the relay that wakes an idle conversation now runs as a background daemon task.
 - Conveno now keeps a clearer record of each message: stored, delivered, held by the tool, refused, unknown or read. A message that may already have arrived is never sent again by itself.
 - When a helper is waiting on you, its row on Conveno's screen says "needs you" with the question. Press `y` to answer: allow or deny a request, pick a choice, or type an answer. If only the helper's own window can answer, Conveno says so.
 - Background helpers now ask you, not the lead, when they want to do something their access does not cover, and they can ask you questions too. The lead hears that a helper is waiting for you but cannot answer for you. To let the lead answer again, turn on "Let the lead answer" in worker access.

@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { open, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   type Adapter,
@@ -37,6 +37,7 @@ import {
   sameJson,
   uninstallLauncher,
 } from "@conveno/core";
+import { NEED_OPTIONS_MAX, NEED_TEXT_MAX } from "@conveno/protocol";
 import {
   addConfig,
   hasAnyRule,
@@ -80,8 +81,17 @@ const TURN_START_EVENT = "UserPromptSubmit";
 const TURN_FAILED_EVENTS = ["StopFailure", "StopCancelled"] as const;
 /** Fires after any turn end, and again once the session has settled (10-hooks.md, idle_prompt). */
 const IDLE_EVENT = "Notification";
-/** The `Notification` matcher: only the idle ping reaches the hook. */
-const IDLE_MATCHER = "idle_prompt";
+/**
+ * The `Notification` types Conveno listens for: the idle ping, a tool call that asks for approval
+ * and a question for the person. A `|` list is a list of exact names in Grok's matcher syntax.
+ */
+const IDLE_NOTICE = "idle_prompt";
+const PERMISSION_NOTICE = "permission_prompt";
+const QUESTION_NOTICE = "elicitation_dialog";
+const IDLE_MATCHER = `${IDLE_NOTICE}|${PERMISSION_NOTICE}|${QUESTION_NOTICE}`;
+/** The needs this hook sets on the session. */
+const PERMISSION_NEED = "grok-permission";
+const QUESTION_NEED = "grok-question";
 /**
  * A conversation starts (`/new`, `/clear`, a resumed one: `source` new or load) or ends. Their
  * output cannot add text. The start moves the window's session to the conversation; the end clears
@@ -343,7 +353,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
       before: hookFile.raw,
       after: editJson(hookFile, edits),
       pruneEmptyDir: 1,
-      description: `Add a ${HOOK_EVENT} hook that continues the agent with waiting Conveno messages at the end of a turn, a ${MID_TURN_EVENT} hook that adds them to a tool result while it works, and hooks that tell Conveno when a conversation starts or ends and when a turn starts, fails or is cancelled. Grok runs these hooks in folders the user trusts.`,
+      description: `Add a ${HOOK_EVENT} hook that continues the agent with waiting Conveno messages at the end of a turn, a ${MID_TURN_EVENT} hook that adds them to a tool result while it works, and hooks that tell Conveno when a conversation starts or ends and when a turn starts, fails or is cancelled. Approvals and questions in Grok show in Conveno as waiting in Grok's window. Grok runs these hooks in folders the user trusts.`,
     });
   }
 
@@ -534,6 +544,146 @@ async function markBusy(ctx: HookContext): Promise<void> {
   }
 }
 
+/** How much of the transcript's end is read to find the call that is waiting. */
+const TRANSCRIPT_TAIL_BYTES = 64 * 1024;
+
+/** The last `tool_use` of the transcript's last such line, or null. Never throws. */
+async function pendingCall(path: unknown): Promise<{ name: string; input: JsonObject } | null> {
+  if (typeof path !== "string" || path === "") return null;
+  try {
+    const file = await open(path, "r");
+    try {
+      const { size } = await file.stat();
+      const length = Math.min(size, TRANSCRIPT_TAIL_BYTES);
+      const buf = Buffer.alloc(length);
+      await file.read(buf, 0, length, size - length);
+      const lines = buf.toString("utf8").split("\n");
+      for (let i = lines.length - 1; i >= 0; i--) {
+        const line = lines[i]?.trim();
+        if (!line) continue;
+        let row: unknown;
+        try {
+          row = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        const message = isObject(row) ? row.message : undefined;
+        const content = isObject(message) ? message.content : undefined;
+        if (!Array.isArray(content)) continue;
+        for (let j = content.length - 1; j >= 0; j--) {
+          const part = content[j];
+          if (isObject(part) && part.type === "tool_use" && typeof part.name === "string") {
+            return { name: part.name, input: isObject(part.input) ? part.input : {} };
+          }
+        }
+      }
+    } finally {
+      await file.close();
+    }
+  } catch {
+    // No transcript, or one that cannot be read: the need falls back to a plain line.
+  }
+  return null;
+}
+
+const clip = (text: string, max: number): string => text.trim().replace(/\s+/g, " ").slice(0, max);
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+
+/** The permission need's text and tool for a pending call, plain and short. */
+function permissionNeed(call: { name: string; input: JsonObject } | null): {
+  text: string;
+  tool?: string;
+} {
+  if (call === null) return { text: "Grok is asking to use a tool." };
+  const { name, input } = call;
+  const path = clip(
+    str(input.path) ||
+      str(input.file_path) ||
+      str(input.target_notebook) ||
+      str(input.notebook_path),
+    300,
+  );
+  let text: string;
+  let tool = name;
+  if (name === "Shell" && str(input.command) !== "") {
+    text = `Grok wants to run: ${clip(str(input.command), NEED_TEXT_MAX - 30)}`;
+  } else if (name === "CallMcpTool" && str(input.toolName) !== "") {
+    tool = [str(input.server), str(input.toolName)].filter(Boolean).join(" ");
+    text = `Grok wants to use ${clip(tool, 300)}`;
+  } else if (["Write", "StrReplace", "EditNotebook"].includes(name) && path !== "") {
+    text = `Grok wants to edit ${path}`;
+  } else if (name === "Delete" && path !== "") {
+    text = `Grok wants to delete ${path}`;
+  } else {
+    text = `Grok wants to use ${clip(name, 100)}`;
+  }
+  const cleanTool = clip(tool, 200);
+  return { text: text.slice(0, NEED_TEXT_MAX), ...(cleanTool === "" ? {} : { tool: cleanTool }) };
+}
+
+/** The question need's text and options for a pending AskQuestion call. */
+function questionNeed(call: { name: string; input: JsonObject } | null): {
+  text: string;
+  options?: { id: string; label: string; effect: "other" }[];
+} {
+  const fallback = { text: "Grok is asking you a question." };
+  if (call === null || call.name !== "AskQuestion") return fallback;
+  const questions = Array.isArray(call.input.questions)
+    ? call.input.questions.filter(isObject)
+    : [];
+  const text = [str(call.input.title), ...questions.map((q) => str(q.prompt))]
+    .map((t) => clip(t, 500))
+    .filter(Boolean)
+    .join(" ")
+    .slice(0, NEED_TEXT_MAX);
+  if (text === "") return fallback;
+  const raw = questions[0]?.options;
+  const options = (Array.isArray(raw) ? raw : [])
+    .filter(isObject)
+    .map((o, i) => ({ id: str(o.id) || String(i), label: clip(str(o.label), 200) }))
+    .filter((o) => o.label !== "")
+    .slice(0, NEED_OPTIONS_MAX)
+    .map((o) => ({ id: o.id.slice(0, 128), label: o.label, effect: "other" as const }));
+  return { text, ...(options.length > 0 ? { options } : {}) };
+}
+
+/**
+ * Says the session waits on the person in Grok's own window. Grok lets no hook answer, so every
+ * need is `in-window`. Best effort: an older daemon has no `needs.set`, and nothing here throws.
+ */
+async function setNeed(kind: "permission" | "question", data: JsonObject, ctx: HookContext) {
+  try {
+    const call = await pendingCall(data.transcriptPath);
+    if (late(ctx, {})) return;
+    const session = await ownSession(ctx);
+    if (!session) return;
+    const need =
+      kind === "permission"
+        ? { id: PERMISSION_NEED, kind, answerable: "in-window" as const, ...permissionNeed(call) }
+        : { id: QUESTION_NEED, kind, answerable: "in-window" as const, ...questionNeed(call) };
+    await ctx.client["needs.set"]({ sessionId: session.id, need: { allowText: false, ...need } });
+  } catch {
+    // An older daemon answers method-not-found; the hook behaves as before.
+  }
+}
+
+/** Clears this hook's needs, when the session has any open. Best effort, never throws. */
+async function clearNeeds(
+  ctx: HookContext,
+  reason: "answered_elsewhere" | "cancelled",
+): Promise<void> {
+  try {
+    const session = await ownSession(ctx);
+    if (!session) return;
+    const open = (session.needsYou ?? []).map((n) => n.id);
+    for (const id of [PERMISSION_NEED, QUESTION_NEED]) {
+      if (open.includes(id)) await ctx.client["needs.clear"]({ sessionId: session.id, id, reason });
+    }
+  } catch {
+    // An older daemon has no needs.clear.
+  }
+}
+
 /** Tells the daemon the turn ended without handing anything over. */
 async function markIdle(ctx: HookContext): Promise<void> {
   await endTurnContinuation(ctx, { allowContinue: false });
@@ -622,23 +772,35 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
       if (!inSubagent(data)) await ownSession(ctx).catch(() => null);
       return EMPTY;
     case SESSION_END_EVENT:
-      if (!inSubagent(data)) await markIdle(ctx);
+      if (!inSubagent(data)) await Promise.all([markIdle(ctx), clearNeeds(ctx, "cancelled")]);
       return EMPTY;
     case MID_TURN_EVENT: {
       // A subagent's tool calls are not the session's turn: its messages wait for the main agent.
       if (inSubagent(data)) return EMPTY;
-      const text = await pendingHookContext(ctx);
+      // The tool ran, so an approval or a question that waited for it was answered.
+      const [text] = await Promise.all([
+        pendingHookContext(ctx),
+        clearNeeds(ctx, "answered_elsewhere"),
+      ]);
       return text === null ? EMPTY : context(MID_TURN_EVENT, text);
     }
     case HOOK_EVENT:
-      return stopHook(data, ctx);
+      if (inSubagent(data)) return EMPTY;
+      return (await Promise.all([stopHook(data, ctx), clearNeeds(ctx, "cancelled")]))[0];
     case TURN_START_EVENT:
-      if (!inSubagent(data)) await markBusy(ctx);
+      if (!inSubagent(data)) await Promise.all([markBusy(ctx), clearNeeds(ctx, "cancelled")]);
       return EMPTY;
-    case IDLE_EVENT:
+    case IDLE_EVENT: {
+      if (inSubagent(data)) return EMPTY;
+      const type = data.notificationType;
+      if (type === PERMISSION_NOTICE) await setNeed("permission", data, ctx);
+      else if (type === QUESTION_NOTICE) await setNeed("question", data, ctx);
+      else await markIdle(ctx);
+      return EMPTY;
+    }
     case "StopFailure":
     case "StopCancelled":
-      if (!inSubagent(data)) await markIdle(ctx);
+      if (!inSubagent(data)) await Promise.all([markIdle(ctx), clearNeeds(ctx, "cancelled")]);
       return EMPTY;
     default:
       return EMPTY;
