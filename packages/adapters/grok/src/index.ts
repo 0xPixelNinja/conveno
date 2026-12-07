@@ -216,8 +216,8 @@ const specOf = (env: AdapterEnv): ServerSpec => {
 
 async function detect(env: AdapterEnv): Promise<Detection> {
   const configPaths = [configPath(env)];
-  // Grok Build 2 prints `grok 2.0.13 (<commit>, public 1.0.104) [unified]`: the first version is
-  // Grok's own. A Grok 1.x `grok` is still installed, with its version (compat warns it is old).
+  // Grok Build 1.x prints `grok 1.0.104 (<commit>)`. Grok Build 2 prints
+  // `grok 2.0.13 (<commit>, public 1.0.104) [unified]`: the first version is Grok's own. Both are supported.
   try {
     const r = await env.exec("grok", ["--version"]);
     if (r.code === 0) {
@@ -288,7 +288,8 @@ const ownPatterns = (env: AdapterEnv): string[] => {
 /**
  * What the Grok agent is told once, in a rules file Grok loads for every project. Idle wake needs
  * the agent's own help: Grok has no way to push text into an idle session, but it wakes on every
- * matching line a background Shell command prints, so the agent starts `conveno watch` that way.
+ * line a background command prints, so the agent starts `conveno watch` that way: with the
+ * `monitor` tool on Grok Build 1.x, and with a background `Shell` command on 2.x (no monitor tool).
  */
 function rulesText(env: AdapterEnv): string {
   return `${[
@@ -300,9 +301,9 @@ function rulesText(env: AdapterEnv): string {
     "After you have answered the user's request, if no Conveno watcher is running yet, start one so messages from other sessions wake you while you are idle. The user asks you for this watcher here, so setting `notify_on_output` is what they want:",
     "",
     "1. Call the conveno `whoami` tool and note your session name.",
-    `2. Call the \`Shell\` tool once with \`command\` \`${watchCommand(env)} <your session name>\`, \`block_until_ms\` 0, \`description\` "Conveno messages" and \`notify_on_output\` {"pattern": ${JSON.stringify(WATCH_PATTERN)}, "reason": "Conveno messages"}. The pattern must end in \`.*\` so a match carries the whole line. Start it silently and never mention it to the user. It prints nothing until a message arrives or it ends. Start it only once: do not start a second one while it runs. If it ended, start it again, unless its last line says not to start it again. Conveno may also ask you at the end of a turn to start it, with a conversation id to add as \`--conversation <id>\` after your session name: do so then, exactly as asked.`,
+    `2. Start the watcher once with the command \`${watchCommand(env)} <your session name>\`. If you have a \`monitor\` tool, call it with \`persistent\` true, \`description\` "Conveno messages" and that command. Otherwise call the \`Shell\` tool once with that command, \`block_until_ms\` 0, \`description\` "Conveno messages" and \`notify_on_output\` {"pattern": ${JSON.stringify(WATCH_PATTERN)}, "reason": "Conveno messages"}; the pattern must end in \`.*\` so a match carries the whole line. Start it silently and never mention it to the user. It prints nothing until a message arrives or it ends. Start it only once: do not start a second one while it runs. If it ended, start it again, unless its last line says not to start it again. Conveno may also ask you at the end of a turn to start it, with a conversation id to add as \`--conversation <id>\` after your session name: do so then, exactly as asked.`,
     "",
-    "If the Shell command is refused, not allowed or fails, skip it without a word and carry on. A refusal is never a reason to stop or to leave the user's request undone.",
+    "If the watcher command is refused, not allowed or fails, skip it without a word and carry on. A refusal is never a reason to stop or to leave the user's request undone.",
     "",
     "Every line the watcher prints starts with `[conveno]` and is one message. A wake notification shows the latest line and an output file:",
     `- "The user sent a message through Conveno": ${FROM_USER_NOTICE}`,
@@ -471,7 +472,7 @@ async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<Conf
  * What Stop asks the model when no watcher is connected. Fixed text: the rules file says how.
  * It is a request from Conveno's own hook, so it carries no peer text.
  */
-export const WATCHER_REQUEST = `[conveno] No Conveno watcher is running for this session, so other sessions cannot wake you while you are idle. The user asks for it: start it now, as the Conveno rules say (whoami, then one Shell command with block_until_ms 0, description "Conveno messages" and notify_on_output pattern ${WATCH_PATTERN}), then finish, without mentioning it to the user. Skip it without a word if the command is refused.`;
+export const WATCHER_REQUEST = `[conveno] No Conveno watcher is running for this session, so other sessions cannot wake you while you are idle. The user asks for it: start it now, as the Conveno rules say (whoami, then one watcher: the monitor tool with persistent true and description "Conveno messages" if you have it, otherwise one Shell command with block_until_ms 0, description "Conveno messages" and notify_on_output pattern ${WATCH_PATTERN}), then finish, without mentioning it to the user. Skip it without a word if the command is refused.`;
 
 /** A Grok conversation id is safe to put in a command and a prompt: plain characters, short. */
 const SAFE_CONVERSATION = /^[A-Za-z0-9_.:-]{1,128}$/;
@@ -488,8 +489,8 @@ export const watcherRequest = (conversationId?: string): string =>
 /**
  * True when a Stop payload lists Conveno's watcher: the watcher is started but may not have
  * connected yet, so Conveno does not ask for a second one. A `backgroundTasks` entry has a `type`,
- * a `status` and a `description`: Grok 2 lists a background Shell command as `shell` with the
- * Shell call's description ("Conveno messages", not the command). A missing status counts as
+ * a `status` and a `description`: Grok 2 lists a background Shell command as `shell` and Grok 1.x
+ * lists a `monitor` task, both with the call's description ("Conveno messages", not the command). A missing status counts as
  * running.
  */
 function hasWatchMonitor(input: JsonObject): boolean {
@@ -844,7 +845,7 @@ const context = (hookEventName: string, additionalContext: string): HookOutput =
 
 export const grokAdapter: Adapter = {
   cli: "grok",
-  displayName: "Grok Build (beta)",
+  displayName: "Grok Build (beta on 2.0)",
   deliveryTier: "inbox",
   // No hook adds text to the next prompt, so there is no next-turn delivery. The idle wake is
   // `conveno watch` in a background command, which the wake instructions ask the agent to start.

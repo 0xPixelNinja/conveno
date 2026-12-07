@@ -88,6 +88,10 @@ const SERVER_ENV = {
   XDG_DATA_HOME: grokVar("XDG_DATA_HOME"),
 };
 
+/** The need text of the first `set` call; the mock is typed with no arguments. */
+const firstNeedText = (set: { mock: { calls: unknown[] } }): string | undefined =>
+  (set.mock.calls[0] as unknown as [{ need: { text: string } }] | undefined)?.[0].need.text;
+
 describe("metadata", () => {
   it("is exported by name and as default; the next turn is reached through the inbox", async () => {
     expect(grokDefault).toBe(grok);
@@ -204,10 +208,10 @@ describe("plan", () => {
     expect(r).toMatchObject({ component: "hooks", kind: "add", before: null });
     expect(r.after.startsWith("<!-- Written by Conveno.")).toBe(true);
     expect(r.after).toContain("`Shell` tool once");
+    expect(r.after).toContain("`monitor` tool, call it with `persistent` true");
     expect(r.after).toContain("`block_until_ms` 0");
     expect(r.after).toContain("notify_on_output");
     expect(r.after).toContain(String.raw`"pattern": "^\\[conveno\\].*"`);
-    expect(r.after).not.toContain("`monitor`");
     expect(r.after).toContain("`conveno watch <your session name>`");
     expect(r.after).toContain("unless its last line says not to start it again");
     expect(r.after).toContain("The user's request always comes first");
@@ -1455,16 +1459,13 @@ describe("needs you", () => {
       '{"role":"user","message":{"content":[{"type":"tool_result","content":"done"}]}}\n';
     const { client, set } = setup();
     await run(client, "Notification", notify("permission_prompt", await transcript(lines)));
-    const need = (set.mock.calls[0]?.[0] as { need: { text: string } }).need;
-    expect(need.text).toBe("Grok is asking to use a tool.");
+    expect(firstNeedText(set)).toBe("Grok is asking to use a tool.");
   });
 
   it("adds a plain question need on the notice only when the question hook set none", async () => {
     const { client, set } = setup();
     await run(client, "Notification", notify("elicitation_dialog"));
-    expect((set.mock.calls[0]?.[0] as { need: { text: string } }).need.text).toBe(
-      "Grok is asking you a question.",
-    );
+    expect(firstNeedText(set)).toBe("Grok is asking you a question.");
   });
 
   it("falls back to a plain line without a readable transcript", async () => {

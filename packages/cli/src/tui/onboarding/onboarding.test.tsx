@@ -888,7 +888,7 @@ describe("keys", () => {
       .split("\n")
       .filter((l) => /\[.\]/.test(l));
     expect(rows).toHaveLength(5);
-    for (const r of rows) expect(squash(r).trim()).toMatch(/^[›]? ?\[.\] [A-Za-z ()]+$/);
+    for (const r of rows) expect(squash(r).trim()).toMatch(/^[›]? ?\[.\] [A-Za-z0-9. ()]+$/);
     expect(t.frame()).not.toMatch(/installed|on this computer|already|update/);
   });
 
@@ -1408,7 +1408,7 @@ describe("reducer", () => {
     expect(s.step).toBe("question");
     expect(s.questions[0]).toMatchObject({
       kind: "missing",
-      title: "Grok Build (beta) isn't installed",
+      title: "Grok Build (beta on 2.0) isn't installed",
     });
     s = reduce(s, { type: "answer", yes: true });
     expect(s.step).toBe("access");

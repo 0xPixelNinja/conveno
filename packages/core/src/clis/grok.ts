@@ -4,15 +4,16 @@ export const grok = {
   id: "grok",
   name: "Grok Build",
   shortName: "grok",
-  beta: true,
+  beta: "beta on 2.0",
   binaries: ["grok"],
   install: {
     route: {
       kind: "script",
-      sh: "https://x.ai/cli/unified/install.sh",
-      ps: "https://x.ai/cli/unified/install.ps1",
+      sh: "https://x.ai/cli/install.sh",
+      ps: "https://x.ai/cli/install.ps1",
     },
-    // The unified installer puts grok, agent and gork in ~/.grok/bin (%USERPROFILE%\.grok\bin on Windows).
+    // The stable installer gives Grok Build 1.x and the unified one (x.ai/cli/unified/install.sh) gives 2.x; both are
+    // supported. Both put grok in ~/.grok/bin (%USERPROFILE%\.grok\bin on Windows).
     dirs: [{ from: "home", path: [".grok", "bin"] }],
   },
   spawn: {
