@@ -19,6 +19,8 @@ interface FakeOptions {
   out?: Record<string, string>;
   /** Events whose process keeps running until it is killed, like the real Listen. */
   hang?: string[];
+  /** Start the stand-in through a .cmd wrapper, like the `conveno` shim npm writes on Windows. */
+  viaCmd?: boolean;
 }
 
 interface HookRun {
@@ -205,7 +207,13 @@ function v2Context(opts: ContextOptions = {}) {
 async function load(opts: FakeOptions = {}) {
   const script = await fakeConveno(opts);
   const file = join(dir, "conveno.mjs");
-  await writeFile(file, pluginSource([process.execPath, script]));
+  let command = [process.execPath, script];
+  if (opts.viaCmd) {
+    const shim = join(dir, "fake-conveno.cmd");
+    await writeFile(shim, `@"${process.execPath}" "${script}" %*\r\n`);
+    command = [shim];
+  }
+  await writeFile(file, pluginSource(command));
   return (await import(`${file}?${Math.random()}`)).default;
 }
 
@@ -314,6 +322,24 @@ describe("OpenCode 2 plugin: idle hook, queue delivery and title", () => {
 });
 
 describe("OpenCode 2 plugin: the listener", () => {
+  // The hook runs under cmd.exe here, so killing only the child would leave the listener running.
+  it.runIf(process.platform === "win32")(
+    "stops the whole listener process tree when conveno runs through a .cmd wrapper",
+    async () => {
+      const plugin = await load({ hang: ["Listen"], viaCmd: true });
+      const t = v2Context();
+      const cleanup = plugin.setup(t.ctx);
+      t.ended();
+      await until(async () => (await ran("Listen")).length > 0);
+      await until(() => existsSync(HUNG_PIDS_FILE()));
+      expect(hungStopped()).toBe(false);
+      t.push({ type: "session.execution.started", data: { sessionID: "ses_main" } });
+      await until(() => hungStopped());
+      expect(hungStopped()).toBe(true);
+      cleanup();
+    },
+  );
+
   it("stops the listener when a new execution starts", async () => {
     const plugin = await load({ hang: ["Listen"] });
     const t = v2Context();

@@ -92,6 +92,22 @@ function run(event, sessionID, directory, extra) {
     JSON.stringify({ hook_event_name: event, sessionID, directory, hostPid: process.pid, ...extra }),
   );
   return { child, done };
+}
+
+// Ends a hook and everything it started. Through the Windows shell the child is cmd.exe with the
+// hook under it, and killing only cmd.exe would leave a listener running that takes messages with
+// nowhere to hand them. taskkill /T ends the whole tree.
+function killTree(child) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  if (SHELL && child.pid !== undefined) {
+    const k = spawn("taskkill", ["/T", "/F", "/PID", String(child.pid)], {
+      stdio: "ignore",
+      windowsHide: true,
+    });
+    k.once("error", () => child.kill());
+    return;
+  }
+  child.kill();
 }`;
 }
 
@@ -143,7 +159,7 @@ export default {
 
     const stop = (sessionID) => {
       if (!listener || (sessionID !== undefined && listener.sessionID !== sessionID)) return;
-      listener.child.kill();
+      killTree(listener.child);
       listener = undefined;
     };
 
@@ -292,7 +308,7 @@ export default {
       const entry = needs.get(id);
       if (!entry) return;
       needs.delete(id);
-      entry.child?.kill();
+      killTree(entry.child);
       if (answered.delete(id)) return;
       if (entry.root) void run("Settled", entry.root, directory, { needId: id, reason }).done;
     };
@@ -464,7 +480,7 @@ export default {
       controller.abort();
       stop();
       // A reloaded plugin shows the requests again with the same ids.
-      for (const entry of needs.values()) entry.child?.kill();
+      for (const entry of needs.values()) killTree(entry.child);
     };
   },
 };
