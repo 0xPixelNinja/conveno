@@ -4,10 +4,15 @@ import {
   type Adapter,
   type AdapterEnv,
   type Baseline,
+  CLAUDE_INBOX_MIN_VERSION,
   CLAUDE_PENDING_TURN_FOLDER,
   type ConfigChange,
+  claudeInboundSetting,
+  claudeInboxNote,
+  compareVersions,
   type DeliveryCapabilities,
   type Detection,
+  type DoctorWarning,
   dataDir,
   dataPaths,
   endTurnContinuation,
@@ -19,6 +24,7 @@ import {
   parseCliVersion,
   pendingHookContext,
   pendingTurn,
+  pidAlive,
   pruneIfNew,
   readSettings,
   requeueMessages,
@@ -408,6 +414,44 @@ async function hookWithoutSession(event: string, input: unknown): Promise<void> 
   if (id !== undefined) await pendingTurns().mark(id);
 }
 
+/** The note folder the MCP server writes (`claudeInboxNote`). */
+const inboxNote = () => claudeInboxNote(dataDir(process.platform, process.env, homedir()));
+
+/**
+ * Conveno's MCP server wakes this session through Claude Code's inbox, so this listener must not
+ * listen: the daemon keeps one listener per session, and the newest replaces the other. It arms the
+ * server's note instead, which lets the server start waking the session. The server leaves its note
+ * before it registers the session, so the note is looked for only once the session is registered;
+ * a session that never registers leaves the listener to its usual wait.
+ */
+async function armInbox(ctx: HookContext, isAlive = pidAlive): Promise<boolean> {
+  const socket = process.env.CLAUDE_CODE_MESSAGING_SOCKET?.trim();
+  if (!socket) return false;
+  const until = Date.now() + LISTEN_REGISTER_WAIT_MS;
+  for (;;) {
+    const session = await ownSession(ctx).catch(() => null);
+    if (session) {
+      const note = inboxNote();
+      if (!note.active(socket, isAlive)) return false;
+      note.arm(socket);
+      return true;
+    }
+    if (Date.now() >= until || !(await hostAlive(ctx))) return false;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+}
+
+/**
+ * Tell an MCP server that wakes this session through the inbox that a turn started, so it knows its
+ * post was not held back by Claude Code (`crossSessionInbound`).
+ */
+function noteTurn(isAlive = pidAlive): void {
+  const socket = process.env.CLAUDE_CODE_MESSAGING_SOCKET?.trim();
+  if (!socket) return;
+  const note = inboxNote();
+  if (note.active(socket, isAlive)) note.turnStarted(socket);
+}
+
 /** A turn that ended no longer waits for its session to register. */
 async function clearPendingTurn(input: unknown): Promise<void> {
   const id = claudeSessionId(input);
@@ -467,6 +511,7 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
     case "SessionStart":
       return contextOutput(event, await pendingHookContext(withSessionId(ctx, input, true), opts));
     case "UserPromptSubmit": {
+      noteTurn();
       const own = withSessionId(ctx, input, true);
       const id = own.nativeId;
       // A prompt can come before the MCP server registered (Claude Code started with a prompt):
@@ -506,6 +551,7 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
       const armedByStart = isObject(input) && input.hook_event_name === "SessionStart";
       const own = withSessionId(ctx, input, armedByStart);
       if (!(await mayListen(own, input))) return EMPTY;
+      if (await armInbox(own)) return EMPTY;
       const r = await waitForWorkBatch(own, {
         maxMs: LISTEN_MAX_MS,
         registerWaitMs: LISTEN_REGISTER_WAIT_MS,
@@ -527,6 +573,52 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
 
 const delivery = (): DeliveryCapabilities => ({ nextTurn: true, endOfTurn: true, idleWake: true });
 
+/** The installed version is new enough for the inbox; an unknown version counts as new enough. */
+const inboxVersionOk = (version: string | undefined): boolean => {
+  const cmp =
+    version === undefined ? undefined : compareVersions(version, CLAUDE_INBOX_MIN_VERSION);
+  return cmp === undefined || cmp >= 0;
+};
+
+const inboundFor = (env: AdapterEnv) =>
+  claudeInboundSetting({ platform: env.platform, home: env.home, env: env.env, cwd: env.cwd });
+
+/** `conveno doctor`'s note for Claude Code: how idle sessions are woken. */
+async function wakeNote(env: AdapterEnv, d: Detection): Promise<string | undefined> {
+  if (!inboxVersionOk(d.version)) {
+    return `wakes idle sessions with a hook (${CLAUDE_INBOX_MIN_VERSION} or newer uses its inbox)`;
+  }
+  return inboxDeliversFor(env)
+    ? "wakes idle sessions through its inbox"
+    : "wakes idle sessions with a hook";
+}
+
+const inboxDeliversFor = (env: AdapterEnv): boolean => {
+  const v = inboundFor(env).value;
+  return v === undefined || v === "accept";
+};
+
+/** `conveno doctor` warns when Claude Code keeps Conveno's messages from Claude. */
+async function doctorWarnings(env: AdapterEnv): Promise<DoctorWarning[]> {
+  const d = await detect(env);
+  if (!d.installed || !inboxVersionOk(d.version)) return [];
+  const s = inboundFor(env);
+  if (s.value !== "hold" && s.value !== "refuse") return [];
+  const where = s.source ?? "your Claude Code settings";
+  const what = s.invalid
+    ? `Claude Code holds messages from your other sessions because crossSessionInbound in ${where} has a value it does not know.`
+    : s.value === "hold"
+      ? `Claude Code holds messages from your other sessions (crossSessionInbound is "hold" in ${where}).`
+      : `Claude Code drops messages from your other sessions (crossSessionInbound is "refuse" in ${where}).`;
+  return [
+    {
+      what,
+      fix: `Remove crossSessionInbound from ${where} if you want Conveno to wake idle sessions through Claude Code's inbox.`,
+      why: "Until then Conveno wakes idle Claude Code sessions with its background hook, which works the same but stops after 8 quick wakes in a row.",
+    },
+  ];
+}
+
 export const claudeAdapter: Adapter = {
   cli: "claude",
   displayName: "Claude Code",
@@ -538,6 +630,8 @@ export const claudeAdapter: Adapter = {
   hookWithoutSession,
   listenEvents: [LISTEN_EVENT],
   delivery,
+  wakeNote,
+  doctorWarnings,
 };
 
 export default claudeAdapter;

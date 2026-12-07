@@ -4,7 +4,7 @@ exports[`doctor > is green after init with a daemon up 1`] = `
 "  ✓ daemon  running, 0 sessions
 
     CLI     NAME         VERSION  MCP  HOOKS  DELIVERY                           NOTE
-  ✓ claude  Claude Code  2.1.4    yes  yes    next turn, end of turn, idle wake  wakes idle sessions
+  ✓ claude  Claude Code  2.1.4    yes  yes    next turn, end of turn, idle wake  wakes idle sessions with a hook (2.1.331 or newer uses its inbox)
 
 ACP workers (conveno spawn <cli>)
   - claude  to enable, install the ACP adapter: npm i -g @agentclientprotocol/claude-agent-acp@0.112.0 (or run conveno setup to fetch it with npx)

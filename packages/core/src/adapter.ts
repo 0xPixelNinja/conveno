@@ -192,6 +192,13 @@ export interface OptionalSetup {
   applyWrites?(env: AdapterEnv): { paths: string[]; note: string };
 }
 
+/** One `conveno doctor` warning: what is wrong, how to fix it, and optionally why it matters. */
+export interface DoctorWarning {
+  what: string;
+  fix: string;
+  why?: string;
+}
+
 export interface Adapter {
   cli: CliKind;
   displayName: string;
@@ -203,6 +210,10 @@ export interface Adapter {
   optional?: readonly OptionalSetup[];
   /** Plain lines `conveno doctor` prints under this CLI, such as a one-time approval it asks for. */
   doctorNotes?(env: AdapterEnv): Promise<string[]>;
+  /** `conveno doctor`'s table note for a CLI that wakes idle sessions: how it does it. */
+  wakeNote?(env: AdapterEnv, detection: Detection): Promise<string | undefined>;
+  /** Warnings `conveno doctor` prints and counts for this CLI: something keeps a part from working. */
+  doctorWarnings?(env: AdapterEnv): Promise<DoctorWarning[]>;
   /**
    * `baseline` is the files as they were before the install, when `conveno uninstall` still has
    * the backup. Without it an emptied list or object is taken to be Conveno's and goes.

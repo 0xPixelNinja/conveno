@@ -5,20 +5,28 @@ import {
   attachAcpSession,
   baseName,
   CLAUDE_PENDING_TURN_FOLDER,
+  type ClaudeInboxTarget,
   type ConvenoClient,
   ConvenoError,
   claimSpawnRecord,
+  claudeInboundSetting,
+  claudeInboxNote,
+  claudeInboxTarget,
   cliDescriptor,
   dataDir as convenoDataDir,
   dataPaths,
   detectRepo,
   formatInbox,
   HEARTBEAT_INTERVAL_MS,
+  type InboundSetting,
+  type InboxStat,
+  inboundDelivers,
   isAntigravityApp,
   type ModelMenus,
   NOT_FROM_USER_NOTICE,
   pendingTurn,
   pidAlive,
+  postToClaudeInbox,
   readAncestry,
   readModelMenus,
   realSpawnDeps,
@@ -45,6 +53,12 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import manifest from "../package.json" with { type: "json" };
+import {
+  type InboxStop,
+  type InboxWaker,
+  type InboxWakerOptions,
+  startInboxWaker,
+} from "./claude-inbox.js";
 
 const SERVER_VERSION: string = manifest.version;
 
@@ -105,7 +119,62 @@ export interface CreateServerOptions {
   isAlive?: (pid: number) => boolean;
   /** Called once the server has left for good (orphaned, or the daemon retired its session). */
   onExit?: () => void;
+  /**
+   * Wake this Claude Code session through Claude Code's own inbox (`CLAUDE_CODE_MESSAGING_SOCKET`)
+   * instead of the background hook listener. Only for `cli: "claude"`; unset: never.
+   */
+  claudeInbox?: ClaudeInboxOptions;
 }
+
+export interface ClaudeInboxOptions {
+  /** The environment Claude Code started this server with. */
+  env: Readonly<Record<string, string | undefined>>;
+  platform: NodeJS.Platform;
+  home: string;
+  /** A second daemon connection, for the waker's event subscription. */
+  connect: () => Promise<ConvenoClient>;
+  /** Defaults: the real ones. */
+  uid?: number;
+  lstat?: (path: string) => InboxStat;
+  post?: typeof postToClaudeInbox;
+  inbound?: () => InboundSetting;
+  runWaker?: InboxWakerOptions["runWaker"];
+  retryMs?: number;
+  /** How often to look whether the hook listener armed the inbox. Default 1 s. */
+  armPollMs?: number;
+  /** How long a post may take to start a turn before it counts as held. */
+  turnWaitMs?: number;
+}
+
+/**
+ * Milliseconds a post has to start a turn. Claude Code starts one within a second or two; a turn
+ * that never starts means it holds the message (an inbound `hold`, perhaps from a `--settings` flag
+ * Conveno cannot see).
+ */
+export const INBOX_TURN_WAIT_MS = 20_000;
+
+/** Poll `check` until it is true (resolves true) or `signal` fires (false). */
+function waitUntil(check: () => boolean, signal: AbortSignal, everyMs: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (check()) return resolve(true);
+    if (signal.aborted) return resolve(false);
+    const t = setInterval(() => {
+      if (!check()) return;
+      clearInterval(t);
+      signal.removeEventListener("abort", onAbort);
+      resolve(true);
+    }, everyMs);
+    t.unref?.();
+    const onAbort = () => {
+      clearInterval(t);
+      resolve(false);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+/** How this server wakes its idle session, for whoami and tests. */
+export type WakePath = { kind: "inbox" } | { kind: "hooks"; reason: string } | { kind: "none" };
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: true };
 
@@ -182,7 +251,14 @@ export function formatSessionTable(sessions: readonly Session[], nowMs: number):
   return [LIST_NOTICE, "", line(header), ...rows.map(line)].join("\n");
 }
 
-function whoamiText(s: Session): string {
+/** The line whoami adds for a Claude Code session: how Conveno wakes it when it is idle. */
+function wakeLine(w: WakePath): string[] {
+  if (w.kind === "inbox") return ["Idle wake: Claude Code inbox"];
+  if (w.kind === "hooks") return [`Idle wake: background hook (${w.reason})`];
+  return [];
+}
+
+function whoamiText(s: Session, wake: WakePath = { kind: "none" }): string {
   return [
     `Name: ${s.name}`,
     `CLI: ${s.cli}${s.cliVersion ? ` ${s.cliVersion}` : ""}`,
@@ -190,6 +266,7 @@ function whoamiText(s: Session): string {
     `Device: ${s.deviceId}`,
     `Orchestrator: ${s.isOrchestrator ? "yes" : "no"}`,
     `Session id: ${s.id}`,
+    ...wakeLine(wake),
   ].join("\n");
 }
 
@@ -269,6 +346,100 @@ export function createServer(opts: CreateServerOptions): McpServer {
 
   const isAlive = opts.isAlive ?? pidAlive;
   const parentGone = (): boolean => opts.parentPid !== undefined && !isAlive(opts.parentPid);
+
+  let wakePath: WakePath = { kind: "none" };
+  let inboxWaker: InboxWaker | undefined;
+  let inboxSocket: string | undefined;
+  const inboxNote = claudeInboxNote(spawnDataDir);
+  const releaseInbox = (): void => {
+    if (inboxSocket !== undefined) inboxNote.release(inboxSocket, process.pid);
+    inboxSocket = undefined;
+  };
+
+  /**
+   * Decide, once the client said who it is, whether this Claude Code session is woken through its
+   * inbox. The note that makes its hook listener stand down is left before the session registers:
+   * a listener checks it only once it sees the session registered.
+   */
+  const chooseWakePath = (): ClaudeInboxTarget | undefined => {
+    const o = opts.claudeInbox;
+    if (cli !== "claude" || !o) return undefined;
+    const check = claudeInboxTarget({
+      env: o.env,
+      platform: o.platform,
+      version: mcp.server.getClientVersion()?.version,
+      ...(o.uid !== undefined ? { uid: o.uid } : {}),
+      ...(o.lstat ? { lstat: o.lstat } : {}),
+    });
+    if (!check.ok) {
+      wakePath = { kind: "hooks", reason: check.reason };
+      return undefined;
+    }
+    const inbound = (o.inbound ?? (() => claudeInboundSetting({ ...o, cwd })))();
+    if (!inboundDelivers(inbound)) {
+      wakePath = {
+        kind: "hooks",
+        reason: `crossSessionInbound is ${inbound.value}${inbound.source ? ` in ${inbound.source}` : ""}`,
+      };
+      return undefined;
+    }
+    if (!inboxNote.claim(check.target.path, process.pid)) {
+      wakePath = { kind: "hooks", reason: "the inbox note could not be written" };
+      return undefined;
+    }
+    inboxSocket = check.target.path;
+    wakePath = { kind: "inbox" };
+    return check.target;
+  };
+
+  const startInbox = (target: ClaudeInboxTarget): void => {
+    const o = opts.claudeInbox;
+    if (!o || inboxWaker || shutting) return;
+    const post = o.post ?? postToClaudeInbox;
+    inboxWaker = startInboxWaker({
+      connect: o.connect,
+      ready: (signal) =>
+        waitUntil(() => inboxNote.armed(target.path), signal, o.armPollMs ?? 1_000),
+      session: async () => {
+        const s = await ensure();
+        return actingId ?? s.id;
+      },
+      post: async (text, msgId) => {
+        // The socket is checked again before every post: it must still be the user's own.
+        const again = claudeInboxTarget({
+          env: o.env,
+          platform: o.platform,
+          ...(o.uid !== undefined ? { uid: o.uid } : {}),
+          ...(o.lstat ? { lstat: o.lstat } : {}),
+        });
+        if (!again.ok || again.target.path !== target.path) return false;
+        const since = Date.now();
+        if (!(await post(again.target, text, { msgId }))) return false;
+        // Claude Code says nothing back. A turn that starts is the sign the message got through.
+        const turn = AbortSignal.timeout(o.turnWaitMs ?? INBOX_TURN_WAIT_MS);
+        const started = await waitUntil(() => inboxNote.turnSince(target.path, since), turn, 250);
+        return started ? true : "held";
+      },
+      isHostAlive: () => {
+        const pid = hostPidKnown;
+        return pid === undefined || isAlive(pid);
+      },
+      onStop: (why: InboxStop) => {
+        releaseInbox();
+        if (why !== "stopped") wakePath = { kind: "hooks", reason: `the inbox stopped (${why})` };
+      },
+      ...(o.runWaker ? { runWaker: o.runWaker } : {}),
+      ...(o.retryMs !== undefined ? { retryMs: o.retryMs } : {}),
+    });
+  };
+  /** The CLI process, once the ancestry has been read. */
+  let hostPidKnown: number | undefined;
+  void Promise.resolve(host).then(
+    (h) => {
+      hostPidKnown = h.hostPid;
+    },
+    () => undefined,
+  );
 
   const register = async (): Promise<Session> => {
     const repo = await detectRepo(cwd, { exists: pathExists });
@@ -361,7 +532,9 @@ export function createServer(opts: CreateServerOptions): McpServer {
       });
       if (!session) return undefined;
       boundConversation = conversation;
+      const moved = actingId !== session.id;
       actingId = session.id;
+      if (moved) inboxWaker?.restart();
       return session;
     } catch {
       return undefined;
@@ -383,6 +556,8 @@ export function createServer(opts: CreateServerOptions): McpServer {
     shutting ??= (async () => {
       if (timer) clearInterval(timer);
       timer = undefined;
+      await inboxWaker?.stop();
+      releaseInbox();
       const s = await registering?.catch(() => undefined);
       if (s && !attached) {
         // Only this process detaches; the session stays while another process is attached to it.
@@ -395,9 +570,17 @@ export function createServer(opts: CreateServerOptions): McpServer {
   };
 
   mcp.server.oninitialized = () => {
-    ensure().catch(() => {
-      // Reported on the first tool call, which retries registration.
-    });
+    const inbox = chooseWakePath();
+    ensure().then(
+      () => {
+        if (inbox) startInbox(inbox);
+      },
+      () => {
+        // Reported on the first tool call, which retries registration. The inbox waker registers
+        // the session itself once it starts.
+        if (inbox) startInbox(inbox);
+      },
+    );
   };
   mcp.server.onclose = () => {
     void shutdown();
@@ -477,7 +660,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
     },
     tool(async (me) => {
       const { sessions } = await client["session.list"]({ includeOffline: false });
-      return whoamiText(sessions.find((s) => s.id === me.id) ?? me);
+      return whoamiText(sessions.find((s) => s.id === me.id) ?? me, wakePath);
     }),
   );
 
@@ -890,6 +1073,21 @@ export async function runStdio(opts: { cli: CliKind; daemonEntry?: string }): Pr
     // `parentPid` above); an orphan exits instead of heartbeating a closed window's session.
     ...(process.ppid > 1 ? { parentPid: process.ppid } : {}),
     onExit: () => void stop().then(() => process.exit(0)),
+    ...(opts.cli === "claude"
+      ? {
+          claudeInbox: {
+            env: process.env,
+            platform: process.platform,
+            home: homedir(),
+            connect: () =>
+              connect({
+                kind: "mcp",
+                autoStart: true,
+                ...(opts.daemonEntry ? { daemonEntry: opts.daemonEntry } : {}),
+              }),
+          },
+        }
+      : {}),
   });
 
   let stopping: Promise<void> | undefined;

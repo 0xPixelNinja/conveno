@@ -7,6 +7,7 @@ import {
   type DeliveryCapabilities,
   type Detection,
   dataPaths,
+  type DoctorWarning,
   fetchCompat,
 } from "@conveno/core";
 import { acpDoctorLines } from "./acp-doctor.js";
@@ -38,6 +39,9 @@ export interface Row {
   idleWake?: boolean;
   /** What the adapter's `doctorNotes` returned. */
   adapterNotes?: string[];
+  adapterWarnings?: DoctorWarning[];
+  /** The adapter's own words for how it wakes idle sessions (`wakeNote`). */
+  wakeNote?: string;
 }
 
 /** What the plan says about one part: nothing to do, an addition, or an update to what is there. */
@@ -93,7 +97,7 @@ export function toolStatus(
   const compat = compatStatus(r.adapter.cli, r.detection.version, compatTable, platform);
   const tiers = activeTiers(r);
   let note = tiers.includes("idle wake")
-    ? "wakes idle sessions"
+    ? (r.wakeNote ?? "wakes idle sessions")
     : tiers.includes("end of turn")
       ? "wakes at the end of a turn, no idle wake"
       : tiers.includes("next turn")
@@ -131,6 +135,13 @@ export async function inspect(ctx: Ctx, adapter: Adapter): Promise<Row> {
     }
   }
   const adapterNotes = await adapter.doctorNotes?.(env).catch(() => [] as string[]);
+  const adapterWarnings = await adapter.doctorWarnings?.(env).catch(() => [] as DoctorWarning[]);
+  const wakeNote = await adapter.wakeNote?.(env, detection).catch(() => undefined);
+  const extra = {
+    ...(wakeNote ? { wakeNote } : {}),
+    ...(adapterNotes?.length ? { adapterNotes } : {}),
+    ...(adapterWarnings?.length ? { adapterWarnings } : {}),
+  };
   try {
     const changes = await adapter.plan(env);
     return {
@@ -140,7 +151,7 @@ export async function inspect(ctx: Ctx, adapter: Adapter): Promise<Row> {
       hooks: hasHooks ? partState(changes, "hooks") : null,
       changes,
       ...(idleWake === undefined ? {} : { idleWake }),
-      ...(adapterNotes?.length ? { adapterNotes } : {}),
+      ...extra,
     };
   } catch (e) {
     return {
@@ -150,7 +161,7 @@ export async function inspect(ctx: Ctx, adapter: Adapter): Promise<Row> {
       hooks: hasHooks ? "missing" : null,
       planError: plainError(e),
       ...(idleWake === undefined ? {} : { idleWake }),
-      ...(adapterNotes?.length ? { adapterNotes } : {}),
+      ...extra,
     };
   }
 }
@@ -360,6 +371,10 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
       q(note),
     ]);
     for (const line of r.adapterNotes ?? []) notes.push(`${q(`${adapter.displayName}:`)} ${line}`);
+    for (const w of r.adapterWarnings ?? []) {
+      warnings++;
+      notes.push(warnBlock(t, w.what, w.fix, w.why));
+    }
     if (r.planError) {
       problems++;
       notes.push(
