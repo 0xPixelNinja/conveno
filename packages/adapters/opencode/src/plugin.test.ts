@@ -830,8 +830,8 @@ describe("OpenCode 2 plugin: needs you", () => {
       needId: "per_1",
       reason: "answered_elsewhere",
     });
-    await until(() => existsSync(STOPPED_FILE()));
-    expect(existsSync(STOPPED_FILE())).toBe(true);
+    await until(() => hungStopped());
+    expect(hungStopped()).toBe(true);
     expect(t.permissionReplies).toEqual([]);
     cleanup();
   });
@@ -990,8 +990,8 @@ describe("OpenCode 2 plugin: needs you", () => {
     t.push(asked());
     await until(async () => (await ran("Ask")).length > 0);
     cleanup();
-    await until(() => existsSync(STOPPED_FILE()));
-    expect(existsSync(STOPPED_FILE())).toBe(true);
+    await until(() => hungStopped());
+    expect(hungStopped()).toBe(true);
     expect(await settledRuns()).toEqual([]);
   });
 });
