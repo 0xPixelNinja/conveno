@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   CLAUDE_PENDING_TURN_FOLDER,
+  type ConvenoClient,
   ConvenoError,
+  claudeInboxNote,
   HEARTBEAT_INTERVAL_MS,
   NOT_FROM_USER_NOTICE,
   pendingTurn,
@@ -17,6 +19,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  type ClaudeInboxOptions,
   createServer,
   formatAge,
   formatSessionTable,
@@ -37,6 +40,8 @@ interface Peer {
 
 let daemon: FakeDaemon;
 let root: string;
+/** What the MCP client says it is; Claude Code's version matters to the inbox checks. */
+let clientVersion = "0";
 const peers: Peer[] = [];
 
 async function startPeer(
@@ -52,7 +57,7 @@ async function startPeer(
     dataDir: join(root, "data"),
     ...extra,
   });
-  const client = new Client({ name: "test", version: "0" });
+  const client = new Client({ name: "test", version: clientVersion });
   const [a, b] = InMemoryTransport.createLinkedPair();
   await Promise.all([mcp.connect(a), client.connect(b)]);
   const peer: Peer = {
@@ -84,6 +89,7 @@ beforeEach(async () => {
 afterEach(async () => {
   vi.unstubAllEnvs();
   vi.useRealTimers();
+  clientVersion = "0";
   for (const p of peers.splice(0)) await p.mcp.close().catch(() => undefined);
   await rm(root, { recursive: true, force: true });
 });
@@ -922,5 +928,278 @@ describe("spawn_session", () => {
     const res = await p.text("spawn_session", { cli: "claude", task: "x" });
     expect(res.isError).toBe(true);
     expect(res.text).toMatch(/not installed/);
+  });
+});
+
+describe("claudeInbox", () => {
+  const SOCK = "/run/user/1000/claude/inbox.sock";
+  const TOKEN = "0123456789abcdef0123456789abcdef";
+  const env = { CLAUDE_CODE_MESSAGING_SOCKET: SOCK, CLAUDE_CODE_MESSAGING_TOKEN: TOKEN };
+  const stat = (kind: "socket" | "dir") => ({
+    uid: 1000,
+    mode: 0o700,
+    isSocket: () => kind === "socket",
+    isDirectory: () => kind === "dir",
+    isSymbolicLink: () => false,
+  });
+  const lstat = (p: string) => stat(p === SOCK ? "socket" : "dir");
+  const note = () => claudeInboxNote(join(root, "data"));
+  const noteFile = () => note().file(SOCK);
+  const exists = (f: string): boolean => {
+    try {
+      readFileSync(f);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const never: NonNullable<ClaudeInboxOptions["runWaker"]> = (o) =>
+    new Promise((resolve) => {
+      if (o.signal?.aborted) return resolve("aborted");
+      o.signal?.addEventListener("abort", () => resolve("aborted"));
+    });
+
+  /** Options for a valid Linux target; `over` replaces any of them. */
+  const inboxOpts = (over: Partial<ClaudeInboxOptions> = {}): ClaudeInboxOptions => ({
+    env,
+    platform: "linux",
+    home: join(root, "home"),
+    connect: async () => daemon.client(),
+    uid: 1000,
+    lstat,
+    inbound: () => ({}),
+    runWaker: never,
+    retryMs: 5,
+    armPollMs: 10,
+    turnWaitMs: 100,
+    ...over,
+  });
+
+  beforeEach(() => {
+    clientVersion = "2.1.340";
+  });
+
+  it("without the inbox variables it uses the background hook and leaves no note", async () => {
+    const runWaker = vi.fn(never);
+    const p = await startPeer(root, "claude", { claudeInbox: inboxOpts({ env: {}, runWaker }) });
+    const r = await p.text("whoami");
+    expect(r.text).toContain(
+      "Idle wake: background hook (Claude Code did not give this session an inbox)",
+    );
+    expect(exists(noteFile())).toBe(false);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(runWaker).not.toHaveBeenCalled();
+  });
+
+  it("uses the background hook for a Claude Code that is too old", async () => {
+    clientVersion = "2.1.300";
+    const p = await startPeer(root, "claude", { claudeInbox: inboxOpts() });
+    expect((await p.text("whoami")).text).toMatch(/Idle wake: background hook \(.*older than/);
+    expect(exists(noteFile())).toBe(false);
+  });
+
+  it("a socket that fails the checks falls back to the hook", async () => {
+    const p = await startPeer(root, "claude", {
+      claudeInbox: inboxOpts({ lstat: () => ({ ...stat("socket"), uid: 0 }) }),
+    });
+    expect((await p.text("whoami")).text).toContain("the inbox belongs to another user");
+    expect(exists(noteFile())).toBe(false);
+  });
+
+  it("claims the note before the session registers, and starts the waker only once armed", async () => {
+    const seen: { atRegister?: boolean } = {};
+    const base = daemon.client();
+    const client = {
+      ...base,
+      "session.register": async (p: Parameters<ConvenoClient["session.register"]>[0]) => {
+        seen.atRegister ??= exists(noteFile());
+        return base["session.register"](p);
+      },
+    } as ConvenoClient;
+    const started: string[] = [];
+    const runWaker: ClaudeInboxOptions["runWaker"] = (o) => {
+      started.push(o.sessionId);
+      return never(o);
+    };
+    const p = await startPeer(root, "claude", {
+      client,
+      claudeInbox: inboxOpts({ runWaker }),
+    });
+    expect(exists(noteFile())).toBe(true);
+    expect(JSON.parse(readFileSync(noteFile(), "utf8"))).toEqual({ pid: process.pid });
+    const r = await p.text("whoami");
+    expect(seen.atRegister).toBe(true);
+    expect(r.text).toContain("Idle wake: Claude Code inbox");
+    // Not armed: the waker waits.
+    await new Promise((r) => setTimeout(r, 60));
+    expect(started).toEqual([]);
+    note().arm(SOCK);
+    await vi.waitFor(() => expect(started).toHaveLength(1));
+    const [session] = [...daemon.sessions.values()];
+    expect(started[0]).toBe(session?.id);
+  });
+
+  it("posts the batch through the target and counts a started turn as delivered", async () => {
+    const posts: { path: string; token?: string; text: string; msgId: string }[] = [];
+    const results: unknown[] = [];
+    const runWaker: ClaudeInboxOptions["runWaker"] = async (o) => {
+      results.push(await o.inject("hi from a peer", [], {} as never));
+      return never(o);
+    };
+    const post: ClaudeInboxOptions["post"] = async (target, text, opts) => {
+      posts.push({ ...target, text, msgId: opts.msgId });
+      // Claude Code starts the turn: its UserPromptSubmit hook writes the mark.
+      note().turnStarted(SOCK);
+      return true;
+    };
+    const p = await startPeer(root, "claude", { claudeInbox: inboxOpts({ runWaker, post }) });
+    note().arm(SOCK);
+    await vi.waitFor(() => expect(results).toEqual([true]));
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({ path: SOCK, token: TOKEN, text: "hi from a peer" });
+    expect((await p.text("whoami")).text).toContain("Idle wake: Claude Code inbox");
+  });
+
+  it("a post that starts no turn is held: reported, not requeued, and the hook takes over", async () => {
+    const reports: unknown[] = [];
+    const results: unknown[] = [];
+    const msgs = [{ id: "m1" }, { id: "m2" }];
+    const runWaker: ClaudeInboxOptions["runWaker"] = async (o) => {
+      results.push(await o.inject("x", msgs as never, {} as never));
+      return never(o);
+    };
+    const p = await startPeer(root, "claude", {
+      claudeInbox: inboxOpts({
+        runWaker,
+        post: async () => true,
+        turnWaitMs: 40,
+        connect: async () =>
+          ({
+            "message.report": async (r: unknown) => {
+              reports.push(r);
+              return { ok: true };
+            },
+            close: async () => undefined,
+          }) as unknown as ConvenoClient,
+      }),
+    });
+    note().arm(SOCK);
+    await vi.waitFor(() => expect(reports).toHaveLength(1));
+    expect(results).toEqual([true]);
+    expect(reports[0]).toMatchObject({ ids: ["m1", "m2"], state: "held" });
+    await vi.waitFor(async () =>
+      expect((await p.text("whoami")).text).toContain(
+        "Idle wake: background hook (the inbox stopped (held))",
+      ),
+    );
+    // The note is released so the hook listener takes over again.
+    expect(exists(noteFile())).toBe(false);
+  });
+
+  it("a failed post is requeued (inject returns false)", async () => {
+    const results: unknown[] = [];
+    const runWaker: ClaudeInboxOptions["runWaker"] = async (o) => {
+      results.push(await o.inject("x", [], {} as never));
+      return never(o);
+    };
+    await startPeer(root, "claude", {
+      claudeInbox: inboxOpts({ runWaker, post: async () => false }),
+    });
+    note().arm(SOCK);
+    await vi.waitFor(() => expect(results).toEqual([false]));
+  });
+
+  it("checks the target again before each post", async () => {
+    let swapped = false;
+    const post = vi.fn(async () => true);
+    const results: unknown[] = [];
+    const runWaker: ClaudeInboxOptions["runWaker"] = async (o) => {
+      swapped = true;
+      results.push(await o.inject("x", [], {} as never));
+      return never(o);
+    };
+    await startPeer(root, "claude", {
+      claudeInbox: inboxOpts({
+        runWaker,
+        post,
+        // Valid at start, a symlink by the time of the post.
+        lstat: (p) =>
+          swapped && p === SOCK ? { ...stat("socket"), isSymbolicLink: () => true } : lstat(p),
+      }),
+    });
+    note().arm(SOCK);
+    await vi.waitFor(() => expect(results).toEqual([false]));
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("an inbound hold or refuse sends the session to the hook and names crossSessionInbound", async () => {
+    for (const value of ["hold", "refuse"] as const) {
+      const runWaker = vi.fn(never);
+      const p = await startPeer(root, "claude", {
+        claudeInbox: inboxOpts({
+          runWaker,
+          inbound: () => ({ value, source: "/home/u/.claude/settings.json" }),
+        }),
+      });
+      const t = (await p.text("whoami")).text;
+      expect(t).toContain(
+        `Idle wake: background hook (crossSessionInbound is ${value} in /home/u/.claude/settings.json)`,
+      );
+      expect(exists(noteFile())).toBe(false);
+      expect(runWaker).not.toHaveBeenCalled();
+    }
+  });
+
+  it("reads the real settings by default: a user file that holds messages", async () => {
+    const { mkdirSync, writeFileSync } = await import("node:fs");
+    mkdirSync(join(root, "home", ".claude"), { recursive: true });
+    writeFileSync(
+      join(root, "home", ".claude", "settings.json"),
+      JSON.stringify({ crossSessionInbound: "hold" }),
+    );
+    const { inbound: _drop, ...rest } = inboxOpts();
+    const p = await startPeer(root, "claude", { claudeInbox: rest });
+    expect((await p.text("whoami")).text).toContain(
+      `crossSessionInbound is hold in ${join(root, "home", ".claude", "settings.json")}`,
+    );
+    expect(exists(noteFile())).toBe(false);
+  });
+
+  it("never uses the inbox for another CLI", async () => {
+    const runWaker = vi.fn(never);
+    for (const cli of ["codex", "opencode"] as const) {
+      const p = await startPeer(root, cli, { claudeInbox: inboxOpts({ runWaker }) });
+      expect((await p.text("whoami")).text).not.toContain("Idle wake");
+    }
+    expect(exists(noteFile())).toBe(false);
+    note().arm(SOCK);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(runWaker).not.toHaveBeenCalled();
+  });
+
+  it("closing the server stops the waker and releases the note", async () => {
+    let aborted = false;
+    const runWaker: ClaudeInboxOptions["runWaker"] = async (o) => {
+      await never(o);
+      aborted = true;
+      return "aborted";
+    };
+    const p = await startPeer(root, "claude", { claudeInbox: inboxOpts({ runWaker }) });
+    await p.text("whoami");
+    note().arm(SOCK);
+    await new Promise((r) => setTimeout(r, 40));
+    expect(exists(noteFile())).toBe(true);
+    await p.mcp.close();
+    expect(aborted).toBe(true);
+    expect(exists(noteFile())).toBe(false);
+    expect(exists(`${noteFile()}.armed`)).toBe(false);
+  });
+
+  it("closing before the inbox was armed also releases the note", async () => {
+    const p = await startPeer(root, "claude", { claudeInbox: inboxOpts() });
+    await p.text("whoami");
+    expect(exists(noteFile())).toBe(true);
+    await p.mcp.close();
+    expect(exists(noteFile())).toBe(false);
   });
 });

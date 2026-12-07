@@ -178,11 +178,13 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
   const adapter = ctx.adapters.find((a) => a.cli === cli);
   if (!adapter || !event) return 0;
   const listener = adapter.listenEvents?.includes(event) === true;
+  // Waits for the person (the adapter's `waitEvents`): no budget either, but a plain hook otherwise.
+  const unbounded = listener || adapter.waitEvents?.includes(event) === true;
   // Leave the hook time to print what it took before the runner below gives up on it.
-  const deadline = listener ? undefined : Date.now() + ctx.hookTimeoutMs - DEADLINE_MARGIN_MS;
+  const deadline = unbounded ? undefined : Date.now() + ctx.hookTimeoutMs - DEADLINE_MARGIN_MS;
 
   const started = Date.now();
-  const t0 = ctx.timingLog && !listener ? started : undefined;
+  const t0 = ctx.timingLog && !unbounded ? started : undefined;
   const trace: HookTrace = { delivered: 0 };
   let conversation: string | undefined;
   let timedOut = false;
@@ -259,7 +261,7 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
       workDone = true;
     },
   );
-  const timeout = listener
+  const timeout = unbounded
     ? new Promise<HookOutput>(() => undefined)
     : new Promise<HookOutput>((resolve) => {
         timer = setTimeout(() => {
@@ -271,7 +273,7 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
   let code = 0;
   try {
     const out = await Promise.race([work, timeout]);
-    if (out === NOTHING && !listener) {
+    if (out === NOTHING && !unbounded) {
       // Timed out (or nothing to say). The hook may still be recording the turn's start or end
       // (a slow process query on Windows); cutting it off leaves the session marked busy and
       // unwakeable. Let it finish for a while longer. Its output is dropped, and messages it takes

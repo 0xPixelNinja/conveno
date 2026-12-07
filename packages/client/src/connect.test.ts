@@ -2,7 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ConvenoError } from "@conveno/core";
 import { type EventPayload, newSessionId, RpcErrorCode } from "@conveno/protocol";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ClientError, connect } from "./index.js";
 import {
   type FakeServer,
@@ -146,6 +146,23 @@ describe("connect", () => {
     await expect(c["session.heartbeat"]({ sessionId: newSessionId() })).rejects.toThrow(
       /timed out/,
     );
+  });
+
+  it("lets needs.wait wait past the request timeout, for its own timeoutMs plus a margin", async () => {
+    const s = await setup();
+    const c = await client(s, { requestTimeoutMs: 100 });
+    s.ignore.add("needs.wait");
+    s.ignore.add("session.heartbeat");
+    const wait = c["needs.wait"]({ sessionId: newSessionId(), id: "cc-a", timeoutMs: 5_000 });
+    const plain = c["session.heartbeat"]({ sessionId: newSessionId() });
+    const settled = vi.fn();
+    wait.then(settled, settled);
+    await expect(plain).rejects.toThrow(/timed out/);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(settled).not.toHaveBeenCalled();
+    // Closing the client ends the wait.
+    await c.close();
+    await expect(wait).rejects.toBeDefined();
   });
 
   it("delivers event notifications and supports unsubscribe", async () => {

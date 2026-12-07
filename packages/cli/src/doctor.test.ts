@@ -273,3 +273,102 @@ describe("doctor: daemon version", () => {
     expect(c.errText()).toContain("conveno daemon stop");
   });
 });
+
+describe("doctor: adapter wake note and warnings", () => {
+  const idle = (over: Parameters<typeof fakeAdapter>[0] = {}) =>
+    fakeAdapter({
+      cli: "claude",
+      displayName: "Claude Code",
+      deliveryTier: "next_turn",
+      delivery: () => ({ nextTurn: true, endOfTurn: true, idleWake: true }),
+      ...over,
+    });
+
+  it("keeps the standard wording when the adapter has no wake note", async () => {
+    const c = await make({ adapters: [idle()] });
+    expect(await main(["doctor"], c)).toBe(0);
+    expect(c.outText()).toContain("wakes idle sessions");
+  });
+
+  it("replaces the table note with the adapter's wake note", async () => {
+    const seen: string[] = [];
+    const c = await make({
+      adapters: [
+        idle({
+          wakeNote: async (_env, detection) => {
+            seen.push(detection.version ?? "");
+            return "wakes idle sessions through its own inbox";
+          },
+        }),
+      ],
+    });
+    expect(await main(["doctor"], c)).toBe(0);
+    expect(c.outText()).toContain("wakes idle sessions through its own inbox");
+    expect(c.outText()).not.toMatch(/wakes idle sessions(?! through)/);
+    expect(seen).toEqual(["1.0.0"]);
+  });
+
+  it("falls back to the standard note when wakeNote says nothing or throws", async () => {
+    for (const wakeNote of [
+      async () => undefined,
+      async () => {
+        throw new Error("boom");
+      },
+    ]) {
+      const c = await make({ adapters: [idle({ wakeNote })] });
+      expect(await main(["doctor"], c)).toBe(0);
+      expect(c.outText()).toContain("wakes idle sessions");
+    }
+  });
+
+  it("does not use the wake note for a CLI without idle wake", async () => {
+    const c = await make({
+      adapters: [
+        idle({
+          delivery: () => ({ nextTurn: true, endOfTurn: true, idleWake: false }),
+          wakeNote: async () => "wakes idle sessions through its own inbox",
+        }),
+      ],
+    });
+    expect(await main(["doctor"], c)).toBe(0);
+    expect(c.outText()).not.toContain("through its own inbox");
+  });
+
+  it("prints each adapter warning with its fix and why, and counts them (the stopped daemon is the other warning)", async () => {
+    const c = await make({
+      adapters: [
+        idle({
+          doctorWarnings: async () => [
+            {
+              what: "The inbox folder is world-writable.",
+              fix: "Run chmod 700 on it.",
+              why: "Others could swap the socket.",
+            },
+            { what: "A second thing is off.", fix: "Turn it on." },
+          ],
+        }),
+      ],
+    });
+    expect(await main(["doctor"], c)).toBe(0);
+    const err = c.errText();
+    expect(err).toContain("The inbox folder is world-writable.");
+    expect(err).toContain("Run chmod 700 on it.");
+    expect(err).toContain("Others could swap the socket.");
+    expect(err).toContain("A second thing is off.");
+    expect(c.outText()).toMatch(/^1 ok, 3 warnings, 0 problems$/m);
+  });
+
+  it("ignores a doctorWarnings that throws", async () => {
+    const c = await make({
+      adapters: [
+        idle({
+          doctorWarnings: async () => {
+            throw new Error("boom");
+          },
+        }),
+      ],
+    });
+    expect(await main(["doctor"], c)).toBe(0);
+    expect(c.outText()).toMatch(/^1 ok, 1 warning, 0 problems$/m);
+  });
+});

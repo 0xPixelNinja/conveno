@@ -3,6 +3,7 @@ export * from "./adapter.js";
 export * from "./asked-marker.js";
 export * from "./auth.js";
 export * from "./auto.js";
+export * from "./claude-inbox.js";
 export * from "./cli-descriptor.js";
 export * from "./cli-version.js";
 export * from "./client.js";

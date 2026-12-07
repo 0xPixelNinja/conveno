@@ -4,7 +4,7 @@ exports[`doctor > is green after init with a daemon up 1`] = `
 "  ✓ daemon  running, 0 sessions
 
     CLI     NAME         VERSION  MCP  HOOKS  DELIVERY                           NOTE
-  ✓ claude  Claude Code  2.1.4    yes  yes    next turn, end of turn, idle wake  wakes idle sessions
+  ✓ claude  Claude Code  2.1.4    yes  yes    next turn, end of turn, idle wake  wakes idle sessions with a hook (2.1.331 or newer uses its inbox)
 
 ACP workers (conveno spawn <cli>)
   - claude  to enable, install the ACP adapter: npm i -g @agentclientprotocol/claude-agent-acp@0.112.0 (or run conveno setup to fetch it with npx)
@@ -115,8 +115,8 @@ Conveno would change 2 files. Nothing else is touched.
     +}
 
   ~/.claude/settings.json  (new file)
-    Add Conveno's SessionStart, UserPromptSubmit, PostToolUse, Stop and SessionEnd hooks to Claude Code. They deliver messages at the next prompt, after a tool call, at the end of a turn, or by waking an idle session through a background listener.
-    @@ -0,0 +1,114 @@
+    Add Conveno's SessionStart, UserPromptSubmit, PostToolUse, PostToolUseFailure, PermissionRequest, PermissionDenied, Notification, Stop and SessionEnd hooks to Claude Code. They deliver messages at the next prompt, after a tool call, at the end of a turn, or by waking an idle session through a background listener, and show on Conveno's screen when Claude is waiting for you.
+    @@ -0,0 +1,179 @@
     +{
     +  "hooks": {
     +    "SessionStart": [
@@ -176,6 +176,71 @@ Conveno would change 2 files. Nothing else is touched.
     +              "hook",
     +              "claude",
     +              "PostToolUse"
+    +            ],
+    +            "timeout": 5
+    +          }
+    +        ]
+    +      }
+    +    ],
+    +    "PostToolUseFailure": [
+    +      {
+    +        "hooks": [
+    +          {
+    +            "type": "command",
+    +            "command": "conveno",
+    +            "args": [
+    +              "hook",
+    +              "claude",
+    +              "PostToolUseFailure"
+    +            ],
+    +            "timeout": 5
+    +          }
+    +        ]
+    +      }
+    +    ],
+    +    "PermissionRequest": [
+    +      {
+    +        "hooks": [
+    +          {
+    +            "type": "command",
+    +            "command": "conveno",
+    +            "args": [
+    +              "hook",
+    +              "claude",
+    +              "PermissionRequest"
+    +            ],
+    +            "timeout": 3600
+    +          }
+    +        ]
+    +      }
+    +    ],
+    +    "PermissionDenied": [
+    +      {
+    +        "hooks": [
+    +          {
+    +            "type": "command",
+    +            "command": "conveno",
+    +            "args": [
+    +              "hook",
+    +              "claude",
+    +              "PermissionDenied"
+    +            ],
+    +            "timeout": 5
+    +          }
+    +        ]
+    +      }
+    +    ],
+    +    "Notification": [
+    +      {
+    +        "matcher": "permission_prompt|elicitation_dialog",
+    +        "hooks": [
+    +          {
+    +            "type": "command",
+    +            "command": "conveno",
+    +            "args": [
+    +              "hook",
+    +              "claude",
+    +              "Notification"
     +            ],
     +            "timeout": 5
     +          }
@@ -272,8 +337,8 @@ Conveno will change 2 files. Nothing else is touched.
     +}
 
   ~/.claude/settings.json  (new file)
-    Add Conveno's SessionStart, UserPromptSubmit, PostToolUse, Stop and SessionEnd hooks to Claude Code. They deliver messages at the next prompt, after a tool call, at the end of a turn, or by waking an idle session through a background listener.
-    @@ -0,0 +1,114 @@
+    Add Conveno's SessionStart, UserPromptSubmit, PostToolUse, PostToolUseFailure, PermissionRequest, PermissionDenied, Notification, Stop and SessionEnd hooks to Claude Code. They deliver messages at the next prompt, after a tool call, at the end of a turn, or by waking an idle session through a background listener, and show on Conveno's screen when Claude is waiting for you.
+    @@ -0,0 +1,179 @@
     +{
     +  "hooks": {
     +    "SessionStart": [
@@ -333,6 +398,71 @@ Conveno will change 2 files. Nothing else is touched.
     +              "hook",
     +              "claude",
     +              "PostToolUse"
+    +            ],
+    +            "timeout": 5
+    +          }
+    +        ]
+    +      }
+    +    ],
+    +    "PostToolUseFailure": [
+    +      {
+    +        "hooks": [
+    +          {
+    +            "type": "command",
+    +            "command": "conveno",
+    +            "args": [
+    +              "hook",
+    +              "claude",
+    +              "PostToolUseFailure"
+    +            ],
+    +            "timeout": 5
+    +          }
+    +        ]
+    +      }
+    +    ],
+    +    "PermissionRequest": [
+    +      {
+    +        "hooks": [
+    +          {
+    +            "type": "command",
+    +            "command": "conveno",
+    +            "args": [
+    +              "hook",
+    +              "claude",
+    +              "PermissionRequest"
+    +            ],
+    +            "timeout": 3600
+    +          }
+    +        ]
+    +      }
+    +    ],
+    +    "PermissionDenied": [
+    +      {
+    +        "hooks": [
+    +          {
+    +            "type": "command",
+    +            "command": "conveno",
+    +            "args": [
+    +              "hook",
+    +              "claude",
+    +              "PermissionDenied"
+    +            ],
+    +            "timeout": 5
+    +          }
+    +        ]
+    +      }
+    +    ],
+    +    "Notification": [
+    +      {
+    +        "matcher": "permission_prompt|elicitation_dialog",
+    +        "hooks": [
+    +          {
+    +            "type": "command",
+    +            "command": "conveno",
+    +            "args": [
+    +              "hook",
+    +              "claude",
+    +              "Notification"
     +            ],
     +            "timeout": 5
     +          }
@@ -434,8 +564,8 @@ Conveno will change 4 files.
      }
 
   ~/.claude/settings.json  (new file)
-    Add Conveno's SessionStart, UserPromptSubmit, PostToolUse, Stop and SessionEnd hooks to Claude Code. They deliver messages at the next prompt, after a tool call, at the end of a turn, or by waking an idle session through a background listener.
-    @@ -0,0 +1,114 @@
+    Add Conveno's SessionStart, UserPromptSubmit, PostToolUse, PostToolUseFailure, PermissionRequest, PermissionDenied, Notification, Stop and SessionEnd hooks to Claude Code. They deliver messages at the next prompt, after a tool call, at the end of a turn, or by waking an idle session through a background listener, and show on Conveno's screen when Claude is waiting for you.
+    @@ -0,0 +1,179 @@
     +{
     +  "hooks": {
     +    "SessionStart": [
@@ -495,6 +625,71 @@ Conveno will change 4 files.
     +              "hook",
     +              "claude",
     +              "PostToolUse"
+    +            ],
+    +            "timeout": 5
+    +          }
+    +        ]
+    +      }
+    +    ],
+    +    "PostToolUseFailure": [
+    +      {
+    +        "hooks": [
+    +          {
+    +            "type": "command",
+    +            "command": "conveno",
+    +            "args": [
+    +              "hook",
+    +              "claude",
+    +              "PostToolUseFailure"
+    +            ],
+    +            "timeout": 5
+    +          }
+    +        ]
+    +      }
+    +    ],
+    +    "PermissionRequest": [
+    +      {
+    +        "hooks": [
+    +          {
+    +            "type": "command",
+    +            "command": "conveno",
+    +            "args": [
+    +              "hook",
+    +              "claude",
+    +              "PermissionRequest"
+    +            ],
+    +            "timeout": 3600
+    +          }
+    +        ]
+    +      }
+    +    ],
+    +    "PermissionDenied": [
+    +      {
+    +        "hooks": [
+    +          {
+    +            "type": "command",
+    +            "command": "conveno",
+    +            "args": [
+    +              "hook",
+    +              "claude",
+    +              "PermissionDenied"
+    +            ],
+    +            "timeout": 5
+    +          }
+    +        ]
+    +      }
+    +    ],
+    +    "Notification": [
+    +      {
+    +        "matcher": "permission_prompt|elicitation_dialog",
+    +        "hooks": [
+    +          {
+    +            "type": "command",
+    +            "command": "conveno",
+    +            "args": [
+    +              "hook",
+    +              "claude",
+    +              "Notification"
     +            ],
     +            "timeout": 5
     +          }

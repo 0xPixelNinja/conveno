@@ -11,6 +11,9 @@
 - The lead can ask to be told once when a helper finishes, and can send a message "record only" so it waits for the next turn without waking anyone.
 - Codex: when Codex's background server is running, Conveno hands messages to it directly and sees the moment Codex starts working on them, so a message shows as delivered instead of a guess. Without it, Conveno uses `codex queue` as before.
 - Codex: when a Codex window waits for your permission or has a question, Conveno's screen shows it, with a note to answer in the Codex window.
+- Claude Code: an idle session is now woken through Claude Code's own inbox, which works in every permission mode. The background hook stays as the fallback, for older Claude Code versions and when Claude Code is set to hold messages from other sessions.
+- Claude Code: when Claude asks for permission or asks you a question, Conveno knows the session is waiting for you. You can answer from Conveno's screen or in the window, whichever comes first. Forms from other tools can only be answered in the window.
+- `conveno doctor` says how idle Claude Code sessions are woken, and warns when Claude Code holds or drops messages from your other sessions.
 
 ### Changed
 
@@ -18,7 +21,7 @@
 - Codex helpers started in the background now use the same Codex as your own windows, not the copy that comes with the helper package.
 - Conveno now stops waking a Claude Code window after 7 quick wake-ups in a row, just under Claude Code's own limit, and says so on its row and in the window instead of going quiet. Typing in the window starts it again.
 - Automatic turns are limited to 60 an hour per session (was 20), so a lead with several busy helpers keeps going. Back-and-forth between sessions still stops after 20 rounds with nobody typing. The row now says when a limit stopped a session.
-- Version checks now use a lowest supported version for each tool and a list of versions with known problems, kept up to date online. `conveno doctor` tells you in one line when a tool is too old or has a known problem. Supported: Claude Code 2.1.224 or newer (2.1.239 on Windows), Codex 0.149.0, OpenCode 2.2.1, Antigravity 1.5.8 and Grok Build 2.0.5.
+- Version checks now use a lowest supported version for each tool and a list of versions with known problems, kept up to date online. `conveno doctor` tells you in one line when a tool is too old or has a known problem. Supported: Claude Code 2.1.331 or newer, Codex 0.149.0, OpenCode 2.2.1, Antigravity 1.5.8 and Grok Build 2.0.5.
 - OpenCode 1 is no longer supported. Conveno now needs OpenCode 2.2.1 or newer. If you have an older OpenCode, setup asks you to update it first (`opencode upgrade --major` from OpenCode 1). `conveno uninstall` still removes what an older Conveno set up for OpenCode 1.
 - Conveno follows `OPENCODE_CONFIG_DIR` when you set it, for both the OpenCode config and the Conveno plugin.
 - When an OpenCode session asks for permission or asks you a question, it shows up in Conveno and you can answer it there. Questions with more than one field, and anything that looks like a password, stay in OpenCode. Answering questions from Conveno needs OpenCode 2.4.5 or newer.
@@ -31,6 +34,7 @@
 - An OpenCode session wakes up for new messages again after OpenCode restarts or the plugin reloads, without you typing anything first.
 - A prompt you type in OpenCode now marks the session as working right away, and starts a fresh count for automatic turns.
 - An OpenCode session that you archive or move to another folder is let go, like a deleted one.
+- `conveno uninstall` now leaves an empty hook list in Claude Code's settings if it was there before you set Conveno up.
 
 ## 0.2.5 (2026-12-06)
 

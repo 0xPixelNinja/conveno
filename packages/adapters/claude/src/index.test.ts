@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -6,6 +7,7 @@ import {
   CLAUDE_PENDING_TURN_FOLDER,
   type ConfigChange,
   type ConvenoClient,
+  claudeInboxNote,
   dataDir,
   dataPaths,
   formatHookContext,
@@ -15,11 +17,15 @@ import { type Message, newMessageId, newSessionId } from "@conveno/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import claudeDefault, {
   claudeAdapter,
+  HOOK_EVENTS,
   LISTEN_MAX_MS,
   LISTEN_TIMEOUT_SECONDS,
+  NOTIFICATION_MATCHER,
   OUTPUT_MAX_CHARS,
+  PERMISSION_HOOK_TIMEOUT_SECONDS,
   WAKE_LEAD,
 } from "./index.js";
+import { DENIED_HERE, needIdFor } from "./needs.js";
 
 let home: string;
 
@@ -622,7 +628,8 @@ describe("hook", () => {
       const pending = claudeAdapter.hook("Listen", {}, { client, hostPid: 1 });
       await vi.advanceTimersByTimeAsync(2_000);
       const out = await pending;
-      expect(lookups).toBe(3);
+      // Found on the third look; the wait for work looks once more before it asks for a batch.
+      expect(lookups).toBe(4);
       expect(out.exitCode).toBe(2);
       expect(out.stderr).toContain("first task");
     } finally {
@@ -976,6 +983,163 @@ describe("hook", () => {
     expect(err).not.toHaveBeenCalled();
     err.mockRestore();
   });
+
+  describe("Claude Code's inbox", () => {
+    let dataHome: string;
+    const socket = "/tmp/cc-socks-test/4242.sock";
+    /** A pid no process has: above Linux's pid_max and macOS's, and not a Windows pid in use. */
+    const DEAD_PID = 999_999_999;
+    const note = () => claudeInboxNote(dataDir(process.platform, process.env));
+    beforeEach(async () => {
+      dataHome = await mkdtemp(join(tmpdir(), "conveno-claude-inbox-"));
+      vi.stubEnv("XDG_DATA_HOME", dataHome);
+      vi.stubEnv("HOME", dataHome);
+      vi.stubEnv("LOCALAPPDATA", dataHome);
+      vi.stubEnv("CLAUDE_CODE_MESSAGING_SOCKET", socket);
+      vi.stubEnv("CLAUDE_CODE_SESSION_ID", "");
+      vi.stubEnv("CLAUDE_CODE_ENTRYPOINT", "cli");
+    });
+    afterEach(async () => {
+      await rm(dataHome, { recursive: true, force: true });
+    });
+
+    it("Listen arms the inbox and stands down while the MCP server wakes the session", async () => {
+      expect(note().claim(socket, process.pid)).toBe(true);
+      const wake = vi.fn();
+      const client = clientWith({
+        "session.byHost": async () => ({ session: sess("claude@web") }),
+        "turn.wake": wake,
+      });
+      const out = await claudeAdapter.hook("Listen", {}, { client, hostPid: 1 });
+      expect(out).toEqual({ stdout: "", exitCode: 0 });
+      expect(wake).not.toHaveBeenCalled();
+      expect(note().armed(socket)).toBe(true);
+    });
+
+    it("Listen listens itself when the note's process is gone", async () => {
+      expect(note().claim(socket, DEAD_PID)).toBe(true);
+      const wake = vi.fn(async () => ({ ...turn([]), superseded: true }));
+      const client = clientWith({
+        "session.byHost": async () => ({ session: sess("claude@web") }),
+        "events.subscribe": async () => ({ subscribed: [] }),
+        "turn.wake": wake,
+        onEvent: () => () => undefined,
+      });
+      await claudeAdapter.hook("Listen", {}, { client, hostPid: 1 });
+      expect(wake).toHaveBeenCalled();
+      expect(note().armed(socket)).toBe(false);
+    });
+
+    it("Listen listens itself without an inbox socket", async () => {
+      vi.stubEnv("CLAUDE_CODE_MESSAGING_SOCKET", "");
+      const wake = vi.fn(async () => ({ ...turn([]), superseded: true }));
+      const client = clientWith({
+        "session.byHost": async () => ({ session: sess("claude@web") }),
+        "events.subscribe": async () => ({ subscribed: [] }),
+        "turn.wake": wake,
+        onEvent: () => () => undefined,
+      });
+      await claudeAdapter.hook("Listen", {}, { client, hostPid: 1 });
+      expect(wake).toHaveBeenCalled();
+    });
+
+    it("Listen sees Claude Code exit through the registered session's host, not a failed early walk", async () => {
+      // The first window after a restart: the hook's own walk ran before the session registered,
+      // found nothing, and keeps that answer. The session the MCP server registered knows the host.
+      const me = { ...sess("claude@web"), hostPid: 777 };
+      let alive = true;
+      const requeue = vi.fn(async (p: { ids: string[] }) => ({ requeued: p.ids.length }));
+      const client = clientWith({
+        "session.bind": async () => ({ session: me }),
+        "events.subscribe": async () => ({ subscribed: [] }),
+        "turn.wake": async () => {
+          alive = false;
+          return { ...turn([textMessage("too late")]), superseded: false };
+        },
+        "message.requeue": requeue,
+        onEvent: () => () => undefined,
+      });
+      const out = await claudeAdapter.hook(
+        "Listen",
+        { session_id: "abc123", hook_event_name: "Stop" },
+        {
+          client,
+          ppid: 777,
+          resolveHostPid: async () => undefined,
+          isAlive: (pid) => pid === 777 && alive,
+        },
+      );
+      expect(out).toEqual({ stdout: "", exitCode: 0 });
+      expect(requeue).toHaveBeenCalledTimes(1);
+    });
+
+    it("UserPromptSubmit tells the MCP server a turn started", async () => {
+      note().claim(socket, process.pid);
+      const before = Date.now();
+      await claudeAdapter.hook("UserPromptSubmit", promptInput, {
+        client: clientWith({}),
+        hostPid: 1,
+      });
+      expect(note().turnSince(socket, before)).toBe(true);
+    });
+
+    it("UserPromptSubmit leaves no turn note without a live MCP server", async () => {
+      note().claim(socket, DEAD_PID);
+      await claudeAdapter.hook("UserPromptSubmit", promptInput, {
+        client: clientWith({}),
+        hostPid: 1,
+      });
+      expect(note().turnSince(socket, 0)).toBe(false);
+    });
+  });
+});
+
+describe("conveno doctor", () => {
+  const detection = (version: string) => ({ installed: true, version, configPaths: [] });
+  const withVersion = (version: string, over: Partial<AdapterEnv> = {}) =>
+    env({ exec: async () => ({ code: 0, stdout: `${version} (Claude Code)\n` }), ...over });
+
+  it("says idle sessions are woken through the inbox on a new enough Claude Code", async () => {
+    expect(await claudeAdapter.wakeNote?.(withVersion("2.1.337"), detection("2.1.337"))).toBe(
+      "wakes idle sessions through its inbox",
+    );
+  });
+
+  it("says an older Claude Code is woken with a hook", async () => {
+    expect(await claudeAdapter.wakeNote?.(withVersion("2.1.300"), detection("2.1.300"))).toBe(
+      "wakes idle sessions with a hook (2.1.331 or newer uses its inbox)",
+    );
+  });
+
+  it("says a hook wakes sessions, and warns, when user settings hold messages", async () => {
+    await put(settingsPath(), JSON.stringify({ crossSessionInbound: "hold" }));
+    const e = withVersion("2.1.337");
+    expect(await claudeAdapter.wakeNote?.(e, detection("2.1.337"))).toBe(
+      "wakes idle sessions with a hook",
+    );
+    const warnings = (await claudeAdapter.doctorWarnings?.(e)) ?? [];
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.what).toContain('crossSessionInbound is "hold"');
+    expect(warnings[0]?.what).toContain(settingsPath());
+    expect(warnings[0]?.fix).toContain("Remove crossSessionInbound");
+  });
+
+  it("warns about refuse and about a value Claude Code does not know", async () => {
+    await put(settingsPath(), JSON.stringify({ crossSessionInbound: "refuse" }));
+    const [refuse] = (await claudeAdapter.doctorWarnings?.(withVersion("2.1.337"))) ?? [];
+    expect(refuse?.what).toContain("drops messages");
+    await put(settingsPath(), JSON.stringify({ crossSessionInbound: "maybe" }));
+    const [invalid] = (await claudeAdapter.doctorWarnings?.(withVersion("2.1.337"))) ?? [];
+    expect(invalid?.what).toContain("does not know");
+  });
+
+  it("does not warn when nothing holds messages, or when the inbox is not used anyway", async () => {
+    expect(await claudeAdapter.doctorWarnings?.(withVersion("2.1.337"))).toEqual([]);
+    await put(settingsPath(), JSON.stringify({ crossSessionInbound: "accept" }));
+    expect(await claudeAdapter.doctorWarnings?.(withVersion("2.1.337"))).toEqual([]);
+    await put(settingsPath(), JSON.stringify({ crossSessionInbound: "hold" }));
+    expect(await claudeAdapter.doctorWarnings?.(withVersion("2.1.300"))).toEqual([]);
+  });
 });
 
 describe("change component and kind", () => {
@@ -1009,5 +1173,715 @@ describe("change component and kind", () => {
       ["mcp", "remove"],
       ["hooks", "remove"],
     ]);
+  });
+});
+
+describe("hook events for needs you", () => {
+  const handler = (event: string, timeout = 5) => ({
+    type: "command",
+    command: "conveno",
+    args: ["hook", "claude", event],
+    timeout,
+  });
+
+  it("plans the new events, the Notification matcher and the long PermissionRequest timeout", async () => {
+    const [, settings] = (await claudeAdapter.plan(env())) as [ConfigChange, ConfigChange];
+    const hooks = JSON.parse(settings.after).hooks;
+    expect(hooks.PostToolUseFailure).toEqual([{ hooks: [handler("PostToolUseFailure")] }]);
+    expect(hooks.PermissionDenied).toEqual([{ hooks: [handler("PermissionDenied")] }]);
+    expect(hooks.PermissionRequest).toEqual([
+      { hooks: [handler("PermissionRequest", PERMISSION_HOOK_TIMEOUT_SECONDS)] },
+    ]);
+    expect(PERMISSION_HOOK_TIMEOUT_SECONDS).toBe(3_600);
+    expect(hooks.Notification).toEqual([
+      { matcher: NOTIFICATION_MATCHER, hooks: [handler("Notification")] },
+    ]);
+    expect(NOTIFICATION_MATCHER).toBe("permission_prompt|elicitation_dialog");
+    for (const e of HOOK_EVENTS) expect(hooks[e]).toBeDefined();
+    // Only Notification has a matcher.
+    for (const e of HOOK_EVENTS) {
+      expect(hooks[e].some((g: { matcher?: string }) => "matcher" in g)).toBe(e === "Notification");
+    }
+  });
+
+  it("is idempotent once applied", async () => {
+    await apply(await claudeAdapter.plan(env()));
+    expect(await claudeAdapter.plan(env())).toEqual([]);
+  });
+
+  it("adds a missing matcher to a Notification hook that was installed without one", async () => {
+    await apply(await claudeAdapter.plan(env()));
+    const s = await readJson(settingsPath());
+    delete s.hooks.Notification[0].matcher;
+    await put(settingsPath(), JSON.stringify(s));
+    const changes = await claudeAdapter.plan(env());
+    expect(changes.map((c) => c.component)).toEqual(["hooks"]);
+    await apply(changes);
+    expect((await readJson(settingsPath())).hooks.Notification).toEqual([
+      { matcher: NOTIFICATION_MATCHER, hooks: [handler("Notification")] },
+    ]);
+  });
+
+  it("keeps the person's own hook on an event next to ours", async () => {
+    const own = { hooks: [{ type: "command", command: "notify" }] };
+    await put(settingsPath(), JSON.stringify({ hooks: { Notification: [own] } }));
+    await apply(await claudeAdapter.plan(env()));
+    expect((await readJson(settingsPath())).hooks.Notification).toEqual([
+      own,
+      { matcher: NOTIFICATION_MATCHER, hooks: [handler("Notification")] },
+    ]);
+    await apply(await claudeAdapter.uninstallPlan(env()));
+    expect((await readJson(settingsPath())).hooks).toEqual({ Notification: [own] });
+  });
+
+  it("uninstall removes every new event", async () => {
+    await apply(await claudeAdapter.plan(env()));
+    await apply(await claudeAdapter.uninstallPlan(env()));
+    expect(await readJson(settingsPath())).toEqual({});
+  });
+
+  it("uninstall with a baseline keeps events that were there (empty) before, and the hooks object", async () => {
+    const before = JSON.stringify({ hooks: { PermissionRequest: [], Notification: [] } }, null, 2);
+    await put(settingsPath(), before);
+    await apply(await claudeAdapter.plan(env()));
+    await apply(await claudeAdapter.uninstallPlan(env(), new Map([[settingsPath(), before]])));
+    expect(await readJson(settingsPath())).toEqual({
+      hooks: { PermissionRequest: [], Notification: [] },
+    });
+  });
+
+  it("uninstall with a baseline keeps an empty hooks object that was there before", async () => {
+    const before = '{\n  "hooks": {}\n}\n';
+    await put(settingsPath(), before);
+    await apply(await claudeAdapter.plan(env()));
+    await apply(await claudeAdapter.uninstallPlan(env(), new Map([[settingsPath(), before]])));
+    expect(await readJson(settingsPath())).toEqual({ hooks: {} });
+  });
+
+  it("uninstall without those in the baseline drops the events", async () => {
+    const before = "{}\n";
+    await put(settingsPath(), before);
+    await apply(await claudeAdapter.plan(env()));
+    await apply(await claudeAdapter.uninstallPlan(env(), new Map([[settingsPath(), before]])));
+    expect(await readJson(settingsPath())).toEqual({});
+  });
+
+  it("waits on PermissionRequest only", () => {
+    expect(claudeAdapter.waitEvents).toEqual(["PermissionRequest"]);
+  });
+});
+
+describe("needs you in hooks", () => {
+  let dataRoot: string;
+  // Where the adapter keeps markers on this OS (XDG on Linux, Library on macOS, LOCALAPPDATA on
+  // Windows), with the variables stubbed below.
+  const marker = (id = "abc123") =>
+    join(dataDir(process.platform, process.env), "claude-needs", id);
+  const markerExists = () => existsSync(marker());
+
+  beforeEach(async () => {
+    dataRoot = join(home, "xdg");
+    vi.stubEnv("XDG_DATA_HOME", dataRoot);
+    vi.stubEnv("HOME", home);
+    vi.stubEnv("USERPROFILE", home);
+    vi.stubEnv("LOCALAPPDATA", dataRoot);
+    // These tests may run inside Claude Code itself, which sets these for every process it starts.
+    vi.stubEnv("CLAUDE_CODE_ENTRYPOINT", "cli");
+    vi.stubEnv("CLAUDE_CODE_SESSION_ID", "");
+    vi.stubEnv("CLAUDE_CODE_MESSAGING_SOCKET", "");
+  });
+
+  const me = { ...sess("claude@web"), cli: "claude" } as ReturnType<typeof sess> & {
+    needsYou?: unknown[];
+  };
+  const base = { session_id: "abc123", cwd: "/w" };
+  const bashInput = {
+    ...base,
+    hook_event_name: "PermissionRequest",
+    tool_name: "Bash",
+    tool_input: { command: "ls", description: "List" },
+    permission_suggestions: [{ type: "addRules", behavior: "allow", rules: [] }],
+  };
+  const bashId = needIdFor("Bash", bashInput.tool_input);
+  const open = (id: string) => ({
+    id,
+    kind: "permission",
+    text: "t",
+    since: "2026-12-07T00:00:00Z",
+  });
+
+  type Over = Record<string, unknown>;
+  function clientWith(over: Over = {}, session: unknown = me) {
+    return {
+      "session.bind": vi.fn(async () => ({ session })),
+      "message.deliver": vi.fn(async () => ({ messages: [], remaining: 0 })),
+      "turn.start": vi.fn(async () => ({})),
+      "turn.end": vi.fn(async () => ({ messages: [], remaining: 0, orchestrator: null })),
+      "needs.set": vi.fn(async () => ({})),
+      "needs.clear": vi.fn(async () => ({ cleared: 1 })),
+      "needs.wait": vi.fn(async () => ({ outcome: "timeout" })),
+      ...over,
+    } as unknown as ConvenoClient & {
+      "needs.set": ReturnType<typeof vi.fn>;
+      "needs.clear": ReturnType<typeof vi.fn>;
+      "needs.wait": ReturnType<typeof vi.fn>;
+      "session.bind": ReturnType<typeof vi.fn>;
+    };
+  }
+  const run = (event: string, input: unknown, client: ConvenoClient) =>
+    claudeAdapter.hook(event, input, { client, hostPid: 1 });
+  const EMPTY_OUT = { stdout: "", exitCode: 0 };
+  const decisionOut = (decision: unknown) => ({
+    stdout: JSON.stringify({
+      hookSpecificOutput: { hookEventName: "PermissionRequest", decision },
+    }),
+    exitCode: 0,
+  });
+  const answered = (optionId?: string, text?: string) => ({
+    outcome: "answered",
+    answer: { ...(optionId ? { optionId } : {}), ...(text ? { text } : {}) },
+  });
+
+  describe("PermissionRequest", () => {
+    it("shows the need with its expiry, writes the marker and prints an allow on yes", async () => {
+      const wait = vi.fn(async () => answered("yes"));
+      const client = clientWith({ "needs.wait": wait });
+      const before = Date.now();
+      const out = await run("PermissionRequest", bashInput, client);
+      expect(out).toEqual(decisionOut({ behavior: "allow" }));
+      expect(client["needs.set"]).toHaveBeenCalledTimes(1);
+      const arg = client["needs.set"].mock.calls[0]?.[0];
+      expect(arg).toMatchObject({
+        sessionId: me.id,
+        need: {
+          id: bashId,
+          kind: "permission",
+          text: "List\nls",
+          tool: "Bash",
+          answerable: "here",
+        },
+      });
+      expect(arg.need.options.map((o: { id: string }) => o.id)).toEqual(["yes", "always", "no"]);
+      const expires = Date.parse(arg.need.expiresAt);
+      expect(expires).toBeGreaterThan(before + 3_500_000);
+      expect(expires).toBeLessThanOrEqual(Date.now() + 3_600_000);
+      expect(wait).toHaveBeenCalledWith({ sessionId: me.id, id: bashId, timeoutMs: 300_000 });
+      expect(markerExists()).toBe(true);
+      // Answered: it is not set again or cleared by the hook.
+      expect(client["needs.set"]).toHaveBeenCalledTimes(1);
+      expect(client["needs.clear"]).not.toHaveBeenCalled();
+    });
+
+    it("always applies Claude Code's suggestions", async () => {
+      const client = clientWith({ "needs.wait": async () => answered("always") });
+      const out = await run("PermissionRequest", bashInput, client);
+      expect(out).toEqual(
+        decisionOut({ behavior: "allow", updatedPermissions: bashInput.permission_suggestions }),
+      );
+    });
+
+    it("no prints a deny with the message", async () => {
+      const client = clientWith({ "needs.wait": async () => answered("no") });
+      const out = await run("PermissionRequest", bashInput, client);
+      expect(out).toEqual(decisionOut({ behavior: "deny", message: DENIED_HERE }));
+    });
+
+    it("an answer that does not fit leaves the window to decide", async () => {
+      const wait = vi.fn(async () => answered("bogus"));
+      const client = clientWith({ "needs.wait": wait });
+      expect(await run("PermissionRequest", bashInput, client)).toEqual(EMPTY_OUT);
+      expect(wait).toHaveBeenCalledTimes(1);
+    });
+
+    const ask = {
+      ...base,
+      hook_event_name: "PermissionRequest",
+      tool_name: "AskUserQuestion",
+      tool_input: {
+        questions: [
+          {
+            question: "Which db?",
+            header: "DB",
+            multiSelect: false,
+            options: [{ label: "Postgres" }, { label: "SQLite" }],
+          },
+        ],
+      },
+    };
+
+    it("a question answered by option prints the label under the question", async () => {
+      const client = clientWith({ "needs.wait": async () => answered("o1") });
+      const out = await run("PermissionRequest", ask, client);
+      expect(out).toEqual(
+        decisionOut({
+          behavior: "allow",
+          updatedInput: { ...ask.tool_input, answers: { "Which db?": "SQLite" } },
+        }),
+      );
+      expect(client["needs.set"].mock.calls[0]?.[0].need).toMatchObject({
+        kind: "question",
+        allowText: true,
+        answerable: "here",
+      });
+    });
+
+    it("a question answered by typed text prints the text", async () => {
+      const client = clientWith({ "needs.wait": async () => answered(undefined, "MySQL") });
+      const out = await run("PermissionRequest", ask, client);
+      expect(out).toEqual(
+        decisionOut({
+          behavior: "allow",
+          updatedInput: { ...ask.tool_input, answers: { "Which db?": "MySQL" } },
+        }),
+      );
+    });
+
+    it("an in-window question is set and returns at once, without waiting", async () => {
+      const multi = {
+        ...ask,
+        tool_input: { questions: [{ ...ask.tool_input.questions[0], multiSelect: true }] },
+      };
+      const client = clientWith();
+      expect(await run("PermissionRequest", multi, client)).toEqual(EMPTY_OUT);
+      const need = client["needs.set"].mock.calls[0]?.[0].need;
+      expect(need).toMatchObject({ kind: "question", answerable: "in-window" });
+      expect(need.expiresAt).toBeUndefined();
+      expect(client["needs.wait"]).not.toHaveBeenCalled();
+      expect(markerExists()).toBe(true);
+    });
+
+    it("cleared prints nothing and does not set the need again", async () => {
+      const client = clientWith({ "needs.wait": async () => ({ outcome: "cleared" }) });
+      expect(await run("PermissionRequest", bashInput, client)).toEqual(EMPTY_OUT);
+      expect(client["needs.set"]).toHaveBeenCalledTimes(1);
+    });
+
+    it("asks again after a wait that timed out", async () => {
+      const wait = vi
+        .fn()
+        .mockResolvedValueOnce({ outcome: "timeout" })
+        .mockResolvedValueOnce({ outcome: "timeout" })
+        .mockResolvedValueOnce(answered("yes"));
+      const out = await run("PermissionRequest", bashInput, clientWith({ "needs.wait": wait }));
+      expect(out).toEqual(decisionOut({ behavior: "allow" }));
+      expect(wait).toHaveBeenCalledTimes(3);
+    });
+
+    it("a wait that throws leaves the need answerable in the window only", async () => {
+      const client = clientWith({
+        "needs.wait": async () => {
+          throw new Error("connection lost");
+        },
+      });
+      expect(await run("PermissionRequest", bashInput, client)).toEqual(EMPTY_OUT);
+      expect(client["needs.set"]).toHaveBeenCalledTimes(2);
+      const again = client["needs.set"].mock.calls[1]?.[0];
+      expect(again.sessionId).toBe(me.id);
+      expect(again.need).toMatchObject({ id: bashId, answerable: "in-window" });
+      expect(again.need.expiresAt).toBeUndefined();
+      expect(again.need.allowText).toBeUndefined();
+    });
+
+    it("a failing re-set does not throw", async () => {
+      const set = vi.fn().mockResolvedValueOnce({}).mockRejectedValue(new Error("gone"));
+      const client = clientWith({
+        "needs.set": set,
+        "needs.wait": async () => {
+          throw new Error("x");
+        },
+      });
+      expect(await run("PermissionRequest", bashInput, client)).toEqual(EMPTY_OUT);
+      expect(set).toHaveBeenCalledTimes(2);
+    });
+
+    it("running out of time sets the need again for the window only", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        vi.setSystemTime(new Date("2026-12-07T10:00:00Z"));
+        const asked: number[] = [];
+        const wait = vi.fn(async (p: { timeoutMs: number }) => {
+          asked.push(p.timeoutMs);
+          // The whole wait passes without an answer.
+          vi.setSystemTime(Date.now() + p.timeoutMs);
+          return { outcome: "timeout" };
+        });
+        const client = clientWith({ "needs.wait": wait });
+        expect(await run("PermissionRequest", bashInput, client)).toEqual(EMPTY_OUT);
+        // 3570 s in slices of at most 300 s.
+        expect(Math.max(...asked)).toBeLessThanOrEqual(300_000);
+        expect(asked.reduce((a, b) => a + b, 0)).toBe(3_570_000);
+        expect(asked).toHaveLength(12);
+        expect(client["needs.set"]).toHaveBeenCalledTimes(2);
+        const first = client["needs.set"].mock.calls[0]?.[0].need;
+        expect(first.expiresAt).toBe("2026-12-07T10:59:30.000Z");
+        const second = client["needs.set"].mock.calls[1]?.[0].need;
+        expect(second).toMatchObject({ id: bashId, answerable: "in-window" });
+        expect(second.expiresAt).toBeUndefined();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("prints nothing in a non-interactive run, and never calls the daemon", async () => {
+      for (const entry of ["sdk-cli", "sdk-ts", "sdk-py"]) {
+        vi.stubEnv("CLAUDE_CODE_ENTRYPOINT", entry);
+        const client = clientWith();
+        expect(await run("PermissionRequest", bashInput, client)).toEqual(EMPTY_OUT);
+        expect(client["session.bind"]).not.toHaveBeenCalled();
+        expect(client["needs.set"]).not.toHaveBeenCalled();
+      }
+      expect(markerExists()).toBe(false);
+    });
+
+    it("still works for other entrypoints (cli, vscode, unset)", async () => {
+      for (const entry of ["cli", "claude-vscode", ""]) {
+        vi.stubEnv("CLAUDE_CODE_ENTRYPOINT", entry);
+        const client = clientWith({ "needs.wait": async () => answered("yes") });
+        expect(await run("PermissionRequest", bashInput, client)).toEqual(
+          decisionOut({ behavior: "allow" }),
+        );
+      }
+    });
+
+    it("prints nothing without a session, and sets nothing", async () => {
+      const client = clientWith({}, null);
+      expect(await run("PermissionRequest", bashInput, client)).toEqual(EMPTY_OUT);
+      expect(client["needs.set"]).not.toHaveBeenCalled();
+      expect(markerExists()).toBe(false);
+    });
+
+    it("prints nothing for input that is not a tool call", async () => {
+      const client = clientWith();
+      expect(await run("PermissionRequest", { ...base }, client)).toEqual(EMPTY_OUT);
+      expect(client["needs.set"]).not.toHaveBeenCalled();
+    });
+
+    it("an older daemon (needs.set throws) prints nothing and does not wait", async () => {
+      const client = clientWith({
+        "needs.set": vi.fn(async () => {
+          throw new Error("unknown method needs.set");
+        }),
+      });
+      expect(await run("PermissionRequest", bashInput, client)).toEqual(EMPTY_OUT);
+      expect(client["needs.set"]).toHaveBeenCalledTimes(1);
+      expect(client["needs.wait"]).not.toHaveBeenCalled();
+      expect(markerExists()).toBe(false);
+    });
+
+    it("installs end-signal handlers while it waits and removes them when it returns", async () => {
+      const signals = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
+      const counts = () => signals.map((s) => process.listenerCount(s));
+      const start = counts();
+      let during: number[] = [];
+      const client = clientWith({
+        "needs.wait": async () => {
+          during = counts();
+          return answered("yes");
+        },
+      });
+      await run("PermissionRequest", bashInput, client);
+      expect(during).toEqual(start.map((n) => n + 1));
+      expect(counts()).toEqual(start);
+    });
+
+    it("removes the handlers when the wait throws too", async () => {
+      const start = process.listenerCount("SIGTERM");
+      const client = clientWith({
+        "needs.wait": async () => {
+          throw new Error("x");
+        },
+      });
+      await run("PermissionRequest", bashInput, client);
+      expect(process.listenerCount("SIGTERM")).toBe(start);
+    });
+
+    it("clears the need and exits when Claude Code ends the hook with a signal", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout"] });
+      const exit = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
+      try {
+        const before = new Set(process.listeners("SIGTERM"));
+        let release: (v: unknown) => void = () => undefined;
+        let waiting: () => void = () => undefined;
+        const started = new Promise<void>((r) => {
+          waiting = r;
+        });
+        const client = clientWith({
+          "needs.wait": () => {
+            waiting();
+            return new Promise((r) => {
+              release = r;
+            });
+          },
+        });
+        const pending = run("PermissionRequest", bashInput, client);
+        await started;
+        const handlerFn = process.listeners("SIGTERM").find((l) => !before.has(l));
+        expect(handlerFn).toBeDefined();
+        (handlerFn as () => void)();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(client["needs.clear"]).toHaveBeenCalledWith({
+          sessionId: me.id,
+          id: bashId,
+          reason: "cancelled",
+        });
+        expect(exit).toHaveBeenCalledWith(0);
+        release({ outcome: "cleared" });
+        await pending;
+      } finally {
+        exit.mockRestore();
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  describe("Notification", () => {
+    const note = (type: string, message = "Claude needs your permission") => ({
+      ...base,
+      hook_event_name: "Notification",
+      notification_type: type,
+      message,
+    });
+
+    it("sets a window-only permission for a permission prompt, and writes the marker", async () => {
+      const client = clientWith();
+      expect(await run("Notification", note("permission_prompt"), client)).toEqual(EMPTY_OUT);
+      expect(client["needs.set"]).toHaveBeenCalledWith({
+        sessionId: me.id,
+        need: {
+          id: "cc-prompt",
+          kind: "permission",
+          text: "Claude needs your permission",
+          answerable: "in-window",
+        },
+      });
+      expect(markerExists()).toBe(true);
+    });
+
+    it("sets a window-only question for an elicitation dialog", async () => {
+      const client = clientWith();
+      await run("Notification", note("elicitation_dialog", "Fill in the form"), client);
+      expect(client["needs.set"].mock.calls[0]?.[0].need).toEqual({
+        id: "cc-elicitation",
+        kind: "question",
+        text: "Fill in the form",
+        answerable: "in-window",
+      });
+    });
+
+    it("skips a permission prompt when the session already shows a permission need", async () => {
+      const client = clientWith({}, { ...me, needsYou: [open(bashId)] });
+      await run("Notification", note("permission_prompt"), client);
+      expect(client["needs.set"]).not.toHaveBeenCalled();
+      expect(markerExists()).toBe(false);
+    });
+
+    it("shows an elicitation even next to a permission need", async () => {
+      const client = clientWith({}, { ...me, needsYou: [open(bashId)] });
+      await run("Notification", note("elicitation_dialog"), client);
+      expect(client["needs.set"]).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows a permission prompt next to a question need", async () => {
+      const q = { ...open("q1"), kind: "question" };
+      const client = clientWith({}, { ...me, needsYou: [q] });
+      await run("Notification", note("permission_prompt"), client);
+      expect(client["needs.set"]).toHaveBeenCalledTimes(1);
+    });
+
+    it("ignores other notification types without asking the daemon", async () => {
+      const client = clientWith();
+      expect(await run("Notification", note("idle_prompt"), client)).toEqual(EMPTY_OUT);
+      expect(client["session.bind"]).not.toHaveBeenCalled();
+      expect(client["needs.set"]).not.toHaveBeenCalled();
+    });
+
+    it("does nothing without a session, or when the daemon has no needs", async () => {
+      const none = clientWith({}, null);
+      await run("Notification", note("permission_prompt"), none);
+      expect(none["needs.set"]).not.toHaveBeenCalled();
+      const old = clientWith({
+        "needs.set": async () => {
+          throw new Error("unknown method");
+        },
+      });
+      expect(await run("Notification", note("permission_prompt"), old)).toEqual(EMPTY_OUT);
+      expect(markerExists()).toBe(false);
+    });
+  });
+
+  describe("clearing", () => {
+    const toolEvent = (event: string, extra: object = {}) => ({
+      ...base,
+      hook_event_name: event,
+      tool_name: "Bash",
+      tool_input: bashInput.tool_input,
+      ...extra,
+    });
+    const withMarker = async () => {
+      await put(marker(), "");
+    };
+    const withOpen = (...ids: string[]) => ({ ...me, needsYou: ids.map(open) });
+
+    it("PostToolUse clears the call's own need and the window-only ones, and keeps others", async () => {
+      await withMarker();
+      const client = clientWith({}, withOpen(bashId, "cc-prompt", "cc-elicitation", "other"));
+      await run("PostToolUse", toolEvent("PostToolUse"), client);
+      expect(client["needs.clear"].mock.calls.map((c) => c[0])).toEqual([
+        { sessionId: me.id, id: bashId, reason: "answered_elsewhere" },
+        { sessionId: me.id, id: "cc-prompt", reason: "answered_elsewhere" },
+        { sessionId: me.id, id: "cc-elicitation", reason: "answered_elsewhere" },
+      ]);
+      // "other" is still open, so the marker stays.
+      expect(markerExists()).toBe(true);
+    });
+
+    it("removes the marker once nothing is left open", async () => {
+      await withMarker();
+      const client = clientWith({}, withOpen(bashId));
+      await run("PostToolUse", toolEvent("PostToolUse"), client);
+      expect(client["needs.clear"]).toHaveBeenCalledTimes(1);
+      expect(markerExists()).toBe(false);
+    });
+
+    it("removes the marker without clearing when the session shows no needs", async () => {
+      await withMarker();
+      const client = clientWith();
+      await run("PostToolUse", toolEvent("PostToolUse"), client);
+      expect(client["needs.clear"]).not.toHaveBeenCalled();
+      expect(markerExists()).toBe(false);
+    });
+
+    it("PostToolUseFailure clears as answered elsewhere and prints nothing", async () => {
+      await withMarker();
+      const client = clientWith({}, withOpen(bashId));
+      expect(await run("PostToolUseFailure", toolEvent("PostToolUseFailure"), client)).toEqual(
+        EMPTY_OUT,
+      );
+      expect(client["needs.clear"]).toHaveBeenCalledWith({
+        sessionId: me.id,
+        id: bashId,
+        reason: "answered_elsewhere",
+      });
+      expect(client["message.deliver"]).not.toHaveBeenCalled();
+    });
+
+    it("PermissionDenied clears as cancelled", async () => {
+      await withMarker();
+      const client = clientWith({}, withOpen(bashId));
+      expect(await run("PermissionDenied", toolEvent("PermissionDenied"), client)).toEqual(
+        EMPTY_OUT,
+      );
+      expect(client["needs.clear"]).toHaveBeenCalledWith({
+        sessionId: me.id,
+        id: bashId,
+        reason: "cancelled",
+      });
+    });
+
+    it("clears inside a subagent too, but delivers nothing there", async () => {
+      await withMarker();
+      const client = clientWith({}, withOpen(bashId));
+      const out = await run("PostToolUse", toolEvent("PostToolUse", { agent_id: "sub1" }), client);
+      expect(out).toEqual(EMPTY_OUT);
+      expect(client["needs.clear"]).toHaveBeenCalledTimes(1);
+      expect(client["message.deliver"]).not.toHaveBeenCalled();
+    });
+
+    it("a different call's PostToolUse leaves this need alone", async () => {
+      await withMarker();
+      const client = clientWith({}, withOpen(bashId));
+      await run(
+        "PostToolUse",
+        toolEvent("PostToolUse", { tool_input: { command: "pwd" } }),
+        client,
+      );
+      expect(client["needs.clear"]).not.toHaveBeenCalled();
+      expect(markerExists()).toBe(true);
+    });
+
+    it.each([
+      ["UserPromptSubmit", { prompt: "hi" }],
+      ["Stop", { stop_hook_active: false }],
+      ["SessionEnd", {}],
+    ])("%s clears every need as cancelled and removes the marker", async (event, extra) => {
+      await withMarker();
+      const client = clientWith({}, withOpen(bashId, "other"));
+      await run(event, { ...base, hook_event_name: event, ...extra }, client);
+      expect(client["needs.clear"]).toHaveBeenCalledTimes(1);
+      expect(client["needs.clear"]).toHaveBeenCalledWith({ sessionId: me.id, reason: "cancelled" });
+      expect(markerExists()).toBe(false);
+    });
+
+    it("without the marker the daemon gets no needs call and no extra lookup", async () => {
+      const post = clientWith({}, withOpen(bashId));
+      await run("PostToolUse", toolEvent("PostToolUse"), post);
+      // Only the lookup for the message delivery.
+      expect(post["session.bind"]).toHaveBeenCalledTimes(1);
+      const fail = clientWith({}, withOpen(bashId));
+      await run("PostToolUseFailure", toolEvent("PostToolUseFailure"), fail);
+      await run("PermissionDenied", toolEvent("PermissionDenied"), fail);
+      expect(fail["session.bind"]).not.toHaveBeenCalled();
+      for (const event of ["UserPromptSubmit", "Stop", "SessionEnd"]) {
+        const c = clientWith({}, withOpen(bashId));
+        await run(event, { ...base, hook_event_name: event }, c);
+        expect(c["needs.clear"]).not.toHaveBeenCalled();
+      }
+    });
+
+    it("the marker is per Claude Code conversation", async () => {
+      await put(marker("other-conversation"), "");
+      const client = clientWith({}, withOpen(bashId));
+      await run("PostToolUseFailure", toolEvent("PostToolUseFailure"), client);
+      expect(client["session.bind"]).not.toHaveBeenCalled();
+      expect(existsSync(marker("other-conversation"))).toBe(true);
+    });
+
+    it("follows CLAUDE_CODE_SESSION_ID for the marker", async () => {
+      vi.stubEnv("CLAUDE_CODE_SESSION_ID", "from-env");
+      await put(marker("from-env"), "");
+      const client = clientWith({}, withOpen(bashId));
+      await run("PostToolUseFailure", toolEvent("PostToolUseFailure"), client);
+      expect(client["needs.clear"]).toHaveBeenCalledTimes(1);
+      expect(existsSync(marker("from-env"))).toBe(false);
+    });
+
+    it("a daemon that fails to clear never fails the hook, and the marker stays", async () => {
+      await withMarker();
+      const client = clientWith(
+        {
+          "needs.clear": async () => {
+            throw new Error("down");
+          },
+        },
+        withOpen(bashId),
+      );
+      expect(await run("PostToolUseFailure", toolEvent("PostToolUseFailure"), client)).toEqual(
+        EMPTY_OUT,
+      );
+      expect(markerExists()).toBe(true);
+    });
+
+    it("a hook without a session leaves the marker alone", async () => {
+      await withMarker();
+      const client = clientWith({}, null);
+      await run("PostToolUseFailure", toolEvent("PostToolUseFailure"), client);
+      expect(client["needs.clear"]).not.toHaveBeenCalled();
+      expect(markerExists()).toBe(false);
+    });
+
+    it("a permission request then its PostToolUse leaves no marker", async () => {
+      const set = vi.fn(async () => ({}));
+      const clear = vi.fn(async () => ({ cleared: 1 }));
+      const during = clientWith({
+        "needs.set": set,
+        "needs.wait": async () => ({ outcome: "cleared" }),
+      });
+      await run("PermissionRequest", bashInput, during);
+      expect(markerExists()).toBe(true);
+      const after = clientWith({ "needs.clear": clear }, withOpen(bashId));
+      await run("PostToolUse", toolEvent("PostToolUse"), after);
+      expect(clear).toHaveBeenCalledTimes(1);
+      expect(markerExists()).toBe(false);
+    });
   });
 });

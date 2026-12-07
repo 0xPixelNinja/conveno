@@ -53,13 +53,28 @@ page on registry.npmjs.org. The request carries no identifier, account or settin
 cached in the data folder. Turn it off with `CONVENO_NO_UPDATE_CHECK=1` or `"updateCheck": false` in
 `settings.json`. It is not telemetry: nothing about you is sent.
 
-## Permission relay (removed)
+## Permission prompts
 
-Conveno no longer relays a CLI's own permission prompt to another agent, and `conveno setup` no
-longer installs a `PermissionRequest` hook. `conveno uninstall` still removes one an older version
-installed. A background worker's calls outside its access preset go to the session that spawned it as
-a "wants to run" notice, answered with `answer_permission`; with no spawner, or no answer in time, the
-call is denied unless `workerUnanswered` is `"allow"`.
+Conveno never relays a CLI's own permission prompt to another agent. For Claude Code, `conveno setup`
+installs a `PermissionRequest` hook that shows the prompt (or Claude's question) on Conveno's screen
+while Claude Code's own dialog stays open in the window. Only the person answers it: the daemon
+takes the answer only from Conveno's interactive screen (`needs.answer` from a `cli` connection), no
+MCP tool or agent can, and an answer in the window always works. With no answer the hook steps aside
+and the window decides.
+
+A background worker's calls outside its access preset go to the session that spawned it as a "wants
+to run" notice, answered with `answer_permission`; with no spawner, or no answer in time, the call is
+denied unless `workerUnanswered` is `"allow"`.
+
+## Claude Code's inbox
+
+Conveno's MCP server inside a Claude Code session wakes that session through Claude Code's own inbox
+socket (`CLAUDE_CODE_MESSAGING_SOCKET`). The inbox key Claude Code gives it
+(`CLAUDE_CODE_MESSAGING_TOKEN`) stays in that process's memory and is only written to that socket:
+it is never stored, logged or sent anywhere else. On macOS and Linux the server first checks that the
+socket and its folder belong to you and that nobody else can write to the folder, again before every
+message; on Windows it uses only a local pipe. Conveno never reads another session's key and never
+claims a permission mode it does not have.
 
 ## What the account service stores
 
