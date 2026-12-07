@@ -1302,6 +1302,39 @@ describe("the device limit of the plan", () => {
     await free.close();
   });
 
+  it("pauses all but the 2 most recently used computers when Pro ends, and brings them back", async () => {
+    const [a, b, c] = [device(), device(), device()] as [
+      DeviceIdentity,
+      DeviceIdentity,
+      DeviceIdentity,
+    ];
+    const sub = "user-pro-ended";
+    for (const id of [a, b, c]) {
+      const x = await connectAs(id, sub, { plan: "pro" });
+      await x.next("ready");
+      await x.close();
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    // a was used longest ago: it is the one that pauses.
+    const stale = await connectAs(a, sub, { plan: "free", mdv: 2 });
+    const e = await stale.next("error");
+    expect(e).toMatchObject({ code: "device_limit", maxDevices: 2 });
+    expect(e.message).toMatch(/paused.*Remove a computer or subscribe/);
+    await stale.waitClosed();
+    for (const id of [b, c]) {
+      const x = await connectAs(id, sub, { plan: "free", mdv: 2 });
+      await x.next("ready");
+      await x.close();
+    }
+    // Refusing a did not make it more recent: it is still the one paused. Nothing was deleted.
+    const again = await connectAs(a, sub, { plan: "free", mdv: 2 });
+    expect((await again.next("error")).code).toBe("device_limit");
+    // Pro again: it reconnects.
+    const back = await connectAs(a, sub, { plan: "pro" });
+    await back.next("ready");
+    await back.close();
+  });
+
   it("follows the token's own limit, and the plan's default without one", async () => {
     const [a, b, c] = [device(), device(), device()] as [
       DeviceIdentity,

@@ -36,6 +36,7 @@ async function device(
       connect: relay.connect,
       accessToken: token,
       renewToken: async () => null,
+      renewIntervalMs: 50,
       pairResendMs: 25,
     },
   });
@@ -159,6 +160,36 @@ describe("the free plan links two computers", { timeout: 30_000 }, () => {
     const second = await pair(A.c, C.c);
     expect(second.joiner.peer).toBeDefined();
     expect((await C.c.call("relay.status")).state).toBe("connected");
+  });
+
+  it("pauses the least recently used computer when Pro ends, and brings it back with Pro", async () => {
+    const relay = new FakeRelay();
+    let plan = "pro";
+    const token = async (_r: boolean, did: string) =>
+      jwt({ sub: "u1", plan, exp: 4_000_000_000, did, ...(plan === "free" ? { mdv: 2 } : {}) });
+    const A = await device(relay, token);
+    const B = await device(relay, token);
+    const C = await device(relay, token);
+    await pair(A.c, B.c);
+    await pair(A.c, C.c);
+    // Everyone is connected; A connected first, so it is the least recently used.
+    plan = "free";
+    const idA = (await A.c.call("relay.status")).device.deviceId;
+    relay.links.get(idA)?.kick("token_expired");
+    const paused = await until(async () => {
+      const s = await A.c.call("relay.status");
+      return s.state === "device_limit" ? s : undefined;
+    }, "A paused");
+    expect(paused.detail).toContain("Free links 2 computers. Pro links as many as you like.");
+    expect(paused.detail).toContain("Remove a computer or subscribe");
+    // The list is untouched, and the other two keep working.
+    expect((await A.c.call("devices.list")).devices).toHaveLength(3);
+    expect((await B.c.call("relay.status")).state).toBe("connected");
+    plan = "pro";
+    await until(
+      async () => ((await A.c.call("relay.status")).state === "connected" ? true : undefined),
+      "A back",
+    );
   });
 
   it("a token that names its own limit decides", async () => {

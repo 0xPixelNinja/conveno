@@ -568,8 +568,11 @@ account's devices and never sees content. Everything below is version `v = 1`.
   - `mdv`: how many devices the account may link, an integer from 1 to 64, optional. Without it
     the limit is 2 for `"free"` and 64 for `"pro"`. The relay refuses a device it has not seen
     before once the account has that many active devices (`device_limit`, or `too_many_devices`
-    at the relay's own cap of 64), and a device list that adds members beyond it. Devices that
-    are already bound keep connecting, and a list may always shrink;
+    at the relay's own cap of 64), and a device list that adds members beyond it. A device that is
+    already bound keeps connecting, unless the account has more active devices than the limit
+    (Pro ended): then only the `mdv` most recently connected ones connect (ties go to the earlier
+    first seen, then the lower id) and the rest get `device_limit` until the account is under the
+    limit or the plan allows more. Nothing is deleted. A list may always shrink;
   - `did`: the relay device id the login is bound to (section 8), required. The device's `hello`
     must name this id (`device_mismatch` otherwise);
   - `iat`, required. After the owner reset the account's devices (section 8), the relay refuses

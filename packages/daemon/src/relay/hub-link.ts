@@ -358,7 +358,8 @@ export function onDown(
       return;
     }
     hub.connState = "device_limit";
-    hub.detail = text;
+    // Paired and turned away: the plan links fewer computers than are linked (Pro ended).
+    hub.detail = `${text} Remove a computer or subscribe to use this one.`;
     delay = hub.renewMs;
   } else if (code === "token_expired") {
     // Not a failure: the token ran out. The next attempt renews it, so there is nothing to wait for.

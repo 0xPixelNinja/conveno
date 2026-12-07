@@ -611,6 +611,18 @@ export class AccountRoom implements DurableObject {
       send(ws, err("device_key_mismatch", "This device id is bound to a different key."));
       return void ws.close(1008, "device key mismatch");
     }
+    if (known && this.isPaused(hello.deviceId, att.max ?? LIMITS.maxDevices, now)) {
+      // The plan links fewer computers than this account has (Pro ended): only the most recently
+      // used ones connect. Nothing is deleted, and the others return when the limit allows.
+      const max = att.max ?? LIMITS.maxDevices;
+      send(ws, {
+        t: "error",
+        code: "device_limit",
+        message: `This account can link ${max} ${max === 1 ? "computer" : "computers"}, and this one is paused. Remove a computer or subscribe to bring it back.`,
+        maxDevices: max,
+      });
+      return void ws.close(1008, "device limit");
+    }
     if (!known) {
       // A new device takes a place: idle ones give theirs up (and their queues) first.
       this.pruneIdle(now);
@@ -686,6 +698,32 @@ export class AccountRoom implements DurableObject {
    * Bound devices that take a place: not revoked and seen within `deviceIdleMs`. Idle bindings
    * stay (with their key) but do not count.
    */
+  /**
+   * True when more computers are active than `max` and this one is not among the `max` most
+   * recently connected. Ties go to the earlier-linked computer, then the lower id, so the choice
+   * is the same every time.
+   */
+  private isPaused(deviceId: string, max: number, now: number): boolean {
+    const rows = this.sql
+      .exec<{ device_id: string; first_seen: number; last_seen: number }>(
+        "SELECT device_id, first_seen, last_seen FROM devices",
+      )
+      .toArray()
+      .filter(
+        (r) =>
+          !this.isRevoked(r.device_id) &&
+          (r.device_id === deviceId || r.last_seen >= now - LIMITS.deviceIdleMs),
+      );
+    if (rows.length <= max) return false;
+    rows.sort(
+      (x, y) =>
+        y.last_seen - x.last_seen ||
+        x.first_seen - y.first_seen ||
+        (x.device_id < y.device_id ? -1 : 1),
+    );
+    return !rows.slice(0, max).some((r) => r.device_id === deviceId);
+  }
+
   private activeDeviceCount(now: number): number {
     const rows = this.sql
       .exec<{ device_id: string }>(

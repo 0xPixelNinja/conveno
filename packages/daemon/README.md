@@ -74,7 +74,7 @@ to them when no local session matches, and `relay.status` and `devices.*` are an
 - It connects only when this device is paired (or a pairing runs) and `account.json` holds a
   login. Any plan connects: the relay turns a new device away (`device_limit`) once the plan's
   limit is reached (2 computers on the free plan), and the daemon then looks for a fresh token
-  every few minutes, since a plan bought meanwhile shows only in a new one. The access token comes from `currentAccessToken` in `@conveno/core`, which renews it when
+  every few minutes, since a plan bought meanwhile shows only in a new one. A paired computer that the relay pauses (Pro ended, and it is not among the most recently used) reports the same state. The access token comes from `currentAccessToken` in `@conveno/core`, which renews it when
   it is about to expire; only then is the account server contacted. When the relay closes the
   connection at the token's expiry, the next attempt uses a renewed token. Otherwise
   `relay.status` says why the relay is off, from the stored token alone.
