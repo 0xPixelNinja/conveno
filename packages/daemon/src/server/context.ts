@@ -2,6 +2,7 @@ import type { Socket } from "node:net";
 import {
   type AutoLimits,
   autoLimitsFromEnv,
+  type DaemonObserver,
   type DaemonWake,
   defaultProcessIo,
   type ProcessIo,
@@ -11,6 +12,7 @@ import {
   type CliKind,
   type EventName,
   type IpcResult,
+  type MessageId,
   type NeedAnswer,
   type NeedsYou,
   SessionId,
@@ -81,6 +83,12 @@ export class Daemon {
    * person continues, so no daemon wake is tried until a turn starts again. In memory only.
    */
   readonly interrupted = new Set<string>();
+  /** Per-CLI observers of the CLI's own server (Codex app-server). Set once at start. */
+  observers: Partial<Record<CliKind, DaemonObserver>> = {};
+  /** The last watch list given to each observer, to call it only on a change. */
+  readonly observedWatch = new Map<string, string>();
+  /** Daemon wakes an observer may confirm, by wake id, oldest first. In memory only. */
+  readonly wakeIds = new Map<string, { sessionId: SessionId; ids: MessageId[]; atMs: number }>();
   idleSince: number;
   readonly startedMs: number;
   /** When each session last sent a message (since this daemon started). */

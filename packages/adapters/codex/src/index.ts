@@ -25,6 +25,8 @@ import {
   startTurnContext,
   type WakeOutcome,
 } from "@conveno/core";
+import { createCodexObserver } from "./observer.js";
+import { fitQueueText, MAX_QUEUE_TEXT } from "./queue-text.js";
 import {
   APPROVAL_MODE,
   addServer,
@@ -391,15 +393,6 @@ function withThread(input: unknown, ctx: HookContext, event: string): HookContex
 /** How long `codex queue` may take (it probes the shared local app-server) before we give up. */
 const QUEUE_TIMEOUT_MS = 20_000;
 
-/**
- * Longest message text handed to `codex queue`, in UTF-16 units. A Windows command line holds
- * 32,767 characters, node and script paths included; Linux caps one argument at 128 KiB. Longer
- * text is cut, with a pointer to the inbox tool, which still has the whole messages.
- */
-export const MAX_QUEUE_TEXT = 24_000;
-const CUT_NOTE =
-  "\n\n[Cut to fit a command line. Read the full messages with the conveno inbox tool.]";
-
 /** What came of one `codex queue` run: success (0), a failed run with its stderr, or why it has no exit code. */
 type QueueRunResult = 0 | { code: number; stderr: string } | "timeout" | "missing";
 
@@ -470,15 +463,6 @@ const isFileSync = (path: string): boolean => {
   }
 };
 
-/** `text`, cut to `MAX_QUEUE_TEXT` with a note when longer. */
-export function fitQueueText(text: string): string {
-  if (text.length <= MAX_QUEUE_TEXT) return text;
-  let head = text.slice(0, MAX_QUEUE_TEXT - CUT_NOTE.length);
-  // Do not leave half of a surrogate pair at the cut.
-  if (/[\uD800-\uDBFF]$/.test(head)) head = head.slice(0, -1);
-  return head + CUT_NOTE;
-}
-
 /**
  * Wake an idle Codex session: `codex queue --thread <thread id> --message=<text>`. Codex starts a
  * queued message as a turn when the thread is idle and keeps it until the turn ends when it is
@@ -529,8 +513,21 @@ export async function wakeCodexThread(args: CodexWakeArgs): Promise<WakeOutcome>
   return UNSUPPORTED_STDERR.some((re) => re.test(result.stderr)) ? "unsupported" : "failed";
 }
 
+/** Watches the Codex app-server daemon, when there is one. The Conveno daemon drives it. */
+export const codexObserver = createCodexObserver();
+export { fitQueueText, MAX_QUEUE_TEXT };
+
 /** The daemon calls this when a message arrives for an idle Codex session (see WAKE-NOTES). */
-async function daemonWake(a: { nativeId?: string; text: string }): Promise<WakeOutcome> {
+async function daemonWake(a: {
+  nativeId?: string;
+  text: string;
+  wakeId?: string;
+}): Promise<WakeOutcome> {
+  if (a.wakeId && a.nativeId) {
+    // The app-server daemon, when it runs: it can confirm the turn started. Else `codex queue`.
+    const out = await codexObserver.wake({ nativeId: a.nativeId, text: a.text, wakeId: a.wakeId });
+    if (out) return out;
+  }
   return wakeCodexThread({ nativeId: a.nativeId, text: a.text });
 }
 
@@ -746,6 +743,7 @@ async function untrustChanges(
 
 export function createCodexAdapter(deps: TrustDeps = {}): Adapter & {
   daemonWake: typeof daemonWake;
+  observer: typeof codexObserver;
   optional: readonly OptionalSetup[];
 } {
   return {
@@ -766,6 +764,7 @@ export function createCodexAdapter(deps: TrustDeps = {}): Adapter & {
     hook,
     delivery,
     daemonWake,
+    observer: codexObserver,
   };
 }
 

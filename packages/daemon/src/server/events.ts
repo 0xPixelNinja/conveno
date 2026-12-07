@@ -10,6 +10,7 @@ import {
 } from "@conveno/protocol";
 import type { Conn, Daemon } from "./context.js";
 import { send } from "./ipc.js";
+import { syncObserved } from "./observe.js";
 import { requireSession, view } from "./sessions.js";
 import { daemonWake } from "./wake.js";
 
@@ -38,6 +39,7 @@ export function emitSession(
   const row = daemon.store.getSession(id);
   if (row) emit(daemon, { event: "session.updated", data: { session: view(daemon, row), change } });
   daemon.relay?.sessionsChanged();
+  syncObserved(daemon);
 }
 
 /** Every message that lands in a local mailbox goes through here. */

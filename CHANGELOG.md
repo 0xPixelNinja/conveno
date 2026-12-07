@@ -9,6 +9,8 @@
 - When a helper is waiting on you, its row on Conveno's screen says "needs you" with the question. Press `y` to answer: allow or deny a request, pick a choice, or type an answer. If only the helper's own window can answer, Conveno says so.
 - Background helpers now ask you, not the lead, when they want to do something their access does not cover, and they can ask you questions too. The lead hears that a helper is waiting for you but cannot answer for you. To let the lead answer again, turn on "Let the lead answer" in worker access.
 - The lead can ask to be told once when a helper finishes, and can send a message "record only" so it waits for the next turn without waking anyone.
+- Codex: when Codex's background server is running, Conveno hands messages to it directly and sees the moment Codex starts working on them, so a message shows as delivered instead of a guess. Without it, Conveno uses `codex queue` as before.
+- Codex: when a Codex window waits for your permission or has a question, Conveno's screen shows it, with a note to answer in the Codex window.
 
 ### Changed
 
