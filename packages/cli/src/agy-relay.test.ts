@@ -1,9 +1,11 @@
 import { connect } from "@conveno/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  conversationKnown,
   MAX_TEXT_CHARS,
   type RunWaker,
   relayText,
+  replyNamesRecipient,
   runAgyRelay,
   runSend,
   SEND_TIMEOUT_MS,
@@ -15,6 +17,10 @@ import { startTestDaemon, type TestCtx, testCtx } from "./test-utils.js";
 const CONV = "ec33ebf9-0cba-4100-8142-c61503f6c587";
 const EXE = "C:\\Users\\me\\AppData\\Local\\agy\\agy.exe";
 const agyEnv = { ANTIGRAVITY_CONVERSATION_ID: CONV, ANTIGRAVITY_AGENTAPI_EXE: EXE };
+/** agy 1.5.25's reply to `agentapi send-message <id> <text>`. */
+const sentTo = (id: string, content = "x") =>
+  JSON.stringify({ response: { sendMessage: { recipientId: id, content } } });
+const ok = (stdout = "") => ({ result: "sent" as const, stdout });
 
 const ctxs: TestCtx[] = [];
 afterEach(async () => {
@@ -28,7 +34,7 @@ async function make(over: Parameters<typeof testCtx>[0] = {}): Promise<TestCtx> 
 
 describe("sendToConversation", () => {
   it("runs agy.exe agentapi send-message with the text as one argument", async () => {
-    const run = vi.fn<SendRun>(async () => "sent");
+    const run = vi.fn<SendRun>(async () => ok(sentTo(CONV)));
     const text = 'x" & calc & "';
     expect(await sendToConversation({ run, platform: "win32" }, EXE, CONV, text)).toBe(true);
     expect(run).toHaveBeenCalledWith(
@@ -38,7 +44,7 @@ describe("sendToConversation", () => {
     );
   });
   it("runs no .cmd or .bat shim on Windows, and reports a failed send", async () => {
-    const run = vi.fn<SendRun>(async () => "failed");
+    const run = vi.fn<SendRun>(async () => ({ result: "failed", stdout: "" }));
     expect(await sendToConversation({ run, platform: "win32" }, "C:/agy.cmd", CONV, "x")).toBe(
       false,
     );
@@ -52,8 +58,20 @@ describe("sendToConversation", () => {
     );
   });
   it("counts a send killed at the time limit as sent, so the waker does not requeue and send it twice", async () => {
-    const run = vi.fn<SendRun>(async () => "unknown");
+    const run = vi.fn<SendRun>(async () => ({ result: "unknown", stdout: "" }));
     expect(await sendToConversation({ run, platform: "linux" }, "/agy", CONV, "x")).toBe(true);
+  });
+  it("reports a send whose reply names another recipient or an error as not sent", async () => {
+    const other = vi.fn<SendRun>(async () => ok(sentTo("00000000-0000-4000-8000-000000000000")));
+    expect(await sendToConversation({ run: other, platform: "linux" }, "/agy", CONV, "x")).toBe(
+      false,
+    );
+    const error = vi.fn<SendRun>(async () =>
+      ok(JSON.stringify({ response: {}, error: "rpc error: code = Unavailable" })),
+    );
+    expect(await sendToConversation({ run: error, platform: "linux" }, "/agy", CONV, "x")).toBe(
+      false,
+    );
   });
   it("gives a slow send far longer than the old 15 s", () => {
     expect(SEND_TIMEOUT_MS).toBeGreaterThanOrEqual(60_000);
@@ -63,12 +81,54 @@ describe("sendToConversation", () => {
 describe("runSend", () => {
   const node = process.execPath;
   it("tells a send that exited 0 from one that failed or could not start", async () => {
-    expect(await runSend(node, ["-e", "process.exit(0)"], 10_000)).toBe("sent");
-    expect(await runSend(node, ["-e", "process.exit(3)"], 10_000)).toBe("failed");
-    expect(await runSend("/no/such/agy-binary", [], 10_000)).toBe("failed");
+    expect((await runSend(node, ["-e", "process.exit(0)"], 10_000)).result).toBe("sent");
+    expect((await runSend(node, ["-e", "process.exit(3)"], 10_000)).result).toBe("failed");
+    expect((await runSend("/no/such/agy-binary", [], 10_000)).result).toBe("failed");
+  });
+  it("keeps what the run printed", async () => {
+    const r = await runSend(node, ["-e", "process.stdout.write('{}'); process.exit(1)"], 10_000);
+    expect(r).toEqual({ result: "failed", stdout: "{}" });
   });
   it("reports a run killed at the time limit as unknown, not failed", async () => {
-    expect(await runSend(node, ["-e", "setTimeout(() => {}, 30000)"], 300)).toBe("unknown");
+    expect((await runSend(node, ["-e", "setTimeout(() => {}, 30000)"], 300)).result).toBe(
+      "unknown",
+    );
+  });
+});
+
+describe("replyNamesRecipient", () => {
+  it("accepts agy's reply for this conversation only", () => {
+    expect(replyNamesRecipient(sentTo(CONV), CONV)).toBe(true);
+    // agy 1.5.25 echoes any id, even one no conversation has.
+    expect(replyNamesRecipient(sentTo("not-a-uuid"), CONV)).toBe(false);
+    expect(replyNamesRecipient(JSON.stringify({ response: {} }), CONV)).toBe(false);
+    expect(replyNamesRecipient(JSON.stringify({ error: "boom" }), CONV)).toBe(false);
+  });
+  it("takes a reply that is not JSON at its exit code", () => {
+    expect(replyNamesRecipient("", CONV)).toBe(true);
+    expect(replyNamesRecipient("sent", CONV)).toBe(true);
+  });
+});
+
+describe("conversationKnown", () => {
+  const notFound = JSON.stringify({
+    response: {},
+    error: `rpc error: code = NotFound desc = not_found: trajectory not found: ${CONV}: not found`,
+  });
+  it("asks agentapi get-conversation-metadata", async () => {
+    const run = vi.fn<SendRun>(async () => ok("{}"));
+    expect(await conversationKnown({ run, platform: "linux" }, "/agy", CONV)).toBe(true);
+    expect(run.mock.calls[0]?.[1]).toEqual(["agentapi", "get-conversation-metadata", CONV]);
+  });
+  it("is false only when agy says the conversation is not found", async () => {
+    const gone = vi.fn<SendRun>(async () => ({ result: "failed", stdout: notFound }));
+    expect(await conversationKnown({ run: gone, platform: "linux" }, "/agy", CONV)).toBe(false);
+    const other = vi.fn<SendRun>(async () => ({ result: "failed", stdout: "" }));
+    expect(
+      await conversationKnown({ run: other, platform: "linux" }, "/agy", CONV),
+    ).toBeUndefined();
+    const slow = vi.fn<SendRun>(async () => ({ result: "unknown", stdout: "" }));
+    expect(await conversationKnown({ run: slow, platform: "linux" }, "/agy", CONV)).toBeUndefined();
   });
 });
 
@@ -128,7 +188,7 @@ describe("runAgyRelay", () => {
   });
 
   it("wakes its conversation through agentapi when a message arrives for the session that holds its id", async () => {
-    const exec = vi.fn<SendRun>(async () => "sent");
+    const exec = vi.fn<SendRun>(async () => ok(sentTo(CONV)));
     const c = await make();
     const d = await startTestDaemon(c);
     const client = await connect({
@@ -160,8 +220,10 @@ describe("runAgyRelay", () => {
         kind: "text",
         body: { text: "rename the migration" },
       } as never);
-      await vi.waitFor(() => expect(exec).toHaveBeenCalled(), { timeout: 5_000 });
-      const [file, args] = exec.mock.calls[0] as unknown as [string, string[]];
+      const isSend = (call: Parameters<SendRun>) => call[1][1] === "send-message";
+      await vi.waitFor(() => expect(exec.mock.calls.some(isSend)).toBe(true), { timeout: 5_000 });
+      const send = exec.mock.calls.find(isSend);
+      const [file, args] = send as unknown as [string, string[]];
       expect(file).toBe(EXE);
       expect(args.slice(0, 3)).toEqual(["agentapi", "send-message", CONV]);
       expect(args[3]).toContain("rename the migration");
@@ -174,6 +236,17 @@ describe("runAgyRelay", () => {
       await client.close();
       await d.stop();
     }
+  });
+
+  it("ends without a send when agy does not know its conversation", async () => {
+    const run = vi.fn<SendRun>(async () => ({
+      result: "failed",
+      stdout: '{"response":{},"error":"rpc error: code = NotFound desc = not_found"}',
+    }));
+    const c = await make({ connect: (async () => expect.unreachable()) as never });
+    expect(await runAgyRelay(c, [], { run })).toBe(0);
+    expect(c.outText()).toContain("Antigravity does not know this conversation");
+    expect(run.mock.calls.every((call) => call[1][1] === "get-conversation-metadata")).toBe(true);
   });
 
   it("waits quietly while the daemon is down, then says so when another relay takes over", async () => {
