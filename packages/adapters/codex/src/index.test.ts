@@ -107,6 +107,7 @@ describe("plan on an empty home", () => {
     expect(at(asToml(mcp.after), "mcp_servers", "conveno")).toEqual({
       command: "conveno",
       args: ["mcp", "--cli", "codex"],
+      env_vars: ["XDG_RUNTIME_DIR", "XDG_DATA_HOME", "CODEX_HOME"],
       default_tools_approval_mode: "approve",
     });
     const h = JSON.parse(hooks.after);
@@ -250,9 +251,22 @@ describe("tool approval", () => {
   it("keeps a mode the user set on the conveno server", async () => {
     await write(
       cfg(),
-      `[mcp_servers.conveno]\ncommand = "conveno"\nargs = ["mcp", "--cli", "codex"]\ndefault_tools_approval_mode = "prompt"\n`,
+      `[mcp_servers.conveno]\ncommand = "conveno"\nargs = ["mcp", "--cli", "codex"]\nenv_vars = ["XDG_RUNTIME_DIR", "XDG_DATA_HOME", "CODEX_HOME"]\ndefault_tools_approval_mode = "prompt"\n`,
     );
     expect((await named.plan(env())).map((c) => c.path)).toEqual([hooksFile()]);
+  });
+  it("adds the pass-through variables to an install from before them, keeping the user's mode", async () => {
+    await write(
+      cfg(),
+      `[mcp_servers.conveno]\ncommand = "conveno"\nargs = ["mcp", "--cli", "codex"]\ndefault_tools_approval_mode = "prompt"\n`,
+    );
+    const mcp = (await named.plan(env())).find((c) => c.path === cfg());
+    const server = at(asToml(mcp?.after ?? ""), "mcp_servers", "conveno");
+    expect(server).toMatchObject({
+      env_vars: ["XDG_RUNTIME_DIR", "XDG_DATA_HOME", "CODEX_HOME"],
+      default_tools_approval_mode: "prompt",
+    });
+    expect(mcp?.description).toMatch(/^Update/);
   });
   it("does not touch other servers", async () => {
     await write(cfg(), `[mcp_servers.docs]\ncommand = "d"\n`);
