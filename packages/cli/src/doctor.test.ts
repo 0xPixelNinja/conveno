@@ -195,56 +195,65 @@ describe("doctor: CLI versions against compat.json", () => {
       deliveryTier: "next_turn",
       detect: async () => ({ installed: true, version, binary: "codex", configPaths: [] }),
     });
-  const tested = "0.172.0";
-  const minimum = "0.150.0";
-  const compat = { codex: { verified: tested, minimum } };
+  const minimum = "0.149.0";
+  const compat = {
+    codex: { minimum, broken: [{ from: "0.160.0", through: "0.160.2", why: "Messages are lost" }] },
+  };
 
-  it("is quiet about the tested version", async () => {
-    const c = await make({ compat, adapters: [codexAt(tested)] });
-    expect(await main(["doctor"], c)).toBe(0);
-    expect(c.errText()).not.toContain("newer than");
-    expect(c.errText()).not.toContain("older than");
-    // The daemon is not running in the test, so that is the one warning.
-    expect(c.outText()).toMatch(/1 ok, 1 warning, 0 problems/);
-  });
-
-  it("does not warn about a version newer than the tested one", async () => {
-    for (const newer of ["0.172.1", "0.173.0", "1.0.0"]) {
-      const c = await make({ compat, adapters: [codexAt(newer)] });
+  it("is quiet about a version that is fine, including a newer one", async () => {
+    for (const v of [minimum, "0.155.0", "0.173.0", "1.0.0"]) {
+      const c = await make({ compat, adapters: [codexAt(v)] });
       expect(await main(["doctor"], c)).toBe(0);
-      expect(c.errText()).not.toContain("newer than");
-      expect(c.outText()).not.toContain("newer than");
+      expect(c.errText()).not.toContain("too old");
+      expect(c.errText()).not.toContain("known problem");
+      // The daemon is not running in the test, so that is the one warning.
       expect(c.outText()).toMatch(/1 ok, 1 warning, 0 problems/);
     }
   });
 
-  it("warns once, without failing, about a version older than a known-broken floor", async () => {
-    const older = "0.149.9";
+  it("says once, without failing, that a version is too old", async () => {
+    const older = "0.140.0";
     const c = await make({ compat, adapters: [codexAt(older)] });
     expect(await main(["doctor"], c)).toBe(0);
-    expect(c.outText()).toContain(`older than ${minimum}, which Conveno needs`);
-    expect(c.errText()).toContain(`Codex ${older} is older than ${minimum}, which Conveno needs.`);
-    expect(c.errText()).toContain("Upgrade Codex");
-    // The daemon warning plus this one; no problem, so the exit code stays 0.
+    expect(c.errText()).toContain(`Codex ${older} is too old for Conveno.`);
+    expect(c.errText()).toContain(`Update it to ${minimum} or newer`);
     expect(c.outText()).toMatch(/0 ok, 2 warnings, 0 problems/);
   });
 
-  it("says nothing about an old version when the CLI has no minimum", async () => {
-    const c = await make({
-      compat: { codex: { verified: tested } },
-      adapters: [codexAt("0.1.0")],
-    });
+  it("says that a known-broken version has a known problem, with the reason", async () => {
+    const c = await make({ compat, adapters: [codexAt("0.160.1")] });
     expect(await main(["doctor"], c)).toBe(0);
-    expect(c.errText()).not.toContain("older than");
-    expect(c.outText()).not.toContain("older than");
+    expect(c.errText()).toContain(
+      "Codex 0.160.1 has a known problem with Conveno: Messages are lost.",
+    );
+    expect(c.errText()).toContain("Update it");
+    expect(c.outText()).toMatch(/0 ok, 2 warnings, 0 problems/);
+    const after = await make({ compat, adapters: [codexAt("0.160.3")] });
+    await main(["doctor"], after);
+    expect(after.errText()).not.toContain("known problem");
+  });
+
+  it("says nothing when the tool has no rules", async () => {
+    const c = await make({ compat: { codex: {} }, adapters: [codexAt("0.1.0")] });
+    expect(await main(["doctor"], c)).toBe(0);
+    expect(c.errText()).not.toContain("too old");
     expect(c.outText()).toMatch(/1 ok, 1 warning, 0 problems/);
   });
 
   it("says nothing when the CLI reports no version", async () => {
     const c = await make({ compat, adapters: [codexAt(undefined)] });
     expect(await main(["doctor"], c)).toBe(0);
-    expect(c.errText()).not.toContain("newer than");
-    expect(c.errText()).not.toContain("older than");
+    expect(c.errText()).not.toContain("too old");
+  });
+
+  it("reads the rules from the fetch when the test gives none", async () => {
+    const body = { schema: 2, tools: { codex: { minimum: "0.170.0" } }, acpAdapters: {} };
+    const c = await make({ adapters: [codexAt("0.160.0")] });
+    delete c.compat;
+    c.compatFetch = (async () => ({ ok: true, json: async () => body })) as unknown as typeof fetch;
+    await main(["doctor"], c);
+    expect(c.errText()).toContain("Codex 0.160.0 is too old for Conveno.");
+    expect(c.errText()).toContain("Update it to 0.170.0 or newer");
   });
 });
 

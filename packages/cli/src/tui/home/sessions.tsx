@@ -12,10 +12,10 @@ import {
   type Tone,
   treePrefix,
   wrapRows,
-  wrapWords,
 } from "../kit/index.js";
 import { tint, useKit } from "../kit/util.js";
 import { sessionLabel, sessionTool, shortName } from "../names.js";
+import { needLine, wakeStopText } from "../needs.js";
 import { plain, ScrollView } from "../ui.js";
 import { age, type SessionRow } from "./layout.js";
 import { clock, needsYou, stateText, stateWord, wasDenied } from "./util.js";
@@ -42,6 +42,7 @@ function stateTone(s: Session): Tone | undefined {
   if (wasDenied(s)) return "error";
   if (needsYou(s)) return "warn";
   if (s.status === "busy") return undefined;
+  if (s.wakeStopped) return "warn";
   return "quiet";
 }
 
@@ -242,12 +243,14 @@ export function DetailBody({
   const mine = activity.filter((e) => e.text.includes(label)).slice(-4);
   const where = `${s.remote ? (s.deviceName ?? "another computer") : "this computer"} · ${s.cwd}`;
   const asking = needsYou(s) || wasDenied(s);
+  // The wake line has its own section below; the field says the plain state.
+  const { wakeStopped: _stopped, ...plainState } = s;
 
   const field = (key: string, value: string, tone?: Tone): ReactNode[] =>
     fieldRows(k, { key, label: key, value, width, ...(tone ? { tone } : {}) });
   const fields: ReactNode[] = [
     ...(s.isOrchestrator ? field("role", k.ascii ? "* lead" : "◆ lead", "entry") : []),
-    ...field("state", `${icon.text} ${asking ? stateWord(s) : stateText(s)}`, icon.tone),
+    ...field("state", `${icon.text} ${asking ? stateWord(s) : stateText(plainState)}`, icon.tone),
     ...(s.model ? field("model", s.model) : []),
     ...field("where", where),
     ...(spawner ? field("spawned", `by ${sessionLabel(spawner, all)}`) : []),
@@ -258,19 +261,36 @@ export function DetailBody({
   ];
 
   const sections: { title: string; tone?: "error" | "warn"; rows: ReactNode[] }[] = [];
-  if (asking && s.statusText) {
+  const lines = (text: string, tone: "error" | "warn"): ReactNode[] =>
+    wrapRows(plain(text, k.ascii), Math.max(1, width - 2)).map((line, i) => (
+      // biome-ignore lint/suspicious/noArrayIndexKey: wrapped lines of one text
+      <Text key={i} wrap="truncate" {...tint(k.c[tone])}>
+        {`  ${line}`}
+      </Text>
+    ));
+  const needs = s.needsYou ?? [];
+  if (needs.length > 0) {
+    sections.push({
+      title: "Waiting on you",
+      tone: "warn",
+      rows: [
+        ...needs.flatMap((n) => lines(needLine(n), "warn")),
+        ...(s.remote ? [] : lines("Press y to answer.", "warn")),
+      ],
+    });
+  } else if (asking && s.statusText) {
     const tone = wasDenied(s) ? "error" : "warn";
     sections.push({
       title: wasDenied(s) ? "Denied" : "Waiting on you",
       tone,
-      rows: wrapWords(plain(s.statusText, k.ascii), Math.max(1, width - 2))
-        .split("\n")
-        .map((line, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: wrapped lines of one text
-          <Text key={i} wrap="truncate" {...tint(k.c[tone])}>
-            {`  ${line}`}
-          </Text>
-        )),
+      rows: lines(s.statusText, tone),
+    });
+  }
+  if (s.wakeStopped) {
+    sections.push({
+      title: "Not waking itself",
+      tone: "warn",
+      rows: lines(wakeStopText(s.wakeStopped.reason), "warn"),
     });
   }
   if (mine.length > 0) {

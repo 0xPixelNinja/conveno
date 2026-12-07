@@ -281,6 +281,9 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
   });
 
+  const leadAnswers = (on = true) =>
+    writeFileSync(join(dir, "settings.json"), JSON.stringify({ leadAnswersHelpers: on }));
+
   const answerAsk = async (s: Started, answer: "allow_once" | "allow_always" | "deny") => {
     const requestId = await waitFor("the request", async () => {
       for (const m of await inboxOf(s)) {
@@ -296,7 +299,151 @@ describe("conveno acp-host with a fake ACP agent", () => {
     await s.bossClient["permission.answer"]({ sessionId: s.boss.id, requestId, answer });
   };
 
+  /** The person at Conveno's screen: only a `cli` connection may call `needs.answer`. */
+  const person = () => client();
+
+  const needOf = async (s: Started, kind: "permission" | "question") =>
+    waitFor("the need", async () =>
+      (await s.worker().catch(() => undefined))?.needsYou?.find((n) => n.kind === kind),
+    );
+
+  it("shows a denied call to the person, and allows it when they say yes", async () => {
+    const s = await start(
+      { task: "TOOL:execute:rm -rf build", access: "read" },
+      {},
+      { askTimeoutMs: 20_000 },
+    );
+    const need = await needOf(s, "permission");
+    expect(need).toMatchObject({ text: "rm -rf build", tool: "execute", answerable: "here" });
+    // The lead gets no "answer_permission" notice by default.
+    expect(
+      (await inboxOf(s)).some((m) => (m.body as { event?: string }).event === "permission.asked"),
+    ).toBe(false);
+    const tui = await person();
+    await tui["needs.answer"]({
+      sessionId: (await s.worker()).id,
+      id: need.id,
+      answer: { optionId: "allow" },
+      via: "tui",
+    });
+    await waitFor("the answer", () => said().some((x) => x.startsWith("permission yes")));
+    expect((await s.worker()).needsYou).toBeUndefined();
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("denies a call the person says no to, and names them in the note", async () => {
+    const s = await start(
+      { task: "TOOL:execute:rm -rf build", access: "read" },
+      {},
+      { askTimeoutMs: 20_000 },
+    );
+    const need = await needOf(s, "permission");
+    const tui = await person();
+    await tui["needs.answer"]({
+      sessionId: (await s.worker()).id,
+      id: need.id,
+      answer: { optionId: "deny" },
+      via: "tui",
+    });
+    await waitFor("the answer", () => said().some((x) => x.startsWith("permission no")));
+    const note = await waitFor("the note", async () =>
+      (await inboxOf(s)).find(
+        (m) => m.kind === "text" && m.body.text.includes("not allowed in its last turn"),
+      ),
+    );
+    expect(note.kind === "text" && note.body.text).toContain("denied by the user");
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("takes the need off the screen when nobody answers in time", async () => {
+    const s = await start({ task: "TOOL:execute:rm -rf build", access: "read" });
+    await waitFor("the answer", () => said().some((x) => x.startsWith("permission no")));
+    expect((await s.worker()).needsYou).toBeUndefined();
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("advertises form elicitation", async () => {
+    const s = await start();
+    await waitFor("initialize", () => agentRequests().find((r) => r.method === "initialize"));
+    const init = agentRequests().find((r) => r.method === "initialize");
+    expect(init?.params).toMatchObject({ clientCapabilities: { elicitation: { form: {} } } });
+    expect(await stop(s)).toBe(0);
+  });
+
+  const elicit = (message: string, properties: unknown) =>
+    `ELICIT:${JSON.stringify({ message, properties })}`;
+
+  it("shows a one-choice question to the person and hands the choice back", async () => {
+    const s = await start(
+      {
+        task: elicit("Which database?", {
+          db: { type: "string", title: "Database", enum: ["pg", "sqlite"] },
+        }),
+      },
+      {},
+      { askTimeoutMs: 20_000 },
+    );
+    const need = await needOf(s, "question");
+    expect(need).toMatchObject({
+      text: "Which database?",
+      allowText: false,
+      answerable: "here",
+      options: [
+        { id: "pg", label: "pg", effect: "other" },
+        { id: "sqlite", label: "sqlite", effect: "other" },
+      ],
+    });
+    const tui = await person();
+    await tui["needs.answer"]({
+      sessionId: (await s.worker()).id,
+      id: need.id,
+      answer: { optionId: "sqlite" },
+      via: "tui",
+    });
+    await waitFor("the reply", () =>
+      said().some((x) => x === 'elicit {"action":"accept","content":{"db":"sqlite"}}. '),
+    );
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("takes a typed answer for a text question", async () => {
+    const s = await start(
+      { task: elicit("What name?", { name: { type: "string", description: "Any name" } }) },
+      {},
+      { askTimeoutMs: 20_000 },
+    );
+    const need = await needOf(s, "question");
+    expect(need).toMatchObject({ allowText: true, text: "What name?\nname: Any name" });
+    const tui = await person();
+    await tui["needs.answer"]({
+      sessionId: (await s.worker()).id,
+      id: need.id,
+      answer: { text: "Ada" },
+      via: "tui",
+    });
+    await waitFor("the reply", () =>
+      said().some((x) => x === 'elicit {"action":"accept","content":{"name":"Ada"}}. '),
+    );
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("declines a form with more than one field", async () => {
+    const s = await start({
+      task: elicit("Details?", { a: { type: "string" }, b: { type: "string" } }),
+    });
+    await waitFor("the reply", () => said().some((x) => x === 'elicit {"action":"decline"}. '));
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("cancels a question nobody answers in time and clears it", async () => {
+    const s = await start({ task: elicit("Name?", { name: { type: "string" } }) });
+    await waitFor("the reply", () => said().some((x) => x === 'elicit {"action":"cancel"}. '));
+    expect((await s.worker()).needsYou).toBeUndefined();
+    expect(await stop(s)).toBe(0);
+  });
+
   it("asks the spawner about a denied call, and allows it when told to", async () => {
+    leadAnswers();
     const s = await start(
       { task: "TOOL:execute:rm -rf build", access: "read" },
       {},
@@ -308,6 +455,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
   });
 
   it("denies a call the spawner says no to", async () => {
+    leadAnswers();
     const s = await start(
       { task: "TOOL:execute:rm -rf build", access: "read" },
       {},
@@ -392,6 +540,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
         wakePollMs: 5_000,
         stopPollMs: 50,
         stopGraceMs: 1_000,
+        askTimeoutMs: 1_000,
       },
     );
     const w2 = await waitFor("the status", async () => {
@@ -437,6 +586,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
         wakePollMs: 5_000,
         stopPollMs: 50,
         stopGraceMs: 1_000,
+        askTimeoutMs: 1_000,
       },
     );
     await waitFor("the end of the turn", () =>
@@ -580,6 +730,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
         wakePollMs: 5_000,
         stopPollMs: 50,
         stopGraceMs: 1_000,
+        askTimeoutMs: 1_000,
       },
     );
     await waitFor("both answers", () => said().filter((x) => x.startsWith("echo:")).length >= 2);

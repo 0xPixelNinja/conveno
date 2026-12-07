@@ -18,12 +18,18 @@ import { useKeys } from "../kit/index.js";
 import { Keys, Lead, type ListRow, PickList, Quiet, useRoom } from "./parts.js";
 
 export interface WorkerAccessProps {
-  actions: Pick<AppActions, "getWorkerAccess" | "setWorkerAccess">;
+  actions: Pick<
+    AppActions,
+    "getWorkerAccess" | "setWorkerAccess" | "getLeadAnswers" | "setLeadAnswers"
+  >;
   onBack(): void;
   /** Called after the choice is saved, with it. */
   onSaved(choice: WorkerAccessChoice): void;
   onFailed(e: unknown): void;
 }
+
+/** Id of the row that switches the lead answering for helpers. */
+const LEAD_ROW = "lead-answers";
 
 type Phase = "access" | "wait" | "unanswered";
 
@@ -44,6 +50,7 @@ export function WorkerAccessScreen({ actions, onBack, onSaved, onFailed }: Worke
   const [waitSec, setWaitSec] = useState<WorkerAskTimeout>(120);
   const [unanswered, setUnanswered] = useState<WorkerUnanswered>("deny");
   const [loaded, setLoaded] = useState(false);
+  const [leadAnswers, setLeadAnswers] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -55,6 +62,11 @@ export function WorkerAccessScreen({ actions, onBack, onSaved, onFailed }: Worke
         setFocus(Math.max(0, WORKER_ACCESS.indexOf(c.access)));
         setWaitSec(c.waitSec);
         setUnanswered(c.unanswered);
+      })
+      .catch(() => undefined)
+      .then(() => actions.getLeadAnswers())
+      .then((on) => {
+        if (live) setLeadAnswers(on);
       })
       .catch(() => undefined)
       .finally(() => {
@@ -78,16 +90,35 @@ export function WorkerAccessScreen({ actions, onBack, onSaved, onFailed }: Worke
     void actions.setWorkerAccess(choice).then(() => onSaved(choice), onFailed);
   };
 
+  /** The lead's switch sits under the levels: enter turns it on or off and saves it. */
+  const toggleLead = (): void => {
+    const next = !leadAnswers;
+    setLeadAnswers(next);
+    actions.setLeadAnswers(next).catch((e: unknown) => {
+      setLeadAnswers(!next);
+      onFailed(e);
+    });
+  };
+
   const steps: Record<Phase, Step> = {
     access: {
       lead: "What may background workers do?",
-      rows: WORKER_ACCESS.map((id) => ({
-        id,
-        label: ACCESS_TEXT[id].label,
-        hint: ACCESS_TEXT[id].hint,
-      })),
+      rows: [
+        ...WORKER_ACCESS.map((id) => ({
+          id,
+          label: ACCESS_TEXT[id].label,
+          hint: ACCESS_TEXT[id].hint,
+        })),
+        {
+          id: LEAD_ROW,
+          label: "Let the lead answer",
+          hint: leadAnswers ? "the lead can answer helpers' requests" : "only you answer",
+          note: leadAnswers ? "on" : "off",
+        },
+      ],
       current: access,
       pick: (id) => {
+        if (id === LEAD_ROW) return toggleLead();
         const next = WORKER_ACCESS.find((a) => a === id) ?? access;
         setAccess(next);
         // Full access asks nothing, so there is nothing to wait for.

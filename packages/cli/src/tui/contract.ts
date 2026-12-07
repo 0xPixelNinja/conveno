@@ -240,6 +240,18 @@ export interface AppActions {
   /** What background workers may do, as saved (the defaults when never chosen). */
   getWorkerAccess(): Promise<WorkerAccessChoice>;
   setWorkerAccess(choice: WorkerAccessChoice): Promise<void>;
+  /** May the lead answer a helper's requests? Off means only the person does. */
+  getLeadAnswers(): Promise<boolean>;
+  setLeadAnswers(on: boolean): Promise<void>;
+  /**
+   * Answer something a session waits on you for, from this screen. Throws with a plain reason
+   * (already answered or timed out, answer in the window, answer not accepted).
+   */
+  answerNeed(
+    sessionId: string,
+    needId: string,
+    answer: { optionId?: string; text?: string },
+  ): Promise<void>;
   /** The CLIs workers can run, the user's default model for each, and the menus remembered so far. */
   getWorkerModels(): Promise<WorkerModelsData>;
   /** Save the defaults for every CLI. An empty map removes the setting. */

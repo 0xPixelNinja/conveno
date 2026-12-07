@@ -177,6 +177,36 @@ describe("hook log", () => {
     expect(b).toMatch(/ host_ms=\d+ ms=\d+$/);
   });
 
+  it("asks for the host again after a lookup that found none", async () => {
+    let walks = 0;
+    const answers = [undefined, 7];
+    const asks = fakeAdapter({
+      cli: "codex",
+      hook: async (_e: string, _i: unknown, ctx: HookContext) => {
+        // The first answer came before the session registered: no host. A later ask finds it,
+        // and a found pid is kept.
+        expect(await ctx.resolveHostPid?.()).toBeUndefined();
+        expect(await ctx.resolveHostPid?.()).toBe(7);
+        expect(await ctx.resolveHostPid?.()).toBe(7);
+        return { stdout: "", exitCode: 0 };
+      },
+    });
+    await runHook(
+      base({
+        adapters: [asks],
+        hostLookup: undefined,
+        ancestry: async () => ({
+          entries: [],
+          pids: [],
+          hostPid: answers[Math.min(walks++, 1)],
+          complete: true,
+        }),
+      }),
+      ["codex", "Stop"],
+    );
+    expect(walks).toBe(2);
+  });
+
   it("hands the adapter its parent pid and no host pid until it asks", async () => {
     let seen: { ppid?: number; hostPid?: number } = {};
     const adapter = fakeAdapter({

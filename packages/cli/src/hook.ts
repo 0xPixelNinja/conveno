@@ -194,7 +194,7 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
   let timer: NodeJS.Timeout | undefined;
   // Without a daemon lookup the hook reads the process table itself: start that first so it
   // overlaps with reading stdin and connecting.
-  const early = ctx.hostLookup ? undefined : ctx.ancestry(HOOK_ANCESTRY_TIMEOUT_MS);
+  let early = ctx.hostLookup ? undefined : ctx.ancestry(HOOK_ANCESTRY_TIMEOUT_MS);
   const work = (async (): Promise<HookOutput> => {
     const readInput = async (): Promise<unknown> => {
       try {
@@ -222,7 +222,13 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
             adapter.cli,
             () => early ?? ctx.ancestry(HOOK_ANCESTRY_TIMEOUT_MS),
           );
-          if (pid === undefined) hostMissing = true;
+          // Keep only a found pid. "No host" can be an answer from before the session's MCP server
+          // registered, so a long-running listener that asked early asks again later.
+          if (pid === undefined) {
+            hostMissing = true;
+            hostPid = undefined;
+            early = undefined;
+          }
           return pid;
         } finally {
           hostMs = Date.now() - t;

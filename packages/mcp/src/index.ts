@@ -513,19 +513,53 @@ export function createServer(opts: CreateServerOptions): McpServer {
         reply_to: MessageId.optional().describe(
           "Id of the message you are replying to, from the inbox. Omit for a new topic.",
         ),
+        wake: z
+          .boolean()
+          .optional()
+          .describe(
+            "False: record only. The message is stored and shown with the recipient's next turn, but never wakes it. Default true.",
+          ),
       },
     },
-    tool(async (me, a: { to: string; text: string; urgent?: boolean; reply_to?: MessageId }) => {
-      rejectYou(a.to);
-      const res = await client["message.send"]({
-        sessionId: me.id,
-        kind: "text",
-        body: { text: a.text },
-        to: a.to,
-        urgent: a.urgent ?? false,
-        ...(a.reply_to ? { replyTo: a.reply_to } : {}),
-      } as Parameters<ConvenoClient["message.send"]>[0]);
-      return `Sent to ${res.deliveredTo.name} (message id ${res.message.id}). ${DELIVERY_NOTE[res.delivery] ?? ""}`.trimEnd();
+    tool(
+      async (
+        me,
+        a: { to: string; text: string; urgent?: boolean; reply_to?: MessageId; wake?: boolean },
+      ) => {
+        rejectYou(a.to);
+        const res = await client["message.send"]({
+          sessionId: me.id,
+          kind: "text",
+          body: { text: a.text },
+          to: a.to,
+          urgent: a.urgent ?? false,
+          ...(a.reply_to ? { replyTo: a.reply_to } : {}),
+          ...(a.wake === false ? { wake: false } : {}),
+        } as Parameters<ConvenoClient["message.send"]>[0]);
+        const note =
+          a.wake === false
+            ? "Recorded only: it shows with their next turn and does not wake them."
+            : (DELIVERY_NOTE[res.delivery] ?? "");
+        return `Sent to ${res.deliveredTo.name} (message id ${res.message.id}). ${note}`.trimEnd();
+      },
+    ),
+  );
+
+  mcp.registerTool(
+    "notify_when_done",
+    {
+      description:
+        "Get woken once when another session finishes: its turn ends with nothing more to do, or it goes offline. Use it after handing a helper a task instead of checking on it.",
+      inputSchema: {
+        session: z.string().min(1).describe("Session name or id."),
+      },
+    },
+    tool(async (me, a: { session: string }) => {
+      rejectYou(a.session);
+      const r = await client["session.notifyWhenDone"]({ sessionId: me.id, target: a.session });
+      return r.done
+        ? `${r.target.name} is not working on anything right now, so there is nothing to wait for.`
+        : `You will get one message when ${r.target.name} finishes.`;
     }),
   );
 
@@ -590,7 +624,8 @@ export function createServer(opts: CreateServerOptions): McpServer {
   mcp.registerTool(
     "answer_permission",
     {
-      description: "Answer a worker's permission request (sent to you as a 'wants to run' notice).",
+      description:
+        "Answer a worker's permission request (sent to you as a 'wants to run' notice). It only works when the user has turned on letting the lead answer helpers. Otherwise the user answers in Conveno and the call is refused with a message that says so.",
       inputSchema: {
         request: z.string().min(1).max(64).describe("The request id from the notice."),
         answer: z

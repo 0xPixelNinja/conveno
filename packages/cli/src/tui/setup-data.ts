@@ -64,9 +64,6 @@ export function checkFromRow(r: Row, compat: Parameters<typeof compatStatus>[2])
       ...withVersion,
       ...old,
       status: "ready",
-      ...(c.kind === "newer" && c.minor
-        ? { note: "a bit newer than we tested, should be fine" }
-        : {}),
     };
   }
   const parts = [r.mcp, r.hooks].filter((p) => p !== null);

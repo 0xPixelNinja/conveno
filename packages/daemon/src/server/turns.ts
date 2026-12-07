@@ -18,8 +18,10 @@ import {
 import type { SessionRow } from "../store.js";
 import type { Conn, Daemon } from "./context.js";
 import { settleHeld } from "./delivery.js";
+import { targetDone } from "./done.js";
 import { emit, emitSession } from "./events.js";
 import { orchestratorNow } from "./lead.js";
+import { countQuickWake, mayQuickWake, personTyped, resumeWaking, stopWaking } from "./loop.js";
 import { requireOnline, requireSession, touchHook, view } from "./sessions.js";
 import { listenerConnected, markWoken } from "./wake.js";
 
@@ -38,6 +40,7 @@ export function turnStart(daemon: Daemon, sessionId: SessionId) {
   const fromWake = daemon.woken.has(sessionId) && row.status === "busy";
   settleHeld(daemon, sessionId, daemon.woken.get(sessionId) ?? []);
   daemon.woken.delete(sessionId);
+  if (!fromWake) personTyped(daemon, sessionId);
   daemon.store.updateSession(
     sessionId,
     fromWake ? { status: "busy" } : { status: "busy", turnHops: 0 },
@@ -62,9 +65,12 @@ export function continueWith(
   const nowMs = daemon.now().getTime();
   const at = daemon.iso();
   const orchestrator = orchestratorNow(daemon);
+  let stopped: "chain" | "hourly" | undefined;
+  let finished = false;
   const res = daemon.store.tx(() => {
     const queued = daemon.store.entries(row.id, { states: ["queued"] });
-    const candidates = allow ? autoCandidates(queued, row.id) : [];
+    const waiting = autoCandidates(queued, row.id);
+    const candidates = allow ? waiting : [];
     const decision = decideAutoContinue(
       { runs: row.autoRuns },
       candidates,
@@ -96,10 +102,20 @@ export function continueWith(
     }
     // Over the limit: the messages stay queued. The window slides on its own, so the next wake
     // or end of turn tries again; a message at the hop limit waits for the next prompt a person types.
-    if (endOfTurn) daemon.store.updateSession(row.id, { status: "idle", turnHops: 0 });
+    if (decision.reason === "limit") stopped = decision.which;
+    if (endOfTurn) {
+      daemon.store.updateSession(row.id, { status: "idle", turnHops: 0 });
+      // Nothing left that could start another turn: the session is done for now.
+      finished = row.status === "busy" && (waiting.length === 0 || stopped !== undefined);
+    }
     return { messages: [] as Message[], remaining: queued.length };
   });
-  if (res.messages.length > 0) touchHook(daemon, row.id);
+  if (res.messages.length > 0) {
+    touchHook(daemon, row.id);
+    if (daemon.wakeStopped.get(row.id)?.reason !== "quick_wakes") resumeWaking(daemon, row.id);
+  }
+  if (stopped !== undefined) stopWaking(daemon, row.id, stopped);
+  if (finished) targetDone(daemon, row, "finished");
   const statusChanged =
     res.messages.length > 0 ? row.status !== "busy" : endOfTurn && row.status !== "idle";
   if (statusChanged) emitSession(daemon, row.id, "updated");
@@ -144,6 +160,7 @@ export function turnWake(daemon: Daemon, conn: Conn, p: IpcParams<"turn.wake">) 
   if (known?.current !== p.listenerId) {
     const retired = known ? [...known.retired, known.current].slice(-RETIRED_LISTENERS_MAX) : [];
     daemon.listeners.set(row.id, { current: p.listenerId, retired, conn });
+    daemon.listenerSince.set(row.id, daemon.now().getTime());
     // Tell the replaced listener, which waits for events of this session, to ask again and stop.
     if (known) {
       emit(
@@ -157,14 +174,12 @@ export function turnWake(daemon: Daemon, conn: Conn, p: IpcParams<"turn.wake">) 
   }
   // The session became wakeable: other devices see the new tier.
   if (!wasConnected) daemon.relay?.sessionsChanged();
-  const d = continueWith(
-    daemon,
-    row,
-    row.status === "idle",
-    false,
-    RESPONSE_BUDGET_BYTES,
-    p.maxChars,
-  );
-  if (d.messages.length > 0) markWoken(daemon, row.id, d.messages);
-  return { ...d, superseded: false };
+  // Conveno stopped waking it after quick wakes in a row: messages wait for the person's prompt.
+  const mayWake = row.status === "idle" && mayQuickWake(daemon, row.id, row.cli);
+  const d = continueWith(daemon, row, mayWake, false, RESPONSE_BUDGET_BYTES, p.maxChars);
+  if (d.messages.length === 0) return { ...d, superseded: false };
+  markWoken(daemon, row.id, d.messages);
+  const since = daemon.listenerSince.get(row.id) ?? daemon.now().getTime();
+  const notice = countQuickWake(daemon, row.id, row.cli, since);
+  return { ...d, messages: notice ? [...d.messages, notice] : d.messages, superseded: false };
 }

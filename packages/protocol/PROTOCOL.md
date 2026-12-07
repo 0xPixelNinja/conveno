@@ -48,6 +48,7 @@ Session {
   autoLimit?: int 1..1000  (this session's own auto-mode limit)
   unreadCount?: int >= 0   (messages queued for it and not yet shown)
   needsYou?: NeedsYou[0..8]  (what it waits on the person for, oldest first; section 5.10)
+  wakeStopped?: { reason: "quick_wakes"|"chain"|"hourly", since }  (section 5.7)
   startedAt: IsoTimestamp  lastSeenAt: IsoTimestamp
   remote?: true            deviceName?: string(1..64)
 }
@@ -90,8 +91,11 @@ Every message has the envelope:
 ```
 id: MessageId   from: SessionId   to: Recipient   kind: <below>   body: <by kind>
 urgent: bool (default false)   replyTo?: MessageId   createdAt: IsoTimestamp
-fromName?: SessionName   fromCli?: CliKind
+fromName?: SessionName   fromCli?: CliKind   quiet?: true
 ```
+
+`quiet` marks a message sent "record only" (`message.send` with `wake: false`): it is stored and
+shown with the recipient's next turn, but never starts one (section 5.7).
 
 `fromName` and `fromCli` are the sender's name and CLI at send time. The daemon always sets them for
 session-sent messages; they are absent only on daemon-made `system` messages. Receivers use them for
@@ -177,12 +181,13 @@ Session-scoped methods carry the caller's `sessionId` explicitly. The last colum
 | `daemon.shutdown` | `{}` | `{ ok: true }`. The daemon sends the reply, stops accepting connections, closes its store, removes its socket (POSIX) and its lock file, and exits with code 0. Needs the completed handshake like every other method. `conveno daemon stop` uses it instead of signals. |
 | `session.list` | `{ repo?, cli?, includeOffline = false }` | `{ sessions }` |
 | `orchestrator.claim` | `{ sessionId }` | `{ orchestrator, previous }` (`previous` is `null` if none) |
-| `message.send` | `{ sessionId, to, kind, body, urgent = false, replyTo? }` | `{ message, delivery, deliveredTo: { id, name } }` (`delivery` is the tier used). `replyTo` must be the id of an existing message (else -32002). Clients cannot send `kind: "system"` (-32602); only the daemon creates those. A recipient with 1000 unread messages is refused with -32004. |
+| `message.send` | `{ sessionId, to, kind, body, urgent = false, replyTo?, wake = true }` (`wake: false`: record only, the message gets `quiet: true` and never wakes the recipient) | `{ message, delivery, deliveredTo: { id, name } }` (`delivery` is the tier used). `replyTo` must be the id of an existing message (else -32002). Clients cannot send `kind: "system"` (-32602); only the daemon creates those. A recipient with 1000 unread messages is refused with -32004. |
 | `message.inbox` | `{ sessionId, unreadOnly = true, limit = 50 }` (limit 1..200) | `{ messages, unreadCount }`. `unreadOnly` returns only messages never shown, that is neither delivered by a hook nor read. A response is capped at about 900 KB; the rest stay unread for the next call. |
 | `message.deliver` | `{ sessionId, limit = 20 }` (limit 1..200) | `{ messages, remaining }`. Atomically returns messages not yet delivered (urgent first, then `createdAt`) and marks them delivered, not read. At most about 900 KB of messages are returned per call; `remaining` counts the rest. Hooks use it; `message.inbox` still returns and marks read. |
 | `message.ack` | `{ sessionId, ids }` (1..100 ids) | `{ acked }` |
 | `spawn.request` | `{ sessionId, cli, prompt, cwd?, mode = "visible", name? }` (`mode`: `visible`\|`headless`) | `{ requestId, mode, sessionId? }`; `sessionId` is present only once the new session has registered. Owner approval missing: error -32003. |
 | `events.subscribe` | `{ sessionId, topics? }` (default: all) | `{ subscribed }` |
+| `session.notifyWhenDone` | `{ sessionId, target }` | `{ target: { id, name }, done }`. Section 5.7. |
 | `needs.set` | `{ sessionId, need: { id?, kind, text, options?, allowText = false, tool?, answerable, expiresAt? } }` | `{ need }`. Section 5.10. |
 | `needs.clear` | `{ sessionId, id?, reason = "cancelled" }` | `{ cleared }`. Section 5.10. |
 | `needs.answer` | `{ sessionId, id, answer: { optionId?, text? }, via: "tui" }` | `{ ok: true }`. `cli` connections only. Section 5.10. |
@@ -365,34 +370,42 @@ Delivery points, each only in auto mode:
   idle session, so such a session in auto mode gets its messages when its current turn ends, or at
   the next prompt. A worker driven over ACP (section 5.8) is woken by its host instead, whatever the CLI.
 
-What is handed over: queued messages not sent by the session itself and not of kind `system`, up
-to 20 and about 900 KB per turn, urgent first. The rest stay queued.
+What is handed over: queued messages not sent by the session itself, not sent "record only"
+(`quiet`, from `message.send` with `wake: false`) and not of kind `system`, except the notices
+`needs.you` (section 5.10) and `session.done` (`session.notifyWhenDone`), up to 20 and about
+900 KB per turn, urgent first. The rest stay queued and arrive with the next prompt or hook.
 
-`message.send` reports `delivery: "live"` for a recipient in auto mode, not paused, whose CLI can
-be woken (Claude Code, OpenCode); otherwise the CLI's own tier.
+`message.send` reports `delivery: "live"` for a recipient whose CLI can be woken now; otherwise
+the CLI's own tier.
 
-One limit keeps auto mode from running away: at most 20 automatic turns, counted two ways.
+Limits keep waking from running away:
 
-- Per session: at most 20 automatic turns in any rolling hour.
-- Per chain: every queued message carries its hops, the number of automatic turns behind it with no
-  person in between. A message sent during a turn a person started has 0 hops; a turn Conveno
-  started has one more hop than the most behind the messages that started it, and the messages it
-  sends carry that number. A session never continues with a message of 20 or more hops, so sessions
-  answering each other stop after 20 rounds, however many take part.
+- Per chain (default 20): every queued message carries its hops, the number of automatic turns
+  behind it with no person in between. A message sent during a turn a person started has 0 hops; a
+  turn Conveno started has one more hop than the most behind the messages that started it, and the
+  messages it sends carry that number. A session never continues with a message of 20 or more hops,
+  so sessions answering each other stop after 20 rounds, however many take part.
+- Per session (default 60 in any rolling hour): enough for a lead woken by the replies of several
+  busy helpers; a loop is already caught by the chain limit, so this one only bounds cost.
+- Quick wakes (Claude Code only): Claude Code 2.1.333 and newer stops taking a background hook's
+  wakes after 8 quick ones in a row (`CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`; quick means the hook ran
+  under 2 s, a slower one starts the count over, and a prompt the person types clears it). The
+  daemon counts idle wakes handed over within 2 s of the listener's first `turn.wake` and stops at
+  7: the seventh carries a `system` notice (`event: "wake.stopped"`) so the agent can tell the user.
 
-Reaching it pauses auto mode, "paused by limit" (`autoPausedAt`, `autoPausedBy: "limit"`), and
-leaves a `system` message (`event: "auto.paused"`) for the session's next prompt. While paused,
-messages arrive as if auto mode were off. A prompt the user types does not end the pause.
-`session.setAuto` `resume` (or `auto: true`) does: from the owner at any time, or from the current
-orchestrator at most once per window for each session, so two agents cannot keep each other
-going. Resuming starts a fresh window and resets the hops of the session's queued messages to 0,
-so the message that tripped the limit starts a new chain. `limit` sets the number for one session
-(1 to 1000; `null` returns to the daemon's), for both counts.
+When a limit holds messages back, the session shows why in `wakeStopped` (`reason: "chain"`,
+`"hourly"` or `"quick_wakes"`) until the person types; `chain` and `hourly` also clear when an
+automatic turn starts again. Messages stay queued and arrive with the next prompt.
 
-The daemon reads its defaults from its environment: `CONVENO_AUTO_LIMIT` (default 20) and
-`CONVENO_AUTO_WINDOW_MINUTES` (default 60). The daemon is started by the first client that needs
-it, so set them where the CLIs run, or start it with `conveno daemon start` from a shell that has
-them.
+The daemon reads the defaults from its environment: `CONVENO_AUTO_LIMIT` (turns per window,
+default 60), `CONVENO_AUTO_WINDOW_MINUTES` (default 60) and `CONVENO_AUTO_CHAIN` (default 20; never
+above the per-window limit). The daemon is started by the first client that needs it, so set them
+where the CLIs run, or start it with `conveno daemon start` from a shell that has them.
+
+`session.notifyWhenDone` (`notify_when_done` tool): the caller gets one `session.done` notice, which
+wakes it, the next time the target's turn ends with nothing more it could continue with, or when the
+target goes offline. The notice carries the hops of the target's chain. A target that is not busy
+answers `done: true` and nothing is watched.
 
 ### 5.8 Workers driven over ACP
 
@@ -406,7 +419,7 @@ The record's `pid` is the host. One host drives one worker:
 
 1. It starts the CLI's ACP server on stdio (the command per CLI is in
    `packages/core/src/spawn/table.ts`, each with its source) and sends `initialize` with no `fs`
-   or `terminal` capability: the agent uses its own tools under its own permission rules.
+   or `terminal` capability (and `elicitation: { form: {} }`): the agent uses its own tools under its own permission rules.
 2. It sends `session/new` with the worker's folder as `cwd` and Conveno's MCP server in
    `mcpServers` (stdio: `node <conveno> mcp --cli <cli>`). That MCP server, and one the CLI loads
    from its own config, finds the record with `acp: true` among its ancestors and acts as the
@@ -433,10 +446,14 @@ The record's `pid` is the host. One host drives one worker:
 and `inbox` otherwise.
 
 Permissions. A `session/request_permission` is answered by the worker's access preset (`read`,
-`edit` or `full`, `--access`). A call the preset does not cover goes to the spawner as a "wants to
-run" notice (`permission.ask`); it answers `allow`, `always` or `deny` with `answer_permission`. With
-no spawner, or no answer in time, the call is denied (`workerUnanswered` can allow it). An allowed
+`edit` or `full`, `--access`). A call the preset does not cover goes to the daemon (`permission.ask`),
+which shows it as a `permission` need on the worker (section 5.10); the person answers on Conveno's
+screen. With no answer in time the call is denied (`workerUnanswered` can allow it). The lead
+answers only when the user turned on `leadAnswersHelpers`: then the spawner also gets a "wants to
+run" notice and `answer_permission` works; otherwise it is refused (-32003). An allowed
 call is answered `allow_once`, never `allow_always`, so the CLI's saved permissions do not change.
+A question the agent asks (`elicitation/create`, form mode, one field) becomes a `question` need
+the same way; the host answers `cancel` when the time is up and `decline` for a form it cannot show.
 When a turn had denials, the host sends the spawner one text message listing them. The host passes
 the policy an abort signal that fires when the turn is cancelled, and answers `cancelled` then.
 
@@ -472,6 +489,8 @@ NeedsYou = { id, kind: "permission"|"question", text, options?: { id, label, eff
 - `answerable: "here"`: the person can answer on Conveno's screen, and the adapter waits for it.
   `"in-window"`: only the tool's own window can answer (a Claude Code permission prompt); Conveno
   shows it and says where to answer.
+- The first time a session other than the lead gets a need, the lead receives one system message
+  (`needs.you`) naming it, saying only the user can answer.
 - Needs live in the daemon's memory. They end when answered, cleared, or when the session goes
   offline. An adapter that outlives a daemon restart sets them again.
 

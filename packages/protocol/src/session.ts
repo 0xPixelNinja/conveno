@@ -91,6 +91,16 @@ export const Session = z.object({
    * Absent or empty: nothing. Not stored; an adapter sets it again after a daemon restart.
    */
   needsYou: z.array(NeedsYou).max(NEEDS_MAX_PER_SESSION).optional(),
+  /**
+   * Conveno stopped waking this session by itself, and why: `quick_wakes` (Claude Code would
+   * stop taking wakes after 8 quick ones in a row), `chain` (too many automatic turns with no
+   * person in between) or `hourly` (the automatic-turn limit per hour). Messages wait for the next
+   * prompt the person types. Cleared when the person types, and for `chain` and `hourly` also when
+   * an automatic turn starts again. Not stored.
+   */
+  wakeStopped: z
+    .object({ reason: z.enum(["quick_wakes", "chain", "hourly"]), since: IsoTimestamp })
+    .optional(),
   /** Set on sessions of the owner's other devices, reached through the relay. */
   remote: z.literal(true).optional(),
   /** Display name of the device a remote session runs on. */

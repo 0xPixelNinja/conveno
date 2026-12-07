@@ -257,6 +257,13 @@ export class FakeDaemon {
         },
       ),
       "permission.ask": notImpl,
+      "session.notifyWhenDone": rec(
+        "session.notifyWhenDone",
+        (p: { sessionId: SessionId; target: string }) => {
+          const t = resolveRecipient(p.target, this.all(), this.holder);
+          return { target: { id: t.id, name: t.name }, done: p.target.startsWith("idle") };
+        },
+      ),
       "permission.answer": rec("permission.answer", () => ({ ok: true as const })),
       "owner.send": notImpl,
       "message.deliver": notImpl,

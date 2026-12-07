@@ -25,7 +25,7 @@ import {
   writeModelMenu,
   writeSettings,
 } from "@conveno/core";
-import type { EventPayload, Session } from "@conveno/protocol";
+import type { EventPayload, Session, SessionId } from "@conveno/protocol";
 import { openInBrowser } from "../account.js";
 import { type Ctx, connectOpts } from "../ctx.js";
 import { tilde } from "../fmt.js";
@@ -43,6 +43,7 @@ import {
   type RelayStatus,
   type Store,
 } from "./contract.js";
+import { answerErrorText } from "./needs.js";
 import { cancelPair, confirmPair, pairStatus, startPair } from "./pair.js";
 import { applyFix, getExtras, loadCheckup, loadSetup, planFix, setHelpers } from "./setup-data.js";
 
@@ -388,6 +389,27 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
     },
     async setWorkerAccess(choice) {
       saveWorkerAccess(ctx, choice);
+    },
+    async getLeadAnswers() {
+      return (
+        readSettings(dataPaths(ctx.platform, ctx.dataDir).settings).leadAnswersHelpers === true
+      );
+    },
+    async setLeadAnswers(on) {
+      writeSettings(dataPaths(ctx.platform, ctx.dataDir).settings, { leadAnswersHelpers: on });
+    },
+    async answerNeed(sessionId, needId, answer) {
+      try {
+        // `via: "tui"`: only this screen answers for the person (PROTOCOL.md 5.10).
+        await live()["needs.answer"]({
+          sessionId: sessionId as SessionId,
+          id: needId,
+          answer,
+          via: "tui",
+        });
+      } catch (e) {
+        throw new Error(answerErrorText(e));
+      }
     },
     async getWorkerModels() {
       const paths = dataPaths(ctx.platform, ctx.dataDir);

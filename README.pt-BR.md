@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:b5ca1cbfe38e4b5b914c7d8d86085bae05395dc75efd321138ec634963677aca synced: 2026-12-05 -->
+<!-- source: README.md sha256:3c0a6873c4c2a713f7a0d44aea839f54d4dcb9217590fe14d44e78e34ba02b7e synced: 2026-12-07 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -106,7 +106,7 @@ Cada sessão é a ferramenta que você já usa, com o seu login e o seu próprio
 | Antigravity | Um pequeno relay que roda ao lado dele |
 | Grok Build | Um observador na ferramenta de monitor do Grok |
 
-Você continua usando cada ferramenta como hoje. O [compat.json](packages/core/src/compat.json) lista as versões com as quais o Conveno foi testado.
+Você continua usando cada ferramenta como hoje. O [compat.json](packages/core/src/compat.json) lista a versão mais antiga de cada ferramenta que funciona com o Conveno e as versões com problemas conhecidos. O `conveno doctor` avisa se a sua é uma delas.
 
 ## Como funciona
 
@@ -127,7 +127,7 @@ O Conveno não tem telemetria e nunca lê os logins nem as chaves de API das sua
 
 ## Status
 
-O Conveno está na versão 0.x e muda rápido, então leia o [changelog](CHANGELOG.md) antes de atualizar. A troca de mensagens entre sessões e o despertar das ociosas são as partes estáveis, e cada versão é verificada com as ferramentas reais nas versões do compat.json. O suporte ao Windows é mais recente que o do macOS e do Linux. Antigravity e Grok Build acordam por meio de um processo que roda ao lado deles (um relay e um observador), o que é menos direto que os hooks e plugins das outras ferramentas.
+O Conveno está na versão 0.x e muda rápido, então leia o [changelog](CHANGELOG.md) antes de atualizar. A troca de mensagens entre sessões e o despertar das ociosas são as partes estáveis. O suporte ao Windows é mais recente que o do macOS e do Linux. Antigravity e Grok Build acordam por meio de um processo que roda ao lado deles (um relay e um observador), o que é menos direto que os hooks e plugins das outras ferramentas.
 
 ## Perguntas frequentes
 

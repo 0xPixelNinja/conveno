@@ -1,3 +1,6 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { OWNER_SESSION_ID } from "@conveno/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { bodyOf, type Harness, type RawClient, register, startHarness } from "./test-utils.js";
 
@@ -16,7 +19,11 @@ interface Setup {
   workerC: RawClient;
 }
 
-async function setup(withSpawner = true): Promise<Setup> {
+const setLeadAnswers = (on: boolean) =>
+  writeFileSync(join(h.dir, "settings.json"), JSON.stringify({ leadAnswersHelpers: on }));
+
+async function setup(withSpawner = true, leadAnswers = true): Promise<Setup> {
+  setLeadAnswers(leadAnswers);
   const bossC = await h.authed();
   const workerC = await h.authed();
   const boss = (await register(bossC, { name: "boss", hostPid: 50 })).session;
@@ -38,7 +45,7 @@ const asked = async (c: RawClient, boss: string) => {
   return { message: m, detail, id: /request (\S+),/.exec(detail)?.[1] };
 };
 
-describe("permission.ask and permission.answer", () => {
+describe("permission.ask and permission.answer (leadAnswersHelpers on)", () => {
   it("tells the spawner, and resolves with its answer", async () => {
     const s = await setup();
     const waiting = s.workerC.call("permission.ask", {
@@ -113,25 +120,25 @@ describe("permission.ask and permission.answer", () => {
     ).rejects.toThrow(/expired/);
   });
 
-  it("answers no_spawner at once when nobody spawned the worker", async () => {
+  it("waits for the person when nobody spawned the worker, then answers unanswered", async () => {
     const s = await setup(false);
     const r = await s.workerC.call("permission.ask", {
       sessionId: s.worker.id,
       title: "t",
-      timeoutMs: 120_000,
+      timeoutMs: 1000,
     });
-    expect(r).toEqual({ answer: "no_spawner" });
+    expect(r).toEqual({ answer: "unanswered" });
   });
 
-  it("answers no_spawner when the spawner is offline", async () => {
+  it("sends no notice when the spawner is offline, and still waits for the person", async () => {
     const s = await setup();
     await s.bossC.call("session.unregister", { sessionId: s.boss.id });
     const r = await s.workerC.call("permission.ask", {
       sessionId: s.worker.id,
       title: "t",
-      timeoutMs: 120_000,
+      timeoutMs: 1000,
     });
-    expect(r).toEqual({ answer: "no_spawner" });
+    expect(r).toEqual({ answer: "unanswered" });
   });
 
   it("resolves a waiting request as worker_offline when the worker goes offline", async () => {
@@ -227,6 +234,143 @@ describe("permission.ask and permission.answer", () => {
       c.call("permission.ask", { sessionId: s.worker.id, title: "t6", timeoutMs: 300 }),
     ).rejects.toThrow(/already has 5 permission requests/);
     await Promise.all(pending);
+  });
+});
+
+describe("permission.ask is human first", () => {
+  const options = (need: { options?: { id: string; effect: string }[] }) => need.options ?? [];
+
+  async function ask(s: Setup, timeoutMs = 120_000) {
+    const waiting = s.workerC.call("permission.ask", {
+      sessionId: s.worker.id,
+      title: "npm test",
+      kind: "execute",
+      timeoutMs,
+    });
+    const tui = await h.authed("cli");
+    const need = await vi_waitFor(async () => {
+      const row = (await tui.call("session.list", {})).sessions.find((x) => x.id === s.worker.id);
+      return row?.needsYou?.[0];
+    });
+    return { waiting, tui, need };
+  }
+
+  it("shows a need on the worker, and the person's answer settles the ask", async () => {
+    const s = await setup(true, false);
+    const { waiting, tui, need } = await ask(s);
+    expect(need).toMatchObject({
+      kind: "permission",
+      text: "npm test",
+      tool: "execute",
+      answerable: "here",
+      expiresAt: new Date(h.clock.ms + 120_000).toISOString(),
+    });
+    expect(options(need).map((o) => o.effect)).toEqual(["allow_once", "allow_always", "deny"]);
+    await tui.call("needs.answer", {
+      sessionId: s.worker.id,
+      id: need.id,
+      answer: { optionId: "allow" },
+      via: "tui",
+    });
+    expect(await waiting).toEqual({ answer: "allow_once", by: OWNER_SESSION_ID });
+    const row = (await tui.call("session.list", {})).sessions.find((x) => x.id === s.worker.id);
+    expect(row?.needsYou).toBeUndefined();
+  });
+
+  it("maps a deny to deny", async () => {
+    const s = await setup(true, false);
+    const { waiting, tui, need } = await ask(s);
+    await tui.call("needs.answer", {
+      sessionId: s.worker.id,
+      id: need.id,
+      answer: { optionId: "deny" },
+      via: "tui",
+    });
+    expect(await waiting).toEqual({ answer: "deny", by: OWNER_SESSION_ID });
+  });
+
+  it("clears the need when the ask times out", async () => {
+    const s = await setup(true, false);
+    const { waiting, tui } = await ask(s, 300);
+    expect(await waiting).toEqual({ answer: "unanswered" });
+    const row = (await tui.call("session.list", {})).sessions.find((x) => x.id === s.worker.id);
+    expect(row?.needsYou).toBeUndefined();
+  });
+
+  it("works for a worker with no spawner", async () => {
+    const s = await setup(false, false);
+    const { waiting, tui, need } = await ask(s);
+    await tui.call("needs.answer", {
+      sessionId: s.worker.id,
+      id: need.id,
+      answer: { optionId: "allow" },
+      via: "tui",
+    });
+    expect(await waiting).toEqual({ answer: "allow_once", by: OWNER_SESSION_ID });
+  });
+
+  it("refuses permission.answer and sends the spawner no notice when the setting is off", async () => {
+    const s = await setup(true, false);
+    const { waiting, tui, need } = await ask(s);
+    const { messages } = await s.bossC.call("message.inbox", {
+      sessionId: s.boss.id,
+      unreadOnly: false,
+    });
+    expect(messages.filter((m) => bodyOf(m).event === "permission.asked")).toEqual([]);
+    const r = await s.bossC.rpc("permission.answer", {
+      sessionId: s.boss.id,
+      requestId: need.id.replace(/^ask-/, ""),
+      answer: "allow_once",
+    });
+    expect(r.error?.code).toBe(-32003);
+    expect(r.error?.message).toContain("Only the user answers a helper's requests");
+    await tui.call("needs.answer", {
+      sessionId: s.worker.id,
+      id: need.id,
+      answer: { optionId: "deny" },
+      via: "tui",
+    });
+    expect(await waiting).toMatchObject({ answer: "deny" });
+  });
+
+  it("when the setting is on, the lead's answer settles the ask and clears the need", async () => {
+    const s = await setup(true, true);
+    const { waiting, tui } = await ask(s);
+    const note = await vi_waitFor(() => asked(s.bossC, s.boss.id).then((a) => a.id && a));
+    await s.bossC.call("permission.answer", {
+      sessionId: s.boss.id,
+      requestId: note.id as string,
+      answer: "allow_once",
+    });
+    expect(await waiting).toEqual({ answer: "allow_once", by: s.boss.id });
+    const row = (await tui.call("session.list", {})).sessions.find((x) => x.id === s.worker.id);
+    expect(row?.needsYou).toBeUndefined();
+  });
+
+  it("tells the lead once when a helper first waits, and not for the lead itself", async () => {
+    const s = await setup(true, false);
+    await s.bossC.call("orchestrator.claim", { sessionId: s.boss.id });
+    const notes = async () =>
+      (await s.bossC.call("message.inbox", { sessionId: s.boss.id, unreadOnly: false })).messages
+        .filter((m) => bodyOf(m).event === "needs.you")
+        .map((m) => String(bodyOf(m).detail));
+    const need = {
+      id: "n1",
+      kind: "permission" as const,
+      text: "Run npm test in api.",
+      tool: "Bash",
+      answerable: "here" as const,
+    };
+    await s.workerC.call("needs.set", { sessionId: s.worker.id, need });
+    await s.workerC.call("needs.set", { sessionId: s.worker.id, need: { ...need, text: "again" } });
+    const got = await notes();
+    expect(got).toHaveLength(1);
+    expect(got[0]).toContain(
+      "is waiting for you: Bash: Run npm test in api. Only the user can answer",
+    );
+    expect(got[0]).toContain("(w1)");
+    await s.bossC.call("needs.set", { sessionId: s.boss.id, need });
+    expect(await notes()).toHaveLength(1);
   });
 });
 

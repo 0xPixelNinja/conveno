@@ -104,6 +104,8 @@ export function deliverFrom(
     body: Message["body"];
     urgent: boolean;
     replyTo?: Message["id"];
+    /** False: "record only", the message never wakes the recipient. Default true. */
+    wake?: boolean;
   },
 ) {
   if (p.replyTo !== undefined && !daemon.store.hasMessage(p.replyTo)) {
@@ -126,6 +128,7 @@ export function deliverFrom(
       fromName: sender.name,
       ...(sender.cli !== undefined ? { fromCli: sender.cli } : {}),
       ...(p.replyTo !== undefined ? { replyTo: p.replyTo } : {}),
+      ...(p.wake === false ? { quiet: true } : {}),
     }) as Message;
   if (isOwnerRecipient(p.to)) {
     throw new ConvenoError(
@@ -207,6 +210,7 @@ export function ownerSend(daemon: Daemon, conn: Conn, p: IpcParams<"owner.send">
       kind: "text",
       body: { text: p.text },
       urgent: p.urgent,
+      wake: p.wake,
       ...(p.replyTo !== undefined ? { replyTo: p.replyTo } : {}),
     },
   );

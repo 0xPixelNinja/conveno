@@ -65,6 +65,8 @@ export const messageEnvelopeShape = {
   /** A local session name, `<device>:<name>` for a session on another device, or `you` for the owner. */
   fromName: z.union([SessionName, RemoteSessionName, z.literal(OWNER_ALIAS)]).optional(),
   fromCli: CliKind.optional(),
+  /** Sent "record only": stored and shown with the next turn, but it never wakes the recipient. */
+  quiet: z.literal(true).optional(),
 };
 
 export const Message = z.discriminatedUnion("kind", [

@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:b5ca1cbfe38e4b5b914c7d8d86085bae05395dc75efd321138ec634963677aca synced: 2026-12-05 -->
+<!-- source: README.md sha256:3c0a6873c4c2a713f7a0d44aea839f54d4dcb9217590fe14d44e78e34ba02b7e synced: 2026-12-07 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -106,7 +106,7 @@ Node 24 이상이 필요하며, macOS, Linux, Windows에서 사용할 수 있습
 | Antigravity | 옆에서 실행되는 작은 릴레이 |
 | Grok Build | Grok의 모니터 도구 안에서 동작하는 감시 프로그램 |
 
-각 도구는 지금처럼 그대로 쓰면 됩니다. [compat.json](packages/core/src/compat.json)에 Conveno로 테스트한 버전이 나와 있습니다.
+각 도구는 지금처럼 그대로 쓰면 됩니다. [compat.json](packages/core/src/compat.json)에 Conveno와 함께 쓸 수 있는 각 도구의 가장 오래된 버전과, 문제가 알려진 버전이 나와 있습니다. `conveno doctor`가 내 버전이 해당하는지 알려 줍니다.
 
 ## 동작 방식
 
@@ -127,7 +127,7 @@ Conveno에는 텔레메트리가 없으며, 도구의 로그인 정보나 API �
 
 ## 상태
 
-Conveno는 0.x 버전이고 변화가 빠르므로, 업그레이드하기 전에 [변경 내역](CHANGELOG.md)을 읽어 주세요. 세션 사이의 메시지 전달과 대기 중인 세션을 깨우는 기능은 안정된 부분이며, 릴리스마다 compat.json에 적힌 버전의 실제 도구로 확인합니다. Windows 지원은 macOS와 Linux보다 나중에 추가되었습니다. Antigravity와 Grok Build는 함께 실행되는 프로세스(릴레이와 감시 프로그램)를 통해 깨우는데, 다른 도구가 쓰는 훅이나 플러그인보다는 덜 직접적인 방식입니다.
+Conveno는 0.x 버전이고 변화가 빠르므로, 업그레이드하기 전에 [변경 내역](CHANGELOG.md)을 읽어 주세요. 세션 사이의 메시지 전달과 대기 중인 세션을 깨우는 기능은 안정된 부분이며. Windows 지원은 macOS와 Linux보다 나중에 추가되었습니다. Antigravity와 Grok Build는 함께 실행되는 프로세스(릴레이와 감시 프로그램)를 통해 깨우는데, 다른 도구가 쓰는 훅이나 플러그인보다는 덜 직접적인 방식입니다.
 
 ## 자주 묻는 질문
 

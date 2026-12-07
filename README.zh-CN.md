@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:b5ca1cbfe38e4b5b914c7d8d86085bae05395dc75efd321138ec634963677aca synced: 2026-12-05 -->
+<!-- source: README.md sha256:3c0a6873c4c2a713f7a0d44aea839f54d4dcb9217590fe14d44e78e34ba02b7e synced: 2026-12-07 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -106,7 +106,7 @@ conveno
 | Antigravity | 在旁边运行的小型中继 |
 | Grok Build | Grok 监视工具中的观察程序 |
 
-你照常使用各个工具即可。[compat.json](packages/core/src/compat.json) 列出了 Conveno 测试过的版本。
+你照常使用各个工具即可。[compat.json](packages/core/src/compat.json) 列出了每个工具能配合 Conveno 使用的最低版本，以及已知有问题的版本。`conveno doctor` 会告诉你自己的版本是否在其中。
 
 ## 工作原理
 
@@ -127,7 +127,7 @@ Conveno 没有遥测，也从不读取你的工具登录信息或 API 密钥。�
 
 ## 状态
 
-Conveno 处于 0.x 阶段，变化很快，升级前请先阅读[更新日志](CHANGELOG.md)。会话之间的消息传递和唤醒空闲会话是已经稳定的部分，每个版本发布前都会在 compat.json 所列版本的真实工具上检查。Windows 的支持比 macOS 和 Linux 更新一些。Antigravity 和 Grok Build 通过与它们并行运行的进程（一个中继和一个观察程序）来唤醒，这不如其他工具所用的钩子和插件直接。
+Conveno 处于 0.x 阶段，变化很快，升级前请先阅读[更新日志](CHANGELOG.md)。会话之间的消息传递和唤醒空闲会话是已经稳定的部分。Windows 的支持比 macOS 和 Linux 更新一些。Antigravity 和 Grok Build 通过与它们并行运行的进程（一个中继和一个观察程序）来唤醒，这不如其他工具所用的钩子和插件直接。
 
 ## 常见问题
 

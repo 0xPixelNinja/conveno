@@ -3,6 +3,7 @@ import { AccountError, type AccountErrorCode, ConvenoError } from "@conveno/core
 import type { ErrorReason, RelayState, Session } from "@conveno/protocol";
 import type { AppState, CliCheck, HealthItem } from "../contract.js";
 import { toolName } from "../names.js";
+import { needsText, wakeStopText } from "../needs.js";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -69,17 +70,21 @@ export function reasonOf(e: unknown, fallback = "That did not work."): string {
  * you. A message waits for "waking up" only when something can wake the session; one that cannot
  * (`wakeable` false, such as a window nothing listens in yet) gets it at its next prompt.
  */
-export function stateWord(s: Pick<Session, "status" | "unreadCount" | "wakeable">): string {
+export function stateWord(
+  s: Pick<Session, "status" | "unreadCount" | "wakeable" | "needsYou">,
+): string {
   if (s.status === "busy") return "working";
-  if (s.status === "waiting_on_question") return "waiting for you";
+  if (s.status === "waiting_on_question" || (s.needsYou?.length ?? 0) > 0) return "waiting for you";
   if ((s.unreadCount ?? 0) === 0) return "idle";
   return s.wakeable === false ? "on next prompt" : "waking up";
 }
 
 /** The session is waiting for you: a question, or a tool call it needs permission for. */
-export function needsYou(s: Pick<Session, "status" | "statusText">): boolean {
+export function needsYou(s: Pick<Session, "status" | "statusText" | "needsYou">): boolean {
   return (
-    s.status === "waiting_on_question" || /^waiting for (permission|you)/i.test(s.statusText ?? "")
+    (s.needsYou?.length ?? 0) > 0 ||
+    s.status === "waiting_on_question" ||
+    /^waiting for (permission|you)/i.test(s.statusText ?? "")
   );
 }
 
@@ -94,8 +99,13 @@ export function wasDenied(s: Pick<Session, "statusText">): boolean {
  * word, with the unread count while a message waits.
  */
 export function stateText(
-  s: Pick<Session, "status" | "statusText" | "unreadCount" | "wakeable">,
+  s: Pick<
+    Session,
+    "status" | "statusText" | "unreadCount" | "wakeable" | "needsYou" | "wakeStopped"
+  >,
 ): string {
+  if (s.needsYou && s.needsYou.length > 0) return needsText(s.needsYou);
+  if (s.wakeStopped && s.status !== "busy") return wakeStopText(s.wakeStopped.reason);
   const word = stateWord(s);
   const text = s.statusText?.trim() ?? "";
   if (needsYou(s) || wasDenied(s)) return text || word;

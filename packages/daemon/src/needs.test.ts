@@ -179,3 +179,33 @@ describe("needs you", () => {
     expect((await sessionOf(w.id))?.needsYou).toHaveLength(1);
   });
 });
+
+describe("an adapter that sets a need again", () => {
+  it("keeps the person's answer for the same request, and starts over for a new one", async () => {
+    const h2 = h;
+    const a = await h2.authed("adapter");
+    const w = (await register(a, { name: "w2", cli: "opencode", spawned: true, acp: true }))
+      .session;
+    const q = { kind: "question", text: "Which db?", allowText: true, answerable: "here" };
+    await a.call("needs.set", { sessionId: w.id, need: { ...q, id: "q1" } });
+    await tui.call("needs.answer", {
+      sessionId: w.id,
+      id: "q1",
+      answer: { text: "staging" },
+      via: "tui",
+    });
+    // Reconnected and set the same question again: the answer stands and the row stays clear.
+    await a.call("needs.set", { sessionId: w.id, need: { ...q, id: "q1" } });
+    expect((await sessionOf(w.id))?.needsYou).toBeUndefined();
+    expect(await a.call("needs.wait", { sessionId: w.id, id: "q1", timeoutMs: 1 })).toMatchObject({
+      outcome: "answered",
+      answer: { text: "staging" },
+    });
+    // A new question under the same id is asked afresh.
+    await a.call("needs.set", { sessionId: w.id, need: { ...q, id: "q1", text: "Which branch?" } });
+    expect((await sessionOf(w.id))?.needsYou?.map((n) => n.text)).toEqual(["Which branch?"]);
+    expect(await a.call("needs.wait", { sessionId: w.id, id: "q1", timeoutMs: 1 })).toEqual({
+      outcome: "timeout",
+    });
+  });
+});

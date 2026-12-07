@@ -148,11 +148,15 @@ export type TurnDelivery = z.infer<typeof TurnDelivery>;
 
 /* ---------- messages ---------- */
 
+/** `wake: false` sends "record only": the message is stored, never wakes the recipient. */
+const wake = z.boolean().default(true);
+
 const sendShape = {
   ...sid,
   to: messageEnvelopeShape.to,
   urgent: messageEnvelopeShape.urgent,
   replyTo: messageEnvelopeShape.replyTo,
+  wake,
 };
 const SendParams = z.discriminatedUnion("kind", [
   TextContent.extend(sendShape),
@@ -499,6 +503,7 @@ export const ipcMethods = {
       text: TextBody.shape.text,
       replyTo: messageEnvelopeShape.replyTo,
       urgent: messageEnvelopeShape.urgent,
+      wake,
     }),
     result: SendResult,
   },
@@ -516,6 +521,17 @@ export const ipcMethods = {
     result: z.object({
       requestId: z.string().min(1),
       sessionId: SessionId.optional(),
+    }),
+  },
+  // Wake `sessionId` once, with a `session.done` notice, when `target` next finishes: its turn
+  // ends with nothing more to do, or it goes offline. `done: true` when the target is not busy now:
+  // nothing is watched and no notice comes. Asking again for the same target changes nothing.
+  // Memory only.
+  "session.notifyWhenDone": {
+    params: z.object({ ...sid, target: Recipient }),
+    result: z.object({
+      target: z.object({ id: SessionId, name: SessionName }),
+      done: z.boolean(),
     }),
   },
   "events.subscribe": {

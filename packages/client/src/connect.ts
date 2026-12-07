@@ -74,6 +74,13 @@ const CLIENT_METHODS = [
   "orchestrator.clear",
   "permission.ask",
   "permission.answer",
+  "needs.set",
+  "needs.wait",
+  "needs.clear",
+  "needs.answer",
+  "message.report",
+  "message.status",
+  "session.notifyWhenDone",
   "message.send",
   "message.inbox",
   "message.deliver",
@@ -599,7 +606,9 @@ class Link {
     let result: unknown;
     // A request that waits for a person's answer gets that long, plus a margin.
     const wait =
-      method === "permission.ask" ? (wire as { timeoutMs: number }).timeoutMs + 10_000 : undefined;
+      method === "permission.ask" || method === "needs.wait"
+        ? (wire as { timeoutMs: number }).timeoutMs + 10_000
+        : undefined;
     try {
       result = await used.call(method, wire, wait);
     } catch (e) {

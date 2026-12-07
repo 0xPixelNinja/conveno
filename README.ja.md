@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:b5ca1cbfe38e4b5b914c7d8d86085bae05395dc75efd321138ec634963677aca synced: 2026-12-05 -->
+<!-- source: README.md sha256:3c0a6873c4c2a713f7a0d44aea839f54d4dcb9217590fe14d44e78e34ba02b7e synced: 2026-12-07 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -106,7 +106,7 @@ Node 24 以降が必要です。macOS、Linux、Windows で動きます。初回
 | Antigravity | 隣で動く小さな中継プログラム |
 | Grok Build | Grok のモニターツール内の監視プログラム |
 
-各ツールは今までどおり使えます。[compat.json](packages/core/src/compat.json) に、Conveno で動作を確認したバージョンを載せています。
+各ツールは今までどおり使えます。[compat.json](packages/core/src/compat.json) に、Conveno で使える各ツールの最も古いバージョンと、問題が知られているバージョンを載せています。`conveno doctor` で、お使いのバージョンが当てはまるかどうか分かります。
 
 ## 仕組み
 
@@ -127,7 +127,7 @@ Conveno にテレメトリはなく、ツールのログイン情報や API キ�
 
 ## ステータス
 
-Conveno は 0.x で、変更が速いため、アップグレードの前に[変更履歴](CHANGELOG.md)をお読みください。セッション間のメッセージ送信と、待機中のセッションを起こす仕組みは、安定している部分です。各リリースは、compat.json にあるバージョンの実際のツールで確認しています。Windows への対応は、macOS や Linux より新しいものです。Antigravity と Grok Build は、並行して動くプロセス（中継プログラムと監視プログラム）を通じて起こします。これは、ほかのツールが使うフックやプラグインより間接的な方法です。
+Conveno は 0.x で、変更が速いため、アップグレードの前に[変更履歴](CHANGELOG.md)をお読みください。セッション間のメッセージ送信と、待機中のセッションを起こす仕組みは、安定している部分です。Windows への対応は、macOS や Linux より新しいものです。Antigravity と Grok Build は、並行して動くプロセス（中継プログラムと監視プログラム）を通じて起こします。これは、ほかのツールが使うフックやプラグインより間接的な方法です。
 
 ## よくある質問
 
