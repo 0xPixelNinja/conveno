@@ -6,8 +6,8 @@ import {
   compatStatus,
   type DeliveryCapabilities,
   type Detection,
-  dataPaths,
   type DoctorWarning,
+  dataPaths,
   fetchCompat,
 } from "@conveno/core";
 import { acpDoctorLines } from "./acp-doctor.js";

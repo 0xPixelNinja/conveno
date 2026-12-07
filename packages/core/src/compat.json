@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "tools": {
-    "claude": { "minimum": "2.1.224", "minimumWindows": "2.1.239", "broken": [] },
+    "claude": { "minimum": "2.1.331", "broken": [] },
     "codex": { "minimum": "0.149.0" },
     "opencode": { "minimum": "2.2.1" },
     "antigravity": { "minimum": "1.5.8" },

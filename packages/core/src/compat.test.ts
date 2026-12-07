@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CLAUDE_INBOX_MIN_VERSION } from "./claude-inbox.js";
 import {
   ACP_ADAPTER_PINS,
   BUNDLED_COMPAT,
@@ -156,6 +157,15 @@ describe("compat.json", () => {
       "@agentclientprotocol/claude-agent-acp",
       "@agentclientprotocol/codex-acp",
     ]);
+  });
+});
+
+describe("Claude Code minimum", () => {
+  // 2.1.331 is the oldest release the inbox wake was tested on (claude-inbox.ts), on every OS.
+  it("is the inbox floor everywhere", () => {
+    expect(COMPAT.claude?.minimum).toBe(CLAUDE_INBOX_MIN_VERSION);
+    expect(COMPAT.claude?.minimumWindows).toBeUndefined();
+    expect(compatStatus("claude", "2.1.330", COMPAT, "win32").kind).toBe("older");
   });
 });
 
