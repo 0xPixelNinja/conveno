@@ -263,13 +263,36 @@ export function isConvenoLauncher(command: string, launcherPaths: string[] = [])
   );
 }
 
-/** The first entry that is not a Conveno launcher. An entry without a command line counts as host. */
+/**
+ * Grok Build 2 runs every hook and MCP server under its own agent host: `grok` starts a supervisor
+ * shell (its command line holds the word `grok-agent-host-supervisor`), which starts a node running
+ * `<GROK_HOME>/runtime/<hash>/host-dist/bin/xai-grok-agent-host.cjs`. Neither is the CLI, so both
+ * are skipped and the host is the `grok` process above them. A shell is skipped only for that
+ * word, a node only for that script.
+ */
+export function isGrokAgentHost(command: string): boolean {
+  const line = norm(command);
+  const [exe, ...rest] = tokens(line);
+  const name = exe
+    ?.split("/")
+    .pop()
+    ?.replace(/\.exe$/, "");
+  if (name === undefined) return false;
+  if (/^(?:ba|z|da|a|fi|k|c|tc)?sh$/.test(name))
+    return /(?:^|\s)grok-agent-host-supervisor(?:\s|$)/.test(line);
+  if (name !== "node" && name !== "nodejs") return false;
+  return rest.some((t) => /(?:^|\/)host-dist\/bin\/xai-grok-agent-host\.cjs$/.test(t));
+}
+
+/** The first entry that is neither a Conveno launcher nor a Grok agent host. An entry without a command line counts as host. */
 export function pickHostPid(
   entries: ProcessEntry[],
   launcherPaths: string[] = [],
 ): number | undefined {
   return entries.find(
-    (e) => e.command === undefined || !isConvenoLauncher(e.command, launcherPaths),
+    (e) =>
+      e.command === undefined ||
+      !(isConvenoLauncher(e.command, launcherPaths) || isGrokAgentHost(e.command)),
   )?.pid;
 }
 

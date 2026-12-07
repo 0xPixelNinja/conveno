@@ -37,6 +37,16 @@
 - An OpenCode session that you archive or move to another folder is let go, like a deleted one.
 - `conveno uninstall` now leaves an empty hook list in Claude Code's settings if it was there before you set Conveno up.
 
+### Changed
+
+- Grok Build 1 is no longer supported. Support for Grok Build 2 is in beta, and Conveno shows "(beta)" next to its name.
+- Conveno now installs Grok from the unified installer (x.ai/cli/unified/install.sh). Grok runs Conveno's hooks only in folders you trust, and asks you once per folder.
+- Conveno now asks for Antigravity CLI 1.5.25 or newer.
+
+### Fixed
+
+- Antigravity: Conveno no longer counts a message as delivered when Antigravity does not know the conversation it was sent to.
+
 ## 0.2.5 (2026-12-06)
 
 ### Fixed

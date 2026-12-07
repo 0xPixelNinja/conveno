@@ -107,6 +107,31 @@ describe("detect", () => {
     expect(d.configPaths).toEqual([cfg()]);
   });
 
+  it("reports Grok 2 with its own version, not the public one", async () => {
+    const exec = vi.fn(async () => ({
+      code: 0,
+      stdout: "grok 2.0.13 (c886b8920efa, public 1.0.104) [unified]\n",
+    }));
+    expect(await grok.detect(env({ exec }))).toMatchObject({
+      installed: true,
+      version: "2.0.13",
+      binary: "grok",
+    });
+  });
+
+  it("falls back to cursor-agent only when it prints [unified]", async () => {
+    const withCursor = (out: string) =>
+      vi.fn(async (bin: string) =>
+        bin === "grok" ? { code: 127, stdout: "" } : { code: 0, stdout: out },
+      );
+    const ok = await grok.detect(
+      env({ exec: withCursor("grok 2.0.13 (c886b8920efa, public 1.0.104) [unified]\n") }),
+    );
+    expect(ok).toMatchObject({ installed: true, version: "2.0.13", binary: "cursor-agent" });
+    const real = await grok.detect(env({ exec: withCursor("2026.01.02-abcdef\n") }));
+    expect(real.installed).toBe(false);
+  });
+
   it("looks at nothing else: the hook file is one Conveno writes", async () => {
     expect((await grok.detect(env())).configPaths).not.toContain(hooksFile());
   });
@@ -168,7 +193,11 @@ describe("plan", () => {
     const r = at(changes, rulesFile());
     expect(r).toMatchObject({ component: "hooks", kind: "add", before: null });
     expect(r.after.startsWith("<!-- Written by Conveno.")).toBe(true);
-    expect(r.after).toContain("`monitor` tool once with `persistent: true`");
+    expect(r.after).toContain("`Shell` tool once");
+    expect(r.after).toContain("`block_until_ms` 0");
+    expect(r.after).toContain("notify_on_output");
+    expect(r.after).toContain(String.raw`"pattern": "^\\[conveno\\].*"`);
+    expect(r.after).not.toContain("`monitor`");
     expect(r.after).toContain("`conveno watch <your session name>`");
     expect(r.after).toContain("unless its last line says not to start it again");
     expect(r.after).toContain("The user's request always comes first");
@@ -923,6 +952,24 @@ describe("the watcher request at the end of a turn", { timeout: 30_000 }, () => 
       stdout: "",
       exitCode: 0,
     });
+  });
+
+  it("does not ask for the Grok 2 payload of a running background Shell watcher", async () => {
+    const { client } = setup({ ...base, deliveryTier: "inbox" });
+    const tasks = [
+      { id: "167552", type: "shell", status: "running", description: "Conveno messages" },
+    ];
+    expect(await run(client, { ...stopInput, backgroundTasks: tasks })).toEqual({
+      stdout: "",
+      exitCode: 0,
+    });
+    const noStatus = [{ id: "1", type: "shell", description: "Conveno messages" }];
+    expect(await run(client, { ...stopInput, backgroundTasks: noStatus })).toEqual({
+      stdout: "",
+      exitCode: 0,
+    });
+    const done = [{ id: "1", type: "shell", status: "completed", description: "Conveno messages" }];
+    expect(asked(await run(client, { ...stopInput, backgroundTasks: done }))).toBe(true);
   });
 
   it("does not ask when the payload shows a watch monitor, even before it has connected", async () => {

@@ -92,9 +92,11 @@ describe("installPlan", () => {
 
   it("grok and antigravity use their own scripts", () => {
     expect(steps("grok", "linux")[0]?.args[1]).toBe(
-      "curl -fsSL https://x.ai/cli/install.sh | bash",
+      "curl -fsSL https://x.ai/cli/unified/install.sh | bash",
     );
-    expect(steps("grok", "win32")[0]?.args[4]).toBe("irm https://x.ai/cli/install.ps1 | iex");
+    expect(steps("grok", "win32")[0]?.args[4]).toBe(
+      "irm https://x.ai/cli/unified/install.ps1 | iex",
+    );
     expect(steps("antigravity", "darwin")[0]?.args[1]).toBe(
       "curl -fsSL https://antigravity.google/cli/install.sh | bash",
     );

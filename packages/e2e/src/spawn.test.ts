@@ -184,7 +184,7 @@ describe("conveno spawn against the real daemon", () => {
       "--yes",
     );
     expect(missing.code).toBe(1);
-    expect(missing.err).toContain("Grok is not installed");
+    expect(missing.err).toContain("Grok Build (beta) is not installed");
 
     const unknown = await conveno({}, "spawn", "bash", "--yes");
     expect(unknown.code).toBe(2);

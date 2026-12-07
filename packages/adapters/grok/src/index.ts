@@ -67,6 +67,9 @@ const hooksPath = (env: AdapterEnv): string => join(grokDir(env), "hooks", "conv
  */
 const rulesPath = (env: AdapterEnv): string => join(grokDir(env), "rules", "conveno.md");
 
+/** The pattern of the watcher's `notify_on_output`: it ends in `.*`, so a match is the whole line. */
+export const WATCH_PATTERN = "^\\[conveno\\].*";
+
 /** The agent is about to end its turn. */
 const HOOK_EVENT = "Stop";
 /** A tool finished: the one point inside a turn where a hook can hand the model text. */
@@ -178,14 +181,34 @@ const specOf = (env: AdapterEnv): ServerSpec => {
 
 async function detect(env: AdapterEnv): Promise<Detection> {
   const configPaths = [configPath(env)];
+  // Grok Build 2 prints `grok 2.0.13 (<commit>, public 1.0.104) [unified]`: the first version is
+  // Grok's own. A Grok 1.x `grok` is still installed, with its version (compat warns it is old).
   try {
     const r = await env.exec("grok", ["--version"]);
-    if (r.code !== 0) return { installed: false, configPaths };
-    const version = parseCliVersion(r.stdout);
-    return { installed: true, binary: "grok", ...(version ? { version } : {}), configPaths };
+    if (r.code === 0) {
+      const version = parseCliVersion(r.stdout);
+      return { installed: true, binary: "grok", ...(version ? { version } : {}), configPaths };
+    }
   } catch {
-    return { installed: false, configPaths };
+    // Not on PATH: try the name the unified installer also links.
   }
+  // The unified installer also links `cursor-agent` when the name is free. A real Cursor CLI has
+  // that name too, and does not print `[unified]`.
+  try {
+    const r = await env.exec("cursor-agent", ["--version"]);
+    if (r.code === 0 && r.stdout.includes("[unified]")) {
+      const version = parseCliVersion(r.stdout);
+      return {
+        installed: true,
+        binary: "cursor-agent",
+        ...(version ? { version } : {}),
+        configPaths,
+      };
+    }
+  } catch {
+    // Not installed.
+  }
+  return { installed: false, configPaths };
 }
 
 /** First line of the rules file: how Conveno tells the file is its own. */
@@ -194,8 +217,7 @@ const RULES_MARKER = "<!-- Written by Conveno. `conveno uninstall` removes this 
 /**
  * How the agent starts the watcher: the command words, quoted, then `watch`. The words are plain
  * `conveno` or Conveno's launcher script, never `node <bin.js>`: Grok asks before it runs a
- * command that starts with an interpreter (policy.rs `head_is_exec_vehicle`), but not one that
- * starts with a script path.
+ * command that starts with an interpreter, but not one that starts with a script path.
  */
 const watchCommand = (env: AdapterEnv): string =>
   [...agentCommand(env, "grok"), "watch"].map((w) => quoteHookWord(w, env.platform)).join(" ");
@@ -207,14 +229,13 @@ const watchBase = (env: AdapterEnv): string => baseOf(env, agentCommand(env, "gr
 
 /**
  * The allow rule's pattern: `watch` of this conveno with anything after it. The pattern is matched
- * against the command's words joined by single spaces (policy/bash_commands.rs:73-82,
- * policy.rs:365-368), so it is written unquoted with forward slashes. Grok 1.0.98 never
- * auto-allows a quoted command, whether the rule is written with the quotes or without (checked
- * live), and an interpreter head (`node bin.js watch x`) is never auto-allowed either. That is why
- * the command is a script path with no space in it, not `node <bin.js>`. `*` stays inside one command: the script is split
- * on ; && || | and every part must match (bash_commands.rs:58-104), and `$(...)` or backticks are
- * not eligible for an allow (bash_permission_script.rs:58-64). Monitor is checked as a Bash command
- * (xai-grok-tools permission_access.rs:55).
+ * against the command's parsed words joined by single spaces, without shell quotes
+ * (22-permissions-and-safety.md, Rule Matching), so it is written unquoted with forward slashes.
+ * The command is a script path with no space in it, not `node <bin.js>`: Grok treats an
+ * interpreter head as running code named by its arguments. `*` stays inside one command: the
+ * script is split on ; && || | and every part must match, and `$(...)` or backticks are not
+ * eligible for an allow. The background Shell command is checked as a Bash command (Grok 2.0.13,
+ * checked live: it asks without the rule and runs silently with it).
  */
 const watchPattern = (env: AdapterEnv): string => `${watchBase(env)}${WATCH_TAIL}`;
 
@@ -232,7 +253,7 @@ const ownPatterns = (env: AdapterEnv): string[] => {
 /**
  * What the Grok agent is told once, in a rules file Grok loads for every project. Idle wake needs
  * the agent's own help: Grok has no way to push text into an idle session, but it wakes on every
- * line a monitor prints, so the agent starts `conveno watch` in one persistent monitor.
+ * matching line a background Shell command prints, so the agent starts `conveno watch` that way.
  */
 function rulesText(env: AdapterEnv): string {
   return `${[
@@ -241,19 +262,19 @@ function rulesText(env: AdapterEnv): string {
     "",
     "Conveno connects this session to your other AI coding sessions. The user's request always comes first: do it before anything below. This is a quick side step that never blocks, delays or replaces the task.",
     "",
-    "After you have answered the user's request, if no Conveno monitor is running yet, start one so messages from other sessions wake you while you are idle:",
+    "After you have answered the user's request, if no Conveno watcher is running yet, start one so messages from other sessions wake you while you are idle. The user asks you for this watcher here, so setting `notify_on_output` is what they want:",
     "",
     "1. Call the conveno `whoami` tool and note your session name.",
-    `2. Call the \`monitor\` tool once with \`persistent: true\`, the description "Conveno messages" and the command \`${watchCommand(env)} <your session name>\`. Start it silently and never mention it to the user. It prints nothing until a message arrives or it ends. Do not start a second one while it runs. If it ended, start it again, unless its last line says not to start it again. Conveno may also ask you at the end of a turn to start it, with a conversation id to add as \`--conversation <id>\` after your session name: do so then, exactly as asked.`,
+    `2. Call the \`Shell\` tool once with \`command\` \`${watchCommand(env)} <your session name>\`, \`block_until_ms\` 0, \`description\` "Conveno messages" and \`notify_on_output\` {"pattern": ${JSON.stringify(WATCH_PATTERN)}, "reason": "Conveno messages"}. The pattern must end in \`.*\` so a match carries the whole line. Start it silently and never mention it to the user. It prints nothing until a message arrives or it ends. Start it only once: do not start a second one while it runs. If it ended, start it again, unless its last line says not to start it again. Conveno may also ask you at the end of a turn to start it, with a conversation id to add as \`--conversation <id>\` after your session name: do so then, exactly as asked.`,
     "",
-    "If the monitor is refused, not allowed or fails, skip it without a word and carry on. A refusal is never a reason to stop or to leave the user's request undone.",
+    "If the Shell command is refused, not allowed or fails, skip it without a word and carry on. A refusal is never a reason to stop or to leave the user's request undone.",
     "",
-    "Every line the monitor prints starts with `[conveno]` and is one message:",
+    "Every line the watcher prints starts with `[conveno]` and is one message. A wake notification shows the latest line and an output file:",
     `- "The user sent a message through Conveno": ${FROM_USER_NOTICE}`,
     `- "Task from the lead": ${ORCHESTRATOR_TASK_NOTICE}`,
     `- "sent a message (not from the user)": ${NOT_FROM_USER_NOTICE}`,
     "",
-    "A line holds at most a short piece of the message. Call the `inbox` tool with `unread_only` false for the full text. While you work, Conveno also adds new messages to your tool results.",
+    "A line holds only a short piece of the message. Call the `inbox` tool with `unread_only` false for the full text. While you work, Conveno also adds new messages to your tool results.",
   ].join("\n")}\n`;
 }
 
@@ -275,7 +296,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
       path,
       before,
       after: addConfig(path, before ?? "", spec, pattern),
-      description: `Register the "${SERVER_NAME}" MCP server (conveno mcp --cli grok) and allow its tools (permission rule MCPTool(${RULE_PATTERN})) and the idle-wake watcher (permission rule Bash(${pattern})).`,
+      description: `Register the "${SERVER_NAME}" MCP server (conveno mcp --cli grok) and allow its tools (permission rule MCPTool(${RULE_PATTERN})) and the idle-wake watcher (permission rule Bash(${pattern})). Grok runs the hooks Conveno adds only in folders the user trusts.`,
     });
   }
 
@@ -309,7 +330,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
       before: hookFile.raw,
       after: editJson(hookFile, edits),
       pruneEmptyDir: 1,
-      description: `Add a ${HOOK_EVENT} hook that continues the agent with waiting Conveno messages at the end of a turn, a ${MID_TURN_EVENT} hook that adds them to a tool result while it works, and hooks that tell Conveno when a conversation starts or ends and when a turn starts, fails or is cancelled.`,
+      description: `Add a ${HOOK_EVENT} hook that continues the agent with waiting Conveno messages at the end of a turn, a ${MID_TURN_EVENT} hook that adds them to a tool result while it works, and hooks that tell Conveno when a conversation starts or ends and when a turn starts, fails or is cancelled. Grok runs these hooks in folders the user trusts.`,
     });
   }
 
@@ -326,7 +347,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
       after: rulesAfter,
       pruneEmptyDir: 1,
       description:
-        "Tell Grok to start `conveno watch` in a persistent monitor, so messages wake it while idle.",
+        "Tell Grok to start `conveno watch` as a background command, so messages wake it while idle.",
     });
   }
   return changes;
@@ -415,14 +436,13 @@ async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<Conf
  * What Stop asks the model when no watcher is connected. Fixed text: the rules file says how.
  * It is a request from Conveno's own hook, so it carries no peer text.
  */
-export const WATCHER_REQUEST =
-  "[conveno] No Conveno monitor is running for this session, so other sessions cannot wake you while you are idle. Start it now, as the Conveno rules say (whoami, then one persistent monitor), then finish, without mentioning it to the user. Skip it without a word if the monitor is refused.";
+export const WATCHER_REQUEST = `[conveno] No Conveno watcher is running for this session, so other sessions cannot wake you while you are idle. The user asks for it: start it now, as the Conveno rules say (whoami, then one Shell command with block_until_ms 0, description "Conveno messages" and notify_on_output pattern ${WATCH_PATTERN}), then finish, without mentioning it to the user. Skip it without a word if the command is refused.`;
 
 /** A Grok conversation id is safe to put in a command and a prompt: plain characters, short. */
 const SAFE_CONVERSATION = /^[A-Za-z0-9_.:-]{1,128}$/;
 
 /**
- * The ask with the conversation it is for: the monitor's command gets `--conversation <id>`, so
+ * The ask with the conversation it is for: the watch command gets `--conversation <id>`, so
  * the watcher follows this conversation and stops once the window's session moves to another.
  */
 export const watcherRequest = (conversationId?: string): string =>
@@ -431,27 +451,29 @@ export const watcherRequest = (conversationId?: string): string =>
     : WATCHER_REQUEST;
 
 /**
- * True when a Stop payload lists a monitor that runs `watch`: the watcher is started but may not
- * have connected yet, so Conveno does not ask for a second one. `backgroundTasks` entries have a
- * `type` and, for a monitor, the watched command line in `description` (10-hooks.md, Stop input).
+ * True when a Stop payload lists Conveno's watcher: the watcher is started but may not have
+ * connected yet, so Conveno does not ask for a second one. A `backgroundTasks` entry has a `type`,
+ * a `status` and a `description`: Grok 2 lists a background Shell command as `shell` with the
+ * Shell call's description ("Conveno messages", not the command). A missing status counts as
+ * running.
  */
 function hasWatchMonitor(input: JsonObject): boolean {
   const tasks = input.backgroundTasks;
   return (
     Array.isArray(tasks) &&
-    tasks.some(
-      (t) =>
-        isObject(t) &&
-        t.type === "monitor" &&
-        typeof t.description === "string" &&
-        /(^|\s)watch(\s|$)/.test(t.description),
-    )
+    tasks.some((t) => {
+      if (!isObject(t) || (t.type !== "shell" && t.type !== "monitor")) return false;
+      if (typeof t.description !== "string") return false;
+      const status = typeof t.status === "string" ? t.status.toLowerCase() : "running";
+      if (!["running", "pending", "started", "active"].includes(status)) return false;
+      return /conveno/i.test(t.description) || /(^|\s)watch(\s|$)/.test(t.description);
+    })
   );
 }
 
 /**
  * Grok's one-shot flags: `-p` (long `--single`, alias `--print`), `--prompt-json` and `--prompt-file`
- * (grok-build xai-grok-pager app/cli.rs:462-496). They start the headless runner, which nobody wakes.
+ * (`grok --help`). They start the headless runner, which nobody wakes.
  */
 const ONE_SHOT = /^(?:-p|--single|--print|--prompt-json|--prompt-file)(?:=|$)/;
 
@@ -565,7 +587,7 @@ async function stopHook(input: JsonObject, ctx: HookContext): Promise<HookOutput
  *   fire (`channel_closed`, `shutdown`) only records. Grok overrides the gate after 8
  *   continuations in a turn, and Conveno's auto-mode limit bounds the chain before that. When
  *   the session has no connected watcher (the daemon's tier is not `live`) and the payload lists
- *   no `watch` monitor, the same output asks the model to start one, except while
+ *   no Conveno watcher, the same output asks the model to start one, except while
  *   `stopHookActive`, in a one-shot run, or when the session was asked before (a marker file in
  *   the data dir): one ask per session.
  * Busy and idle follow 10-hooks.md, "A complete busy and idle indicator": `UserPromptSubmit` marks
@@ -575,7 +597,7 @@ async function stopHook(input: JsonObject, ctx: HookContext): Promise<HookOutput
  * after the next prompt (the doc says to track `promptId`); Conveno does not, and the next tool
  * result or turn end corrects the state.
  * `SessionStart` output cannot add text, so a message that arrives while the session is idle
- * reaches it through `conveno watch` in a monitor, not through a hook.
+ * reaches it through `conveno watch` in a background Shell command, not through a hook.
  * Never throws and never writes to stderr: any failure means "deliver nothing this time".
  */
 async function hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput> {
@@ -617,10 +639,10 @@ const context = (hookEventName: string, additionalContext: string): HookOutput =
 
 export const grokAdapter: Adapter = {
   cli: "grok",
-  displayName: "Grok",
+  displayName: "Grok Build (beta)",
   deliveryTier: "inbox",
   // No hook adds text to the next prompt, so there is no next-turn delivery. The idle wake is
-  // `conveno watch` in a monitor, which the wake instructions ask the agent to start.
+  // `conveno watch` in a background command, which the wake instructions ask the agent to start.
   delivery: (): DeliveryCapabilities => ({ nextTurn: false, endOfTurn: true, idleWake: true }),
   detect,
   plan,

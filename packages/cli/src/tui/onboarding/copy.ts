@@ -11,8 +11,10 @@ export const SHORT_NAMES = Object.fromEntries(
   CLI_DESCRIPTORS.map((d) => [d.id, d.shortName]),
 ) as Record<CliKind, string>;
 
-export const toolName = (cli: CliKind, fallback?: string): string =>
-  TOOL_NAMES[cli] ?? fallback ?? cli;
+export const toolName = (cli: CliKind, fallback?: string): string => {
+  const name = TOOL_NAMES[cli] ?? fallback ?? cli;
+  return CLI_DESCRIPTORS.find((d) => d.id === cli)?.beta ? `${name} (beta)` : name;
+};
 
 export const WELCOME_LINES = [
   "Your AI coding tools, working as one team.",
