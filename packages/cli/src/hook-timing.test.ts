@@ -110,3 +110,64 @@ describe("hook budget on Windows", () => {
     expect(finishGraceMs(10_000)).toBe(0);
   });
 });
+
+describe("hooks that wait for the person (adapter.waitEvents)", () => {
+  const slow = (stdout: string, exitCode: 0 | 2 = 0) =>
+    fakeAdapter({
+      cli: "claude",
+      waitEvents: ["PermissionRequest"],
+      hook: async () => {
+        await new Promise((r) => setTimeout(r, 150));
+        return { stdout, exitCode, stderr: "ignored" };
+      },
+    });
+
+  it("is not cut off at the budget, prints its stdout and exits 0", async () => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const ctx = base({
+      adapters: [slow('{"decision":"allow"}', 2)],
+      hookTimeoutMs: 40,
+      out: (s) => out.push(s),
+      err: (s) => err.push(s),
+    });
+    // A plain hook would give up at 40 ms; a listener would exit with the hook's 2.
+    expect(await runHook(ctx, ["claude", "PermissionRequest"])).toBe(0);
+    expect(out).toEqual(['{"decision":"allow"}\n']);
+    expect(err).toEqual([]);
+  });
+
+  it("gives other events of the same adapter the budget", async () => {
+    const out: string[] = [];
+    const ctx = base({
+      adapters: [slow("late")],
+      hookTimeoutMs: 40,
+      out: (s) => out.push(s),
+    });
+    expect(await runHook(ctx, ["claude", "Stop"])).toBe(0);
+    expect(out).toEqual([]);
+  });
+
+  it("gives the hook no deadline", async () => {
+    let seen: unknown = "unset";
+    const adapter = fakeAdapter({
+      cli: "claude",
+      waitEvents: ["PermissionRequest"],
+      hook: async (_e, _i, hctx) => {
+        seen = (hctx as { deadline?: number }).deadline;
+        return { stdout: "", exitCode: 0 };
+      },
+    });
+    await runHook(base({ adapters: [adapter] }), ["claude", "PermissionRequest"]);
+    expect(seen).toBeUndefined();
+    await runHook(base({ adapters: [adapter] }), ["claude", "Stop"]);
+    expect(typeof seen).toBe("number");
+  });
+
+  it("writes no timing line for it", async () => {
+    const file = await logFile();
+    const ctx = base({ adapters: [slow("")], timingLog: file, hookTimeoutMs: 40 });
+    await runHook(ctx, ["claude", "PermissionRequest"]);
+    await expect(readFile(file, "utf8")).rejects.toThrow();
+  });
+});
