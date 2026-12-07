@@ -181,6 +181,60 @@ describe("pickHostPid", () => {
     expect(pickHostPid([{ pid: 4, command: "sh -c conveno hook x" }])).toBeUndefined();
     expect(pickHostPid([])).toBeUndefined();
   });
+
+  const SUPERVISOR =
+    "/bin/sh -c exec node host.cjs grok-agent-host-supervisor /tmp/grok-0/daemon-ab12-300.sock";
+  const NODE =
+    "/root/.grok/runtime/ab12/node/bin/node --use-system-ca /root/.grok/runtime/ab12/host-dist/bin/xai-grok-agent-host.cjs --listen unix:///tmp/grok-0/daemon-ab12-300.sock --stop-on-stdin-close";
+
+  it("skips the Grok agent host and its supervisor in a hook chain", () => {
+    expect(
+      pickHostPid([
+        { pid: 6, command: "conveno hook grok Stop" },
+        { pid: 5, command: "sh -c conveno hook grok Stop" },
+        { pid: 4, command: NODE },
+        { pid: 3, command: SUPERVISOR },
+        { pid: 2, command: "grok" },
+        { pid: 1, command: "-bash" },
+      ]),
+    ).toBe(2);
+  });
+
+  it("skips the Grok agent host in an MCP chain, and a Windows path", () => {
+    expect(
+      pickHostPid([
+        { pid: 5, command: "conveno mcp --cli grok" },
+        { pid: 4, command: NODE },
+        { pid: 3, command: SUPERVISOR },
+        { pid: 2, command: "/root/.grok/bin/grok" },
+      ]),
+    ).toBe(2);
+    expect(
+      pickHostPid([
+        {
+          pid: 4,
+          command:
+            '"C:\\Users\\me\\.grok\\runtime\\ab\\node\\node.exe" --use-system-ca C:\\Users\\me\\.grok\\runtime\\ab\\host-dist\\bin\\xai-grok-agent-host.cjs --listen x',
+        },
+        { pid: 3, command: "grok.exe" },
+      ]),
+    ).toBe(3);
+  });
+
+  it("still takes a plain node script or shell as host", () => {
+    expect(
+      pickHostPid([
+        { pid: 4, command: "node foo.cjs" },
+        { pid: 3, command: "grok" },
+      ]),
+    ).toBe(4);
+    expect(
+      pickHostPid([
+        { pid: 4, command: "/bin/sh -c ls" },
+        { pid: 3, command: "grok" },
+      ]),
+    ).toBe(4);
+  });
 });
 
 // A tree on every OS: terminal 100 > shell 200 > CLI 300. The MCP server hangs under the CLI, on

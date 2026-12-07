@@ -181,7 +181,8 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
   // Waits for the person (the adapter's `waitEvents`): no budget either, but a plain hook otherwise.
   const unbounded = listener || adapter.waitEvents?.includes(event) === true;
   // Leave the hook time to print what it took before the runner below gives up on it.
-  const deadline = unbounded ? undefined : Date.now() + ctx.hookTimeoutMs - DEADLINE_MARGIN_MS;
+  const budgetMs = adapter.hookBudgetMs?.(event) ?? ctx.hookTimeoutMs;
+  const deadline = unbounded ? undefined : Date.now() + budgetMs - DEADLINE_MARGIN_MS;
 
   const started = Date.now();
   const t0 = ctx.timingLog && !unbounded ? started : undefined;
@@ -267,7 +268,7 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
         timer = setTimeout(() => {
           timedOut = true;
           resolve(NOTHING);
-        }, ctx.hookTimeoutMs);
+        }, budgetMs);
       });
 
   let code = 0;
@@ -280,7 +281,7 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
       // now are past its deadline, so the delivery helpers put them back to queued.
       await Promise.race([
         work.catch(() => undefined),
-        new Promise((r) => setTimeout(r, finishGraceMs(ctx.hookTimeoutMs))),
+        new Promise((r) => setTimeout(r, finishGraceMs(budgetMs))),
       ]);
     }
     if (out.stdout) ctx.out(out.stdout.endsWith("\n") ? out.stdout : `${out.stdout}\n`);

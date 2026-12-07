@@ -236,6 +236,12 @@ export interface Adapter {
    */
   waitEvents?: readonly string[];
   /**
+   * How long `conveno hook` lets this event run, in ms, when it is more than the usual 2 s (an
+   * Antigravity `PreToolUse` that waits for an answer from Conveno's screen). Absent or
+   * `undefined`: the usual budget. It must stay under the timeout the CLI's hook file sets.
+   */
+  hookBudgetMs?(event: string): number | undefined;
+  /**
    * What delivery this adapter sets up for the detected CLI once `plan` is empty. Absent: only
    * what `deliveryTier` says.
    */
