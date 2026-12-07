@@ -14,9 +14,11 @@ import {
 } from "@conveno/protocol";
 import { bind, byHost, hostOf, setCwd, setNative } from "./binding.js";
 import { type Conn, DAEMON_VERSION, type Daemon } from "./context.js";
+import { report, status } from "./delivery.js";
 import { subscribe } from "./events.js";
 import { claim, clearLead } from "./lead.js";
 import { ack, deliver, inbox, ownerSend, recent, sendMessage } from "./messaging.js";
+import { needsAnswer, needsClear, needsSet, needsWait } from "./needs.js";
 import { permissionAnswer, permissionAsk } from "./permissions.js";
 import { relayCall } from "./relay.js";
 import {
@@ -114,7 +116,7 @@ export async function onFrame(
     send(conn, makeError(req.id, RpcErrorCode.Unauthorized, unauthorizedMessage));
     return;
   }
-  if (req.method === "permission.ask") {
+  if (req.method === "permission.ask" || req.method === "needs.wait") {
     // An ask stays open until answered, so it must not hold the connection's queue: the
     // worker's heartbeats travel on the same connection and would stall behind it.
     const started = (async () => dispatch(daemon, conn, req))();
@@ -219,6 +221,18 @@ export function dispatch(
       return ack(daemon, req.params);
     case "message.requeue":
       return requeue(daemon, req.params);
+    case "message.report":
+      return report(daemon, req.params);
+    case "message.status":
+      return status(daemon, conn, req.params);
+    case "needs.set":
+      return needsSet(daemon, req.params);
+    case "needs.clear":
+      return needsClear(daemon, req.params);
+    case "needs.answer":
+      return needsAnswer(daemon, conn, req.params);
+    case "needs.wait":
+      return needsWait(daemon, req.params);
     case "events.subscribe":
       return subscribe(daemon, conn, req.params);
     case "relay.status":

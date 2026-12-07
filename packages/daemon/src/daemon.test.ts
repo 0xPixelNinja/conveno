@@ -1242,7 +1242,13 @@ describe("events", () => {
     const actor = await h.authed();
     const w = (await register(watcher)).session;
     const sub = await watcher.call("events.subscribe", { sessionId: w.id });
-    expect(sub.subscribed).toEqual(["message.received", "session.updated", "orchestrator.changed"]);
+    expect(sub.subscribed).toEqual([
+      "message.received",
+      "session.updated",
+      "orchestrator.changed",
+      "needs.answered",
+      "message.state",
+    ]);
     const x = (await register(actor)).session;
     await actor.call("message.send", text(w.name, x.id, "ping"));
     await actor.call("orchestrator.claim", { sessionId: x.id });
@@ -1802,6 +1808,7 @@ describe("store migrations", () => {
         "006_cleanup",
         "007_native_id",
         "008_variant",
+        "009_delivery_outcome",
       ]);
       expect(store.getSession("S1")).toMatchObject({
         hostPids: [4321],

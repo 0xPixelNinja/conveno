@@ -2,6 +2,7 @@ import { evaluateLiveness, statusAfterLiveness } from "@conveno/core";
 import type { SessionRow } from "../store.js";
 import type { Daemon } from "./context.js";
 import { emitSession } from "./events.js";
+import { forgetNeeds } from "./needs.js";
 import { depart } from "./sessions.js";
 import { retryDaemonWakes } from "./wake.js";
 
@@ -39,6 +40,7 @@ export function removeOffline(daemon: Daemon, graceMs: number): void {
     daemon.hookAt.delete(r.id);
     daemon.lastSent.delete(r.id);
     daemon.modelLabels.delete(r.id);
+    forgetNeeds(daemon, r.id);
   }
 }
 

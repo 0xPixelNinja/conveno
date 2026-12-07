@@ -1,4 +1,4 @@
-import type { Message, MessageId } from "@conveno/protocol";
+import type { DeliveryState, Message, MessageId, ReportedDeliveryState } from "@conveno/protocol";
 import { renderBody } from "./message-format.js";
 
 export const MAILBOX_STATES = ["queued", "delivered", "read", "acked"] as const;
@@ -17,7 +17,17 @@ export interface MailboxEntry {
    * limit. 0 or absent for a message sent in a turn a person started.
    */
   hops?: number;
+  /**
+   * What the recipient's tool said after it was handed the message: it holds it, refused it, or
+   * nobody knows. Takes the message out of the queue. Absent: nothing reported.
+   */
+  outcome?: DeliveryOutcome;
+  outcomeAt?: string;
+  outcomeDetail?: string;
 }
+
+/** The reported states kept next to the mailbox state. */
+export type DeliveryOutcome = "held" | "refused" | "unknown";
 
 const rank = (s: MailboxState): number => MAILBOX_STATES.indexOf(s);
 const STAMP = {
@@ -216,10 +226,70 @@ export function requeueEntries(
   const changed: MailboxEntry[] = [];
   const out = entries.map((e) => {
     if (!set.has(e.message.id) || e.state !== "delivered") return e;
-    const { deliveredAt: _d, ...rest } = e;
+    // Never hand a message over again when it may already have landed, or the tool said no.
+    if (e.outcome === "unknown" || e.outcome === "refused") return e;
+    const { deliveredAt: _d, outcome: _o, outcomeAt: _oa, outcomeDetail: _od, ...rest } = e;
     const back: MailboxEntry = { ...rest, state: "queued" };
     changed.push(back);
     return back;
   });
   return { entries: out, changed };
+}
+
+/** The delivery state of an entry, as `message.status` reports it, with when it got there. */
+export function deliveryStateOf(e: MailboxEntry): {
+  state: DeliveryState;
+  at: string;
+  detail?: string;
+} {
+  if (e.state === "read" || e.state === "acked") {
+    return { state: "read", at: e.readAt ?? e.ackedAt ?? e.queuedAt };
+  }
+  if (e.outcome !== undefined) {
+    return {
+      state: e.outcome,
+      at: e.outcomeAt ?? e.deliveredAt ?? e.queuedAt,
+      ...(e.outcomeDetail !== undefined ? { detail: e.outcomeDetail } : {}),
+    };
+  }
+  if (e.state === "delivered") return { state: "delivered", at: e.deliveredAt ?? e.queuedAt };
+  return { state: "stored", at: e.queuedAt };
+}
+
+/**
+ * Apply an adapter's report to the entries named by `ids`. A read message stays read, and a
+ * refused one stays refused. `delivered` clears `held` and `unknown`. `held`, `refused` and
+ * `unknown` take a queued message out of the queue. Returns the entries that changed.
+ */
+export function reportEntries(
+  entries: readonly MailboxEntry[],
+  ids: readonly MessageId[],
+  state: ReportedDeliveryState,
+  at: string,
+  detail?: string,
+): MailboxEntry[] {
+  const set = new Set<string>(ids);
+  const changed: MailboxEntry[] = [];
+  for (const e of entries) {
+    if (!set.has(e.message.id)) continue;
+    if (e.state === "read" || e.state === "acked" || e.outcome === "refused") continue;
+    const base = advanceEntry(e, "delivered", at);
+    let next: MailboxEntry;
+    if (state === "delivered") {
+      if (e.state === "delivered" && e.outcome === undefined) continue;
+      const { outcome: _o, outcomeAt: _a, outcomeDetail: _d, ...rest } = base;
+      next = rest;
+    } else {
+      if (e.outcome === state && e.outcomeDetail === detail) continue;
+      const { outcomeDetail: _d, ...rest } = base;
+      next = {
+        ...rest,
+        outcome: state,
+        outcomeAt: at,
+        ...(detail ? { outcomeDetail: detail } : {}),
+      };
+    }
+    changed.push(next);
+  }
+  return changed;
 }

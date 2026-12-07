@@ -11,6 +11,8 @@ import {
   type CliKind,
   type EventName,
   type IpcResult,
+  type NeedAnswer,
+  type NeedsYou,
   SessionId,
 } from "@conveno/protocol";
 import manifest from "../../package.json" with { type: "json" };
@@ -89,6 +91,15 @@ export class Daemon {
       resolve: (r: IpcResult<"permission.ask">) => void;
       timer: NodeJS.Timeout;
     }
+  >();
+  /** Open "needs you" items of each session, oldest first. In memory only. */
+  readonly needs = new Map<string, NeedsYou[]>();
+  /** Answers the person gave, by `<session>/<need id>`, until `untilMs`. In memory only. */
+  readonly needAnswers = new Map<string, { answer: NeedAnswer; at: string; untilMs: number }>();
+  /** Adapters waiting in `needs.wait`, by `<session>/<need id>`. */
+  readonly needWaiters = new Map<
+    string,
+    Set<{ resolve: (r: IpcResult<"needs.wait">) => void; timer: NodeJS.Timeout }>
   >();
   /** When each session went offline, for the removal grace. In memory only. */
   readonly offlineSince = new Map<string, number>();

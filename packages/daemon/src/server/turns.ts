@@ -17,6 +17,7 @@ import {
 } from "@conveno/protocol";
 import type { SessionRow } from "../store.js";
 import type { Conn, Daemon } from "./context.js";
+import { settleHeld } from "./delivery.js";
 import { emit, emitSession } from "./events.js";
 import { orchestratorNow } from "./lead.js";
 import { requireOnline, requireSession, touchHook, view } from "./sessions.js";
@@ -35,6 +36,7 @@ export function turnStart(daemon: Daemon, sessionId: SessionId) {
   // too. That turn is a continuation of the chain, so it keeps its hops; only a prompt on a
   // session that no wake is working on starts a new chain.
   const fromWake = daemon.woken.has(sessionId) && row.status === "busy";
+  settleHeld(daemon, sessionId, daemon.woken.get(sessionId) ?? []);
   daemon.woken.delete(sessionId);
   daemon.store.updateSession(
     sessionId,
@@ -107,6 +109,7 @@ export function continueWith(
 export function turnEnd(daemon: Daemon, p: IpcParams<"turn.end">): TurnDelivery {
   const row = requireOnline(daemon, p.sessionId);
   touchHook(daemon, p.sessionId);
+  settleHeld(daemon, p.sessionId, daemon.woken.get(p.sessionId) ?? []);
   daemon.woken.delete(p.sessionId);
   // A session waiting on a question stays that way; only a busy turn ends.
   if (row.status === "waiting_on_question") return continueWith(daemon, row, false, false);

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { DeviceId, SessionId } from "./ids.js";
+import { NEEDS_MAX_PER_SESSION, NeedsYou } from "./needs-you.js";
 import {
   CliKind,
   DeliveryTier,
@@ -85,6 +86,11 @@ export const Session = z.object({
    * until the user's next prompt. Absent on a daemon or device that does not report it.
    */
   wakeable: z.boolean().optional(),
+  /**
+   * What the session is waiting on the person for, oldest first: a permission or a question.
+   * Absent or empty: nothing. Not stored; an adapter sets it again after a daemon restart.
+   */
+  needsYou: z.array(NeedsYou).max(NEEDS_MAX_PER_SESSION).optional(),
   /** Set on sessions of the owner's other devices, reached through the relay. */
   remote: z.literal(true).optional(),
   /** Display name of the device a remote session runs on. */
