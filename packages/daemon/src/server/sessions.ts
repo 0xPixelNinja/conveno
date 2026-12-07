@@ -326,6 +326,7 @@ export function remove(daemon: Daemon, sessionId: SessionId) {
   daemon.listeners.delete(sessionId);
   daemon.woken.delete(sessionId);
   daemon.wokenAt.delete(sessionId);
+  daemon.interrupted.delete(sessionId);
   daemon.wakersOff.delete(sessionId);
   daemon.offlineSince.delete(sessionId);
   daemon.attached.delete(sessionId);

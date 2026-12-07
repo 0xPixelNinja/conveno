@@ -52,6 +52,8 @@ export function listenerGone(daemon: Daemon, conn: Conn): void {
 
 export function daemonWakerFor(daemon: Daemon, row: SessionRow): DaemonWake | undefined {
   if (row.nativeId === undefined || daemon.wakersOff.has(row.id)) return undefined;
+  // An interrupted turn keeps a wake waiting until the person continues: not wakeable until then.
+  if (daemon.interrupted.has(row.id)) return undefined;
   return daemon.wakers[row.cli];
 }
 
@@ -140,6 +142,25 @@ export function retryDaemonWakes(daemon: Daemon, nowMs: number): void {
   for (const [id, r] of [...daemon.wakeRetry]) {
     if (r.atMs <= nowMs) daemonWake(daemon, id as SessionId);
   }
+}
+
+/**
+ * The person interrupted the session's turn. Codex keeps queued input while a turn is interrupted
+ * (\`ext/queue/src/service.rs\`, \`wake_if_loaded\` skips \`AgentStatus::Interrupted\`), so what the
+ * last wake handed over counts as unread now instead of after \`WOKEN_STALL_MS\`, and no daemon
+ * wake is tried until a turn starts again. Its messages then wait for the person's next prompt.
+ */
+export function markInterrupted(daemon: Daemon, id: string): void {
+  const was = daemon.interrupted.has(id);
+  daemon.interrupted.add(id);
+  daemon.wakeRetry.delete(id);
+  if (daemon.woken.has(id)) daemon.wokenAt.set(id, daemon.now().getTime() - WOKEN_STALL_MS);
+  if (!was) daemon.relay?.sessionsChanged();
+}
+
+/** A turn started or ended normally: the session can be woken again. */
+export function clearInterrupted(daemon: Daemon, id: string): void {
+  if (daemon.interrupted.delete(id)) daemon.relay?.sessionsChanged();
 }
 
 export function markWoken(daemon: Daemon, id: string, messages: readonly Message[]): void {

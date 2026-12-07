@@ -34,6 +34,7 @@ export function removeOffline(daemon: Daemon, graceMs: number): void {
     daemon.listeners.delete(r.id);
     daemon.woken.delete(r.id);
     daemon.wokenAt.delete(r.id);
+    daemon.interrupted.delete(r.id);
     daemon.wakersOff.delete(r.id);
     daemon.offlineSince.delete(r.id);
     daemon.attached.delete(r.id);

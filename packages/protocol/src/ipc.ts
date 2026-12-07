@@ -392,6 +392,11 @@ export const ipcMethods = {
       ...sid,
       /** False: never continue now, only record that the turn ended (the session is idle). */
       allowContinue: z.boolean().default(true),
+      /**
+       * The person interrupted the turn (Codex's `Interrupt` hook). Never continues. The CLI keeps
+       * what a wake handed it until the person continues, so those messages count as unread now.
+       */
+      interrupted: z.boolean().optional(),
       maxChars,
     }),
     result: TurnDelivery,
