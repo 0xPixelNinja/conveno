@@ -31,6 +31,7 @@ import {
   startTurnContext,
   waitForWorkBatch,
 } from "@conveno/core";
+import type { Session } from "@conveno/protocol";
 import { editJson, isObject, type JsonEdit, type JsonObject, loadJson } from "./json-file.js";
 
 export const SERVER_NAME = "conveno";
@@ -418,27 +419,32 @@ async function hookWithoutSession(event: string, input: unknown): Promise<void> 
 const inboxNote = () => claudeInboxNote(dataDir(process.platform, process.env, homedir()));
 
 /**
- * Conveno's MCP server wakes this session through Claude Code's inbox, so this listener must not
- * listen: the daemon keeps one listener per session, and the newest replaces the other. It arms the
- * server's note instead, which lets the server start waking the session. The server leaves its note
- * before it registers the session, so the note is looked for only once the session is registered;
- * a session that never registers leaves the listener to its usual wait.
+ * The listener's session once it is registered (the MCP server registers it, sometimes a moment
+ * after the hook starts), or null when it never registers or Claude Code exits first.
  */
-async function armInbox(ctx: HookContext, isAlive = pidAlive): Promise<boolean> {
-  const socket = process.env.CLAUDE_CODE_MESSAGING_SOCKET?.trim();
-  if (!socket) return false;
+async function registeredSession(ctx: HookContext): Promise<Session | null> {
   const until = Date.now() + LISTEN_REGISTER_WAIT_MS;
   for (;;) {
     const session = await ownSession(ctx).catch(() => null);
-    if (session) {
-      const note = inboxNote();
-      if (!note.active(socket, isAlive)) return false;
-      note.arm(socket);
-      return true;
-    }
-    if (Date.now() >= until || !(await hostAlive(ctx))) return false;
+    if (session) return session;
+    if (Date.now() >= until || !(await hostAlive(ctx))) return null;
     await new Promise((r) => setTimeout(r, 500));
   }
+}
+
+/**
+ * Conveno's MCP server wakes this session through Claude Code's inbox, so this listener must not
+ * listen: the daemon keeps one listener per session, and the newest replaces the other. It arms the
+ * server's note instead, which lets the server start waking the session. The server leaves its note
+ * before it registers the session, so this is asked only once the session is registered.
+ */
+function armInbox(isAlive = pidAlive): boolean {
+  const socket = process.env.CLAUDE_CODE_MESSAGING_SOCKET?.trim();
+  if (!socket) return false;
+  const note = inboxNote();
+  if (!note.active(socket, isAlive)) return false;
+  note.arm(socket);
+  return true;
 }
 
 /**
@@ -551,8 +557,13 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
       const armedByStart = isObject(input) && input.hook_event_name === "SessionStart";
       const own = withSessionId(ctx, input, armedByStart);
       if (!(await mayListen(own, input))) return EMPTY;
-      if (await armInbox(own)) return EMPTY;
-      const r = await waitForWorkBatch(own, {
+      const session = await registeredSession(own);
+      if (!session || armInbox()) return EMPTY;
+      // The host pid as the MCP server found it. A process walk this hook made before the session
+      // registered (the first window after a restart) found no session and keeps that answer for
+      // the hook's life, which would leave the listener unable to see Claude Code exit.
+      const listen = session.hostPid === undefined ? own : { ...own, hostPid: session.hostPid };
+      const r = await waitForWorkBatch(listen, {
         maxMs: LISTEN_MAX_MS,
         registerWaitMs: LISTEN_REGISTER_WAIT_MS,
         reconnectMs: LISTEN_RECONNECT_MS,
@@ -560,7 +571,7 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
       });
       if (r === null) return EMPTY;
       // Claude Code exited while the batch was on its way: nothing would show it. Put it back.
-      if (!(await hostAlive(ctx))) {
+      if (!(await hostAlive(listen))) {
         await requeueMessages(ctx.client, r.sessionId, r.batch.messages);
         return EMPTY;
       }

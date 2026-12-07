@@ -6,6 +6,7 @@ import {
   CLAUDE_PENDING_TURN_FOLDER,
   type ConfigChange,
   type ConvenoClient,
+  claudeInboxNote,
   dataDir,
   dataPaths,
   formatHookContext,
@@ -622,7 +623,8 @@ describe("hook", () => {
       const pending = claudeAdapter.hook("Listen", {}, { client, hostPid: 1 });
       await vi.advanceTimersByTimeAsync(2_000);
       const out = await pending;
-      expect(lookups).toBe(3);
+      // Found on the third look; the wait for work looks once more before it asks for a batch.
+      expect(lookups).toBe(4);
       expect(out.exitCode).toBe(2);
       expect(out.stderr).toContain("first task");
     } finally {
@@ -975,6 +977,163 @@ describe("hook", () => {
     expect(out).toEqual({ stdout: "", exitCode: 0 });
     expect(err).not.toHaveBeenCalled();
     err.mockRestore();
+  });
+
+  describe("Claude Code's inbox", () => {
+    let dataHome: string;
+    const socket = "/tmp/cc-socks-test/4242.sock";
+    /** A pid no process has: above Linux's pid_max and macOS's, and not a Windows pid in use. */
+    const DEAD_PID = 999_999_999;
+    const note = () => claudeInboxNote(dataDir(process.platform, process.env));
+    beforeEach(async () => {
+      dataHome = await mkdtemp(join(tmpdir(), "conveno-claude-inbox-"));
+      vi.stubEnv("XDG_DATA_HOME", dataHome);
+      vi.stubEnv("HOME", dataHome);
+      vi.stubEnv("LOCALAPPDATA", dataHome);
+      vi.stubEnv("CLAUDE_CODE_MESSAGING_SOCKET", socket);
+      vi.stubEnv("CLAUDE_CODE_SESSION_ID", "");
+      vi.stubEnv("CLAUDE_CODE_ENTRYPOINT", "cli");
+    });
+    afterEach(async () => {
+      await rm(dataHome, { recursive: true, force: true });
+    });
+
+    it("Listen arms the inbox and stands down while the MCP server wakes the session", async () => {
+      expect(note().claim(socket, process.pid)).toBe(true);
+      const wake = vi.fn();
+      const client = clientWith({
+        "session.byHost": async () => ({ session: sess("claude@web") }),
+        "turn.wake": wake,
+      });
+      const out = await claudeAdapter.hook("Listen", {}, { client, hostPid: 1 });
+      expect(out).toEqual({ stdout: "", exitCode: 0 });
+      expect(wake).not.toHaveBeenCalled();
+      expect(note().armed(socket)).toBe(true);
+    });
+
+    it("Listen listens itself when the note's process is gone", async () => {
+      expect(note().claim(socket, DEAD_PID)).toBe(true);
+      const wake = vi.fn(async () => ({ ...turn([]), superseded: true }));
+      const client = clientWith({
+        "session.byHost": async () => ({ session: sess("claude@web") }),
+        "events.subscribe": async () => ({ subscribed: [] }),
+        "turn.wake": wake,
+        onEvent: () => () => undefined,
+      });
+      await claudeAdapter.hook("Listen", {}, { client, hostPid: 1 });
+      expect(wake).toHaveBeenCalled();
+      expect(note().armed(socket)).toBe(false);
+    });
+
+    it("Listen listens itself without an inbox socket", async () => {
+      vi.stubEnv("CLAUDE_CODE_MESSAGING_SOCKET", "");
+      const wake = vi.fn(async () => ({ ...turn([]), superseded: true }));
+      const client = clientWith({
+        "session.byHost": async () => ({ session: sess("claude@web") }),
+        "events.subscribe": async () => ({ subscribed: [] }),
+        "turn.wake": wake,
+        onEvent: () => () => undefined,
+      });
+      await claudeAdapter.hook("Listen", {}, { client, hostPid: 1 });
+      expect(wake).toHaveBeenCalled();
+    });
+
+    it("Listen sees Claude Code exit through the registered session's host, not a failed early walk", async () => {
+      // The first window after a restart: the hook's own walk ran before the session registered,
+      // found nothing, and keeps that answer. The session the MCP server registered knows the host.
+      const me = { ...sess("claude@web"), hostPid: 777 };
+      let alive = true;
+      const requeue = vi.fn(async (p: { ids: string[] }) => ({ requeued: p.ids.length }));
+      const client = clientWith({
+        "session.bind": async () => ({ session: me }),
+        "events.subscribe": async () => ({ subscribed: [] }),
+        "turn.wake": async () => {
+          alive = false;
+          return { ...turn([textMessage("too late")]), superseded: false };
+        },
+        "message.requeue": requeue,
+        onEvent: () => () => undefined,
+      });
+      const out = await claudeAdapter.hook(
+        "Listen",
+        { session_id: "abc123", hook_event_name: "Stop" },
+        {
+          client,
+          ppid: 777,
+          resolveHostPid: async () => undefined,
+          isAlive: (pid) => pid === 777 && alive,
+        },
+      );
+      expect(out).toEqual({ stdout: "", exitCode: 0 });
+      expect(requeue).toHaveBeenCalledTimes(1);
+    });
+
+    it("UserPromptSubmit tells the MCP server a turn started", async () => {
+      note().claim(socket, process.pid);
+      const before = Date.now();
+      await claudeAdapter.hook("UserPromptSubmit", promptInput, {
+        client: clientWith({}),
+        hostPid: 1,
+      });
+      expect(note().turnSince(socket, before)).toBe(true);
+    });
+
+    it("UserPromptSubmit leaves no turn note without a live MCP server", async () => {
+      note().claim(socket, DEAD_PID);
+      await claudeAdapter.hook("UserPromptSubmit", promptInput, {
+        client: clientWith({}),
+        hostPid: 1,
+      });
+      expect(note().turnSince(socket, 0)).toBe(false);
+    });
+  });
+});
+
+describe("conveno doctor", () => {
+  const detection = (version: string) => ({ installed: true, version, configPaths: [] });
+  const withVersion = (version: string, over: Partial<AdapterEnv> = {}) =>
+    env({ exec: async () => ({ code: 0, stdout: `${version} (Claude Code)\n` }), ...over });
+
+  it("says idle sessions are woken through the inbox on a new enough Claude Code", async () => {
+    expect(await claudeAdapter.wakeNote?.(withVersion("2.1.337"), detection("2.1.337"))).toBe(
+      "wakes idle sessions through its inbox",
+    );
+  });
+
+  it("says an older Claude Code is woken with a hook", async () => {
+    expect(await claudeAdapter.wakeNote?.(withVersion("2.1.300"), detection("2.1.300"))).toBe(
+      "wakes idle sessions with a hook (2.1.331 or newer uses its inbox)",
+    );
+  });
+
+  it("says a hook wakes sessions, and warns, when user settings hold messages", async () => {
+    await put(settingsPath(), JSON.stringify({ crossSessionInbound: "hold" }));
+    const e = withVersion("2.1.337");
+    expect(await claudeAdapter.wakeNote?.(e, detection("2.1.337"))).toBe(
+      "wakes idle sessions with a hook",
+    );
+    const warnings = (await claudeAdapter.doctorWarnings?.(e)) ?? [];
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.what).toContain('crossSessionInbound is "hold"');
+    expect(warnings[0]?.what).toContain(settingsPath());
+    expect(warnings[0]?.fix).toContain("Remove crossSessionInbound");
+  });
+
+  it("warns about refuse and about a value Claude Code does not know", async () => {
+    await put(settingsPath(), JSON.stringify({ crossSessionInbound: "refuse" }));
+    const [refuse] = (await claudeAdapter.doctorWarnings?.(withVersion("2.1.337"))) ?? [];
+    expect(refuse?.what).toContain("drops messages");
+    await put(settingsPath(), JSON.stringify({ crossSessionInbound: "maybe" }));
+    const [invalid] = (await claudeAdapter.doctorWarnings?.(withVersion("2.1.337"))) ?? [];
+    expect(invalid?.what).toContain("does not know");
+  });
+
+  it("does not warn when nothing holds messages, or when the inbox is not used anyway", async () => {
+    expect(await claudeAdapter.doctorWarnings?.(withVersion("2.1.337"))).toEqual([]);
+    await put(settingsPath(), JSON.stringify({ crossSessionInbound: "accept" }));
+    expect(await claudeAdapter.doctorWarnings?.(withVersion("2.1.337"))).toEqual([]);
+    await put(settingsPath(), JSON.stringify({ crossSessionInbound: "hold" }));
+    expect(await claudeAdapter.doctorWarnings?.(withVersion("2.1.300"))).toEqual([]);
   });
 });
 
