@@ -646,11 +646,12 @@ function questionNeed(call: { name: string; input: JsonObject } | null): {
   const questions = Array.isArray(call.input.questions)
     ? call.input.questions.filter(isObject)
     : [];
-  const text = [str(call.input.title), ...questions.map((q) => str(q.prompt))]
-    .map((t) => clip(t, 500))
-    .filter(Boolean)
-    .join(" ")
-    .slice(0, NEED_TEXT_MAX);
+  // Grok's card shows only the questions; the title is a fallback for a call without any.
+  const prompts = questions.map((q) => clip(str(q.prompt), 500)).filter(Boolean);
+  const text = (prompts.length > 0 ? prompts.join(" ") : clip(str(call.input.title), 500)).slice(
+    0,
+    NEED_TEXT_MAX,
+  );
   if (text === "") return fallback;
   const raw = questions[0]?.options;
   const options = (Array.isArray(raw) ? raw : [])

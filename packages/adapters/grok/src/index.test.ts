@@ -1416,6 +1416,17 @@ describe("needs you", () => {
     }
   });
 
+  it("uses the title for a question call without question text", async () => {
+    const { client, set } = setup();
+    await run(client, "PreToolUse", {
+      sessionId: "g1",
+      toolName: "ask_user_question",
+      toolInput: { title: "Pick a color", questions: [] },
+    });
+    const need = (set.mock.calls[0] as unknown as [{ need: Record<string, unknown> }])[0].need;
+    expect(need.text).toBe("Pick a color");
+  });
+
   it("sets a question need with the options of the first question", async () => {
     const q = {
       title: "Pick",
@@ -1444,7 +1455,7 @@ describe("needs you", () => {
         kind: "question",
         answerable: "in-window",
         allowText: false,
-        text: "Pick Which color?",
+        text: "Which color?",
         options: [
           { id: "a", label: "Red", effect: "other" },
           { id: "b", label: "Blue", effect: "other" },
