@@ -16,8 +16,15 @@
  *   (`packages/core/src/session/inbox.ts`, `reconcile`: first admission wins), so a failed send is
  *   retried with the same id and can never show the messages twice. Only a definite rejection (no
  *   such session, the id belongs to another session, a bad request) hands them back with `Requeue`.
- *   `session.inbox.delivered` of our id runs `Delivered`; `session.inbox.cancelled` (the user
- *   removed the queued item) runs `Requeue`.
+ *   Each prompt's progress goes to `Report`: `held` once OpenCode took it, `delivered` on
+ *   `session.inbox.delivered`, `unknown` when sending failed and may have landed.
+ *   `session.inbox.cancelled` (the user removed the queued item, the session was stopped or moved)
+ *   runs `Requeue`.
+ * - Needs you. `permission.asked` and `form.created` (the agent's questions are forms) run `Ask`,
+ *   which shows the request on Conveno's screen and, when the person answers there, prints the
+ *   reply; the plugin sends it with `ctx.permission.reply` or `ctx.session.form.reply` (2.4.5).
+ *   An answer in OpenCode's own window, or a cancel, runs `Settled`. Requests already waiting at
+ *   setup are shown again.
  * - Just before a session goes idle (`experimental.idle`, first in 2.2.1) it runs `Idle` and admits
  *   waiting messages into the same execution with `delivery: "queue"`.
  * - `session.execution.succeeded` runs `Idle`; `failed`, or `interrupted` by the user or for
@@ -126,8 +133,13 @@ export default {
     const busy = new Set();
     // Sessions where the user sent a prompt that has not started an execution yet.
     const userPrompt = new Set();
-    // Our prompts the server holds and has not shown yet: inbox id -> { sessionID, ids }.
+    // Our prompts the server holds and has not shown yet: inbox id -> { sessionID, ids, delivered, chain }.
     const pending = new Map();
+    // Delivery reports of one prompt run one after another, so "held" never lands after "delivered".
+    const report = (item, state) => {
+      item.chain = item.chain.then(() => run("Report", item.sessionID, directory, { ids: item.ids, state }).done);
+      return item.chain;
+    };
 
     const stop = (sessionID) => {
       if (!listener || (sessionID !== undefined && listener.sessionID !== sessionID)) return;
@@ -140,20 +152,25 @@ export default {
       if (!text) return;
       const id = ids.length > 0 ? inboxID(sessionID, ids) : undefined;
       const metadata = ids.length > 0 ? { conveno: { ids } } : undefined;
-      if (id) pending.set(id, { sessionID, ids });
+      const item = id ? { sessionID, ids, delivered: false, chain: Promise.resolve() } : undefined;
+      if (id) pending.set(id, item);
       for (let attempt = 0; ; attempt++) {
         // "steer" reaches a busy agent before its next model call; "queue" waits for it to finish.
         // The idle hook runs while the execution is still open but about to end, so it queues.
         const delivery = !forceQueue && busy.has(sessionID) ? "steer" : "queue";
         try {
           await ctx.session.prompt({ sessionID, text, delivery, ...(id ? { id, metadata } : {}) });
+          // Taken but not shown yet (queued behind a running turn), unless it already was.
+          if (item && !item.delivered && pending.get(id) === item) void report(item, "held");
           return;
         } catch (err) {
           if (rejected(err) || attempt >= RETRY_MS.length) {
             if (id) pending.delete(id);
             // Refused for good: the messages go back to queued for the next turn. After the last
-            // retry the server may still hold the item, so the messages stay with it.
+            // retry the server may still hold the item, so the messages are reported unknown and
+            // never sent again on their own.
             if (rejected(err) && ids.length > 0) await run("Requeue", sessionID, directory, { ids }).done;
+            else if (item && !item.delivered) await report(item, "unknown");
             return;
           }
           await sleep(RETRY_MS[attempt]);
@@ -205,10 +222,86 @@ export default {
       await listen(sessionID, "Listen");
     };
 
+    // Requests waiting on the person (permissions and forms): request id -> { root, child }. The
+    // request id is the need's id on Conveno's screen.
+    const needs = new Map();
+    // Requests answered from Conveno's screen: the daemon already knows their need is over.
+    const answered = new Set();
+    // Answering a form from a plugin needs OpenCode 2.4.5; older ones show the form as "in-window".
+    const canAnswer = {
+      permission: typeof ctx.permission?.reply === "function",
+      form: typeof ctx.session.form?.reply === "function",
+    };
+
+    // The top-level session of this folder that a session (or one of its subagents) belongs to.
+    const rootOf = async (sessionID) => {
+      try {
+        let id = sessionID;
+        for (let i = 0; i < 8; i++) {
+          const info = await ctx.session.get({ sessionID: id });
+          if (!info.parentID) return info.location?.directory === directory ? id : undefined;
+          id = info.parentID;
+        }
+      } catch {
+        // Gone already.
+      }
+      return undefined;
+    };
+
+    // Show the request on Conveno's screen. Only a person answers it there; the hook prints the
+    // reply when they did, and the plugin hands it to OpenCode.
+    const ask = async (kind, sessionID, request) => {
+      if (!request?.id || !sessionID || needs.has(request.id)) return;
+      const entry = { root: undefined, child: undefined };
+      needs.set(request.id, entry);
+      const root = await rootOf(sessionID);
+      if (needs.get(request.id) !== entry) return;
+      if (!root) {
+        needs.delete(request.id);
+        return;
+      }
+      entry.root = root;
+      const current = run("Ask", root, directory, { kind, request, canAnswer: canAnswer[kind] });
+      entry.child = current.child;
+      const out = await current.done;
+      entry.child = undefined;
+      if (!out || needs.get(request.id) !== entry) return;
+      let reply;
+      try {
+        reply = JSON.parse(out);
+      } catch {
+        return;
+      }
+      answered.add(request.id);
+      try {
+        if (kind === "permission" && reply.permission) {
+          await ctx.permission.reply({ sessionID, requestID: request.id, ...reply.permission });
+        } else if (kind === "form" && reply.form) {
+          await ctx.session.form.reply({ sessionID, formID: request.id, answer: reply.form.answer });
+        } else {
+          answered.delete(request.id);
+        }
+      } catch {
+        // Answered or cancelled in OpenCode meanwhile; that event settles the need.
+        answered.delete(request.id);
+      }
+    };
+
+    // The request was answered in OpenCode, answered by us, or went away.
+    const settled = (id, reason) => {
+      const entry = needs.get(id);
+      if (!entry) return;
+      needs.delete(id);
+      entry.child?.kill();
+      if (answered.delete(id)) return;
+      if (entry.root) void run("Settled", entry.root, directory, { needId: id, reason }).done;
+    };
+
     const release = (sessionID) => {
       stop(sessionID);
       busy.delete(sessionID);
       userPrompt.delete(sessionID);
+      for (const [id, entry] of needs) if (entry.root === sessionID) settled(id, "cancelled");
       void run("Deleted", sessionID, directory).done;
     };
 
@@ -251,6 +344,11 @@ export default {
             "session.deleted",
             "session.archived",
             "session.moved",
+            "permission.asked",
+            "permission.replied",
+            "form.created",
+            "form.replied",
+            "form.cancelled",
           ],
           signal: controller.signal,
         })) {
@@ -280,7 +378,8 @@ export default {
               const item = pending.get(data.inboxID);
               if (!item) break;
               pending.delete(data.inboxID);
-              void run("Delivered", item.sessionID, directory, { ids: item.ids }).done;
+              item.delivered = true;
+              void report(item, "delivered");
               break;
             }
             case "session.inbox.cancelled": {
@@ -293,6 +392,21 @@ export default {
             case "session.deleted":
             case "session.archived":
               release(sessionID);
+              break;
+            case "permission.asked":
+              void ask("permission", sessionID, data);
+              break;
+            case "permission.replied":
+              settled(data.requestID, "answered_elsewhere");
+              break;
+            case "form.created":
+              void ask("form", data.form?.sessionID, data.form);
+              break;
+            case "form.replied":
+              settled(data.id, "answered_elsewhere");
+              break;
+            case "form.cancelled":
+              settled(data.id, "cancelled");
               break;
             case "session.moved":
               if (data.location?.directory === directory) {
@@ -323,6 +437,20 @@ export default {
         });
         const info = page?.data?.[0];
         if (!info || info.parentID || info.location?.directory !== directory) return;
+        // Requests that were already waiting go back on Conveno's screen.
+        const listed = (r) => (Array.isArray(r) ? r : Array.isArray(r?.data) ? r.data : []);
+        try {
+          for (const req of listed(await ctx.permission.list({ sessionID: info.id }))) {
+            void ask("permission", info.id, req);
+          }
+          if (typeof ctx.session.form?.list === "function") {
+            for (const form of listed(await ctx.session.form.list({ sessionID: info.id }))) {
+              void ask("form", info.id, form);
+            }
+          }
+        } catch {
+          // Nothing waiting.
+        }
         const t = info.time ?? {};
         if (t.busy !== undefined && (t.idle === undefined || t.busy > t.idle)) return;
         if (controller.signal.aborted || listener || busy.has(info.id)) return;
@@ -335,6 +463,8 @@ export default {
     return () => {
       controller.abort();
       stop();
+      // A reloaded plugin shows the requests again with the same ids.
+      for (const entry of needs.values()) entry.child?.kill();
     };
   },
 };

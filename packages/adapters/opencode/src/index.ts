@@ -10,11 +10,13 @@ import {
   endTurnContinuation,
   type HookContext,
   type HookOutput,
+  hostAlive,
   ownSession,
   parseCliVersion,
   waitForWork,
 } from "@conveno/core";
 import { applyEdits, modify, type ParseError, parse, printParseErrorCode } from "jsonc-parser";
+import { formNeed, type MappedNeed, type NeedAnswer, permissionNeed } from "./needs.js";
 import { PLUGIN_MARKER_PREFIX, pluginSource } from "./plugin.js";
 
 const SERVER_NAME = "conveno";
@@ -327,7 +329,11 @@ const LISTEN_RECONNECT_MS = 5_000;
  * - Listen: the background listener. Waits for work while the session is idle.
  * - Rearm: Listen after a server restart or a plugin reload, for the newest session of the folder.
  * - Start: the user sent a prompt. The session is busy and a new chain of messages starts.
- * - Delivered: OpenCode showed the prompt with the messages (`ids` in the input) to the agent.
+ * - Report: how far the messages (`ids`) got: `delivered` (OpenCode put the prompt in front of the
+ *   agent), `held` (queued behind a running turn) or `unknown` (sending failed and may have landed).
+ * - Ask: a permission request or form (`kind`, `request`, `canAnswer`) waits on the person. Sets a
+ *   need; when Conveno's screen can answer it, waits for the answer and prints the reply as JSON.
+ * - Settled: the need (`needId`) was answered in OpenCode or cancelled (`reason`); clears it.
  * - Requeue: the server refused the prompt, or the user removed it from the queue; puts the
  *   messages (`ids` in the input) back to queued.
  * - Deleted: the OpenCode session was deleted; records that its turn is over. The window's Conveno
@@ -379,7 +385,15 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
     await start(ctx);
     return EMPTY;
   }
-  if (event === "Delivered") return EMPTY;
+  if (event === "Report") {
+    await reportState(ctx, input);
+    return EMPTY;
+  }
+  if (event === "Ask") return ask(ctx, input);
+  if (event === "Settled") {
+    await settle(ctx, input);
+    return EMPTY;
+  }
   // Remember which messages a call hands over, so the plugin can give them back if sending fails.
   const ids: string[] = [];
   if (ctx.client) ctx = { ...ctx, client: recordIds(ctx.client, ids) };
@@ -434,6 +448,126 @@ async function start(ctx: HookContext): Promise<void> {
   }
 }
 
+const REPORT_STATES = new Set(["delivered", "held", "unknown"]);
+const REPORT_DETAIL: Record<string, string> = {
+  held: "Waiting in OpenCode's queue until the current turn ends.",
+  unknown: "OpenCode did not answer; it may or may not have shown it.",
+};
+
+/** `Report`: how far messages handed to OpenCode got (PROTOCOL.md 5.11). */
+async function reportState(ctx: HookContext, input: unknown): Promise<void> {
+  try {
+    const { ids, state } = (input ?? {}) as { ids?: unknown; state?: unknown };
+    if (!Array.isArray(ids) || ids.length === 0 || typeof state !== "string") return;
+    if (!REPORT_STATES.has(state)) return;
+    const session = await ownSession(ctx);
+    if (!session) return;
+    const detail = REPORT_DETAIL[state];
+    await ctx.client["message.report"]({
+      sessionId: session.id,
+      ids: ids.slice(0, 100) as never,
+      state: state as "delivered" | "held" | "unknown",
+      ...(detail ? { detail } : {}),
+    });
+  } catch {
+    // An older daemon has no delivery states.
+  }
+}
+
+/**
+ * One `needs.wait`; the hook asks again until the need is answered or cleared. It stays under the
+ * client's 5 s request timeout, or every wait would fail on the client side.
+ */
+const NEED_WAIT_MS = 4_000;
+/** Wait before setting a need again after the daemon went away (it keeps needs in memory only). */
+const NEED_RETRY_MS = 5_000;
+
+function mapNeed(input: unknown): MappedNeed | undefined {
+  const { kind, request, canAnswer } = (input ?? {}) as {
+    kind?: unknown;
+    request?: unknown;
+    canAnswer?: unknown;
+  };
+  const answerable = canAnswer === true;
+  if (kind === "permission") return permissionNeed(request, answerable);
+  if (kind === "form") return formNeed(request, answerable);
+  return undefined;
+}
+
+/**
+ * `Ask`: show the request on Conveno's screen. Only a person answers it there; this hook never
+ * decides anything itself. Prints the OpenCode reply when the person answered, else nothing.
+ */
+async function ask(ctx: HookContext, input: unknown): Promise<HookOutput> {
+  const mapped = mapNeed(input);
+  if (!mapped) return EMPTY;
+  const session = await ownSession(ctx).catch(() => null);
+  if (!session) return EMPTY;
+  const set = () => ctx.client["needs.set"]({ sessionId: session.id, need: mapped.need });
+  try {
+    await set();
+  } catch {
+    // An older daemon has no needs; the request stays in OpenCode's own window.
+    return EMPTY;
+  }
+  if (mapped.need.answerable !== "here") return EMPTY;
+  // After a lost connection a "cleared" may mean the daemon restarted and forgot the need (needs
+  // live in memory), so it is set again. Setting it in any other case would drop a given answer.
+  let lost = false;
+  for (;;) {
+    if (!(await hostAlive(ctx))) return EMPTY;
+    let r: { outcome: "answered" | "timeout" | "cleared"; answer?: NeedAnswer };
+    try {
+      r = await ctx.client["needs.wait"]({
+        sessionId: session.id,
+        id: mapped.need.id,
+        timeoutMs: NEED_WAIT_MS,
+      });
+    } catch {
+      lost = true;
+      await new Promise((res) => setTimeout(res, NEED_RETRY_MS));
+      continue;
+    }
+    if (r.outcome === "cleared" && lost) {
+      lost = false;
+      try {
+        await set();
+        continue;
+      } catch {
+        return EMPTY;
+      }
+    }
+    lost = false;
+    if (r.outcome === "timeout") continue;
+    if (r.outcome !== "answered" || !r.answer) return EMPTY;
+    const reply = mapped.reply(r.answer);
+    if (!reply) return EMPTY;
+    return { stdout: JSON.stringify(reply), exitCode: 0 };
+  }
+}
+
+const SETTLE_REASONS = new Set(["answered_elsewhere", "expired", "cancelled"]);
+
+/** `Settled`: the request was answered in OpenCode's window or went away, so the need is over. */
+async function settle(ctx: HookContext, input: unknown): Promise<void> {
+  try {
+    const { needId, reason } = (input ?? {}) as { needId?: unknown; reason?: unknown };
+    if (typeof needId !== "string" || needId === "") return;
+    const session = await ownSession(ctx);
+    if (!session) return;
+    await ctx.client["needs.clear"]({
+      sessionId: session.id,
+      id: needId,
+      reason:
+        typeof reason === "string" && SETTLE_REASONS.has(reason)
+          ? (reason as "answered_elsewhere" | "expired" | "cancelled")
+          : "cancelled",
+    });
+  } catch {
+    // An older daemon has no needs.
+  }
+}
+
 /** `Requeue`: sending the prompt failed, so the messages go back to queued for the next turn. */
 async function requeue(ctx: HookContext, input: unknown): Promise<void> {
   try {
@@ -471,7 +605,7 @@ export const opencodeAdapter: Adapter = {
   plan,
   uninstallPlan,
   hook,
-  listenEvents: ["Listen", "Rearm"],
+  listenEvents: ["Listen", "Rearm", "Ask"],
   delivery,
 };
 

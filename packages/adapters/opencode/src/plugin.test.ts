@@ -27,6 +27,12 @@ interface HookRun {
   directory: string;
   ids?: string[];
   hostPid?: number;
+  state?: string;
+  kind?: string;
+  request?: Record<string, unknown>;
+  canAnswer?: boolean;
+  needId?: string;
+  reason?: string;
 }
 
 const EVENTS_FILE = () => join(dir, "events.jsonl");
@@ -86,7 +92,7 @@ async function ran(name?: string): Promise<HookRun[]> {
 }
 
 async function until(check: () => boolean | Promise<boolean>): Promise<void> {
-  for (let i = 0; i < 120 && !(await check()); i++) await new Promise((r) => setTimeout(r, 25));
+  for (let i = 0; i < 400 && !(await check()); i++) await new Promise((r) => setTimeout(r, 25));
 }
 
 const pause = (ms = 250) => new Promise((r) => setTimeout(r, ms));
@@ -106,17 +112,43 @@ interface SessionInfo {
   time?: { busy?: number; idle?: number };
 }
 
-function v2Context() {
+interface ContextOptions {
+  /** Leave out `ctx.permission.reply` and `ctx.session.form.reply`, as before OpenCode 2.4.5. */
+  noPermission?: boolean;
+  noForm?: boolean;
+  permissions?: unknown[];
+  forms?: unknown[];
+}
+
+function v2Context(opts: ContextOptions = {}) {
+  const permissionReplies: unknown[] = [];
+  const formReplies: unknown[] = [];
   const prompts: Prompt[] = [];
   const attempts: Prompt[] = [];
   const titles: Array<{ sessionID: string; title: string }> = [];
   const hooks: Record<string, (e: never) => Promise<void>> = {};
-  let promptFn: (p: Prompt, attempt: number) => void = () => undefined;
+  let promptFn: (p: Prompt, attempt: number) => void | Promise<void> = () => undefined;
   let sessions: SessionInfo[] = [];
   let push: (e: unknown) => void = () => undefined;
-  const ctx = {
+  const ctx: Record<string, unknown> & { session: Record<string, unknown> } = {
     location: { directory: "/here" },
+    ...(opts.noPermission
+      ? {}
+      : {
+          permission: {
+            reply: async (r: unknown) => void permissionReplies.push(r),
+            list: async () => opts.permissions ?? [],
+          },
+        }),
     session: {
+      ...(opts.noForm
+        ? {}
+        : {
+            form: {
+              reply: async (r: unknown) => void formReplies.push(r),
+              list: async () => opts.forms ?? [],
+            },
+          }),
       get: async ({ sessionID }: { sessionID: string }) => ({
         id: sessionID,
         ...(sessionID === "sub" ? { parentID: "ses_main" } : {}),
@@ -125,7 +157,7 @@ function v2Context() {
       list: async () => ({ data: sessions }),
       prompt: async (p: Prompt) => {
         attempts.push(p);
-        promptFn(p, attempts.length);
+        await promptFn(p, attempts.length);
         prompts.push(p);
       },
       update: async (u: { sessionID: string; title: string }) => {
@@ -158,6 +190,8 @@ function v2Context() {
     ctx,
     prompts,
     attempts,
+    permissionReplies,
+    formReplies,
     titles,
     hooks,
     onPrompt: (fn: typeof promptFn) => (promptFn = fn),
@@ -407,18 +441,18 @@ describe("OpenCode 2 plugin: inbox events", () => {
     return { t, cleanup, id: t.prompts[0]?.id as string };
   }
 
-  it("session.inbox.delivered of our id runs Delivered with the ids", async () => {
+  it("session.inbox.delivered of our id runs Report delivered with the ids, once", async () => {
     const { t, cleanup, id } = await sent();
     t.push({ type: "session.inbox.delivered", data: { sessionID: "ses_main", inboxID: id } });
-    await until(async () => (await ran("Delivered")).length > 0);
-    const delivered = await ran("Delivered");
+    await until(async () => (await ran("Report")).some((r) => r.state === "delivered"));
+    const delivered = (await ran("Report")).filter((r) => r.state === "delivered");
     expect(delivered).toHaveLength(1);
     expect(delivered[0]?.ids).toEqual(["m1", "m2"]);
     expect(delivered[0]?.sessionID).toBe("ses_main");
     // The item is no longer pending: a second event does nothing.
     t.push({ type: "session.inbox.delivered", data: { sessionID: "ses_main", inboxID: id } });
     await pause();
-    expect(await ran("Delivered")).toHaveLength(1);
+    expect((await ran("Report")).filter((r) => r.state === "delivered")).toHaveLength(1);
     cleanup();
   });
 
@@ -443,10 +477,91 @@ describe("OpenCode 2 plugin: inbox events", () => {
       data: { sessionID: "ses_main", inboxID: "msg_user_2" },
     });
     await pause();
-    expect(await ran("Delivered")).toEqual([]);
+    // Only the held report of our own prompt; nothing for the unknown ids.
+    expect((await ran("Report")).map((r) => r.state)).toEqual(["held"]);
     expect(await ran("Requeue")).toEqual([]);
     cleanup();
   });
+});
+
+describe("OpenCode 2 plugin: delivery reports", () => {
+  const states = async () => (await ran("Report")).map((r) => r.state);
+  const delivered = (id: string | undefined) => ({
+    type: "session.inbox.delivered",
+    data: { sessionID: "ses_main", inboxID: id },
+  });
+
+  it("reports held when the prompt was taken and nothing showed it yet", async () => {
+    const plugin = await load({ out: { Listen: WAKE } });
+    const t = v2Context();
+    const cleanup = plugin.setup(t.ctx);
+    t.ended();
+    await until(async () => (await ran("Report")).length > 0);
+    const reports = await ran("Report");
+    expect(reports).toHaveLength(1);
+    expect(reports[0]).toMatchObject({ state: "held", ids: ["m1", "m2"], sessionID: "ses_main" });
+    cleanup();
+  });
+
+  it("reports held and then delivered, in that order", async () => {
+    const plugin = await load({ out: { Listen: WAKE } });
+    const t = v2Context();
+    const cleanup = plugin.setup(t.ctx);
+    t.ended();
+    await until(() => t.prompts.length > 0);
+    t.push(delivered(t.prompts[0]?.id));
+    await until(async () => (await states()).length >= 2);
+    expect(await states()).toEqual(["held", "delivered"]);
+    cleanup();
+  });
+
+  it("does not report held when delivered arrives before the prompt call returns", async () => {
+    const plugin = await load({ out: { Listen: WAKE } });
+    const t = v2Context();
+    t.onPrompt(async (p) => {
+      t.push(delivered(p.id));
+      await pause(150);
+    });
+    const cleanup = plugin.setup(t.ctx);
+    t.ended();
+    await until(async () => (await states()).length > 0);
+    await pause(300);
+    expect(await states()).toEqual(["delivered"]);
+    cleanup();
+  });
+
+  it("a definite rejection requeues and reports nothing", async () => {
+    const plugin = await load({ out: { Listen: WAKE } });
+    const t = v2Context();
+    t.onPrompt(() => {
+      throw Object.assign(new Error("rejected"), { _tag: "Session.NotFoundError" });
+    });
+    const cleanup = plugin.setup(t.ctx);
+    t.ended();
+    await until(async () => (await ran("Requeue")).length > 0);
+    await pause();
+    expect(await ran("Report")).toEqual([]);
+    cleanup();
+  });
+
+  it("reports unknown, and does not requeue, when every retry failed", async () => {
+    const plugin = await load({ out: { Listen: WAKE } });
+    const t = v2Context();
+    t.onPrompt(() => {
+      throw new Error("socket hang up");
+    });
+    const cleanup = plugin.setup(t.ctx);
+    t.ended();
+    // The retries wait 250ms, 1s and 3s.
+    await until(async () => (await ran("Report")).length > 0);
+    expect(t.attempts).toHaveLength(4);
+    expect(new Set(t.attempts.map((p) => p.id)).size).toBe(1);
+    const reports = await ran("Report");
+    expect(reports).toHaveLength(1);
+    expect(reports[0]).toMatchObject({ state: "unknown", ids: ["m1", "m2"] });
+    expect(await ran("Requeue")).toEqual([]);
+    cleanup();
+  }, 15_000);
 });
 
 describe("OpenCode 2 plugin: a prompt from the user", () => {
@@ -641,6 +756,243 @@ describe("OpenCode 2 plugin: session lifecycle events", () => {
     expect(rearm[0]?.sessionID).toBe("ses_main");
     expect(t.prompts[0]).toMatchObject({ sessionID: "ses_main", text: "WAKE" });
     cleanup();
+  });
+});
+
+describe("OpenCode 2 plugin: needs you", () => {
+  const PERMISSION = {
+    id: "per_1",
+    sessionID: "ses_main",
+    action: "bash",
+    resources: ["ls"],
+    save: ["bash:ls"],
+  };
+  const FORM = {
+    id: "frm_x",
+    sessionID: "ses_main",
+    title: "Questions",
+    metadata: { kind: "question" },
+    fields: [
+      {
+        key: "q0",
+        title: "Pick a color",
+        type: "string",
+        options: [{ value: "Red" }, { value: "Blue" }],
+        custom: true,
+      },
+    ],
+  };
+  const asked = (data: Record<string, unknown> = PERMISSION) => ({
+    type: "permission.asked",
+    data,
+  });
+  const created = (form: Record<string, unknown> = FORM) => ({
+    type: "form.created",
+    data: { form },
+  });
+  const settledRuns = () => ran("Settled");
+  const ONCE = '{"permission":{"decision":"once"}}';
+
+  it("permission.asked of a top-level session runs Ask and replies with the answer", async () => {
+    const plugin = await load({ out: { Ask: ONCE } });
+    const t = v2Context();
+    const cleanup = plugin.setup(t.ctx);
+    t.push(asked());
+    await until(() => t.permissionReplies.length > 0);
+    const run = (await ran("Ask"))[0];
+    expect(run).toMatchObject({
+      sessionID: "ses_main",
+      directory: "/here",
+      kind: "permission",
+      request: PERMISSION,
+      canAnswer: true,
+    });
+    expect(t.permissionReplies).toEqual([
+      { sessionID: "ses_main", requestID: "per_1", decision: "once" },
+    ]);
+    // Answered from Conveno: the later permission.replied is not a settle.
+    t.push({ type: "permission.replied", data: { requestID: "per_1" } });
+    await pause();
+    expect(await settledRuns()).toEqual([]);
+    cleanup();
+  });
+
+  it("an answer from OpenCode's window runs Settled and stops the Ask child", async () => {
+    const plugin = await load({ hang: ["Ask"] });
+    const t = v2Context();
+    const cleanup = plugin.setup(t.ctx);
+    t.push(asked());
+    await until(async () => (await ran("Ask")).length > 0);
+    t.push({ type: "permission.replied", data: { requestID: "per_1" } });
+    await until(async () => (await settledRuns()).length > 0);
+    expect((await settledRuns())[0]).toMatchObject({
+      sessionID: "ses_main",
+      needId: "per_1",
+      reason: "answered_elsewhere",
+    });
+    await until(() => existsSync(STOPPED_FILE()));
+    expect(existsSync(STOPPED_FILE())).toBe(true);
+    expect(t.permissionReplies).toEqual([]);
+    cleanup();
+  });
+
+  it("is not answerable here without ctx.permission.reply", async () => {
+    const plugin = await load();
+    const t = v2Context({ noPermission: true });
+    const cleanup = plugin.setup(t.ctx);
+    t.push(asked());
+    await until(async () => (await ran("Ask")).length > 0);
+    expect((await ran("Ask"))[0]?.canAnswer).toBe(false);
+    cleanup();
+  });
+
+  it("does not ask twice for the same request", async () => {
+    const plugin = await load({ hang: ["Ask"] });
+    const t = v2Context();
+    const cleanup = plugin.setup(t.ctx);
+    t.push(asked());
+    t.push(asked());
+    await until(async () => (await ran("Ask")).length > 0);
+    await pause();
+    expect(await ran("Ask")).toHaveLength(1);
+    cleanup();
+  });
+
+  it("form.created runs Ask with kind form; canAnswer follows ctx.session.form.reply", async () => {
+    const plugin = await load();
+    const t = v2Context();
+    const cleanup = plugin.setup(t.ctx);
+    t.push(created());
+    await until(async () => (await ran("Ask")).length > 0);
+    expect((await ran("Ask"))[0]).toMatchObject({
+      kind: "form",
+      request: FORM,
+      canAnswer: true,
+      sessionID: "ses_main",
+    });
+    cleanup();
+
+    const old = v2Context({ noForm: true });
+    const cleanup2 = plugin.setup(old.ctx);
+    old.push(created({ ...FORM, id: "frm_y" }));
+    await until(async () => (await ran("Ask")).length > 1);
+    expect((await ran("Ask"))[1]).toMatchObject({ kind: "form", canAnswer: false });
+    cleanup2();
+  });
+
+  it("replies to a form with the answer Ask printed", async () => {
+    const plugin = await load({ out: { Ask: '{"form":{"answer":{"q0":"Blue"}}}' } });
+    const t = v2Context();
+    const cleanup = plugin.setup(t.ctx);
+    t.push(created());
+    await until(() => t.formReplies.length > 0);
+    expect(t.formReplies).toEqual([
+      { sessionID: "ses_main", formID: "frm_x", answer: { q0: "Blue" } },
+    ]);
+    t.push({ type: "form.replied", data: { id: "frm_x" } });
+    await pause();
+    expect(await settledRuns()).toEqual([]);
+    cleanup();
+  });
+
+  it("form.cancelled runs Settled with reason cancelled", async () => {
+    const plugin = await load({ hang: ["Ask"] });
+    const t = v2Context();
+    const cleanup = plugin.setup(t.ctx);
+    t.push(created());
+    await until(async () => (await ran("Ask")).length > 0);
+    t.push({ type: "form.cancelled", data: { id: "frm_x" } });
+    await until(async () => (await settledRuns()).length > 0);
+    expect((await settledRuns())[0]).toMatchObject({ needId: "frm_x", reason: "cancelled" });
+    cleanup();
+  });
+
+  it("form.replied from OpenCode's window runs Settled answered_elsewhere", async () => {
+    const plugin = await load({ hang: ["Ask"] });
+    const t = v2Context();
+    const cleanup = plugin.setup(t.ctx);
+    t.push(created());
+    await until(async () => (await ran("Ask")).length > 0);
+    t.push({ type: "form.replied", data: { id: "frm_x" } });
+    await until(async () => (await settledRuns()).length > 0);
+    expect((await settledRuns())[0]).toMatchObject({
+      needId: "frm_x",
+      reason: "answered_elsewhere",
+    });
+    cleanup();
+  });
+
+  it("a subagent's request is shown on the root session and answered on the subagent", async () => {
+    const plugin = await load({ out: { Ask: ONCE } });
+    const t = v2Context();
+    const cleanup = plugin.setup(t.ctx);
+    t.push(asked({ ...PERMISSION, sessionID: "sub" }));
+    await until(() => t.permissionReplies.length > 0);
+    expect((await ran("Ask"))[0]?.sessionID).toBe("ses_main");
+    expect(t.permissionReplies).toEqual([
+      { sessionID: "sub", requestID: "per_1", decision: "once" },
+    ]);
+    cleanup();
+  });
+
+  it("a request from another directory runs nothing", async () => {
+    const plugin = await load({ out: { Ask: ONCE } });
+    const t = v2Context();
+    const cleanup = plugin.setup(t.ctx);
+    t.push(asked({ ...PERMISSION, sessionID: "elsewhere" }));
+    t.push(created({ ...FORM, sessionID: "elsewhere" }));
+    await pause();
+    expect(await ran("Ask")).toEqual([]);
+    expect(t.permissionReplies).toEqual([]);
+    cleanup();
+  });
+
+  it("session.deleted of the root settles its open needs with cancelled", async () => {
+    const plugin = await load({ hang: ["Ask"] });
+    const t = v2Context();
+    const cleanup = plugin.setup(t.ctx);
+    t.push(asked());
+    t.push(created());
+    await until(async () => (await ran("Ask")).length > 1);
+    t.push({ type: "session.deleted", data: { sessionID: "ses_main" } });
+    await until(async () => (await settledRuns()).length > 1);
+    const settled = await settledRuns();
+    expect(settled.map((r) => [r.needId, r.reason]).sort()).toEqual([
+      ["frm_x", "cancelled"],
+      ["per_1", "cancelled"],
+    ]);
+    await until(async () => (await ran("Deleted")).length > 0);
+    expect(await ran("Deleted")).toHaveLength(1);
+    cleanup();
+  });
+
+  it("announces the permissions and forms already waiting at setup", async () => {
+    const plugin = await load();
+    const t = v2Context({
+      permissions: [{ ...PERMISSION, id: "per_9", sessionID: "ses_a" }],
+      forms: [{ ...FORM, id: "frm_9", sessionID: "ses_a" }],
+    });
+    t.setSessions([{ id: "ses_a", location: { directory: "/here" }, time: { busy: 3, idle: 5 } }]);
+    const cleanup = plugin.setup(t.ctx);
+    await until(async () => (await ran("Ask")).length >= 2);
+    const runs = await ran("Ask");
+    expect(runs.map((r) => [r.kind, r.request?.id, r.sessionID]).sort()).toEqual([
+      ["form", "frm_9", "ses_a"],
+      ["permission", "per_9", "ses_a"],
+    ]);
+    cleanup();
+  });
+
+  it("stops the Ask children when the plugin is unloaded", async () => {
+    const plugin = await load({ hang: ["Ask"] });
+    const t = v2Context();
+    const cleanup = plugin.setup(t.ctx);
+    t.push(asked());
+    await until(async () => (await ran("Ask")).length > 0);
+    cleanup();
+    await until(() => existsSync(STOPPED_FILE()));
+    expect(existsSync(STOPPED_FILE())).toBe(true);
+    expect(await settledRuns()).toEqual([]);
   });
 });
 
