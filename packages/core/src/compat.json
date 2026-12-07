@@ -2,7 +2,7 @@
   "schema": 1,
   "clis": {
     "claude": { "verified": "2.1.337", "minimum": "2.1.139" },
-    "codex": { "verified": "0.173.0" },
+    "codex": { "verified": "0.174.0" },
     "opencode": { "verified": "2.4.4" },
     "antigravity": { "verified": "1.5.22", "minimum": "1.5.8" },
     "grok": { "verified": "1.0.100" }
