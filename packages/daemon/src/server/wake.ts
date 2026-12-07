@@ -8,6 +8,7 @@ import {
 import type { DeliveryTier, IpcParams, Message, SessionId } from "@conveno/protocol";
 import type { SessionRow } from "../store.js";
 import type { Conn, Daemon } from "./context.js";
+import { recordDelivery } from "./delivery.js";
 import { emitSession } from "./events.js";
 import { requireSession, view } from "./sessions.js";
 import { continueWith } from "./turns.js";
@@ -99,6 +100,12 @@ export function daemonWake(daemon: Daemon, id: SessionId): void {
     daemon.daemonWaking.delete(id);
     if (outcome === "queued" || outcome === "unknown" || daemon.stopping) {
       daemon.wakeRetry.delete(id);
+      if (!daemon.stopping) {
+        // `queued`: the tool holds them until its turn starts. `unknown`: never handed over again.
+        const ids = d.messages.map((m) => m.id);
+        if (outcome === "queued") recordDelivery(daemon, id, ids, "held", "queued in the tool");
+        else recordDelivery(daemon, id, ids, "unknown", "the wake did not answer in time");
+      }
       return;
     }
     if (outcome === "unsupported") {

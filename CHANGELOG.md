@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Groundwork for "needs you": a helper can tell Conveno it is waiting on you for a permission or a question, and Conveno keeps track of the answer. Only you can answer, from Conveno's screen.
+- Conveno now keeps a clearer record of each message: stored, delivered, held by the tool, refused, unknown or read. A message that may already have arrived is never sent again by itself.
+
 ## 0.2.5 (2026-12-06)
 
 ### Fixed

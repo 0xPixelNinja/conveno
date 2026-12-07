@@ -3,6 +3,7 @@ export * from "./framing.js";
 export * from "./ids.js";
 export * from "./ipc.js";
 export * from "./message.js";
+export * from "./needs-you.js";
 export * from "./parse.js";
 export * from "./paths.js";
 export * from "./primitives.js";

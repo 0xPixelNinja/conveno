@@ -47,6 +47,7 @@ Session {
   autoPausedAt?: IsoTimestamp   autoPausedBy?: "limit"
   autoLimit?: int 1..1000  (this session's own auto-mode limit)
   unreadCount?: int >= 0   (messages queued for it and not yet shown)
+  needsYou?: NeedsYou[0..8]  (what it waits on the person for, oldest first; section 5.10)
   startedAt: IsoTimestamp  lastSeenAt: IsoTimestamp
   remote?: true            deviceName?: string(1..64)
 }
@@ -182,6 +183,12 @@ Session-scoped methods carry the caller's `sessionId` explicitly. The last colum
 | `message.ack` | `{ sessionId, ids }` (1..100 ids) | `{ acked }` |
 | `spawn.request` | `{ sessionId, cli, prompt, cwd?, mode = "visible", name? }` (`mode`: `visible`\|`headless`) | `{ requestId, mode, sessionId? }`; `sessionId` is present only once the new session has registered. Owner approval missing: error -32003. |
 | `events.subscribe` | `{ sessionId, topics? }` (default: all) | `{ subscribed }` |
+| `needs.set` | `{ sessionId, need: { id?, kind, text, options?, allowText = false, tool?, answerable, expiresAt? } }` | `{ need }`. Section 5.10. |
+| `needs.clear` | `{ sessionId, id?, reason = "cancelled" }` | `{ cleared }`. Section 5.10. |
+| `needs.answer` | `{ sessionId, id, answer: { optionId?, text? }, via: "tui" }` | `{ ok: true }`. `cli` connections only. Section 5.10. |
+| `needs.wait` | `{ sessionId, id, timeoutMs }` (1..300000) | `{ outcome: "answered"\|"timeout"\|"cleared", answer?, answeredAt? }`. Section 5.10. |
+| `message.report` | `{ sessionId, ids, state: "delivered"\|"held"\|"refused"\|"unknown", detail? }` (1..100 ids) | `{ updated }`. Section 5.11. |
+| `message.status` | `{ sessionId, ids }` (1..100 ids) | `{ statuses: { id, to, state, at, detail? }[] }`. Section 5.11. |
 
 `TurnDelivery = { messages: Message[], remaining, auto: bool, paused: bool, pausedBy?: "limit", orchestrator: SessionId|null }`.
 `orchestrator` is the current holder, so the hook can frame its messages as tasks (section 7).
@@ -296,6 +303,8 @@ connection:
 | `message.received` | `{ message }` |
 | `session.updated` | `{ session, change: "registered"\|"updated"\|"unregistered"\|"offline" }` |
 | `orchestrator.changed` | `{ orchestrator: SessionId\|null, previous: SessionId\|null }` |
+| `needs.answered` | `{ sessionId, id, answer }`: the person answered a need (section 5.10). To the session's subscribers and global ones. |
+| `message.state` | `{ id, from, to, state, detail? }`: a message became `held`, `refused` or `unknown` (section 5.11). To the sender's subscribers and global ones. |
 
 When a new idle-wake listener registers through `turn.wake`, the daemon sends `session.updated`
 (change `updated`) to the subscribers of that session only, so the listener it replaced asks again,
@@ -447,6 +456,71 @@ The experimental permission relay (`conveno permissions relay`, the `PermissionR
 `permission.relay` and `permission.request` methods and `permission` tickets) is gone. A background
 worker's calls outside its access preset are put to its spawner with `permission.ask` and answered
 with `answer_permission`. Uninstall still removes an old `PermissionRequest` hook entry.
+
+### 5.10 Needs you
+
+A session can be waiting on the person: a tool call wants approval (`permission`), or the agent
+asked a question (`question`). `Session.needsYou` lists what is open, oldest first, at most 8:
+
+```
+NeedsYou = { id, kind: "permission"|"question", text, options?: { id, label, effect }[],
+             allowText: bool, tool?, answerable: "here"|"in-window", expiresAt?, since }
+```
+
+- `effect` is `allow_once`, `allow_always`, `deny` or `other`, so every screen labels a
+  permission's choices the same way. A permission SHOULD offer one allow and one deny option.
+- `answerable: "here"`: the person can answer on Conveno's screen, and the adapter waits for it.
+  `"in-window"`: only the tool's own window can answer (a Claude Code permission prompt); Conveno
+  shows it and says where to answer.
+- Needs live in the daemon's memory. They end when answered, cleared, or when the session goes
+  offline. An adapter that outlives a daemon restart sets them again.
+
+Flow for an adapter (an ACP host, a hook):
+
+1. `needs.set` with the need. Pass your own `id` to replace or clear it later; otherwise the daemon
+   picks one and returns it. `needs.set` again with the same `id` replaces the need and keeps
+   `since`.
+2. Wait for the answer: `needs.wait` (a long poll that does not hold the connection's other calls;
+   ask again on `timeout`), or the `needs.answered` event on a session subscription. An answer
+   stays available to `needs.wait` for 10 minutes.
+3. On `answered`, hand the answer to the tool. When the tool stops waiting by itself (its own
+   timeout, the person answered in the window, the turn was cancelled), call `needs.clear` with a
+   `reason` (`expired`, `answered_elsewhere`, `cancelled`). A `cleared` wait means stop waiting.
+
+Only a person answers. `needs.answer` is accepted from `cli` connections only and carries
+`via: "tui"`. No MCP tool calls it, and the `conveno` command calls it only from its interactive
+screen, never from a subcommand an agent could run in a shell. This keeps an agent from answering
+for a helper by mistake; it is not a boundary against a process that reads `daemon.token`, which
+can act as the owner anyway (section 7). The daemon checks that `optionId` is one of the need's
+options and that `text` is only given when `allowText` is true (else -32602), and refuses a need
+that is `in-window` (-32006). An unknown or already answered need is -32002.
+
+### 5.11 Delivery states
+
+Every message to a local session has a delivery state, best known:
+
+| state | meaning |
+|---|---|
+| `stored` | In the recipient's mailbox; not handed to the tool yet. |
+| `delivered` | Put in front of the agent (a hook, a wake, an ACP prompt). |
+| `held` | The tool took it but has not shown it yet (a queued wake). |
+| `refused` | The tool said no. It is not shown. |
+| `unknown` | Handed over with no answer either way (a wake that timed out). It may have landed. |
+| `read` | The agent read it with `inbox`, or acked it. |
+
+`stored`, `delivered` and `read` come from the mailbox as before. The recipient's adapter reports
+the others with `message.report` (`sessionId` is the recipient). Rules:
+
+- `held`, `refused` and `unknown` take a queued message out of the queue.
+- `refused` and `unknown` are never handed over again automatically: `message.requeue` skips them,
+  so a message cannot arrive twice. A requeued `held` message goes back to `stored`.
+- `delivered` clears `held` and `unknown`. `read` and `refused` are final; later reports are ignored.
+- A daemon wake that answers `queued` marks its messages `held`, and the session's next turn start
+  or end marks them `delivered`. One that answers `unknown` marks them `unknown`.
+
+A sender asks with `message.status` (only its own messages; the owner's id needs a `cli`
+connection) and hears about `held`, `refused` and `unknown` through the `message.state` event.
+Messages to another computer are not listed: their mailbox is on that computer.
 
 ## 6. Relay
 

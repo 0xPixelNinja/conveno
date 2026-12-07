@@ -128,6 +128,8 @@ export function createActivityTracker(): ActivityTracker {
             entries: who ? [entry(now, `${sessionLabel(who, before)} is now in charge`)] : [],
           };
         }
+        default:
+          return { entries: [] };
       }
     },
   };

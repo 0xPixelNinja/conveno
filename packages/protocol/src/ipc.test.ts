@@ -69,6 +69,12 @@ describe("method table", () => {
         "devices.rename",
         "devices.accept",
         "devices.reset",
+        "needs.set",
+        "needs.clear",
+        "needs.answer",
+        "needs.wait",
+        "message.report",
+        "message.status",
       ].sort(),
     );
   });
@@ -507,6 +513,11 @@ describe("events", () => {
       { event: "message.received", data: { message: messageFixture() } },
       { event: "session.updated", data: { session: sessionFixture(), change: "registered" } },
       { event: "orchestrator.changed", data: { orchestrator: sid, previous: null } },
+      { event: "needs.answered", data: { sessionId: sid, id: "n1", answer: { optionId: "a" } } },
+      {
+        event: "message.state",
+        data: { id: newMessageId(), from: sid, to: sid, state: "held", detail: "queued" },
+      },
     ];
     expect(payloads.map((p) => p.event)).toEqual([...EVENT_NAMES]);
     for (const p of payloads) {

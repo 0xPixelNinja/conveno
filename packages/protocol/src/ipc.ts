@@ -9,6 +9,7 @@ import {
   TextBody,
   TextContent,
 } from "./message.js";
+import { DeliveryState, deliveryIpcMethods, NeedAnswer, needsIpcMethods } from "./needs-you.js";
 import {
   CliKind,
   DeliveryTier,
@@ -199,7 +200,13 @@ export const ACK_MAX_IDS = 100;
 
 /* ---------- events ---------- */
 
-export const EVENT_NAMES = ["message.received", "session.updated", "orchestrator.changed"] as const;
+export const EVENT_NAMES = [
+  "message.received",
+  "session.updated",
+  "orchestrator.changed",
+  "needs.answered",
+  "message.state",
+] as const;
 export const EventName = z.enum(EVENT_NAMES);
 export type EventName = z.infer<typeof EventName>;
 
@@ -218,6 +225,24 @@ export const EventPayload = z.discriminatedUnion("event", [
   z.object({
     event: z.literal("orchestrator.changed"),
     data: z.object({ orchestrator: SessionId.nullable(), previous: SessionId.nullable() }),
+  }),
+  // The person answered a need of `sessionId` from Conveno's screen. To that session's
+  // subscribers (its adapter) and to global subscribers.
+  z.object({
+    event: z.literal("needs.answered"),
+    data: z.object({ sessionId: SessionId, id: z.string().min(1).max(64), answer: NeedAnswer }),
+  }),
+  // A message's delivery state changed to held, refused or unknown (from a report or a daemon
+  // wake). To the sender's subscribers and to global subscribers.
+  z.object({
+    event: z.literal("message.state"),
+    data: z.object({
+      id: MessageId,
+      from: SessionId,
+      to: SessionId,
+      state: DeliveryState,
+      detail: z.string().max(200).optional(),
+    }),
   }),
 ]);
 export type EventPayload = z.infer<typeof EventPayload>;
@@ -502,6 +527,9 @@ export const ipcMethods = {
     }),
     result: z.object({ subscribed: z.array(EventName) }),
   },
+  // needs.* and message.report / message.status: see needs-you.ts.
+  ...needsIpcMethods,
+  ...deliveryIpcMethods,
   // relay.status and devices.*: see relay-ipc.ts.
   ...relayIpcMethods,
 } as const;

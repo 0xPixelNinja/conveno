@@ -167,6 +167,15 @@ export const MIGRATIONS: Migration[] = [
     name: "008_variant",
     sql: "ALTER TABLE sessions ADD COLUMN variant TEXT;",
   },
+  {
+    // What the recipient's tool reported after taking a message: held, refused or unknown.
+    name: "009_delivery_outcome",
+    sql: `
+      ALTER TABLE mailbox ADD COLUMN outcome TEXT;
+      ALTER TABLE mailbox ADD COLUMN outcome_at TEXT;
+      ALTER TABLE mailbox ADD COLUMN outcome_detail TEXT;
+    `,
+  },
 ];
 
 type Row = Record<string, unknown>;
@@ -282,6 +291,14 @@ function toEntry(r: Row): MailboxEntry {
   if (a) entry.ackedAt = a;
   const hops = num(r.hops);
   if (hops !== undefined && hops > 0) entry.hops = hops;
+  const outcome = str(r.outcome);
+  if (outcome === "held" || outcome === "refused" || outcome === "unknown") {
+    entry.outcome = outcome;
+    const oa = str(r.outcome_at);
+    const od = str(r.outcome_detail);
+    if (oa) entry.outcomeAt = oa;
+    if (od) entry.outcomeDetail = od;
+  }
   return entry;
 }
 
@@ -514,12 +531,28 @@ export class Store {
     }));
   }
 
+  /**
+   * Mailbox entries of the given messages wherever they went, with their recipient. For
+   * `message.status`.
+   */
+  entriesOf(ids: readonly MessageId[]): { recipient: SessionId; entry: MailboxEntry }[] {
+    if (ids.length === 0) return [];
+    return this.all(
+      `SELECT m.json, b.session_id, b.state, b.queued_at, b.delivered_at, b.read_at, b.acked_at,
+         b.hops, b.outcome, b.outcome_at, b.outcome_detail
+       FROM mailbox b JOIN messages m ON m.id = b.message_id
+       WHERE b.message_id IN (${ids.map(() => "?").join(",")})`,
+      ...ids,
+    ).map((r) => ({ recipient: r.session_id as SessionId, entry: toEntry(r) }));
+  }
+
   /** Mailbox entries of one session, optionally limited to the given states or message ids. */
   entries(
     sessionId: SessionId,
     filter: { states?: MailboxState[]; ids?: readonly MessageId[] } = {},
   ): MailboxEntry[] {
-    let sql = `SELECT m.json, b.state, b.queued_at, b.delivered_at, b.read_at, b.acked_at, b.hops
+    let sql = `SELECT m.json, b.state, b.queued_at, b.delivered_at, b.read_at, b.acked_at, b.hops,
+         b.outcome, b.outcome_at, b.outcome_detail
        FROM mailbox b JOIN messages m ON m.id = b.message_id WHERE b.session_id = ?`;
     const params: SQLInputValue[] = [sessionId];
     if (filter.states) {
@@ -535,12 +568,16 @@ export class Store {
 
   saveEntry(sessionId: SessionId, e: MailboxEntry): void {
     this.run(
-      `UPDATE mailbox SET state = ?, delivered_at = ?, read_at = ?, acked_at = ?
+      `UPDATE mailbox SET state = ?, delivered_at = ?, read_at = ?, acked_at = ?,
+         outcome = ?, outcome_at = ?, outcome_detail = ?
        WHERE session_id = ? AND message_id = ?`,
       e.state,
       e.deliveredAt ?? null,
       e.readAt ?? null,
       e.ackedAt ?? null,
+      e.outcome ?? null,
+      e.outcomeAt ?? null,
+      e.outcomeDetail ?? null,
       sessionId,
       e.message.id,
     );
