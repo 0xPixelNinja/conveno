@@ -15,6 +15,7 @@ import {
 import { bind, byHost, hostOf, setCwd, setNative } from "./binding.js";
 import { type Conn, DAEMON_VERSION, type Daemon } from "./context.js";
 import { report, status } from "./delivery.js";
+import { notifyWhenDone } from "./done.js";
 import { subscribe } from "./events.js";
 import { claim, clearLead } from "./lead.js";
 import { ack, deliver, inbox, ownerSend, recent, sendMessage } from "./messaging.js";
@@ -233,6 +234,8 @@ export function dispatch(
       return needsAnswer(daemon, conn, req.params);
     case "needs.wait":
       return needsWait(daemon, req.params);
+    case "session.notifyWhenDone":
+      return notifyWhenDone(daemon, req.params);
     case "events.subscribe":
       return subscribe(daemon, conn, req.params);
     case "relay.status":

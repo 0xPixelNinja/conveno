@@ -1,6 +1,8 @@
 // Answers to `session/request_permission` (reference/src/acp/docs/protocol/v1/tool-calls.mdx,
 // "Requesting Permission"). A worker is denied what its access preset and allow list do not cover.
 
+import { OWNER_SESSION_ID } from "@conveno/protocol";
+
 /** The option kinds of ACP's `PermissionOption`. */
 type PermissionOptionKind = "allow_once" | "allow_always" | "reject_once" | "reject_always";
 
@@ -176,20 +178,25 @@ export interface AskSpawnerDeps {
     unanswered: "deny" | "allow";
   }): Promise<{
     answer: "allow_once" | "allow_always" | "deny" | "unanswered" | "worker_offline" | "no_spawner";
+    /** Who answered: the person (the owner's id) or the spawner, when the user lets it. */
+    by?: string;
   }>;
-  /** Who is asked, for the reason of a denial. */
+  /** The spawner's name, for the reason when the spawner (not the person) answered. */
   spawnerName: string;
   /** What happens when nobody answers. */
   unanswered: "deny" | "allow";
   timeoutMs?: number;
   /** Show or clear "waiting for permission" while the spawner is asked. */
   waiting?(title: string | null): void | Promise<void>;
+  /** The turn was cancelled while the person was asked: take the request off their screen. */
+  cancelled?(): void | Promise<void>;
   log?(line: string): void;
 }
 
 /**
- * What the inner policy denies is put to the spawner. Its answer decides; with no answer, or no
- * spawner, `unanswered` does. "Always" is remembered for this policy's lifetime, per kind and exact
+ * What the inner policy denies goes to the person through the daemon, which shows it on Conveno's
+ * screen (and tells the spawner only when the user lets the lead answer). The answer decides; with
+ * no answer in time, `unanswered` does. "Always" is remembered for this policy's lifetime, per kind and exact
  * title. The agent only ever gets allow-once or reject-once (see `answer`).
  */
 export class AskSpawnerPolicy implements PermissionPolicy {
@@ -234,16 +241,18 @@ export class AskSpawnerPolicy implements PermissionPolicy {
       await deps.waiting?.(null);
     }
     if (reply === null) {
+      await Promise.resolve(deps.cancelled?.()).catch(() => undefined);
       return { allowed: false, outcome: { outcome: "cancelled" }, reason: `cancelled ${what}` };
     }
+    const by = reply.by === OWNER_SESSION_ID ? "the user" : deps.spawnerName;
     switch (reply.answer) {
       case "allow_once":
-        return this.allow(ask, what, `allowed ${what}: ${deps.spawnerName} said yes`);
+        return this.allow(ask, what, `allowed ${what}: ${by} said yes`);
       case "allow_always":
         if (key !== undefined) this.always.add(key);
-        return this.allow(ask, what, `allowed ${what}: ${deps.spawnerName} said always`);
+        return this.allow(ask, what, `allowed ${what}: ${by} said always`);
       case "deny":
-        return this.deny(ask, what, `denied by ${deps.spawnerName}`);
+        return this.deny(ask, what, `denied by ${by}`);
       case "unanswered":
       case "worker_offline":
       case "no_spawner": {
@@ -252,7 +261,7 @@ export class AskSpawnerPolicy implements PermissionPolicy {
             ? `no answer in ${waitText(timeoutMs)}`
             : reply.answer === "worker_offline"
               ? "the worker went offline while waiting"
-              : "no spawner to ask";
+              : "nobody could be asked";
         return deps.unanswered === "allow"
           ? this.allow(ask, what, `allowed ${what}: ${why}`)
           : this.deny(ask, what, why);

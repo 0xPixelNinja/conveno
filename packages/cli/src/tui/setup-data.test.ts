@@ -157,7 +157,7 @@ describe("loadSetup", () => {
 
   it("warns, never blocks, when the CLI is older than the minimum (as doctor does)", async () => {
     const { c } = await make(() => []);
-    c.compat = { codex: { minimum: "2.0.0", verified: "0.5.0" } } as never;
+    c.compat = { codex: { minimum: "2.0.0" } } as never;
     const old = await loadSetup(c);
     expect(old.clis[0]).toMatchObject({ olderThan: "2.0.0" });
     expect(old.clis[0]?.status).not.toBe("blocked");
@@ -167,9 +167,9 @@ describe("loadSetup", () => {
     expect(old.health.some((h) => h.level === "error")).toBe(false);
   });
 
-  it("a bit newer than tested is fine", async () => {
+  it("a newer version than any known is fine, with no note", async () => {
     const { c } = await make(() => []);
-    c.compat = { codex: { minimum: "0.1.0", verified: "0.5.0" } } as never;
+    c.compat = { codex: { minimum: "0.1.0" } } as never;
     c.adapters = [
       fakeAdapter({
         cli: "codex",
@@ -177,10 +177,9 @@ describe("loadSetup", () => {
         detect: async () => ({ installed: true, version: "1.2.0", configPaths: [] }),
       }),
     ];
-    expect((await loadSetup(c)).clis[0]).toMatchObject({
-      status: "ready",
-      note: "a bit newer than we tested, should be fine",
-    });
+    const cli = (await loadSetup(c)).clis[0];
+    expect(cli).toMatchObject({ status: "ready" });
+    expect(cli?.note).toBeUndefined();
   });
 });
 
@@ -343,7 +342,7 @@ describe("loadCheckup", () => {
 
   it("grades an old version as a warning under a tool that is set up, as doctor does", async () => {
     const { c } = await make(() => []);
-    c.compat = { codex: { minimum: "2.0.0", verified: "0.5.0" } } as never;
+    c.compat = { codex: { minimum: "2.0.0" } } as never;
     const codex = (await loadCheckup(c)).groups.find((g) => g.title === "Codex");
     expect(codex?.lines[0]).toEqual({ level: "ok", text: "Set up and working" });
     expect(codex?.lines).toContainEqual({

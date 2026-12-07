@@ -2,6 +2,7 @@
 // read from the prompt text:
 //   SLOW:<ms>            wait that long before answering (session/cancel ends the wait)
 //   TOOL:<kind>:<title>  report a tool call and ask session/request_permission for it
+//   ELICIT:<json>        ask elicitation/create: {"message": "...", "properties": {...}}; the reply is said
 //   AFTER:<kind>:<title> report one more tool call after the permission answer
 //   CRASH              exit with code 3 in the middle of the turn
 //   AUTHFAIL, FAIL       refuse the prompt, as an agent that is not signed in or is rate limited would
@@ -175,6 +176,18 @@ const app = agent({ name: "fake-agent" })
       });
       const picked = res.outcome.outcome === "selected" ? res.outcome.optionId : "cancelled";
       await say(`permission ${picked}. `);
+    }
+
+    const elicit = /ELICIT:(\{[^\n]+\})/.exec(text);
+    if (elicit) {
+      const q = JSON.parse(elicit[1]);
+      const res = await client.request(methods.client.elicitation.create, {
+        sessionId: params.sessionId,
+        mode: "form",
+        message: q.message,
+        requestedSchema: { type: "object", properties: q.properties },
+      });
+      await say(`elicit ${JSON.stringify(res)}. `);
     }
 
     // AFTER:<kind>:<title> reports one more tool call once the permission answer is in.

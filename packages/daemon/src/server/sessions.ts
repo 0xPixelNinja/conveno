@@ -23,8 +23,10 @@ import {
 } from "@conveno/protocol";
 import { type SessionRow, toSession } from "../store.js";
 import type { Daemon } from "./context.js";
+import { forgetWatcher, targetDone } from "./done.js";
 import { emit, emitSession } from "./events.js";
 import { claimPreferredLead, leadName, logLead } from "./lead.js";
+import { forgetLoop } from "./loop.js";
 import { forgetNeeds } from "./needs.js";
 import { settleAsksOf } from "./permissions.js";
 import { stalledWoken, tierFor } from "./wake.js";
@@ -69,6 +71,7 @@ export function view(daemon: Daemon, row: SessionRow): Session {
     ...(daemon.lastSent.has(row.id) ? { lastSentAt: daemon.lastSent.get(row.id) } : {}),
     ...(daemon.modelLabels.has(row.id) ? { model: daemon.modelLabels.get(row.id) } : {}),
     ...(daemon.needs.has(row.id) ? { needsYou: daemon.needs.get(row.id) } : {}),
+    ...(daemon.wakeStopped.has(row.id) ? { wakeStopped: daemon.wakeStopped.get(row.id) } : {}),
   };
 }
 
@@ -261,6 +264,9 @@ export function depart(
   daemon.hookAt.delete(sessionId);
   settleAsksOf(daemon, sessionId);
   forgetNeeds(daemon, sessionId);
+  forgetLoop(daemon, sessionId);
+  targetDone(daemon, requireSession(daemon, sessionId), "offline");
+  forgetWatcher(daemon, sessionId);
   daemon.offlineSince.set(sessionId, daemon.now().getTime());
   emitSession(daemon, sessionId, change);
   if (after !== before) {

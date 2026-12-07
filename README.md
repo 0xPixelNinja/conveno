@@ -105,7 +105,7 @@ Each session is the tool you already run, with your login and its own context. W
 | Antigravity | A small relay that runs next to it |
 | Grok Build | A watcher in Grok's monitor tool |
 
-You keep using each tool as you do now. [compat.json](packages/core/src/compat.json) lists the versions Conveno was tested with.
+You keep using each tool as you do now. [compat.json](packages/core/src/compat.json) lists the oldest version of each tool that works with Conveno, and any release known to cause problems. `conveno doctor` tells you if yours is one of them.
 
 ## How it works
 
@@ -126,7 +126,7 @@ Conveno has no telemetry and never reads your tool logins or API keys. Once a da
 
 ## Status
 
-Conveno is at 0.x and changes quickly, so read the [changelog](CHANGELOG.md) before you upgrade. Messaging between sessions and waking idle ones are the settled parts, and each release is checked against the real tools at the versions in compat.json. Windows support is newer than macOS and Linux. Antigravity and Grok Build wake through a process that runs alongside them (a relay and a watcher), which is less direct than the hooks and plugins the other tools use.
+Conveno is at 0.x and changes quickly, so read the [changelog](CHANGELOG.md) before you upgrade. Messaging between sessions and waking idle ones are the settled parts. Windows support is newer than macOS and Linux. Antigravity and Grok Build wake through a process that runs alongside them (a relay and a watcher), which is less direct than the hooks and plugins the other tools use.
 
 ## FAQ
 

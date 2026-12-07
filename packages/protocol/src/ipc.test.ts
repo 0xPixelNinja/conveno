@@ -75,6 +75,7 @@ describe("method table", () => {
         "needs.wait",
         "message.report",
         "message.status",
+        "session.notifyWhenDone",
       ].sort(),
     );
   });
@@ -478,6 +479,7 @@ describe("the owner", () => {
       to: "worker",
       text: "hi",
       urgent: false,
+      wake: true,
     });
     expect(req("owner.send", { to: "you", text: "hi", replyTo: newMessageId() }).ok).toBe(true);
     expect(req("owner.send", { to: "worker" }).ok).toBe(false);

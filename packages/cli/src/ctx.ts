@@ -19,8 +19,10 @@ export interface Ctx {
   /** Node and this install's script, which terminals opened by `conveno spawn` run. */
   spawnRunner?: string[];
   adapters: Adapter[];
-  /** Tested and minimum CLI versions. Undefined means the table that ships with Conveno. */
+  /** Version rules per CLI. Undefined means doctor reads the public copy, the cache or the bundled one. */
   compat?: Partial<Record<CliKind, CliCompat>>;
+  /** The fetch doctor uses for the version rules. Default: the global fetch. For tests. */
+  compatFetch?: typeof fetch;
   exec: AdapterEnv["exec"];
   theme: Theme;
   /** Standard output: results. */

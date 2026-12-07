@@ -17,6 +17,8 @@ import {
   PROTOCOL_VERSION as ACP_PROTOCOL_VERSION,
   client as acpClient,
   type ClientConnection,
+  type CreateElicitationRequest,
+  type CreateElicitationResponse,
   methods,
   ndJsonStream,
   type RequestPermissionRequest,
@@ -47,6 +49,7 @@ import {
   STATUS_TEXT_MAX,
 } from "@conveno/protocol";
 import manifest from "../package.json" with { type: "json" };
+import { answerElicitation, formNeed, mapForm } from "./elicitation.js";
 import {
   AllowListPolicy,
   ASK_TIMEOUT_MS,
@@ -192,6 +195,7 @@ class AcpHost {
         timeoutMs: deps.askTimeoutMs ?? spec.askTimeoutMs ?? ASK_TIMEOUT_MS,
         ask: (p) => this.client["permission.ask"]({ sessionId: this.me, ...p }),
         waiting: (title) => this.waitingFor(title),
+        cancelled: () => this.clearNeeds(),
         log: this.log,
       });
   }
@@ -250,7 +254,8 @@ class AcpHost {
       .onNotification(methods.client.session.update, ({ params }) => this.onUpdate(params))
       .onRequest(methods.client.session.requestPermission, ({ params }) =>
         this.onPermission(params),
-      );
+      )
+      .onRequest(methods.client.elicitation.create, ({ params }) => this.onElicitation(params));
     this.conn = app.connect(
       ndJsonStream(
         Writable.toWeb(agent.stdin) as WritableStream<Uint8Array>,
@@ -268,6 +273,8 @@ class AcpHost {
           clientCapabilities: {
             fs: { readTextFile: false, writeTextFile: false },
             terminal: false,
+            // The agent may ask the person a question in a form; Conveno shows it as a need.
+            elicitation: { form: {} },
           },
           clientInfo: { name: "conveno", version: HOST_VERSION },
         }),
@@ -653,6 +660,68 @@ class AcpHost {
     return { outcome: decision.outcome };
   }
 
+  /** A question from the agent: the person answers on Conveno's screen, or the time is up. */
+  private async onElicitation(p: CreateElicitationRequest): Promise<CreateElicitationResponse> {
+    const signal = this.turnCtl.signal;
+    if (signal.aborted || !this.sessionId) return { action: "cancel" };
+    const form = mapForm(p);
+    if (!form) {
+      this.log(`question declined: ${p.mode} form that Conveno cannot show`);
+      return { action: "decline" };
+    }
+    const sessionId = this.sessionId;
+    const timeoutMs = this.deps.askTimeoutMs ?? this.spec.askTimeoutMs ?? ASK_TIMEOUT_MS;
+    const deadline = Date.now() + timeoutMs;
+    let id: string;
+    try {
+      ({
+        need: { id },
+      } = await this.client["needs.set"]({
+        sessionId,
+        need: formNeed(
+          `q-${randomBytes(6).toString("base64url")}`,
+          form,
+          new Date(deadline).toISOString(),
+        ),
+      }));
+    } catch (e) {
+      this.log(`could not show a question: ${errText(e)}`);
+      return { action: "decline" };
+    }
+    await this.waitingFor(`question: ${form.text.split("\n")[0] ?? ""}`.slice(0, 200));
+    const abort = new Promise<null>((r) => {
+      if (signal.aborted) r(null);
+      else signal.addEventListener("abort", () => r(null), { once: true });
+    });
+    let reason: "expired" | "cancelled" = "expired";
+    try {
+      while (Date.now() < deadline) {
+        const got = await Promise.race([
+          this.client["needs.wait"]({
+            sessionId,
+            id,
+            timeoutMs: Math.max(1, Math.min(deadline - Date.now(), 30_000)),
+          }),
+          abort,
+        ]);
+        if (got === null) {
+          reason = "cancelled";
+          break;
+        }
+        if (got.outcome === "answered" && got.answer) {
+          return answerElicitation(form, got.answer);
+        }
+        if (got.outcome === "cleared") return { action: "cancel" };
+      }
+    } catch (e) {
+      this.log(`waiting for an answer failed: ${errText(e)}`);
+    } finally {
+      await this.waitingFor(null);
+    }
+    await this.client["needs.clear"]({ sessionId, id, reason }).catch(() => undefined);
+    return { action: "cancel" };
+  }
+
   /* ---- daemon ---- */
 
   private get me(): SessionId {
@@ -696,6 +765,14 @@ class AcpHost {
   private async who(): Promise<string> {
     const name = (await this.self())?.name ?? this.spec.name;
     return `[conveno] Worker ${name} (${this.spec.cli}, over ACP)`;
+  }
+
+  /** The turn was cancelled: nothing waits on the person any more. Never throws. */
+  private async clearNeeds(): Promise<void> {
+    if (!this.sessionId) return;
+    await this.client["needs.clear"]({ sessionId: this.sessionId, reason: "cancelled" }).catch(
+      () => undefined,
+    );
   }
 
   /** Show that the worker waits for its spawner's answer; null puts the usual status back. */

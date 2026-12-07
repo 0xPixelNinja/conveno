@@ -6,6 +6,8 @@ import {
   compatStatus,
   type DeliveryCapabilities,
   type Detection,
+  dataPaths,
+  fetchCompat,
 } from "@conveno/core";
 import { acpDoctorLines } from "./acp-doctor.js";
 import { COMMANDS, parseFlags } from "./args.js";
@@ -13,7 +15,8 @@ import { adapterEnv, type Ctx, connectOpts } from "./ctx.js";
 import { daemonProblem } from "./daemonError.js";
 import { cmd, columns, errorBlock, fail, plainError, plural, warnBlock } from "./fmt.js";
 import { cliListExample, parseCliList } from "./init.js";
-import { chosenTools } from "./tools.js";
+import { chosenTools, settingsFile } from "./tools.js";
+import { updateCheckOff } from "./update.js";
 import { VERSION } from "./version.js";
 import { workerAccessLine } from "./worker-access.js";
 
@@ -84,9 +87,10 @@ export function activeTiers(
 export function toolStatus(
   r: Row,
   compatTable: Parameters<typeof compatStatus>[2],
+  platform: string = process.platform,
 ): { good: boolean; compat: CompatStatus; tiers: string[]; note: string } {
   const good = r.mcp === "ok" && (r.hooks === null || r.hooks === "ok") && !r.planError;
-  const compat = compatStatus(r.adapter.cli, r.detection.version, compatTable);
+  const compat = compatStatus(r.adapter.cli, r.detection.version, compatTable, platform);
   const tiers = activeTiers(r);
   let note = tiers.includes("idle wake")
     ? "wakes idle sessions"
@@ -102,7 +106,8 @@ export function toolStatus(
         ? "needs an update"
         : "not fully configured";
   }
-  if (compat.kind === "older") note = `older than ${compat.minimum}, which Conveno needs`;
+  if (compat.kind === "older") note = `too old, needs ${compat.minimum} or newer`;
+  if (compat.kind === "broken") note = "known problem, update it";
   return { good, compat, tiers, note };
 }
 
@@ -151,9 +156,8 @@ export async function inspect(ctx: Ctx, adapter: Adapter): Promise<Row> {
 }
 
 /**
- * A warning for a CLI older than a known-broken floor: a version that lacks something Conveno
- * needs. Nothing else is flagged: a newer or untested version gets no warning, and doctor never
- * exits 1 for a version.
+ * A warning for a tool that is too old or has a known problem. Nothing else is flagged: a version
+ * newer than any Conveno knows gets no warning, and doctor never exits 1 for a version.
  */
 function versionBlock(
   t: Ctx["theme"],
@@ -161,14 +165,23 @@ function versionBlock(
   version: string | undefined,
   status: CompatStatus,
 ): string | undefined {
-  if (status.kind !== "older") return undefined;
   const name = adapter.displayName;
-  return warnBlock(
-    t,
-    `${name} ${version} is older than ${status.minimum}, which Conveno needs.`,
-    `Upgrade ${name}, then run ${cmd(t, "conveno doctor")} again.`,
-    `Some features need ${name} ${status.minimum} or newer. Conveno still works with what this version supports.`,
-  );
+  if (status.kind === "older") {
+    return warnBlock(
+      t,
+      `${name} ${version} is too old for Conveno.`,
+      `Update it to ${status.minimum} or newer, then run ${cmd(t, "conveno doctor")} again.`,
+    );
+  }
+  if (status.kind === "broken") {
+    const why = status.why.replace(/[.\s]+$/, "");
+    return warnBlock(
+      t,
+      `${name} ${version} has a known problem with Conveno: ${why}.`,
+      `Update it, then run ${cmd(t, "conveno doctor")} again.`,
+    );
+  }
+  return undefined;
 }
 
 export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> {
@@ -201,6 +214,19 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
   let warnings = 0;
   let problems = 0;
   const notes: string[] = [];
+
+  // The version rules: the one the test gave, else the public copy (3 s at most), else the
+  // cached or bundled one. Doctor is the one command that may wait for the fetch.
+  const rules =
+    ctx.compat ??
+    (
+      await fetchCompat({
+        cacheFile: settingsFile(ctx) ? dataPaths(ctx.platform, ctx.dataDir).compatCache : undefined,
+        now: ctx.now().getTime(),
+        disabled: updateCheckOff({ env: ctx.env, settingsFile: settingsFile(ctx) }),
+        ...(ctx.compatFetch ? { fetch: ctx.compatFetch } : {}),
+      })
+    ).tools;
 
   // Daemon.
   let daemonLine: string[];
@@ -321,8 +347,9 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
       ]);
       continue;
     }
-    const { good, compat, tiers, note } = toolStatus(r, ctx.compat);
-    const glyph = good && compat.kind !== "older" ? t.status("ok") : t.status("warn");
+    const { good, compat, tiers, note } = toolStatus(r, rules, ctx.platform);
+    const flagged = compat.kind === "older" || compat.kind === "broken";
+    const glyph = good && !flagged ? t.status("ok") : t.status("warn");
     table.push([
       `  ${glyph} ${adapter.cli}`,
       adapter.displayName,
@@ -345,7 +372,7 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
         }),
       );
     } else if (good) {
-      if (compat.kind !== "older") ok++;
+      if (!flagged) ok++;
     } else {
       warnings++;
       const named = [

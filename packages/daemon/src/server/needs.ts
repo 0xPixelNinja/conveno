@@ -1,18 +1,22 @@
 import { randomBytes } from "node:crypto";
-import { ConvenoError } from "@conveno/core";
+import { ConvenoError, cliDescriptor } from "@conveno/core";
 import {
   type IpcParams,
   type IpcResult,
+  type Message,
   NEEDS_MAX_PER_SESSION,
   type NeedAnswer,
   type NeedsYou,
+  newMessageId,
   RpcErrorCode,
   type SessionId,
   sanitizeLine,
 } from "@conveno/protocol";
-import type { Conn, Daemon } from "./context.js";
-import { emit, emitSession } from "./events.js";
+import { type Conn, DAEMON_SENDER_ID, type Daemon } from "./context.js";
+import { emit, emitMessage, emitSession } from "./events.js";
 import { requireCli } from "./ipc.js";
+import { orchestratorNow } from "./lead.js";
+import { settleAskForNeed, settleAsksWithoutNeed } from "./permissions.js";
 import { requireOnline, requireSession } from "./sessions.js";
 
 /** How long an answer stays available to `needs.wait` after the person gave it. */
@@ -43,7 +47,11 @@ function wakeWaiters(daemon: Daemon, key: string, result: WaitResult): void {
 }
 
 /** An adapter or hook says its session waits on the person. */
-export function needsSet(daemon: Daemon, p: IpcParams<"needs.set">) {
+export function needsSet(
+  daemon: Daemon,
+  p: IpcParams<"needs.set">,
+  opts: { noLeadNotice?: boolean } = {},
+) {
   const row = requireOnline(daemon, p.sessionId);
   pruneAnswers(daemon);
   const list = [...needsOf(daemon, row.id)];
@@ -73,13 +81,53 @@ export function needsSet(daemon: Daemon, p: IpcParams<"needs.set">) {
     ...(tool !== undefined ? { tool: sanitizeLine(tool) } : {}),
     since: old >= 0 ? (list[old] as NeedsYou).since : at,
   };
+  // The same request set again after the person answered it (an adapter that reconnected): the
+  // answer stands, and `needs.wait` hands it over. A different request under that id starts over.
+  const answered = daemon.needAnswers.get(keyOf(row.id, id));
+  if (answered && old < 0) {
+    if (answered.request === requestOf(need)) return { need };
+    daemon.needAnswers.delete(keyOf(row.id, id));
+  }
   if (old >= 0) list[old] = need;
   else list.push(need);
   daemon.needs.set(row.id, list);
-  // A need set again under an id the person already answered starts over.
-  daemon.needAnswers.delete(keyOf(row.id, id));
   emitSession(daemon, row.id, "updated");
+  if (old < 0 && !opts.noLeadNotice) tellLead(daemon, row, need);
   return { need };
+}
+
+/** What a need asks, to tell the same request set again from a new one under the same id. */
+function requestOf(n: Pick<NeedsYou, "kind" | "text" | "tool" | "options">): string {
+  return JSON.stringify([n.kind, n.text, n.tool ?? null, n.options?.map((o) => o.id) ?? null]);
+}
+
+/** One notice to the lead when another session starts waiting on the person. */
+function tellLead(
+  daemon: Daemon,
+  row: { id: string; name: string; cli: string },
+  need: NeedsYou,
+): void {
+  const lead = orchestratorNow(daemon);
+  if (lead === null || lead === row.id) return;
+  const tool = need.tool ? `${need.tool}: ` : "";
+  const line = sanitizeLine(`${tool}${need.text}`).replace(/[.!?:;,\s]+$/, "");
+  const text = line.length > 200 ? `${line.slice(0, 197)}...` : line;
+  const who = cliDescriptor(row.cli)?.name ?? row.cli;
+  const at = daemon.iso();
+  const m: Message = {
+    id: newMessageId(),
+    from: DAEMON_SENDER_ID,
+    to: lead,
+    kind: "system",
+    body: {
+      event: "needs.you",
+      detail: `${who} (${row.name}) is waiting for you: ${text}. Only the user can answer it, in Conveno or in that window.`,
+    },
+    urgent: false,
+    createdAt: at,
+  };
+  daemon.store.insertMessage(m, lead, at);
+  emitMessage(daemon, m, lead);
 }
 
 /** Remove needs of a session (one, or all) and stop their waiters. Returns how many went. */
@@ -97,6 +145,8 @@ export function dropNeeds(daemon: Daemon, sessionId: string, id?: string): numbe
 export function needsClear(daemon: Daemon, p: IpcParams<"needs.clear">) {
   requireSession(daemon, p.sessionId);
   const cleared = dropNeeds(daemon, p.sessionId, p.id);
+  // A permission request whose need the adapter took away has no one left to answer it.
+  settleAsksWithoutNeed(daemon, p.sessionId, p.id);
   if (cleared > 0) emitSession(daemon, p.sessionId, "updated");
   return { cleared };
 }
@@ -125,11 +175,13 @@ export function needsAnswer(daemon: Daemon, conn: Conn, p: IpcParams<"needs.answ
     answer: p.answer,
     at,
     untilMs: daemon.now().getTime() + NEED_ANSWER_TTL_MS,
+    request: requestOf(need),
   });
   const left = needsOf(daemon, row.id).filter((n) => n.id !== need.id);
   if (left.length > 0) daemon.needs.set(row.id, left);
   else daemon.needs.delete(row.id);
   wakeWaiters(daemon, key, { outcome: "answered", answer: p.answer, answeredAt: at });
+  settleAskForNeed(daemon, row.id, need, p.answer);
   emit(
     daemon,
     { event: "needs.answered", data: { sessionId: row.id, id: need.id, answer: p.answer } },

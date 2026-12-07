@@ -87,15 +87,32 @@ export class Daemon {
     string,
     {
       worker: string;
-      spawner: string;
+      /** Who may answer for the person when `leadAnswersHelpers` is on; unset otherwise. */
+      spawner?: string;
+      /** The need that shows this request to the person. */
+      needId?: string;
       resolve: (r: IpcResult<"permission.ask">) => void;
       timer: NodeJS.Timeout;
     }
   >();
+  /** Why Conveno stopped waking a session by itself, until a turn starts. In memory only. */
+  readonly wakeStopped = new Map<
+    string,
+    { reason: "quick_wakes" | "chain" | "hourly"; since: string }
+  >();
+  /** Quick idle wakes in a row per session, for CLIs that cap them (see loop.ts). */
+  readonly quickWakes = new Map<string, number>();
+  /** When the current listener of each session first asked (`turn.wake`), in ms. */
+  readonly listenerSince = new Map<string, number>();
+  /** Sessions to tell when a session finishes, by the session they wait on. In memory only. */
+  readonly doneWatch = new Map<string, Set<string>>();
   /** Open "needs you" items of each session, oldest first. In memory only. */
   readonly needs = new Map<string, NeedsYou[]>();
   /** Answers the person gave, by `<session>/<need id>`, until `untilMs`. In memory only. */
-  readonly needAnswers = new Map<string, { answer: NeedAnswer; at: string; untilMs: number }>();
+  readonly needAnswers = new Map<
+    string,
+    { answer: NeedAnswer; at: string; untilMs: number; request: string }
+  >();
   /** Adapters waiting in `needs.wait`, by `<session>/<need id>`. */
   readonly needWaiters = new Map<
     string,

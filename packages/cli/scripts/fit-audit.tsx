@@ -288,6 +288,95 @@ const helperTeam = (): Partial<AppState> => ({
   },
 });
 
+/* ---------- needs you ---------- */
+
+const SINCE = "2026-11-27T14:05:00.000Z";
+const permission = {
+  id: "n1",
+  kind: "permission" as const,
+  text: `pnpm test --filter payments --reporter verbose in ${WINPROJ}, then print every failing case with its stack trace`,
+  tool: "Bash",
+  options: [
+    { id: "deny", label: "No, tell it to stop", effect: "deny" as const },
+    { id: "once", label: "Yes, just this once", effect: "allow_once" as const },
+    {
+      id: "always",
+      label: "Yes, and don't ask again for this command",
+      effect: "allow_always" as const,
+    },
+  ],
+  allowText: false,
+  answerable: "here" as const,
+  expiresAt: "2026-11-27T14:07:00.000Z",
+  since: SINCE,
+};
+const question = {
+  id: "n2",
+  kind: "question" as const,
+  text: "Which database should the new login page use for sessions? The old one is Postgres but the staging copy is slow and has been failing its backups for a week.",
+  options: [
+    { id: "pg", label: "Postgres (the old one)", effect: "other" as const },
+    { id: "redis", label: "Redis, with a one hour expiry", effect: "other" as const },
+  ],
+  allowText: true,
+  answerable: "here" as const,
+  since: SINCE,
+};
+const inWindow = {
+  id: "n3",
+  kind: "permission" as const,
+  text: "Edit src/auth/session.ts",
+  tool: "Edit",
+  allowText: false,
+  answerable: "in-window" as const,
+  since: SINCE,
+};
+const needsOf = (...needs: Session["needsYou"] & object): Partial<AppState> => ({
+  ...team(2),
+  sessions: [
+    fakeSession(1, { name: "boss", isOrchestrator: true, status: "busy", model: "sonnet · high" }),
+    fakeSession(2, {
+      cli: "codex",
+      name: "api-fix",
+      status: "waiting_on_question",
+      spawnedBy: by(1),
+      spawned: true,
+      needsYou: needs,
+    }),
+  ],
+});
+const needsRows = (): Partial<AppState> => ({
+  ...team(2),
+  sessions: [
+    fakeSession(1, { name: "boss", isOrchestrator: true, status: "busy", model: "sonnet · high" }),
+    fakeSession(2, {
+      cli: "codex",
+      name: "api-fix",
+      status: "waiting_on_question",
+      spawnedBy: by(1),
+      needsYou: [permission, question, inWindow],
+    }),
+    fakeSession(3, {
+      cli: "opencode",
+      name: "login-page",
+      status: "waiting_on_question",
+      spawnedBy: by(1),
+      needsYou: [question],
+    }),
+    fakeSession(4, {
+      name: "docs-writer",
+      spawnedBy: by(1),
+      wakeStopped: { reason: "quick_wakes", since: SINCE },
+    }),
+    fakeSession(5, {
+      cli: "grok",
+      name: "job-9",
+      spawnedBy: by(1),
+      wakeStopped: { reason: "hourly", since: SINCE },
+    }),
+  ],
+});
+
 /* ---------- cases ---------- */
 
 interface Case {
@@ -358,6 +447,43 @@ const cases: Case[] = [
       connection: "daemon-down",
       connectionDetail: `Couldn't start the background part: EACCES ${WINPATH}\\dist\\daemon.js`,
     },
+  },
+  { id: "home-needs", state: needsRows() },
+  { id: "peek-needs", state: needsRows(), keys: [DOWN, " "] },
+  { id: "need-permission", state: needsOf(permission), keys: [DOWN, "y"], must: [WINPROJ] },
+  { id: "need-permission-down", state: needsOf(permission), keys: [DOWN, "y", DOWN, DOWN] },
+  { id: "need-question", state: needsOf(question), keys: [DOWN, "y"] },
+  {
+    id: "need-question-text",
+    state: needsOf(question),
+    keys: [DOWN, "y", DOWN, DOWN, ..."use postgres"],
+  },
+  { id: "need-window", state: needsOf(inWindow), keys: [DOWN, "y"] },
+  {
+    id: "need-remote",
+    state: {
+      ...needsOf(permission),
+      sessions: needsOf(permission).sessions?.map((x) =>
+        x.cli === "codex" ? ({ ...x, remote: true, deviceName: "studio-linux" } as Session) : x,
+      ) as Session[],
+    },
+    keys: [DOWN, "y"],
+  },
+  {
+    id: "need-error",
+    state: needsOf(permission),
+    actions: {
+      answerNeed: async () => {
+        throw new Error("It was already answered or timed out.");
+      },
+    },
+    keys: [DOWN, "y", "\r", "WAIT"],
+  },
+  { id: "need-menu", state: needsOf(permission), keys: [DOWN, "/", ..."answer"] },
+  {
+    id: "workers-lead",
+    state: helperTeam(),
+    keys: [...menu("helper settings"), "\r", DOWN, DOWN, DOWN],
   },
   { id: "peek-long", state: longTeam(), keys: [" "], must: [WINPROJ] },
   { id: "menu", state: team(14), keys: ["/"] },

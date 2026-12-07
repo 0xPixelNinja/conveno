@@ -1,3 +1,4 @@
+import { OWNER_SESSION_ID } from "@conveno/protocol";
 import { describe, expect, it } from "vitest";
 import { AllowListPolicy, type AskSpawnerDeps, AskSpawnerPolicy } from "./permission.js";
 
@@ -96,7 +97,7 @@ describe("AskSpawnerPolicy", () => {
 
   it("follows the setting when there is no spawner", async () => {
     const denied = await make(["no_spawner"]).policy.decide(ask("x", "execute"), signal);
-    expect(denied).toMatchObject({ allowed: false, why: "no spawner to ask" });
+    expect(denied).toMatchObject({ allowed: false, why: "nobody could be asked" });
     const allowed = await make(["no_spawner"], "allow").policy.decide(ask("x", "execute"), signal);
     expect(allowed.allowed).toBe(true);
   });
@@ -117,5 +118,33 @@ describe("AskSpawnerPolicy", () => {
     ctl.abort();
     expect((await p).outcome).toEqual({ outcome: "cancelled" });
     expect(waiting).toEqual(["x", null]);
+  });
+
+  it("names the user when the person answered, and the spawner otherwise", async () => {
+    const mk = (by?: string) =>
+      new AskSpawnerPolicy(new AllowListPolicy(() => false), {
+        spawnerName: "boss",
+        unanswered: "deny",
+        ask: async () => ({ answer: "deny", ...(by ? { by } : {}) }),
+      });
+    expect((await mk(OWNER_SESSION_ID).decide(ask("x"), signal)).why).toBe("denied by the user");
+    expect((await mk("other").decide(ask("x"), signal)).why).toBe("denied by boss");
+  });
+
+  it("takes the request off the person's screen when the turn is cancelled", async () => {
+    const ctl = new AbortController();
+    let cleared = 0;
+    const policy = new AskSpawnerPolicy(new AllowListPolicy(() => false), {
+      spawnerName: "boss",
+      unanswered: "deny",
+      ask: () => new Promise(() => undefined),
+      cancelled: () => {
+        cleared++;
+      },
+    });
+    const deciding = policy.decide(ask("x"), ctl.signal);
+    ctl.abort();
+    expect((await deciding).outcome).toEqual({ outcome: "cancelled" });
+    expect(cleared).toBe(1);
   });
 });

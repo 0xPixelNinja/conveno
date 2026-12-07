@@ -32,6 +32,7 @@ describe("decideAutoContinue", () => {
     expect(decideAutoContinue({ runs }, one, T0, limits)).toEqual({
       continue: false,
       reason: "limit",
+      which: "hourly",
     });
     const later = decideAutoContinue({ runs }, one, T0 + 15_000, limits);
     expect(later.continue).toBe(true);
@@ -42,18 +43,32 @@ describe("decideAutoContinue", () => {
     expect(decideAutoContinue({ runs: [] }, [{ hops: 1 }, { hops: 3 }], T0, limits)).toEqual({
       continue: false,
       reason: "limit",
+      which: "chain",
     });
     expect(decideAutoContinue({ runs: [] }, [{ hops: 2 }], T0, limits).continue).toBe(true);
+  });
+  it("keeps chains shorter than the hourly limit when told to", () => {
+    const l = { limit: 60, windowMs: 3_600_000, chain: 20 };
+    expect(decideAutoContinue({ runs: [] }, [{ hops: 19 }], T0, l).continue).toBe(true);
+    expect(decideAutoContinue({ runs: [] }, [{ hops: 20 }], T0, l)).toMatchObject({
+      which: "chain",
+    });
+    // A chain is never longer than the hourly limit.
+    const low = { limit: 5, windowMs: 3_600_000, chain: 20 };
+    expect(decideAutoContinue({ runs: [] }, [{ hops: 5 }], T0, low)).toMatchObject({
+      which: "chain",
+    });
   });
 });
 
 describe("autoLimitsFromEnv", () => {
   it("reads positive integers and ignores the rest", () => {
     expect(autoLimitsFromEnv({})).toEqual(DEFAULT_AUTO_LIMITS);
-    expect(DEFAULT_AUTO_LIMITS).toEqual({ limit: 20, windowMs: 3_600_000 });
+    expect(DEFAULT_AUTO_LIMITS).toEqual({ limit: 60, windowMs: 3_600_000, chain: 20 });
     expect(
       autoLimitsFromEnv({ CONVENO_AUTO_LIMIT: "4", CONVENO_AUTO_WINDOW_MINUTES: "2" }),
-    ).toEqual({ limit: 4, windowMs: 120_000 });
+    ).toEqual({ limit: 4, windowMs: 120_000, chain: 20 });
+    expect(autoLimitsFromEnv({ CONVENO_AUTO_CHAIN: "8" }).chain).toBe(8);
     expect(
       autoLimitsFromEnv({ CONVENO_AUTO_LIMIT: "0", CONVENO_AUTO_WINDOW_MINUTES: "x" }),
     ).toEqual(DEFAULT_AUTO_LIMITS);
@@ -77,6 +92,20 @@ describe("autoCandidates and turnHops", () => {
       me,
     );
     expect(out.map((e) => e.message.id)).toEqual([other.id]);
+  });
+  it("lets a needs-you or done notice wake, but never a quiet message", () => {
+    const me = newSessionId();
+    const notice = (event: string) =>
+      createEntry({ ...textMessage("x"), kind: "system", body: { event } } as never, iso(T0));
+    const quiet = createEntry({ ...textMessage("for the record"), quiet: true }, iso(T0));
+    const out = autoCandidates(
+      [notice("needs.you"), notice("session.done"), notice("permission.asked"), quiet],
+      me,
+    );
+    expect(out.map((e) => (e.message.body as { event?: string }).event)).toEqual([
+      "needs.you",
+      "session.done",
+    ]);
   });
   it("counts one more hop than the most behind any handed-over message", () => {
     expect(turnHops([{}, { hops: 2 }, { hops: 0 }])).toBe(3);

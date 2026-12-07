@@ -50,6 +50,7 @@ import { useStoreState } from "./hooks.js";
 import { layoutHome, minHomeRows, sessionRows } from "./layout.js";
 import { HELPER_SETTINGS, KEY_ITEMS, menuItems } from "./menu.js";
 import { WorkerModelsScreen } from "./models.js";
+import { NeedDialog } from "./need-dialog.js";
 import { PeekDialog } from "./peek-dialog.js";
 import { ActivityList, DetailBody, FLASH_MS, type Flash, sessionColumns } from "./sessions.js";
 import { type HelperTool, StartHelperScreen } from "./start.js";
@@ -151,6 +152,37 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
         }}
       />,
       { title: `Message ${sessionTitle(pick)}`, size: "medium", back },
+    );
+    return true;
+  };
+
+  /** Answer the oldest thing the selected session waits on you for. */
+  const startAnswer = (back = false): boolean => {
+    const who = target();
+    if (!who) return false;
+    const label = sessionLabel(who, all);
+    const needs = who.needsYou ?? [];
+    const first = needs[0];
+    if (!first) {
+      say(`${label} isn't waiting on you.`, "info");
+      return false;
+    }
+    dialog.push(
+      <NeedDialog
+        who={sessionTitle(who)}
+        need={first}
+        more={needs.length - 1}
+        {...(who.remote ? { elsewhere: who.deviceName ?? "that computer" } : {})}
+        onAnswer={async (answer) => {
+          try {
+            await actions.answerNeed(who.id, first.id, answer);
+          } catch (e) {
+            return reasonOf(e, "That did not send. Try again.");
+          }
+          say(`Answered ${label}.`);
+        }}
+      />,
+      { title: "Needs you", size: "medium", back },
     );
     return true;
   };
@@ -411,6 +443,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
 
   /** Does what a menu or key list row says. True when that opened a dialog. */
   const pick = (id: string, back = false): boolean => {
+    if (id === "answer") return startAnswer(back);
     if (id === "send") return startMessage(target(), back);
     if (id === "lead") return startLead(back);
     if (id === "rename") return startRename(back);
@@ -478,6 +511,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   // A dialog picked from the menu opens over it, so Esc and Back come back to the menu (with its
   // filter). Anything else closes the menu first.
   const OVER_MENU = new Set([
+    "answer",
     "send",
     "peek",
     "lead",
@@ -504,7 +538,15 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     dialog.push(
       <DialogSelect
         items={menuItems({
-          ...(sel ? { session: { remote: !!sel.remote, spawned: !!sel.spawned } } : {}),
+          ...(sel
+            ? {
+                session: {
+                  remote: !!sel.remote,
+                  spawned: !!sel.spawned,
+                  needs: (sel.needsYou?.length ?? 0) > 0,
+                },
+              }
+            : {}),
           docked,
           update: !!state.update && !state.update.installed,
         })}
@@ -579,6 +621,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     if (key.downArrow) return move(1);
     if (key.return || input === "m") return startMessage(target());
     if (input === " ") return openPeek();
+    if (input === "y") return void startAnswer();
     if (input === "a") return openActivity();
     if (input === "l") return startLead();
     if (input === "r") return startRename();
@@ -661,6 +704,9 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     : [
         { k: "↑↓", label: "move", priority: 6 },
         { k: "enter", label: "message", send: "\r", priority: 9 },
+        ...((sel?.needsYou?.length ?? 0) > 0
+          ? [{ k: "y", label: "answer", send: "y", priority: 10 }]
+          : []),
         { k: "a", label: "activity", send: "a", priority: showActivity ? 5 : 7 },
         ...(docked ? [] : [{ k: "space", label: "peek", send: " ", priority: 7 }]),
         { k: "l", label: "lead", send: "l", priority: 4 },

@@ -125,10 +125,10 @@ const EntryContext = createContext<DialogEntryApi>({
   done: () => undefined,
   hold: () => undefined,
 });
-const useDialogEntry = (): DialogEntryApi => useContext(EntryContext);
+export const useDialogEntry = (): DialogEntryApi => useContext(EntryContext);
 
 /** Whether the open prompt has text, set by `DialogPrompt` and read by `drafting()`. */
-const DraftContext = createContext<{ current: boolean }>({ current: false });
+export const DraftContext = createContext<{ current: boolean }>({ current: false });
 
 const LOUD: (keyof Colours)[] = ["ink", "entry", "stamp", "ok", "warn", "error", "info"];
 

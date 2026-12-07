@@ -8,6 +8,7 @@ export * from "./cli-version.js";
 export * from "./client.js";
 export * from "./clis/index.js";
 export * from "./compat.js";
+export * from "./compat-source.js";
 export * from "./errors.js";
 export * from "./hook-delivery.js";
 export * from "./hook-log.js";

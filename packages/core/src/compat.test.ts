@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  ACP_ADAPTER_PINS,
+  BUNDLED_COMPAT,
+  type CliCompat,
   COMPAT,
-  type CompatResult,
   compareVersions,
-  compatIssueTitle,
   compatStatus,
-  decideCompat,
+  parseCompat,
   versionParts,
 } from "./compat.js";
 
@@ -35,127 +36,125 @@ describe("compareVersions", () => {
   });
 });
 
+const base = {
+  schema: 2,
+  tools: { codex: { minimum: "0.149.0" } },
+  acpAdapters: { "@x/y": "1.0.0" },
+};
+
+describe("parseCompat", () => {
+  it("reads schema 2", () => {
+    const c = parseCompat({
+      schema: 2,
+      tools: {
+        claude: {
+          minimum: "2.1.224",
+          minimumWindows: "2.1.239",
+          broken: [
+            { from: "2.1.300", through: "2.1.302", why: "Hooks stop.", platforms: ["win32"] },
+          ],
+        },
+      },
+      acpAdapters: { "@x/y": "1.0.0" },
+    });
+    expect(c?.tools.claude?.broken?.[0]?.through).toBe("2.1.302");
+    expect(c?.acpAdapters["@x/y"]).toBe("1.0.0");
+  });
+
+  it("rejects anything malformed", () => {
+    const bad: unknown[] = [
+      null,
+      "x",
+      [],
+      { ...base, schema: 1 },
+      { ...base, tools: undefined },
+      { ...base, acpAdapters: [] },
+      { ...base, acpAdapters: { a: 1 } },
+      { ...base, tools: { codex: { minimum: "soon" } } },
+      { ...base, tools: { codex: { broken: "no" } } },
+      { ...base, tools: { codex: { broken: [{ from: "1.0.0" }] } } },
+      { ...base, tools: { codex: { broken: [{ from: "x", why: "y" }] } } },
+      {
+        ...base,
+        tools: { codex: { broken: [{ from: "1.0.0", why: "y", platforms: ["amiga"] }] } },
+      },
+    ];
+    for (const b of bad) expect(parseCompat(b), JSON.stringify(b)).toBeUndefined();
+  });
+});
+
 describe("compatStatus", () => {
-  const table = { codex: { verified: "0.172.0", minimum: "0.150.0" } };
+  const table: Partial<Record<"claude" | "codex", CliCompat>> = {
+    codex: { minimum: "0.149.0" },
+    claude: {
+      minimum: "2.1.224",
+      minimumWindows: "2.1.239",
+      broken: [
+        { from: "2.1.300", through: "2.1.302", why: "Hooks stop." },
+        { from: "2.1.400", why: "Inbox is empty." },
+        { from: "2.1.500", through: "2.1.510", why: "Windows only.", platforms: ["win32"] },
+      ],
+    },
+  };
+  const at = (v: string, platform = "linux") => compatStatus("claude", v, table, platform);
 
-  it("is ok from the minimum up to the verified version", () => {
-    expect(compatStatus("codex", "0.150.0", table)).toEqual({ kind: "ok" });
-    expect(compatStatus("codex", "0.160.2", table)).toEqual({ kind: "ok" });
-    expect(compatStatus("codex", "0.172.0", table)).toEqual({ kind: "ok" });
+  it("is ok at the minimum and above, with nothing about newer versions", () => {
+    expect(compatStatus("codex", "0.149.0", table)).toEqual({ kind: "ok" });
+    expect(compatStatus("codex", "0.200.0", table)).toEqual({ kind: "ok" });
+    expect(compatStatus("codex", "9.0.0", table)).toEqual({ kind: "ok" });
   });
 
-  it("is newer above the verified version", () => {
-    expect(compatStatus("codex", "0.172.1", table)).toEqual({
-      kind: "newer",
-      verified: "0.172.0",
-      minor: false,
-    });
-    expect(compatStatus("codex", "0.173.0", table)).toEqual({
-      kind: "newer",
-      verified: "0.172.0",
-      minor: true,
-    });
-    expect(compatStatus("codex", "1.0.0", table)).toEqual({
-      kind: "newer",
-      verified: "0.172.0",
-      minor: true,
-    });
+  it("says too old below the minimum", () => {
+    expect(compatStatus("codex", "0.148.9", table)).toEqual({ kind: "older", minimum: "0.149.0" });
   });
 
-  it("is never older when the CLI has no minimum", () => {
-    expect(compatStatus("codex", "0.1.0", { codex: { verified: "0.172.0" } })).toEqual({
-      kind: "ok",
-    });
-  });
-  it("is older below the minimum", () => {
-    expect(compatStatus("codex", "0.149.9", table)).toEqual({ kind: "older", minimum: "0.150.0" });
+  it("uses minimumWindows only on Windows", () => {
+    expect(at("2.1.230", "linux")).toEqual({ kind: "ok" });
+    expect(at("2.1.230", "darwin")).toEqual({ kind: "ok" });
+    expect(at("2.1.230", "win32")).toEqual({ kind: "older", minimum: "2.1.239" });
+    expect(at("2.1.239", "win32")).toEqual({ kind: "ok" });
+    expect(at("2.1.223", "linux")).toEqual({ kind: "older", minimum: "2.1.224" });
   });
 
-  it("is unknown without a version or an entry", () => {
+  it("flags a broken range, ends included, and nothing outside it", () => {
+    expect(at("2.1.299")).toEqual({ kind: "ok" });
+    expect(at("2.1.300")).toEqual({ kind: "broken", why: "Hooks stop." });
+    expect(at("2.1.301")).toEqual({ kind: "broken", why: "Hooks stop." });
+    expect(at("2.1.302")).toEqual({ kind: "broken", why: "Hooks stop." });
+    expect(at("2.1.303")).toEqual({ kind: "ok" });
+  });
+
+  it("treats a range with no through as that one version", () => {
+    expect(at("2.1.400")).toEqual({ kind: "broken", why: "Inbox is empty." });
+    expect(at("2.1.401")).toEqual({ kind: "ok" });
+  });
+
+  it("applies a range only on its platforms", () => {
+    expect(at("2.1.505", "linux")).toEqual({ kind: "ok" });
+    expect(at("2.1.505", "win32")).toEqual({ kind: "broken", why: "Windows only." });
+  });
+
+  it("has nothing to say without a version or a listed tool", () => {
     expect(compatStatus("codex", undefined, table)).toEqual({ kind: "unknown" });
     expect(compatStatus("codex", "dev", table)).toEqual({ kind: "unknown" });
-    expect(compatStatus("claude", "1.0.0", table)).toEqual({ kind: "unknown" });
+    expect(compatStatus("grok", "1.0.0", table)).toEqual({ kind: "unknown" });
   });
 });
 
 describe("compat.json", () => {
-  it("lists every shipped CLI, with a verified version at or above its minimum", () => {
-    const shipped = ["claude", "codex", "opencode", "antigravity", "grok"] as const;
-    for (const cli of shipped) {
+  it("is valid schema 2 and lists every shipped tool with a minimum", () => {
+    expect(BUNDLED_COMPAT.schema).toBe(2);
+    for (const cli of ["claude", "codex", "opencode", "antigravity", "grok"] as const) {
       const entry = COMPAT[cli];
-      expect(entry, cli).toBeDefined();
-      expect(versionParts(entry?.verified ?? ""), `${cli} verified is a version`).toBeDefined();
-      if (entry?.minimum === undefined) continue;
-      const order = compareVersions(entry.verified, entry.minimum);
-      expect(order, `${cli} verified and minimum are versions`).toBeDefined();
-      expect(order ?? -1, `${cli} verified >= minimum`).toBeGreaterThanOrEqual(0);
+      expect(versionParts(entry?.minimum ?? ""), `${cli} minimum`).toBeDefined();
+      expect(JSON.stringify(entry)).not.toContain("verified");
     }
   });
-});
 
-describe("decideCompat", () => {
-  const table = {
-    claude: { verified: "2.1.332", minimum: "2.1.332" },
-    codex: { verified: "0.172.0", minimum: "0.172.0" },
-  };
-  const pass = (cli: "claude" | "codex", os: string, version: string): CompatResult => ({
-    cli,
-    os,
-    version,
-    ok: true,
-  });
-
-  it("bumps a CLI that passed everywhere on a newer version", () => {
-    const rs = [pass("codex", "linux", "0.173.0"), pass("codex", "windows", "0.173.0")];
-    expect(decideCompat(rs, table)).toEqual([{ kind: "bump", cli: "codex", version: "0.173.0" }]);
-  });
-
-  it("bumps to the lowest version when the OSes got different ones", () => {
-    const rs = [pass("codex", "linux", "0.174.0"), pass("codex", "windows", "0.173.0")];
-    expect(decideCompat(rs, table)).toEqual([{ kind: "bump", cli: "codex", version: "0.173.0" }]);
-  });
-
-  it("only resolves old issues when the version is already verified", () => {
-    expect(decideCompat([pass("codex", "linux", "0.172.0")], table)).toEqual([
-      { kind: "resolve", cli: "codex" },
+  it("pins the two ACP adapters", () => {
+    expect(Object.keys(ACP_ADAPTER_PINS).sort()).toEqual([
+      "@agentclientprotocol/claude-agent-acp",
+      "@agentclientprotocol/codex-acp",
     ]);
-  });
-
-  it("opens an issue, and does not bump, when any OS fails", () => {
-    const bad: CompatResult = {
-      cli: "codex",
-      os: "windows",
-      version: "0.173.0",
-      ok: false,
-      failedCheck: "hooks",
-    };
-    const [action] = decideCompat([pass("codex", "linux", "0.173.0"), bad], table);
-    expect(action).toMatchObject({
-      kind: "issue",
-      cli: "codex",
-      version: "0.173.0",
-      check: "hooks",
-    });
-  });
-
-  it("names a failed install by `latest` when no version is known", () => {
-    const bad: CompatResult = { cli: "claude", os: "linux", ok: false, failedCheck: "install" };
-    const [action] = decideCompat([bad], table);
-    expect(action).toMatchObject({ kind: "issue", version: "latest", check: "install" });
-    expect(compatIssueTitle("claude", "latest", "install")).toBe(
-      "compat: claude latest breaks install",
-    );
-  });
-
-  it("decides each CLI on its own", () => {
-    const bad: CompatResult = {
-      cli: "claude",
-      os: "linux",
-      version: "2.2.0",
-      ok: false,
-      failedCheck: "mcp-list",
-    };
-    const actions = decideCompat([bad, pass("codex", "linux", "0.173.0")], table);
-    expect(actions.map((a) => `${a.kind}:${a.cli}`)).toEqual(["issue:claude", "bump:codex"]);
   });
 });

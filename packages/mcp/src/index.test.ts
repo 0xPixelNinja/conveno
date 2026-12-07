@@ -134,6 +134,7 @@ describe("tools", () => {
         "handoff",
         "inbox",
         "list_sessions",
+        "notify_when_done",
         "orchestrate",
         "rename",
         "send",
@@ -296,6 +297,19 @@ describe("tools", () => {
       const call = daemon.calls.filter((c) => c.method === "permission.answer").at(-1);
       expect(call?.params).toMatchObject({ requestId: "abc123", answer: want });
     }
+  });
+
+  it("send can record only, and notify_when_done asks once", async () => {
+    const a = await startPeer(root);
+    const b = await startPeer(root);
+    await Promise.all([a.text("whoami"), b.text("whoami")]);
+    const bName = (await b.text("whoami")).text.match(/Name: (\S+)/)?.[1] ?? "";
+    const quiet = await a.text("send", { to: bName, text: "for the record", wake: false });
+    expect(quiet.text).toContain("Recorded only");
+    const call = daemon.calls.filter((c) => c.method === "message.send").at(-1);
+    expect(call?.params).toMatchObject({ wake: false });
+    const r = await a.text("notify_when_done", { session: bName });
+    expect(r.text).toBe(`You will get one message when ${bName} finishes.`);
   });
 
   it("handoff sends a handoff message", async () => {

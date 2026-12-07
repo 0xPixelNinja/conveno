@@ -34,6 +34,11 @@ export interface Settings {
    * commands are asked. `full`: anything, no questions. Unset means `full`.
    */
   workerAccess?: WorkerAccess;
+  /**
+   * May the lead answer a background helper's permission requests (`answer_permission`)? Unset
+   * means no: only the person answers, from Conveno's screen.
+   */
+  leadAnswersHelpers?: boolean;
   /** What happens to a worker's request nobody answered in time. Unset means `deny`. */
   workerUnanswered?: WorkerUnanswered;
   /** How long a worker's request waits for an answer, in seconds. Unset means 120. */
@@ -109,6 +114,9 @@ export function readSettings(path: string): Settings {
         ? { workerUnanswered: o.workerUnanswered as WorkerUnanswered }
         : {}),
       ...(typeof o.updateCheck === "boolean" ? { updateCheck: o.updateCheck } : {}),
+      ...(typeof o.leadAnswersHelpers === "boolean"
+        ? { leadAnswersHelpers: o.leadAnswersHelpers }
+        : {}),
       ...(Object.keys(parseWorkerModels(o.workerModels)).length > 0
         ? { workerModels: parseWorkerModels(o.workerModels) }
         : {}),

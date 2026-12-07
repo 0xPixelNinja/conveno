@@ -10,7 +10,7 @@ Drives a coding CLI's Agent Client Protocol (ACP) server as a Conveno worker ses
 
 ## The adapters for Codex and Claude Code
 
-Codex and Claude Code have no ACP server of their own. `conveno spawn <cli>` runs the third-party adapters `@agentclientprotocol/codex-acp` and `@agentclientprotocol/claude-agent-acp` instead, in this order: the command in `CONVENO_ACP_<CLI>_CMD`, the adapter on PATH, then `npx -y <package>@<pinned version>` if the user allowed that in `conveno setup` (`acpAdapterNpx` in `<data dir>/settings.json`). The pins are in `packages/core/src/compat.json` and the nightly compat job opens a pull request when a release at least a week old is newer. They are fetched from npm at that pinned version, never bundled, and are licensed Apache-2.0. The Claude adapter depends on Anthropic's Claude Agent SDK, which is used under Anthropic's terms. Both use the CLI's own sign-in; Conveno never reads or handles it.
+Codex and Claude Code have no ACP server of their own. `conveno spawn <cli>` runs the third-party adapters `@agentclientprotocol/codex-acp` and `@agentclientprotocol/claude-agent-acp` instead, in this order: the command in `CONVENO_ACP_<CLI>_CMD`, the adapter on PATH, then `npx -y <package>@<pinned version>` if the user allowed that in `conveno setup` (`acpAdapterNpx` in `<data dir>/settings.json`). The pins are in `packages/core/src/compat.json`; they change by hand. They are fetched from npm at that pinned version, never bundled, and are licensed Apache-2.0. The Claude adapter depends on Anthropic's Claude Agent SDK, which is used under Anthropic's terms. Both use the CLI's own sign-in; Conveno never reads or handles it.
 
 ## Why a process per worker
 

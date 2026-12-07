@@ -9,6 +9,8 @@ export interface MenuContext {
     remote: boolean;
     /** Conveno started it in the background: it can be stopped. */
     spawned: boolean;
+    /** It has something waiting on you, so "Answer" shows. */
+    needs: boolean;
   };
   /** The detail is docked on the right, so "Show details" has nothing to open. */
   docked: boolean;
@@ -33,6 +35,7 @@ export function menuItems(ctx: MenuContext): ChoiceItem[] {
   return [
     ...(s
       ? [
+          ...(s.needs ? [item(here, "answer", "Answer what it asks", "y")] : []),
           item(here, "send", "Send a message", "enter"),
           ...(ctx.docked ? [] : [item(here, "peek", "Show details", "space")]),
           item(here, "lead", "Put in charge", "l"),
@@ -72,6 +75,7 @@ export const KEY_ITEMS: ChoiceItem[] = [
   { id: "start", label: "n", hint: "start a new helper" },
   { id: "stop", label: "s", hint: "stop a helper you started" },
   { id: "remove", label: "x", hint: "take it off the list" },
+  { id: "answer", label: "y", hint: "answer what it asks" },
   { id: "check", label: "c", hint: "check your tools" },
   { id: "fix", label: "f", hint: "fix a tool that needs it" },
   { id: "update", label: "u", hint: "update Conveno" },

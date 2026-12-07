@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:b5ca1cbfe38e4b5b914c7d8d86085bae05395dc75efd321138ec634963677aca synced: 2026-12-05 -->
+<!-- source: README.md sha256:3c0a6873c4c2a713f7a0d44aea839f54d4dcb9217590fe14d44e78e34ba02b7e synced: 2026-12-07 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -106,7 +106,7 @@ Cada sesión es la herramienta que ya usas, con tu inicio de sesión y su propio
 | Antigravity | Un pequeño relay que se ejecuta a su lado |
 | Grok Build | Un vigilante en la herramienta de monitor de Grok |
 
-Sigues usando cada herramienta como ahora. [compat.json](packages/core/src/compat.json) lista las versiones con las que se probó Conveno.
+Sigues usando cada herramienta como ahora. [compat.json](packages/core/src/compat.json) lista la versión más antigua de cada herramienta que funciona con Conveno y las versiones con problemas conocidos. `conveno doctor` te avisa si la tuya es una de ellas.
 
 ## Cómo funciona
 
@@ -127,7 +127,7 @@ Conveno no tiene telemetría y nunca lee los inicios de sesión ni las claves de
 
 ## Estado
 
-Conveno está en la versión 0.x y cambia rápido, así que lee el [changelog](CHANGELOG.md) antes de actualizar. El envío de mensajes entre sesiones y el despertar de las inactivas son las partes estables, y cada versión se prueba con las herramientas reales en las versiones de compat.json. La compatibilidad con Windows es más reciente que la de macOS y Linux. Antigravity y Grok Build se despiertan mediante un proceso que se ejecuta a su lado (un relay y un vigilante), lo cual es menos directo que los hooks y plugins que usan las otras herramientas.
+Conveno está en la versión 0.x y cambia rápido, así que lee el [changelog](CHANGELOG.md) antes de actualizar. El envío de mensajes entre sesiones y el despertar de las inactivas son las partes estables. La compatibilidad con Windows es más reciente que la de macOS y Linux. Antigravity y Grok Build se despiertan mediante un proceso que se ejecuta a su lado (un relay y un vigilante), lo cual es menos directo que los hooks y plugins que usan las otras herramientas.
 
 ## Preguntas frecuentes
 
