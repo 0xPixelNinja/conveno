@@ -292,6 +292,7 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
         from: req.requester?.name ?? "the user",
         access,
         ...(spec.acp?.modes?.[access] ? { mode: spec.acp.modes[access] } : {}),
+        ...(spec.acp?.sessionMeta ? { sessionMeta: { ...spec.acp.sessionMeta } } : {}),
         mcp: { command: node, args: [...script, "mcp", "--cli", cli] },
         unanswered: deps.workerUnanswered?.() === "allow" ? "allow" : "deny",
         askTimeoutMs: (deps.workerAskTimeoutSec?.() ?? 120) * 1000,

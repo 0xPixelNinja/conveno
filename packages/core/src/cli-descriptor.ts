@@ -44,6 +44,11 @@ export interface AcpCliSpec {
    * lists it in `session/new`. Absent: the CLI's mode is left alone.
    */
   modes?: Partial<Record<WorkerAccess, string>>;
+  /**
+   * `_meta` for `session/new`. Grok uses it to turn off its own always-approve for the worker's
+   * session, so every call it would ask about reaches Conveno, which applies the access preset.
+   */
+  sessionMeta?: Readonly<Record<string, boolean | string>>;
   /** What to know: an adapter package to install, how sign-in works. */
   note: string;
   /**

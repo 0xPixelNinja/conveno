@@ -28,6 +28,8 @@ export interface AcpLaunchSpec {
   access: WorkerAccess;
   /** The ACP session mode for `access`; set when the agent lists it. */
   mode?: string;
+  /** `_meta` for `session/new` (`AcpCliSpec.sessionMeta`). */
+  sessionMeta?: Record<string, boolean | string>;
   /**
    * The command that runs Conveno's MCP server, passed to the agent in `session/new` so the worker
    * can use send, inbox and the other tools even when the CLI's own config does not load it.
@@ -78,6 +80,7 @@ export function decodeAcpLaunchSpec(text: string): AcpLaunchSpec {
       (typeof o.access === "string" ? parseWorkerAccess(o.access) : undefined) ??
       DEFAULT_WORKER_ACCESS,
     ...(typeof o.mode === "string" && o.mode !== "" ? { mode: o.mode } : {}),
+    ...(metaRecord(o.sessionMeta) ? { sessionMeta: metaRecord(o.sessionMeta) } : {}),
     ...(mcp && typeof mcp.command === "string" && strings(mcp.args)
       ? { mcp: { command: mcp.command, args: mcp.args } }
       : {}),
@@ -114,4 +117,14 @@ export function takeAcpLaunchFile(path: string): AcpLaunchSpec {
   const spec = decodeAcpLaunchSpec(readFileSync(path, "utf8"));
   rmSync(path, { force: true });
   return spec;
+}
+
+/** A `sessionMeta` of string and boolean values; anything else is dropped. */
+function metaRecord(v: unknown): Record<string, boolean | string> | undefined {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return undefined;
+  const out: Record<string, boolean | string> = {};
+  for (const [k, x] of Object.entries(v)) {
+    if (typeof x === "string" || typeof x === "boolean") out[k] = x;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }

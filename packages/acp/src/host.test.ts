@@ -220,6 +220,14 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
   });
 
+  it("passes the CLI's session meta to session/new", async () => {
+    const s = await start({ sessionMeta: { yoloMode: false } });
+    await waitFor("session/new", () => agentRequests().some((r) => r.method === "session/new"));
+    const created = agentRequests().find((r) => r.method === "session/new");
+    expect(created?.params).toMatchObject({ _meta: { yoloMode: false } });
+    expect(await stop(s)).toBe(0);
+  });
+
   it("wakes an idle worker the moment a message arrives, framed as not from the user", async () => {
     const s = await start();
     await waitFor("idle", async () =>
