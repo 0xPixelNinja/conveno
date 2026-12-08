@@ -1,4 +1,5 @@
-import type { DeviceId, PairStatus } from "@conveno/protocol";
+import { ConvenoError } from "@conveno/core";
+import { type DeviceId, type PairStatus, RpcErrorCode } from "@conveno/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Ctx } from "./ctx.js";
 import { main } from "./main.js";
@@ -148,6 +149,29 @@ describe("conveno devices pair", () => {
     expect(c.errText()).toContain(text);
     expect(c.errText()).toContain("/account");
     expect(c.errText()).not.toContain("Pairing did not finish");
+  });
+
+  it("says to sign in, not to check the relay, when nobody is signed in", async () => {
+    const calls: string[] = [];
+    const client = {
+      ...fakeClient(flow, calls),
+      "devices.pair": async () => {
+        throw new ConvenoError(
+          RpcErrorCode.PermissionRequired,
+          'Not logged in. Run "conveno login".',
+          "signed_out",
+        );
+      },
+    };
+    const c = await testCtx({
+      interactive: true,
+      connect: (async () => client) as unknown as Ctx["connect"],
+    });
+    ctxs.push(c);
+    expect(await main(["devices", "pair"], c)).toBe(1);
+    expect(c.errText()).toContain("Sign in to link your computers");
+    expect(c.errText()).toContain("conveno login");
+    expect(c.errText()).not.toContain("relay status");
   });
 
   it("needs a terminal and has no flag to skip the comparison", async () => {
