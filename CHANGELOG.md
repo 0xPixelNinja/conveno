@@ -22,6 +22,8 @@
 
 ### Changed
 
+- OpenCode 2: a folder now appears in Conveno only while an OpenCode window is open in it. OpenCode's background service used to list every folder it had ever loaded and keep them online after the window closed. A folder goes offline when its last window closes and comes back when one opens again.
+- OpenCode 2: a message to an idle OpenCode session now goes straight to delivered. It no longer shows as held for the current turn first.
 - Codex: when you press Esc on a running turn, Conveno now sees it at once. Messages it had handed to Codex show as unread straight away, and new ones wait for your next prompt instead of piling up in Codex.
 - Codex helpers started in the background now use the same Codex as your own windows, not the copy that comes with the helper package.
 - Conveno now stops waking a Claude Code window after 7 quick wake-ups in a row, just under Claude Code's own limit, and says so on its row and in the window instead of going quiet. Typing in the window starts it again.
@@ -42,6 +44,9 @@
 - Grok: the request to start the watcher is now one short line, and no longer makes Grok repeat its last answer.
 - `conveno setup --dry-run` shows a long new file as one line instead of printing all of it. Doctor, pairing and helper texts say "computers" and "helpers" in plain words.
 - Codex: the lowest supported version is now 0.157.0, the first that starts Codex's shared background server by itself, so Conveno can show when Codex waits on you.
+- `conveno doctor` says that OpenCode older than 2.4.5 cannot answer questions from Conveno: they show in OpenCode's own window.
+- `conveno uninstall` now keeps the background service stopped. An OpenCode (or other) window that was still open used to start it again a second later. Setup or any `conveno` command starts it again.
+- `conveno uninstall` removes the OpenCode plugins folder when setup created it and nothing else is in it.
 - `conveno devices pair` and `join` without an account now say to sign in, instead of "The background service refused the request".
 - A background helper that stopped waking itself (after 20 rounds of back-and-forth, or 60 turns in an hour) now goes on when you send it a message. It used to stay stuck, and its row said to type in a window it doesn't have.
 - A question's heading and text no longer run together, and the question mark stays when the lead is told a helper is waiting. Setup, help and tool descriptions say "computer", not "machine".

@@ -428,6 +428,29 @@ describe("setup and doctor: version warnings share one wording", () => {
   });
 });
 
+describe("doctor: OpenCode before it can answer questions", () => {
+  const run = async (version: string) => {
+    const c = await make({
+      adapters: [opencodeAdapter],
+      compat: { opencode: { minimum: "2.2.1" } },
+      exec: async (cmd: string) =>
+        cmd === "opencode" ? { code: 0, stdout: `${version}\n` } : { code: 1, stdout: "" },
+    });
+    await main(["doctor", "--cli", "opencode"], c);
+    return c.outText() + c.errText();
+  };
+
+  it("2.4.3 meets the minimum and gets the note", async () => {
+    const text = await run("2.4.3");
+    expect(text).toContain("OpenCode 2.4.3 cannot answer questions from Conveno");
+    expect(text).not.toContain("too old");
+  });
+
+  it("2.4.5 gets no note", async () => {
+    expect(await run("2.4.5")).not.toContain("cannot answer questions");
+  });
+});
+
 describe("doctor: OpenCode below the minimum", () => {
   for (const version of ["2.2.0", "1.14.3"]) {
     it(`${version}: says it is too old once, with no config error`, async () => {

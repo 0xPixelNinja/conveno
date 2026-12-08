@@ -503,8 +503,8 @@ describe("OpenCode 2 plugin: inbox events", () => {
       data: { sessionID: "ses_main", inboxID: "msg_user_2" },
     });
     await pause();
-    // Only the held report of our own prompt; nothing for the unknown ids.
-    expect((await ran("Report")).map((r) => r.state)).toEqual(["held"]);
+    // Nothing for the unknown ids, and no held report for a wake of an idle session.
+    expect(await ran("Report")).toEqual([]);
     expect(await ran("Requeue")).toEqual([]);
     cleanup();
   });
@@ -517,23 +517,28 @@ describe("OpenCode 2 plugin: delivery reports", () => {
     data: { sessionID: "ses_main", inboxID: id },
   });
 
-  it("reports held when the prompt was taken and nothing showed it yet", async () => {
+  it("does not report held for a wake of an idle session, only delivered", async () => {
     const plugin = await load({ out: { Listen: WAKE } });
     const t = v2Context();
     const cleanup = plugin.setup(t.ctx);
     t.ended();
-    await until(async () => (await ran("Report")).length > 0);
-    const reports = await ran("Report");
-    expect(reports).toHaveLength(1);
-    expect(reports[0]).toMatchObject({ state: "held", ids: ["m1", "m2"], sessionID: "ses_main" });
+    await until(() => t.prompts.length > 0);
+    await pause(300);
+    expect(await ran("Report")).toEqual([]);
+    t.push(delivered(t.prompts[0]?.id));
+    await until(async () => (await states()).length > 0);
+    expect(await states()).toEqual(["delivered"]);
     cleanup();
   });
 
-  it("reports held and then delivered, in that order", async () => {
-    const plugin = await load({ out: { Listen: WAKE } });
+  it("reports held and then delivered, in that order, for a prompt queued behind the running turn", async () => {
+    const plugin = await load({ out: { Idle: WAKE } });
     const t = v2Context();
     const cleanup = plugin.setup(t.ctx);
-    t.ended();
+    await until(() => t.hooks["experimental.idle"] !== undefined);
+    await (t.hooks["experimental.idle"] as (e: { sessionID: string }) => Promise<void>)({
+      sessionID: "ses_main",
+    });
     await until(() => t.prompts.length > 0);
     t.push(delivered(t.prompts[0]?.id));
     await until(async () => (await states()).length >= 2);

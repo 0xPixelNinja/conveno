@@ -20,6 +20,7 @@ export * from "./mailbox.js";
 export * from "./message-format.js";
 export * from "./naming.js";
 export * from "./observer.js";
+export * from "./opencode-window.js";
 export * from "./orchestrator.js";
 export * from "./paths.js";
 export * from "./pending-turn.js";

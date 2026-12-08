@@ -24,6 +24,7 @@ import {
   isAntigravityApp,
   type ModelMenus,
   NOT_FROM_USER_NOTICE,
+  openCodeWindowOpen,
   pendingTurn,
   pidAlive,
   postToClaudeInbox,
@@ -124,6 +125,15 @@ export interface CreateServerOptions {
    * instead of the background hook listener. Only for `cli: "claude"`; unset: never.
    */
   claudeInbox?: ClaudeInboxOptions;
+  /**
+   * Is a window of the CLI open in this server's folder? Set for OpenCode 2, whose background
+   * service starts a server for every folder it ever loaded. The session registers only while a
+   * window is open and goes offline when the last one is gone. Undefined: cannot tell, keep the
+   * session as it is. Unset: always registered.
+   */
+  windowOpen?: () => Promise<boolean | undefined>;
+  /** How often `windowOpen` is asked, in milliseconds. Default 5 s. */
+  windowPollMs?: number;
 }
 
 export interface ClaudeInboxOptions {
@@ -270,6 +280,17 @@ function whoamiText(s: Session, wake: WakePath = { kind: "none" }): string {
   ].join("\n");
 }
 
+/** How often a server looks for an open window (OpenCode 2), and how many looks in a row without one take its session offline. */
+const WINDOW_POLL_MS = 5_000;
+const WINDOW_GONE_POLLS = 3;
+
+/** No window of the CLI is open in this folder, so the session is not registered yet. */
+class WindowClosed extends Error {
+  constructor() {
+    super("No window is open in this folder.");
+  }
+}
+
 /** The daemon no longer knows this session (restart, pruned, name taken). Recipient errors do not match. */
 const isSessionGone = (err: unknown): boolean =>
   err instanceof ConvenoError &&
@@ -343,6 +364,15 @@ export function createServer(opts: CreateServerOptions): McpServer {
   /** The conversation this process last bound, so a tool call binds only when it changes. */
   let boundConversation: string | undefined;
   let binding: Promise<unknown> = Promise.resolve();
+  /** The window closed: the session is offline and heartbeats stop until one opens again. */
+  let detached = false;
+  let windowTimer: ReturnType<typeof setInterval> | undefined;
+  let windowChecking = false;
+  let windowGone = 0;
+  /** Only the registration at start waits for a window; a tool call means one is in use. */
+  let eagerGate = false;
+  /** A session Conveno started or an ACP host owns: not tied to a window. */
+  let windowExempt = false;
 
   const isAlive = opts.isAlive ?? pidAlive;
   const parentGone = (): boolean => opts.parentPid !== undefined && !isAlive(opts.parentPid);
@@ -445,6 +475,8 @@ export function createServer(opts: CreateServerOptions): McpServer {
   );
 
   const register = async (): Promise<Session> => {
+    const gated = eagerGate;
+    eagerGate = false;
     const repo = await detectRepo(cwd, { exists: pathExists });
     const { hostPid, hostPids, variant } = await host;
     // A session started by `conveno spawn` or the spawn_session tool registers under the name
@@ -454,6 +486,16 @@ export function createServer(opts: CreateServerOptions): McpServer {
     if (record?.acp) {
       attached = true;
       return attachAcpSession(client, spawnDataDir, record);
+    }
+    // A session Conveno started is not tied to a window. Any other waits for one: a background
+    // service can start this server for a folder nobody has open.
+    if (record) windowExempt = true;
+    else if (
+      gated &&
+      opts.windowOpen &&
+      (await opts.windowOpen().catch(() => undefined)) === false
+    ) {
+      throw new WindowClosed();
     }
     const spawnedBy = SessionId.safeParse(record?.spawnedBy);
     const params = {
@@ -491,7 +533,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
       }
     }
     const beat = setInterval(() => {
-      if (!actingId) return;
+      if (!actingId || detached) return;
       // An orphan leaves before anything else: it must not heartbeat or register again.
       if (parentGone()) {
         void shutdown().then(() => opts.onExit?.());
@@ -544,21 +586,91 @@ export function createServer(opts: CreateServerOptions): McpServer {
     }
   };
 
-  const ensure = (): Promise<Session> => {
+  /** A window opened again: the offline session heartbeats back, or registers again when the daemon lost it. */
+  const reattach = async (): Promise<void> => {
+    detached = false;
+    windowGone = 0;
+    if (!actingId) return;
+    try {
+      await client["session.heartbeat"]({ sessionId: actingId, pid: process.pid });
+    } catch (err) {
+      if (isSessionEnded(err)) {
+        if (timer) clearInterval(timer);
+        timer = undefined;
+        opts.onExit?.();
+        return;
+      }
+      if (isSessionGone(err)) forgetSession();
+    }
+  };
+
+  /** The registration under way is the one made at start, which may find no window. */
+  let eagerPending = false;
+  /**
+   * The registered session, registering it first. `eager` is the registration at start: it waits
+   * for a window to open. A tool call means the CLI is in use, so it never does.
+   */
+  const ensure = (eager = false): Promise<Session> => {
+    if (detached) return reattach().then(() => ensure());
     if (!registering) {
-      const p: Promise<Session> = register().catch((err) => {
-        if (registering === p) registering = undefined;
+      eagerGate = eager;
+      eagerPending = eager;
+      const p: Promise<Session> = register()
+        .catch((err) => {
+          if (registering === p) registering = undefined;
+          throw err;
+        })
+        .finally(() => {
+          eagerPending = false;
+        });
+      registering = p;
+    } else if (!eager && eagerPending) {
+      // A tool call joined the start-up registration, which may turn out to wait for a window.
+      return registering.catch((err) => {
+        if (err instanceof WindowClosed) return ensure();
         throw err;
       });
-      registering = p;
     }
     return registering;
+  };
+
+  /** One look for a window of the CLI in this folder: detach after a few misses, come back when one opens. */
+  const checkWindow = async (): Promise<void> => {
+    const probe = opts.windowOpen;
+    if (!probe || windowChecking || shutting || attached || windowExempt) return;
+    windowChecking = true;
+    try {
+      const open = await probe().catch(() => undefined);
+      if (open === false) {
+        windowGone++;
+        if (windowGone >= WINDOW_GONE_POLLS && !detached && registering && actingId) {
+          detached = true;
+          // Only this process detaches; the session goes offline now, and heartbeats stop.
+          await client["session.unregister"]({ sessionId: actingId, pid: process.pid }).catch(
+            () => undefined,
+          );
+        }
+        return;
+      }
+      windowGone = 0;
+      if (detached || !registering) await ensure().catch(() => undefined);
+    } finally {
+      windowChecking = false;
+    }
+  };
+
+  const watchWindow = (): void => {
+    if (!opts.windowOpen || windowTimer) return;
+    windowTimer = setInterval(() => void checkWindow(), opts.windowPollMs ?? WINDOW_POLL_MS);
+    windowTimer.unref();
   };
 
   const shutdown = (): Promise<void> => {
     shutting ??= (async () => {
       if (timer) clearInterval(timer);
       timer = undefined;
+      if (windowTimer) clearInterval(windowTimer);
+      windowTimer = undefined;
       await inboxWaker?.stop();
       releaseInbox();
       const s = await registering?.catch(() => undefined);
@@ -574,7 +686,8 @@ export function createServer(opts: CreateServerOptions): McpServer {
 
   mcp.server.oninitialized = () => {
     const inbox = chooseWakePath();
-    ensure().then(
+    watchWindow();
+    ensure(true).then(
       () => {
         if (inbox) startInbox(inbox);
       },
@@ -1078,6 +1191,8 @@ export async function runStdio(opts: { cli: CliKind; daemonEntry?: string }): Pr
     // `parentPid` above); an orphan exits instead of heartbeating a closed window's session.
     ...(process.ppid > 1 ? { parentPid: process.ppid } : {}),
     onExit: () => void stop().then(() => process.exit(0)),
+    // OpenCode 2's background service starts this server for every folder it ever loaded.
+    ...(opts.cli === "opencode" ? { windowOpen: () => openCodeWindowOpen(process.cwd()) } : {}),
     ...(opts.cli === "claude"
       ? {
           claudeInbox: {

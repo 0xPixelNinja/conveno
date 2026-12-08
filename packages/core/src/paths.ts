@@ -37,6 +37,11 @@ export function dataPaths(platform: string, dir: string) {
     token: p.join(dir, "daemon.token"),
     database: p.join(dir, "conveno.db"),
     lock: p.join(dir, "daemon.lock"),
+    /**
+     * Left by `conveno uninstall` after it stops the daemon: a CLI window that is still open must
+     * not start it again. Setup and the `conveno` commands remove it.
+     */
+    uninstalled: p.join(dir, "uninstalled"),
     backups: p.join(dir, "backups"),
     /** The CLI writes its error logs here, and the daemon writes `daemon.log`. */
     logs: p.join(dir, "logs"),
