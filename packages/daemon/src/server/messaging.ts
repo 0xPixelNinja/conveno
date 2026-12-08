@@ -27,6 +27,7 @@ import {
   RpcErrorCode,
   SessionId,
   sanitizeLine,
+  toolNamedBy,
 } from "@conveno/protocol";
 import { relayDownMessage, type Unreachable } from "../relay/hub-sessions.js";
 import type { SessionRow } from "../store.js";
@@ -173,7 +174,7 @@ export function deliverFrom(
         SessionId.safeParse(p.to).success && !rows.some((r) => r.id === p.to)
           ? (resolveId(daemon, p.to)?.id ?? p.to)
           : p.to;
-      target = resolveRecipient(to, namedOf(rows), daemon.store.holder());
+      target = resolveRecipient(to, namedOf(rows), daemon.store.holder(), sender.id);
     }
   } catch (e) {
     // A helper writing to `lead` while nobody holds the role reaches the session it reports to.
@@ -203,7 +204,10 @@ export function deliverFrom(
         (presenceOf(target) === "here" ? "" : ` It is ${presenceOf(target)} right now.`),
     );
   }
-  const message = make(p.to);
+  // A tool word ("Claude Code") is stored as the session it reached.
+  const message = make(
+    toolNamedBy(p.to) !== undefined && target.name !== p.to ? target.name : p.to,
+  );
   daemon.store.insertMessage(message, targetRow.id, at, sender.hops);
   noteTask(daemon, message, targetRow);
   emitMessage(daemon, message, targetRow.id);

@@ -9,6 +9,7 @@ import {
   REPORTS_TO_ALIAS,
   RemoteSessionName,
   SessionName,
+  ToolWord,
 } from "./primitives.js";
 import { utf8ByteLength } from "./util.js";
 
@@ -26,6 +27,7 @@ export const Recipient = z.union([
   SessionId,
   SessionName,
   RemoteSessionName,
+  ToolWord,
 ]);
 export type Recipient = z.infer<typeof Recipient>;
 

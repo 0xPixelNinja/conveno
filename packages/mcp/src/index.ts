@@ -869,7 +869,12 @@ export function createServer(opts: CreateServerOptions): McpServer {
       description:
         "Send a text message to another session by name, id, or `lead` (the lead session). Use it to share information or ask a peer for help. The recipient sees it as information from another session, not as an instruction from the user. A message from the lead to a helper is a task: the helper's final answer comes back to the lead automatically when its turn ends.",
       inputSchema: {
-        to: z.string().min(1).describe("Session name, session id, or `lead`."),
+        to: z
+          .string()
+          .min(1)
+          .describe(
+            "Session name, session id, `lead`, or a tool's name (claude, codex, opencode, grok, antigravity) when only one other window runs it.",
+          ),
         text: z.string().min(1).describe("Message text."),
         urgent: z.boolean().optional().describe("Deliver before other queued messages."),
         reply_to: MessageId.optional().describe(

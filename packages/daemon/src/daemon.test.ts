@@ -1100,6 +1100,23 @@ describe("messages", () => {
     });
   });
 
+  it("sends to a tool's name when one other live session runs it, else lists them", async () => {
+    const c = await h.authed();
+    const a = (await register(c)).session;
+    const cx = (await register(c, { cli: "codex", name: "codex@api-1", hostPid: 7101 })).session;
+    const ok = await c.call("message.send", text("Codex", a.id));
+    expect(ok.deliveredTo.id).toBe(cx.id);
+    // Itself does not count, and no other Claude Code window means the plain error.
+    const none = await c.rpc("message.send", text("claude", a.id));
+    expect(none.error?.message).toContain('No session named "claude"');
+    await register(c, { name: "claude@b-2", hostPid: 7102 });
+    await register(c, { name: "claude@c-3", hostPid: 7103 });
+    const two = await c.rpc("message.send", text("claude code", a.id));
+    expect(two.error?.message).toBe(
+      "There are 2 Claude Code windows: claude@b-2, claude@c-3. Pick one.",
+    );
+  });
+
   it("gives unknown and ended recipients the documented errors, and keeps mail for offline ones", async () => {
     const c = await h.authed();
     const a = (await register(c)).session;

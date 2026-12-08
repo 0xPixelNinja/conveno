@@ -224,7 +224,7 @@ export class FakeDaemon {
             deliveredTo: { id: OWNER_SESSION_ID, name: OWNER_ALIAS },
           };
         }
-        const target = resolveRecipient(p.to, this.all(), this.holder);
+        const target = resolveRecipient(p.to, this.all(), this.holder, p.sessionId as SessionId);
         const message = {
           kind: p.kind,
           body: p.body,
@@ -281,7 +281,7 @@ export class FakeDaemon {
       "session.notifyWhenDone": rec(
         "session.notifyWhenDone",
         (p: { sessionId: SessionId; target: string }) => {
-          const t = resolveRecipient(p.target, this.all(), this.holder);
+          const t = resolveRecipient(p.target, this.all(), this.holder, p.sessionId);
           return { target: { id: t.id, name: t.name }, done: p.target.startsWith("idle") };
         },
       ),

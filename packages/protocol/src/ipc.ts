@@ -538,7 +538,7 @@ export const ipcMethods = {
    * `agentapi` and the environment agy gave the agent's shell, which holds the language server's
    * address and a CSRF token). The daemon keeps it in memory only, never logs or stores it, and
    * runs the wake until the window's process `hostPid` exits. A newer request for the same window
-   * replaces the older one. `hosted: false`: this daemon has no wake host for `cli`.
+   * replaces the older one (`already: true`). `hosted: false`: this daemon has no wake host for `cli`.
    */
   "wake.host": {
     params: z.object({
@@ -550,7 +550,7 @@ export const ipcMethods = {
         .refine((e) => Object.keys(e).length <= 32, "too many variables"),
       hostPid: z.number().int().positive().optional(),
     }),
-    result: z.object({ hosted: z.boolean() }),
+    result: z.object({ hosted: z.boolean(), already: z.boolean().optional() }),
   },
   "daemon.shutdown": { params: z.object({}), result: z.object({ ok: z.literal(true) }) },
   "session.list": { params: ListParams, result: z.object({ sessions: z.array(Session) }) },

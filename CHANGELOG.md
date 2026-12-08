@@ -30,6 +30,9 @@
 
 ### Fixed
 
+- A message to "claude", "codex", "antigravity" and the other tools' plain names now reaches the one other window of that tool. With several, the reply lists them: "There are 2 Claude Code windows: claude@a-1, claude@b-2. Pick one." A session's exact name still wins.
+- Codex as the lead: while Conveno's own question box is open, the lead no longer also shows as "needs you · Codex is waiting for your permission".
+- Antigravity: the relay command now prints one short line ("Relay on. End your turn now.") and the model is asked to reply with just "Done". Before, it printed nothing, and one model thought for minutes about an empty reply while another ran the command twice. Running it twice is harmless.
 - Antigravity: when a lead sends to a new window that has not had its first message yet, it is now told that Antigravity can only wake after its first message and to ask you to type anything there. Conveno's screen shows "waits for its first message" on that window, and `conveno doctor` says so too.
 - Antigravity: the short reply to Conveno's own relay start (a "." after the first message) is no longer sent to the lead as a result, so it no longer starts another lead turn.
 - A new lead window no longer starts a turn nobody typed. Becoming (or stopping being) the lead now shows with the next turn instead of waking the session.

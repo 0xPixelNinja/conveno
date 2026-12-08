@@ -35,6 +35,7 @@ export function namedOf(rows: SessionRow[]): NamedSession[] {
   return rows.map((r) => ({
     id: r.id,
     name: r.name,
+    ...(r.cli !== undefined ? { cli: r.cli } : {}),
     status: r.status,
     ...(r.awaySince !== undefined && r.status !== "offline" ? { awaySince: r.awaySince } : {}),
     ...(r.retiredAt !== undefined ? { retired: true } : {}),

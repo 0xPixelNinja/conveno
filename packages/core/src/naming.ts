@@ -11,6 +11,8 @@ import { isOnline } from "./liveness.js";
 export interface NamedSession {
   id: SessionId;
   name: string;
+  /** Which tool the session runs, when known: lets a message go to "claude" or "codex" by tool. */
+  cli?: CliKind;
   status: "idle" | "busy" | "waiting_on_question" | "offline";
   /** Missed its heartbeats since then; still a member (see `Session.awaySince`). */
   awaySince?: string;

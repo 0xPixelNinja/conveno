@@ -268,4 +268,28 @@ describe("helper needs in the lead's window", () => {
     expect(lead?.needsYou ?? []).toEqual([]);
     expect(await notes(t.helperC, t.helper.id)).toEqual([]);
   });
+
+  it("keeps Codex's 'waiting for your permission' for Conveno's own question box off the list", async () => {
+    const t = await team();
+    await t.helperC.call("needs.set", { sessionId: t.helper.id, need: permission });
+    const waiting = {
+      id: "codex-approval",
+      kind: "permission" as const,
+      text: "Codex is waiting for your permission.",
+      allowText: false,
+      answerable: "in-window" as const,
+    };
+    // No box open: a real approval, shown.
+    await t.leadC.call("needs.set", { sessionId: t.lead.id, need: waiting });
+    expect(
+      (await tui.call("session.list", {})).sessions.find((s) => s.id === t.lead.id)?.needsYou,
+    ).toHaveLength(1);
+    await t.leadC.call("needs.clear", { sessionId: t.lead.id });
+    // The box is open: the same wait is the box.
+    await t.leadC.call("needs.present", { sessionId: t.lead.id });
+    await t.leadC.call("needs.set", { sessionId: t.lead.id, need: waiting });
+    const lead = (await tui.call("session.list", {})).sessions.find((s) => s.id === t.lead.id);
+    expect(lead?.needsYou ?? []).toEqual([]);
+    expect(await notes(t.helperC, t.helper.id)).toEqual([]);
+  });
 });

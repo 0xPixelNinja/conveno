@@ -1,4 +1,4 @@
-import { RpcErrorCode } from "@conveno/protocol";
+import { type CliKind, RpcErrorCode } from "@conveno/protocol";
 import { describe, expect, it } from "vitest";
 import { ConvenoError, NO_ORCHESTRATOR_MESSAGE } from "./errors.js";
 import { claimOrchestrator, effectiveHolder, leadPresence } from "./orchestrator.js";
@@ -119,5 +119,49 @@ describe("resolveRecipient", () => {
     }
     expect(e?.code).toBe(RpcErrorCode.NotFound);
     expect(e?.message).toContain("has ended");
+  });
+});
+
+describe("resolveRecipient by tool name", () => {
+  const withCli = (name: string, cli: CliKind, status: "idle" | "offline" = "idle") => ({
+    ...sess(name, status),
+    cli,
+  });
+  const me = withCli("claude@lead-1", "claude");
+  const cx = withCli("codex@a-1", "codex");
+  const ag = withCli("antigravity@a-1", "antigravity");
+
+  it("sends to the one live session of that tool, in any plain spelling", () => {
+    const other = withCli("claude@b-1", "claude");
+    const all = [me, other, cx, ag];
+    for (const to of ["claude", "Claude Code", "claude-code", " CLAUDE  code "]) {
+      expect(resolveRecipient(to, all, null, me.id)).toBe(other);
+    }
+    expect(resolveRecipient("codex", all, null, me.id)).toBe(cx);
+    for (const to of ["antigravity", "agy", "Antigravity CLI"]) {
+      expect(resolveRecipient(to, all, null, me.id)).toBe(ag);
+    }
+  });
+  it("lists the windows plainly when several match", () => {
+    const a = withCli("claude@a-1", "claude");
+    const b = withCli("claude@b-2", "claude");
+    expect(() => resolveRecipient("claude", [a, b, cx], null)).toThrow(
+      "There are 2 Claude Code windows: claude@a-1, claude@b-2. Pick one.",
+    );
+    // The sender is not counted: two others plus the sender is still two.
+    expect(() => resolveRecipient("claude code", [me, a, b], null, me.id)).toThrow(/There are 2 /);
+  });
+  it("lets an exact session name win, even one that is a tool word", () => {
+    const named = withCli("claude", "codex");
+    const real = withCli("claude@a-1", "claude");
+    expect(resolveRecipient("claude", [named, real], null)).toBe(named);
+  });
+  it("does not use the sender, an ended or an offline session", () => {
+    const gone = { ...withCli("codex@z-1", "codex"), retired: true };
+    const off = withCli("codex@y-1", "codex", "offline");
+    expect(() => resolveRecipient("codex", [cx, gone, off], null, cx.id)).toThrow(
+      /No session named "codex"/,
+    );
+    expect(() => resolveRecipient("grok", [me, cx], null)).toThrow(/No session named "grok"/);
   });
 });

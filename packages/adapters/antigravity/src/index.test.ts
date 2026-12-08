@@ -172,10 +172,14 @@ describe("plan", () => {
     expect(rule).toContain("only when a message that begins `[conveno] Start Conveno's relay now`");
     expect(START_RELAY_TEXT.startsWith("[conveno] Start Conveno's relay now")).toBe(true);
     expect(rule).toContain("in the foreground, not as a background command");
-    expect(rule).toContain("end your turn without writing anything more");
+    expect(rule).toContain(
+      'Run it once. It returns at once and prints one short line. Then reply with just "Done"',
+    );
+    expect(rule).not.toContain("prints nothing");
+    expect(START_RELAY_TEXT).not.toContain("prints nothing");
     expect(START_RELAY_TEXT).not.toContain("IsDaemon");
     expect(START_RELAY_TEXT).toContain("in the foreground");
-    expect(START_RELAY_TEXT).toContain("end your turn without writing anything more");
+    expect(START_RELAY_TEXT).toContain('reply with just "Done"');
   });
 
   it("removes the tool hook groups on uninstall, and installs again from nothing to nothing", async () => {
