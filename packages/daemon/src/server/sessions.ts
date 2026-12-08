@@ -90,7 +90,7 @@ function endedError(row: SessionRow): ConvenoError {
  */
 export function requireOnline(daemon: Daemon, id: string): SessionRow {
   const row = requireSession(daemon, id);
-  if (isRetired(row)) throw endedError(row);
+  if (isRetired(row) || daemon.ended.has(row.id)) throw endedError(row);
   if (isHere(row)) return row;
   return revive(daemon, row);
 }
@@ -239,8 +239,10 @@ export function adoptTarget(
   }
   const before =
     p.resume?.sessionId === undefined ? undefined : resolveId(daemon, p.resume.sessionId);
+  // A window whose CLI said it ended comes back only as the same conversation (rule 1).
   if (
     before &&
+    !daemon.ended.has(before.id) &&
     rows.some((r) => r.id === before.id) &&
     samePath(before.cwd, p.cwd, daemon.platform) &&
     (before.hostPid === undefined ||
@@ -252,7 +254,9 @@ export function adoptTarget(
   if (acp || p.hostPid === undefined || !oneWindowPerHost(p.cli)) return undefined;
   const same = rows.filter(
     (r) =>
-      r.hostPid === p.hostPid && (p.cli !== "opencode" || samePath(r.cwd, p.cwd, daemon.platform)),
+      !daemon.ended.has(r.id) &&
+      r.hostPid === p.hostPid &&
+      (p.cli !== "opencode" || samePath(r.cwd, p.cwd, daemon.platform)),
   );
   const here = same.filter(isHere);
   if (here.length > 0) return pick(here);
@@ -289,6 +293,7 @@ function adopt(daemon: Daemon, row: SessionRow, p: IpcParams<"session.register">
   if (p.cliVersion !== undefined) fields.cliVersion = p.cliVersion;
   daemon.store.updateSession(row.id, fields);
   daemon.offlineSince.delete(row.id);
+  daemon.ended.delete(row.id);
   const now = requireSession(daemon, row.id);
   if (p.pid !== undefined) attachedOf(daemon, now).add(p.pid);
   if (p.model !== undefined) setModelLabel(daemon, row.id, p.model);
@@ -380,7 +385,7 @@ export async function registerAsync(daemon: Daemon, p: IpcParams<"session.regist
 
 export function heartbeat(daemon: Daemon, sessionId: SessionId, pid?: number) {
   const row = requireSession(daemon, sessionId);
-  if (isRetired(row)) throw endedError(row);
+  if (isRetired(row) || daemon.ended.has(row.id)) throw endedError(row);
   const at = daemon.iso();
   if (isHere(row)) {
     if (pid !== undefined) attachedOf(daemon, row).add(pid);
@@ -452,7 +457,7 @@ export function depart(
  */
 export function unregister(daemon: Daemon, sessionId: SessionId, pid?: number) {
   const row = requireSession(daemon, sessionId);
-  if (isRetired(row)) return { ok: true as const };
+  if (isRetired(row) || daemon.ended.has(row.id)) return { ok: true as const };
   if (pid !== undefined) {
     if (row.status === "offline") return { ok: true as const };
     const set = attachedOf(daemon, row);
@@ -471,8 +476,16 @@ export function unregister(daemon: Daemon, sessionId: SessionId, pid?: number) {
     depart(daemon, sessionId, "unregistered");
     return { ok: true as const };
   }
-  // Without a pid the session ended for good (a Codex SessionEnd, an ACP host that exited).
-  depart(daemon, sessionId, "unregistered", { retire: true });
+  // Without a pid the session ended. A background helper (its ACP host exited) ends for good: it
+  // can never come back, and leaves the lead role if it had it. A window (a Codex SessionEnd) is
+  // closed, refusing its leftover processes, but its conversation may be resumed: it keeps its mail
+  // and lead role until then, as any closed window does.
+  if (row.deliveryTier === "acp") {
+    depart(daemon, sessionId, "unregistered", { retire: true });
+    return { ok: true as const };
+  }
+  daemon.ended.add(sessionId);
+  if (row.status !== "offline") depart(daemon, sessionId, "unregistered");
   return { ok: true as const };
 }
 
@@ -484,7 +497,7 @@ export function remove(daemon: Daemon, sessionId: SessionId) {
   const row = requireSession(daemon, sessionId);
   const shown = { ...view(daemon, row), status: "offline" as const };
   // A window that is still open registers again: it keeps this name, which may be one the person chose.
-  if (row.status !== "offline" && !isRetired(row)) {
+  if (row.status !== "offline" && !isRetired(row) && !daemon.ended.has(row.id)) {
     const pids = new Set(attachedOf(daemon, row));
     daemon.removedNames.set(sessionId, {
       cli: row.cli,

@@ -111,15 +111,7 @@ export function setNative(daemon: Daemon, p: IpcParams<"session.setNative">) {
   if (row.nativeId === p.nativeId) return { session: view(daemon, row) };
   const all = daemon.store.allSessions().filter((r) => r.id !== row.id && !isRetired(r));
   // A closed window resumed: the conversation's old session survives, with its id, mail and role.
-  const closed = all.find(
-    (r) =>
-      r.nativeId === p.nativeId &&
-      r.status === "offline" &&
-      r.cli === row.cli &&
-      samePath(r.cwd, row.cwd, daemon.platform) &&
-      r.deliveryTier !== "acp" &&
-      row.deliveryTier !== "acp",
-  );
+  const closed = row.deliveryTier === "acp" ? undefined : closedHolder(daemon, row, p.nativeId);
   if (closed) return { session: merge(daemon, row, closed, row.pid) };
   const others = all.filter((r) => r.nativeId === p.nativeId && r.status !== "offline");
   daemon.store.tx(() => {
@@ -230,25 +222,6 @@ export function bind(daemon: Daemon, p: IpcParams<"session.bind">) {
   if (caller && caller.cli !== p.cli) return { session: null };
   const rows = daemon.store.allSessions().filter((r) => r.status !== "offline" && r.cli === p.cli);
   if (!caller && p.hostPid === undefined) return bindWithoutHost(daemon, rows, p);
-  // A closed window resumed (`claude --resume`, a reopened conversation): the process's new session
-  // is merged into the conversation's old one, which keeps its id, mail and lead role.
-  const closed =
-    caller && caller.deliveryTier !== "acp" && !rows.some((r) => r.nativeId === p.nativeId)
-      ? daemon.store
-          .allSessions()
-          .filter(
-            (r) =>
-              r.cli === p.cli &&
-              r.status === "offline" &&
-              !isRetired(r) &&
-              r.deliveryTier !== "acp" &&
-              r.nativeId === p.nativeId &&
-              r.id !== caller.id &&
-              samePath(r.cwd, caller.cwd, daemon.platform),
-          )
-          .pop()
-      : undefined;
-  if (caller && closed) return { session: merge(daemon, caller, closed, p.pid) };
   let holder = rows.find((r) => r.nativeId === p.nativeId);
   if (holder && !caller && p.hostPid !== undefined) {
     // The same conversation resumed in a second terminal: the id names the other terminal's
@@ -269,6 +242,11 @@ export function bind(daemon: Daemon, p: IpcParams<"session.bind">) {
   }
   const row = caller ?? windowRow(daemon, rows, p);
   if (!row) return { session: null };
+  // A closed window resumed (`claude --resume`, `codex resume`, a reopened conversation): this
+  // window's new session is merged into the conversation's old one, which keeps its id, mail and
+  // lead role. From a hook only at a turn start, like any move of a window.
+  const closed = row.deliveryTier === "acp" ? undefined : closedHolder(daemon, row, p.nativeId);
+  if (closed && (caller || p.turnStart)) return { session: merge(daemon, row, closed, p.pid) };
   if (!caller) touchHook(daemon, row.id);
   // An old conversation finishing (a Stop, an idle) must not change the window's state. A window
   // that has no conversation yet has none to protect.
@@ -294,6 +272,23 @@ export function bind(daemon: Daemon, p: IpcParams<"session.bind">) {
   // Messages that waited while the daemon could not reach the session can go now.
   daemonWake(daemon, row.id);
   return { session: view(daemon, requireSession(daemon, row.id)) };
+}
+
+/** The closed (offline, not retired) session of the same CLI and folder that holds `nativeId`. */
+function closedHolder(daemon: Daemon, row: SessionRow, nativeId: string): SessionRow | undefined {
+  return daemon.store
+    .allSessions()
+    .filter(
+      (r) =>
+        r.id !== row.id &&
+        r.cli === row.cli &&
+        r.status === "offline" &&
+        !isRetired(r) &&
+        r.deliveryTier !== "acp" &&
+        r.nativeId === nativeId &&
+        samePath(r.cwd, row.cwd, daemon.platform),
+    )
+    .pop();
 }
 
 /**
@@ -371,6 +366,7 @@ export function merge(
     });
   }
   if (back) daemon.offlineSince.delete(into.id);
+  daemon.ended.delete(into.id);
   for (const r of reports) emitSession(daemon, r.id, "updated");
   emitSession(daemon, into.id, "updated");
   // The moved mail may now wake the survivor.

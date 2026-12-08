@@ -17,7 +17,7 @@
 ### Fixed
 
 - A message you send now always goes through and wakes the session, in a window too. It clears a paused session and the Claude Code quick-wake stop.
-- A session keeps its name, messages and lead role after `/mcp` reconnects, after `claude --resume`, and when its window is reopened. Helpers keep reporting to the lead after it reconnects.
+- A session keeps its name, messages and lead role after `/mcp` reconnects, after `claude --resume` or `codex resume`, and when its window is reopened. Helpers keep reporting to the lead after it reconnects.
 - Background helpers no longer stop when the computer wakes from sleep.
 - Questions to you and "tell me when done" watches survive a daemon restart.
 - Windows: each process lookup left a `conveno-wmi-*.js` file in the temp folder (69 on one computer). One file per script is now reused, and the old ones are removed when the daemon starts.

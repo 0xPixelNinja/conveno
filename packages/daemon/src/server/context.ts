@@ -154,6 +154,13 @@ export class Daemon {
   /** When the last sleep or clock step was noticed: sessions get a fresh window from then. */
   resumedMs = 0;
   /**
+   * Windows whose CLI said the session ended (a Codex SessionEnd: unregister without a pid). Their
+   * heartbeats and calls are refused, so a leftover MCP process cannot bring them back, but the same
+   * conversation resumed later (`codex resume`) takes the row back with its mail and lead role.
+   * In memory only.
+   */
+  readonly ended = new Set<string>();
+  /**
    * The MCP processes attached to each session (a window can have several: a reconnect, a thread's
    * second server). In memory only: a daemon that restarted learns them again, because every
    * process sends its pid with each heartbeat, and the session's own `pid` seeds the set.

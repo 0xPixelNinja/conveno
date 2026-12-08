@@ -189,9 +189,9 @@ describe("lead log", () => {
     expect(out[1]).toMatch(/^\S+ lead=beta previous=alpha via=unknown$/);
   });
 
-  it("keeps the lead when it goes offline, and logs it ending", async () => {
+  it("keeps the lead when it goes offline, and logs a background lead ending", async () => {
     const c = await h.authed();
-    const a = (await register(c, { hostPid: 7001, name: "alpha" })).session;
+    const a = (await register(c, { hostPid: 7001, name: "alpha", acp: true })).session;
     await register(c, { hostPid: 7002, name: "beta" });
     await c.call("orchestrator.claim", { sessionId: a.id, via: "cli" });
     await goOffline(7001);

@@ -871,9 +871,9 @@ describe("orchestrator", () => {
     expect((await c.call("message.send", text("lead", helper.id))).deliveredTo.id).toBe(other.id);
   });
 
-  it("keeps the error when the spawner is gone too", async () => {
+  it("keeps the error when the spawner ended too", async () => {
     const c = await h.authed();
-    const boss = (await register(c, { name: "boss", hostPid: 50 })).session;
+    const boss = (await register(c, { name: "boss", hostPid: 50, acp: true })).session;
     const helper = (
       await register(c, { name: "helper", hostPid: 60, spawned: true, spawnedBy: boss.id })
     ).session;
@@ -883,9 +883,9 @@ describe("orchestrator", () => {
     expect(r.error?.message).toContain("No session holds the orchestrator role");
   });
 
-  it("vacates the role when the holder unregisters, with no automatic pass", async () => {
+  it("vacates the role when a background holder ends, with no automatic pass", async () => {
     const c = await h.authed();
-    const a = (await register(c)).session;
+    const a = (await register(c, { acp: true })).session;
     const b = (await register(c)).session;
     await c.call("orchestrator.claim", { sessionId: a.id });
     await c.call("session.unregister", { sessionId: a.id });
@@ -897,12 +897,22 @@ describe("orchestrator", () => {
     });
   });
 
-  it("rejects a claim from an unknown or offline session", async () => {
+  it("keeps the role with a window whose CLI ended its session, for a resume", async () => {
+    const c = await h.authed();
+    const a = (await register(c)).session;
+    const b = (await register(c)).session;
+    await c.call("orchestrator.claim", { sessionId: a.id });
+    await c.call("session.unregister", { sessionId: a.id });
+    const r = await c.call("message.send", text("orchestrator", b.id));
+    expect(r.deliveredTo).toMatchObject({ id: a.id, presence: "offline" });
+  });
+
+  it("rejects a claim from an unknown or ended session", async () => {
     const c = await h.authed();
     expect(
       (await c.rpc("orchestrator.claim", { sessionId: "01J0000000000000000000000A" })).error?.code,
     ).toBe(RpcErrorCode.NotFound);
-    const a = (await register(c)).session;
+    const a = (await register(c, { acp: true })).session;
     await c.call("session.unregister", { sessionId: a.id });
     expect((await c.rpc("orchestrator.claim", { sessionId: a.id })).error?.code).toBe(
       RpcErrorCode.NotFound,
@@ -1103,13 +1113,14 @@ describe("messages", () => {
     h.daemon.sweep();
     const offline = await c.call("message.send", text("beta", a.id));
     expect(offline.deliveredTo).toEqual({ id: b.id, name: "beta", presence: "offline" });
-    // Ended for good: refused.
-    await c.call("session.unregister", { sessionId: b.id });
-    const ended = await c.rpc("message.send", text("beta", a.id));
-    expect(ended.error?.message).toBe(
-      'Session "beta" has ended. Run list_sessions to see who is available.',
+    // A background helper that ended for good: refused.
+    const w = (await register(c, { name: "worker", acp: true })).session;
+    await c.call("session.unregister", { sessionId: w.id });
+    const gone = await c.rpc("message.send", text("worker", a.id));
+    expect(gone.error?.message).toBe(
+      'Session "worker" has ended. Run list_sessions to see who is available.',
     );
-    const byId = await c.rpc("message.send", text(b.id, a.id));
+    const byId = await c.rpc("message.send", text(w.id, a.id));
     expect(byId.error?.code).toBe(RpcErrorCode.NotFound);
   });
 

@@ -53,7 +53,7 @@ SIGINT or SIGTERM after closing cleanly.
   (or the same host process) matches it, so an MCP reconnect, `--resume` or a reopened window keeps
   the id, name, mail and lead role. A merged or replaced id stays an alias for 7 days.
 - Lead: an assignment, not a presence. It changes only on a claim, a clear, the person removing the
-  lead, the lead ending, or retention pruning it. A claim moves the old lead's reports to `lead`, its
+  lead, a background lead ending, or retention pruning it. A claim moves the old lead's reports to `lead`, its
   helpers (the ones it started while leading), their requests and its done watches to the new lead.
 - Limits: a recipient may hold 1000 unread messages (`-32004` beyond that). One `message.inbox` or
   `message.deliver` response carries at most about 900 KB of messages; the rest stay unread for the

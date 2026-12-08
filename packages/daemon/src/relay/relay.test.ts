@@ -409,7 +409,7 @@ describe("two devices through the relay", { timeout: 30_000 }, () => {
     const B = await device(relay);
     await pair(A.c, B.c);
     const a1 = (await register(A.c, { name: "web" })).session;
-    const b1 = (await register(B.c, { name: "api" })).session;
+    const b1 = (await register(B.c, { name: "api", acp: true })).session;
     const target = await remoteNamed(A.c, "api");
     const bId = (await B.c.call("devices.list")).devices.find((d) => d.self)?.deviceId;
     // B's session leaves, and A misses the update: it still lists "api".

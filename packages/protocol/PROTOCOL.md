@@ -89,8 +89,11 @@ Away for 10 minutes while its host still runs, the session counts as closed (`st
 still with nothing else changing. A session goes `offline` at once when its `hostPid` is gone, or
 when its last MCP process leaves and no host process is running; only then do its permission
 requests end (`worker_offline`), its questions go and sessions waiting for it to finish get "went
-offline". A session that ended for good (a Codex SessionEnd, an ACP host that exited: unregister
-without a pid) is retired: it is never brought back or adopted, and messages to it are refused. Only
+offline". Unregister without a pid ends a session. A background helper (its ACP host exited) is
+then retired: it is never brought back or adopted, leaves the lead role, and messages to it are
+refused. A window whose CLI ended its session (a Codex SessionEnd) is closed and refuses its
+leftover processes, but keeps its mail and lead role, and the same conversation resumed later takes
+it back. Only
 `hostPid` is watched: the launchers exit with the MCP server, and the shells and terminals above the
 CLI can outlive it, so neither says anything about whether the session is alive. After a sleep or a
 clock step (the wall clock moved far more than the monotonic one between two sweeps, or the other
@@ -103,8 +106,8 @@ retired, in this order: the same conversation in the same folder (unless another
 it); the given id (following aliases) whose host is gone or is the caller's, in the same folder; for
 a CLI with one window per process, the same host process (away or closed rows only in the same
 folder). Adopting keeps the id, name (a fresh one if another session took it), mail, lead role and
-helpers. `session.bind` merges a new session into a closed one that holds the conversation the same
-way. A merged or replaced id stays an alias of the survivor for 7 days: messages and references to
+helpers. `session.bind` (from the MCP server, or a hook at a turn start) merges the window's new session into
+a closed one of the same CLI and folder that holds the conversation, the same way. A merged or replaced id stays an alias of the survivor for 7 days: messages and references to
 it reach the survivor.
 
 ## 4. Message
@@ -260,14 +263,14 @@ Recipient resolution and its errors (all -32002 NotFound):
 |---|---|
 | `orchestrator` with no holder (and, from a helper, nobody it reports to) | `No session holds the orchestrator role. Run orchestrate in the session you want to use.` |
 | unknown name or id | `No session named "<to>". Run list_sessions to see who is available.` |
-| retired session | `Session "<name>" has ended. Run list_sessions to see who is available.` |
+| retired session (a background helper that ended) | `Session "<name>" has ended. Run list_sessions to see who is available.` |
 
 Away and offline sessions are recipients like any other: the message is queued for them. A name
 several sessions share means the present one, else the newest.
 
 The lead is an assignment, not a presence. Away, closed, a daemon restart, a sleep or an MCP
 reconnect never change the holder. Only `orchestrator.claim`, `orchestrator.clear`, the person
-removing the lead, the lead ending (retired), or retention pruning it do; each change bumps an epoch.
+removing the lead, a background lead ending (retired), or retention pruning it do; each change bumps an epoch.
 A preferred lead CLI claims only when nobody holds the role. The person may make an away or closed
 session the lead.
 

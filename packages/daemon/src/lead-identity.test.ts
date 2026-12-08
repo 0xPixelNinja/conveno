@@ -154,6 +154,40 @@ describe("stable identity", () => {
     expect((await c.call("message.send", text(b.id, n.id))).deliveredTo.id).toBe(a.id);
   });
 
+  it("codex resume: the window's hook binds the thread and the ended session comes back", async () => {
+    const c = await h.authed();
+    const a = (await register(c, { cli: "codex", hostPid: 800, pid: 81 })).session;
+    await c.call("session.bind", {
+      cli: "codex",
+      nativeId: "thread-t",
+      hostPid: 800,
+      turnStart: true,
+    });
+    const b = (await register(c, { cli: "codex", hostPid: 801, pid: 82 })).session;
+    await c.call("orchestrator.claim", { sessionId: a.id });
+    await c.call("message.inbox", { sessionId: a.id });
+    // Codex's SessionEnd: the window says the session ended. A stray process cannot bring it back.
+    await c.call("session.unregister", { sessionId: a.id });
+    expect((await c.rpc("session.heartbeat", { sessionId: a.id, pid: 81 })).error).toBeDefined();
+    await c.call("message.send", text(b.id, "lead", "while closed"));
+    // `codex resume`: a new window registers, and its first turn's hook binds the same thread.
+    const n = (await register(c, { cli: "codex", hostPid: 802, pid: 83 })).session;
+    expect(n.id).not.toBe(a.id);
+    const bound = await c.call("session.bind", {
+      cli: "codex",
+      nativeId: "thread-t",
+      hostPid: 802,
+      turnStart: true,
+    });
+    expect(bound.session?.id).toBe(a.id);
+    expect(bound.session?.isOrchestrator).toBe(true);
+    expect(await one(c, n.id)).toBeUndefined();
+    expect((await unread(c, a.id)).map((m) => bodyOf(m).text)).toEqual(["while closed"]);
+    expect(
+      (await c.call("session.heartbeat", { sessionId: a.id, pid: 83 })).lastSeenAt,
+    ).toBeDefined();
+  });
+
   it("answers an ended session with its own reason", async () => {
     const c = await h.authed();
     const a = (await register(c, { hostPid: 900 })).session;
