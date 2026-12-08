@@ -30,6 +30,8 @@
 
 ### Fixed
 
+- A lead window you quit and brought back (`codex resume`, `claude --resume`) is asked for a helper's question again. Before, Conveno forgot that the window could show a question box, so the lead was told to send you to Conveno's screen instead.
+
 - Codex: while a window waits on a permission or a question, Conveno reads the conversation again every few seconds. If Codex's shared background server restarted behind the scenes (it updates itself), the "needs you" line now goes away instead of staying for good. A turn that ends already cleared it.
 - A turn-end report that starts with a byte order mark (a Windows tool writing the input) is read instead of dropped. When a Codex answer still arrives empty, it is the model service sending the final message without its text, as one gateway does; Codex shows nothing then either, and the lead is told Conveno could not read the answer.
 - Codex: an open window is no longer taken for closed because a word in its prompt or options looks like a Codex command (`codex "review and apply the fix"`, `codex --profile debug`). Only the command itself counts, and on Linux each argument is read apart. A window started with `-C` in another folder counts for that folder. A check that finds no window now never takes a session in a turn offline, nor one whose window it never saw.

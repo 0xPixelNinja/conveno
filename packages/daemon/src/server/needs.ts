@@ -588,10 +588,17 @@ export function moveNeeds(daemon: Daemon, from: string, into: string): void {
 }
 
 /** The session went offline or was removed: its needs end, and their waiters stop. */
-export function forgetNeeds(daemon: Daemon, sessionId: SessionId | string): void {
+export function forgetNeeds(
+  daemon: Daemon,
+  sessionId: SessionId | string,
+  opts: { keepForms?: boolean } = {},
+): void {
   dropNeeds(daemon, sessionId);
-  // Its window can no longer show question boxes; a heartbeat that brings it back says so again.
-  daemon.forms.delete(sessionId);
+  // Its window can no longer show question boxes. A session that only went offline keeps what its
+  // window could do: Codex starts its MCP server on the first Conveno tool call, so a resumed
+  // window says nothing until the lead's first call, and the note that asks for `show_need` is
+  // what makes that call. A session that is gone for good, or one that ended, forgets it.
+  if (!opts.keepForms) daemon.forms.delete(sessionId);
   for (const [k, pres] of daemon.presentations) {
     if (pres.asker === sessionId) daemon.presentations.delete(k);
   }
