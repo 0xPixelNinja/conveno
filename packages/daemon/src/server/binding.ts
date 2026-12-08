@@ -330,7 +330,7 @@ export function window(daemon: Daemon, p: IpcParams<"session.window">) {
     .filter((r) => r.status !== "offline" && r.cli === p.cli && r.deliveryTier !== "acp");
   const folder = rows.filter((r) => samePath(r.cwd, p.cwd, daemon.platform));
   const held = (r: SessionRow): number | undefined => {
-    const pid = daemon.windows.get(r.id);
+    const pid = daemon.windowPids.get(r.id);
     return pid !== undefined && (pid === p.windowPid || daemon.isAlive(pid)) ? pid : undefined;
   };
   let row = folder.find((r) => held(r) === p.windowPid);
@@ -343,7 +343,7 @@ export function window(daemon: Daemon, p: IpcParams<"session.window">) {
     if (!row && folder[0]) row = addWindowRow(daemon, folder[0]);
   }
   if (!row) return { session: null };
-  daemon.windows.set(row.id, p.windowPid);
+  daemon.windowPids.set(row.id, p.windowPid);
   touchHook(daemon, row.id);
   if (p.nativeId === undefined || row.nativeId === p.nativeId)
     return { session: view(daemon, row) };
@@ -474,7 +474,7 @@ export function merge(
   daemon.listeners.delete(from.id);
   daemon.woken.delete(from.id);
   daemon.attached.delete(from.id);
-  daemon.windows.delete(from.id);
+  daemon.windowPids.delete(from.id);
   daemon.hookAt.delete(from.id);
   daemon.offlineSince.delete(from.id);
   daemon.lastSent.delete(from.id);

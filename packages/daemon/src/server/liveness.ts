@@ -106,7 +106,7 @@ export function pruneRetention(daemon: Daemon): void {
     daemon.wakersOff.delete(r.id);
     daemon.offlineSince.delete(r.id);
     daemon.attached.delete(r.id);
-    daemon.windows.delete(r.id);
+    daemon.windowPids.delete(r.id);
     daemon.hookAt.delete(r.id);
     daemon.lastSent.delete(r.id);
     moveTask(daemon, r.id);
@@ -157,7 +157,7 @@ function handOver(daemon: Daemon, row: SessionRow): boolean {
         r.status !== "offline" &&
         r.cli === row.cli &&
         samePath(r.cwd, row.cwd, daemon.platform) &&
-        daemon.windows.has(r.id) &&
+        daemon.windowPids.has(r.id) &&
         pidsOf(daemon, r) === 0,
     );
   if (!heir) return false;
@@ -193,9 +193,9 @@ export function sweep(daemon: Daemon, sweepMs = DEFAULT_SWEEP_MS): void {
     if (row.status === "offline") continue;
     // A window's session of its own (a second window in a folder) has no MCP process to heartbeat:
     // it lives while its window does.
-    const win = daemon.windows.get(row.id);
+    const win = daemon.windowPids.get(row.id);
     if (win !== undefined && !daemon.isAlive(win)) {
-      daemon.windows.delete(row.id);
+      daemon.windowPids.delete(row.id);
       if (pidsOf(daemon, row) === 0) {
         depart(daemon, row.id, "offline");
         continue;

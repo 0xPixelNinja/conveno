@@ -508,7 +508,7 @@ export function depart(
   daemon.listeners.delete(sessionId);
   daemon.woken.delete(sessionId);
   daemon.attached.delete(sessionId);
-  daemon.windows.delete(sessionId);
+  daemon.windowPids.delete(sessionId);
   daemon.hookAt.delete(sessionId);
   settleAsksOf(daemon, sessionId);
   forgetNeeds(daemon, sessionId);
@@ -597,7 +597,7 @@ export function remove(daemon: Daemon, sessionId: SessionId) {
   daemon.offlineSince.delete(sessionId);
   moveTask(daemon, sessionId);
   daemon.attached.delete(sessionId);
-  daemon.windows.delete(sessionId);
+  daemon.windowPids.delete(sessionId);
   daemon.hookAt.delete(sessionId);
   daemon.lastSent.delete(sessionId);
   daemon.modelLabels.delete(sessionId);
