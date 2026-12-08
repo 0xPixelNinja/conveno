@@ -93,6 +93,8 @@ export const ResultMeta = z.object({
   afterPerson: z.literal(true).optional(),
   /** The tool did not say what the helper answered: the body is only a status. */
   noText: z.literal(true).optional(),
+  /** Messages the helper sent the lead itself while on this task; the result is posted anyway. */
+  alsoSent: z.number().int().positive().optional(),
 });
 export type ResultMeta = z.infer<typeof ResultMeta>;
 

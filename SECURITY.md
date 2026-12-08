@@ -62,6 +62,12 @@ takes the answer only from Conveno's interactive screen (`needs.answer` from a `
 MCP tool or agent can, and an answer in the window always works. With no answer the hook steps aside
 and the window decides.
 
+"Only the person answers" holds at Conveno's own tools: nothing Conveno gives an AI can answer a
+helper's question or permission. It is not a sandbox. An AI that can run shell commands on your
+computer runs them as you, so it could act as you outside Conveno, for example by driving Conveno's
+screen or a helper's window. How much a session may run on its own is your choice in each tool
+(full-access modes and Conveno's "everything" helper access let it run commands without asking).
+
 A background helper's calls outside its access preset go to the session that spawned it as a "wants
 to run" notice, answered with `answer_permission`; with no spawner, or no answer in time, the call is
 denied unless `workerUnanswered` is `"allow"`.

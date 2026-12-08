@@ -133,7 +133,7 @@ describe("wake limits", () => {
     );
   });
 
-  it("lets a task from the lead go on with a session the hourly limit paused, and another helper's message not", async () => {
+  it("keeps a session the hourly limit paused paused for the lead's task; the person or the hour lifts it", async () => {
     const c = await setup({ limit: 1, windowMs: 3_600_000, chain: 20 });
     const lead = (await register(c, { name: "main", cli: "opencode" })).session;
     const x = (await register(c, { name: "x", cli: "opencode" })).session;
@@ -145,14 +145,50 @@ describe("wake limits", () => {
     await send(c, y.id, "x", "again");
     expect((await wake(c, x.id)).messages).toEqual([]);
     expect((await sessionOf(c, x.id))?.wakeStopped?.reason).toBe("hourly");
-    // Another helper's message does not lift the pause.
-    await send(c, y.id, "x", "and again");
-    expect((await wake(c, x.id)).messages).toEqual([]);
-    // The lead's does, as the notice says.
+    // Neither another helper's message nor the lead's task lifts the pause.
     await send(c, lead.id, "x", "go on");
+    expect((await wake(c, x.id)).messages).toEqual([]);
+    expect((await sessionOf(c, x.id))?.wakeStopped?.reason).toBe("hourly");
+    // The person's message does, and brings what waited with it.
+    await c.call("owner.send", { to: "x", text: "carry on" });
     const got = (await wake(c, x.id)).messages.map((m) => bodyOf(m).text);
-    expect(got).toContain("go on");
+    expect(got).toEqual(["again", "go on", "carry on"]);
     expect((await sessionOf(c, x.id))?.wakeStopped).toBeUndefined();
+  });
+
+  it("holds the lead's task sent from the turn the pause notice started, and counts that turn", async () => {
+    const c = await setup({ limit: 60, windowMs: 3_600_000, chain: 2 });
+    const lead = (await register(c, { name: "main", cli: "opencode" })).session;
+    const helper = (await register(c, { name: "h", cli: "opencode" })).session;
+    const z = (await register(c, { name: "z", cli: "opencode" })).session;
+    await c.call("orchestrator.claim", { sessionId: lead.id });
+    await send(c, lead.id, "h", "task 0");
+    expect((await wake(c, helper.id)).messages).toHaveLength(1);
+    await send(c, helper.id, "main", "result 0");
+    await c.call("turn.end", { sessionId: helper.id, allowContinue: false });
+    expect((await wake(c, lead.id)).messages).toHaveLength(1);
+    await send(c, lead.id, "h", "task 1");
+    await c.call("turn.end", { sessionId: lead.id, allowContinue: false });
+    expect((await wake(c, helper.id)).messages).toEqual([]);
+    expect((await sessionOf(c, helper.id))?.wakeStopped?.reason).toBe("chain");
+    // The pause notice wakes the lead; nobody typed, so that turn still counts.
+    const told = (await wake(c, lead.id)).messages;
+    expect(told.map((m) => bodyOf(m).event)).toEqual(["session.paused"]);
+    // The lead's automatic answer to the notice does not restart the loop, nor start a new one.
+    await send(c, lead.id, "h", "task 2");
+    await send(c, lead.id, "z", "side task");
+    await c.call("turn.end", { sessionId: lead.id, allowContinue: false });
+    expect((await wake(c, helper.id)).messages).toEqual([]);
+    expect((await sessionOf(c, helper.id))?.wakeStopped?.reason).toBe("chain");
+    expect((await wake(c, z.id)).messages).toEqual([]);
+    expect((await sessionOf(c, z.id))?.wakeStopped?.reason).toBe("chain");
+    // Even a fresh task the lead's person started waits: only the person lifts this pause.
+    await c.call("turn.start", { sessionId: lead.id, typed: true });
+    await send(c, lead.id, "h", "task 3");
+    await c.call("turn.end", { sessionId: lead.id, allowContinue: false });
+    expect((await wake(c, helper.id)).messages).toEqual([]);
+    await c.call("turn.start", { sessionId: helper.id, typed: true });
+    expect((await sessionOf(c, helper.id))?.wakeStopped).toBeUndefined();
   });
 
   it("stops a lead and helper loop at the limit: the lead's task that hit it does not lift the pause", async () => {
@@ -193,7 +229,7 @@ describe("wake limits", () => {
     const { messages } = await c.call("message.inbox", { sessionId: b.id });
     const notice = messages.filter((m) => bodyOf(m).event === "session.paused");
     expect(notice.map((m) => bodyOf(m).detail)).toEqual([
-      "a paused: it and the others answered each other 1 times with nobody typing. Only the user can start it again: they type in its window.",
+      "a paused: it and the others answered each other 1 times with nobody typing. Messages to it wait, the lead's too. Only the user can start it again: they type in its window or write to it in Conveno.",
     ]);
     // Asking again does not send it again.
     await wake(c, a.id);
@@ -216,7 +252,7 @@ describe("wake limits", () => {
     expect((await sessionOf(c, a.id))?.wakeStopped).toBeUndefined();
   });
 
-  it("never lets a stopped chain hold back or lend its count to a new one", async () => {
+  it("holds even a new message while a chain is paused, and lets it all go when the person types", async () => {
     const c = await setup({ limit: 60, windowMs: 3_600_000, chain: 1 });
     const a = (await register(c, { name: "a", cli: "opencode" })).session;
     const b = (await register(c, { name: "b", cli: "opencode" })).session;
@@ -227,14 +263,12 @@ describe("wake limits", () => {
     await c.call("turn.end", { sessionId: b.id, allowContinue: false });
     expect((await wake(c, a.id)).messages).toEqual([]);
     expect((await sessionOf(c, a.id))?.wakeStopped?.reason).toBe("chain");
-    // A new message with no automatic turns behind it is not held back by the old one.
     await send(c, x.id, "a", "fresh");
-    expect((await wake(c, a.id)).messages.map((m) => bodyOf(m).text)).toEqual(["fresh"]);
-    await c.call("turn.end", { sessionId: a.id, allowContinue: false });
-    // The person types in its window: what it still holds from the old chain starts over.
+    expect((await wake(c, a.id)).messages).toEqual([]);
+    // The person types in its window: what it holds from the old chain starts over.
     await c.call("turn.start", { sessionId: a.id, typed: true });
     await c.call("turn.end", { sessionId: a.id, allowContinue: false });
-    expect((await wake(c, a.id)).messages.map((m) => bodyOf(m).text)).toEqual(["reply"]);
+    expect((await wake(c, a.id)).messages.map((m) => bodyOf(m).text)).toEqual(["reply", "fresh"]);
   });
 
   it("does not tell a paused lead about itself, and keeps its helpers' needs on Conveno's screen", async () => {
@@ -409,5 +443,30 @@ describe("limits chosen in settings", () => {
     expect((await sessionOf(c, w.id))?.wakeStopped?.reason).toBe("hourly");
     save({ autoHops: 0, autoTurnsPerHour: 0 });
     expect((await wake(c, w.id)).messages).toHaveLength(1);
+  });
+
+  it("lets a higher back-and-forth limit chosen after a pause lift it", async () => {
+    h = await startHarness();
+    const c = await h.authed();
+    const save = (s: object) =>
+      writeFileSync(join(h?.dir ?? "", "settings.json"), JSON.stringify(s));
+    save({ autoHops: 50, autoTurnsPerHour: 1000 });
+    const a = (await register(c, { name: "a", cli: "opencode" })).session;
+    const b = (await register(c, { name: "b", cli: "opencode" })).session;
+    await send(c, a.id, "b", "start");
+    for (let i = 0; i < 50; i++) {
+      const [to, from] = i % 2 === 0 ? [b, a] : [a, b];
+      expect((await wake(c, to.id)).messages.length).toBeGreaterThan(0);
+      await send(c, to.id, from.name, `hop ${i}`);
+      await c.call("turn.end", { sessionId: to.id, allowContinue: false });
+    }
+    expect((await wake(c, b.id)).messages).toEqual([]);
+    expect((await sessionOf(c, b.id))?.wakeStopped?.reason).toBe("chain");
+    // Same limit: still held. A higher one: it goes on.
+    save({ autoHops: 50, autoTurnsPerHour: 1000 });
+    expect((await wake(c, b.id)).messages).toEqual([]);
+    save({ autoHops: 100, autoTurnsPerHour: 1000 });
+    expect((await wake(c, b.id)).messages.map((m) => bodyOf(m).text)).toEqual(["hop 49"]);
+    expect((await sessionOf(c, b.id))?.wakeStopped).toBeUndefined();
   });
 });

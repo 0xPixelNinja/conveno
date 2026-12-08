@@ -163,9 +163,16 @@ describe("notices are not turns or hops", () => {
       which: "hourly",
     });
   });
-  it("add no hop", () => {
-    expect(turnHops([notice])).toBe(0);
-    expect(turnHops([notice, { hops: 2, message: { kind: "text" } }])).toBe(3);
+  it("add no hop, but keep the hops they carry, so a turn a pause notice started still counts", () => {
+    expect(turnHops([{ ...notice, hops: 0 }])).toBe(0);
+    expect(
+      turnHops([
+        { ...notice, hops: 0 },
+        { hops: 2, message: { kind: "text" } },
+      ]),
+    ).toBe(3);
+    expect(turnHops([notice])).toBe(500);
+    expect(turnHops([notice, { hops: 2, message: { kind: "text" } }])).toBe(500);
   });
   it("a message with no hops (the person's) starts the chain at one", () => {
     expect(turnHops([{ hops: 0 }])).toBe(1);
@@ -191,10 +198,10 @@ describe("a chain of no limit", () => {
 describe("pausedNotice", () => {
   it("says plainly what stopped and how to go on", () => {
     expect(pausedNotice("api", "hourly", DEFAULT_AUTO_LIMITS)).toBe(
-      "api paused: it woke itself 300 times this hour. A message from the lead or the user starts it again.",
+      "api paused: it woke itself 300 times this hour. Messages to it wait, the lead's too. It goes on when the hour allows it, or at once when the user types in its window or writes to it in Conveno.",
     );
     expect(pausedNotice("api", "chain", DEFAULT_AUTO_LIMITS)).toBe(
-      "api paused: it and the others answered each other 100 times with nobody typing. Only the user can start it again: they type in its window.",
+      "api paused: it and the others answered each other 100 times with nobody typing. Messages to it wait, the lead's too. Only the user can start it again: they type in its window or write to it in Conveno.",
     );
   });
 });
