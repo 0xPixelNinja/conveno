@@ -151,6 +151,13 @@ export class Daemon {
     string,
     { reason: "quick_wakes" | "chain" | "hourly"; since: string }
   >();
+  /**
+   * When the daemon last took a turn end with an outcome for each session (ms; for a replayed one,
+   * when the CLI said it ended). A spooled turn end from before it was taken already. Memory only.
+   */
+  readonly turnEndTaken = new Map<string, number>();
+  /** The back-and-forth limit when a `chain` pause began: a higher limit chosen since lifts it. */
+  readonly pausedAtChain = new Map<string, number>();
   /** Quick idle wakes in a row per session, for CLIs that cap them (see loop.ts). */
   readonly quickWakes = new Map<string, number>();
   /** When the current listener of each session first asked (`turn.wake`), in ms. */

@@ -529,6 +529,14 @@ export const ipcMethods = {
       finalText: z.string().max(FINAL_TEXT_MAX_CHARS).optional(),
       /** The CLI's own id for the turn, so a turn reported twice posts one result. */
       nativeTurnId: z.string().min(1).max(NATIVE_ID_MAX).optional(),
+      /**
+       * The name of the file the hook kept this turn end in (the turn spool): the daemon removes it
+       * as it takes the end, so it is never replayed for a later turn.
+       */
+      spool: z
+        .string()
+        .regex(/^[0-9]{1,16}-[0-9a-f]{8}\.json$/, "invalid spool file name")
+        .optional(),
     }),
     result: TurnDelivery,
   },
@@ -694,6 +702,15 @@ export const ipcMethods = {
       target: z.object({ id: SessionId, name: SessionName }),
       done: z.boolean(),
     }),
+  },
+  // A background helper's host (`conveno acp-host`) tells the session the helper reports to about
+  // the helper itself: a model it could not set, tool calls that were not allowed, a prompt that
+  // failed, a stop. The daemon posts it as its own notice (`helper.note`), not as a message from
+  // the helper, so it never stands in for the helper's answer. `sent: false` when the helper
+  // reports to nobody.
+  "session.note": {
+    params: z.object({ ...sid, text: z.string().min(1).max(1_800) }),
+    result: z.object({ sent: z.boolean() }),
   },
   "events.subscribe": {
     // Without `sessionId`, a `cli` connection gets every event: all sessions, and what is

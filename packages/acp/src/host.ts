@@ -44,7 +44,6 @@ import {
   CliKind,
   FINAL_TEXT_MAX_CHARS,
   NATIVE_ID_MAX,
-  REPORTS_TO_ALIAS,
   RpcErrorCode,
   SESSION_ENDED_TEXT,
   type Session,
@@ -452,7 +451,7 @@ class AcpHost {
     });
     this.log(`registered as ${session.name} (${session.id})`);
     for (const note of modelState.notes) {
-      await this.tell(`[conveno] Helper ${spec.name}: ${note}`);
+      await this.tell(`Helper ${spec.name}: ${note}`);
     }
     this.every(this.deps.heartbeatMs ?? HEARTBEAT_INTERVAL_MS, () => this.heartbeat());
   }
@@ -853,7 +852,7 @@ class AcpHost {
   /** How a notice names this helper: by its name now, which a rename may have changed. */
   private async who(): Promise<string> {
     const name = (await this.self())?.name ?? this.spec.name;
-    return `[conveno] Helper ${name} (${cliDescriptor(this.spec.cli)?.name ?? this.spec.cli})`;
+    return `Helper ${name} (${cliDescriptor(this.spec.cli)?.name ?? this.spec.cli})`;
   }
 
   /** The turn was cancelled: nothing waits on the person any more. Never throws. */
@@ -911,8 +910,8 @@ class AcpHost {
   }
 
   /**
-   * Tell the spawner which tool calls were denied in the turn that just ended. Sent after the turn
-   * end, so the helper's result (posted by the daemon) still carries its answer.
+   * Tell the spawner which tool calls were denied in the turn that just ended, after the turn end
+   * so the note follows the helper's result.
    */
   private async reportTurnEnd(): Promise<void> {
     const denials = this.denials;
@@ -930,18 +929,17 @@ class AcpHost {
   }
 
   /**
-   * Send a text message from this session to the session it reports to: its spawner, or the lead
-   * it was handed to. The daemon resolves `@reports-to`, so a stale id is never used. Never throws.
+   * Tell the session this helper reports to (its spawner, or the lead it was handed to) something
+   * about the helper. The daemon posts it as its own notice, not as a message from the helper, so
+   * it never takes the place of the helper's answer. Never throws.
    */
   private async tell(text: string): Promise<void> {
     if (!this.spec.spawnedBy || !this.sessionId) return;
-    await this.client["message.send"]({
+    await this.client["session.note"]({
       sessionId: this.sessionId,
-      to: REPORTS_TO_ALIAS,
-      kind: "text",
-      body: { text },
-    } as Parameters<ConvenoClient["message.send"]>[0]).catch((e: unknown) => {
-      this.log(`could not message the spawner: ${errText(e)}`);
+      text: text.slice(0, 1_800),
+    }).catch((e: unknown) => {
+      this.log(`could not tell the spawner: ${errText(e)}`);
     });
   }
 

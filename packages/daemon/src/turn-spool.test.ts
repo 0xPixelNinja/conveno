@@ -1,3 +1,5 @@
+import { readdirSync } from "node:fs";
+import { basename } from "node:path";
 import { spoolTurnEnd } from "@conveno/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { bodyOf, type Harness, type RawClient, register, startHarness } from "./test-utils.js";
@@ -105,6 +107,49 @@ describe("turn end spool replay", () => {
     h?.daemon.sweep();
     // Aged out: it is gone even though its session never showed up.
     const { readdirSync } = await import("node:fs");
+    expect(readdirSync(`${h?.dir}/turn-spool`)).toEqual([]);
+  });
+
+  it("never posts a turn end it took already for the task that came next", async () => {
+    const { c, lead, worker } = await setup();
+    await busyOnTask(c, lead.id, worker.id);
+    // The hook kept the end, the daemon took it, and the hook ran out of time before it could drop it.
+    spool({ nativeTurnId: undefined });
+    // The next task is waiting: the end hands it over and the same turn goes on (a Stop hook),
+    // with no turn start and no wake.
+    await c.call("message.send", {
+      sessionId: lead.id,
+      to: "w1",
+      kind: "text",
+      body: { text: "Now the changelog" },
+    });
+    (h as Harness).clock.ms += 100;
+    const end = await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: true,
+      outcome: "completed",
+      finalText: "Notes are in RELEASE.md.",
+    });
+    expect(end.messages.map((m) => bodyOf(m).text)).toEqual(["Now the changelog"]);
+    h?.daemon.sweep();
+    expect((await results(c, lead.id)).map((m) => bodyOf(m).text)).toEqual([
+      "Notes are in RELEASE.md.",
+    ]);
+    expect(readdirSync(`${h?.dir}/turn-spool`)).toEqual([]);
+  });
+
+  it("removes the spool file the turn end names", async () => {
+    const { c, lead, worker } = await setup();
+    await busyOnTask(c, lead.id, worker.id);
+    const file = spool() as string;
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "completed",
+      finalText: "Notes are in RELEASE.md.",
+      nativeTurnId: "p1",
+      spool: basename(file),
+    });
     expect(readdirSync(`${h?.dir}/turn-spool`)).toEqual([]);
   });
 });

@@ -10,7 +10,7 @@ import type { SessionRow } from "../store.js";
 import type { Daemon } from "./context.js";
 import { DAEMON_SENDER_ID } from "./context.js";
 import { emitMessage } from "./events.js";
-import { namedOf, requireOnline } from "./sessions.js";
+import { namedOf, requireOnline, resolveId } from "./sessions.js";
 
 /** Sessions one session may wait on at once. */
 const MAX_WATCHES_PER_SESSION = 20;
@@ -120,4 +120,32 @@ export function forgetWatcher(daemon: Daemon, watcher: string): void {
 /** Nobody waits on `target` any more. */
 export function forgetTarget(daemon: Daemon, target: string): void {
   for (const w of [...(daemon.doneWatch.get(target) ?? [])]) setWatch(daemon, target, w, false);
+}
+
+/**
+ * A background helper's host has a note about the helper for the session it reports to (a model
+ * it could not set, tool calls that were not allowed, a failed prompt, a stop). Posted as a daemon
+ * notice that wakes that session, never as a message from the helper: a result counts the helper's
+ * own messages, and a note is not one. A note to the lead is addressed to `lead`, so it moves with
+ * the role in a swap.
+ */
+export function helperNote(daemon: Daemon, p: IpcParams<"session.note">): { sent: boolean } {
+  const me = requireOnline(daemon, p.sessionId);
+  const ref = me.reportsTo ?? me.spawnedBy;
+  // Follows a merge, as `@reports-to` does.
+  const to = ref === undefined ? undefined : resolveId(daemon, ref);
+  if (!to || to.retiredAt !== undefined || to.id === me.id) return { sent: false };
+  const at = daemon.iso();
+  const m = {
+    id: newMessageId(),
+    from: DAEMON_SENDER_ID,
+    to: to.id === daemon.store.holder() ? LEAD_ALIAS : to.id,
+    kind: "system",
+    body: { event: "helper.note", detail: p.text },
+    urgent: false,
+    createdAt: at,
+  } as Message;
+  daemon.store.insertMessage(m, to.id, at, me.status === "busy" ? me.turnHops : 0);
+  emitMessage(daemon, m, to.id);
+  return { sent: true };
 }

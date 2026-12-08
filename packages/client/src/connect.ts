@@ -92,6 +92,7 @@ const CLIENT_METHODS = [
   "message.report",
   "message.status",
   "session.notifyWhenDone",
+  "session.note",
   "message.send",
   "message.inbox",
   "message.deliver",
