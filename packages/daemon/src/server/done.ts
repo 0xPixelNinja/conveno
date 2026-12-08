@@ -1,5 +1,11 @@
 import { cliDescriptor, resolveRecipient } from "@conveno/core";
-import { type IpcParams, type Message, newMessageId, type SessionId } from "@conveno/protocol";
+import {
+  type IpcParams,
+  LEAD_ALIAS,
+  type Message,
+  newMessageId,
+  type SessionId,
+} from "@conveno/protocol";
 import type { SessionRow } from "../store.js";
 import type { Daemon } from "./context.js";
 import { DAEMON_SENDER_ID } from "./context.js";
@@ -8,6 +14,25 @@ import { namedOf, requireOnline } from "./sessions.js";
 
 /** Sessions one session may wait on at once. */
 const MAX_WATCHES_PER_SESSION = 20;
+
+/** Add or remove one watch, in memory and in the store (watches survive a daemon restart). */
+export function setWatch(daemon: Daemon, target: string, watcher: string, on: boolean): void {
+  const set = daemon.doneWatch.get(target) ?? new Set<string>();
+  if (on) set.add(watcher);
+  else set.delete(watcher);
+  if (set.size > 0) daemon.doneWatch.set(target, set);
+  else daemon.doneWatch.delete(target);
+  daemon.store.saveWatch(target, watcher, on);
+}
+
+/** The watches kept in the store, after a daemon restart. */
+export function restoreWatches(daemon: Daemon): void {
+  for (const { target, watcher } of daemon.store.allWatches()) {
+    const set = daemon.doneWatch.get(target) ?? new Set<string>();
+    set.add(watcher);
+    daemon.doneWatch.set(target, set);
+  }
+}
 
 export function notifyWhenDone(daemon: Daemon, p: IpcParams<"session.notifyWhenDone">) {
   const me = requireOnline(daemon, p.sessionId);
@@ -32,8 +57,7 @@ export function notifyWhenDone(daemon: Daemon, p: IpcParams<"session.notifyWhenD
     // Plenty: the oldest watches are the least useful, but a refusal is clearer than dropping one.
     return { target: named, done: false };
   }
-  set.add(me.id);
-  daemon.doneWatch.set(row.id, set);
+  setWatch(daemon, row.id, me.id, true);
   return { target: named, done: false };
 }
 
@@ -45,27 +69,31 @@ function hasPendingFrom(daemon: Daemon, from: string, to: string): boolean {
 }
 
 /**
- * `target` finished (its turn ended with nothing more, or it went offline): each session that
- * asked gets one `session.done` notice, which wakes it. The notice carries the hops of the chain
- * that just ended, so the loop guard still counts it.
+ * `target` finished (its turn ended with nothing more, or its host went away for good): each
+ * session that asked gets one `session.done` notice, which wakes it. A watcher that is away or
+ * offline gets it too: it is kept in its mailbox. The notice carries the hops of the chain that just
+ * ended, so the loop guard still counts it. A notice to the lead about one of its helpers is
+ * addressed to `lead`, so it moves with the role in a swap.
  */
 export function targetDone(daemon: Daemon, target: SessionRow, how: "finished" | "offline"): void {
-  const set = daemon.doneWatch.get(target.id);
-  if (!set) return;
-  daemon.doneWatch.delete(target.id);
+  const watchers = [...(daemon.doneWatch.get(target.id) ?? [])];
+  if (watchers.length === 0) return;
+  forgetTarget(daemon, target.id);
   const who = `${cliDescriptor(target.cli)?.name ?? target.cli} (${target.name})`;
   const detail =
     how === "finished"
       ? `${who} finished. Check its messages or ask it for a report.`
       : `${who} went offline before it finished.`;
   const at = daemon.iso();
-  for (const watcher of set) {
+  const holder = daemon.store.holder();
+  for (const watcher of watchers) {
     const w = daemon.store.getSession(watcher);
-    if (!w || w.status === "offline") continue;
+    if (!w || w.retiredAt !== undefined) continue;
+    const viaLead = watcher === holder && target.reportsTo === watcher;
     const m = {
       id: newMessageId(),
       from: DAEMON_SENDER_ID,
-      to: watcher,
+      to: viaLead ? LEAD_ALIAS : watcher,
       kind: "system",
       body: { event: "session.done", detail },
       urgent: false,
@@ -76,10 +104,13 @@ export function targetDone(daemon: Daemon, target: SessionRow, how: "finished" |
   }
 }
 
-/** A session left: it waits on nobody any more. */
+/** A session ended or was removed: it waits on nobody any more. */
 export function forgetWatcher(daemon: Daemon, watcher: string): void {
-  for (const [t, set] of daemon.doneWatch) {
-    set.delete(watcher);
-    if (set.size === 0) daemon.doneWatch.delete(t);
-  }
+  for (const [t, set] of [...daemon.doneWatch])
+    if (set.has(watcher)) setWatch(daemon, t, watcher, false);
+}
+
+/** Nobody waits on `target` any more. */
+export function forgetTarget(daemon: Daemon, target: string): void {
+  for (const w of [...(daemon.doneWatch.get(target) ?? [])]) setWatch(daemon, target, w, false);
 }

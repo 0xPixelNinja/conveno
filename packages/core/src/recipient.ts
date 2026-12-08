@@ -1,18 +1,31 @@
 import { isLeadAlias, RpcErrorCode, SessionId } from "@conveno/protocol";
 import {
   ConvenoError,
+  endedRecipientMessage,
   NO_ORCHESTRATOR_MESSAGE,
-  offlineRecipientMessage,
   unknownRecipientMessage,
 } from "./errors.js";
 import { isOnline } from "./liveness.js";
 import type { NamedSession } from "./naming.js";
 import { effectiveHolder } from "./orchestrator.js";
 
+/** Is the session here right now (not away, not offline)? */
+export const isPresent = (s: Pick<NamedSession, "status" | "awaySince">): boolean =>
+  isOnline(s) && s.awaySince === undefined;
+
+/** How a recipient is doing: messages to an away or offline one are kept for it. */
+export function presenceOf(
+  s: Pick<NamedSession, "status" | "awaySince">,
+): "here" | "away" | "offline" {
+  if (!isOnline(s)) return "offline";
+  return s.awaySince === undefined ? "here" : "away";
+}
+
 /**
- * Resolve a recipient (`lead`, `orchestrator`, session id or session name) to a session.
- * Names resolve among non-offline sessions only; an id may also name an offline session
- * so a sender gets a clear error rather than "unknown".
+ * Resolve a recipient (`lead`, `orchestrator`, session id or session name) to a session. Away and
+ * offline sessions are recipients too: their mail is kept until they are back. Only a session that
+ * ended for good, or none, is an error. A name used by several sessions means the present one,
+ * else the newest. `sessions` is oldest first.
  */
 export function resolveRecipient(
   to: string,
@@ -25,16 +38,16 @@ export function resolveRecipient(
     return h;
   }
   const byId = SessionId.safeParse(to).success ? sessions.find((s) => s.id === to) : undefined;
-  const found = byId ?? sessions.find((s) => s.name === to && isOnline(s));
-  if (found) {
-    if (!isOnline(found)) {
-      throw new ConvenoError(RpcErrorCode.NotFound, offlineRecipientMessage(found.name));
+  if (byId) {
+    if (byId.retired === true) {
+      throw new ConvenoError(RpcErrorCode.NotFound, endedRecipientMessage(byId.name));
     }
-    return found;
+    return byId;
   }
-  const offline = sessions.find((s) => s.name === to);
-  if (offline) {
-    throw new ConvenoError(RpcErrorCode.NotFound, offlineRecipientMessage(to));
-  }
+  const named = sessions.filter((s) => s.name === to);
+  const live = named.filter((s) => s.retired !== true);
+  const found = live.find(isPresent) ?? live.find(isOnline) ?? live[live.length - 1];
+  if (found) return found;
+  if (named.length > 0) throw new ConvenoError(RpcErrorCode.NotFound, endedRecipientMessage(to));
   throw new ConvenoError(RpcErrorCode.NotFound, unknownRecipientMessage(to));
 }

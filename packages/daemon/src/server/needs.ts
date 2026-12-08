@@ -3,11 +3,12 @@ import { ConvenoError, cliDescriptor } from "@conveno/core";
 import {
   type IpcParams,
   type IpcResult,
+  LEAD_ALIAS,
   type Message,
   NEED_IN_WINDOW_MAX,
   NEEDS_MAX_PER_SESSION,
   type NeedAnswer,
-  type NeedsYou,
+  NeedsYou,
   newMessageId,
   RpcErrorCode,
   type SessionId,
@@ -18,7 +19,7 @@ import { emit, emitMessage, emitSession } from "./events.js";
 import { requireCli, requireMcp } from "./ipc.js";
 import { orchestratorNow } from "./lead.js";
 import { settleAskForNeed, settleAsksWithoutNeed } from "./permissions.js";
-import { requireOnline, requireSession } from "./sessions.js";
+import { requireOnline, requireSession, resolveId } from "./sessions.js";
 
 /** How long an answer stays available to `needs.wait` after the person gave it. */
 export const NEED_ANSWER_TTL_MS = 10 * 60_000;
@@ -26,6 +27,36 @@ export const NEED_ANSWER_TTL_MS = 10 * 60_000;
 type WaitResult = IpcResult<"needs.wait">;
 
 const keyOf = (sessionId: string, id: string) => `${sessionId}/${id}`;
+
+/** Keep the open needs of a session in the store too, so a daemon restart does not lose them. */
+function persist(daemon: Daemon, sessionId: string): void {
+  daemon.store.saveNeeds(sessionId, daemon.needs.get(sessionId) ?? []);
+}
+
+/**
+ * The needs kept in the store, after a daemon restart. A permission request's need is left out:
+ * the request itself lived in the old daemon, and its helper asks again. So is an expired one.
+ */
+export function restoreNeeds(daemon: Daemon): void {
+  const nowMs = daemon.now().getTime();
+  const gone = new Set<string>();
+  for (const { sessionId, json } of daemon.store.allNeeds()) {
+    let need: NeedsYou;
+    try {
+      need = NeedsYou.parse(JSON.parse(json));
+    } catch {
+      gone.add(sessionId);
+      continue;
+    }
+    const expired = need.expiresAt !== undefined && Date.parse(need.expiresAt) <= nowMs;
+    if (need.id.startsWith("ask-") || expired) {
+      gone.add(sessionId);
+      continue;
+    }
+    daemon.needs.set(sessionId, [...(daemon.needs.get(sessionId) ?? []), need]);
+  }
+  for (const id of gone) persist(daemon, id);
+}
 
 /** The open needs of a session, oldest first. */
 export function needsOf(daemon: Daemon, sessionId: string): NeedsYou[] {
@@ -101,6 +132,7 @@ export function needsSet(
   if (old >= 0) list[old] = need;
   else list.push(need);
   daemon.needs.set(row.id, list);
+  persist(daemon, row.id);
   emitSession(daemon, row.id, "updated");
   if (old < 0 && !opts.noLeadNotice) {
     if (askIn !== undefined) tellAsker(daemon, row, need, askIn);
@@ -128,6 +160,39 @@ function askerFor(daemon: Daemon, row: { id: string }): SessionId | undefined {
   return canAsk(daemon, last, row.id) ? last : undefined;
 }
 
+/**
+ * A lead swap: open needs of the helpers that moved, routed to the old lead's window, go to the new
+ * lead's window when it can show a question box, and are unrouted otherwise (Conveno's screen and
+ * the helper's own window still show them). Returns the helpers whose needs changed.
+ */
+export function rerouteNeeds(
+  daemon: Daemon,
+  helpers: readonly string[],
+  old: string,
+  next: string,
+): string[] {
+  const changed: string[] = [];
+  for (const h of helpers) {
+    const list = daemon.needs.get(h);
+    if (!list?.some((n) => n.askIn === old)) continue;
+    const to = canAsk(daemon, next, h) ? next : undefined;
+    daemon.needs.set(
+      h,
+      list.map((n) => {
+        if (n.askIn !== old) return n;
+        const { askIn: _old, ...rest } = n;
+        return to === undefined ? rest : { ...rest, askIn: to };
+      }),
+    );
+    for (const [k, pres] of daemon.presentations) {
+      if (pres.helper === h && pres.asker === old) daemon.presentations.delete(k);
+    }
+    persist(daemon, h);
+    changed.push(h);
+  }
+  return changed;
+}
+
 /** The need on one line for a notice: `Bash: npm test`, at most 200 characters, ending a sentence. */
 function noticeLine(need: NeedsYou): string {
   const tool = need.tool ? `${need.tool}: ` : "";
@@ -141,7 +206,8 @@ function sendNotice(daemon: Daemon, to: SessionId, detail: string): void {
   const m: Message = {
     id: newMessageId(),
     from: DAEMON_SENDER_ID,
-    to,
+    // To the lead it is addressed to `lead`, so it moves with the role in a swap.
+    to: daemon.store.holder() === to ? LEAD_ALIAS : to,
     kind: "system",
     body: { event: "needs.you", detail },
     urgent: false,
@@ -175,16 +241,19 @@ function requestOf(n: Pick<NeedsYou, "kind" | "text" | "tool" | "options">): str
 }
 
 /**
- * One notice to the lead when one of its own helpers starts waiting on the person. A session the
- * lead did not start is not its business, and the notice would wake it for nothing.
+ * One notice to the lead when one of its own helpers (one that reports to it) starts waiting on the
+ * person. A session that does not report to the lead is not its business, and the notice would
+ * wake it for nothing. Addressed to `lead`, so it moves with the role in a swap; kept while the lead
+ * is away.
  */
 function tellLead(
   daemon: Daemon,
-  row: { id: string; name: string; cli: string; spawnedBy?: string },
+  row: { id: string; name: string; cli: string; reportsTo?: string },
   need: NeedsYou,
 ): void {
   const lead = orchestratorNow(daemon);
-  if (lead === null || lead === row.id || row.spawnedBy !== lead) return;
+  const boss = row.reportsTo === undefined ? undefined : resolveId(daemon, row.reportsTo)?.id;
+  if (lead === null || lead === row.id || boss !== lead) return;
   const who = cliDescriptor(row.cli)?.name ?? row.cli;
   sendNotice(
     daemon,
@@ -201,6 +270,7 @@ export function dropNeeds(daemon: Daemon, sessionId: string, id?: string): numbe
   const left = list.filter((n) => !gone.includes(n));
   if (left.length > 0) daemon.needs.set(sessionId, left);
   else daemon.needs.delete(sessionId);
+  persist(daemon, sessionId);
   for (const n of gone) {
     endPresentations(daemon, sessionId, n.id);
     wakeWaiters(daemon, keyOf(sessionId, n.id), { outcome: "cleared" });
@@ -266,6 +336,7 @@ export function needsAnswer(daemon: Daemon, conn: Conn, p: IpcParams<"needs.answ
   const left = needsOf(daemon, row.id).filter((n) => n.id !== need.id);
   if (left.length > 0) daemon.needs.set(row.id, left);
   else daemon.needs.delete(row.id);
+  persist(daemon, row.id);
   wakeWaiters(daemon, key, { outcome: "answered", answer: p.answer, answeredAt: at });
   settleAskForNeed(daemon, row.id, need, p.answer);
   emit(

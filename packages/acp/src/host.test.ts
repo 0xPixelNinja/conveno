@@ -7,14 +7,15 @@ import { connect } from "@conveno/client";
 import {
   type AcpLaunchSpec,
   type ConvenoClient,
+  ConvenoError,
   NOT_FROM_USER_NOTICE,
   readSpawnRecord,
   writeSpawnRecord,
 } from "@conveno/core";
 import { type DaemonHandle, startDaemon } from "@conveno/daemon";
-import type { Message, Session } from "@conveno/protocol";
+import { type Message, RpcErrorCode, type Session } from "@conveno/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mcpPathEnv, runAcpHost, stopRequestPath } from "./host.js";
+import { mcpPathEnv, runAcpHost, sessionGone, stopRequestPath } from "./host.js";
 import { startAgentProcess } from "./process.js";
 
 const FAKE_AGENT = fileURLToPath(new URL("./fixtures/fake-agent.mjs", import.meta.url));
@@ -1090,5 +1091,23 @@ describe("mcpPathEnv", () => {
       { name: "XDG_RUNTIME_DIR", value: "/run/user/1" },
       { name: "HOME", value: "/home/a" },
     ]);
+  });
+});
+
+describe("sessionGone", () => {
+  const nf = (msg: string, reason?: ConstructorParameters<typeof ConvenoError>[2]) =>
+    new ConvenoError(RpcErrorCode.NotFound, msg, reason);
+  it("stops a worker only when its session is gone or ended, never when it is offline", () => {
+    expect(sessionGone(nf("x", "session_gone"))).toBe(true);
+    expect(sessionGone(nf("x", "session_ended"))).toBe(true);
+    expect(
+      sessionGone(nf("Session is offline. Register the session again.", "session_offline")),
+    ).toBe(false);
+    expect(sessionGone(nf('No session named "boss".'))).toBe(false);
+    expect(sessionGone(new Error("socket closed"))).toBe(false);
+  });
+  it("still understands an older daemon that sends no reason", () => {
+    expect(sessionGone(nf("No session with id X. Register the session again."))).toBe(true);
+    expect(sessionGone(nf('Session "w" is offline. Register the session again.'))).toBe(false);
   });
 });

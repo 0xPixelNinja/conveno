@@ -2,11 +2,11 @@ import {
   ackEntries,
   ConvenoError,
   formatHookContext,
-  isOnline,
   type MailboxEntry,
   markDelivered,
   type NamedSession,
   pendingForInjection,
+  presenceOf,
   RESPONSE_BUDGET_BYTES,
   readInbox,
   resolveRecipient,
@@ -23,8 +23,9 @@ import {
   OWNER_ALIAS,
   OWNER_SESSION_ID,
   RECENT_TEXT_MAX,
+  REPORTS_TO_ALIAS,
   RpcErrorCode,
-  type SessionId,
+  SessionId,
   sanitizeLine,
 } from "@conveno/protocol";
 import { relayDownMessage, type Unreachable } from "../relay/hub-sessions.js";
@@ -33,15 +34,18 @@ import type { Conn, Daemon } from "./context.js";
 import { emitMessage } from "./events.js";
 import { requireCli } from "./ipc.js";
 import { sendToRemote } from "./relay.js";
-import { namedOf, requireSession, touchHook } from "./sessions.js";
+import { namedOf, requireOnline, requireSession, resolveId, touchHook } from "./sessions.js";
 import { tierFor } from "./wake.js";
 
-/** The online session that spawned `id`, if there is one. */
-function spawnerOf(daemon: Daemon, rows: SessionRow[], id: SessionId): NamedSession | undefined {
-  const spawnedBy = daemon.store.getSession(id)?.spawnedBy;
-  const row = spawnedBy === undefined ? undefined : rows.find((r) => r.id === spawnedBy);
-  const named = row === undefined ? undefined : namedOf([row])[0];
-  return named && isOnline(named) ? named : undefined;
+/**
+ * The session `id` reports to (its spawner, or the lead it was handed to), present or not, following
+ * aliases. Undefined when there is none or it ended.
+ */
+function reportsToOf(daemon: Daemon, id: SessionId): NamedSession | undefined {
+  const me = daemon.store.getSession(id);
+  const ref = me?.reportsTo ?? me?.spawnedBy;
+  const row = ref === undefined ? undefined : resolveId(daemon, ref);
+  return row && row.retiredAt === undefined ? namedOf([row])[0] : undefined;
 }
 
 /** Unread messages one session may hold. */
@@ -68,13 +72,8 @@ function unreachableError(u: Unreachable | undefined): ConvenoError | undefined 
 }
 
 export function sendMessage(daemon: Daemon, p: IpcParams<"message.send">) {
-  const sender = requireSession(daemon, p.sessionId);
-  if (sender.status === "offline") {
-    throw new ConvenoError(
-      RpcErrorCode.NotFound,
-      `Session "${sender.name}" is offline. Register the session again before sending.`,
-    );
-  }
+  // Sending is proof of life: an away sender is back.
+  const sender = requireOnline(daemon, p.sessionId);
   if (p.kind === "system") {
     throw new ConvenoError(
       RpcErrorCode.InvalidParams,
@@ -126,6 +125,8 @@ export function deliverFrom(
   }
   const at = daemon.iso();
   const rows = daemon.store.allSessions();
+  // A message from the lead is stamped as such now, so it stays a task after a swap.
+  const fromLead = sender.id === OWNER_SESSION_ID ? undefined : daemon.store.holder() === sender.id;
   const make = (to: string): Message =>
     ({
       id: newMessageId(),
@@ -139,6 +140,7 @@ export function deliverFrom(
       ...(sender.cli !== undefined ? { fromCli: sender.cli } : {}),
       ...(p.replyTo !== undefined ? { replyTo: p.replyTo } : {}),
       ...(p.wake === false ? { quiet: true } : {}),
+      ...(fromLead !== undefined ? { fromLead } : {}),
     }) as Message;
   if (isOwnerRecipient(p.to)) {
     throw new ConvenoError(
@@ -150,12 +152,28 @@ export function deliverFrom(
   }
   let target: NamedSession;
   try {
-    target = resolveRecipient(p.to, namedOf(rows), daemon.store.holder());
+    if (p.to === REPORTS_TO_ALIAS) {
+      const boss = reportsToOf(daemon, sender.id);
+      if (!boss) {
+        throw new ConvenoError(
+          RpcErrorCode.NotFound,
+          "This session reports to nobody. Send to a session by name, or to lead.",
+        );
+      }
+      target = boss;
+    } else {
+      // An id a merge or a replacement retired reaches the session it became.
+      const to =
+        SessionId.safeParse(p.to).success && !rows.some((r) => r.id === p.to)
+          ? (resolveId(daemon, p.to)?.id ?? p.to)
+          : p.to;
+      target = resolveRecipient(to, namedOf(rows), daemon.store.holder());
+    }
   } catch (e) {
-    // A helper writing to `lead` while nobody holds the role reaches the session that spawned it.
-    const spawner = isLeadAlias(p.to) ? spawnerOf(daemon, rows, sender.id) : undefined;
-    if (spawner) {
-      target = spawner;
+    // A helper writing to `lead` while nobody holds the role reaches the session it reports to.
+    const boss = isLeadAlias(p.to) ? reportsToOf(daemon, sender.id) : undefined;
+    if (boss) {
+      target = boss;
     } else {
       // No local session by that name or id: try the owner's other devices.
       const remote =
@@ -175,7 +193,8 @@ export function deliverFrom(
   if (daemon.store.unreadCount(targetRow.id) >= MAX_UNREAD_PER_SESSION) {
     throw new ConvenoError(
       RpcErrorCode.LimitExceeded,
-      tooManyUnreadMessage(targetRow.name, MAX_UNREAD_PER_SESSION),
+      tooManyUnreadMessage(targetRow.name, MAX_UNREAD_PER_SESSION) +
+        (presenceOf(target) === "here" ? "" : ` It is ${presenceOf(target)} right now.`),
     );
   }
   const message = make(p.to);
@@ -184,7 +203,7 @@ export function deliverFrom(
   return {
     message,
     delivery: tierFor(daemon, targetRow),
-    deliveredTo: { id: targetRow.id, name: targetRow.name },
+    deliveredTo: { id: targetRow.id, name: targetRow.name, presence: presenceOf(target) },
   };
 }
 

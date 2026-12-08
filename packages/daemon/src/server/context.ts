@@ -104,6 +104,10 @@ export class Daemon {
       spawner?: string;
       /** The need that shows this request to the person. */
       needId?: string;
+      /** What it asks and what happens with no answer, for the notice a new lead gets in a swap. */
+      what?: string;
+      fallback?: string;
+      deadlineMs?: number;
       resolve: (r: IpcResult<"permission.ask">) => void;
       timer: NodeJS.Timeout;
     }
@@ -141,8 +145,14 @@ export class Daemon {
     string,
     { conn: Conn; asker: string; helper: string; needId: string }
   >();
-  /** When each session went offline, for the removal grace. In memory only. */
+  /** When each session went offline, for retention. In memory only; `lastSeenAt` stands in after a restart. */
   readonly offlineSince = new Map<string, number>();
+  /** The monotonic clock, to tell a sleep or a clock step from time passing. Injected in tests. */
+  mono: () => number = () => performance.now();
+  /** The wall and monotonic clocks at the last sweep. */
+  lastSweep?: { wallMs: number; monoMs: number };
+  /** When the last sleep or clock step was noticed: sessions get a fresh window from then. */
+  resumedMs = 0;
   /**
    * The MCP processes attached to each session (a window can have several: a reconnect, a thread's
    * second server). In memory only: a daemon that restarted learns them again, because every
@@ -151,11 +161,6 @@ export class Daemon {
   readonly attached = new Map<string, Set<number>>();
   /** When a hook last touched each session (a turn start or end, a delivery, a bind). In memory only. */
   readonly hookAt = new Map<string, number>();
-  /**
-   * Sessions retired by an unregister without a pid (a Codex SessionEnd hook, an ACP host exiting).
-   * Their heartbeats are refused, so a leftover MCP process cannot bring them back online.
-   */
-  readonly retired = new Set<string>();
   /**
    * Sessions the app removed while their window was still open: the name they had, kept for a
    * while so the window keeps it when it registers again. In memory only.

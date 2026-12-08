@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { OFFLINE_GRACE_MS } from "./server.js";
+import { KEEP_REPLACED_MS, KEEP_WITH_MAIL_MS, KEEP_WITHOUT_MAIL_MS } from "./server.js";
 import { Store } from "./store.js";
 import { type Harness, register, startHarness } from "./test-utils.js";
 
@@ -66,7 +66,7 @@ describe("offline sessions", () => {
     expect(a.id).not.toBe(b.id);
   });
 
-  it("are removed after the grace, with their mail", async () => {
+  it("are kept 7 days with unread mail, then removed with it", async () => {
     const c = await h.authed();
     const a = (await register(c, { hostPid: 7001, name: "alpha" })).session;
     const b = (await register(c, { hostPid: 7002, name: "beta" })).session;
@@ -77,7 +77,7 @@ describe("offline sessions", () => {
       body: { text: "unread" },
     });
     await goOffline(7001);
-    h.clock.ms += OFFLINE_GRACE_MS - 2_000;
+    h.clock.ms += KEEP_WITH_MAIL_MS - 2_000;
     await c.call("session.heartbeat", { sessionId: b.id });
     h.daemon.sweep();
     expect(stored()).toContain(a.id);
@@ -87,10 +87,61 @@ describe("offline sessions", () => {
     expect(stored()).toEqual([b.id]);
   });
 
-  it("come back with a heartbeat inside the grace while their host lives", async () => {
+  it("are kept 24 hours without unread mail", async () => {
+    const c = await h.authed();
+    const a = (await register(c, { hostPid: 7001, name: "alpha" })).session;
+    const b = (await register(c, { hostPid: 7002, name: "beta" })).session;
+    await goOffline(7001);
+    h.clock.ms += KEEP_WITHOUT_MAIL_MS - 2_000;
+    await c.call("session.heartbeat", { sessionId: b.id });
+    h.daemon.sweep();
+    expect(stored()).toContain(a.id);
+    h.clock.ms += 3_000;
+    await c.call("session.heartbeat", { sessionId: b.id });
+    h.daemon.sweep();
+    expect(stored()).toEqual([b.id]);
+  });
+
+  it("hand their mail to a newer live session that took their name, 5 minutes on", async () => {
+    const c = await h.authed();
+    const a = (await register(c, { hostPid: 7001, name: "alpha" })).session;
+    const b = (await register(c, { hostPid: 7002, name: "beta" })).session;
+    await c.call("message.send", {
+      sessionId: b.id,
+      to: "alpha",
+      kind: "text",
+      body: { text: "kept" },
+    });
+    await goOffline(7001);
+    const a2 = (await register(c, { hostPid: 7003, name: "alpha" })).session;
+    h.clock.ms += KEEP_REPLACED_MS - 2_000;
+    await c.call("session.heartbeat", { sessionId: b.id });
+    await c.call("session.heartbeat", { sessionId: a2.id });
+    h.daemon.sweep();
+    expect(stored()).toContain(a.id);
+    h.clock.ms += 3_000;
+    await c.call("session.heartbeat", { sessionId: b.id });
+    await c.call("session.heartbeat", { sessionId: a2.id });
+    h.daemon.sweep();
+    expect(stored()).not.toContain(a.id);
+    const inbox = await c.call("message.inbox", { sessionId: a2.id });
+    expect(inbox.messages.map((m) => (m.body as { text: string }).text)).toEqual(["kept"]);
+    // The old id still reaches the replacement.
+    const sent = await c.call("message.send", {
+      sessionId: b.id,
+      to: a.id,
+      kind: "text",
+      body: { text: "late" },
+    });
+    expect(sent.deliveredTo.id).toBe(a2.id);
+  });
+
+  it("come back with a heartbeat while their host lives", async () => {
     const c = await h.authed();
     const a = (await register(c, { hostPid: 7001 })).session;
-    // Missed heartbeats alone take it offline; the host process is still alive.
+    // Missed heartbeats alone make it away, then closed; the host process is still alive.
+    h.clock.ms += 60_000;
+    h.daemon.sweep();
     h.clock.ms += 10 * 60_000;
     h.daemon.sweep();
     expect(await ids()).toEqual([]);
@@ -98,14 +149,13 @@ describe("offline sessions", () => {
     expect(await ids()).toEqual([a.id]);
   });
 
-  it("are all removed when the daemon starts", async () => {
+  it("are not wiped when the daemon starts", async () => {
     const c = await h.authed();
     const a = (await register(c, { hostPid: 7001 })).session;
-    await c.call("session.unregister", { sessionId: a.id });
-    // Within the grace the row is still stored; a restart clears it.
+    await goOffline(7001);
     expect(stored()).toEqual([a.id]);
     await h.restart();
-    expect(stored()).toEqual([]);
+    expect(stored()).toEqual([a.id]);
   });
 
   it("never removes an online session", async () => {
@@ -139,13 +189,14 @@ describe("lead log", () => {
     expect(out[1]).toMatch(/^\S+ lead=beta previous=alpha via=unknown$/);
   });
 
-  it("logs the lead going offline as departed", async () => {
+  it("keeps the lead when it goes offline, and logs it ending", async () => {
     const c = await h.authed();
     const a = (await register(c, { hostPid: 7001, name: "alpha" })).session;
     await register(c, { hostPid: 7002, name: "beta" });
     await c.call("orchestrator.claim", { sessionId: a.id, via: "cli" });
     await goOffline(7001);
-    const out = lines();
-    expect(out.at(-1)).toMatch(/^\S+ lead=none previous=alpha via=departed$/);
+    expect(lines()).toHaveLength(1);
+    await c.call("session.unregister", { sessionId: a.id });
+    expect(lines().at(-1)).toMatch(/^\S+ lead=none previous=alpha via=ended$/);
   });
 });

@@ -31,14 +31,21 @@ import {
 import { createDaemonLog } from "./log.js";
 import type { RelayHub, RelayHubOptions } from "./relay/hub.js";
 import { AUTH_TIMEOUT_MS, Daemon } from "./server/context.js";
+import { restoreWatches } from "./server/done.js";
 import { attach } from "./server/ipc.js";
-import { removeAllOffline, sweep } from "./server/liveness.js";
+import { pruneRetention, sweep } from "./server/liveness.js";
+import { restoreNeeds } from "./server/needs.js";
 import { startObservers, stopObservers } from "./server/observe.js";
 import { relayHost, startRelay } from "./server/relay.js";
 import { Store } from "./store.js";
 
 export { DAEMON_VERSION } from "./server/context.js";
-export { OFFLINE_GRACE_MS, STUCK_BUSY_MS } from "./server/liveness.js";
+export {
+  KEEP_REPLACED_MS,
+  KEEP_WITH_MAIL_MS,
+  KEEP_WITHOUT_MAIL_MS,
+  STUCK_BUSY_MS,
+} from "./server/liveness.js";
 
 export const DEFAULT_IDLE_EXIT_MS = 10 * 60_000;
 export const SWEEP_INTERVAL_MS = 15_000;
@@ -53,6 +60,8 @@ export interface DaemonOptions {
   idleExitMs?: number;
   now?: () => Date;
   isAlive?: (pid: number) => boolean;
+  /** A monotonic clock in ms, to tell a sleep or clock step from time passing. Default `performance.now`. */
+  mono?: () => number;
   /** Liveness sweep period. Default 15 s. Mostly useful in tests. */
   sweepIntervalMs?: number;
   /** Called after the daemon shut itself down because it was idle. */
@@ -158,7 +167,12 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       paths.settings,
       leadLogPath(opts.dataDir),
     );
-    removeAllOffline(daemon);
+    if (opts.mono) daemon.mono = opts.mono;
+    // Nothing is wiped at start: sessions, their mail, the lead, open questions and done watches
+    // stay, and only the normal retention applies.
+    restoreNeeds(daemon);
+    restoreWatches(daemon);
+    pruneRetention(daemon);
     daemon.observers = opts.observers ?? {};
 
     const srv = createServer((socket) => attach(daemon, socket));
@@ -174,7 +188,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     if (opts.relay !== false) startRelay(daemon, opts, opts.relay ?? {});
     startObservers(daemon);
 
-    timer = setInterval(() => sweep(daemon), opts.sweepIntervalMs ?? SWEEP_INTERVAL_MS);
+    const sweepMs = opts.sweepIntervalMs ?? SWEEP_INTERVAL_MS;
+    timer = setInterval(() => sweep(daemon, sweepMs), sweepMs);
     timer.unref();
 
     const liveStore = store;
@@ -200,7 +215,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     return {
       socketPath,
       close,
-      sweep: () => sweep(daemon),
+      sweep: () => sweep(daemon, sweepMs),
       testRelay: {
         host: () => relayHost(daemon),
         set: (relay) => {

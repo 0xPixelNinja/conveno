@@ -41,16 +41,28 @@ SIGINT or SIGTERM after closing cleanly.
 - Log: unexpected errors, with their stacks, go to `<data>/logs/daemon.log` (mode 0600). At 1 MiB the file moves to `daemon.log.1`, replacing the older one. Request parameters are never logged. The reply to the client names this path.
 - Start log: a client that starts the daemon sends its stdout and stderr to `<data>/logs/daemon-start.log`, truncated at each start. It catches what the daemon prints before its own log is open, such as a crash at startup, and a failed start shows its last lines.
 - Hook lookup: `session.byHost` takes the hook's host pid and returns the one online session whose `hostPid` equals it. No walking to ancestors; none or two matches give `null`.
-- Liveness: every 15 s sessions with no heartbeat for 45 s, or whose `hostPid` (the CLI hosting the MCP server) is gone, go `offline`.
-  The orchestrator role is vacated, never passed on. After a daemon restart each session gets a full
-  window to heartbeat again. A heartbeat from an offline session brings it back if its host process
-  lives and its name is free; otherwise it must register again.
+- Liveness: every 15 s a session with no heartbeat for 45 s becomes away (`awaySince`), which changes
+  nothing else: it keeps its lead role, mail, questions to the person and permission requests. Away
+  for 10 minutes while its host runs, it counts as closed (`offline`), still with nothing else
+  changing. A session whose `hostPid` (the CLI hosting the MCP server) is gone goes `offline` at once:
+  its permission requests end, its questions go and its done watchers are told. Any call or heartbeat
+  brings an away or closed session back with its id (a taken name is replaced). After a daemon
+  restart, and after a sleep or clock step (wall and monotonic clocks disagree between sweeps), every
+  session gets a full window to heartbeat again.
+- Identity: `session.register` adopts an existing row instead of making a new one when `resume`
+  (or the same host process) matches it, so an MCP reconnect, `--resume` or a reopened window keeps
+  the id, name, mail and lead role. A merged or replaced id stays an alias for 7 days.
+- Lead: an assignment, not a presence. It changes only on a claim, a clear, the person removing the
+  lead, the lead ending, or retention pruning it. A claim moves the old lead's reports to `lead`, its
+  helpers (the ones it started while leading), their requests and its done watches to the new lead.
 - Limits: a recipient may hold 1000 unread messages (`-32004` beyond that). One `message.inbox` or
   `message.deliver` response carries at most about 900 KB of messages; the rest stay unread for the
   next call.
-- Offline cleanup: a session that goes offline is deleted, with its mailbox, 60 seconds later. A
-  heartbeat inside that window brings it back. At start the daemon deletes every offline row.
-  `session.list` returns online sessions; `includeOffline` (internal) also returns rows in the grace.
+- Offline cleanup: an offline session is kept 7 days when it has unread mail (the lead too, while it
+  holds the role), 24 hours when it has none, and 5 minutes when a newer live session took its name
+  in the same CLI and repo (its unread mail moves to that one first). Nothing is wiped at start.
+  Open questions (`needs`) and done watches are kept in the store across a restart.
+  `session.list` returns open sessions (away ones included); `includeOffline` also returns closed ones.
 - Status text is reduced to one line: control characters become spaces and whitespace collapses.
 - Clients cannot send `system` messages, and `conveno`, `orchestrator`, `system` and `user` are
   reserved session names. Binding a session to the connection that registered it is planned.

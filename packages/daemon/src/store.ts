@@ -43,6 +43,14 @@ export interface SessionRow {
   nativeId?: string;
   /** A desktop app of the CLI (`Session.variant`). */
   variant?: "app";
+  /** Missed its heartbeats since then (`Session.awaySince`). */
+  awaySince?: string;
+  /** Who it reports to (`Session.reportsTo`). */
+  reportsTo?: SessionId;
+  /** Its spawner held the lead role when it started it: a swap hands it to the new lead. */
+  spawnedAsLead?: boolean;
+  /** Ended for good (a Codex SessionEnd, an ACP host that exited): never adopted or revived. */
+  retiredAt?: string;
   startedAt: string;
   lastSeenAt: string;
 }
@@ -176,6 +184,39 @@ export const MIGRATIONS: Migration[] = [
       ALTER TABLE mailbox ADD COLUMN outcome_detail TEXT;
     `,
   },
+  {
+    // A stable identity and a durable lead: away instead of offline, who a helper reports to, a
+    // retired mark that survives a restart, the lead's epoch, aliases for merged ids, and the
+    // person's open questions and done watches, which used to live in memory only.
+    name: "010_lead_identity",
+    sql: `
+      ALTER TABLE sessions ADD COLUMN away_since TEXT;
+      ALTER TABLE sessions ADD COLUMN reports_to TEXT;
+      ALTER TABLE sessions ADD COLUMN spawned_as_lead INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE sessions ADD COLUMN retired_at TEXT;
+      UPDATE sessions SET reports_to = spawned_by WHERE spawned_by IS NOT NULL;
+      ALTER TABLE orchestrator ADD COLUMN epoch INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE orchestrator ADD COLUMN assigned_at TEXT;
+      ALTER TABLE orchestrator ADD COLUMN assigned_via TEXT;
+      CREATE TABLE session_alias (
+        old_id TEXT PRIMARY KEY,
+        new_id TEXT NOT NULL,
+        until TEXT NOT NULL
+      );
+      CREATE TABLE needs (
+        session_id TEXT NOT NULL,
+        need_id TEXT NOT NULL,
+        ord INTEGER NOT NULL,
+        json TEXT NOT NULL,
+        PRIMARY KEY (session_id, need_id)
+      );
+      CREATE TABLE done_watch (
+        target TEXT NOT NULL,
+        watcher TEXT NOT NULL,
+        PRIMARY KEY (target, watcher)
+      );
+    `,
+  },
 ];
 
 type Row = Record<string, unknown>;
@@ -239,6 +280,13 @@ function toSessionRow(r: Row): SessionRow {
   const nativeId = str(r.native_id);
   if (nativeId !== undefined) row.nativeId = nativeId;
   if (r.variant === "app") row.variant = "app";
+  const away = str(r.away_since);
+  if (away !== undefined) row.awaySince = away;
+  const reportsTo = str(r.reports_to);
+  if (reportsTo !== undefined) row.reportsTo = reportsTo as SessionId;
+  if (r.spawned_as_lead === 1) row.spawnedAsLead = true;
+  const retired = str(r.retired_at);
+  if (retired !== undefined) row.retiredAt = retired;
   return row;
 }
 
@@ -273,6 +321,8 @@ export function toSession(row: SessionRow, isOrchestrator: boolean, unreadCount?
   if (row.spawnedBy !== undefined) s.spawnedBy = row.spawnedBy;
   if (row.nativeId !== undefined) s.nativeId = row.nativeId;
   if (row.variant !== undefined) s.variant = row.variant;
+  if (row.awaySince !== undefined && row.status !== "offline") s.awaySince = row.awaySince;
+  if (row.reportsTo !== undefined) s.reportsTo = row.reportsTo;
   return s;
 }
 
@@ -362,8 +412,8 @@ export class Store {
     this.run(
       `INSERT INTO sessions (id, name, cli, cli_version, device_id, cwd, repo_root, repo_remote_hash,
         pid, host_pid, host_pids, status, status_text, delivery_tier, spawned_by, spawned, spawn_depth,
-        auto_runs, turn_hops, started_at, last_seen_at, variant)
-       VALUES (?, ?, ?,?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        auto_runs, turn_hops, started_at, last_seen_at, variant, reports_to, spawned_as_lead, native_id)
+       VALUES (?, ?, ?,?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       s.id,
       s.name,
       s.cli,
@@ -386,6 +436,9 @@ export class Store {
       s.startedAt,
       s.lastSeenAt,
       s.variant ?? null,
+      s.reportsTo ?? null,
+      s.spawnedAsLead ? 1 : 0,
+      s.nativeId ?? null,
     );
   }
 
@@ -415,10 +468,41 @@ export class Store {
       /** The repo moves with the folder: a new root, or `null` for none. Its remote hash is cleared. */
       repoRoot?: string | null;
       variant?: "app";
+      /** `null` clears these. */
+      awaySince?: string | null;
+      reportsTo?: string | null;
+      retiredAt?: string | null;
+      hostPid?: number | null;
+      hostPids?: number[] | null;
+      cliVersion?: string;
     },
   ): void {
     const sets: string[] = [];
     const vals: SQLInputValue[] = [];
+    if (fields.awaySince !== undefined) {
+      sets.push("away_since = ?");
+      vals.push(fields.awaySince);
+    }
+    if (fields.reportsTo !== undefined) {
+      sets.push("reports_to = ?");
+      vals.push(fields.reportsTo);
+    }
+    if (fields.retiredAt !== undefined) {
+      sets.push("retired_at = ?");
+      vals.push(fields.retiredAt);
+    }
+    if (fields.hostPid !== undefined) {
+      sets.push("host_pid = ?");
+      vals.push(fields.hostPid);
+    }
+    if (fields.hostPids !== undefined) {
+      sets.push("host_pids = ?");
+      vals.push(fields.hostPids === null ? null : JSON.stringify(fields.hostPids));
+    }
+    if (fields.cliVersion !== undefined) {
+      sets.push("cli_version = ?");
+      vals.push(fields.cliVersion);
+    }
     if (fields.cwd !== undefined) {
       sets.push("cwd = ?");
       vals.push(fields.cwd);
@@ -474,8 +558,81 @@ export class Store {
     return (str(r?.session_id) as SessionId | undefined) ?? null;
   }
 
-  setHolder(id: SessionId | null): void {
-    this.run("UPDATE orchestrator SET session_id = ? WHERE slot = 1", id);
+  /** Change the holder. A real change bumps the epoch and records when and how. */
+  setHolder(id: SessionId | null, via = "unknown", at = new Date().toISOString()): void {
+    if (this.holder() === id) return;
+    this.run(
+      "UPDATE orchestrator SET session_id = ?, epoch = epoch + 1, assigned_at = ?, assigned_via = ? WHERE slot = 1",
+      id,
+      at,
+      via,
+    );
+  }
+
+  /** Grows with every change of holder. */
+  leadEpoch(): number {
+    const r = this.all("SELECT epoch FROM orchestrator WHERE slot = 1")[0];
+    return num(r?.epoch) ?? 0;
+  }
+
+  /* ---- aliases ---- */
+
+  /** Messages and references to `oldId` reach `newId` until `until`. */
+  setAlias(oldId: string, newId: string, until: string): void {
+    this.run(
+      "INSERT INTO session_alias (old_id, new_id, until) VALUES (?, ?, ?) ON CONFLICT(old_id) DO UPDATE SET new_id = excluded.new_id, until = excluded.until",
+      oldId,
+      newId,
+      until,
+    );
+    // Aliases that pointed at the old id now point at the new one.
+    this.run("UPDATE session_alias SET new_id = ? WHERE new_id = ?", newId, oldId);
+  }
+
+  aliasOf(oldId: string): SessionId | undefined {
+    const r = this.all("SELECT new_id FROM session_alias WHERE old_id = ?", oldId)[0];
+    return str(r?.new_id) as SessionId | undefined;
+  }
+
+  pruneAliases(now: string): void {
+    this.run("DELETE FROM session_alias WHERE until <= ?", now);
+  }
+
+  /* ---- needs and done watches (restored after a restart) ---- */
+
+  saveNeeds(sessionId: string, needs: readonly unknown[]): void {
+    this.run("DELETE FROM needs WHERE session_id = ?", sessionId);
+    needs.forEach((n, i) => {
+      this.run(
+        "INSERT INTO needs (session_id, need_id, ord, json) VALUES (?, ?, ?, ?)",
+        sessionId,
+        String((n as { id: string }).id),
+        i,
+        JSON.stringify(n),
+      );
+    });
+  }
+
+  allNeeds(): { sessionId: string; json: string }[] {
+    return this.all("SELECT session_id, json FROM needs ORDER BY session_id, ord").map((r) => ({
+      sessionId: r.session_id as string,
+      json: r.json as string,
+    }));
+  }
+
+  saveWatch(target: string, watcher: string, on: boolean): void {
+    if (on) {
+      this.run("INSERT OR IGNORE INTO done_watch (target, watcher) VALUES (?, ?)", target, watcher);
+    } else {
+      this.run("DELETE FROM done_watch WHERE target = ? AND watcher = ?", target, watcher);
+    }
+  }
+
+  allWatches(): { target: string; watcher: string }[] {
+    return this.all("SELECT target, watcher FROM done_watch").map((r) => ({
+      target: r.target as string,
+      watcher: r.watcher as string,
+    }));
   }
 
   /* ---- messages and mailbox ---- */
@@ -510,8 +667,22 @@ export class Store {
     this.run("UPDATE OR IGNORE mailbox SET session_id = ? WHERE session_id = ?", to, from);
   }
 
+  /** Move some unread entries of `from` to `to`, keeping their order and hops. */
+  moveEntries(from: string, to: string, ids: readonly string[]): void {
+    for (const id of ids) {
+      this.run(
+        "UPDATE OR IGNORE mailbox SET session_id = ? WHERE session_id = ? AND message_id = ?",
+        to,
+        from,
+        id,
+      );
+    }
+  }
+
   /** Remove a session, its mailbox, and any message no mailbox refers to any more. */
   deleteSession(id: string): void {
+    this.run("DELETE FROM needs WHERE session_id = ?", id);
+    this.run("DELETE FROM done_watch WHERE target = ? OR watcher = ?", id, id);
     this.run("DELETE FROM mailbox WHERE session_id = ?", id);
     this.run("DELETE FROM messages WHERE id NOT IN (SELECT message_id FROM mailbox)");
     this.run("DELETE FROM sessions WHERE id = ?", id);

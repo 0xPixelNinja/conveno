@@ -62,10 +62,21 @@ export const Session = z.object({
   /** The MCP server's raw ancestor chain, nearest first, at most `HOST_PIDS_MAX`. Diagnostic. */
   hostPids: HostPids.optional(),
   status: SessionStatus,
+  /**
+   * The session missed its heartbeats since then, but its host process may still be alive (a busy
+   * CLI, a computer that slept). Nothing changes for an away session: it keeps its lead role, its
+   * mail, its questions and its permission requests, and messages to it are kept. Absent: present.
+   */
+  awaySince: IsoTimestamp.optional(),
   statusText: z.string().max(STATUS_TEXT_MAX).optional(),
   isOrchestrator: z.boolean(),
   deliveryTier: DeliveryTier,
   spawnedBy: SessionId.optional(),
+  /**
+   * Who this helper reports to (`@reports-to`): its spawner, or the new lead when the lead it was
+   * started by handed the role over. Absent for a session nobody started.
+   */
+  reportsTo: SessionId.optional(),
   /** Started by `conveno spawn` or `spawn_session`, by a person or an agent. `spawnedBy` names the agent, if any. */
   spawned: z.boolean().default(false),
   spawnDepth: z.number().int().min(0),
@@ -90,7 +101,7 @@ export const Session = z.object({
   wakeable: z.boolean().optional(),
   /**
    * What the session is waiting on the person for, oldest first: a permission or a question.
-   * Absent or empty: nothing. Not stored; an adapter sets it again after a daemon restart.
+   * Absent or empty: nothing. Kept across a daemon restart, except a permission request's.
    */
   needsYou: z.array(NeedsYou).max(NEEDS_MAX_PER_SESSION).optional(),
   /**

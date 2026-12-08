@@ -19,6 +19,7 @@ interface Row {
   unreadCount?: number;
   wakeable?: boolean;
   pid?: number;
+  awaySince?: string;
 }
 
 const bind = async (c: RawClient, params: Record<string, unknown>) =>
@@ -89,9 +90,10 @@ describe("a codex window: one session across the MCP servers of its thread", () 
     expect(stop?.status).toBe("busy");
     await c.call("turn.end", { sessionId: a.id, allowContinue: false });
     expect((await byId(c, a.id))?.status).toBe("idle");
-    // The last process leaves: now the row departs.
+    // The last process leaves while the app-server lives: the row is away, so a new process of the
+    // same window takes it back as it was.
     await c.call("session.unregister", { sessionId: a.id, pid: 1002 });
-    expect(await byId(c, a.id)).toBeUndefined();
+    expect((await byId(c, a.id))?.awaySince).toBeDefined();
   });
 
   it("keeps two windows on one app-server apart: each binds its own thread, nothing merges", async () => {
@@ -355,8 +357,12 @@ describe("attached processes", () => {
     await register(c, { cli: "claude", hostPid: 300, pid: 12 });
     h.dead.add(11);
     h.daemon.sweep();
-    // Only 12 is left: its unregister takes the session offline.
+    // Only 12 is left: its unregister makes the session away (the CLI still runs) ...
     await c.call("session.unregister", { sessionId: a.id, pid: 12 });
+    expect((await byId(c, a.id))?.awaySince).toBeDefined();
+    // ... and offline once the CLI is gone.
+    h.dead.add(300);
+    h.daemon.sweep();
     expect(await byId(c, a.id)).toBeUndefined();
   });
 });

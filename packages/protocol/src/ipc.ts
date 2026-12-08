@@ -111,6 +111,18 @@ const RegisterParams = z.object({
    * version is not known to break them). Needs of other sessions may then be routed here.
    */
   forms: z.boolean().optional(),
+  /**
+   * The session this process acted as before (an MCP reconnect, a restarted host) and the CLI's own
+   * conversation id. The daemon adopts that row instead of making a new one when it matches: same
+   * CLI and computer, and the conversation id, or the id with a dead or equal host and the same
+   * folder. The id, name, mail, lead role and helpers stay.
+   */
+  resume: z
+    .object({
+      sessionId: SessionId.optional(),
+      nativeId: z.string().min(1).max(NATIVE_ID_MAX).optional(),
+    })
+    .optional(),
 });
 
 const SetStatusParams = z
@@ -185,6 +197,8 @@ const SendResult = z.object({
   deliveredTo: z.object({
     id: SessionId,
     name: z.union([SessionName, RemoteSessionName, z.literal(OWNER_ALIAS)]),
+    /** `away` or `offline`: the message is kept and handed over when the session is back. */
+    presence: z.enum(["here", "away", "offline"]).optional(),
   }),
 });
 
@@ -239,7 +253,21 @@ export const EventPayload = z.discriminatedUnion("event", [
   }),
   z.object({
     event: z.literal("orchestrator.changed"),
-    data: z.object({ orchestrator: SessionId.nullable(), previous: SessionId.nullable() }),
+    data: z.object({
+      orchestrator: SessionId.nullable(),
+      previous: SessionId.nullable(),
+      /** Grows with every change of holder. */
+      epoch: z.number().int().min(0).optional(),
+      /** What moved from the previous lead to the new one in a swap. */
+      moved: z
+        .object({
+          messages: z.number().int().min(0),
+          helpers: z.number().int().min(0),
+          asks: z.number().int().min(0),
+          watches: z.number().int().min(0),
+        })
+        .optional(),
+    }),
   }),
   // The person answered a need of `sessionId`, on Conveno's screen or in a lead's question box
   // (`via`, and `answeredIn` for the lead). To that session's subscribers (its adapter) and to

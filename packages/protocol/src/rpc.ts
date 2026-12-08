@@ -39,6 +39,12 @@ export const ERROR_REASONS = [
   "name_locked",
   /** The account's plan links no more computers than it has now. */
   "device_limit",
+  /** The session missed its heartbeats and its host process is gone; it can be resumed. */
+  "session_offline",
+  /** The daemon has no session with that id (removed, pruned, or merged into another). */
+  "session_gone",
+  /** The session ended for good (a Codex SessionEnd, an ACP host that exited). */
+  "session_ended",
 ] as const;
 export type ErrorReason = (typeof ERROR_REASONS)[number];
 export const isErrorReason = (v: unknown): v is ErrorReason =>
