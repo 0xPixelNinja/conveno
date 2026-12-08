@@ -1681,9 +1681,16 @@ describe("needs you in hooks", () => {
       expect(client["needs.set"]).toHaveBeenCalledTimes(1);
     });
 
-    it("shows a permission prompt next to a question need", async () => {
+    it("skips a permission prompt when the session already shows a question need", async () => {
       const q = { ...open("q1"), kind: "question" };
       const client = clientWith({}, { ...me, needsYou: [q] });
+      await run("Notification", note("permission_prompt"), client);
+      expect(client["needs.set"]).not.toHaveBeenCalled();
+    });
+
+    it("shows a permission prompt next to an elicitation form", async () => {
+      const form = { ...open("cc-elicitation"), kind: "question" };
+      const client = clientWith({}, { ...me, needsYou: [form] });
       await run("Notification", note("permission_prompt"), client);
       expect(client["needs.set"]).toHaveBeenCalledTimes(1);
     });

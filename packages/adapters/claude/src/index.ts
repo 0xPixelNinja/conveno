@@ -839,9 +839,11 @@ async function notificationNeed(input: unknown, ctx: HookContext): Promise<void>
   try {
     const session = await ownSession(withSessionId(ctx, input, false));
     if (!session) return;
-    if (need.kind === "permission" && session.needsYou?.some((n) => n.kind === "permission")) {
-      return;
-    }
+    // The PermissionRequest hook already shows its own permission or question, and Claude Code
+    // fires permission_prompt for that same dialog (a question included): one need is enough.
+    const fromPermissionHook = (n: { id: string }) =>
+      n.id !== PROMPT_NEED_ID && n.id !== ELICITATION_NEED_ID;
+    if (need.kind === "permission" && session.needsYou?.some(fromPermissionHook)) return;
     await ctx.client["needs.set"]({ sessionId: session.id, need: needParams(need) });
     markNeeds(input);
   } catch {
