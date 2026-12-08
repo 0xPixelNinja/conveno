@@ -17,7 +17,7 @@ import { tint, useKit } from "../kit/util.js";
 import { sessionLabel, sessionTool, shortName } from "../names.js";
 import { needLine, wakeStopText } from "../needs.js";
 import { plain, ScrollView } from "../ui.js";
-import { age, type SessionRow } from "./layout.js";
+import { age, parentOf, type SessionRow } from "./layout.js";
 import { clock, isGone, leadBadge, needsYou, stateText, stateWord, wasDenied } from "./util.js";
 
 /** How long a row shows the arrow of a message it sent (→) or got (←). */
@@ -245,7 +245,7 @@ export function DetailBody({
   const k = useKit();
   const icon = stateIcon(s, k.ascii);
   const spawner = s.spawnedBy ? all.find((o) => o.id === s.spawnedBy) : undefined;
-  const workers = all.filter((o) => o.spawnedBy === s.id);
+  const workers = all.filter((o) => parentOf(o) === s.id);
   const busy = workers.filter((w) => w.status === "busy").length;
   const label = sessionLabel(s, all);
   const mine = activity.filter((e) => e.text.includes(label)).slice(-4);

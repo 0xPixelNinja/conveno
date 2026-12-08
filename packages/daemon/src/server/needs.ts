@@ -175,6 +175,8 @@ export function needsSet(
 /** Can `id` show a question box for `helper`'s need: online, not the helper, and its host can. */
 function canAsk(daemon: Daemon, id: string | null | undefined, helper: string): id is SessionId {
   if (!id || id === helper || !daemon.forms.has(id)) return false;
+  // A session a limit stopped cannot be woken to show the box: the need stays on Conveno's screen.
+  if (daemon.wakeStopped.has(id)) return false;
   const row = daemon.store.getSession(id);
   return row !== undefined && row.status !== "offline";
 }
@@ -194,36 +196,53 @@ function askerFor(daemon: Daemon, row: { id: string }): SessionId | undefined {
 }
 
 /**
- * A lead swap: open needs of the helpers that moved, routed to the old lead's window, go to the new
- * lead's window when it can show a question box, and are unrouted otherwise (Conveno's screen and
- * the helper's own window still show them). Returns the helpers whose needs changed.
+ * A lead swap: every open need routed to the old lead's window (a helper's, or a plain window's)
+ * goes to the new lead's window when it can show a question box, and is unrouted otherwise
+ * (Conveno's screen and the session's own window still show them). The old lead's open question
+ * boxes end. `told` is the text of what the new lead was already told about by mail that moved
+ * with the role, so those needs are not announced twice. Returns how many needs changed and the
+ * ones the new lead is to be told about (`tellRerouted`, after the claim commits).
  */
 export function rerouteNeeds(
   daemon: Daemon,
-  helpers: readonly string[],
   old: string,
   next: string,
-): string[] {
-  const changed: string[] = [];
-  for (const h of helpers) {
-    const list = daemon.needs.get(h);
-    if (!list?.some((n) => n.askIn === old)) continue;
+  told = "",
+): { count: number; notify: Array<{ id: string; need: NeedsYou }> } {
+  let count = 0;
+  const notify: Array<{ id: string; need: NeedsYou }> = [];
+  for (const [h, list] of [...daemon.needs]) {
+    if (!list.some((n) => n.askIn === old)) continue;
     const to = canAsk(daemon, next, h) ? next : undefined;
     daemon.needs.set(
       h,
       list.map((n) => {
         if (n.askIn !== old) return n;
+        count++;
         const { askIn: _old, ...rest } = n;
-        return to === undefined ? rest : { ...rest, askIn: to };
+        if (to === undefined) return rest;
+        const moved = { ...rest, askIn: to };
+        if (!told.includes(noticeLine(moved))) notify.push({ id: h, need: moved });
+        return moved;
       }),
     );
     for (const [k, pres] of daemon.presentations) {
       if (pres.helper === h && pres.asker === old) daemon.presentations.delete(k);
     }
     persist(daemon, h);
-    changed.push(h);
   }
-  return changed;
+  return { count, notify };
+}
+
+/** Tell the lead a swap gave the needs it can now show a question box for. */
+export function tellRerouted(
+  daemon: Daemon,
+  notify: ReadonlyArray<{ id: string; need: NeedsYou }>,
+): void {
+  for (const { id, need } of notify) {
+    const row = daemon.store.getSession(id);
+    if (row && need.askIn !== undefined) tellAsker(daemon, row, need, need.askIn);
+  }
 }
 
 /** The need on one line for a notice: `Bash: npm test`, at most 200 characters, ending a sentence. */

@@ -282,6 +282,8 @@ export const EventPayload = z.discriminatedUnion("event", [
           helpers: z.number().int().min(0),
           asks: z.number().int().min(0),
           watches: z.number().int().min(0),
+          tasks: z.number().int().min(0).optional(),
+          needs: z.number().int().min(0).optional(),
         })
         .optional(),
     }),

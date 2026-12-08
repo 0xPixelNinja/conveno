@@ -98,10 +98,13 @@ const byNeed = (a: Session, b: Session): number =>
   a.startedAt.localeCompare(b.startedAt) ||
   a.name.localeCompare(b.name);
 
+/** Who a session sits under: who it reports to (a swap changes that at once), else its spawner. */
+export const parentOf = (s: Session): string | undefined => s.reportsTo ?? s.spawnedBy;
+
 /**
  * The table's rows: this computer first, then each other computer under its own heading. In a
  * group the lead comes first, then the sessions that need you, then the rest, oldest first; each
- * helper sits under the session that started it (`spawnedBy`). Headings show only when there is
+ * helper sits under the session it reports to (`reportsTo`, else `spawnedBy`). Headings show only when there is
  * more than one group, or the one group is another computer's.
  */
 export function sessionRows(sessions: readonly Session[]): SessionRow[] {
@@ -117,11 +120,7 @@ export function sessionRows(sessions: readonly Session[]): SessionRow[] {
   const out: SessionRow[] = [];
   for (const [name, list] of groups) {
     if (heads) out.push({ kind: "head", key: `head:${name}`, text: name });
-    for (const t of flattenTree(
-      list,
-      (s) => s.id,
-      (s) => s.spawnedBy,
-    )) {
+    for (const t of flattenTree(list, (s) => s.id, parentOf)) {
       out.push({ kind: "session", key: t.item.id, session: t.item, lasts: t.lasts });
     }
   }

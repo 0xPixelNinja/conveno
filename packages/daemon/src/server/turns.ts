@@ -1,5 +1,6 @@
 import {
   autoCandidates,
+  chainLimitOf,
   decideAutoContinue,
   formatContinuation,
   markDelivered,
@@ -112,7 +113,15 @@ export function continueWith(
   const res = daemon.store.tx(() => {
     const queued = daemon.store.entries(row.id, { states: ["queued"] });
     const waiting = autoCandidates(queued, row.id);
-    const candidates = allow ? waiting : [];
+    // A message at the chain limit stays queued while fresher ones go on: an old chain that stopped
+    // never holds back, nor lends its count to, what the person started since.
+    const chain = chainLimitOf(daemon.autoLimits);
+    const fresh = waiting.filter((e) => e.message.kind === "system" || (e.hops ?? 0) < chain);
+    const candidates = allow
+      ? fresh.some((e) => e.message.kind !== "system")
+        ? fresh
+        : waiting
+      : [];
     // A message from the person is never held back by a limit: it is the session's typed prompt
     // (a background helper has no window to type in), so it is not an automatic turn and the
     // chain starts over.

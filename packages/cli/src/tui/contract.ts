@@ -154,7 +154,14 @@ export interface AppState {
   /** The latest message between two sessions. */
   lastMessage?: MessageEvent;
   /** The latest change of lead that moved things from one lead to another. `n` counts them. */
-  swap?: { n: number; name: string; helpers: number; messages: number };
+  swap?: {
+    n: number;
+    name: string;
+    helpers: number;
+    messages: number;
+    tasks: number;
+    needs: number;
+  };
   /** A newer Conveno on npm. `installed` once the update ran: the new one starts on the next open. */
   update?: { current: string; latest: string; installed?: boolean };
 }

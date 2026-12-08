@@ -54,8 +54,11 @@ function notifyPaused(
   if (!row) return;
   const detail = pausedNotice(row.name, which, daemon.autoLimits);
   const to = new Set<string>([...senders]);
+  // The lead is told too, but never about itself: it is the one that cannot be woken. The person
+  // hears of that on Conveno's screen (the banner).
   const lead = orchestratorNow(daemon);
-  if (lead) to.add(lead);
+  if (lead && lead !== id) to.add(lead);
+  to.delete(id);
   const at = daemon.iso();
   for (const target of to) {
     const t = daemon.store.getSession(target as SessionId);
@@ -79,10 +82,14 @@ export function resumeWaking(daemon: Daemon, id: string): boolean {
   return daemon.wakeStopped.delete(id);
 }
 
-/** The person typed a prompt: every count starts over. */
+/**
+ * The person typed a prompt: every count starts over, the hops of what the session still holds
+ * from an earlier chain too, so a new chain never resumes the old count.
+ */
 export function personTyped(daemon: Daemon, id: string): void {
   daemon.quickWakes.delete(id);
   daemon.wakeStopped.delete(id);
+  daemon.store.resetQueuedHops(id);
 }
 
 /**

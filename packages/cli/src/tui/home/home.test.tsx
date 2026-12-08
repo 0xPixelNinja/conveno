@@ -1467,13 +1467,45 @@ describe("home: a lead that is away or closed", () => {
     expect(m.frame()).toContain("No one's in charge. Press l to pick one.");
   });
 
+  it("says plainly on the screen when a limit stopped the lead, and not for a quick-wake stop", async () => {
+    const m = mount({
+      state: {
+        sessions: [
+          lead({ wakeStopped: { reason: "hourly", since: new Date(2026, 10, 27).toISOString() } }),
+          helper(),
+        ],
+      },
+      columns: 120,
+    });
+    await flush();
+    const text = m.frame();
+    expect(text).toContain(
+      "Claude Code stopped waking itself: it used up its automatic turns this hour.",
+    );
+    expect(text).toContain("Type in its window to go on, or raise");
+    expect(text).toContain("the limit in Settings.");
+    const quick = mount({
+      state: {
+        sessions: [
+          lead({
+            wakeStopped: { reason: "quick_wakes", since: new Date(2026, 10, 27).toISOString() },
+          }),
+          helper(),
+        ],
+      },
+      columns: 120,
+    });
+    await flush();
+    expect(quick.frame()).not.toContain("stopped waking itself:");
+  });
+
   it("says once what a swap moved", async () => {
     const m = mount({
       state: { sessions: [lead(), helper({ isOrchestrator: true })] },
       columns: 120,
     });
     await flush();
-    m.store.set({ swap: { n: 1, name: "api-fix", helpers: 3, messages: 2 } });
+    m.store.set({ swap: { n: 1, name: "api-fix", helpers: 3, messages: 2, tasks: 0, needs: 0 } });
     await vi.waitFor(() =>
       expect(m.frame()).toContain("api-fix leads now. 3 helpers and 2 unread reports moved to it."),
     );
