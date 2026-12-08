@@ -26,6 +26,8 @@ const host = (over: Partial<HostApi> = {}): Partial<HostApi> => ({
   readLease: async () => lease(),
   sessionStatus: async () => "idle",
   sendMessage: async () => ({ turnId: "t1" }),
+  turnEnd: async () => undefined,
+  lastAnswer: async () => undefined,
   ...over,
 });
 const logOf = async (c: TestCtx): Promise<string> =>
@@ -173,6 +175,7 @@ describe("runGrokWake: waking a window", () => {
       statusMs: 10,
       startGraceMs: 30,
       retryMs: 5,
+      answerWaitMs: 2,
     });
     return {
       c,
@@ -239,6 +242,88 @@ describe("runGrokWake: waking a window", () => {
     } finally {
       await t.close();
     }
+  });
+
+  describe("reports how the woken turn ended to the lead", () => {
+    /** The peer leads and gives the window a task; the host runs the turn and ends as `end` says. */
+    async function task(end: {
+      turnEnd?: Awaited<ReturnType<NonNullable<HostApi["turnEnd"]>>>;
+      answer?: string;
+    }) {
+      const sent: string[] = [];
+      let done = false;
+      const t = await setup({
+        sendMessage: async (_s, _id, text) => {
+          sent.push(text);
+          return { turnId: "turn-7" };
+        },
+        sessionStatus: async () =>
+          sent.length > 0 && done ? "idle" : sent.length > 0 ? "busy" : "idle",
+        turnEnd: async () => end.turnEnd,
+        lastAnswer: async () => end.answer,
+      });
+      await vi.waitFor(async () => expect(await tier(t)).toBe("live"), { timeout: 5_000 });
+      await t.client["orchestrator.claim"]({ sessionId: t.peer.id } as never);
+      const m = await say(t, "reply with just PINEAPPLE");
+      await vi.waitFor(() => expect(sent).toHaveLength(1), { timeout: 5_000 });
+      done = true;
+      const results = async () => {
+        const { messages } = await t.client["message.inbox"]({
+          sessionId: t.peer.id,
+          unreadOnly: false,
+        } as never);
+        return messages.filter((x) => x.result !== undefined);
+      };
+      await vi.waitFor(async () => expect(await results()).toHaveLength(1), { timeout: 5_000 });
+      return { t, m, got: (await results())[0] };
+    }
+    const textOf = (x: { body: unknown } | undefined) =>
+      ((x?.body ?? {}) as { text?: string }).text;
+
+    it("a finished turn posts the answer from the transcript as the result", async () => {
+      const { t, m, got } = await task({ turnEnd: "completed", answer: "PINEAPPLE" });
+      try {
+        expect(textOf(got)).toBe("PINEAPPLE");
+        expect(got?.replyTo).toBe(m.message.id);
+        expect(got?.result).toMatchObject({
+          outcome: "completed",
+          title: "reply with just PINEAPPLE",
+        });
+        expect(got?.result?.afterPerson).toBeUndefined();
+      } finally {
+        await t.close();
+      }
+    });
+
+    it("a cancelled turn posts an interrupted result with what it wrote so far", async () => {
+      const { t, got } = await task({ turnEnd: "interrupted", answer: "Rivers are" });
+      try {
+        expect(got?.result).toMatchObject({ outcome: "interrupted" });
+        expect(textOf(got)).toBe("Rivers are");
+      } finally {
+        await t.close();
+      }
+    });
+
+    it("a failed turn posts a failed result, with a line when it wrote nothing", async () => {
+      const { t, got } = await task({ turnEnd: "failed" });
+      try {
+        expect(got?.result).toMatchObject({ outcome: "failed", noText: true });
+        expect(textOf(got)).toContain("failed before it finished");
+      } finally {
+        await t.close();
+      }
+    });
+
+    it("a host that does not say how it ended still closes the task, so no later turn takes it", async () => {
+      const { t, got } = await task({ answer: "OK" });
+      try {
+        expect(got?.result).toMatchObject({ outcome: "completed" });
+        expect(textOf(got)).toBe("OK");
+      } finally {
+        await t.close();
+      }
+    });
   });
 
   it("keeps the session busy while the host waits for the person", async () => {

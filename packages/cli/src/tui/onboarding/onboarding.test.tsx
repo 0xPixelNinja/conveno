@@ -9,7 +9,7 @@ import { MouseProvider } from "../ui.js";
 import { type FakeDeps, type FakeOptions, fakeDeps, scenes, tool } from "./fakes.js";
 import { Onboarding, type OnboardingResult } from "./index.js";
 import { OnboardingView } from "./onboarding.js";
-import { initialState, reduce } from "./state.js";
+import { initialState, reduce, removedTools } from "./state.js";
 
 const ENTER = "\r";
 const ESC = "\u001b";
@@ -1468,6 +1468,18 @@ describe("reducer", () => {
     });
     // opencode is not in the list at all, so it cannot be ticked.
     expect(s.picked).toEqual(["codex", "grok"]);
+  });
+
+  it("a saved choice that lost a connected tool still ticks it, so adding one removes nothing", () => {
+    // Codex is connected, the saved choice only has Claude: ticking Claude must not offer to remove Codex.
+    const s = reduce(initialState("tools"), {
+      type: "loaded",
+      tools,
+      signedIn: false,
+      chosen: ["claude"],
+    });
+    expect(s.picked).toEqual(["claude", "codex"]);
+    expect(removedTools(s)).toEqual([]);
   });
 });
 

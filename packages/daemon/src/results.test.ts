@@ -107,6 +107,39 @@ describe("task results", () => {
     expect(got[0]?.result?.afterPerson).toBe(true);
   });
 
+  it("a woken turn that ended without any hook reports its tasks, so the person's next turn is not their answer", async () => {
+    const { c, lead, worker } = await setup();
+    const first = (await send(c, lead.id, "agy", "Write the essay")).message;
+    await send(c, lead.id, "agy", "Say KIWI");
+    // One wake hands over both. Grok runs no hook for it: the listener ends the turn when the host
+    // says it was cancelled.
+    expect((await wake(c, worker.id)).messages).toHaveLength(2);
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "interrupted",
+      finalText: "Rivers are",
+      nativeTurnId: "w1",
+    });
+    let got = await results(c, lead.id);
+    expect(got).toHaveLength(1);
+    expect(got[0]?.result).toMatchObject({ outcome: "interrupted", task: first.id });
+    expect(got[0]?.result?.alsoFor).toEqual(["Say KIWI"]);
+    // The person types afterwards: their turn is marked as theirs and is not the answer of the tasks.
+    await c.call("turn.start", { sessionId: worker.id });
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "completed",
+      finalText: "DONE",
+    });
+    got = await results(c, lead.id);
+    expect(got).toHaveLength(2);
+    expect(bodyOf(got[0]).text).toBe("DONE");
+    expect(got[0]?.result).toMatchObject({ outcome: "completed", afterPerson: true });
+    expect(got[0]?.result?.alsoFor).toBeUndefined();
+  });
+
   it("posts nothing for Conveno's own continuation turn, and still reports a later typed turn", async () => {
     const { c, lead, worker } = await setup();
     await send(c, lead.id, "agy", "Say hi");

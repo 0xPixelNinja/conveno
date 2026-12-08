@@ -52,7 +52,7 @@ let clientCaps: Record<string, unknown> = {};
 
 async function startPeer(
   cwd: string,
-  cli: "claude" | "codex" | "opencode" | "antigravity" = "claude",
+  cli: "claude" | "codex" | "opencode" | "grok" | "antigravity" = "claude",
   extra: Partial<Parameters<typeof createServer>[0]> = {},
 ): Promise<Peer> {
   const mcp = createServer({
@@ -190,7 +190,10 @@ describe("tools", () => {
   });
 
   it("says at register whether the window can show question boxes", async () => {
-    const forms = async (cli: "claude" | "antigravity", caps: Record<string, unknown>) => {
+    const forms = async (
+      cli: "claude" | "codex" | "opencode" | "grok" | "antigravity",
+      caps: Record<string, unknown>,
+    ) => {
       clientCaps = caps;
       daemon.calls.length = 0;
       await startPeer(root, cli);
@@ -208,6 +211,10 @@ describe("tools", () => {
     expect(await forms("claude", {})).toBe(false);
     // Antigravity's current releases cancel forms or hand them to the chat.
     expect(await forms("antigravity", { elicitation: { form: {} } })).toBe(false);
+    // Grok 2.0.15 keeps a cancelled form on screen and hides the next one: the person answers in Conveno.
+    expect(await forms("grok", { elicitation: { form: {} } })).toBe(false);
+    expect(await forms("codex", { elicitation: { form: {} } })).toBe(true);
+    expect(await forms("opencode", { elicitation: { form: {} } })).toBe(true);
   });
 
   it("show_need explains itself in a window that can't show question boxes", async () => {

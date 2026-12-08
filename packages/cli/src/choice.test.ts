@@ -119,14 +119,31 @@ describe("setup --yes follows the choice", () => {
     expect(await main(["init", "--yes"], c)).toBe(2);
   });
 
-  it("makes --cli the saved choice and drops a lead that is no longer chosen", async () => {
-    const c = await make({ adapters: [claudeAdapter], exec: execClaude }, null);
+  it("adds --cli to the saved choice and keeps the lead", async () => {
+    const c = await make(
+      { adapters: [claudeAdapter, tool("codex", false)], exec: execClaude },
+      null,
+    );
     writeSettings(dataPaths(c.platform, c.dataDir).settings, {
       tools: ["codex"],
       leadCli: "codex",
     });
     expect(await main(["setup", "--yes", "--cli", "claude"], c)).toBe(0);
-    expect(settingsOf(c)).toEqual({ tools: ["claude"] });
+    expect(settingsOf(c)).toEqual({ tools: ["codex", "claude"], leadCli: "codex" });
+  });
+
+  it("adding a tool with --cli later keeps the earlier tools and the lead", async () => {
+    const c = await make({ adapters: [claudeAdapter, tool("grok", true)], exec: execClaude }, [
+      "claude",
+    ]);
+    expect(await main(["setup", "--yes", "--cli", "claude", "--lead", "claude"], c)).toBe(0);
+    expect(settingsOf(c)).toEqual({ tools: ["claude"], leadCli: "claude" });
+    // Grok is already set up in this test, so this takes the "nothing to change" path.
+    expect(await main(["setup", "--yes", "--cli", "grok"], c)).toBe(0);
+    expect(settingsOf(c)).toEqual({ tools: ["claude", "grok"], leadCli: "claude" });
+    // A lead from the saved choice may be named with a newer --cli.
+    expect(await main(["setup", "--yes", "--cli", "grok", "--lead", "claude"], c)).toBe(0);
+    expect(settingsOf(c).leadCli).toBe("claude");
   });
 
   it("does not save the choice on a dry run, and refuses a lead outside it", async () => {

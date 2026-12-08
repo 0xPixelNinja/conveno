@@ -413,6 +413,8 @@ export function createServer(opts: CreateServerOptions): McpServer {
   /**
    * The host can show question boxes (MCP form elicitation). Known once the client said what it
    * supports. Antigravity stays off: its current releases cancel forms, or hand them to the chat.
+   * Grok stays off too: 2.0.15 keeps a cancelled form on screen, ignores its keys and hides the
+   * next form, so a question answered on Conveno's screen would leave a dead box behind.
    */
   let formsOn = false;
   /** Host refusals of a box in a row; after `FORM_REFUSALS_OFF` the window stops taking them. */
@@ -764,7 +766,9 @@ export function createServer(opts: CreateServerOptions): McpServer {
 
   mcp.server.oninitialized = () => {
     formsOn =
-      cli !== "antigravity" && mcp.server.getClientCapabilities()?.elicitation?.form !== undefined;
+      cli !== "antigravity" &&
+      cli !== "grok" &&
+      mcp.server.getClientCapabilities()?.elicitation?.form !== undefined;
     const inbox = chooseWakePath();
     watchWindow();
     ensure(true).then(

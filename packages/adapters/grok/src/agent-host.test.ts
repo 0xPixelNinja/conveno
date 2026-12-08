@@ -8,10 +8,14 @@ import {
   AgentHostError,
   agentHostSupported,
   call,
+  hostAnswer,
+  lastAnswer,
   leasePath,
   readLease,
   sendMessage,
+  sessionState,
   sessionStatus,
+  turnEndOf,
 } from "./agent-host.js";
 
 const SID = "7e57295b-4def-4f92-9496-7e73d9fd77c9";
@@ -141,6 +145,143 @@ describe.skipIf(process.platform === "win32")("calls over the host's socket", ()
     expect(seen.at(-1)?.body).toEqual({ allWorkspaces: true, sessionId: SID });
   });
 
+  it("says how the last turn ended", async () => {
+    const row = (extra: Record<string, unknown>) =>
+      JSON.stringify({
+        sessions: [{ sessionId: SID, status: "AGENT_HOST_SESSION_STATUS_IDLE", ...extra }],
+      });
+    reply = () => ({ status: 200, body: row({}) });
+    expect(await sessionState(socket, SID)).toEqual({ status: "idle" });
+    reply = () => ({
+      status: 200,
+      body: row({ lastTurnOutcome: "AGENT_HOST_TURN_OUTCOME_COMPLETED" }),
+    });
+    expect(await sessionState(socket, SID)).toEqual({ status: "idle", lastTurn: "completed" });
+    reply = () => ({ status: 200, body: "{}" });
+    expect(await sessionState(socket, SID)).toEqual({ status: "missing" });
+  });
+
+  it("maps the host's turn outcome and stop reason, names or numbers", () => {
+    const o = (lastTurnOutcome?: unknown, lastTurnStopReason?: unknown) =>
+      turnEndOf({ lastTurnOutcome, lastTurnStopReason });
+    expect(o("AGENT_HOST_TURN_OUTCOME_COMPLETED")).toBe("completed");
+    expect(o("AGENT_HOST_TURN_OUTCOME_INTERRUPTED")).toBe("interrupted");
+    expect(o("AGENT_HOST_TURN_OUTCOME_FAILED")).toBe("failed");
+    expect(o(1)).toBe("completed");
+    expect(o(2)).toBe("interrupted");
+    expect(o(3)).toBe("failed");
+    // A quit of the client is a cancel; a limit or a refusal says so, whatever the outcome.
+    expect(o("AGENT_HOST_TURN_OUTCOME_COMPLETED", "AGENT_HOST_TURN_STOP_REASON_CLIENT_QUIT")).toBe(
+      "interrupted",
+    );
+    expect(o("AGENT_HOST_TURN_OUTCOME_COMPLETED", "AGENT_HOST_TURN_STOP_REASON_MAX_TOKENS")).toBe(
+      "max_tokens",
+    );
+    expect(o("AGENT_HOST_TURN_OUTCOME_FAILED", "AGENT_HOST_TURN_STOP_REASON_REFUSAL")).toBe(
+      "refused",
+    );
+    expect(
+      o("AGENT_HOST_TURN_OUTCOME_COMPLETED", "AGENT_HOST_TURN_STOP_REASON_MAX_STEPS_REACHED"),
+    ).toBe("completed");
+    expect(o()).toBeUndefined();
+    expect(o("AGENT_HOST_TURN_OUTCOME_UNSPECIFIED")).toBeUndefined();
+  });
+
+  describe("hostAnswer", () => {
+    // Protobuf by hand: length-delimited fields and a 32-byte blob id, as the host stores a turn.
+    const ld = (n: number, b: Buffer | string) => {
+      const body = typeof b === "string" ? Buffer.from(b) : b;
+      const len: number[] = [];
+      for (let l = body.length; ; l >>= 7) {
+        len.push((l & 127) | (l > 127 ? 128 : 0));
+        if (l <= 127) break;
+      }
+      return Buffer.concat([Buffer.from([(n << 3) | 2, ...len]), body]);
+    };
+    const id = (n: number) => Buffer.alloc(32, n);
+    const blobs = new Map<string, Buffer>();
+    const put = (n: number, data: Buffer): Buffer => {
+      blobs.set(id(n).toString("base64"), data);
+      return id(n);
+    };
+    /** A turn: its prompt and steps (text 1, tool call 2, thinking 3), stored under ids from `base`. */
+    const turn = (base: number, prompt: string, steps: [1 | 2 | 3, string][]): Buffer => {
+      const refs = steps.map(([kind, text], i) =>
+        put(base + 1 + i, ld(kind, kind === 2 ? ld(1, ld(1, text)) : ld(1, text))),
+      );
+      const inner = Buffer.concat([
+        ld(1, put(base, ld(1, prompt))),
+        ...refs.map((r) => ld(2, r)),
+        ld(3, "turn-id"),
+      ]);
+      return put(base + 50, ld(1, inner));
+    };
+    beforeEach(() => blobs.clear());
+    const host = (turns: Buffer[]) => {
+      reply = (path) =>
+        path.endsWith("/ReadSession")
+          ? {
+              status: 200,
+              body: JSON.stringify({
+                checkpoint: {
+                  conversationState: { turns: turns.map((t) => t.toString("base64")) },
+                },
+              }),
+            }
+          : {
+              status: 200,
+              body: JSON.stringify({
+                blobs: [...blobs]
+                  .filter(([k]) =>
+                    (
+                      (seen.at(-1)?.body ?? { blobIds: [] }) as { blobIds: string[] }
+                    ).blobIds.includes(k),
+                  )
+                  .map(([blobId, data]) => ({ blobId, data: data.toString("base64") })),
+              }),
+            };
+    };
+
+    it("is the last text step of the turn, not its thinking or tool calls", async () => {
+      const t = turn(1, "<user_query>[conveno] say PINEAPPLE</user_query>", [
+        [3, "The lead wants a word."],
+        [2, "echo"],
+        [1, "Done: PINEAPPLE"],
+        [3, "Ok."],
+      ]);
+      host([t]);
+      expect(await hostAnswer(socket, SID)).toBe("Done: PINEAPPLE");
+    });
+
+    it("answers the prompt Conveno sent, even when the person's turn came after it", async () => {
+      const first = turn(1, "[conveno] task: say MANGO", [[1, "MANGO"]]);
+      const second = turn(70, "reply with just DONE", [[1, "DONE"]]);
+      host([first, second]);
+      expect(await hostAnswer(socket, SID)).toBe("DONE");
+      expect(await hostAnswer(socket, SID, "task: say MANGO")).toBe("MANGO");
+      // A prompt that is not among the newest turns is not guessed.
+      expect(await hostAnswer(socket, SID, "something else")).toBeUndefined();
+    });
+
+    it("is undefined for a turn without text (a cancel before any), and for a host that says nothing", async () => {
+      host([
+        turn(1, "go", [
+          [3, "thinking"],
+          [2, "sleep"],
+        ]),
+      ]);
+      expect(await hostAnswer(socket, SID)).toBeUndefined();
+      reply = () => ({ status: 200, body: "{}" });
+      expect(await hostAnswer(socket, SID)).toBeUndefined();
+      reply = () => ({
+        status: 200,
+        body: JSON.stringify({ checkpoint: { conversationState: { turns: ["AAAA"] } } }),
+      });
+      expect(await hostAnswer(socket, SID)).toBeUndefined();
+      expect(await hostAnswer(socket, "../x")).toBeUndefined();
+    });
+  });
+
   it("reports a refusal, an answer that is not JSON and a call that hangs", async () => {
     reply = () => ({ status: 400, body: '{"code":"invalid_argument","message":"x"}' });
     await expect(sendMessage(socket, SID, "x")).rejects.toMatchObject({
@@ -157,5 +298,63 @@ describe.skipIf(process.platform === "win32")("calls over the host's socket", ()
     const err = await sendMessage(join(dir, "none.sock"), SID, "x").catch((e: unknown) => e);
     expect(err).toBeInstanceOf(AgentHostError);
     expect((err as AgentHostError).kind).toBe("unreachable");
+  });
+});
+
+describe("lastAnswer", () => {
+  let home: string;
+  beforeEach(async () => {
+    home = await mkdtemp(join(tmpdir(), "grok-transcript-"));
+  });
+  afterEach(() => rm(home, { recursive: true, force: true }));
+  const text = (role: string, ...blocks: unknown[]) =>
+    JSON.stringify({ role, message: { content: blocks } });
+  const say = (t: string) => ({ type: "text", text: t });
+  const put = async (lines: string[], folder = "root-proj") => {
+    const dir = join(home, "agent-host", "projects", folder, "agent-transcripts", SID);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, `${SID}.jsonl`), `${lines.join("\n")}\n`);
+  };
+
+  it("is the last assistant text after the last prompt", async () => {
+    await put([
+      text("user", say("<user_query>\nfirst\n</user_query>")),
+      text("assistant", say("old answer")),
+      text("user", say("<user_query>\n[conveno] do it\n</user_query>")),
+      text("assistant", say("Looking."), { type: "tool_use", name: "Shell" }),
+      text("assistant", { type: "tool_use", name: "Read" }),
+      text("assistant", say("PINEAPPLE\n")),
+    ]);
+    expect(await lastAnswer(home, SID)).toBe("PINEAPPLE");
+  });
+
+  it("is the partial text of a cancelled turn, and undefined while there is none", async () => {
+    await put([
+      text("user", say("go")),
+      text("assistant", say("Rivers are"), { type: "tool_use", name: "Shell" }),
+    ]);
+    expect(await lastAnswer(home, SID)).toBe("Rivers are");
+    await put([text("user", say("go")), text("assistant", { type: "tool_use", name: "Shell" })]);
+    expect(await lastAnswer(home, SID)).toBeUndefined();
+  });
+
+  it("answers the prompt Conveno sent, even when the person's prompt came after it", async () => {
+    await put([
+      text("user", say("<user_query>\n[conveno] task: say MANGO\n</user_query>")),
+      text("assistant", say("MANGO")),
+      text("user", say("<user_query>\nreply with just DONE\n</user_query>")),
+      text("assistant", say("DONE")),
+    ]);
+    expect(await lastAnswer(home, SID)).toBe("DONE");
+    expect(await lastAnswer(home, SID, "[conveno] task: say MANGO")).toBe("MANGO");
+    // Not in the transcript: the last turn.
+    expect(await lastAnswer(home, SID, "something else")).toBe("DONE");
+  });
+
+  it("finds the transcript in any project folder and is undefined without one or with a bad id", async () => {
+    expect(await lastAnswer(home, SID)).toBeUndefined();
+    await put([text("user", say("go")), text("assistant", say("ok"))], "root-other-folder");
+    expect(await lastAnswer(home, SID)).toBe("ok");
+    expect(await lastAnswer(home, "../x")).toBeUndefined();
   });
 });
