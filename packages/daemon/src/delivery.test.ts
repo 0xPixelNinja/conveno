@@ -91,17 +91,17 @@ describe("delivery states", () => {
     const m = await send(c, a.id, "b");
     await c.call("message.report", { sessionId: b.id, ids: [m.id], state: "held" });
     await c.call("message.report", { sessionId: b.id, ids: [m.id], state: "delivered" });
-    expect((await stateOf(c, a.id, m.id))?.state).toBe("delivered");
+    expect((await stateOf(c, a.id, m.id))?.state).toBe("read");
     // A late report of the same hand-over changes nothing.
     for (const late of ["held", "unknown", "refused"] as const) {
       const r = await c.call("message.report", { sessionId: b.id, ids: [m.id], state: late });
       expect(r).toEqual({ updated: 0 });
     }
-    expect((await stateOf(c, a.id, m.id))?.state).toBe("delivered");
+    expect((await stateOf(c, a.id, m.id))?.state).toBe("read");
     const states = (await sender?.waitForEvents(2))
       ?.filter((e) => e.event === "message.state")
       .map((e) => (e.data as { state: string }).state);
-    expect(states).toEqual(["held", "delivered"]);
+    expect(states).toEqual(["held", "delivered", "read"]);
   });
 
   it("only lists the caller's own messages, and the owner's only to the conveno command", async () => {
@@ -116,6 +116,75 @@ describe("delivery states", () => {
       ids: [own.message.id],
     });
     expect(r?.error?.code).toBe(RpcErrorCode.Unauthorized);
+  });
+});
+
+describe("read once the turn that carried the message starts or ends", () => {
+  it("a listener wake becomes read when its turn starts, without the inbox tool", async () => {
+    const { c, a, b } = await setup();
+    const m = await send(c, a.id, "b");
+    const w = await c.call("turn.wake", { sessionId: b.id, listenerId: "listener-1" });
+    expect(w.messages.map((x: Message) => x.id)).toEqual([m.id]);
+    expect((await stateOf(c, a.id, m.id))?.state).toBe("delivered");
+    await c.call("turn.start", { sessionId: b.id });
+    expect((await stateOf(c, a.id, m.id))?.state).toBe("read");
+  });
+
+  it("a hook-framed message becomes read when the turn ends", async () => {
+    const { c, a, b } = await setup();
+    const m = await send(c, a.id, "b");
+    await c.call("message.deliver", { sessionId: b.id });
+    expect((await stateOf(c, a.id, m.id))?.state).toBe("delivered");
+    await c.call("turn.end", { sessionId: b.id, allowContinue: false });
+    expect((await stateOf(c, a.id, m.id))?.state).toBe("read");
+  });
+
+  it("a wake whose turn ends without a start hook becomes read at the end", async () => {
+    const { c, a, b } = await setup();
+    const m = await send(c, a.id, "b");
+    await c.call("turn.wake", { sessionId: b.id, listenerId: "listener-1" });
+    await c.call("turn.end", { sessionId: b.id, allowContinue: false });
+    expect((await stateOf(c, a.id, m.id))?.state).toBe("read");
+  });
+
+  it("an adapter's delivered report is read, and the sender is told", async () => {
+    const { c, a, b } = await setup();
+    const sender = await h?.authed();
+    await sender?.call("events.subscribe", { sessionId: a.id });
+    const m = await send(c, a.id, "b");
+    await c.call("message.report", { sessionId: b.id, ids: [m.id], state: "delivered" });
+    expect((await stateOf(c, a.id, m.id))?.state).toBe("read");
+    const states = (await sender?.waitForEvents(2))
+      ?.filter((e) => e.event === "message.state")
+      .map((e) => (e.data as { state: string }).state);
+    expect(states).toEqual(["delivered", "read"]);
+  });
+
+  it("an interrupted turn, held, refused, unknown and queued messages are not read", async () => {
+    const { c, a, b } = await setup();
+    const held = await send(c, a.id, "b", "1");
+    const refused = await send(c, a.id, "b", "2");
+    const unknown = await send(c, a.id, "b", "3");
+    await c.call("message.report", { sessionId: b.id, ids: [held.id], state: "held" });
+    await c.call("message.report", { sessionId: b.id, ids: [refused.id], state: "refused" });
+    await c.call("message.report", { sessionId: b.id, ids: [unknown.id], state: "unknown" });
+    const queued = await send(c, a.id, "b", "4");
+    const handed = await send(c, a.id, "b", "5");
+    await c.call("turn.end", { sessionId: b.id, allowContinue: false, interrupted: true });
+    await c.call("turn.end", { sessionId: b.id, allowContinue: false });
+    const states = [];
+    for (const m of [held, refused, unknown, queued, handed]) {
+      states.push((await stateOf(c, a.id, m.id))?.state);
+    }
+    expect(states).toEqual(["held", "refused", "unknown", "stored", "stored"]);
+  });
+
+  it("an interrupted turn keeps a delivered wake unread", async () => {
+    const { c, a, b } = await setup();
+    const m = await send(c, a.id, "b");
+    await c.call("message.deliver", { sessionId: b.id });
+    await c.call("turn.end", { sessionId: b.id, allowContinue: false, interrupted: true });
+    expect((await stateOf(c, a.id, m.id))?.state).toBe("delivered");
   });
 });
 
@@ -135,7 +204,7 @@ describe("daemon wake outcomes", () => {
     const m = await send(c, a.id, "cx");
     await expect.poll(async () => (await stateOf(c, a.id, m.id))?.state).toBe("held");
     await c.call("turn.start", { sessionId: cx.id });
-    expect((await stateOf(c, a.id, m.id))?.state).toBe("delivered");
+    expect((await stateOf(c, a.id, m.id))?.state).toBe("read");
   });
 
   it("marks a wake that did not answer unknown, for good", async () => {
