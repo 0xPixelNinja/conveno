@@ -685,6 +685,17 @@ export async function connect(opts: ConnectOptions): Promise<ConvenoClient> {
         if (!isMissingDaemon(e)) throw e;
         if (opts.autoStart === false)
           throw new ClientError(noDaemonMessage(socketPath), { cause: e, kind: "no_daemon" });
+        // After an uninstall a CLI window that is still open must not bring the daemon back.
+        const marker = dataPaths(platform, dir).uninstalled;
+        if (
+          opts.kind !== "cli" &&
+          (await stat(marker).then(
+            () => true,
+            () => false,
+          ))
+        )
+          throw new ClientError(noDaemonMessage(socketPath), { cause: e, kind: "no_daemon" });
+        await rm(marker, { force: true });
         return await startAndConnect(
           requireDaemonEntry(opts.daemonEntry),
           dir,

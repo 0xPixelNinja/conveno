@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ConvenoError } from "@conveno/core";
@@ -200,6 +201,27 @@ describe("connect", () => {
     await expect(
       connect({ kind: "cli", dataDir: dir, socketPath: tempSocketPath(dir), autoStart: false }),
     ).rejects.toThrow(/No Conveno daemon is listening.*conveno daemon start/);
+  });
+
+  it("does not start the daemon for an MCP server or a hook after an uninstall, but a command does", async () => {
+    const dir = await tempDataDir();
+    const marker = join(dir, "uninstalled");
+    await writeFile(marker, "");
+    for (const kind of ["mcp", "adapter"] as const) {
+      await expect(
+        connect({ kind, dataDir: dir, socketPath: tempSocketPath(dir), daemonEntry: "/nope.js" }),
+      ).rejects.toThrow(/No Conveno daemon is listening/);
+      expect(existsSync(marker)).toBe(true);
+    }
+    // A person's own command starts it, and clears the marker (this one has no real daemon to start).
+    await connect({
+      kind: "cli",
+      dataDir: dir,
+      socketPath: tempSocketPath(dir),
+      daemonEntry: "/nope.js",
+      startTimeoutMs: 200,
+    }).catch(() => undefined);
+    expect(existsSync(marker)).toBe(false);
   });
 
   it("will not guess where the daemon program is when auto-start has no daemonEntry", async () => {

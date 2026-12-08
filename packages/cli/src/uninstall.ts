@@ -1,6 +1,6 @@
-import { readFile, rm } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { type Baseline, writeSettings } from "@conveno/core";
+import { type Baseline, dataPaths, writeSettings } from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
 import {
   applyChanges,
@@ -44,6 +44,20 @@ function clearChoice(ctx: Ctx): void {
   } catch {
     // The settings could not be written: the choice stays, and the next setup replaces it.
   }
+}
+
+/**
+ * Stop the daemon and keep it stopped: an OpenCode server (or any CLI window) that is still open
+ * would start it again within seconds, so a marker tells automatic clients not to.
+ */
+async function stopDaemonOnUninstall(ctx: Ctx): Promise<number> {
+  try {
+    await mkdir(ctx.dataDir, { recursive: true, mode: 0o700 });
+    await writeFile(dataPaths(ctx.platform, ctx.dataDir).uninstalled, "", { mode: 0o600 });
+  } catch {
+    // The daemon is still stopped; an open window may start it again.
+  }
+  return stopDaemonIfRunning(ctx);
 }
 
 type Found = { dir: string; manifest: Manifest };
@@ -180,7 +194,7 @@ export async function runUninstall(ctx: Ctx, argv: string[]): Promise<number> {
         return 0;
       }
     }
-    const stopped = await stopDaemonIfRunning(ctx);
+    const stopped = await stopDaemonOnUninstall(ctx);
     if (stopped !== 0) return stopped;
     let result: Awaited<ReturnType<typeof restoreAll>>;
     try {
@@ -238,7 +252,7 @@ export async function runUninstall(ctx: Ctx, argv: string[]): Promise<number> {
     verb: "Remove",
     rerun: "conveno uninstall",
     markRestored: true,
-    beforeApply: () => stopDaemonIfRunning(ctx),
+    beforeApply: () => stopDaemonOnUninstall(ctx),
   });
   if ("exit" in result) return result.exit;
   await removeAskedMarkers(ctx);

@@ -619,6 +619,89 @@ describe("lifecycle", () => {
   });
 });
 
+describe("a window for the folder (OpenCode 2 background service)", () => {
+  const registers = () => daemon.calls.filter((c) => c.method === "session.register").length;
+  const beats = () => daemon.calls.filter((c) => c.method === "session.heartbeat").length;
+  const status = () => [...daemon.sessions.values()][0]?.status;
+  const POLL = 1_000;
+
+  it("does not register until a window is open, then registers", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    let open: boolean | undefined = false;
+    await startPeer(root, "opencode", { windowOpen: async () => open, windowPollMs: POLL });
+    await vi.advanceTimersByTimeAsync(POLL * 3);
+    expect(registers()).toBe(0);
+    open = true;
+    await vi.advanceTimersByTimeAsync(POLL);
+    await vi.waitFor(() => expect(registers()).toBe(1));
+  });
+
+  it("registers at once when a window is open", async () => {
+    await startPeer(root, "opencode", { windowOpen: async () => true });
+    await vi.waitFor(() => expect(registers()).toBe(1));
+  });
+
+  it("registers when it cannot tell", async () => {
+    await startPeer(root, "opencode", { windowOpen: async () => undefined });
+    await vi.waitFor(() => expect(registers()).toBe(1));
+  });
+
+  it("a tool call registers even without a window", async () => {
+    await startPeer(root, "opencode", { windowOpen: async () => false }).then((p) =>
+      p.text("whoami"),
+    );
+    expect(registers()).toBe(1);
+  });
+
+  it("goes offline when the last window closes, and comes back when one opens", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    let open: boolean | undefined = true;
+    const p = await startPeer(root, "opencode", {
+      windowOpen: async () => open,
+      windowPollMs: POLL,
+    });
+    await p.text("whoami");
+    expect(status()).toBe("idle");
+    open = false;
+    // Two misses are not enough: a window that is restarting must not flicker offline.
+    await vi.advanceTimersByTimeAsync(POLL * 2);
+    expect(status()).toBe("idle");
+    await vi.advanceTimersByTimeAsync(POLL);
+    await vi.waitFor(() => expect(status()).toBe("offline"));
+    const un = daemon.calls.find((c) => c.method === "session.unregister");
+    expect((un?.params as { pid?: number } | undefined)?.pid).toBe(process.pid);
+    // No heartbeats while offline.
+    const before = beats();
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_INTERVAL_MS * 2);
+    expect(beats()).toBe(before);
+    open = true;
+    await vi.advanceTimersByTimeAsync(POLL);
+    await vi.waitFor(() => expect(beats()).toBeGreaterThan(before));
+    expect(registers()).toBe(1);
+  });
+
+  it("keeps the session when the answer is unknown", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    let open: boolean | undefined = true;
+    const p = await startPeer(root, "opencode", {
+      windowOpen: async () => open,
+      windowPollMs: POLL,
+    });
+    await p.text("whoami");
+    open = undefined;
+    await vi.advanceTimersByTimeAsync(POLL * 6);
+    expect(status()).toBe("idle");
+  });
+
+  it("never watches a CLI that sets no window check", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const p = await startPeer(root, "codex");
+    await p.text("whoami");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(status()).toBe("idle");
+  });
+});
+
 describe("parent watcher and retired sessions", () => {
   const beats = () => daemon.calls.filter((c) => c.method === "session.heartbeat").length;
   const registers = () => daemon.calls.filter((c) => c.method === "session.register").length;

@@ -266,6 +266,34 @@ describe("uninstall", () => {
     expect(existsSync(join(c.home, ".codex", "config.toml"))).toBe(false);
   });
 
+  it("leaves a marker so a window that is still open does not start the daemon again, and setup clears it", async () => {
+    const c = await make({ adapters: [claudeAdapter], exec: execFor({ claude: "2.1.4" }) });
+    const marker = join(c.dataDir, "uninstalled");
+    await main(["init", "--yes"], c);
+    expect(existsSync(marker)).toBe(false);
+    expect(await main(["uninstall", "--yes"], c)).toBe(0);
+    expect(existsSync(marker)).toBe(true);
+    c.stdout.length = 0;
+    await main(["init", "--yes", "--cli", "claude"], c);
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it("takes away the OpenCode plugins folder only when setup made it and it is empty", async () => {
+    for (const existed of [false, true]) {
+      const c = await make({
+        adapters: [opencodeAdapter],
+        exec: execFor({ opencode: "2.4.5" }),
+      });
+      const plugins = join(c.home, ".config", "opencode", "plugins");
+      if (existed) await seed(join(plugins, "mine.js"), "export default {}\n");
+      expect(await main(["init", "--yes", "--cli", "opencode"], c)).toBe(0);
+      expect(existsSync(join(plugins, "conveno.js"))).toBe(true);
+      expect(await main(["uninstall", "--yes"], c)).toBe(0);
+      expect(existsSync(join(plugins, "conveno.js"))).toBe(false);
+      expect(existsSync(plugins)).toBe(existed);
+    }
+  });
+
   it("removes only Conveno's entries when a file changed since init, using the backup", async () => {
     const c = await make({
       adapters: [claudeAdapter],

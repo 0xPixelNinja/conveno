@@ -334,6 +334,28 @@ describe("config directory", () => {
   });
 });
 
+describe("doctor note about questions", () => {
+  it("says an OpenCode older than 2.4.5 cannot answer questions from Conveno", async () => {
+    const notes = (await opencodeAdapter.doctorNotes?.(ver("2.4.3"))) ?? [];
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toContain("2.4.3");
+    expect(notes[0]).toContain("cannot answer questions from Conveno");
+    expect(notes[0]).toContain("own window");
+    expect(notes[0]).toContain("2.4.5");
+    expect(notes[0]).not.toMatch(/[\u2013\u2014!]/);
+  });
+
+  it("says it for the minimum version too", async () => {
+    expect(await opencodeAdapter.doctorNotes?.(ver("2.2.1"))).toHaveLength(1);
+  });
+
+  it("says nothing for 2.4.5 or newer, or when the version is unknown", async () => {
+    expect(await opencodeAdapter.doctorNotes?.(ver("2.4.5"))).toEqual([]);
+    expect(await opencodeAdapter.doctorNotes?.(ver("2.5.0"))).toEqual([]);
+    expect(await opencodeAdapter.doctorNotes?.(ver(null))).toEqual([]);
+  });
+});
+
 describe("plugin file", () => {
   it("is planned for a known supported version with the command baked in", async () => {
     const plugin = (await opencodeAdapter.plan(ver("2.4.5"))).find((c) => c.path === pluginFile());
@@ -413,6 +435,16 @@ describe("uninstall", () => {
     const [c] = await opencodeAdapter.uninstallPlan(envFor());
     expect(at(parsed(c?.after), "mcp", "conveno")).toBeUndefined();
     expect(c?.kind).toBe("remove");
+  });
+
+  it("marks the plugins folder for removal when Conveno creates it, not when it was there", async () => {
+    const fresh = (await opencodeAdapter.plan(ver("2.4.5"))).find((c) => c.path === pluginFile());
+    expect(fresh?.pruneEmptyDir).toBe(true);
+    await mkdir(join(home, ".config", "opencode", "plugins"), { recursive: true });
+    const existing = (await opencodeAdapter.plan(ver("2.4.5"))).find(
+      (c) => c.path === pluginFile(),
+    );
+    expect(existing?.pruneEmptyDir).toBeUndefined();
   });
 
   it("deletes the plugin file whether it starts with marker 1 or 2", async () => {

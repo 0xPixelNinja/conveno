@@ -13,6 +13,7 @@ import {
   hostAlive,
   ownSession,
   parseCliVersion,
+  pruneIfNew,
   waitForWork,
 } from "@conveno/core";
 import { applyEdits, modify, type ParseError, parse, printParseErrorCode } from "jsonc-parser";
@@ -214,6 +215,8 @@ async function planPlugin(
       path,
       before,
       after: want,
+      // The plugins folder goes again at uninstall when it is empty and Conveno made it.
+      ...(before === null ? pruneIfNew(path) : {}),
       description: `${before === null ? "Add" : "Update"} the Conveno plugin for OpenCode. It hands waiting messages to a session when its turn ends or while it is idle.`,
     },
   ];
@@ -304,10 +307,12 @@ async function uninstallMcp(env: AdapterEnv): Promise<ConfigChange[]> {
 const EMPTY: HookOutput = { stdout: "", exitCode: 0 };
 
 /**
- * How long `Rearm` looks for its session. The plugin loads when the server first serves the folder,
- * a few seconds before the MCP server it starts has registered (2.4.5: about 1 to 5 seconds).
+ * How long a listener looks for its session. OpenCode 2's background service has a server for every
+ * folder it loaded, and a folder's session registers only while a window is open there and goes
+ * offline when the last one closes, so a listener waits for the next window instead of giving up.
  */
-const REARM_REGISTER_WAIT_MS = 120_000;
+const LISTEN_REGISTER_WAIT_MS = 24 * 60 * 60_000;
+const LISTEN_REGISTER_POLL_MS = 3_000;
 /** First wait before a listener that lost the daemon tries again; doubles up to a minute. */
 const LISTEN_RECONNECT_MS = 5_000;
 
@@ -392,8 +397,10 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
   else if (event === "Stopped") await endTurnContinuation(ctx, { allowContinue: false });
   else if (event === "Listen" || event === "Rearm") {
     text = await waitForWork(ctx, {
-      // After a server restart the plugin arms before the MCP server has registered.
-      registerWaitMs: event === "Rearm" ? REARM_REGISTER_WAIT_MS : 0,
+      // After a server restart the plugin arms before the MCP server has registered, and a folder
+      // without a window has no session until one opens.
+      registerWaitMs: LISTEN_REGISTER_WAIT_MS,
+      registerPollMs: LISTEN_REGISTER_POLL_MS,
       reconnectMs: LISTEN_RECONNECT_MS,
     });
   } else if (event === "Title") text = await sessionName(ctx);
@@ -587,12 +594,25 @@ function delivery(detection: Detection): DeliveryCapabilities {
   return { nextTurn: false, endOfTurn: ok, idleWake: ok };
 }
 
+/** The first OpenCode where a plugin can answer a question or a permission request for Conveno. */
+const ANSWER_VERSION: readonly [number, number, number] = [2, 4, 5];
+
+/** OpenCode older than 2.4.5 shows questions only in its own window. */
+async function doctorNotes(env: AdapterEnv): Promise<string[]> {
+  const v = await installedVersion(env);
+  if (v === undefined || atLeast(v, ANSWER_VERSION)) return [];
+  return [
+    `OpenCode ${v.join(".")} cannot answer questions from Conveno. They show in OpenCode's own window. Update to ${ANSWER_VERSION.join(".")} or newer to answer them from Conveno.`,
+  ];
+}
+
 export const opencodeAdapter: Adapter = {
   cli: "opencode",
   displayName: "OpenCode",
   deliveryTier: "inbox",
   detect,
   plan,
+  doctorNotes,
   uninstallPlan,
   hook,
   listenEvents: ["Listen", "Rearm", "Ask"],
