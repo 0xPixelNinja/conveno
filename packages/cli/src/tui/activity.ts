@@ -3,7 +3,9 @@
  * and the sessions as they were just before each event. No Ink or React in here.
  */
 import {
+  deliveryWords,
   type EventPayload,
+  OWNER_SESSION_ID,
   type RecentMessage,
   type Session,
   sanitizeLine,
@@ -37,6 +39,8 @@ export interface ActivityTracker {
 export function createActivityTracker(): ActivityTracker {
   let seq = 0;
   const received = new Map<string, number>();
+  /** Messages that were held, so the later "delivered" is worth a line. */
+  const held = new Set<string>();
   const entry = (at: number, text: string): ActivityEntry => ({ id: ++seq, at, text });
 
   const line = (from: string, to: string, said: string): string => {
@@ -95,6 +99,24 @@ export function createActivityTracker(): ActivityTracker {
             entries: [entry(now, line(fromLabel, toLabel, said))],
             message,
           };
+        }
+        case "message.state": {
+          const { id, from, to, state, detail } = e.data;
+          // Held, refused and not sure are always worth a line. A plain "delivered" is only news
+          // when the message was waiting.
+          if (state === "held") held.add(id);
+          const worthy =
+            state === "held" ||
+            state === "refused" ||
+            state === "unknown" ||
+            (state === "delivered" && held.delete(id));
+          if (!worthy) return { entries: [] };
+          const sender = from === OWNER_SESSION_ID ? undefined : before.find((x) => x.id === from);
+          const target = before.find((x) => x.id === to);
+          if (!target || (!sender && from !== OWNER_SESSION_ID)) return { entries: [] };
+          const fromLabel = sender ? sessionLabel(sender, before) : "you";
+          const who = `${fromLabel} → ${sessionLabel(target, before)}`;
+          return { entries: [entry(now, `${who}: ${deliveryWords(state, detail)}`)] };
         }
         case "session.updated": {
           const s = e.data.session;

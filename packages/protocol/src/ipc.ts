@@ -428,7 +428,7 @@ export const ipcMethods = {
       ...sid,
       title: z.string().max(500).optional(),
       kind: z.string().max(100).optional(),
-      timeoutMs: z.number().int().min(1).max(300_000),
+      timeoutMs: z.number().int().min(1).max(1_800_000),
       /** What happens when nobody answers, for the notice to the spawner. Default deny. */
       unanswered: z.enum(["deny", "allow"]).optional(),
     }),

@@ -6,7 +6,8 @@
  */
 import type { NeedsYou } from "@conveno/protocol";
 import { Box, type DOMElement, Text } from "ink";
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { Store } from "../contract.js";
 import {
   Buttons,
   DraftContext,
@@ -29,12 +30,21 @@ export interface NeedAnswerInput {
   text?: string;
 }
 
+/** Why a dialog closed on its own. */
+export type NeedGone = "cleared" | "expired";
+
 export interface NeedDialogProps {
   /** Who asks: `Codex (api-fix)`. */
   who: string;
   need: NeedsYou;
   /** How many other needs wait after this one. */
   more?: number;
+  /**
+   * Follow the session's needs in the store: the dialog shows the need as it is now and closes
+   * itself, with `onGone`, when it clears or its time is up.
+   */
+  live?: { store: Store; sessionId: string };
+  onGone?(why: NeedGone): void;
   /** The session is on another computer: its name. Nothing can be answered from here. */
   elsewhere?: string;
   /** Resolve to a string to keep the dialog open with it as the error. */
@@ -47,9 +57,27 @@ function Row({ onClick, children }: { onClick: () => void; children: React.React
   return <Box ref={ref}>{children}</Box>;
 }
 
-export function NeedDialog({ who, need, more = 0, elsewhere, onAnswer }: NeedDialogProps) {
+const NO_UNSUBSCRIBE = (): (() => void) => () => undefined;
+
+export function NeedDialog({
+  who,
+  need: first,
+  more: firstMore = 0,
+  live,
+  onGone,
+  elsewhere,
+  onAnswer,
+}: NeedDialogProps) {
   const k = useKit();
   const entry = useDialogEntry();
+  const sessions = useSyncExternalStore(
+    live ? live.store.subscribe : NO_UNSUBSCRIBE,
+    live ? () => live.store.getState().sessions : () => undefined,
+  );
+  const liveNeeds = live ? sessions?.find((s) => s.id === live.sessionId)?.needsYou : undefined;
+  const found = live ? liveNeeds?.find((n) => n.id === first.id) : first;
+  const need = found ?? first;
+  const more = live && found ? (liveNeeds?.length ?? 1) - 1 : firstMore;
   const room = useDialogRoom();
   const draft = useContext(DraftContext);
   const options = sortedOptions(need.options);
@@ -70,6 +98,32 @@ export function NeedDialog({ who, need, more = 0, elsewhere, onAnswer }: NeedDia
       draft.current = false;
     };
   }, [draft, entry, text, busy]);
+
+  // The need cleared (answered in its own window, or the helper stopped) or ran out of time:
+  // there is nothing left to answer, so the dialog goes. Not while our own answer is on its way.
+  const gone = useRef(onGone);
+  gone.current = onGone;
+  const closeGone = (why: NeedGone): void => {
+    if (inFlight.current) return;
+    entry.close();
+    gone.current?.(why);
+  };
+  const closeGoneRef = useRef(closeGone);
+  closeGoneRef.current = closeGone;
+  const missing = live !== undefined && found === undefined;
+  // `busy` is a dependency so a failed answer for a need that went meanwhile closes it too.
+  useEffect(() => {
+    if (missing && !busy) closeGoneRef.current("cleared");
+  }, [missing, busy]);
+  const expiresAt = need.expiresAt ? Date.parse(need.expiresAt) : Number.NaN;
+  useEffect(() => {
+    if (Number.isNaN(expiresAt)) return;
+    const t = setTimeout(
+      () => closeGoneRef.current("expired"),
+      Math.min(Math.max(0, expiresAt - Date.now()), 2_000_000_000),
+    );
+    return () => clearTimeout(t);
+  }, [expiresAt]);
 
   const send = async (answer: NeedAnswerInput): Promise<void> => {
     if (inFlight.current) return;

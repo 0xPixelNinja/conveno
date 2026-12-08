@@ -162,8 +162,11 @@ export class AllowListPolicy implements PermissionPolicy {
   }
 }
 
-/** How long a worker waits for its spawner to answer a permission request, unless told otherwise. */
-export const ASK_TIMEOUT_MS = 120_000;
+/**
+ * How long a worker waits for a person to answer a permission request or question, unless told
+ * otherwise: 30 minutes, so someone away from the screen still finds it.
+ */
+export const ASK_TIMEOUT_MS = 1_800_000;
 
 /** "45 s", "2 min". */
 const waitText = (ms: number): string =>

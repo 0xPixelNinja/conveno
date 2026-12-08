@@ -205,6 +205,41 @@ describe("the answer dialog", () => {
     await vi.waitFor(() => expect(m.frame()).not.toContain("asks permission"));
   });
 
+  it("closes when the need clears, with a note", async () => {
+    const m = mount({ needsYou: [permission] });
+    await pressUntil(m.r.stdin, DOWN, () => expect(m.frame()).toMatch(/› .*api-fix/));
+    await pressUntil(m.r.stdin, "y", () => expect(m.frame()).toContain("asks permission"));
+    const sessions = m.store
+      .getState()
+      .sessions.map((x) =>
+        x.id === sid(2) ? ({ ...x, status: "idle", needsYou: undefined } as Session) : x,
+      );
+    m.store.set({ sessions });
+    await vi.waitFor(() => expect(m.frame()).not.toContain("asks permission"));
+    expect(m.frame()).toContain("isn't waiting on you now");
+  });
+
+  it("closes when its time runs out", async () => {
+    const soon: Need = { ...permission, expiresAt: new Date(Date.now() + 400).toISOString() };
+    const m = mount({ needsYou: [soon] });
+    await pressUntil(m.r.stdin, DOWN, () => expect(m.frame()).toMatch(/› .*api-fix/));
+    await pressUntil(m.r.stdin, "y", () => expect(m.frame()).toContain("asks permission"));
+    await vi.waitFor(() => expect(m.frame()).not.toContain("asks permission"), { timeout: 3000 });
+    expect(m.frame()).toContain("stopped waiting");
+  });
+
+  it("shows two needs of one session without repeated keys", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const m = mount({ needsYou: [permission, question] });
+      await pressUntil(m.r.stdin, DOWN, () => expect(m.frame()).toMatch(/› .*api-fix/));
+      await pressUntil(m.r.stdin, " ", () => expect(m.frame()).toContain("Waiting on you"));
+      expect(err.mock.calls.flat().join(" ")).not.toContain("same key");
+    } finally {
+      err.mockRestore();
+    }
+  });
+
   it("says so when nothing waits on you", async () => {
     const m = mount({ status: "idle" });
     await pressUntil(m.r.stdin, DOWN, () => expect(m.frame()).toMatch(/› .*api-fix/));
@@ -266,5 +301,12 @@ describe("the lead's switch in Worker access", () => {
     r.stdin.write("\r");
     await vi.waitFor(() => expect(setLeadAnswers).toHaveBeenCalledWith(true));
     await vi.waitFor(() => expect(frame()).toContain("the lead can answer"));
+  });
+});
+
+describe("needLine case", () => {
+  it("does not repeat the tool when only the case differs", () => {
+    expect(needLine({ tool: "bash", text: "Bash: npm test" })).toBe("Bash: npm test");
+    expect(needLine({ tool: "Bash", text: "npm test" })).toBe("Bash: npm test");
   });
 });

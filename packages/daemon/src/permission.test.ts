@@ -378,6 +378,22 @@ describe("permission.ask is human first", () => {
     });
     expect((await notes()).at(-1)).toContain("is waiting for you: Pick: Which one? Only the user");
   });
+
+  it("does not tell the lead about a session it did not start", async () => {
+    const s = await setup(true, false);
+    await s.bossC.call("orchestrator.claim", { sessionId: s.boss.id });
+    const strayC = await h.authed();
+    const stray = (await register(strayC, { name: "stray", hostPid: 90 })).session;
+    await strayC.call("needs.set", {
+      sessionId: stray.id,
+      need: { id: "n1", kind: "question", text: "Which one?", answerable: "here" },
+    });
+    const { messages } = await s.bossC.call("message.inbox", {
+      sessionId: s.boss.id,
+      unreadOnly: false,
+    });
+    expect(messages.filter((m) => bodyOf(m).event === "needs.you")).toHaveLength(0);
+  });
 });
 
 async function vi_waitFor<T>(fn: () => Promise<T | undefined | false | "" | null>): Promise<T> {

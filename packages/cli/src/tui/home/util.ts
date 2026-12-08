@@ -68,9 +68,9 @@ export function reasonOf(e: unknown, fallback = "That did not work."): string {
 }
 
 /**
- * The state of a session in one or two words: working, idle, waking up, on next prompt, waiting for
+ * The state of a session in one or two words: working, idle, waking up, when you type, waiting for
  * you. A message waits for "waking up" only when something can wake the session; one that cannot
- * (`wakeable` false, such as a window nothing listens in yet) gets it at its next prompt.
+ * (`wakeable` false, such as a window nothing listens in yet) gets it the next time you type in it.
  */
 export function stateWord(
   s: Pick<Session, "status" | "unreadCount" | "unreadQuiet" | "wakeable" | "needsYou">,
@@ -79,7 +79,7 @@ export function stateWord(
   if (s.status === "waiting_on_question" || (s.needsYou?.length ?? 0) > 0) return "waiting for you";
   // Messages sent "record only" wake no one: they are only unread.
   if ((s.unreadCount ?? 0) - (s.unreadQuiet ?? 0) <= 0) return "idle";
-  return s.wakeable === false ? "on next prompt" : "waking up";
+  return s.wakeable === false ? "when you type" : "waking up";
 }
 
 /** The session is waiting for you: a question, or a tool call it needs permission for. */

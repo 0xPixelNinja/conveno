@@ -20,11 +20,15 @@
 - `conveno doctor` says how idle Claude Code sessions are woken, and warns when Claude Code holds or drops messages from your other sessions.
 - Claude Code: `conveno setup` now lets Claude use Conveno's own tools (send, notify_when_done, list_sessions and the rest) without asking each time, the same as Grok and Antigravity. `conveno uninstall` takes the rule out again, and leaves one you had added yourself.
 - `conveno doctor` warns when a terminal carries `CLAUDE_CODE_ENTRYPOINT` from another Claude Code, which makes Conveno's hooks skip.
+- You can now see what happened to a message you sent: "Delivered", "Read", "Waiting until it's free", "Couldn't deliver", "Not sure it arrived" or "Saved, will deliver when it's back". `conveno send` prints it, the new `message_status` tool gives it to a session, and Conveno's Activity list notes a message that was held, refused or not sure.
 
 ### Changed
 
 - OpenCode 2: a folder now appears in Conveno only while an OpenCode window is open in it. OpenCode's background service used to list every folder it had ever loaded and keep them online after the window closed. A folder goes offline when its last window closes and comes back when one opens again.
 - OpenCode 2: a message to an idle OpenCode session now goes straight to delivered. It no longer shows as held for the current turn first.
+- A helper's question or permission request now waits 30 minutes for you instead of 2, so stepping away no longer loses it. You can still pick a shorter wait in worker access.
+- The lead is only told that a helper waits on you when it started that helper.
+- The state "on next prompt" now reads "when you type".
 - Codex: when you press Esc on a running turn, Conveno now sees it at once. Messages it had handed to Codex show as unread straight away, and new ones wait for your next prompt instead of piling up in Codex.
 - Codex helpers started in the background now use the same Codex as your own windows, not the copy that comes with the helper package.
 - Conveno now stops waking a Claude Code window after 7 quick wake-ups in a row, just under Claude Code's own limit, and says so on its row and in the window instead of going quiet. Typing in the window starts it again.
@@ -49,6 +53,7 @@
 - `conveno uninstall` now keeps the background service stopped. An OpenCode (or other) window that was still open used to start it again a second later. Setup or any `conveno` command starts it again.
 - `conveno uninstall` removes the OpenCode plugins folder when setup created it and nothing else is in it.
 - Antigravity: a conversation no longer stays "busy" after you decline a tool call or press Esc, so messages are delivered again instead of waiting until you type. A helper's or subagent's own activity no longer moves or ends your conversation's turn.
+- Conveno's screen: two things waiting on one helper no longer cause a rendering warning, the answer window closes when the question is answered elsewhere or runs out of time, and an arrow key that arrives in pieces over a slow connection is no longer typed into an answer as "[B".
 - `conveno devices pair` and `join` without an account now say to sign in, instead of "The background service refused the request".
 - A background helper that stopped waking itself (after 20 rounds of back-and-forth, or 60 turns in an hour) now goes on when you send it a message. It used to stay stuck, and its row said to type in a window it doesn't have.
 - A question's heading and text no longer run together, and the question mark stays when the lead is told a helper is waiting. Setup, help and tool descriptions say "computer", not "machine".

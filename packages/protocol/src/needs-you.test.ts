@@ -3,6 +3,7 @@ import { newMessageId, newSessionId } from "./ids.js";
 import { parseIpcRequest } from "./ipc.js";
 import {
   DELIVERY_STATES,
+  deliveryWords,
   MessageStatus,
   NEED_TEXT_MAX,
   NEEDS_MAX_PER_SESSION,
@@ -121,5 +122,19 @@ describe("delivery states", () => {
     });
     expect(s.state).toBe("unknown");
     expect(req("message.status", { sessionId, ids: [s.id] }).ok).toBe(true);
+  });
+});
+
+describe("deliveryWords", () => {
+  it("has plain words for every state", () => {
+    expect(DELIVERY_STATES.map((s) => deliveryWords(s))).toEqual([
+      "Saved, will deliver when it's back",
+      "Delivered",
+      "Waiting until it's free",
+      "Couldn't deliver",
+      "Not sure it arrived",
+      "Read",
+    ]);
+    expect(deliveryWords("refused", " not allowed ")).toBe("Couldn't deliver (not allowed)");
   });
 });

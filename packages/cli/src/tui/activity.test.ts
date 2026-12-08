@@ -1,4 +1,4 @@
-import type { EventPayload, Session } from "@conveno/protocol";
+import { type EventPayload, OWNER_SESSION_ID, type Session } from "@conveno/protocol";
 import { describe, expect, it } from "vitest";
 import {
   ACTIVITY_MAX,
@@ -210,5 +210,36 @@ describe("appendActivity", () => {
   it("returns the same list when nothing is added", () => {
     const list = [{ id: 1, at: 1, text: "x" }];
     expect(appendActivity(list, [])).toBe(list);
+  });
+});
+
+describe("activity: delivery", () => {
+  const state = (s: string, from = claude.id, to = codex.id): EventPayload =>
+    ({
+      event: "message.state",
+      data: { id: "01m1".padEnd(26, "0"), from, to, state: s },
+    }) as unknown as EventPayload;
+
+  it("says when a message is held, refused or not sure", () => {
+    const t = createActivityTracker();
+    const line = (s: string) => t.handle(state(s), [claude, codex], 1).entries.map((e) => e.text);
+    expect(line("held")).toEqual(["Claude Code → Codex: Waiting until it's free"]);
+    expect(line("refused")).toEqual(["Claude Code → Codex: Couldn't deliver"]);
+    expect(line("unknown")).toEqual(["Claude Code → Codex: Not sure it arrived"]);
+  });
+
+  it("says delivered only after a message was held", () => {
+    const t = createActivityTracker();
+    expect(t.handle(state("delivered"), [claude, codex], 1).entries).toEqual([]);
+    t.handle(state("held"), [claude, codex], 2);
+    expect(t.handle(state("delivered"), [claude, codex], 3).entries.map((e) => e.text)).toEqual([
+      "Claude Code → Codex: Delivered",
+    ]);
+  });
+
+  it("names the owner as you", () => {
+    const t = createActivityTracker();
+    const r = t.handle(state("held", OWNER_SESSION_ID), [codex], 1);
+    expect(r.entries.map((e) => e.text)).toEqual(["you → Codex: Waiting until it's free"]);
   });
 });

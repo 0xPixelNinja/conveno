@@ -101,14 +101,17 @@ function requestOf(n: Pick<NeedsYou, "kind" | "text" | "tool" | "options">): str
   return JSON.stringify([n.kind, n.text, n.tool ?? null, n.options?.map((o) => o.id) ?? null]);
 }
 
-/** One notice to the lead when another session starts waiting on the person. */
+/**
+ * One notice to the lead when one of its own helpers starts waiting on the person. A session the
+ * lead did not start is not its business, and the notice would wake it for nothing.
+ */
 function tellLead(
   daemon: Daemon,
-  row: { id: string; name: string; cli: string },
+  row: { id: string; name: string; cli: string; spawnedBy?: string },
   need: NeedsYou,
 ): void {
   const lead = orchestratorNow(daemon);
-  if (lead === null || lead === row.id) return;
+  if (lead === null || lead === row.id || row.spawnedBy !== lead) return;
   const tool = need.tool ? `${need.tool}: ` : "";
   const line = sanitizeLine(`${tool}${need.text}`).replace(/[:;,\s]+$/, "");
   const text = line.length > 200 ? `${line.slice(0, 197)}...` : line;

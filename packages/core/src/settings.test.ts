@@ -48,7 +48,7 @@ describe("settings", () => {
     const p = join(dir, "settings.json");
     expect(workerAccessOf({})).toBe("full");
     expect(workerUnansweredOf({})).toBe("deny");
-    expect(workerAskTimeoutOf({})).toBe(120);
+    expect(workerAskTimeoutOf({})).toBe(1800);
     writeSettings(p, { workerAccess: "full", workerUnanswered: "allow", workerAskTimeoutSec: 300 });
     expect(readSettings(p)).toEqual({
       workerAccess: "full",
@@ -91,7 +91,7 @@ describe("settings", () => {
     expect(readSettings(p)).toEqual({ workerUnanswered: "allow", workerAskTimeoutSec: 300 });
     writeFileSync(p, '{"workerUnanswered":"maybe","workerAskTimeoutSec":90}');
     expect(readSettings(p)).toEqual({});
-    expect(workerAskTimeoutOf({})).toBe(120);
+    expect(workerAskTimeoutOf({})).toBe(1800);
     expect(workerAskTimeoutOf({ workerAskTimeoutSec: 60 })).toBe(60);
   });
 });
