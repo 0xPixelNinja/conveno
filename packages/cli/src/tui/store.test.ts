@@ -32,7 +32,7 @@ describe("store: first load", () => {
     const s = store.getState();
     expect(s.connection).toBe("ready");
     expect(s.sessions.map((x) => x.name)).toEqual(["worker-1", "worker-3"]);
-    expect(client.calls["session.list"]).toHaveBeenCalledWith({});
+    expect(client.calls["session.list"]).toHaveBeenCalledWith({ includeOffline: true });
   });
 
   it("subscribes to every event, without a session id", async () => {
@@ -151,6 +151,91 @@ describe("store: events", () => {
     off();
     client.emit({ event: "session.updated", data: { session: session(2), change: "registered" } });
     expect(n).toBe(1);
+  });
+});
+
+describe("store: an away or closed lead", () => {
+  const away = { awaySince: "2026-11-27T14:02:00.000Z" } as never;
+
+  it("keeps an away row and a closed lead, and drops other closed rows", async () => {
+    const { store } = await make(
+      fakeClient({
+        sessions: [
+          session(1, { isOrchestrator: true, status: "offline" }),
+          session(2, away),
+          session(3, { status: "offline" }),
+        ],
+      }),
+    );
+    expect(store.getState().sessions.map((s) => s.name)).toEqual(["worker-1", "worker-2"]);
+    expect(store.getState().sessions[1]?.awaySince).toBeDefined();
+  });
+
+  it("keeps the lead when its window closes, and drops any other closed row", async () => {
+    const { store, client } = await make(
+      fakeClient({ sessions: [session(1, { isOrchestrator: true }), session(2)] }),
+    );
+    client.emit({
+      event: "session.updated",
+      data: { session: session(1, { isOrchestrator: true, status: "offline" }), change: "offline" },
+    });
+    client.emit({
+      event: "session.updated",
+      data: { session: session(2, { status: "offline" }), change: "offline" },
+    });
+    expect(store.getState().sessions.map((s) => s.name)).toEqual(["worker-1"]);
+    expect(store.getState().sessions[0]?.status).toBe("offline");
+  });
+
+  it("drops a closed row that stops being the lead", async () => {
+    const { store, client } = await make(
+      fakeClient({
+        sessions: [session(1, { isOrchestrator: true, status: "offline" }), session(2)],
+      }),
+    );
+    client.emit({
+      event: "orchestrator.changed",
+      data: { orchestrator: ID(2) as never, previous: ID(1) as never },
+    });
+    expect(store.getState().sessions.map((s) => s.name)).toEqual(["worker-2"]);
+  });
+
+  it("notes one swap, with what moved, and not a repeat of it", async () => {
+    const { store, client } = await make(
+      fakeClient({ sessions: [session(1, { isOrchestrator: true }), session(2, { name: "api" })] }),
+    );
+    const swap = {
+      event: "orchestrator.changed",
+      data: {
+        orchestrator: ID(2) as never,
+        previous: ID(1) as never,
+        epoch: 4,
+        moved: { messages: 2, helpers: 3, asks: 0, watches: 0 },
+      },
+    } as const;
+    client.emit(swap);
+    client.emit(swap);
+    expect(store.getState().swap).toEqual({ n: 1, name: "api", helpers: 3, messages: 2 });
+  });
+
+  it("says nothing for a first lead", async () => {
+    const { store, client } = await make(fakeClient({ sessions: [session(1)] }));
+    client.emit({
+      event: "orchestrator.changed",
+      data: { orchestrator: ID(1) as never, previous: null, epoch: 1 },
+    });
+    expect(store.getState().swap).toBeUndefined();
+  });
+
+  it("notes a swap with no counts as nothing moved", async () => {
+    const { store, client } = await make(
+      fakeClient({ sessions: [session(1, { isOrchestrator: true }), session(2, { name: "api" })] }),
+    );
+    client.emit({
+      event: "orchestrator.changed",
+      data: { orchestrator: ID(2) as never, previous: ID(1) as never },
+    });
+    expect(store.getState().swap).toEqual({ n: 1, name: "api", helpers: 0, messages: 0 });
   });
 });
 

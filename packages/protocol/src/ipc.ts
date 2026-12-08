@@ -146,7 +146,7 @@ const SetStatusParams = z
 const ListParams = z.object({
   repo: z.string().min(1).optional(),
   cli: CliKind.optional(),
-  /** Internal: also return sessions in the short grace before an offline row is removed. */
+  /** Also return closed (offline) sessions, kept for their mail and lead role (PROTOCOL: Retention). */
   includeOffline: z.boolean().default(false),
 });
 

@@ -141,7 +141,7 @@ export interface AppState {
   /** `stopped`: `conveno uninstall` stopped the background service; the app does not start it again. */
   connection: "connecting" | "ready" | "daemon-down" | "stopped" | "error";
   connectionDetail?: string;
-  /** Every session that is online, this machine's and other machines' (remote). */
+  /** Every session that is open or away, and the lead even when its window is closed; on this computer and others (remote). */
   sessions: Session[];
   relay?: RelayStatus;
   devices?: DeviceList;
@@ -152,6 +152,8 @@ export interface AppState {
   activity: ActivityEntry[];
   /** The latest message between two sessions. */
   lastMessage?: MessageEvent;
+  /** The latest change of lead that moved things from one lead to another. `n` counts them. */
+  swap?: { n: number; name: string; helpers: number; messages: number };
   /** A newer Conveno on npm. `installed` once the update ran: the new one starts on the next open. */
   update?: { current: string; latest: string; installed?: boolean };
 }
@@ -278,5 +280,7 @@ export interface Store {
   getState(): AppState;
   subscribe(listener: () => void): () => void;
   actions: AppActions;
+  /** The clock the screens read, in epoch milliseconds. Default: the system's. */
+  now?(): number;
   close(): Promise<void>;
 }

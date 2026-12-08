@@ -70,6 +70,50 @@ export function reasonOf(e: unknown, fallback = "That did not work."): string {
   return line ? line : fallback;
 }
 
+/** How long the lead is away or closed before the banner shows. */
+export const LEAD_AWAY_MS = 120_000;
+
+/** The session's window is closed (only the lead stays on the map then). */
+export const isClosed = (s: Pick<Session, "status">): boolean => s.status === "offline";
+
+/** The session missed its heartbeats and has not come back; its window may still be open. */
+export const isAway = (s: Pick<Session, "status" | "awaySince">): boolean =>
+  !isClosed(s) && s.awaySince !== undefined;
+
+/** The session is away or closed: dimmed on the map. */
+export const isGone = (s: Pick<Session, "status" | "awaySince">): boolean =>
+  isClosed(s) || isAway(s);
+
+/** "lead, away" or "lead, closed" for the lead that is not here; plain "lead" otherwise. */
+export function leadBadge(s: Pick<Session, "status" | "awaySince">): string {
+  return isClosed(s) ? "lead, closed" : isAway(s) ? "lead, away" : "lead";
+}
+
+/** Since when the lead is not here, in epoch milliseconds. */
+export function awayFor(
+  s: Pick<Session, "status" | "awaySince" | "lastSeenAt">,
+): number | undefined {
+  if (!isGone(s)) return undefined;
+  const t = Date.parse(s.awaySince ?? s.lastSeenAt);
+  return Number.isNaN(t) ? undefined : t;
+}
+
+/**
+ * "codex-api leads now. 3 helpers and 2 unread reports moved to it." Parts that are zero are left
+ * out.
+ */
+export function swapText(swap: { name: string; helpers: number; messages: number }): string {
+  const parts = [
+    ...(swap.helpers > 0 ? [`${swap.helpers} ${swap.helpers === 1 ? "helper" : "helpers"}`] : []),
+    ...(swap.messages > 0
+      ? [`${swap.messages} unread ${swap.messages === 1 ? "report" : "reports"}`]
+      : []),
+  ];
+  const lead = `${swap.name} leads now.`;
+  if (parts.length === 0) return lead;
+  return `${lead} ${parts.join(" and ")} moved to it.`;
+}
+
 /**
  * The state of a session in one or two words: working, idle, waking up, when you type, waiting for
  * you. A message waits for "waking up" only when something can wake the session; one that cannot
@@ -115,9 +159,13 @@ export function stateText(
     | "needsYou"
     | "wakeStopped"
   > &
-    Partial<Pick<Session, "deliveryTier">>,
+    Partial<Pick<Session, "deliveryTier" | "awaySince">>,
+  now: number = Date.now(),
 ): string {
   if (s.needsYou && s.needsYou.length > 0) return needsText(s.needsYou);
+  if (isClosed(s)) return "closed";
+  const since = s.awaySince ? Date.parse(s.awaySince) : Number.NaN;
+  if (!Number.isNaN(since)) return `away since ${clock(since, now)}`;
   if (s.wakeStopped && s.status !== "busy")
     return wakeStopText(s.wakeStopped.reason, s.deliveryTier);
   const word = stateWord(s);

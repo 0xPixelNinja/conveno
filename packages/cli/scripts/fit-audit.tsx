@@ -389,7 +389,32 @@ interface Case {
   keys?: (string | "WAIT")[];
   /** Strings that must show whole. */
   must?: string[];
+  /** The clock of the screen, in epoch milliseconds. */
+  now?: number;
+  /** A change of state after the first draw, such as a swap of the lead. */
+  after?: Partial<AppState>;
 }
+
+/* The lead states: a fixed clock, so "away since" and the banner read the same on every run. */
+const at = (h: number, m: number): number => new Date(2026, 10, 27, h, m).getTime();
+const iso = (h: number, m: number): string => new Date(at(h, m)).toISOString();
+/** The team with the lead's row changed, and the helpers named in `away` away since 14:05. */
+const leadTeam = (lead: Partial<Session>, away: number[] = []): Partial<AppState> => {
+  // Short status lines, so the only text that could be cut is the new text.
+  const all = fleet(6).map((s, i) =>
+    i === 0
+      ? ({ ...s, statusText: undefined, ...lead } as Session)
+      : away.includes(i + 1)
+        ? ({ ...s, awaySince: iso(14, 5) } as Session)
+        : i === 1
+          ? ({ ...s, statusText: "waiting for permission" } as Session)
+          : s,
+  );
+  return { sessions: all, activity: fleetActivity() };
+};
+const LEAD_AWAY = leadTeam({ awaySince: iso(14, 2) as never });
+const LEAD_CLOSED = leadTeam({ status: "offline" });
+const NO_LEAD = leadTeam({ isOrchestrator: false });
 
 function Opener({ node, title, size }: { node: ReactNode; title: string; size?: "medium" }) {
   const dialog = useDialog();
@@ -452,6 +477,31 @@ const cases: Case[] = [
     id: "home-stopped",
     state: { ...team(0), sessions: [], connection: "stopped" },
     must: ["stopped"],
+  },
+  { id: "lead-here", state: leadTeam({}), now: at(14, 3) },
+  { id: "lead-away", state: LEAD_AWAY, now: at(14, 3) },
+  { id: "lead-away-banner", state: LEAD_AWAY, now: at(14, 10) },
+  { id: "lead-closed-banner", state: LEAD_CLOSED, now: at(14, 10) },
+  { id: "lead-none", state: NO_LEAD, now: at(14, 10) },
+  {
+    id: "lead-swap-toast",
+    state: leadTeam({}),
+    now: at(14, 10),
+    after: { swap: { n: 1, name: "api-fix", helpers: 3, messages: 2 } },
+  },
+  {
+    id: "lead-swap-toast-bare",
+    state: leadTeam({}),
+    now: at(14, 10),
+    after: { swap: { n: 1, name: "api-fix", helpers: 0, messages: 0 } },
+  },
+  { id: "lead-picker", state: leadTeam({ status: "offline" }, [3]), now: at(14, 10), keys: ["p"] },
+  { id: "lead-away-helpers", state: leadTeam({}, [2, 3, 4]), now: at(14, 10) },
+  {
+    id: "lead-away-helpers-peek",
+    state: leadTeam({}, [2, 3, 4]),
+    now: at(14, 10),
+    keys: [DOWN, " "],
   },
   { id: "home-needs", state: needsRows() },
   { id: "peek-needs", state: needsRows(), keys: [DOWN, " "] },
@@ -669,9 +719,14 @@ async function draw(
   columns: number,
   rows: number,
   must: string[],
+  after?: () => void,
 ) {
   const r = renderAt(node, columns, rows);
   await turns();
+  if (after) {
+    after();
+    await turns();
+  }
   for (const key of keys) {
     if (key === "WAIT") await new Promise((res) => setTimeout(res, 120));
     else r.stdin.write(key);
@@ -713,19 +768,33 @@ for (const [columns, rows] of SIZES) {
   }
   for (const c of cases) {
     if (only && !c.id.startsWith(only)) continue;
+    const store = fakeStore(
+      c.state ?? {},
+      c.actions,
+      c.now === undefined ? undefined : () => c.now as number,
+    );
     const node = c.node ? (
       c.node()
     ) : (
       <DialogProvider>
         <Home
-          store={fakeStore(c.state ?? {}, c.actions)}
+          store={store}
           deps={c.deps ?? deps()}
           onSetup={() => undefined}
           onQuit={() => undefined}
         />
       </DialogProvider>
     );
-    await draw(c.id, <Kit ascii={ascii}>{node}</Kit>, c.keys ?? [], columns, rows, c.must ?? []);
+    const after = c.after;
+    await draw(
+      c.id,
+      <Kit ascii={ascii}>{node}</Kit>,
+      c.keys ?? [],
+      columns,
+      rows,
+      c.must ?? [],
+      after ? () => store.set(after) : undefined,
+    );
   }
 }
 
