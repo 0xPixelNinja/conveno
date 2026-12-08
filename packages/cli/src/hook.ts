@@ -1,4 +1,5 @@
 import { appendFileSync } from "node:fs";
+import { basename } from "node:path";
 import {
   type Ancestry,
   appendHookLog,
@@ -134,7 +135,12 @@ interface HookTrace {
  * The client with its answers noted in `trace`: the session a lookup resolved to, the messages
  * handed over, the turn state recorded. The hook sees the same client.
  */
-function traced(client: ConvenoClient, trace: HookTrace): ConvenoClient {
+function traced(
+  client: ConvenoClient,
+  trace: HookTrace,
+  /** The turn spool file this hook wrote: a `turn.end` with an outcome names it, so the daemon drops it. */
+  spool?: Promise<string | undefined>,
+): ConvenoClient {
   return new Proxy(client, {
     get(target, prop, receiver) {
       const value = Reflect.get(target, prop, receiver);
@@ -144,6 +150,11 @@ function traced(client: ConvenoClient, trace: HookTrace): ConvenoClient {
       }
       return async (...args: unknown[]) => {
         let r: unknown;
+        const first = args[0] as { outcome?: unknown } | undefined;
+        if (prop === "turn.end" && spool && first?.outcome !== undefined) {
+          const file = await spool;
+          if (file !== undefined) args = [{ ...first, spool: basename(file) }, ...args.slice(1)];
+        }
         try {
           r = await value.apply(target, args);
         } catch (e) {
@@ -272,7 +283,7 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
         throw e;
       }),
     ]);
-    client = traced(connected, trace);
+    client = traced(connected, trace, spooled);
     if (ctx.hookLog) conversation = conversationIn(input);
     let hostPid: Promise<number | undefined> | undefined;
     // The walk up to the host CLI, paid only when an adapter (or the daemon's `needsHost`) asks.

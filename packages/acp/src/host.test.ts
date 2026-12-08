@@ -183,6 +183,10 @@ const gone = async (s: Started): Promise<boolean> => {
 const inboxOf = async (s: Started): Promise<Message[]> =>
   (await s.bossClient["message.inbox"]({ sessionId: s.main.id, unreadOnly: false })).messages;
 
+/** The text of a note the host sent about its helper (a daemon notice, not the helper's), or "". */
+const noteOf = (m: Message | undefined): string =>
+  m?.kind === "system" && m.body.event === "helper.note" ? (m.body.detail ?? "") : "";
+
 describe("conveno acp-host with a fake ACP agent", () => {
   it("registers the helper, passes the Conveno MCP server, runs the first task and goes idle", async () => {
     const s = await start({ task: "first task" });
@@ -280,13 +284,9 @@ describe("conveno acp-host with a fake ACP agent", () => {
     const s = await start({ task: "TOOL:execute:rm -rf build", access: "read" });
     await waitFor("the answer", () => said().some((x) => x.startsWith("permission no")));
     const note = await waitFor("the note", async () =>
-      (await inboxOf(s)).find(
-        (m) => m.kind === "text" && m.body.text.includes("not allowed in its last turn"),
-      ),
+      (await inboxOf(s)).find((m) => noteOf(m).includes("not allowed in its last turn")),
     );
-    expect(note.kind === "text" && note.body.text).toContain(
-      "rm -rf build (execute): no answer in 1 s",
-    );
+    expect(noteOf(note)).toContain("rm -rf build (execute): no answer in 1 s");
     expect(await stop(s)).toBe(0);
   });
 
@@ -377,11 +377,9 @@ describe("conveno acp-host with a fake ACP agent", () => {
     });
     await waitFor("the answer", () => said().some((x) => x.startsWith("permission no")));
     const note = await waitFor("the note", async () =>
-      (await inboxOf(s)).find(
-        (m) => m.kind === "text" && m.body.text.includes("not allowed in its last turn"),
-      ),
+      (await inboxOf(s)).find((m) => noteOf(m).includes("not allowed in its last turn")),
     );
-    expect(note.kind === "text" && note.body.text).toContain("denied by the user");
+    expect(noteOf(note)).toContain("denied by the user");
     expect(await stop(s)).toBe(0);
   });
 
@@ -520,13 +518,9 @@ describe("conveno acp-host with a fake ACP agent", () => {
     await answerAsk(s, "deny");
     await waitFor("the answer", () => said().some((x) => x.startsWith("permission no")));
     const note = await waitFor("the note", async () =>
-      (await inboxOf(s)).find(
-        (m) => m.kind === "text" && m.body.text.includes("not allowed in its last turn"),
-      ),
+      (await inboxOf(s)).find((m) => noteOf(m).includes("not allowed in its last turn")),
     );
-    expect(note.kind === "text" && note.body.text).toContain(
-      `rm -rf build (execute): denied by ${s.main.name}`,
-    );
+    expect(noteOf(note)).toContain(`rm -rf build (execute): denied by ${s.main.name}`);
     // The row says so too, as for a helper nobody spawned, until the helper's next turn.
     await waitFor("the status", async () => {
       const x = await s.worker();
@@ -677,9 +671,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
       return x?.status === "idle" ? x : undefined;
     });
     await new Promise((r) => setTimeout(r, 300));
-    expect(
-      (await inboxOf(s)).filter((m) => m.kind === "text" && m.body.text.includes("[conveno]")),
-    ).toEqual([]);
+    expect((await inboxOf(s)).filter((m) => noteOf(m) !== "")).toEqual([]);
     expect(await stop(s)).toBe(0);
   });
 
@@ -711,9 +703,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
       return x?.status === "idle" ? x : undefined;
     });
     await new Promise((r) => setTimeout(r, 300));
-    expect(
-      (await inboxOf(s)).filter((m) => m.kind === "text" && m.body.text.includes("[conveno]")),
-    ).toEqual([]);
+    expect((await inboxOf(s)).filter((m) => noteOf(m) !== "")).toEqual([]);
     expect(await stop(s)).toBe(0);
   });
 
@@ -725,9 +715,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
     );
     expect(idle).toBe(true);
     // It sent something, and nothing was denied: no note about the turn.
-    expect(
-      (await inboxOf(s)).filter((m) => m.kind === "text" && m.body.text.includes("[conveno]")),
-    ).toEqual([]);
+    expect((await inboxOf(s)).filter((m) => noteOf(m) !== "")).toEqual([]);
     expect(await stop(s)).toBe(0);
   });
 
@@ -742,7 +730,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
     // Another server's tool with the same name is not Conveno's: read access denies it.
     const o = await start({ task: "MCPTOOL:other:send", access: "read" });
     await waitFor("the note", async () =>
-      (await inboxOf(o)).find((m) => m.kind === "text" && m.body.text.includes("not allowed")),
+      (await inboxOf(o)).find((m) => noteOf(m).includes("not allowed")),
     );
     expect(said().some((x) => x.startsWith("permission deny"))).toBe(true);
     expect(await stop(o)).toBe(0);
@@ -774,7 +762,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
   });
 
-  it("does not send the answer again when the helper already sent to the lead", async () => {
+  it("still posts the answer as the result when the helper already sent to the lead, and counts it", async () => {
     const s = await start({ task: "SLOW:1000 work" });
     const w = await waitFor("busy", async () => {
       const x = await s.worker().catch(() => undefined);
@@ -791,8 +779,11 @@ describe("conveno acp-host with a fake ACP agent", () => {
       return x?.status === "idle" ? x : undefined;
     });
     await new Promise((r) => setTimeout(r, 300));
-    const texts = (await inboxOf(s)).flatMap((m) => (m.kind === "text" ? [m.body.text] : []));
-    expect(texts).toEqual(["done, here is the result"]);
+    const all = await inboxOf(s);
+    const texts = all.flatMap((m) => (m.kind === "text" ? [m.body.text] : []));
+    // Newest first: the result, then what the helper sent itself.
+    expect(texts).toEqual(["echo: SLOW:1000 work", "done, here is the result"]);
+    expect(all[0]?.result?.alsoSent).toBe(1);
     expect(await stop(s)).toBe(0);
   });
 
@@ -854,13 +845,17 @@ describe("conveno acp-host with a fake ACP agent", () => {
   it("sends the answer as the result, then the denied calls", async () => {
     const s = await start({ task: "TOOL:execute:rm -rf build", access: "read" });
     await waitFor("the note", async () =>
-      (await inboxOf(s)).find((m) => m.kind === "text" && m.body.text.includes("not allowed")),
+      (await inboxOf(s)).find((m) => noteOf(m).includes("not allowed")),
     );
-    const texts = (await inboxOf(s)).flatMap((m) => (m.kind === "text" ? [m.body.text] : []));
-    // The whole inbox comes newest first.
-    expect(texts).toHaveLength(2);
-    expect(texts[1]).toContain("echo: TOOL:execute:rm -rf build");
-    expect(texts[0]).toContain("rm -rf build (execute)");
+    const all = await inboxOf(s);
+    const texts = all.flatMap((m) => (m.kind === "text" ? [m.body.text] : []));
+    // The helper's answer is its only message; the note is Conveno's, so it never replaces it.
+    expect(texts).toHaveLength(1);
+    expect(texts[0]).toContain("echo: TOOL:execute:rm -rf build");
+    expect(all.find((m) => m.kind === "text")?.result).toBeDefined();
+    expect(all.map(noteOf).filter((t) => t !== "")).toEqual([
+      expect.stringContaining("rm -rf build (execute)"),
+    ]);
     expect(await stop(s)).toBe(0);
   });
 
@@ -967,9 +962,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
       efforts: [{ value: "low" }, { value: "high" }, { value: "max" }],
       current: { model: "opus", effort: "max" },
     });
-    expect(
-      (await inboxOf(s)).filter((m) => m.kind === "text" && /model|effort/.test(m.body.text)),
-    ).toHaveLength(0);
+    expect((await inboxOf(s)).filter((m) => /model|effort/.test(noteOf(m)))).toHaveLength(0);
     expect(await stop(s)).toBe(0);
   });
 
@@ -979,10 +972,10 @@ describe("conveno acp-host with a fake ACP agent", () => {
       { FAKE_AGENT_MODELS: "default,opus,sonnet" },
     );
     const note = await waitFor("the note", async () =>
-      (await inboxOf(s)).find((m) => m.kind === "text" && m.body.text.includes("opsu")),
+      (await inboxOf(s)).find((m) => noteOf(m).includes("opsu")),
     );
-    expect(note.kind === "text" && note.body.text).toBe(
-      "[conveno] Helper w1: model 'opsu' is not offered by opencode; it uses default. Offered: default, opus, sonnet.",
+    expect(noteOf(note)).toBe(
+      "Helper w1: model 'opsu' is not offered by opencode; it uses default. Offered: default, opus, sonnet.",
     );
     // The effort is still applied.
     expect((await s.worker()).model).toBe("default · high");
@@ -1000,7 +993,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
       { FAKE_AGENT_MODELS: "default,opus", FAKE_AGENT_SET_FAIL: "1" },
     );
     await waitFor("the note", async () =>
-      (await inboxOf(s)).find((m) => m.kind === "text" && m.body.text.includes("could not be set")),
+      (await inboxOf(s)).find((m) => noteOf(m).includes("could not be set")),
     );
     await waitFor("the answer", () => said().includes("echo: x"));
     expect(await stop(s)).toBe(0);
@@ -1012,7 +1005,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(agentRequests().some((r) => r.method === "session/set_config_option")).toBe(false);
     expect((await s.worker()).model).toBeUndefined();
     await waitFor("the note", async () => {
-      const texts = (await inboxOf(s)).map((m) => ("text" in m.body ? m.body.text : "")).join("\n");
+      const texts = (await inboxOf(s)).map(noteOf).join("\n");
       return /model 'opus' is not offered/.test(texts) && /no effort choice/.test(texts);
     });
     expect(await stop(s)).toBe(0);
@@ -1040,9 +1033,9 @@ describe("conveno acp-host with a fake ACP agent", () => {
     const s = await start({ task: "AUTHFAIL" });
     expect(await s.exit).toBe(1);
     expect(await gone(s)).toBe(true);
-    const notes = (await inboxOf(s)).filter((m) => m.kind === "text");
+    const notes = (await inboxOf(s)).filter((m) => noteOf(m) !== "");
     expect(notes).toHaveLength(1);
-    const text = notes[0]?.kind === "text" ? notes[0].body.text : "";
+    const text = noteOf(notes[0]);
     expect(text).toMatch(/stopped: it failed: Authentication required\. Sign in to opencode/);
     expect(existsSync(s.spec.record)).toBe(false);
   });
@@ -1057,9 +1050,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(w.status).toBe("idle");
     // The note goes after the status line (it looks up the helper's name first): wait for it.
     const failed = async () =>
-      (await inboxOf(s)).filter(
-        (m) => m.kind === "text" && m.body.text.includes("could not run a prompt"),
-      );
+      (await inboxOf(s)).filter((m) => noteOf(m).includes("could not run a prompt"));
     await waitFor("the note", async () => ((await failed()).length > 0 ? true : undefined));
     // Once the helper has stopped nothing more can come: still exactly one.
     expect(await stop(s)).toBe(0);
@@ -1070,11 +1061,9 @@ describe("conveno acp-host with a fake ACP agent", () => {
     const s = await start({ task: "CRASH" });
     expect(await s.exit).toBe(1);
     expect(await gone(s)).toBe(true);
-    const note = (await inboxOf(s)).find(
-      (m) => m.kind === "text" && m.body.text.includes("stopped"),
-    );
-    expect(note?.kind === "text" && note.body.text).toMatch(/it exited \(code 3\)/);
-    expect(note?.kind === "text" && note.body.text).not.toMatch(/ACP/);
+    const note = (await inboxOf(s)).find((m) => noteOf(m).includes("stopped"));
+    expect(noteOf(note)).toMatch(/it exited \(code 3\)/);
+    expect(noteOf(note)).not.toMatch(/ACP/);
     expect(existsSync(s.spec.record)).toBe(false);
   });
 
@@ -1084,9 +1073,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
     expect(agentRequests().some((r) => r.method === "session/cancel")).toBe(true);
     expect(await gone(s)).toBe(true);
-    const note = (await inboxOf(s)).find(
-      (m) => m.kind === "text" && m.body.text.includes("stopped by conveno stop"),
-    );
+    const note = (await inboxOf(s)).find((m) => noteOf(m).includes("stopped by conveno stop"));
     expect(note).toBeDefined();
   });
 
@@ -1095,10 +1082,8 @@ describe("conveno acp-host with a fake ACP agent", () => {
     const w = await waitFor("the helper", () => s.worker().catch(() => undefined));
     await s.bossClient["session.rename"]({ sessionId: w.id, name: "planner" });
     expect(await stop(s)).toBe(0);
-    const note = (await inboxOf(s)).find(
-      (m) => m.kind === "text" && m.body.text.includes("stopped"),
-    );
-    expect(note?.kind === "text" && note.body.text).toMatch(/^\[conveno\] Helper planner \(/);
+    const note = (await inboxOf(s)).find((m) => noteOf(m).includes("stopped"));
+    expect(noteOf(note)).toMatch(/^Helper planner \(/);
   });
 });
 

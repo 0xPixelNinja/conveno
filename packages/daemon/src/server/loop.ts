@@ -1,4 +1,4 @@
-import { pausedNotice } from "@conveno/core";
+import { chainLimitOf, pausedNotice } from "@conveno/core";
 import type { CliKind, Message, SessionId } from "@conveno/protocol";
 import { newMessageId } from "@conveno/protocol";
 import type { Daemon } from "./context.js";
@@ -25,6 +25,8 @@ export function forgetLoop(daemon: Daemon, id: string): void {
   daemon.wakeStopped.delete(id);
   daemon.quickWakes.delete(id);
   daemon.listenerSince.delete(id);
+  daemon.turnEndTaken.delete(id);
+  daemon.pausedAtChain.delete(id);
 }
 
 /** Conveno stopped waking `id` by itself. Shown on the session until a turn starts. */
@@ -33,22 +35,27 @@ export function stopWaking(
   id: string,
   reason: WakeStopReason,
   senders: readonly SessionId[] = [],
+  /** Hops of the chain that hit the limit: the notice carries them. */
+  hops = 0,
 ): void {
   if (daemon.wakeStopped.get(id)?.reason === reason) return;
   daemon.wakeStopped.set(id, { reason, since: daemon.iso() });
+  if (reason === "chain") daemon.pausedAtChain.set(id, chainLimitOf(daemon.autoLimits));
   emitSession(daemon, id, "updated");
-  if (reason !== "quick_wakes") notifyPaused(daemon, id, reason, senders);
+  if (reason !== "quick_wakes") notifyPaused(daemon, id, reason, senders, hops);
 }
 
 /**
  * Tell the lead, and whoever sent what is now held back, that a limit paused `id`: one plain
- * notice that wakes them, so the person hears of it. Sent once per stop.
+ * notice that wakes them, so the person hears of it. Sent once per stop. The notice carries the
+ * chain's hops: a turn it starts goes on counting, so what that turn sends is held as well.
  */
 function notifyPaused(
   daemon: Daemon,
   id: string,
   which: "hourly" | "chain",
   senders: readonly SessionId[],
+  hops: number,
 ): void {
   const row = daemon.store.getSession(id as SessionId);
   if (!row) return;
@@ -72,14 +79,26 @@ function notifyPaused(
       urgent: false,
       createdAt: at,
     } as Message;
-    daemon.store.insertMessage(m, t.id, at, 0);
+    daemon.store.insertMessage(m, t.id, at, hops);
     emitMessage(daemon, m, t.id);
   }
 }
 
 /** Waking works again (a hand-over happened). Returns whether anything changed. */
 export function resumeWaking(daemon: Daemon, id: string): boolean {
+  daemon.pausedAtChain.delete(id);
   return daemon.wakeStopped.delete(id);
+}
+
+/**
+ * A back-and-forth pause holds `id`: nothing but the person's messages is handed over. A higher
+ * limit (or none) chosen in settings since the pause lifts it, as the banner says.
+ */
+export function chainHeld(daemon: Daemon, id: string): boolean {
+  if (daemon.wakeStopped.get(id)?.reason !== "chain") return false;
+  return (
+    chainLimitOf(daemon.autoLimits) <= (daemon.pausedAtChain.get(id) ?? Number.POSITIVE_INFINITY)
+  );
 }
 
 /**
@@ -89,6 +108,7 @@ export function resumeWaking(daemon: Daemon, id: string): boolean {
 export function personTyped(daemon: Daemon, id: string): void {
   daemon.quickWakes.delete(id);
   daemon.wakeStopped.delete(id);
+  daemon.pausedAtChain.delete(id);
   daemon.store.resetQueuedHops(id);
   // The hourly count starts over too: a typed turn lifts an hourly pause for good, not for one turn.
   daemon.store.updateSession(id, { autoRuns: [] });

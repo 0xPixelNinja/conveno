@@ -21,9 +21,10 @@ import { isKeptResult, MAX_UNREAD_PER_SESSION } from "./messaging.js";
 
 /**
  * A task a lead gave a helper. The turn that carries it posts the helper's final answer back to
- * the lead, like a subagent's result. The newest one stays open after its result, until the lead
- * sends that helper something new, for turns the person types. Kept in the store too, so a result
- * that comes after a daemon restart still reaches the lead.
+ * the lead, like a subagent's result. After its result the newest one stays open for turns the
+ * person types in the helper's window only while the task is not done: its last result asked a
+ * question, or the turn was interrupted or failed. Kept in the store too, so a result that comes
+ * after a daemon restart still reaches the lead.
  */
 export interface OpenTask {
   task: MessageId;
@@ -32,6 +33,11 @@ export interface OpenTask {
   title: string;
   /** A result for this task was posted: later turns report only when the person typed them. */
   reported: boolean;
+  /**
+   * Its last result came back completed with no question: the task is done, and turns the person
+   * types in the helper's window stay there (nothing goes to the lead).
+   */
+  closed?: boolean;
 }
 
 /** Write one helper's open tasks to the store (and drop the row when it has none). */
@@ -57,6 +63,7 @@ export function restoreTasks(daemon: Daemon): void {
             typeof t.task === "string" &&
             typeof t.title === "string" &&
             typeof t.reported === "boolean" &&
+            (t.closed === undefined || typeof t.closed === "boolean") &&
             (t.lead === undefined || typeof t.lead === "string"),
         )
       : [];
@@ -253,9 +260,10 @@ function carriedTasks(daemon: Daemon, row: SessionRow, tasks: OpenTask[]): OpenT
  * The CLI reported the end of a turn (`outcome` set). When the turn carried tasks (the one that
  * started or continued it, and any handed over during it), post one result to the lead: the
  * helper's final answer, as a reply to the first. A turn the person typed while no task waited
- * reports to the newest task, marked `afterPerson`. Keyed on the CLI's turn id, so a turn reported
- * twice posts once. Nothing is posted when the helper already messaged the lead since the task
- * came. Returns the lead the turn reported to.
+ * reports to the newest task, marked `afterPerson`, but only while that task is not done (see
+ * `OpenTask.closed`). Keyed on the CLI's turn id, so a turn reported twice posts once. The result
+ * is posted even when the helper messaged the lead itself meanwhile (`alsoSent` counts those), so
+ * the lead always hears the turn ended. Returns the lead the turn reported to.
  */
 export function postResult(
   daemon: Daemon,
@@ -271,7 +279,8 @@ export function postResult(
   if (carried.length === 0) {
     // The newest task already answered: a task still waiting was not part of this turn.
     const newest = tasks.findLast((x) => x.reported);
-    if (typedAt === undefined || newest === undefined) return undefined;
+    // A task whose result came back done is closed: the person's own chat stays in the window.
+    if (typedAt === undefined || newest === undefined || newest.closed === true) return undefined;
     carried = [newest];
     afterPerson = true;
   }
@@ -299,25 +308,34 @@ export function postResult(
   let since: string;
   if (afterPerson) since = typedAt as string;
   else {
-    // A message sent after the task arrived answers it, even one sent in the turn before.
+    // Messages the helper sent since the task arrived, even in the turn before, are counted.
     const entry = daemon.store.entries(row.id, { ids: [t.task] })[0];
     since = entry?.queuedAt ?? daemon.iso();
   }
-  if (daemon.store.unreadCount(mailbox) >= MAX_UNREAD_PER_SESSION) return undefined;
+  const text = (p.finalText ?? "").trim();
+  const question = text !== "" && p.outcome === "completed" && endsWithQuestion(text);
   const markReported = () => {
-    for (const c of carried) c.reported = true;
+    for (const c of carried) {
+      c.reported = true;
+      // Done: the person's later chat in the window is theirs. Asked, cut short or failed: still open.
+      c.closed = p.outcome === "completed" && !question;
+    }
     persistTasks(daemon, row.id);
     daemon.typedTurns.delete(row.id);
     if (turnKey !== undefined) daemon.resultTurns.set(row.id, turnKey);
   };
-  // The helper already sent the lead its answer: posting it again would only be noise.
-  if (lead && daemon.store.sentSince(row.id, lead.id, since)) {
+  // The lead's mailbox is full: the result is dropped, and the task counts as reported, so the
+  // next turn's answer is never posted as this task's.
+  if (daemon.store.unreadCount(mailbox) >= MAX_UNREAD_PER_SESSION) {
     markReported();
-    return lead.id;
+    return undefined;
   }
+  // The helper messaged the lead itself meanwhile: the result still comes, so the lead hears the
+  // turn ended, and says how many messages came before it.
+  const alsoSent = lead ? daemon.store.sentSince(row.id, lead.id, since) : 0;
   const who = row.name;
-  const text = (p.finalText ?? "").trim();
   const meta: ResultMeta = { task: t.task, title: t.title, outcome: p.outcome };
+  if (alsoSent > 0) meta.alsoSent = alsoSent;
   const also = carried.slice(1).map((c) => c.title);
   if (also.length > 0) meta.alsoFor = also.slice(0, 5);
   let body: string;
@@ -326,7 +344,7 @@ export function postResult(
     body = statusOf(p.outcome, who);
   } else {
     body = fitBody(text, who);
-    if (p.outcome === "completed" && endsWithQuestion(text)) meta.question = true;
+    if (question) meta.question = true;
   }
   if (afterPerson) meta.afterPerson = true;
   const at = daemon.iso();

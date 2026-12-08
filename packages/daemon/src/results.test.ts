@@ -179,7 +179,7 @@ describe("task results", () => {
       sessionId: worker.id,
       allowContinue: false,
       outcome: "completed",
-      finalText: "Hi.",
+      finalText: "Hi. Anything else?",
     });
     expect(await results(c, lead.id)).toHaveLength(1);
     // The Stop hook keeps the session busy for the relay ask, which ends with a short text.
@@ -200,22 +200,92 @@ describe("task results", () => {
       finalText: "Later.",
     });
     const got = await results(c, lead.id);
-    expect(got.map((m) => bodyOf(m).text)).toEqual(["Later.", "Hi."]);
+    expect(got.map((m) => bodyOf(m).text)).toEqual(["Later.", "Hi. Anything else?"]);
     expect(got[0]?.result?.afterPerson).toBe(true);
   });
 
-  it("posts nothing when the helper already messaged the lead since the task came", async () => {
+  it("still posts the result when the helper already messaged the lead, and says how many it sent", async () => {
     const { c, lead, worker } = await setup();
     await send(c, lead.id, "agy", "Check the tests");
     await wake(c, worker.id);
-    await send(c, worker.id, "main", "All green.");
+    await send(c, worker.id, "main", "Running them now.");
+    await send(c, worker.id, "main", "Half done.");
     await c.call("turn.end", {
       sessionId: worker.id,
       allowContinue: false,
       outcome: "completed",
-      finalText: "Sent.",
+      finalText: "All green.",
     });
-    expect(await results(c, lead.id)).toHaveLength(0);
+    const got = await results(c, lead.id);
+    expect(got.map((m) => bodyOf(m).text)).toEqual(["All green."]);
+    expect(got[0]?.result?.alsoSent).toBe(2);
+  });
+
+  it("keeps the person's chat in a helper's window private once its task came back done", async () => {
+    const { c, lead, worker } = await setup();
+    await send(c, lead.id, "agy", "Say hi");
+    await wake(c, worker.id);
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "completed",
+      finalText: "Hi.",
+    });
+    // The lead reads it.
+    await c.call("message.inbox", { sessionId: lead.id });
+    await c.call("turn.start", { sessionId: worker.id });
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "completed",
+      finalText: "Just chatting with the user.",
+    });
+    expect((await results(c, lead.id)).map((m) => bodyOf(m).text)).toEqual(["Hi."]);
+    // Nothing new waits for the lead, so nothing wakes it.
+    expect((await c.call("message.inbox", { sessionId: lead.id })).messages).toEqual([]);
+    // A new task from the lead opens it again.
+    await send(c, lead.id, "agy", "Say bye");
+    await wake(c, worker.id);
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "completed",
+      finalText: "Bye.",
+    });
+    expect((await results(c, lead.id)).map((m) => bodyOf(m).text)).toEqual(["Bye.", "Hi."]);
+  });
+
+  it("never posts a later turn's answer as the result of a task whose result found the lead's mailbox full", async () => {
+    const { c, lead, worker } = await setup();
+    const peer = (await register(c, { name: "peer", cli: "codex" })).session;
+    await send(c, lead.id, "agy", "Say one");
+    await wake(c, worker.id);
+    // Fill the lead's mailbox: a send fails once it holds as many unread messages as it may.
+    for (let i = 0; i < 1000; i++) {
+      const full = await send(c, peer.id, "main", `note ${i}`, { wake: false }).then(
+        () => false,
+        () => true,
+      );
+      if (full) break;
+    }
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "completed",
+      finalText: "One.",
+    });
+    // The lead reads its mail.
+    while ((await c.call("message.inbox", { sessionId: lead.id, limit: 100 })).unreadCount > 0);
+    // A later turn, woken by a peer, is not the task's answer.
+    await send(c, peer.id, "agy", "unrelated");
+    await wake(c, worker.id);
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "completed",
+      finalText: "Two.",
+    });
+    expect(await results(c, lead.id)).toEqual([]);
   });
 
   it("says how a failed or interrupted turn ended", async () => {

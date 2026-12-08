@@ -15,7 +15,7 @@ import {
 import { bind, byHost, hostOf, setCwd, setNative, window } from "./binding.js";
 import { type Conn, DAEMON_VERSION, type Daemon } from "./context.js";
 import { report, status } from "./delivery.js";
-import { notifyWhenDone } from "./done.js";
+import { helperNote, notifyWhenDone } from "./done.js";
 import { subscribe } from "./events.js";
 import { hostWake } from "./hosted.js";
 import { claim, clearLead } from "./lead.js";
@@ -266,6 +266,8 @@ export function dispatch(
       return needsRelease(daemon, conn, req.params);
     case "session.notifyWhenDone":
       return notifyWhenDone(daemon, req.params);
+    case "session.note":
+      return helperNote(daemon, req.params);
     case "events.subscribe":
       return subscribe(daemon, conn, req.params);
     case "relay.status":

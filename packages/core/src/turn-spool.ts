@@ -39,10 +39,15 @@ export type SpooledTurnEnd = z.infer<typeof SpooledTurnEnd>;
 
 export const turnSpoolDir = (dataDir: string): string => join(dataDir, TURN_SPOOL_FOLDER);
 
+/** Most turn ends the spool keeps: with no daemon running nothing takes them. */
+export const TURN_SPOOL_MAX_FILES = 200;
+
 /**
  * Keeps a turn end on disk before the hook talks to the daemon, so a daemon that is frozen,
  * restarting or slower than the hook's budget does not lose the result. Returns the file, which the
- * hook removes once the daemon has taken the end. Never throws: no spool is the old behaviour.
+ * hook removes once the daemon has taken the end (or the daemon does, named in `turn.end`). Files
+ * too old to replay, and the oldest past `TURN_SPOOL_MAX_FILES`, are removed here too, so the
+ * spool stays small while no daemon runs. Never throws: no spool is the old behaviour.
  */
 export function spoolTurnEnd(
   dataDir: string,
@@ -69,6 +74,7 @@ export function spoolTurnEnd(
       ...(note.interrupted === true ? { interrupted: true } : {}),
       at: now,
     };
+    pruneSpool(dir, now);
     const file = join(dir, `${now}-${randomBytes(4).toString("hex")}.json`);
     const tmp = `${file}.tmp`;
     writeFileSync(tmp, JSON.stringify(entry), { mode: 0o600 });
@@ -77,6 +83,27 @@ export function spoolTurnEnd(
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Removes spool files older than `TURN_SPOOL_MAX_AGE_MS` (by the time in their name), and the
+ * oldest past `TURN_SPOOL_MAX_FILES - 1`, to leave room for one more. Never throws.
+ */
+function pruneSpool(dir: string, now: number): void {
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return;
+  }
+  const files = names
+    .map((name) => ({ name, at: Number(/^(\d+)-/.exec(name)?.[1] ?? Number.NaN) }))
+    .sort((a, b) => (a.at || 0) - (b.at || 0));
+  const over = files.length - (TURN_SPOOL_MAX_FILES - 1);
+  files.forEach((f, i) => {
+    const stale = !Number.isFinite(f.at) || now - f.at > TURN_SPOOL_MAX_AGE_MS;
+    if (stale || i < over) dropTurnEnd(join(dir, f.name));
+  });
 }
 
 /** Removes a spool file. Never throws. */
