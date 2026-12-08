@@ -53,6 +53,7 @@ export function turnStart(
 ) {
   requireOnline(daemon, sessionId);
   touchHook(daemon, sessionId);
+  daemon.turnStartedAt.set(sessionId, daemon.now().getTime());
   // The person typed while a wake that never became a turn waits: it goes back to queued.
   if (typed) requeueStalled(daemon, sessionId);
   const row = requireOnline(daemon, sessionId);

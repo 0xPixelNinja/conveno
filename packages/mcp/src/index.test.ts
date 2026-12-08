@@ -325,6 +325,31 @@ describe("tools", () => {
     expect(sent.isError).toBe(false);
   });
 
+  it("a task from the lead says its answer comes back by itself, with no message_status to poll", async () => {
+    const a = await startPeer(root);
+    const b = await startPeer(root, "codex");
+    await Promise.all([a.text("whoami"), b.text("whoami")]);
+    await a.text("become_lead");
+    const bName = [...daemon.sessions.values()].find((s) => s.cli === "codex")?.name ?? "";
+    const task = await a.text("send", { to: bName, text: "write the notes" });
+    expect(task.isError).toBe(false);
+    expect(task.text).toContain(
+      "Its answer comes back to you by itself when it finishes. You can end your turn.",
+    );
+    expect(task.text).not.toContain("message_status");
+    const handoff = await a.text("handoff", {
+      to: bName,
+      goal: "g",
+      state: "s",
+      next_steps: ["n"],
+    });
+    expect(handoff.text).toContain("You can end your turn.");
+    // A message to the lead is not a task: the state check stays.
+    const back = await b.text("send", { to: "lead", text: "ping" });
+    expect(back.text).toContain("message_status");
+    expect(back.text).not.toContain("You can end your turn.");
+  });
+
   it("become_lead is the same as orchestrate, and lead reaches the holder", async () => {
     const a = await startPeer(root);
     const b = await startPeer(root, "codex");

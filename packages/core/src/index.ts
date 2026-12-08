@@ -34,6 +34,7 @@ export * from "./session-hint.js";
 export * from "./settings.js";
 export * from "./shim-target.js";
 export * from "./spawn/index.js";
+export * from "./turn-spool.js";
 export * from "./wake-host.js";
 export * from "./waker.js";
 export * from "./win-spawn.js";

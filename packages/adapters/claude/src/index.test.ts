@@ -2065,3 +2065,32 @@ describe("needs you in hooks", () => {
     });
   });
 });
+
+describe("turnEnd (kept until the daemon has it)", () => {
+  const input = {
+    session_id: "conv-1",
+    prompt_id: "p1",
+    last_assistant_message: "Done.",
+  };
+
+  it("reads a Stop, an Interrupt and a StopFailure", () => {
+    const end = claudeAdapter.turnEnd;
+    expect(end?.("Stop", input)).toEqual({
+      nativeId: "conv-1",
+      outcome: "completed",
+      finalText: "Done.",
+      nativeTurnId: "p1",
+    });
+    expect(end?.("Interrupt", input)).toMatchObject({ outcome: "interrupted" });
+    expect(
+      end?.("StopFailure", { ...input, last_assistant_message: "API Error: 400 bad" }),
+    ).toMatchObject({ outcome: "failed", finalText: "API Error: 400 bad" });
+  });
+
+  it("ignores other events, a subagent's failure, and input with no conversation", () => {
+    const end = claudeAdapter.turnEnd;
+    expect(end?.("UserPromptSubmit", input)).toBeUndefined();
+    expect(end?.("StopFailure", { ...input, agent_id: "sub" })).toBeUndefined();
+    expect(end?.("Stop", { prompt_id: "p1" })).toBeUndefined();
+  });
+});

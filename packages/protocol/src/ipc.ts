@@ -209,6 +209,8 @@ const SendParams = z.discriminatedUnion("kind", [
 const SendResult = z.object({
   message: Message,
   delivery: DeliveryTier,
+  /** The message is a task: the recipient's answer comes back to the sender by itself. */
+  task: z.literal(true).optional(),
   deliveredTo: z.object({
     id: SessionId,
     name: z.union([SessionName, RemoteSessionName, z.literal(OWNER_ALIAS)]),

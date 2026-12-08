@@ -241,6 +241,8 @@ export class FakeDaemon {
         return {
           message,
           delivery: (this.tiers.get(target.id as string) ?? "inbox") as "inbox" | "next_turn",
+          // A message from the lead to anyone else is a task, as in the daemon.
+          ...(this.holder === from.id && target.id !== from.id ? { task: true as const } : {}),
           deliveredTo: {
             id: target.id,
             name: target.name as Session["name"],

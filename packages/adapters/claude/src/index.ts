@@ -33,6 +33,7 @@ import {
   readSettings,
   requeueMessages,
   startTurnContext,
+  type TurnEndNote,
   type TurnReport,
   waitForWorkBatch,
 } from "@conveno/core";
@@ -838,6 +839,24 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
   }
 }
 
+/**
+ * The turn ends the daemon must not lose (`Adapter.turnEnd`): Stop, Interrupt and StopFailure,
+ * with the same report their hooks send.
+ */
+function turnEnd(event: string, input: unknown): TurnEndNote | undefined {
+  if (event !== "Stop" && event !== "Interrupt" && event !== "StopFailure") return undefined;
+  if (event === "StopFailure" && inSubagent(input)) return undefined;
+  const nativeId = claudeSessionId(input);
+  if (nativeId === undefined) return undefined;
+  const report =
+    event === "Stop"
+      ? stopReport(input)
+      : event === "Interrupt"
+        ? { ...stopReport(input), outcome: "interrupted" as const }
+        : failureReport(input);
+  return { nativeId, ...report };
+}
+
 /** The needs a tool event can end: its own call's, and the window-only ones set by notifications. */
 function toolNeedIds(input: unknown): string[] {
   const ids = [PROMPT_NEED_ID, ELICITATION_NEED_ID];
@@ -1102,6 +1121,7 @@ export const claudeAdapter: Adapter = {
   plan,
   uninstallPlan,
   hook,
+  turnEnd,
   hookWithoutSession,
   listenEvents: [LISTEN_EVENT],
   waitEvents: ["PermissionRequest"],

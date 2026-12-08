@@ -15,6 +15,7 @@ import { forgetNeeds } from "./needs.js";
 import { syncObserved } from "./observe.js";
 import { moveTask } from "./results.js";
 import { ALIAS_MS, depart, markAway, samePath } from "./sessions.js";
+import { replayTurnSpool } from "./turn-spool.js";
 import { retryDaemonWakes } from "./wake.js";
 import { touchWindows } from "./windows.js";
 
@@ -118,6 +119,7 @@ export function pruneRetention(daemon: Daemon): void {
     daemon.windowPids.delete(r.id);
     daemon.windowClosed.delete(r.id);
     daemon.hookAt.delete(r.id);
+    daemon.turnStartedAt.delete(r.id);
     daemon.lastSent.delete(r.id);
     moveTask(daemon, r.id);
     daemon.modelLabels.delete(r.id);
@@ -190,6 +192,7 @@ export function sweep(daemon: Daemon, sweepMs = DEFAULT_SWEEP_MS): void {
   noticeClockJump(daemon, nowMs, sweepMs);
   pruneRetention(daemon);
   retryDaemonWakes(daemon, nowMs);
+  replayTurnSpool(daemon);
   syncObserved(daemon);
   touchWindows(daemon);
   let online = 0;

@@ -210,6 +210,8 @@ export class Daemon {
   readonly windowClosed = new Set<string>();
   /** When a hook last touched each session (a turn start or end, a delivery, a bind). In memory only. */
   readonly hookAt = new Map<string, number>();
+  /** When each session's latest turn started (epoch ms). In memory only. */
+  readonly turnStartedAt = new Map<string, number>();
   /**
    * Sessions the app removed while their window was still open: the name they had, kept for a
    * while so the window keeps it when it registers again. In memory only.
