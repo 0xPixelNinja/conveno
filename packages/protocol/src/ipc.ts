@@ -221,7 +221,9 @@ const SendResult = z.object({
     name: z.union([SessionName, RemoteSessionName, z.literal(OWNER_ALIAS)]),
     /** `away` or `offline`: the message is kept and handed over when the session is back. */
     presence: z.enum(["here", "away", "offline"]).optional(),
-    /** An Antigravity window with no first turn yet: the message waits for the person to type there. */
+    /** The recipient's tool, when known. */
+    cli: CliKind.optional(),
+    /** A window nothing can wake yet (Antigravity before its first turn, Grok on Windows before its watcher): the message waits for the person to type there. */
     awaitsFirstMessage: z.literal(true).optional(),
     /** The recipient is in a turn: the message starts after it. Unset: it starts now. */
     busy: z.literal(true).optional(),

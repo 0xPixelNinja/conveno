@@ -223,7 +223,9 @@ export function deliverFrom(
       name: targetRow.name,
       presence: presenceOf(target),
       ...(targetRow.status === "busy" ? { busy: true as const } : {}),
-      ...(awaitsFirstMessage(daemon, targetRow) ? { awaitsFirstMessage: true as const } : {}),
+      ...(awaitsFirstMessage(daemon, targetRow)
+        ? { awaitsFirstMessage: true as const, cli: targetRow.cli }
+        : {}),
     },
   };
 }

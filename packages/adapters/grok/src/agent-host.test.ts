@@ -347,8 +347,8 @@ describe("lastAnswer", () => {
     ]);
     expect(await lastAnswer(home, SID)).toBe("DONE");
     expect(await lastAnswer(home, SID, "[conveno] task: say MANGO")).toBe("MANGO");
-    // Not in the transcript: the last turn.
-    expect(await lastAnswer(home, SID, "something else")).toBe("DONE");
+    // Not in the transcript (a cancelled turn Grok wrote nothing for): no answer, never an older turn's.
+    expect(await lastAnswer(home, SID, "something else")).toBeUndefined();
   });
 
   it("finds the transcript in any project folder and is undefined without one or with a bad id", async () => {

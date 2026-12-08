@@ -349,9 +349,9 @@ const awayNote = (to: { name: string; presence?: "here" | "away" | "offline" }):
       ? `${to.name} is closed. It gets this when it is opened again.`
       : "";
 
-/** An Antigravity window can only wake after its first turn: the lead tells the person. */
-const firstMessageNote = (name: string): string =>
-  `Antigravity can only wake after its first message. Ask the person to type anything in ${name}'s window; your message waits until then.`;
+/** A window that can only wake after its first turn (Antigravity, Grok on Windows): the lead tells the person. */
+const firstMessageNote = (name: string, cli?: string): string =>
+  `${(cli === undefined ? undefined : cliDescriptor(cli)?.name) ?? "Antigravity"} can only wake after its first message. Ask the person to type anything in ${name}'s window; your message waits until then.`;
 
 /** What a send that gave a window or helper a task says: the answer comes by itself, so no polling. */
 const TASK_NOTE = "Its answer comes back to you by itself when it finishes. You can end your turn.";
@@ -947,7 +947,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
           ...(a.wake === false ? { wake: false } : {}),
         } as Parameters<ConvenoClient["message.send"]>[0]);
         const note = res.deliveredTo.awaitsFirstMessage
-          ? firstMessageNote(res.deliveredTo.name)
+          ? firstMessageNote(res.deliveredTo.name, res.deliveredTo.cli)
           : a.wake === false
             ? res.delivery === "inbox"
               ? "Recorded only: it waits in their inbox until they check it. It does not wake them."
@@ -1232,7 +1232,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
           to: a.to,
           urgent: false,
         } as Parameters<ConvenoClient["message.send"]>[0]);
-        return `Handed off to ${res.deliveredTo.name} (message id ${res.message.id}). ${res.deliveredTo.awaitsFirstMessage ? firstMessageNote(res.deliveredTo.name) : awayNote(res.deliveredTo) || deliveryNote(res)}${res.task === true ? ` ${TASK_NOTE}` : ""}${res.noAnswer ? ` ${NO_ANSWER_NOTE[res.noAnswer]}` : ""}`.trimEnd();
+        return `Handed off to ${res.deliveredTo.name} (message id ${res.message.id}). ${res.deliveredTo.awaitsFirstMessage ? firstMessageNote(res.deliveredTo.name, res.deliveredTo.cli) : awayNote(res.deliveredTo) || deliveryNote(res)}${res.task === true ? ` ${TASK_NOTE}` : ""}${res.noAnswer ? ` ${NO_ANSWER_NOTE[res.noAnswer]}` : ""}`.trimEnd();
       },
     ),
   );

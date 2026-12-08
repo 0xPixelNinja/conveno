@@ -142,6 +142,17 @@ describe("resolveRecipient by tool name", () => {
       expect(resolveRecipient(to, all, null, me.id)).toBe(ag);
     }
   });
+  it("calls background helpers helpers, not windows", () => {
+    const a = { ...withCli("grok-r1", "grok"), helper: true };
+    const b = { ...withCli("grok-r2", "grok"), helper: true };
+    const w = withCli("grok@x-1", "grok");
+    expect(() => resolveRecipient("grok", [a, b], null)).toThrow(
+      "There are 2 Grok Build helpers: grok-r1, grok-r2. Pick one.",
+    );
+    expect(() => resolveRecipient("grok", [a, w], null)).toThrow(
+      "There are 2 Grok Build windows and helpers: grok-r1, grok@x-1. Pick one.",
+    );
+  });
   it("lists the windows plainly when several match", () => {
     const a = withCli("claude@a-1", "claude");
     const b = withCli("claude@b-2", "claude");

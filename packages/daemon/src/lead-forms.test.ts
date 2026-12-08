@@ -84,6 +84,28 @@ describe("helper needs in the lead's window", () => {
     expect((await notes(t.leadC, t.lead.id))[0]).toContain("Only the user can answer it");
   });
 
+  it("tells a lead without boxes about a window working on its task, and no one else", async () => {
+    const t = await team({ forms: false });
+    const winC = await h.authed("adapter");
+    const win = (await register(winC, { name: "win", cli: "claude", hostPid: 88 })).session;
+    const strangerC = await h.authed("adapter");
+    const stranger = (await register(strangerC, { name: "other", cli: "claude", hostPid: 89 }))
+      .session;
+    await t.leadC.call("message.send", {
+      sessionId: t.lead.id,
+      to: win.id,
+      kind: "text",
+      body: { text: "do the thing" },
+    });
+    await winC.call("needs.set", { sessionId: win.id, need: permission });
+    await strangerC.call("needs.set", { sessionId: stranger.id, need: permission });
+    const got = await notes(t.leadC, t.lead.id);
+    expect(got).toHaveLength(1);
+    expect(got[0]).toContain("(win) is waiting for you");
+    expect(got[0]).toContain("on Conveno's screen");
+    expect(got[0]).not.toContain("show_need");
+  });
+
   it("falls back to the session that last messaged the helper, and then to no one", async () => {
     const t = await team({ claim: false });
     const otherC = await h.authed("mcp");

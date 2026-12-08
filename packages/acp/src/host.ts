@@ -31,6 +31,7 @@ import {
   accessAllows,
   type ConvenoClient,
   ConvenoError,
+  cliDescriptor,
   findModelOption,
   formatContinuation,
   HEARTBEAT_INTERVAL_MS,
@@ -197,7 +198,7 @@ const describeStop = (r: StopReason): string => {
     case "requested":
       return `stopped by ${r.by}`;
     case "agent-exit":
-      return `its ACP server exited (${r.signal ? `signal ${r.signal}` : `code ${r.code ?? "none"}`})`;
+      return `it exited (${r.signal ? `signal ${r.signal}` : `code ${r.code ?? "none"}`})`;
     case "session-gone":
       return `its Conveno session ended (${r.detail})`;
     case "failed":
@@ -852,7 +853,7 @@ class AcpHost {
   /** How a notice names this helper: by its name now, which a rename may have changed. */
   private async who(): Promise<string> {
     const name = (await this.self())?.name ?? this.spec.name;
-    return `[conveno] Helper ${name} (${this.spec.cli}, over ACP)`;
+    return `[conveno] Helper ${name} (${cliDescriptor(this.spec.cli)?.name ?? this.spec.cli})`;
   }
 
   /** The turn was cancelled: nothing waits on the person any more. Never throws. */

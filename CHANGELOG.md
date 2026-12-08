@@ -30,6 +30,11 @@
 
 ### Fixed
 
+- A lead with no question boxes (Grok, Antigravity) is now told when a window working on its task waits on you. The note says you answer on Conveno's screen or in that window.
+- Grok: pressing Ctrl+C on a lead's task no longer sends the lead an older turn's text as what it wrote so far. With nothing written, it says so.
+- A lead or a closed session whose only unread item is a lead-change notice shows "idle", not "waking up".
+- Notes to the lead call background helpers "helpers", not windows, and no longer say "ACP".
+- Grok on Windows: a new window cannot wake before its first message, and the lead and Conveno's screen now say so, as they do for Antigravity.
 - Grok Build: a helper window that Conveno woke now reports back. Before, the lead heard nothing, the task stayed open, and the next thing you typed in that window was sent to the lead as the answer. Now the lead gets the answer when the turn ends, an "interrupted" result with what was written so far if you press Ctrl+C, and a "failed" result if the turn fails. What you type later is marked as typed by you.
 - `conveno setup --cli grok` (or any `--cli`) now adds to the tools you already chose and keeps your lead. Before, it replaced the list with that one tool and dropped the lead, so "tell it to ..." stopped bringing answers back. The setup screen also keeps ticking the tools that are already connected, so adding one no longer asks to remove the others.
 - Grok Build as lead: questions for you now show on Conveno's screen, not as a box in Grok. Grok 2.0.15 keeps a closed box on screen and ignores its keys, which hid the next question.

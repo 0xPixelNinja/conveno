@@ -293,9 +293,9 @@ function requestOf(n: Pick<NeedsYou, "kind" | "text" | "tool" | "options">): str
 }
 
 /**
- * One notice to the lead when one of its own helpers (one that reports to it) starts waiting on the
- * person. A session that does not report to the lead is not its business, and the notice would
- * wake it for nothing. Addressed to `lead`, so it moves with the role in a swap; kept while the lead
+ * One notice to the lead when one of its own helpers (one that reports to it, or a window working
+ * on an open task from it) starts waiting on the person. A session that is neither is not the
+ * lead's business, and the notice would wake it for nothing. Addressed to `lead`, so it moves with the role in a swap; kept while the lead
  * is away.
  */
 function tellLead(
@@ -305,12 +305,14 @@ function tellLead(
 ): void {
   const lead = orchestratorNow(daemon);
   const upstream = row.reportsTo === undefined ? undefined : resolveId(daemon, row.reportsTo)?.id;
-  if (lead === null || lead === row.id || upstream !== lead) return;
+  if (lead === null || lead === row.id) return;
+  const onLeadTask = (daemon.openTasks.get(row.id) ?? []).some((t) => (t.lead ?? lead) === lead);
+  if (upstream !== lead && !onLeadTask) return;
   const who = cliDescriptor(row.cli)?.name ?? row.cli;
   sendNotice(
     daemon,
     lead,
-    `${who} (${row.name}) is waiting for you: ${noticeLine(need)} Only the user can answer it, in Conveno or in that window.`,
+    `${who} (${row.name}) is waiting for you: ${noticeLine(need)} Only the user can answer it, on Conveno's screen or in that window. Don't answer it yourself.`,
   );
 }
 

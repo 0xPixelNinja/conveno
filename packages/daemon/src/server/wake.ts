@@ -39,16 +39,20 @@ export function tierFor(daemon: Daemon, row: SessionRow): DeliveryTier {
 }
 
 /**
- * An Antigravity window that has not had its first turn: its hooks have not bound a conversation
- * yet (no `nativeId`), and nothing can wake it before that, so a message waits for the person to
- * type there. True only while the window is not wakeable some other way.
+ * A window nothing can wake before the person types in it: an Antigravity window that has not had
+ * its first turn (its hooks have not bound a conversation yet, no `nativeId`), or a Grok window on
+ * Windows whose watcher is not running (the agent starts it after its first answer; a message waits
+ * until then). True only while the window is not wakeable some other way.
  */
 export function awaitsFirstMessage(daemon: Daemon, row: SessionRow): boolean {
+  if (row.status === "offline") return false;
+  if (row.cli === "antigravity")
+    return row.nativeId === undefined && tierFor(daemon, row) === "next_turn";
   return (
-    row.cli === "antigravity" &&
-    row.nativeId === undefined &&
-    row.status !== "offline" &&
-    tierFor(daemon, row) === "next_turn"
+    row.cli === "grok" &&
+    row.status !== "busy" &&
+    daemon.platform === "win32" &&
+    tierFor(daemon, row) === "inbox"
   );
 }
 

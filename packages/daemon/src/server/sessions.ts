@@ -10,6 +10,7 @@ import {
   type NamedSession,
   oneWindowPerHost,
   validateRename,
+  WAKING_NOTICES,
 } from "@conveno/core";
 import {
   type IpcParams,
@@ -39,6 +40,7 @@ export function namedOf(rows: SessionRow[]): NamedSession[] {
     status: r.status,
     ...(r.awaySince !== undefined && r.status !== "offline" ? { awaySince: r.awaySince } : {}),
     ...(r.retiredAt !== undefined ? { retired: true } : {}),
+    ...(r.deliveryTier === "acp" ? { helper: true } : {}),
   }));
 }
 
@@ -140,11 +142,18 @@ export function markAway(daemon: Daemon, row: SessionRow): void {
   emitSession(daemon, row.id, "updated");
 }
 
-/** `unreadQuiet`: the unread messages sent with `wake: false`. Left out when there are none. */
+/**
+ * `unreadQuiet`: the unread messages that wake no one: sent with `wake: false`, or a daemon notice
+ * that never starts a turn (the lead role coming or going). Left out when there are none.
+ */
 function quietUnread(daemon: Daemon, id: SessionId): { unreadQuiet?: number } {
   const n = daemon.store
     .entries(id, { states: ["queued"] })
-    .filter((e) => e.message.quiet === true).length;
+    .filter(
+      (e) =>
+        e.message.quiet === true ||
+        (e.message.kind === "system" && !WAKING_NOTICES.has(e.message.body.event)),
+    ).length;
   return n > 0 ? { unreadQuiet: n } : {};
 }
 

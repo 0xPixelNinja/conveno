@@ -425,8 +425,8 @@ async function transcriptFile(grokHome: string, sessionId: string): Promise<stri
  * last assistant message after the last prompt. Undefined when there is no transcript or the turn
  * has no text yet. After a cancel it is whatever was written before it, which is the partial answer.
  * With `prompt` (the text Conveno sent), the answer is the one to that prompt, even when the person
- * typed something after it that the host queued behind; a prompt not found in the transcript's end
- * means the last turn.
+ * typed something after it that the host queued behind. A prompt not found in the transcript's end
+ * (a cancelled turn Grok wrote nothing for) has no answer: never an older turn's text.
  */
 export async function lastAnswer(
   grokHome: string,
@@ -467,7 +467,8 @@ export async function lastAnswer(
           if (turn) turn.answer = row.text;
         }
       }
-      const turn = turns.findLast((t) => t.asked) ?? turns.at(-1);
+      const turn =
+        needle !== undefined && needle !== "" ? turns.findLast((t) => t.asked) : turns.at(-1);
       const text = (turn?.answer ?? "").trim();
       return text === "" ? undefined : text;
     } finally {
