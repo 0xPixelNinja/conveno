@@ -49,6 +49,7 @@ import { FixScreen } from "./fix.js";
 import { HelperDownloadsScreen } from "./helpers.js";
 import { useStoreState } from "./hooks.js";
 import { layoutHome, minHomeRows, sessionRows } from "./layout.js";
+import { LimitsScreen } from "./limits.js";
 import { HELPER_SETTINGS, KEY_ITEMS, menuItems } from "./menu.js";
 import { WorkerModelsScreen } from "./models.js";
 import { NeedDialog } from "./need-dialog.js";
@@ -548,6 +549,26 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
         />,
         "Worker access",
       );
+    else if (id === "limits")
+      open(
+        <LimitsScreen
+          actions={actions}
+          onBack={goBack}
+          onSaved={(c) => {
+            done();
+            say(
+              c.turns === 0 && c.hops === 0
+                ? "Limits saved. Sessions are not paused by a limit."
+                : "Limits saved.",
+            );
+          }}
+          onFailed={(e) => {
+            done();
+            say(reasonOf(e, "That did not save."), "error");
+          }}
+        />,
+        "Limits",
+      );
     else if (id === "models") models();
     else if (id === "check") startCheck(back);
     else if (id === "helpers") openHelperSettings(back);
@@ -597,6 +618,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     "update",
     "check",
     "helpers",
+    "limits",
     "activity",
     "computers",
     "account",

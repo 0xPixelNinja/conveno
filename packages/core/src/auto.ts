@@ -1,6 +1,7 @@
 import type { Message, SessionId } from "@conveno/protocol";
 import type { MailboxEntry } from "./mailbox.js";
 import { pendingForInjection } from "./mailbox.js";
+import type { Settings } from "./settings.js";
 
 /**
  * Waking is always on. The loop guard has two limits.
@@ -41,6 +42,30 @@ export const DEFAULT_AUTO_LIMITS: Required<AutoLimits> = {
 
 /** The chain limit in force: `chain`, never above `limit`. */
 export const chainLimitOf = (l: AutoLimits): number => Math.min(l.chain ?? l.limit, l.limit);
+
+/**
+ * The limits in force: what `CONVENO_AUTO_LIMIT`, `CONVENO_AUTO_WINDOW_MINUTES` and
+ * `CONVENO_AUTO_CHAIN` say, else the user's choice in settings (`autoTurnsPerHour`, `autoHops`;
+ * `0` is no limit), else the defaults.
+ */
+export function autoLimitsOf(
+  env: Readonly<Record<string, string | undefined>>,
+  settings: Pick<Settings, "autoTurnsPerHour" | "autoHops">,
+): AutoLimits {
+  const fromEnv = autoLimitsFromEnv(env);
+  const has = (v: string | undefined): boolean => v !== undefined && /^\s*[1-9]\d*\s*$/.test(v);
+  const saved = (n: number | undefined): number | undefined =>
+    n === undefined ? undefined : n === 0 ? Number.POSITIVE_INFINITY : n;
+  return {
+    ...fromEnv,
+    limit: has(env.CONVENO_AUTO_LIMIT)
+      ? fromEnv.limit
+      : (saved(settings.autoTurnsPerHour) ?? fromEnv.limit),
+    chain: has(env.CONVENO_AUTO_CHAIN)
+      ? (fromEnv.chain as number)
+      : (saved(settings.autoHops) ?? (fromEnv.chain as number)),
+  };
+}
 
 /**
  * Read `CONVENO_AUTO_LIMIT` (automatic turns per window), `CONVENO_AUTO_WINDOW_MINUTES` and

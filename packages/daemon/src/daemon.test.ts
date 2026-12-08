@@ -1876,6 +1876,7 @@ describe("store migrations", () => {
         "008_variant",
         "009_delivery_outcome",
         "010_lead_identity",
+        "011_open_tasks",
       ]);
       expect(store.getSession("S1")).toMatchObject({
         hostPids: [4321],

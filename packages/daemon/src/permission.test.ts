@@ -255,6 +255,27 @@ describe("permission.ask is human first", () => {
     return { waiting, tui, need };
   }
 
+  it("with no time limit (0) the need has no expiry and waits until the person answers", async () => {
+    const s = await setup(true, false);
+    const { waiting, tui, need } = await ask(s, 0);
+    expect(need.expiresAt).toBeUndefined();
+    // A long time later nothing has settled it.
+    h.clock.ms += 7 * 24 * 3_600_000;
+    let settled = false;
+    void waiting.then(() => {
+      settled = true;
+    });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(settled).toBe(false);
+    await tui.call("needs.answer", {
+      sessionId: s.worker.id,
+      id: need.id,
+      answer: { optionId: "deny" },
+      via: "tui",
+    });
+    expect(await waiting).toEqual({ answer: "deny", by: OWNER_SESSION_ID });
+  });
+
   it("shows a need on the worker, and the person's answer settles the ask", async () => {
     const s = await setup(true, false);
     const { waiting, tui, need } = await ask(s);

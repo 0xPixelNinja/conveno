@@ -41,8 +41,21 @@ export interface Settings {
   leadAnswersHelpers?: boolean;
   /** What happens to a worker's request nobody answered in time. Unset means `deny`. */
   workerUnanswered?: WorkerUnanswered;
-  /** How long a worker's request waits for an answer, in seconds. Unset means 1800 (30 minutes). */
-  workerAskTimeoutSec?: 60 | 120 | 300 | 900 | 1800;
+  /**
+   * How long a worker's request waits for an answer, in seconds. `0` waits until the person
+   * answers (as long as the worker runs). Unset means 1800 (30 minutes).
+   */
+  workerAskTimeoutSec?: 60 | 120 | 300 | 900 | 1800 | 0;
+  /**
+   * Automatic turns a session may start in an hour (the daemon's wake limit). `0` is no limit.
+   * Unset means 300. `CONVENO_AUTO_LIMIT` in the daemon's environment overrides it.
+   */
+  autoTurnsPerHour?: 100 | 300 | 1000 | 0;
+  /**
+   * Longest back-and-forth between sessions with nobody typing (hops). `0` is no limit. Unset
+   * means 100. `CONVENO_AUTO_CHAIN` in the daemon's environment overrides it.
+   */
+  autoHops?: 50 | 100 | 300 | 0;
   /**
    * Default model and effort for background workers, per CLI, as the CLI's own names. A CLI or
    * field that is absent uses the CLI's own default. See worker-models.ts.
@@ -68,13 +81,21 @@ export function workerUnansweredOf(s: Settings): WorkerUnanswered {
   return s.workerUnanswered ?? "deny";
 }
 
-export const WORKER_ASK_TIMEOUT_CHOICES = [60, 120, 300, 900, 1800] as const;
+/** `0`: no time limit, the request waits until the person answers. */
+export const WORKER_ASK_TIMEOUT_CHOICES = [60, 120, 300, 900, 1800, 0] as const;
 /** Long, so someone away from the screen still finds the question when they come back. */
 export const DEFAULT_WORKER_ASK_TIMEOUT_SEC = 1800;
 
 /** Seconds a worker waits for its spawner's answer. */
 export const workerAskTimeoutOf = (s: Settings): number =>
   s.workerAskTimeoutSec ?? DEFAULT_WORKER_ASK_TIMEOUT_SEC;
+
+/** Choices for automatic turns per hour. `0` is no limit. */
+export const AUTO_TURNS_CHOICES = [100, 300, 1000, 0] as const;
+/** Choices for the longest back-and-forth. `0` is no limit. */
+export const AUTO_HOPS_CHOICES = [50, 100, 300, 0] as const;
+export const DEFAULT_AUTO_TURNS_PER_HOUR = 300;
+export const DEFAULT_AUTO_HOPS = 100;
 
 /** A change to the settings. `null` removes the key. */
 export type SettingsPatch = { [K in keyof Settings]?: Settings[K] | null };
@@ -113,6 +134,12 @@ export function readSettings(path: string): Settings {
             workerAskTimeoutSec:
               o.workerAskTimeoutSec as (typeof WORKER_ASK_TIMEOUT_CHOICES)[number],
           }
+        : {}),
+      ...((AUTO_TURNS_CHOICES as readonly unknown[]).includes(o.autoTurnsPerHour)
+        ? { autoTurnsPerHour: o.autoTurnsPerHour as (typeof AUTO_TURNS_CHOICES)[number] }
+        : {}),
+      ...((AUTO_HOPS_CHOICES as readonly unknown[]).includes(o.autoHops)
+        ? { autoHops: o.autoHops as (typeof AUTO_HOPS_CHOICES)[number] }
         : {}),
       ...((WORKER_UNANSWERED as readonly unknown[]).includes(o.workerUnanswered)
         ? { workerUnanswered: o.workerUnanswered as WorkerUnanswered }

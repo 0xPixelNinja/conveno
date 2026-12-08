@@ -664,6 +664,51 @@ describe("hook", () => {
     });
   });
 
+  it("StopFailure ends the turn as failed with the error text, and never continues", async () => {
+    const me = sess("claude@web");
+    const run = async (input: object) => {
+      const end = vi.fn(async () => turn([]));
+      const client = clientWith({
+        "session.byHost": async () => ({ session: me }),
+        "turn.end": end,
+      });
+      const out = await claudeAdapter.hook(
+        "StopFailure",
+        { ...stopInput, hook_event_name: "StopFailure", ...input },
+        { client, hostPid: 1 },
+      );
+      expect(out).toEqual({ stdout: "", exitCode: 0 });
+      return end;
+    };
+    expect(
+      await run({ error: "rate_limit", last_assistant_message: "API Error: Rate limit reached" }),
+    ).toHaveBeenCalledWith({
+      sessionId: me.id,
+      allowContinue: false,
+      maxChars: OUTPUT_MAX_CHARS,
+      outcome: "failed",
+      finalText: "API Error: Rate limit reached",
+    });
+    // Without the shown text: the raw details, then the short code.
+    expect(
+      await run({
+        error: "server_error",
+        error_details: "overloaded",
+        last_assistant_message: undefined,
+      }),
+    ).toHaveBeenCalledWith(expect.objectContaining({ outcome: "failed", finalText: "overloaded" }));
+    expect(await run({ error: "unknown", last_assistant_message: undefined })).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: "failed", finalText: "unknown" }),
+    );
+    expect(
+      await run({ error: "max_output_tokens", last_assistant_message: "cut" }),
+    ).toHaveBeenCalledWith(expect.objectContaining({ outcome: "max_tokens" }));
+  });
+
+  it("installs the StopFailure hook with the listener", () => {
+    expect(HOOK_EVENTS).toContain("StopFailure");
+  });
+
   it("Listen exits 2 with the framed messages on stderr when work arrives", async () => {
     const me = sess("claude@web");
     const client = clientWith({

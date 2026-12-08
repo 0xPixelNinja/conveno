@@ -506,13 +506,14 @@ export const ipcMethods = {
     result: z.object({ orchestrator: SessionId, previous: SessionId.nullable() }),
   },
   // A worker asks its spawner to allow a tool call its policy denies. Waits until the spawner
-  // answers or `timeoutMs` passes. `no_spawner`: nobody online to ask, answered at once.
+  // answers or `timeoutMs` passes (`0`: no time limit, it waits for the person as long as the
+  // worker runs). `no_spawner`: nobody online to ask, answered at once.
   "permission.ask": {
     params: z.object({
       ...sid,
       title: z.string().max(500).optional(),
       kind: z.string().max(100).optional(),
-      timeoutMs: z.number().int().min(1).max(1_800_000),
+      timeoutMs: z.number().int().min(0).max(1_800_000),
       /** What happens when nobody answers, for the notice to the spawner. Default deny. */
       unanswered: z.enum(["deny", "allow"]).optional(),
     }),

@@ -15,14 +15,15 @@ import {
 } from "@conveno/protocol";
 import type { SessionRow } from "../store.js";
 import type { Daemon } from "./context.js";
-import { emitMessage } from "./events.js";
+import { emit, emitMessage, emitSession } from "./events.js";
 import { orchestratorNow } from "./lead.js";
-import { MAX_UNREAD_PER_SESSION } from "./messaging.js";
+import { isKeptResult, MAX_UNREAD_PER_SESSION } from "./messaging.js";
 
 /**
  * A task a lead gave a worker. The turn that carries it posts the worker's final answer back to
  * the lead, like a subagent's result. The newest one stays open after its result, until the lead
- * sends that worker something new, for turns the person types. In memory only.
+ * sends that worker something new, for turns the person types. Kept in the store too, so a result
+ * that comes after a daemon restart still reaches the lead.
  */
 export interface OpenTask {
   task: MessageId;
@@ -31,6 +32,38 @@ export interface OpenTask {
   title: string;
   /** A result for this task was posted: later turns report only when the person typed them. */
   reported: boolean;
+}
+
+/** Write one worker's open tasks to the store (and drop the row when it has none). */
+function persistTasks(daemon: Daemon, id: string): void {
+  const tasks = daemon.openTasks.get(id);
+  daemon.store.saveTasks(id, tasks && tasks.length > 0 ? JSON.stringify(tasks) : undefined);
+}
+
+/** The open tasks kept in the store, after a daemon restart. */
+export function restoreTasks(daemon: Daemon): void {
+  for (const { sessionId, json } of daemon.store.allTasks()) {
+    let list: unknown;
+    try {
+      list = JSON.parse(json);
+    } catch {
+      list = undefined;
+    }
+    const tasks = Array.isArray(list)
+      ? list.filter(
+          (t): t is OpenTask =>
+            typeof t === "object" &&
+            t !== null &&
+            typeof t.task === "string" &&
+            typeof t.title === "string" &&
+            typeof t.reported === "boolean" &&
+            (t.lead === undefined || typeof t.lead === "string"),
+        )
+      : [];
+    if (tasks.length > 0 && daemon.store.getSession(sessionId)) {
+      daemon.openTasks.set(sessionId, tasks);
+    } else daemon.store.saveTasks(sessionId, undefined);
+  }
 }
 
 const utf8ByteLength = (s: string): number => Buffer.byteLength(s, "utf8");
@@ -70,6 +103,7 @@ export function noteTask(daemon: Daemon, message: Message, recipient: SessionRow
     ...kept,
     { task: message.id, lead: from, title, reported: false },
   ]);
+  persistTasks(daemon, recipient.id);
 }
 
 /** Tasks one worker keeps waiting for their turn. */
@@ -104,11 +138,13 @@ export function openFirstTask(daemon: Daemon, row: SessionRow, text: string): vo
   daemon.openTasks.set(row.id, [
     { task: m.id, ...(spawner ? { lead: spawner.id } : {}), title: taskTitle(m), reported: false },
   ]);
+  persistTasks(daemon, row.id);
 }
 
 /** Mark a turn the person typed in the window, so a result can say so. */
 export function noteTypedTurn(daemon: Daemon, id: SessionId): void {
   daemon.typedTurns.set(id, daemon.iso());
+  readKeptResults(daemon, id);
 }
 
 /** The session is gone or merged into another: its task and turn notes go with it. */
@@ -117,13 +153,18 @@ export function moveTask(daemon: Daemon, from: SessionId, into?: SessionId): voi
   daemon.openTasks.delete(from);
   daemon.typedTurns.delete(from);
   daemon.resultTurns.delete(from);
-  if (t && into !== undefined && !daemon.openTasks.has(into)) daemon.openTasks.set(into, t);
+  persistTasks(daemon, from);
+  if (t && into !== undefined && !daemon.openTasks.has(into)) {
+    daemon.openTasks.set(into, t);
+    persistTasks(daemon, into);
+  }
   // Tasks this session gave are dropped: there is nobody to post their results to.
   for (const [worker, tasks] of daemon.openTasks) {
     for (const task of tasks) if (task.lead === from && into !== undefined) task.lead = into;
     const left = tasks.filter((task) => task.lead !== from);
     if (left.length === 0) daemon.openTasks.delete(worker);
     else daemon.openTasks.set(worker, left);
+    persistTasks(daemon, worker);
   }
 }
 
@@ -215,15 +256,19 @@ export function postResult(
   const leadId = t.lead ?? orchestratorNow(daemon) ?? undefined;
   const lead =
     leadId === undefined || leadId === row.id ? undefined : daemon.store.getSession(leadId);
-  if (!lead) {
+  // Nobody leads and nobody gave the task (started in a terminal): keep the result for the person.
+  const forPerson = !lead && t.lead === undefined && leadId === undefined;
+  if (!lead && !forPerson) {
     // The lead that gave the task is gone. A first task with nobody to tell waits for a lead.
     if (t.lead !== undefined) {
       const left = tasks.filter((x) => x.lead !== t.lead);
       if (left.length === 0) daemon.openTasks.delete(row.id);
       else daemon.openTasks.set(row.id, left);
+      persistTasks(daemon, row.id);
     }
     return undefined;
   }
+  const mailbox = lead?.id ?? row.id;
   let since: string;
   if (afterPerson) since = typedAt as string;
   else {
@@ -231,14 +276,15 @@ export function postResult(
     const entry = daemon.store.entries(row.id, { ids: [t.task] })[0];
     since = entry?.queuedAt ?? daemon.iso();
   }
-  if (daemon.store.unreadCount(lead.id) >= MAX_UNREAD_PER_SESSION) return undefined;
+  if (daemon.store.unreadCount(mailbox) >= MAX_UNREAD_PER_SESSION) return undefined;
   const markReported = () => {
     for (const c of carried) c.reported = true;
+    persistTasks(daemon, row.id);
     daemon.typedTurns.delete(row.id);
     if (turnKey !== undefined) daemon.resultTurns.set(row.id, turnKey);
   };
   // The worker already sent the lead its answer: posting it again would only be noise.
-  if (daemon.store.sentSince(row.id, lead.id, since)) {
+  if (lead && daemon.store.sentSince(row.id, lead.id, since)) {
     markReported();
     return lead.id;
   }
@@ -260,7 +306,7 @@ export function postResult(
   const m = {
     id: newMessageId(),
     from: row.id,
-    to: lead.id,
+    to: lead ? lead.id : OWNER_ALIAS,
     kind: "text",
     body: { text: body },
     urgent: false,
@@ -269,9 +315,29 @@ export function postResult(
     fromCli: row.cli,
     replyTo: t.task,
     result: meta,
+    // For the person, not for any session: it wakes nobody, and the helper's own agent never sees it.
+    ...(lead ? {} : { quiet: true }),
   } as Message;
-  daemon.store.insertMessage(m, lead.id, at, row.turnHops);
+  daemon.store.insertMessage(m, mailbox, at, row.turnHops);
   markReported();
-  emitMessage(daemon, m, lead.id);
-  return lead.id;
+  if (lead) emitMessage(daemon, m, lead.id);
+  else {
+    // The screen hears of it; the helper's own agent does not.
+    emit(daemon, { event: "message.received", data: { message: m } });
+    emitSession(daemon, row.id, "updated");
+  }
+  return lead?.id;
+}
+
+/**
+ * The results kept for the person (no lead to send them to) are read: the person typed in this
+ * session's window, so they have seen its screen.
+ */
+export function readKeptResults(daemon: Daemon, id: SessionId): void {
+  const kept = daemon.store.entries(id, { states: ["queued"] }).filter(isKeptResult);
+  if (kept.length === 0) return;
+  const at = daemon.iso();
+  daemon.store.tx(() => {
+    for (const e of kept) daemon.store.saveEntry(id, advanceEntry(e, "read", at));
+  });
 }

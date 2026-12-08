@@ -1,3 +1,5 @@
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { bodyOf, type Harness, type RawClient, register, startHarness } from "./test-utils.js";
 
@@ -321,5 +323,78 @@ describe("task results", () => {
     await c.call("turn.end", { sessionId: worker.id, allowContinue: false, idle: true });
     const st = await c.call("message.status", { sessionId: lead.id, ids: [b.id] });
     expect(st.statuses[0]?.state).toBe("stored");
+  });
+});
+
+describe("results across a restart and with no lead", () => {
+  it("keeps open tasks over a daemon restart, so the result still reaches the lead", async () => {
+    h = await startHarness();
+    let c = await h.authed();
+    const lead = (await register(c, { name: "boss", cli: "claude", hostPid: 50 })).session;
+    await c.call("orchestrator.claim", { sessionId: lead.id });
+    const worker = (await register(c, { name: "agy", cli: "antigravity", hostPid: 60 })).session;
+    const task = (await send(c, lead.id, "agy", "Build the login page")).message;
+    await wake(c, worker.id);
+    await h.restart();
+    c = await h.authed();
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "completed",
+      finalText: "Built it after the restart.",
+      nativeTurnId: "t9",
+    });
+    const got = await results(c, lead.id);
+    expect(got).toHaveLength(1);
+    expect(bodyOf(got[0]).text).toBe("Built it after the restart.");
+    expect(got[0]?.replyTo).toBe(task.id);
+    // A second restart does not bring the answered task back as waiting.
+    await h.restart();
+    c = await h.authed();
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "completed",
+      finalText: "Again.",
+      nativeTurnId: "t10",
+    });
+    expect(await results(c, lead.id)).toHaveLength(1);
+  });
+
+  it("forgets a worker's tasks when the worker is removed", async () => {
+    const { c, lead, worker } = await setup();
+    await send(c, lead.id, "agy", "Task");
+    await c.call("session.remove", { sessionId: worker.id });
+    await h?.restart();
+    const db = new DatabaseSync(join(h?.dir ?? "", "conveno.db"), { readOnly: true });
+    expect(db.prepare("SELECT COUNT(*) AS n FROM open_tasks").get()).toEqual({ n: 0 });
+    db.close();
+  });
+
+  it("keeps a result for the person when nobody leads, as an unread result on the helper only", async () => {
+    h = await startHarness();
+    const c = await h.authed();
+    const worker = (
+      await register(c, { name: "solo", cli: "claude", hostPid: 70, firstTask: "Fix the build" })
+    ).session;
+    await c.call("turn.start", { sessionId: worker.id, typed: true });
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "completed",
+      finalText: "The build is fixed.",
+      nativeTurnId: "p1",
+    });
+    const list = async () =>
+      (await c.call("session.list", {})).sessions.find((s) => s.id === worker.id);
+    expect((await list())?.unreadCount).toBe(1);
+    expect((await list())?.unreadQuiet).toBe(1);
+    // The helper's own agent never sees it.
+    expect((await c.call("message.deliver", { sessionId: worker.id })).messages).toEqual([]);
+    expect((await inbox(c, worker.id)).filter((m) => m.result !== undefined)).toHaveLength(0);
+    expect((await list())?.unreadCount).toBe(1);
+    // The person types in its window: they have seen it.
+    await c.call("turn.start", { sessionId: worker.id, typed: true });
+    expect((await list())?.unreadCount ?? 0).toBe(0);
   });
 });

@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import {
   type AutoLimits,
-  autoLimitsFromEnv,
+  autoLimitsOf,
   cleanStaleWmiScripts,
   createWmiWalker,
   type DaemonObserver,
@@ -13,6 +13,7 @@ import {
   defaultProcessIo,
   leadLogPath,
   type ProcessIo,
+  readSettings,
 } from "@conveno/core";
 import {
   type CliKind,
@@ -37,6 +38,7 @@ import { pruneRetention, sweep } from "./server/liveness.js";
 import { restoreNeeds } from "./server/needs.js";
 import { startObservers, stopObservers } from "./server/observe.js";
 import { relayHost, startRelay } from "./server/relay.js";
+import { restoreTasks } from "./server/results.js";
 import { Store } from "./store.js";
 
 export { DAEMON_VERSION } from "./server/context.js";
@@ -160,7 +162,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       },
       daemonLog,
       opts.authTimeoutMs ?? AUTH_TIMEOUT_MS,
-      opts.autoLimits ?? autoLimitsFromEnv(process.env),
+      opts.autoLimits ?? (() => autoLimitsOf(process.env, readSettings(paths.settings))),
       processIo,
       opts.platform,
       opts.wakers ?? {},
@@ -172,6 +174,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     // stay, and only the normal retention applies.
     restoreNeeds(daemon);
     restoreWatches(daemon);
+    restoreTasks(daemon);
     pruneRetention(daemon);
     daemon.observers = opts.observers ?? {};
 

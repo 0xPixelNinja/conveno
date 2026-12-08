@@ -110,7 +110,8 @@ export class Daemon {
       fallback?: string;
       deadlineMs?: number;
       resolve: (r: IpcResult<"permission.ask">) => void;
-      timer: NodeJS.Timeout;
+      /** Unset when the request waits until the person answers. */
+      timer?: NodeJS.Timeout;
     }
   >();
   /** Why Conveno stopped waking a session by itself, until a turn starts. In memory only. */
@@ -194,7 +195,7 @@ export class Daemon {
     readonly requestShutdown: () => void,
     readonly log: DaemonLog,
     readonly authTimeoutMs: number = AUTH_TIMEOUT_MS,
-    readonly autoLimits: AutoLimits = autoLimitsFromEnv({}),
+    private readonly autoLimitsSource: AutoLimits | (() => AutoLimits) = autoLimitsFromEnv({}),
     readonly processIo: ProcessIo = defaultProcessIo,
     readonly platform: NodeJS.Platform = process.platform,
     readonly wakers: Partial<Record<CliKind, DaemonWake>> = {},
@@ -204,6 +205,12 @@ export class Daemon {
     this.deviceId = store.deviceId();
     this.startedMs = now().getTime();
     this.idleSince = this.startedMs;
+  }
+
+  /** The wake limits now: read each time, so a choice made in the app applies at once. */
+  get autoLimits(): AutoLimits {
+    const s = this.autoLimitsSource;
+    return typeof s === "function" ? s() : s;
   }
 
   iso = () => this.now().toISOString();

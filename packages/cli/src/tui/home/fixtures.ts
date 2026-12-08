@@ -167,6 +167,8 @@ export function fakeStore(
     resetDeviceList: async () => ({ newIdentity: false }),
     getWorkerAccess: async () => ({ access: "edit", unanswered: "deny", waitSec: 120 }),
     setWorkerAccess: none,
+    getLimits: async () => ({ turns: 300, hops: 100 }),
+    setLimits: async () => undefined,
     getLeadAnswers: async () => false,
     setLeadAnswers: none,
     answerNeed: none,

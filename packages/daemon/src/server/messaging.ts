@@ -97,6 +97,10 @@ export function sendMessage(daemon: Daemon, p: IpcParams<"message.send">) {
   return sent;
 }
 
+/** A result kept for the person (nobody led): the helper's own agent never sees it. */
+export const isKeptResult = (e: MailboxEntry): boolean =>
+  e.message.to === OWNER_ALIAS && e.message.result !== undefined;
+
 /** The recipient names the owner: `you`, or the id of a message the owner sent. */
 export function isOwnerRecipient(to: string): boolean {
   return to === OWNER_ALIAS || to === OWNER_SESSION_ID;
@@ -266,7 +270,9 @@ export function inbox(daemon: Daemon, p: IpcParams<"message.inbox">) {
 export function readInboxOf(daemon: Daemon, id: SessionId, unreadOnly: boolean, limit: number) {
   const at = daemon.iso();
   return daemon.store.tx(() => {
-    const entries = daemon.store.entries(id, unreadOnly ? { states: ["queued"] } : {});
+    const entries = daemon.store
+      .entries(id, unreadOnly ? { states: ["queued"] } : {})
+      .filter((e) => !isKeptResult(e));
     const res = readInbox(
       entries,
       { unreadOnly, limit, maxBytes: RESPONSE_BUDGET_BYTES, newest: !unreadOnly },
@@ -286,7 +292,9 @@ export function deliver(daemon: Daemon, p: IpcParams<"message.deliver">) {
   const at = daemon.iso();
   const orchestrator = orchestratorNow(daemon);
   return daemon.store.tx(() => {
-    const pending = pendingForInjection(daemon.store.entries(p.sessionId, { states: ["queued"] }));
+    const pending = pendingForInjection(
+      daemon.store.entries(p.sessionId, { states: ["queued"] }),
+    ).filter((e) => !isKeptResult(e));
     const fit = takeWithinBytes(pending.slice(0, p.limit), RESPONSE_BUDGET_BYTES);
     const { taken, preview } =
       p.maxChars === undefined

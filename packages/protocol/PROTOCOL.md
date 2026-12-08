@@ -454,10 +454,14 @@ When a limit holds messages back, the session shows why in `wakeStopped` (`reaso
 `"hourly"` or `"quick_wakes"`) until the person types; `chain` and `hourly` also clear when an
 automatic turn starts again. Messages stay queued and arrive with the next prompt.
 
-The daemon reads the defaults from its environment: `CONVENO_AUTO_LIMIT` (turns per window,
-default 300), `CONVENO_AUTO_WINDOW_MINUTES` (default 60) and `CONVENO_AUTO_CHAIN` (default 100; never
-above the per-window limit). The daemon is started by the first client that needs it, so set them
-where the CLIs run, or start it with `conveno daemon start` from a shell that has them.
+The limits come from the person's choice in Conveno's settings menu ("Limits", kept in
+`settings.json`): `autoTurnsPerHour` (100, 300, 1000 or `0` for no limit; default 300) and
+`autoHops` (50, 100, 300 or `0` for no limit; default 100, never above the per-hour limit). The
+daemon reads the file at each decision, so a choice applies at once. The daemon's environment
+overrides the file: `CONVENO_AUTO_LIMIT` (turns per window), `CONVENO_AUTO_WINDOW_MINUTES` (default
+60) and `CONVENO_AUTO_CHAIN`. The daemon is started by the first client that needs it, so set them
+where the CLIs run, or start it with `conveno daemon start` from a shell that has them. The
+Claude Code quick-wake stop at 7 is fixed and not part of the menu.
 
 `session.notifyWhenDone` (`notify_when_done` tool): the caller gets one `session.done` notice, which
 wakes it, the next time the target's turn ends with nothing more it could continue with, or when the
@@ -507,7 +511,10 @@ and `inbox` otherwise.
 Permissions. A `session/request_permission` is answered by the worker's access preset (`read`,
 `edit` or `full`, `--access`). A call the preset does not cover goes to the daemon (`permission.ask`),
 which shows it as a `permission` need on the worker (section 5.10); the person answers on Conveno's
-screen. With no answer in time the call is denied (`workerUnanswered` can allow it). The lead
+screen. With no answer in time the call is denied (`workerUnanswered` can allow it). The wait is
+the `workerAskTimeoutSec` setting: 60, 120, 300, 900 or 1800 seconds (default 1800), or `0`
+("until I answer"): `permission.ask` then takes `timeoutMs: 0`, the need has no `expiresAt`, and
+the request waits as long as the worker runs. The lead
 answers only when the user turned on `leadAnswersHelpers`: then the spawner also gets a "wants to
 run" notice and `answer_permission` works; otherwise it is refused (-32003). An allowed
 call is answered `allow_once`, never `allow_always`, so the CLI's saved permissions do not change.
@@ -664,14 +671,17 @@ opened and for workers driven over ACP alike.
   session, unless it is sent record only. It opens a task on the recipient, which stays open until
   the lead sends that worker something new; a reply keeps the task's title. A spawned session's first
   prompt (`session.register` `firstTask`) is a task too: its result goes to the spawner, or with no
-  spawner (started from a terminal) to the lead at the time the turn ends. In memory only.
+  spawner (started from a terminal) to the lead at the time the turn ends. Open tasks are kept in the
+  store (`open_tasks`), so a result after a daemon restart still reaches the lead.
 - The CLI's own end-of-turn hook calls `turn.end` with `outcome`, the agent's last message as
   `finalText`, and the CLI's turn id as `nativeTurnId` where it has one. A call without `outcome`
   only records the end. Sources: Claude Code Stop and Interrupt (2.1.335+) `last_assistant_message` and `prompt_id`; Codex
   Stop and Interrupt `last_assistant_message` and `turn_id`; OpenCode 2 the plugin's last
   `session.text.ended` of the execution; Grok `lastAssistantMessage` (read in full from
   `updates.jsonl` when it is clipped) and `promptId`, `StopFailure` and `StopCancelled` as failed and
-  interrupted; Antigravity the last model response in the conversation's `transcript.jsonl`; an ACP
+  interrupted. Claude Code `StopFailure` (a turn that ended on an API error) is `failed` with the
+  error text (`last_assistant_message`, else `error_details`, else the `error` code), or
+  `max_tokens` for `max_output_tokens`; Grok's failure carries its error text the same way; Antigravity the last model response in the conversation's `transcript.jsonl`; an ACP
   worker the `agent_message_chunk` text after its last tool call and the prompt's `stopReason`.
 - The turn that carried tasks (handed over: not `queued`, not reported `held` or `refused`) posts one
   result, a reply to the first; tasks handed over during the same turn are named in `alsoFor`. A
@@ -686,6 +696,11 @@ opened and for workers driven over ACP alike.
   (`noText`). `question` marks a completed turn whose last line asks something. When the worker
   already messaged the lead since the task arrived, nothing is posted. It wakes the lead like any
   message and carries the worker's chain hops. A `session.done` watch of the same lead is skipped.
+  With no lead at all and nobody who gave the task (a helper started from a terminal), the result is
+  kept for the person: a `quiet` message to `you` in the helper's own mailbox, unread, so the
+  session shows `unreadCount` and `unreadQuiet` and Conveno's activity lists it. The helper's agent
+  never sees it (`message.deliver` and `message.inbox` skip it); it is marked read when the person
+  types a turn in that session.
 - The lead sees: `Result from <worker> (<tool>) for your task "<title>"`, how the turn ended (done,
   ended with a question, interrupted or failed with the partial text, after the user replied in the
   worker's window), the answer quoted as data, and "No reply needed. Message <worker> to continue."
