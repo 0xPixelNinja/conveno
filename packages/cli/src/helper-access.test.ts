@@ -1,8 +1,8 @@
 import { dataPaths, writeSettings } from "@conveno/core";
 import { afterEach, describe, expect, it } from "vitest";
+import { readWorkerAccess, saveWorkerAccess, workerAccessLine } from "./helper-access.js";
 import { main } from "./main.js";
 import { type TestCtx, testCtx } from "./test-utils.js";
-import { readWorkerAccess, saveWorkerAccess, workerAccessLine } from "./worker-access.js";
 
 const ctxs: TestCtx[] = [];
 const make = async () => {
@@ -14,7 +14,7 @@ afterEach(async () => {
   for (const c of ctxs.splice(0)) await c.cleanup();
 });
 
-describe("worker access", () => {
+describe("helper access", () => {
   it("defaults to full, no questions", async () => {
     const c = await make();
     expect(readWorkerAccess(c)).toEqual({ access: "full", unanswered: "deny", waitSec: 1800 });

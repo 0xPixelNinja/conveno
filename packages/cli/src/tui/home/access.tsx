@@ -1,4 +1,4 @@
-/** "Worker access": what background workers may do, how long a question waits, and what then. */
+/** "Helper access": what background helpers may do, how long a question waits, and what then. */
 import { Box } from "ink";
 import { useEffect, useState } from "react";
 import {
@@ -12,7 +12,7 @@ import {
   type WorkerAskTimeout,
   type WorkerUnanswered,
   waitText,
-} from "../../worker-access.js";
+} from "../../helper-access.js";
 import type { AppActions } from "../contract.js";
 import { useKeys } from "../kit/index.js";
 import { Keys, Lead, type ListRow, PickList, Quiet, useRoom } from "./parts.js";
@@ -102,7 +102,7 @@ export function WorkerAccessScreen({ actions, onBack, onSaved, onFailed }: Worke
 
   const steps: Record<Phase, Step> = {
     access: {
-      lead: "What may background workers do?",
+      lead: "What may background helpers do?",
       rows: [
         ...WORKER_ACCESS.map((id) => ({
           id,
@@ -128,7 +128,7 @@ export function WorkerAccessScreen({ actions, onBack, onSaved, onFailed }: Worke
     },
     wait: {
       lead: "Wait for an answer",
-      sub: "Asked requests go to the session that started the worker.",
+      sub: "Asked requests go to the session that started the helper.",
       rows: WORKER_ASK_TIMEOUT_CHOICES.map((sec) => ({
         id: String(sec),
         label: sec === 0 ? "Until I answer" : waitText(sec),

@@ -31,7 +31,7 @@ describe("store: first load", () => {
     const { store } = await make(client);
     const s = store.getState();
     expect(s.connection).toBe("ready");
-    expect(s.sessions.map((x) => x.name)).toEqual(["worker-1", "worker-3"]);
+    expect(s.sessions.map((x) => x.name)).toEqual(["helper-1", "helper-3"]);
     expect(client.calls["session.list"]).toHaveBeenCalledWith({ includeOffline: true });
   });
 
@@ -51,10 +51,10 @@ describe("store: recent messages", () => {
   const recent = (n: number, from: number, to: number, text: string): RecentMessage => ({
     id: `msg_${String(n).padStart(22, "0")}` as RecentMessage["id"],
     from: ID(from) as RecentMessage["from"],
-    fromName: `worker-${from}`,
+    fromName: `helper-${from}`,
     fromCli: "claude" as const,
     to: ID(to) as RecentMessage["to"],
-    toName: `worker-${to}`,
+    toName: `helper-${to}`,
     toCli: "codex" as const,
     text,
     createdAt: `2026-11-27T12:0${n}:00.000Z`,
@@ -131,7 +131,7 @@ describe("store: events", () => {
       event: "session.updated",
       data: { session: session(1, { status: "offline" }), change: "offline" },
     });
-    expect(store.getState().sessions.map((s) => s.name)).toEqual(["worker-2"]);
+    expect(store.getState().sessions.map((s) => s.name)).toEqual(["helper-2"]);
   });
 
   it("moves the lead marker", async () => {
@@ -167,7 +167,7 @@ describe("store: an away or closed lead", () => {
         ],
       }),
     );
-    expect(store.getState().sessions.map((s) => s.name)).toEqual(["worker-1", "worker-2"]);
+    expect(store.getState().sessions.map((s) => s.name)).toEqual(["helper-1", "helper-2"]);
     expect(store.getState().sessions[1]?.awaySince).toBeDefined();
   });
 
@@ -183,7 +183,7 @@ describe("store: an away or closed lead", () => {
       event: "session.updated",
       data: { session: session(2, { status: "offline" }), change: "offline" },
     });
-    expect(store.getState().sessions.map((s) => s.name)).toEqual(["worker-1"]);
+    expect(store.getState().sessions.map((s) => s.name)).toEqual(["helper-1"]);
     expect(store.getState().sessions[0]?.status).toBe("offline");
   });
 
@@ -197,7 +197,7 @@ describe("store: an away or closed lead", () => {
       event: "orchestrator.changed",
       data: { orchestrator: ID(2) as never, previous: ID(1) as never },
     });
-    expect(store.getState().sessions.map((s) => s.name)).toEqual(["worker-2"]);
+    expect(store.getState().sessions.map((s) => s.name)).toEqual(["helper-2"]);
   });
 
   it("notes one swap, with what moved, and not a repeat of it", async () => {
@@ -242,8 +242,8 @@ describe("store: an away or closed lead", () => {
 describe("store: actions", () => {
   it("sends as the owner", async () => {
     const { store, client } = await make(fakeClient({ sessions: [session(1)] }));
-    await store.actions.send("worker-1", "hi there");
-    expect(client.calls["owner.send"]).toHaveBeenCalledWith({ to: "worker-1", text: "hi there" });
+    await store.actions.send("helper-1", "hi there");
+    expect(client.calls["owner.send"]).toHaveBeenCalledWith({ to: "helper-1", text: "hi there" });
   });
 
   it("makes a session the lead, and clears the lead", async () => {
@@ -278,16 +278,16 @@ describe("store: stop a helper", () => {
     writeFileSync(join(dir, "spawn", `${name}.json`), JSON.stringify(body));
   };
 
-  it("says why a session that is not a worker cannot be stopped", async () => {
+  it("says why a session that is not a helper cannot be stopped", async () => {
     const { store } = await make(fakeClient({ sessions: [session(1)] }));
     await expect(store.actions.stop(ID(1))).rejects.toThrow("Conveno didn't start that one");
     await expect(store.actions.stop(ID(9))).rejects.toThrow("gone already");
   });
 
-  it("will not stop a worker that runs in a window", async () => {
+  it("will not stop a helper that runs in a window", async () => {
     const { store, ctx } = await make(fakeClient({ sessions: [session(1)] }));
-    record(ctx.dataDir, "worker-1", {
-      name: "worker-1",
+    record(ctx.dataDir, "helper-1", {
+      name: "helper-1",
       cli: "claude",
       startedAt: "2026-11-27T12:00:00.000Z",
       sessionId: ID(1),

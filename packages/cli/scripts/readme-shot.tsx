@@ -33,7 +33,7 @@ const by = (n: number): Session["id"] => sid(n) as Session["id"];
 
 const sessions: Session[] = [
   fakeSession(1, {
-    name: "boss",
+    name: "main",
     isOrchestrator: true,
     status: "busy",
     statusText: "planning the work",
@@ -82,10 +82,10 @@ const sessions: Session[] = [
 ];
 
 const lines = [
-  'Claude Code (boss) → Codex (api) "fix the failing auth tests"',
-  'Claude Code (boss) → OpenCode (login-page) "build the login form"',
-  'Codex (api) → Claude Code (boss) "2 of 3 fixed, one to go"',
-  'Claude Code (boss) → Antigravity (styles) "match the new colours"',
+  'Claude Code (main) → Codex (api) "fix the failing auth tests"',
+  'Claude Code (main) → OpenCode (login-page) "build the login form"',
+  'Codex (api) → Claude Code (main) "2 of 3 fixed, one to go"',
+  'Claude Code (main) → Antigravity (styles) "match the new colours"',
   "Antigravity (styles) woke up",
 ];
 const activity: ActivityEntry[] = lines.map((text, i) => ({
@@ -126,7 +126,7 @@ async function draw(columns: number): Promise<string> {
 }
 
 const ALT =
-  "The Conveno home screen in a terminal. Claude Code session boss is the lead and is planning the work. Under it, Codex api and OpenCode login-page are working and Antigravity styles is waking up. Grok Build docs is waiting for you, in amber, asking: publish now? An activity box below lists the messages the sessions sent each other.";
+  "The Conveno home screen in a terminal. Claude Code session main is the lead and is planning the work. Under it, Codex api and OpenCode login-page are working and Antigravity styles is waking up. Grok Build docs is waiting for you, in amber, asking: publish now? An activity box below lists the messages the sessions sent each other.";
 
 function svg(frame: string, page: "light" | "dark"): string {
   const cells = parse(frame);

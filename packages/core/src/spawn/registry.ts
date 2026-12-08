@@ -17,7 +17,7 @@ export interface SpawnRecord {
   pid?: number;
   startedAt: string;
   /**
-   * A background worker: Conveno drives this session over ACP, `pid` is the `conveno acp-host` process, which registers
+   * A background helper: Conveno drives this session over ACP, `pid` is the `conveno acp-host` process, which registers
    * the session itself. The CLI's own Conveno MCP server then acts as that session (`sessionId`)
    * instead of registering another one.
    */
@@ -25,7 +25,7 @@ export interface SpawnRecord {
   /** The session the ACP host registered, once it has. */
   sessionId?: string;
   /**
-   * What runs this ACP worker's server: `path:<bin>`, `npx:<pkg>@<version>` or
+   * What runs this ACP helper's server: `path:<bin>`, `npx:<pkg>@<version>` or
    * `override:<command>`.
    */
   adapter?: string;
@@ -90,7 +90,7 @@ const recordFiles = (dataDir: string): string[] => {
   }
 };
 
-/** The record of the worker whose host registered `sessionId`, whatever its file is named. */
+/** The record of the helper whose host registered `sessionId`, whatever its file is named. */
 export function spawnRecordOfSession(dataDir: string, sessionId: string): SpawnRecord | undefined {
   for (const path of recordFiles(dataDir)) {
     const rec = readSpawnRecord(path);

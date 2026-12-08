@@ -159,7 +159,7 @@ describe("how a session reads an owner message", () => {
 
   it("is framed as the user's own on every delivery path", async () => {
     const app = await h.authed("cli");
-    const lead = await peer("boss");
+    const lead = await peer("main");
     await lead.c.call("orchestrator.claim", { sessionId: lead.id }).catch(() => undefined);
     const a = await peer("alpha");
     const b = await peer("beta");

@@ -13,11 +13,11 @@ import { COMMANDS, parseFlags } from "./args.js";
 import { adapterEnv, type Ctx, connectOpts } from "./ctx.js";
 import { daemonProblem } from "./daemonError.js";
 import { cmd, columns, errorBlock, fail, plainError, plural, warnBlock } from "./fmt.js";
+import { workerAccessLine } from "./helper-access.js";
 import { cliListExample, parseCliList } from "./init.js";
 import { chosenTools } from "./tools.js";
 import { VERSION } from "./version.js";
 import { flagged, loadRules, versionBlock } from "./versions.js";
-import { workerAccessLine } from "./worker-access.js";
 
 /** `ok`: set up. `missing`: not set up. `outdated`: set up by an older Conveno and needs `init`. */
 export type Part = "ok" | "missing" | "outdated";

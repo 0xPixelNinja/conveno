@@ -60,8 +60,8 @@ export function menuItems(ctx: MenuContext): ChoiceItem[] {
 
 /** Helper settings: the three screens that used to sit in the menu. */
 export const HELPER_SETTINGS: ChoiceItem[] = [
-  { id: "workers", label: "Worker access" },
-  { id: "models", label: "Worker models" },
+  { id: "workers", label: "Helper access" },
+  { id: "models", label: "Helper models" },
   { id: "downloads", label: "Helper downloads" },
 ];
 

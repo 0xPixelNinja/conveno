@@ -141,22 +141,22 @@ describe("conveno spawn against the real daemon", () => {
         "--cwd",
         work,
         "--name",
-        "tmux-worker",
+        "tmux-helper",
         "--task",
         "do the thing",
         "--yes",
       );
       expect(ran.code, ran.err).toBe(0);
-      expect(ran.out).toContain("Started tmux-worker");
+      expect(ran.out).toContain("Started tmux-helper");
       expect(ran.out).toContain("tmux");
-      const s = (await sessions()).find((x) => x.name === "tmux-worker");
+      const s = (await sessions()).find((x) => x.name === "tmux-helper");
       expect(s).toBeDefined();
       if (s?.hostPid) hostPids.push(s.hostPid);
       // Interactive form: the task is the positional prompt, and the launch file is gone.
       const got = JSON.parse(readFileSync(argsOut, "utf8")) as { args: string[]; cwd: string };
       expect(got.args).toEqual(["do the thing"]);
-      expect(tmux("list-windows", "-F", "#{window_name}")).toContain("tmux-worker");
-      expect(existsSync(join(t.dataDir, "spawn", "launch", "tmux-worker.json"))).toBe(false);
+      expect(tmux("list-windows", "-F", "#{window_name}")).toContain("tmux-helper");
+      expect(existsSync(join(t.dataDir, "spawn", "launch", "tmux-helper.json"))).toBe(false);
     } finally {
       try {
         tmux("kill-server");

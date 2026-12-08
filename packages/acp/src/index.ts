@@ -10,7 +10,7 @@ export { killProcessTree } from "./process.js";
 
 /**
  * `conveno acp-host <launch file>`: read and delete the launch file, connect to the daemon and
- * drive the worker until it stops. Returns the exit code.
+ * drive the helper until it stops. Returns the exit code.
  */
 export async function runAcpHostFromFile(
   path: string,

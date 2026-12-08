@@ -8,6 +8,8 @@ interface FlagSpec {
   /** Shown in help, e.g. `<list>`. */
   value?: string;
   help: string;
+  /** Left out of `--help` and of the "Did you mean" list; still parses. */
+  hidden?: boolean;
 }
 
 export interface CommandSpec {
@@ -52,7 +54,7 @@ export const COMMANDS: CommandSpec[] = [
   {
     name: "setup",
     usage:
-      "conveno setup [--yes] [--dry-run] [--cli <list>] [--lead <cli>] [--worker-access <level>]",
+      "conveno setup [--yes] [--dry-run] [--cli <list>] [--lead <cli>] [--helper-access <level>]",
     summary: "Connect Conveno to your AI tools",
     flags: {
       ...SETUP_FLAGS,
@@ -61,10 +63,17 @@ export const COMMANDS: CommandSpec[] = [
         value: "<cli>",
         help: "The AI tool that should lead when it starts, such as claude",
       },
+      "helper-access": {
+        type: "string",
+        value: "<research|read|edit|full>",
+        help: "What background helpers may do: research, read, edit or full (the default)",
+      },
+      // The old name of --helper-access.
       "worker-access": {
         type: "string",
         value: "<research|read|edit|full>",
-        help: "What background workers may do: research, read, edit or full (the default)",
+        help: "The old name of --helper-access",
+        hidden: true,
       },
     },
     notes: [
@@ -141,7 +150,7 @@ export const COMMANDS: CommandSpec[] = [
   {
     name: "spawn",
     usage: "conveno spawn <cli> [options]",
-    summary: "Start a worker session of any CLI",
+    summary: "Start a helper session of any CLI",
     flags: {
       cwd: { type: "string", value: "<dir>", help: "Folder to work in (default: the current one)" },
       name: { type: "string", value: "<name>", help: "Session name (default: the usual one)" },
@@ -154,7 +163,7 @@ export const COMMANDS: CommandSpec[] = [
       access: {
         type: "string",
         value: "<research|read|edit|full>",
-        help: "Background: what the worker may do without asking (default: your setting, full unless changed)",
+        help: "Background: what the helper may do without asking (default: your setting, full unless changed)",
       },
       model: {
         type: "string",
@@ -171,15 +180,15 @@ export const COMMANDS: CommandSpec[] = [
     notes: [
       "--model and --effort pick the model and effort by the CLI's own names. A name the CLI does not offer",
       "leaves its default. In a window they become the CLI's launch flags; OpenCode has no effort flag.",
-      "--access sets what a background worker may do without asking: read (look only), edit (also",
+      "--access sets what a background helper may do without asking: read (look only), edit (also",
       "change files and fetch pages) or full (everything). Without it, your setting applies; full unless changed.",
-      "By default the worker runs in the background over ACP and stays alive. Each message sent to",
+      "By default the helper runs in the background over ACP and stays alive. Each message sent to",
       "it becomes its next prompt: right away when it is idle, else when its turn ends.",
       "--window opens the real CLI in a new terminal instead, so you can watch it and take over.",
       "In the background, tool calls the preset does not cover are asked of the person, on Conveno's screen,",
       'and denied if nobody answers in time. The "Lead answers" setting lets the lead session answer instead.',
       "Conveno's own tools, such as send, are always allowed.",
-      "claude and codex need an ACP adapter installed. End a worker with conveno stop.",
+      "claude and codex need an ACP adapter installed. End a helper with conveno stop.",
       "Waits until the session registers, then prints its name.",
       "Without a terminal of your own it needs --yes, and exits 2 without it.",
       "At most 8 spawned sessions run at once; CONVENO_SPAWN_MAX changes that.",
@@ -189,12 +198,12 @@ export const COMMANDS: CommandSpec[] = [
   },
   {
     name: "stop",
-    usage: "conveno stop <worker>",
-    summary: "Stop a background worker",
+    usage: "conveno stop <helper>",
+    summary: "Stop a background helper",
     flags: {},
     notes: [
-      "A background worker cancels its current turn, stops its CLI and tells the session that spawned it.",
-      "A worker in a terminal window is yours to close.",
+      "A background helper cancels its current turn, stops its CLI and tells the session that spawned it.",
+      "A helper in a terminal window is yours to close.",
     ],
     positionals: true,
     hidden: true,
@@ -318,7 +327,7 @@ export const ALL_COMMAND_NAMES = COMMANDS.map((c) => c.name);
 export function commandHelp(ctx: Ctx, spec: CommandSpec): string {
   const t = ctx.theme;
   const lines = [spec.summary, "", `Usage: ${spec.usage}`];
-  const flags = Object.entries(spec.flags);
+  const flags = Object.entries(spec.flags).filter(([, f]) => !f.hidden);
   if (flags.length > 0) {
     lines.push("", "Options:");
     const rows = flags.map(([name, f]) => {
@@ -353,14 +362,25 @@ export function parseFlags(ctx: Ctx, spec: CommandSpec, argv: string[]): Parsed 
       allowPositionals: spec.positionals === true,
       strict: true,
     });
-    return { values: r.values as Parsed["values"], positionals: r.positionals };
+    const values = r.values as Parsed["values"];
+    // The old name of --helper-access still works.
+    if (values["worker-access"] !== undefined) {
+      values["helper-access"] ??= values["worker-access"];
+      delete values["worker-access"];
+    }
+    return { values, positionals: r.positionals };
   } catch (e) {
     const t = ctx.theme;
     const code = (e as NodeJS.ErrnoException).code;
     const message = e instanceof Error ? e.message : "";
     const unknown = /Unknown option '(-{1,2}[^']+)'/.exec(message)?.[1];
     if (code === "ERR_PARSE_ARGS_UNKNOWN_OPTION" && unknown) {
-      const suggestion = closest(unknown.replace(/^-+/, ""), Object.keys(spec.flags));
+      const suggestion = closest(
+        unknown.replace(/^-+/, ""),
+        Object.entries(spec.flags)
+          .filter(([, f]) => !f.hidden)
+          .map(([n]) => n),
+      );
       return fail(ctx, {
         what: `Unknown option ${unknown} for conveno ${spec.name}`,
         fix: `Run ${cmd(t, `conveno ${spec.name} --help`)} to see the options.`,

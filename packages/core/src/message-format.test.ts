@@ -170,7 +170,7 @@ describe("formatContinuation", () => {
     expect(out).not.toContain("report back");
     expect(out).toContain(NOT_FROM_USER_NOTICE);
   });
-  it("keeps a new orchestrator message as a task and a worker reply as a peer message", () => {
+  it("keeps a new orchestrator message as a task and a helper reply as a peer message", () => {
     const task = textMessage("do it", { from: orch });
     expect(formatContinuation([task], orch)).toContain("goes back to codex@api-2 automatically");
     const peerReply = textMessage("done", { replyTo: newMessageId() });
@@ -198,7 +198,7 @@ describe("results", () => {
     result: { task, title: "Build the login page", outcome: "completed", ...meta },
   });
 
-  it("names the worker, its tool and the task, quotes the answer and says no reply is needed", () => {
+  it("names the helper, its tool and the task, quotes the answer and says no reply is needed", () => {
     const out = formatContinuation([result("Built it.")], null);
     expect(out).toContain(
       '[conveno] Result from agy-1 (Antigravity) for your task "Build the login page"',

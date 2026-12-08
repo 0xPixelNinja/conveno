@@ -1,12 +1,12 @@
 import { readFileSync, rmSync, statSync } from "node:fs";
 import { CliKind, newSessionId, type Session, type SessionId } from "@conveno/protocol";
 import type { ConvenoClient } from "../client.js";
+import { resolveWorkerModel } from "../helper-models.js";
 import { generateSessionName, validateRename } from "../naming.js";
 import { dataPaths } from "../paths.js";
 import { detectRepo } from "../repo.js";
 import { DEFAULT_WORKER_ASK_TIMEOUT_SEC } from "../settings.js";
 import type { Env, SpawnPlan } from "../win-spawn.js";
-import { resolveWorkerModel } from "../worker-models.js";
 import { DEFAULT_WORKER_ACCESS, modeKey, type WorkerAccess } from "./access.js";
 import { adapterInstallCommand, adapterNpxCommand, resolveAcpProgram } from "./acp-adapter.js";
 import { type AcpLaunchSpec, writeAcpLaunchFile } from "./acp-launch.js";
@@ -32,7 +32,7 @@ export const DEFAULT_REGISTER_TIMEOUT_MS = 60_000;
 export const NPX_SETUP_TIMEOUT_MS = 300_000;
 export const NPX_REGISTER_TIMEOUT_MS = 360_000;
 
-/** A background worker (its ACP host) that was started: its pid, and a promise of its exit code. */
+/** A background helper (its ACP host) that was started: its pid, and a promise of its exit code. */
 export interface BackgroundRun {
   pid: number;
   exit: Promise<number | null>;
@@ -53,9 +53,9 @@ export interface SpawnDeps {
   isDir(path: string): boolean;
   /** Absolute path of a program on PATH, or undefined. */
   which(name: string): string | undefined;
-  /** The user allowed ACP workers to fetch the Codex and Claude adapters with npx. Default: no. */
+  /** The user allowed ACP helpers to fetch the Codex and Claude adapters with npx. Default: no. */
   acpNpxConsent?(): boolean;
-  /** The user's default worker access (`workerAccess` in the settings). Default: full. */
+  /** The user's default helper access (`workerAccess` in the settings). Default: full. */
   workerAccess?(): WorkerAccess | undefined;
   /** The user's default model and effort per CLI (`workerModels` in the settings). */
   workerModels?(): Partial<Record<string, { model?: string; effort?: string }>> | undefined;
@@ -83,7 +83,7 @@ export interface SpawnRequest {
   name?: string | undefined;
   task?: string | undefined;
   /**
-   * Open the CLI in a visible terminal window. Default: a background worker, driven over ACP, that
+   * Open the CLI in a visible terminal window. Default: a background helper, driven over ACP, that
    * stays alive and starts a new turn on each message.
    */
   window?: boolean | undefined;
@@ -109,7 +109,7 @@ export interface SpawnResult {
   id: SessionId;
   cli: string;
   cwd: string;
-  /** The CLI runs in a terminal window; otherwise it is a background worker. */
+  /** The CLI runs in a terminal window; otherwise it is a background helper. */
   window: boolean;
   /** How the first task reached the session. `prompt`: the ACP host sent it as the first prompt. */
   task: "argument" | "message" | "prompt" | "none";
@@ -125,7 +125,7 @@ const taskMessage = (from: string, text: string): string =>
 /**
  * Start a new session of `cli`, wait for it to register, and return its name.
  *
- * By default the worker runs in the background: a detached `conveno acp-host` drives the CLI over
+ * By default the helper runs in the background: a detached `conveno acp-host` drives the CLI over
  * ACP, registers the session and starts a new turn on each message, with its output in a log. With
  * `window` a terminal opens and runs `conveno spawn-run <launch file>`, and the CLI's own MCP
  * server registers the session and finds the name to use in the spawn record written here.
@@ -402,8 +402,8 @@ const sizeOf = (path: string): number => {
 };
 
 /**
- * Why a worker stopped, from what this run wrote to its log: the last "failed: <reason>" an ACP
- * worker reports, else the last line of output. Undefined when it wrote nothing.
+ * Why a helper stopped, from what this run wrote to its log: the last "failed: <reason>" an ACP
+ * helper reports, else the last line of output. Undefined when it wrote nothing.
  */
 function failureReason(logPath: string, from: number): string | undefined {
   try {

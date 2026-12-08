@@ -93,7 +93,7 @@ async function drawSetup(COLUMNS: number): Promise<string> {
 
 const team = (): Session[] => [
   fakeSession(1, {
-    name: "boss",
+    name: "main",
     isOrchestrator: true,
     status: "busy",
     statusText: "planning the work",
@@ -125,9 +125,9 @@ const team = (): Session[] => [
   }),
 ];
 const lines = [
-  'Claude Code (boss) → Codex (api) "fix the failing auth tests"',
-  'Claude Code (boss) → OpenCode (login-page) "build the login form"',
-  'Codex (api) → Claude Code (boss) "2 of 3 fixed, one to go"',
+  'Claude Code (main) → Codex (api) "fix the failing auth tests"',
+  'Claude Code (main) → OpenCode (login-page) "build the login form"',
+  'Codex (api) → Claude Code (main) "2 of 3 fixed, one to go"',
 ];
 const activity = lines.map((text, i) => ({
   id: i + 1,

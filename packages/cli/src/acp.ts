@@ -1,4 +1,4 @@
-// The commands around workers Conveno drives over ACP: the host itself (`conveno acp-host`, started
+// The commands around helpers Conveno drives over ACP: the host itself (`conveno acp-host`, started
 // by `conveno spawn`) and `conveno stop`.
 import { writeFileSync } from "node:fs";
 import { killProcessTree, runAcpHostFromFile, stopRequestPath } from "@conveno/acp";
@@ -13,7 +13,7 @@ import { type Ctx, connectOpts } from "./ctx.js";
 import { cmd, fail } from "./fmt.js";
 import { findSession } from "./pick.js";
 
-/** How long `conveno stop` waits for a worker to end by itself before it ends the process tree. */
+/** How long `conveno stop` waits for a helper to end by itself before it ends the process tree. */
 export const STOP_WAIT_MS = 10_000;
 
 /** `conveno acp-host <launch file>`: what `conveno spawn` runs in the background. Not for people. */
@@ -46,7 +46,7 @@ export async function runAcpHostCmd(ctx: Ctx, argv: string[]): Promise<number> {
 }
 
 /**
- * The worker `name` means: a session's name now, which a rename may have changed, or, when no
+ * The helper `name` means: a session's name now, which a rename may have changed, or, when no
  * online session has that name, the name it was spawned with (its record's file name).
  */
 async function findWorker(
@@ -56,7 +56,7 @@ async function findWorker(
 ): Promise<SpawnRecord | number> {
   if (!name) {
     return fail(ctx, {
-      what: `conveno ${command} needs a worker name`,
+      what: `conveno ${command} needs a helper name`,
       fix: `Run ${cmd(ctx.theme, "conveno status")} to see the names.`,
       exit: 2,
       ref: "e_usage",
@@ -64,11 +64,11 @@ async function findWorker(
   }
   const live = await byCurrentName(ctx, name);
   if (live === null) {
-    // Another worker may have been spawned under this name and renamed: never stop that one.
+    // Another helper may have been spawned under this name and renamed: never stop that one.
     return fail(ctx, {
-      what: `${name} is not a worker started here`,
+      what: `${name} is not a helper started here`,
       detail: [
-        "Only sessions started by conveno spawn or spawn_session on this computer are workers.",
+        "Only sessions started by conveno spawn or spawn_session on this computer are helpers.",
       ],
       fix: `Run ${cmd(ctx.theme, "conveno status")} to see the names.`,
       exit: 1,
@@ -82,9 +82,9 @@ async function findWorker(
       : undefined);
   if (!rec) {
     return fail(ctx, {
-      what: `No running worker named "${name}"`,
+      what: `No running helper named "${name}"`,
       detail: [
-        "Only sessions started by conveno spawn or spawn_session on this computer are workers.",
+        "Only sessions started by conveno spawn or spawn_session on this computer are helpers.",
       ],
       fix: `Run ${cmd(ctx.theme, "conveno status")} to see the names.`,
       exit: 1,
@@ -96,7 +96,7 @@ async function findWorker(
 
 /**
  * The record of the online session named `name`, through the daemon; null when that session has
- * no record (it is not a worker started here). Undefined when no online session has that name, or
+ * no record (it is not a helper started here). Undefined when no online session has that name, or
  * the daemon is not running.
  */
 async function byCurrentName(ctx: Ctx, name: string): Promise<SpawnRecord | null | undefined> {
@@ -114,7 +114,7 @@ async function byCurrentName(ctx: Ctx, name: string): Promise<SpawnRecord | null
 }
 
 /**
- * Ask a background worker to stop and wait for it: its host cancels a running turn and ends the
+ * Ask a background helper to stop and wait for it: its host cancels a running turn and ends the
  * agent. After `STOP_WAIT_MS` the process trees are ended.
  */
 export async function stopWorker(ctx: Ctx, rec: SpawnRecord): Promise<void> {
@@ -129,8 +129,8 @@ export async function stopWorker(ctx: Ctx, rec: SpawnRecord): Promise<void> {
 }
 
 /**
- * `conveno stop <worker>`. An ACP worker gets a stop request: its host sends `session/cancel` for
- * a running turn, ends the agent, reports to the spawner and takes the session offline. A worker in a
+ * `conveno stop <helper>`. An ACP helper gets a stop request: its host sends `session/cancel` for
+ * a running turn, ends the agent, reports to the spawner and takes the session offline. A helper in a
  * terminal window is the user's to close.
  */
 export async function runStop(ctx: Ctx, argv: string[]): Promise<number> {

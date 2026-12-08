@@ -252,8 +252,8 @@ function tellLead(
   need: NeedsYou,
 ): void {
   const lead = orchestratorNow(daemon);
-  const boss = row.reportsTo === undefined ? undefined : resolveId(daemon, row.reportsTo)?.id;
-  if (lead === null || lead === row.id || boss !== lead) return;
+  const upstream = row.reportsTo === undefined ? undefined : resolveId(daemon, row.reportsTo)?.id;
+  if (lead === null || lead === row.id || upstream !== lead) return;
   const who = cliDescriptor(row.cli)?.name ?? row.cli;
   sendNotice(
     daemon,

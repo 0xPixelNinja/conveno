@@ -191,11 +191,11 @@ describe("home: the layout", () => {
     await vi.waitFor(() => expect(m.frame()).toContain("Codex needs a quick fix. Press f."));
     expect(m.frame()).not.toContain("OpenCode woke up");
   });
-  it("nests workers under the session that started them", async () => {
+  it("nests helpers under the session that started them", async () => {
     const m = mount({ state: team(14) });
     await flush();
     const f = m.frame();
-    expect(f).toContain("Claude Code boss  lead");
+    expect(f).toContain("Claude Code main  lead");
     expect(f).toContain("├─ Codex api-fix");
     expect(f).toContain("│  ├─ Claude Code job-7");
     expect(f).toContain("│  └─ OpenCode job-9");
@@ -245,15 +245,15 @@ describe("home: the layout", () => {
   it("docks the detail at 140 columns and opens it as a dialog at 100 on space", async () => {
     const x = mount({ columns: 140, rows: 40, state: team(14) });
     await flush();
-    expect(x.frame()).toContain("╭─ Claude Code (boss)");
-    expect(x.frame()).toContain("workers   3 (1 working, 2 idle)");
+    expect(x.frame()).toContain("╭─ Claude Code (main)");
+    expect(x.frame()).toContain("helpers   3 (1 working, 2 idle)");
 
     const m = mount({ columns: 100, rows: 30, state: team(14) });
     await flush();
-    expect(m.frame()).not.toContain("workers   3");
+    expect(m.frame()).not.toContain("helpers   3");
     await m.press(DOWN, m.selected("Codex api-fix"));
     await m.press(" ", () => expect(m.frame()).toContain("Waiting on you"));
-    expect(m.frame()).toContain("spawned   by Claude Code (boss)");
+    expect(m.frame()).toContain("spawned   by Claude Code (main)");
     // A dialog titled with the session, centred: the page under it keeps its rows.
     expect(m.frame()).toMatch(/╭─ Codex \(api-fix\) ─+ esc close ─╮/);
     // The title names it, so the body does not again; rows keep their first character.
@@ -267,14 +267,14 @@ describe("home: the layout", () => {
     await m.press(" ", () => expect(m.frame()).toContain("Waiting on you"));
     await m.press(" ", () => expect(m.frame()).not.toContain("Waiting on you"));
     await m.press(" ", () => expect(m.frame()).toContain("╭─ Codex (api-fix)"));
-    await m.press(UP, () => expect(m.frame()).toContain("╭─ Claude Code (boss)"));
+    await m.press(UP, () => expect(m.frame()).toContain("╭─ Claude Code (main)"));
     expect(m.frame()).not.toContain("╭─ Codex (api-fix)");
     await m.press(ESC, () => expect(m.frame()).not.toContain("esc close"));
-    expect(m.lines().find((l) => l.includes("Claude Code boss"))).toContain("›");
+    expect(m.lines().find((l) => l.includes("Claude Code main"))).toContain("›");
     // Enter messages the session shown; Esc there comes back to the peek.
-    await m.press(" ", () => expect(m.frame()).toContain("╭─ Claude Code (boss)"));
-    await m.press("\r", () => expect(m.frame()).toContain("╭─ Message Claude Code (boss)"));
-    await m.press(ESC, () => expect(m.frame()).toContain("╭─ Claude Code (boss)"));
+    await m.press(" ", () => expect(m.frame()).toContain("╭─ Claude Code (main)"));
+    await m.press("\r", () => expect(m.frame()).toContain("╭─ Message Claude Code (main)"));
+    await m.press(ESC, () => expect(m.frame()).toContain("╭─ Claude Code (main)"));
   });
 
   it("cuts the peek at the bottom and leaves out a heading with no rows under it", async () => {
@@ -286,7 +286,7 @@ describe("home: the layout", () => {
       const ls = m.lines();
       const keys = ls.findIndex((l) => l.includes("↑↓ move · enter message · esc close"));
       for (let y = 0; y < keys; y++) {
-        if (/│ ─ (Waiting on you|Last messages|Workers) ─/.test(ls[y] as string)) {
+        if (/│ ─ (Waiting on you|Last messages|Helpers) ─/.test(ls[y] as string)) {
           // A row of its own under the heading, not the blank row above the key bar.
           expect(y + 2).toBeLessThan(keys);
           // The heading's line fills the width, with no dots at its end.
@@ -302,7 +302,7 @@ describe("home: the layout", () => {
     await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
     await type(m, "details");
     await m.press("\r", () => expect(m.frame()).toContain("esc back"));
-    expect(m.frame()).toContain("╭─ Claude Code (boss)");
+    expect(m.frame()).toContain("╭─ Claude Code (main)");
     await m.press(ESC, () => expect(m.frame()).toContain("What would you like to do?"));
     // With the detail docked, the menu has no "Show details".
     const x = mount({ columns: 140, rows: 40, state: team(6) });
@@ -394,7 +394,7 @@ describe("home: keys", () => {
     const m = mount({ state: team(2), actions: { send } });
     await flush();
     // The title names the session even when it is the only one of its tool.
-    await m.press("m", () => expect(m.frame()).toContain("Message Claude Code (boss)"));
+    await m.press("m", () => expect(m.frame()).toContain("Message Claude Code (main)"));
     await m.press(ESC, () => expect(m.frame()).not.toContain("Message Claude Code"));
     await m.press("\r", () => expect(m.frame()).toContain("Message Claude Code"));
     await type(m, "hi");
@@ -493,7 +493,7 @@ describe("home: keys", () => {
     const sessions = fleet(1).map((x) => ({ ...x, status: "offline" as const }));
     const m = mount({ state: { sessions } });
     await flush();
-    await m.press("x", () => expect(m.frame()).toContain("Remove boss from the list?"));
+    await m.press("x", () => expect(m.frame()).toContain("Remove main from the list?"));
     expect(m.frame()).not.toContain("still running");
   });
 
@@ -518,12 +518,12 @@ describe("home: keys", () => {
     const rename = vi.fn(async () => undefined);
     const m = mount({ state: team(6), actions: { rename } });
     await flush();
-    await m.press("r", () => expect(m.frame()).toContain("╭─ Rename Claude Code (boss)"));
-    expect(m.frame()).toContain("› boss");
+    await m.press("r", () => expect(m.frame()).toContain("╭─ Rename Claude Code (main)"));
+    expect(m.frame()).toContain("› main");
     expect(m.frame()).not.toContain("[ Rename ]");
     await type(m, "-2");
-    await m.press("\r", () => expect(rename).toHaveBeenCalledWith(sid(1), "boss-2"));
-    await vi.waitFor(() => expect(m.frame()).toContain("Renamed to boss-2."));
+    await m.press("\r", () => expect(rename).toHaveBeenCalledWith(sid(1), "main-2"));
+    await vi.waitFor(() => expect(m.frame()).toContain("Renamed to main-2."));
     await m.press("r", () => expect(m.frame()).toContain("╭─ Rename"));
     await type(m, " X");
     await m.press("\r", () => expect(m.frame()).toContain("Use lowercase letters"));
@@ -599,7 +599,7 @@ describe("home: the activity log", () => {
       await vi.waitFor(() => expect(m.frame()).not.toContain("line 40"));
       await m.press(DOWN, () => undefined);
       await m.press(ESC, () => expect(m.frame()).not.toContain("esc close"));
-      m.selected("Claude Code boss")();
+      m.selected("Claude Code main")();
     }
   });
 
@@ -624,7 +624,7 @@ describe("home: the menu", () => {
     expect(m.frame()).toMatch(/› Quit/);
     expect(m.frame()).not.toContain("Send a message");
     await m.press(ESC, () => expect(m.frame()).not.toContain("What would you like to do?"));
-    m.selected("Claude Code boss")();
+    m.selected("Claude Code main")();
     await m.press("\x10", () => expect(m.frame()).toContain("What would you like to do?"));
   });
 
@@ -657,8 +657,8 @@ describe("home: the menu", () => {
     await m.press("\r", () => expect(m.frame()).toContain("What would you like to do?"));
     await m.press("\r", () => expect(m.frame()).toContain("╭─ Rename"));
     await type(m, "-2");
-    await m.press("\r", () => expect(rename).toHaveBeenCalledWith(sid(1), "boss-2"));
-    await vi.waitFor(() => expect(m.frame()).toContain("Renamed to boss-2."));
+    await m.press("\r", () => expect(rename).toHaveBeenCalledWith(sid(1), "main-2"));
+    await vi.waitFor(() => expect(m.frame()).toContain("Renamed to main-2."));
     expect(m.frame()).not.toContain("What would you like to do?");
     // A yes/no: No and esc go back to the menu, Yes closes both.
     await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
@@ -688,14 +688,14 @@ describe("home: the menu", () => {
     await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
     await type(m, "helper settings");
     await m.press("\r", () => expect(m.frame()).toContain("╭─ Helper settings"));
-    await m.press(DOWN, () => expect(m.frame()).toMatch(/› Worker models/));
-    await m.press("\r", () => expect(m.frame()).toContain("╭─ Worker models"));
+    await m.press(DOWN, () => expect(m.frame()).toMatch(/› Helper models/));
+    await m.press("\r", () => expect(m.frame()).toContain("╭─ Helper models"));
     // Home is still there under it.
     expect(m.lines()[1]).toContain("╭─ Sessions");
     // Esc goes back one step: to Helper settings, then the menu, then home.
-    await m.press(ESC, () => expect(m.frame()).not.toContain("╭─ Worker models"));
+    await m.press(ESC, () => expect(m.frame()).not.toContain("╭─ Helper models"));
     expect(m.frame()).toContain("╭─ Helper settings");
-    expect(m.frame()).toMatch(/› Worker models/);
+    expect(m.frame()).toMatch(/› Helper models/);
     await m.press(ESC, () => expect(m.frame()).not.toContain("╭─ Helper settings"));
     expect(m.frame()).toContain("What would you like to do?");
     expect(m.frame()).toContain("╭─ Sessions");
@@ -729,7 +729,7 @@ describe("home: the menu", () => {
     await m.press("\r", () => expect(m.frame()).toContain("╭─ Helper settings"));
     await m.press("\r", () => expect(m.frame()).toContain("› Read and edit"));
     await m.press(DOWN, () => expect(m.frame()).toContain("› Everything"));
-    await m.press("\r", () => expect(m.frame()).toContain("Workers now get full access."));
+    await m.press("\r", () => expect(m.frame()).toContain("Helpers now get full access."));
     expect(m.frame()).not.toContain("What would you like to do?");
   });
 
@@ -778,7 +778,7 @@ describe("home: the menu", () => {
     for (let i = 0; i < 5; i++) await m.press(DOWN, () => undefined);
     await vi.waitFor(() => expect(m.frame()).toContain("› Until I answer"));
     expect(m.frame()).toContain("Waits until you answer");
-    await m.press("\r", () => expect(m.frame()).toContain("Workers now get edit access."));
+    await m.press("\r", () => expect(m.frame()).toContain("Helpers now get edit access."));
     expect(setWorkerAccess).toHaveBeenCalledWith({
       access: "edit",
       unanswered: "deny",
@@ -862,7 +862,7 @@ describe("home: the menu groups", () => {
     expect(at.every((n) => n >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
     expect(f.indexOf("Update Conveno")).toBeLessThan(f.indexOf("Uninstall Conveno"));
-    expect(f).not.toContain("Worker access");
+    expect(f).not.toContain("Helper access");
     expect(f).not.toContain("Set up tools");
   });
 
@@ -927,14 +927,14 @@ describe("home: the menu groups", () => {
     const m = mount({ rows: 40, state: team(2) });
     await flush();
     for (const [downs, title] of [
-      [0, "╭─ Worker access"],
-      [1, "╭─ Worker models"],
+      [0, "╭─ Helper access"],
+      [1, "╭─ Helper models"],
       [2, "╭─ Helper downloads"],
     ] as const) {
       await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
       await type(m, "helper settings");
       await m.press("\r", () => expect(m.frame()).toContain("╭─ Helper settings"));
-      for (const w of ["Worker access", "Worker models", "Helper downloads"]) {
+      for (const w of ["Helper access", "Helper models", "Helper downloads"]) {
         expect(m.frame()).toContain(w);
       }
       // Opened over the menu, so Esc goes back and the key bar says so.
@@ -1088,7 +1088,7 @@ describe("home: the mouse", () => {
     const m = mount({ state: team(6) });
     await flush();
     const ls = m.lines();
-    const row = ls.findIndex((l) => l.includes("Claude Code boss"));
+    const row = ls.findIndex((l) => l.includes("Claude Code main"));
     await hubReady(m.hub, "wheel", 10, row);
     m.hub.dispatch({
       kind: "wheel",
@@ -1135,8 +1135,8 @@ describe("home: the mouse under the detail", () => {
     await m.press(DOWN, m.selected("Codex api-fix"));
     await m.press(" ", () => expect(m.frame()).toContain("esc close"));
     const ls = m.lines();
-    const row = ls.findIndex((l) => l.includes("Claude Code boss"));
-    const col = (ls[row] as string).indexOf("Claude Code boss") + 1;
+    const row = ls.findIndex((l) => l.includes("Claude Code main"));
+    const col = (ls[row] as string).indexOf("Claude Code main") + 1;
     await hubReady(m.hub, "click", col, row);
     m.hub.dispatch({
       kind: "press",
@@ -1149,7 +1149,7 @@ describe("home: the mouse under the detail", () => {
       ctrl: false,
     });
     await vi.waitFor(() => expect(m.frame()).not.toContain("esc close"));
-    expect(m.lines().find((l) => l.includes("Claude Code boss"))).not.toContain("›");
+    expect(m.lines().find((l) => l.includes("Claude Code main"))).not.toContain("›");
     expect(m.lines().find((l) => l.includes("Codex api-fix"))).toContain("›");
   });
 });
@@ -1340,7 +1340,7 @@ describe("home: a lead that is away or closed", () => {
   const at = (h: number, m: number) => new Date(2026, 10, 27, h, m).getTime();
   const iso = (h: number, m: number) => new Date(at(h, m)).toISOString();
   const lead = (over: Record<string, unknown> = {}) =>
-    fakeSession(1, { name: "boss", isOrchestrator: true, ...over });
+    fakeSession(1, { name: "main", isOrchestrator: true, ...over });
   const helper = (over: Record<string, unknown> = {}) =>
     fakeSession(2, { cli: "codex", name: "api-fix", spawnedBy: sid(1) as never, ...over });
   const BANNER = "Your lead is away. Messages for it are kept.";
@@ -1355,7 +1355,7 @@ describe("home: a lead that is away or closed", () => {
     });
     await flush();
     const text = m.frame();
-    expect(text).toMatch(/Claude Code boss {2}lead\s+away since 14:02/);
+    expect(text).toMatch(/Claude Code main {2}lead\s+away since 14:02/);
     expect(text).toContain("away since 14:05");
     const closed = mount({
       state: { sessions: [lead({ status: "offline" }), helper()] },
@@ -1363,7 +1363,7 @@ describe("home: a lead that is away or closed", () => {
       columns: 120,
     });
     await flush();
-    expect(closed.frame()).toMatch(/Claude Code boss {2}lead\s+closed/);
+    expect(closed.frame()).toMatch(/Claude Code main {2}lead\s+closed/);
   });
 
   it("names the lead's role in its detail: lead, away and lead, closed", async () => {
@@ -1455,7 +1455,7 @@ describe("home: a lead that is away or closed", () => {
     await m.press("p", () => expect(m.frame()).toContain("Pick a lead"));
     expect(m.frame()).toContain("Codex (api-fix)");
     expect(m.frame()).toContain("away since 14:05");
-    expect(m.frame()).toContain("Claude Code (boss)");
+    expect(m.frame()).toContain("Claude Code (main)");
     expect(m.frame()).toContain("lead, closed");
     expect(m.frame()).toContain("OpenCode (login)");
   });

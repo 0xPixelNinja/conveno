@@ -80,7 +80,7 @@ button.cv-btn, button.cv-tab, button.cv-toast__close, input.cv-input, select.cv-
 .cv-icon--24 { width: 24px; height: 24px; }
 /* the accent point inside an icon reads --cv-point (default: currentColor) */
 .cv-icon { --cv-point: currentColor; }
-/* blue point only for the orchestrator icons and the live tier */
+/* blue point only for the lead icons and the live tier */
 .cv-icon[data-icon="orchestrator"], .cv-icon[data-icon="status-orchestrator"] { --cv-point: var(--cv-entry); }
 
 /* ============ PATTERN: ruled margin, divider, gutter ============ */
@@ -120,7 +120,7 @@ button.cv-btn, button.cv-tab, button.cv-toast__close, input.cv-input, select.cv-
 }
 .cv-session .cv-orch::before { display: none; }
 .cv-session__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* the orchestrator point (blue dot) is the only blue in the chip */
+/* the lead point (blue dot) is the only blue in the chip */
 .cv-session[data-orchestrator="true"] .cv-tier[data-tier="live"] { background: transparent; color: var(--cv-ink); border-color: var(--cv-ink); }
 .cv-session[data-orchestrator="true"] .cv-tier[data-tier="live"] .cv-icon { --cv-point: var(--cv-ink); }
 .cv-session[data-orchestrator="true"] .cv-tier[data-tier="live"]::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--cv-entry); }
@@ -147,14 +147,14 @@ button.cv-btn, button.cv-tab, button.cv-toast__close, input.cv-input, select.cv-
 .cv-dot[data-state="error"] { border-radius: 0; }
 .cv-dot[data-state="error"]::before, .cv-dot[data-state="error"]::after { content: ""; position: absolute; left: -1px; right: -1px; top: 50%; height: 1.5px; margin-top: -0.75px; background: var(--cv-error); transform: rotate(45deg); }
 .cv-dot[data-state="error"]::after { transform: rotate(-45deg); }
-/* orchestrator: small c (ink) with the point (entry) in its opening, same 10px box as the other dots */
+/* lead: small c (ink) with the point (entry) in its opening, same 10px box as the other dots */
 .cv-dot[data-state="orchestrator"] { border-radius: 0; }
 .cv-dot[data-state="orchestrator"]::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 7px; border: 1.5px solid var(--cv-ink); border-right: 0; }
 .cv-dot[data-state="orchestrator"]::after { content: ""; position: absolute; right: -1px; top: 50%; width: 4px; height: 4px; margin-top: -2px; border-radius: 50%; background: var(--cv-entry); }
 .cv-state { font: 400 var(--cv-fs-xs)/1 var(--cv-f-mono); color: var(--cv-quiet); }
 
-/* ============ ORCHESTRATOR MARKER ============ */
-/* The accent point from the mark (the c opening), used only for the session holding the orchestrator role. */
+/* ============ LEAD MARKER ============ */
+/* The accent point from the mark (the c opening), used only for the session holding the lead role. */
 .cv-orch { display: inline-flex; align-items: center; gap: 6px; font: 500 var(--cv-fs-xs)/1 var(--cv-f-mono); letter-spacing: var(--cv-tracking-label); text-transform: uppercase; color: var(--cv-entry); }
 .cv-orch::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--cv-entry); flex: none; }
 .cv-orch--held::before { box-shadow: 0 0 0 2px var(--cv-surface), 0 0 0 3px var(--cv-entry); }

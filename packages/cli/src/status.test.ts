@@ -101,7 +101,7 @@ describe("status and offline sessions", () => {
     }
   });
 
-  it("shows a worker's model after the tool name", async () => {
+  it("shows a helper's model after the tool name", async () => {
     const c = await testCtx();
     ctxs.push(c);
     const d = await startTestDaemon(c);

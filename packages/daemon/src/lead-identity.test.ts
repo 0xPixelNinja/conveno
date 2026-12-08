@@ -358,17 +358,17 @@ describe("store and forward", () => {
 
   it("a helper's report to the lead with no lead reaches the session it reports to, even away", async () => {
     const c = await h.authed();
-    const boss = (await register(c, { name: "boss", hostPid: 930 })).session;
+    const main = (await register(c, { name: "main", hostPid: 930 })).session;
     const helper = (
-      await register(c, { name: "w1", hostPid: 931, spawned: true, spawnedBy: boss.id })
+      await register(c, { name: "w1", hostPid: 931, spawned: true, spawnedBy: main.id })
     ).session;
     h.clock.ms += 50_000;
     await c.call("session.heartbeat", { sessionId: helper.id });
     h.daemon.sweep();
     const r = await c.call("message.send", text(helper.id, "lead", "done"));
-    expect(r.deliveredTo).toMatchObject({ id: boss.id, presence: "away" });
+    expect(r.deliveredTo).toMatchObject({ id: main.id, presence: "away" });
     const r2 = await c.call("message.send", text(helper.id, "@reports-to", "also"));
-    expect(r2.deliveredTo.id).toBe(boss.id);
+    expect(r2.deliveredTo.id).toBe(main.id);
   });
 });
 
@@ -583,15 +583,15 @@ describe("preferred lead", () => {
 describe("removing the lead", () => {
   it("leaves no lead; a helper's report goes to the session it reports to", async () => {
     const c = await h.authed();
-    const boss = (await register(c, { name: "boss", hostPid: 995 })).session;
+    const main = (await register(c, { name: "main", hostPid: 995 })).session;
     const lead = (await register(c, { name: "lead2", hostPid: 996 })).session;
     const helper = (
-      await register(c, { name: "w", hostPid: 997, spawned: true, spawnedBy: boss.id })
+      await register(c, { name: "w", hostPid: 997, spawned: true, spawnedBy: main.id })
     ).session;
     await c.call("orchestrator.claim", { sessionId: lead.id });
     await c.call("session.remove", { sessionId: lead.id });
     expect(await holder(c)).toBeNull();
     const r = await c.call("message.send", text(helper.id, "lead"));
-    expect(r.deliveredTo.id).toBe(boss.id);
+    expect(r.deliveredTo.id).toBe(main.id);
   });
 });

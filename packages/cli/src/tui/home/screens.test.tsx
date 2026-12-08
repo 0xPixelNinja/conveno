@@ -685,8 +685,8 @@ const never = <T,>(): Promise<T> => new Promise<T>(() => undefined);
 const SCREENS: { name: string; title: string; ready: string; node: () => ReactNode }[] = [
   {
     name: "access",
-    title: "Worker access",
-    ready: "What may background workers do?",
+    title: "Helper access",
+    ready: "What may background helpers do?",
     node: () => (
       <WorkerAccessScreen
         actions={fakeStore().actions}
@@ -698,7 +698,7 @@ const SCREENS: { name: string; title: string; ready: string; node: () => ReactNo
   },
   {
     name: "models",
-    title: "Worker models",
+    title: "Helper models",
     ready: "Codex",
     node: () => (
       <WorkerModelsScreen
@@ -821,7 +821,7 @@ describe("the screens inside a dialog", () => {
         onSaved={() => undefined}
         onFailed={() => undefined}
       />,
-      "Worker access",
+      "Helper access",
       100,
       30,
       hub,
@@ -840,7 +840,7 @@ describe("the screens inside a dialog", () => {
     const x = lines[y]?.indexOf("esc back") ?? 0;
     await hubReady(hub, "click", x, y);
     hub.dispatch(click(x, y));
-    await vi.waitFor(() => expect(m.frame()).toContain("What may background workers do?"), {
+    await vi.waitFor(() => expect(m.frame()).toContain("What may background helpers do?"), {
       timeout: 5000,
     });
     expect(onBack).not.toHaveBeenCalled();
@@ -856,7 +856,7 @@ describe("the screens inside a dialog", () => {
         onSaved={() => undefined}
         onFailed={() => undefined}
       />,
-      "Worker access",
+      "Helper access",
       100,
       30,
       hub,

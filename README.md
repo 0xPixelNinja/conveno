@@ -34,10 +34,10 @@ You need Node 24 or later, on macOS, Linux or Windows. The first run walks you t
 You ask Claude Code, your lead, to fix the failing auth tests and finish the login page before lunch. It sends the tests to a Codex session and the form to an OpenCode session that has been sitting idle since this morning. Both wake up and start. Codex reports back when it is done. Grok Build, which writes the docs, has a question only you can answer, so its row turns amber. The activity log reads like the minutes of that meeting:
 
 ```text
-10:27  Claude Code (boss) → Codex (api) "fix the failing auth tests"
-10:28  Claude Code (boss) → OpenCode (login-page) "build the login form"
+10:27  Claude Code (main) → Codex (api) "fix the failing auth tests"
+10:28  Claude Code (main) → OpenCode (login-page) "build the login form"
 10:28  OpenCode (login-page) woke up
-10:41  Codex (api) → Claude Code (boss) "all three fixed, tests pass"
+10:41  Codex (api) → Claude Code (main) "all three fixed, tests pass"
 10:44  Grok Build (docs) is waiting for you: publish now?
 ```
 
@@ -64,7 +64,7 @@ Home lists every session with what it is doing, the lead first and the helpers i
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-home-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-home-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-home-dark.svg">
-  <img alt="The Conveno home screen. Claude Code session boss is the lead. Under it, Codex api and OpenCode login-page are working and Antigravity styles is waking up. Grok Build docs is waiting for you, in amber, asking: publish now? An activity box below lists the messages the sessions sent each other." src="brand/assets/readme-home-light.svg">
+  <img alt="The Conveno home screen. Claude Code session main is the lead. Under it, Codex api and OpenCode login-page are working and Antigravity styles is waking up. Grok Build docs is waiting for you, in amber, asking: publish now? An activity box below lists the messages the sessions sent each other." src="brand/assets/readme-home-light.svg">
 </picture>
 
 ### Helpers when the lead needs more hands

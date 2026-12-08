@@ -915,7 +915,7 @@ const needParams = (need: ClaudeNeed, expiresAt?: string) => ({
   ...(expiresAt ? { expiresAt } : {}),
 });
 
-/** The hook runs in a non-interactive run (`claude -p`, the Agent SDK, an ACP worker). */
+/** The hook runs in a non-interactive run (`claude -p`, the Agent SDK, an ACP helper). */
 const nonInteractive = (): boolean => {
   const entry = process.env.CLAUDE_CODE_ENTRYPOINT;
   return entry !== undefined && NON_INTERACTIVE_ENTRYPOINTS.has(entry);
@@ -945,7 +945,7 @@ function onEndSignal(cleanup: () => Promise<unknown>): () => void {
  * Conveno's screen and wait for an answer there; the window can answer at any time, which ends the
  * need (PostToolUse) and this wait. No answer in time: the need stays as one only the window can
  * answer, and the hook says nothing, so Claude Code's own dialog decides. Not in a run with no
- * person at a window (an ACP worker's host asks Conveno itself).
+ * person at a window (an ACP helper's host asks Conveno itself).
  */
 async function permissionRequest(
   input: unknown,

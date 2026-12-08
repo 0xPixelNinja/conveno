@@ -95,7 +95,7 @@ const promptsSent = () =>
 
 interface Started {
   spec: AcpLaunchSpec;
-  boss: Session;
+  main: Session;
   bossClient: ConvenoClient;
   exit: Promise<number>;
   worker(): Promise<Session>;
@@ -107,14 +107,14 @@ async function start(
   hostDeps: { askTimeoutMs?: number } = {},
 ): Promise<Started> {
   const bossClient = await client();
-  const { session: boss } = await bossClient["session.register"]({ cli: "claude", cwd: dir });
+  const { session: main } = await bossClient["session.register"]({ cli: "claude", cwd: dir });
   const record = join(dir, "spawn", "w1.json");
   writeSpawnRecord(record, {
     name: "w1",
     cli: "opencode",
     startedAt: new Date().toISOString(),
     acp: true,
-    spawnedBy: boss.id,
+    spawnedBy: main.id,
   });
   const spec: AcpLaunchSpec = {
     file: process.execPath,
@@ -123,8 +123,8 @@ async function start(
     cli: "opencode",
     name: "w1",
     record,
-    spawnedBy: boss.id,
-    from: boss.name,
+    spawnedBy: main.id,
+    from: main.name,
     access: "edit",
     mcp: { command: process.execPath, args: ["/conveno.js", "mcp", "--cli", "opencode"] },
     ...over,
@@ -149,10 +149,10 @@ async function start(
   const worker = async () => {
     const { sessions } = await bossClient["session.list"]({ includeOffline: true });
     const s = sessions.find((x) => x.name === "w1");
-    if (!s) throw new Error("no worker");
+    if (!s) throw new Error("no helper");
     return s;
   };
-  const started: Started = { spec, boss, bossClient, exit, worker };
+  const started: Started = { spec, main, bossClient, exit, worker };
   running.add(started);
   void exit.then(
     () => running.delete(started),
@@ -168,23 +168,23 @@ const stop = async (s: Started) => {
 
 const send = (s: Started, text: string) =>
   s.bossClient["message.send"]({
-    sessionId: s.boss.id,
+    sessionId: s.main.id,
     to: "w1",
     kind: "text",
     body: { text },
   } as Parameters<ConvenoClient["message.send"]>[0]);
 
-/** The worker is no longer online: the daemon dropped its row, or it still shows as offline. */
+/** The helper is no longer online: the daemon dropped its row, or it still shows as offline. */
 const gone = async (s: Started): Promise<boolean> => {
   const w = await s.worker().catch(() => undefined);
   return w === undefined || w.status === "offline";
 };
 
 const inboxOf = async (s: Started): Promise<Message[]> =>
-  (await s.bossClient["message.inbox"]({ sessionId: s.boss.id, unreadOnly: false })).messages;
+  (await s.bossClient["message.inbox"]({ sessionId: s.main.id, unreadOnly: false })).messages;
 
 describe("conveno acp-host with a fake ACP agent", () => {
-  it("registers the worker, passes the Conveno MCP server, runs the first task and goes idle", async () => {
+  it("registers the helper, passes the Conveno MCP server, runs the first task and goes idle", async () => {
     const s = await start({ task: "first task" });
     await waitFor("the answer", () => said().includes("echo: first task"));
     const w = await waitFor("idle", async () => {
@@ -194,14 +194,14 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(w).toMatchObject({
       cli: "opencode",
       spawned: true,
-      spawnedBy: s.boss.id,
+      spawnedBy: s.main.id,
       deliveryTier: "acp",
       cliVersion: "1.2.3",
       hostPid: process.pid,
       // The agent's session/new id, since its hooks are switched off.
       nativeId: "fake-1",
     });
-    // The agent starts with the marker that silences Conveno's hooks inside the worker.
+    // The agent starts with the marker that silences Conveno's hooks inside the helper.
     expect(agentRequests().find((r) => r.method === "env")?.params).toEqual({ acpWorker: "1" });
     expect(readSpawnRecord(s.spec.record)).toMatchObject({ sessionId: w.id });
     const created = agentRequests().find((r) => r.method === "session/new");
@@ -229,7 +229,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
   });
 
-  it("wakes an idle worker the moment a message arrives, framed as not from the user", async () => {
+  it("wakes an idle helper the moment a message arrives, framed as not from the user", async () => {
     const s = await start();
     await waitFor("idle", async () =>
       (await s.worker().catch(() => undefined))?.status === "idle" ? true : undefined,
@@ -305,7 +305,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
     });
     const w = await s.worker();
     expect(w.statusText).toBe("waiting for permission: rm -rf build");
-    await s.bossClient["permission.answer"]({ sessionId: s.boss.id, requestId, answer });
+    await s.bossClient["permission.answer"]({ sessionId: s.main.id, requestId, answer });
   };
 
   /** The person at Conveno's screen: only a `cli` connection may call `needs.answer`. */
@@ -525,15 +525,15 @@ describe("conveno acp-host with a fake ACP agent", () => {
       ),
     );
     expect(note.kind === "text" && note.body.text).toContain(
-      `rm -rf build (execute): denied by ${s.boss.name}`,
+      `rm -rf build (execute): denied by ${s.main.name}`,
     );
-    // The row says so too, as for a worker nobody spawned, until the worker's next turn.
+    // The row says so too, as for a helper nobody spawned, until the helper's next turn.
     await waitFor("the status", async () => {
       const x = await s.worker();
       return x.status === "idle" && x.statusText === "denied: rm -rf build" ? x : undefined;
     });
     await s.bossClient["message.send"]({
-      sessionId: s.boss.id,
+      sessionId: s.main.id,
       to: "w1",
       kind: "text",
       body: { text: "try something else" },
@@ -565,7 +565,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
   });
 
-  it("shows a denial on a worker nobody spawned until its next turn", async () => {
+  it("shows a denial on a helper nobody spawned until its next turn", async () => {
     const s = await start({ task: "think about it" });
     const hostClient = await client();
     const { spawnedBy: _spawner, ...noSpawner } = s.spec;
@@ -659,7 +659,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
   });
 
-  it("does not say the worker was silent when its session sent a message under another title", async () => {
+  it("does not say the helper was silent when its session sent a message under another title", async () => {
     const s = await start({ task: "SLOW:1000 work" });
     const w = await waitFor("busy", async () => {
       const x = await s.worker().catch(() => undefined);
@@ -668,7 +668,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
     // As Codex's code mode or OpenCode would: the send is not a tool call the host can name.
     await s.bossClient["message.send"]({
       sessionId: w.id,
-      to: s.boss.name,
+      to: s.main.name,
       kind: "text",
       body: { text: "done, here is the result" },
     } as Parameters<ConvenoClient["message.send"]>[0]);
@@ -683,22 +683,22 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
   });
 
-  it("does not say the worker was silent after a turn for a message it already answered", async () => {
+  it("does not say the helper was silent after a turn for a message it already answered", async () => {
     const s = await start({ task: "SLOW:1000 work" });
     const w = await waitFor("busy", async () => {
       const x = await s.worker().catch(() => undefined);
       return x?.status === "busy" ? x : undefined;
     });
-    // The spawner adds to the task mid-turn, and the worker replies to both in this turn.
+    // The spawner adds to the task mid-turn, and the helper replies to both in this turn.
     await s.bossClient["message.send"]({
-      sessionId: s.boss.id,
+      sessionId: s.main.id,
       to: "w1",
       kind: "text",
       body: { text: "also check the tests" },
     } as Parameters<ConvenoClient["message.send"]>[0]);
     await s.bossClient["message.send"]({
       sessionId: w.id,
-      to: s.boss.name,
+      to: s.main.name,
       kind: "text",
       body: { text: "done, and the tests pass" },
     } as Parameters<ConvenoClient["message.send"]>[0]);
@@ -766,7 +766,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
   it("frames the first task: who it is from, and that the answer goes back by itself", async () => {
     const s = await start({ task: "look at the tests" });
     const prompt = await waitFor("a prompt", () => promptsSent()[0]);
-    expect(prompt).toContain(`from ${s.boss.name}, the lead session that started you`);
+    expect(prompt).toContain(`from ${s.main.name}, the lead session that started you`);
     expect(prompt).toContain("final answer goes back to");
     expect(prompt).toContain("automatically");
     expect(prompt).toContain("Do not start a Conveno watcher");
@@ -782,7 +782,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
     });
     await s.bossClient["message.send"]({
       sessionId: w.id,
-      to: s.boss.name,
+      to: s.main.name,
       kind: "text",
       body: { text: "done, here is the result" },
     } as Parameters<ConvenoClient["message.send"]>[0]);
@@ -864,9 +864,9 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
   });
 
-  it("sends nothing when the worker has no spawner", async () => {
+  it("sends nothing when the helper has no spawner", async () => {
     const s = await start({ task: "think about it" });
-    // A second worker, started from a terminal: no spawner. Its answer has nowhere to go.
+    // A second helper, started from a terminal: no spawner. Its answer has nowhere to go.
     const hostClient = await client();
     const { spawnedBy: _spawner, ...noSpawner } = s.spec;
     const spec = { ...noSpawner, name: "w2" };
@@ -982,7 +982,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
       (await inboxOf(s)).find((m) => m.kind === "text" && m.body.text.includes("opsu")),
     );
     expect(note.kind === "text" && note.body.text).toBe(
-      "[conveno] Worker w1: model 'opsu' is not offered by opencode; it uses default. Offered: default, opus, sonnet.",
+      "[conveno] Helper w1: model 'opsu' is not offered by opencode; it uses default. Offered: default, opus, sonnet.",
     );
     // The effort is still applied.
     expect((await s.worker()).model).toBe("default · high");
@@ -1028,15 +1028,15 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
   });
 
-  it("never registers a worker whose agent cannot create a session", async () => {
+  it("never registers a helper whose agent cannot create a session", async () => {
     const s = await start({ task: "x" }, { FAKE_AGENT_FAIL_NEW: "1" });
     expect(await s.exit).toBe(1);
-    await expect(s.worker()).rejects.toThrow("no worker");
+    await expect(s.worker()).rejects.toThrow("no helper");
     expect(promptsSent()).toHaveLength(0);
     expect(existsSync(s.spec.record)).toBe(false);
   });
 
-  it("stops a worker whose first prompt needs a sign-in, and tells the spawner why", async () => {
+  it("stops a helper whose first prompt needs a sign-in, and tells the spawner why", async () => {
     const s = await start({ task: "AUTHFAIL" });
     expect(await s.exit).toBe(1);
     expect(await gone(s)).toBe(true);
@@ -1047,7 +1047,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(existsSync(s.spec.record)).toBe(false);
   });
 
-  it("keeps a worker running after another failed prompt and tells the spawner once", async () => {
+  it("keeps a helper running after another failed prompt and tells the spawner once", async () => {
     const s = await start({ task: "FAIL: try later" });
     const w = await waitFor("the failure on the status line", async () => {
       const x = await s.worker().catch(() => undefined);
@@ -1055,13 +1055,13 @@ describe("conveno acp-host with a fake ACP agent", () => {
     });
     expect(w.statusText).toContain("Rate limited try later");
     expect(w.status).toBe("idle");
-    // The note goes after the status line (it looks up the worker's name first): wait for it.
+    // The note goes after the status line (it looks up the helper's name first): wait for it.
     const failed = async () =>
       (await inboxOf(s)).filter(
         (m) => m.kind === "text" && m.body.text.includes("could not run a prompt"),
       );
     await waitFor("the note", async () => ((await failed()).length > 0 ? true : undefined));
-    // Once the worker has stopped nothing more can come: still exactly one.
+    // Once the helper has stopped nothing more can come: still exactly one.
     expect(await stop(s)).toBe(0);
     expect(await failed()).toHaveLength(1);
   });
@@ -1089,15 +1089,15 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(note).toBeDefined();
   });
 
-  it("names a renamed worker by its new name when it stops", async () => {
+  it("names a renamed helper by its new name when it stops", async () => {
     const s = await start();
-    const w = await waitFor("the worker", () => s.worker().catch(() => undefined));
+    const w = await waitFor("the helper", () => s.worker().catch(() => undefined));
     await s.bossClient["session.rename"]({ sessionId: w.id, name: "planner" });
     expect(await stop(s)).toBe(0);
     const note = (await inboxOf(s)).find(
       (m) => m.kind === "text" && m.body.text.includes("stopped"),
     );
-    expect(note?.kind === "text" && note.body.text).toMatch(/^\[conveno\] Worker planner \(/);
+    expect(note?.kind === "text" && note.body.text).toMatch(/^\[conveno\] Helper planner \(/);
   });
 });
 
@@ -1120,13 +1120,13 @@ describe("mcpPathEnv", () => {
 describe("sessionGone", () => {
   const nf = (msg: string, reason?: ConstructorParameters<typeof ConvenoError>[2]) =>
     new ConvenoError(RpcErrorCode.NotFound, msg, reason);
-  it("stops a worker only when its session is gone or ended, never when it is offline", () => {
+  it("stops a helper only when its session is gone or ended, never when it is offline", () => {
     expect(sessionGone(nf("x", "session_gone"))).toBe(true);
     expect(sessionGone(nf("x", "session_ended"))).toBe(true);
     expect(
       sessionGone(nf("Session is offline. Register the session again.", "session_offline")),
     ).toBe(false);
-    expect(sessionGone(nf('No session named "boss".'))).toBe(false);
+    expect(sessionGone(nf('No session named "main".'))).toBe(false);
     expect(sessionGone(new Error("socket closed"))).toBe(false);
   });
   it("still understands an older daemon that sends no reason", () => {

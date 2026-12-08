@@ -1,4 +1,4 @@
-// The last step of `conveno init`: offer to let ACP workers fetch the Codex and Claude adapters on
+// The last step of `conveno init`: offer to let ACP helpers fetch the Codex and Claude adapters on
 // demand with `npx -y <pkg>@<pinned version>`. Codex and Claude Code have no ACP server of their
 // own; the adapters are third-party npm packages. Conveno never bundles or installs them, and the
 // answer is asked once and kept in settings.json.
@@ -57,7 +57,7 @@ function printManual(ctx: Ctx, missing: Missing[]): void {
 }
 
 /**
- * Ask once whether ACP workers may fetch the adapters with npx. `--acp-adapters` and
+ * Ask once whether ACP helpers may fetch the adapters with npx. `--acp-adapters` and
  * `--no-acp-adapters` answer without asking and replace an earlier answer. Without a terminal, or
  * with `--yes`, nothing is asked and nothing is saved.
  */

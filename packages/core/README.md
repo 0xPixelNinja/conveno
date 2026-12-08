@@ -1,13 +1,13 @@
 # @conveno/core
 
-Shared logic for Conveno: session naming, recipient resolution, orchestrator claims, liveness,
+Shared logic for Conveno: session naming, recipient resolution, lead claims, liveness,
 mailbox state and message formatting. The daemon, client, MCP server and CLI import it.
 
 ## Main exports
 
 - Naming: `generateSessionName`, `validateRename`, `sanitizeNamePart`
 - Recipients: `resolveRecipient`, plus the error text for unknown, offline and missing recipients
-- Orchestrator: `claimOrchestrator`, `effectiveHolder`, `holderAfterDeparture`
+- Lead: `claimOrchestrator`, `effectiveHolder`, `holderAfterDeparture`
 - Liveness: `evaluateLiveness`, `statusAfterLiveness`, `HEARTBEAT_INTERVAL_MS` (15 s),
   `OFFLINE_AFTER_MS` (45 s)
 - Mailbox: `createEntry`, `advanceEntry`, `readInbox`, `pendingForInjection`, `markDelivered`,

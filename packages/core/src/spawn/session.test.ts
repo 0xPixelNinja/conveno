@@ -116,10 +116,10 @@ describe("spawnSession", () => {
         env: { TMUX: "1" },
         which: (n) => (n === "claude" ? "/bin/claude" : n === "tmux" ? "/bin/tmux" : undefined),
       }),
-      req({ window: true, name: "api-worker", task: "fix it\nplease" }),
+      req({ window: true, name: "api-helper", task: "fix it\nplease" }),
     );
     expect(res).toMatchObject({
-      name: "api-worker",
+      name: "api-helper",
       cli: "claude",
       window: true,
       task: "argument",
@@ -128,18 +128,18 @@ describe("spawnSession", () => {
     expect(opened[0]?.file).toBe("/bin/tmux");
     // The terminal's command line carries paths only; the task sits in the launch file.
     expect(opened[0]?.args.join(" ")).not.toContain("fix it");
-    const launch = JSON.parse(readFileSync(join(root, "launch", "api-worker.json"), "utf8"));
+    const launch = JSON.parse(readFileSync(join(root, "launch", "api-helper.json"), "utf8"));
     expect(launch).toMatchObject({
       file: "/bin/claude",
       args: ["fix it\nplease"],
-      title: "api-worker",
+      title: "api-helper",
     });
-    const rec = readSpawnRecord(spawnRecordPath(join(root, "data"), "api-worker"));
-    expect(rec).toMatchObject({ name: "api-worker", cli: "claude" });
+    const rec = readSpawnRecord(spawnRecordPath(join(root, "data"), "api-helper"));
+    expect(rec).toMatchObject({ name: "api-helper", cli: "claude" });
     expect(rec?.acp).toBeUndefined();
   });
 
-  it("starts a background worker by default: an ACP host with a log, the task in its launch file", async () => {
+  it("starts a background helper by default: an ACP host with a log, the task in its launch file", async () => {
     const res = await spawnSession(deps(), req({ name: "bg", task: "go" }));
     expect(res).toMatchObject({ name: "bg", window: false, task: "prompt" });
     expect(res.logPath).toBe(join(root, "bg.log"));
@@ -154,7 +154,7 @@ describe("spawnSession", () => {
     });
   });
 
-  it("hands a codex worker the user's own codex through CODEX_PATH", async () => {
+  it("hands a codex helper the user's own codex through CODEX_PATH", async () => {
     registerAs = (name) => sessions.push(session(name, { cli: "codex" }));
     await spawnSession(
       deps({ which: (n) => (n === "codex-acp" || n === "codex" ? `/bin/${n}` : undefined) }),
@@ -170,7 +170,7 @@ describe("spawnSession", () => {
     expect(odd.env).toEqual({ OK: "y" });
   });
 
-  it("asks Grok to turn off its own always-approve for a worker's session", async () => {
+  it("asks Grok to turn off its own always-approve for a helper's session", async () => {
     registerAs = (name) => sessions.push(session(name, { cli: "grok" }));
     await spawnSession(
       deps({ which: (n) => (n === "grok" ? "/bin/grok" : undefined) }),
@@ -211,13 +211,13 @@ describe("spawnSession", () => {
   });
 
   it("records who asked", async () => {
-    const parent = session("boss");
+    const parent = session("main");
     await spawnSession(deps(), req({ task: "go", name: "kid", requester: parent }));
     expect(readSpawnRecord(spawnRecordPath(join(root, "data"), "kid"))?.spawnedBy).toBe(parent.id);
   });
 
   it("sends the task as a message when the CLI cannot take it on its command line", async () => {
-    const parent = session("boss");
+    const parent = session("main");
     registerAs = (name) => sessions.push(session(name, { cli: "antigravity" }));
     const res = await spawnSession(
       deps({
@@ -354,7 +354,7 @@ describe("spawnSession", () => {
       expect(kill).toHaveBeenCalledWith(555);
     });
 
-    it("stops a background worker that never registers and points at its log", async () => {
+    it("stops a background helper that never registers and points at its log", async () => {
       registerAs = () => undefined;
       const kill = vi.fn();
       let t = 0;
@@ -403,7 +403,7 @@ describe("spawnSession", () => {
       expect((err as SpawnError).fix).not.toMatch(/Sign in/);
     });
 
-    it("reports a background worker that exits first", async () => {
+    it("reports a background helper that exits first", async () => {
       registerAs = () => undefined;
       const err = await spawnSession(
         deps({ launchBackground: async () => ({ pid: 7, exit: Promise.resolve(2) }) }),
@@ -457,7 +457,7 @@ describe("spawnSession in the background", () => {
     expect(rec).toMatchObject({ acp: true, pid: 99 });
   });
 
-  it("needs no task: an ACP worker waits for messages", async () => {
+  it("needs no task: an ACP helper waits for messages", async () => {
     registerAs = (name) => sessions.push(session(name, { cli: "opencode" }));
     const res = await spawnSession(
       deps({ which: withAcp }),

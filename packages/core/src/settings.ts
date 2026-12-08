@@ -1,8 +1,8 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { CLI_KINDS, type CliKind } from "@conveno/protocol";
+import { parseWorkerModels, type WorkerModelChoice } from "./helper-models.js";
 import { DEFAULT_WORKER_ACCESS, parseWorkerAccess, type WorkerAccess } from "./spawn/access.js";
-import { parseWorkerModels, type WorkerModelChoice } from "./worker-models.js";
 
 /**
  * Choices the user made, kept in `<data dir>/settings.json` (`dataPaths(...).settings`). A key
@@ -10,7 +10,7 @@ import { parseWorkerModels, type WorkerModelChoice } from "./worker-models.js";
  */
 export interface Settings {
   /**
-   * May ACP workers fetch the Codex and Claude adapters on demand with `npx -y <pkg>@<version>`.
+   * May ACP helpers fetch the Codex and Claude adapters on demand with `npx -y <pkg>@<version>`.
    * Set by `conveno init`.
    */
   acpAdapterNpx?: boolean;
@@ -30,7 +30,7 @@ export interface Settings {
    */
   wakeBeforeFirstPrompt?: boolean;
   /**
-   * What ACP workers may do. `read`: read and search files, list folders. `edit`: also edit files;
+   * What ACP helpers may do. `read`: read and search files, list folders. `edit`: also edit files;
    * commands are asked. `full`: anything, no questions. Unset means `full`.
    */
   workerAccess?: WorkerAccess;
@@ -39,11 +39,11 @@ export interface Settings {
    * means no: only the person answers, from Conveno's screen.
    */
   leadAnswersHelpers?: boolean;
-  /** What happens to a worker's request nobody answered in time. Unset means `deny`. */
+  /** What happens to a helper's request nobody answered in time. Unset means `deny`. */
   workerUnanswered?: WorkerUnanswered;
   /**
-   * How long a worker's request waits for an answer, in seconds. `0` waits until the person
-   * answers (as long as the worker runs). Unset means 1800 (30 minutes).
+   * How long a helper's request waits for an answer, in seconds. `0` waits until the person
+   * answers (as long as the helper runs). Unset means 1800 (30 minutes).
    */
   workerAskTimeoutSec?: 60 | 120 | 300 | 900 | 1800 | 0;
   /**
@@ -57,8 +57,8 @@ export interface Settings {
    */
   autoHops?: 50 | 100 | 300 | 0;
   /**
-   * Default model and effort for background workers, per CLI, as the CLI's own names. A CLI or
-   * field that is absent uses the CLI's own default. See worker-models.ts.
+   * Default model and effort for background helpers, per CLI, as the CLI's own names. A CLI or
+   * field that is absent uses the CLI's own default. See helper-models.ts.
    */
   workerModels?: Partial<Record<CliKind, WorkerModelChoice>>;
   /**
@@ -71,7 +71,7 @@ export interface Settings {
 export const WORKER_UNANSWERED = ["deny", "allow"] as const;
 export type WorkerUnanswered = (typeof WORKER_UNANSWERED)[number];
 
-/** What workers may do, with the default when it was never chosen. */
+/** What helpers may do, with the default when it was never chosen. */
 export function workerAccessOf(s: Settings): WorkerAccess {
   return s.workerAccess ?? DEFAULT_WORKER_ACCESS;
 }
@@ -86,7 +86,7 @@ export const WORKER_ASK_TIMEOUT_CHOICES = [60, 120, 300, 900, 1800, 0] as const;
 /** Long, so someone away from the screen still finds the question when they come back. */
 export const DEFAULT_WORKER_ASK_TIMEOUT_SEC = 1800;
 
-/** Seconds a worker waits for its spawner's answer. */
+/** Seconds a helper waits for its spawner's answer. */
 export const workerAskTimeoutOf = (s: Settings): number =>
   s.workerAskTimeoutSec ?? DEFAULT_WORKER_ASK_TIMEOUT_SEC;
 

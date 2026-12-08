@@ -120,19 +120,29 @@ describe("conveno setup", () => {
   });
 });
 
-describe("conveno setup --worker-access", () => {
+describe("conveno setup --helper-access", () => {
   const settings = (c: TestCtx) => readSettings(dataPaths(c.platform, c.dataDir).settings);
 
   it("saves the level for scripts", async () => {
     const c = await make({ exec: execClaude });
-    expect(await main(["setup", "--yes", "--worker-access", "read"], c)).toBe(0);
+    expect(await main(["setup", "--yes", "--helper-access", "read"], c)).toBe(0);
     expect(settings(c).workerAccess).toBe("read");
     expect(c.outText()).toContain("Helpers get read access.");
   });
 
+  it("still takes the old name --worker-access, and keeps it out of the help", async () => {
+    const c = await make({ exec: execClaude });
+    expect(await main(["setup", "--yes", "--worker-access", "edit"], c)).toBe(0);
+    expect(settings(c).workerAccess).toBe("edit");
+    const h = await make({ exec: execClaude });
+    expect(await main(["setup", "--help"], h)).toBe(0);
+    expect(h.outText()).toContain("--helper-access");
+    expect(h.outText()).not.toContain("worker-access");
+  });
+
   it("keeps the saved level with --yes and does not write the default", async () => {
     const kept = await make({ exec: execClaude });
-    expect(await main(["setup", "--yes", "--worker-access", "full"], kept)).toBe(0);
+    expect(await main(["setup", "--yes", "--helper-access", "full"], kept)).toBe(0);
     expect(await main(["setup", "--yes"], kept)).toBe(0);
     expect(settings(kept).workerAccess).toBe("full");
     const fresh = await make({ exec: execClaude });
@@ -142,20 +152,20 @@ describe("conveno setup --worker-access", () => {
 
   it("rejects an unknown level before changing anything", async () => {
     const c = await make({ exec: execClaude });
-    expect(await main(["setup", "--yes", "--worker-access", "root"], c)).toBe(2);
-    expect(c.errText()).toContain('Unknown worker access "root"');
+    expect(await main(["setup", "--yes", "--helper-access", "root"], c)).toBe(2);
+    expect(c.errText()).toContain('Unknown helper access "root"');
     expect(settings(c).workerAccess).toBeUndefined();
   });
 
   it("does not save on a dry run", async () => {
     const c = await make({ exec: execClaude });
-    expect(await main(["setup", "--dry-run", "--worker-access", "read"], c)).toBe(0);
+    expect(await main(["setup", "--dry-run", "--helper-access", "read"], c)).toBe(0);
     expect(settings(c).workerAccess).toBeUndefined();
   });
 
   it("is saved before the walk-through so it starts on that level", async () => {
     const c = await make({ interactive: true });
-    expect(await main(["setup", "--worker-access", "full"], c)).toBe(0);
+    expect(await main(["setup", "--helper-access", "full"], c)).toBe(0);
     expect(settings(c).workerAccess).toBe("full");
     expect(runTui).toHaveBeenCalled();
   });

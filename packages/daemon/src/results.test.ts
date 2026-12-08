@@ -12,7 +12,7 @@ afterEach(async () => {
 async function setup() {
   h = await startHarness();
   const c = await h.authed();
-  const lead = (await register(c, { name: "boss", cli: "claude" })).session;
+  const lead = (await register(c, { name: "main", cli: "claude" })).session;
   await c.call("orchestrator.claim", { sessionId: lead.id });
   const worker = (await register(c, { name: "agy", cli: "antigravity" })).session;
   return { c, lead, worker };
@@ -32,7 +32,7 @@ const results = async (c: RawClient, sessionId: string) =>
   (await inbox(c, sessionId)).filter((m) => m.result !== undefined);
 
 describe("task results", () => {
-  it("posts the worker's final answer to the lead as a reply to the task, once", async () => {
+  it("posts the helper's final answer to the lead as a reply to the task, once", async () => {
     const { c, lead, worker } = await setup();
     const task = (await send(c, lead.id, "agy", "Build the login page")).message;
     expect((await wake(c, worker.id)).messages).toHaveLength(1);
@@ -107,11 +107,11 @@ describe("task results", () => {
     expect(got[0]?.result?.afterPerson).toBe(true);
   });
 
-  it("posts nothing when the worker already messaged the lead since the task came", async () => {
+  it("posts nothing when the helper already messaged the lead since the task came", async () => {
     const { c, lead, worker } = await setup();
     await send(c, lead.id, "agy", "Check the tests");
     await wake(c, worker.id);
-    await send(c, worker.id, "boss", "All green.");
+    await send(c, worker.id, "main", "All green.");
     await c.call("turn.end", {
       sessionId: worker.id,
       allowContinue: false,
@@ -141,7 +141,7 @@ describe("task results", () => {
     const peer = (await register(c, { name: "peer", cli: "codex" })).session;
     await send(c, lead.id, "agy", "FYI only", { wake: false });
     await send(c, peer.id, "agy", "hello");
-    await send(c, worker.id, "boss", "question?");
+    await send(c, worker.id, "main", "question?");
     await c.call("turn.start", { sessionId: worker.id });
     await c.call("message.deliver", { sessionId: worker.id });
     await c.call("turn.end", {
@@ -178,8 +178,8 @@ describe("task results", () => {
 
   it("returns the whole inbox newest first", async () => {
     const { c, lead, worker } = await setup();
-    await send(c, worker.id, "boss", "one");
-    await send(c, worker.id, "boss", "two");
+    await send(c, worker.id, "main", "one");
+    await send(c, worker.id, "main", "two");
     const texts = (await inbox(c, lead.id)).filter((m) => m.kind === "text");
     expect(texts.map((m) => bodyOf(m).text)).toEqual(["two", "one"]);
   });
@@ -330,7 +330,7 @@ describe("results across a restart and with no lead", () => {
   it("keeps open tasks over a daemon restart, so the result still reaches the lead", async () => {
     h = await startHarness();
     let c = await h.authed();
-    const lead = (await register(c, { name: "boss", cli: "claude", hostPid: 50 })).session;
+    const lead = (await register(c, { name: "main", cli: "claude", hostPid: 50 })).session;
     await c.call("orchestrator.claim", { sessionId: lead.id });
     const worker = (await register(c, { name: "agy", cli: "antigravity", hostPid: 60 })).session;
     const task = (await send(c, lead.id, "agy", "Build the login page")).message;
@@ -361,7 +361,7 @@ describe("results across a restart and with no lead", () => {
     expect(await results(c, lead.id)).toHaveLength(1);
   });
 
-  it("forgets a worker's tasks when the worker is removed", async () => {
+  it("forgets a helper's tasks when the helper is removed", async () => {
     const { c, lead, worker } = await setup();
     await send(c, lead.id, "agy", "Task");
     await c.call("session.remove", { sessionId: worker.id });

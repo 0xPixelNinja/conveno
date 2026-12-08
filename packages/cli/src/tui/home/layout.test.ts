@@ -64,10 +64,10 @@ describe("layoutHome", () => {
 });
 
 describe("sessionRows", () => {
-  it("puts this computer first, the lead first, workers under their spawner", () => {
+  it("puts this computer first, the lead first, helpers under their spawner", () => {
     expect(names(sessionRows(fleet(14)))).toEqual([
       "# this computer",
-      "boss",
+      "main",
       "  api-fix",
       "    job-7",
       "    job-8",

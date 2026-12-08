@@ -1,5 +1,5 @@
 /**
- * The home screen: a header bar, your sessions in one table (needs-you first, workers under the
+ * The home screen: a header bar, your sessions in one table (needs-you first, helpers under the
  * session that started them), the activity under it, and the detail of the selected session
  * docked on the right in wide windows (space opens it as a dialog otherwise). Menus,
  * questions and the other screens open as dialogs over it.
@@ -448,7 +448,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     return true;
   };
 
-  // Worker access, Worker models and Helper downloads. Each opens over this; Esc comes back here.
+  // Helper access, Helper models and Helper downloads. Each opens over this; Esc comes back here.
   const openHelperSettings = (back = false): void => {
     dialog.push(
       <DialogSelect
@@ -513,7 +513,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
           say(reasonOf(e, "That did not save."), "error");
         }}
       />,
-      "Worker models",
+      "Helper models",
     );
   };
 
@@ -540,14 +540,14 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
           onBack={goBack}
           onSaved={(c) => {
             done();
-            say(`Workers now get ${c.access} access.`);
+            say(`Helpers now get ${c.access} access.`);
           }}
           onFailed={(e) => {
             done();
             say(reasonOf(e, "That did not save."), "error");
           }}
         />,
-        "Worker access",
+        "Helper access",
       );
     else if (id === "limits")
       open(

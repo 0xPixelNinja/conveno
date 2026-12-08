@@ -2,7 +2,7 @@
 import { cleanModelName } from "@conveno/core";
 import { Box, Text } from "ink";
 import { useEffect, useRef, useState } from "react";
-import { ACCESS_TEXT, WORKER_ACCESS, type WorkerAccess } from "../../worker-access.js";
+import { ACCESS_TEXT, WORKER_ACCESS, type WorkerAccess } from "../../helper-access.js";
 import type { AppActions, HelperBlock, WorkerModelsData } from "../contract.js";
 import { cutCells, Spinner, useKeys } from "../kit/index.js";
 import { tint, useKit } from "../kit/util.js";

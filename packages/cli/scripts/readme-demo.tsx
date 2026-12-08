@@ -42,7 +42,7 @@ const waking: Look = { status: "idle", unreadCount: 1 };
 const working = (statusText: string): Look => ({ status: "busy", statusText, unreadCount: 0 });
 
 const base = {
-  boss: { n: 1, cli: "claude", model: "opus · high", age: 18, lead: true },
+  main: { n: 1, cli: "claude", model: "opus · high", age: 18, lead: true },
   api: { n: 2, cli: "codex", model: "gpt-5 · high", age: 16 },
   login: { n: 3, cli: "opencode", model: "kimi-k2", age: 16 },
   styles: { n: 4, cli: "antigravity", model: "gemini-3", age: 15 },
@@ -87,8 +87,8 @@ async function play(columns: number, height: number): Promise<{ frames: Frame[];
   };
 
   const store = fakeStore({
-    sessions: team({ boss: working("planning") }),
-    activity: say('you → Claude Code (boss) "add a login page, then ship the release notes"'),
+    sessions: team({ main: working("planning") }),
+    activity: say('you → Claude Code (main) "add a login page, then ship the release notes"'),
   });
 
   const r = renderAt(
@@ -133,17 +133,17 @@ async function play(columns: number, height: number): Promise<{ frames: Frame[];
   await snap(2.4);
 
   store.set({
-    sessions: team({ boss: working("handing out work"), api: waking, login: waking }),
+    sessions: team({ main: working("handing out work"), api: waking, login: waking }),
     activity: say(
-      'Claude Code (boss) → Codex (api) "fix the failing auth tests"',
-      'Claude Code (boss) → OpenCode (login) "build the login form"',
+      'Claude Code (main) → Codex (api) "fix the failing auth tests"',
+      'Claude Code (main) → OpenCode (login) "build the login form"',
     ),
   });
   await snap(1.6);
 
   store.set({
     sessions: team({
-      boss: working("handing out work"),
+      main: working("handing out work"),
       api: working("fixing auth tests"),
       login: working("building the form"),
       styles: waking,
@@ -151,13 +151,13 @@ async function play(columns: number, height: number): Promise<{ frames: Frame[];
     activity: say(
       "Codex (api) woke up",
       "OpenCode (login) woke up",
-      'Claude Code (boss) → Antigravity (styles) "match the new colours"',
+      'Claude Code (main) → Antigravity (styles) "match the new colours"',
     ),
   });
   await snap(1.6);
 
   const busy = {
-    boss: working("reviewing"),
+    main: working("reviewing"),
     api: working("fixing auth tests"),
     login: working("building the form"),
     styles: working("updating the theme"),
@@ -166,7 +166,7 @@ async function play(columns: number, height: number): Promise<{ frames: Frame[];
     sessions: team({ ...busy, docs: waking }),
     activity: say(
       "Antigravity (styles) woke up",
-      'Claude Code (boss) → Grok Build (docs) "write the release notes"',
+      'Claude Code (main) → Grok Build (docs) "write the release notes"',
     ),
   });
   await snap(1.6);
@@ -205,7 +205,7 @@ async function play(columns: number, height: number): Promise<{ frames: Frame[];
 
   store.set({
     sessions: team({ ...busy, api: idle, docs: working("publishing") }),
-    activity: say('Codex (api) → Claude Code (boss) "all auth tests pass"'),
+    activity: say('Codex (api) → Claude Code (main) "all auth tests pass"'),
   });
   await snap(3.2);
   r.unmount();
@@ -281,7 +281,7 @@ function animate(frames: Frame[], still: number) {
 }
 
 const ALT =
-  "A recording of the Conveno home screen. Claude Code session boss leads four sessions: Codex api, OpenCode login, Antigravity styles and Grok Build docs. Boss sends each one a task, and each idle session wakes up and starts working. Grok Build docs turns amber and asks: publish now? You select it, type yes, publish it, and press enter. Docs gets back to work, and Codex api reports that all auth tests pass.";
+  "A recording of the Conveno home screen. Claude Code session main leads four sessions: Codex api, OpenCode login, Antigravity styles and Grok Build docs. The lead sends each one a task, and each idle session wakes up and starts working. Grok Build docs turns amber and asks: publish now? You select it, type yes, publish it, and press enter. Docs gets back to work, and Codex api reports that all auth tests pass.";
 
 // Wide for a desktop page, narrow for a phone: the app itself in a narrow terminal.
 const SIZES = { "": [88, 18], "-narrow": [56, 18] } as const;

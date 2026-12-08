@@ -56,7 +56,7 @@ export type MessageContent = z.infer<typeof MessageContent>;
 export const MESSAGE_KINDS = ["text", "handoff", "system"] as const;
 export type MessageKind = (typeof MESSAGE_KINDS)[number];
 
-/** How a worker's turn ended, as its tool reported it. */
+/** How a helper's turn ended, as its tool reported it. */
 export const TURN_OUTCOMES = [
   "completed",
   "interrupted",
@@ -71,8 +71,8 @@ export type TurnOutcome = z.infer<typeof TurnOutcome>;
 export const TASK_TITLE_MAX = 80;
 
 /**
- * On a message the daemon posts for a worker when a turn on a task the lead gave it ends: the
- * worker's final answer goes back to the lead without the worker sending it. `replyTo` is the task.
+ * On a message the daemon posts for a helper when a turn on a task the lead gave it ends: the
+ * helper's final answer goes back to the lead without the helper sending it. `replyTo` is the task.
  */
 export const ResultMeta = z.object({
   /** The task message this answers. */
@@ -87,9 +87,9 @@ export const ResultMeta = z.object({
     .optional(),
   /** The turn ended with a question to the lead or the person, so it is not done. */
   question: z.literal(true).optional(),
-  /** The person typed this turn in the worker's window while the task was open. */
+  /** The person typed this turn in the helper's window while the task was open. */
   afterPerson: z.literal(true).optional(),
-  /** The tool did not say what the worker answered: the body is only a status. */
+  /** The tool did not say what the helper answered: the body is only a status. */
   noText: z.literal(true).optional(),
 });
 export type ResultMeta = z.infer<typeof ResultMeta>;
@@ -114,7 +114,7 @@ export const messageEnvelopeShape = {
    * from other computers: then the current holder decides.
    */
   fromLead: z.boolean().optional(),
-  /** Set on a worker's result for a task (`ResultMeta`). */
+  /** Set on a helper's result for a task (`ResultMeta`). */
   result: ResultMeta.optional(),
 };
 

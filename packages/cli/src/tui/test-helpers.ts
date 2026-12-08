@@ -9,7 +9,7 @@ const ISO = "2026-11-27T14:00:00.000Z";
 export function session(n: number, over: Partial<Session> = {}): Session {
   return {
     id: ID(n),
-    name: `worker-${n}`,
+    name: `helper-${n}`,
     cli: "claude",
     deviceId: "dev",
     cwd: "/work",

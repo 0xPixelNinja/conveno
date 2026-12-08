@@ -248,7 +248,7 @@ export default {
     };
 
     // The agent's last answer in each session: the text parts of its newest assistant message,
-    // from session.text.ended. It goes with the end of the turn, as the worker's result.
+    // from session.text.ended. It goes with the end of the turn, as the helper's result.
     const answers = new Map();
     // Sessions with a session.text.ended since their last report, and hooks waiting for one.
     const fresh = new Set();

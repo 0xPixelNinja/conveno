@@ -129,7 +129,7 @@ export async function onFrame(
   }
   if (req.method === "permission.ask" || req.method === "needs.wait") {
     // An ask stays open until answered, so it must not hold the connection's queue: the
-    // worker's heartbeats travel on the same connection and would stall behind it.
+    // helper's heartbeats travel on the same connection and would stall behind it.
     const started = (async () => dispatch(daemon, conn, req))();
     started.then(
       (result) => send(conn, makeResult(req.id, result)),

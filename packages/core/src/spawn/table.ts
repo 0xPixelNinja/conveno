@@ -1,6 +1,6 @@
 import type { SpawnCliSpec } from "../cli-descriptor.js";
 import { CLI_DESCRIPTORS } from "../clis/index.js";
-import type { WorkerModelChoice } from "../worker-models.js";
+import type { WorkerModelChoice } from "../helper-models.js";
 
 export type { AcpCliSpec, SpawnCliSpec } from "../cli-descriptor.js";
 

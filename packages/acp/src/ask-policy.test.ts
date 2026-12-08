@@ -18,7 +18,7 @@ const make = (answers: Answer[], unanswered: "deny" | "allow" = "deny", timeoutM
   const asked: { title?: string; kind?: string; timeoutMs: number; unanswered: string }[] = [];
   const waiting: (string | null)[] = [];
   const policy = new AskSpawnerPolicy(new AllowListPolicy(() => false), {
-    spawnerName: "boss",
+    spawnerName: "main",
     unanswered,
     timeoutMs,
     ask: async (p) => {
@@ -47,7 +47,7 @@ describe("AskSpawnerPolicy", () => {
 
   it("does not ask when the inner policy allows", async () => {
     const policy = new AskSpawnerPolicy(new AllowListPolicy(() => false), {
-      spawnerName: "boss",
+      spawnerName: "main",
       unanswered: "deny",
       ask: async () => {
         throw new Error("must not ask");
@@ -63,7 +63,7 @@ describe("AskSpawnerPolicy", () => {
     expect(asked).toHaveLength(1);
     const other = await policy.decide(ask("npm publish", "execute"), signal);
     expect(other.allowed).toBe(false);
-    expect(other.why).toBe("denied by boss");
+    expect(other.why).toBe("denied by main");
     expect(asked).toHaveLength(2);
     // The agent is told allow_once, never allow_always.
     const again = await policy.decide(ask("npm test", "execute"), signal);
@@ -72,7 +72,7 @@ describe("AskSpawnerPolicy", () => {
 
   it("denies when the spawner says no", async () => {
     const d = await make(["deny"]).policy.decide(ask("x", "execute"), signal);
-    expect(d).toMatchObject({ allowed: false, why: "denied by boss" });
+    expect(d).toMatchObject({ allowed: false, why: "denied by main" });
     expect(d.outcome).toEqual({ outcome: "selected", optionId: "no" });
   });
 
@@ -84,15 +84,15 @@ describe("AskSpawnerPolicy", () => {
     expect(allowed.reason).toContain("no answer in 1 min");
   });
 
-  it("says the worker went offline when the ask ended that way", async () => {
+  it("says the helper went offline when the ask ended that way", async () => {
     const denied = await make(["worker_offline"]).policy.decide(ask("x", "execute"), signal);
-    expect(denied).toMatchObject({ allowed: false, why: "the worker went offline while waiting" });
+    expect(denied).toMatchObject({ allowed: false, why: "the helper went offline while waiting" });
     const allowed = await make(["worker_offline"], "allow").policy.decide(
       ask("x", "execute"),
       signal,
     );
     expect(allowed.allowed).toBe(true);
-    expect(allowed.reason).toContain("the worker went offline while waiting");
+    expect(allowed.reason).toContain("the helper went offline while waiting");
   });
 
   it("follows the setting when there is no spawner", async () => {
@@ -106,7 +106,7 @@ describe("AskSpawnerPolicy", () => {
     const ctl = new AbortController();
     const waiting: (string | null)[] = [];
     const policy = new AskSpawnerPolicy(new AllowListPolicy(() => false), {
-      spawnerName: "boss",
+      spawnerName: "main",
       unanswered: "deny",
       ask: () => new Promise(() => undefined),
       waiting: (t) => {
@@ -123,19 +123,19 @@ describe("AskSpawnerPolicy", () => {
   it("names the user when the person answered, and the spawner otherwise", async () => {
     const mk = (by?: string) =>
       new AskSpawnerPolicy(new AllowListPolicy(() => false), {
-        spawnerName: "boss",
+        spawnerName: "main",
         unanswered: "deny",
         ask: async () => ({ answer: "deny", ...(by ? { by } : {}) }),
       });
     expect((await mk(OWNER_SESSION_ID).decide(ask("x"), signal)).why).toBe("denied by the user");
-    expect((await mk("other").decide(ask("x"), signal)).why).toBe("denied by boss");
+    expect((await mk("other").decide(ask("x"), signal)).why).toBe("denied by main");
   });
 
   it("takes the request off the person's screen when the turn is cancelled", async () => {
     const ctl = new AbortController();
     let cleared = 0;
     const policy = new AskSpawnerPolicy(new AllowListPolicy(() => false), {
-      spawnerName: "boss",
+      spawnerName: "main",
       unanswered: "deny",
       ask: () => new Promise(() => undefined),
       cancelled: () => {

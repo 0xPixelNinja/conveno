@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:bfef21b42b35bc1e5a9b4d1637fb7ddf9b35997399c9b03525d0bd4656052884 synced: 2026-12-08 -->
+<!-- source: README.md sha256:d05d0c161ec76052930e928771018d452a54a7ee1959e21a34fc78777624c122 synced: 2026-12-08 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -35,10 +35,10 @@ Node 24 이상이 필요하며, macOS, Linux, Windows에서 사용할 수 있습
 리더인 Claude Code에게 점심 전까지 실패하는 인증 테스트를 고치고 로그인 페이지를 마무리해 달라고 합니다. Claude Code는 테스트를 Codex 세션에, 폼을 아침부터 쉬고 있던 OpenCode 세션에 맡깁니다. 두 세션이 모두 깨어나 작업을 시작합니다. Codex는 끝나면 결과를 알려 줍니다. 문서를 쓰는 Grok Build는 사용자만 답할 수 있는 질문이 생겨서 해당 행이 호박색으로 바뀝니다. 활동 로그는 그 회의의 회의록처럼 읽힙니다.
 
 ```text
-10:27  Claude Code (boss) → Codex (api) "fix the failing auth tests"
-10:28  Claude Code (boss) → OpenCode (login-page) "build the login form"
+10:27  Claude Code (main) → Codex (api) "fix the failing auth tests"
+10:28  Claude Code (main) → OpenCode (login-page) "build the login form"
 10:28  OpenCode (login-page) woke up
-10:41  Codex (api) → Claude Code (boss) "all three fixed, tests pass"
+10:41  Codex (api) → Claude Code (main) "all three fixed, tests pass"
 10:44  Grok Build (docs) is waiting for you: publish now?
 ```
 

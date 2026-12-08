@@ -29,12 +29,12 @@ import type { EventPayload, Session, SessionId } from "@conveno/protocol";
 import { openInBrowser } from "../account.js";
 import { type Ctx, connectOpts } from "../ctx.js";
 import { tilde } from "../fmt.js";
+import { readWorkerAccess, saveWorkerAccess } from "../helper-access.js";
 import { realInstallDeps } from "../installers.js";
 import { readLimits, saveLimits } from "../limits.js";
 import { chosenTools, settingsFile } from "../tools.js";
 import { isNewer, latestVersion, runUpdate } from "../update.js";
 import { VERSION } from "../version.js";
-import { readWorkerAccess, saveWorkerAccess } from "../worker-access.js";
 import { ACTIVITY_MAX, appendActivity, createActivityTracker } from "./activity.js";
 import {
   type AppActions,

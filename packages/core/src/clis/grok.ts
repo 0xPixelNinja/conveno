@@ -27,8 +27,8 @@ export const grok = {
     acp: {
       binaries: ["grok"],
       args: ["agent", "--no-leader", "stdio"],
-      // With `[ui] permission_mode = "always-approve"` in Grok's config, a worker would run every
-      // tool without asking, whatever its access. `yoloMode: false` turns that off for the worker's
+      // With `[ui] permission_mode = "always-approve"` in Grok's config, a helper would run every
+      // tool without asking, whatever its access. `yoloMode: false` turns that off for the helper's
       // session only (checked live on 2.0.13), so Conveno decides; full access still allows all.
       sessionMeta: { yoloMode: false },
       note: "",

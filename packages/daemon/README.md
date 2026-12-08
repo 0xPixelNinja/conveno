@@ -2,7 +2,7 @@
 
 `convenod`: the local daemon. It serves the Conveno IPC protocol (JSON-RPC 2.0 over NDJSON) on a
 Unix socket or Windows named pipe, stores sessions and messages in SQLite, and tracks which sessions
-are alive. All rules (naming, liveness, orchestrator, mailbox) come from `@conveno/core`.
+are alive. All rules (naming, liveness, lead, mailbox) come from `@conveno/core`.
 
 This is a private workspace package. `@conveno/cli` bundles it and ships it as `dist/daemon.js`.
 
@@ -64,7 +64,7 @@ SIGINT or SIGTERM after closing cleanly.
   Open questions (`needs`) and done watches are kept in the store across a restart.
   `session.list` returns open sessions (away ones included); `includeOffline` also returns closed ones.
 - Status text is reduced to one line: control characters become spaces and whitespace collapses.
-- Clients cannot send `system` messages, and `conveno`, `orchestrator`, `system` and `user` are
+- Clients cannot send `system` messages, and `conveno`, `system` and `user` are
   reserved session names. Binding a session to the connection that registered it is planned.
 - Idle exit: after `idleExitMs` with no online sessions, no client that follows every event (the app)
   and no pairing running.

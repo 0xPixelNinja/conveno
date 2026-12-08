@@ -223,7 +223,7 @@ function Rule({ title, width }: { title: string; width: number }) {
 
 /**
  * What the detail panel shows about one session: its state, model, folder, who started it, the
- * question waiting on you, its last messages and its workers, in `height` rows. The panel's title
+ * question waiting on you, its last messages and its helpers, in `height` rows. The panel's title
  * names the session. A section is cut at the bottom, and left out when not one of its rows fits.
  */
 export function DetailBody({
@@ -267,7 +267,7 @@ export function DetailBody({
     ...field("where", where),
     ...(spawner ? field("spawned", `by ${sessionLabel(spawner, all)}`) : []),
     ...(workers.length > 0
-      ? field("workers", `${workers.length} (${busy} working, ${workers.length - busy} idle)`)
+      ? field("helpers", `${workers.length} (${busy} working, ${workers.length - busy} idle)`)
       : []),
     ...((s.unreadCount ?? 0) > 0 ? field("unread", String(s.unreadCount)) : []),
   ];
@@ -326,7 +326,7 @@ export function DetailBody({
   }
   if (workers.length > 0) {
     sections.push({
-      title: "Workers",
+      title: "Helpers",
       rows: workers.map((w) => {
         const wi = stateIcon(w, k.ascii);
         return (

@@ -10,7 +10,7 @@ The code asks for a role, never a colour. Every role has a truecolor value for d
 
 | Role | Meaning | Truecolor dark | Truecolor light | 256 dark / light | 16-colour |
 |---|---|---|---|---|---|
-| `entry` | The accent. Orchestrator dot, live tier, links, the spinner's point | `#8CA6FF` | `#2346D9` | 111 / 26 | `34` blue |
+| `entry` | The accent. Lead dot, live tier, links, the spinner's point | `#8CA6FF` | `#2346D9` | 111 / 26 | `34` blue |
 | `stamp` | Needs the owner: waiting on a question | `#FFB547` | `#9A5700` | 215 / 130 | `33` yellow |
 | `ok` | Healthy, done, answered | `#7BD88F` | `#1E7B3A` | 114 / 28 | `32` green |
 | `warn` | Works, but will bite later. Always followed by a fix | `#FFB547` | `#8A5200` | 215 / 94 | `33` yellow |
@@ -26,8 +26,8 @@ Rules:
 - Dim (SGR 2) is not used. `quiet` is a real colour, because dim renders inconsistently.
 - Underline (SGR 4) is for URLs only.
 - `stamp` and `warn` share a hue on purpose. Context separates them: `stamp` is for waiting, `warn` is always paired with `!` and a fix line.
-- `entry` is for the orchestrator, the live tier, links, and the spinner's point (the mark's point) only; it is never used for decoration, headings, commands or the prompt. Commands are bold ink; the prompt `›` is `quiet`. Section titles are plain bold or quiet.
-- Colour is never the only carrier of meaning. Every colour sits beside a glyph or a word (`!`, `x`, `waiting`, `orchestrator`).
+- `entry` is for the lead, the live tier, links, and the spinner's point (the mark's point) only; it is never used for decoration, headings, commands or the prompt. Commands are bold ink; the prompt `›` is `quiet`. Section titles are plain bold or quiet.
+- Colour is never the only carrier of meaning. Every colour sits beside a glyph or a word (`!`, `x`, `waiting`, `lead`).
 - The version is shown in `info` (`conveno 0.1.1` in `--help`). `conveno --version` alone prints the bare version, no colour.
 - Reset (SGR 0) at the end of every coloured span and every line, so a crash never leaves the terminal tinted.
 - Background colours are never set in plain output. The full-screen app sets one: the selected-row highlight.
@@ -72,7 +72,7 @@ Glyphs come from `tokens.terminal.glyphs`; their colours from `tokens.terminal.g
 | arrow, routed to | `→` | `->` | `quiet` |
 | rule | `─` | `-` | `quiet` |
 
-Status shapes are exactly `tokens.status.shapes` (the orchestrator is a small c with a blue point in the UI, and `●` in entry followed by the word `orchestrator` in the terminal), the same five shapes the `status-*` icons and the UI chips use: busy is a filled dot (ink), idle a ring (quiet), waiting a dot inside a ring (stamp, `◉`), offline a short dash (quiet), error a two-stroke cross (error, `x`). The orchestrator is a filled blue dot and is the only blue status.
+Status shapes are exactly `tokens.status.shapes` (the lead is a small c with a blue point in the UI, and `●` in entry followed by the word `lead` in the terminal), the same five shapes the `status-*` icons and the UI chips use: busy is a filled dot (ink), idle a ring (quiet), waiting a dot inside a ring (stamp, `◉`), offline a short dash (quiet), error a two-stroke cross (error, `x`). The lead is a filled blue dot and is the only blue status.
 
 Plain command output has no emoji, no box-drawing frames, and no vertical margin glyph. The full-screen app is the one place boxes are used (section 4). Quoted blocks are set off with a `─` rule line and a two-space indent. Truncation is plain `...`.
 
@@ -109,7 +109,7 @@ ASCII frames: `c`, `c-`, `c--`, `c---`, `c--- *`, `c--- *`. Colour: the `c` and 
 - Paths shorten the home directory to `~`. Show the exact path whenever a file will be changed.
 - Blank line between blocks. No blank line at the start. One trailing blank line is not printed.
 - Tables group by device when more than one device is paired: device name in bold, `(this device)` quiet, then its rows.
-- The orchestrator row gets a blue `●` and the word `orchestrator` at the end of the row. Other rows use the status glyph for their state (section 3): ink `●` busy, quiet `○` idle, yellow `◉` waiting, quiet `-` offline, red `x` error.
+- The lead row gets a blue `●` and the word `lead` at the end of the row. Other rows use the status glyph for their state (section 3): ink `●` busy, quiet `○` idle, yellow `◉` waiting, quiet `-` offline, red `x` error.
 - Counts come last: `7 ok, 1 warning, 0 problems`. Singular and plural are correct (`1 warning`).
 - Standard output holds results; warnings, errors and prompts go to stderr, so `conveno status | cat` stays clean.
 
@@ -196,7 +196,7 @@ Exit codes: `0` ok, `1` the command failed, `2` usage error or `--strict` warnin
 - Numbers have units: `10s`, `212 bytes`, `2 days`.
 - Do not say: please, simply, just, easy, magic, seamless, oops, awesome, successfully. No emoji. No exclamation marks.
 - Say "end-to-end encrypted" or "the relay sees only ciphertext". Do not say "secure" without saying how.
-- Say `orchestrator`, `handoff`, `delivery tier`, `device`, `pairing`. Do not invent synonyms.
+- Say `lead`, `handoff`, `delivery tier`, `device`, `pairing`. Do not invent synonyms.
 
 ## 7. Delivery tiers in text
 
@@ -295,7 +295,7 @@ daemon up 3h 12m · relay connected · end-to-end encrypted
 
   macbook-air (this device)
     SESSION           CLI  TIER       STATE    LAST ENTRY
-  ● claude@api-1      cl   live       busy     14:02:11  orchestrator
+  ● claude@api-1      cl   live       busy     14:02:11  lead
   ○ codex@api-2       cx   next turn  idle     14:02:09
   ○ opencode@docs-1   oc   inbox      idle     13:47:20
   ● claude@api-4      cl   live       busy     14:02:02
@@ -308,7 +308,7 @@ daemon up 3h 12m · relay connected · end-to-end encrypted
 6 sessions on 2 devices
 ```
 
-Two devices. `claude@api-1` holds the orchestrator point (blue `●`), `claude@api-4` is busy (ink `●`), idle sessions are `○`, `agy@web-1` is waiting on a question (`◉`), `grok@web-2` is offline (`-`).
+Two devices. `claude@api-1` holds the lead point (blue `●`), `claude@api-4` is busy (ink `●`), idle sessions are `○`, `agy@web-1` is waiting on a question (`◉`), `grok@web-2` is offline (`-`).
 
 ### `conveno doctor`
 
@@ -403,7 +403,7 @@ daemon up 3h 12m . relay connected . end-to-end encrypted
 
   macbook-air (this device)
     SESSION           CLI  TIER       STATE    LAST ENTRY
-  * claude@api-1      cl   live       busy     14:02:11  orchestrator
+  * claude@api-1      cl   live       busy     14:02:11  lead
   o codex@api-2       cx   next turn  idle     14:02:09
   o opencode@docs-1   oc   inbox      idle     13:47:20
   * claude@api-4      cl   live       busy     14:02:02

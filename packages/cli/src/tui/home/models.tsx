@@ -1,4 +1,4 @@
-/** "Worker models": the default model and effort background workers get, per CLI. */
+/** "Helper models": the default model and effort background helpers get, per CLI. */
 import { type MenuItem, type ModelMenu, modelLabel, type WorkerModelChoice } from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
 import { Box, Text } from "ink";
@@ -173,7 +173,7 @@ export function WorkerModelsScreen({
     actions
       .setWorkerModels(next)
       .then(
-        () => onSaved(`${nameOf(cli)} workers: ${modelLabel(entry) ?? "CLI default"}`),
+        () => onSaved(`${nameOf(cli)} helpers: ${modelLabel(entry) ?? "CLI default"}`),
         onFailed,
       );
   };
@@ -299,7 +299,7 @@ export function WorkerModelsScreen({
     }
     return frame(
       <>
-        <Quiet>The model and effort background workers get, when nobody asks for one.</Quiet>
+        <Quiet>The model and effort background helpers get, when nobody asks for one.</Quiet>
         <Box marginTop={1}>
           {listOf(4, (r) => modelLabel(data.choices[r.id as CliKind]) ?? "CLI default")}
         </Box>

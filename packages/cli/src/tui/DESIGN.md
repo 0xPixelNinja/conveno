@@ -102,7 +102,7 @@ message moves between two of them a dot travels along the wire between them.
   An ellipsis is fine for something shown in full elsewhere (a long session name or state in a
   table row: the details show it; a home Activity line: `a` shows the log wrapped), and below
   those sizes where the content does not fit. A list row cut that way shows whole under the list
-  while it is selected (Your tools, Worker access, the menu's hints). A choice's hint wraps
+  while it is selected (Your tools, Helper access, the menu's hints). A choice's hint wraps
   beside its label, or in a narrow window shows under the focused one. A card title too long for
   its border goes inside the card, wrapped. Buttons that do not fit go onto another row, each
   one whole. `pnpm --filter @conveno/cli fit-audit` draws every screen at these sizes and checks.
@@ -176,7 +176,7 @@ on a button, never both.
 - On the list: `↓`, `j` and `tab` go to the next row, and from the last row onto the primary
   button. `↑`, `k` and `shift+tab` go back. `→` jumps to the buttons. `space` and `enter` act on
   the row: they tick or untick it in a multi-select list (tools), and choose it and go on in a
-  single-select one (lead, workers' access).
+  single-select one (lead, helpers' access).
 - On the buttons: `←` and `→` move between them (they wrap); `tab` and `↓` go on; `↑`, `k` and
   `shift+tab` go back to the last row of the list (a card with no list has only buttons, and these
   keys move between them the other way). `enter` and `space` press the focused one.
@@ -269,7 +269,7 @@ One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the 
   other computers`.
 - Sessions: a titled box with one row per session. This computer first, then each other
   computer under its own heading. In a group the lead comes first, then the sessions that need
-  you (a question, a permission) or were denied, then the rest; workers sit under the session
+  you (a question, a permission) or were denied, then the rest; helpers sit under the session
   that started them, with a tree prefix. Columns: state glyph, SESSION (tool, name, `lead`),
   STATE (the session's status text, such as "waiting for permission: pnpm test", else the state
   word: `working`, `idle`, `waking up · 1 unread`, `when you type`), MODEL, AGE. Narrow windows
@@ -281,7 +281,7 @@ One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the 
   lines it is hidden and its newest line shows on the status line when nothing more urgent is
   there. `a` opens the whole log as a dialog at any time (wheel and arrows scroll, esc closes).
 - Detail of the selected session (state, model, folder, who started it, the question waiting
-  on you, last messages, its workers; a section that does not fit is cut at the bottom, and left
+  on you, last messages, its helpers; a section that does not fit is cut at the bottom, and left
   out when none of its rows fit): docked on the right at 140 columns and up. Below that,
   space opens it as a dialog titled with the session (the menu's "Show details" too; it is not in
   the menu while the detail is docked); `↑↓` in it move the selection and it
@@ -312,7 +312,7 @@ One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the 
   - Team: Start a helper · Show all the activity.
   - Settings: Your tools (`c`, the Check setup screen; its key bar has `s set up again`, which
     closes everything and runs the onboarding from the tool question) · Helper settings (a small
-    list of Worker access, Worker models and Helper downloads, each opening over it, so Esc goes
+    list of Helper access, Helper models and Helper downloads, each opening over it, so Esc goes
     back to Helper settings, then to the menu) · Account · Other computers.
   - Conveno: Update Conveno (only while a newer version is known and not installed; `u` works
     always) · Uninstall Conveno · Quit.
@@ -323,7 +323,7 @@ One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the 
 - Start a helper (`n`): pick a tool (only ones that are set up and can run in the background; one
   tool skips the question), type the task, then a summary with Start, Where (in the background, or
   in a new window; only when a terminal window can open on this computer, `canOpenWindow`), What it
-  may do (background only; defaults to Worker access) and Model (typed, empty means the default). Progress while it starts, and a
+  may do (background only; defaults to Helper access) and Model (typed, empty means the default). Progress while it starts, and a
   failure says why with Try again. The new session appears on the list.
   A tool that is set up but cannot run in the background yet (it needs its add-on, or Node.js) is
   listed greyed with a one-line reason and cannot be picked. `canOpenWindow` is false where no

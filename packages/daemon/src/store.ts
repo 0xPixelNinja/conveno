@@ -646,7 +646,7 @@ export class Store {
     }));
   }
 
-  /** Keep the open tasks of one worker (JSON). An empty list removes them. */
+  /** Keep the open tasks of one helper (JSON). An empty list removes them. */
   saveTasks(sessionId: string, json: string | undefined): void {
     if (json === undefined) this.run("DELETE FROM open_tasks WHERE session_id = ?", sessionId);
     else

@@ -1,4 +1,4 @@
-// The "ACP workers" part of `conveno doctor`: for each installed CLI, whether `conveno spawn`
+// The "ACP helpers" part of `conveno doctor`: for each installed CLI, whether `conveno spawn`
 // can drive it, and for Claude Code and Codex, how the adapter will run. Conveno installs nothing:
 // with the user's consent (conveno init) it runs a pinned adapter with npx, on first use.
 import {
@@ -19,7 +19,7 @@ interface AcpReadiness {
   command?: string;
   /** Where that comes from: `path:<bin>`, `npx:<pkg>@<version>` or `override:<command>`. */
   adapter?: string;
-  /** The command is fetched by npx the first time a worker starts. */
+  /** The command is fetched by npx the first time a helper starts. */
   onDemand?: true;
   /** What to install when nothing can run, for a CLI whose ACP server is a separate package. */
   install?: string;

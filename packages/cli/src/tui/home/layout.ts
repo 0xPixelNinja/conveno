@@ -101,7 +101,7 @@ const byNeed = (a: Session, b: Session): number =>
 /**
  * The table's rows: this computer first, then each other computer under its own heading. In a
  * group the lead comes first, then the sessions that need you, then the rest, oldest first; each
- * worker sits under the session that started it (`spawnedBy`). Headings show only when there is
+ * helper sits under the session that started it (`spawnedBy`). Headings show only when there is
  * more than one group, or the one group is another computer's.
  */
 export function sessionRows(sessions: readonly Session[]): SessionRow[] {

@@ -2,13 +2,13 @@ import type { Session } from "@conveno/protocol";
 import type { ConvenoClient } from "../client.js";
 import { readSpawnRecord, type SpawnRecord, spawnRecordPath } from "./registry.js";
 
-/** How long an MCP server inside an ACP worker waits for its host to register the session. */
+/** How long an MCP server inside an ACP helper waits for its host to register the session. */
 export const ACP_ATTACH_TIMEOUT_MS = 30_000;
 
 /**
- * The session an MCP server inside an ACP worker acts as. The `conveno acp-host` that started the
- * worker registers the session and owns it (heartbeat, status, unregister); the MCP server only
- * borrows its id, so the worker shows up once. The host writes the id into the spawn record after
+ * The session an MCP server inside an ACP helper acts as. The `conveno acp-host` that started the
+ * helper registers the session and owns it (heartbeat, status, unregister); the MCP server only
+ * borrows its id, so the helper shows up once. The host writes the id into the spawn record after
  * registering, which can be a moment after the agent starts its MCP servers, so this waits for it.
  */
 export async function attachAcpSession(

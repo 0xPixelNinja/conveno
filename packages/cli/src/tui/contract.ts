@@ -5,8 +5,8 @@
  */
 import type { ModelMenu, ModelMenus, WorkerModelChoice } from "@conveno/core";
 import type { CliKind, IpcResult, Session } from "@conveno/protocol";
+import type { WorkerAccessChoice } from "../helper-access.js";
 import type { LimitsChoice } from "../limits.js";
-import type { WorkerAccessChoice } from "../worker-access.js";
 
 /* ---------- data ---------- */
 
@@ -103,7 +103,7 @@ export interface FixPlan {
 
 /** The switches under Extras on the Setup screen. */
 export interface Extras {
-  /** Workers may fetch the Claude and Codex helpers when needed. */
+  /** Helpers may fetch the Claude and Codex helpers when needed. */
   helpers: boolean;
 }
 
@@ -192,9 +192,9 @@ export interface AppActions {
     window: boolean;
     name?: string;
     prompt: string;
-    /** Background only. Default: what Worker access says. */
+    /** Background only. Default: what Helper access says. */
     access?: "research" | "read" | "edit" | "full";
-    /** The tool's own model name. Default: what Worker models says, else the tool's own. */
+    /** The tool's own model name. Default: what Helper models says, else the tool's own. */
     model?: string;
   }): Promise<{ sessionId?: string; name?: string }>;
   /** Can a helper open in a terminal window on this computer (a terminal program is there). */
@@ -243,7 +243,7 @@ export interface AppActions {
   openAccountPage(): Promise<void>;
   /** Open the page where the 14-day trial starts, in the browser. */
   startTrial(): Promise<void>;
-  /** What background workers may do, as saved (the defaults when never chosen). */
+  /** What background helpers may do, as saved (the defaults when never chosen). */
   getWorkerAccess(): Promise<WorkerAccessChoice>;
   setWorkerAccess(choice: WorkerAccessChoice): Promise<void>;
   /** How much the sessions may do by themselves, as saved (the defaults when never chosen). */
@@ -261,7 +261,7 @@ export interface AppActions {
     needId: string,
     answer: { optionId?: string; text?: string },
   ): Promise<void>;
-  /** The CLIs workers can run, the user's default model for each, and the menus remembered so far. */
+  /** The CLIs helpers can run, the user's default model for each, and the menus remembered so far. */
   getWorkerModels(): Promise<WorkerModelsData>;
   /** Save the defaults for every CLI. An empty map removes the setting. */
   setWorkerModels(choices: Partial<Record<CliKind, WorkerModelChoice>>): Promise<void>;

@@ -87,7 +87,7 @@ const RegisterParams = z.object({
   name: SessionNameInput.optional(),
   cli: CliKind,
   cliVersion: z.string().min(1).max(64).optional(),
-  /** The worker's model and effort as a short label (`sonnet · high`), shown on its card. */
+  /** The helper's model and effort as a short label (`sonnet · high`), shown on its card. */
   model: z.string().min(1).max(200).optional(),
   /** The session runs in a desktop app of `cli`. See `Session.variant`. */
   variant: SessionVariant.optional(),
@@ -100,7 +100,7 @@ const RegisterParams = z.object({
   hostPids: HostPids.optional(),
   /** Set by the daemon when it spawned this session itself. */
   spawnedBy: SessionId.optional(),
-  /** The session's MCP server matched a spawn record: a worker, whoever asked for it. */
+  /** The session's MCP server matched a spawn record: a helper, whoever asked for it. */
   spawned: z.boolean().default(false),
   /**
    * A `conveno acp-host` registers the session it drives over the Agent Client Protocol: the
@@ -330,7 +330,7 @@ export const ipcMethods = {
   "session.heartbeat": {
     // `pid`: the MCP process beating. A row can have several attached processes (see
     // `session.register`); a daemon that restarted learns them again from their heartbeats.
-    // `model`: an ACP worker's model label, sent again so a daemon that restarted shows it.
+    // `model`: an ACP helper's model label, sent again so a daemon that restarted shows it.
     params: z.object({
       ...sid,
       pid: z.number().int().positive().optional(),
@@ -496,7 +496,7 @@ export const ipcMethods = {
       maxChars,
       /**
        * How the turn ended. Set only by the hook that reports the CLI's own end of turn; with it,
-       * a turn on a task from the lead posts the worker's result to the lead. Without it the call
+       * a turn on a task from the lead posts the helper's result to the lead. Without it the call
        * only records that the session is idle.
        */
       outcome: TurnOutcome.optional(),
@@ -527,9 +527,9 @@ export const ipcMethods = {
     params: z.object({ ...sid, via: z.enum(["tool", "cli", "home"]).optional() }),
     result: z.object({ orchestrator: SessionId, previous: SessionId.nullable() }),
   },
-  // A worker asks its spawner to allow a tool call its policy denies. Waits until the spawner
+  // A helper asks its spawner to allow a tool call its policy denies. Waits until the spawner
   // answers or `timeoutMs` passes (`0`: no time limit, it waits for the person as long as the
-  // worker runs). `no_spawner`: nobody online to ask, answered at once.
+  // helper runs). `no_spawner`: nobody online to ask, answered at once.
   "permission.ask": {
     params: z.object({
       ...sid,
@@ -551,7 +551,7 @@ export const ipcMethods = {
       by: SessionId.optional(),
     }),
   },
-  // The spawner answers a worker's request (see `permission.ask`).
+  // The spawner answers a helper's request (see `permission.ask`).
   "permission.answer": {
     params: z.object({
       ...sid,

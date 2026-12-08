@@ -57,7 +57,7 @@ export async function runLaunchFile(path: string): Promise<number> {
     const child = spawn(spec.file, spec.args, {
       cwd: spec.cwd,
       stdio: "inherit",
-      // A window opened from inside an ACP worker is a live session, whose hooks must run.
+      // A window opened from inside an ACP helper is a live session, whose hooks must run.
       env: Object.fromEntries(
         Object.entries(process.env).filter(([k]) => k !== "CONVENO_ACP_WORKER"),
       ),

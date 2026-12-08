@@ -1,5 +1,5 @@
 // Answers to `session/request_permission` (reference/src/acp/docs/protocol/v1/tool-calls.mdx,
-// "Requesting Permission"). A worker is denied what its access preset and allow list do not cover.
+// "Requesting Permission"). A helper is denied what its access preset and allow list do not cover.
 
 import { OWNER_SESSION_ID } from "@conveno/protocol";
 
@@ -23,7 +23,7 @@ export type PermissionOutcome =
 export interface PermissionDecision {
   allowed: boolean;
   outcome: PermissionOutcome;
-  /** Why, for the worker's log and the note to the spawner. */
+  /** Why, for the helper's log and the note to the spawner. */
   reason: string;
   /** For a denial: the short why for the note to the spawner ("denied by lead", "no answer in 60 s"). */
   why?: string;
@@ -159,7 +159,7 @@ export function convenoToolOf(call: {
   return m ? (m[1]?.toLowerCase() as (typeof CONVENO_TOOLS)[number]) : undefined;
 }
 
-/** What a policy asks of a tool call: may the worker make it without asking anyone. */
+/** What a policy asks of a tool call: may the helper make it without asking anyone. */
 export type AllowCheck = (call: {
   kind?: string | null | undefined;
   title?: string | null | undefined;
@@ -170,7 +170,7 @@ export class AllowListPolicy implements PermissionPolicy {
 
   async decide(ask: PermissionAsk, _signal?: AbortSignal): Promise<PermissionDecision> {
     const what = `${ask.title ?? "a tool call"} (${ask.kind ?? "other"})`;
-    // Conveno's own tools are how a worker reports back: the allow list never limits them.
+    // Conveno's own tools are how a helper reports back: the allow list never limits them.
     const own = convenoToolOf(ask) !== undefined || isRelayCommand(ask);
     if (own || this.allows({ kind: ask.kind, title: ask.title })) {
       const outcome = answer(ask, true);
@@ -196,7 +196,7 @@ export class AllowListPolicy implements PermissionPolicy {
 }
 
 /**
- * How long a worker waits for a person to answer a permission request or question, unless told
+ * How long a helper waits for a person to answer a permission request or question, unless told
  * otherwise: 30 minutes, so someone away from the screen still finds it.
  */
 export const ASK_TIMEOUT_MS = 1_800_000;
@@ -296,7 +296,7 @@ export class AskSpawnerPolicy implements PermissionPolicy {
           reply.answer === "unanswered"
             ? `no answer in ${waitText(timeoutMs)}`
             : reply.answer === "worker_offline"
-              ? "the worker went offline while waiting"
+              ? "the helper went offline while waiting"
               : "nobody could be asked";
         return deps.unanswered === "allow"
           ? this.allow(ask, what, `allowed ${what}: ${why}`)

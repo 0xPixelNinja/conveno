@@ -114,7 +114,7 @@ describe("warmAcpAdapters", () => {
   });
 });
 
-describe("conveno init: getting workers ready", () => {
+describe("conveno init: getting helpers ready", () => {
   const codexAdapter = { ...codexWithApproval, optional: [] };
   const exec = async (cmd: string, args: string[]) => {
     if ((cmd === "claude" || cmd === "codex") && args[0] === "--version") {

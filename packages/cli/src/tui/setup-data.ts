@@ -19,6 +19,7 @@ import { daemonProblem } from "../daemonError.js";
 import { unifiedDiff } from "../diff.js";
 import { inspect, type Row, toolStatus } from "../doctor.js";
 import { plainError, tilde } from "../fmt.js";
+import { ACCESS_TEXT, readWorkerAccess } from "../helper-access.js";
 import {
   applyOptions,
   approvalWrites,
@@ -29,7 +30,6 @@ import {
   renewedApprovals,
 } from "../init.js";
 import { chosenTools, connectedTools } from "../tools.js";
-import { ACCESS_TEXT, readWorkerAccess } from "../worker-access.js";
 import type {
   Checkup,
   CheckupLine,

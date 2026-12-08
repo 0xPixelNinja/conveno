@@ -191,7 +191,7 @@ export async function startTurnContext(
 
 /**
  * How a turn ended, from the CLI's own end-of-turn hook. With it, a turn on a task from the lead
- * posts the worker's answer to the lead (`turn.end`'s `outcome`, `finalText`, `nativeTurnId`).
+ * posts the helper's answer to the lead (`turn.end`'s `outcome`, `finalText`, `nativeTurnId`).
  */
 export interface TurnReport {
   outcome: TurnOutcome;
