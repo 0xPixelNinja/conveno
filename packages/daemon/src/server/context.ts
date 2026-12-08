@@ -56,6 +56,9 @@ export interface Conn {
 /** Is a window of the CLI open in `folder`? Undefined when it cannot be told. */
 export type WindowCheck = (folder: string) => Promise<boolean | undefined>;
 
+/** The conversations open windows were started to resume (lower case ids). Undefined when it cannot be told. */
+export type WindowThreads = () => Promise<string[] | undefined>;
+
 export class Daemon {
   readonly conns = new Set<Conn>();
   /** Reaches the owner's other devices; set by startDaemon unless disabled. */
@@ -99,6 +102,8 @@ export class Daemon {
   readonly windows = new Map<string, { cli: CliKind; cwd: string }>();
   /** Per-CLI check that a window is open in a folder (see `DaemonOptions.windowChecks`). Set at start. */
   windowChecks: Partial<Record<CliKind, WindowCheck>> = {};
+  /** Per-CLI list of resumed conversations (see `DaemonOptions.windowThreads`). Set at start. */
+  windowThreads: Partial<Record<CliKind, WindowThreads>> = {};
   /** A window check of the sweep is running: the next sweep does not start another. */
   windowSweeping = false;
   /** Sessions whose window a check has seen: only those are taken offline when it later finds none. */

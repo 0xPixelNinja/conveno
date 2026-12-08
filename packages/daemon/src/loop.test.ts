@@ -155,6 +155,32 @@ describe("wake limits", () => {
     expect((await sessionOf(c, x.id))?.wakeStopped).toBeUndefined();
   });
 
+  it("stops a lead and helper loop at the limit: the lead's task that hit it does not lift the pause", async () => {
+    const c = await setup({ limit: 60, windowMs: 3_600_000, chain: 2 });
+    const lead = (await register(c, { name: "main", cli: "opencode" })).session;
+    const helper = (await register(c, { name: "h", cli: "opencode" })).session;
+    await c.call("orchestrator.claim", { sessionId: lead.id });
+    await send(c, lead.id, "h", "task 0");
+    expect((await wake(c, helper.id)).messages.map((m) => bodyOf(m).text)).toEqual(["task 0"]);
+    await send(c, helper.id, "main", "result 0");
+    await c.call("turn.end", { sessionId: helper.id, allowContinue: false });
+    // The lead answers the result with its next task, inside the turn the result started.
+    expect((await wake(c, lead.id)).messages.map((m) => bodyOf(m).text)).toContain("result 0");
+    await send(c, lead.id, "h", "task 1");
+    expect((await wake(c, helper.id)).messages).toEqual([]);
+    expect((await sessionOf(c, helper.id))?.wakeStopped?.reason).toBe("chain");
+    // Asking again does not let it through: the lead's task stays held.
+    expect((await wake(c, helper.id)).messages).toEqual([]);
+    expect((await sessionOf(c, helper.id))?.wakeStopped?.reason).toBe("chain");
+    // The person's message starts it again, and brings the held task with it.
+    await c.call("owner.send", { to: "h", text: "go on" });
+    expect((await wake(c, helper.id)).messages.map((m) => bodyOf(m).text)).toEqual([
+      "task 1",
+      "go on",
+    ]);
+    expect((await sessionOf(c, helper.id))?.wakeStopped).toBeUndefined();
+  });
+
   it("tells the lead and the sender when a limit pauses a session, once", async () => {
     const c = await setup({ limit: 60, windowMs: 3_600_000, chain: 1 });
     const a = (await register(c, { name: "a", cli: "opencode" })).session;
@@ -167,7 +193,7 @@ describe("wake limits", () => {
     const { messages } = await c.call("message.inbox", { sessionId: b.id });
     const notice = messages.filter((m) => bodyOf(m).event === "session.paused");
     expect(notice.map((m) => bodyOf(m).detail)).toEqual([
-      "a paused: it and the others answered each other 1 times with nobody typing. A message from the lead or the user starts it again.",
+      "a paused: it and the others answered each other 1 times with nobody typing. Only the user can start it again: they type in its window.",
     ]);
     // Asking again does not send it again.
     await wake(c, a.id);

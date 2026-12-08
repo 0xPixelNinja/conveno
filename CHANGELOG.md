@@ -30,6 +30,10 @@
 
 ### Fixed
 
+- Codex: a closed session now comes back only when its own conversation is back in a window (`codex resume <id>`). A new `codex` in the same folder, or resuming another conversation there, no longer brings it back or runs its saved message where nobody can see it. A new window in a closed lead's folder still takes over the lead, and its saved messages go to that window's conversation.
+- The back-and-forth limit stops a lead and helper loop again. A message from the lead lifts only the hourly pause. After a back-and-forth pause only you can start the helper again, by typing in its window or sending it a message from Conveno, and the note to the lead says so.
+- A lead whose window cannot show question boxes (Grok, Antigravity) is no longer told to call `show_need` in Conveno's notes.
+
 - A lead with no question boxes (Grok, Antigravity) is now told when a window working on its task waits on you. The note says you answer on Conveno's screen or in that window.
 - Grok: pressing Ctrl+C on a lead's task no longer sends the lead an older turn's text as what it wrote so far. With nothing written, it says so.
 - A lead or a closed session whose only unread item is a lead-change notice shows "idle", not "waking up".

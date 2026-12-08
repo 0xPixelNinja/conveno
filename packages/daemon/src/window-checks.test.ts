@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { type Harness, type RawClient, register, startHarness } from "./test-utils.js";
 
 let h: Harness | undefined;
+let sinkOf: ObserverSink | undefined;
 afterEach(async () => {
   await h?.stop();
   h = undefined;
@@ -22,7 +23,7 @@ async function setup() {
     watch: () => undefined,
     async stop() {},
   };
-  const state = { open: true as boolean | undefined };
+  const state = { open: true as boolean | undefined, resumed: [] as string[] };
   const wakes: WakeArgs[] = [];
   h = await startHarness({
     observers: { codex: observer },
@@ -33,11 +34,13 @@ async function setup() {
       },
     },
     windowChecks: { codex: async () => state.open },
+    windowThreads: { codex: async () => state.resumed },
   });
   const c = await h.authed("cli");
   const peer = (await register(c, { name: "peer" })).session;
   const lead = (await register(c, { cli: "codex", cwd: CWD, pid: 4001, hostPid: 900 })).session;
   sink?.threadOpened({ nativeId: "thread-a", cwd: CWD });
+  sinkOf = sink;
   await new Promise((r) => setTimeout(r, 30));
   return { c, peer, lead, state, wakes };
 }
@@ -95,9 +98,78 @@ describe("Codex window checks", () => {
     await expect.poll(async () => (await rowOf(c, lead.id))?.status).toBe("offline");
     expect(wakes).toHaveLength(0);
     state.open = true;
+    state.resumed = ["thread-a"];
     h?.daemon.sweep();
     await expect.poll(() => wakes.length).toBe(1);
     expect((await rowOf(c, lead.id))?.status).not.toBe("offline");
+    expect(wakes[0]?.messages.map((m) => m.id)).toEqual([res.message.id]);
+  });
+
+  it("a new window in the folder (not a resume) does not bring a closed session back or run its mail", async () => {
+    const { c, peer, lead, state, wakes } = await setup();
+    state.open = false;
+    const res = await sendTo(c, peer.id, lead.name, "for the old window");
+    await expect.poll(async () => (await rowOf(c, lead.id))?.status).toBe("offline");
+    // A plain `codex` runs there now: a window is open, but it resumed no conversation.
+    state.open = true;
+    state.resumed = [];
+    h?.daemon.sweep();
+    await new Promise((r) => setTimeout(r, 100));
+    h?.daemon.sweep();
+    await new Promise((r) => setTimeout(r, 100));
+    expect((await rowOf(c, lead.id))?.status).toBe("offline");
+    expect(wakes).toHaveLength(0);
+    expect(await stateOf(c, peer.id, res.message.id)).toBe("stored");
+  });
+
+  it("resuming one conversation does not bring back another closed session in the folder", async () => {
+    const { c, peer, lead, state, wakes } = await setup();
+    // A second window with its own conversation and session.
+    sinkOf?.threadOpened({ nativeId: "thread-b", cwd: CWD });
+    await new Promise((r) => setTimeout(r, 50));
+    const other = (await c.call("session.list", { includeOffline: true })).sessions.find(
+      (s) => s.cli === "codex" && s.id !== lead.id,
+    );
+    expect(other).toBeDefined();
+    state.open = false;
+    const toLead = await sendTo(c, peer.id, lead.name, "for a");
+    const toOther = await sendTo(c, peer.id, (other as { name: string }).name, "for b");
+    await expect.poll(async () => (await rowOf(c, lead.id))?.status).toBe("offline");
+    await expect
+      .poll(async () => (await rowOf(c, (other as { id: string }).id))?.status)
+      .toBe("offline");
+    // `codex resume thread-a`: a is back with its mail, b stays closed and its mail stored.
+    state.open = true;
+    state.resumed = ["thread-a"];
+    h?.daemon.sweep();
+    await expect.poll(() => wakes.length).toBe(1);
+    expect(wakes[0]?.nativeId).toBe("thread-a");
+    expect(wakes[0]?.messages.map((m) => m.id)).toEqual([toLead.message.id]);
+    await new Promise((r) => setTimeout(r, 100));
+    expect((await rowOf(c, (other as { id: string }).id))?.status).toBe("offline");
+    expect(await stateOf(c, peer.id, toOther.message.id)).toBe("stored");
+    expect(wakes).toHaveLength(1);
+  });
+
+  it("a new window in a closed lead's folder takes the lead's row and gets its mail, never the old thread", async () => {
+    const { c, peer, lead, state, wakes } = await setup();
+    await c.call("orchestrator.claim", { sessionId: lead.id });
+    state.open = false;
+    const res = await sendTo(c, peer.id, lead.name, "for the lead");
+    await expect.poll(async () => (await rowOf(c, lead.id))?.status).toBe("offline");
+    // A plain `codex` opens in the folder: its MCP server registers, no conversation named.
+    state.open = true;
+    const fresh = (await register(c, { cli: "codex", cwd: CWD, pid: 4002, hostPid: 901 })).session;
+    expect(fresh.id).toBe(lead.id);
+    h?.daemon.sweep();
+    await new Promise((r) => setTimeout(r, 100));
+    // Nothing ran in the old conversation.
+    expect(wakes).toHaveLength(0);
+    // The server reports the new window's conversation: that is where the mail goes.
+    sinkOf?.threadClosed("thread-a");
+    sinkOf?.threadOpened({ nativeId: "thread-new", cwd: CWD });
+    await expect.poll(() => wakes.length).toBe(1);
+    expect(wakes[0]?.nativeId).toBe("thread-new");
     expect(wakes[0]?.messages.map((m) => m.id)).toEqual([res.message.id]);
   });
 });

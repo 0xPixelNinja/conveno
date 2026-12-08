@@ -32,7 +32,7 @@ import {
 } from "./lifecycle.js";
 import { createDaemonLog } from "./log.js";
 import type { RelayHub, RelayHubOptions } from "./relay/hub.js";
-import { AUTH_TIMEOUT_MS, Daemon, type WindowCheck } from "./server/context.js";
+import { AUTH_TIMEOUT_MS, Daemon, type WindowCheck, type WindowThreads } from "./server/context.js";
 import { restoreWatches } from "./server/done.js";
 import { stopHosted } from "./server/hosted.js";
 import { attach } from "./server/ipc.js";
@@ -99,6 +99,12 @@ export interface DaemonOptions {
    * what waited. A wake runs it first too, so a message for a quit window stays stored.
    */
   windowChecks?: Partial<Record<CliKind, WindowCheck>>;
+  /**
+   * Per-CLI list of the conversations its open windows were started to resume (`codex resume
+   * <id>`). A closed session comes back only when its own conversation is on it, never because
+   * some other window is open in its folder.
+   */
+  windowThreads?: Partial<Record<CliKind, WindowThreads>>;
   /**
    * Per-CLI observers of the CLI's own background server (Codex app-server), read only. They
    * confirm daemon wakes and report a conversation waiting on the person. See `DaemonObserver`.
@@ -184,6 +190,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     );
     if (opts.mono) daemon.mono = opts.mono;
     daemon.windowChecks = opts.windowChecks ?? {};
+    daemon.windowThreads = opts.windowThreads ?? {};
     // Nothing is wiped at start: sessions, their mail, the lead, open questions and done watches
     // stay, and only the normal retention applies.
     restoreNeeds(daemon);

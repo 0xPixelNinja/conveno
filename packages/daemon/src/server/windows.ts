@@ -179,12 +179,21 @@ export async function sweepWindows(daemon: Daemon): Promise<void> {
           closeWindows(daemon, first);
         }
       } else {
-        for (const r of rows) {
-          // Only a session whose conversation the server still has loaded: that is the one a
-          // `codex resume` brought back. A folder's other windows are not guessed at.
-          if (r.status === "offline" && daemon.windowClosed.has(r.id) && r.nativeId !== undefined) {
-            if (daemon.windows.get(r.nativeId)?.cli === cli) reopen(daemon, r);
-          }
+        // A session comes back only with its own conversation: a window started with
+        // `codex resume <its id>`. A new window in the folder, or another conversation resumed
+        // there, is not it. A window that resumes from inside (/resume) tells Conveno by its hooks.
+        const closed = rows.filter(
+          (r) =>
+            r.status === "offline" &&
+            daemon.windowClosed.has(r.id) &&
+            r.nativeId !== undefined &&
+            daemon.windows.get(r.nativeId)?.cli === cli,
+        );
+        if (closed.length === 0) continue;
+        const resumed = await daemon.windowThreads[cli]?.().catch(() => undefined);
+        if (resumed === undefined || daemon.stopping) continue;
+        for (const r of closed) {
+          if (resumed.includes((r.nativeId as string).toLowerCase())) reopen(daemon, r);
         }
       }
     }
