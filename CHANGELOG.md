@@ -4,6 +4,7 @@
 
 ### Added
 
+- Antigravity: when Antigravity asks to run a command, Conveno shows it as waiting in Antigravity's window, and clears it once you answer.
 - Groundwork for "needs you": a helper can tell Conveno it is waiting on you for a permission or a question, and Conveno keeps track of the answer. Only you can answer, from Conveno's screen.
 - Grok: when Grok asks to approve a tool call or asks you a question, Conveno shows it as waiting in Grok's own window.
 - Antigravity: when a helper session asks you a question, you can answer it from Conveno's screen. Any other question shows as waiting in Antigravity's window.
@@ -47,6 +48,7 @@
 - `conveno doctor` says that OpenCode older than 2.4.5 cannot answer questions from Conveno: they show in OpenCode's own window.
 - `conveno uninstall` now keeps the background service stopped. An OpenCode (or other) window that was still open used to start it again a second later. Setup or any `conveno` command starts it again.
 - `conveno uninstall` removes the OpenCode plugins folder when setup created it and nothing else is in it.
+- Antigravity: a conversation no longer stays "busy" after you decline a tool call or press Esc, so messages are delivered again instead of waiting until you type. A helper's or subagent's own activity no longer moves or ends your conversation's turn.
 - `conveno devices pair` and `join` without an account now say to sign in, instead of "The background service refused the request".
 - A background helper that stopped waking itself (after 20 rounds of back-and-forth, or 60 turns in an hour) now goes on when you send it a message. It used to stay stuck, and its row said to type in a window it doesn't have.
 - A question's heading and text no longer run together, and the question mark stays when the lead is told a helper is waiting. Setup, help and tool descriptions say "computer", not "machine".

@@ -1392,3 +1392,102 @@ describe("ask_question", () => {
     expect(agy.hookBudgetMs?.("Stop")).toBeUndefined();
   });
 });
+
+describe("conversations and permission prompts", () => {
+  const root = "ec33ebf9-0cba-4100-8142-c61503f6c587";
+  const sub = "0b1f6a52-3d4e-4f60-9a71-8c2d5e7f9a10";
+  const me = { id: newSessionId(), name: "agy@web", cli: "antigravity" };
+  const withPrompt = {
+    ...me,
+    needsYou: [
+      {
+        id: "agy-permission",
+        kind: "permission",
+        text: "Antigravity wants to run: ls",
+        allowText: false,
+        answerable: "in-window",
+        since: "2026-12-08T00:00:00.000Z",
+      },
+    ],
+  };
+  const make = (session: unknown) => {
+    const bind = vi.fn(async (_p: unknown) => ({ session }));
+    const clear = vi.fn(async () => ({ cleared: 1 }));
+    const turnEnd = vi.fn(async () => ({ messages: [], remaining: 0, orchestrator: null }));
+    const turnStart = vi.fn(async () => ({ session }));
+    const client = {
+      "session.bind": bind,
+      "session.setCwd": async () => ({}),
+      "needs.clear": clear,
+      "turn.end": turnEnd,
+      "turn.start": turnStart,
+      "message.deliver": async () => ({ messages: [], remaining: 0 }),
+    } as unknown as ConvenoClient;
+    return { client, bind, clear, turnEnd, turnStart };
+  };
+  const run = (client: ConvenoClient, event: string, payload: Record<string, unknown>) =>
+    agy.hook(event, payload, { client, hostPid: 1 });
+
+  it("a subagent's model calls and stops are not the agent's turn", async () => {
+    const { client, bind, turnEnd, turnStart } = make(me);
+    for (const event of ["SessionStart", "PreInvocation", "Stop"]) {
+      const out = await run(client, event, { conversationId: sub, rootConversationId: root });
+      expect(out).toEqual({ stdout: "", exitCode: 0 });
+    }
+    expect(bind).not.toHaveBeenCalled();
+    expect(turnEnd).not.toHaveBeenCalled();
+    expect(turnStart).not.toHaveBeenCalled();
+  });
+
+  it("the root conversation's own hooks bind the session to its id", async () => {
+    const { client, bind } = make(me);
+    await run(client, "PreInvocation", { conversationId: root, rootConversationId: root });
+    expect(bind).toHaveBeenCalledWith(expect.objectContaining({ nativeId: root, turnStart: true }));
+  });
+
+  it("a tool hook inside a subagent binds to the root conversation, not the subagent's", async () => {
+    const { client, bind } = make(me);
+    await run(client, "PostToolUse", { conversationId: sub, rootConversationId: root });
+    expect(bind).toHaveBeenCalledWith(expect.objectContaining({ nativeId: root }));
+  });
+
+  it("a hook without a root id still binds by the conversation id", async () => {
+    const { client, bind } = make(me);
+    await run(client, "PreInvocation", { conversationId: root });
+    expect(bind).toHaveBeenCalledWith(expect.objectContaining({ nativeId: root }));
+  });
+
+  it("Stop clears an open permission prompt", async () => {
+    const { client, clear, turnEnd } = make(withPrompt);
+    await run(client, "Stop", { conversationId: root, terminationReason: "NO_TOOL_CALL" });
+    expect(turnEnd).toHaveBeenCalledTimes(1);
+    expect(clear).toHaveBeenCalledWith({
+      sessionId: me.id,
+      id: "agy-permission",
+      reason: "cancelled",
+    });
+  });
+
+  it("a model call after the prompt means it was answered, and clears it", async () => {
+    const { client, clear } = make(withPrompt);
+    await run(client, "PreInvocation", { conversationId: root, rootConversationId: root });
+    expect(clear).toHaveBeenCalledWith({
+      sessionId: me.id,
+      id: "agy-permission",
+      reason: "answered_elsewhere",
+    });
+  });
+
+  it("clears nothing when no prompt is open, and survives a daemon without needs.clear", async () => {
+    const quiet = make(me);
+    await run(quiet.client, "PreInvocation", { conversationId: root });
+    await run(quiet.client, "Stop", { conversationId: root });
+    expect(quiet.clear).not.toHaveBeenCalled();
+    const old = make(withPrompt);
+    (old.client as unknown as Record<string, unknown>)["needs.clear"] = async () => {
+      throw Object.assign(new Error("method not found"), { code: -32601 });
+    };
+    const out = await run(old.client, "Stop", { conversationId: root });
+    expect(out).toEqual({ stdout: "", exitCode: 0 });
+  });
+});

@@ -330,6 +330,48 @@ describe("runAgyRelay", () => {
     );
   });
 
+  it("reads agy's log for its conversation while it runs, and stops reading when it ends", async () => {
+    const mk = async (appData: string | undefined) => {
+      const c = await make({
+        env: { ...agyEnv, ...(appData ? { ANTIGRAVITY_APP_DATA_DIR: appData } : {}) },
+      });
+      c.connect = (async () => ({
+        "session.list": async () => ({
+          sessions: [{ id: "01JABCDEFGHJKMNPQRSTVWXYZ0", status: "idle", nativeId: CONV }],
+        }),
+        close: async () => undefined,
+      })) as never;
+      return c;
+    };
+    let stopped = false;
+    const seen: Record<string, unknown>[] = [];
+    const watch = (async (o: { signal: AbortSignal } & Record<string, unknown>) => {
+      seen.push(o);
+      await new Promise<void>((r) => o.signal.addEventListener("abort", () => r(), { once: true }));
+      stopped = true;
+    }) as never;
+    const runWaker: RunWaker = async () => {
+      await new Promise((r) => setTimeout(r, 20));
+      expect(stopped).toBe(false);
+      return "superseded";
+    };
+    const run = vi.fn<SendRun>(async () => ok("{}"));
+    const c = await mk("/home/me/.gemini/antigravity-cli");
+    expect(await runAgyRelay(c, [], { runWaker, watch, run })).toBe(0);
+    expect(stopped).toBe(true);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({
+      sessionId: "01JABCDEFGHJKMNPQRSTVWXYZ0",
+      conversationId: CONV,
+      appDataDir: "/home/me/.gemini/antigravity-cli",
+    });
+    // Without agy's data folder in the environment there is nothing to read.
+    seen.length = 0;
+    const bare = await mk(undefined);
+    expect(await runAgyRelay(bare, [], { runWaker: async () => "superseded", watch, run })).toBe(0);
+    expect(seen).toHaveLength(0);
+  });
+
   it("serves its own conversation: the daemon supersedes it once the session moves on", async () => {
     const c = await make();
     c.connect = (async () => ({

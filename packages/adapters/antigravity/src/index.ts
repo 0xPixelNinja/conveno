@@ -67,6 +67,12 @@ const QUESTION_HOOK_BUDGET_MS = 140_000;
 export const QUESTION_WAIT_MS = 120_000;
 /** The id of the need a question sets on the session. */
 const QUESTION_NEED = "agy-question";
+/**
+ * The id of the need a command permission prompt sets on the session. `conveno agy-relay` sets it
+ * from agy's log (no hook reports a prompt) and clears it when the prompt is answered; the hooks
+ * clear it too when the agent goes on or the turn ends.
+ */
+export const PERMISSION_NEED = "agy-permission";
 /** Seconds for `PostToolUse`, which only clears the need. */
 const TOOL_DONE_TIMEOUT_SECONDS = 5;
 /** Seconds. Antigravity's own default is 30; hooks run in front of the model call, so keep ours short. */
@@ -719,14 +725,35 @@ async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<Conf
 const UUID = /^[0-9a-fA-F-]{8,64}$/;
 
 /**
+ * The conversation a hook belongs to: the root one. An agent's subagents run conversations of their
+ * own, with their own ids, and their hooks carry `rootConversationId`. The session follows the
+ * root, so a subagent's model call can neither move the window to its id nor end the turn.
+ */
+function rootConversation(input: unknown): string | undefined {
+  if (!isObject(input)) return undefined;
+  const own = input.conversationId;
+  const root = input.rootConversationId;
+  if (typeof root === "string" && UUID.test(root)) return root;
+  return typeof own === "string" && UUID.test(own) ? own : undefined;
+}
+
+/** True when the hook runs in a subagent's conversation, not the root one. */
+function inSubagent(input: unknown): boolean {
+  if (!isObject(input)) return false;
+  const own = input.conversationId;
+  const root = input.rootConversationId;
+  return typeof own === "string" && typeof root === "string" && root !== "" && own !== root;
+}
+
+/**
  * The hook's context with its conversation id, which the daemon binds to the window's session
  * (`session.bind`): that is how `conveno agy-relay` finds its session, and the window's session
  * follows `/new` and `/resume`. A session start or a model call may move the window to the
  * conversation; a Stop of any other conversation than the current one is ignored.
  */
 function withConversation(input: unknown, ctx: HookContext, turnStart: boolean): HookContext {
-  const id = isObject(input) ? input.conversationId : undefined;
-  if (typeof id !== "string" || !UUID.test(id)) return ctx;
+  const id = rootConversation(input);
+  if (id === undefined) return ctx;
   return { ...ctx, cli: ctx.cli ?? "antigravity", nativeId: id, turnStart };
 }
 
@@ -838,6 +865,27 @@ async function clearQuestion(
 }
 
 /**
+ * Clears the question and permission needs that are open on the session (or only `ids` of them).
+ * Best effort and never throws.
+ */
+async function clearOpenNeeds(
+  ctx: HookContext,
+  session: Session,
+  reason: "answered_elsewhere" | "cancelled" | "expired",
+  ids: readonly string[] = [QUESTION_NEED, PERMISSION_NEED],
+): Promise<void> {
+  const open = new Set((session.needsYou ?? []).map((n) => n.id));
+  for (const id of ids) {
+    if (!open.has(id)) continue;
+    try {
+      await ctx.client["needs.clear"]({ sessionId: session.id, id, reason });
+    } catch {
+      // An older daemon answers method-not-found: nothing to clear.
+    }
+  }
+}
+
+/**
  * `PreToolUse` for `ask_question`. agy shows its question card only after this hook allows the
  * call, and a message sent while the card is open is held until it closes, so Conveno cannot
  * answer an open card. Instead, when the session is a helper an agent started (`spawnedBy`: the
@@ -930,6 +978,8 @@ async function questionHook(
  */
 async function hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput> {
   if (!isHookEvent(event) && !isToolEvent(event)) return EMPTY;
+  // A subagent's own model calls and stops are not the agent's turn: the root conversation's are.
+  if (isHookEvent(event) && inSubagent(input)) return EMPTY;
   ctx = withConversation(input, ctx, event === "SessionStart" || event === "PreInvocation");
   const session = await sessionOf(ctx);
   if (isToolEvent(event)) {
@@ -943,10 +993,9 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
     const completed =
       (stop.terminationReason === undefined || stop.terminationReason === "NO_TOOL_CALL") &&
       (stop.error === undefined || stop.error === "");
-    // A question card that was open is over with the turn. Best effort, alongside the end record.
-    const open = session?.needsYou?.some((n) => n.id === QUESTION_NEED) === true;
-    const clearing =
-      session !== null && open ? clearQuestion(ctx, session, "cancelled") : undefined;
+    // A question card or a permission prompt that was open is over with the turn. Best effort,
+    // alongside the end record.
+    const clearing = session !== null ? clearOpenNeeds(ctx, session, "cancelled") : undefined;
     let reason = await endTurnContinuation(ctx, { allowContinue: completed });
     await clearing;
     // A relay belongs to an agy conversation, and a session can move between conversations.
@@ -975,6 +1024,10 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
     }
     if (reason === null) return EMPTY;
     return { stdout: JSON.stringify({ decision: "continue", reason }), exitCode: 0 };
+  }
+  // A model call after a permission prompt opened means the prompt was answered and the agent went on.
+  if (event === "PreInvocation" && session !== null) {
+    await clearOpenNeeds(ctx, session, "answered_elsewhere", [PERMISSION_NEED]);
   }
   // agy has no prompt hook: a model call while the session is not busy starts a turn nobody
   // handed over (the user typed it), so mark it busy here. A turn Conveno started is busy already.
