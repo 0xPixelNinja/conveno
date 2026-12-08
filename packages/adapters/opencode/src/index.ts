@@ -188,15 +188,6 @@ async function readText(path: string): Promise<string | null> {
   }
 }
 
-/** Setup refuses an OpenCode older than the minimum: the plugin would not load there. */
-function tooOld(version: [number, number, number]): Error {
-  const how = version[0] < 2 ? "opencode upgrade --major" : "opencode upgrade";
-  return new Error(
-    `OpenCode ${version.join(".")} is too old for Conveno, which needs OpenCode ${MIN_TEXT} or newer. ` +
-      `Update it with ${how}, then run conveno setup again. Nothing was changed.`,
-  );
-}
-
 /**
  * The plugin, for a known supported version. An unknown version gets none rather than a file that
  * might not load. An OpenCode 1 plugin Conveno wrote at the same path is replaced.
@@ -248,7 +239,6 @@ async function uninstallPlugin(env: AdapterEnv): Promise<ConfigChange[]> {
 
 async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
   const version = await installedVersion(env);
-  if (version !== undefined && !supported(version)) throw tooOld(version);
   return [...(await planMcp(env)), ...(await planPlugin(env, version))];
 }
 

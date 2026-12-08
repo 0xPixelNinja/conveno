@@ -1,4 +1,5 @@
 import type { CliKind } from "@conveno/protocol";
+import { CLI_DESCRIPTORS } from "./clis/index.js";
 import data from "./compat.json" with { type: "json" };
 
 /** A range of releases known to break something Conveno needs. */
@@ -119,6 +120,14 @@ export function compareVersions(a: string, b: string): number | undefined {
     if (d !== 0) return d;
   }
   return 0;
+}
+
+/** A version as shown to a person: a Grok Build 2 version carries "(beta)", others are as they are. */
+export function versionLabel(cli: CliKind, version: string): string {
+  const from = CLI_DESCRIPTORS.find((d) => d.id === cli)?.betaFrom;
+  return from !== undefined && (compareVersions(version, from) ?? -1) >= 0
+    ? `${version} (beta)`
+    : version;
 }
 
 export type CompatStatus =

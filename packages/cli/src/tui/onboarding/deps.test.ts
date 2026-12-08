@@ -83,7 +83,7 @@ describe("createOnboardingDeps", () => {
       ["codex", "Codex", true, false],
       ["opencode", "OpenCode", true, true],
       // Its settings still carry Conveno's entry, so it counts as connected without its program.
-      ["grok", "Grok Build (beta on 2.0)", false, true],
+      ["grok", "Grok Build", false, true],
     ]);
     // OpenCode 1.x is too old for Conveno, so an update is offered.
     expect(tools.find((t) => t.cli === "opencode")?.update).toEqual({ major: true });

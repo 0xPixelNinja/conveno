@@ -25,12 +25,12 @@
 - Conveno now stops waking a Claude Code window after 7 quick wake-ups in a row, just under Claude Code's own limit, and says so on its row and in the window instead of going quiet. Typing in the window starts it again.
 - Automatic turns are limited to 60 an hour per session (was 20), so a lead with several busy helpers keeps going. Back-and-forth between sessions still stops after 20 rounds with nobody typing. The row now says when a limit stopped a session.
 - Version checks now use a lowest supported version for each tool and a list of versions with known problems, kept up to date online. `conveno doctor` tells you in one line when a tool is too old or has a known problem. Supported: Claude Code 2.1.331 or newer, Codex 0.149.0, OpenCode 2.2.1, Antigravity 1.5.25, Grok Build 1.0.100 and Grok Build 2.0.5 (beta).
-- OpenCode 1 is no longer supported. Conveno now needs OpenCode 2.2.1 or newer. If you have an older OpenCode, setup asks you to update it first (`opencode upgrade --major` from OpenCode 1). `conveno uninstall` still removes what an older Conveno set up for OpenCode 1.
+- OpenCode 1 is no longer supported. Conveno now needs OpenCode 2.2.1 or newer. If you have an older OpenCode, setup and `conveno doctor` tell you to update it (`opencode upgrade --major` from OpenCode 1). `conveno uninstall` still removes what an older Conveno set up for OpenCode 1.
 - Conveno follows `OPENCODE_CONFIG_DIR` when you set it, for both the OpenCode config and the Conveno plugin.
 - When an OpenCode session asks for permission or asks you a question, it shows up in Conveno and you can answer it there. Questions with more than one field, and anything that looks like a password, stay in OpenCode. Answering questions from Conveno needs OpenCode 2.4.5 or newer.
 - Conveno now knows how far a message to an OpenCode session got: waiting in OpenCode's queue, shown to the AI, or unknown when OpenCode stopped answering.
 - The free plan now links 2 computers, and Pro links as many as you like. Before, linking computers needed Pro. A third computer on the free plan is turned away with "Free links 2 computers. Pro links as many as you like." and a button to start the 14-day trial. When Pro ends the account goes back to the free plan: your 2 most recently used computers keep working, and the others pause until you remove some or subscribe.
-- Conveno now supports Grok Build 2 alongside Grok Build 1. Support for Grok Build 2 is in beta, and Conveno shows "(beta on 2.0)" next to its name.
+- Conveno now supports Grok Build 2 alongside Grok Build 1. Support for Grok Build 2 is in beta, and Conveno marks a Grok Build 2 version "(beta)".
 - Grok Build 2 runs Conveno's hooks only in folders you trust, and asks you once per folder.
 
 ### Fixed
@@ -38,6 +38,9 @@
 - Codex: Conveno's tools inside Codex now find the same Conveno as your terminal when `XDG_RUNTIME_DIR`, `XDG_DATA_HOME` or `CODEX_HOME` is set. Codex starts its tool servers with only a few of your settings, so they used to look in the wrong place and fail to start. Run `conveno setup` again to update the entry.
 - Grok: a background helper now keeps to its access (read or edit) even when Grok itself is set to always approve. It used to change files without asking.
 - Background helpers in OpenCode and Antigravity can now ask you questions on Conveno's screen. Their questions used to be declined.
+- `conveno setup` now warns when a tool is too old or has a known problem, the same way `conveno doctor` does, instead of showing a plain tick. It still sets the tool up, so it works once you update it.
+- A too-old OpenCode no longer stops setup, and `conveno doctor` no longer says its config can't be read. It gives the one "too old" line. Doctor also no longer says a too-old tool is ready to be a helper.
+- Grok Build is no longer shown as "(beta on 2.0)" everywhere. Only a Grok Build 2 version is marked "(beta)".
 - Background helpers started over ACP now always reach the same Conveno as your windows. Grok Build 2 started their Conveno tools without XDG_RUNTIME_DIR, so on computers that set it a helper ended up talking to a second, empty Conveno and its messages went nowhere.
 - A tool's background listener that started before its Conveno connection was ready could stay unable to wake that session until the tool restarted.
 - Messages sent to an OpenCode session can no longer show up twice when a send is retried, and a message you remove from OpenCode's queue goes back to Conveno instead of getting lost.
