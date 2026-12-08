@@ -761,7 +761,7 @@ describe("home: the menu", () => {
     await m.press("\r", () => expect(m.frame()).toContain("╭─ Limits"));
     await vi.waitFor(() => expect(m.frame()).toContain("› 300"));
     await m.press("\r", () => expect(m.frame()).toContain("Back and forth in a row"));
-    await m.press(ESC, () => expect(m.frame()).toContain("Turns a session may start"));
+    await m.press(ESC, () => expect(m.frame()).toContain("Automatic turns an hour"));
     await m.press(ESC, () => expect(m.frame()).not.toContain("╭─ Limits"));
     expect(m.frame()).toContain("What would you like to do?");
   });

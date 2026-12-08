@@ -106,13 +106,11 @@ export function LimitsScreen({ actions, onBack, onSaved, onFailed }: LimitsProps
   };
   return (
     <Box flexDirection="column" width={room.width}>
-      <Lead>
-        {isTurns ? "Turns a session may start by itself, an hour" : "Back and forth in a row"}
-      </Lead>
+      <Lead>{isTurns ? "Automatic turns an hour" : "Back and forth in a row"}</Lead>
       <Quiet>
         {isTurns
-          ? "The lead and helpers wake each other. A session pauses at this."
-          : "Sessions answering each other, with nobody typing. Pauses at this."}
+          ? "How many turns a session may start by itself. It pauses at this."
+          : "Sessions answering each other with nobody typing. They pause at this."}
       </Quiet>
       <Box marginTop={1}>
         <PickList

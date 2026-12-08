@@ -10,7 +10,6 @@
 - A helper's question can now wait "until I answer". The wait choices are 1, 2, 5, 15 and 30 minutes, or until you answer; 30 minutes stays the usual.
 - Claude Code: a turn that ends on an error from Claude (rate limit, sign-in, server error) now reaches the lead as a failed result with the error text, instead of nothing (run `conveno setup` again to add the hook). Grok's failed turns carry their error text too.
 - A helper started from a terminal, with no lead set, keeps its result for you. It shows as an unread result on the helper in Conveno.
-
 - Grok Build 2.0.15 and later: a window you just opened now wakes and runs a turn as soon as a message arrives, even before you type. Grok is no longer asked to start a watcher, so there is no extra command to approve. In the default full-screen view the turn runs right away and shows when you touch the window. With `--minimal` it shows live. Grok 1, and windows where this cannot work, keep using the watcher.
 
 ### Changed
