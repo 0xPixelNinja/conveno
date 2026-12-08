@@ -7,6 +7,7 @@ import type { AdapterEnv } from "@conveno/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import codexDefault, { createCodexAdapter, TRUST_OPTION } from "./index.js";
 import {
+  dropEmptyHooksState,
   type HookMeta,
   hookStateEntries,
   hookStateKey,
@@ -452,5 +453,22 @@ describe("codex trust option", () => {
     const early = createCodexAdapter({ spawnFn: fakeServer([], { exitEarly: true }).spawnFn })
       .optional[0];
     expect(await early?.apply?.(env())).toMatchObject({ ok: false });
+  });
+});
+
+describe("dropEmptyHooksState", () => {
+  it("drops a [hooks.state] header with nothing under it", () => {
+    expect(dropEmptyHooksState("a = 1\n\n[hooks.state]\n\n[other]\nb = 2\n")).toBe(
+      "a = 1\n\n[other]\nb = 2\n",
+    );
+    expect(dropEmptyHooksState("a = 1\n\n[hooks.state]\n")).toBe("a = 1\n");
+  });
+
+  it("keeps a table that holds entries, or that was there before setup", () => {
+    const full = "[hooks.state]\nx = 1\n";
+    expect(dropEmptyHooksState(full)).toBe(full);
+    expect(dropEmptyHooksState("a = 1\n[hooks.state]\n", "[hooks.state]\n")).toBe(
+      "a = 1\n[hooks.state]\n",
+    );
   });
 });

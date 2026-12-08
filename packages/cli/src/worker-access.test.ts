@@ -18,15 +18,17 @@ describe("worker access", () => {
   it("defaults to full, no questions", async () => {
     const c = await make();
     expect(readWorkerAccess(c)).toEqual({ access: "full", unanswered: "deny", waitSec: 120 });
-    expect(workerAccessLine(c)).toBe("Workers: full · no questions");
+    expect(workerAccessLine(c)).toBe("Helpers: everything, no questions");
   });
 
   it("says what is saved, and that full asks nothing", async () => {
     const c = await make();
     saveWorkerAccess(c, { access: "read", unanswered: "allow", waitSec: 300 });
-    expect(workerAccessLine(c)).toBe("Workers: read · asks wait 5 min, then allow");
+    expect(workerAccessLine(c)).toBe(
+      "Helpers: read only · a question waits 5 min, then it is allowed",
+    );
     saveWorkerAccess(c, { access: "full" });
-    expect(workerAccessLine(c)).toBe("Workers: full · no questions");
+    expect(workerAccessLine(c)).toBe("Helpers: everything, no questions");
   });
 
   it("is one quiet line in conveno doctor", async () => {
@@ -36,6 +38,6 @@ describe("worker access", () => {
       workerAskTimeoutSec: 60,
     });
     await main(["doctor"], c);
-    expect(c.outText()).toContain("Workers: read · asks wait 1 min, then deny");
+    expect(c.outText()).toContain("Helpers: read only · a question waits 1 min, then it is denied");
   });
 });

@@ -47,12 +47,12 @@ describe("doctor: configured, not configured, needs an update", () => {
     expect(c.errText()).not.toContain("needs an update");
   });
 
-  it("says a CLI that was never set up is missing the MCP server and the hooks", async () => {
+  it("says a CLI that was never set up is missing the tools and the wake-up hooks", async () => {
     const c = await make({ adapters: [planned(change("mcp", "add"), change("hooks", "add"))] });
     expect(await main(["doctor"], c)).toBe(0);
     expect(c.outText()).toContain("not configured");
     expect(c.outText()).not.toContain("needs update");
-    expect(c.errText()).toContain("Codex is missing the MCP server and the hooks.");
+    expect(c.errText()).toContain("Codex is missing the tools and the wake-up hooks.");
     expect(c.errText()).toContain("conveno setup");
   });
 
@@ -65,7 +65,7 @@ describe("doctor: configured, not configured, needs an update", () => {
     expect(out).toContain("needs an update");
     const err = c.errText();
     expect(err).toContain("Codex needs an update.");
-    expect(err).toContain("the MCP server");
+    expect(err).toContain("the tools");
     expect(err).not.toContain("is missing");
     expect(err).toContain("fix  Run conveno setup");
     expect(out).toMatch(/^0 ok, 2 warnings, 0 problems$/m);
@@ -75,7 +75,7 @@ describe("doctor: configured, not configured, needs an update", () => {
     const c = await make({ adapters: [planned(change("mcp", "update"), change("hooks", "add"))] });
     expect(await main(["doctor"], c)).toBe(0);
     expect(c.errText()).toContain(
-      "Codex is missing the hooks and needs an update to the MCP server.",
+      "Codex is missing the wake-up hooks and needs an update to the tools.",
     );
   });
 
@@ -103,7 +103,7 @@ describe("doctor: configured, not configured, needs an update", () => {
     });
     await main(["doctor"], c);
     expect(c.errText()).toContain("Codex needs an update.");
-    expect(c.errText()).not.toContain("the hooks");
+    expect(c.errText()).not.toContain("the wake-up hooks");
   });
 
   it("treats an adapter without hooks (inbox) by its MCP part alone", async () => {

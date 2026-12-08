@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   type Adapter,
   type AdapterEnv,
+  type Baseline,
   type ConfigChange,
   type ConfigPart,
   compareVersions,
@@ -40,6 +41,7 @@ import {
 } from "./toml.js";
 import {
   convenoHooks,
+  dropEmptyHooksState,
   fileForms,
   hookStateEntries,
   normalizePath,
@@ -750,6 +752,7 @@ async function untrustChanges(
   env: AdapterEnv,
   deps: TrustDeps,
   mcp: ConfigChange[],
+  baseline?: Baseline,
 ): Promise<ConfigChange[]> {
   const path = configPath(env);
   const before = await readIfExists(path);
@@ -764,7 +767,10 @@ async function untrustChanges(
   }
   const first = mcp[0];
   const base = first ? first.after : before;
-  const after = renameHooks(untrustHooks(base, keys), await shiftedKeys(env));
+  const after = dropEmptyHooksState(
+    renameHooks(untrustHooks(base, keys), await shiftedKeys(env)),
+    baseline?.get(path),
+  );
   if (after === base) return mcp;
   if (first) return [{ ...first, after }];
   return [
@@ -793,9 +799,9 @@ export function createCodexAdapter(deps: TrustDeps = {}): Adapter & {
       return [...(await planMcp(env)), ...(await planHooks(env))];
     },
     optional: [createTrustOption(deps)],
-    async uninstallPlan(env) {
+    async uninstallPlan(env, baseline) {
       return [
-        ...(await untrustChanges(env, deps, await uninstallMcp(env))),
+        ...(await untrustChanges(env, deps, await uninstallMcp(env), baseline)),
         ...(await uninstallHooks(env)),
       ];
     },

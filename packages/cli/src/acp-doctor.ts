@@ -96,7 +96,7 @@ export function acpDoctorLines(
   ]);
   return [
     "",
-    `ACP workers ${q("(conveno spawn <cli>)")}`,
+    `Helpers ${q("(conveno spawn <cli>)")}`,
     ...columns(table),
     ...(rows.some((r) => r.install || r.onDemand)
       ? [

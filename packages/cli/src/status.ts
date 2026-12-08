@@ -61,7 +61,7 @@ function renderSessions(ctx: Ctx, sessions: Session[]): string {
     const title =
       device === undefined
         ? t.bold(tilde(key, ctx.home))
-        : `${t.bold(path ?? "")} ${q(`on ${device || "another device"}`)}`;
+        : `${t.bold(path ?? "")} ${q(`on ${device || "another computer"}`)}`;
     blocks.push([`  ${title}`, `  ${headLine}`, ...rowLines.map((l) => `  ${l}`)].join("\n"));
   }
   return blocks.join("\n\n");
@@ -73,18 +73,18 @@ function relaySummary(r: IpcResult<"relay.status"> | undefined): string {
   switch (r.state) {
     case "connected": {
       const online = r.peers.filter((p) => p.online).length;
-      return `connected, ${plural(online, "other device")} online`;
+      return `connected, ${plural(online, "other computer")} online`;
     }
     case "connecting":
       return "connecting";
     case "disconnected":
       return "not connected, trying again";
     case "revoked":
-      return "off, this device was removed";
+      return "off, this computer was removed";
     case "upgrade_required":
       return "off, Conveno needs an update";
     case "unpaired":
-      return "off, no paired devices";
+      return "off, no paired computers";
     default:
       return "off";
   }
@@ -124,9 +124,9 @@ export async function runStatus(ctx: Ctx, argv: string[] = []): Promise<number> 
     );
     ctx.out(`  ${t.paint("quiet", workerAccessLine(ctx))}\n`);
     if (relay && ["connected", "connecting", "disconnected"].includes(relay.state)) {
-      ctx.out(`  Your other devices: ${relaySummary(relay)}\n`);
+      ctx.out(`  Your other computers: ${relaySummary(relay)}\n`);
     } else if (relay?.state === "upgrade_required") {
-      ctx.out(`  Your other devices: ${relaySummary(relay)}\n`);
+      ctx.out(`  Your other computers: ${relaySummary(relay)}\n`);
       if (relay.detail) ctx.out(`  ${relay.detail}\n`);
     }
     if (sessions.length === 0) {

@@ -473,7 +473,7 @@ export async function runInit(ctx: Ctx, argv: string[], name: SetupName = "init"
   const access = early?.values["worker-access"];
   if (isWorkerAccess(access) && early?.values["dry-run"] !== true) {
     saveWorkerAccess(ctx, { access });
-    ctx.out(`${ctx.theme.status("ok")} Workers get ${access} access.\n`);
+    ctx.out(`${ctx.theme.status("ok")} Helpers get ${access} access.\n`);
   }
   if (typeof lead === "string" && early?.values["dry-run"] !== true) {
     writeSettings(dataPaths(ctx.platform, ctx.dataDir).settings, { leadCli: lead as CliKind });
@@ -502,15 +502,15 @@ export async function runInit(ctx: Ctx, argv: string[], name: SetupName = "init"
     {
       onStart: () =>
         ctx.out(
-          `${t.status("info")} Getting workers ready (the first download can take a minute).\n`,
+          `${t.status("info")} Getting helpers ready (the first download can take a minute).\n`,
         ),
     },
   ).catch(() => undefined);
   if (warmed?.status === "ready") {
-    ctx.out(`${t.status("ok")} Workers are ready.\n`);
+    ctx.out(`${t.status("ok")} Helpers are ready.\n`);
   } else if (warmed?.status === "failed") {
     ctx.out(
-      `${t.status("info")} Couldn't get workers ready now. They download the first time one starts.\n`,
+      `${t.status("info")} Couldn't get helpers ready now. They download the first time one starts.\n`,
     );
   }
   return 0;

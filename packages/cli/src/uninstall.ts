@@ -1,5 +1,5 @@
 import { readFile, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { type Baseline, writeSettings } from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
 import {
@@ -68,6 +68,28 @@ async function baselineOf(dir: string, entries: ManifestEntry[]): Promise<Baseli
   return out;
 }
 
+/**
+ * The folder a tool's config lived in at setup, read from the recorded paths, as the environment
+ * variable that points the adapter there. The variable may have changed since: uninstall must
+ * still find the file setup edited.
+ */
+function recordedHome(cli: CliKind, entries: ManifestEntry[]): [string, string] | undefined {
+  const rule = {
+    grok: { name: "GROK_HOME", up: { "config.toml": 0, "conveno.json": 1, "conveno.md": 1 } },
+    codex: { name: "CODEX_HOME", up: { "config.toml": 0, "hooks.json": 0 } },
+  } as const;
+  const r = (rule as Partial<Record<CliKind, { name: string; up: Record<string, number> }>>)[cli];
+  if (!r) return undefined;
+  for (const e of entries) {
+    if (e.cli !== cli) continue;
+    const up = r.up[basename(e.path)];
+    if (up === undefined) continue;
+    if (up === 1 && !/[\\/](hooks|rules)$/.test(dirname(e.path))) continue;
+    return [r.name, up === 0 ? dirname(e.path) : dirname(dirname(e.path))];
+  }
+  return undefined;
+}
+
 /** Remove Conveno's own entries from files that changed since init, through each adapter. */
 async function removeOwnEntries(
   ctx: Ctx,
@@ -77,12 +99,20 @@ async function removeOwnEntries(
   if (entries.length === 0) return { edited: [], failures: [] };
   const clis = new Set(entries.map((e) => e.cli));
   const found = (await detectAll(ctx)).filter((f) => clis.has(f.adapter.cli));
-  const { items, failures } = await collectPlans(
-    ctx,
-    found,
-    "uninstallPlan",
-    await baselineOf(dir, entries),
-  );
+  const baseline = await baselineOf(dir, entries);
+  const items: PlannedChange[] = [];
+  const failures: { cli: CliKind; message: string }[] = [];
+  for (const f of found) {
+    const home = recordedHome(f.adapter.cli, entries);
+    const at = home ? { ...ctx, env: { ...ctx.env, [home[0]]: home[1] } } : ctx;
+    const r = await collectPlans(at, [f], "uninstallPlan", baseline);
+    for (const i of r.items) {
+      // The launcher is shared: two adapters plan the same file once.
+      if (!items.some((x) => x.change.path === i.change.path && x.change.after === i.change.after))
+        items.push(i);
+    }
+    failures.push(...r.failures);
+  }
   const wanted = new Set(entries.map((e) => e.path));
   const mine: PlannedChange[] = items.filter((i) => wanted.has(i.change.path));
   if (mine.length > 0) await applyChanges(ctx, mine, { markRestored: true });

@@ -127,7 +127,7 @@ describe("conveno setup --worker-access", () => {
     const c = await make({ exec: execClaude });
     expect(await main(["setup", "--yes", "--worker-access", "read"], c)).toBe(0);
     expect(settings(c).workerAccess).toBe("read");
-    expect(c.outText()).toContain("Workers get read access.");
+    expect(c.outText()).toContain("Helpers get read access.");
   });
 
   it("keeps the saved level with --yes and does not write the default", async () => {

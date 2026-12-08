@@ -1,8 +1,10 @@
 import { existsSync } from "node:fs";
-import { chmod, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import claudeAdapter from "@conveno/adapter-claude";
 import codexWithApproval from "@conveno/adapter-codex";
+import grokAdapter from "@conveno/adapter-grok";
 import { connect } from "@conveno/client";
 import { dataPaths } from "@conveno/core";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -398,5 +400,36 @@ describe("usage errors", () => {
     expect(c.errText()).not.toContain("EACCES");
     expect(c.errText()).toContain("no permission");
     expect(claudeAdapter.cli).toBe("claude");
+  });
+});
+
+describe("uninstall finds the config setup edited", () => {
+  const grokExec = async (cmd: string, args: string[]) =>
+    cmd === "grok" && args[0] === "--version"
+      ? { code: 0, stdout: "grok 2.0.13\n" }
+      : { code: 1, stdout: "" };
+
+  it("uses the Grok folder recorded at setup when GROK_HOME changed since", async () => {
+    const first = join(await realpath(tmpdir()), `grok-home-a-${process.pid}`);
+    const c = await make({
+      adapters: [grokAdapter],
+      exec: grokExec,
+      env: { GROK_HOME: first },
+    });
+    await seed(join(first, "config.toml"), 'theme = "dark"\n');
+    await main(["setup", "--yes", "--cli", "grok"], c);
+    expect(await readFile(join(first, "config.toml"), "utf8")).toContain("conveno");
+    // The file is edited after setup, and GROK_HOME points somewhere else now.
+    await writeFile(
+      join(first, "config.toml"),
+      `later = 1\n${await readFile(join(first, "config.toml"), "utf8")}`,
+    );
+    (c.env as Record<string, string | undefined>).GROK_HOME = join(c.home, "elsewhere");
+    expect(await main(["uninstall", "--yes"], c)).toBe(0);
+    const text = await readFile(join(first, "config.toml"), "utf8");
+    expect(text).not.toContain("conveno");
+    expect(text).toContain("later = 1");
+    expect(text).toContain('theme = "dark"');
+    await rm(first, { recursive: true, force: true });
   });
 });

@@ -19,7 +19,7 @@ const program = (name: string) => {
   chmodSync(p, 0o755);
 };
 
-describe("doctor: ACP workers", () => {
+describe("doctor: helpers", () => {
   it("names the adapter package for Claude Code and Codex, and installs nothing", () => {
     program("opencode");
     const env = { PATH: dir, Path: dir, PATHEXT: ".CMD;.EXE" };

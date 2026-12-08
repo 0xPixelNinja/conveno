@@ -3,13 +3,13 @@
 exports[`doctor > is green after init with a daemon up 1`] = `
 "  ✓ daemon  running, 0 sessions
 
-    CLI     NAME         VERSION  MCP  HOOKS  DELIVERY                           NOTE
-  ✓ claude  Claude Code  2.1.4    yes  yes    next turn, end of turn, idle wake  wakes idle sessions with a hook (2.1.331 or newer uses its inbox)
+    CLI     NAME         VERSION  TOOLS  WAKE-UP  MESSAGES                           NOTE
+  ✓ claude  Claude Code  2.1.4    yes    yes      next turn, end of turn, idle wake  wakes idle sessions with a hook (2.1.331 or newer uses its inbox)
 
-ACP workers (conveno spawn <cli>)
+Helpers (conveno spawn <cli>)
   - claude  to enable, install the ACP adapter: npm i -g @agentclientprotocol/claude-agent-acp@0.112.0 (or run conveno setup to fetch it with npx)
 Adapters are third-party npm packages, fetched by npx on first use. They use the CLI's own sign-in.
-Workers: full · no questions
+Helpers: everything, no questions
 
 2 ok, 0 warnings, 0 problems
 "
@@ -21,7 +21,7 @@ exports[`doctor > reports each CLI, the daemon and fixes when nothing is set up 
   why  Conveno's background service is not listening at <tmp>/d.sock. Run "conveno daemon start".
   fix  Run conveno daemon start. It also starts when a CLI opens the Conveno MCP server.
 
-! Claude Code is missing the MCP server and the hooks.
+! Claude Code is missing the tools and the wake-up hooks.
   fix  Run conveno setup, then restart open Claude Code sessions.
 "
 `;
@@ -29,14 +29,14 @@ exports[`doctor > reports each CLI, the daemon and fixes when nothing is set up 
 exports[`doctor > reports each CLI, the daemon and fixes when nothing is set up > stdout 1`] = `
 "  ! daemon  not running
 
-    CLI     NAME         VERSION  MCP             HOOKS           DELIVERY  NOTE
+    CLI     NAME         VERSION  TOOLS           WAKE-UP         MESSAGES  NOTE
   ! claude  Claude Code  2.1.4    not configured  not configured  inbox     not fully configured
   - codex   Codex                                                           not found on PATH
 
-ACP workers (conveno spawn <cli>)
+Helpers (conveno spawn <cli>)
   - claude  to enable, install the ACP adapter: npm i -g @agentclientprotocol/claude-agent-acp@0.112.0 (or run conveno setup to fetch it with npx)
 Adapters are third-party npm packages, fetched by npx on first use. They use the CLI's own sign-in.
-Workers: full · no questions
+Helpers: everything, no questions
 
 0 ok, 2 warnings, 0 problems
 "
@@ -116,191 +116,7 @@ Conveno would change 2 files. Nothing else is touched.
 
   ~/.claude/settings.json  (new file)
     Add Conveno's SessionStart, UserPromptSubmit, PostToolUse, PostToolUseFailure, PermissionRequest, PermissionDenied, Notification, Stop and SessionEnd hooks to Claude Code. They deliver messages at the next prompt, after a tool call, at the end of a turn, or by waking an idle session through a background listener, and show on Conveno's screen when Claude is waiting for you. Allow Claude to call Conveno's tools (mcp__conveno) without asking. They message your other sessions and can start helpers.
-    @@ -0,0 +1,184 @@
-    +{
-    +  "hooks": {
-    +    "SessionStart": [
-    +      {
-    +        "hooks": [
-    +          {
-    +            "type": "command",
-    +            "command": "conveno",
-    +            "args": [
-    +              "hook",
-    +              "claude",
-    +              "SessionStart"
-    +            ],
-    +            "timeout": 5
-    +          }
-    +        ]
-    +      },
-    +      {
-    +        "hooks": [
-    +          {
-    +            "type": "command",
-    +            "command": "conveno",
-    +            "args": [
-    +              "hook",
-    +              "claude",
-    +              "Listen"
-    +            ],
-    +            "asyncRewake": true,
-    +            "timeout": 1728000
-    +          }
-    +        ]
-    +      }
-    +    ],
-    +    "UserPromptSubmit": [
-    +      {
-    +        "hooks": [
-    +          {
-    +            "type": "command",
-    +            "command": "conveno",
-    +            "args": [
-    +              "hook",
-    +              "claude",
-    +              "UserPromptSubmit"
-    +            ],
-    +            "timeout": 5
-    +          }
-    +        ]
-    +      }
-    +    ],
-    +    "PostToolUse": [
-    +      {
-    +        "hooks": [
-    +          {
-    +            "type": "command",
-    +            "command": "conveno",
-    +            "args": [
-    +              "hook",
-    +              "claude",
-    +              "PostToolUse"
-    +            ],
-    +            "timeout": 5
-    +          }
-    +        ]
-    +      }
-    +    ],
-    +    "PostToolUseFailure": [
-    +      {
-    +        "hooks": [
-    +          {
-    +            "type": "command",
-    +            "command": "conveno",
-    +            "args": [
-    +              "hook",
-    +              "claude",
-    +              "PostToolUseFailure"
-    +            ],
-    +            "timeout": 5
-    +          }
-    +        ]
-    +      }
-    +    ],
-    +    "PermissionRequest": [
-    +      {
-    +        "hooks": [
-    +          {
-    +            "type": "command",
-    +            "command": "conveno",
-    +            "args": [
-    +              "hook",
-    +              "claude",
-    +              "PermissionRequest"
-    +            ],
-    +            "timeout": 3600
-    +          }
-    +        ]
-    +      }
-    +    ],
-    +    "PermissionDenied": [
-    +      {
-    +        "hooks": [
-    +          {
-    +            "type": "command",
-    +            "command": "conveno",
-    +            "args": [
-    +              "hook",
-    +              "claude",
-    +              "PermissionDenied"
-    +            ],
-    +            "timeout": 5
-    +          }
-    +        ]
-    +      }
-    +    ],
-    +    "Notification": [
-    +      {
-    +        "matcher": "permission_prompt|elicitation_dialog",
-    +        "hooks": [
-    +          {
-    +            "type": "command",
-    +            "command": "conveno",
-    +            "args": [
-    +              "hook",
-    +              "claude",
-    +              "Notification"
-    +            ],
-    +            "timeout": 5
-    +          }
-    +        ]
-    +      }
-    +    ],
-    +    "Stop": [
-    +      {
-    +        "hooks": [
-    +          {
-    +            "type": "command",
-    +            "command": "conveno",
-    +            "args": [
-    +              "hook",
-    +              "claude",
-    +              "Stop"
-    +            ],
-    +            "timeout": 5
-    +          }
-    +        ]
-    +      },
-    +      {
-    +        "hooks": [
-    +          {
-    +            "type": "command",
-    +            "command": "conveno",
-    +            "args": [
-    +              "hook",
-    +              "claude",
-    +              "Listen"
-    +            ],
-    +            "asyncRewake": true,
-    +            "timeout": 1728000
-    +          }
-    +        ]
-    +      }
-    +    ],
-    +    "SessionEnd": [
-    +      {
-    +        "hooks": [
-    +          {
-    +            "type": "command",
-    +            "command": "conveno",
-    +            "args": [
-    +              "hook",
-    +              "claude",
-    +              "SessionEnd"
-    +            ],
-    +            "timeout": 5
-    +          }
-    +        ]
-    +      }
-    +    ]
-    +  },
-    +  "permissions": {
-    +    "allow": [
-    +      "mcp__conveno"
-    +    ]
-    +  }
-    +}
+    A new file of 185 lines, written to the path above.
 
 i Dry run: nothing was written. Run conveno init to apply.
 "
@@ -343,191 +159,7 @@ Conveno will change 2 files. Nothing else is touched.
 
   ~/.claude/settings.json  (new file)
     Add Conveno's SessionStart, UserPromptSubmit, PostToolUse, PostToolUseFailure, PermissionRequest, PermissionDenied, Notification, Stop and SessionEnd hooks to Claude Code. They deliver messages at the next prompt, after a tool call, at the end of a turn, or by waking an idle session through a background listener, and show on Conveno's screen when Claude is waiting for you. Allow Claude to call Conveno's tools (mcp__conveno) without asking. They message your other sessions and can start helpers.
-    @@ -0,0 +1,184 @@
-    +{
-    +  "hooks": {
-    +    "SessionStart": [
-    +      {
-    +        "hooks": [
-    +          {
-    +            "type": "command",
-    +            "command": "conveno",
-    +            "args": [
-    +              "hook",
-    +              "claude",
-    +              "SessionStart"
-    +            ],
-    +            "timeout": 5
-    +          }
-    +        ]
-    +      },
-    +      {
-    +        "hooks": [
-    +          {
-    +            "type": "command",
-    +            "command": "conveno",
-    +            "args": [
-    +              "hook",
-    +              "claude",
-    +              "Listen"
-    +            ],
-    +            "asyncRewake": true,
-    +            "timeout": 1728000
-    +          }
-    +        ]
-    +      }
-    +    ],
-    +    "UserPromptSubmit": [
-    +      {
-    +        "hooks": [
-    +          {
-    +            "type": "command",
-    +            "command": "conveno",
-    +            "args": [
-    +              "hook",
-    +              "claude",
-    +              "UserPromptSubmit"
-    +            ],
-    +            "timeout": 5
-    +          }
-    +        ]
-    +      }
-    +    ],
-    +    "PostToolUse": [
-    +      {
-    +        "hooks": [
-    +          {
-    +            "type": "command",
-    +            "command": "conveno",
-    +            "args": [
-    +              "hook",
-    +              "claude",
-    +              "PostToolUse"
-    +            ],
-    +            "timeout": 5
-    +          }
-    +        ]
-    +      }
-    +    ],
-    +    "PostToolUseFailure": [
-    +      {
-    +        "hooks": [
-    +          {
-    +            "type": "command",
-    +            "command": "conveno",
-    +            "args": [
-    +              "hook",
-    +              "claude",
-    +              "PostToolUseFailure"
-    +            ],
-    +            "timeout": 5
-    +          }
-    +        ]
-    +      }
-    +    ],
-    +    "PermissionRequest": [
-    +      {
-    +        "hooks": [
-    +          {
-    +            "type": "command",
-    +            "command": "conveno",
-    +            "args": [
-    +              "hook",
-    +              "claude",
-    +              "PermissionRequest"
-    +            ],
-    +            "timeout": 3600
-    +          }
-    +        ]
-    +      }
-    +    ],
-    +    "PermissionDenied": [
-    +      {
-    +        "hooks": [
-    +          {
-    +            "type": "command",
-    +            "command": "conveno",
-    +            "args": [
-    +              "hook",
-    +              "claude",
-    +              "PermissionDenied"
-    +            ],
-    +            "timeout": 5
-    +          }
-    +        ]
-    +      }
-    +    ],
-    +    "Notification": [
-    +      {
-    +        "matcher": "permission_prompt|elicitation_dialog",
-    +        "hooks": [
-    +          {
-    +            "type": "command",
-    +            "command": "conveno",
-    +            "args": [
-    +              "hook",
-    +              "claude",
-    +              "Notification"
-    +            ],
-    +            "timeout": 5
-    +          }
-    +        ]
-    +      }
-    +    ],
-    +    "Stop": [
-    +      {
-    +        "hooks": [
-    +          {
-    +            "type": "command",
-    +            "command": "conveno",
-    +            "args": [
-    +              "hook",
-    +              "claude",
-    +              "Stop"
-    +            ],
-    +            "timeout": 5
-    +          }
-    +        ]
-    +      },
-    +      {
-    +        "hooks": [
-    +          {
-    +            "type": "command",
-    +            "command": "conveno",
-    +            "args": [
-    +              "hook",
-    +              "claude",
-    +              "Listen"
-    +            ],
-    +            "asyncRewake": true,
-    +            "timeout": 1728000
-    +          }
-    +        ]
-    +      }
-    +    ],
-    +    "SessionEnd": [
-    +      {
-    +        "hooks": [
-    +          {
-    +            "type": "command",
-    +            "command": "conveno",
-    +            "args": [
-    +              "hook",
-    +              "claude",
-    +              "SessionEnd"
-    +            ],
-    +            "timeout": 5
-    +          }
-    +        ]
-    +      }
-    +    ]
-    +  },
-    +  "permissions": {
-    +    "allow": [
-    +      "mcp__conveno"
-    +    ]
-    +  }
-    +}
+    A new file of 185 lines, written to the path above.
 
   Backups go to ~/.conveno-data/backups/<timestamp>/
   Undo any time with: conveno uninstall
@@ -575,191 +207,7 @@ Conveno will change 4 files.
 
   ~/.claude/settings.json  (new file)
     Add Conveno's SessionStart, UserPromptSubmit, PostToolUse, PostToolUseFailure, PermissionRequest, PermissionDenied, Notification, Stop and SessionEnd hooks to Claude Code. They deliver messages at the next prompt, after a tool call, at the end of a turn, or by waking an idle session through a background listener, and show on Conveno's screen when Claude is waiting for you. Allow Claude to call Conveno's tools (mcp__conveno) without asking. They message your other sessions and can start helpers.
-    @@ -0,0 +1,184 @@
-    +{
-    +  "hooks": {
-    +    "SessionStart": [
-    +      {
-    +        "hooks": [
-    +          {
-    +            "type": "command",
-    +            "command": "conveno",
-    +            "args": [
-    +              "hook",
-    +              "claude",
-    +              "SessionStart"
-    +            ],
-    +            "timeout": 5
-    +          }
-    +        ]
-    +      },
-    +      {
-    +        "hooks": [
-    +          {
-    +            "type": "command",
-    +            "command": "conveno",
-    +            "args": [
-    +              "hook",
-    +              "claude",
-    +              "Listen"
-    +            ],
-    +            "asyncRewake": true,
-    +            "timeout": 1728000
-    +          }
-    +        ]
-    +      }
-    +    ],
-    +    "UserPromptSubmit": [
-    +      {
-    +        "hooks": [
-    +          {
-    +            "type": "command",
-    +            "command": "conveno",
-    +            "args": [
-    +              "hook",
-    +              "claude",
-    +              "UserPromptSubmit"
-    +            ],
-    +            "timeout": 5
-    +          }
-    +        ]
-    +      }
-    +    ],
-    +    "PostToolUse": [
-    +      {
-    +        "hooks": [
-    +          {
-    +            "type": "command",
-    +            "command": "conveno",
-    +            "args": [
-    +              "hook",
-    +              "claude",
-    +              "PostToolUse"
-    +            ],
-    +            "timeout": 5
-    +          }
-    +        ]
-    +      }
-    +    ],
-    +    "PostToolUseFailure": [
-    +      {
-    +        "hooks": [
-    +          {
-    +            "type": "command",
-    +            "command": "conveno",
-    +            "args": [
-    +              "hook",
-    +              "claude",
-    +              "PostToolUseFailure"
-    +            ],
-    +            "timeout": 5
-    +          }
-    +        ]
-    +      }
-    +    ],
-    +    "PermissionRequest": [
-    +      {
-    +        "hooks": [
-    +          {
-    +            "type": "command",
-    +            "command": "conveno",
-    +            "args": [
-    +              "hook",
-    +              "claude",
-    +              "PermissionRequest"
-    +            ],
-    +            "timeout": 3600
-    +          }
-    +        ]
-    +      }
-    +    ],
-    +    "PermissionDenied": [
-    +      {
-    +        "hooks": [
-    +          {
-    +            "type": "command",
-    +            "command": "conveno",
-    +            "args": [
-    +              "hook",
-    +              "claude",
-    +              "PermissionDenied"
-    +            ],
-    +            "timeout": 5
-    +          }
-    +        ]
-    +      }
-    +    ],
-    +    "Notification": [
-    +      {
-    +        "matcher": "permission_prompt|elicitation_dialog",
-    +        "hooks": [
-    +          {
-    +            "type": "command",
-    +            "command": "conveno",
-    +            "args": [
-    +              "hook",
-    +              "claude",
-    +              "Notification"
-    +            ],
-    +            "timeout": 5
-    +          }
-    +        ]
-    +      }
-    +    ],
-    +    "Stop": [
-    +      {
-    +        "hooks": [
-    +          {
-    +            "type": "command",
-    +            "command": "conveno",
-    +            "args": [
-    +              "hook",
-    +              "claude",
-    +              "Stop"
-    +            ],
-    +            "timeout": 5
-    +          }
-    +        ]
-    +      },
-    +      {
-    +        "hooks": [
-    +          {
-    +            "type": "command",
-    +            "command": "conveno",
-    +            "args": [
-    +              "hook",
-    +              "claude",
-    +              "Listen"
-    +            ],
-    +            "asyncRewake": true,
-    +            "timeout": 1728000
-    +          }
-    +        ]
-    +      }
-    +    ],
-    +    "SessionEnd": [
-    +      {
-    +        "hooks": [
-    +          {
-    +            "type": "command",
-    +            "command": "conveno",
-    +            "args": [
-    +              "hook",
-    +              "claude",
-    +              "SessionEnd"
-    +            ],
-    +            "timeout": 5
-    +          }
-    +        ]
-    +      }
-    +    ]
-    +  },
-    +  "permissions": {
-    +    "allow": [
-    +      "mcp__conveno"
-    +    ]
-    +  }
-    +}
+    A new file of 185 lines, written to the path above.
 
   ~/.codex/config.toml  (new file)
     Add the "conveno" MCP server in Codex config (mcp_servers.conveno). It lets Codex call Conveno's own tools without asking each time (default_tools_approval_mode = "approve", this server only).
@@ -848,7 +296,7 @@ i Couldn't approve Conveno in Codex. It will ask you the first time you open it.
 i Codex asks you to approve Conveno once: run /hooks inside Codex.
   Next: type conveno to open the app and see your sessions.
 
-ACP workers let conveno spawn <cli> drive a worker over the Agent Client Protocol.
+Helpers let conveno spawn <cli> start another AI tool to work for you.
   Claude Code and Codex need a separate adapter for that. Adapters are third-party npm packages
   (Apache-2.0). Conveno does not bundle them; npx would download these on first use:
     @agentclientprotocol/claude-agent-acp@0.112.0
@@ -863,7 +311,7 @@ i Not asked. Run conveno setup --acp-adapters to allow npx, or install by hand:
 
 exports[`status > groups sessions by repo and marks the orchestrator, against a real daemon 1`] = `
 "✓ Conveno is running. 3 sessions online.
-  Workers: full · no questions
+  Helpers: everything, no questions
 
   /work/api
     SESSION            AI TOOL      STATE  WAITING
@@ -880,7 +328,7 @@ exports[`status > groups sessions by repo and marks the orchestrator, against a 
 
 exports[`status > says when there are no sessions 1`] = `
 "✓ Conveno is running. 0 sessions online.
-  Workers: full · no questions
+  Helpers: everything, no questions
 
 No sessions yet. Open an AI tool you have connected (type conveno to set one up) and it appears here.
 "
