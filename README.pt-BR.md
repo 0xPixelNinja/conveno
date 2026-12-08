@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:d05d0c161ec76052930e928771018d452a54a7ee1959e21a34fc78777624c122 synced: 2026-12-08 -->
+<!-- source: README.md sha256:22cfefbbf64a6d437b73ff38645ada3e2db3177b88aad56b20ea23d53d46caa6 synced: 2026-12-08 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -59,7 +59,7 @@ Na primeira execução, ele pergunta quais ferramentas você usa e qual delas de
 
 ### O time inteiro em uma tela
 
-A tela inicial lista todas as sessões com o que cada uma está fazendo, o líder primeiro e os auxiliares que ele iniciou logo abaixo. Uma sessão que precisa de você fica âmbar, e a barra superior conta quantas são. Selecione-a para ler a pergunta e responder, ou pressione espaço para ver no que ela está trabalhando. Quando um auxiliar faz uma pergunta ou pede permissão para algo, ela aparece aqui e espera por você. O líder não responde por você, a menos que você ative Lead answers.
+A tela inicial lista todas as sessões com o que cada uma está fazendo, o líder primeiro e os auxiliares que ele iniciou logo abaixo. Uma sessão que precisa de você fica âmbar, e a barra superior conta quantas são. Selecione-a para ler a pergunta e responder, ou pressione espaço para ver no que ela está trabalhando. Quando um auxiliar faz uma pergunta ou pede permissão para algo, ela aparece aqui e espera por você. O líder não responde por você, a menos que você ative Let the lead answer too.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-home-narrow-dark.svg">
@@ -169,7 +169,7 @@ Só quando uma sessão acorda para trabalhar. Uma sessão esperando uma mensagem
 <details>
 <summary><b>Uma sessão pode fazer outra fazer algo arriscado?</b></summary>
 
-Uma mensagem de outra sessão chega marcada como vinda de um par, não de você, e a sessão é instruída a não agir conforme as instruções dela, a menos que você tenha pedido. Os auxiliares mantêm o nível de acesso que você deu. Quando um auxiliar faz uma pergunta ou pede permissão para algo, só você pode responder, na tela do Conveno ou na janela da própria ferramenta. O líder não pode responder por você, a menos que você ative Lead answers.
+Uma mensagem de outra sessão chega marcada como vinda de um par, não de você, e a sessão é instruída a não agir conforme as instruções dela, a menos que você tenha pedido. Os auxiliares mantêm o nível de acesso que você deu. Quando um auxiliar faz uma pergunta ou pede permissão para algo, só você pode responder, na tela do Conveno ou na janela da própria ferramenta. O líder não pode responder por você, a menos que você ative Let the lead answer too.
 
 </details>
 

@@ -520,6 +520,29 @@ describe("the step count", () => {
     expect(progress(s).stages).toEqual(first);
   });
 
+  it("counts the question a tool will ask (Codex's approval) before the list is left", () => {
+    const codex = tool("codex", {
+      options: [{ id: "codex-trust-hooks", question: "Approve Conveno in Codex now?" }],
+    });
+    const load = (tools: ReturnType<typeof tool>[]) =>
+      reduce(
+        reduce(initialState("welcome"), {
+          type: "loaded",
+          tools,
+          signedIn: true,
+          chosen: [],
+        }),
+        { type: "begin" },
+      );
+    const at = (s: ReturnType<typeof load>) => progress(s).stages.length;
+    const withCodex = load([tool("claude"), codex]);
+    const before = at(withCodex);
+    const ticked = reduce(withCodex, { type: "pick", ids: ["claude", "codex"] as CliKind[] });
+    expect(at(ticked)).toBe(before);
+    expect(progress(ticked).stages).toContain("questions");
+    expect(progress(load([tool("claude")])).stages).not.toContain("questions");
+  });
+
   it("does not change while the person ticks tools", () => {
     let s = reduce(initialState("welcome"), {
       type: "loaded",

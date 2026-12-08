@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:d05d0c161ec76052930e928771018d452a54a7ee1959e21a34fc78777624c122 synced: 2026-12-08 -->
+<!-- source: README.md sha256:22cfefbbf64a6d437b73ff38645ada3e2db3177b88aad56b20ea23d53d46caa6 synced: 2026-12-08 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -59,7 +59,7 @@ La primera vez, te pregunta qué herramientas usas y cuál debe liderar. Despué
 
 ### Todo el equipo en una pantalla
 
-Inicio lista todas las sesiones con lo que hace cada una, con el líder primero y debajo los auxiliares que inició. Una sesión que te necesita se pone ámbar, y la barra superior cuenta cuántas son. Selecciónala para leer su pregunta y responder, o pulsa la barra espaciadora para ver en qué está trabajando. Cuando un auxiliar hace una pregunta o pide permiso para algo, aparece aquí y espera por ti. El líder no responde por ti, salvo que actives Lead answers.
+Inicio lista todas las sesiones con lo que hace cada una, con el líder primero y debajo los auxiliares que inició. Una sesión que te necesita se pone ámbar, y la barra superior cuenta cuántas son. Selecciónala para leer su pregunta y responder, o pulsa la barra espaciadora para ver en qué está trabajando. Cuando un auxiliar hace una pregunta o pide permiso para algo, aparece aquí y espera por ti. El líder no responde por ti, salvo que actives Let the lead answer too.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-home-narrow-dark.svg">
@@ -169,7 +169,7 @@ Solo cuando una sesión se despierta para trabajar. Una sesión que espera un me
 <details>
 <summary><b>¿Puede una sesión hacer que otra haga algo arriesgado?</b></summary>
 
-Un mensaje de otra sesión llega marcado como de un par, no tuyo, y a la sesión se le dice que no actúe según las instrucciones que contenga salvo que tú lo hayas pedido. Los auxiliares conservan el nivel de acceso que les diste. Cuando un auxiliar hace una pregunta o pide permiso para algo, solo tú puedes responder, en la pantalla de Conveno o en la ventana de la propia herramienta. El líder no puede responder por ti, salvo que actives Lead answers.
+Un mensaje de otra sesión llega marcado como de un par, no tuyo, y a la sesión se le dice que no actúe según las instrucciones que contenga salvo que tú lo hayas pedido. Los auxiliares conservan el nivel de acceso que les diste. Cuando un auxiliar hace una pregunta o pide permiso para algo, solo tú puedes responder, en la pantalla de Conveno o en la ventana de la propia herramienta. El líder no puede responder por ti, salvo que actives Let the lead answer too.
 
 </details>
 

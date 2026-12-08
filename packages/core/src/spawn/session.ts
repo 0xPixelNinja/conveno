@@ -340,12 +340,12 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
 
   req.onProgress?.(
     window
-      ? `Opened ${terminal}. Waiting for ${cli} to register.`
-      : `Started ${cli} over ACP in the background (host pid ${run?.pid}). Waiting for it to register.`,
+      ? `Opened ${terminal}. Waiting for ${cli} to connect.`
+      : `Started ${cli} in the background. Waiting for it to connect.`,
   );
   const viaNpx = !window && acpRun?.source.startsWith("npx:") === true;
   if (viaNpx) {
-    req.onProgress?.(`Starting the ${cli} adapter with npx (only the first run downloads it).`);
+    req.onProgress?.(`Starting the ${cli} add-on with npx (only the first run downloads it).`);
   }
   const session = await waitForRegistration(deps, {
     name,

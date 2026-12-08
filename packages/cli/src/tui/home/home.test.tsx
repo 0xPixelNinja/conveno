@@ -1336,6 +1336,37 @@ describe("the header at the computer limit", () => {
   });
 });
 
+describe("home: the details dialog", () => {
+  it("says idle, not waking up, for a session that hit its limit", async () => {
+    const stopped = fakeSession(1, {
+      name: "main",
+      isOrchestrator: true,
+      unreadCount: 7,
+      wakeStopped: { reason: "hourly", since: new Date(2026, 10, 27, 14, 0).toISOString() },
+    });
+    const m = mount({ columns: 100, rows: 30, state: { sessions: [stopped] } });
+    await flush();
+    await m.press(" ", () => expect(m.frame()).toContain("Not waking itself"));
+    expect(m.frame()).toContain("idle · 7 unread");
+    expect(m.frame()).not.toContain("waking up");
+  });
+
+  it("leaves the line that says no one is in charge readable at 80x24", async () => {
+    const m = mount({
+      columns: 80,
+      rows: 24,
+      state: { sessions: [fakeSession(2, { cli: "codex", name: "api-fix", unreadCount: 2 })] },
+    });
+    await flush();
+    expect(m.frame()).toContain("No one's in charge. Press l to pick one.");
+    await m.press(" ", () => expect(m.frame()).toContain("esc close"));
+    expect(m.frame()).toContain("No one's in charge. Press l to pick one.");
+    await m.press("\u001b", () => expect(m.frame()).not.toContain("esc close"));
+    await m.press("?", () => expect(m.frame()).toContain("All the keys"));
+    expect(m.frame()).toContain("No one's in charge. Press l to pick one.");
+  });
+});
+
 describe("home: a lead that is away or closed", () => {
   const at = (h: number, m: number) => new Date(2026, 10, 27, h, m).getTime();
   const iso = (h: number, m: number) => new Date(at(h, m)).toISOString();
@@ -1418,7 +1449,8 @@ describe("home: a lead that is away or closed", () => {
       columns: 120,
     });
     await flush();
-    expect(m.frame()).toContain(BANNER);
+    expect(m.frame()).toContain("Your lead's window is closed. Messages for it are kept.");
+    expect(m.frame()).not.toContain(BANNER);
   });
 
   it("keeps waiting: w hides the banner until the lead comes back and goes away again", async () => {

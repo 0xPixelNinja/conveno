@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:d05d0c161ec76052930e928771018d452a54a7ee1959e21a34fc78777624c122 synced: 2026-12-08 -->
+<!-- source: README.md sha256:22cfefbbf64a6d437b73ff38645ada3e2db3177b88aad56b20ea23d53d46caa6 synced: 2026-12-08 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -59,7 +59,7 @@ Node 24 이상이 필요하며, macOS, Linux, Windows에서 사용할 수 있습
 
 ### 팀 전체를 한 화면에서
 
-홈에는 모든 세션이 각자 하는 일과 함께 나열됩니다. 리더가 맨 위에 있고, 리더가 시작한 헬퍼가 그 아래에 있습니다. 사용자가 필요한 세션은 호박색으로 바뀌고, 상단 바에 그 개수가 표시됩니다. 세션을 선택하면 질문을 읽고 답할 수 있으며, 스페이스 키를 누르면 그 세션이 무엇을 하고 있는지 볼 수 있습니다. 헬퍼가 질문하거나 어떤 작업의 허락을 구하면 여기에 나타나서 기다립니다. "Lead answers"를 켜지 않으면 리더가 사용자 대신 답하는 일은 없습니다.
+홈에는 모든 세션이 각자 하는 일과 함께 나열됩니다. 리더가 맨 위에 있고, 리더가 시작한 헬퍼가 그 아래에 있습니다. 사용자가 필요한 세션은 호박색으로 바뀌고, 상단 바에 그 개수가 표시됩니다. 세션을 선택하면 질문을 읽고 답할 수 있으며, 스페이스 키를 누르면 그 세션이 무엇을 하고 있는지 볼 수 있습니다. 헬퍼가 질문하거나 어떤 작업의 허락을 구하면 여기에 나타나서 기다립니다. "Let the lead answer too"를 켜지 않으면 리더가 사용자 대신 답하는 일은 없습니다.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-home-narrow-dark.svg">
@@ -169,7 +169,7 @@ Conveno는 모델을 직접 호출하지 않으며 API 키도 없습니다. 각 
 <details>
 <summary><b>한 세션이 다른 세션에게 위험한 일을 시킬 수 있나요?</b></summary>
 
-다른 세션에서 온 메시지는 사용자가 아니라 동료(peer)에게서 왔다고 표시되어 도착하며, 세션은 사용자가 요청하지 않은 한 그 안의 지시대로 행동하지 말라고 안내받습니다. 헬퍼는 사용자가 준 접근 수준을 그대로 유지합니다. 헬퍼가 질문하거나 어떤 작업의 허락을 구하면, Conveno 화면이나 그 도구의 자체 창에서 사용자만 답할 수 있습니다. "Lead answers"를 켜지 않으면 리더는 사용자 대신 답할 수 없습니다.
+다른 세션에서 온 메시지는 사용자가 아니라 동료(peer)에게서 왔다고 표시되어 도착하며, 세션은 사용자가 요청하지 않은 한 그 안의 지시대로 행동하지 말라고 안내받습니다. 헬퍼는 사용자가 준 접근 수준을 그대로 유지합니다. 헬퍼가 질문하거나 어떤 작업의 허락을 구하면, Conveno 화면이나 그 도구의 자체 창에서 사용자만 답할 수 있습니다. "Let the lead answer too"를 켜지 않으면 리더는 사용자 대신 답할 수 없습니다.
 
 </details>
 

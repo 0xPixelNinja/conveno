@@ -718,7 +718,7 @@ describe("finish", () => {
 });
 
 describe("first-run approvals", () => {
-  it("names what Codex and Antigravity ask the first time, with the label to pick", async () => {
+  it("names what Codex asks the first time, with the label to pick, and nothing for Antigravity", async () => {
     const t = start({ tools: [tool("claude"), tool("codex"), tool("antigravity")] });
     await toTools(t);
     await next(t);
@@ -728,7 +728,8 @@ describe("first-run approvals", () => {
     await t.see("Conveno is ready.");
     await t.see("The first time you open them");
     expect(squash(t.frame())).toContain('choose "Review hooks" and trust only the ones that run');
-    expect(squash(t.frame())).toContain('"always allow"');
+    // Setup already wrote Antigravity's allow rule, so it has nothing to approve.
+    expect(squash(t.frame())).not.toContain("always allow");
     expect(t.frame()).not.toContain("user:conveno");
   });
 

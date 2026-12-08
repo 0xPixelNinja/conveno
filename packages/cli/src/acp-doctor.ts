@@ -91,7 +91,7 @@ export function acpDoctorLines(
         : r.noNpx
           ? `npx was not found on PATH. Install Node.js, or install the ACP adapter: ${r.install}`
           : r.install
-            ? `to enable, install the ACP adapter: ${r.install} (or run conveno setup to fetch it with npx)`
+            ? `to enable, type conveno, press /, and turn on Helper downloads under Helper settings. Or install the adapter yourself: ${r.install}`
             : q("its ACP server was not found on PATH"),
   ]);
   return [

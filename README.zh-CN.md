@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:d05d0c161ec76052930e928771018d452a54a7ee1959e21a34fc78777624c122 synced: 2026-12-08 -->
+<!-- source: README.md sha256:22cfefbbf64a6d437b73ff38645ada3e2db3177b88aad56b20ea23d53d46caa6 synced: 2026-12-08 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -59,7 +59,7 @@ conveno
 
 ### 整个团队在一个屏幕上
 
-主界面列出每个会话及其正在做的事，牵头的会话排在最前，它启动的协助会话排在下面。需要你的会话会变成琥珀色，顶部栏会统计有几个。选中它即可查看问题并回答，也可以按空格键查看它在做什么。当协助会话提出问题，或想要获得某项操作的许可时，会显示在这里等你处理。除非你打开“Lead answers”，牵头的会话不会替你回答。
+主界面列出每个会话及其正在做的事，牵头的会话排在最前，它启动的协助会话排在下面。需要你的会话会变成琥珀色，顶部栏会统计有几个。选中它即可查看问题并回答，也可以按空格键查看它在做什么。当协助会话提出问题，或想要获得某项操作的许可时，会显示在这里等你处理。除非你打开“Let the lead answer too”，牵头的会话不会替你回答。
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-home-narrow-dark.svg">
@@ -169,7 +169,7 @@ Conveno 自己不调用任何模型，也没有 API 密钥。每个会话都在�
 <details>
 <summary><b>一个会话能让另一个会话做危险的事吗？</b></summary>
 
-来自其他会话的消息会标明来自同伴，而不是你，并且会话被告知，除非你要求，否则不要按其中的指令行事。协助会话保持你给它的访问级别。当协助会话提出问题或想要获得某项操作的许可时，只有你能回答，在 Conveno 的界面上，或在该工具自己的窗口里。除非你打开“Lead answers”，牵头的会话不能替你回答。
+来自其他会话的消息会标明来自同伴，而不是你，并且会话被告知，除非你要求，否则不要按其中的指令行事。协助会话保持你给它的访问级别。当协助会话提出问题或想要获得某项操作的许可时，只有你能回答，在 Conveno 的界面上，或在该工具自己的窗口里。除非你打开“Let the lead answer too”，牵头的会话不能替你回答。
 
 </details>
 

@@ -72,6 +72,11 @@ interface DialogOptions {
   back?: boolean;
   /** Called when the dialog is closed by any means. */
   onClose?: () => void;
+  /**
+   * Rows at the bottom of the window the dialog leaves to the page. Default 1 (the key bar); 2
+   * also keeps the status line above it ("No one's in charge", a toast) readable.
+   */
+  keepRows?: 1 | 2;
 }
 
 interface Entry extends DialogOptions {
@@ -156,6 +161,7 @@ export function dialogBox(
   columns: number,
   rows: number,
   size: DialogSize = "medium",
+  keepRows: 1 | 2 = 1,
 ): { top: number; left: number; width: number; maxHeight: number; full: boolean } {
   const full = !atLeast(breakpointOf(columns), "medium");
   if (full) return { top: 0, left: 0, width: columns, maxHeight: rows, full };
@@ -171,7 +177,7 @@ export function dialogBox(
     top,
     left: Math.floor((columns - width) / 2),
     width,
-    maxHeight: Math.max(3, rows - top - 1),
+    maxHeight: Math.max(3, rows - top - keepRows),
     full,
   };
 }
@@ -316,7 +322,7 @@ function DialogLayer({
   // A click outside the panel closes it; a click inside that nothing else takes does nothing.
   useClick(backdrop, onOutside, { isActive: active });
   useClick(panel, () => undefined, { isActive: active });
-  const place = dialogBox(columns, rows, entry.size);
+  const place = dialogBox(columns, rows, entry.size, entry.keepRows);
   const label =
     entry.label ??
     (entry.dismissable === false ? undefined : entry.back ? "esc back" : "esc close");

@@ -50,7 +50,7 @@ describe("Steps", () => {
         "● Write the files",
         "✗ Check                  no write access",
         "· Start",
-        "– Extras",
+        "○ Extras",
       ].join("\n"),
     );
   });

@@ -7,6 +7,7 @@ import {
   type DeliveryCapabilities,
   type Detection,
   type DoctorWarning,
+  versionLabel,
 } from "@conveno/core";
 import { acpDoctorLines } from "./acp-doctor.js";
 import { COMMANDS, parseFlags } from "./args.js";
@@ -15,7 +16,7 @@ import { daemonProblem } from "./daemonError.js";
 import { cmd, columns, errorBlock, fail, plainError, plural, warnBlock } from "./fmt.js";
 import { workerAccessLine } from "./helper-access.js";
 import { cliListExample, parseCliList } from "./init.js";
-import { chosenTools } from "./tools.js";
+import { chosenTools, isUninstalled, NOT_SET_UP } from "./tools.js";
 import { VERSION } from "./version.js";
 import { flagged, loadRules, versionBlock } from "./versions.js";
 
@@ -51,6 +52,9 @@ export function partState(changes: ConfigChange[], component: ConfigComponent): 
 
 /** Time allowed for the one process-table query. */
 const ANCESTRY_TIMEOUT_MS = 5_000;
+
+const versionShown = (cli: Adapter["cli"], v: string | undefined): string =>
+  v === undefined ? "" : versionLabel(cli, v);
 
 const tierWord = (t: Adapter["deliveryTier"]): string => (t === "next_turn" ? "next turn" : t);
 
@@ -189,6 +193,10 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
     adapters = picked;
     if (typeof parsed.values.cli === "string") chosen = new Set(picked.map((a) => a.cli));
   }
+  if (isUninstalled(ctx)) {
+    ctx.out(`${t.status("info")} ${NOT_SET_UP.replace("conveno", cmd(t, "conveno"))}\n`);
+    return 0;
+  }
   chosen ??= new Set(await chosenTools(ctx));
   let ok = 0;
   let warnings = 0;
@@ -318,7 +326,7 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
       table.push([
         `  ${t.glyph("offline")} ${adapter.cli}`,
         adapter.displayName,
-        detection.version ?? "",
+        versionShown(adapter.cli, detection.version),
         "",
         "",
         "",
@@ -332,7 +340,7 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
     table.push([
       `  ${glyph} ${adapter.cli}`,
       adapter.displayName,
-      detection.version ?? "",
+      versionShown(adapter.cli, detection.version),
       yesNo(r.mcp),
       yesNo(r.hooks),
       tiers.join(", "),

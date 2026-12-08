@@ -1,4 +1,5 @@
 // The AI tools the user chose. Saved in the settings by the setup, and nowhere else.
+import { existsSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { dataPaths, readSettings, writeSettings } from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
@@ -13,6 +14,15 @@ export function settingsFile(ctx: Ctx): string | undefined {
   const path = dataPaths(ctx.platform, ctx.dataDir).settings;
   return isAbsolute(path) ? path : undefined;
 }
+
+/** Uninstall left its marker: Conveno is not set up, and nothing starts it by itself. */
+export function isUninstalled(ctx: Ctx): boolean {
+  const path = dataPaths(ctx.platform, ctx.dataDir).uninstalled;
+  return isAbsolute(path) && existsSync(path);
+}
+
+/** What doctor and status say after an uninstall. */
+export const NOT_SET_UP = "Conveno is not set up. Type conveno to set it up.";
 
 /** The tools that already have Conveno's setup, whether or not their program is on PATH now. */
 export async function connectedTools(ctx: Ctx): Promise<CliKind[]> {

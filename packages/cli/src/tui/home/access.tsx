@@ -111,8 +111,8 @@ export function WorkerAccessScreen({ actions, onBack, onSaved, onFailed }: Worke
         })),
         {
           id: LEAD_ROW,
-          label: "Lead answers",
-          hint: leadAnswers ? "the lead can answer too" : "only you answer",
+          label: "Let the lead answer too",
+          hint: leadAnswers ? "on: the lead can answer for you" : "off: only you answer",
           note: leadAnswers ? "on" : "off",
         },
       ],
@@ -128,7 +128,7 @@ export function WorkerAccessScreen({ actions, onBack, onSaved, onFailed }: Worke
     },
     wait: {
       lead: "Wait for an answer",
-      sub: "Asked requests go to the session that started the helper.",
+      sub: "Questions show on Conveno's screen and in the lead's window. Only you answer them.",
       rows: WORKER_ASK_TIMEOUT_CHOICES.map((sec) => ({
         id: String(sec),
         label: sec === 0 ? "Until I answer" : waitText(sec),

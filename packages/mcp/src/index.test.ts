@@ -149,7 +149,6 @@ describe("tools", () => {
         "list_sessions",
         "message_status",
         "notify_when_done",
-        "orchestrate",
         "rename",
         "send",
         "set_status",
@@ -158,6 +157,7 @@ describe("tools", () => {
         "whoami",
       ].sort(),
     );
+    expect(tools.map((t) => t.name)).not.toContain("orchestrate");
     for (const t of tools) expect((t.description ?? "").length).toBeGreaterThan(20);
   });
 

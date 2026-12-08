@@ -156,7 +156,8 @@ describe("uninstall", () => {
     expect(settingsOf(c).leadCli).toBeUndefined();
     c.stdout.length = 0;
     expect(await main(["doctor"], c)).toBe(0);
-    expect(c.outText()).toContain("not set up (not chosen)");
+    expect(c.outText()).toContain("Conveno is not set up. Type conveno to set it up.");
+    expect(c.outText()).not.toContain("daemon start");
     expect(c.outText()).not.toContain("missing the MCP server");
     expect(c.outText()).not.toContain("! claude");
   });

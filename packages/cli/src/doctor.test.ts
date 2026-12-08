@@ -410,6 +410,15 @@ describe("setup and doctor: version warnings share one wording", () => {
     expect(c.errText()).not.toContain("beta on 2.0");
   });
 
+  it("doctor marks a Grok Build 2 version beta in its table, and not a Grok Build 1 version", async () => {
+    const two = await make({ compat, adapters: [at("grok", "Grok Build", "2.0.13")] });
+    expect(await main(["doctor", "--cli", "grok"], two)).toBe(0);
+    expect(two.outText()).toContain("2.0.13 (beta)");
+    const one = await make({ compat, adapters: [at("grok", "Grok Build", "1.0.120")] });
+    expect(await main(["doctor", "--cli", "grok"], one)).toBe(0);
+    expect(one.outText()).not.toContain("beta");
+  });
+
   it("setup says a Grok Build 1 version too old is too old, without a beta mark", async () => {
     const c = await make({ compat, adapters: [at("grok", "Grok Build", "1.0.50")] });
     expect(await main(["setup", "--dry-run", "--cli", "grok"], c)).toBe(0);
