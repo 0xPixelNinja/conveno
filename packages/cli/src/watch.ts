@@ -101,9 +101,11 @@ function lineOf(m: Message, orchestrator: SessionId | null): string {
     const sender = senderOf(m);
     who = `${oneLine(sender.name, NAME_BYTES).text} (${sender.cli})`;
     const isTask = isOrchestratorTask(m, orchestrator);
-    head = isTask
-      ? `[conveno] Task from the lead ${who}`
-      : `[conveno] ${who} sent a message (not from the user)`;
+    head = m.result
+      ? `[conveno] Result from ${who} for your task "${oneLine(m.result.title, NAME_BYTES * 2).text}" (no reply needed)`
+      : isTask
+        ? `[conveno] Task from the lead ${who}`
+        : `[conveno] ${who} sent a message (not from the user)`;
   }
   const full = renderBody(m);
   const tailFor = (cut: boolean) => (cut || m.kind !== "text" ? ` (${READ_FULL})` : "");

@@ -31,6 +31,7 @@ import {
   pendingHookContext,
   planLauncher,
   sameJson,
+  type TurnReport,
   uninstallLauncher,
 } from "@conveno/core";
 import {
@@ -781,6 +782,63 @@ function workspaceOf(input: unknown): string | undefined {
   return typeof dir === "string" && dir !== "" ? dir : undefined;
 }
 
+/** How long a Stop hook waits for the transcript to show the turn's answer, and how often it looks. */
+const ANSWER_WAIT_MS = 1_500;
+const ANSWER_POLL_MS = 150;
+
+/**
+ * The turn's answer from agy's transcript (`brain/<conversation>/.system_generated/logs/
+ * transcript.jsonl`): the last model response with text and no tool call, when nothing from the
+ * user or the system came after it. Null when the transcript does not show one (yet).
+ */
+export function answerFromTranscript(text: string): string | null {
+  const rows = text.split("\n");
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const line = rows[i]?.trim();
+    if (!line) continue;
+    let row: unknown;
+    try {
+      row = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!isObject(row)) continue;
+    if (row.source === "USER_EXPLICIT" || row.type === "USER_INPUT" || row.source === "SYSTEM") {
+      return null;
+    }
+    if (row.type !== "PLANNER_RESPONSE") continue;
+    const calls = Array.isArray(row.tool_calls) && row.tool_calls.length > 0;
+    if (calls) return null;
+    if (typeof row.content === "string" && row.content.trim() !== "") return row.content;
+  }
+  return null;
+}
+
+/**
+ * What a Stop hook reports: agy's Stop input has no answer, so it is read from the transcript,
+ * which may lag the hook a little. Waits at most `ANSWER_WAIT_MS`, never past the hook's deadline.
+ */
+async function stopReport(
+  input: JsonObject,
+  ctx: HookContext,
+  outcome: TurnReport["outcome"],
+): Promise<TurnReport> {
+  const path = input.transcriptPath;
+  const end = Math.min(Date.now() + ANSWER_WAIT_MS, (ctx.deadline ?? Infinity) - 1_000);
+  let answer: string | null = null;
+  if (typeof path === "string" && path !== "") {
+    for (;;) {
+      const text = await readFile(path, "utf8").catch(() => undefined);
+      // No transcript to wait for, or a turn that did not complete: take what is there.
+      answer = text === undefined ? null : answerFromTranscript(text);
+      if (answer !== null || text === undefined || outcome !== "completed") break;
+      if (Date.now() + ANSWER_POLL_MS > end) break;
+      await new Promise((r) => setTimeout(r, ANSWER_POLL_MS));
+    }
+  }
+  return { outcome, ...(answer !== null ? { finalText: answer } : {}) };
+}
+
 /**
  * Is the transcript in the Antigravity desktop app's product folder (`antigravity/`), not the CLI's
  * (`antigravity-cli/`) or the IDE's (`antigravity-ide/`)? A second signal next to the process chain.
@@ -1002,7 +1060,15 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
     // A question card or a permission prompt that was open is over with the turn. Best effort,
     // alongside the end record.
     const clearing = session !== null ? clearOpenNeeds(ctx, session, "cancelled") : undefined;
-    let reason = await endTurnContinuation(ctx, { allowContinue: completed });
+    const outcome: TurnReport["outcome"] = completed
+      ? "completed"
+      : typeof stop.terminationReason === "string" && stop.terminationReason.includes("CANCEL")
+        ? "interrupted"
+        : "failed";
+    let reason = await endTurnContinuation(ctx, {
+      allowContinue: completed,
+      report: await stopReport(stop, ctx, outcome),
+    });
     await clearing;
     // A relay belongs to an agy conversation, and a session can move between conversations.
     const convId = isObject(input) ? input.conversationId : undefined;

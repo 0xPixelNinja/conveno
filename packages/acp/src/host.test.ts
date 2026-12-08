@@ -793,14 +793,14 @@ describe("conveno acp-host with a fake ACP agent", () => {
   it("says plainly when the turn did not end normally", async () => {
     for (const [reason, words] of [
       ["refusal", "refused"],
-      ["max_tokens", "ran out of room"],
-      ["max_turn_requests", "limit on model requests"],
+      ["max_tokens", "max_tokens"],
+      ["max_turn_requests", "failed"],
     ] as const) {
       const s = await start({ task: `STOP:${reason}` });
       const reply = await waitFor("the reply", async () =>
-        (await inboxOf(s)).find((m) => m.kind === "text" && m.body.text.includes(words)),
+        (await inboxOf(s)).find((m) => m.result?.outcome === words),
       );
-      // The answer is there too, with the note after it.
+      // What it wrote is the body; the lead's framing says how the turn ended.
       expect(reply.kind === "text" && reply.body.text).toContain(`echo: STOP:${reason}`);
       expect(await stop(s)).toBe(0);
     }
@@ -825,18 +825,20 @@ describe("conveno acp-host with a fake ACP agent", () => {
     const reply = await waitFor("the reply", async () =>
       (await inboxOf(s)).find((m) => m.kind === "text" && m.body.text.includes("was cut")),
     );
-    expect(reply.kind === "text" && reply.body.text.length).toBeLessThan(40_000);
+    // A message holds 64 KiB: the result keeps that much, and the lead's wake shows less.
+    expect(reply.kind === "text" && reply.body.text.length).toBeLessThan(66_000);
     expect(await stop(s)).toBe(0);
   });
 
-  it("puts the answer and its denied calls in one message", async () => {
+  it("sends the answer as the result, then the denied calls", async () => {
     const s = await start({ task: "TOOL:execute:rm -rf build", access: "read" });
     await waitFor("the note", async () =>
       (await inboxOf(s)).find((m) => m.kind === "text" && m.body.text.includes("not allowed")),
     );
     const texts = (await inboxOf(s)).flatMap((m) => (m.kind === "text" ? [m.body.text] : []));
-    expect(texts).toHaveLength(1);
-    expect(texts[0]).toContain("echo: TOOL:execute:rm -rf build");
+    // The whole inbox comes newest first.
+    expect(texts).toHaveLength(2);
+    expect(texts[1]).toContain("echo: TOOL:execute:rm -rf build");
     expect(texts[0]).toContain("rm -rf build (execute)");
     expect(await stop(s)).toBe(0);
   });

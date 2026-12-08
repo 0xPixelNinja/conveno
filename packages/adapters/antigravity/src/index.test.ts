@@ -9,7 +9,11 @@ import {
 } from "@conveno/core";
 import { type Message, newMessageId, newSessionId } from "@conveno/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import agyDefault, { antigravityAdapter as agy, START_RELAY_TEXT } from "./index.js";
+import agyDefault, {
+  antigravityAdapter as agy,
+  answerFromTranscript,
+  START_RELAY_TEXT,
+} from "./index.js";
 
 let home: string;
 
@@ -998,7 +1002,11 @@ describe("hook", () => {
       expect(Object.keys(printed).sort()).toEqual(["decision", "reason"]);
       expect(printed.decision).toBe("continue");
       expect(printed.reason).toContain("next task");
-      expect(turnEnd).toHaveBeenLastCalledWith({ sessionId: me.id, allowContinue: true });
+      expect(turnEnd).toHaveBeenLastCalledWith({
+        sessionId: me.id,
+        allowContinue: true,
+        outcome: "completed",
+      });
     });
 
     it("continues without a payload field it does not know, as Antigravity may add or drop them", async () => {
@@ -1016,7 +1024,11 @@ describe("hook", () => {
       ]) {
         const out = await agy.hook("Stop", { ...stopInput, ...over }, { client, hostPid: 1 });
         expect(out).toEqual({ stdout: "", exitCode: 0 });
-        expect(turnEnd).toHaveBeenLastCalledWith({ sessionId: me.id, allowContinue: false });
+        expect(turnEnd).toHaveBeenLastCalledWith({
+          sessionId: me.id,
+          allowContinue: false,
+          outcome: over.terminationReason === "USER_CANCELED" ? "interrupted" : "failed",
+        });
       }
     });
 
@@ -1028,7 +1040,11 @@ describe("hook", () => {
         { client, hostPid: 1 },
       );
       expect(JSON.parse(out.stdout).decision).toBe("continue");
-      expect(turnEnd).toHaveBeenLastCalledWith({ sessionId: me.id, allowContinue: true });
+      expect(turnEnd).toHaveBeenLastCalledWith({
+        sessionId: me.id,
+        allowContinue: true,
+        outcome: "completed",
+      });
     });
 
     it("asks once per turn to start the relay while none is connected", async () => {
@@ -1507,5 +1523,26 @@ describe("conversations and permission prompts", () => {
     };
     const out = await run(old.client, "Stop", { conversationId: root });
     expect(out).toEqual({ stdout: "", exitCode: 0 });
+  });
+});
+
+describe("answerFromTranscript", () => {
+  const row = (o: object) => JSON.stringify(o);
+  it("takes the last model response with text and no tool call", () => {
+    const t = [
+      row({ source: "USER_EXPLICIT", type: "USER_INPUT", content: "build it" }),
+      row({ source: "MODEL", type: "PLANNER_RESPONSE", tool_calls: [{ name: "x" }] }),
+      row({ source: "MODEL", type: "GENERIC", content: "tool output" }),
+      row({ source: "MODEL", type: "PLANNER_RESPONSE", content: "Built it." }),
+    ].join("\n");
+    expect(answerFromTranscript(t)).toBe("Built it.");
+  });
+  it("finds none while the turn's answer is not written yet", () => {
+    const t = [
+      row({ source: "MODEL", type: "PLANNER_RESPONSE", content: "old answer" }),
+      row({ source: "USER_EXPLICIT", type: "USER_INPUT", content: "next" }),
+    ].join("\n");
+    expect(answerFromTranscript(t)).toBeNull();
+    expect(answerFromTranscript("")).toBeNull();
   });
 });

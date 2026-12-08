@@ -24,6 +24,7 @@ import {
   pruneIfNew,
   type SpawnPlan,
   startTurnContext,
+  type TurnReport,
   type WakeOutcome,
 } from "@conveno/core";
 import { createCodexObserver } from "./observer.js";
@@ -334,6 +335,18 @@ async function detect(env: AdapterEnv): Promise<Detection> {
 
 const EMPTY: HookOutput = { stdout: "", exitCode: 0 };
 
+/** The turn's last agent message and id, from a Stop (or Interrupt) hook's input. */
+function turnReport(input: unknown, outcome: TurnReport["outcome"]): TurnReport {
+  const o = typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
+  return {
+    outcome,
+    ...(typeof o.last_assistant_message === "string"
+      ? { finalText: o.last_assistant_message }
+      : {}),
+    ...(typeof o.turn_id === "string" ? { nativeTurnId: o.turn_id } : {}),
+  };
+}
+
 /**
  * - SessionStart, UserPromptSubmit: waiting messages as `additionalContext` (UserPromptSubmit also
  *   marks the turn started).
@@ -346,11 +359,11 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
   ctx = withThread(input, ctx, event);
   if (event === "SessionEnd") return retireThread(ctx);
   if (event === "Interrupt") {
-    await interruptedTurn(ctx);
+    await interruptedTurn(ctx, turnReport(input, "interrupted"));
     return EMPTY;
   }
   if (event === "Stop") {
-    const reason = await endTurnContinuation(ctx);
+    const reason = await endTurnContinuation(ctx, { report: turnReport(input, "completed") });
     if (reason === null) return EMPTY;
     return { stdout: `${JSON.stringify({ decision: "block", reason })}\n`, exitCode: 0 };
   }

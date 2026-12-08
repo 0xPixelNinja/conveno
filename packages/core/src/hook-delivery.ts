@@ -1,5 +1,11 @@
 import { randomBytes } from "node:crypto";
-import { RpcErrorCode, type Session } from "@conveno/protocol";
+import {
+  FINAL_TEXT_MAX_CHARS,
+  NATIVE_ID_MAX,
+  RpcErrorCode,
+  type Session,
+  type TurnOutcome,
+} from "@conveno/protocol";
 import type { HookContext } from "./adapter.js";
 import { formatContinuation, formatHookContext } from "./message-format.js";
 import { requeueMessages, type WakeBatch, waitForWake } from "./waker.js";
@@ -111,7 +117,7 @@ async function deliverFramed(
   opts: DeliverOptions,
 ): Promise<string | null> {
   if (late(ctx, opts)) return null;
-  const { messages } = await ctx.client["message.deliver"]({
+  const { messages, orchestrator } = await ctx.client["message.deliver"]({
     sessionId: session.id,
     ...budget(opts),
   });
@@ -119,7 +125,7 @@ async function deliverFramed(
     await requeueMessages(ctx.client, session.id, messages);
     return null;
   }
-  const text = formatHookContext(messages);
+  const text = formatHookContext(messages, orchestrator ?? null);
   return text === "" ? null : text;
 }
 
@@ -168,11 +174,46 @@ export async function startTurnContext(
 }
 
 /**
+ * How a turn ended, from the CLI's own end-of-turn hook. With it, a turn on a task from the lead
+ * posts the worker's answer to the lead (`turn.end`'s `outcome`, `finalText`, `nativeTurnId`).
+ */
+export interface TurnReport {
+  outcome: TurnOutcome;
+  /** The agent's last message of the turn. */
+  finalText?: string | undefined;
+  /** The CLI's own id for the turn. */
+  nativeTurnId?: string | undefined;
+}
+
+/** `report` as `turn.end` params: text cut to what the daemon takes, empty fields left out. */
+export function reportParams(report: TurnReport | undefined): {
+  outcome?: TurnOutcome;
+  finalText?: string;
+  nativeTurnId?: string;
+} {
+  if (!report) return {};
+  const text = report.finalText;
+  const id = report.nativeTurnId;
+  return {
+    outcome: report.outcome,
+    ...(typeof text === "string" && text.trim() !== ""
+      ? {
+          finalText:
+            text.length > FINAL_TEXT_MAX_CHARS ? text.slice(0, FINAL_TEXT_MAX_CHARS) : text,
+        }
+      : {}),
+    ...(typeof id === "string" && id !== "" && id.length <= NATIVE_ID_MAX
+      ? { nativeTurnId: id }
+      : {}),
+  };
+}
+
+/**
  * The person interrupted the turn (Codex's `Interrupt` hook, which runs instead of `Stop`). Records
  * the end without continuing, so the session is idle, and tells the daemon the CLI holds back what
  * a wake handed it until the person continues. Never throws; an older daemon just ends the turn.
  */
-export async function interruptedTurn(ctx: HookContext): Promise<void> {
+export async function interruptedTurn(ctx: HookContext, report?: TurnReport): Promise<void> {
   try {
     const session = await ownSession(ctx);
     if (!session) return;
@@ -180,6 +221,7 @@ export async function interruptedTurn(ctx: HookContext): Promise<void> {
       sessionId: session.id,
       allowContinue: false,
       interrupted: true,
+      ...reportParams(report ?? { outcome: "interrupted" }),
     });
   } catch {
     // The person is at the keyboard; the next prompt delivers what waits.
@@ -194,7 +236,13 @@ export async function interruptedTurn(ctx: HookContext): Promise<void> {
  */
 export async function endTurnContinuation(
   ctx: HookContext,
-  opts: DeliverOptions & { allowContinue?: boolean } = {},
+  opts: DeliverOptions & {
+    allowContinue?: boolean;
+    /** Set by the hook that reports the CLI's own end of turn (see `TurnReport`). */
+    report?: TurnReport;
+    /** The CLI says it is idle and no turn runs (`turn.end`'s `idle`). */
+    idle?: boolean;
+  } = {},
 ): Promise<string | null> {
   try {
     const session = await ownSession(ctx);
@@ -204,6 +252,8 @@ export async function endTurnContinuation(
       sessionId: session.id,
       allowContinue,
       ...budget(opts),
+      ...reportParams(opts.report),
+      ...(opts.idle === true ? { idle: true } : {}),
     });
     if (r.messages.length > 0 && late(ctx, opts)) {
       await requeueMessages(ctx.client, session.id, r.messages);

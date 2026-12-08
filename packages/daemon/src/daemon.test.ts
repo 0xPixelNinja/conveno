@@ -785,12 +785,13 @@ describe("orchestrator", () => {
     expect(r).toEqual({ orchestrator: b.id, previous: a.id });
     const flags = (await c.call("session.list", {})).sessions.map((s) => s.isOrchestrator);
     expect(flags).toEqual([false, true]);
+    // The whole inbox comes newest first.
     const aMsgs = (await c.call("message.inbox", { sessionId: a.id, unreadOnly: false })).messages;
     expect(aMsgs.map((m) => bodyOf(m).event)).toEqual([
-      "orchestrator.granted",
       "orchestrator.revoked",
+      "orchestrator.granted",
     ]);
-    expect(bodyOf(aMsgs[1]).detail).toContain(b.name);
+    expect(bodyOf(aMsgs[0]).detail).toContain(b.name);
     const bMsgs = (await c.call("message.inbox", { sessionId: b.id })).messages;
     expect(bMsgs).toHaveLength(1);
     expect(bodyOf(bMsgs[0]).detail).toContain(a.name);

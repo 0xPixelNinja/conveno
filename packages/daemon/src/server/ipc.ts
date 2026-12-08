@@ -209,7 +209,7 @@ export function dispatch(
     case "session.setCwd":
       return setCwd(daemon, req.params);
     case "turn.start":
-      return turnStart(daemon, req.params.sessionId);
+      return turnStart(daemon, req.params.sessionId, req.params.typed === true);
     case "turn.end":
       return turnEnd(daemon, req.params);
     case "turn.wake":

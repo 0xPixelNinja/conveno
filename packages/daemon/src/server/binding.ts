@@ -12,6 +12,7 @@ import type { Daemon } from "./context.js";
 import { setWatch } from "./done.js";
 import { emit, emitSession } from "./events.js";
 import { leadName, logLead } from "./lead.js";
+import { moveTask } from "./results.js";
 import {
   ALIAS_MS,
   attachedOf,
@@ -412,6 +413,7 @@ export function merge(
   daemon.hookAt.delete(from.id);
   daemon.offlineSince.delete(from.id);
   daemon.lastSent.delete(from.id);
+  moveTask(daemon, from.id, into.id);
   daemon.modelLabels.delete(from.id);
   daemon.relay?.sessionsChanged();
   if (lead) {

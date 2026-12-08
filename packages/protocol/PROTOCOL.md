@@ -117,13 +117,16 @@ Every message has the envelope:
 ```
 id: MessageId   from: SessionId   to: Recipient   kind: <below>   body: <by kind>
 urgent: bool (default false)   replyTo?: MessageId   createdAt: IsoTimestamp
-fromName?: SessionName   fromCli?: CliKind   quiet?: true   fromLead?: bool
+fromName?: SessionName   fromCli?: CliKind   quiet?: true   fromLead?: bool   result?: ResultMeta
 ```
 
 `fromLead` is set by the daemon on every message a session sends: true when the sender held the
 lead role at send time. Framing uses it, so a task stays a task after the lead changed or while the
 lead is away, and the old lead's messages after a swap are not tasks. Without it (older messages,
 messages from another computer) the current holder decides.
+
+`result` is set only on a message the daemon posts for a worker when a turn on a task ends
+(section 5.12): `{ task, title, outcome, alsoFor?, question?, afterPerson?, noText? }`.
 
 `quiet` marks a message sent "record only" (`message.send` with `wake: false`): it is stored and
 shown with the recipient's next turn, but never starts one (section 5.7).
@@ -198,7 +201,7 @@ Session-scoped methods carry the caller's `sessionId` explicitly. The last colum
 |---|---|---|
 | `hello` | `{ protocolVersion, client: "mcp"\|"cli"\|"adapter", nonce }` | `{ protocolVersion, daemonVersion, proof, challenge }`. MUST be the first call. `nonce` and `challenge` are 32 random bytes as lowercase hex. |
 | `auth` | `{ proof }` | `{ ok: true }`. MUST follow `hello`; everything else returns -32001 until it succeeds. |
-| `session.register` | `{ name?, cli, cliVersion?, cwd, repo?, pid?, hostPid?, hostPids?, spawnedBy?, spawned?, auto?, acp?, forms?, resume? }` (no name: daemon assigns, e.g. `claude@repo-1`) | `{ session }`. `resume` may hand back an existing session (section 3, stable identity). `auto` defaults to true when `spawned` is true or `spawnedBy` is set, and false otherwise (section 5.7). `acp` (default false) marks a session a `conveno acp-host` drives: its tier is `acp` (section 5.8). `forms: true`: the session's window can show question boxes (section 5.10). |
+| `session.register` | `{ name?, cli, cliVersion?, cwd, repo?, pid?, hostPid?, hostPids?, spawnedBy?, spawned?, auto?, acp?, forms?, resume?, firstTask? }` (no name: daemon assigns, e.g. `claude@repo-1`) | `{ session }`. `firstTask`: the task a spawned session got as its first prompt; it becomes the session's open task (section 5.12). `resume` may hand back an existing session (section 3, stable identity). `auto` defaults to true when `spawned` is true or `spawnedBy` is set, and false otherwise (section 5.7). `acp` (default false) marks a session a `conveno acp-host` drives: its tier is `acp` (section 5.8). `forms: true`: the session's window can show question boxes (section 5.10). |
 | `session.heartbeat` | `{ sessionId, pid?, model?, forms? }` | `{ lastSeenAt }`. `forms` as in `session.register`, sent again so a restarted daemon knows it. |
 | `session.unregister` | `{ sessionId }` | `{ ok: true }` |
 | `session.rename` | `{ sessionId, name }` | `{ session }` |
@@ -207,14 +210,14 @@ Session-scoped methods carry the caller's `sessionId` explicitly. The last colum
 | `session.hostOf` | `{ cli, ppid, launcherPaths? }` (`launcherPaths` at most 4 paths of 1024 chars) | `{ online, complete, hostPid? }`. Added without a version change. The daemon walks up from the hook's parent pid and answers the host CLI's pid, so the hook need not read the process table (on Windows that takes a process start and about 0.2 s; the daemon keeps one WMI query helper running). `online: false` when no online session of `cli` exists: nothing to deliver to. `complete: false` when the daemon could not read the process table, or on Windows when its query helper is still starting (the first request after the daemon starts); the hook then reads it itself, with its own direct-parent fallback. The answer is only a pid: the hook still calls `session.byHost` with it. An older daemon answers method-not-found and the hook reads the table itself. |
 | `session.forget` | `{ ids?, names?, olderThanMs?, dryRun = false }` (at least one of `ids`, `names`, `olderThanMs`) | `{ forgotten: { id, name }[], skippedOnline: { id, name }[] }`. Removes offline sessions on the owner's request. See below. |
 | `session.setAuto` | `{ session, auto?, resume?: true, limit?: int 1..1000 \| null, sessionId? }` (at least one of `auto`, `resume`, `limit`; `session` is an id or name) | `{ session }`. Section 5.7. Without `sessionId` it is the owner's command and may do anything. With `sessionId` the caller must be the current orchestrator and may only `resume` a paused session, at most once per window for each session; anything else is -32003. Resuming starts a fresh window and resets the hops of the session's queued messages to 0. |
-| `turn.start` | `{ sessionId }` | `{ session }`. A person typed a prompt: status `busy`, and the turn has 0 hops. It does not lift a pause. Hooks on the prompt event call it. |
-| `turn.end` | `{ sessionId, allowContinue = true, interrupted? }` | `TurnDelivery`. A turn ended. If auto mode allows it, the waiting messages are handed over (marked delivered) to continue with, and the session stays `busy`. Otherwise the session becomes `idle` and `messages` is empty. `allowContinue: false` only records the end. A session in `waiting_on_question` is left as it is. `interrupted: true` (the person stopped the turn; Codex's `Interrupt` hook) never continues and always makes the session `idle`; what the last daemon wake handed over counts as unread at once, and no daemon wake is tried until a turn starts or ends again. |
+| `turn.start` | `{ sessionId, typed? }` | `{ session }`. A person typed a prompt: status `busy`, and the turn has 0 hops. It does not lift a pause. Hooks on the prompt event call it. |
+| `turn.end` | `{ sessionId, allowContinue = true, interrupted?, idle?, outcome?, finalText?, nativeTurnId? }` (`outcome`: `completed`, `interrupted`, `failed`, `refused` or `max_tokens`; `finalText` up to 200,000 characters) | `TurnDelivery`. A turn ended. If auto mode allows it, the waiting messages are handed over (marked delivered) to continue with, and the session stays `busy`. Otherwise the session becomes `idle` and `messages` is empty. `allowContinue: false` only records the end. A session in `waiting_on_question` is left as it is. `interrupted: true` (the person stopped the turn; Codex's `Interrupt` hook) never continues and always makes the session `idle`; what the last daemon wake handed over counts as unread at once, and no daemon wake is tried until a turn starts or ends again. |
 | `turn.wake` | `{ sessionId, listenerId }` (`listenerId`: 8 to 64 of `[A-Za-z0-9_-]`) | `TurnDelivery & { superseded }`. An idle-wake listener asks for work. Same hand-over as `turn.end`, but only while the session is `idle`, and an idle session stays idle when nothing is handed over. The newest `listenerId` of a session wins: an older one gets `superseded: true` and must stop. |
 | `daemon.shutdown` | `{}` | `{ ok: true }`. The daemon sends the reply, stops accepting connections, closes its store, removes its socket (POSIX) and its lock file, and exits with code 0. Needs the completed handshake like every other method. `conveno daemon stop` uses it instead of signals. |
 | `session.list` | `{ repo?, cli?, includeOffline = false }` | `{ sessions }` |
 | `orchestrator.claim` | `{ sessionId }` | `{ orchestrator, previous }` (`previous` is `null` if none) |
 | `message.send` | `{ sessionId, to, kind, body, urgent = false, replyTo?, wake = true }` (`wake: false`: record only, the message gets `quiet: true` and never wakes the recipient) | `{ message, delivery, deliveredTo: { id, name, presence? } }` (`delivery` is the tier used; `presence` is `here`, `away` or `offline`, and a message to an away or offline session is kept for it). `replyTo` must be the id of an existing message (else -32002). Clients cannot send `kind: "system"` (-32602); only the daemon creates those. A recipient with 1000 unread messages is refused with -32004. |
-| `message.inbox` | `{ sessionId, unreadOnly = true, limit = 50 }` (limit 1..200) | `{ messages, unreadCount }`. `unreadOnly` returns only messages never shown, that is neither delivered by a hook nor read. A response is capped at about 900 KB; the rest stay unread for the next call. |
+| `message.inbox` | `{ sessionId, unreadOnly = true, limit = 50 }` (limit 1..200) | `{ messages, unreadCount }`. `unreadOnly` returns only messages never shown, that is neither delivered by a hook nor read, oldest first. With `unreadOnly: false` the newest messages come first. A response is capped at about 900 KB; the rest stay unread for the next call. |
 | `message.deliver` | `{ sessionId, limit = 20 }` (limit 1..200) | `{ messages, remaining }`. Atomically returns messages not yet delivered (urgent first, then `createdAt`) and marks them delivered, not read. At most about 900 KB of messages are returned per call; `remaining` counts the rest. Hooks use it; `message.inbox` still returns and marks read. |
 | `message.ack` | `{ sessionId, ids }` (1..100 ids) | `{ acked }` |
 | `spawn.request` | `{ sessionId, cli, prompt, cwd?, mode = "visible", name? }` (`mode`: `visible`\|`headless`) | `{ requestId, mode, sessionId? }`; `sessionId` is present only once the new session has registered. Owner approval missing: error -32003. |
@@ -460,7 +463,8 @@ where the CLIs run, or start it with `conveno daemon start` from a shell that ha
 wakes it, the next time the target's turn ends with nothing more it could continue with, or when the
 target goes offline (its host gone; being away is not offline). The notice carries the hops of the
 target's chain. A watcher that is away or offline gets it in its mailbox. Watches are kept across a
-daemon restart. A target that is not busy answers `done: true` and nothing is watched.
+daemon restart. A target that is not busy answers `done: true` and nothing is watched. A lead rarely needs it: a helper's result
+comes back by itself (section 5.12).
 
 ### 5.8 Workers driven over ACP
 
@@ -650,6 +654,43 @@ A sender asks with `message.status` (only its own messages; the owner's id needs
 connection) and hears about every reported state, `delivered` included, through the
 `message.state` event.
 Messages to another computer are not listed: their mailbox is on that computer.
+
+### 5.12 Task results
+
+A worker's answer goes back to its lead by itself, like a subagent's result, for windows the person
+opened and for workers driven over ACP alike.
+
+- A task: a message from the lead (or from the session that spawned the recipient) to another
+  session, unless it is sent record only. It opens a task on the recipient, which stays open until
+  the lead sends that worker something new; a reply keeps the task's title. A spawned session's first
+  prompt (`session.register` `firstTask`) is a task too: its result goes to the spawner, or with no
+  spawner (started from a terminal) to the lead at the time the turn ends. In memory only.
+- The CLI's own end-of-turn hook calls `turn.end` with `outcome`, the agent's last message as
+  `finalText`, and the CLI's turn id as `nativeTurnId` where it has one. A call without `outcome`
+  only records the end. Sources: Claude Code Stop and Interrupt (2.1.335+) `last_assistant_message` and `prompt_id`; Codex
+  Stop and Interrupt `last_assistant_message` and `turn_id`; OpenCode 2 the plugin's last
+  `session.text.ended` of the execution; Grok `lastAssistantMessage` (read in full from
+  `updates.jsonl` when it is clipped) and `promptId`, `StopFailure` and `StopCancelled` as failed and
+  interrupted; Antigravity the last model response in the conversation's `transcript.jsonl`; an ACP
+  worker the `agent_message_chunk` text after its last tool call and the prompt's `stopReason`.
+- The turn that carried tasks (handed over: not `queued`, not reported `held` or `refused`) posts one
+  result, a reply to the first; tasks handed over during the same turn are named in `alsoFor`. A
+  task a hook hands over mid-turn is framed as the lead's task (`message.deliver` returns
+  `orchestrator`). A turn the person typed while no task waited posts to the newest answered task
+  (`afterPerson`). Other turns post nothing. A wake handed over 30 s or more ago that never became a
+  turn goes back to queued when the CLI says the person typed (`turn.start` `typed`) or that it is
+  idle (`turn.end` `idle`), so it is not counted as shown. One result per task and `nativeTurnId`, so a
+  turn reported twice posts once.
+- The result is a `text` message from the worker to the lead, `replyTo` the task, with `result` set.
+  The body is the final answer (cut to 64 KiB with a note); with no answer, a status line
+  (`noText`). `question` marks a completed turn whose last line asks something. When the worker
+  already messaged the lead since the task arrived, nothing is posted. It wakes the lead like any
+  message and carries the worker's chain hops. A `session.done` watch of the same lead is skipped.
+- The lead sees: `Result from <worker> (<tool>) for your task "<title>"`, how the turn ended (done,
+  ended with a question, interrupted or failed with the partial text, after the user replied in the
+  worker's window), the answer quoted as data, and "No reply needed. Message <worker> to continue."
+  A wake shows the first 8,000 characters and points to the inbox for the rest.
+- A task's framing tells the worker its final answer goes back to the lead automatically.
 
 ## 6. Relay
 
