@@ -1268,6 +1268,93 @@ describe("the wake instructions file", () => {
   });
 });
 
+describe("the Grok 2 window listener", () => {
+  const grok2 = (version: string) =>
+    env({
+      exec: async () => ({
+        code: 0,
+        stdout: `grok ${version} (f5c6f2a85b5a, public 1.0.106) [unified]\n`,
+      }),
+    });
+
+  it("leaves the watcher to a Conveno ask on Grok 2 from the agent host's minimum, and starts it on its own before", async () => {
+    const rules = async (version: string) => at(await grok.plan(grok2(version)), rulesFile()).after;
+    const modern = await rules("2.0.15");
+    expect(modern).toContain("Conveno wakes this session itself");
+    expect(modern).not.toContain("After you have answered the user's request");
+    // The watcher steps stay, for the one message that asks for them.
+    expect(modern).toContain("`conveno watch <your session name>`");
+    for (const old of ["2.0.14", "1.0.106"]) {
+      const text = await rules(old);
+      expect(text).toContain("After you have answered the user's request");
+      expect(text).not.toContain("Conveno wakes this session itself");
+    }
+    // No readable version: the text that works everywhere.
+    const unknown = at(
+      await grok.plan(env({ exec: async () => ({ code: 1, stdout: "" }) })),
+      rulesFile(),
+    ).after;
+    expect(unknown).toContain("After you have answered the user's request");
+  });
+
+  const CONV = "2df3ac2e-d7ac-4352-808f-88f75d6a1d8f";
+  const startWith = (input: unknown, start?: (args: string[]) => void) => {
+    const client = {
+      "session.bind": vi.fn(async () => ({ session: null })),
+    } as unknown as ConvenoClient;
+    return grok.hook("SessionStart", input, {
+      client,
+      hostPid: 7,
+      cli: "grok",
+      ...(start ? { startBackground: start } : {}),
+    });
+  };
+
+  it("SessionStart starts the window's listener for its conversation", async () => {
+    const start = vi.fn();
+    expect(await startWith({ sessionId: CONV, source: "new" }, start)).toEqual({
+      stdout: "",
+      exitCode: 0,
+    });
+    expect(start).toHaveBeenCalledWith(["grok-wake", CONV]);
+    await startWith({ session_id: "other-1", source: "load" }, start);
+    expect(start).toHaveBeenLastCalledWith(["grok-wake", "other-1"]);
+  });
+
+  it("starts no listener for a subagent, an odd id, or where the runner cannot", async () => {
+    const start = vi.fn();
+    await startWith({ sessionId: CONV, subagentType: "explore" }, start);
+    await startWith({ sessionId: "--rm -rf /" }, start);
+    await startWith({ sessionId: `${"a".repeat(129)}` }, start);
+    await startWith({}, start);
+    expect(start).not.toHaveBeenCalled();
+    expect(await startWith({ sessionId: CONV })).toEqual({ stdout: "", exitCode: 0 });
+  });
+
+  it("a runner that cannot start it never breaks the hook", async () => {
+    const start = vi.fn(() => {
+      throw new Error("spawn failed");
+    });
+    expect(await startWith({ sessionId: CONV }, start)).toEqual({ stdout: "", exitCode: 0 });
+    expect(start).toHaveBeenCalled();
+  });
+
+  it("starts it even when the daemon is not up yet, for SessionStart only", async () => {
+    const start = vi.fn();
+    await grok.hookWithoutDaemon?.("SessionStart", { sessionId: CONV }, { startBackground: start });
+    expect(start).toHaveBeenCalledWith(["grok-wake", CONV]);
+    start.mockClear();
+    await grok.hookWithoutDaemon?.("Stop", { sessionId: CONV }, { startBackground: start });
+    await grok.hookWithoutDaemon?.(
+      "SessionStart",
+      { sessionId: CONV, subagentType: "x" },
+      { startBackground: start },
+    );
+    await grok.hookWithoutDaemon?.("SessionStart", { sessionId: CONV }, {});
+    expect(start).not.toHaveBeenCalled();
+  });
+});
+
 describe("one window, many conversations", () => {
   const me = { id: "ses_grok1", name: "grok@web", cli: "grok", deliveryTier: "inbox" };
   const NOTHING = { stdout: "", exitCode: 0 };

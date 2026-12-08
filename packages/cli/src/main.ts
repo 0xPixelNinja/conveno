@@ -143,6 +143,9 @@ async function dispatch(name: string, rest: string[], ctx: Ctx): Promise<number>
     // Started by Grok in its monitor tool; each line it prints wakes the session. Not in help.
     case "watch":
       return (await import("./watch.js")).runWatch(ctx, rest);
+    // Started in the background by Grok 2's SessionStart hook; starts a turn in the window when a message waits. Not in help.
+    case "grok-wake":
+      return (await import("./grok-wake.js")).runGrokWake(ctx, rest);
     case "devices":
       return runDevices(ctx, rest);
     case "relay":
