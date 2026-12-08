@@ -45,6 +45,12 @@ export interface AcpCliSpec {
    */
   modes?: Partial<Record<WorkerAccess, string>>;
   /**
+   * Environment variables added to the server for an access preset. OpenCode's build agent runs
+   * shell commands without asking, so edit access sets a permission config that makes it ask.
+   * A value that is a JSON object is merged into one the user already set; ours wins.
+   */
+  accessEnv?: Partial<Record<WorkerAccess, Readonly<Record<string, string>>>>;
+  /**
    * `_meta` for `session/new`. Grok uses it to turn off its own always-approve for the helper's
    * session, so every call it would ask about reaches Conveno, which applies the access preset.
    */
