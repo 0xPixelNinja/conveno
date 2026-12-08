@@ -26,7 +26,7 @@ export interface Settings {
   tools?: CliKind[];
   /**
    * Claude Code only: arm the background listener when a window starts, so it can be woken before
-   * its first prompt. Default off: the listener is armed after the first turn.
+   * its first prompt. Default on; `false` arms it only after the first turn.
    */
   wakeBeforeFirstPrompt?: boolean;
   /**

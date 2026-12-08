@@ -964,24 +964,28 @@ describe("hook", () => {
       return { client, wake, me };
     };
 
-    it("does not listen on a fresh start by default", async () => {
+    it("listens on a fresh start by default", async () => {
+      const { client, wake } = listening();
+      await claudeAdapter.hook("Listen", startup, { client, hostPid: 4242 });
+      expect(wake).toHaveBeenCalled();
+    });
+
+    it("does not listen on a fresh start when the setting is off", async () => {
+      await put(
+        dataPaths(process.platform, dataDir(process.platform, process.env)).settings,
+        '{"wakeBeforeFirstPrompt":false}',
+      );
       const { client, wake } = listening();
       const out = await claudeAdapter.hook("Listen", startup, { client, hostPid: 4242 });
       expect(out).toEqual({ stdout: "", exitCode: 0 });
       expect(wake).not.toHaveBeenCalled();
     });
 
-    it("listens on a fresh start when the setting is on", async () => {
+    it("listens on a fresh start for a session the lead started", async () => {
       await put(
         dataPaths(process.platform, dataDir(process.platform, process.env)).settings,
-        '{"wakeBeforeFirstPrompt":true}',
+        '{"wakeBeforeFirstPrompt":false}',
       );
-      const { client, wake } = listening();
-      await claudeAdapter.hook("Listen", startup, { client, hostPid: 4242 });
-      expect(wake).toHaveBeenCalled();
-    });
-
-    it("listens on a fresh start for a session the lead started", async () => {
       const { client, wake, me } = listening();
       me.spawned = true;
       await claudeAdapter.hook("Listen", startup, { client, hostPid: 4242 });

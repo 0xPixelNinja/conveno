@@ -47,7 +47,32 @@ export type HookCtx = Pick<
   hookLog?: string;
   /** Milliseconds since this process started, so the line also counts runtime start-up. */
   uptimeMs?: () => number;
+  /** How long a listener waits for the daemon to come up. Default `LISTENER_CONNECT_WAIT_MS`. */
+  listenerConnectWaitMs?: number;
 };
+
+/**
+ * How long a listener hook waits for the daemon when none is running yet. The first window after
+ * login (or after the daemon stopped) runs its start hook before its MCP server has started the
+ * daemon; without this wait nothing would listen until the first turn ends.
+ */
+export const LISTENER_CONNECT_WAIT_MS = 60_000;
+
+/** Connects, retrying with backoff (capped at 2 s) until `waitMs` has passed. */
+async function connectWithRetry(ctx: HookCtx, waitMs: number): Promise<ConvenoClient> {
+  const until = Date.now() + waitMs;
+  let delay = 100;
+  for (;;) {
+    try {
+      return await ctx.connect(connectOpts(ctx, false));
+    } catch (e) {
+      const left = until - Date.now();
+      if (left <= 0) throw e;
+      await new Promise((r) => setTimeout(r, Math.min(delay, left)));
+      delay = Math.min(delay * 2, 2_000);
+    }
+  }
+}
 
 /**
  * The pid of the CLI that runs this hook, or undefined when there is nothing to deliver to.
@@ -165,7 +190,7 @@ const DEADLINE_MARGIN_MS = 300;
 
 /**
  * `conveno hook <cli> <event>`: reads the CLI's hook JSON on stdin and prints what the adapter
- * returns. Never starts a daemon. A hook that fails or stalls must not hold the CLI up, so an
+ * returns. Never starts a daemon (a listener waits up to a minute for one to start). A hook that fails or stalls must not hold the CLI up, so an
  * ordinary hook gives up after the context's timeout (2 s), never writes to stderr and exits 0.
  *
  * Listener events (the adapter's `listenEvents`) are the exception: they run in the background,
@@ -209,7 +234,10 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
     };
     const [input, connected] = await Promise.all([
       readInput(),
-      ctx.connect(connectOpts(ctx, false)),
+      // A listener waits for a daemon that is not up yet; every other hook tries once.
+      listener
+        ? connectWithRetry(ctx, ctx.listenerConnectWaitMs ?? LISTENER_CONNECT_WAIT_MS)
+        : ctx.connect(connectOpts(ctx, false)),
     ]);
     client = ctx.hookLog ? traced(connected, trace) : connected;
     if (ctx.hookLog) conversation = conversationIn(input);
