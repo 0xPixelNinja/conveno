@@ -709,6 +709,23 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
   });
 
+  it("allows Antigravity's MCP Tool calls to Conveno's server only", async () => {
+    const s = await start({ task: "MCPTOOL:conveno:send", access: "read" });
+    await waitFor("the answer", () => said().some((x) => x.startsWith("permission allow")));
+    await waitFor("idle", async () =>
+      (await s.worker().catch(() => undefined))?.status === "idle" ? true : undefined,
+    );
+    expect(await stop(s)).toBe(0);
+
+    // Another server's tool with the same name is not Conveno's: read access denies it.
+    const o = await start({ task: "MCPTOOL:other:send", access: "read" });
+    await waitFor("the note", async () =>
+      (await inboxOf(o)).find((m) => m.kind === "text" && m.body.text.includes("not allowed")),
+    );
+    expect(said().some((x) => x.startsWith("permission deny"))).toBe(true);
+    expect(await stop(o)).toBe(0);
+  });
+
   it("tells the spawner once when a turn ends without a reply", async () => {
     const s = await start({ task: "think about it" });
     const note = await waitFor("the note", async () =>

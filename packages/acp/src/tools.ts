@@ -1,7 +1,7 @@
 // What the host knows about the tool calls an ACP agent reports through `session/update`
-// (reference/src/acp/docs/protocol/v1/prompt-turn.mdx, "Session updates"): the latest title and
-// kind of each call, so a permission request that names only the call id can be judged, and a
-// short line saying what the agent is doing, for the session's status.
+// (reference/src/acp/docs/protocol/v1/prompt-turn.mdx, "Session updates"): the latest title,
+// kind and raw input of each call, so a permission request that names only the call id can be
+// judged, and a short line saying what the agent is doing, for the session's status.
 
 /** The part of an ACP `SessionUpdate` this reads. Every other variant is ignored. */
 export type UpdateLike =
@@ -11,6 +11,7 @@ export type UpdateLike =
       title?: string | null;
       kind?: string | null;
       status?: string | null;
+      rawInput?: unknown;
     }
   | { sessionUpdate: string };
 
@@ -18,8 +19,8 @@ export type UpdateLike =
 const TOOLS_MAX = 1000;
 
 export class ToolTracker {
-  /** Tool calls seen in this session: their latest title and kind. */
-  readonly tools = new Map<string, { title?: string; kind?: string }>();
+  /** Tool calls seen in this session: their latest title, kind and raw input. */
+  readonly tools = new Map<string, { title?: string; kind?: string; rawInput?: unknown }>();
 
   /** Feed one `session/update`. Returns a status line when the agent starts a tool call. */
   update(u: UpdateLike): string | undefined {
@@ -30,12 +31,14 @@ export class ToolTracker {
       toolCallId: string;
       title?: string | null;
       kind?: string | null;
+      rawInput?: unknown;
     };
     const known = this.tools.get(t.toolCallId) ?? {};
     const next = {
       ...known,
       ...(t.title ? { title: t.title } : {}),
       ...(t.kind ? { kind: t.kind } : {}),
+      ...(t.rawInput !== undefined && t.rawInput !== null ? { rawInput: t.rawInput } : {}),
     };
     this.tools.set(t.toolCallId, next);
     if (this.tools.size > TOOLS_MAX) {

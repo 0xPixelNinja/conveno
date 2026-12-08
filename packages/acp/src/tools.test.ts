@@ -20,6 +20,14 @@ describe("ToolTracker", () => {
     expect(t.tools.get("c1")).toEqual({ title: "Run tests", kind: "execute" });
   });
 
+  it("remembers the raw input of a call", () => {
+    const t = new ToolTracker();
+    const rawInput = { Arguments: {}, ServerName: "conveno", ToolName: "send" };
+    t.update({ sessionUpdate: "tool_call", toolCallId: "c1", title: "MCP Tool send", rawInput });
+    t.update({ sessionUpdate: "tool_call_update", toolCallId: "c1", status: "completed" });
+    expect(t.tools.get("c1")).toEqual({ title: "MCP Tool send", rawInput });
+  });
+
   it("keeps a bounded number of calls", () => {
     const t = new ToolTracker();
     for (let i = 0; i < 1100; i++) {
