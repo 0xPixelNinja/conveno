@@ -44,6 +44,7 @@
 
 ### Fixed
 
+- Grok: after `/new`, messages now reach the conversation on screen. Before, they woke the previous conversation, which Grok keeps running out of sight, and Conveno still said Delivered.
 - Codex: setup can now approve Conveno's hooks when your home folder or CODEX_HOME is reached through a link.
 - Uninstall now finds the Grok and Codex config that setup edited even when `GROK_HOME` or `CODEX_HOME` changed since, and no longer leaves an empty `[hooks.state]` table in Codex config or an empty `mcpServers` in `~/.claude.json`.
 - Grok: the request to start the watcher is now one short line, and no longer makes Grok repeat its last answer.
