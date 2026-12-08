@@ -120,12 +120,14 @@ export function swapText(swap: { name: string; helpers: number; messages: number
  * (`wakeable` false, such as a window nothing listens in yet) gets it the next time you type in it.
  */
 export function stateWord(
-  s: Pick<Session, "status" | "unreadCount" | "unreadQuiet" | "wakeable" | "needsYou">,
+  s: Pick<Session, "status" | "unreadCount" | "unreadQuiet" | "wakeable" | "needsYou"> &
+    Partial<Pick<Session, "awaitsFirstMessage">>,
 ): string {
   if (s.status === "busy") return "working";
   if (s.status === "waiting_on_question" || (s.needsYou?.length ?? 0) > 0) return "waiting for you";
   // Messages sent "record only" wake no one: they are only unread.
   if ((s.unreadCount ?? 0) - (s.unreadQuiet ?? 0) <= 0) return "idle";
+  if (s.awaitsFirstMessage) return "waits for its first message";
   return s.wakeable === false ? "when you type" : "waking up";
 }
 
@@ -159,7 +161,7 @@ export function stateText(
     | "needsYou"
     | "wakeStopped"
   > &
-    Partial<Pick<Session, "deliveryTier" | "awaySince">>,
+    Partial<Pick<Session, "deliveryTier" | "awaySince" | "awaitsFirstMessage">>,
   now: number = Date.now(),
 ): string {
   if (s.needsYou && s.needsYou.length > 0) return needsText(s.needsYou);

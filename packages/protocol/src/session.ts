@@ -100,6 +100,11 @@ export const Session = z.object({
    */
   wakeable: z.boolean().optional(),
   /**
+   * An Antigravity window that has not had its first turn yet: it cannot be woken before the
+   * person types its first message, so messages to it wait until then. Absent otherwise.
+   */
+  awaitsFirstMessage: z.literal(true).optional(),
+  /**
    * What the session is waiting on the person for, oldest first: a permission or a question.
    * Absent or empty: nothing. Kept across a daemon restart, except a permission request's.
    */

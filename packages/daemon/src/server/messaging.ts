@@ -37,7 +37,7 @@ import { orchestratorNow } from "./lead.js";
 import { sendToRemote } from "./relay.js";
 import { noteTask } from "./results.js";
 import { namedOf, requireOnline, requireSession, resolveId, touchHook } from "./sessions.js";
-import { tierFor } from "./wake.js";
+import { awaitsFirstMessage, tierFor } from "./wake.js";
 
 /**
  * The session `id` reports to (its spawner, or the lead it was handed to), present or not, following
@@ -210,7 +210,12 @@ export function deliverFrom(
   return {
     message,
     delivery: tierFor(daemon, targetRow),
-    deliveredTo: { id: targetRow.id, name: targetRow.name, presence: presenceOf(target) },
+    deliveredTo: {
+      id: targetRow.id,
+      name: targetRow.name,
+      presence: presenceOf(target),
+      ...(awaitsFirstMessage(daemon, targetRow) ? { awaitsFirstMessage: true as const } : {}),
+    },
   };
 }
 

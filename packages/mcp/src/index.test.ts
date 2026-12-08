@@ -347,6 +347,28 @@ describe("tools", () => {
     }
   });
 
+  it("send tells the lead a new Antigravity window waits for its first message", async () => {
+    const a = await startPeer(root);
+    const b = await startPeer(root);
+    await Promise.all([a.text("whoami"), b.text("whoami")]);
+    const bName = (await b.text("whoami")).text.match(/Name: (\S+)/)?.[1] ?? "";
+    const bId = [...daemon.sessions.values()].find((x) => x.name === bName)?.id ?? "";
+    daemon.tiers.set(bId as never, "next_turn");
+    daemon.awaitingFirst.add(bId);
+    const r = await a.text("send", { to: bName, text: "do it" });
+    expect(r.text).toContain(
+      `Antigravity can only wake after its first message. Ask the person to type anything in ${bName}'s window; your message waits until then.`,
+    );
+    expect(r.text).not.toContain("next turn");
+    const h = await a.text("handoff", {
+      to: bName,
+      goal: "g",
+      state: "s",
+      next_steps: ["n"],
+    });
+    expect(h.text).toContain("Ask the person to type anything");
+  });
+
   it("send can record only, and notify_when_done asks once", async () => {
     const a = await startPeer(root);
     const b = await startPeer(root);

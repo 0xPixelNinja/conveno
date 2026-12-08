@@ -107,6 +107,40 @@ describe("task results", () => {
     expect(got[0]?.result?.afterPerson).toBe(true);
   });
 
+  it("posts nothing for Conveno's own continuation turn, and still reports a later typed turn", async () => {
+    const { c, lead, worker } = await setup();
+    await send(c, lead.id, "agy", "Say hi");
+    // The first turn carries the task.
+    await wake(c, worker.id);
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "completed",
+      finalText: "Hi.",
+    });
+    expect(await results(c, lead.id)).toHaveLength(1);
+    // The Stop hook keeps the session busy for the relay ask, which ends with a short text.
+    await c.call("turn.start", { sessionId: worker.id, continuation: true });
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "completed",
+      finalText: ".",
+    });
+    expect(await results(c, lead.id)).toHaveLength(1);
+    // A real person turn after it still reports.
+    await c.call("turn.start", { sessionId: worker.id });
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "completed",
+      finalText: "Later.",
+    });
+    const got = await results(c, lead.id);
+    expect(got.map((m) => bodyOf(m).text)).toEqual(["Later.", "Hi."]);
+    expect(got[0]?.result?.afterPerson).toBe(true);
+  });
+
   it("posts nothing when the helper already messaged the lead since the task came", async () => {
     const { c, lead, worker } = await setup();
     await send(c, lead.id, "agy", "Check the tests");

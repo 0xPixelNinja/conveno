@@ -214,6 +214,8 @@ const SendResult = z.object({
     name: z.union([SessionName, RemoteSessionName, z.literal(OWNER_ALIAS)]),
     /** `away` or `offline`: the message is kept and handed over when the session is back. */
     presence: z.enum(["here", "away", "offline"]).optional(),
+    /** An Antigravity window with no first turn yet: the message waits for the person to type there. */
+    awaitsFirstMessage: z.literal(true).optional(),
   }),
 });
 
@@ -480,6 +482,11 @@ export const ipcMethods = {
        * counted as this turn's.
        */
       typed: z.boolean().optional(),
+      /**
+       * Conveno's own continuation of the turn that just ended (Antigravity's relay ask), not a
+       * prompt of the person's: no person turn is noted, so its end posts no result to the lead.
+       */
+      continuation: z.boolean().optional(),
     }),
     result: SessionResult,
   },

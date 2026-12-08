@@ -1061,7 +1061,7 @@ describe("hook", () => {
           { client, hostPid: 1, ...extra },
         );
       expect(JSON.parse((await stop(1)).stdout).reason).toBe(START_RELAY_TEXT);
-      expect(turnStart).toHaveBeenCalledWith({ sessionId: me.id });
+      expect(turnStart).toHaveBeenCalledWith({ sessionId: me.id, continuation: true });
       // The same session in another conversation has no relay yet: it is asked again.
       expect(JSON.parse((await stop(2)).stdout).reason).toBe(START_RELAY_TEXT);
       expect(await stop(1)).toEqual({ stdout: "", exitCode: 0 });
@@ -1548,5 +1548,12 @@ describe("answerFromTranscript", () => {
     ].join("\n");
     expect(answerFromTranscript(t)).toBeNull();
     expect(answerFromTranscript("")).toBeNull();
+  });
+});
+
+describe("antigravity doctor note", () => {
+  it("says a new window wakes only after its first message", async () => {
+    const note = await agy.wakeNote?.({} as never, {} as never);
+    expect(note).toContain("first message");
   });
 });
