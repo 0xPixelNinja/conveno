@@ -14,7 +14,7 @@ Conveno adapter for the OpenAI Codex CLI. Exports `codexAdapter` (also the defau
 - `plan` returns an empty list when everything is already installed. If the conveno command path changed, the existing entries are replaced, not duplicated.
 - `uninstallPlan` removes only the `conveno` MCP table and handlers whose command ends in `hook codex <event>` for the events above, or `hook codex PermissionRequest` (an old permission relay hook). Other hooks and servers stay.
 - Config is read from `$CODEX_HOME` when set, else `<home>/.codex`, like Codex itself.
-- Codex 0.149.0 or newer is needed (`minimum` in `packages/core/src/compat.json`): it added `codex queue` and runs messages queued by another process. `conveno doctor` warns about an older Codex and changes nothing. Codex before 0.150.0 has no `Interrupt` event and skips that entry without a warning (checked with 0.149.0).
+- Codex 0.157.0 or newer is needed (`minimum` in `packages/core/src/compat.json`): 0.149.0 added `codex queue` and runs messages queued by another process, and 0.157.0 starts Codex's shared background server by itself, which is how Conveno sees Codex waiting on you. `conveno doctor` warns about an older Codex and changes nothing. Codex before 0.150.0 has no `Interrupt` event and skips that entry without a warning (checked with 0.149.0).
 - Malformed TOML or JSON makes `plan` and `uninstallPlan` throw an error that names the file; nothing is changed.
 
 ## TOML editing
@@ -77,7 +77,7 @@ Codex asks the user to review and trust new or changed hooks (`/hooks`) before t
 - Config reference: https://developers.openai.com/codex/config-reference (`mcp_servers.<id>.default_tools_approval_mode`: auto, prompt, writes, approve)
 - Approval logic: `requires_mcp_tool_approval_for_mode` in `codex-rs/core/src/mcp_tool_call.rs` at tag `rust-v0.172.0` (`approve` never requires approval), and the exec-mode message "interactive approval is unavailable in exec mode" in the same file
 - Interrupt hook: upstream release notes `rust-v0.150.0` (#40511); `run_turn_interrupt_hooks` in `codex-rs/core/src/tasks/mod.rs` (runs on abort; `Stop` runs only on normal completion, `codex-rs/core/src/session/turn.rs`); input `InterruptCommandInput` in `codex-rs/hooks/src/schema.rs`; timeout cap in `codex-rs/hooks/src/engine/discovery.rs`
-- Minimum version: upstream release notes `rust-v0.149.0` (#39092 `codex queue`, #39034 dispatch of messages queued by other processes)
+- Minimum version: upstream release notes `rust-v0.157.0` (#47179 automatic daemon startup), `rust-v0.149.0` (#39092 `codex queue`, #39034 dispatch of messages queued by other processes)
 - Source: https://github.com/openai/codex
 
 ## Hook command quoting on Windows

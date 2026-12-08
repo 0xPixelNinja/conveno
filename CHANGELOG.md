@@ -26,7 +26,7 @@
 - Codex helpers started in the background now use the same Codex as your own windows, not the copy that comes with the helper package.
 - Conveno now stops waking a Claude Code window after 7 quick wake-ups in a row, just under Claude Code's own limit, and says so on its row and in the window instead of going quiet. Typing in the window starts it again.
 - Automatic turns are limited to 60 an hour per session (was 20), so a lead with several busy helpers keeps going. Back-and-forth between sessions still stops after 20 rounds with nobody typing. The row now says when a limit stopped a session.
-- Version checks now use a lowest supported version for each tool and a list of versions with known problems, kept up to date online. `conveno doctor` tells you in one line when a tool is too old or has a known problem. Supported: Claude Code 2.1.331 or newer, Codex 0.149.0, OpenCode 2.2.1, Antigravity 1.5.25, Grok Build 1.0.100 and Grok Build 2.0.5 (beta).
+- Version checks now use a lowest supported version for each tool and a list of versions with known problems, kept up to date online. `conveno doctor` tells you in one line when a tool is too old or has a known problem. Supported: Claude Code 2.1.331 or newer, Codex 0.157.0, OpenCode 2.2.1, Antigravity 1.5.25, Grok Build 1.0.100 and Grok Build 2.0.5 (beta).
 - OpenCode 1 is no longer supported. Conveno now needs OpenCode 2.2.1 or newer. If you have an older OpenCode, setup and `conveno doctor` tell you to update it (`opencode upgrade --major` from OpenCode 1). `conveno uninstall` still removes what an older Conveno set up for OpenCode 1.
 - Conveno follows `OPENCODE_CONFIG_DIR` when you set it, for both the OpenCode config and the Conveno plugin.
 - When an OpenCode session asks for permission or asks you a question, it shows up in Conveno and you can answer it there. Questions with more than one field, and anything that looks like a password, stay in OpenCode. Answering questions from Conveno needs OpenCode 2.4.5 or newer.
@@ -38,10 +38,10 @@
 ### Fixed
 
 - Codex: setup can now approve Conveno's hooks when your home folder or CODEX_HOME is reached through a link.
-- `conveno doctor` tells you when your Codex is too old to say that it is waiting on you (before 0.157.0), so you know to check its window.
 - Uninstall now finds the Grok and Codex config that setup edited even when `GROK_HOME` or `CODEX_HOME` changed since, and no longer leaves an empty `[hooks.state]` table in Codex config or an empty `mcpServers` in `~/.claude.json`.
 - Grok: the request to start the watcher is now one short line, and no longer makes Grok repeat its last answer.
 - `conveno setup --dry-run` shows a long new file as one line instead of printing all of it. Doctor, pairing and helper texts say "computers" and "helpers" in plain words.
+- Codex: the lowest supported version is now 0.157.0, the first that starts Codex's shared background server by itself, so Conveno can show when Codex waits on you.
 - `conveno devices pair` and `join` without an account now say to sign in, instead of "The background service refused the request".
 - A background helper that stopped waking itself (after 20 rounds of back-and-forth, or 60 turns in an hour) now goes on when you send it a message. It used to stay stuck, and its row said to type in a window it doesn't have.
 - A question's heading and text no longer run together, and the question mark stays when the lead is told a helper is waiting. Setup, help and tool descriptions say "computer", not "machine".
