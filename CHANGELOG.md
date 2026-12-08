@@ -42,6 +42,7 @@
 - Switching the lead now moves the open tasks too. A task the old lead gave a window or a helper reports to the new lead, so results that come after the switch reach and wake the new lead, not the old one. Questions that were routed to the old lead's window move to the new lead's window, and the old lead's open question box closes. The switch dialog and the note afterwards say what moved.
 - The session list follows the lead switch at once: a helper is drawn under the lead it now reports to.
 - Limits: "No limit" for back and forth in a row now means no limit, also when the hourly limit is lower. A message you type starts the count over for the session you typed in, and an old chain that stopped no longer holds back or lends its count to a new one.
+- After an hourly limit stopped a session, typing in its window now lifts the pause, instead of giving it one turn and pausing it again.
 - When a limit stops a session, Conveno's screen now says so in a line at the top, with how to go on. A paused lead is no longer told about itself, and a helper's question is shown on Conveno's screen, not sent to a window that cannot be woken.
 - A message to "claude", "codex", "antigravity" and the other tools' plain names now reaches the one other window of that tool. With several, the reply lists them: "There are 2 Claude Code windows: claude@a-1, claude@b-2. Pick one." A session's exact name still wins.
 - Codex as the lead: while Conveno's own question box is open, the lead no longer also shows as "needs you · Codex is waiting for your permission".

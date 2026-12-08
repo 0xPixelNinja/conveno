@@ -212,6 +212,28 @@ describe("wake limits", () => {
     expect(need.askIn).toBeUndefined();
   });
 
+  it("lifts an hourly pause when the person types, not for one turn only", async () => {
+    const c = await setup({ limit: 2, windowMs: 3_600_000, chain: 50 });
+    const a = (await register(c, { name: "a", cli: "opencode" })).session;
+    const b = (await register(c, { name: "b", cli: "opencode" })).session;
+    for (let i = 1; i <= 2; i++) {
+      await send(c, b.id, "a", `m${i}`);
+      expect((await wake(c, a.id)).messages).toHaveLength(1);
+      await c.call("turn.end", { sessionId: a.id, allowContinue: false });
+    }
+    await send(c, b.id, "a", "m3");
+    expect((await wake(c, a.id)).messages).toEqual([]);
+    expect((await sessionOf(c, a.id))?.wakeStopped?.reason).toBe("hourly");
+    // The person types in its window: it goes on, and keeps going on afterwards.
+    await c.call("turn.start", { sessionId: a.id, typed: true });
+    expect((await sessionOf(c, a.id))?.wakeStopped).toBeUndefined();
+    await c.call("turn.end", { sessionId: a.id, allowContinue: false });
+    expect((await wake(c, a.id)).messages.map((m) => bodyOf(m).text)).toEqual(["m3"]);
+    await c.call("turn.end", { sessionId: a.id, allowContinue: false });
+    await send(c, b.id, "a", "m4");
+    expect((await wake(c, a.id)).messages.map((m) => bodyOf(m).text)).toEqual(["m4"]);
+  });
+
   it("lets the person's message reset the Claude Code quick-wake stop", async () => {
     const c = await setup();
     const peer = (await register(c, { name: "peer" })).session;

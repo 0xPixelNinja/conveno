@@ -90,6 +90,8 @@ export function personTyped(daemon: Daemon, id: string): void {
   daemon.quickWakes.delete(id);
   daemon.wakeStopped.delete(id);
   daemon.store.resetQueuedHops(id);
+  // The hourly count starts over too: a typed turn lifts an hourly pause for good, not for one turn.
+  daemon.store.updateSession(id, { autoRuns: [] });
 }
 
 /**
