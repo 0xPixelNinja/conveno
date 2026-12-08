@@ -240,11 +240,11 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
     const pendingInput = readInput();
     const [input, connected] = await Promise.all([
       pendingInput,
-      (
-        // A listener waits for a daemon that is not up yet; every other hook tries once.
-        listener
-          ? connectWithRetry(ctx, ctx.listenerConnectWaitMs ?? LISTENER_CONNECT_WAIT_MS)
-          : ctx.connect(connectOpts(ctx, false))
+
+      // A listener waits for a daemon that is not up yet; every other hook tries once.
+      (listener
+        ? connectWithRetry(ctx, ctx.listenerConnectWaitMs ?? LISTENER_CONNECT_WAIT_MS)
+        : ctx.connect(connectOpts(ctx, false))
       ).catch(async (e: unknown) => {
         // No daemon yet: only what must not wait for it runs, then the hook ends as before.
         await adapter
