@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -193,13 +193,13 @@ describe("ownHookFilter", () => {
 
 describe("ownHookFilter through a link", () => {
   it("takes the hook Codex keys by the real path when HOME or CODEX_HOME is a link", () => {
-    const base = mkdtempSync(join(tmpdir(), "cvn-link-"));
+    const base = realpathSync.native(mkdtempSync(join(tmpdir(), "cvn-link-")));
     try {
       const real = join(base, "real");
       mkdirSync(join(real, ".codex"), { recursive: true });
       writeFileSync(join(real, ".codex", "hooks.json"), "{}");
       const link = join(base, "link");
-      symlinkSync(real, link);
+      symlinkSync(real, link, "junction");
       const file = join(link, ".codex", "hooks.json");
       const f = ownHookFilter({ file, platform: "linux", commandFor: (e) => `conveno hook ${e}` });
       const meta = (path: string): HookMeta => ({
