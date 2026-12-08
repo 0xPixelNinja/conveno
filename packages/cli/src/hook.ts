@@ -238,7 +238,8 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
   const work = (async (): Promise<HookOutput> => {
     const readInput = async (): Promise<unknown> => {
       try {
-        const raw = await ctx.readStdin();
+        // A byte order mark (a Windows tool writing the input) would make the JSON unreadable.
+        const raw = (await ctx.readStdin()).replace(/^\uFEFF/, "");
         return raw.trim() === "" ? {} : JSON.parse(raw);
       } catch {
         return {};

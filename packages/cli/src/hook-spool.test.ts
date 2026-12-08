@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TURN_SPOOL_FOLDER } from "@conveno/core";
 import { afterEach, describe, expect, it } from "vitest";
+import { adapterList } from "./adapters.js";
 import { type HookCtx, runHook } from "./hook.js";
 import { fakeAdapter } from "./test-utils.js";
 
@@ -100,5 +101,32 @@ describe("turn end spool", () => {
       clientWith(async () => ({ messages: [], remaining: 0, orchestrator: null }))) as never);
     await runHook(ctx, ["claude", "UserPromptSubmit"]);
     expect(await files(spool)).toEqual([]);
+  });
+
+  it("keeps Codex's answer from a Windows Stop input: byte order mark, CRLF, non-ASCII, 40 KB", async () => {
+    const codex = adapterList().find((a) => a.cli === "codex");
+    const text = `Café answer: 42 \u2713\r\nSecond line with "quotes" and \\ backslash.\r\n${"x".repeat(40_000)}`;
+    const { ctx, spool } = await setup((async () => {
+      throw new Error("ECONNREFUSED");
+    }) as never);
+    ctx.adapters = codex ? [codex] : [];
+    ctx.readStdin = async () =>
+      `\uFEFF${JSON.stringify({
+        session_id: "thread-1",
+        turn_id: "turn-1",
+        hook_event_name: "Stop",
+        last_assistant_message: text,
+      })}\r\n`;
+    await runHook(ctx, ["codex", "Stop"]);
+    const names = await files(spool);
+    expect(names).toHaveLength(1);
+    const entry = JSON.parse(await readFile(join(spool, names[0] as string), "utf8"));
+    expect(entry).toMatchObject({
+      cli: "codex",
+      nativeId: "thread-1",
+      outcome: "completed",
+      finalText: text,
+      nativeTurnId: "turn-1",
+    });
   });
 });
