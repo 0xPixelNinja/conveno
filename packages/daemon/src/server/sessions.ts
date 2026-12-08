@@ -289,6 +289,10 @@ export function adoptTarget(
   if (
     before &&
     !daemon.ended.has(before.id) &&
+    // Codex's windows share one host, so its hint cannot tell them apart: a window whose window
+    // was seen closed is not taken back by whatever MCP process registers next in its folder (a
+    // new window). It returns with its own conversation, or as the lead (`reopenedLead`).
+    !(before.cli === "codex" && daemon.windowClosed.has(before.id)) &&
     rows.some((r) => r.id === before.id) &&
     samePath(before.cwd, p.cwd, daemon.platform) &&
     (before.hostPid === undefined ||
@@ -403,7 +407,9 @@ function adopt(
   }
   if (p.cliVersion !== undefined) fields.cliVersion = p.cliVersion;
   if (reopened) {
-    // A new conversation: the old one's id is not this window's.
+    // A new conversation: the old one's id is not this window's, and stays a closed one (the
+    // CLI's server may keep it loaded).
+    if (row.nativeId !== undefined) daemon.closedThreads.add(row.nativeId);
     fields.nativeId = p.resume?.nativeId ?? null;
     fields.status = "idle";
     fields.turnHops = 0;
@@ -642,6 +648,7 @@ export function closeWindows(daemon: Daemon, row: SessionRow): void {
     );
   for (const r of folder) {
     daemon.windowClosed.add(r.id);
+    if (r.nativeId !== undefined) daemon.closedThreads.add(r.nativeId);
     depart(daemon, r.id, "offline");
   }
 }
