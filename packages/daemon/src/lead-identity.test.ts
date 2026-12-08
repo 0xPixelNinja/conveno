@@ -398,6 +398,25 @@ describe("hot swap", () => {
     });
   });
 
+  it("a helper's question asked in the old lead's window moves to the new lead's window", async () => {
+    const c = await h.authed("mcp");
+    const l1 = (await register(c, { name: "l1", hostPid: 945, forms: true })).session;
+    const l2 = (await register(c, { name: "l2", hostPid: 946, forms: true })).session;
+    await c.call("orchestrator.claim", { sessionId: l1.id });
+    const h1 = (await register(c, { name: "h1", hostPid: 947, spawned: true, spawnedBy: l1.id }))
+      .session;
+    await c.call("needs.set", {
+      sessionId: h1.id,
+      need: { id: "q1", kind: "question", text: "Which branch?", answerable: "here" },
+    });
+    expect((await one(c, h1.id))?.needsYou?.[0]?.askIn).toBe(l1.id);
+    await c.call("orchestrator.claim", { sessionId: l2.id });
+    expect((await one(c, h1.id))?.needsYou?.[0]?.askIn).toBe(l2.id);
+    // The note asking for show_need moved with the role too.
+    const mine = await unread(c, l2.id);
+    expect(mine.map((m) => bodyOf(m).event)).toContain("needs.you");
+  });
+
   it("both leads are woken by their notice", async () => {
     const c = await h.authed();
     const a = (await register(c, { name: "a", hostPid: 965 })).session;
