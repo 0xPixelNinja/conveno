@@ -1,4 +1,4 @@
-import { deliveryStateOf, type MailboxEntry, reportEntries } from "@conveno/core";
+import { deliveryStateOf, type MailboxEntry, readDelivered, reportEntries } from "@conveno/core";
 import {
   type IpcParams,
   type MessageId,
@@ -30,9 +30,41 @@ export function recordDelivery(
     for (const e of c) daemon.store.saveEntry(recipient, e);
     return c;
   });
+  tellSenders(daemon, recipient, changed);
+  return changed;
+}
+
+/**
+ * The turn that carried these messages started or ended, so the agent was shown them: delivered
+ * ones become read (queued, held, refused and unknown ones do not). With no `ids`, every delivered
+ * message of the session. Senders are told.
+ */
+export function markRead(
+  daemon: Daemon,
+  recipient: SessionId,
+  ids?: readonly MessageId[],
+): MailboxEntry[] {
+  if (ids && ids.length === 0) return [];
+  const at = daemon.iso();
+  const changed = daemon.store.tx(() => {
+    const entries = daemon.store.entries(
+      recipient,
+      ids ? { ids: [...ids] } : { states: ["delivered"] },
+    );
+    const c = readDelivered(entries, at, ids);
+    for (const e of c) daemon.store.saveEntry(recipient, e);
+    return c;
+  });
+  tellSenders(daemon, recipient, changed);
+  return changed;
+}
+
+function tellSenders(daemon: Daemon, recipient: SessionId, changed: readonly MailboxEntry[]): void {
   for (const e of changed) {
     const from = e.message.from;
-    if (e.outcome === undefined || from === DAEMON_SENDER_ID) continue;
+    if (from === DAEMON_SENDER_ID) continue;
+    const state = e.state === "read" ? "read" : e.outcome;
+    if (state === undefined) continue;
     emit(
       daemon,
       {
@@ -41,19 +73,20 @@ export function recordDelivery(
           id: e.message.id,
           from,
           to: recipient,
-          state: e.outcome,
-          ...(e.outcomeDetail !== undefined ? { detail: e.outcomeDetail } : {}),
+          state,
+          ...(state !== "read" && e.outcomeDetail !== undefined ? { detail: e.outcomeDetail } : {}),
         },
       },
       from,
     );
   }
-  return changed;
 }
 
 export function report(daemon: Daemon, p: IpcParams<"message.report">) {
   requireSession(daemon, p.sessionId);
   const changed = recordDelivery(daemon, p.sessionId, p.ids, p.state, p.detail);
+  // The tool confirmed the agent got them with a turn: that is read.
+  if (p.state === "delivered") markRead(daemon, p.sessionId, p.ids);
   if (p.state === "held" || p.state === "refused") giveBackWake(daemon, p.sessionId, changed);
   // Held, refused and unknown leave the queue, so the unread count can change.
   if (changed.length > 0) emitSession(daemon, p.sessionId, "updated");
