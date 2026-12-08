@@ -38,6 +38,12 @@ export interface OpenTask {
    * types in the helper's window stay there (nothing goes to the lead).
    */
   closed?: boolean;
+  /**
+   * When the person typed in the window while the turn that answered this task ran. Claude Code
+   * holds such a prompt and runs it as its own turn right after, with no prompt hook: the next turn
+   * that ends without a start Conveno saw is that prompt, and reports here like a typed turn.
+   */
+  typedQueued?: string;
 }
 
 /** Write one helper's open tasks to the store (and drop the row when it has none). */
@@ -64,6 +70,7 @@ export function restoreTasks(daemon: Daemon): void {
             typeof t.title === "string" &&
             typeof t.reported === "boolean" &&
             (t.closed === undefined || typeof t.closed === "boolean") &&
+            (t.typedQueued === undefined || typeof t.typedQueued === "string") &&
             (t.lead === undefined || typeof t.lead === "string"),
         )
       : [];
@@ -175,10 +182,28 @@ export function moveTasksToLead(daemon: Daemon, old: SessionId, next: SessionId)
   return moved;
 }
 
-/** Mark a turn the person typed in the window, so a result can say so. */
-export function noteTypedTurn(daemon: Daemon, id: SessionId): void {
-  daemon.typedTurns.set(id, daemon.iso());
+/**
+ * Mark a turn the person typed in the window, so a result can say so. `midTurn`: typed while a
+ * turn ran, so the CLI may hold it and run it after that turn's result (`OpenTask.typedQueued`).
+ * A prompt that starts a turn of its own means a held one, if any, was run inside the last turn.
+ */
+export function noteTypedTurn(daemon: Daemon, id: SessionId, midTurn = false): void {
+  const at = daemon.iso();
+  daemon.typedTurns.set(id, at);
+  if (midTurn) daemon.typedMidTurn.set(id, at);
+  else {
+    daemon.typedMidTurn.delete(id);
+    dropTypedQueued(daemon, id);
+  }
   readKeptResults(daemon, id);
+}
+
+/** No held prompt is waiting to run in `id` any more. */
+function dropTypedQueued(daemon: Daemon, id: string): void {
+  const tasks = daemon.openTasks.get(id);
+  if (!tasks?.some((t) => t.typedQueued !== undefined)) return;
+  for (const t of tasks) delete t.typedQueued;
+  persistTasks(daemon, id);
 }
 
 /** The session is gone or merged into another: its task and turn notes go with it. */
@@ -186,6 +211,7 @@ export function moveTask(daemon: Daemon, from: SessionId, into?: SessionId): voi
   const t = daemon.openTasks.get(from);
   daemon.openTasks.delete(from);
   daemon.typedTurns.delete(from);
+  daemon.typedMidTurn.delete(from);
   daemon.resultTurns.delete(from);
   persistTasks(daemon, from);
   if (t && into !== undefined && !daemon.openTasks.has(into)) {
@@ -275,13 +301,21 @@ export function postResult(
   if (!tasks || tasks.length === 0) return undefined;
   let carried = carriedTasks(daemon, row, tasks);
   let afterPerson = false;
-  const typedAt = daemon.typedTurns.get(row.id);
+  let typedAt = daemon.typedTurns.get(row.id);
   if (carried.length === 0) {
     // The newest task already answered: a task still waiting was not part of this turn.
     const newest = tasks.findLast((x) => x.reported);
-    // A task whose result came back done is closed: the person's own chat stays in the window.
-    if (typedAt === undefined || newest === undefined || newest.closed === true) return undefined;
-    carried = [newest];
+    // A prompt the person typed while that task's turn ran, and the CLI held: it runs as the next
+    // turn, which Conveno never saw start (the session is idle, no wake). Only that next turn.
+    const held = newest?.typedQueued;
+    if (held !== undefined) dropTypedQueued(daemon, row.id);
+    if (held !== undefined && row.status === "idle" && !daemon.woken.has(row.id)) {
+      typedAt = held;
+    } else if (typedAt === undefined || newest === undefined || newest.closed === true) {
+      // A task whose result came back done is closed: the person's own chat stays in the window.
+      return undefined;
+    }
+    carried = [newest as OpenTask];
     afterPerson = true;
   }
   const t = carried[0] as OpenTask;
@@ -314,14 +348,20 @@ export function postResult(
   }
   const text = (p.finalText ?? "").trim();
   const question = text !== "" && p.outcome === "completed" && endsWithQuestion(text);
+  // The person typed while this turn ran: the CLI may run that as the next turn.
+  const mid = afterPerson ? undefined : daemon.typedMidTurn.get(row.id);
+  const typedMid = mid !== undefined && mid >= since ? mid : undefined;
   const markReported = () => {
     for (const c of carried) {
       c.reported = true;
       // Done: the person's later chat in the window is theirs. Asked, cut short or failed: still open.
       c.closed = p.outcome === "completed" && !question;
+      if (typedMid !== undefined && c === carried[0]) c.typedQueued = typedMid;
+      else delete c.typedQueued;
     }
     persistTasks(daemon, row.id);
     daemon.typedTurns.delete(row.id);
+    daemon.typedMidTurn.delete(row.id);
     if (turnKey !== undefined) daemon.resultTurns.set(row.id, turnKey);
   };
   // The lead's mailbox is full: the result is dropped, and the task counts as reported, so the

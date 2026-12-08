@@ -1,6 +1,7 @@
 import {
   ackEntries,
   ConvenoError,
+  cliDescriptor,
   formatHookContext,
   type MailboxEntry,
   markDelivered,
@@ -35,6 +36,7 @@ import type { Conn, Daemon } from "./context.js";
 import { emitMessage } from "./events.js";
 import { requireCli } from "./ipc.js";
 import { orchestratorNow } from "./lead.js";
+import { pausedNow } from "./loop.js";
 import { sendToRemote } from "./relay.js";
 import { noteTask } from "./results.js";
 import { namedOf, requireOnline, requireSession, resolveId, touchHook } from "./sessions.js";
@@ -158,6 +160,8 @@ export function deliverFrom(
     );
   }
   let target: NamedSession;
+  /** The closed window named in `to`, when the message went to the open one that took its place. */
+  let insteadOf: string | undefined;
   try {
     if (p.to === REPORTS_TO_ALIAS) {
       const upstream = reportsToOf(daemon, sender.id);
@@ -175,6 +179,12 @@ export function deliverFrom(
           ? (resolveId(daemon, p.to)?.id ?? p.to)
           : p.to;
       target = resolveRecipient(to, namedOf(rows), daemon.store.holder(), sender.id);
+      const open =
+        sender.id === OWNER_SESSION_ID ? undefined : openInstead(rows, target, to, sender.id);
+      if (open) {
+        insteadOf = target.name;
+        target = open;
+      }
     }
   } catch (e) {
     // A helper writing to `lead` while nobody holds the role reaches the session it reports to.
@@ -213,6 +223,9 @@ export function deliverFrom(
   emitMessage(daemon, message, targetRow.id);
   // A session that is not the lead gets no answer by itself: its message opens no task.
   const noAnswer = answerNote(daemon, sender.id, targetRow, message, isTask, fromLead);
+  // A limit paused the recipient: the person's own messages still go through, others wait.
+  const paused =
+    sender.id === OWNER_SESSION_ID ? undefined : pausedNow(daemon, targetRow, sender.hops);
   return {
     message,
     delivery: tierFor(daemon, targetRow),
@@ -223,11 +236,45 @@ export function deliverFrom(
       name: targetRow.name,
       presence: presenceOf(target),
       ...(targetRow.status === "busy" ? { busy: true as const } : {}),
+      ...(paused !== undefined ? { paused } : {}),
+      ...(insteadOf !== undefined ? { insteadOf } : {}),
       ...(awaitsFirstMessage(daemon, targetRow)
         ? { awaitsFirstMessage: true as const, cli: targetRow.cli }
         : {}),
     },
   };
+}
+
+/**
+ * A message named a window that is closed, while the same tool has a window open in the same
+ * folder: a lead that remembers the old window's name means the open one. One open window takes
+ * it; several are an error that lists them, so the sender picks. Background helpers, ids and
+ * tool words ("codex") are left alone: a tool word already means the open window.
+ */
+function openInstead(
+  rows: readonly SessionRow[],
+  target: NamedSession,
+  to: string,
+  from: SessionId,
+): NamedSession | undefined {
+  if (to !== target.name || presenceOf(target) !== "offline" || target.helper === true) {
+    return undefined;
+  }
+  const closed = rows.find((r) => r.id === target.id);
+  if (!closed?.cli) return undefined;
+  const open = namedOf(
+    rows.filter(
+      (r) => r.id !== from && r.id !== closed.id && r.cli === closed.cli && r.cwd === closed.cwd,
+    ),
+  ).filter((s) => s.retired !== true && s.helper !== true && presenceOf(s) !== "offline");
+  if (open.length === 1) return open[0];
+  if (open.length > 1) {
+    throw new ConvenoError(
+      RpcErrorCode.NotFound,
+      `${target.name} is closed. These ${cliDescriptor(closed.cli)?.name ?? closed.cli} windows are open in its folder: ${open.map((s) => s.name).join(", ")}. Pick one.`,
+    );
+  }
+  return undefined;
 }
 
 /**

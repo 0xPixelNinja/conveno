@@ -27,6 +27,8 @@ export interface CodexObserverDeps {
   setTimer?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
   clearTimer?: (t: ReturnType<typeof setTimeout>) => void;
   pollMs?: number;
+  /** How often a connection lists the loaded threads again, to catch a server that restarted. */
+  syncMs?: number;
   backoff?: { firstMs: number; maxMs: number };
   requestTimeoutMs?: number;
 }
@@ -91,6 +93,7 @@ export function createCodexObserver(deps: CodexObserverDeps = {}): CodexObserver
   const setT = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
   const clearT = deps.clearTimer ?? ((t) => clearTimeout(t));
   const pollMs = deps.pollMs ?? 10_000;
+  const syncMs = deps.syncMs ?? 30_000;
   const firstMs = deps.backoff?.firstMs ?? 15_000;
   const maxMs = deps.backoff?.maxMs ?? 300_000;
   const reqMs = deps.requestTimeoutMs ?? 10_000;
@@ -118,6 +121,7 @@ export function createCodexObserver(deps: CodexObserverDeps = {}): CodexObserver
   /** Threads last reported as waiting on the person: read again while they wait (see `recheck`). */
   const waiting = new Set<string>();
   let recheckTimer: ReturnType<typeof setTimeout> | undefined;
+  let syncTimer: ReturnType<typeof setTimeout> | undefined;
   const checking = new Map<string, boolean>();
 
   const safe = (fn: (s: ObserverSink) => void) => {
@@ -200,6 +204,43 @@ export function createCodexObserver(deps: CodexObserverDeps = {}): CodexObserver
       }),
     );
     if (waiting.size > 0) scheduleRecheck();
+  }
+
+  /**
+   * While connected, list the loaded threads again every `syncMs`. Codex's shared server restarts
+   * when it updates itself, behind the `app-server proxy` on Windows: the proxy stays up, and no
+   * close, `thread/started` or status change comes for the new server's windows. A list that comes
+   * back shows them; one that fails or gets no answer means the connection no longer reaches a
+   * server, so the observer connects again, which reaches the new one and lists everything afresh.
+   */
+  function scheduleSync() {
+    if (syncTimer || stopped) return;
+    syncTimer = unref(
+      setT(() => {
+        syncTimer = undefined;
+        void resync();
+      }, syncMs),
+    );
+  }
+
+  async function resync() {
+    const c = conn;
+    if (!c || stopped) return;
+    if (!interested()) return;
+    const ok = await syncAll(c);
+    if (conn !== c) return;
+    if (ok) {
+      scheduleSync();
+      return;
+    }
+    log(
+      "codex app-server: the shared server did not answer (it may have restarted); connecting again",
+    );
+    closeConn(c);
+    failures = 0;
+    // So the new connection is logged too.
+    lastState = "";
+    void connectOnce();
   }
 
   function maybeIdle() {
@@ -289,6 +330,7 @@ export function createCodexObserver(deps: CodexObserverDeps = {}): CodexObserver
       return c;
     }
     void syncAll(c);
+    scheduleSync();
     if (hasPending()) schedulePoll();
     return c;
   }
@@ -310,7 +352,7 @@ export function createCodexObserver(deps: CodexObserverDeps = {}): CodexObserver
    * are a person's window are announced together (the daemon decides which session each one is
    * after seeing them all); windows seen before that are gone are closed.
    */
-  async function syncAll(c: Conn, only?: readonly string[]) {
+  async function syncAll(c: Conn, only?: readonly string[]): Promise<boolean> {
     try {
       const loaded = new Set<string>();
       let cursor: string | null = null;
@@ -330,7 +372,7 @@ export function createCodexObserver(deps: CodexObserverDeps = {}): CodexObserver
         if (!wantStatus && !wantWindow) continue;
         try {
           const r = obj(await c.rpc.request("thread/read", { threadId: id }, reqMs));
-          if (conn !== c) return;
+          if (conn !== c) return true;
           const t = obj(r.thread);
           if (wantStatus && watched.has(id)) report(id, obj(t.status));
           if (wantWindow) {
@@ -339,19 +381,20 @@ export function createCodexObserver(deps: CodexObserverDeps = {}): CodexObserver
             else noteIgnored(id);
           }
         } catch (e) {
-          if (e instanceof RpcClosedError) return;
+          if (e instanceof RpcClosedError) return true;
           log(`codex app-server: thread/read failed (${errText(e)})`);
         }
       }
-      if (conn !== c) return;
+      if (conn !== c) return true;
       if (only === undefined) {
         for (const id of [...windows.keys()]) if (!loaded.has(id)) windowClosed(id);
       }
       for (const w of found) windowOpened(w);
+      return true;
     } catch (e) {
-      if (!(e instanceof RpcClosedError)) {
-        log(`codex app-server: thread/loaded/list failed (${errText(e)})`);
-      }
+      if (e instanceof RpcClosedError) return true;
+      log(`codex app-server: thread/loaded/list failed (${errText(e)})`);
+      return false;
     }
   }
 
@@ -539,6 +582,8 @@ export function createCodexObserver(deps: CodexObserverDeps = {}): CodexObserver
       if (retryTimer) clearT(retryTimer);
       if (pollTimer) clearT(pollTimer);
       if (recheckTimer) clearT(recheckTimer);
+      if (syncTimer) clearT(syncTimer);
+      syncTimer = undefined;
       retryTimer = undefined;
       pollTimer = undefined;
       recheckTimer = undefined;

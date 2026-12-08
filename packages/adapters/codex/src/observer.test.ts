@@ -449,6 +449,43 @@ describe("observer windows", () => {
     expect(r.opened).toEqual(["open:a:/w/one", "close:a", "open:a:/w/one"]);
   });
 
+  it("lists windows again while connected, so a restarted server's windows are found", async () => {
+    const r = rig({ syncMs: 40 });
+    r.server.threads.set("a", idle);
+    r.server.info.set("a", win("/w/one"));
+    r.obs.watch([], { online: 1 });
+    await until(() => r.opened.length === 1);
+    // The server updated itself behind the proxy: the connection stays, nothing is pushed, the old
+    // window's thread is gone and a new window's thread is loaded.
+    r.server.threads.delete("a");
+    r.server.threads.set("b", idle);
+    r.server.info.set("b", win("/w/one"));
+    await until(() => r.opened.length === 3);
+    expect(r.opened).toEqual(["open:a:/w/one", "close:a", "open:b:/w/one"]);
+    expect(r.server.connectCount).toBe(1);
+  });
+
+  it("connects again when the server behind the connection stops answering", async () => {
+    const r = rig({ syncMs: 40 });
+    r.server.threads.set("a", idle);
+    r.server.info.set("a", win("/w/one"));
+    r.obs.watch([], { online: 1 });
+    await until(() => r.opened.length === 1);
+    const list = r.server.handlers.get("thread/loaded/list");
+    r.server.handlers.set("thread/loaded/list", () => HANG);
+    await until(() => r.logs.some((l) => l.includes("did not answer")), 3000);
+    r.server.handlers.set("thread/loaded/list", list as NonNullable<typeof list>);
+    r.server.threads.set("b", idle);
+    r.server.info.set("b", win("/w/one"));
+    await until(() => r.opened.includes("open:b:/w/one"), 3000);
+    expect(r.server.connectCount).toBeGreaterThanOrEqual(2);
+    expect(r.logs.filter((l) => l === "codex app-server: connected").length).toBeGreaterThanOrEqual(
+      2,
+    );
+    // The window that is still loaded was never closed.
+    expect(r.opened).not.toContain("close:a");
+  });
+
   it("closes a window missing from the list after a reconnect", async () => {
     const r = rig();
     r.server.threads.set("a", idle);

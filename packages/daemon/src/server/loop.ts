@@ -1,6 +1,7 @@
 import { chainLimitOf, pausedNotice } from "@conveno/core";
 import type { CliKind, Message, SessionId } from "@conveno/protocol";
 import { newMessageId } from "@conveno/protocol";
+import type { SessionRow } from "../store.js";
 import type { Daemon } from "./context.js";
 import { DAEMON_SENDER_ID } from "./context.js";
 import { emitMessage, emitSession } from "./events.js";
@@ -99,6 +100,22 @@ export function chainHeld(daemon: Daemon, id: string): boolean {
   return (
     chainLimitOf(daemon.autoLimits) <= (daemon.pausedAtChain.get(id) ?? Number.POSITIVE_INFINITY)
   );
+}
+
+/**
+ * What holds a message to `row` back from starting a turn now: a back-and-forth pause (or a message
+ * that is itself at the back-and-forth limit, `hops` behind it), or an hourly limit while the hour
+ * is full. Undefined when the message would start a turn on its own.
+ */
+export function pausedNow(
+  daemon: Daemon,
+  row: SessionRow,
+  hops = 0,
+): "chain" | "hourly" | undefined {
+  if (chainHeld(daemon, row.id) || hops >= chainLimitOf(daemon.autoLimits)) return "chain";
+  const now = daemon.now().getTime();
+  const recent = row.autoRuns.filter((t) => now - Date.parse(t) < daemon.autoLimits.windowMs);
+  return recent.length >= daemon.autoLimits.limit ? "hourly" : undefined;
 }
 
 /**

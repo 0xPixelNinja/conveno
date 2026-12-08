@@ -247,6 +247,17 @@ describe("tools", () => {
     daemon.busy.add(bRow?.id as string);
     const busy = await a.text("send", { to: bName, text: "do it too" });
     expect(busy.text).toContain("It starts after its current turn.");
+    // A paused window does not start: send says it waits, and for whom.
+    daemon.paused.set(bRow?.id as string, "chain");
+    const held = await a.text("send", { to: bName, text: "paused" });
+    expect(held.text).toContain(`${bName} is paused, so your message waits.`);
+    expect(held.text).toContain("only when the person types in its window");
+    expect(held.text).not.toContain("It starts");
+    daemon.paused.set(bRow?.id as string, "hourly");
+    const hour = await a.text("send", { to: bName, text: "paused for the hour" });
+    expect(hour.text).toContain(`${bName} is paused for this hour`);
+    expect(hour.text).toContain("when the hour has room again");
+    daemon.paused.delete(bRow?.id as string);
     // The sender is not the lead: plain words, and how to lead.
     daemon.sendExtra = { noAnswer: "no_lead" };
     const none = await a.text("send", { to: bName, text: "and this" });
@@ -424,6 +435,20 @@ describe("tools", () => {
     daemon.deliveredCli = "grok";
     const r = await a.text("send", { to: bName, text: "do it" });
     expect(r.text).toContain("Grok Build can only wake after its first message.");
+  });
+
+  it("says a Codex window that keeps its own server wakes only after its first message", async () => {
+    const a = await startPeer(root);
+    const b = await startPeer(root);
+    await Promise.all([a.text("whoami"), b.text("whoami")]);
+    const bName = (await b.text("whoami")).text.match(/Name: (\S+)/)?.[1] ?? "";
+    const bId = [...daemon.sessions.values()].find((x) => x.name === bName)?.id ?? "";
+    daemon.awaitingFirst.add(bId);
+    daemon.deliveredCli = "codex";
+    const r = await a.text("send", { to: bName, text: "do it" });
+    expect(r.text).toContain(`${bName} can only wake after its first message`);
+    expect(r.text).toContain("codex --profile");
+    expect(r.text).toContain("Ask the person to type anything");
   });
 
   it("send tells the lead a new Antigravity window waits for its first message", async () => {

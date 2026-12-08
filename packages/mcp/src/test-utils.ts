@@ -37,6 +37,8 @@ export class FakeDaemon {
   sendExtra: { noAnswer?: "no_lead" | "other_lead"; task?: true } = {};
   /** Recipients in a turn: their `deliveredTo` says `busy`. */
   readonly busy = new Set<string>();
+  /** Sessions a limit paused, and which limit. */
+  readonly paused = new Map<string, "chain" | "hourly">();
   /** Sessions unregistered without a pid: the real daemon refuses their heartbeats. */
   readonly retired = new Set<SessionId>();
   holder: SessionId | null = null;
@@ -257,6 +259,9 @@ export class FakeDaemon {
             id: target.id,
             name: target.name as Session["name"],
             ...(this.busy.has(target.id as string) ? { busy: true as const } : {}),
+            ...(this.paused.has(target.id as string)
+              ? { paused: this.paused.get(target.id as string) }
+              : {}),
             ...(this.awaitingFirst.has(target.id as string)
               ? {
                   awaitsFirstMessage: true as const,

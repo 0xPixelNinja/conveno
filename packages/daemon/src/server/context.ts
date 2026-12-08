@@ -207,6 +207,8 @@ export class Daemon {
   readonly openTasks = new Map<string, OpenTask[]>();
   /** When the person typed the turn each session is in, until its result is posted. */
   readonly typedTurns = new Map<string, string>();
+  /** When the person typed while a turn of the session ran, until that turn's result is posted. */
+  readonly typedMidTurn = new Map<string, string>();
   /** The CLI's turn id of each session's last posted result, so a turn posts once. */
   readonly resultTurns = new Map<string, string>();
   /** Sessions to tell when a session finishes, by the session they wait on. In memory only. */

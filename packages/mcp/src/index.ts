@@ -349,9 +349,17 @@ const awayNote = (to: { name: string; presence?: "here" | "away" | "offline" }):
       ? `${to.name} is closed. It gets this when it is opened again.`
       : "";
 
+/** A limit paused the recipient: the message waits for the person (or, hourly, for room in the hour). */
+const pausedNote = (name: string, which: "chain" | "hourly"): string =>
+  which === "chain"
+    ? `${name} is paused, so your message waits. It goes on only when the person types in its window or writes to it in Conveno.`
+    : `${name} is paused for this hour, so your message waits. It goes on when the hour has room again, or when the person types in its window or writes to it in Conveno.`;
+
 /** A window that can only wake after its first turn (Antigravity, Grok on Windows): the lead tells the person. */
 const firstMessageNote = (name: string, cli?: string): string =>
-  `${(cli === undefined ? undefined : cliDescriptor(cli)?.name) ?? "Antigravity"} can only wake after its first message. Ask the person to type anything in ${name}'s window; your message waits until then.`;
+  cli === "codex"
+    ? `${name} can only wake after its first message: its window runs without Codex's shared background server (as with codex --profile). Ask the person to type anything in ${name}'s window; your message waits until then.`
+    : `${(cli === undefined ? undefined : cliDescriptor(cli)?.name) ?? "Antigravity"} can only wake after its first message. Ask the person to type anything in ${name}'s window; your message waits until then.`;
 
 /** What a send that gave a window or helper a task says: the answer comes by itself, so no polling. */
 const TASK_NOTE = "Its answer comes back to you by itself when it finishes. You can end your turn.";
@@ -376,8 +384,15 @@ const DELIVERY_NOTE: Record<string, string> = {
 };
 
 /** The line for how a message reaches its recipient. */
-const deliveryNote = (res: { delivery: string; deliveredTo: { busy?: true } }): string =>
-  res.delivery === "live" ? liveNote(res.deliveredTo) : (DELIVERY_NOTE[res.delivery] ?? "");
+const deliveryNote = (res: {
+  delivery: string;
+  deliveredTo: { name: string; busy?: true; paused?: "chain" | "hourly" };
+}): string =>
+  res.deliveredTo.paused !== undefined
+    ? pausedNote(res.deliveredTo.name, res.deliveredTo.paused)
+    : res.delivery === "live"
+      ? liveNote(res.deliveredTo)
+      : (DELIVERY_NOTE[res.delivery] ?? "");
 
 /**
  * Build the MCP server. The session registers when the MCP handshake completes (or on the first
@@ -955,6 +970,9 @@ export function createServer(opts: CreateServerOptions): McpServer {
             : awayNote(res.deliveredTo) || deliveryNote(res);
         return [
           `Sent to ${res.deliveredTo.name} (message id ${res.message.id}).`,
+          res.deliveredTo.insteadOf !== undefined
+            ? `${res.deliveredTo.insteadOf} is closed, so it went to ${res.deliveredTo.name}, the window open in the same folder.`
+            : "",
           note,
           res.task === true
             ? TASK_NOTE
