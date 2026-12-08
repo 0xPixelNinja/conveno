@@ -38,6 +38,20 @@ export function tierFor(daemon: Daemon, row: SessionRow): DeliveryTier {
   return row.deliveryTier;
 }
 
+/**
+ * An Antigravity window that has not had its first turn: its hooks have not bound a conversation
+ * yet (no `nativeId`), and nothing can wake it before that, so a message waits for the person to
+ * type there. True only while the window is not wakeable some other way.
+ */
+export function awaitsFirstMessage(daemon: Daemon, row: SessionRow): boolean {
+  return (
+    row.cli === "antigravity" &&
+    row.nativeId === undefined &&
+    row.status !== "offline" &&
+    tierFor(daemon, row) === "next_turn"
+  );
+}
+
 export function listenerConnected(daemon: Daemon, id: string): boolean {
   const conn = daemon.listeners.get(id)?.conn;
   return conn !== undefined && daemon.conns.has(conn) && !conn.socket.destroyed;

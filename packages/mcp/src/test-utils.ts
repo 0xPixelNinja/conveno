@@ -38,6 +38,8 @@ export class FakeDaemon {
   now = (): string => new Date().toISOString();
   /** Delivery tier the fake reports per recipient id; `inbox` when not set. */
   tiers = new Map<string, "inbox" | "next_turn">();
+  /** Sessions that report `awaitsFirstMessage` when a message is sent to them. */
+  awaitingFirst = new Set<string>();
   private all = (): Session[] => [...this.sessions.values()];
   private need(id: SessionId): Session {
     const s = this.sessions.get(id);
@@ -239,7 +241,13 @@ export class FakeDaemon {
         return {
           message,
           delivery: (this.tiers.get(target.id as string) ?? "inbox") as "inbox" | "next_turn",
-          deliveredTo: { id: target.id, name: target.name as Session["name"] },
+          deliveredTo: {
+            id: target.id,
+            name: target.name as Session["name"],
+            ...(this.awaitingFirst.has(target.id as string)
+              ? { awaitsFirstMessage: true as const }
+              : {}),
+          },
         };
       }),
       "message.inbox": rec(

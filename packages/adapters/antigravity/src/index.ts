@@ -1048,7 +1048,7 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
         await relayAsk.markAsked(askKey);
         // The ask keeps the agent working, so the turn end just recorded is not one: busy again.
         try {
-          await ctx.client["turn.start"]({ sessionId: session.id });
+          await ctx.client["turn.start"]({ sessionId: session.id, continuation: true });
         } catch {
           // An older daemon has no turn.start; the hook only records.
         }
@@ -1087,6 +1087,7 @@ export const antigravityAdapter: Adapter = {
   delivery: (): DeliveryCapabilities => ({ nextTurn: true, endOfTurn: true, idleWake: true }),
   // A question waits for an answer from Conveno's screen: more than the usual hook budget.
   hookBudgetMs: (event) => (event === "PreToolUse" ? QUESTION_HOOK_BUDGET_MS : undefined),
+  wakeNote: async () => "wakes idle windows, but a new window only after its first message",
   detect,
   plan,
   doctorNotes: async () => [

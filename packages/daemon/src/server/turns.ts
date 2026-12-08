@@ -40,8 +40,16 @@ const RETIRED_LISTENERS_MAX = 64;
 
 /**
  * The user typed a prompt: the session is busy, and messages it sends start a new chain (0 hops).
+ * A `continuation` keeps the session busy for what Conveno itself asked of it: nothing the person
+ * typed, so no person turn is noted (its end reports nothing to the lead).
  */
-export function turnStart(daemon: Daemon, sessionId: SessionId, typed = false) {
+export function turnStart(
+  daemon: Daemon,
+  sessionId: SessionId,
+  typed = false,
+  /** Conveno continues the turn that just ended (a Stop hook's ask): not a prompt the person typed. */
+  continuation = false,
+) {
   requireOnline(daemon, sessionId);
   touchHook(daemon, sessionId);
   // The person typed while a wake that never became a turn waits: it goes back to queued.
@@ -57,7 +65,7 @@ export function turnStart(daemon: Daemon, sessionId: SessionId, typed = false) {
   markRead(daemon, sessionId, woken);
   daemon.woken.delete(sessionId);
   clearInterrupted(daemon, sessionId);
-  if (!fromWake) {
+  if (!fromWake && !continuation) {
     personTyped(daemon, sessionId);
     noteTypedTurn(daemon, sessionId);
   }

@@ -343,6 +343,10 @@ const awayNote = (to: { name: string; presence?: "here" | "away" | "offline" }):
       ? `${to.name} is closed. It gets this when it is opened again.`
       : "";
 
+/** An Antigravity window can only wake after its first turn: the lead tells the person. */
+const firstMessageNote = (name: string): string =>
+  `Antigravity can only wake after its first message. Ask the person to type anything in ${name}'s window; your message waits until then.`;
+
 const DELIVERY_NOTE: Record<string, string> = {
   live: "It becomes their next prompt as soon as they are free.",
   next_turn: "They will see it at their next turn.",
@@ -894,8 +898,9 @@ export function createServer(opts: CreateServerOptions): McpServer {
           ...(a.reply_to ? { replyTo: a.reply_to } : {}),
           ...(a.wake === false ? { wake: false } : {}),
         } as Parameters<ConvenoClient["message.send"]>[0]);
-        const note =
-          a.wake === false
+        const note = res.deliveredTo.awaitsFirstMessage
+          ? firstMessageNote(res.deliveredTo.name)
+          : a.wake === false
             ? res.delivery === "inbox"
               ? "Recorded only: it waits in their inbox until they check it. It does not wake them."
               : "Recorded only: it shows with their next turn and does not wake them."
@@ -1171,7 +1176,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
           to: a.to,
           urgent: false,
         } as Parameters<ConvenoClient["message.send"]>[0]);
-        return `Handed off to ${res.deliveredTo.name} (message id ${res.message.id}). ${awayNote(res.deliveredTo) || (DELIVERY_NOTE[res.delivery] ?? "")}`.trimEnd();
+        return `Handed off to ${res.deliveredTo.name} (message id ${res.message.id}). ${res.deliveredTo.awaitsFirstMessage ? firstMessageNote(res.deliveredTo.name) : awayNote(res.deliveredTo) || (DELIVERY_NOTE[res.delivery] ?? "")}`.trimEnd();
       },
     ),
   );

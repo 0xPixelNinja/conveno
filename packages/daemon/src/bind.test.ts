@@ -18,6 +18,7 @@ interface Row {
   isOrchestrator: boolean;
   unreadCount?: number;
   wakeable?: boolean;
+  awaitsFirstMessage?: boolean;
   pid?: number;
   awaySince?: string;
 }
@@ -421,6 +422,27 @@ describe("wakeable", () => {
     l.close();
     await new Promise((r) => setTimeout(r, 50));
     expect((await byId(c, a.id))?.wakeable).toBe(false);
+  });
+});
+
+describe("awaitsFirstMessage", () => {
+  it("is set on an Antigravity window with no conversation yet, and on the send result", async () => {
+    const c = await h.authed();
+    const lead = (await register(c, { cli: "claude", hostPid: 901, pid: 2 })).session;
+    const agy = (await register(c, { cli: "antigravity", hostPid: 902, pid: 3 })).session;
+    const other = (await register(c, { cli: "codex", hostPid: 903, pid: 4 })).session;
+    expect((await byId(c, agy.id))?.awaitsFirstMessage).toBe(true);
+    expect((await byId(c, other.id))?.awaitsFirstMessage).toBeUndefined();
+    const sent = await c.call("message.send", {
+      sessionId: lead.id,
+      to: agy.id,
+      kind: "text",
+      body: { text: "hi" },
+    });
+    expect(sent.deliveredTo.awaitsFirstMessage).toBe(true);
+    // Its first turn binds a conversation: no longer waiting for one.
+    await c.call("session.setNative", { sessionId: agy.id, nativeId: "conv-1" });
+    expect((await byId(c, agy.id))?.awaitsFirstMessage).toBeUndefined();
   });
 });
 

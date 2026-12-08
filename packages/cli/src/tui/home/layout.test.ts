@@ -112,6 +112,9 @@ describe("words", () => {
     expect(stateText(fleet(2)[0] as never)).toBe("working · reviewing api/auth");
     expect(stateText(fakeSession(1, { unreadCount: 1 }))).toBe("waking up · 1 unread");
     expect(stateText(fakeSession(1))).toBe("idle");
+    expect(
+      stateText(fakeSession(1, { unreadCount: 1, wakeable: false, awaitsFirstMessage: true })),
+    ).toBe("waits for its first message · 1 unread");
   });
 
   it("says how long ago", () => {

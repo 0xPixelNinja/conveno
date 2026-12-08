@@ -29,7 +29,7 @@ import { forgetLoop } from "./loop.js";
 import { forgetNeeds } from "./needs.js";
 import { settleAsksOf } from "./permissions.js";
 import { moveTask, openFirstTask } from "./results.js";
-import { daemonWake, stalledWoken, tierFor } from "./wake.js";
+import { awaitsFirstMessage, daemonWake, stalledWoken, tierFor } from "./wake.js";
 
 export function namedOf(rows: SessionRow[]): NamedSession[] {
   return rows.map((r) => ({
@@ -149,6 +149,7 @@ export function view(daemon: Daemon, row: SessionRow): Session {
       daemon.store.unreadCount(row.id) + stalledWoken(daemon, row.id),
     ),
     wakeable: tier === "live" || tier === "acp",
+    ...(awaitsFirstMessage(daemon, row) ? { awaitsFirstMessage: true as const } : {}),
     ...quietUnread(daemon, row.id),
     ...(daemon.lastSent.has(row.id) ? { lastSentAt: daemon.lastSent.get(row.id) } : {}),
     ...(daemon.modelLabels.has(row.id) ? { model: daemon.modelLabels.get(row.id) } : {}),
