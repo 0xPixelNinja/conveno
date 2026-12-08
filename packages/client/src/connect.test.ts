@@ -40,6 +40,9 @@ async function client(s: FakeServer, extra: { requestTimeoutMs?: number } = {}) 
 }
 const settle = () => new Promise((r) => setTimeout(r, 50));
 
+// The tests start stand-in daemons directly; WMI is covered in win-start.test.ts and live.
+process.env.CONVENO_DAEMON_START = "detached";
+
 describe("connect", () => {
   it("sends hello with protocol version, kind and a nonce, never the token", async () => {
     const s = await setup();

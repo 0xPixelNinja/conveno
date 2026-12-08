@@ -501,7 +501,8 @@ async function spawnDaemon(entry: string, logPath: string): Promise<Spawned> {
     await fh.write(`[conveno] daemon start: ${line}\n`);
     return fh;
   };
-  if (process.platform === "win32") {
+  // CONVENO_DAEMON_START=detached skips WMI (an escape hatch, and what the tests use).
+  if (process.platform === "win32" && process.env.CONVENO_DAEMON_START !== "detached") {
     // cmd.exe appends to the log itself, so the file must not be open here meanwhile.
     await (await begin("via wmi (outside any job object)")).close();
     const w = await startViaWmi({
@@ -514,7 +515,9 @@ async function spawnDaemon(entry: string, logPath: string): Promise<Spawned> {
     if (w) return { how: "wmi", watchPid: w.pid };
   }
   const fh = await begin(
-    process.platform === "win32" ? "detached (WMI was not available)" : "detached",
+    process.platform === "win32" && process.env.CONVENO_DAEMON_START !== "detached"
+      ? "detached (WMI was not available)"
+      : "detached",
   );
   try {
     const child = spawn(process.execPath, [entry], {
@@ -584,12 +587,14 @@ async function startAndConnect(
   await mkdir(dir, { recursive: true });
   const logPath = dataPaths(process.platform, dir).daemonStartLog;
   const release = await acquireStartLock(join(dir, "client-start.lock"));
-  const deadline = Date.now() + startTimeout;
+  let deadline = Date.now() + startTimeout;
   let delay = 25;
   let last: unknown;
   try {
     // Only the lock holder spawns. Other clients just wait for the daemon to appear.
     const spawned = release ? await spawnDaemon(entry, logPath) : undefined;
+    // Starting through WMI takes a second or two; the daemon's own start is what the limit is for.
+    deadline = Date.now() + startTimeout;
     for (;;) {
       await sleep(delay);
       delay = Math.min(delay * 2, 250);
