@@ -84,6 +84,8 @@ const CLIENT_METHODS = [
   "needs.wait",
   "needs.clear",
   "needs.answer",
+  "needs.present",
+  "needs.release",
   "message.report",
   "message.status",
   "session.notifyWhenDone",

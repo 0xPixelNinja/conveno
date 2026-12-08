@@ -44,6 +44,9 @@ let root: string;
 let clientVersion = "0";
 const peers: Peer[] = [];
 
+/** Client capabilities the next peer declares (form elicitation, for question boxes). */
+let clientCaps: Record<string, unknown> = {};
+
 async function startPeer(
   cwd: string,
   cli: "claude" | "codex" | "opencode" | "antigravity" = "claude",
@@ -57,7 +60,7 @@ async function startPeer(
     dataDir: join(root, "data"),
     ...extra,
   });
-  const client = new Client({ name: "test", version: clientVersion });
+  const client = new Client({ name: "test", version: clientVersion }, { capabilities: clientCaps });
   const [a, b] = InMemoryTransport.createLinkedPair();
   await Promise.all([mcp.connect(a), client.connect(b)]);
   const peer: Peer = {
@@ -90,6 +93,7 @@ afterEach(async () => {
   vi.unstubAllEnvs();
   vi.useRealTimers();
   clientVersion = "0";
+  clientCaps = {};
   for (const p of peers.splice(0)) await p.mcp.close().catch(() => undefined);
   await rm(root, { recursive: true, force: true });
 });
@@ -146,6 +150,7 @@ describe("tools", () => {
         "rename",
         "send",
         "set_status",
+        "show_need",
         "spawn_session",
         "whoami",
       ].sort(),
@@ -179,6 +184,34 @@ describe("tools", () => {
     expect(s?.hostPids).toEqual([4242, 4241]);
     expect(s?.repo?.root).toBe(join(root, "myrepo"));
     expect(s?.name).toBe("codex@myrepo-1");
+  });
+
+  it("says at register whether the window can show question boxes", async () => {
+    const forms = async (cli: "claude" | "antigravity", caps: Record<string, unknown>) => {
+      clientCaps = caps;
+      daemon.calls.length = 0;
+      await startPeer(root, cli);
+      await vi.waitFor(
+        () => expect(daemon.calls.some((c) => c.method === "session.register")).toBe(true),
+        { timeout: 5000 },
+      );
+      const reg = daemon.calls.find((c) => c.method === "session.register");
+      return (reg?.params as { forms?: boolean } | undefined)?.forms;
+    };
+    expect(await forms("claude", { elicitation: { form: {} } })).toBe(true);
+    // An empty elicitation capability means forms (the older spelling).
+    expect(await forms("claude", { elicitation: {} })).toBe(true);
+    expect(await forms("claude", { elicitation: { url: {} } })).toBe(false);
+    expect(await forms("claude", {})).toBe(false);
+    // Antigravity's current releases cancel forms or hand them to the chat.
+    expect(await forms("antigravity", { elicitation: { form: {} } })).toBe(false);
+  });
+
+  it("show_need explains itself in a window that can't show question boxes", async () => {
+    const p = await startPeer(root);
+    const r = await p.text("show_need");
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain("This window can't show question boxes.");
   });
 
   it("whoami reports the session", async () => {

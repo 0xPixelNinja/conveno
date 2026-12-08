@@ -9,7 +9,13 @@ import {
   TextBody,
   TextContent,
 } from "./message.js";
-import { DeliveryState, deliveryIpcMethods, NeedAnswer, needsIpcMethods } from "./needs-you.js";
+import {
+  DeliveryState,
+  deliveryIpcMethods,
+  NeedAnswer,
+  NeedAnsweredVia,
+  needsIpcMethods,
+} from "./needs-you.js";
 import {
   CliKind,
   DeliveryTier,
@@ -100,6 +106,11 @@ const RegisterParams = z.object({
    * session's delivery tier is `acp`, and its host prompts it with waiting messages (section 5.8).
    */
   acp: z.boolean().default(false),
+  /**
+   * The host can show this MCP server's question boxes (it declared form elicitation, and its
+   * version is not known to break them). Needs of other sessions may then be routed here.
+   */
+  forms: z.boolean().optional(),
 });
 
 const SetStatusParams = z
@@ -230,11 +241,18 @@ export const EventPayload = z.discriminatedUnion("event", [
     event: z.literal("orchestrator.changed"),
     data: z.object({ orchestrator: SessionId.nullable(), previous: SessionId.nullable() }),
   }),
-  // The person answered a need of `sessionId` from Conveno's screen. To that session's
-  // subscribers (its adapter) and to global subscribers.
+  // The person answered a need of `sessionId`, on Conveno's screen or in a lead's question box
+  // (`via`, and `answeredIn` for the lead). To that session's subscribers (its adapter) and to
+  // global subscribers.
   z.object({
     event: z.literal("needs.answered"),
-    data: z.object({ sessionId: SessionId, id: z.string().min(1).max(64), answer: NeedAnswer }),
+    data: z.object({
+      sessionId: SessionId,
+      id: z.string().min(1).max(64),
+      answer: NeedAnswer,
+      via: NeedAnsweredVia.optional(),
+      answeredIn: SessionId.optional(),
+    }),
   }),
   // A message's delivery state changed to held, refused or unknown (from a report or a daemon
   // wake). To the sender's subscribers and to global subscribers.
@@ -279,6 +297,8 @@ export const ipcMethods = {
       ...sid,
       pid: z.number().int().positive().optional(),
       model: z.string().min(1).max(200).optional(),
+      /** As in `session.register`, sent again so a daemon that restarted knows it. */
+      forms: z.boolean().optional(),
     }),
     result: z.object({ lastSeenAt: IsoTimestamp }),
   },

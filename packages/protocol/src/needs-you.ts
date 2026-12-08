@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { MessageId, SessionId } from "./ids.js";
-import { IsoTimestamp } from "./primitives.js";
+import { CliKind, IsoTimestamp } from "./primitives.js";
 
 /* ---------- "needs you": a session waiting on the person ---------- */
 
@@ -14,6 +14,8 @@ export const NEED_OPTIONS_MAX = 12;
 export const NEED_ANSWER_MAX = 4_000;
 /** Longest `needs.wait`. An adapter that waits longer asks again. */
 export const NEED_WAIT_MAX_MS = 300_000;
+/** Most helpers `needs.present` lists as asking in their own window. */
+export const NEED_IN_WINDOW_MAX = 16;
 
 export const NEED_KINDS = ["permission", "question"] as const;
 /** `permission`: a tool call wants approval. `question`: the agent asked the person something. */
@@ -65,6 +67,12 @@ export const NeedsYou = z.object({
   id: NeedId,
   ...needShape,
   since: IsoTimestamp,
+  /**
+   * Set by the daemon: the session whose own window can also show this need as a question box (the
+   * lead, or else the session that last messaged this one). Absent: only Conveno's screen and the
+   * tool's own window.
+   */
+  askIn: SessionId.optional(),
 });
 export type NeedsYou = z.infer<typeof NeedsYou>;
 
@@ -78,6 +86,21 @@ export const NeedAnswer = z
     message: "provide optionId and/or text",
   });
 export type NeedAnswer = z.infer<typeof NeedAnswer>;
+
+/** One-time id of a need shown as a question box in a lead's window (`needs.present`). */
+export const PresentationId = z.string().regex(/^[A-Za-z0-9_-]{16,64}$/, "invalid presentation id");
+export type PresentationId = z.infer<typeof PresentationId>;
+
+/** Where the person answered: Conveno's screen, or the question box in a lead's window. */
+export const NeedAnsweredVia = z.enum(["tui", "lead-form"]);
+export type NeedAnsweredVia = z.infer<typeof NeedAnsweredVia>;
+
+/** A helper that waits on the person, as the lead's question box names it. */
+const NeedAsker = z.object({
+  sessionId: SessionId,
+  name: z.string().min(1).max(128),
+  cli: CliKind,
+});
 
 /** Why a need was cleared without an answer from Conveno's screen. */
 export const NeedClearReason = z.enum([
@@ -111,17 +134,44 @@ export const needsIpcMethods = {
     }),
     result: z.object({ cleared: z.number().int().min(0) }),
   },
-  // The person answers from Conveno's screen. `cli` connections only, with `via: "tui"`: no MCP
-  // tool calls it, and the conveno command offers it only on its interactive screen. A need that
-  // is `in-window` is refused with -32006.
+  // The person answers. `via: "tui"`: from Conveno's screen, `cli` connections only; the conveno
+  // command offers it only on its interactive screen. `via: "lead-form"`: from the question box in
+  // a lead's window, `mcp` connections only, with the `presentationId` this same connection got
+  // from `needs.present` for this need, once. No MCP tool takes an answer as input. A need that is
+  // `in-window` is refused with -32006.
   "needs.answer": {
     params: z.object({
       sessionId: SessionId,
       id: NeedId,
       answer: NeedAnswer,
-      via: z.literal("tui"),
+      via: NeedAnsweredVia,
+      presentationId: PresentationId.optional(),
     }),
     result: z.object({ ok: z.literal(true) }),
+  },
+  // The MCP server of `sessionId` (a lead) asks for the next need to show the person as a question
+  // box: the oldest open `here` need whose `askIn` is `sessionId` and that no box shows yet (or
+  // need `id` of helper `from`). `mcp` connections only. The presentation belongs to this
+  // connection and ends when the need is answered or cleared, with `needs.release`, or when the
+  // connection closes. `inWindow`: helpers routed here that can only be answered in their own
+  // window (no box is shown for those).
+  "needs.present": {
+    params: z.object({
+      sessionId: SessionId,
+      from: SessionId.optional(),
+      id: NeedId.optional(),
+    }),
+    result: z.object({
+      presentation: z.object({ id: PresentationId, from: NeedAsker, need: NeedsYou }).optional(),
+      inWindow: z.array(NeedAsker).max(NEED_IN_WINDOW_MAX),
+    }),
+  },
+  // The box closed without an answer (the person pressed Esc, the host declined, it timed out):
+  // the need stays open everywhere else. Releasing a presentation that already ended is not an
+  // error (`released: false`).
+  "needs.release": {
+    params: z.object({ sessionId: SessionId, presentationId: PresentationId }),
+    result: z.object({ released: z.boolean() }),
   },
   // The adapter waits for the person's answer to one of its needs. Answers at once when the
   // answer is already in. `timeout`: nothing yet, ask again. `cleared`: the need was cleared or

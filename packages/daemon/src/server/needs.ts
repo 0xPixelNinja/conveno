@@ -4,6 +4,7 @@ import {
   type IpcParams,
   type IpcResult,
   type Message,
+  NEED_IN_WINDOW_MAX,
   NEEDS_MAX_PER_SESSION,
   type NeedAnswer,
   type NeedsYou,
@@ -14,7 +15,7 @@ import {
 } from "@conveno/protocol";
 import { type Conn, DAEMON_SENDER_ID, type Daemon } from "./context.js";
 import { emit, emitMessage, emitSession } from "./events.js";
-import { requireCli } from "./ipc.js";
+import { requireCli, requireMcp } from "./ipc.js";
 import { orchestratorNow } from "./lead.js";
 import { settleAskForNeed, settleAsksWithoutNeed } from "./permissions.js";
 import { requireOnline, requireSession } from "./sessions.js";
@@ -75,11 +76,20 @@ export function needsSet(
     }
   }
   const { id: _id, tool, ...rest } = p.need;
+  // A replaced need keeps where it was routed. A new one goes to a lead's window, unless the lead
+  // answers for its helpers itself (`noLeadNotice`).
+  const askIn =
+    old >= 0
+      ? (list[old] as NeedsYou).askIn
+      : opts.noLeadNotice
+        ? undefined
+        : askerFor(daemon, row);
   const need: NeedsYou = {
     ...rest,
     id,
     ...(tool !== undefined ? { tool: sanitizeLine(tool) } : {}),
     since: old >= 0 ? (list[old] as NeedsYou).since : at,
+    ...(askIn !== undefined ? { askIn } : {}),
   };
   // The same request set again after the person answered it (an adapter that reconnected): the
   // answer stands, and `needs.wait` hands it over. A different request under that id starts over.
@@ -92,8 +102,71 @@ export function needsSet(
   else list.push(need);
   daemon.needs.set(row.id, list);
   emitSession(daemon, row.id, "updated");
-  if (old < 0 && !opts.noLeadNotice) tellLead(daemon, row, need);
+  if (old < 0 && !opts.noLeadNotice) {
+    if (askIn !== undefined) tellAsker(daemon, row, need, askIn);
+    else tellLead(daemon, row, need);
+  }
   return { need };
+}
+
+/** Can `id` show a question box for `helper`'s need: online, not the helper, and its host can. */
+function canAsk(daemon: Daemon, id: string | null | undefined, helper: string): id is SessionId {
+  if (!id || id === helper || !daemon.forms.has(id)) return false;
+  const row = daemon.store.getSession(id);
+  return row !== undefined && row.status !== "offline";
+}
+
+/**
+ * Where a helper's new need is also asked: the lead, or else the session that last messaged the
+ * helper, when its window can show a question box. Otherwise only Conveno's screen and the
+ * helper's own window.
+ */
+function askerFor(daemon: Daemon, row: { id: string }): SessionId | undefined {
+  const lead = orchestratorNow(daemon);
+  if (canAsk(daemon, lead, row.id)) return lead;
+  const last = daemon.store.lastSenderTo(row.id, DAEMON_SENDER_ID);
+  return canAsk(daemon, last, row.id) ? last : undefined;
+}
+
+/** The need on one line for a notice: `Bash: npm test`, at most 200 characters, ending a sentence. */
+function noticeLine(need: NeedsYou): string {
+  const tool = need.tool ? `${need.tool}: ` : "";
+  const line = sanitizeLine(`${tool}${need.text}`).replace(/[:;,\s]+$/, "");
+  const text = line.length > 200 ? `${line.slice(0, 197)}...` : line;
+  return /[.!?]$/.test(text) ? text : `${text}.`;
+}
+
+function sendNotice(daemon: Daemon, to: SessionId, detail: string): void {
+  const at = daemon.iso();
+  const m: Message = {
+    id: newMessageId(),
+    from: DAEMON_SENDER_ID,
+    to,
+    kind: "system",
+    body: { event: "needs.you", detail },
+    urgent: false,
+    createdAt: at,
+  };
+  daemon.store.insertMessage(m, to, at);
+  emitMessage(daemon, m, to);
+}
+
+/**
+ * The note that wakes the session a need was routed to. It names the helper and the need, and
+ * asks for `show_need`, which shows the person a question box. It never carries an answer.
+ */
+function tellAsker(
+  daemon: Daemon,
+  row: { id: string; name: string; cli: string },
+  need: NeedsYou,
+  askIn: SessionId,
+): void {
+  const who = `${cliDescriptor(row.cli)?.name ?? row.cli} (${row.name})`;
+  const detail =
+    need.answerable === "here"
+      ? `${who} is waiting for the user: ${noticeLine(need)} Call show_need now so the user can answer it in this window. Don't answer it yourself.`
+      : `${who} is asking the user in its own window: ${noticeLine(need)} The user answers there. Don't answer it yourself.`;
+  sendNotice(daemon, askIn, detail);
 }
 
 /** What a need asks, to tell the same request set again from a new one under the same id. */
@@ -112,26 +185,12 @@ function tellLead(
 ): void {
   const lead = orchestratorNow(daemon);
   if (lead === null || lead === row.id || row.spawnedBy !== lead) return;
-  const tool = need.tool ? `${need.tool}: ` : "";
-  const line = sanitizeLine(`${tool}${need.text}`).replace(/[:;,\s]+$/, "");
-  const text = line.length > 200 ? `${line.slice(0, 197)}...` : line;
-  const stop = /[.!?]$/.test(text) ? "" : ".";
   const who = cliDescriptor(row.cli)?.name ?? row.cli;
-  const at = daemon.iso();
-  const m: Message = {
-    id: newMessageId(),
-    from: DAEMON_SENDER_ID,
-    to: lead,
-    kind: "system",
-    body: {
-      event: "needs.you",
-      detail: `${who} (${row.name}) is waiting for you: ${text}${stop} Only the user can answer it, in Conveno or in that window.`,
-    },
-    urgent: false,
-    createdAt: at,
-  };
-  daemon.store.insertMessage(m, lead, at);
-  emitMessage(daemon, m, lead);
+  sendNotice(
+    daemon,
+    lead,
+    `${who} (${row.name}) is waiting for you: ${noticeLine(need)} Only the user can answer it, in Conveno or in that window.`,
+  );
 }
 
 /** Remove needs of a session (one, or all) and stop their waiters. Returns how many went. */
@@ -142,7 +201,10 @@ export function dropNeeds(daemon: Daemon, sessionId: string, id?: string): numbe
   const left = list.filter((n) => !gone.includes(n));
   if (left.length > 0) daemon.needs.set(sessionId, left);
   else daemon.needs.delete(sessionId);
-  for (const n of gone) wakeWaiters(daemon, keyOf(sessionId, n.id), { outcome: "cleared" });
+  for (const n of gone) {
+    endPresentations(daemon, sessionId, n.id);
+    wakeWaiters(daemon, keyOf(sessionId, n.id), { outcome: "cleared" });
+  }
   return gone.length;
 }
 
@@ -155,9 +217,10 @@ export function needsClear(daemon: Daemon, p: IpcParams<"needs.clear">) {
   return { cleared };
 }
 
-/** The person answers from Conveno's screen. */
+/** The person answers, on Conveno's screen or in the question box in a lead's window. */
 export function needsAnswer(daemon: Daemon, conn: Conn, p: IpcParams<"needs.answer">) {
-  requireCli(conn, "answer for the person");
+  if (p.via === "tui") requireCli(conn, "answer for the person");
+  else requireMcp(conn, "answer from a question box");
   const row = requireSession(daemon, p.sessionId);
   const need = needsOf(daemon, row.id).find((n) => n.id === p.id);
   if (!need) {
@@ -165,6 +228,24 @@ export function needsAnswer(daemon: Daemon, conn: Conn, p: IpcParams<"needs.answ
       RpcErrorCode.NotFound,
       `"${row.name}" is not waiting on that any more. It was answered or it timed out.`,
     );
+  }
+  let answeredIn: string | undefined;
+  if (p.via === "lead-form") {
+    // Only the box this connection opened for this need, still open, and once.
+    const pres = p.presentationId ? daemon.presentations.get(p.presentationId) : undefined;
+    if (
+      !pres ||
+      pres.conn !== conn ||
+      pres.helper !== row.id ||
+      pres.needId !== need.id ||
+      need.askIn !== pres.asker
+    ) {
+      throw new ConvenoError(
+        RpcErrorCode.NotFound,
+        "That question box is closed. The answer was not used.",
+      );
+    }
+    answeredIn = pres.asker;
   }
   if (need.answerable !== "here") {
     throw new ConvenoError(
@@ -175,6 +256,7 @@ export function needsAnswer(daemon: Daemon, conn: Conn, p: IpcParams<"needs.answ
   checkAnswer(need, p.answer);
   const at = daemon.iso();
   const key = keyOf(row.id, need.id);
+  endPresentations(daemon, row.id, need.id);
   daemon.needAnswers.set(key, {
     answer: p.answer,
     at,
@@ -188,7 +270,16 @@ export function needsAnswer(daemon: Daemon, conn: Conn, p: IpcParams<"needs.answ
   settleAskForNeed(daemon, row.id, need, p.answer);
   emit(
     daemon,
-    { event: "needs.answered", data: { sessionId: row.id, id: need.id, answer: p.answer } },
+    {
+      event: "needs.answered",
+      data: {
+        sessionId: row.id,
+        id: need.id,
+        answer: p.answer,
+        via: p.via,
+        ...(answeredIn !== undefined ? { answeredIn: answeredIn as SessionId } : {}),
+      },
+    },
     row.id,
   );
   emitSession(daemon, row.id, "updated");
@@ -232,9 +323,83 @@ export function needsWait(daemon: Daemon, p: IpcParams<"needs.wait">): Promise<W
   });
 }
 
+/** End every question box that shows need `id` of `helper`. */
+function endPresentations(daemon: Daemon, helper: string, id: string): void {
+  for (const [k, pres] of daemon.presentations) {
+    if (pres.helper === helper && pres.needId === id) daemon.presentations.delete(k);
+  }
+}
+
+/** A connection closed: the question boxes it showed end, and their needs can be shown again. */
+export function releaseConn(daemon: Daemon, conn: Conn): void {
+  for (const [k, pres] of daemon.presentations)
+    if (pres.conn === conn) daemon.presentations.delete(k);
+}
+
+/** The MCP server says whether its window can show question boxes (register and heartbeat). */
+export function setForms(daemon: Daemon, sessionId: string, on: boolean): void {
+  if (on) daemon.forms.add(sessionId);
+  else daemon.forms.delete(sessionId);
+}
+
+const askerOf = (daemon: Daemon, id: string) => {
+  const r = daemon.store.getSession(id);
+  return r ? { sessionId: r.id, name: r.name, cli: r.cli } : undefined;
+};
+
+/** A lead's MCP server asks for the next need to show the person as a question box. */
+export function needsPresent(daemon: Daemon, conn: Conn, p: IpcParams<"needs.present">) {
+  requireMcp(conn, "show a question box");
+  requireOnline(daemon, p.sessionId);
+  for (const [k, pres] of daemon.presentations) {
+    if (pres.conn.socket.destroyed) daemon.presentations.delete(k);
+  }
+  const shown = new Set([...daemon.presentations.values()].map((x) => keyOf(x.helper, x.needId)));
+  let next: { helper: string; need: NeedsYou } | undefined;
+  const inWindow = new Map<string, NonNullable<ReturnType<typeof askerOf>>>();
+  for (const [helper, list] of daemon.needs) {
+    if (p.from !== undefined && helper !== p.from) continue;
+    for (const need of list) {
+      if (need.askIn !== p.sessionId || (p.id !== undefined && need.id !== p.id)) continue;
+      // A need with nothing to pick or type can only be answered in its own window.
+      const boxable = (need.options?.length ?? 0) > 0 || need.allowText;
+      if (need.answerable !== "here" || !boxable) {
+        const who = askerOf(daemon, helper);
+        if (who && inWindow.size < NEED_IN_WINDOW_MAX) inWindow.set(helper, who);
+        continue;
+      }
+      if (shown.has(keyOf(helper, need.id))) continue;
+      if (!next || need.since < next.need.since) next = { helper, need };
+    }
+  }
+  const from = next ? askerOf(daemon, next.helper) : undefined;
+  if (!next || !from) return { inWindow: [...inWindow.values()] };
+  const id = randomBytes(18).toString("base64url");
+  daemon.presentations.set(id, {
+    conn,
+    asker: p.sessionId,
+    helper: next.helper,
+    needId: next.need.id,
+  });
+  return { presentation: { id, from, need: next.need }, inWindow: [...inWindow.values()] };
+}
+
+/** The question box closed without an answer: the need stays open everywhere else. */
+export function needsRelease(daemon: Daemon, conn: Conn, p: IpcParams<"needs.release">) {
+  const pres = daemon.presentations.get(p.presentationId);
+  if (!pres || pres.conn !== conn || pres.asker !== p.sessionId) return { released: false };
+  daemon.presentations.delete(p.presentationId);
+  return { released: true };
+}
+
 /** The session went offline or was removed: its needs end, and their waiters stop. */
 export function forgetNeeds(daemon: Daemon, sessionId: SessionId | string): void {
   dropNeeds(daemon, sessionId);
+  // Its window can no longer show question boxes; a heartbeat that brings it back says so again.
+  daemon.forms.delete(sessionId);
+  for (const [k, pres] of daemon.presentations) {
+    if (pres.asker === sessionId) daemon.presentations.delete(k);
+  }
   for (const k of daemon.needAnswers.keys()) {
     if (k.startsWith(`${sessionId}/`)) daemon.needAnswers.delete(k);
   }

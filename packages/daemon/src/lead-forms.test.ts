@@ -1,0 +1,226 @@
+import { RpcErrorCode } from "@conveno/protocol";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { bodyOf, type Harness, type RawClient, register, startHarness } from "./test-utils.js";
+
+let h: Harness;
+let tui: RawClient;
+beforeEach(async () => {
+  h = await startHarness();
+  tui = await h.authed("cli");
+});
+afterEach(async () => {
+  await h.stop();
+});
+
+const permission = {
+  id: "p1",
+  kind: "permission" as const,
+  text: "Run rm -rf build",
+  tool: "Bash",
+  options: [
+    { id: "ok", label: "Allow once", effect: "allow_once" as const },
+    { id: "no", label: "Deny", effect: "deny" as const },
+  ],
+  answerable: "here" as const,
+};
+
+interface Team {
+  leadC: RawClient;
+  lead: { id: string; name: string };
+  helperC: RawClient;
+  helper: { id: string; name: string };
+}
+
+/** A lead whose window can show question boxes, and a helper it started. */
+async function team(opts: { forms?: boolean; claim?: boolean } = {}): Promise<Team> {
+  const leadC = await h.authed("mcp");
+  const lead = (await register(leadC, { name: "boss", hostPid: 70, forms: opts.forms ?? true }))
+    .session;
+  if (opts.claim ?? true) await leadC.call("orchestrator.claim", { sessionId: lead.id });
+  const helperC = await h.authed("adapter");
+  const helper = (
+    await register(helperC, {
+      name: "w1",
+      cli: "codex",
+      spawned: true,
+      acp: true,
+      spawnedBy: lead.id,
+    })
+  ).session;
+  return { leadC, lead, helperC, helper };
+}
+
+const notes = async (c: RawClient, id: string) =>
+  (await c.call("message.inbox", { sessionId: id, unreadOnly: false })).messages
+    .filter((m) => bodyOf(m).event === "needs.you")
+    .map((m) => String(bodyOf(m).detail));
+
+const needOf = async (helper: string) =>
+  (await tui.call("session.list", {})).sessions.find((s) => s.id === helper)?.needsYou?.[0];
+
+describe("helper needs in the lead's window", () => {
+  it("routes a need to a lead that can show boxes, and the note asks for show_need", async () => {
+    const t = await team();
+    const { need } = await t.helperC.call("needs.set", {
+      sessionId: t.helper.id,
+      need: permission,
+    });
+    expect(need.askIn).toBe(t.lead.id);
+    expect((await needOf(t.helper.id))?.askIn).toBe(t.lead.id);
+    const got = await notes(t.leadC, t.lead.id);
+    expect(got).toHaveLength(1);
+    expect(got[0]).toContain("(w1) is waiting for the user: Bash: Run rm -rf build.");
+    expect(got[0]).toContain("Call show_need now");
+    expect(got[0]).toContain("Don't answer it yourself.");
+  });
+
+  it("keeps today's note when the lead's window can't show boxes", async () => {
+    const t = await team({ forms: false });
+    const { need } = await t.helperC.call("needs.set", {
+      sessionId: t.helper.id,
+      need: permission,
+    });
+    expect(need.askIn).toBeUndefined();
+    expect((await notes(t.leadC, t.lead.id))[0]).toContain("Only the user can answer it");
+  });
+
+  it("falls back to the session that last messaged the helper, and then to no one", async () => {
+    const t = await team({ claim: false });
+    const otherC = await h.authed("mcp");
+    const other = (await register(otherC, { name: "peer", hostPid: 71, forms: true })).session;
+    await otherC.call("message.send", {
+      sessionId: other.id,
+      to: t.helper.id,
+      kind: "text",
+      body: { text: "please look" },
+      wake: false,
+    });
+    const a = await t.helperC.call("needs.set", { sessionId: t.helper.id, need: permission });
+    expect(a.need.askIn).toBe(other.id);
+    // The heartbeat says this window can no longer show boxes: nobody else can, so no routing.
+    await otherC.call("session.heartbeat", { sessionId: other.id, forms: false });
+    const b = await t.helperC.call("needs.set", {
+      sessionId: t.helper.id,
+      need: { ...permission, id: "p2" },
+    });
+    expect(b.need.askIn).toBeUndefined();
+  });
+
+  it("presents one need at a time and takes its answer once, from that connection only", async () => {
+    const t = await team();
+    await t.helperC.call("needs.set", { sessionId: t.helper.id, need: permission });
+    await t.helperC.call("events.subscribe", { sessionId: t.helper.id });
+    const tui2 = await h.authed("mcp");
+    // Only an MCP connection presents.
+    expect((await tui.rpc("needs.present", { sessionId: t.lead.id })).error?.code).toBe(
+      RpcErrorCode.Unauthorized,
+    );
+    const first = await t.leadC.call("needs.present", { sessionId: t.lead.id });
+    expect(first.presentation?.from).toMatchObject({ sessionId: t.helper.id, name: "w1" });
+    expect(first.presentation?.need.id).toBe("p1");
+    // Already shown: a second ask gets nothing new.
+    expect(
+      (await tui2.call("needs.present", { sessionId: t.lead.id })).presentation,
+    ).toBeUndefined();
+
+    const answer = {
+      sessionId: t.helper.id,
+      id: "p1",
+      answer: { optionId: "no" },
+      via: "lead-form",
+      presentationId: first.presentation?.id,
+    };
+    // Another connection, a made-up id, the tui route: all refused.
+    expect((await tui2.rpc("needs.answer", answer)).error?.code).toBe(RpcErrorCode.NotFound);
+    expect(
+      (await t.leadC.rpc("needs.answer", { ...answer, presentationId: "x".repeat(24) })).error
+        ?.code,
+    ).toBe(RpcErrorCode.NotFound);
+    expect((await t.leadC.rpc("needs.answer", { ...answer, via: "tui" })).error?.code).toBe(
+      RpcErrorCode.Unauthorized,
+    );
+    expect((await tui.rpc("needs.answer", { ...answer })).error?.code).toBe(
+      RpcErrorCode.Unauthorized,
+    );
+    expect(await t.leadC.call("needs.answer", answer)).toEqual({ ok: true });
+    expect((await t.leadC.rpc("needs.answer", answer)).error?.code).toBe(RpcErrorCode.NotFound);
+    expect(
+      await t.helperC.call("needs.wait", { sessionId: t.helper.id, id: "p1", timeoutMs: 1 }),
+    ).toMatchObject({ outcome: "answered", answer: { optionId: "no" } });
+    await expect
+      .poll(() => t.helperC.events.find((e) => e.event === "needs.answered"))
+      .toMatchObject({ data: { via: "lead-form", answeredIn: t.lead.id } });
+  });
+
+  it("refuses a presentation for a need answered on Conveno's screen first", async () => {
+    const t = await team();
+    await t.helperC.call("needs.set", { sessionId: t.helper.id, need: permission });
+    const { presentation } = await t.leadC.call("needs.present", { sessionId: t.lead.id });
+    await tui.call("needs.answer", {
+      sessionId: t.helper.id,
+      id: "p1",
+      answer: { optionId: "ok" },
+      via: "tui",
+    });
+    const r = await t.leadC.rpc("needs.answer", {
+      sessionId: t.helper.id,
+      id: "p1",
+      answer: { optionId: "no" },
+      via: "lead-form",
+      presentationId: presentation?.id,
+    });
+    expect(r.error?.code).toBe(RpcErrorCode.NotFound);
+    expect(
+      await t.helperC.call("needs.wait", { sessionId: t.helper.id, id: "p1", timeoutMs: 1 }),
+    ).toMatchObject({ answer: { optionId: "ok" } });
+  });
+
+  it("lets the need be shown again after a release or a closed connection", async () => {
+    const t = await team();
+    await t.helperC.call("needs.set", { sessionId: t.helper.id, need: permission });
+    const a = await t.leadC.call("needs.present", { sessionId: t.lead.id });
+    expect(
+      await t.leadC.call("needs.release", {
+        sessionId: t.lead.id,
+        presentationId: a.presentation?.id,
+      }),
+    ).toEqual({ released: true });
+    expect(
+      await t.leadC.call("needs.release", {
+        sessionId: t.lead.id,
+        presentationId: a.presentation?.id,
+      }),
+    ).toEqual({ released: false });
+    // Still open for the person on Conveno's screen.
+    expect((await needOf(t.helper.id))?.id).toBe("p1");
+    const other = await h.authed("mcp");
+    const b = await other.call("needs.present", { sessionId: t.lead.id });
+    expect(b.presentation?.need.id).toBe("p1");
+    other.close();
+    await expect
+      .poll(
+        async () => (await t.leadC.call("needs.present", { sessionId: t.lead.id })).presentation,
+      )
+      .toBeDefined();
+  });
+
+  it("never shows a box for a need answered only in its own window, and lists it", async () => {
+    const t = await team();
+    await t.helperC.call("needs.set", {
+      sessionId: t.helper.id,
+      need: { id: "q1", kind: "question", text: "Which db?", answerable: "in-window" },
+    });
+    expect((await notes(t.leadC, t.lead.id))[0]).toContain(
+      "is asking the user in its own window: Which db? The user answers there.",
+    );
+    const r = await t.leadC.call("needs.present", { sessionId: t.lead.id });
+    expect(r.presentation).toBeUndefined();
+    expect(r.inWindow).toEqual([{ sessionId: t.helper.id, name: "w1", cli: "codex" }]);
+  });
+
+  it("does not route a lead's own need to itself", async () => {
+    const t = await team();
+    const { need } = await t.leadC.call("needs.set", { sessionId: t.lead.id, need: permission });
+    expect(need.askIn).toBeUndefined();
+  });
+});

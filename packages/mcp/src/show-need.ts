@@ -1,0 +1,281 @@
+/**
+ * `show_need`: a helper's question or permission request, shown to the person as a question box
+ * (an MCP form elicitation) in this session's own window. The AI only calls the tool; it never
+ * sees or picks the answer. The tool result names the helper and the kind of outcome only.
+ */
+import type { ConvenoClient } from "@conveno/core";
+import { cliDescriptor } from "@conveno/core";
+import {
+  type IpcResult,
+  NEED_ANSWER_MAX,
+  NEED_WAIT_MAX_MS,
+  type NeedAnswer,
+  type NeedsYou,
+  RpcErrorCode,
+  type SessionId,
+} from "@conveno/protocol";
+import type { ElicitRequestFormParams, ElicitResult } from "@modelcontextprotocol/sdk/types.js";
+
+/** Most needs one `show_need` call shows, one after another. */
+export const SHOW_NEED_MAX = 5;
+/** Longest one `show_need` call stays open. */
+export const SHOW_NEED_MAX_MS = 10 * 60_000;
+/** A box the host closes faster than this was refused by the host, not by the person. */
+export const FORM_REFUSED_FAST_MS = 1_000;
+/** Host refusals in a row after which this window stops taking question boxes. */
+export const FORM_REFUSALS_OFF = 2;
+/** How long each wait on the daemon lasts before it asks again. */
+const WAIT_STEP_MS = 60_000;
+
+export const SHOW_NEED_DESCRIPTION =
+  "Show the user a question or permission request from another session as a question box in this window. Call it when a Conveno note says a session is waiting for the user. Takes no answer: only the user answers, in the box.";
+
+type Presentation = NonNullable<IpcResult<"needs.present">["presentation"]>;
+type Asker = Presentation["from"];
+
+/** How one box ended, as the AI may know it. Never the person's words. */
+export type BoxOutcome =
+  | { kind: "answered"; effect: "allow_once" | "allow_always" | "deny" | "other" }
+  | { kind: "elsewhere" }
+  | { kind: "gone" }
+  | { kind: "timeout" }
+  | { kind: "not_here" };
+
+export interface ShowNeedDeps {
+  client: ConvenoClient;
+  /** Open a form in the host's window. Rejects on a timeout or an abort. */
+  elicit: (
+    form: ElicitRequestFormParams,
+    opts: { timeout: number; signal: AbortSignal },
+  ) => Promise<ElicitResult>;
+  now?: () => number;
+}
+
+const who = (a: Asker): string => `${a.name} (${cliDescriptor(a.cli)?.name ?? a.cli})`;
+
+/** The form for one need: a required choice, and a reply line when the need takes typed text. */
+export function needForm(from: Asker, need: NeedsYou): ElicitRequestFormParams {
+  const tool = need.tool && !need.text.toLowerCase().startsWith(need.tool.toLowerCase());
+  const what = `${tool ? `${need.tool}: ` : ""}${need.text}`;
+  const head =
+    need.kind === "permission" ? `${who(from)} asks permission` : `${who(from)} asks you`;
+  const properties: Record<string, unknown> = {};
+  const required: string[] = [];
+  const options = need.options ?? [];
+  if (options.length > 0) {
+    properties.choice = {
+      type: "string",
+      title: "Answer",
+      oneOf: options.map((o) => ({ const: o.id, title: o.label })),
+    };
+    required.push("choice");
+  }
+  if (need.allowText) {
+    properties.reply = {
+      type: "string",
+      title: options.length > 0 ? "Or type a reply" : "Reply",
+      minLength: 1,
+      maxLength: NEED_ANSWER_MAX,
+    };
+    if (options.length === 0) required.push("reply");
+  }
+  return {
+    mode: "form",
+    message: `${head}: ${what}`,
+    requestedSchema: {
+      type: "object",
+      properties,
+      required,
+    } as ElicitRequestFormParams["requestedSchema"],
+  };
+}
+
+/** The person's answer from an accepted form, or undefined when it holds none. */
+export function answerOf(need: NeedsYou, content: ElicitResult["content"]): NeedAnswer | undefined {
+  const choice = content?.choice;
+  const reply = typeof content?.reply === "string" ? content.reply.trim() : "";
+  const optionId =
+    typeof choice === "string" && need.options?.some((o) => o.id === choice) ? choice : undefined;
+  const text = need.allowText && reply !== "" ? reply.slice(0, NEED_ANSWER_MAX) : undefined;
+  if (optionId === undefined && text === undefined) return undefined;
+  return {
+    ...(optionId !== undefined ? { optionId } : {}),
+    ...(text !== undefined ? { text } : {}),
+  };
+}
+
+const EFFECT_WORDS = {
+  allow_once: "allowed it once",
+  allow_always: "always allowed it",
+  deny: "denied it",
+  other: "answered",
+} as const;
+
+/** One line for the AI about one box. */
+export function outcomeLine(from: Asker, o: BoxOutcome): string {
+  const name = who(from);
+  switch (o.kind) {
+    case "answered":
+      return `The user ${EFFECT_WORDS[o.effect]} here for ${name}.`;
+    case "elsewhere":
+      return `${name} was answered in Conveno or in its own window.`;
+    case "gone":
+      return `${name} stopped waiting.`;
+    case "timeout":
+      return `${name} got no answer here in time.`;
+    case "not_here":
+      return `The user closed the box for ${name}. It is still open in Conveno and in its own window.`;
+  }
+}
+
+const isNotFound = (e: unknown): boolean =>
+  (e as { code?: unknown } | null)?.code === RpcErrorCode.NotFound;
+
+/** Wait for the need to be answered or cleared, until `signal` aborts. */
+async function waitNeed(
+  client: ConvenoClient,
+  sessionId: SessionId,
+  id: string,
+  signal: AbortSignal,
+): Promise<"answered" | "cleared" | "aborted"> {
+  while (!signal.aborted) {
+    try {
+      const r = await client["needs.wait"]({
+        sessionId,
+        id,
+        timeoutMs: Math.min(WAIT_STEP_MS, NEED_WAIT_MAX_MS),
+      });
+      if (signal.aborted) break;
+      if (r.outcome !== "timeout") return r.outcome;
+    } catch {
+      if (signal.aborted) break;
+      // The daemon may be restarting; the form stays open, so ask again shortly.
+      await new Promise((res) => setTimeout(res, 1_000).unref());
+    }
+  }
+  return "aborted";
+}
+
+/**
+ * Show one need as a box, while waiting on it in the daemon. The first to finish wins: an answer
+ * elsewhere closes the box, and an answer in the box goes to the daemon as `lead-form`.
+ */
+async function showOne(
+  deps: ShowNeedDeps,
+  asker: SessionId,
+  pres: Presentation,
+  timeoutMs: number,
+  outer: AbortSignal | undefined,
+): Promise<{ outcome: BoxOutcome; fast: boolean }> {
+  const { client } = deps;
+  const now = deps.now ?? Date.now;
+  const box = new AbortController();
+  const stop = (): void => box.abort();
+  outer?.addEventListener("abort", stop, { once: true });
+  const started = now();
+  const formP = deps
+    .elicit(needForm(pres.from, pres.need), { timeout: timeoutMs, signal: box.signal })
+    .then(
+      (r) => ({ type: "form" as const, r }),
+      (e: unknown) => ({ type: "error" as const, e }),
+    );
+  const waitP = waitNeed(client, pres.from.sessionId, pres.need.id, box.signal).then((w) => ({
+    type: "wait" as const,
+    w,
+  }));
+  const release = (): Promise<unknown> =>
+    client["needs.release"]({ sessionId: asker, presentationId: pres.id }).catch(() => undefined);
+  try {
+    const first = await Promise.race([formP, waitP]);
+    if (first.type === "wait") {
+      // Answered on Conveno's screen or in the helper's window, or it ended: close the box.
+      box.abort();
+      await formP;
+      return { outcome: { kind: first.w === "answered" ? "elsewhere" : "gone" }, fast: false };
+    }
+    box.abort();
+    const fast = now() - started < FORM_REFUSED_FAST_MS;
+    if (first.type === "error") {
+      await release();
+      if (outer?.aborted) return { outcome: { kind: "not_here" }, fast: false };
+      const timedOut = (first.e as { code?: unknown } | null)?.code === -32001;
+      return { outcome: { kind: timedOut ? "timeout" : "not_here" }, fast: !timedOut && fast };
+    }
+    const r = first.r;
+    const answer = r.action === "accept" ? answerOf(pres.need, r.content) : undefined;
+    if (!answer) {
+      // Esc or decline: "not here", never a deny. The need stays open elsewhere.
+      await release();
+      return { outcome: { kind: "not_here" }, fast: r.action !== "accept" && fast };
+    }
+    try {
+      await client["needs.answer"]({
+        sessionId: pres.from.sessionId,
+        id: pres.need.id,
+        answer,
+        via: "lead-form",
+        presentationId: pres.id,
+      });
+    } catch (e) {
+      // Answered elsewhere a moment before, or the helper stopped waiting.
+      return { outcome: { kind: isNotFound(e) ? "elsewhere" : "not_here" }, fast: false };
+    }
+    const effect =
+      pres.need.options?.find((o) => o.id === answer.optionId)?.effect ?? ("other" as const);
+    return { outcome: { kind: "answered", effect }, fast: false };
+  } finally {
+    outer?.removeEventListener("abort", stop);
+  }
+}
+
+export interface ShowNeedRun {
+  text: string;
+  /** Boxes the host closed at once, without the person. */
+  refusedFast: number;
+  /** Boxes the person saw (anything that was not refused at once). */
+  shown: number;
+}
+
+/**
+ * Show the open needs routed to `asker`, oldest first, one box at a time: at most `SHOW_NEED_MAX`
+ * of them and `SHOW_NEED_MAX_MS` in all. Stops at the first box the person closes.
+ */
+export async function showNeeds(
+  deps: ShowNeedDeps,
+  asker: SessionId,
+  outer?: AbortSignal,
+): Promise<ShowNeedRun> {
+  const now = deps.now ?? Date.now;
+  const deadline = now() + SHOW_NEED_MAX_MS;
+  const lines: string[] = [];
+  let inWindow: Asker[] = [];
+  let refusedFast = 0;
+  let shown = 0;
+  let closed = false;
+  for (let n = 0; n < SHOW_NEED_MAX && !outer?.aborted; n++) {
+    const left = deadline - now();
+    if (left <= 0) break;
+    const res = await deps.client["needs.present"]({ sessionId: asker });
+    if (n === 0) inWindow = res.inWindow;
+    const pres = res.presentation;
+    if (!pres) break;
+    const expires = pres.need.expiresAt ? Date.parse(pres.need.expiresAt) - now() : left;
+    const timeout = Math.max(1_000, Math.min(left, Number.isNaN(expires) ? left : expires));
+    const { outcome, fast } = await showOne(deps, asker, pres, timeout, outer);
+    if (fast) refusedFast++;
+    else shown++;
+    lines.push(outcomeLine(pres.from, outcome));
+    if (outcome.kind === "not_here") {
+      closed = true;
+      break;
+    }
+  }
+  for (const a of inWindow) {
+    lines.push(`${who(a)} is asking in its own window. The user answers there.`);
+  }
+  if (lines.length === 0)
+    return { text: "Nothing is waiting for the user here.", refusedFast, shown };
+  if (closed) lines.push("Don't call show_need again until a new note arrives.");
+  lines.push("Don't answer for these sessions yourself.");
+  return { text: lines.join("\n"), refusedFast, shown };
+}
