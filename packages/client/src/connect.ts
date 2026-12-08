@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdir, open, readFile, rm, stat } from "node:fs/promises";
+import { type FileHandle, mkdir, open, readFile, rm, stat } from "node:fs/promises";
 import { createConnection, type Socket } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -29,6 +29,7 @@ import {
   RpcResponse,
   socketPathTooLongMessage,
 } from "@conveno/protocol";
+import { startViaWmi } from "./win-start.js";
 
 export interface ConnectOptions {
   kind: ClientKind;
@@ -456,27 +457,72 @@ function requireDaemonEntry(entry: string | undefined): string {
 
 /** How a spawned daemon ended, once it has. */
 interface Spawned {
-  child: ChildProcess;
+  child?: ChildProcess;
+  /** How it was started: logged at the top of the start log. */
+  how: "wmi" | "detached";
+  /** Windows through WMI: pid of the cmd.exe around the daemon; it ends when the daemon does. */
+  watchPid?: number;
   exit?: { code: number | null; signal: NodeJS.Signals | null };
   spawnError?: Error;
+}
+
+function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return errCode(e) === "EPERM";
+  }
+}
+
+/** Has the spawned daemon ended? Fills in `exit` the first time it sees so. */
+function checkEnded(s: Spawned | undefined): Spawned["exit"] | Error | undefined {
+  if (!s) return undefined;
+  if (s.watchPid !== undefined && !s.exit && !pidAlive(s.watchPid)) {
+    s.exit = { code: null, signal: null };
+  }
+  return s.exit ?? s.spawnError;
 }
 
 /**
  * Start the daemon detached, with its stdout and stderr in `logPath`, truncated at each start. The
  * daemon writes its own `daemon.log` once it runs; this file catches what it prints before that,
- * such as a crash at startup, which would otherwise be lost.
+ * such as a crash at startup, which would otherwise be lost. Its first line says how it started.
+ *
+ * Windows: through WMI, so the daemon is in no job object. A window that started it (an agy MCP
+ * server, a terminal tab, an SSH session) then cannot take it down when it closes. When WMI fails
+ * the daemon is started directly, detached.
  */
 async function spawnDaemon(entry: string, logPath: string): Promise<Spawned> {
   await mkdir(dirname(logPath), { recursive: true });
   // Readable by you only, like daemon.log.
-  const fh = await open(logPath, "w", 0o600);
+  const begin = async (line: string): Promise<FileHandle> => {
+    const fh = await open(logPath, "w", 0o600);
+    await fh.write(`[conveno] daemon start: ${line}\n`);
+    return fh;
+  };
+  if (process.platform === "win32") {
+    // cmd.exe appends to the log itself, so the file must not be open here meanwhile.
+    await (await begin("via wmi (outside any job object)")).close();
+    const w = await startViaWmi({
+      node: process.execPath,
+      entry,
+      logPath,
+      env: process.env,
+      cwd: process.cwd(),
+    });
+    if (w) return { how: "wmi", watchPid: w.pid };
+  }
+  const fh = await begin(
+    process.platform === "win32" ? "detached (WMI was not available)" : "detached",
+  );
   try {
     const child = spawn(process.execPath, [entry], {
       detached: true,
       stdio: ["ignore", fh.fd, fh.fd],
       windowsHide: true,
     });
-    const spawned: Spawned = { child };
+    const spawned: Spawned = { child, how: "detached" };
     child.on("error", (e) => {
       spawned.spawnError = e;
     });
@@ -549,7 +595,7 @@ async function startAndConnect(
       delay = Math.min(delay * 2, 250);
       // Read before the attempt: a daemon that lost a start race to another one exits at once,
       // and the attempt then reaches the winner.
-      const ended = spawned?.exit ?? spawned?.spawnError;
+      const ended = checkEnded(spawned);
       try {
         return await attempt();
       } catch (e) {
@@ -559,7 +605,7 @@ async function startAndConnect(
       if (spawned && ended) {
         const how = spawned.spawnError
           ? `could not be started (${spawned.spawnError.message})`
-          : `exited with ${spawned.exit?.signal ? `signal ${spawned.exit.signal}` : `code ${spawned.exit?.code}`} before it listened on ${socketPath}`;
+          : `exited${spawned.exit?.signal ? ` with signal ${spawned.exit.signal}` : spawned.exit?.code != null ? ` with code ${spawned.exit.code}` : ""} before it listened on ${socketPath}`;
         throw new ClientError(
           `The Conveno daemon ${how}.${startFailureDetail(logPath, await startLogTail(logPath))}`,
           { cause: spawned.spawnError ?? last, kind: "start_exited" },
