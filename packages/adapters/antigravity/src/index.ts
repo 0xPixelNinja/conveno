@@ -818,8 +818,9 @@ async function followWorkspace(input: unknown, ctx: HookContext, session: Sessio
 }
 
 /**
- * The relay request is asked once per conversation and daemon (a one-shot `agy -p` run counts each
- * retry as a new turn). A restarted daemon has lost the relays it ran, so it asks again.
+ * The relay request is asked once per conversation, agy window and daemon (a one-shot `agy -p` run
+ * counts each retry as a new turn). A conversation resumed in another window, or a restarted daemon
+ * that lost the relays it ran, is asked again.
  */
 const relayAsk = askedMarker("agy-relay-asked");
 
@@ -983,7 +984,7 @@ async function questionHook(
  *   message: the waiting messages, or, when none wait and no relay is connected (the session's
  *   tier is not `live`), the request to start the relay. `continuationActive` (true while the agent
  *   does work a Stop hook asked for) and a marker in the data dir limit that request to once per
- *   conversation and daemon (in a one-shot `agy -p` run every retry is a new turn); Conveno's
+ *   conversation, window and daemon (in a one-shot `agy -p` run every retry is a new turn); Conveno's
  *   auto-mode limit bounds a chain of messages. `fullyIdle` is not checked. The relay command
  *   returns at once and the daemon runs the relay, so agy shows no running task for it.
  * - PreToolUse, PostToolUse (matcher `ask_question`): the agent's question card. See `questionHook`.
@@ -1019,14 +1020,19 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
       report: await stopReport(stop, ctx, outcome),
     });
     await clearing;
-    // A relay belongs to an agy conversation, and a session can move between conversations.
+    // A relay belongs to an agy window and the daemon that runs it: asked once per conversation,
+    // window (a conversation resumed in another window has no relay there) and daemon.
     const convId = isObject(input) ? input.conversationId : undefined;
     const askConv = typeof convId === "string" && UUID.test(convId) ? convId : session?.id;
     const instance = ctx.client.daemonInstance;
     const askKey =
-      askConv !== undefined && instance !== undefined && /^[0-9a-f]{1,64}$/.test(instance)
-        ? `${askConv}-${instance}`
-        : askConv;
+      askConv === undefined
+        ? undefined
+        : [
+            askConv,
+            ...(session?.hostPid !== undefined ? [String(session.hostPid)] : []),
+            ...(instance !== undefined && /^[0-9a-f]{1,64}$/.test(instance) ? [instance] : []),
+          ].join("-");
     if (
       reason === null &&
       completed &&

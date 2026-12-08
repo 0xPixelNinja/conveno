@@ -1095,6 +1095,29 @@ describe("hook", () => {
       expect(await stop("bbbb2222")).toEqual({ stdout: "", exitCode: 0 });
     });
 
+    it("asks again for a conversation resumed in another window", async () => {
+      const conv = "ec33ebf9-0cba-4100-8142-c61503f6c598";
+      const clientOf = (hostPid: number) =>
+        clientWith({
+          "session.byHost": async () => ({
+            session: { ...me, hostPid, deliveryTier: "next_turn" },
+          }),
+          "session.setNative": async () => ({
+            session: { ...me, hostPid, deliveryTier: "next_turn" },
+          }),
+          "turn.end": async () => ({ messages: [], remaining: 0, orchestrator: null }),
+        });
+      const stop = (hostPid: number) =>
+        agy.hook(
+          "Stop",
+          { ...stopInput, conversationId: conv },
+          { client: clientOf(hostPid), hostPid },
+        );
+      expect(JSON.parse((await stop(501)).stdout).reason).toBe(START_RELAY_TEXT);
+      expect(await stop(501)).toEqual({ stdout: "", exitCode: 0 });
+      expect(JSON.parse((await stop(502)).stdout).reason).toBe(START_RELAY_TEXT);
+    });
+
     it("continues again on the next Stop: only Conveno's own limit ends the chain", async () => {
       const { client } = setup();
       for (const executionNum of [1, 2, 9]) {
