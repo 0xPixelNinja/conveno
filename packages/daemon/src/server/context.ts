@@ -1,10 +1,13 @@
+import { randomBytes } from "node:crypto";
 import type { Socket } from "node:net";
 import {
   type AutoLimits,
   autoLimitsFromEnv,
   type DaemonObserver,
   type DaemonWake,
+  type DaemonWakeHost,
   defaultProcessIo,
+  type HostedWake,
   type ProcessIo,
 } from "@conveno/core";
 import {
@@ -93,6 +96,14 @@ export class Daemon {
   readonly windows = new Map<string, { cli: CliKind; cwd: string }>();
   /** Windows being given a session right now, so one is made once. */
   readonly adopting = new Set<string>();
+  /** Per-CLI hosts of a window's own wake (`wake.host`, Antigravity). Set once at start. */
+  wakeHosts: Partial<Record<CliKind, DaemonWakeHost>> = {};
+  /** Random per daemon process, in the `hello` answer: a new value means a restart. */
+  readonly instance = randomBytes(8).toString("hex");
+  /** The wakes this daemon runs for windows, by window. In memory only, with what they hold. */
+  readonly hosted = new Map<string, HostedWake>();
+  /** Where a hosted wake connects back to this daemon. Set at start. */
+  hostAt?: { socketPath: string; dataDir: string };
   /** The last watch list given to each observer, to call it only on a change. */
   readonly observedWatch = new Map<string, string>();
   /** Daemon wakes an observer may confirm, by wake id, oldest first. In memory only. */

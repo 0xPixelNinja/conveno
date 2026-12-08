@@ -138,7 +138,7 @@ describe("plan", () => {
       mcpServers: { conveno: { command: "conveno", args: ["mcp", "--cli", "antigravity"] } },
     });
     expect(JSON.parse(at(changes, settingsPath()).after)).toEqual({
-      permissions: { allow: ["mcp(conveno/*)"] },
+      permissions: { allow: ["mcp(conveno/*)", "command(conveno agy-relay)"] },
     });
     expect(JSON.parse(at(changes, hooksPath()).after)).toEqual({
       conveno: {
@@ -167,8 +167,15 @@ describe("plan", () => {
         ],
       },
     });
-    expect(rule).toContain("IsDaemon true");
-    expect(START_RELAY_TEXT).toContain("IsDaemon true");
+    // Run when Conveno asks, in the foreground, then end the turn without more text.
+    expect(rule).not.toContain("IsDaemon");
+    expect(rule).toContain("only when a message that begins `[conveno] Start Conveno's relay now`");
+    expect(START_RELAY_TEXT.startsWith("[conveno] Start Conveno's relay now")).toBe(true);
+    expect(rule).toContain("in the foreground, not as a background command");
+    expect(rule).toContain("end your turn without writing anything more");
+    expect(START_RELAY_TEXT).not.toContain("IsDaemon");
+    expect(START_RELAY_TEXT).toContain("in the foreground");
+    expect(START_RELAY_TEXT).toContain("end your turn without writing anything more");
   });
 
   it("removes the tool hook groups on uninstall, and installs again from nothing to nothing", async () => {
@@ -203,7 +210,7 @@ describe("plan", () => {
     expect(st.after.endsWith("}")).toBe(true);
     expect(JSON.parse(st.after).theme).toBe("dark");
     expect(JSON.parse(st.after).permissions).toEqual({
-      allow: ["command(ls)", "mcp(conveno/*)"],
+      allow: ["command(ls)", "mcp(conveno/*)", "command(conveno agy-relay)"],
       deny: ["command(rm)"],
     });
     const hooks = at(changes, hooksPath());
@@ -244,7 +251,10 @@ describe("plan", () => {
       { type: "command", command: "/new/conveno hook antigravity SessionStart", timeout: 5 },
     ]);
     expect((await readJson(mcpPath())).mcpServers.conveno.command).toBe("/new/conveno");
-    expect((await readJson(settingsPath())).permissions.allow).toEqual(["mcp(conveno/*)"]);
+    expect((await readJson(settingsPath())).permissions.allow).toEqual([
+      "mcp(conveno/*)",
+      "command(/new/conveno agy-relay)",
+    ]);
     expect(await read(rulesPath())).toContain("run `/new/conveno agy-relay`");
   });
 
@@ -335,19 +345,21 @@ describe("plan", () => {
   });
 
   // agy splits a POSIX command line into statements and matches each by prefix; only since 1.5.8
-  // does it require an exact match on Windows (agy.strings changelog). A rule naming the relay is
-  // not provably exact, so the user approves the relay once instead.
-  it("writes no allow rule for the relay on any platform, and tells the agent a refusal is fine", async () => {
+  // does it require an exact match on Windows (agy.strings changelog). So the rule is the exact
+  // command, and only on 1.5.8 or newer.
+  it("allows the exact relay command by default on agy 1.5.8 or newer, with no question", async () => {
+    expect(agy.optional ?? []).toEqual([]);
     for (const platform of ["linux", "darwin", "win32"] as const) {
       const changes = await agy.plan(env({ platform }));
       expect(JSON.parse(at(changes, settingsPath()).after).permissions.allow).toEqual([
         "mcp(conveno/*)",
+        "command(conveno agy-relay)",
       ]);
-      expect(at(changes, rulesPath()).after).toMatch(/refused or fails, that is fine/);
+      expect(at(changes, rulesPath()).after).toMatch(/refused or fails, carry on/);
     }
   });
 
-  it("removes the relay rule an earlier version wrote, where it stood, and keeps the user's", async () => {
+  it("replaces the relay rule an earlier version wrote, where it stood, and keeps the user's", async () => {
     await put(
       settingsPath(),
       JSON.stringify({
@@ -367,6 +379,7 @@ describe("plan", () => {
     expect((await readJson(settingsPath())).permissions.allow).toEqual([
       "command(ls)",
       "mcp(conveno/*)",
+      "command(conveno agy-relay)",
       "command(git)",
     ]);
     expect(await agy.plan(env())).toEqual([]);
@@ -380,8 +393,9 @@ describe("plan", () => {
     );
     await apply(await agy.plan(env()));
     expect((await readJson(settingsPath())).permissions.allow).toEqual([
-      "mcp(conveno/*)",
       "command(ls)",
+      "mcp(conveno/*)",
+      "command(conveno agy-relay)",
     ]);
   });
 
@@ -409,50 +423,26 @@ describe("plan", () => {
     expect(drop.after).toBe('{\n  "model": "m"\n}\n');
   });
 
-  describe("relay approval option", () => {
+  describe("relay allow rule", () => {
     const rule = "command(conveno agy-relay)";
-    const opt = () => {
-      const o = agy.optional?.find((x) => x.id === "antigravity-allow-relay");
-      if (!o) throw new Error("option missing");
-      return o;
-    };
     const oldAgy = { exec: async () => ({ code: 0, stdout: "1.5.7\n" }) };
+    const allowOf = (changes: ConfigChange[]) =>
+      JSON.parse(at(changes, settingsPath()).after).permissions.allow;
 
-    it("is offered, default yes, only on agy 1.5.8 or newer", async () => {
-      expect(opt()).toMatchObject({ defaultYes: true, approval: true });
-      expect(await opt().available?.(env())).toBe(true);
+    it("is written from agy 1.5.8 on, and not below it or on a pre-release of 1.5.8", async () => {
       expect(
-        await opt().available?.(env({ exec: async () => ({ code: 0, stdout: "1.5.8\n" }) })),
-      ).toBe(true);
-      expect(await opt().available?.(env(oldAgy))).toBe(false);
-      expect(await opt().available?.(env({ exec: async () => ({ code: 1, stdout: "" }) }))).toBe(
-        false,
-      );
+        allowOf(await agy.plan(env({ exec: async () => ({ code: 0, stdout: "1.5.8\n" }) }))),
+      ).toEqual(["mcp(conveno/*)", rule]);
+      expect(allowOf(await agy.plan(env(oldAgy)))).toEqual(["mcp(conveno/*)"]);
+      const beta = { exec: async () => ({ code: 0, stdout: "1.5.8-beta.2\n" }) };
+      expect(allowOf(await agy.plan(env(beta)))).toEqual(["mcp(conveno/*)"]);
+      expect(
+        allowOf(await agy.plan(env({ exec: async () => ({ code: 0, stdout: "1.5.9-beta\n" }) }))),
+      ).toEqual(["mcp(conveno/*)", rule]);
     });
 
-    it("writes the exact relay rule only when accepted", async () => {
-      const plain = await agy.plan(env());
-      expect(JSON.parse(at(plain, settingsPath()).after).permissions.allow).toEqual([
-        "mcp(conveno/*)",
-      ]);
-      const changes = await agy.plan(env(), { accept: ["antigravity-allow-relay"] });
-      expect(JSON.parse(at(changes, settingsPath()).after).permissions.allow).toEqual([
-        "mcp(conveno/*)",
-        rule,
-      ]);
-      await apply(changes);
-      expect(await opt().enabled(env())).toBe(true);
-    });
-
-    it("writes nothing for it below 1.5.8", async () => {
-      const changes = await agy.plan(env(oldAgy), { accept: ["antigravity-allow-relay"] });
-      expect(JSON.parse(at(changes, settingsPath()).after).permissions.allow).toEqual([
-        "mcp(conveno/*)",
-      ]);
-    });
-
-    it("a plain re-install keeps the accepted rule, and drops a rule for another path", async () => {
-      await apply(await agy.plan(env(), { accept: ["antigravity-allow-relay"] }));
+    it("a re-install keeps the rule, and replaces a rule for another path", async () => {
+      await apply(await agy.plan(env()));
       expect(await agy.plan(env())).toEqual([]);
       await put(
         settingsPath(),
@@ -460,31 +450,18 @@ describe("plan", () => {
           permissions: { allow: ["mcp(conveno/*)", "command(/old/conveno agy-relay)"] },
         }),
       );
-      expect(await opt().enabled(env())).toBe(false);
-      await apply(await agy.plan(env(), { accept: ["antigravity-allow-relay"] }));
+      await apply(await agy.plan(env()));
       expect((await readJson(settingsPath())).permissions.allow).toEqual(["mcp(conveno/*)", rule]);
     });
 
-    it("drops the accepted rule when agy is older than 1.5.8", async () => {
-      await apply(await agy.plan(env(), { accept: ["antigravity-allow-relay"] }));
+    it("drops the rule when agy is older than 1.5.8", async () => {
+      await apply(await agy.plan(env()));
       await apply(await agy.plan(env(oldAgy)));
       expect((await readJson(settingsPath())).permissions.allow).toEqual(["mcp(conveno/*)"]);
     });
 
-    it("treats a pre-release of 1.5.8 as older", async () => {
-      const beta = { exec: async () => ({ code: 0, stdout: "1.5.8-beta.2\n" }) };
-      expect(await opt().available?.(env(beta))).toBe(false);
-      const changes = await agy.plan(env(beta), { accept: ["antigravity-allow-relay"] });
-      expect(JSON.parse(at(changes, settingsPath()).after).permissions.allow).toEqual([
-        "mcp(conveno/*)",
-      ]);
-      expect(
-        await opt().available?.(env({ exec: async () => ({ code: 0, stdout: "1.5.9-beta\n" }) })),
-      ).toBe(true);
-    });
-
-    it("keeps the accepted rule when the agy version cannot be read", async () => {
-      await apply(await agy.plan(env(), { accept: ["antigravity-allow-relay"] }));
+    it("keeps the rule when the agy version cannot be read, and adds none on a guess", async () => {
+      await apply(await agy.plan(env()));
       for (const exec of [
         async () => ({ code: 1, stdout: "" }),
         async () => ({ code: 0, stdout: "garbage" }),
@@ -494,27 +471,15 @@ describe("plan", () => {
       ]) {
         expect(await agy.plan(env({ exec }))).toEqual([]);
       }
-      // Nor is a rule added on a guess.
       await rm(settingsPath());
-      const changes = await agy.plan(env({ exec: async () => ({ code: 1, stdout: "" }) }), {
-        accept: ["antigravity-allow-relay"],
-      });
-      expect(JSON.parse(at(changes, settingsPath()).after).permissions.allow).toEqual([
-        "mcp(conveno/*)",
-      ]);
+      const changes = await agy.plan(env({ exec: async () => ({ code: 1, stdout: "" }) }));
+      expect(allowOf(changes)).toEqual(["mcp(conveno/*)"]);
     });
 
-    it("replaces an accepted rule of an earlier command form with the new exact rule", async () => {
-      // The rule was accepted while `conveno` was the command; now the launcher is.
-      await apply(await agy.plan(env(), { accept: ["antigravity-allow-relay"] }));
-      const launcher = {
-        path: "/d/bin/conveno",
-        text: "",
-        onPath: false,
-        cmdShim: false,
-      };
+    it("follows the command when it changes", async () => {
+      await apply(await agy.plan(env()));
+      const launcher = { path: "/d/bin/conveno", text: "", onPath: false, cmdShim: false };
       const moved = env({ conveno: { command: ["node", "/x/bin.js"], launcher } });
-      expect(await opt().enabled(moved)).toBe(false);
       // Only the settings change: the launcher file itself is not under test here.
       await apply((await agy.plan(moved)).filter((c) => c.path === settingsPath()));
       expect((await readJson(settingsPath())).permissions.allow).toEqual([
@@ -523,25 +488,17 @@ describe("plan", () => {
       ]);
     });
 
-    it("adds both rules when the tools rule is missing and an old relay rule is there", async () => {
+    it("uninstall removes exactly the rules Conveno wrote", async () => {
       await put(
         settingsPath(),
-        JSON.stringify({
-          permissions: { allow: ["command(/old/conveno agy-relay)", "command(ls)"] },
-        }),
+        JSON.stringify({ permissions: { allow: ["command(ls)", "command(agy-relay)"] } }),
       );
-      await apply(await agy.plan(env(), { accept: ["antigravity-allow-relay"] }));
+      await apply(await agy.plan(env()));
+      await apply(await agy.uninstallPlan(env()));
       expect((await readJson(settingsPath())).permissions.allow).toEqual([
         "command(ls)",
-        "mcp(conveno/*)",
-        rule,
+        "command(agy-relay)",
       ]);
-    });
-
-    it("uninstall removes the accepted rule", async () => {
-      await apply(await agy.plan(env(), { accept: ["antigravity-allow-relay"] }));
-      await apply(await agy.uninstallPlan(env()));
-      expect(await readFile(settingsPath(), "utf8").catch(() => "")).not.toContain("agy-relay");
     });
   });
 
@@ -1115,6 +1072,52 @@ describe("hook", () => {
       expect(JSON.parse((await stop(3)).stdout).reason).toBe(START_RELAY_TEXT);
     });
 
+    it("asks again after the daemon restarted, which lost the relays it ran", async () => {
+      const conv = "ec33ebf9-0cba-4100-8142-c61503f6c599";
+      const clientOf = (instance: string) =>
+        Object.assign(
+          clientWith({
+            "session.byHost": async () => ({ session: { ...me, deliveryTier: "next_turn" } }),
+            "session.setNative": async () => ({ session: { ...me, deliveryTier: "next_turn" } }),
+            "turn.end": async () => ({ messages: [], remaining: 0, orchestrator: null }),
+          }),
+          { daemonInstance: instance },
+        );
+      const stop = (instance: string) =>
+        agy.hook(
+          "Stop",
+          { ...stopInput, conversationId: conv },
+          { client: clientOf(instance), hostPid: 1 },
+        );
+      expect(JSON.parse((await stop("aaaa1111")).stdout).reason).toBe(START_RELAY_TEXT);
+      expect(await stop("aaaa1111")).toEqual({ stdout: "", exitCode: 0 });
+      expect(JSON.parse((await stop("bbbb2222")).stdout).reason).toBe(START_RELAY_TEXT);
+      expect(await stop("bbbb2222")).toEqual({ stdout: "", exitCode: 0 });
+    });
+
+    it("asks again for a conversation resumed in another window", async () => {
+      const conv = "ec33ebf9-0cba-4100-8142-c61503f6c598";
+      const clientOf = (hostPid: number) =>
+        clientWith({
+          "session.byHost": async () => ({
+            session: { ...me, hostPid, deliveryTier: "next_turn" },
+          }),
+          "session.setNative": async () => ({
+            session: { ...me, hostPid, deliveryTier: "next_turn" },
+          }),
+          "turn.end": async () => ({ messages: [], remaining: 0, orchestrator: null }),
+        });
+      const stop = (hostPid: number) =>
+        agy.hook(
+          "Stop",
+          { ...stopInput, conversationId: conv },
+          { client: clientOf(hostPid), hostPid },
+        );
+      expect(JSON.parse((await stop(501)).stdout).reason).toBe(START_RELAY_TEXT);
+      expect(await stop(501)).toEqual({ stdout: "", exitCode: 0 });
+      expect(JSON.parse((await stop(502)).stdout).reason).toBe(START_RELAY_TEXT);
+    });
+
     it("continues again on the next Stop: only Conveno's own limit ends the chain", async () => {
       const { client } = setup();
       for (const executionNum of [1, 2, 9]) {
@@ -1196,6 +1199,7 @@ describe("change component and kind", () => {
     await apply(await agy.plan(env()));
     const changes = await agy.plan(env({ conveno: { command: ["/new/conveno"] } }));
     expect(changes.map((c) => [c.component, c.kind])).toEqual([
+      ["mcp", "update"],
       ["mcp", "update"],
       ["hooks", "update"],
       ["hooks", "update"],

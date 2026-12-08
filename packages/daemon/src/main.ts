@@ -8,7 +8,9 @@ import { type DaemonOptions, startDaemon } from "./server.js";
  * stops. Whoever starts the process passes the per-CLI wakers and observers, so the daemon does
  * not depend on the adapters.
  */
-export function runConvenod(opts: Pick<DaemonOptions, "wakers" | "observers"> = {}): void {
+export function runConvenod(
+  opts: Pick<DaemonOptions, "wakers" | "observers" | "wakeHosts"> = {},
+): void {
   main(opts).catch((e: unknown) => {
     if (e instanceof DaemonAlreadyRunningError) {
       process.stderr.write(`${e.message}\n`);
@@ -21,11 +23,14 @@ export function runConvenod(opts: Pick<DaemonOptions, "wakers" | "observers"> = 
   });
 }
 
-async function main(opts: Pick<DaemonOptions, "wakers" | "observers">): Promise<void> {
+async function main(
+  opts: Pick<DaemonOptions, "wakers" | "observers" | "wakeHosts">,
+): Promise<void> {
   const handle = await startDaemon({
     dataDir: dataDir(process.platform, process.env, homedir()),
     ...(opts.wakers ? { wakers: opts.wakers } : {}),
     ...(opts.observers ? { observers: opts.observers } : {}),
+    ...(opts.wakeHosts ? { wakeHosts: opts.wakeHosts } : {}),
     onIdleExit: () => {
       process.stderr.write("convenod: no sessions for a while, exiting.\n");
       process.exit(0);

@@ -30,6 +30,8 @@ import { flaggedNote, loadRules, versionBlock } from "./versions.js";
 
 const CODEX_NOTE = "Codex asks you to approve Conveno once: run /hooks inside Codex.";
 
+/** `--accept` ids of options that are now always on (Antigravity's relay rule). */
+const RETIRED_OPTIONS = new Set(["antigravity-allow-relay"]);
 export interface Found {
   adapter: Adapter;
   detection: Detection;
@@ -598,6 +600,8 @@ async function initSetup(
   if (acceptRaw !== undefined) {
     const known = new Set(ctx.adapters.flatMap((a) => (a.optional ?? []).map((o) => o.id)));
     for (const id of acceptRaw.split(/[\s,]+/).filter(Boolean)) {
+      // An option that is now always on: saying yes to it is still fine.
+      if (RETIRED_OPTIONS.has(id)) continue;
       if (!known.has(id)) {
         return fail(ctx, {
           what: `Unknown option "${id}" for --accept`,

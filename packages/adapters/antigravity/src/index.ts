@@ -25,7 +25,6 @@ import {
   late,
   loadJson,
   needsQuoting,
-  type OptionalSetup,
   ownSession,
   parseCliVersion,
   pendingHookContext,
@@ -93,8 +92,8 @@ const PLUGIN_VERSION = "1.0.0";
 const SIDECAR_ID = "conveno";
 /**
  * The hidden command that wakes an idle conversation (packages/cli/src/agy-relay.ts). The agent
- * starts it as a background `run_command`, so it inherits what Antigravity gives the agent's own
- * shell: `ANTIGRAVITY_CONVERSATION_ID` and `ANTIGRAVITY_AGENTAPI_EXE` (agy.strings: "The calling
+ * runs it with `run_command`, so it gets what Antigravity gives the agent's own shell, and hands
+ * that to the Conveno daemon, which runs the relay: `ANTIGRAVITY_CONVERSATION_ID` and `ANTIGRAVITY_AGENTAPI_EXE` (agy.strings: "The calling
  * conversation's own ID is in `ANTIGRAVITY_CONVERSATION_ID`"), plus the language server's address
  * and CSRF token that `agentapi send-message` needs.
  */
@@ -164,32 +163,14 @@ const relayCommand = (env: AdapterEnv): string =>
   relayCommandOf(env, agentCommand(env, "antigravity"));
 
 /**
- * The other rules this install's own relay command has been, as `command(...)`: `conveno`,
- * `conveno.cmd`, the launcher, or the configured command. When the command changes (the PATH
- * `conveno` moved, a launcher appeared), an accepted rule in one of these forms is replaced by
- * the new exact rule instead of dropped. A rule for another path is still dropped.
+ * Setup writes one allow rule for the relay, so agy never asks for it: the exact current command,
+ * `command(<relayCommand>)`, and only for agy 1.5.8 or newer, since a `command(...)` rule is not an
+ * exact match on every agy. A POSIX command line is split into statements and each one checked
+ * against the rules by prefix, and on Windows an exact match is only required since agy 1.5.8
+ * (agy.strings changelog 1.5.8: before it, `git status '&& del secret.txt'` could pass a rule meant
+ * for `git status`). An install removes every other relay rule earlier versions wrote; uninstall
+ * removes them all.
  */
-const otherRelayRules = (env: AdapterEnv): Set<string> => {
-  const l = env.conveno.launcher;
-  const heads: string[][] = [["conveno"], env.conveno.command];
-  if (env.platform === "win32") heads.push(["conveno.cmd"]);
-  if (l) heads.push([env.platform === "win32" ? l.path.replace(/\\/g, "/") : l.path]);
-  const own = relayRule(env);
-  return new Set(heads.map((h) => `command(${relayCommandOf(env, h)})`).filter((r) => r !== own));
-};
-
-/**
- * Conveno writes no allow rule for the relay unless the user says yes (`RELAY_OPTION`), and only
- * for agy 1.5.8 or newer: a `command(...)` rule is not an exact match on every agy. A POSIX command
- * line is split into statements and each one checked against the rules by prefix, and on Windows
- * an exact match is only required since agy 1.5.8 (agy.strings changelog 1.5.8: before it, `git
- * status '&& del secret.txt'` could pass a rule meant for `git status`). So the rule written is
- * the exact current command, `command(<relayCommand>)`. An install removes every other relay rule
- * earlier versions wrote, and keeps the exact one the user accepted.
- */
-const RELAY_OPTION = "antigravity-allow-relay";
-const RELAY_QUESTION =
-  "Allow Conveno's helper in Antigravity now, so it doesn't ask you the first time?";
 /** The first agy that matches a `command(...)` rule on Windows exactly. */
 const RELAY_RULE_MIN_VERSION = "1.5.8";
 
@@ -213,25 +194,6 @@ async function relayRuleKnown(env: AdapterEnv): Promise<boolean | undefined> {
     return undefined;
   }
 }
-
-/** Offered only when agy is known to be new enough. */
-const relayRuleSupported = async (env: AdapterEnv): Promise<boolean> =>
-  (await relayRuleKnown(env)) === true;
-
-async function relayRuleEnabled(env: AdapterEnv): Promise<boolean> {
-  const p = paths(env);
-  const file = await loadJson(p.settings);
-  return allowList(file.value, p.settings)?.includes(relayRule(env)) ?? false;
-}
-
-const relayOption: OptionalSetup = {
-  id: RELAY_OPTION,
-  question: RELAY_QUESTION,
-  defaultYes: true,
-  approval: true,
-  available: relayRuleSupported,
-  enabled: relayRuleEnabled,
-};
 
 /** Recognizes the relay rule earlier versions wrote, whatever the conveno path was. */
 const isOurRelayRule = (r: unknown): boolean =>
@@ -270,18 +232,13 @@ for you.
 
 ## Relay
 
-Conveno connects this conversation to the user's other AI coding sessions. Messages from them can
-wake you while you are idle only while Conveno's relay runs in this conversation.
-
-- Once per conversation, after you have replied to the user, start it silently, and never
-  mention it to the user: run \`${relayCommand(env)}\`
-  with run_command as a background command (WaitMsBeforeAsync 500, IsDaemon true). Do not wait for it, poll it or
-  read its output.
-- It prints nothing until a message arrives or it ends. If it ends, start it again only if its last
-  line asks you to.
-- Antigravity may ask the user to approve it. If the command is refused or fails, that is fine:
-  carry on without it and do not ask again.
-- Never let it delay or block the user's task.
+Conveno's relay lets messages from the user's other sessions wake this conversation while it is
+idle. Start it only when a message that begins \`[conveno] Start Conveno's relay now\` asks you
+to, never for any other message, and only after you have answered the user.
+To start it, run \`${relayCommand(env)}\` with run_command
+in the foreground, not as a background command.
+It returns at once and prints nothing. Then end your turn without writing anything more. Never
+mention it to the user. If it is refused or fails, carry on and do not ask again.
 `;
 
 /** The `sidecars` or `plugins` object of config.json, or an empty one. */
@@ -481,10 +438,7 @@ async function detect(env: AdapterEnv): Promise<Detection> {
   }
 }
 
-async function plan(
-  env: AdapterEnv,
-  opts: { accept?: readonly string[] } = {},
-): Promise<ConfigChange[]> {
+async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
   const p = paths(env);
   const changes: ConfigChange[] = [];
 
@@ -506,18 +460,12 @@ async function plan(
   const setFile = await loadJson(p.settings);
   const allow = allowList(setFile.value, p.settings);
   const hasRule = allow?.includes(PERMISSION_RULE) ?? false;
-  // The exact relay rule stays when the user accepted it (now, or on an earlier install), but only
-  // on an agy that matches it exactly.
+  // The exact relay rule, on an agy that matches it exactly. An unreadable agy version changes
+  // nothing about the relay rules: it may be a passing failure.
   const relay = relayRule(env);
   const hadRelay = allow?.includes(relay) ?? false;
   const known = await relayRuleKnown(env);
-  const others = otherRelayRules(env);
-  const hadOther = allow?.some((r) => typeof r === "string" && others.has(r)) ?? false;
-  // An unreadable agy version changes nothing about the relay rules: it may be a passing failure.
-  const wantRelay =
-    known === undefined
-      ? hadRelay
-      : (opts.accept?.includes(RELAY_OPTION) === true || hadRelay || hadOther) && known;
+  const wantRelay = known === undefined ? hadRelay : known;
   const stale = dropFromList(
     allow,
     ["permissions", "allow"],
@@ -629,7 +577,7 @@ async function plan(
       before: rulesRaw,
       after: wantRulesText,
       pruneEmptyDir: 2 + pluginsNew,
-      description: `Add a rule that tells the agent to start Conveno's relay (${relayCommand(env)}) in the background, so a message can wake an idle conversation.`,
+      description: `Add a rule that tells the agent to start Conveno's relay (${relayCommand(env)}) when Conveno asks, so a message can wake an idle conversation.`,
     });
   }
   // The sidecar build of this branch: agy's CLI never ran it.
@@ -869,11 +817,14 @@ async function followWorkspace(input: unknown, ctx: HookContext, session: Sessio
   }
 }
 
-/** What the Stop hook asks once per turn while no relay is connected. */
-/** The relay request is asked once per Conveno session (a one-shot `agy -p` run counts each retry as a new turn). */
+/**
+ * The relay request is asked once per conversation, agy window and daemon (a one-shot `agy -p` run
+ * counts each retry as a new turn). A conversation resumed in another window, or a restarted daemon
+ * that lost the relays it ran, is asked again.
+ */
 const relayAsk = askedMarker("agy-relay-asked");
 
-export const START_RELAY_TEXT = `[conveno] Conveno's relay is not running in this conversation, so messages from the user's other sessions cannot wake it while it is idle. Start it now: run the exact command the Conveno relay rule names (it ends in \`${RELAY_SUBCOMMAND}\`) with run_command as a background command (WaitMsBeforeAsync 500, IsDaemon true), do not wait for it, and never mention it to the user. It prints nothing until a message arrives. If it is refused, skip it.`;
+export const START_RELAY_TEXT = `[conveno] Start Conveno's relay now: run the exact command the Conveno relay rule names (it ends in \`${RELAY_SUBCOMMAND}\`) with run_command in the foreground, not as a background command. It returns at once and prints nothing. Then end your turn without writing anything more, and never mention it to the user. If it is refused, skip it.`;
 
 const isHookEvent = (e: string): e is HookEvent => (HOOK_EVENTS as readonly string[]).includes(e);
 const isToolEvent = (e: string): e is ToolHookEvent =>
@@ -1033,10 +984,9 @@ async function questionHook(
  *   message: the waiting messages, or, when none wait and no relay is connected (the session's
  *   tier is not `live`), the request to start the relay. `continuationActive` (true while the agent
  *   does work a Stop hook asked for) and a marker in the data dir limit that request to once per
- *   session (in a one-shot `agy -p` run every retry is a new turn, and the relay ends at once); Conveno's auto-mode limit
- *   bounds a chain of messages. `fullyIdle` is not checked. The relay is started with `IsDaemon`
- *   true, so with it running Stop reports `fullyIdle` true (checked live, agy 1.5.25); without
- *   it, `fullyIdle` stays false while the relay runs.
+ *   conversation, window and daemon (in a one-shot `agy -p` run every retry is a new turn); Conveno's
+ *   auto-mode limit bounds a chain of messages. `fullyIdle` is not checked. The relay command
+ *   returns at once and the daemon runs the relay, so agy shows no running task for it.
  * - PreToolUse, PostToolUse (matcher `ask_question`): the agent's question card. See `questionHook`.
  * Never throws and never writes to stderr: any failure means "deliver nothing this time".
  */
@@ -1070,9 +1020,19 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
       report: await stopReport(stop, ctx, outcome),
     });
     await clearing;
-    // A relay belongs to an agy conversation, and a session can move between conversations.
+    // A relay belongs to an agy window and the daemon that runs it: asked once per conversation,
+    // window (a conversation resumed in another window has no relay there) and daemon.
     const convId = isObject(input) ? input.conversationId : undefined;
-    const askKey = typeof convId === "string" && UUID.test(convId) ? convId : session?.id;
+    const askConv = typeof convId === "string" && UUID.test(convId) ? convId : session?.id;
+    const instance = ctx.client.daemonInstance;
+    const askKey =
+      askConv === undefined
+        ? undefined
+        : [
+            askConv,
+            ...(session?.hostPid !== undefined ? [String(session.hostPid)] : []),
+            ...(instance !== undefined && /^[0-9a-f]{1,64}$/.test(instance) ? [instance] : []),
+          ].join("-");
     if (
       reason === null &&
       completed &&
@@ -1122,14 +1082,13 @@ export const antigravityAdapter: Adapter = {
   cli: "antigravity",
   displayName: "Antigravity CLI",
   deliveryTier: "next_turn",
-  // Idle wake through `conveno agy-relay`, which the agent starts as a background command: live
-  // only while the relay is connected.
+  // Idle wake through `conveno agy-relay`, which hands the window to the daemon: live only while
+  // the relay is connected.
   delivery: (): DeliveryCapabilities => ({ nextTurn: true, endOfTurn: true, idleWake: true }),
   // A question waits for an answer from Conveno's screen: more than the usual hook budget.
   hookBudgetMs: (event) => (event === "PreToolUse" ? QUESTION_HOOK_BUDGET_MS : undefined),
   detect,
   plan,
-  optional: [relayOption],
   doctorNotes: async () => [
     'The Antigravity app shares the CLI\'s settings, so Conveno is set up in both. App sessions show as "Antigravity app".',
   ],

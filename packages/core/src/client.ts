@@ -18,6 +18,7 @@ export type ClientMethodName =
   | "turn.start"
   | "turn.end"
   | "turn.wake"
+  | "wake.host"
   | "daemon.shutdown"
   | "session.list"
   | "orchestrator.claim"
@@ -64,6 +65,8 @@ export type ConvenoClientMethods = {
 export interface ConvenoClient extends ConvenoClientMethods {
   /** Version of the daemon this client is connected to (from the handshake). */
   readonly daemonVersion?: string;
+  /** Random per daemon process (from the handshake); a new value means the daemon restarted. */
+  readonly daemonInstance?: string;
   /** Listen for daemon event notifications. Returns an unsubscribe function. */
   onEvent(handler: (event: EventPayload) => void): () => void;
   close(): Promise<void>;

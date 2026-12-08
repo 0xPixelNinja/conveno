@@ -1,8 +1,15 @@
 import { connect } from "@conveno/client";
+import type { ConvenoClient, HostedWakeRequest } from "@conveno/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  agyAbove,
+  agyEnvOf,
+  agyRelayHost,
   conversationKnown,
+  type Detach,
+  type HandOver,
   MAX_TEXT_CHARS,
+  type RelayWindow,
   type RunWaker,
   relayText,
   replyNamesRecipient,
@@ -10,8 +17,10 @@ import {
   runSend,
   SEND_TIMEOUT_MS,
   type SendRun,
+  type ServeDeps,
   sendOutcome,
   sendToConversation,
+  serveRelay,
 } from "./agy-relay.js";
 import { startTestDaemon, type TestCtx, testCtx } from "./test-utils.js";
 
@@ -150,6 +159,46 @@ describe("relayText", () => {
   });
 });
 
+describe("agyAbove and agyEnvOf", () => {
+  it("finds the nearest agy above the command, and whether it is a one-shot run", () => {
+    const a = (cmds: [number, string][]) => ({
+      entries: cmds.map(([pid, command]) => ({ pid, command })),
+      pids: cmds.map(([pid]) => pid),
+      hostPid: undefined,
+      complete: true,
+    });
+    expect(
+      agyAbove(
+        a([
+          [10, "bash -c x"],
+          [11, "/home/me/.local/bin/agy"],
+        ]),
+      ),
+    ).toEqual({
+      pid: 11,
+      oneShot: false,
+    });
+    expect(agyAbove(a([[11, `"C:/Program Files/agy/agy.exe" --print "do it"`]]))).toEqual({
+      pid: 11,
+      oneShot: true,
+    });
+    expect(agyAbove(a([[10, "node agy-tools.js"]]))).toEqual({ oneShot: false });
+    expect(agyAbove(undefined)).toEqual({ oneShot: false });
+  });
+
+  it("hands over only agy's own variables", () => {
+    expect(
+      agyEnvOf({
+        ANTIGRAVITY_CSRF_TOKEN: "t",
+        ANTIGRAVITY_LS_ADDRESS: "127.0.0.1:1",
+        PATH: "/bin",
+        GEMINI_API_KEY: "k",
+        antigravity_x: "y",
+      }),
+    ).toEqual({ ANTIGRAVITY_CSRF_TOKEN: "t", ANTIGRAVITY_LS_ADDRESS: "127.0.0.1:1" });
+  });
+});
+
 describe("runAgyRelay", () => {
   it("exits at once outside an Antigravity agent's command", async () => {
     for (const env of [
@@ -180,6 +229,7 @@ describe("runAgyRelay", () => {
   });
 
   it("exits in a one-shot agy -p run, where nothing can wake it", async () => {
+    const handOver = vi.fn<HandOver>(async () => true);
     const c = await make({
       ancestry: async () => ({
         entries: [
@@ -192,8 +242,157 @@ describe("runAgyRelay", () => {
       }),
       connect: (async () => expect.unreachable()) as never,
     });
-    expect(await runAgyRelay(c, [])).toBe(0);
+    expect(await runAgyRelay(c, [], { handOver })).toBe(0);
     expect(c.outText()).toContain("one-shot");
+    expect(handOver).not.toHaveBeenCalled();
+  });
+
+  it("hands the window to the daemon and exits at once with no output", async () => {
+    const started: HostedWakeRequest[] = [];
+    const stops: string[] = [];
+    const c = await make({
+      env: {
+        ...agyEnv,
+        ANTIGRAVITY_APP_DATA_DIR: "C:/Users/me/.gemini/antigravity-cli",
+        ANTIGRAVITY_CSRF_TOKEN: "secret-token",
+        ANTIGRAVITY_LS_ADDRESS: "127.0.0.1:4567",
+        GEMINI_API_KEY: "not-for-the-daemon",
+      },
+      ancestry: async () => ({
+        entries: [
+          { pid: 20, command: "powershell -NoProfile" },
+          { pid: 21, command: "C:/Users/me/AppData/Local/agy/agy.exe" },
+        ],
+        pids: [20, 21],
+        hostPid: 20,
+        complete: true,
+      }),
+    });
+    const d = await startTestDaemon(c, {
+      wakeHosts: {
+        antigravity: {
+          start: (req) => {
+            started.push(req);
+            let end: () => void = () => undefined;
+            const done = new Promise<void>((r) => {
+              end = r;
+            });
+            return {
+              stop: () => {
+                stops.push(req.nativeId);
+                end();
+              },
+              done,
+            };
+          },
+        },
+      },
+    });
+    const detach = vi.fn<Detach>(async () => undefined);
+    try {
+      expect(await runAgyRelay(c, [], { detach })).toBe(0);
+      expect(c.outText()).toBe("");
+      expect(detach).not.toHaveBeenCalled();
+      expect(started).toEqual([
+        {
+          nativeId: CONV,
+          exe: EXE,
+          env: {
+            ANTIGRAVITY_CONVERSATION_ID: CONV,
+            ANTIGRAVITY_AGENTAPI_EXE: EXE,
+            ANTIGRAVITY_APP_DATA_DIR: "C:/Users/me/.gemini/antigravity-cli",
+            ANTIGRAVITY_CSRF_TOKEN: "secret-token",
+            ANTIGRAVITY_LS_ADDRESS: "127.0.0.1:4567",
+          },
+          hostPid: 21,
+        },
+      ]);
+      // The same window again (after /clear, say) replaces its relay: one per window.
+      expect(await runAgyRelay(c, [], { detach })).toBe(0);
+      expect(started).toHaveLength(2);
+      expect(stops).toEqual([CONV]);
+    } finally {
+      await d.stop();
+    }
+    // The daemon stops what it runs when it stops, and logs nothing of the token.
+    expect(stops).toEqual([CONV, CONV]);
+    const { readFile } = await import("node:fs/promises");
+    const { dataPaths } = await import("@conveno/core");
+    const log = await readFile(dataPaths("win32", c.dataDir).daemonLog, "utf8").catch(() => "");
+    expect(log).not.toContain("secret-token");
+    expect(log).not.toContain("4567");
+  });
+
+  it("starts a relay of its own outside agy's command when the daemon cannot take it", async () => {
+    const c = await make({
+      ancestry: async () => ({
+        entries: [{ pid: 31, command: "/usr/local/bin/agy" }],
+        pids: [31],
+        hostPid: 31,
+        complete: true,
+      }),
+    });
+    const d = await startTestDaemon(c);
+    const detach = vi.fn<Detach>(async () => undefined);
+    try {
+      // This daemon has no host for Antigravity, like an older one.
+      expect(await runAgyRelay(c, [], { detach })).toBe(0);
+      expect(detach).toHaveBeenCalledWith(c, 31);
+      expect(c.outText()).toBe("");
+    } finally {
+      await d.stop();
+    }
+    // No daemon at all.
+    detach.mockClear();
+    const none = await make({ connect: (async () => Promise.reject(new Error("down"))) as never });
+    expect(await runAgyRelay(none, [], { detach })).toBe(0);
+    expect(detach).toHaveBeenCalledOnce();
+  });
+
+  it("serves the window itself in the relay process it started", async () => {
+    const c = await make({
+      env: { ...agyEnv, CONVENO_AGY_RELAY_CHILD: "1", CONVENO_AGY_PID: "4242" },
+      ancestry: async () => expect.unreachable(),
+    });
+    c.connect = (async () => ({
+      "session.list": async () => ({
+        sessions: [{ id: "01JABCDEFGHJKMNPQRSTVWXYZ0", status: "idle", nativeId: CONV }],
+      }),
+      close: async () => undefined,
+    })) as never;
+    let seen: string | undefined;
+    const runWaker: RunWaker = async (o) => {
+      seen = o.nativeId;
+      return "superseded";
+    };
+    const handOver = vi.fn<HandOver>(async () => true);
+    const run = vi.fn<SendRun>(async () => ok("{}"));
+    expect(await runAgyRelay(c, [], { runWaker, run, handOver })).toBe(0);
+    expect(seen).toBe(CONV);
+    expect(handOver).not.toHaveBeenCalled();
+    expect(c.outText()).toBe("");
+  });
+});
+
+describe("serveRelay", () => {
+  const win = (over: Partial<RelayWindow> = {}): RelayWindow => ({
+    conversationId: CONV,
+    exe: EXE,
+    env: { ANTIGRAVITY_CSRF_TOKEN: "t" },
+    ...over,
+  });
+  const fakeClient = (sessions: () => unknown[]) =>
+    ({
+      "session.list": async () => ({ sessions: sessions() }),
+      close: async () => undefined,
+    }) as unknown as ConvenoClient;
+  const deps = (over: Partial<ServeDeps> = {}): ServeDeps => ({
+    platform: "win32",
+    connect: async () => fakeClient(() => []),
+    isAlive: () => true,
+    signal: new AbortController().signal,
+    run: async () => ok("{}"),
+    ...over,
   });
 
   it("wakes its conversation through agentapi when a message arrives for the session that holds its id", async () => {
@@ -214,7 +413,21 @@ describe("runAgyRelay", () => {
       // Another Antigravity session, not holding the id: the relay must not pick it.
       await reg("antigravity", "/work/other");
       const peer = await reg("claude", "/work/peer");
-      const relay = runAgyRelay(c, [], { signal: stop.signal, pollMs: 10, run: exec });
+      const relay = serveRelay(
+        win(),
+        deps({
+          connect: () =>
+            c.connect({
+              kind: "cli",
+              dataDir: c.dataDir,
+              socketPath: c.socketPath,
+              autoStart: false,
+            } as never),
+          signal: stop.signal,
+          pollMs: 10,
+          run: exec,
+        }),
+      );
       // The hook records the conversation id after the relay started looking.
       await new Promise((r) => setTimeout(r, 30));
       await client["session.setNative"]({ sessionId: me.session.id, nativeId: CONV });
@@ -238,8 +451,7 @@ describe("runAgyRelay", () => {
       expect(args[3]).toContain("rename the migration");
       expect(args).toHaveLength(4);
       stop.abort();
-      expect(await relay).toBe(0);
-      expect(c.outText()).toBe("");
+      expect(await relay).toBe("stopped");
     } finally {
       stop.abort();
       await client.close();
@@ -267,7 +479,21 @@ describe("runAgyRelay", () => {
       const peer = await reg("claude", "/work/peer");
       await client["session.setNative"]({ sessionId: me.session.id, nativeId: CONV });
       await client["turn.end"]({ sessionId: me.session.id, allowContinue: false });
-      const relay = runAgyRelay(c, [], { signal: stop.signal, pollMs: 10, run: exec });
+      const relay = serveRelay(
+        win(),
+        deps({
+          connect: () =>
+            c.connect({
+              kind: "cli",
+              dataDir: c.dataDir,
+              socketPath: c.socketPath,
+              autoStart: false,
+            } as never),
+          signal: stop.signal,
+          pollMs: 10,
+          run: exec,
+        }),
+      );
       await vi.waitFor(async () => {
         const { sessions } = await client["session.list"]({ cli: "antigravity" });
         expect(sessions.find((s) => s.id === me.session.id)?.deliveryTier).toBe("live");
@@ -290,7 +516,7 @@ describe("runAgyRelay", () => {
         { timeout: 5_000 },
       );
       stop.abort();
-      expect(await relay).toBe(0);
+      expect(await relay).toBe("stopped");
     } finally {
       stop.abort();
       await client.close();
@@ -303,46 +529,104 @@ describe("runAgyRelay", () => {
       result: "failed",
       stdout: '{"response":{},"error":"rpc error: code = NotFound desc = not_found"}',
     }));
-    const c = await make({ connect: (async () => expect.unreachable()) as never });
-    expect(await runAgyRelay(c, [], { run })).toBe(0);
-    expect(c.outText()).toContain("Antigravity does not know this conversation");
+    expect(await serveRelay(win(), deps({ run, connect: async () => expect.unreachable() }))).toBe(
+      "gone",
+    );
     expect(run.mock.calls.every((call) => call[1][1] === "get-conversation-metadata")).toBe(true);
   });
 
-  it("waits quietly while the daemon is down, then says so when another relay takes over", async () => {
-    const c = await make();
+  it("waits quietly while the daemon is down, then stops when another relay takes over", async () => {
     let tries = 0;
-    const client = {
-      "session.list": async () => ({
-        sessions: [{ id: "01JABCDEFGHJKMNPQRSTVWXYZ0", status: "idle", nativeId: CONV }],
-      }),
-      close: async () => undefined,
-    };
-    c.connect = (async () => {
-      if (++tries < 3) throw new Error("no daemon");
-      return client;
-    }) as never;
+    const client = fakeClient(() => [
+      { id: "01JABCDEFGHJKMNPQRSTVWXYZ0", status: "idle", nativeId: CONV },
+    ]);
     const runWaker: RunWaker = async () => "superseded";
-    expect(await runAgyRelay(c, [], { runWaker, retryMs: 1 })).toBe(0);
+    expect(
+      await serveRelay(
+        win(),
+        deps({
+          connect: async () => {
+            if (++tries < 3) throw new Error("no daemon");
+            return client;
+          },
+          runWaker,
+          retryMs: 1,
+        }),
+      ),
+    ).toBe("superseded");
     expect(tries).toBe(3);
-    expect(c.outText()).toBe(
-      "[conveno] agy-relay ended: another relay for this conversation took over. Do not start it again.\n",
+  });
+
+  it("follows its window to the new conversation after /clear, with the same relay", async () => {
+    const NEXT = "0b9c5f3e-1d2a-4c3b-9e8f-7a6b5c4d3e2f";
+    const SID = "01JABCDEFGHJKMNPQRSTVWXYZ0";
+    let native = CONV;
+    const served: string[] = [];
+    const stop = new AbortController();
+    const runWaker: RunWaker = async (o) => {
+      served.push(o.nativeId as string);
+      if (served.length === 1) {
+        // /clear: the window's session moves to a new conversation, so this one is superseded.
+        native = NEXT;
+        return "superseded";
+      }
+      stop.abort();
+      return "aborted";
+    };
+    const end = await serveRelay(
+      win({ agyPid: 777 }),
+      deps({
+        connect: async () =>
+          fakeClient(() => [{ id: SID, status: "idle", nativeId: native, hostPid: 777 }]),
+        runWaker,
+        signal: stop.signal,
+        pollMs: 1,
+      }),
     );
+    expect(served).toEqual([CONV, NEXT]);
+    expect(end).toBe("stopped");
+  });
+
+  it("stops when another window takes its conversation over", async () => {
+    const runWaker: RunWaker = async () => "superseded";
+    expect(
+      await serveRelay(
+        win({ agyPid: 777 }),
+        deps({
+          connect: async () =>
+            fakeClient(() => [
+              { id: "01JABCDEFGHJKMNPQRSTVWXYZ0", status: "idle", nativeId: CONV, hostPid: 888 },
+            ]),
+          runWaker,
+        }),
+      ),
+    ).toBe("superseded");
+  });
+
+  it("stops soon after agy exits", async () => {
+    let alive = true;
+    const runWaker: RunWaker = async (o) => {
+      await new Promise<void>((r) =>
+        o.signal?.addEventListener("abort", () => r(), { once: true }),
+      );
+      return "aborted";
+    };
+    const relay = serveRelay(
+      win({ agyPid: 999 }),
+      deps({
+        connect: async () =>
+          fakeClient(() => [{ id: "01JABCDEFGHJKMNPQRSTVWXYZ0", status: "idle", nativeId: CONV }]),
+        isAlive: (pid) => pid !== 999 || alive,
+        runWaker,
+        agyPollMs: 5,
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 30));
+    alive = false;
+    expect(await relay).toBe("stopped");
   });
 
   it("reads agy's log for its conversation while it runs, and stops reading when it ends", async () => {
-    const mk = async (appData: string | undefined) => {
-      const c = await make({
-        env: { ...agyEnv, ...(appData ? { ANTIGRAVITY_APP_DATA_DIR: appData } : {}) },
-      });
-      c.connect = (async () => ({
-        "session.list": async () => ({
-          sessions: [{ id: "01JABCDEFGHJKMNPQRSTVWXYZ0", status: "idle", nativeId: CONV }],
-        }),
-        close: async () => undefined,
-      })) as never;
-      return c;
-    };
     let stopped = false;
     const seen: Record<string, unknown>[] = [];
     const watch = (async (o: { signal: AbortSignal } & Record<string, unknown>) => {
@@ -355,9 +639,14 @@ describe("runAgyRelay", () => {
       expect(stopped).toBe(false);
       return "superseded";
     };
-    const run = vi.fn<SendRun>(async () => ok("{}"));
-    const c = await mk("/home/me/.gemini/antigravity-cli");
-    expect(await runAgyRelay(c, [], { runWaker, watch, run })).toBe(0);
+    const connectOne = async () =>
+      fakeClient(() => [{ id: "01JABCDEFGHJKMNPQRSTVWXYZ0", status: "idle", nativeId: CONV }]);
+    expect(
+      await serveRelay(
+        win({ appDataDir: "/home/me/.gemini/antigravity-cli" }),
+        deps({ connect: connectOne, runWaker, watch }),
+      ),
+    ).toBe("superseded");
     expect(stopped).toBe(true);
     expect(seen).toHaveLength(1);
     expect(seen[0]).toMatchObject({
@@ -365,38 +654,52 @@ describe("runAgyRelay", () => {
       conversationId: CONV,
       appDataDir: "/home/me/.gemini/antigravity-cli",
     });
-    // Without agy's data folder in the environment there is nothing to read.
+    // Without agy's data folder there is nothing to read.
     seen.length = 0;
-    const bare = await mk(undefined);
-    expect(await runAgyRelay(bare, [], { runWaker: async () => "superseded", watch, run })).toBe(0);
+    await serveRelay(
+      win(),
+      deps({ connect: connectOne, runWaker: async () => "superseded", watch }),
+    );
     expect(seen).toHaveLength(0);
   });
 
-  it("serves its own conversation: the daemon supersedes it once the session moves on", async () => {
-    const c = await make();
-    c.connect = (async () => ({
-      "session.list": async () => ({
-        sessions: [{ id: "01JABCDEFGHJKMNPQRSTVWXYZ0", status: "idle", nativeId: CONV }],
-      }),
-      close: async () => undefined,
-    })) as never;
-    let seen: string | undefined;
-    const runWaker: RunWaker = async (o) => {
-      seen = o.nativeId;
-      return "superseded";
-    };
-    expect(await runAgyRelay(c, [], { runWaker })).toBe(0);
-    expect(seen).toBe(CONV);
-    expect(c.outText()).toContain("another relay for this conversation took over");
+  it("gives up when no session ever holds its conversation", async () => {
+    expect(await serveRelay(win(), deps({ pollMs: 1, findMs: 20 }))).toBe("no_session");
   });
 
-  it("gives up with one line when no session ever holds its conversation", async () => {
-    const c = await make();
-    c.connect = (async () => ({
-      "session.list": async () => ({ sessions: [] }),
-      close: async () => undefined,
-    })) as never;
-    expect(await runAgyRelay(c, [], { pollMs: 1, findMs: 20 })).toBe(0);
-    expect(c.outText()).toContain("no Conveno session belongs to this conversation");
-  });
+  it.skipIf(process.platform === "win32")(
+    "runs agentapi with the window's variables, not ones the daemon inherited",
+    async () => {
+      const { mkdtemp, readFile, writeFile, rm } = await import("node:fs/promises");
+      const { tmpdir } = await import("node:os");
+      const { join } = await import("node:path");
+      const dir = await mkdtemp(join(tmpdir(), "agy-env-"));
+      const exe = join(dir, "agy");
+      // Records its environment, then answers that it does not know the conversation.
+      await writeFile(exe, '#!/bin/sh\nenv > "$(dirname "$0")/env.txt"\necho NotFound\nexit 1\n', {
+        mode: 0o755,
+      });
+      const was = process.env.ANTIGRAVITY_CSRF_TOKEN;
+      process.env.ANTIGRAVITY_CSRF_TOKEN = "another-window";
+      process.env.ANTIGRAVITY_OTHER = "x";
+      const lines: string[] = [];
+      try {
+        const host = agyRelayHost.start(
+          { nativeId: CONV, exe, env: { ANTIGRAVITY_CSRF_TOKEN: "this-window" } },
+          { socketPath: join(dir, "none.sock"), dataDir: dir, log: (l) => lines.push(l) },
+        );
+        await host.done;
+        const env = await readFile(join(dir, "env.txt"), "utf8");
+        expect(env).toContain("ANTIGRAVITY_CSRF_TOKEN=this-window");
+        expect(env).not.toContain("another-window");
+        expect(env).not.toContain("ANTIGRAVITY_OTHER");
+        expect(lines).toEqual(["ended (gone)"]);
+      } finally {
+        if (was === undefined) delete process.env.ANTIGRAVITY_CSRF_TOKEN;
+        else process.env.ANTIGRAVITY_CSRF_TOKEN = was;
+        delete process.env.ANTIGRAVITY_OTHER;
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
+  );
 });

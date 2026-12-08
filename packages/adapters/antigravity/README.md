@@ -1,15 +1,15 @@
 # @conveno/adapter-antigravity
 
-Conveno adapter for Google's Antigravity CLI (`agy`). Exports `antigravityAdapter` (also the default export), an `Adapter` from `@conveno/core`. Delivery tier: `next_turn`; in auto mode also end of turn; `live` (idle wake) while `conveno agy-relay` runs in the conversation.
+Conveno adapter for Google's Antigravity CLI (`agy`). Exports `antigravityAdapter` (also the default export), an `Adapter` from `@conveno/core`. Delivery tier: `next_turn`; in auto mode also end of turn; `live` (idle wake) while the Conveno daemon runs the window's relay (`conveno agy-relay` hands it over).
 
 ## What it configures
 
 | Piece | Where | Content |
 | --- | --- | --- |
 | MCP server | `~/.gemini/config/mcp_config.json` | `mcpServers.conveno` with `command` and `args` (`[..., "mcp", "--cli", "antigravity"]`) |
-| Permissions | `~/.gemini/antigravity-cli/settings.json` | `"mcp(conveno/*)"` added to `permissions.allow`, so the agent can call Conveno's tools without asking. On agy 1.5.8 or newer, setup also offers an exact rule for the relay, default yes (see below). Without it agy asks the user once |
+| Permissions | `~/.gemini/antigravity-cli/settings.json` | `"mcp(conveno/*)"` added to `permissions.allow`, so the agent can call Conveno's tools without asking. On agy 1.5.8 or newer, setup also adds the exact rule for the relay command, with no question (see below) |
 | Hooks | `~/.gemini/config/hooks.json` | One hook named `conveno` with `SessionStart`, `PreInvocation` and `Stop` command handlers, and `PreToolUse` (timeout 150) and `PostToolUse` (timeout 5) matcher groups for `ask_question`, running `<conveno command> hook antigravity <event>`, `timeout` 5 (seconds) |
-| Plugin | `~/.gemini/config/plugins/conveno/plugin.json` and `rules/conveno.md` | An always-on rule telling the agent to start the relay once per conversation, in the background |
+| Plugin | `~/.gemini/config/plugins/conveno/plugin.json` and `rules/conveno.md` | An always-on rule telling the agent to start the relay when a `[conveno] Start Conveno's relay now` message asks, in the foreground, and then end its turn without more text |
 
 - Each file is a separate change. MCP and permission changes have `component: "mcp"`; hooks, plugin and rule have `component: "hooks"`.
 - Install and uninstall also remove what earlier builds wrote: 0.2.0-rc.6's `~/.gemini/config/sidecars/conveno/sidecar.json` with its `sidecars.conveno` entry in `config.json`, the plugin sidecar `plugins/conveno/sidecars/conveno/sidecar.json`, rc.6's per-session `<conveno data dir>/antigravity/conversations/*.json`, and the `command(... agy-relay)` allow rule earlier builds wrote. Uninstall also drops the `plugins.conveno` entry `agy plugin enable/disable` writes.
@@ -42,27 +42,31 @@ Stdin has the common fields plus `executionNum`, `terminationReason`, an optiona
 The hook always records the end of the turn (`turn.end`, the session is idle). After a turn that ended with `NO_TOOL_CALL` and no `error`:
 
 1. With messages waiting (auto mode), it continues with them, through the shared `endTurnContinuation`, so the daemon's auto-mode limit bounds the chain.
-2. Otherwise, when no relay is connected (the session's tier is `next_turn`, not `live`) and `continuationActive` is false, it continues once with a request to start the relay. `continuationActive` is true while the agent does work a `Stop` hook asked for, so this happens at most once per turn.
+2. Otherwise, when no relay is connected (the session's tier is `next_turn`, not `live`) and `continuationActive` is false, it continues once with a request to start the relay. `continuationActive` is true while the agent does work a `Stop` hook asked for, so this happens at most once per turn. A marker in the data dir, keyed by the conversation and the daemon's `instance` (from the handshake), makes it once per conversation per daemon: a restarted daemon has lost the relays it ran, so the next turn end asks again.
 
-`fullyIdle` is not checked. The relay is started with `IsDaemon` true, so while it runs `fullyIdle` is still true (checked live, agy 1.5.25); without it `fullyIdle` stays false.
+`fullyIdle` is not checked.
 
 ## Idle wake: `conveno agy-relay`
 
-agy gives the agent's own shell (`run_command`) `ANTIGRAVITY_CONVERSATION_ID`, `ANTIGRAVITY_AGENTAPI_EXE` (agy itself) and the language server's address and CSRF token; hooks and MCP servers get none of them. `<agy> agentapi send-message <conversation id> <text>` from that shell starts a turn in an idle conversation. So the agent starts the relay as a background command, told to by the plugin's rule and, when it did not, by the `Stop` hook.
+agy gives the agent's own shell (`run_command`) `ANTIGRAVITY_CONVERSATION_ID`, `ANTIGRAVITY_AGENTAPI_EXE` (agy itself), `ANTIGRAVITY_APP_DATA_DIR`, and the language server's address and CSRF token (`ANTIGRAVITY_LS_ADDRESS`, `ANTIGRAVITY_CSRF_TOKEN`); hooks and MCP servers get none of them. `<agy> agentapi send-message <conversation id> <text>` with those variables starts a turn in an idle conversation, and the token works for the whole window, not only for the command that got it (checked live, agy 1.5.26). So the agent runs `conveno agy-relay` once per window, asked by the `Stop` hook, and the command hands everything to the daemon.
 
-The relay (packages/cli/src/agy-relay.ts):
+The command (packages/cli/src/agy-relay.ts):
 
 - exits with one line when those variables are missing, when agy is not an `.exe` on Windows, or under a one-shot `agy -p` run;
-- finds the Conveno session whose native id is its conversation, waiting while the hooks have not set it yet (10 minutes at most);
-- runs the shared waker, so the session's tier is `live` while it is connected, and sends each batch with `agentapi send-message`, running agy directly, never through a shell, so the text stays one argument. A batch longer than 16000 characters is announced in one line and read with the `inbox` tool;
-- gives each `agentapi send-message` 120 s; one killed at that limit counts as sent (agy may already have taken it), so its messages are not requeued and sent twice;
-- reconnects quietly when the daemon restarts, exits quietly when agy exits, and exits with one line when another relay for the same conversation takes over.
+- otherwise sends the conversation id, agy's path, the `ANTIGRAVITY_*` variables and the agy process id to the daemon (`wake.host`, over the same-user socket, after the token handshake) and exits at once with no output. agy shows one collapsed line, `Ran (conveno agy-relay)`, and no running task;
+- when the daemon cannot take it (none runs, or an older one), starts the same relay as a process of its own outside agy's command, with the same environment: detached with no stdio on POSIX, through WMI on Windows (agy kills every process of a command's job object when the command ends and allows no breakaway, checked live with agy 1.5.26; a process WMI creates is in no job). The environment goes to PowerShell over stdin, never on a command line.
 
-agy tells the agent when a background command prints or ends, so the relay prints nothing while it works.
+The daemon keeps the variables in memory only: never in a log, a file or its database. It runs one relay per agy window (a newer `wake.host` for the same agy process replaces the older one) and stops them all when it stops. A relay:
+
+- finds the Conveno session whose native id is its conversation, waiting while the hooks have not set it yet (10 minutes at most);
+- runs the shared waker, so the session's tier is `live` while it is connected, and sends each batch with `agentapi send-message`, running agy directly, never through a shell, so the text stays one argument. `agentapi` gets the daemon's environment without any `ANTIGRAVITY_*` variable it inherited, plus the window's. A batch longer than 16000 characters is announced in one line and read with the `inbox` tool;
+- gives each `agentapi send-message` 120 s; one killed at that limit counts as sent (agy may already have taken it), so its messages are not requeued and sent twice;
+- follows the window to its new conversation after `/clear` or `/resume`: when its conversation is superseded and the session of the same agy process holds another conversation agy knows, it serves that one. When another window took the conversation over, it stops;
+- stops within about a second of agy exiting, and reconnects quietly when the daemon restarts (only the fallback process can; a relay inside the daemon ends with it).
 
 ### What the relay also reads: agy's log
 
-Antigravity runs no hook when the person declines a tool call or presses Esc (checked live, agy 1.5.25: the turn ends with no `Stop` and no `PostToolUse`), and no hook says that a command permission prompt opened. Without help the session stays busy and holds every message until the person types, and the prompt shows no need. agy's own log (`<ANTIGRAVITY_APP_DATA_DIR>/log/cli-*.log`) records both, and names the conversation, so the relay reads it (packages/cli/src/agy-log.ts and agy-watch.ts), about once a second, for its own conversation only:
+Antigravity runs no hook when the person declines a tool call or presses Esc (checked live, agy 1.5.25: the turn ends with no `Stop` and no `PostToolUse`), and no hook says that a command permission prompt opened. Without help the session stays busy and holds every message until the person types, and the prompt shows no need. agy's own log (`<ANTIGRAVITY_APP_DATA_DIR>/log/cli-*.log`) records both, and names the conversation, so the relay reads it in the daemon (packages/cli/src/agy-log.ts and agy-watch.ts), about once a second, for its own conversation only:
 
 - `Surfacing tool confirmation: "Bash" at step N`: a permission prompt opened. The session gets the need `agy-permission`, `in-window`, with the command from the transcript's last planner step ("Antigravity wants to run: ...").
 - `Responding to tool confirmation: convID=<id>, stepIdx=N, approved=...`: it was answered; the need clears.
@@ -72,9 +76,9 @@ The log is found by the conversation id (newest `cli-*.log` that names it), so a
 
 Hooks of a subagent (their `conversationId` differs from `rootConversationId`) are ignored for the turn: the session follows the root conversation, so a subagent's model call can neither move the window to its id nor end the turn.
 
-On Windows agy runs the agent's commands in PowerShell. The rule names the relay as `node <bin.js> agy-relay` (a `conveno.ps1` shim could be blocked by the execution policy), with PowerShell's `&` in front when the node path is quoted.
+On Windows agy runs the agent's commands in PowerShell. The rule names the relay as `conveno.cmd agy-relay` when the PATH `conveno` is this install (a `conveno.ps1` shim could be blocked by the execution policy), else Conveno's launcher, with PowerShell's `&` in front when a path is quoted. On POSIX it is `conveno agy-relay` when the PATH `conveno` is this install, else the launcher.
 
-Setup offers to write one `command(...)` allow rule for the relay, the exact command line the plugin rule tells the agent to run, so agy does not ask the first time. It asks "Allow Conveno's helper in Antigravity now, so it doesn't ask you the first time?" (default yes; `--accept antigravity-allow-relay` says yes without asking), and only when agy 1.5.8 or newer is installed. Before 1.5.8 a `command(...)` rule is not an exact match on every agy. agy parses a POSIX command line into statements and checks each against the rules by prefix (agy.strings changelog: 1.1.2 nested command substitutions checked against the allowlist, 1.1.5 pipelines split, 1.1.8 a chained command needs its own allow-always rule; symbols `splitCmdStatements`, `CheckCommandLists`). On Windows an exact match for PowerShell and cmd is only required since 1.5.8 ("A command with hidden extra statements, such as `git status '&& del secret.txt'`, could otherwise be approved by a rule meant only for `git status`"), and an older agy would let `<relay>; <anything>` pass. Setup removes any other relay rule an earlier version wrote and keeps the exact one the user accepted. If the version cannot be read, existing relay rules are left alone. Without the rule the user approves the relay once (agy offers allow-always); the plugin rule tells the agent that a refusal is fine.
+Setup writes one `command(...)` allow rule for the relay, the exact command line the plugin rule tells the agent to run, so agy never asks for it. There is no question; `--accept antigravity-allow-relay` is still accepted and changes nothing. It is written only when agy 1.5.8 or newer is installed. Before 1.5.8 a `command(...)` rule is not an exact match on every agy. agy parses a POSIX command line into statements and checks each against the rules by prefix (agy.strings changelog: 1.1.2 nested command substitutions checked against the allowlist, 1.1.5 pipelines split, 1.1.8 a chained command needs its own allow-always rule; symbols `splitCmdStatements`, `CheckCommandLists`). On Windows an exact match for PowerShell and cmd is only required since 1.5.8 ("A command with hidden extra statements, such as `git status '&& del secret.txt'`, could otherwise be approved by a rule meant only for `git status`"), and an older agy would let `<relay>; <anything>` pass. Setup replaces any other relay rule an earlier version wrote with the current one. If the version cannot be read, existing relay rules are left alone. Uninstall removes every `command(<...> agy-relay)` rule and nothing else.
 
 ## Hook command quoting on Windows
 
@@ -87,4 +91,5 @@ The hooks page does not say which shell runs a hook command. On Windows (agy 1.5
 - Permissions: https://antigravity.google/docs/cli/headless ("Permissions in headless mode", `command(...)` rules in `permissions.allow`).
 - MCP: https://antigravity.google/docs/mcp (`~/.gemini/config/mcp_config.json`, `.agents/mcp_config.json`)
 - CLI: https://antigravity.google/docs/cli/using, https://antigravity.google/docs/cli/headless, https://antigravity.google/docs/cli/acp
+- Seen live with agy 1.5.26 on Linux and Windows (API key through a local shim, interactive): the relay command returns at once and agy shows one collapsed `Ran (conveno agy-relay)` line in the first conversation and nothing after `/clear`; the daemon-run relay woke the idle window within about 2 s, after `/clear`, after 15 minutes idle, and after a daemon restart and one more turn; it stopped when agy exited; permission prompts, a declined command and task results worked through it.
 - Seen live with agy 1.5.21 on Windows (signed in, interactive, default permission mode): the plugin rule loads and the agent started the relay from it; a command starting with a quoted path fails in agy's PowerShell; the `command(...)` rule Conveno wrote then let the relay start without a prompt (no longer written); `conveno agy-relay` woke the idle conversation about 1 s after `conveno send`, twice in a row; the session went back to idle after each turn; the relay was gone within 8 s of agy exiting.

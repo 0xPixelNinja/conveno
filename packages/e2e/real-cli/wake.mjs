@@ -902,7 +902,7 @@ try {
   await step("setup", "conveno setup --yes", () => {
     // --accept replaces the defaults, so name both: approving Conveno in Codex and Antigravity is
     // what setup does for a person, so no key is pressed in either CLI.
-    const accept = "codex-trust-hooks,antigravity-allow-relay";
+    const accept = "codex-trust-hooks";
     const r = conveno("setup", "--yes", "--cli", targets.join(","), "--accept", accept);
     if (r.code !== 0) throw new Error(`setup failed (${r.code}): ${r.err || r.out}`.slice(0, 600));
     return { detail: "applied", data: { output: r.out.slice(0, 2000) } };
