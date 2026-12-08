@@ -1,0 +1,62 @@
+// Hosted wakes: a window hands the daemon what its own wake needs (`wake.host`, Antigravity) and
+// the daemon runs that wake until the window closes. What the window handed over stays in memory,
+// inside the host's wake; nothing of it is logged or stored. A daemon restart loses it, and the
+// window is asked again (the handshake's `instance` changes).
+
+import type { IpcParams, IpcResult } from "@conveno/protocol";
+import type { Daemon } from "./context.js";
+
+/** One wake per window: its process, else its conversation. */
+const keyOf = (p: IpcParams<"wake.host">): string =>
+  `${p.cli}:${p.hostPid !== undefined ? `pid ${p.hostPid}` : p.nativeId}`;
+
+export function hostWake(daemon: Daemon, p: IpcParams<"wake.host">): IpcResult<"wake.host"> {
+  const host = daemon.wakeHosts[p.cli];
+  if (!host || !daemon.hostAt || daemon.stopping) return { hosted: false };
+  const key = keyOf(p);
+  const what = `the ${p.cli} window${p.hostPid !== undefined ? ` (pid ${p.hostPid})` : ""}`;
+  // A newer request for the same window replaces the older one: it may carry a new conversation.
+  const old = daemon.hosted.get(key);
+  if (old) {
+    daemon.hosted.delete(key);
+    old.stop();
+  }
+  const wake = host.start(
+    {
+      nativeId: p.nativeId,
+      exe: p.exe,
+      env: { ...p.env },
+      ...(p.hostPid ? { hostPid: p.hostPid } : {}),
+    },
+    { ...daemon.hostAt, log: (line) => daemon.log.note(`wake of ${what}: ${line}`) },
+  );
+  daemon.hosted.set(key, wake);
+  daemon.log.note(`running the wake of ${what}`);
+  void wake.done
+    .catch((e: unknown) => daemon.log.error(`the wake of ${what} failed`, e))
+    .finally(() => {
+      if (daemon.hosted.get(key) !== wake) return;
+      daemon.hosted.delete(key);
+      daemon.log.note(`the wake of ${what} ended`);
+    });
+  return { hosted: true };
+}
+
+/** How long the daemon waits at stop for its hosted wakes to end (one may be mid-send). */
+const STOP_WAIT_MS = 3_000;
+
+/** Stop every hosted wake, at daemon stop. */
+export async function stopHosted(daemon: Daemon): Promise<void> {
+  const all = [...daemon.hosted.values()];
+  daemon.hosted.clear();
+  for (const w of all) w.stop();
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([
+    Promise.all(all.map((w) => w.done.catch(() => undefined))),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, STOP_WAIT_MS);
+      timer.unref();
+    }),
+  ]);
+  clearTimeout(timer);
+}

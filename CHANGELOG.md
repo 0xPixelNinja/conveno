@@ -26,6 +26,8 @@
 - OpenCode: the plugin is now a folder, `plugins/conveno/`, not the single file `plugins/conveno.js`. `conveno setup` moves an old install over by itself, and `conveno uninstall` removes the folder.
 - Limits no longer stop real work. A session can wake itself 300 times an hour (was 60), and a chain of replies runs 100 rounds (was 20). Conveno's own notices (a helper finished, a helper needs you) do not count toward either. When a limit does stop a session, the lead and the sender get a plain notice, and it shows on the session's row: "<name> paused: it woke itself 300 times this hour. It goes on when you send it a message."
 
+- Antigravity: the wake relay is now almost invisible. The agent runs `conveno agy-relay` once per window, when Conveno asks, and it returns at once: agy shows one folded line and no running task, and nothing more after `/clear` or `/resume`. Conveno's background service now runs the relay for the window, keeps what it needs in memory only, follows the window to its new conversation, and stops when the window closes. Setup now allows the relay command by default, so agy never asks for it, and uninstall removes the rule. After the background service restarts, the next turn starts the relay again. Run `conveno setup` again.
+
 ### Fixed
 
 - The first Claude Code window after login could not be woken until its first turn ended, because its listener gave up when Conveno's background service was not running yet. It now waits up to a minute for it.

@@ -17,6 +17,7 @@ import { type Conn, DAEMON_VERSION, type Daemon } from "./context.js";
 import { report, status } from "./delivery.js";
 import { notifyWhenDone } from "./done.js";
 import { subscribe } from "./events.js";
+import { hostWake } from "./hosted.js";
 import { claim, clearLead } from "./lead.js";
 import { ack, deliver, inbox, ownerSend, recent, sendMessage } from "./messaging.js";
 import {
@@ -216,6 +217,8 @@ export function dispatch(
       return turnEnd(daemon, req.params);
     case "turn.wake":
       return turnWake(daemon, conn, req.params);
+    case "wake.host":
+      return hostWake(daemon, req.params);
     case "daemon.shutdown":
       return { ok: true as const };
     case "orchestrator.claim":
@@ -297,6 +300,7 @@ export function hello(daemon: Daemon, conn: Conn, p: IpcParams<"hello">) {
   return {
     protocolVersion: PROTOCOL_VERSION,
     daemonVersion: DAEMON_VERSION,
+    instance: daemon.instance,
     proof: daemonProof(daemon.token, p.nonce),
     challenge: conn.challenge,
   };

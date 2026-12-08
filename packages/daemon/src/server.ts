@@ -9,6 +9,7 @@ import {
   createWmiWalker,
   type DaemonObserver,
   type DaemonWake,
+  type DaemonWakeHost,
   dataPaths,
   defaultProcessIo,
   leadLogPath,
@@ -33,6 +34,7 @@ import { createDaemonLog } from "./log.js";
 import type { RelayHub, RelayHubOptions } from "./relay/hub.js";
 import { AUTH_TIMEOUT_MS, Daemon } from "./server/context.js";
 import { restoreWatches } from "./server/done.js";
+import { stopHosted } from "./server/hosted.js";
 import { attach } from "./server/ipc.js";
 import { pruneRetention, sweep } from "./server/liveness.js";
 import { restoreNeeds } from "./server/needs.js";
@@ -96,6 +98,11 @@ export interface DaemonOptions {
    * confirm daemon wakes and report a conversation waiting on the person. See `DaemonObserver`.
    */
   observers?: Partial<Record<CliKind, DaemonObserver>>;
+  /**
+   * Per-CLI hosts of a window's own wake, which the window hands over with `wake.host`
+   * (Antigravity's relay). See `DaemonWakeHost`.
+   */
+  wakeHosts?: Partial<Record<CliKind, DaemonWakeHost>>;
 }
 
 export interface DaemonHandle {
@@ -177,6 +184,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     restoreTasks(daemon);
     pruneRetention(daemon);
     daemon.observers = opts.observers ?? {};
+    daemon.wakeHosts = opts.wakeHosts ?? {};
+    daemon.hostAt = { socketPath, dataDir: opts.dataDir };
 
     const srv = createServer((socket) => attach(daemon, socket));
     server = srv;
@@ -202,6 +211,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         daemon.stopping = true;
         walker?.close();
         await stopObservers(daemon);
+        await stopHosted(daemon);
         daemon.relay?.stop();
         // Stop accepting first, then drop the open connections, then let go of the files.
         const stopped = new Promise<void>((resolve) => srv.close(() => resolve()));

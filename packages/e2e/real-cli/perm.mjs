@@ -693,7 +693,7 @@ try {
   }
   await step("setup", "conveno setup --yes", () => {
     // --accept replaces the defaults, so name both (as wake.mjs does).
-    const accept = "codex-trust-hooks,antigravity-allow-relay";
+    const accept = "codex-trust-hooks";
     const help = conveno("setup", "--help");
     const acp = `${help.out}${help.err}`.includes("--acp-adapters") ? ["--acp-adapters"] : [];
     const r = conveno("setup", "--yes", "--cli", targets.join(","), "--accept", accept, ...acp);

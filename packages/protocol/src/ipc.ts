@@ -58,6 +58,11 @@ const HelloParams = z.object({
 const HelloResult = z.object({
   protocolVersion: z.literal(PROTOCOL_VERSION),
   daemonVersion: z.string().min(1),
+  /**
+   * Random per daemon process: a new value means the daemon restarted and lost what it kept only
+   * in memory (the windows' wakes it ran, `wake.host`). Absent from older daemons.
+   */
+  instance: z.string().min(1).max(64).optional(),
   /** `HMAC-SHA256(token, "conveno/1 daemon " + nonce)`, hex. */
   proof: Sha256Hex,
   /** 32 random bytes, hex. The client signs this in `auth`. */
@@ -520,6 +525,25 @@ export const ipcMethods = {
       maxChars,
     }),
     result: TurnDelivery.extend({ superseded: z.boolean() }),
+  },
+  /**
+   * A window hands the daemon what its own wake needs (Antigravity: the conversation, agy's
+   * `agentapi` and the environment agy gave the agent's shell, which holds the language server's
+   * address and a CSRF token). The daemon keeps it in memory only, never logs or stores it, and
+   * runs the wake until the window's process `hostPid` exits. A newer request for the same window
+   * replaces the older one. `hosted: false`: this daemon has no wake host for `cli`.
+   */
+  "wake.host": {
+    params: z.object({
+      cli: CliKind,
+      nativeId: z.string().regex(/^[0-9a-fA-F-]{8,64}$/, "invalid conversation id"),
+      exe: z.string().min(1).max(4096),
+      env: z
+        .record(z.string().regex(/^ANTIGRAVITY_[A-Z0-9_]{1,64}$/), z.string().max(8192))
+        .refine((e) => Object.keys(e).length <= 32, "too many variables"),
+      hostPid: z.number().int().positive().optional(),
+    }),
+    result: z.object({ hosted: z.boolean() }),
   },
   "daemon.shutdown": { params: z.object({}), result: z.object({ ok: z.literal(true) }) },
   "session.list": { params: ListParams, result: z.object({ sessions: z.array(Session) }) },
