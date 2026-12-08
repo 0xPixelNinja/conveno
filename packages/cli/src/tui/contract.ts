@@ -190,7 +190,7 @@ export interface AppActions {
     name?: string;
     prompt: string;
     /** Background only. Default: what Worker access says. */
-    access?: "read" | "edit" | "full";
+    access?: "research" | "read" | "edit" | "full";
     /** The tool's own model name. Default: what Worker models says, else the tool's own. */
     model?: string;
   }): Promise<{ sessionId?: string; name?: string }>;

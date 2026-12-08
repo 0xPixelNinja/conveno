@@ -3,7 +3,7 @@
 // turns that into a question for the spawner.
 import { type AllowRule, isAllowed } from "./allow.js";
 
-export const WORKER_ACCESS = ["read", "edit", "full"] as const;
+export const WORKER_ACCESS = ["research", "read", "edit", "full"] as const;
 export type WorkerAccess = (typeof WORKER_ACCESS)[number];
 export const DEFAULT_WORKER_ACCESS: WorkerAccess = "full";
 
@@ -12,13 +12,15 @@ export function parseWorkerAccess(s: string): WorkerAccess | undefined {
   return (WORKER_ACCESS as readonly string[]).includes(v) ? (v as WorkerAccess) : undefined;
 }
 
-const READ_KINDS = ["read", "search", "think"] as const;
-const EDIT_KINDS = [...READ_KINDS, "edit", "move", "fetch"] as const;
+// Research: look, search and fetch web pages. No edits and no shell. Read also runs the plain
+// read-only commands (`accessAllows`). Both may fetch: a lookup on the web changes nothing here.
+const RESEARCH_KINDS = ["read", "search", "think", "fetch"] as const;
+const EDIT_KINDS = [...RESEARCH_KINDS, "edit", "move"] as const;
 
 /** The allow rules a preset stands for. */
 export function accessRules(access: WorkerAccess): AllowRule[] {
   if (access === "full") return [{ kind: "*" }];
-  return (access === "read" ? READ_KINDS : EDIT_KINDS).map((kind) => ({ kind }));
+  return (access === "edit" ? EDIT_KINDS : RESEARCH_KINDS).map((kind) => ({ kind }));
 }
 
 const SAFE_READ_COMMANDS = new Set(
@@ -81,6 +83,10 @@ export function accessAllows(
   if (access === "full") return true;
   return (
     isAllowed(accessRules(access), call) ||
-    (call.kind === "execute" && isSafeReadCommand(call.title ?? ""))
+    (access !== "research" && call.kind === "execute" && isSafeReadCommand(call.title ?? ""))
   );
 }
+
+/** The key of a CLI's `modes` table for a preset: research has no mode of its own, it uses read's. */
+export const modeKey = (access: WorkerAccess): "read" | "edit" | "full" =>
+  access === "research" ? "read" : access;

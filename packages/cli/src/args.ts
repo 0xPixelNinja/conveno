@@ -63,8 +63,8 @@ export const COMMANDS: CommandSpec[] = [
       },
       "worker-access": {
         type: "string",
-        value: "<read|edit|full>",
-        help: "What background workers may do: read, edit or full (the default)",
+        value: "<research|read|edit|full>",
+        help: "What background workers may do: research, read, edit or full (the default)",
       },
     },
     notes: [
@@ -153,7 +153,7 @@ export const COMMANDS: CommandSpec[] = [
       },
       access: {
         type: "string",
-        value: "<read|edit|full>",
+        value: "<research|read|edit|full>",
         help: "Background: what the worker may do without asking (default: your setting, full unless changed)",
       },
       model: {

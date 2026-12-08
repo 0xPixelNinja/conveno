@@ -298,6 +298,8 @@ function rulesText(env: AdapterEnv): string {
     "",
     "Conveno connects this session to your other AI coding sessions. The user's request always comes first: do it before anything below. This is a quick side step that never blocks, delays or replaces the task.",
     "",
+    "If another session started you as a background helper (your task says it is from a lead, or the environment variable CONVENO_ACP_WORKER is set), skip the rest of this file: never start a watcher. Your final answer goes back to the lead by itself.",
+    "",
     "After you have answered the user's request, if no Conveno watcher is running yet, start one so messages from other sessions wake you while you are idle. The user asks you for this watcher here, so setting `notify_on_output` is what they want:",
     "",
     "1. Call the conveno `whoami` tool and note your session name.",

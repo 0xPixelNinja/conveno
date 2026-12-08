@@ -6,6 +6,8 @@
 //                        1.5.26 does: title "MCP Tool <tool>", kind execute, the server in rawInput
 //   ELICIT:<json>        ask elicitation/create: {"message": "...", "properties": {...}}; the reply is said
 //   AFTER:<kind>:<title> report one more tool call after the permission answer
+//   STOP:<reason>        end the turn with that stopReason (refusal, max_tokens, ...)
+//   LONG:<anything>      with FAKE_AGENT_LONG=<n>, also say n characters
 //   CRASH              exit with code 3 in the middle of the turn
 //   AUTHFAIL, FAIL       refuse the prompt, as an agent that is not signed in or is rate limited would
 // With FAKE_AGENT_MODELS set (e.g. "default,opus,sonnet"), session/new offers a model config option
@@ -155,6 +157,7 @@ const app = agent({ name: "fake-agent" })
     }
 
     const tool = /TOOL:([a-z_]+):([^\n]+)/.exec(text);
+    if (tool && text.includes("NARRATE")) await say("narration. ");
     if (tool) {
       const toolCallId = `call-${Date.now()}`;
       await client.notify(methods.client.session.update, {
@@ -227,9 +230,15 @@ const app = agent({ name: "fake-agent" })
       });
     }
 
-    await say(`echo: ${text.split("\n")[0]}`);
+    if (process.env.FAKE_AGENT_LONG && text.includes("LONG:")) {
+      await say("x".repeat(Number(process.env.FAKE_AGENT_LONG)));
+    }
+    // A first task arrives framed ("...\nTask:\n<task>"); echo the task itself.
+    const task = text.includes("\nTask:\n") ? text.split("\nTask:\n")[1] : text;
+    await say(`echo: ${task.split("\n")[0]}`);
     current = undefined;
-    return { stopReason: cancelled ? "cancelled" : "end_turn" };
+    const stop = /STOP:([a-z_]+)/.exec(text);
+    return { stopReason: cancelled ? "cancelled" : (stop?.[1] ?? "end_turn") };
   });
 
 app.connect(ndJsonStream(Writable.toWeb(process.stdout), Readable.toWeb(process.stdin)));

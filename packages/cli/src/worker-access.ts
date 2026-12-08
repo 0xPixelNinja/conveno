@@ -24,7 +24,8 @@ export const waitText = (sec: number): string => `${Math.round(sec / 60)} min`;
 
 /** Plain words for each level. */
 export const ACCESS_TEXT: Record<WorkerAccess, { label: string; hint: string }> = {
-  read: { label: "Read only", hint: "read and search files, list folders" },
+  research: { label: "Research", hint: "look things up; no edits, no commands" },
+  read: { label: "Read only", hint: "read files, search, look things up on the web" },
   edit: { label: "Read and edit", hint: "also edit files; commands are asked" },
   full: { label: "Everything", hint: "anything, no questions" },
 };

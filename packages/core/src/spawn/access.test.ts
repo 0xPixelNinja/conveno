@@ -9,7 +9,7 @@ import {
 } from "./access.js";
 
 describe("worker access", () => {
-  it("parses the three presets and nothing else", () => {
+  it("parses the presets and nothing else", () => {
     for (const a of WORKER_ACCESS) expect(parseWorkerAccess(a)).toBe(a);
     expect(parseWorkerAccess("FULL")).toBe("full");
     expect(parseWorkerAccess("admin")).toBeUndefined();
@@ -18,10 +18,23 @@ describe("worker access", () => {
   });
 
   it("has the rules of each preset", () => {
-    const kinds = (a: "read" | "edit" | "full") => accessRules(a).map((r) => r.kind);
-    expect(kinds("read")).toEqual(["read", "search", "think"]);
-    expect(kinds("edit")).toEqual(["read", "search", "think", "edit", "move", "fetch"]);
+    const kinds = (a: "research" | "read" | "edit" | "full") => accessRules(a).map((r) => r.kind);
+    expect(kinds("research")).toEqual(["read", "search", "think", "fetch"]);
+    expect(kinds("read")).toEqual(["read", "search", "think", "fetch"]);
+    expect(kinds("edit")).toEqual(["read", "search", "think", "fetch", "edit", "move"]);
     expect(accessRules("full")).toEqual([{ kind: "*" }]);
+  });
+
+  it("research and read may fetch from the web; research runs no command at all", () => {
+    expect(accessAllows("research", { kind: "fetch", title: "Fetch https://example.com" })).toBe(
+      true,
+    );
+    expect(accessAllows("read", { kind: "fetch" })).toBe(true);
+    expect(accessAllows("research", { kind: "read" })).toBe(true);
+    expect(accessAllows("research", { kind: "edit" })).toBe(false);
+    expect(accessAllows("research", { kind: "execute", title: "ls -la" })).toBe(false);
+    expect(accessAllows("read", { kind: "execute", title: "ls -la" })).toBe(true);
+    expect(parseWorkerAccess("Research")).toBe("research");
   });
 
   it("allows by preset and safe commands", () => {

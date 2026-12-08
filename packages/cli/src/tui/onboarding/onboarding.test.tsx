@@ -177,7 +177,7 @@ describe("worker access", () => {
     await next(t);
     await t.look("What may background workers do?");
     expect(squash(t.frame())).toContain("› Read and edit");
-    expect(squash(t.frame())).toContain("read and search files, list folders");
+    expect(squash(t.frame())).toContain("read files, search, look things up on the web");
     await t.press(ENTER);
     await t.see("Setting things up");
     await through(t);

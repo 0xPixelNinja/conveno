@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- A new "research" level for what background helpers may do: they can read, search and look things up on the web, but cannot edit files or run commands. `conveno spawn --access research`, the `spawn_session` tool and setup take it too. The default stays "everything".
+
 ### Changed
 
 - Limits no longer stop real work. A session can wake itself 300 times an hour (was 60), and a chain of replies runs 100 rounds (was 20). Conveno's own notices (a helper finished, a helper needs you) do not count toward either. When a limit does stop a session, the lead and the sender get a plain notice, and it shows on the session's row: "<name> paused: it woke itself 300 times this hour. It goes on when you send it a message."
@@ -10,6 +14,10 @@
 
 - A message you send now always goes through and wakes the session, in a window too. It clears a paused session and the Claude Code quick-wake stop.
 - Windows: each process lookup left a `conveno-wmi-*.js` file in the temp folder (69 on one computer). One file per script is now reused, and the old ones are removed when the daemon starts.
+- A background helper's answer now reaches the lead by itself. The first task says who it is from and that the answer goes back automatically. When the helper's turn ends and it did not send anything, its final answer is sent to the lead as its reply (a long one wakes the lead with a preview and stays whole in the inbox). If the helper stopped early (refused, ran out of room, hit its limit, or was cancelled), the message says so.
+- `conveno watch` now does nothing inside a background helper, and Grok's rules tell helpers not to start a watcher, so a Grok helper no longer fights Conveno for its messages.
+- "Tell me when it is done" no longer says "done" while a message you sent to that session is still on its way to it. It waits for the session to do the work.
+- The "read only" level now also lets helpers fetch web pages.
 - A message now shows as read as soon as the turn that carried it starts or ends, even when the helper never opens its inbox. Held, refused and unsure messages stay as they were.
 
 ## 0.2.6-rc.1 (2026-12-08)

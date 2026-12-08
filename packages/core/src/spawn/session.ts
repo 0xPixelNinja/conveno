@@ -7,7 +7,7 @@ import { detectRepo } from "../repo.js";
 import { DEFAULT_WORKER_ASK_TIMEOUT_SEC } from "../settings.js";
 import type { Env, SpawnPlan } from "../win-spawn.js";
 import { resolveWorkerModel } from "../worker-models.js";
-import { DEFAULT_WORKER_ACCESS, type WorkerAccess } from "./access.js";
+import { DEFAULT_WORKER_ACCESS, modeKey, type WorkerAccess } from "./access.js";
 import { adapterInstallCommand, adapterNpxCommand, resolveAcpProgram } from "./acp-adapter.js";
 import { type AcpLaunchSpec, writeAcpLaunchFile } from "./acp-launch.js";
 import { planProgram, SpawnError } from "./command.js";
@@ -292,7 +292,7 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
         ...(req.requester ? { spawnedBy: req.requester.id } : {}),
         from: req.requester?.name ?? "the user",
         access,
-        ...(spec.acp?.modes?.[access] ? { mode: spec.acp.modes[access] } : {}),
+        ...(spec.acp?.modes?.[modeKey(access)] ? { mode: spec.acp.modes[modeKey(access)] } : {}),
         ...(spec.acp?.sessionMeta ? { sessionMeta: { ...spec.acp.sessionMeta } } : {}),
         mcp: { command: node, args: [...script, "mcp", "--cli", cli] },
         unanswered: deps.workerUnanswered?.() === "allow" ? "allow" : "deny",

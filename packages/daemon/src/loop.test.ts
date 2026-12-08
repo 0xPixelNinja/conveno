@@ -216,6 +216,44 @@ describe("tell me when it's done", () => {
   });
 });
 
+describe("tell me when it's done, with a message on its way", () => {
+  it("does not say done while the caller's message to the target is queued", async () => {
+    const c = await setup();
+    const lead = (await register(c, { name: "boss", cli: "codex" })).session;
+    const helper = (await register(c, { name: "api", cli: "codex" })).session;
+    await send(c, lead.id, "api", "please do the work", { wake: false });
+    const r = await c.call("session.notifyWhenDone", { sessionId: lead.id, target: "api" });
+    expect(r.done).toBe(false);
+    // The helper takes the message, works and finishes: the lead hears about it.
+    await c.call("message.deliver", { sessionId: helper.id });
+    await c.call("turn.start", { sessionId: helper.id });
+    await c.call("turn.end", { sessionId: helper.id });
+    const w = await wake(c, lead.id);
+    expect(w.messages.map((m) => bodyOf(m).event)).toEqual(["session.done"]);
+  });
+
+  it("does not say done when the message was handed over but no turn showed it", async () => {
+    const c = await setup();
+    const lead = (await register(c, { name: "boss", cli: "codex" })).session;
+    const helper = (await register(c, { name: "api", cli: "codex" })).session;
+    await send(c, lead.id, "api", "please do the work", { wake: false });
+    await c.call("message.deliver", { sessionId: helper.id });
+    expect(
+      (await c.call("session.notifyWhenDone", { sessionId: lead.id, target: "api" })).done,
+    ).toBe(false);
+  });
+
+  it("still says done for a target with nothing from the caller pending", async () => {
+    const c = await setup();
+    const lead = (await register(c, { name: "boss", cli: "codex" })).session;
+    const helper = (await register(c, { name: "api", cli: "codex" })).session;
+    await send(c, helper.id, "boss", "fyi", { wake: false });
+    expect(
+      (await c.call("session.notifyWhenDone", { sessionId: lead.id, target: "api" })).done,
+    ).toBe(true);
+  });
+});
+
 describe("record only", () => {
   it("stores a quiet message without waking, and hands it over with the next turn", async () => {
     const c = await setup();

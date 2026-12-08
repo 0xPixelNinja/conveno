@@ -181,6 +181,10 @@ const STOP_TEXT: Record<string, string> = {
  * nothing but `[conveno]` lines, on stdout, because Grok reads the monitor's stdout.
  */
 export async function runWatch(ctx: Ctx, argv: string[], deps: WatchDeps = {}): Promise<number> {
+  // A background helper's turns are driven by its host, and its answer reaches the lead by itself.
+  // A watcher there would fight the host for the listener role, and every line it prints wakes the
+  // agent. Say nothing: a line would wake the agent too.
+  if (ctx.env.CONVENO_ACP_WORKER) return 0;
   const args = parseWatchArgs(argv);
   if (!args) {
     ctx.out(`${USAGE}\n`);

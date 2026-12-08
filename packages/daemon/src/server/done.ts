@@ -18,7 +18,13 @@ export function notifyWhenDone(daemon: Daemon, p: IpcParams<"session.notifyWhenD
   );
   const row = daemon.store.getSession(target.id) as SessionRow;
   const named = { id: row.id, name: row.name };
-  if (row.id === me.id || row.status !== "busy") return { target: named, done: true };
+  if (row.id === me.id || row.status === "offline") return { target: named, done: true };
+  // Idle is only "done" when nothing from the caller is still on its way to the target: a message
+  // that is queued, handed over but not yet shown (delivered, held, unknown) has not started a
+  // turn yet, so the target looks idle for a moment before it starts the work.
+  if (row.status !== "busy" && !hasPendingFrom(daemon, me.id, row.id)) {
+    return { target: named, done: true };
+  }
   let mine = 0;
   for (const set of daemon.doneWatch.values()) if (set.has(me.id)) mine++;
   const set = daemon.doneWatch.get(row.id) ?? new Set<string>();
@@ -29,6 +35,13 @@ export function notifyWhenDone(daemon: Daemon, p: IpcParams<"session.notifyWhenD
   set.add(me.id);
   daemon.doneWatch.set(row.id, set);
   return { target: named, done: false };
+}
+
+/** Has `from` sent `to` a message that no turn of `to` has shown yet? */
+function hasPendingFrom(daemon: Daemon, from: string, to: string): boolean {
+  return daemon.store
+    .entries(to as SessionId, { states: ["queued", "delivered"] })
+    .some((e) => e.message.from === from && e.message.kind !== "system" && e.outcome !== "refused");
 }
 
 /**
