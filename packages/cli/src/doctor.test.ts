@@ -395,7 +395,9 @@ describe("setup and doctor: version warnings share one wording", () => {
     const c = await make({ compat, adapters: [at("codex", "Codex", "0.148.0")] });
     expect(await main(["setup", "--dry-run", "--cli", "codex"], c)).toBe(0);
     expect(c.errText()).toContain("Codex 0.148.0 is too old for Conveno.");
-    expect(c.errText()).toContain("Update it to 0.149.0 or newer, then run conveno setup again.");
+    expect(c.errText()).toContain(
+      "Update it to 0.149.0 or newer with npm install -g @openai/codex, then run conveno setup again.",
+    );
     expect(c.outText()).toContain("Conveno would change 1 file");
   });
 

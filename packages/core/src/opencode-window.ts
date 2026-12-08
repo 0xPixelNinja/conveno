@@ -37,11 +37,147 @@ export function isOpenCodeWindow(command: string): boolean {
   return !parts.slice(i + 1).some((a) => NOT_A_WINDOW.has(a));
 }
 
-/** The working folder of a process, or undefined when the OS does not say (Windows, a process that left). */
-export type CwdOf = (pid: number) => Promise<string | undefined>;
+/**
+ * The working folder of a process, or undefined when it cannot be told (a process that left, one
+ * the OS will not let us read, or a Windows answer that is not in yet). `command` is the process's
+ * command line, so a reused pid is not mistaken for the window it replaced.
+ */
+export type CwdOf = (pid: number, command?: string) => Promise<string | undefined>;
 
-export const defaultCwdOf: CwdOf = async (pid) => {
+/**
+ * Windows keeps a process's working folder only in that process's own memory (its PEB), so a
+ * small C# class reads it with NtQueryInformationProcess and ReadProcessMemory: the same user's
+ * processes allow that. `__PID__` is replaced by a positive integer. 64-bit only; a 32-bit
+ * PowerShell, or a 32-bit window, prints nothing. Offsets: PROCESS_BASIC_INFORMATION.PebBaseAddress
+ * at 8, PEB.ProcessParameters at 0x20, RTL_USER_PROCESS_PARAMETERS.CurrentDirectory.DosPath at 0x38.
+ */
+export const WINDOWS_CWD_SCRIPT = `$ErrorActionPreference = 'Stop'
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class ConvenoCwd {
+  [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(int access, bool inherit, int pid);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  [DllImport("kernel32.dll")] static extern bool IsWow64Process(IntPtr h, out bool wow);
+  [DllImport("kernel32.dll")] static extern bool ReadProcessMemory(IntPtr h, IntPtr at, byte[] buf, IntPtr size, out IntPtr read);
+  [DllImport("ntdll.dll")] static extern int NtQueryInformationProcess(IntPtr h, int cls, IntPtr[] info, int size, out int len);
+  static byte[] Read(IntPtr h, long at, int n) {
+    byte[] b = new byte[n]; IntPtr got;
+    if (!ReadProcessMemory(h, new IntPtr(at), b, new IntPtr(n), out got) || got.ToInt64() != n) return null;
+    return b;
+  }
+  public static string Of(int pid) {
+    if (IntPtr.Size != 8) return null;
+    IntPtr h = OpenProcess(0x1000 | 0x0010, false, pid);
+    if (h == IntPtr.Zero) return null;
+    try {
+      bool wow;
+      if (!IsWow64Process(h, out wow) || wow) return null;
+      IntPtr[] pbi = new IntPtr[6]; int len;
+      if (NtQueryInformationProcess(h, 0, pbi, IntPtr.Size * 6, out len) != 0) return null;
+      byte[] pp = Read(h, pbi[1].ToInt64() + 0x20, 8); if (pp == null) return null;
+      byte[] us = Read(h, BitConverter.ToInt64(pp, 0) + 0x38, 16); if (us == null) return null;
+      int n = BitConverter.ToUInt16(us, 0);
+      if (n == 0) return null;
+      byte[] text = Read(h, BitConverter.ToInt64(us, 8), n); if (text == null) return null;
+      return Encoding.Unicode.GetString(text);
+    } finally { CloseHandle(h); }
+  }
+}
+'@
+$c = [ConvenoCwd]::Of(__PID__)
+if ($c) { "cwd=$c" }
+`;
+
+/** How long a check waits for a Windows answer before counting the window for every folder. */
+const WINDOWS_CWD_WAIT_MS = 3_000;
+/** PowerShell can take 20 s or more to start on some computers; the answer is kept once it comes. */
+const WINDOWS_CWD_TIMEOUT_MS = 60_000;
+/** A failed read is tried again after this long. */
+const WINDOWS_CWD_RETRY_MS = 5 * 60_000;
+const WINDOWS_CWD_CACHE = 64;
+
+export interface WindowsCwdOptions {
+  run: ProcessIo["run"];
+  now?: () => number;
+  waitMs?: number;
+}
+
+/**
+ * The Windows `CwdOf`. A window's folder does not change, so each window is read once, by one
+ * PowerShell, and remembered. A check does not wait long for it: until the answer is in, the
+ * window counts for every folder, as when it cannot be read at all.
+ */
+export function createWindowsCwdOf(opts: WindowsCwdOptions): CwdOf {
+  const now = opts.now ?? Date.now;
+  const known = new Map<
+    string,
+    { at: number; cwd?: string; pending?: Promise<string | undefined> }
+  >();
+  return async (pid, command) => {
+    if (!Number.isInteger(pid) || pid <= 0) return undefined;
+    const key = `${pid} ${command ?? ""}`;
+    let entry = known.get(key);
+    if (
+      entry &&
+      !entry.pending &&
+      entry.cwd === undefined &&
+      now() - entry.at > WINDOWS_CWD_RETRY_MS
+    ) {
+      known.delete(key);
+      entry = undefined;
+    }
+    if (!entry) {
+      const script = WINDOWS_CWD_SCRIPT.replace("__PID__", String(pid));
+      const encoded = Buffer.from(script, "utf16le").toString("base64");
+      const fresh: { at: number; cwd?: string; pending?: Promise<string | undefined> } = {
+        at: now(),
+      };
+      fresh.pending = opts
+        .run(
+          "powershell.exe",
+          ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
+          WINDOWS_CWD_TIMEOUT_MS,
+        )
+        .catch(() => null)
+        .then((out) => {
+          const cwd = out == null ? undefined : /^cwd=(.+?)\s*$/m.exec(out)?.[1];
+          fresh.at = now();
+          if (cwd !== undefined) fresh.cwd = cwd;
+          delete fresh.pending;
+          return cwd;
+        });
+      known.set(key, fresh);
+      while (known.size > WINDOWS_CWD_CACHE) {
+        const oldest = known.keys().next().value;
+        if (oldest === undefined) break;
+        known.delete(oldest);
+      }
+      entry = fresh;
+    }
+    if (!entry.pending) return entry.cwd;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<undefined>((done) => {
+      timer = setTimeout(() => done(undefined), opts.waitMs ?? WINDOWS_CWD_WAIT_MS);
+      timer.unref?.();
+    });
+    try {
+      return await Promise.race([entry.pending, late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+}
+
+let windowsCwdOf: CwdOf | undefined;
+
+export const defaultCwdOf: CwdOf = async (pid, command) => {
   if (process.platform === "linux") return readlink(`/proc/${pid}/cwd`).catch(() => undefined);
+  if (process.platform === "win32") {
+    windowsCwdOf ??= createWindowsCwdOf({ run: defaultProcessIo.run });
+    return windowsCwdOf(pid, command);
+  }
   if (process.platform !== "darwin") return undefined;
   return new Promise((done) => {
     execFile(
@@ -69,8 +205,8 @@ export interface WindowCheckOptions {
 
 /**
  * Is an OpenCode window open in `folder`? True when one is, false when none is. Undefined when it
- * cannot be told (the process table is unreadable); callers then keep things as they are. Where
- * the OS does not give a process's folder (Windows), any window counts for every folder.
+ * cannot be told (the process table is unreadable); callers then keep things as they are. A window
+ * whose folder cannot be read (yet) counts for every folder.
  */
 export async function openCodeWindowOpen(
   folder: string,
@@ -84,11 +220,10 @@ export async function openCodeWindowOpen(
   );
   if (windows.length === 0) return false;
   const cwdOf = opts.cwdOf ?? defaultCwdOf;
-  for (const w of windows) {
-    const cwd = await cwdOf(w.pid);
-    // A folder that cannot be read counts for this one: better a stray online session than a
-    // window whose session goes offline.
-    if (cwd === undefined || same(cwd, folder, io.platform)) return true;
-  }
-  return false;
+  const cwds = await Promise.all(
+    windows.map((w) => cwdOf(w.pid, w.command).catch(() => undefined)),
+  );
+  // A folder that cannot be read counts for this one: better a stray online session than a
+  // window whose session goes offline.
+  return cwds.some((cwd) => cwd === undefined || same(cwd, folder, io.platform));
 }

@@ -25,7 +25,7 @@ import { adapterEnv, type Ctx } from "./ctx.js";
 import { replaceStaleDaemon } from "./daemon.js";
 import { closest, cmd, columns, fail, plainError, plural, seconds, tilde } from "./fmt.js";
 import { chosenTools, saveChoice } from "./tools.js";
-import { loadRules, versionBlock } from "./versions.js";
+import { flaggedNote, loadRules, versionBlock } from "./versions.js";
 import { isWorkerAccess, saveWorkerAccess } from "./worker-access.js";
 
 const CODEX_NOTE = "Codex asks you to approve Conveno once: run /hooks inside Codex.";
@@ -99,19 +99,25 @@ async function toolsToSet(
   return { adapters: ctx.adapters.filter((a) => saved.includes(a.cli)), explicit: false };
 }
 
-function printDetections(ctx: Ctx, found: Found[]): void {
+/** `notes`: what to say instead of the config path for a tool whose version is flagged, as doctor does. */
+function printDetections(
+  ctx: Ctx,
+  found: Found[],
+  notes: ReadonlyMap<string, string> = new Map(),
+): void {
   const t = ctx.theme;
   ctx.out(`${t.bold("Looking for AI tools on this computer")}\n`);
-  const rows = found.map(({ adapter, detection }) =>
-    detection.installed
-      ? [
-          `  ${t.status("ok")} ${adapter.cli}`,
-          adapter.displayName,
-          detection.version ?? "",
-          t.paint("quiet", tilde(detection.configPaths[0] ?? "", ctx.home)),
-        ]
-      : [`  ${t.glyph("offline")} ${adapter.cli}`, t.paint("quiet", "not found")],
-  );
+  const rows = found.map(({ adapter, detection }) => {
+    if (!detection.installed)
+      return [`  ${t.glyph("offline")} ${adapter.cli}`, t.paint("quiet", "not found")];
+    const note = notes.get(adapter.cli);
+    return [
+      `  ${note ? t.status("warn") : t.status("ok")} ${adapter.cli}`,
+      adapter.displayName,
+      detection.version ?? "",
+      t.paint("quiet", note ?? tilde(detection.configPaths[0] ?? "", ctx.home)),
+    ];
+  });
   ctx.out(`${columns(rows).join("\n")}\n\n`);
 }
 
@@ -559,17 +565,24 @@ async function initSetup(
   }
 
   const found = await detectAll(ctx, chosen);
-  printDetections(ctx, found);
   const installed = found.filter((f) => f.detection.installed);
   // A tool that is too old or has a known problem is still set up, so it works once it is updated.
+  // It gets no check mark and is not offered as a helper until then.
+  const notes = new Map<string, string>();
+  const warnings: string[] = [];
   if (installed.length > 0) {
     const rules = await loadRules(ctx);
     for (const { adapter, detection } of installed) {
       const status = compatStatus(adapter.cli, detection.version, rules, ctx.platform);
+      const note = flaggedNote(status);
+      if (note) notes.set(adapter.cli, note);
       const warning = versionBlock(t, adapter, detection.version, status, `conveno ${name}`);
-      if (warning) ctx.err(`${warning.trimEnd()}\n\n`);
+      if (warning) warnings.push(warning);
     }
   }
+  printDetections(ctx, found, notes);
+  for (const w of warnings) ctx.err(`${w.trimEnd()}\n\n`);
+  const helpers = installed.filter((f) => !notes.has(f.adapter.cli)).map((f) => f.adapter);
   if (installed.length === 0) {
     return fail(ctx, {
       what: "No supported AI tool was found",
@@ -646,7 +659,7 @@ async function initSetup(
           installed.map((f) => f.adapter.cli),
         );
     }
-    outcome.offer = installed.map((f) => f.adapter);
+    outcome.offer = helpers;
     return 0;
   }
 
@@ -713,7 +726,7 @@ async function initSetup(
       installed.map((f) => f.adapter.cli),
     );
   ctx.out(`  Next: type ${cmd(t, "conveno")} to open the app and see your sessions.\n`);
-  outcome.offer = installed.map((f) => f.adapter);
+  outcome.offer = helpers;
   return 0;
 }
 

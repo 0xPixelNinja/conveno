@@ -71,6 +71,9 @@ const initial = (): AppState => ({
 });
 
 const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+/** `stopped` when `conveno uninstall` stopped the service, so the app waits instead of starting it. */
+const downState = (e: unknown): "daemon-down" | "stopped" =>
+  (e as { kind?: unknown } | null)?.kind === "uninstalled" ? "stopped" : "daemon-down";
 
 function upsert<T extends { id: string }>(list: T[], item: T): T[] {
   const i = list.findIndex((x) => x.id === item.id);
@@ -84,7 +87,9 @@ function upsert<T extends { id: string }>(list: T[], item: T): T[] {
 const online = (list: Session[]): Session[] => list.filter((s) => s.status !== "offline");
 
 export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<Store> {
-  const open = opts.connect ?? (() => ctx.connect(connectOpts(ctx, true)));
+  // Trying again by itself, the app never starts a service that `conveno uninstall` stopped.
+  const open =
+    opts.connect ?? (() => ctx.connect({ ...connectOpts(ctx, true), keepStopped: true }));
   const backoff = opts.backoffMs ?? BACKOFF_MS;
   let state = initial();
   const listeners = new Set<() => void>();
@@ -101,6 +106,11 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
   };
 
   const live = (): ConvenoClient => {
+    if (state.connection === "stopped") {
+      throw new Error(
+        "Conveno's background service is stopped. Run conveno setup to start it again.",
+      );
+    }
     if (!client || state.connection === "daemon-down") {
       throw new Error(
         "Conveno's background service is not running right now. Trying to reconnect.",
@@ -214,7 +224,7 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
   async function reconnect(): Promise<void> {
     if (reconnecting || closed) return;
     reconnecting = true;
-    if (state.connection !== "daemon-down") {
+    if (state.connection !== "daemon-down" && state.connection !== "stopped") {
       set({
         connection: "daemon-down",
         connectionDetail: "The background service stopped. Trying again.",
@@ -237,7 +247,7 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
         set({});
         break;
       } catch (e) {
-        set({ connection: "daemon-down", connectionDetail: reason(e) });
+        set({ connection: downState(e), connectionDetail: reason(e) });
       }
     }
     reconnecting = false;
@@ -507,7 +517,7 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
   try {
     await attach(await open());
   } catch (e) {
-    set({ connection: "daemon-down", connectionDetail: reason(e) });
+    set({ connection: downState(e), connectionDetail: reason(e) });
     void reconnect();
   }
   if (!opts.skipExtras) {

@@ -224,6 +224,23 @@ describe("connect", () => {
     expect(existsSync(marker)).toBe(false);
   });
 
+  it("keeps the daemon stopped after an uninstall for a command connect that asks to", async () => {
+    const dir = await tempDataDir();
+    const marker = join(dir, "uninstalled");
+    await writeFile(marker, "");
+    const err = await connect({
+      kind: "cli",
+      dataDir: dir,
+      socketPath: tempSocketPath(dir),
+      daemonEntry: "/nope.js",
+      keepStopped: true,
+    }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ClientError);
+    expect((err as ClientError).kind).toBe("uninstalled");
+    expect((err as Error).message).toContain("conveno setup");
+    expect(existsSync(marker)).toBe(true);
+  });
+
   it("will not guess where the daemon program is when auto-start has no daemonEntry", async () => {
     const dir = await tempDataDir();
     await expect(
@@ -298,6 +315,25 @@ describe("reconnect", () => {
     expect(s.subscribes).toHaveLength(2);
     expect(s.subscribes[1]).toMatchObject({ sessionId });
     expect(seen).toHaveLength(2);
+  });
+
+  it("does not start the daemon again on a reconnect after an uninstall stopped it", async () => {
+    const s = await setup();
+    const c = await connect({
+      kind: "cli",
+      dataDir: s.dataDir,
+      socketPath: s.socketPath,
+      daemonEntry: "/nope.js",
+      startTimeoutMs: 200,
+    });
+    closers.push(() => c.close());
+    expect((await c["session.list"]({})).sessions).toHaveLength(1);
+    const marker = join(s.dataDir, "uninstalled");
+    await writeFile(marker, "");
+    await s.stop();
+    const err = await c["session.list"]({}).catch((e: unknown) => e);
+    expect((err as ClientError).kind).toBe("uninstalled");
+    expect(existsSync(marker)).toBe(true);
   });
 
   it("does not reconnect after close", async () => {

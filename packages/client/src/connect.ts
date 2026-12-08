@@ -47,6 +47,12 @@ export interface ConnectOptions {
    * exits first fails the start at once, so the wait only matters for a slow first start.
    */
   startTimeoutMs?: number;
+  /**
+   * After `conveno uninstall` only kind `cli` starts the daemon again, and only on its first
+   * connect, which is a command the person typed. True keeps it stopped then too: for a connect
+   * nobody asked for, such as the app trying again by itself.
+   */
+  keepStopped?: boolean;
 }
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 5_000;
@@ -136,6 +142,7 @@ const isMissingDaemon = (e: unknown) => errCode(e) === "ENOENT" || errCode(e) ==
  * - `start_timeout`: a daemon was started and did not come up in time.
  * - `start_exited`: the daemon that was started exited before it began listening.
  * - `connection`: the connection broke or timed out.
+ * - `uninstalled`: `conveno uninstall` stopped the daemon, and this connect may not start it.
  */
 export type ClientErrorKind =
   | "no_daemon"
@@ -146,7 +153,8 @@ export type ClientErrorKind =
   | "daemon_missing"
   | "start_timeout"
   | "start_exited"
-  | "connection";
+  | "connection"
+  | "uninstalled";
 
 /** An error whose message is already written for the user. Never remapped. */
 export class ClientError extends Error {
@@ -574,7 +582,10 @@ class Link {
   private readonly handlers = new Set<(e: EventPayload) => void>();
 
   constructor(
-    private readonly dial: (onEvent: (e: EventPayload) => void) => Promise<Connection>,
+    private readonly dial: (
+      onEvent: (e: EventPayload) => void,
+      first: boolean,
+    ) => Promise<Connection>,
     private readonly socketPath: string,
   ) {}
 
@@ -589,7 +600,7 @@ class Link {
   };
 
   async open(): Promise<void> {
-    this.conn = await this.dial(this.dispatch);
+    this.conn = await this.dial(this.dispatch, true);
   }
 
   onEvent(handler: (e: EventPayload) => void): () => void {
@@ -636,7 +647,7 @@ class Link {
     if (this.conn !== failed) return Promise.resolve(); // Another call already replaced it.
     this.reconnecting ??= (async () => {
       try {
-        const next = await this.dial(this.dispatch);
+        const next = await this.dial(this.dispatch, false);
         if (this.closed) {
           await next.close();
           return;
@@ -676,7 +687,8 @@ export async function connect(opts: ConnectOptions): Promise<ConvenoClient> {
   const tokenPath = dataPaths(platform, dir).token;
   const timeout = opts.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
 
-  const dial = async (onEvent: (e: EventPayload) => void): Promise<Connection> => {
+  // `first`: the connect the caller asked for. A reconnect after the daemon went away is not one.
+  const dial = async (onEvent: (e: EventPayload) => void, first: boolean): Promise<Connection> => {
     const attempt = () => handshake(socketPath, tokenPath, opts.kind, timeout, onEvent);
     try {
       try {
@@ -685,16 +697,24 @@ export async function connect(opts: ConnectOptions): Promise<ConvenoClient> {
         if (!isMissingDaemon(e)) throw e;
         if (opts.autoStart === false)
           throw new ClientError(noDaemonMessage(socketPath), { cause: e, kind: "no_daemon" });
-        // After an uninstall a CLI window that is still open must not bring the daemon back.
+        // After an uninstall a CLI window that is still open, or an open Conveno app, must not
+        // bring the daemon back. A command the person types may.
         const marker = dataPaths(platform, dir).uninstalled;
+        const asked = opts.kind === "cli" && first && opts.keepStopped !== true;
         if (
-          opts.kind !== "cli" &&
+          !asked &&
           (await stat(marker).then(
             () => true,
             () => false,
           ))
-        )
-          throw new ClientError(noDaemonMessage(socketPath), { cause: e, kind: "no_daemon" });
+        ) {
+          throw new ClientError(
+            opts.kind === "cli"
+              ? `Conveno's background service is stopped because Conveno was uninstalled. Run "conveno setup" to start it again.`
+              : noDaemonMessage(socketPath),
+            { cause: e, kind: opts.kind === "cli" ? "uninstalled" : "no_daemon" },
+          );
+        }
         await rm(marker, { force: true });
         return await startAndConnect(
           requireDaemonEntry(opts.daemonEntry),

@@ -682,19 +682,21 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   const middle =
     state.connection === "daemon-down"
       ? "reconnecting…"
-      : state.connection === "connecting"
-        ? "connecting…"
-        : state.connection === "error"
-          ? "can't reach Conveno"
-          : relay === "connected"
-            ? "running · other computers connected"
-            : relay === "connecting" || relay === "disconnected"
-              ? "running · reaching other computers…"
-              : relay === "upgrade_required"
-                ? "running · update Conveno to reach other computers"
-                : relay === "device_limit"
-                  ? "running · computer limit reached"
-                  : "running";
+      : state.connection === "stopped"
+        ? "stopped · run conveno setup to start it"
+        : state.connection === "connecting"
+          ? "connecting…"
+          : state.connection === "error"
+            ? "can't reach Conveno"
+            : relay === "connected"
+              ? "running · other computers connected"
+              : relay === "connecting" || relay === "disconnected"
+                ? "running · reaching other computers…"
+                : relay === "upgrade_required"
+                  ? "running · update Conveno to reach other computers"
+                  : relay === "device_limit"
+                    ? "running · computer limit reached"
+                    : "running";
 
   // At 80 columns the list fits down to "n new helper"; lower priorities go first (see DESIGN.md).
   const update = state.update && !state.update.installed ? state.update : undefined;
@@ -820,7 +822,12 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
 
   return (
     <Box width={columns} height={rows} flexDirection="column" paddingX={1}>
-      <HeaderBar width={width} middle={middle} counts={counts} />
+      {/* Stopped by an uninstall: the counts are old news, and the way back has to show. */}
+      <HeaderBar
+        width={width}
+        middle={middle}
+        counts={state.connection === "stopped" ? [] : counts}
+      />
       <Box height={bodyH} width={width}>
         <Box flexDirection="column" width={lay.mainW} flexShrink={0}>
           <TitledBox

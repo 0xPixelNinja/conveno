@@ -54,6 +54,11 @@ export interface ConfigChange {
    * many folders, stopping at the first one that is not empty.
    */
   pruneEmptyDir?: true | number;
+  /**
+   * Uninstall only: apply this change even when no setup wrote the file, because the CLI itself
+   * wrote Conveno's entry there (Antigravity enables our plugin in its config.json on first start).
+   */
+  strayEntry?: true;
   /** POSIX file mode for the written file (such as 0o755 for a script). Absent: keep the file's mode, or 0o644. */
   mode?: number;
 }
