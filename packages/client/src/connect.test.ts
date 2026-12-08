@@ -40,6 +40,9 @@ async function client(s: FakeServer, extra: { requestTimeoutMs?: number } = {}) 
 }
 const settle = () => new Promise((r) => setTimeout(r, 50));
 
+// The tests start stand-in daemons directly; WMI is covered in win-start.test.ts and live.
+process.env.CONVENO_DAEMON_START = "detached";
+
 describe("connect", () => {
   it("sends hello with protocol version, kind and a nonce, never the token", async () => {
     const s = await setup();
@@ -424,6 +427,10 @@ describe("auto-start", { timeout: 30_000 }, () => {
     expect((err as ClientError).kind).toBe("start_exited");
     expect((err as Error).message).toMatch(/exited with code 3 before it listened/);
     expect((err as Error).message).toContain("boom: cannot open the database");
+    // The first line of the start log says how the daemon was started.
+    expect(await readFile(join(dir, "logs", "daemon-start.log"), "utf8")).toMatch(
+      /^\[conveno\] daemon start: (detached|via wmi)/,
+    );
     expect((err as Error).message).toContain(join(dir, "logs", "daemon-start.log"));
     expect(Date.now() - started).toBeLessThan(10_000);
   });

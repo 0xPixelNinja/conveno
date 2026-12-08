@@ -539,16 +539,6 @@ describe("daemon", () => {
     ]);
   });
 
-  it("start over SSH on Windows says the daemon stops with the session", async () => {
-    const connect = (async () => ({ close: async () => undefined })) as never;
-    const ssh = await make({ connect, platform: "win32", env: { SSH_CONNECTION: "1 2 3 4" } });
-    expect(await main(["daemon", "start"], ssh)).toBe(0);
-    expect(ssh.outText()).toContain("stops when the SSH session closes");
-    const desktop = await make({ connect, platform: "win32", env: {} });
-    expect(await main(["daemon", "start"], desktop)).toBe(0);
-    expect(desktop.outText()).not.toContain("SSH");
-  });
-
   it("status reflects a real daemon", async () => {
     const c = await make();
     expect(await main(["daemon", "status"], c)).toBe(1);
