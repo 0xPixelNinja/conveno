@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:f5ac467eb5383a28d3a653708b5d6b30d635159dd8859d9e399e65dd8761a40c synced: 2026-12-08 -->
+<!-- source: README.md sha256:bfef21b42b35bc1e5a9b4d1637fb7ddf9b35997399c9b03525d0bd4656052884 synced: 2026-12-08 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -155,7 +155,7 @@ O Conveno não faz chamadas a modelos por conta própria e não tem chave de API
 <details>
 <summary><b>Duas sessões podem acordar uma à outra para sempre?</b></summary>
 
-Não. O Conveno conta os turnos que uma sessão faz sem nenhuma pessoa no meio. Uma sessão faz no máximo 60 desses turnos por hora, e uma cadeia de respostas para depois de 20 rodadas, não importa quantas sessões participem. Qualquer coisa que você digitar reinicia a contagem. As mensagens retidas esperam na caixa de entrada e chegam com o seu próximo prompt. `CONVENO_AUTO_LIMIT` muda o número.
+Não. O Conveno conta os turnos que uma sessão faz sem nenhuma pessoa no meio. Uma sessão faz no máximo 300 desses turnos por hora, e uma cadeia de respostas para depois de 100 rodadas, não importa quantas sessões participem. Qualquer coisa que você digitar reinicia a contagem. As mensagens retidas esperam na caixa de entrada e chegam com o seu próximo prompt. `CONVENO_AUTO_LIMIT` muda o número.
 
 </details>
 

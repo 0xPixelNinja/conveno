@@ -1,5 +1,9 @@
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  cleanStaleWmiScripts,
   defaultProcessIo,
   isAntigravityApp,
   isConvenoLauncher,
@@ -12,6 +16,7 @@ import {
   readCommandLine,
   WINDOWS_TABLE_JSCRIPT,
   WINDOWS_TABLE_SCRIPT,
+  wmiScriptFile,
 } from "./process-info.js";
 
 /** A process table: pid -> [ppid, command line]. */
@@ -559,5 +564,39 @@ describe("readCommandLine", () => {
     expect(await readCommandLine(77, gone)).toBeNull();
     expect(await readCommandLine(0, gone)).toBeNull();
     expect(await readCommandLine(Number.NaN, gone)).toBeNull();
+  });
+});
+
+describe("Windows query script file", () => {
+  it("reuses one file per script content and leaves nothing else behind", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "wmi-script-"));
+    try {
+      const a = await Promise.all([
+        wmiScriptFile("WScript.Echo(1);", dir),
+        wmiScriptFile("WScript.Echo(1);", dir),
+      ]);
+      const b = await wmiScriptFile("WScript.Echo(1);", dir);
+      expect(new Set([...a, b]).size).toBe(1);
+      const c = await wmiScriptFile("WScript.Echo(2);", dir);
+      expect(c).not.toBe(b);
+      expect((await readdir(dir)).sort()).toHaveLength(2);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("cleans the per-call scripts older versions left, and keeps the current ones", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "wmi-clean-"));
+    try {
+      const keep = await wmiScriptFile("WScript.Echo(1);", dir);
+      await writeFile(join(dir, "conveno-wmi-1234-abcd1234.js"), "x");
+      await writeFile(join(dir, "conveno-wmi-99-00ff00ff.js"), "x");
+      await writeFile(join(dir, "other.js"), "x");
+      expect(await cleanStaleWmiScripts(dir)).toBe(2);
+      expect((await readdir(dir)).sort()).toEqual([keep.split(/[\\/]/).pop(), "other.js"].sort());
+      expect(await cleanStaleWmiScripts(join(dir, "missing"))).toBe(0);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

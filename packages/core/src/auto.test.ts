@@ -6,6 +6,7 @@ import {
   DEFAULT_AUTO_LIMITS,
   decideAutoContinue,
   isOrchestratorTask,
+  pausedNotice,
   turnHops,
 } from "./auto.js";
 import { createEntry } from "./mailbox.js";
@@ -64,10 +65,10 @@ describe("decideAutoContinue", () => {
 describe("autoLimitsFromEnv", () => {
   it("reads positive integers and ignores the rest", () => {
     expect(autoLimitsFromEnv({})).toEqual(DEFAULT_AUTO_LIMITS);
-    expect(DEFAULT_AUTO_LIMITS).toEqual({ limit: 60, windowMs: 3_600_000, chain: 20 });
+    expect(DEFAULT_AUTO_LIMITS).toEqual({ limit: 300, windowMs: 3_600_000, chain: 100 });
     expect(
       autoLimitsFromEnv({ CONVENO_AUTO_LIMIT: "4", CONVENO_AUTO_WINDOW_MINUTES: "2" }),
-    ).toEqual({ limit: 4, windowMs: 120_000, chain: 20 });
+    ).toEqual({ limit: 4, windowMs: 120_000, chain: 100 });
     expect(autoLimitsFromEnv({ CONVENO_AUTO_CHAIN: "8" }).chain).toBe(8);
     expect(
       autoLimitsFromEnv({ CONVENO_AUTO_LIMIT: "0", CONVENO_AUTO_WINDOW_MINUTES: "x" }),
@@ -119,5 +120,41 @@ describe("isOrchestratorTask", () => {
     expect(isOrchestratorTask(textMessage("x", { from: orch }), orch)).toBe(true);
     expect(isOrchestratorTask(textMessage("x"), orch)).toBe(false);
     expect(isOrchestratorTask(textMessage("x", { from: orch }), null)).toBe(false);
+  });
+});
+
+describe("notices are not turns or hops", () => {
+  const notice = { hops: 500, message: { kind: "system" as const } };
+  const work = { hops: 0, message: { kind: "text" as const } };
+  it("go through a spent hourly limit and a spent chain, and leave the count alone", () => {
+    const runs = [iso(T0 - 1000), iso(T0 - 2000), iso(T0 - 3000)];
+    expect(decideAutoContinue({ runs }, [notice], T0, limits)).toEqual({ continue: true, runs });
+    expect(
+      decideAutoContinue({ runs: [] }, [notice], T0, { limit: 3, windowMs: 60_000, chain: 1 }),
+    ).toMatchObject({ continue: true });
+  });
+  it("do not hide that real work is over the limit", () => {
+    const runs = [iso(T0 - 1000), iso(T0 - 2000), iso(T0 - 3000)];
+    expect(decideAutoContinue({ runs }, [notice, work], T0, limits)).toMatchObject({
+      which: "hourly",
+    });
+  });
+  it("add no hop", () => {
+    expect(turnHops([notice])).toBe(0);
+    expect(turnHops([notice, { hops: 2, message: { kind: "text" } }])).toBe(3);
+  });
+  it("a message with no hops (the person's) starts the chain at one", () => {
+    expect(turnHops([{ hops: 0 }])).toBe(1);
+  });
+});
+
+describe("pausedNotice", () => {
+  it("says plainly what stopped and how to go on", () => {
+    expect(pausedNotice("api", "hourly", DEFAULT_AUTO_LIMITS)).toBe(
+      "api paused: it woke itself 300 times this hour. It goes on when you send it a message.",
+    );
+    expect(pausedNotice("api", "chain", DEFAULT_AUTO_LIMITS)).toContain(
+      "100 times with nobody typing",
+    );
   });
 });

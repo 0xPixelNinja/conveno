@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:f5ac467eb5383a28d3a653708b5d6b30d635159dd8859d9e399e65dd8761a40c synced: 2026-12-08 -->
+<!-- source: README.md sha256:bfef21b42b35bc1e5a9b4d1637fb7ddf9b35997399c9b03525d0bd4656052884 synced: 2026-12-08 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -155,7 +155,7 @@ Conveno는 모델을 직접 호출하지 않으며 API 키도 없습니다. 각 
 <details>
 <summary><b>세션끼리 서로를 끝없이 깨울 수 있나요?</b></summary>
 
-아니요. Conveno는 사람이 끼어들지 않은 채 세션이 진행한 턴을 셉니다. 한 세션은 한 시간에 그런 턴을 최대 60번 할 수 있고, 답장의 연쇄는 세션이 몇 개든 20라운드 뒤에 멈춥니다. 사용자가 무언가를 입력하면 횟수가 다시 시작됩니다. 보류된 메시지는 받은편지함에서 기다리다가 다음 프롬프트와 함께 도착합니다. `CONVENO_AUTO_LIMIT`로 숫자를 바꿀 수 있습니다.
+아니요. Conveno는 사람이 끼어들지 않은 채 세션이 진행한 턴을 셉니다. 한 세션은 한 시간에 그런 턴을 최대 300번 할 수 있고, 답장의 연쇄는 세션이 몇 개든 100라운드 뒤에 멈춥니다. 사용자가 무언가를 입력하면 횟수가 다시 시작됩니다. 보류된 메시지는 받은편지함에서 기다리다가 다음 프롬프트와 함께 도착합니다. `CONVENO_AUTO_LIMIT`로 숫자를 바꿀 수 있습니다.
 
 </details>
 

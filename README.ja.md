@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:f5ac467eb5383a28d3a653708b5d6b30d635159dd8859d9e399e65dd8761a40c synced: 2026-12-08 -->
+<!-- source: README.md sha256:bfef21b42b35bc1e5a9b4d1637fb7ddf9b35997399c9b03525d0bd4656052884 synced: 2026-12-08 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -155,7 +155,7 @@ Conveno 自身はモデルを呼び出さず、API キーも持ちません。�
 <details>
 <summary><b>セッション同士が延々と起こし合うことはありませんか。</b></summary>
 
-ありません。Conveno は、人が間に入らずにセッションが進めたターンを数えます。1 つのセッションが進められるのは 1 時間に最大 60 ターンで、返信の連鎖は、何個のセッションが関わっていても 20 往復で止まります。あなたが何か入力すると、数え直しになります。止められたメッセージは受信箱で待ち、次のプロンプトのときに届きます。この数は `CONVENO_AUTO_LIMIT` で変更できます。
+ありません。Conveno は、人が間に入らずにセッションが進めたターンを数えます。1 つのセッションが進められるのは 1 時間に最大 300 ターンで、返信の連鎖は、何個のセッションが関わっていても 100 往復で止まります。あなたが何か入力すると、数え直しになります。止められたメッセージは受信箱で待ち、次のプロンプトのときに届きます。この数は `CONVENO_AUTO_LIMIT` で変更できます。
 
 </details>
 
