@@ -261,10 +261,11 @@ export function DetailBody({
   ];
 
   const sections: { title: string; tone?: "error" | "warn"; rows: ReactNode[] }[] = [];
-  const lines = (text: string, tone: "error" | "warn"): ReactNode[] =>
+  // `scope` keeps the keys of one text apart from the next one's in the same section.
+  const lines = (text: string, tone: "error" | "warn", scope = ""): ReactNode[] =>
     wrapRows(plain(text, k.ascii), Math.max(1, width - 2)).map((line, i) => (
       // biome-ignore lint/suspicious/noArrayIndexKey: wrapped lines of one text
-      <Text key={i} wrap="truncate" {...tint(k.c[tone])}>
+      <Text key={`${scope}:${i}`} wrap="truncate" {...tint(k.c[tone])}>
         {`  ${line}`}
       </Text>
     ));
@@ -274,7 +275,7 @@ export function DetailBody({
       title: "Waiting on you",
       tone: "warn",
       rows: [
-        ...needs.flatMap((n) => lines(needLine(n), "warn")),
+        ...needs.flatMap((n, i) => lines(needLine(n), "warn", `need-${i}-${n.id}`)),
         ...(s.remote
           ? []
           : lines(
@@ -282,6 +283,7 @@ export function DetailBody({
                 ? "Press y to answer."
                 : "Answer it in its own window.",
               "warn",
+              "hint",
             )),
       ],
     });

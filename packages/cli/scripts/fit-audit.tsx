@@ -263,11 +263,11 @@ const checkup: Partial<AppActions> = {
         ],
       },
       {
-        title: "Gemini CLI",
+        title: "OpenCode",
         lines: [
           {
             level: "error" as const,
-            text: "Not found. Install it with: npm install -g @google/gemini-cli",
+            text: "Not found. Install it with: npm install -g @opencode/cli",
           },
         ],
       },
@@ -281,8 +281,8 @@ const helperTeam = (): Partial<AppState> => ({
     clis: [
       { cli: "claude", label: "Claude Code", status: "ready" },
       { cli: "codex", label: "Codex", status: "ready" },
-      { cli: "gemini", label: "Gemini CLI", status: "not-installed" },
-      { cli: "cursor", label: "Cursor", status: "blocked", note: "needs a newer version" },
+      { cli: "opencode", label: "OpenCode", status: "not-installed" },
+      { cli: "grok", label: "Grok Build", status: "blocked", note: "needs a newer version" },
     ] as never,
     health: [],
   },
@@ -307,7 +307,7 @@ const permission = {
   ],
   allowText: false,
   answerable: "here" as const,
-  expiresAt: "2026-11-27T14:07:00.000Z",
+  expiresAt: "2999-11-27T14:07:00.000Z",
   since: SINCE,
 };
 const question = {
@@ -539,10 +539,7 @@ const cases: Case[] = [
     state: helperTeam(),
     actions: checkup,
     keys: ["c"],
-    must: [
-      "npm install -g @google/gemini-cli",
-      "C:\\Users\\Alexandra.Whitfield\\.codex\\config.toml",
-    ],
+    must: ["npm install -g @opencode/cli", "C:\\Users\\Alexandra.Whitfield\\.codex\\config.toml"],
   },
   {
     id: "fix-failed",

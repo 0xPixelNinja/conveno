@@ -4,6 +4,7 @@ import {
   ConvenoError,
   claimOrchestrator,
   createEntry,
+  deliveryStateOf,
   generateSessionName,
   type MailboxEntry,
   readInbox,
@@ -257,6 +258,16 @@ export class FakeDaemon {
           this.mailboxes.set(p.sessionId, r.entries);
           return { messages: r.returned.map((e) => e.message), unreadCount: r.unreadCount };
         },
+      ),
+      "message.status": rec(
+        "message.status",
+        (p: { sessionId: SessionId; ids: Message["id"][] }) => ({
+          statuses: [...this.mailboxes.entries()].flatMap(([to, entries]) =>
+            entries
+              .filter((e) => e.message.from === p.sessionId && p.ids.includes(e.message.id))
+              .map((e) => ({ id: e.message.id, to, ...deliveryStateOf(e) })),
+          ),
+        }),
       ),
       "permission.ask": notImpl,
       "session.notifyWhenDone": rec(

@@ -4,7 +4,10 @@ import type { NeedOption, NeedsYou, Session } from "@conveno/protocol";
 /** One line for a need: `Bash: npm test`, or just the text. */
 export function needLine(n: Pick<NeedsYou, "text" | "tool">): string {
   const text = n.text.replace(/\s+/g, " ").trim();
-  return n.tool && !text.startsWith(n.tool) ? `${n.tool}: ${text}` : text;
+  // "Bash: Run npm test" already names the tool, whatever the case.
+  return n.tool && !text.toLowerCase().startsWith(n.tool.toLowerCase())
+    ? `${n.tool}: ${text}`
+    : text;
 }
 
 /** What the STATE column says for a session with open needs: the first one, and how many more. */

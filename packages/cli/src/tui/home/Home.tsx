@@ -172,6 +172,13 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
         who={sessionTitle(who)}
         need={first}
         more={needs.length - 1}
+        live={{ store, sessionId: who.id }}
+        onGone={(why) =>
+          say(
+            why === "expired" ? `${label} stopped waiting.` : `${label} isn't waiting on you now.`,
+            "info",
+          )
+        }
         {...(who.remote ? { elsewhere: who.deviceName ?? "that computer" } : {})}
         onAnswer={async (answer) => {
           try {

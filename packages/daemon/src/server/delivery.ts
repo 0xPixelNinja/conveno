@@ -54,9 +54,25 @@ export function recordDelivery(
 export function report(daemon: Daemon, p: IpcParams<"message.report">) {
   requireSession(daemon, p.sessionId);
   const changed = recordDelivery(daemon, p.sessionId, p.ids, p.state, p.detail);
+  if (p.state === "held" || p.state === "refused") giveBackWake(daemon, p.sessionId, changed);
   // Held, refused and unknown leave the queue, so the unread count can change.
   if (changed.length > 0) emitSession(daemon, p.sessionId, "updated");
   return { updated: changed.length };
+}
+
+/**
+ * A wake handed messages over and the tool kept them from the session (held) or dropped them
+ * (refused): no turn ran, so the wake does not count against the limit.
+ */
+function giveBackWake(daemon: Daemon, id: SessionId, changed: readonly MailboxEntry[]): void {
+  const woken = daemon.woken.get(id);
+  if (!woken || !changed.some((e) => woken.has(e.message.id))) return;
+  daemon.woken.delete(id);
+  daemon.wokenAt.delete(id);
+  const row = daemon.store.getSession(id);
+  if (row && row.autoRuns.length > 0) {
+    daemon.store.updateSession(id, { autoRuns: row.autoRuns.slice(0, -1) });
+  }
 }
 
 export function status(daemon: Daemon, conn: Conn, p: IpcParams<"message.status">) {

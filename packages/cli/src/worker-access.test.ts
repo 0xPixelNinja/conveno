@@ -17,7 +17,7 @@ afterEach(async () => {
 describe("worker access", () => {
   it("defaults to full, no questions", async () => {
     const c = await make();
-    expect(readWorkerAccess(c)).toEqual({ access: "full", unanswered: "deny", waitSec: 120 });
+    expect(readWorkerAccess(c)).toEqual({ access: "full", unanswered: "deny", waitSec: 1800 });
     expect(workerAccessLine(c)).toBe("Helpers: everything, no questions");
   });
 

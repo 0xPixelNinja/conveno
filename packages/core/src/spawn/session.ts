@@ -4,6 +4,7 @@ import type { ConvenoClient } from "../client.js";
 import { generateSessionName, validateRename } from "../naming.js";
 import { dataPaths } from "../paths.js";
 import { detectRepo } from "../repo.js";
+import { DEFAULT_WORKER_ASK_TIMEOUT_SEC } from "../settings.js";
 import type { Env, SpawnPlan } from "../win-spawn.js";
 import { resolveWorkerModel } from "../worker-models.js";
 import { DEFAULT_WORKER_ACCESS, type WorkerAccess } from "./access.js";
@@ -60,7 +61,7 @@ export interface SpawnDeps {
   workerModels?(): Partial<Record<string, { model?: string; effort?: string }>> | undefined;
   /** The `workerUnanswered` setting. Default: deny. */
   workerUnanswered?(): "deny" | "allow";
-  /** The `workerAskTimeoutSec` setting, in seconds. Default: 120. */
+  /** The `workerAskTimeoutSec` setting, in seconds. Default: 1800. */
   workerAskTimeoutSec?(): number;
   /** Does this git repository root exist above `dir`. Defaults to the real file system. */
   repoExists(path: string): boolean;
@@ -295,7 +296,7 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
         ...(spec.acp?.sessionMeta ? { sessionMeta: { ...spec.acp.sessionMeta } } : {}),
         mcp: { command: node, args: [...script, "mcp", "--cli", cli] },
         unanswered: deps.workerUnanswered?.() === "allow" ? "allow" : "deny",
-        askTimeoutMs: (deps.workerAskTimeoutSec?.() ?? 120) * 1000,
+        askTimeoutMs: (deps.workerAskTimeoutSec?.() ?? DEFAULT_WORKER_ASK_TIMEOUT_SEC) * 1000,
         ...(chosen.model ? { model: chosen.model } : {}),
         ...(chosen.effort ? { effort: chosen.effort } : {}),
         modelMenuPath: dataPaths(deps.platform, deps.dataDir).workerModels,

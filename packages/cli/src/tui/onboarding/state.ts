@@ -656,9 +656,6 @@ export function progress(s: State): { stages: Stage[]; index: number } {
   // count (the tools and the sign-in arrive while they read the welcome): only what they ticked
   // themselves counts, and the other computers step is assumed. From then on it is what it is.
   const decided = past("tools");
-  const ticked = s.touched
-    ? (s.tools ?? []).filter((t) => s.picked.includes(t.cli) && (t.installed || t.installable))
-    : [];
   const has: Record<Stage, boolean> = {
     welcome: s.start === "welcome",
     tools: true,

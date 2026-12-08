@@ -41,8 +41,8 @@ export interface Settings {
   leadAnswersHelpers?: boolean;
   /** What happens to a worker's request nobody answered in time. Unset means `deny`. */
   workerUnanswered?: WorkerUnanswered;
-  /** How long a worker's request waits for an answer, in seconds. Unset means 120. */
-  workerAskTimeoutSec?: 60 | 120 | 300;
+  /** How long a worker's request waits for an answer, in seconds. Unset means 1800 (30 minutes). */
+  workerAskTimeoutSec?: 60 | 120 | 300 | 900 | 1800;
   /**
    * Default model and effort for background workers, per CLI, as the CLI's own names. A CLI or
    * field that is absent uses the CLI's own default. See worker-models.ts.
@@ -68,8 +68,9 @@ export function workerUnansweredOf(s: Settings): WorkerUnanswered {
   return s.workerUnanswered ?? "deny";
 }
 
-export const WORKER_ASK_TIMEOUT_CHOICES = [60, 120, 300] as const;
-export const DEFAULT_WORKER_ASK_TIMEOUT_SEC = 120;
+export const WORKER_ASK_TIMEOUT_CHOICES = [60, 120, 300, 900, 1800] as const;
+/** Long, so someone away from the screen still finds the question when they come back. */
+export const DEFAULT_WORKER_ASK_TIMEOUT_SEC = 1800;
 
 /** Seconds a worker waits for its spawner's answer. */
 export const workerAskTimeoutOf = (s: Settings): number =>
@@ -108,7 +109,10 @@ export function readSettings(path: string): Settings {
         ? { workerAccess: parseWorkerAccess(o.workerAccess) as WorkerAccess }
         : {}),
       ...((WORKER_ASK_TIMEOUT_CHOICES as readonly unknown[]).includes(o.workerAskTimeoutSec)
-        ? { workerAskTimeoutSec: o.workerAskTimeoutSec as 60 | 120 | 300 }
+        ? {
+            workerAskTimeoutSec:
+              o.workerAskTimeoutSec as (typeof WORKER_ASK_TIMEOUT_CHOICES)[number],
+          }
         : {}),
       ...((WORKER_UNANSWERED as readonly unknown[]).includes(o.workerUnanswered)
         ? { workerUnanswered: o.workerUnanswered as WorkerUnanswered }

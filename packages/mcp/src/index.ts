@@ -40,6 +40,7 @@ import {
 import {
   CLI_KINDS,
   type CliKind,
+  deliveryWords,
   HOST_PIDS_MAX,
   INBOX_MAX_LIMIT,
   MessageId,
@@ -841,9 +842,35 @@ export function createServer(opts: CreateServerOptions): McpServer {
               ? "Recorded only: it waits in their inbox until they check it. It does not wake them."
               : "Recorded only: it shows with their next turn and does not wake them."
             : (DELIVERY_NOTE[res.delivery] ?? "");
-        return `Sent to ${res.deliveredTo.name} (message id ${res.message.id}). ${note}`.trimEnd();
+        return [
+          `Sent to ${res.deliveredTo.name} (message id ${res.message.id}).`,
+          note,
+          "Check the state later with message_status.",
+        ]
+          .filter((x) => x !== "")
+          .join(" ");
       },
     ),
+  );
+
+  mcp.registerTool(
+    "message_status",
+    {
+      description:
+        "Check what happened to messages you sent: Delivered, Read, Waiting until it's free, Couldn't deliver, Not sure it arrived, or Saved and will deliver when the session is back. Pass the message ids that send gave you.",
+      inputSchema: {
+        ids: z.array(MessageId).min(1).max(100).describe("Message ids from send or handoff."),
+      },
+    },
+    tool(async (me, a: { ids: MessageId[] }) => {
+      const res = await client["message.status"]({ sessionId: me.id, ids: a.ids });
+      if (res.statuses.length === 0) {
+        return "No status for those ids. Only messages you sent to a session on this computer are listed.";
+      }
+      return res.statuses
+        .map((st) => `${st.id}: ${deliveryWords(st.state, st.detail)}.`)
+        .join("\n");
+    }),
   );
 
   mcp.registerTool(

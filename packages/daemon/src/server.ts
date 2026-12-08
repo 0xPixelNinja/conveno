@@ -62,7 +62,7 @@ export interface DaemonOptions {
   authTimeoutMs?: number;
   /**
    * The wake limit. Default: `CONVENO_AUTO_LIMIT` and `CONVENO_AUTO_WINDOW_MINUTES` from the
-   * daemon's environment, else 20 automatic turns per hour and per chain.
+   * daemon's environment, else 60 automatic turns per hour per session, and 20 in a chain.
    */
   autoLimits?: AutoLimits;
   /**

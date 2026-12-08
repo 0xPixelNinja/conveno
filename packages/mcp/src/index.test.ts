@@ -140,6 +140,7 @@ describe("tools", () => {
         "handoff",
         "inbox",
         "list_sessions",
+        "message_status",
         "notify_when_done",
         "orchestrate",
         "rename",
@@ -199,6 +200,10 @@ describe("tools", () => {
     expect(sent.text).toMatch(
       new RegExp(`^Sent to ${bName} \\(message id \\w+\\)\\. It is in their inbox`),
     );
+    expect(sent.text).toContain("message_status");
+    const sentId = /message id (\w+)/.exec(sent.text)?.[1] ?? "";
+    const before = await a.text("message_status", { ids: [sentId] });
+    expect(before.text).toBe(`${sentId}: Saved, will deliver when it's back.`);
 
     const inbox = await b.text("inbox");
     expect(inbox.text).toContain(NOT_FROM_USER_NOTICE);
@@ -213,6 +218,8 @@ describe("tools", () => {
     const id = /Message id: (\w+)/.exec(inbox.text)?.[1] ?? "";
     const acked = await b.text("ack", { ids: [id] });
     expect(acked.text).toBe("Acknowledged 1 message.");
+    const after = await a.text("message_status", { ids: [sentId] });
+    expect(after.text).toBe(`${sentId}: Read.`);
   });
 
   it("send reaches a session on another computer and reports its full name", async () => {

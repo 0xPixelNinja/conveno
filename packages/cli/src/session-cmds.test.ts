@@ -48,7 +48,7 @@ describe("conveno send", () => {
   it("sends as you and the session finds it in its inbox", async () => {
     await withSessions(async ({ c, client, worker }) => {
       expect(await main(["send", "worker", "please", "start", "--urgent"], c)).toBe(0);
-      expect(c.outText()).toContain("Sent to worker.");
+      expect(c.outText()).toContain("Sent to worker. Saved, will deliver when it's back.");
       const { messages } = await client["message.inbox"]({ sessionId: worker as never });
       expect(messages).toHaveLength(1);
       expect(messages[0]?.urgent).toBe(true);

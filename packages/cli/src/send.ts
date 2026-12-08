@@ -1,7 +1,31 @@
+import { deliveryWords, type MessageStatus, OWNER_SESSION_ID } from "@conveno/protocol";
 import { COMMANDS, parseFlags } from "./args.js";
 import { type Ctx, connectOpts } from "./ctx.js";
 import { daemonProblem } from "./daemonError.js";
 import { cmd, fail, plainError } from "./fmt.js";
+
+/** How long `conveno send` waits for a message to move past "saved" before it says where it is. */
+const SETTLE_MS = 1_000;
+const SETTLE_STEP_MS = 200;
+
+/** The message's state now. A quick wait lets a wake report back first. Undefined if unknown. */
+async function settledStatus(
+  client: Awaited<ReturnType<Ctx["connect"]>>,
+  id: MessageStatus["id"],
+): Promise<MessageStatus | undefined> {
+  const deadline = Date.now() + SETTLE_MS;
+  let status: MessageStatus | undefined;
+  for (;;) {
+    try {
+      const r = await client["message.status"]({ sessionId: OWNER_SESSION_ID, ids: [id] });
+      status = r.statuses[0];
+    } catch {
+      return status;
+    }
+    if (status?.state !== "stored" || Date.now() >= deadline) return status;
+    await new Promise((r) => setTimeout(r, SETTLE_STEP_MS));
+  }
+}
 
 /** `conveno send <to> <text...>`: send a message as you, the owner. */
 export async function runSend(ctx: Ctx, argv: string[]): Promise<number> {
@@ -42,7 +66,9 @@ export async function runSend(ctx: Ctx, argv: string[]): Promise<number> {
       text,
       urgent: parsed.values.urgent === true,
     });
-    ctx.out(`${t.status("ok")} Sent to ${t.bold(res.deliveredTo.name)}.\n`);
+    const status = await settledStatus(client, res.message.id);
+    const where = status ? ` ${deliveryWords(status.state, status.detail)}.` : "";
+    ctx.out(`${t.status("ok")} Sent to ${t.bold(res.deliveredTo.name)}.${where}\n`);
     return 0;
   } catch (e) {
     return fail(ctx, {

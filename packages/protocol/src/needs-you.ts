@@ -164,6 +164,23 @@ export const DELIVERY_STATES = [
 export const DeliveryState = z.enum(DELIVERY_STATES);
 export type DeliveryState = z.infer<typeof DeliveryState>;
 
+/** What each delivery state means to a person, in plain words. */
+export const DELIVERY_WORDS: Record<DeliveryState, string> = {
+  stored: "Saved, will deliver when it's back",
+  delivered: "Delivered",
+  held: "Waiting until it's free",
+  refused: "Couldn't deliver",
+  unknown: "Not sure it arrived",
+  read: "Read",
+};
+
+/** The plain words for a state, with the adapter's short reason when it gave one. */
+export function deliveryWords(state: DeliveryState, detail?: string): string {
+  const words = DELIVERY_WORDS[state];
+  const d = detail?.trim();
+  return d ? `${words} (${d})` : words;
+}
+
 /** The states an adapter reports with `message.report`. */
 export const ReportedDeliveryState = z.enum(["delivered", "held", "refused", "unknown"]);
 export type ReportedDeliveryState = z.infer<typeof ReportedDeliveryState>;

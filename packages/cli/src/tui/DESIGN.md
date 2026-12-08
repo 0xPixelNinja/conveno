@@ -272,7 +272,7 @@ One screen, laid out by breakpoint with the kit (see `kit/index.ts`), using the 
   you (a question, a permission) or were denied, then the rest; workers sit under the session
   that started them, with a tree prefix. Columns: state glyph, SESSION (tool, name, `lead`),
   STATE (the session's status text, such as "waiting for permission: pnpm test", else the state
-  word: `working`, `idle`, `waking up · 1 unread`, `on next prompt`), MODEL, AGE. Narrow windows
+  word: `working`, `idle`, `waking up · 1 unread`, `when you type`), MODEL, AGE. Narrow windows
   drop AGE, then MODEL. Sessions get their rows first, one line each; messages show only in
   Activity.
 - Activity: a titled box under it with the rows left (at most 10 with its border, at least 3
