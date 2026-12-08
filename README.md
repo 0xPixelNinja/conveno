@@ -58,7 +58,7 @@ The first run asks which tools you use and which one should lead. Then it connec
 
 ### The whole team on one screen
 
-Home lists every session with what it is doing, the lead first and the helpers it started underneath. A session that needs you turns amber, and the top bar counts how many do. Select it to read its question and answer, or press space to see what it is working on.
+Home lists every session with what it is doing, the lead first and the helpers it started underneath. A session that needs you turns amber, and the top bar counts how many do. Select it to read its question and answer, or press space to see what it is working on. When a helper asks a question or wants permission for something, it shows up here and waits for you. The lead can't answer for you unless you turn on Lead answers.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-home-narrow-dark.svg">
@@ -69,7 +69,7 @@ Home lists every session with what it is doing, the lead first and the helpers i
 
 ### Helpers when the lead needs more hands
 
-Press `n`, pick a tool and give it a task. A helper runs in the background, or in a terminal window you can watch and take over. The lead can start helpers on its own too. In the background, a helper asks the session that started it before it does anything its access level doesn't cover.
+Press `n`, pick a tool and give it a task. A helper runs in the background, or in a terminal window you can watch and take over. The lead can start helpers on its own too. In the background, a helper asks you on Conveno's screen before it does anything its access level doesn't cover.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-helper-narrow-dark.svg">
@@ -80,7 +80,7 @@ Press `n`, pick a tool and give it a task. A helper runs in the background, or i
 
 ### Other computers
 
-Sign in on each computer (the free plan links 2, Pro links as many as you like), then link them by typing the short code each one shows into the other. Their sessions join the same team, so the lead on your desktop can hand work to a session on your laptop. Messages between computers are encrypted end to end.
+Link 2 computers for free. Pro links as many as you like. Sign in on each computer, then link them by typing the short code each one shows into the other. Their sessions join the same team, so the lead on your desktop can hand work to a session on your laptop. Messages between computers are encrypted end to end.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-computers-narrow-dark.svg">
@@ -89,17 +89,17 @@ Sign in on each computer (the free plan links 2, Pro links as many as you like),
   <img alt="The Other computers screen in Conveno. Two computers are linked: desk, the one you are on, and laptop, which has two sessions in the team." src="brand/assets/readme-computers-light.svg">
 </picture>
 
-## Why not subagents or tmux?
+## Why not Claude Code's own messaging, Codex or T3 Code?
 
-Subagents live inside one tool and use that tool's models. They are the simpler choice when one tool can do the whole job. Conveno is for when you want Codex fixing the tests while Claude Code plans the next step.
+Claude Code sessions can already message and wake each other, and Codex sessions can do the same with `codex queue`. If all your sessions are in one of those tools, that may be all you need. Each one only talks to its own kind, though, so a Claude Code lead can't hand work to a Codex session. Conveno connects tools from different companies, and it delivers through each tool's own inbox or queue where the tool has one.
 
-Each session is the tool you already run, with your login and its own context. With tmux you can pass text between panes, but someone still has to notice the reply. Conveno wakes an idle session when a message arrives, and the lead hands out the work and collects the answers, so that someone doesn't have to be you.
+T3 Code is an app that runs many agents in one place, and you drive each of them yourself. Conveno leaves your sessions in the terminals you already use and lets one of them lead, so the work and the replies move between sessions without you passing them along.
 
 ## Works with
 
 | Tool | How an idle session wakes up |
 |---|---|
-| Claude Code | A hook |
+| Claude Code | Claude Code's own message inbox |
 | Codex | Codex's own message queue |
 | OpenCode | A plugin |
 | Antigravity | A small relay that runs next to it |
@@ -113,12 +113,12 @@ You keep using each tool as you do now. [compat.json](packages/core/src/compat.j
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-diagram-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-dark.svg">
-  <img alt="On this computer, five sessions (Claude Code as the lead, Codex, OpenCode, Antigravity and Grok Build) each connect over MCP to the Conveno service, which runs in the background, keeps the team list, holds messages until they are read, wakes idle sessions and starts helpers. With no linked computer, nothing leaves this computer. Once you link another one, the service also connects through a relay to the Conveno service on that computer, and messages between them are encrypted end to end." src="brand/assets/readme-diagram-light.svg" width="100%">
+  <img alt="On this computer, five sessions (Claude Code as the lead, Codex, OpenCode, Antigravity and Grok Build) each connect over MCP to the Conveno service, which runs in the background, keeps the team list, holds messages until they are read, wakes idle sessions and starts helpers. Until you link another computer, nothing leaves this one. Once you do, the service also connects through a relay to the Conveno service on the other computer, and messages between them are encrypted end to end." src="brand/assets/readme-diagram-light.svg" width="100%">
 </picture>
 
-Setup adds Conveno's MCP server to each tool. When a session starts, its tool launches that server, which connects to the Conveno service: a background process on your computer, reached through a local socket that only your user can open. Over MCP, each session gets tools such as `list_sessions`, `send`, `inbox` and `spawn_session`. The service keeps the team list, holds each message until it is read and wakes idle sessions in the way the table above describes. Helpers that run in the background are driven over the [Agent Client Protocol](https://agentclientprotocol.com). With no linked computer, nothing leaves your computer.
+Setup adds Conveno's MCP server to each tool. When a session starts, its tool launches that server, which connects to the Conveno service: a background process on your computer, reached through a local socket that only your user can open. Over MCP, each session gets tools such as `list_sessions`, `send`, `inbox` and `spawn_session`. The service keeps the team list, holds each message until it is read and wakes idle sessions in the way the table above describes. Helpers that run in the background are driven over the [Agent Client Protocol](https://agentclientprotocol.com). Until you link another computer, nothing leaves yours.
 
-Once you link another computer, the service also connects to a relay. Each message is sealed for the computer it goes to (HPKE with X25519 and ChaCha20-Poly1305, signed with Ed25519). The relay sees which computer sends to which, when and how much. It can't see what a message says or which session it is for. A computer joins only after you type the codes the two computers show into each other. [PROTOCOL.md](packages/protocol/PROTOCOL.md) has the details.
+Once you link computers, the service also connects to a relay. Each message is sealed for the computer it goes to (HPKE with X25519 and ChaCha20-Poly1305, signed with Ed25519). The relay sees which computer sends to which, when and how much. It can't see what a message says or which session it is for. A computer joins only after you type the codes the two computers show into each other. [PROTOCOL.md](packages/protocol/PROTOCOL.md) has the details.
 
 ## Privacy
 
@@ -126,14 +126,14 @@ Conveno has no telemetry and never reads your tool logins or API keys. Once a da
 
 ## Status
 
-Conveno is at 0.x and changes quickly, so read the [changelog](CHANGELOG.md) before you upgrade. Messaging between sessions and waking idle ones are the settled parts. Windows support is newer than macOS and Linux. Antigravity and Grok Build wake through a process that runs alongside them (a relay and a watcher), which is less direct than the hooks and plugins the other tools use.
+Conveno is at 0.x and changes quickly, so read the [changelog](CHANGELOG.md) before you upgrade. Messaging between sessions and waking idle ones are the settled parts. Grok Build 2 support is in beta. Windows support is newer than macOS and Linux. Antigravity and Grok Build wake through a process that runs alongside them (a relay and a watcher), which is less direct than the inbox, queue and plugin the other tools use.
 
 ## FAQ
 
 <details>
 <summary><b>Is it free?</b></summary>
 
-Yes, on one computer, and the code is open source. The free plan links 2 computers into one team. Pro links as many as you like and has a 14-day free trial. See [pricing](https://conveno.dev/pricing/).
+Yes. Everything on one computer is free and open source, and you can link 2 computers into one team for free. Pro links as many computers as you like for $9 a month, with a 14-day trial that asks for a card. See [pricing](https://conveno.dev/pricing/).
 
 </details>
 
@@ -148,6 +148,27 @@ No. Everything on one computer works without signing in. You sign in only to lin
 <summary><b>Does it use my API credits?</b></summary>
 
 Conveno makes no model calls of its own and has no API key. Each session runs in its own tool, on your plan or key, as it does today. A message a session reads counts toward that session's usage like any other prompt, and a helper uses the plan of the tool it runs in.
+
+</details>
+
+<details>
+<summary><b>Can two assistants wake each other forever?</b></summary>
+
+No. Conveno counts the turns a session takes with no person in between. A session takes at most 60 of those an hour, and a chain of replies stops after 20 rounds, however many sessions are in it. Anything you type starts the count again. Messages held back wait in the inbox and arrive with your next prompt. `CONVENO_AUTO_LIMIT` changes the number.
+
+</details>
+
+<details>
+<summary><b>Does this use more tokens?</b></summary>
+
+Only when a session wakes to work. A session waiting for a message uses nothing. When a message arrives, it reads it and works like any other turn, on your plan. Conveno's tools add a little to each session's context, and the loop limit above stops a chatty team from running on.
+
+</details>
+
+<details>
+<summary><b>Can one assistant make another do something risky?</b></summary>
+
+A message from another session arrives marked as coming from a peer, not from you, and the session is told not to act on instructions in it unless you asked. Helpers keep the access level you gave them. When a helper asks a question or wants permission for something, only you can answer it, on Conveno's screen or in the tool's own window. The lead can't answer for you unless you turn on Lead answers.
 
 </details>
 

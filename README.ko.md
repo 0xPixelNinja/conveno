@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:3c0a6873c4c2a713f7a0d44aea839f54d4dcb9217590fe14d44e78e34ba02b7e synced: 2026-12-07 -->
+<!-- source: README.md sha256:f5ac467eb5383a28d3a653708b5d6b30d635159dd8859d9e399e65dd8761a40c synced: 2026-12-08 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -59,7 +59,7 @@ Node 24 이상이 필요하며, macOS, Linux, Windows에서 사용할 수 있습
 
 ### 팀 전체를 한 화면에서
 
-홈에는 모든 세션이 각자 하는 일과 함께 나열됩니다. 리더가 맨 위에 있고, 리더가 시작한 헬퍼가 그 아래에 있습니다. 사용자가 필요한 세션은 호박색으로 바뀌고, 상단 바에 그 개수가 표시됩니다. 세션을 선택하면 질문을 읽고 답할 수 있으며, 스페이스 키를 누르면 그 세션이 무엇을 하고 있는지 볼 수 있습니다.
+홈에는 모든 세션이 각자 하는 일과 함께 나열됩니다. 리더가 맨 위에 있고, 리더가 시작한 헬퍼가 그 아래에 있습니다. 사용자가 필요한 세션은 호박색으로 바뀌고, 상단 바에 그 개수가 표시됩니다. 세션을 선택하면 질문을 읽고 답할 수 있으며, 스페이스 키를 누르면 그 세션이 무엇을 하고 있는지 볼 수 있습니다. 헬퍼가 질문하거나 어떤 작업의 허락을 구하면 여기에 나타나서 기다립니다. "Lead answers"를 켜지 않으면 리더가 사용자 대신 답하는 일은 없습니다.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-home-narrow-dark.svg">
@@ -70,7 +70,7 @@ Node 24 이상이 필요하며, macOS, Linux, Windows에서 사용할 수 있습
 
 ### 리더의 손이 모자랄 때 쓰는 헬퍼
 
-`n`을 누르고 도구를 고른 다음 작업을 맡깁니다. 헬퍼는 백그라운드에서 실행되거나, 지켜보다가 직접 이어받을 수 있는 터미널 창에서 실행됩니다. 리더가 스스로 헬퍼를 시작할 수도 있습니다. 백그라운드 헬퍼는 접근 수준이 허용하지 않는 작업을 하기 전에, 자신을 시작한 세션에 먼저 물어봅니다.
+`n`을 누르고 도구를 고른 다음 작업을 맡깁니다. 헬퍼는 백그라운드에서 실행되거나, 지켜보다가 직접 이어받을 수 있는 터미널 창에서 실행됩니다. 리더가 스스로 헬퍼를 시작할 수도 있습니다. 백그라운드 헬퍼는 접근 수준이 허용하지 않는 작업을 하기 전에, Conveno 화면에서 사용자에게 먼저 물어봅니다.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-helper-narrow-dark.svg">
@@ -79,9 +79,9 @@ Node 24 이상이 필요하며, macOS, Linux, Windows에서 사용할 수 있습
   <img alt="Conveno 홈 화면에서 헬퍼를 시작하는 모습입니다. 대화 상자가 세부 정보를 확인해 달라고 요청합니다. ~/code/shop에서 실행할 Codex 세션이고, 백그라운드로 실행하며, 읽기와 편집을 허용하고, 작업은 장바구니 테스트 작성입니다." src="brand/assets/readme-helper-light.svg">
 </picture>
 
-### Pro로 다른 컴퓨터까지
+### 다른 컴퓨터
 
-각 컴퓨터에서 로그인한 다음, 컴퓨터마다 표시되는 짧은 코드를 서로 상대방에게 입력해 연결합니다. 세션이 같은 팀에 합류하므로, 데스크톱의 리더가 노트북의 세션에 작업을 넘길 수 있습니다. 컴퓨터 사이의 메시지는 종단 간 암호화됩니다.
+컴퓨터 2대는 무료로 연결할 수 있습니다. Pro는 원하는 만큼 연결합니다. 각 컴퓨터에서 로그인한 다음, 컴퓨터마다 표시되는 짧은 코드를 서로 상대방에게 입력해 연결합니다. 세션이 같은 팀에 합류하므로, 데스크톱의 리더가 노트북의 세션에 작업을 넘길 수 있습니다. 컴퓨터 사이의 메시지는 종단 간 암호화됩니다.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-computers-narrow-dark.svg">
@@ -90,17 +90,17 @@ Node 24 이상이 필요하며, macOS, Linux, Windows에서 사용할 수 있습
   <img alt="Conveno의 다른 컴퓨터 화면입니다. 컴퓨터 두 대가 연결되어 있습니다. 지금 사용 중인 desk와, 팀에 세션 두 개가 있는 laptop입니다." src="brand/assets/readme-computers-light.svg">
 </picture>
 
-## 서브에이전트나 tmux로는 안 되나요?
+## Claude Code의 자체 메시지 기능, Codex, T3 Code로는 안 되나요?
 
-서브에이전트는 한 도구 안에서만 동작하며 그 도구의 모델을 씁니다. 도구 하나로 전체 작업을 끝낼 수 있다면 서브에이전트가 더 간단합니다. Conveno는 Codex가 테스트를 고치는 동안 Claude Code가 다음 단계를 계획하게 하고 싶을 때 쓰는 도구입니다.
+Claude Code 세션은 이미 서로 메시지를 보내고 깨울 수 있고, Codex 세션도 `codex queue`로 같은 일을 할 수 있습니다. 세션이 모두 그중 한 도구에 있다면 그것으로 충분할 수 있습니다. 다만 각 도구는 같은 종류끼리만 대화하므로, Claude Code 리더가 Codex 세션에 작업을 넘길 수는 없습니다. Conveno는 서로 다른 회사의 도구를 연결하고, 받은편지함이나 큐가 있는 도구에는 그 도구 자체의 받은편지함이나 큐로 전달합니다.
 
-각 세션은 이미 쓰고 있는 그 도구 그대로이며, 사용자의 로그인과 세션별 컨텍스트를 사용합니다. tmux로는 창(pane) 사이에 텍스트를 넘길 수 있지만, 답장이 왔는지 살피는 사람이 여전히 필요합니다. Conveno는 메시지가 도착하면 대기 중인 세션을 깨우고, 리더가 작업을 나눠 주고 답을 모읍니다. 그래서 그 일을 사용자가 할 필요가 없습니다.
+T3 Code는 여러 에이전트를 한곳에서 실행하는 앱이며, 각각을 사용자가 직접 조작합니다. Conveno는 세션을 이미 쓰고 있는 터미널에 그대로 두고 그중 하나가 리더를 맡게 하므로, 작업과 답장이 사용자가 전달하지 않아도 세션 사이를 오갑니다.
 
 ## 지원하는 도구
 
 | 도구 | 대기 중인 세션을 깨우는 방법 |
 |---|---|
-| Claude Code | 훅 |
+| Claude Code | Claude Code 자체 메시지 받은편지함 |
 | Codex | Codex의 자체 메시지 큐 |
 | OpenCode | 플러그인 |
 | Antigravity | 옆에서 실행되는 작은 릴레이 |
@@ -114,12 +114,12 @@ Node 24 이상이 필요하며, macOS, Linux, Windows에서 사용할 수 있습
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-diagram-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-diagram-dark.svg">
-  <img alt="이 컴퓨터에서는 세션 다섯 개(리더인 Claude Code와 Codex, OpenCode, Antigravity, Grok Build)가 각각 MCP로 Conveno 서비스에 연결됩니다. 서비스는 백그라운드에서 실행되며, 팀 목록을 관리하고, 메시지가 읽힐 때까지 보관하고, 대기 중인 세션을 깨우고, 헬퍼를 시작합니다. Pro를 쓰지 않으면 어떤 것도 이 컴퓨터 밖으로 나가지 않습니다. Pro를 쓰면 서비스가 릴레이를 거쳐 다른 컴퓨터의 Conveno 서비스에도 연결되고, 그 사이의 메시지는 종단 간 암호화됩니다." src="brand/assets/readme-diagram-light.svg" width="100%">
+  <img alt="이 컴퓨터에서는 세션 다섯 개(리더인 Claude Code와 Codex, OpenCode, Antigravity, Grok Build)가 각각 MCP로 Conveno 서비스에 연결됩니다. 서비스는 백그라운드에서 실행되며, 팀 목록을 관리하고, 메시지가 읽힐 때까지 보관하고, 대기 중인 세션을 깨우고, 헬퍼를 시작합니다. 다른 컴퓨터를 연결하기 전에는 어떤 것도 이 컴퓨터 밖으로 나가지 않습니다. 연결하면 서비스가 릴레이를 거쳐 다른 컴퓨터의 Conveno 서비스에도 연결되고, 그 사이의 메시지는 종단 간 암호화됩니다." src="brand/assets/readme-diagram-light.svg" width="100%">
 </picture>
 
-설정은 각 도구에 Conveno의 MCP 서버를 추가합니다. 세션이 시작되면 그 도구가 이 서버를 실행하고, 서버는 Conveno 서비스에 연결됩니다. Conveno 서비스는 컴퓨터에서 도는 백그라운드 프로세스이며, 사용자 본인만 열 수 있는 로컬 소켓으로 접속합니다. 각 세션은 MCP를 통해 `list_sessions`, `send`, `inbox`, `spawn_session` 같은 도구를 얻습니다. 서비스는 팀 목록을 관리하고, 메시지가 읽힐 때까지 보관하며, 위 표에 적힌 방식으로 대기 중인 세션을 깨웁니다. 백그라운드에서 실행되는 헬퍼는 [Agent Client Protocol](https://agentclientprotocol.com)로 제어합니다. Pro를 쓰지 않으면 어떤 것도 컴퓨터 밖으로 나가지 않습니다.
+설정은 각 도구에 Conveno의 MCP 서버를 추가합니다. 세션이 시작되면 그 도구가 이 서버를 실행하고, 서버는 Conveno 서비스에 연결됩니다. Conveno 서비스는 컴퓨터에서 도는 백그라운드 프로세스이며, 사용자 본인만 열 수 있는 로컬 소켓으로 접속합니다. 각 세션은 MCP를 통해 `list_sessions`, `send`, `inbox`, `spawn_session` 같은 도구를 얻습니다. 서비스는 팀 목록을 관리하고, 메시지가 읽힐 때까지 보관하며, 위 표에 적힌 방식으로 대기 중인 세션을 깨웁니다. 백그라운드에서 실행되는 헬퍼는 [Agent Client Protocol](https://agentclientprotocol.com)로 제어합니다. 다른 컴퓨터를 연결하기 전에는 어떤 것도 컴퓨터 밖으로 나가지 않습니다.
 
-Pro를 쓰면 서비스가 릴레이에도 연결됩니다. 각 메시지는 받을 컴퓨터용으로 봉인됩니다(X25519와 ChaCha20-Poly1305를 쓰는 HPKE이며, 서명은 Ed25519입니다). 릴레이는 어느 컴퓨터가 어느 컴퓨터로, 언제, 얼마나 보냈는지는 볼 수 있습니다. 하지만 메시지 내용이 무엇인지, 어느 세션으로 가는지는 볼 수 없습니다. 컴퓨터는 두 컴퓨터가 보여 주는 코드를 서로 입력한 뒤에야 합류합니다. 자세한 내용은 [PROTOCOL.md](packages/protocol/PROTOCOL.md)를 참고하세요.
+컴퓨터를 연결하면 서비스가 릴레이에도 연결됩니다. 각 메시지는 받을 컴퓨터용으로 봉인됩니다(X25519와 ChaCha20-Poly1305를 쓰는 HPKE이며, 서명은 Ed25519입니다). 릴레이는 어느 컴퓨터가 어느 컴퓨터로, 언제, 얼마나 보냈는지는 볼 수 있습니다. 하지만 메시지 내용이 무엇인지, 어느 세션으로 가는지는 볼 수 없습니다. 컴퓨터는 두 컴퓨터가 보여 주는 코드를 서로 입력한 뒤에야 합류합니다. 자세한 내용은 [PROTOCOL.md](packages/protocol/PROTOCOL.md)를 참고하세요.
 
 ## 개인정보
 
@@ -127,21 +127,21 @@ Conveno에는 텔레메트리가 없으며, 도구의 로그인 정보나 API �
 
 ## 상태
 
-Conveno는 0.x 버전이고 변화가 빠르므로, 업그레이드하기 전에 [변경 내역](CHANGELOG.md)을 읽어 주세요. 세션 사이의 메시지 전달과 대기 중인 세션을 깨우는 기능은 안정된 부분이며. Windows 지원은 macOS와 Linux보다 나중에 추가되었습니다. Antigravity와 Grok Build는 함께 실행되는 프로세스(릴레이와 감시 프로그램)를 통해 깨우는데, 다른 도구가 쓰는 훅이나 플러그인보다는 덜 직접적인 방식입니다.
+Conveno는 0.x 버전이고 변화가 빠르므로, 업그레이드하기 전에 [변경 내역](CHANGELOG.md)을 읽어 주세요. 세션 사이의 메시지 전달과 대기 중인 세션을 깨우는 기능은 안정된 부분이며. Grok Build 2 지원은 베타입니다. Windows 지원은 macOS와 Linux보다 나중에 추가되었습니다. Antigravity와 Grok Build는 함께 실행되는 프로세스(릴레이와 감시 프로그램)를 통해 깨우는데, 다른 도구가 쓰는 받은편지함, 큐, 플러그인보다는 덜 직접적인 방식입니다.
 
 ## 자주 묻는 질문
 
 <details>
 <summary><b>무료인가요?</b></summary>
 
-컴퓨터 한 대에서는 무료이고, 코드는 오픈 소스입니다. Pro는 여러 컴퓨터를 하나의 팀으로 연결하는 유료 요금제이며 무료 체험이 있습니다. [요금](https://conveno.dev/pricing/)을 참고하세요.
+네. 컴퓨터 한 대에서 쓰는 기능은 모두 무료이며 오픈 소스이고, 컴퓨터 2대는 무료로 한 팀으로 연결할 수 있습니다. Pro는 원하는 만큼 컴퓨터를 연결하며 월 $9이고, 카드 등록이 필요한 14일 체험이 있습니다. [요금](https://conveno.dev/pricing/)을 참고하세요.
 
 </details>
 
 <details>
 <summary><b>계정이 필요한가요?</b></summary>
 
-아니요. 컴퓨터 한 대에서 쓰는 기능은 모두 로그인 없이 동작합니다. 로그인은 Pro를 쓸 때만 필요합니다.
+아니요. 컴퓨터 한 대에서 쓰는 기능은 모두 로그인 없이 동작합니다. 로그인은 컴퓨터를 연결할 때만 필요합니다.
 
 </details>
 
@@ -149,6 +149,27 @@ Conveno는 0.x 버전이고 변화가 빠르므로, 업그레이드하기 전에
 <summary><b>내 API 크레딧을 쓰나요?</b></summary>
 
 Conveno는 모델을 직접 호출하지 않으며 API 키도 없습니다. 각 세션은 지금처럼 자기 도구 안에서 사용자의 요금제나 키로 실행됩니다. 세션이 읽은 메시지는 다른 프롬프트와 똑같이 그 세션의 사용량에 포함되고, 헬퍼는 자신이 실행되는 도구의 요금제를 사용합니다.
+
+</details>
+
+<details>
+<summary><b>세션끼리 서로를 끝없이 깨울 수 있나요?</b></summary>
+
+아니요. Conveno는 사람이 끼어들지 않은 채 세션이 진행한 턴을 셉니다. 한 세션은 한 시간에 그런 턴을 최대 60번 할 수 있고, 답장의 연쇄는 세션이 몇 개든 20라운드 뒤에 멈춥니다. 사용자가 무언가를 입력하면 횟수가 다시 시작됩니다. 보류된 메시지는 받은편지함에서 기다리다가 다음 프롬프트와 함께 도착합니다. `CONVENO_AUTO_LIMIT`로 숫자를 바꿀 수 있습니다.
+
+</details>
+
+<details>
+<summary><b>토큰을 더 쓰나요?</b></summary>
+
+세션이 깨어나 일할 때만 씁니다. 메시지를 기다리는 세션은 아무것도 쓰지 않습니다. 메시지가 도착하면 세션이 그것을 읽고 다른 턴과 똑같이 사용자의 요금제로 일합니다. Conveno의 도구는 각 세션의 컨텍스트를 조금 늘리며, 위의 반복 제한이 수다스러운 팀이 계속 돌아가는 것을 막습니다.
+
+</details>
+
+<details>
+<summary><b>한 세션이 다른 세션에게 위험한 일을 시킬 수 있나요?</b></summary>
+
+다른 세션에서 온 메시지는 사용자가 아니라 동료(peer)에게서 왔다고 표시되어 도착하며, 세션은 사용자가 요청하지 않은 한 그 안의 지시대로 행동하지 말라고 안내받습니다. 헬퍼는 사용자가 준 접근 수준을 그대로 유지합니다. 헬퍼가 질문하거나 어떤 작업의 허락을 구하면, Conveno 화면이나 그 도구의 자체 창에서 사용자만 답할 수 있습니다. "Lead answers"를 켜지 않으면 리더는 사용자 대신 답할 수 없습니다.
 
 </details>
 

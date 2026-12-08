@@ -1,7 +1,7 @@
 /**
  * Draws three screens for the README's feature list, with a small made-up team, and writes each as
  * two SVGs in brand/assets: readme-setup-*.svg (the first run, setting things up, with details),
- * readme-helper-*.svg (starting a helper) and readme-computers-*.svg (other computers, Pro).
+ * readme-helper-*.svg (starting a helper) and readme-computers-*.svg (other computers).
  * The home screen comes from readme-shot.tsx. Like there, the app sits on a dark terminal and only
  * the window frame follows the page theme.
  *
@@ -212,7 +212,7 @@ async function drawComputers(cols: number): Promise<string> {
     sessions: team(),
     activity,
     setup: setupOf(),
-    account: { signedIn: true, plan: "pro" },
+    account: { signedIn: true, plan: "free" },
     relay: {
       state: "connected",
       device: { deviceId: "desk", name: "desk", fingerprint: "ab:cd" },
