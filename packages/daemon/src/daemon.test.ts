@@ -1459,10 +1459,10 @@ describe("liveness", () => {
     h.daemon.sweep();
     const queued = await c.call("message.send", text("orchestrator", b.id));
     expect(queued.deliveredTo).toMatchObject({ id: a.id, presence: "offline" });
-    // A new window may take the name; the closed lead keeps the role.
+    // A new window in its folder is the lead's session again, name and role kept.
     const again = await register(c, { hostPid: 5003 });
-    expect(again.session.name).toBe(a.name);
-    expect(again.session.isOrchestrator).toBe(false);
+    expect(again.session.id).toBe(a.id);
+    expect(again.session.isOrchestrator).toBe(true);
     const byId = await c.call("message.send", text(a.id, b.id));
     expect(byId.deliveredTo.id).toBe(a.id);
   });
