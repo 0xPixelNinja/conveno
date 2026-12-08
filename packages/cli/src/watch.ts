@@ -229,6 +229,17 @@ export async function runWatch(ctx: Ctx, argv: string[], deps: WatchDeps = {}): 
     const session = await findSession(client, name);
     if (!session) return end(`no session named "${oneLine(name, NAME_BYTES).text}"`, 1);
     if (session.status === "offline") return end("the session is offline", 1);
+    // Started without an id (the model starts it from the rules in the first turn), the watcher
+    // serves the conversation the session is on now: the turn that runs this command is that
+    // conversation's, because only a conversation start or a prompt moves the session. So after
+    // `/new` the old conversation's watcher stops, instead of waking a conversation nobody sees.
+    const served =
+      conversation ??
+      (session.cli === "grok" &&
+      session.nativeId !== undefined &&
+      CONVERSATION.test(session.nativeId)
+        ? session.nativeId
+        : undefined);
 
     const runWaker = deps.runWaker ?? sharedWaker;
 
@@ -236,7 +247,7 @@ export async function runWatch(ctx: Ctx, argv: string[], deps: WatchDeps = {}): 
       client,
       sessionId: session.id,
       signal: controller.signal,
-      ...(conversation === undefined ? {} : { nativeId: conversation }),
+      ...(served === undefined ? {} : { nativeId: served }),
       inject: async (_text, messages, batch) => {
         const lines = watchLines(messages, batch?.orchestrator ?? null);
         if (lines.length === 0) return false;

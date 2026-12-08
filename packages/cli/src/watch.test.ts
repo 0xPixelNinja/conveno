@@ -244,6 +244,29 @@ describe("conveno watch", () => {
     expect(seen).toBeUndefined();
   });
 
+  it("serves the session's current Grok conversation when started without an id", async () => {
+    // The model starts the watcher from the rules in the first turn, with no --conversation.
+    // Bound to that conversation, it stops after `/new` instead of waking the hidden one.
+    let seen: string | undefined;
+    const run: RunWaker = async (o) => {
+      seen = o.nativeId;
+      return "aborted";
+    };
+    const bound = await fixture([{ ...me, nativeId: "conv-old" }]);
+    await runWatch(bound.c, ["grok@web"], { runWaker: run });
+    expect(seen).toBe("conv-old");
+    // An id the agent was asked to pass wins.
+    await runWatch(bound.c, ["grok@web", "--conversation", "conv-new"], { runWaker: run });
+    expect(seen).toBe("conv-new");
+    // No conversation yet, an id that is not plain, or another CLI: no binding.
+    for (const s of [me, { ...me, nativeId: "a b" }, { ...me, cli: "codex", nativeId: "t-1" }]) {
+      seen = "unset";
+      const f = await fixture([s]);
+      await runWatch(f.c, ["grok@web"], { runWaker: run });
+      expect(seen).toBeUndefined();
+    }
+  });
+
   it("parses the conversation flag in both spellings and refuses the rest", () => {
     expect(parseWatchArgs(["grok@web"])).toEqual({ name: "grok@web" });
     expect(parseWatchArgs(["grok@web", "--conversation", "a-1"])).toEqual({
