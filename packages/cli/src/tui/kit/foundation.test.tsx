@@ -438,7 +438,7 @@ describe("Table", () => {
 
   const rows: Row[] = [
     { id: "g1", name: "", state: "", model: "", age: "", group: "this computer" },
-    { id: "1", name: "Claude Code boss", state: "working", model: "sonnet · high", age: "42m" },
+    { id: "1", name: "Claude Code main", state: "working", model: "sonnet · high", age: "42m" },
     {
       id: "2",
       name: "├─ Codex 日本",
@@ -527,7 +527,7 @@ describe("Table", () => {
       </Kit>,
       60,
     );
-    expect(lines(r.lastFrame())[1]?.startsWith("> Claude Code boss")).toBe(true);
+    expect(lines(r.lastFrame())[1]?.startsWith("> Claude Code main")).toBe(true);
   });
 });
 

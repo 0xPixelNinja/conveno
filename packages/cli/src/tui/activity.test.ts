@@ -10,7 +10,7 @@ import {
 import { sessionLabel, shortName, toolName } from "./names.js";
 import { session } from "./test-helpers.js";
 
-const claude = session(1, { name: "boss", cli: "claude", status: "idle" });
+const claude = session(1, { name: "main", cli: "claude", status: "idle" });
 const codex = session(2, { name: "api-fix", cli: "codex", status: "idle" });
 const grok = session(3, { name: "docs", cli: "grok", status: "idle" });
 
@@ -87,7 +87,7 @@ describe("activity: messages", () => {
   it("resolves a name, and lead", () => {
     const t = createActivityTracker();
     const lead = { ...claude, isOrchestrator: true } as Session;
-    expect(t.handle(text(codex, "boss", "hi"), [lead, codex], 1).message?.to).toBe(claude.id);
+    expect(t.handle(text(codex, "main", "hi"), [lead, codex], 1).message?.to).toBe(claude.id);
     expect(t.handle(text(codex, "lead", "hi"), [lead, codex], 2).message?.to).toBe(claude.id);
   });
 

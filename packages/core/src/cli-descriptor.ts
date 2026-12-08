@@ -1,6 +1,6 @@
 import type { CliKind, DeliveryTier } from "@conveno/protocol";
+import type { WorkerModelChoice } from "./helper-models.js";
 import type { WorkerAccess } from "./spawn/access.js";
-import type { WorkerModelChoice } from "./worker-models.js";
 
 // Everything Conveno knows about one CLI outside its adapter: names, binaries, install route,
 // spawn flags. One descriptor per CLI lives in `clis/<cli>.ts`; `clis/index.ts` lists them, and the
@@ -27,7 +27,7 @@ export interface SpawnCliSpec {
   /** Where each flag above is documented. */
   docs: readonly string[];
   /**
-   * The CLI's Agent Client Protocol server on stdio, when it has one. Conveno drives a worker
+   * The CLI's Agent Client Protocol server on stdio, when it has one. Conveno drives a helper
    * through it for every background spawn; a window spawn runs the CLI itself.
    */
   acp?: AcpCliSpec;
@@ -45,7 +45,7 @@ export interface AcpCliSpec {
    */
   modes?: Partial<Record<WorkerAccess, string>>;
   /**
-   * `_meta` for `session/new`. Grok uses it to turn off its own always-approve for the worker's
+   * `_meta` for `session/new`. Grok uses it to turn off its own always-approve for the helper's
    * session, so every call it would ask about reaches Conveno, which applies the access preset.
    */
   sessionMeta?: Readonly<Record<string, boolean | string>>;
@@ -122,7 +122,7 @@ export interface CliDescriptor {
   oneWindowPerHost: boolean;
   /**
    * How a message reaches an idle session of this CLI: `next_turn` when its hooks can hand text to
-   * the agent at the next turn, `inbox` when the agent has to pull it. Background (ACP) workers
+   * the agent at the next turn, `inbox` when the agent has to pull it. Background (ACP) helpers
    * are always `acp`; the daemon sets that itself.
    */
   deliveryTier: Extract<DeliveryTier, "next_turn" | "inbox">;

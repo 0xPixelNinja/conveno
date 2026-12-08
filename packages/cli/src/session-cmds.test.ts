@@ -12,7 +12,7 @@ afterEach(async () => {
 interface Fixture {
   c: TestCtx;
   client: ConvenoClient;
-  boss: string;
+  leader: string;
   worker: string;
 }
 
@@ -34,10 +34,10 @@ async function withSessions(run: (f: Fixture) => Promise<void>): Promise<void> {
         cwd: "/work/app",
         repo: { root: "/work/app" },
       } as never);
-    const boss = (await reg("boss")).session;
+    const leader = (await reg("leader")).session;
     const worker = (await reg("worker")).session;
-    await client["orchestrator.claim"]({ sessionId: boss.id });
-    await run({ c, client, boss: boss.id, worker: worker.id });
+    await client["orchestrator.claim"]({ sessionId: leader.id });
+    await run({ c, client, leader: leader.id, worker: worker.id });
   } finally {
     await client.close();
     await d.stop();
@@ -78,10 +78,10 @@ describe("conveno send", () => {
   });
 
   it("sends to lead", async () => {
-    await withSessions(async ({ c, client, boss }) => {
+    await withSessions(async ({ c, client, leader }) => {
       expect(await main(["send", "lead", "hello"], c)).toBe(0);
-      expect(c.outText()).toContain("Sent to boss.");
-      const { messages } = await client["message.inbox"]({ sessionId: boss as never });
+      expect(c.outText()).toContain("Sent to leader.");
+      const { messages } = await client["message.inbox"]({ sessionId: leader as never });
       expect(messages.some((m) => m.kind === "text")).toBe(true);
     });
   });
@@ -122,7 +122,7 @@ describe("conveno rename", () => {
 
   it("refuses a taken name and an unknown session", async () => {
     await withSessions(async ({ c }) => {
-      expect(await main(["rename", "worker", "boss"], c)).toBe(1);
+      expect(await main(["rename", "worker", "leader"], c)).toBe(1);
       expect(c.errText()).toContain("already used");
       expect(await main(["rename", "ghost", "x"], c)).toBe(1);
       expect(c.errText()).toContain('No session "ghost"');
@@ -154,12 +154,12 @@ describe("conveno lead", () => {
   });
 
   it("--clear leaves no lead, tells the old lead, and is harmless when there is none", async () => {
-    await withSessions(async ({ c, client, boss }) => {
+    await withSessions(async ({ c, client, leader }) => {
       expect(await main(["lead", "--clear"], c)).toBe(0);
       expect(c.outText()).toContain("No session is the lead now.");
       const { sessions } = await client["session.list"]({});
       expect(sessions.some((s) => s.isOrchestrator)).toBe(false);
-      const { messages } = await client["message.inbox"]({ sessionId: boss as never });
+      const { messages } = await client["message.inbox"]({ sessionId: leader as never });
       expect(JSON.stringify(messages)).toContain("No session is the lead now");
       expect(await main(["lead", "--clear"], c)).toBe(0);
       expect(c.outText()).toContain("No session was the lead.");

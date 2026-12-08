@@ -164,7 +164,7 @@ describe("runAgyRelay", () => {
     }
   });
 
-  it("does nothing in an ACP worker", async () => {
+  it("does nothing in an ACP helper", async () => {
     const c = await make({
       env: { ...agyEnv, CONVENO_ACP_WORKER: "1" },
       connect: (async () => expect.unreachable()) as never,

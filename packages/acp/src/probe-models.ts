@@ -1,5 +1,5 @@
 // Ask a CLI's ACP server which models and effort levels it offers, without sending a prompt:
-// start it the way a worker starts, `initialize`, `session/new`, read `configOptions`, stop it.
+// start it the way a helper starts, `initialize`, `session/new`, read `configOptions`, stop it.
 import { Readable, Writable } from "node:stream";
 import {
   PROTOCOL_VERSION as ACP_PROTOCOL_VERSION,
@@ -27,7 +27,7 @@ export interface ProbeOptions {
   platform: string;
   /** The user's home folder: the probe's session is created there. */
   home: string;
-  /** The user allowed ACP workers to fetch adapters with npx. */
+  /** The user allowed ACP helpers to fetch adapters with npx. */
   npxConsent: boolean;
   which?: (name: string) => string | undefined;
   now?: () => Date;
@@ -81,7 +81,7 @@ export async function probeModelMenu(opts: ProbeOptions): Promise<ProbeResult> {
         message:
           res.reason === "no-npx"
             ? `${opts.cli} needs npx to start, and npx was not found. Install Node.js.`
-            : `${opts.cli} is not installed for background workers. Run conveno setup to set it up.`,
+            : `${opts.cli} is not installed for background helpers. Run conveno setup to set it up.`,
       };
     }
     if (res.run.source.startsWith("npx:") && opts.timeoutMs === undefined) {

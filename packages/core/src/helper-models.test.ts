@@ -11,7 +11,7 @@ import {
   readModelMenus,
   resolveWorkerModel,
   writeModelMenu,
-} from "./worker-models.js";
+} from "./helper-models.js";
 
 const CLAUDE_OPTIONS = [
   {
@@ -33,7 +33,7 @@ const CLAUDE_OPTIONS = [
   { id: "mode", category: "mode", currentValue: "plan", options: [{ value: "plan" }] },
 ];
 
-describe("worker models", () => {
+describe("helper models", () => {
   it("finds model and effort options by category, else by id, flattening groups", () => {
     expect(findModelOption(CLAUDE_OPTIONS, "model")?.values.map((v) => v.value)).toEqual([
       "default",

@@ -101,9 +101,9 @@ export class Daemon {
   readonly startedMs: number;
   /** When each session last sent a message (since this daemon started). */
   readonly lastSent = new Map<string, string>();
-  /** The model label a worker host reported at registration. Memory only. */
+  /** The model label a helper host reported at registration. Memory only. */
   readonly modelLabels = new Map<string, string>();
-  /** Permission requests of workers that wait for their spawner, by request id. In memory only. */
+  /** Permission requests of helpers that wait for their spawner, by request id. In memory only. */
   readonly asks = new Map<
     string,
     {
@@ -130,7 +130,7 @@ export class Daemon {
   readonly quickWakes = new Map<string, number>();
   /** When the current listener of each session first asked (`turn.wake`), in ms. */
   readonly listenerSince = new Map<string, number>();
-  /** The task each worker's lead gave it, until the lead sends it something new (results.ts). */
+  /** The task each helper's lead gave it, until the lead sends it something new (results.ts). */
   readonly openTasks = new Map<string, OpenTask[]>();
   /** When the person typed the turn each session is in, until its result is posted. */
   readonly typedTurns = new Map<string, string>();

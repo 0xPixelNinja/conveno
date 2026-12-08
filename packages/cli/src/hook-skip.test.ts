@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { hookSkipped } from "./hook-skip.js";
 
 describe("hookSkipped", () => {
-  it("skips every hook in an ACP worker", () => {
+  it("skips every hook in an ACP helper", () => {
     for (const cli of ["claude", "codex", "grok", "opencode", "antigravity"]) {
       expect(hookSkipped(["hook", cli, "Stop"], { CONVENO_ACP_WORKER: "1" })).toBe(true);
     }
@@ -18,7 +18,7 @@ describe("hookSkipped", () => {
   it("runs hooks otherwise, and leaves other commands alone", () => {
     expect(hookSkipped(["hook", "claude", "Stop"], {})).toBe(false);
     expect(hookSkipped(["hook", "claude", "Stop"], { CONVENO_ACP_WORKER: "" })).toBe(false);
-    // The worker's own MCP server and every other command are not hooks.
+    // The helper's own MCP server and every other command are not hooks.
     expect(hookSkipped(["mcp", "--cli", "grok"], { CONVENO_ACP_WORKER: "1" })).toBe(false);
     expect(hookSkipped(["spawn", "grok"], { GROK_HOOK_EVENT: "x" })).toBe(false);
   });

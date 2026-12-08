@@ -1,4 +1,4 @@
-// Access presets for a worker Conveno drives over ACP: what it may do without asking. Kinds that a
+// Access presets for a helper Conveno drives over ACP: what it may do without asking. Kinds that a
 // preset does not cover (execute, delete, switch_mode, other) are not "allowed" here; the host
 // turns that into a question for the spawner.
 import { type AllowRule, isAllowed } from "./allow.js";
@@ -75,7 +75,7 @@ export function isSafeReadCommand(title: string): boolean {
   return SAFE_READ_COMMANDS.has(first.toLowerCase());
 }
 
-/** May a worker with this access, make this tool call without asking? */
+/** May a helper with this access, make this tool call without asking? */
 export function accessAllows(
   access: WorkerAccess,
   call: { kind?: string | null | undefined; title?: string | null | undefined },

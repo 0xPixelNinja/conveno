@@ -74,7 +74,7 @@ describe("convenoToolOf", () => {
 
   it("does not take a command, a file or another server's tool for one of Conveno's", () => {
     expect(
-      convenoToolOf({ title: "conveno send boss hi; rm -rf /", kind: "execute" }),
+      convenoToolOf({ title: "conveno send main hi; rm -rf /", kind: "execute" }),
     ).toBeUndefined();
     expect(convenoToolOf({ title: "conveno_send", kind: "execute" })).toBeUndefined();
     expect(convenoToolOf({ title: "conveno_send", kind: "edit" })).toBeUndefined();
@@ -106,7 +106,7 @@ describe("AllowListPolicy with Conveno's tools", () => {
   it("allows Antigravity's MCP Tool calls only to Conveno's server", async () => {
     const mcpAsk = (server: string) => ({
       ...ask("MCP Tool send", "execute"),
-      rawInput: { Arguments: { to: "boss", text: "hi" }, ServerName: server, ToolName: "send" },
+      rawInput: { Arguments: { to: "main", text: "hi" }, ServerName: server, ToolName: "send" },
     });
     expect((await policy.decide(mcpAsk("conveno"), signal)).allowed).toBe(true);
     expect((await policy.decide(mcpAsk("other"), signal)).allowed).toBe(false);

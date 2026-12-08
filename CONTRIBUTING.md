@@ -1,7 +1,7 @@
 # Contributing to Conveno
 
 Conveno is young and moving fast. It has a protocol, daemon, client, core, MCP
-server and CLI; an ACP host for background workers; the relay and crypto packages; and
+server and CLI; an ACP host for background helpers; the relay and crypto packages; and
 adapters for Claude, Codex, OpenCode, Grok and Antigravity. The most useful contributions right now
 are bug reports, tests, docs, protocol review and adapter research. Open an issue before starting
 anything large.

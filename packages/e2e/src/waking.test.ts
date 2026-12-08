@@ -37,7 +37,7 @@ const claudeContinue = (json: StopJson): string => {
   return json.hookSpecificOutput?.additionalContext ?? "";
 };
 
-describe("waking: the lead hands work to workers", () => {
+describe("waking: the lead hands work to helpers", () => {
   let t: TestEnv;
   let daemon: DaemonProc;
   let orch: FakeSession;
@@ -62,10 +62,10 @@ describe("waking: the lead hands work to workers", () => {
     if (t) await removeEnv(t);
   });
 
-  it("a busy Claude worker continues with the task at the end of its turn", async () => {
+  it("a busy Claude helper continues with the task at the end of its turn", async () => {
     const name = nameOf((await worker.call("whoami")).text);
     const ctx = { client, hostPid: worker.hostPid };
-    // A person typed a prompt: the worker is busy.
+    // A person typed a prompt: the helper is busy.
     expect((await claudeAdapter.hook("UserPromptSubmit", {}, ctx)).stdout).toBe("");
     const sent = await orch.call("send", { to: name, text: "run the parser tests" });
     expect(sent.text).toContain(name);
@@ -82,7 +82,7 @@ describe("waking: the lead hands work to workers", () => {
     expect(listed.text).toMatch(new RegExp(`${name}\\s.*idle`));
   });
 
-  it("a Codex worker continues at the end of its turn, even with stop_hook_active", async () => {
+  it("a Codex helper continues at the end of its turn, even with stop_hook_active", async () => {
     const name = nameOf((await codex.call("whoami")).text);
     const ctx = { client, hostPid: codex.hostPid };
     await codexAdapter.hook("UserPromptSubmit", {}, ctx);
@@ -169,7 +169,7 @@ describe.skipIf(process.platform === "win32")(
       }
     };
 
-    it("wakes an idle worker with exit code 2 and the task on stderr", async () => {
+    it("wakes an idle helper with exit code 2 and the task on stderr", async () => {
       const name = nameOf((await worker.call("whoami")).text);
       await arm();
       // Armed and waiting: nothing happens while no work is there.
@@ -182,7 +182,7 @@ describe.skipIf(process.platform === "win32")(
       expect(err).toContain("wake and build");
       expect(err).toContain(TASK_NOTICE);
       expect(readFileSync(outFile, "utf8")).toBe("");
-      // The wake made the worker busy; the Stop of that turn makes it idle again.
+      // The wake made the helper busy; the Stop of that turn makes it idle again.
       const ctx = { client, hostPid: worker.hostPid };
       expect((await claudeAdapter.hook("Stop", {}, ctx)).stdout).toBe("");
     });

@@ -805,7 +805,7 @@ if (readMarker(MARKER).kind !== "none") {
   }
 }
 
-// The ACP adapters are not fetched by this check: background workers are covered by the
+// The ACP adapters are not fetched by this check: background helpers are covered by the
 // @conveno/acp tests, and init is run without --acp-adapters.
 const acpSkip = "not part of this check";
 const autoSkip = flag("--no-auto") ? "skipped with --no-auto" : null;

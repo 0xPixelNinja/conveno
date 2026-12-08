@@ -4,7 +4,7 @@
 import type { CliKind } from "@conveno/protocol";
 import { Box, Text } from "ink";
 import { type ReactNode, useEffect, useReducer, useRef, useState } from "react";
-import { ACCESS_TEXT, WORKER_ACCESS } from "../../worker-access.js";
+import { ACCESS_TEXT, WORKER_ACCESS } from "../../helper-access.js";
 import {
   CardButtons,
   type CardFocus,
@@ -364,7 +364,7 @@ function LeadStep({ s, dispatch }: { s: State; dispatch(a: Action): void }) {
 function AccessStep({ s, dispatch }: { s: State; dispatch(a: Action): void }) {
   const count = useRows();
   const inner = useInner();
-  const sub = "Workers are sessions Conveno starts for you. You can change this later.";
+  const sub = "Helpers are sessions Conveno starts for you. You can change this later.";
   const [pick, setPick] = useState<string[]>([s.access]);
   const choose = (id: string | undefined): void => {
     const access = WORKER_ACCESS.find((a) => a === (id ?? s.access)) ?? s.access;
@@ -384,7 +384,7 @@ function AccessStep({ s, dispatch }: { s: State; dispatch(a: Action): void }) {
   return (
     <Page
       s={s}
-      title="What may background workers do?"
+      title="What may background helpers do?"
       keys={LIST_KEYS}
       need={count(sub) + 1 + choiceRows(items, inner)}
     >
@@ -458,7 +458,7 @@ function detailLines(rows: Row[], workers: string[], width: number): string[] {
     for (const l of r.log) add(l);
   }
   if (workers.length > 0) {
-    out.push("Getting workers ready");
+    out.push("Getting helpers ready");
     for (const l of workers) add(l);
   }
   return out;
@@ -583,7 +583,7 @@ function WorkingBody({
           rows={[
             {
               id: "workers",
-              label: "Getting workers ready",
+              label: "Getting helpers ready",
               state: s.workers.state,
               ...(s.workers.state === "done"
                 ? { note: "ready" }
@@ -1097,7 +1097,7 @@ export function Onboarding({
     running.current = run;
   }, [s.step, s.rows, tick, slowMs]);
 
-  // Get the workers' adapters ready while the tools are set up. Quiet: it only shows when there is
+  // Get the helpers' adapters ready while the tools are set up. Quiet: it only shows when there is
   // something to download, and nothing it does can fail the setup.
   const warmed = useRef(false);
   useEffect(() => {

@@ -465,31 +465,31 @@ describe("on home", () => {
     return { r, frame, press: (k: string, c: () => void) => pressUntil(r.stdin, k, c) };
   }
   const setup = { clis: [ready("claude", "Claude Code"), ready("codex", "Codex")], health: [] };
-  const boss = fakeSession(1, { name: "boss", isOrchestrator: true });
+  const main = fakeSession(1, { name: "main", isOrchestrator: true });
   const worker = fakeSession(2, { cli: "codex", name: "api-fix", spawned: true });
 
   it("n opens the helper dialog and esc closes it", async () => {
-    const m = mountHome({ sessions: [boss], setup });
+    const m = mountHome({ sessions: [main], setup });
     await m.press("n", () => expect(m.frame()).toContain("Which tool should do the work?"));
     await m.press(ESC, () => expect(m.frame()).not.toContain("Which tool should do the work?"));
   });
 
   it("the menu lists the new items", async () => {
-    const m = mountHome({ sessions: [boss], setup });
+    const m = mountHome({ sessions: [main], setup });
     await m.press("/", () => expect(m.frame()).toContain("Start a helper"));
     expect(m.frame()).toContain("Your tools");
     expect(m.frame()).toContain("Helper settings");
   });
 
   it("the key list explains the new keys", async () => {
-    const m = mountHome({ sessions: [boss], setup }, {}, { columns: 100, rows: 40 });
+    const m = mountHome({ sessions: [main], setup }, {}, { columns: 100, rows: 40 });
     await m.press("?", () => expect(m.frame()).toContain("start a new helper"));
     expect(m.frame()).toContain("stop a helper you started");
     expect(m.frame()).toContain("check your tools");
   });
 
   it("says so when no tool is ready to run a helper", async () => {
-    const m = mountHome({ sessions: [boss], setup: { clis: [], health: [] } });
+    const m = mountHome({ sessions: [main], setup: { clis: [], health: [] } });
     await m.press("n", () => expect(m.frame()).toContain("No tool is ready to run a helper yet."));
   });
 
@@ -520,14 +520,14 @@ describe("on home", () => {
 
   it("will not stop a session Conveno did not start", async () => {
     const stop = vi.fn(async () => undefined);
-    const m = mountHome({ sessions: [boss], setup }, { stop });
+    const m = mountHome({ sessions: [main], setup }, { stop });
     await m.press("s", () => expect(m.frame()).toContain("Conveno didn't start that one"));
     expect(stop).not.toHaveBeenCalled();
   });
 
   it("c opens the setup check", async () => {
     const m = mountHome(
-      { sessions: [boss], setup },
+      { sessions: [main], setup },
       {
         getCheckup: async () => ({
           groups: [{ title: "Conveno", lines: [{ level: "ok", text: "Conveno is running" }] }],
@@ -538,7 +538,7 @@ describe("on home", () => {
   });
 
   it("fits 60 by 20", async () => {
-    const m = mountHome({ sessions: [boss], setup }, {}, { columns: 60, rows: 20 });
+    const m = mountHome({ sessions: [main], setup }, {}, { columns: 60, rows: 20 });
     await m.press("n", () => expect(m.frame()).toContain("Which tool should do the work?"));
     for (const l of m.frame().split("\n")) expect(l.length).toBeLessThanOrEqual(60);
   });

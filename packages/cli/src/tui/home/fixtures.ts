@@ -7,7 +7,7 @@ export const sid = (n: number): string => `1${String(n).padStart(25, "0")}`;
 export function fakeSession(n: number, over: Partial<Session> = {}): Session {
   return {
     id: sid(n),
-    name: `worker-${n}`,
+    name: `helper-${n}`,
     cli: "claude",
     deviceId: "dev",
     cwd: "/work",
@@ -24,7 +24,7 @@ export function fakeSession(n: number, over: Partial<Session> = {}): Session {
 
 /**
  * A team of `n` sessions (at least 2; 2, 5, 6, 12 or 14 read best) like the design mockups: a
- * lead on this computer with workers under it (one waiting for permission, one denied), loose sessions, and at 14 two on
+ * lead on this computer with helpers under it (one waiting for permission, one denied), loose sessions, and at 14 two on
  * other computers.
  */
 const by = (n: number): Session["id"] => sid(n) as Session["id"];
@@ -32,7 +32,7 @@ const by = (n: number): Session["id"] => sid(n) as Session["id"];
 export function fleet(n: number): Session[] {
   const all: Session[] = [
     fakeSession(1, {
-      name: "boss",
+      name: "main",
       isOrchestrator: true,
       status: "busy",
       statusText: "reviewing api/auth",
@@ -106,13 +106,13 @@ export function fleet(n: number): Session[] {
 /** A few activity lines to go with `fleet`. */
 export function fleetActivity(): ActivityEntry[] {
   const lines = [
-    'Claude Code (boss) → Codex (api-fix) "run the tests in api/"',
+    'Claude Code (main) → Codex (api-fix) "run the tests in api/"',
     "Codex (api-fix) is waiting for permission: pnpm test --filter api",
-    'Claude Code (boss) → OpenCode (login-page) "start on the login page"',
+    'Claude Code (main) → OpenCode (login-page) "start on the login page"',
     "Antigravity (web-1) was denied: rm -rf dist",
-    'OpenCode (login-page) → Claude Code (boss) "login form done, needs review"',
+    'OpenCode (login-page) → Claude Code (main) "login form done, needs review"',
     "Claude Code (review) joined from studio-linux",
-    'Codex (api-fix) → Claude Code (boss) "3 tests fail in api/auth"',
+    'Codex (api-fix) → Claude Code (main) "3 tests fail in api/auth"',
     "OpenCode woke up",
   ];
   return lines.map((text, i) => ({

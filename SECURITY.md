@@ -62,7 +62,7 @@ takes the answer only from Conveno's interactive screen (`needs.answer` from a `
 MCP tool or agent can, and an answer in the window always works. With no answer the hook steps aside
 and the window decides.
 
-A background worker's calls outside its access preset go to the session that spawned it as a "wants
+A background helper's calls outside its access preset go to the session that spawned it as a "wants
 to run" notice, answered with `answer_permission`; with no spawner, or no answer in time, the call is
 denied unless `workerUnanswered` is `"allow"`.
 

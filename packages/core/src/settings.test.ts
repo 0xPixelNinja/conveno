@@ -29,7 +29,7 @@ describe("settings", () => {
     if (process.platform !== "win32") expect(statSync(p).mode & 0o077).toBe(0);
   });
 
-  it("keeps a known worker access and drops an unknown one", () => {
+  it("keeps a known helper access and drops an unknown one", () => {
     const p = join(dir, "settings.json");
     writeSettings(p, { workerAccess: "read" });
     expect(readSettings(p)).toEqual({ workerAccess: "read" });
@@ -45,7 +45,7 @@ describe("settings", () => {
     expect(readSettings(p)).toEqual({});
   });
 
-  it("keeps the worker choices, drops values it does not know, and has defaults", () => {
+  it("keeps the helper choices, drops values it does not know, and has defaults", () => {
     const p = join(dir, "settings.json");
     expect(workerAccessOf({})).toBe("full");
     expect(workerUnansweredOf({})).toBe("deny");
@@ -86,7 +86,7 @@ describe("settings", () => {
     expect(readSettings(p)).toEqual({ tools: ["codex"] });
   });
 
-  it("reads the worker permission settings and ignores other values", () => {
+  it("reads the helper permission settings and ignores other values", () => {
     const p = join(dir, "settings.json");
     writeFileSync(p, '{"workerUnanswered":"allow","workerAskTimeoutSec":300}');
     expect(readSettings(p)).toEqual({ workerUnanswered: "allow", workerAskTimeoutSec: 300 });

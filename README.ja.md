@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:bfef21b42b35bc1e5a9b4d1637fb7ddf9b35997399c9b03525d0bd4656052884 synced: 2026-12-08 -->
+<!-- source: README.md sha256:d05d0c161ec76052930e928771018d452a54a7ee1959e21a34fc78777624c122 synced: 2026-12-08 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -35,10 +35,10 @@ Node 24 以降が必要です。macOS、Linux、Windows で動きます。初回
 リーダーの Claude Code に、昼までに失敗している認証テストを直し、ログインページを仕上げるよう頼みます。Claude Code はテストを Codex のセッションに、フォームを朝からずっと待機していた OpenCode のセッションに渡します。2 つとも目を覚まして作業を始めます。Codex は終わると報告を返します。ドキュメントを書いている Grok Build は、あなたにしか答えられない質問を抱えているので、その行が琥珀色になります。アクティビティログは、その会議の議事録のように読めます。
 
 ```text
-10:27  Claude Code (boss) → Codex (api) "fix the failing auth tests"
-10:28  Claude Code (boss) → OpenCode (login-page) "build the login form"
+10:27  Claude Code (main) → Codex (api) "fix the failing auth tests"
+10:28  Claude Code (main) → OpenCode (login-page) "build the login form"
 10:28  OpenCode (login-page) woke up
-10:41  Codex (api) → Claude Code (boss) "all three fixed, tests pass"
+10:41  Codex (api) → Claude Code (main) "all three fixed, tests pass"
 10:44  Grok Build (docs) is waiting for you: publish now?
 ```
 
@@ -65,7 +65,7 @@ Node 24 以降が必要です。macOS、Linux、Windows で動きます。初回
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-home-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-home-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-home-dark.svg">
-  <img alt="Conveno のホーム画面。Claude Code のセッション boss がリーダーです。その下で Codex の api と OpenCode の login-page が作業中で、Antigravity の styles は起動中です。Grok Build の docs は琥珀色であなたを待っていて、「今すぐ公開しますか」と尋ねています。下のアクティビティ欄には、セッション同士が送り合ったメッセージが並んでいます。" src="brand/assets/readme-home-light.svg">
+  <img alt="Conveno のホーム画面。Claude Code のセッション main がリーダーです。その下で Codex の api と OpenCode の login-page が作業中で、Antigravity の styles は起動中です。Grok Build の docs は琥珀色であなたを待っていて、「今すぐ公開しますか」と尋ねています。下のアクティビティ欄には、セッション同士が送り合ったメッセージが並んでいます。" src="brand/assets/readme-home-light.svg">
 </picture>
 
 ### リーダーの手が足りないときのヘルパー

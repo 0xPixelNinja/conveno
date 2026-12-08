@@ -3,10 +3,10 @@ import { dirname } from "node:path";
 import { CLI_KINDS, type CliKind } from "@conveno/protocol";
 
 /**
- * Model and effort for background workers. Conveno keeps no model list of its own: names are the
+ * Model and effort for background helpers. Conveno keeps no model list of its own: names are the
  * CLI's own ids (`sonnet`, `grok-4.6`, `provider/model`), passed through as given.
  *
- * Priority for a worker: what the spawner asked for, then the user's default for that CLI
+ * Priority for a helper: what the spawner asked for, then the user's default for that CLI
  * (`workerModels` in the settings), then the CLI's own default (nothing is set).
  */
 export interface WorkerModelChoice {
@@ -20,11 +20,11 @@ export interface MenuItem {
   name: string;
 }
 
-/** The models and effort levels a CLI offered the last time a worker of it started. */
+/** The models and effort levels a CLI offered the last time a helper of it started. */
 export interface ModelMenu {
   models: MenuItem[];
   efforts: MenuItem[];
-  /** What the CLI was set to after Conveno applied the worker's choice. */
+  /** What the CLI was set to after Conveno applied the helper's choice. */
   current: WorkerModelChoice;
   /** ISO time it was read. */
   at: string;
@@ -70,7 +70,7 @@ export function parseWorkerModels(v: unknown): Partial<Record<CliKind, WorkerMod
   return out;
 }
 
-/** The worker's model and effort: each field from the request, else the user's default. */
+/** The helper's model and effort: each field from the request, else the user's default. */
 export function resolveWorkerModel(
   requested: WorkerModelChoice | undefined,
   defaults: WorkerModelChoice | undefined,
@@ -185,6 +185,6 @@ export function writeModelMenu(path: string, cli: CliKind, menu: ModelMenu): voi
     writeFileSync(tmp, `${JSON.stringify(all, null, 2)}\n`, { mode: 0o600 });
     renameSync(tmp, path);
   } catch {
-    // A cache: the next worker start writes it again.
+    // A cache: the next helper start writes it again.
   }
 }

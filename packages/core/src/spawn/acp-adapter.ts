@@ -26,7 +26,7 @@ export interface AcpResolveDeps {
   env: Readonly<Record<string, string | undefined>>;
   /** Absolute path of a program on PATH, or undefined. On Windows this finds `npx.cmd`. */
   which(name: string): string | undefined;
-  /** The user allowed ACP workers to fetch adapters with npx. */
+  /** The user allowed ACP helpers to fetch adapters with npx. */
   npxConsent: boolean;
 }
 
@@ -60,7 +60,7 @@ export function resolveAcpProgram(
 }
 
 /**
- * `{ CODEX_PATH: <codex on PATH> }` for an adapter that can run the user's own CLI, so a worker
+ * `{ CODEX_PATH: <codex on PATH> }` for an adapter that can run the user's own CLI, so a helper
  * uses the same Codex as the user's windows. Nothing when the user set the variable already or the
  * CLI is not on PATH: the adapter then runs the copy it bundles.
  */

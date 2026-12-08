@@ -1,7 +1,7 @@
 // Fake side effects for the onboarding's tests and its preview script. Nothing here touches the
 // machine. Every call is recorded in `calls`.
 import type { CliKind } from "@conveno/protocol";
-import type { WorkerAccess } from "../../worker-access.js";
+import type { WorkerAccess } from "../../helper-access.js";
 import { toolName } from "./copy.js";
 import type { OnboardingDeps, SignInResult, StepIo, StepResult, ToolInfo } from "./deps.js";
 import { type Action, initialState, reduce, type State } from "./state.js";
@@ -27,7 +27,7 @@ export interface FakeOptions {
   /** The tools saved from an earlier setup. Default none: the first setup. */
   chosen?: CliKind[];
   signedIn?: boolean;
-  /** What workers may do, as saved. Default edit. */
+  /** What helpers may do, as saved. Default edit. */
   workerAccess?: WorkerAccess;
   running?: CliKind[];
   /** Adapters to get ready, as `prepareWorkers` finds them. Default none: no row. */
@@ -47,7 +47,7 @@ export interface FakeOptions {
 export interface FakeDeps extends OnboardingDeps {
   /** `install:codex`, `connect:claude:some-option`, `saveChoice:claude,codex:claude`, ... in call order. */
   calls: string[];
-  /** What was saved for worker access, in order. */
+  /** What was saved for helper access, in order. */
   access: WorkerAccess[];
   /** How many times the probes were reset (a retry looks again). */
   resets: { count: number };
@@ -107,7 +107,7 @@ export function fakeDeps(opts: FakeOptions = {}): FakeDeps {
     },
     prepareWorkers: async (clis, io) => {
       if (!opts.workers) return true;
-      calls.push(`workers:${clis.join(",")}`);
+      calls.push(`helpers:${clis.join(",")}`);
       io.start();
       for (const l of opts.workers.lines ?? []) io.line(l);
       return opts.workers.ready;
@@ -213,7 +213,7 @@ export function scenes(): Scene[] {
   );
 
   const access = play(asked, { type: "answer", yes: true }, { type: "answer", yes: true });
-  add("4-access", "4. What workers may do", access);
+  add("4-access", "4. What helpers may do", access);
 
   const running = play(
     access,

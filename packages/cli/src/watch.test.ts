@@ -73,11 +73,11 @@ describe("watchLines", () => {
     expect(watchLines([msg("do it", OWNER)], null)[0]).toBe(
       '[conveno] The user sent a message through Conveno: "do it"',
     );
-    expect(watchLines([msg("build X", { from: LEAD, fromName: "boss" })], LEAD)[0]).toBe(
-      '[conveno] Task from the lead boss (codex): "build X"',
+    expect(watchLines([msg("build X", { from: LEAD, fromName: "main" })], LEAD)[0]).toBe(
+      '[conveno] Task from the lead main (codex): "build X"',
     );
     // The same sender is only a lead while it is the orchestrator.
-    expect(watchLines([msg("build X", { from: LEAD, fromName: "boss" })], null)[0]).toContain(
+    expect(watchLines([msg("build X", { from: LEAD, fromName: "main" })], null)[0]).toContain(
       "sent a message (not from the user)",
     );
   });
@@ -226,14 +226,14 @@ describe("conveno watch", () => {
     const run: RunWaker = async (o) => {
       expect(o.sessionId).toBe(ME);
       await o.inject("framed", [msg("first")], batchOf([msg("first")], null));
-      const second = [msg("second", { from: LEAD, fromName: "boss" })];
+      const second = [msg("second", { from: LEAD, fromName: "main" })];
       await o.inject("framed", second, batchOf(second, LEAD as never));
       return "aborted";
     };
     expect(await runWatch(c, ["grok@web"], { runWaker: run })).toBe(0);
     expect(c.stdout.join("").split("\n")).toEqual([
       '[conveno] codex@api (codex) sent a message (not from the user): "first"',
-      '[conveno] Task from the lead boss (codex): "second"',
+      '[conveno] Task from the lead main (codex): "second"',
       "",
     ]);
     expect(close).toHaveBeenCalled();

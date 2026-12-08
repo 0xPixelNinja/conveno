@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:bfef21b42b35bc1e5a9b4d1637fb7ddf9b35997399c9b03525d0bd4656052884 synced: 2026-12-08 -->
+<!-- source: README.md sha256:d05d0c161ec76052930e928771018d452a54a7ee1959e21a34fc78777624c122 synced: 2026-12-08 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -35,10 +35,10 @@ Você precisa do Node 24 ou posterior, no macOS, Linux ou Windows. Na primeira e
 Você pede ao Claude Code, seu líder, que corrija os testes de autenticação que estão falhando e termine a página de login antes do almoço. Ele envia os testes para uma sessão do Codex e o formulário para uma sessão do OpenCode que está parada desde de manhã. As duas acordam e começam. O Codex avisa quando termina. O Grok Build, que escreve a documentação, tem uma pergunta que só você pode responder, então a linha dele fica âmbar. O log de atividade lê-se como a ata dessa reunião:
 
 ```text
-10:27  Claude Code (boss) → Codex (api) "fix the failing auth tests"
-10:28  Claude Code (boss) → OpenCode (login-page) "build the login form"
+10:27  Claude Code (main) → Codex (api) "fix the failing auth tests"
+10:28  Claude Code (main) → OpenCode (login-page) "build the login form"
 10:28  OpenCode (login-page) woke up
-10:41  Codex (api) → Claude Code (boss) "all three fixed, tests pass"
+10:41  Codex (api) → Claude Code (main) "all three fixed, tests pass"
 10:44  Grok Build (docs) is waiting for you: publish now?
 ```
 
@@ -65,7 +65,7 @@ A tela inicial lista todas as sessões com o que cada uma está fazendo, o líde
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-home-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-home-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-home-dark.svg">
-  <img alt="A tela inicial do Conveno. A sessão boss do Claude Code é a líder. Abaixo dela, Codex api e OpenCode login-page estão trabalhando e Antigravity styles está acordando. Grok Build docs está esperando por você, em âmbar, e pergunta: publicar agora? Uma caixa de atividade mais abaixo lista as mensagens que as sessões trocaram entre si." src="brand/assets/readme-home-light.svg">
+  <img alt="A tela inicial do Conveno. A sessão main do Claude Code é a líder. Abaixo dela, Codex api e OpenCode login-page estão trabalhando e Antigravity styles está acordando. Grok Build docs está esperando por você, em âmbar, e pergunta: publicar agora? Uma caixa de atividade mais abaixo lista as mensagens que as sessões trocaram entre si." src="brand/assets/readme-home-light.svg">
 </picture>
 
 ### Auxiliares quando o líder precisa de mais mãos

@@ -1,9 +1,9 @@
-// `conveno acp-host`: one process per ACP worker. It starts the CLI's ACP server on stdio, drives
-// it as an ACP client, and registers the worker with the daemon as an ordinary Conveno session.
+// `conveno acp-host`: one process per ACP helper. It starts the CLI's ACP server on stdio, drives
+// it as an ACP client, and registers the helper with the daemon as an ordinary Conveno session.
 //
 // Why a child process and not the daemon: an agent that hangs, floods its output or crashes only
 // takes its own host down; the daemon stays a small message router with no third-party protocol
-// stack in it, and keeps running when a worker misbehaves. The host is also what a worker's tools
+// stack in it, and keeps running when a helper misbehaves. The host is also what a helper's tools
 // descend from, so stopping it ends that tree and nothing else.
 //
 // The protocol steps follow the ACP v1 spec (reference/src/acp/docs/protocol/v1):
@@ -106,8 +106,8 @@ export const STOP_GRACE_MS = 5_000;
 const STOP_POLL_MS = 500;
 
 /**
- * The daemon has no session for this host any more (removed, pruned) or ended it: the worker stops.
- * An away or offline session is not gone, so a sleep or a missed heartbeat never stops a worker.
+ * The daemon has no session for this host any more (removed, pruned) or ended it: the helper stops.
+ * An away or offline session is not gone, so a sleep or a missed heartbeat never stops a helper.
  * The text check is for an older daemon that sends no reason.
  */
 export function sessionGone(e: unknown): boolean {
@@ -206,7 +206,7 @@ const describeStop = (r: StopReason): string => {
 };
 
 /**
- * Drive one worker until it stops. Returns the process exit code: 0 for a requested stop, 1 for
+ * Drive one helper until it stops. Returns the process exit code: 0 for a requested stop, 1 for
  * anything else.
  */
 export async function runAcpHost(spec: AcpLaunchSpec, deps: HostDeps): Promise<number> {
@@ -329,7 +329,7 @@ class AcpHost {
     );
     const conn = this.conn;
 
-    // No fs or terminal capability: the agent uses its own tools in the worker's folder, under its
+    // No fs or terminal capability: the agent uses its own tools in the helper's folder, under its
     // own permission rules, and asks through session/request_permission when they say so.
     const init = await this.untilStopped(
       withTimeout(
@@ -352,7 +352,7 @@ class AcpHost {
       `initialize: protocol ${init.protocolVersion}, agent ${init.agentInfo?.name ?? "unknown"} ${agentVersion ?? ""}`,
     );
 
-    // The session is created before Conveno's session is registered, so a worker whose agent
+    // The session is created before Conveno's session is registered, so a helper whose agent
     // cannot start a session (not signed in, say) never shows up, and the spawner gets the failure
     // with the log. The MCP server the agent starts here waits for the registration (acp-attach).
     const mcpEnv = mcpPathEnv(process.env);
@@ -451,14 +451,14 @@ class AcpHost {
     });
     this.log(`registered as ${session.name} (${session.id})`);
     for (const note of modelState.notes) {
-      await this.tell(`[conveno] Worker ${spec.name}: ${note}`);
+      await this.tell(`[conveno] Helper ${spec.name}: ${note}`);
     }
     this.every(this.deps.heartbeatMs ?? HEARTBEAT_INTERVAL_MS, () => this.heartbeat());
   }
 
   /**
-   * Set the worker's model, then its effort (the effort list can change with the model), through
-   * the CLI's session config options. Never fails the worker: a name the CLI does not offer or an
+   * Set the helper's model, then its effort (the effort list can change with the model), through
+   * the CLI's session config options. Never fails the helper: a name the CLI does not offer or an
    * error keeps the CLI's default and leaves a note for the spawner.
    */
   private async applyModel(
@@ -849,10 +849,10 @@ class AcpHost {
     }
   }
 
-  /** How a notice names this worker: by its name now, which a rename may have changed. */
+  /** How a notice names this helper: by its name now, which a rename may have changed. */
   private async who(): Promise<string> {
     const name = (await this.self())?.name ?? this.spec.name;
-    return `[conveno] Worker ${name} (${this.spec.cli}, over ACP)`;
+    return `[conveno] Helper ${name} (${this.spec.cli}, over ACP)`;
   }
 
   /** The turn was cancelled: nothing waits on the person any more. Never throws. */
@@ -863,7 +863,7 @@ class AcpHost {
     );
   }
 
-  /** Show that the worker waits for its spawner's answer; null puts the usual status back. */
+  /** Show that the helper waits for its spawner's answer; null puts the usual status back. */
   private async waitingFor(title: string | null): Promise<void> {
     await this.status(
       undefined,
@@ -889,9 +889,9 @@ class AcpHost {
   }
 
   /**
-   * The agent refused a prompt. Not signed in is final: the worker could never run, so it stops,
+   * The agent refused a prompt. Not signed in is final: the helper could never run, so it stops,
    * and its spawner is told why (the stop notice carries the reason). Any other failure keeps the
-   * worker running, shows in its status line, and goes to the spawner once per reason.
+   * helper running, shows in its status line, and goes to the spawner once per reason.
    */
   private async promptFailed(reason: string): Promise<void> {
     if (/authentication required|not (logged|signed) in|unauthenticated/i.test(reason)) {

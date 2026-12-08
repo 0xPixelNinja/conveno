@@ -8,7 +8,7 @@ import {
   WORKER_ACCESS,
 } from "./access.js";
 
-describe("worker access", () => {
+describe("helper access", () => {
   it("parses the presets and nothing else", () => {
     for (const a of WORKER_ACCESS) expect(parseWorkerAccess(a)).toBe(a);
     expect(parseWorkerAccess("FULL")).toBe("full");

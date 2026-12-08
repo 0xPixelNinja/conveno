@@ -132,11 +132,11 @@ describe("three sessions on one daemon", () => {
   });
 
   it("rename works, rejects conflicts and bad names", async () => {
-    const ok = await a.call("rename", { name: "api-worker" });
-    expect(ok.text).toBe("Renamed to api-worker.");
-    expect(nameOf((await a.call("whoami")).text)).toBe("api-worker");
+    const ok = await a.call("rename", { name: "api-helper" });
+    expect(ok.text).toBe("Renamed to api-helper.");
+    expect(nameOf((await a.call("whoami")).text)).toBe("api-helper");
 
-    const clash = await b.call("rename", { name: "api-worker" });
+    const clash = await b.call("rename", { name: "api-helper" });
     expect(clash.isError).toBe(true);
     expect(clash.text).toContain("already used");
 
@@ -147,9 +147,9 @@ describe("three sessions on one daemon", () => {
     expect(bad.text.toLowerCase()).toContain("invalid");
 
     // Sending by the new name works.
-    const sent = await c.call("send", { to: "api-worker", text: "by new name" });
+    const sent = await c.call("send", { to: "api-helper", text: "by new name" });
     expect(sent.isError).toBe(false);
-    nameA = "api-worker";
+    nameA = "api-helper";
   });
 
   it("set_status is visible to the other sessions and can be cleared", async () => {

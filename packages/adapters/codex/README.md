@@ -98,10 +98,10 @@ Codex asks the user to review and trust new or changed hooks (`/hooks`) before t
 
 The Codex hooks page (https://learn.chatgpt.com/docs/hooks) does not say which shell runs a hook command. The source does: `codex-rs/hooks/src/engine/command_runner.rs` (`build_command`, `default_shell_program`) runs `%COMSPEC% /C "<command line>"`, falling back to `cmd.exe`, on Windows, and `$SHELL -lc` elsewhere. When `conveno` on PATH is this install, the command is plain `conveno hook codex SessionStart` and none of the quoting below applies. Otherwise, on Windows the command is written for cmd.exe: words with spaces in double quotes, and forward slashes in paths, for example `"C:/Program Files/nodejs/node.exe" "C:/Users/x/AppData/Roaming/npm/node_modules/@conveno/cli/dist/bin.js" hook codex SessionStart`. cmd.exe runs a quoted program path with forward slashes, and the outer quotes that Codex adds around the whole line are stripped by `/C`. Paths without spaces are left unquoted. The docs also list a `commandWindows` override, which is not needed. Read from the docs and source only, not run on Windows.
 
-## ACP worker
+## ACP helper
 
 `conveno spawn codex` drives Codex through `codex-acp`, the ACP adapter maintained by the Agent Client Protocol project (https://github.com/agentclientprotocol/codex-acp, npm `@agentclientprotocol/codex-acp`, Apache-2.0), which is built on the Codex app server (`codex-rs/app-server` in the upstream source). Codex itself has no ACP mode. Conveno does not bundle the adapter: it uses `codex-acp` from PATH, or, if you agreed in `conveno setup`, runs the version pinned in `compat.json` with `npx -y`. Without either, spawn says what to install. It uses your Codex sign-in.
 
-The adapter package bundles its own `@openai/codex`, which can be older or newer than yours. Conveno sets `CODEX_PATH` to the `codex` on your PATH, so a worker runs the same Codex as your windows (codex-acp README, "CODEX_PATH"; on Windows it starts a `.cmd` shim through cross-spawn). A `CODEX_PATH` you set yourself is kept; with no `codex` on PATH the bundled one runs.
+The adapter package bundles its own `@openai/codex`, which can be older or newer than yours. Conveno sets `CODEX_PATH` to the `codex` on your PATH, so a helper runs the same Codex as your windows (codex-acp README, "CODEX_PATH"; on Windows it starts a `.cmd` shim through cross-spawn). A `CODEX_PATH` you set yourself is kept; with no `codex` on PATH the bundled one runs.
 
-Over ACP an idle Codex worker is woken the moment a message arrives, which the hooks cannot do. See `packages/protocol/PROTOCOL.md`, section 5.8.
+Over ACP an idle Codex helper is woken the moment a message arrives, which the hooks cannot do. See `packages/protocol/PROTOCOL.md`, section 5.8.

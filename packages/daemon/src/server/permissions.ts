@@ -17,7 +17,7 @@ import { orchestratorNow } from "./lead.js";
 import { dropNeeds, needsSet } from "./needs.js";
 import { requireOnline, resolveId } from "./sessions.js";
 
-/** Permission requests one worker may have waiting at once. */
+/** Permission requests one helper may have waiting at once. */
 const MAX_ASKS_PER_WORKER = 5;
 
 /** Is the setting on that lets the spawner answer for the person? Read on each use. */
@@ -29,10 +29,10 @@ function leadAnswers(daemon: Daemon): boolean {
 }
 
 /**
- * A worker asks for a tool call to be allowed. The person answers on Conveno's screen: the ask
- * becomes a need on the worker, and `needs.answer` settles it. With `leadAnswersHelpers` on, the
+ * A helper asks for a tool call to be allowed. The person answers on Conveno's screen: the ask
+ * becomes a need on the helper, and `needs.answer` settles it. With `leadAnswersHelpers` on, the
  * spawner is also told and may answer. Resolves when someone answers, when `timeoutMs` passes, or
- * when the worker goes away. The request lives in memory only.
+ * when the helper goes away. The request lives in memory only.
  */
 export function permissionAsk(
   daemon: Daemon,
@@ -40,8 +40,9 @@ export function permissionAsk(
 ): Promise<IpcResult<"permission.ask">> {
   const worker = requireOnline(daemon, p.sessionId);
   // The session it reports to: its spawner, or the lead it was handed to. Away is fine, the notice waits.
-  const boss = worker.reportsTo ? resolveId(daemon, worker.reportsTo) : undefined;
-  const lead = leadAnswers(daemon) && boss && boss.retiredAt === undefined ? boss : undefined;
+  const upstream = worker.reportsTo ? resolveId(daemon, worker.reportsTo) : undefined;
+  const lead =
+    leadAnswers(daemon) && upstream && upstream.retiredAt === undefined ? upstream : undefined;
   let mine = 0;
   for (const a of daemon.asks.values()) if (a.worker === worker.id) mine++;
   if (mine >= MAX_ASKS_PER_WORKER) {
@@ -81,7 +82,7 @@ export function permissionAsk(
   );
   if (lead) tellAsked(daemon, lead.id, worker.name, id, what, p.timeoutMs, fallback);
   return new Promise((resolve) => {
-    // No limit (`0`): nothing ends the wait but an answer, or the worker going away.
+    // No limit (`0`): nothing ends the wait but an answer, or the helper going away.
     const timer =
       p.timeoutMs > 0
         ? setTimeout(() => settleAsk(daemon, id, { answer: "unanswered" }), p.timeoutMs)
@@ -154,7 +155,7 @@ export function permissionAnswer(daemon: Daemon, p: IpcParams<"permission.answer
   if (ask.spawner !== p.sessionId) {
     throw new ConvenoError(
       RpcErrorCode.PermissionRequired,
-      `Only the session that spawned the worker can answer request "${p.requestId}".`,
+      `Only the session that spawned the helper can answer request "${p.requestId}".`,
     );
   }
   settleAsk(daemon, p.requestId, { answer: p.answer, by: p.sessionId });
@@ -190,7 +191,7 @@ export function settleAskForNeed(
   }
 }
 
-/** The worker left: its waiting requests end as `worker_offline`. */
+/** The helper left: its waiting requests end as `worker_offline`. */
 export function settleAsksOf(daemon: Daemon, worker: string): void {
   for (const [id, a] of daemon.asks)
     if (a.worker === worker) settleAsk(daemon, id, { answer: "worker_offline" });

@@ -28,9 +28,9 @@ describe("quick wakes of Claude Code", () => {
   it("stops after 7 quick wakes in a row, says so, and starts over when the person types", async () => {
     const c = await setup();
     const peer = (await register(c, { name: "peer" })).session;
-    const lead = (await register(c, { name: "boss", cli: "claude" })).session;
+    const lead = (await register(c, { name: "main", cli: "claude" })).session;
     for (let i = 1; i <= 7; i++) {
-      await send(c, peer.id, "boss", `m${i}`);
+      await send(c, peer.id, "main", `m${i}`);
       const w = await wake(c, lead.id);
       expect(w.messages.map((m) => bodyOf(m).text ?? bodyOf(m).event)).toEqual(
         i < 7 ? [`m${i}`] : [`m${i}`, "wake.stopped"],
@@ -39,26 +39,26 @@ describe("quick wakes of Claude Code", () => {
     }
     const last = (await sessionOf(c, lead.id))?.wakeStopped;
     expect(last?.reason).toBe("quick_wakes");
-    await send(c, peer.id, "boss", "m8");
+    await send(c, peer.id, "main", "m8");
     expect((await wake(c, lead.id)).messages).toEqual([]);
     // A turn the person starts clears it: m8 comes with that turn, and wakes work again.
     await c.call("turn.start", { sessionId: lead.id });
     expect((await sessionOf(c, lead.id))?.wakeStopped).toBeUndefined();
     await c.call("turn.end", { sessionId: lead.id, allowContinue: false });
-    await send(c, peer.id, "boss", "m9");
+    await send(c, peer.id, "main", "m9");
     expect((await wake(c, lead.id)).messages.length).toBeGreaterThan(0);
   });
 
   it("does not count a wake whose listener waited 2 s or more", async () => {
     const c = await setup();
     const peer = (await register(c, { name: "peer" })).session;
-    const lead = (await register(c, { name: "boss", cli: "claude" })).session;
+    const lead = (await register(c, { name: "main", cli: "claude" })).session;
     for (let i = 1; i <= 10; i++) {
       const id = `slow-listener-${i}`;
       // The listener asks first with nothing waiting, then the message comes 3 s later.
       await c.call("turn.wake", { sessionId: lead.id, listenerId: id });
       if (h) h.clock.ms += 3_000;
-      await send(c, peer.id, "boss", `m${i}`);
+      await send(c, peer.id, "main", `m${i}`);
       const w = await c.call("turn.wake", { sessionId: lead.id, listenerId: id });
       expect(w.messages).toHaveLength(1);
       await c.call("turn.end", { sessionId: lead.id, allowContinue: false });
@@ -111,12 +111,12 @@ describe("wake limits", () => {
 
   it("lets the person's message go on with a background helper a limit stopped", async () => {
     const c = await setup({ limit: 60, windowMs: 3_600_000, chain: 1 });
-    const boss = (await register(c, { name: "boss", cli: "opencode" })).session;
+    const main = (await register(c, { name: "main", cli: "opencode" })).session;
     const w = (await register(c, { name: "w", cli: "opencode", spawned: true, acp: true })).session;
-    await send(c, w.id, "boss", "start");
-    expect((await wake(c, boss.id)).messages).toHaveLength(1);
-    await send(c, boss.id, "w", "reply");
-    await c.call("turn.end", { sessionId: boss.id, allowContinue: false });
+    await send(c, w.id, "main", "start");
+    expect((await wake(c, main.id)).messages).toHaveLength(1);
+    await send(c, main.id, "w", "reply");
+    await c.call("turn.end", { sessionId: main.id, allowContinue: false });
     expect((await wake(c, w.id)).messages).toEqual([]);
     expect((await sessionOf(c, w.id))?.wakeStopped?.reason).toBe("chain");
     // The helper has no window to type in: the person's message is its prompt.
@@ -125,10 +125,10 @@ describe("wake limits", () => {
     expect(got).toEqual(["reply", "go on"]);
     expect((await sessionOf(c, w.id))?.wakeStopped).toBeUndefined();
     // Its turn starts a new chain, so what it sends now can wake its spawner again.
-    await send(c, w.id, "boss", "done");
+    await send(c, w.id, "main", "done");
     await c.call("turn.end", { sessionId: w.id, allowContinue: false });
     // The sender heard it was paused, and gets the helper's answer.
-    expect((await wake(c, boss.id)).messages.map((m) => bodyOf(m).event ?? bodyOf(m).text)).toEqual(
+    expect((await wake(c, main.id)).messages.map((m) => bodyOf(m).event ?? bodyOf(m).text)).toEqual(
       ["session.paused", "done"],
     );
   });
@@ -171,14 +171,14 @@ describe("wake limits", () => {
   it("lets the person's message reset the Claude Code quick-wake stop", async () => {
     const c = await setup();
     const peer = (await register(c, { name: "peer" })).session;
-    const lead = (await register(c, { name: "boss", cli: "claude" })).session;
+    const lead = (await register(c, { name: "main", cli: "claude" })).session;
     for (let i = 1; i <= 7; i++) {
-      await send(c, peer.id, "boss", `m${i}`);
+      await send(c, peer.id, "main", `m${i}`);
       await wake(c, lead.id);
       await c.call("turn.end", { sessionId: lead.id, allowContinue: false });
     }
     expect((await sessionOf(c, lead.id))?.wakeStopped?.reason).toBe("quick_wakes");
-    await c.call("owner.send", { to: "boss", text: "hi" });
+    await c.call("owner.send", { to: "main", text: "hi" });
     expect((await wake(c, lead.id)).messages.map((m) => bodyOf(m).text)).toEqual(["hi"]);
     expect((await sessionOf(c, lead.id))?.wakeStopped).toBeUndefined();
   });
@@ -187,7 +187,7 @@ describe("wake limits", () => {
 describe("tell me when it's done", () => {
   it("wakes the asker once when the helper's turn ends with nothing left", async () => {
     const c = await setup();
-    const lead = (await register(c, { name: "boss", cli: "codex" })).session;
+    const lead = (await register(c, { name: "main", cli: "codex" })).session;
     const helper = (await register(c, { name: "api", cli: "codex" })).session;
     await c.call("turn.start", { sessionId: helper.id });
     const r = await c.call("session.notifyWhenDone", { sessionId: lead.id, target: "api" });
@@ -205,7 +205,7 @@ describe("tell me when it's done", () => {
 
   it("answers done at once for a helper that is not busy, and tells when it goes offline", async () => {
     const c = await setup();
-    const lead = (await register(c, { name: "boss", cli: "codex" })).session;
+    const lead = (await register(c, { name: "main", cli: "codex" })).session;
     const helper = (await register(c, { name: "api", cli: "codex" })).session;
     expect(
       (await c.call("session.notifyWhenDone", { sessionId: lead.id, target: "api" })).done,
@@ -221,7 +221,7 @@ describe("tell me when it's done", () => {
 describe("tell me when it's done, with a message on its way", () => {
   it("does not say done while the caller's message to the target is queued", async () => {
     const c = await setup();
-    const lead = (await register(c, { name: "boss", cli: "codex" })).session;
+    const lead = (await register(c, { name: "main", cli: "codex" })).session;
     const helper = (await register(c, { name: "api", cli: "codex" })).session;
     await send(c, lead.id, "api", "please do the work", { wake: false });
     const r = await c.call("session.notifyWhenDone", { sessionId: lead.id, target: "api" });
@@ -236,7 +236,7 @@ describe("tell me when it's done, with a message on its way", () => {
 
   it("does not say done when the message was handed over but no turn showed it", async () => {
     const c = await setup();
-    const lead = (await register(c, { name: "boss", cli: "codex" })).session;
+    const lead = (await register(c, { name: "main", cli: "codex" })).session;
     const helper = (await register(c, { name: "api", cli: "codex" })).session;
     await send(c, lead.id, "api", "please do the work", { wake: false });
     await c.call("message.deliver", { sessionId: helper.id });
@@ -247,9 +247,9 @@ describe("tell me when it's done, with a message on its way", () => {
 
   it("still says done for a target with nothing from the caller pending", async () => {
     const c = await setup();
-    const lead = (await register(c, { name: "boss", cli: "codex" })).session;
+    const lead = (await register(c, { name: "main", cli: "codex" })).session;
     const helper = (await register(c, { name: "api", cli: "codex" })).session;
-    await send(c, helper.id, "boss", "fyi", { wake: false });
+    await send(c, helper.id, "main", "fyi", { wake: false });
     expect(
       (await c.call("session.notifyWhenDone", { sessionId: lead.id, target: "api" })).done,
     ).toBe(true);

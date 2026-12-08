@@ -51,7 +51,7 @@ afterEach(() => {
 function mount(over: Partial<Session>, actions: Partial<AppActions> = {}, columns = 100) {
   const state: Partial<AppState> = {
     sessions: [
-      fakeSession(1, { name: "boss", isOrchestrator: true, status: "busy" }),
+      fakeSession(1, { name: "main", isOrchestrator: true, status: "busy" }),
       fakeSession(2, { cli: "codex", name: "api-fix", status: "waiting_on_question", ...over }),
     ],
   };
@@ -272,12 +272,12 @@ function Opener({ actions }: { actions: AppActions }) {
         onSaved={() => undefined}
         onFailed={() => undefined}
       />,
-      { title: "Worker access", size: "large" },
+      { title: "Helper access", size: "large" },
     );
   return null;
 }
 
-describe("the lead's switch in Worker access", () => {
+describe("the lead's switch in Helper access", () => {
   it("turns on and saves", async () => {
     const setLeadAnswers = vi.fn(async () => undefined);
     const store = fakeStore({}, { setLeadAnswers });

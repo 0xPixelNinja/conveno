@@ -418,16 +418,16 @@ describe("DialogPrompt", () => {
   });
 
   it("keeps an error under the box without closing, and starts from the initial text", async () => {
-    const onSubmit = vi.fn(async (t: string) => (t === "boss" ? "Pick a new name." : undefined));
-    const r = prompt(onSubmit, vi.fn(), undefined, "boss");
+    const onSubmit = vi.fn(async (t: string) => (t === "main" ? "Pick a new name." : undefined));
+    const r = prompt(onSubmit, vi.fn(), undefined, "main");
     await flush();
-    await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("› boss"));
+    await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("› main"));
     await pressUntil(r.stdin, "\r", () => expect(r.lastFrame()).toContain("Pick a new name."));
     expect(r.lastFrame()).toContain("Message Codex");
     // The box takes keys again once the submit is over, an effect after this frame.
     await pressUntil(r.stdin, "2", () => expect(r.lastFrame()).not.toContain("Pick a new name."));
     r.stdin.write("\r");
-    await vi.waitFor(() => expect(onSubmit).toHaveBeenLastCalledWith("boss2"));
+    await vi.waitFor(() => expect(onSubmit).toHaveBeenLastCalledWith("main2"));
     await vi.waitFor(() => expect(r.lastFrame()).not.toContain("Message Codex"));
   });
 

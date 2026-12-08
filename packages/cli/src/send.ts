@@ -56,7 +56,7 @@ export async function runSend(ctx: Ctx, argv: string[]): Promise<number> {
   if (!to || text.trim() === "") {
     return fail(ctx, {
       what: "conveno send needs a recipient and a text",
-      fix: `For example ${cmd(t, 'conveno send lead "Please start with the tests"')}, or ${cmd(t, "conveno send worker -")} to read the text from standard input.`,
+      fix: `For example ${cmd(t, 'conveno send lead "Please start with the tests"')}, or ${cmd(t, "conveno send helper -")} to read the text from standard input.`,
       exit: 2,
       ref: "e_usage",
     });

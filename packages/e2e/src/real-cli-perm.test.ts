@@ -38,7 +38,7 @@ describe("parseAsk", () => {
 });
 
 describe("taskText and workersFor", () => {
-  it("names the lead and the tag in every worker", () => {
+  it("names the lead and the tag in every helper", () => {
     for (const s of WORKERS) {
       const t = taskText(s.id, "permlead-1", "TAG-1", false);
       expect(t).toContain("permlead-1");
@@ -108,16 +108,16 @@ describe("judge", () => {
     );
   });
 
-  it("a stopped worker with proving files is judged by the files", () => {
+  it("a stopped helper with proving files is judged by the files", () => {
     const ok: Outcome = {
       ...base,
       madeTxt: "hello",
       ranTxt: "v24",
       asks: [ask("execute", "node")],
-      notices: ["[conveno] worker stopped"],
+      notices: ["[conveno] helper stopped"],
     };
     expect(judge("edit", ok).verdict).toBe("pass");
-    expect(judge("edit", { ...base, notices: ["[conveno] worker stopped"] }).verdict).toBe(
+    expect(judge("edit", { ...base, notices: ["[conveno] helper stopped"] }).verdict).toBe(
       "unknown",
     );
   });

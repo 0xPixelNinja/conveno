@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Real-CLI check of ACP worker permissions (`conveno spawn <cli> --access read|edit|full`). Plain
+// Real-CLI check of ACP helper permissions (`conveno spawn <cli> --access read|edit|full`). Plain
 // Node (>= 24), no dependencies. This script plays the LEAD: it registers a fake lead session with
 // the daemon over its IPC, runs `conveno spawn` as its own child (so the spawner is found from the
-// process ancestry), answers the workers' permission asks and reads their replies. See README.md.
+// process ancestry), answers the helpers' permission asks and reads their replies. See README.md.
 //
 // Runs on the REAL home directory, because the real CLIs need your logins. It changes CLI config
 // through `conveno setup`, undone with `conveno uninstall` at the end unless --keep-installed.
@@ -372,14 +372,14 @@ class Lead {
   }
 }
 
-/* ---------- the workers ---------- */
+/* ---------- the helpers ---------- */
 
 function spawnLogFor(name) {
   const file = join(dataDir(), "logs", "spawn", `${name}.log`);
   return existsSync(file) ? readFileSync(file, "utf8") : "";
 }
 
-/** Workers in flight. The one pump below reads the lead's inbox and routes each message to its worker. */
+/** Helpers in flight. The one pump below reads the lead's inbox and routes each message to its helper. */
 const live = [];
 
 const findByName = (name) =>
@@ -407,7 +407,7 @@ async function dispatch(lead, m) {
     const w = (m.fromName && findByName(m.fromName)) || live.find((x) => text.includes(x.tag));
     if (!w) return;
     if (text.startsWith("[conveno]")) {
-      // Conveno's own notice about the worker (it stopped, it failed): not an answer.
+      // Conveno's own notice about the helper (it stopped, it failed): not an answer.
       w.out.notices.push(text);
       w.ev.push([w.at(), `notice: ${trim(text, 200)}`]);
       return;
@@ -457,7 +457,7 @@ async function runWorker(cli, sc) {
   const { out, ev, timings } = w;
 
   // The spawn runs as our child, so its process ancestry finds the fake lead. It returns once the
-  // worker registered; asks can only come after that, but the pump listens during the spawn too.
+  // helper registered; asks can only come after that, but the pump listens during the spawn too.
   const spawnP = convenoAsync(
     [
       "spawn",
@@ -563,7 +563,7 @@ async function runAll(jobs, limit) {
 
 /* ---------- the run ---------- */
 
-console.log(`Conveno worker permission check. Nonce ${NONCE}. Report: ${REPORT}`);
+console.log(`Conveno helper permission check. Nonce ${NONCE}. Report: ${REPORT}`);
 console.log(`Work dir: ${WORK}`);
 console.log("This runs on your real home directory and real CLI logins.");
 
@@ -642,24 +642,24 @@ console.log(
   `1. conveno setup --yes --cli ${targets.join(",")} --acp-adapters   (edits the CLIs' config; conveno backs up each file first;`,
 );
 console.log(
-  "   --acp-adapters lets ACP workers fetch the Claude and Codex adapters with npx, when this build has it)",
+  "   --acp-adapters lets ACP helpers fetch the Claude and Codex adapters with npx, when this build has it)",
 );
 console.log(
   `2. Register a fake lead session "${LEAD_NAME}" with the daemon (heartbeat every 10 s).`,
 );
 console.log(
-  `3. For each of ${targets.join(", ")} and each worker (${workers.map((s) => `${s.id}: --access ${s.access}, lead ${s.answer === "deny" ? "denies" : "allows"} every ask`).join("; ")}):`,
+  `3. For each of ${targets.join(", ")} and each helper (${workers.map((s) => `${s.id}: --access ${s.access}, lead ${s.answer === "deny" ? "denies" : "allows"} every ask`).join("; ")}):`,
 );
 console.log(
   "   run `conveno spawn <cli> --access <level> --task ...` as a child of this script in its own folder,",
 );
 console.log(
-  `   all ${targets.length * workers.length} workers ${concurrency > 0 ? `at most ${concurrency} at a time` : "at once"}; answer their permission asks, read their replies, then \`conveno stop\` each.`,
+  `   all ${targets.length * workers.length} helpers ${concurrency > 0 ? `at most ${concurrency} at a time` : "at once"}; answer their permission asks, read their replies, then \`conveno stop\` each.`,
 );
 console.log(
   `4. ${flag("--keep-installed") ? "Leave Conveno installed." : "Unregister the lead, conveno daemon stop, conveno uninstall --yes, restore settings.json."}`,
 );
-console.log(`   Each worker is one real model run, up to ${WORKER_MS / 1000} s each.`);
+console.log(`   Each helper is one real model run, up to ${WORKER_MS / 1000} s each.`);
 let approved = flag("--approve-setup");
 if (!approved) {
   const a = await ask("Apply these changes to your real configuration? [y/N] ");
@@ -722,15 +722,15 @@ try {
   if (reg.status === "pass") {
     await step(
       "workers",
-      `${targets.length * workers.length} workers (${workers.map((w) => w.id).join(", ")} x ${targets.join(", ")}), ${concurrency > 0 ? `${concurrency} at a time` : "all at once"}`,
+      `${targets.length * workers.length} helpers (${workers.map((w) => w.id).join(", ")} x ${targets.join(", ")}), ${concurrency > 0 ? `${concurrency} at a time` : "all at once"}`,
       async () => {
         startPump(lead);
         const jobs = targets.flatMap((cli) => workers.map((spec) => ({ cli, spec })));
         await runAll(jobs, concurrency > 0 ? concurrency : jobs.length);
         pump.stop = true;
         await pump.done;
-        // The step passes when the workers ran to the end; the verdicts are in the results.
-        return { detail: `${jobs.length} workers ran` };
+        // The step passes when the helpers ran to the end; the verdicts are in the results.
+        return { detail: `${jobs.length} helpers ran` };
       },
     );
   }

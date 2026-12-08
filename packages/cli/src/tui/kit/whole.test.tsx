@@ -100,7 +100,7 @@ describe("Choices hints", () => {
 
 describe("CardFrame", () => {
   it("puts a title too long for the border inside the card, whole", async () => {
-    const title = "What may background workers do?";
+    const title = "What may background helpers do?";
     const r = renderAt(
       <Kit>
         <CardFrame title={title} stage={{ index: 1, count: 4 }} keys={[]} need={1}>

@@ -4,7 +4,7 @@ import { COMMANDS, parseFlags } from "./args.js";
 import { type Ctx, connectOpts } from "./ctx.js";
 import { daemonProblem } from "./daemonError.js";
 import { cmd, columns, plural, tilde, warnBlock } from "./fmt.js";
-import { workerAccessLine } from "./worker-access.js";
+import { workerAccessLine } from "./helper-access.js";
 
 function stateCell(theme: Theme, s: Session): { glyph: string; word: string } {
   // Missed its heartbeats: nothing changed for it, it is just not answering right now.

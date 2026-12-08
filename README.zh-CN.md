@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:bfef21b42b35bc1e5a9b4d1637fb7ddf9b35997399c9b03525d0bd4656052884 synced: 2026-12-08 -->
+<!-- source: README.md sha256:d05d0c161ec76052930e928771018d452a54a7ee1959e21a34fc78777624c122 synced: 2026-12-08 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -35,10 +35,10 @@ conveno
 你对牵头的 Claude Code 说，午饭前修好失败的认证测试，再把登录页做完。它把测试交给一个 Codex 会话，把表单交给一个从早上起就一直空闲的 OpenCode 会话。两个会话都被唤醒并开工。Codex 做完后会回报。负责写文档的 Grok Build 遇到一个只有你能回答的问题，所以它那一行变成琥珀色。活动日志读起来就像那场会议的纪要：
 
 ```text
-10:27  Claude Code (boss) → Codex (api) "fix the failing auth tests"
-10:28  Claude Code (boss) → OpenCode (login-page) "build the login form"
+10:27  Claude Code (main) → Codex (api) "fix the failing auth tests"
+10:28  Claude Code (main) → OpenCode (login-page) "build the login form"
 10:28  OpenCode (login-page) woke up
-10:41  Codex (api) → Claude Code (boss) "all three fixed, tests pass"
+10:41  Codex (api) → Claude Code (main) "all three fixed, tests pass"
 10:44  Grok Build (docs) is waiting for you: publish now?
 ```
 
@@ -65,7 +65,7 @@ conveno
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-home-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-home-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="brand/assets/readme-home-dark.svg">
-  <img alt="Conveno 主界面。Claude Code 会话 boss 是牵头者。在它之下，Codex api 和 OpenCode login-page 正在工作，Antigravity styles 正在被唤醒。Grok Build docs 以琥珀色显示，正在等你，并问：现在发布吗？下方的活动框列出了各会话互相发送的消息。" src="brand/assets/readme-home-light.svg">
+  <img alt="Conveno 主界面。Claude Code 会话 main 是牵头者。在它之下，Codex api 和 OpenCode login-page 正在工作，Antigravity styles 正在被唤醒。Grok Build docs 以琥珀色显示，正在等你，并问：现在发布吗？下方的活动框列出了各会话互相发送的消息。" src="brand/assets/readme-home-light.svg">
 </picture>
 
 ### 牵头的会话人手不够时，叫协助会话

@@ -19,7 +19,7 @@ const LEFT = "\u001b[D";
 const UP = "\u001b[A";
 const TAB = "\t";
 const SHIFT_TAB = "\u001b[Z";
-const ACCESS_TITLE = "What may background workers do?";
+const ACCESS_TITLE = "What may background helpers do?";
 
 interface Run {
   deps: FakeDeps;
@@ -28,7 +28,7 @@ interface Run {
   done: OnboardingResult[];
   press(key: string): Promise<void>;
   see(text: string): Promise<void>;
-  /** Like `see`, without answering the worker access question on the way. */
+  /** Like `see`, without answering the helper access question on the way. */
   look(text: string): Promise<void>;
   gone(text: string): Promise<void>;
   unmount(): void;
@@ -73,7 +73,7 @@ function start(
       r.stdin.write(key);
       await flush();
     },
-    // The worker access question comes before the work. Tests that are about something later
+    // The helper access question comes before the work. Tests that are about something later
     // answer it with its default; the ones about the question itself look for its title.
     see: (text) =>
       vi.waitFor(
@@ -170,12 +170,12 @@ describe("happy path", () => {
   });
 });
 
-describe("worker access", () => {
+describe("helper access", () => {
   it("asks before the work, preselects the default and saves it", async () => {
     const t = start({ tools: [tool("claude")] });
     await toTools(t);
     await next(t);
-    await t.look("What may background workers do?");
+    await t.look("What may background helpers do?");
     expect(squash(t.frame())).toContain("› Read and edit");
     expect(squash(t.frame())).toContain("read files, search, look things up on the web");
     await t.press(ENTER);
@@ -189,7 +189,7 @@ describe("worker access", () => {
     const t = start({ tools: [tool("claude")], workerAccess: "full" });
     await toTools(t);
     await next(t);
-    await t.look("What may background workers do?");
+    await t.look("What may background helpers do?");
     await t.gone("Looking for");
     expect(squash(t.frame())).toContain("› Everything");
     await t.press("\u001b[A");
@@ -206,7 +206,7 @@ describe("worker access", () => {
     const t = start({ tools: [tool("claude")] });
     await toTools(t);
     await next(t);
-    await t.look("What may background workers do?");
+    await t.look("What may background helpers do?");
     await t.press(ESC);
     await t.look("Which AI tools do you use?");
   });
@@ -647,7 +647,7 @@ describe("sign in", () => {
   });
 });
 
-describe("getting workers ready", () => {
+describe("getting helpers ready", () => {
   it("shows a quiet row when there is something to download, and says when it is ready", async () => {
     const t = start({
       tools: [tool("claude"), tool("codex")],
@@ -656,9 +656,9 @@ describe("getting workers ready", () => {
     await toTools(t);
     await next(t);
     await t.press(ENTER);
-    await t.see("Getting workers ready");
-    await vi.waitFor(() => expect(t.frame()).toMatch(/Getting workers ready\s+ready/));
-    expect(t.deps.calls).toContain("workers:claude,codex");
+    await t.see("Getting helpers ready");
+    await vi.waitFor(() => expect(t.frame()).toMatch(/Getting helpers ready\s+ready/));
+    expect(t.deps.calls).toContain("helpers:claude,codex");
     await through(t);
   });
 
@@ -670,7 +670,7 @@ describe("getting workers ready", () => {
     });
     await toTools(t);
     await next(t);
-    await t.see("Getting workers ready");
+    await t.see("Getting helpers ready");
     await through(t);
     await t.see("Conveno is ready.");
   });
@@ -680,7 +680,7 @@ describe("getting workers ready", () => {
     await toTools(t);
     await next(t);
     await through(t);
-    expect(t.frame()).not.toContain("Getting workers ready");
+    expect(t.frame()).not.toContain("Getting helpers ready");
     await t.see("Conveno is ready.");
   });
 });
@@ -982,7 +982,7 @@ describe("keys", () => {
     await t.press(DOWN);
     await t.look("› Codex");
     await t.press(" ");
-    await t.look("What may background workers do?");
+    await t.look("What may background helpers do?");
     await t.press("k");
     await t.look("› Read only");
     await t.press(ESC);
@@ -1294,7 +1294,7 @@ describe("clicks on the card", () => {
     hub.dispatch(press(nextBtn.x, nextBtn.y));
     await vi.waitFor(() => expect(r.lastFrame()).toContain("Who's in charge?"));
     r.stdin.write(ENTER);
-    await vi.waitFor(() => expect(r.lastFrame()).toContain("What may background workers do?"));
+    await vi.waitFor(() => expect(r.lastFrame()).toContain("What may background helpers do?"));
     r.stdin.write(ENTER);
     await vi.waitFor(() => expect(r.lastFrame()).toContain("Try again"));
     const skip = find(r.lastFrame(), "Skip");

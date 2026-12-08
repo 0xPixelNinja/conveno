@@ -13,7 +13,7 @@ afterEach(async () => {
 });
 
 interface Setup {
-  boss: { id: string; name: string };
+  main: { id: string; name: string };
   worker: { id: string; name: string };
   bossC: RawClient;
   workerC: RawClient;
@@ -26,20 +26,20 @@ async function setup(withSpawner = true, leadAnswers = true): Promise<Setup> {
   setLeadAnswers(leadAnswers);
   const bossC = await h.authed();
   const workerC = await h.authed();
-  const boss = (await register(bossC, { name: "boss", hostPid: 50 })).session;
+  const main = (await register(bossC, { name: "main", hostPid: 50 })).session;
   const worker = (
     await register(workerC, {
       name: "w1",
       hostPid: 60,
       spawned: true,
-      ...(withSpawner ? { spawnedBy: boss.id } : {}),
+      ...(withSpawner ? { spawnedBy: main.id } : {}),
     })
   ).session;
-  return { boss, worker, bossC, workerC };
+  return { main, worker, bossC, workerC };
 }
 
-const asked = async (c: RawClient, boss: string) => {
-  const { messages } = await c.call("message.inbox", { sessionId: boss, unreadOnly: false });
+const asked = async (c: RawClient, main: string) => {
+  const { messages } = await c.call("message.inbox", { sessionId: main, unreadOnly: false });
   const m = messages.find((x) => bodyOf(x).event === "permission.asked");
   const detail = String(bodyOf(m).detail ?? "");
   return { message: m, detail, id: /request (\S+),/.exec(detail)?.[1] };
@@ -55,21 +55,21 @@ describe("permission.ask and permission.answer (leadAnswersHelpers on)", () => {
       timeoutMs: 120_000,
       unanswered: "allow",
     });
-    const note = await vi_waitFor(() => asked(s.bossC, s.boss.id).then((a) => a.id && a));
+    const note = await vi_waitFor(() => asked(s.bossC, s.main.id).then((a) => a.id && a));
     expect(note.message?.kind).toBe("system");
     expect(note.detail).toContain("w1 wants to run: rm -rf build (execute).");
     expect(note.detail).toContain("answer_permission");
     expect(note.detail).toContain("No answer in 2 min: allow.");
     await s.bossC.call("permission.answer", {
-      sessionId: s.boss.id,
+      sessionId: s.main.id,
       requestId: note.id as string,
       answer: "allow_always",
     });
-    expect(await waiting).toEqual({ answer: "allow_always", by: s.boss.id });
+    expect(await waiting).toEqual({ answer: "allow_always", by: s.main.id });
     // Answered once: the request is gone.
     await expect(
       s.bossC.call("permission.answer", {
-        sessionId: s.boss.id,
+        sessionId: s.main.id,
         requestId: note.id as string,
         answer: "deny",
       }),
@@ -85,20 +85,20 @@ describe("permission.ask and permission.answer (leadAnswersHelpers on)", () => {
       title: "t",
       timeoutMs: 120_000,
     });
-    const note = await vi_waitFor(() => asked(s.bossC, s.boss.id).then((a) => a.id && a));
+    const note = await vi_waitFor(() => asked(s.bossC, s.main.id).then((a) => a.id && a));
     await expect(
       other.call("permission.answer", {
         sessionId: x.id,
         requestId: note.id as string,
         answer: "allow_once",
       }),
-    ).rejects.toThrow(/Only the session that spawned the worker/);
+    ).rejects.toThrow(/Only the session that spawned the helper/);
     await s.bossC.call("permission.answer", {
-      sessionId: s.boss.id,
+      sessionId: s.main.id,
       requestId: note.id as string,
       answer: "deny",
     });
-    expect(await waiting).toEqual({ answer: "deny", by: s.boss.id });
+    expect(await waiting).toEqual({ answer: "deny", by: s.main.id });
   });
 
   it("answers unanswered after the time is up", async () => {
@@ -109,18 +109,18 @@ describe("permission.ask and permission.answer (leadAnswersHelpers on)", () => {
       timeoutMs: 1000,
     });
     expect(r).toEqual({ answer: "unanswered" });
-    const note = await asked(s.bossC, s.boss.id);
+    const note = await asked(s.bossC, s.main.id);
     expect(note.detail).toContain("No answer in 1 s: deny.");
     await expect(
       s.bossC.call("permission.answer", {
-        sessionId: s.boss.id,
+        sessionId: s.main.id,
         requestId: note.id as string,
         answer: "allow_once",
       }),
     ).rejects.toThrow(/expired/);
   });
 
-  it("waits for the person when nobody spawned the worker, then answers unanswered", async () => {
+  it("waits for the person when nobody spawned the helper, then answers unanswered", async () => {
     const s = await setup(false);
     const r = await s.workerC.call("permission.ask", {
       sessionId: s.worker.id,
@@ -132,7 +132,7 @@ describe("permission.ask and permission.answer (leadAnswersHelpers on)", () => {
 
   it("sends no notice when the spawner is offline, and still waits for the person", async () => {
     const s = await setup();
-    await s.bossC.call("session.unregister", { sessionId: s.boss.id });
+    await s.bossC.call("session.unregister", { sessionId: s.main.id });
     const r = await s.workerC.call("permission.ask", {
       sessionId: s.worker.id,
       title: "t",
@@ -141,14 +141,14 @@ describe("permission.ask and permission.answer (leadAnswersHelpers on)", () => {
     expect(r).toEqual({ answer: "unanswered" });
   });
 
-  it("resolves a waiting request as worker_offline when the worker goes offline", async () => {
+  it("resolves a waiting request as worker_offline when the helper goes offline", async () => {
     const s = await setup();
     const waiting = s.workerC.call("permission.ask", {
       sessionId: s.worker.id,
       title: "t",
       timeoutMs: 120_000,
     });
-    await vi_waitFor(() => asked(s.bossC, s.boss.id).then((a) => a.id && a));
+    await vi_waitFor(() => asked(s.bossC, s.main.id).then((a) => a.id && a));
     const other = await h.authed();
     await other.call("session.unregister", { sessionId: s.worker.id });
     expect(await waiting).toEqual({ answer: "worker_offline" });
@@ -165,7 +165,7 @@ describe("permission.ask and permission.answer (leadAnswersHelpers on)", () => {
         params: { sessionId: s.worker.id, title: "t", timeoutMs: 120_000 },
       })}\n`,
     );
-    const note = await vi_waitFor(() => asked(s.bossC, s.boss.id).then((a) => a.id && a));
+    const note = await vi_waitFor(() => asked(s.bossC, s.main.id).then((a) => a.id && a));
     const lastSeen = async () =>
       (await s.bossC.call("session.list", {})).sessions.find((x) => x.id === s.worker.id)
         ?.lastSeenAt;
@@ -176,12 +176,12 @@ describe("permission.ask and permission.answer (leadAnswersHelpers on)", () => {
     h.clock.ms += 30_000;
     await s.workerC.call("session.heartbeat", { sessionId: s.worker.id });
     h.clock.ms += 30_000;
-    await s.bossC.call("session.heartbeat", { sessionId: s.boss.id });
+    await s.bossC.call("session.heartbeat", { sessionId: s.main.id });
     h.daemon.sweep();
     const stillThere = await s.bossC.call("session.list", {});
     expect(stillThere.sessions.find((x) => x.id === s.worker.id)?.status).not.toBe("offline");
     await s.bossC.call("permission.answer", {
-      sessionId: s.boss.id,
+      sessionId: s.main.id,
       requestId: note.id as string,
       answer: "allow_once",
     });
@@ -195,23 +195,23 @@ describe("permission.ask and permission.answer (leadAnswersHelpers on)", () => {
     void s.workerC
       .call("permission.ask", { sessionId: s.worker.id, title: "t", timeoutMs: 120_000 })
       .catch(() => undefined);
-    const note = await vi_waitFor(() => asked(s.bossC, s.boss.id).then((a) => a.id && a));
+    const note = await vi_waitFor(() => asked(s.bossC, s.main.id).then((a) => a.id && a));
     s.workerC.close();
     await s.bossC.call("permission.answer", {
-      sessionId: s.boss.id,
+      sessionId: s.main.id,
       requestId: note.id as string,
       answer: "allow_once",
     });
     await expect(
       s.bossC.call("permission.answer", {
-        sessionId: s.boss.id,
+        sessionId: s.main.id,
         requestId: note.id as string,
         answer: "allow_once",
       }),
     ).rejects.toThrow(/already answered/);
   });
 
-  it("limits the requests one worker has waiting", async () => {
+  it("limits the requests one helper has waiting", async () => {
     const s = await setup();
     const pending: Promise<unknown>[] = [];
     for (let i = 0; i < 5; i++) {
@@ -222,7 +222,7 @@ describe("permission.ask and permission.answer (leadAnswersHelpers on)", () => {
     }
     await vi_waitFor(async () => {
       const { messages } = await s.bossC.call("message.inbox", {
-        sessionId: s.boss.id,
+        sessionId: s.main.id,
         unreadOnly: false,
       });
       return (
@@ -276,7 +276,7 @@ describe("permission.ask is human first", () => {
     expect(await waiting).toEqual({ answer: "deny", by: OWNER_SESSION_ID });
   });
 
-  it("shows a need on the worker, and the person's answer settles the ask", async () => {
+  it("shows a need on the helper, and the person's answer settles the ask", async () => {
     const s = await setup(true, false);
     const { waiting, tui, need } = await ask(s);
     expect(need).toMatchObject({
@@ -318,7 +318,7 @@ describe("permission.ask is human first", () => {
     expect(row?.needsYou).toBeUndefined();
   });
 
-  it("works for a worker with no spawner", async () => {
+  it("works for a helper with no spawner", async () => {
     const s = await setup(false, false);
     const { waiting, tui, need } = await ask(s);
     await tui.call("needs.answer", {
@@ -334,12 +334,12 @@ describe("permission.ask is human first", () => {
     const s = await setup(true, false);
     const { waiting, tui, need } = await ask(s);
     const { messages } = await s.bossC.call("message.inbox", {
-      sessionId: s.boss.id,
+      sessionId: s.main.id,
       unreadOnly: false,
     });
     expect(messages.filter((m) => bodyOf(m).event === "permission.asked")).toEqual([]);
     const r = await s.bossC.rpc("permission.answer", {
-      sessionId: s.boss.id,
+      sessionId: s.main.id,
       requestId: need.id.replace(/^ask-/, ""),
       answer: "allow_once",
     });
@@ -357,22 +357,22 @@ describe("permission.ask is human first", () => {
   it("when the setting is on, the lead's answer settles the ask and clears the need", async () => {
     const s = await setup(true, true);
     const { waiting, tui } = await ask(s);
-    const note = await vi_waitFor(() => asked(s.bossC, s.boss.id).then((a) => a.id && a));
+    const note = await vi_waitFor(() => asked(s.bossC, s.main.id).then((a) => a.id && a));
     await s.bossC.call("permission.answer", {
-      sessionId: s.boss.id,
+      sessionId: s.main.id,
       requestId: note.id as string,
       answer: "allow_once",
     });
-    expect(await waiting).toEqual({ answer: "allow_once", by: s.boss.id });
+    expect(await waiting).toEqual({ answer: "allow_once", by: s.main.id });
     const row = (await tui.call("session.list", {})).sessions.find((x) => x.id === s.worker.id);
     expect(row?.needsYou).toBeUndefined();
   });
 
   it("tells the lead once when a helper first waits, and not for the lead itself", async () => {
     const s = await setup(true, false);
-    await s.bossC.call("orchestrator.claim", { sessionId: s.boss.id });
+    await s.bossC.call("orchestrator.claim", { sessionId: s.main.id });
     const notes = async () =>
-      (await s.bossC.call("message.inbox", { sessionId: s.boss.id, unreadOnly: false })).messages
+      (await s.bossC.call("message.inbox", { sessionId: s.main.id, unreadOnly: false })).messages
         .filter((m) => bodyOf(m).event === "needs.you")
         .map((m) => String(bodyOf(m).detail))
         // The whole inbox comes newest first; oldest first reads better here.
@@ -392,7 +392,7 @@ describe("permission.ask is human first", () => {
       "is waiting for you: Bash: Run npm test in api. Only the user can answer",
     );
     expect(got[0]).toContain("(w1)");
-    await s.bossC.call("needs.set", { sessionId: s.boss.id, need });
+    await s.bossC.call("needs.set", { sessionId: s.main.id, need });
     expect(await notes()).toHaveLength(1);
     // A question keeps its own question mark.
     await s.workerC.call("needs.set", {
@@ -404,7 +404,7 @@ describe("permission.ask is human first", () => {
 
   it("does not tell the lead about a session it did not start", async () => {
     const s = await setup(true, false);
-    await s.bossC.call("orchestrator.claim", { sessionId: s.boss.id });
+    await s.bossC.call("orchestrator.claim", { sessionId: s.main.id });
     const strayC = await h.authed();
     const stray = (await register(strayC, { name: "stray", hostPid: 90 })).session;
     await strayC.call("needs.set", {
@@ -412,7 +412,7 @@ describe("permission.ask is human first", () => {
       need: { id: "n1", kind: "question", text: "Which one?", answerable: "here" },
     });
     const { messages } = await s.bossC.call("message.inbox", {
-      sessionId: s.boss.id,
+      sessionId: s.main.id,
       unreadOnly: false,
     });
     expect(messages.filter((m) => bodyOf(m).event === "needs.you")).toHaveLength(0);

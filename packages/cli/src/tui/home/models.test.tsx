@@ -106,7 +106,7 @@ describe("WorkerModelsScreen", () => {
     expect(remember).toHaveBeenCalledWith("claude", MENU);
     // Back and in again: remembered, not asked.
     await m.key(ESC);
-    await vi.waitFor(() => expect(m.frame()).toContain("effort background workers"));
+    await vi.waitFor(() => expect(m.frame()).toContain("effort background helpers"));
     await m.press("\r", () => expect(m.frame()).toContain("Opus"));
     expect(probe).toHaveBeenCalledTimes(1);
   });
@@ -142,7 +142,7 @@ describe("WorkerModelsScreen", () => {
       }),
     );
     await vi.waitFor(() =>
-      expect(m.onSaved).toHaveBeenCalledWith("Claude Code workers: opus · high"),
+      expect(m.onSaved).toHaveBeenCalledWith("Claude Code helpers: opus · high"),
     );
   });
 
@@ -174,7 +174,7 @@ describe("WorkerModelsScreen", () => {
     // Starts on "CLI default" because gpt-5 is not in the menu; pick it, then default effort.
     await m.press("\r", () => expect(m.frame()).toContain("Codex effort"));
     await m.press("\r", () => expect(set).toHaveBeenCalledWith({}));
-    await vi.waitFor(() => expect(m.onSaved).toHaveBeenCalledWith("Codex workers: CLI default"));
+    await vi.waitFor(() => expect(m.onSaved).toHaveBeenCalledWith("Codex helpers: CLI default"));
   });
 
   it("stops the probe on esc and when the screen closes", async () => {
@@ -225,7 +225,7 @@ describe("WorkerModelsScreen", () => {
     await m.key("r");
     await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(2));
     await m.key(ESC);
-    await vi.waitFor(() => expect(m.frame()).toContain("effort background workers"));
+    await vi.waitFor(() => expect(m.frame()).toContain("effort background helpers"));
     await m.key(ESC);
     await vi.waitFor(() => expect(m.onBack).toHaveBeenCalled());
   });

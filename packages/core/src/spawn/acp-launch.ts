@@ -1,8 +1,8 @@
-// What `conveno acp-host` needs to drive one worker over the Agent Client Protocol. Like a terminal
+// What `conveno acp-host` needs to drive one helper over the Agent Client Protocol. Like a terminal
 // launch file it travels in a file readable by the owner only, so the task never sits on a command
 // line, and the host deletes it once read.
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
-import { cleanModelName } from "../worker-models.js";
+import { cleanModelName } from "../helper-models.js";
 import { DEFAULT_WORKER_ACCESS, parseWorkerAccess, type WorkerAccess } from "./access.js";
 
 export interface AcpLaunchSpec {
@@ -24,14 +24,14 @@ export interface AcpLaunchSpec {
   spawnedBy?: string;
   /** Name of who asked, for framing the first task: a session name, or "the user". */
   from: string;
-  /** The access preset: what the worker may do without asking. */
+  /** The access preset: what the helper may do without asking. */
   access: WorkerAccess;
   /** The ACP session mode for `access`; set when the agent lists it. */
   mode?: string;
   /** `_meta` for `session/new` (`AcpCliSpec.sessionMeta`). */
   sessionMeta?: Record<string, boolean | string>;
   /**
-   * The command that runs Conveno's MCP server, passed to the agent in `session/new` so the worker
+   * The command that runs Conveno's MCP server, passed to the agent in `session/new` so the helper
    * can use send, inbox and the other tools even when the CLI's own config does not load it.
    */
   mcp?: { command: string; args: string[] };

@@ -15,6 +15,8 @@
 
 ### Changed
 
+- One set of words everywhere: the session in charge is the "lead" and the others are "helpers". The menu items are now "Helper access" and "Helper models", the setup flag is `--helper-access`, `conveno stop <helper>` says helper, and the messages and tool descriptions Conveno shows to AI tools say lead and helper. The old `--worker-access` flag, the `orchestrate` tool and the `orchestrator` recipient still work, and saved settings are unchanged.
+- The `list_sessions` column that marked the lead is now "LEAD" (was "ORCH"), and `whoami` prints "Lead:".
 - The lead stays the lead. A missed heartbeat, a computer that slept, an MCP reconnect, a closed window or a daemon restart no longer clear it. Only you change it (or remove it), or the lead session ends for good.
 - A session that stops answering for a moment is now "away" instead of offline, and nothing is lost: its permission requests, questions and "tell me when done" watches stay. Messages to an away or closed session are kept for it, as long as the docs promised (7 days with unread messages, 24 hours without), instead of being deleted after a minute and at every daemon start.
 - Switching the lead moves the work with it: reports sent to the lead, helpers the old lead started, their waiting requests and the "tell me when done" watches. Both sessions get a notice that wakes them, and a task the old lead sent before the switch is still a task.
@@ -69,7 +71,7 @@
 
 - OpenCode 2: a folder now appears in Conveno only while an OpenCode window is open in it. OpenCode's background service used to list every folder it had ever loaded and keep them online after the window closed. A folder goes offline when its last window closes and comes back when one opens again.
 - OpenCode 2: a message to an idle OpenCode session now goes straight to delivered. It no longer shows as held for the current turn first.
-- A helper's question or permission request now waits 30 minutes for you instead of 2, so stepping away no longer loses it. You can still pick a shorter wait in worker access.
+- A helper's question or permission request now waits 30 minutes for you instead of 2, so stepping away no longer loses it. You can still pick a shorter wait in Helper access.
 - The lead is only told that a helper waits on you when it started that helper.
 - The state "on next prompt" now reads "when you type".
 - Codex: when you press Esc on a running turn, Conveno now sees it at once. Messages it had handed to Codex show as unread straight away, and new ones wait for your next prompt instead of piling up in Codex.

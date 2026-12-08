@@ -59,8 +59,8 @@ Everyday commands
 For scripts and technical users
   rename <session> <new-name>  Give an online session a new name
   lead <session>               Make a session the lead, or clear the lead
-  spawn <cli>                  Start a worker session of any CLI
-  stop <worker>                Stop a background worker
+  spawn <cli>                  Start a helper session of any CLI
+  stop <helper>                Stop a background helper
   devices                      Link your computers over the relay
   relay status                 Show the relay connection
   doctor                       Check each CLI and the daemon

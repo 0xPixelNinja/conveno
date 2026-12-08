@@ -95,7 +95,7 @@ Next-turn delivery would need the plugin to add text to the user's message (`ctx
 
 Verified live on 2.4.5 (Linux, as above): a pending permission and a question form showed as needs on the daemon, answering them from a `cli` connection (`needs.answer` with `via: "tui"`, as Conveno's screen does) replied in OpenCode and cleared the needs, a reload showed pending requests again, a reply made through OpenCode's API cleared the need, and a message went `held` then `delivered`. Also verified: after a server restart and after a plugin reload, `Rearm` bound the window to the newest session and delivered a waiting message as `msg_conveno_<hash>` with `metadata.conveno.ids`; `session.inbox.delivered` then ran `Delivered`; a prompt sent without our metadata ran `Start` (the session went busy). Not verified: Windows and macOS; `Stopped` after a real failure or user interrupt (unit-tested only).
 
-## ACP worker
+## ACP helper
 
 `conveno spawn opencode` runs `opencode acp` (https://opencode.ai/docs/cli/acp/, `packages/cli/src/acp/` at v2.4.5) and drives it over stdio, protocol version 1, without a sign-in. See `packages/protocol/PROTOCOL.md`, section 5.8.
 

@@ -81,7 +81,7 @@ function start(
   };
 }
 
-/** On the tools list: Next, then the worker question with its default. */
+/** On the tools list: Next, then the helper question with its default. */
 async function toWorking(t: Run, leadStep = false): Promise<void> {
   await t.see("Which AI tools do you use?");
   await t.press(RIGHT);
@@ -90,7 +90,7 @@ async function toWorking(t: Run, leadStep = false): Promise<void> {
     await t.see("Who's in charge?");
     await t.press(ENTER);
   }
-  await t.see("What may background workers do?");
+  await t.see("What may background helpers do?");
   await t.press(ENTER);
   await t.see("Setting things up");
 }
@@ -131,7 +131,7 @@ describe("ctrl+c while the tools are set up", () => {
     await t.press(ENTER);
     await t.see("Install it now?");
     await t.press(ENTER);
-    await t.see("What may background workers do?");
+    await t.see("What may background helpers do?");
     await t.press(ENTER);
     await vi.waitFor(() => expect(t.deps.calls).toContain("install:codex"), { timeout: 2000 });
     const line = await t.stop.current?.();
@@ -239,7 +239,7 @@ describe("ctrl+c while the tools are set up", () => {
     r.stdin.write(RIGHT);
     await flush();
     r.stdin.write(ENTER);
-    await see("What may background workers do?");
+    await see("What may background helpers do?");
     await flush();
     r.stdin.write(ENTER);
     await vi.waitFor(() => expect(deps.calls).toContain("connect:claude"), { timeout: 2000 });
@@ -270,7 +270,7 @@ describe("a lead that did not install", () => {
     await t.press(ENTER); // Codex leads
     await t.see("Install it now?");
     await t.press(ENTER);
-    await t.see("What may background workers do?");
+    await t.see("What may background helpers do?");
     await t.press(ENTER);
     await t.see("Couldn't install Codex. No network.");
     await t.press("s");

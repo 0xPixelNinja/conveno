@@ -189,7 +189,10 @@ export function plainError(e: unknown): string {
   return e.message
     .replace(/,? or enable autoStart\.?/i, ".")
     .replace(/No session holds the orchestrator role/, "No session is the lead yet")
-    .replace(/Run orchestrate in the session you want to use/, "Run conveno lead <session>")
+    .replace(
+      /Run (orchestrate|become_lead) in the session you want to use/,
+      "Run conveno lead <session>",
+    )
     .replace(/ Run list_sessions to see who is available\./, "")
     .replace(
       /^No Conveno daemon is listening at /,

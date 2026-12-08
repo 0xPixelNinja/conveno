@@ -334,7 +334,7 @@ const inWindow = {
 const needsOf = (...needs: Session["needsYou"] & object): Partial<AppState> => ({
   ...team(2),
   sessions: [
-    fakeSession(1, { name: "boss", isOrchestrator: true, status: "busy", model: "sonnet · high" }),
+    fakeSession(1, { name: "main", isOrchestrator: true, status: "busy", model: "sonnet · high" }),
     fakeSession(2, {
       cli: "codex",
       name: "api-fix",
@@ -348,7 +348,7 @@ const needsOf = (...needs: Session["needsYou"] & object): Partial<AppState> => (
 const needsRows = (): Partial<AppState> => ({
   ...team(2),
   sessions: [
-    fakeSession(1, { name: "boss", isOrchestrator: true, status: "busy", model: "sonnet · high" }),
+    fakeSession(1, { name: "main", isOrchestrator: true, status: "busy", model: "sonnet · high" }),
     fakeSession(2, {
       cli: "codex",
       name: "api-fix",
@@ -536,7 +536,7 @@ const cases: Case[] = [
   },
   { id: "need-menu", state: needsOf(permission), keys: [DOWN, "/", ..."answer"] },
   {
-    id: "workers-lead",
+    id: "helpers-lead",
     state: helperTeam(),
     keys: [...menu("helper settings"), "\r", DOWN, DOWN, DOWN],
   },
@@ -621,7 +621,7 @@ const cases: Case[] = [
     keys: [...menu("limits"), "WAIT", "\r", DOWN, DOWN, DOWN, "\r"],
   },
   {
-    id: "workers-wait-until",
+    id: "helpers-wait-until",
     state: helperTeam(),
     keys: [...menu("helper settings"), "\r", "\r", DOWN, DOWN, DOWN, DOWN, DOWN],
     must: ["Waits until you answer"],

@@ -10,14 +10,14 @@ The initialize result carries an `instructions` string (`SERVER_INSTRUCTIONS`). 
 
 ## Tools
 
-- `whoami`: this session's id, name, CLI, repo, device and orchestrator flag
+- `whoami`: this session's id, name, CLI, repo, device and lead flag
 - `list_sessions`: other online sessions, filtered by repo and CLI
-- `send`: text to a session by name, id or `orchestrator` (the lead), with an optional `urgent` flag
+- `send`: text to a session by name, id or `lead`, with an optional `urgent` flag
 - `inbox`: read messages (unread only by default) and mark them read
 - `ack`: acknowledge handled message ids
 - `rename`: change this session's name
 - `set_status`: a short status line that other sessions see in `list_sessions`
-- `orchestrate`: take the orchestrator role from the current holder
+- `become_lead`: take the lead role from the current holder (the old name `orchestrate` still works)
 
 ## Exports
 

@@ -92,7 +92,7 @@ export function sendMessage(daemon: Daemon, p: IpcParams<"message.send">) {
     },
     p,
   );
-  // An ACP host reads this to tell whether its worker replied during a turn. Memory only.
+  // An ACP host reads this to tell whether its helper replied during a turn. Memory only.
   daemon.lastSent.set(sender.id, daemon.iso());
   return sent;
 }
@@ -159,14 +159,14 @@ export function deliverFrom(
   let target: NamedSession;
   try {
     if (p.to === REPORTS_TO_ALIAS) {
-      const boss = reportsToOf(daemon, sender.id);
-      if (!boss) {
+      const upstream = reportsToOf(daemon, sender.id);
+      if (!upstream) {
         throw new ConvenoError(
           RpcErrorCode.NotFound,
           "This session reports to nobody. Send to a session by name, or to lead.",
         );
       }
-      target = boss;
+      target = upstream;
     } else {
       // An id a merge or a replacement retired reaches the session it became.
       const to =
@@ -177,9 +177,9 @@ export function deliverFrom(
     }
   } catch (e) {
     // A helper writing to `lead` while nobody holds the role reaches the session it reports to.
-    const boss = isLeadAlias(p.to) ? reportsToOf(daemon, sender.id) : undefined;
-    if (boss) {
-      target = boss;
+    const upstream = isLeadAlias(p.to) ? reportsToOf(daemon, sender.id) : undefined;
+    if (upstream) {
+      target = upstream;
     } else {
       // No local session by that name or id: try the owner's other devices.
       const remote =

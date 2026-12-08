@@ -20,9 +20,9 @@ import { orchestratorNow } from "./lead.js";
 import { isKeptResult, MAX_UNREAD_PER_SESSION } from "./messaging.js";
 
 /**
- * A task a lead gave a worker. The turn that carries it posts the worker's final answer back to
+ * A task a lead gave a helper. The turn that carries it posts the helper's final answer back to
  * the lead, like a subagent's result. The newest one stays open after its result, until the lead
- * sends that worker something new, for turns the person types. Kept in the store too, so a result
+ * sends that helper something new, for turns the person types. Kept in the store too, so a result
  * that comes after a daemon restart still reaches the lead.
  */
 export interface OpenTask {
@@ -34,7 +34,7 @@ export interface OpenTask {
   reported: boolean;
 }
 
-/** Write one worker's open tasks to the store (and drop the row when it has none). */
+/** Write one helper's open tasks to the store (and drop the row when it has none). */
 function persistTasks(daemon: Daemon, id: string): void {
   const tasks = daemon.openTasks.get(id);
   daemon.store.saveTasks(id, tasks && tasks.length > 0 ? JSON.stringify(tasks) : undefined);
@@ -80,9 +80,9 @@ export function taskTitle(m: Message): string {
 }
 
 /**
- * A message from the lead (or the session that spawned the recipient) to a worker opens a task on
+ * A message from the lead (or the session that spawned the recipient) to a helper opens a task on
  * it. A message sent record only, one to the lead itself, and one from the person do not. A reply
- * to the same worker keeps the task's title: it continues the task.
+ * to the same helper keeps the task's title: it continues the task.
  */
 export function noteTask(daemon: Daemon, message: Message, recipient: SessionRow): void {
   const from = message.from as SessionId;
@@ -106,7 +106,7 @@ export function noteTask(daemon: Daemon, message: Message, recipient: SessionRow
   persistTasks(daemon, recipient.id);
 }
 
-/** Tasks one worker keeps waiting for their turn. */
+/** Tasks one helper keeps waiting for their turn. */
 const MAX_TASKS = 20;
 
 /**
@@ -225,9 +225,9 @@ function carriedTasks(daemon: Daemon, row: SessionRow, tasks: OpenTask[]): OpenT
 /**
  * The CLI reported the end of a turn (`outcome` set). When the turn carried tasks (the one that
  * started or continued it, and any handed over during it), post one result to the lead: the
- * worker's final answer, as a reply to the first. A turn the person typed while no task waited
+ * helper's final answer, as a reply to the first. A turn the person typed while no task waited
  * reports to the newest task, marked `afterPerson`. Keyed on the CLI's turn id, so a turn reported
- * twice posts once. Nothing is posted when the worker already messaged the lead since the task
+ * twice posts once. Nothing is posted when the helper already messaged the lead since the task
  * came. Returns the lead the turn reported to.
  */
 export function postResult(
@@ -283,7 +283,7 @@ export function postResult(
     daemon.typedTurns.delete(row.id);
     if (turnKey !== undefined) daemon.resultTurns.set(row.id, turnKey);
   };
-  // The worker already sent the lead its answer: posting it again would only be noise.
+  // The helper already sent the lead its answer: posting it again would only be noise.
   if (lead && daemon.store.sentSince(row.id, lead.id, since)) {
     markReported();
     return lead.id;

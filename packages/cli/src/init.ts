@@ -24,9 +24,9 @@ import { COMMANDS, parseFlags } from "./args.js";
 import { adapterEnv, type Ctx } from "./ctx.js";
 import { replaceStaleDaemon } from "./daemon.js";
 import { closest, cmd, columns, fail, plainError, plural, seconds, tilde } from "./fmt.js";
+import { isWorkerAccess, saveWorkerAccess } from "./helper-access.js";
 import { chosenTools, saveChoice } from "./tools.js";
 import { flaggedNote, loadRules, versionBlock } from "./versions.js";
-import { isWorkerAccess, saveWorkerAccess } from "./worker-access.js";
 
 const CODEX_NOTE = "Codex asks you to approve Conveno once: run /hooks inside Codex.";
 
@@ -476,7 +476,7 @@ export async function runInit(ctx: Ctx, argv: string[], name: SetupName = "init"
   const outcome: InitOutcome = {};
   const code = await initSetup(ctx, argv, outcome, name);
   if (code !== 0) return code;
-  const access = early?.values["worker-access"];
+  const access = early?.values["helper-access"];
   if (isWorkerAccess(access) && early?.values["dry-run"] !== true) {
     saveWorkerAccess(ctx, { access });
     ctx.out(`${ctx.theme.status("ok")} Helpers get ${access} access.\n`);
@@ -777,12 +777,12 @@ export async function runSetup(ctx: Ctx, argv: string[]): Promise<number> {
   const parsed = parseFlags(ctx, spec, argv);
   if (typeof parsed === "number") return parsed;
   const v = parsed.values;
-  const access = v["worker-access"];
+  const access = v["helper-access"];
   if (access !== undefined && !isWorkerAccess(access)) {
     return fail(ctx, {
-      what: `Unknown worker access "${String(access)}"`,
+      what: `Unknown helper access "${String(access)}"`,
       detail: ["Choose research, read, edit or full."],
-      fix: `Pass ${cmd(ctx.theme, "--worker-access edit")} or leave it out.`,
+      fix: `Pass ${cmd(ctx.theme, "--helper-access edit")} or leave it out.`,
       exit: 2,
       ref: "e_usage",
     });

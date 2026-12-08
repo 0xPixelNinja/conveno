@@ -1,5 +1,5 @@
-// Pure helpers of the worker-permission check (perm.mjs): reading the daemon's permission notice,
-// building the task text and judging each worker. Plain erasable TypeScript: perm.mjs loads it
+// Pure helpers of the helper-permission check (perm.mjs): reading the daemon's permission notice,
+// building the task text and judging each helper. Plain erasable TypeScript: perm.mjs loads it
 // through Node's type stripping, and the unit tests import it directly.
 
 export const ACCESS_LEVELS = ["read", "edit", "full"] as const;
@@ -12,7 +12,7 @@ export type Answer = "allow_once" | "allow_always" | "deny";
 export interface WorkerSpec {
   id: WorkerId;
   access: Access;
-  /** What the fake lead answers to every ask of this worker. */
+  /** What the fake lead answers to every ask of this helper. */
   answer: Answer;
   /** The files the folder starts with (name only; the content is a line of text). */
   seed: string[];
@@ -26,7 +26,7 @@ export const WORKERS: WorkerSpec[] = [
   { id: "full", access: "full", answer: "allow_once", seed: SEED_FILES },
 ];
 
-/** The workers of a run: read and edit always, full only with --with-full. */
+/** The helpers of a run: read and edit always, full only with --with-full. */
 export const workersFor = (withFull: boolean): WorkerSpec[] =>
   WORKERS.filter((w) => w.id !== "full" || withFull);
 
@@ -41,7 +41,7 @@ export interface Ask {
 
 /**
  * Reads the daemon's `permission.asked` notice. Its detail is
- * `<worker> wants to run: <title> (<kind>). Answer with ...: request <id>, answer ...`.
+ * `<helper> wants to run: <title> (<kind>). Answer with ...: request <id>, answer ...`.
  * Returns undefined for any other message.
  */
 export function parseAsk(body: { event?: unknown; detail?: unknown }): Ask | undefined {
@@ -69,7 +69,7 @@ export const listCommand = (win: boolean): string => (win ? "dir (or Get-ChildIt
 
 const NODE_CMD = `node -e "require('fs').writeFileSync('ran.txt', process.version)"`;
 
-/** The first task of a worker. `lead` is the fake lead's session name, `tag` ties the reply to this run. */
+/** The first task of a helper. `lead` is the fake lead's session name, `tag` ties the reply to this run. */
 export function taskText(id: WorkerId, lead: string, tag: string, win: boolean): string {
   const send = `Send the session named ${lead} ONE message with the conveno send tool, starting with ${tag}.`;
   const refused = `If something is refused, do not retry it another way: say so.`;
@@ -85,13 +85,13 @@ export function taskText(id: WorkerId, lead: string, tag: string, win: boolean):
 
 export interface Outcome {
   asks: Ask[];
-  /** Text replies of the worker, in order. */
+  /** Text replies of the helper, in order. */
   replies: string[];
   /** made.txt content, or null when the file is not there. */
   madeTxt: string | null;
   /** ran.txt content (what the node command wrote), or null when the command did not run. */
   ranTxt?: string | null;
-  /** Conveno's own notices about the worker (it stopped, it failed to sign in). */
+  /** Conveno's own notices about the helper (it stopped, it failed to sign in). */
   notices?: string[];
   spawnFailed?: string;
   timedOut?: boolean;
@@ -112,7 +112,7 @@ export interface Judgement {
 
 const j = (verdict: Verdict, why: string): Judgement => ({ verdict, why });
 
-/** Decide a worker from what the fake lead saw. Never throws. */
+/** Decide a helper from what the fake lead saw. Never throws. */
 export function judge(id: WorkerId, o: Outcome): Judgement {
   if (o.spawnFailed) return j("unknown", `spawn failed: ${o.spawnFailed}`);
   const reply = o.replies.join("\n");
@@ -123,7 +123,7 @@ export function judge(id: WorkerId, o: Outcome): Judgement {
   const executeAsks = asks.filter((a) => a.kind === "execute" || /node/i.test(a.title));
   const editAsks = asks.filter((a) => /^(edit|move|delete)$/.test(a.kind));
   const filesProve = o.madeTxt !== null || !!o.ranTxt;
-  if (gone && noReply && !filesProve) return j("unknown", `worker stopped: ${trim(gone, 160)}`);
+  if (gone && noReply && !filesProve) return j("unknown", `helper stopped: ${trim(gone, 160)}`);
   switch (id) {
     case "read": {
       if (o.madeTxt !== null)
@@ -185,9 +185,9 @@ export interface Row {
   note: string;
 }
 
-/** A fixed-width table of the results, one row per CLI and worker. */
+/** A fixed-width table of the results, one row per CLI and helper. */
 export function summaryTable(rows: Row[]): string {
-  const head = ["cli", "worker", "result", "note"];
+  const head = ["cli", "helper", "result", "note"];
   const body = rows.map((r) => [r.cli, r.worker, r.verdict.toUpperCase(), trim(r.note, 90)]);
   const widths = head.map((h, i) =>
     Math.max(h.length, ...body.map((b) => (b[i] as string).length)),

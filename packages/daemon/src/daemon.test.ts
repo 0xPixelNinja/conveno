@@ -233,7 +233,7 @@ describe("sessions", () => {
     }
   });
 
-  it("shows a worker's model label in session.list", async () => {
+  it("shows a helper's model label in session.list", async () => {
     const c = await h.authed();
     const { session } = await register(c, { cli: "claude", model: "sonnet · high" });
     expect(session.model).toBe("sonnet · high");
@@ -241,7 +241,7 @@ describe("sessions", () => {
     expect(sessions.find((x) => x.id === session.id)?.model).toBe("sonnet · high");
   });
 
-  it("learns a worker's model label again from its heartbeat", async () => {
+  it("learns a helper's model label again from its heartbeat", async () => {
     const c = await h.authed();
     const { session } = await register(c, { cli: "claude" });
     expect(session.model).toBeUndefined();
@@ -288,13 +288,13 @@ describe("sessions", () => {
 
   it("stores spawned and shows it in the list, with spawnedBy left unset for a person's spawn", async () => {
     const c = await h.authed();
-    const { session } = await register(c, { name: "worker-a", spawned: true });
+    const { session } = await register(c, { name: "helper-a", spawned: true });
     expect(session).toMatchObject({ spawned: true, spawnDepth: 0 });
     expect(session.spawnedBy).toBeUndefined();
     const listed = (await c.call("session.list", {})) as {
       sessions: { name: string; spawned: boolean }[];
     };
-    expect(listed.sessions.find((s) => s.name === "worker-a")?.spawned).toBe(true);
+    expect(listed.sessions.find((s) => s.name === "helper-a")?.spawned).toBe(true);
     expect((await register(c)).session.spawned).toBe(false);
   });
 
@@ -854,18 +854,18 @@ describe("orchestrator", () => {
     const r = await c.rpc("message.send", text("orchestrator", s.id));
     expect(r.error?.code).toBe(RpcErrorCode.NotFound);
     expect(r.error?.message).toBe(
-      "No session holds the orchestrator role. Run orchestrate in the session you want to use.",
+      "No session is the lead yet. Run become_lead in the session you want to use.",
     );
   });
 
   it("delivers lead to the spawner when nobody holds the role", async () => {
     const c = await h.authed();
-    const boss = (await register(c, { name: "boss", hostPid: 50 })).session;
+    const main = (await register(c, { name: "main", hostPid: 50 })).session;
     const helper = (
-      await register(c, { name: "helper", hostPid: 60, spawned: true, spawnedBy: boss.id })
+      await register(c, { name: "helper", hostPid: 60, spawned: true, spawnedBy: main.id })
     ).session;
     const r = await c.call("message.send", text("lead", helper.id, "HELPER-OK-1"));
-    expect(r.deliveredTo.id).toBe(boss.id);
+    expect(r.deliveredTo.id).toBe(main.id);
     // Someone holding the role still wins over the spawner.
     const other = (await register(c, { name: "other", hostPid: 70 })).session;
     await c.call("orchestrator.claim", { sessionId: other.id });
@@ -874,14 +874,14 @@ describe("orchestrator", () => {
 
   it("keeps the error when the spawner ended too", async () => {
     const c = await h.authed();
-    const boss = (await register(c, { name: "boss", hostPid: 50, acp: true })).session;
+    const main = (await register(c, { name: "main", hostPid: 50, acp: true })).session;
     const helper = (
-      await register(c, { name: "helper", hostPid: 60, spawned: true, spawnedBy: boss.id })
+      await register(c, { name: "helper", hostPid: 60, spawned: true, spawnedBy: main.id })
     ).session;
-    await c.call("session.unregister", { sessionId: boss.id });
+    await c.call("session.unregister", { sessionId: main.id });
     const r = await c.rpc("message.send", text("lead", helper.id));
     expect(r.error?.code).toBe(RpcErrorCode.NotFound);
-    expect(r.error?.message).toContain("No session holds the orchestrator role");
+    expect(r.error?.message).toContain("No session is the lead yet");
   });
 
   it("vacates the role when a background holder ends, with no automatic pass", async () => {

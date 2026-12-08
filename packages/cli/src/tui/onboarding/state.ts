@@ -1,7 +1,7 @@
 // The onboarding's state and its reducer. Pure: the screens dispatch, the runner in the component
 // does the work through OnboardingDeps and dispatches what happened.
 import type { CliKind } from "@conveno/protocol";
-import type { WorkerAccess } from "../../worker-access.js";
+import type { WorkerAccess } from "../../helper-access.js";
 import { installQuestion, MISSING_TEXT, updateQuestion } from "./copy.js";
 import type { StepResult, ToolInfo } from "./deps.js";
 
@@ -60,7 +60,7 @@ export interface State {
   signedIn: boolean;
   picked: CliKind[];
   lead?: CliKind;
-  /** What background workers may do. Saved when the work is done. */
+  /** What background helpers may do. Saved when the work is done. */
   access: WorkerAccess;
   /** Tools left out because the person said no to installing them. */
   dropped: CliKind[];
@@ -79,7 +79,7 @@ export interface State {
   notice?: string;
   signedInNow: boolean;
   runningTools: CliKind[];
-  /** The "Getting workers ready" row. Absent when there is nothing to download. */
+  /** The "Getting helpers ready" row. Absent when there is nothing to download. */
   workers?: { state: "working" | "done" | "skipped"; log: string[] };
   /** The person pressed ctrl+c during setup: the card says it is stopping. */
   stopping: boolean;
@@ -277,7 +277,7 @@ function buildRows(s: State): Row[] {
   return rows;
 }
 
-/** Leave the questions: ask what workers may do, or send the person back when nothing is left. */
+/** Leave the questions: ask what helpers may do, or send the person back when nothing is left. */
 function startWorking(s: State): State {
   if (buildRows(s).length === 0) {
     return { ...s, step: "tools", notice: "Pick a tool to go on." };
@@ -625,7 +625,7 @@ export const STAGE_LABELS: Record<Stage, string> = {
   tools: "Your tools",
   lead: "Who leads",
   questions: "Questions",
-  access: "Workers",
+  access: "Helpers",
   working: "Setting up",
   account: "Other computers",
   finish: "Done",

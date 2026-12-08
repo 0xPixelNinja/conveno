@@ -160,7 +160,7 @@ const demo: Demo[] = [
   {
     id: "1",
     glyph: "●",
-    name: "Claude Code boss",
+    name: "Claude Code main",
     state: "working · reviewing api/auth",
     model: "sonnet · high",
     age: "42m",

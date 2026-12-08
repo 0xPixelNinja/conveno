@@ -1,4 +1,4 @@
-// What background workers may do: the words for it, and reading and saving the settings.
+// What background helpers may do: the words for it, and reading and saving the settings.
 import {
   readSettings,
   WORKER_ACCESS,
@@ -32,8 +32,8 @@ export const ACCESS_TEXT: Record<WorkerAccess, { label: string; hint: string }> 
 };
 
 export const UNANSWERED_TEXT: Record<WorkerUnanswered, { label: string; hint: string }> = {
-  deny: { label: "Deny it", hint: "the worker is told no" },
-  allow: { label: "Allow it", hint: "the worker goes ahead" },
+  deny: { label: "Deny it", hint: "the helper is told no" },
+  allow: { label: "Allow it", hint: "the helper goes ahead" },
 };
 
 export interface WorkerAccessChoice {

@@ -61,15 +61,15 @@ export function claimOrchestrator(
       to: claimer,
       event: "orchestrator.granted",
       detail: prev
-        ? `You are now the lead session (the orchestrator). ${prev.name} was the lead before you.`
-        : "You are now the lead session (the orchestrator).",
+        ? `You are now the lead session. ${prev.name} was the lead before you.`
+        : "You are now the lead session.",
     },
   ];
   if (prev) {
     notices.push({
       to: prev.id,
       event: "orchestrator.revoked",
-      detail: `${me.name} took the lead role (orchestrator) from you.`,
+      detail: `${me.name} took the lead role from you.`,
     });
   }
   return { orchestrator: claimer, previous: prev?.id ?? null, notices };
@@ -88,8 +88,7 @@ export function clearOrchestrator(
       {
         to: prev.id,
         event: "orchestrator.revoked",
-        detail:
-          "You are no longer the lead session (the orchestrator). No session is the lead now.",
+        detail: "You are no longer the lead session. No session is the lead now.",
       },
     ],
   };

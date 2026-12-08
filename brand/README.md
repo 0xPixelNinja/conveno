@@ -25,7 +25,7 @@ is missing, add it to `tokens.json` first.
 ## Usage rules
 
 - **Accent discipline.** Entry blue is reserved for the mark's point (wherever the mark or its
-  motif appears, including the spinner point), the orchestrator, the live delivery tier, links and
+  motif appears, including the spinner point), the lead, the live delivery tier, links and
   the focus ring. Everything else is ink, quiet or a semantic colour (ok, warn, error, info, stamp).
   Primary buttons, toggles and checkboxes are ink.
 - **Mark clear space.** At least 1 unit (8/64 of the mark's height) on every side, 2 units where

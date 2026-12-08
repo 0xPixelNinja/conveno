@@ -34,7 +34,7 @@ interface Team {
 /** A lead whose window can show question boxes, and a helper it started. */
 async function team(opts: { forms?: boolean; claim?: boolean } = {}): Promise<Team> {
   const leadC = await h.authed("mcp");
-  const lead = (await register(leadC, { name: "boss", hostPid: 70, forms: opts.forms ?? true }))
+  const lead = (await register(leadC, { name: "main", hostPid: 70, forms: opts.forms ?? true }))
     .session;
   if (opts.claim ?? true) await leadC.call("orchestrator.claim", { sessionId: lead.id });
   const helperC = await h.authed("adapter");
