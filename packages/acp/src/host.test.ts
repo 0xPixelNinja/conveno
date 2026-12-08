@@ -435,6 +435,32 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
   });
 
+  it("shows a choice with an other field as one question and takes typed text", async () => {
+    const s = await start(
+      {
+        task: elicit("Questions", {
+          q0: { type: "string", oneOf: [{ const: "Red", title: "Red" }] },
+          q0_custom: { type: "string", title: "Color (other)" },
+        }),
+      },
+      {},
+      { askTimeoutMs: 20_000 },
+    );
+    const need = await needOf(s, "question");
+    expect(need).toMatchObject({ allowText: true, options: [{ id: "Red" }] });
+    const tui = await person();
+    await tui["needs.answer"]({
+      sessionId: (await s.worker()).id,
+      id: need.id,
+      answer: { text: "Green" },
+      via: "tui",
+    });
+    await waitFor("the reply", () =>
+      said().some((x) => x === 'elicit {"action":"accept","content":{"q0_custom":"Green"}}. '),
+    );
+    expect(await stop(s)).toBe(0);
+  });
+
   it("declines a form with more than one field", async () => {
     const s = await start({
       task: elicit("Details?", { a: { type: "string" }, b: { type: "string" } }),

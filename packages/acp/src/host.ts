@@ -697,7 +697,7 @@ class AcpHost {
     if (signal.aborted || !this.sessionId) return { action: "cancel" };
     const form = mapForm(p);
     if (!form) {
-      this.log(`question declined: ${p.mode} form that Conveno cannot show`);
+      this.log(`question declined: ${p.mode} request that Conveno cannot show`);
       return { action: "decline" };
     }
     const sessionId = this.sessionId;
