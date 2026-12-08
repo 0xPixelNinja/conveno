@@ -140,6 +140,38 @@ describe("observers", () => {
     expect(await state()).toBe("delivered");
   });
 
+  it("a turn that starts before the waker returns stays delivered, with no held", async () => {
+    const o = fakeObserver();
+    const calls: WakeArgs[] = [];
+    const c = await setup(o, async (a) => {
+      calls.push(a);
+      // Codex's server starts the turn and the observer sees it before wake returns.
+      o.sink?.wakeStarted("thread-1", a.wakeId ?? "");
+      return "queued";
+    });
+    const { peer, cx } = await codexSession(c, "thread-1");
+    const watcher = await h?.authed();
+    await watcher?.call("events.subscribe", { sessionId: peer.id });
+    const sent = await c.call("message.send", {
+      sessionId: peer.id,
+      to: "cx",
+      kind: "text",
+      body: { text: "build it" },
+    });
+    await expect.poll(() => calls.length).toBe(1);
+    const state = async () =>
+      (await c.call("message.status", { sessionId: peer.id, ids: [sent.message.id] })).statuses[0];
+    await expect.poll(async () => (await state())?.state).toBe("delivered");
+    await new Promise((r) => setTimeout(r, 100));
+    expect((await state())?.state).toBe("delivered");
+    expect((await sessionOf(c, cx.id))?.unreadCount).toBe(0);
+    const events = (await watcher?.waitForEvents(1)) ?? [];
+    const states = events
+      .filter((e) => e.event === "message.state")
+      .map((e) => (e.data as { state: string }).state);
+    expect(states).toEqual(["delivered"]);
+  });
+
   it("a confirmed wake that timed out (unknown) becomes delivered", async () => {
     const o = fakeObserver();
     const calls: WakeArgs[] = [];

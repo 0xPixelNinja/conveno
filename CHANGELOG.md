@@ -20,7 +20,7 @@
 - `conveno doctor` says how idle Claude Code sessions are woken, and warns when Claude Code holds or drops messages from your other sessions.
 - Claude Code: `conveno setup` now lets Claude use Conveno's own tools (send, notify_when_done, list_sessions and the rest) without asking each time, the same as Grok and Antigravity. `conveno uninstall` takes the rule out again, and leaves one you had added yourself.
 - `conveno doctor` warns when a terminal carries `CLAUDE_CODE_ENTRYPOINT` from another Claude Code, which makes Conveno's hooks skip.
-- You can now see what happened to a message you sent: "Delivered", "Read", "Waiting until it's free", "Couldn't deliver", "Not sure it arrived" or "Saved, will deliver when it's back". `conveno send` prints it, the new `message_status` tool gives it to a session, and Conveno's Activity list notes a message that was held, refused or not sure.
+- You can now see what happened to a message you sent: "Delivered", "Read", "Waiting until it's free", "Couldn't deliver", "Not sure it arrived" or "Saved for its next turn". `conveno send` prints it, the new `message_status` tool gives it to a session, and Conveno's Activity list notes a message that was held, refused or not sure.
 
 ### Changed
 
@@ -46,6 +46,9 @@
 
 - Grok: after `/new`, messages now reach the conversation on screen. Before, they woke the previous conversation, which Grok keeps running out of sight, and Conveno still said Delivered.
 - Antigravity 1.5.26: a background helper no longer asks you before each Conveno tool call, such as whoami or send. Conveno checks that the call goes to its own server, so a tool with the same name on another server still asks you.
+- A message that was delivered no longer shows as "Waiting until it's free" on Conveno's screen. A late "held" from Codex or OpenCode can't move it back, and a held message that gets through now shows "Delivered".
+- Clearer words for a message on hold: "On hold (Claude Code waits for your OK in its window)" instead of naming a Claude Code setting, and no more doubled full stop.
+- `conveno send` to an idle Claude Code session says it was handed to Claude Code instead of "Delivered", since Claude Code may still hold it for you.
 - Codex: setup can now approve Conveno's hooks when your home folder or CODEX_HOME is reached through a link.
 - Uninstall now finds the Grok and Codex config that setup edited even when `GROK_HOME` or `CODEX_HOME` changed since, and no longer leaves an empty `[hooks.state]` table in Codex config or an empty `mcpServers` in `~/.claude.json`.
 - Grok: the request to start the watcher is now one short line, and no longer makes Grok repeat its last answer.

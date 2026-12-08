@@ -231,9 +231,28 @@ describe("activity: delivery", () => {
   it("says delivered only after a message was held", () => {
     const t = createActivityTracker();
     expect(t.handle(state("delivered"), [claude, codex], 1).entries).toEqual([]);
-    t.handle(state("held"), [claude, codex], 2);
-    expect(t.handle(state("delivered"), [claude, codex], 3).entries.map((e) => e.text)).toEqual([
-      "Claude Code → Codex: Delivered",
+    const heldLine = t.handle(state("held"), [claude, codex], 2).entries[0]?.id;
+    const r = t.handle(state("delivered"), [claude, codex], 3);
+    expect(r.entries.map((e) => e.text)).toEqual(["Claude Code → Codex: Delivered"]);
+    // The held line was wrong after all: it goes.
+    expect(r.retract).toEqual([heldLine]);
+    expect(t.handle(state("delivered"), [claude, codex], 4).entries).toEqual([]);
+  });
+
+  it("says why a message is on hold", () => {
+    const t = createActivityTracker();
+    const ev = {
+      event: "message.state",
+      data: {
+        id: "01m2".padEnd(26, "0"),
+        from: claude.id,
+        to: codex.id,
+        state: "held",
+        detail: "Codex has it queued",
+      },
+    } as unknown as EventPayload;
+    expect(t.handle(ev, [claude, codex], 1).entries.map((e) => e.text)).toEqual([
+      "Claude Code → Codex: On hold (Codex has it queued)",
     ]);
   });
 
@@ -266,8 +285,10 @@ describe("activity: a wake the tool turned down", () => {
     const r = t.handle(stateOf(state), [claude, codex], 12);
     expect(r.retract).toEqual([wokeId]);
     expect(r.entries.map((e) => e.text)).toEqual([`Claude Code → Codex: ${words}`]);
-    // Said once: a second report does not retract again.
-    expect(t.handle(stateOf(state), [claude, codex], 13).retract).toBeUndefined();
+    // Said once: a second report does not take back woke up again (a second held line replaces
+    // the first).
+    const again = t.handle(stateOf(state), [claude, codex], 13).retract;
+    expect(again).toEqual(state === "held" ? [r.entries[0]?.id] : undefined);
   });
 
   it("leaves woke up alone when the message was delivered", () => {

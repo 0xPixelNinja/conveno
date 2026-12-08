@@ -4,7 +4,7 @@ import { type Ctx, connectOpts } from "./ctx.js";
 import { daemonProblem } from "./daemonError.js";
 import { cmd, fail, plainError } from "./fmt.js";
 
-/** How long `conveno send` waits for a message to move past "saved" before it says where it is. */
+/** How long `conveno send` waits for a message to move past "saved" or "held" before it says where it is. */
 const SETTLE_MS = 1_000;
 const SETTLE_STEP_MS = 200;
 
@@ -22,8 +22,24 @@ async function settledStatus(
     } catch {
       return status;
     }
-    if (status?.state !== "stored" || Date.now() >= deadline) return status;
+    // "held" too: a wake of an idle session is often held for a moment before its turn starts.
+    const waiting = status?.state === "stored" || status?.state === "held";
+    if (!waiting || Date.now() >= deadline) return status;
     await new Promise((r) => setTimeout(r, SETTLE_STEP_MS));
+  }
+}
+
+/**
+ * True when `to` is a Claude Code session. A wake hands Claude Code the message through its inbox,
+ * and only a turn that starts later (up to 20 s) shows Claude got it: Claude Code may hold it for
+ * the person instead, so "delivered" this soon is not confirmed.
+ */
+async function isClaude(client: Awaited<ReturnType<Ctx["connect"]>>, to: string): Promise<boolean> {
+  try {
+    const { sessions } = await client["session.list"]({ cli: "claude" });
+    return sessions.some((s) => s.id === to);
+  } catch {
+    return false;
   }
 }
 
@@ -67,7 +83,10 @@ export async function runSend(ctx: Ctx, argv: string[]): Promise<number> {
       urgent: parsed.values.urgent === true,
     });
     const status = await settledStatus(client, res.message.id);
-    const where = status ? ` ${deliveryWords(status.state, status.detail)}.` : "";
+    let where = status ? ` ${deliveryWords(status.state, status.detail)}.` : "";
+    if (status?.state === "delivered" && (await isClaude(client, res.deliveredTo.id))) {
+      where = ` Handed to Claude Code. Run ${cmd(t, "conveno")} to see if it got through.`;
+    }
     ctx.out(`${t.status("ok")} Sent to ${t.bold(res.deliveredTo.name)}.${where}\n`);
     return 0;
   } catch (e) {

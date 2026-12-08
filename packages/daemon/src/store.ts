@@ -292,7 +292,12 @@ function toEntry(r: Row): MailboxEntry {
   const hops = num(r.hops);
   if (hops !== undefined && hops > 0) entry.hops = hops;
   const outcome = str(r.outcome);
-  if (outcome === "held" || outcome === "refused" || outcome === "unknown") {
+  if (
+    outcome === "delivered" ||
+    outcome === "held" ||
+    outcome === "refused" ||
+    outcome === "unknown"
+  ) {
     entry.outcome = outcome;
     const oa = str(r.outcome_at);
     const od = str(r.outcome_detail);

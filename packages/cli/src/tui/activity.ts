@@ -26,7 +26,10 @@ export function firstLine(text: string): string {
 
 interface ActivityResult {
   entries: ActivityEntry[];
-  /** Ids of earlier entries that turned out wrong and go: a "woke up" for a message that was held. */
+  /**
+   * Ids of earlier entries that turned out wrong and go: a "woke up" for a message that was held,
+   * or the "held" line of a message that then got through.
+   */
   retract?: number[];
   message?: MessageEvent;
 }
@@ -41,8 +44,8 @@ export interface ActivityTracker {
 export function createActivityTracker(): ActivityTracker {
   let seq = 0;
   const received = new Map<string, number>();
-  /** Messages that were held, so the later "delivered" is worth a line. */
-  const held = new Set<string>();
+  /** Messages that were held, with their line, so the later "delivered" replaces it. */
+  const held = new Map<string, number | undefined>();
   /** Messages a session got that no "woke up" line has claimed yet, by session. */
   const unclaimed = new Map<string, string[]>();
   /** The "woke up" line each message started, so a held or refused one can take it back. */
@@ -121,12 +124,13 @@ export function createActivityTracker(): ActivityTracker {
               wokeLine.delete(id);
             }
           }
-          if (state === "held") held.add(id);
-          const worthy =
-            state === "held" ||
-            state === "refused" ||
-            state === "unknown" ||
-            (state === "delivered" && held.delete(id));
+          const wasHeld = state === "delivered" && held.has(id);
+          if (wasHeld) {
+            const line = held.get(id);
+            held.delete(id);
+            if (line !== undefined) retract.push(line);
+          }
+          const worthy = state === "held" || state === "refused" || state === "unknown" || wasHeld;
           if (!worthy) return { entries: [], ...(retract.length > 0 ? { retract } : {}) };
           const sender = from === OWNER_SESSION_ID ? undefined : before.find((x) => x.id === from);
           const target = before.find((x) => x.id === to);
@@ -135,8 +139,16 @@ export function createActivityTracker(): ActivityTracker {
           }
           const fromLabel = sender ? sessionLabel(sender, before) : "you";
           const who = `${fromLabel} → ${sessionLabel(target, before)}`;
+          const said = entry(now, `${who}: ${deliveryWords(state, detail)}`);
+          if (state === "held") {
+            const earlier = held.get(id);
+            if (earlier !== undefined) retract.push(earlier);
+            held.set(id, said.id);
+            // Old messages whose line is long gone need not be kept.
+            for (const k of [...held.keys()].slice(0, Math.max(0, held.size - 100))) held.delete(k);
+          }
           return {
-            entries: [entry(now, `${who}: ${deliveryWords(state, detail)}`)],
+            entries: [said],
             ...(retract.length > 0 ? { retract } : {}),
           };
         }

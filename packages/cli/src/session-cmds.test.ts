@@ -48,11 +48,32 @@ describe("conveno send", () => {
   it("sends as you and the session finds it in its inbox", async () => {
     await withSessions(async ({ c, client, worker }) => {
       expect(await main(["send", "worker", "please", "start", "--urgent"], c)).toBe(0);
-      expect(c.outText()).toContain("Sent to worker. Saved, will deliver when it's back.");
+      expect(c.outText()).toContain("Sent to worker. Saved for its next turn.");
       const { messages } = await client["message.inbox"]({ sessionId: worker as never });
       expect(messages).toHaveLength(1);
       expect(messages[0]?.urgent).toBe(true);
       expect(messages[0]?.body).toMatchObject({ text: "please start" });
+    });
+  });
+
+  it("does not claim Delivered for a hand-over to Claude Code that is not confirmed yet", async () => {
+    await withSessions(async ({ c, client, worker }) => {
+      // An idle Claude Code session with a listener: the message is handed over at once.
+      const wake = () =>
+        client["turn.wake"]({ sessionId: worker as never, listenerId: "listener-0001" });
+      expect((await wake()).messages).toEqual([]);
+      const woke = (async () => {
+        for (let i = 0; i < 40; i++) {
+          const r = await wake();
+          if (r.messages.length > 0) return r.messages;
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        return [];
+      })();
+      expect(await main(["send", "worker", "hi"], c)).toBe(0);
+      expect(await woke).toHaveLength(1);
+      expect(c.outText()).toContain("Sent to worker. Handed to Claude Code. Run conveno to see");
+      expect(c.outText()).not.toContain("Delivered");
     });
   });
 

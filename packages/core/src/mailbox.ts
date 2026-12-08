@@ -18,8 +18,9 @@ export interface MailboxEntry {
    */
   hops?: number;
   /**
-   * What the recipient's tool said after it was handed the message: it holds it, refused it, or
-   * nobody knows. Takes the message out of the queue. Absent: nothing reported.
+   * What the recipient's tool said after it was handed the message: it holds it, refused it,
+   * nobody knows, or it confirmed the agent got it. Takes the message out of the queue. Absent:
+   * nothing reported.
    */
   outcome?: DeliveryOutcome;
   outcomeAt?: string;
@@ -27,7 +28,7 @@ export interface MailboxEntry {
 }
 
 /** The reported states kept next to the mailbox state. */
-export type DeliveryOutcome = "held" | "refused" | "unknown";
+export type DeliveryOutcome = "delivered" | "held" | "refused" | "unknown";
 
 const rank = (s: MailboxState): number => MAILBOX_STATES.indexOf(s);
 const STAMP = {
@@ -226,8 +227,9 @@ export function requeueEntries(
   const changed: MailboxEntry[] = [];
   const out = entries.map((e) => {
     if (!set.has(e.message.id) || e.state !== "delivered") return e;
-    // Never hand a message over again when it may already have landed, or the tool said no.
-    if (e.outcome === "unknown" || e.outcome === "refused") return e;
+    // Never hand a message over again when it may already have landed, did land, or the tool
+    // said no.
+    if (e.outcome !== undefined && e.outcome !== "held") return e;
     const { deliveredAt: _d, outcome: _o, outcomeAt: _oa, outcomeDetail: _od, ...rest } = e;
     const back: MailboxEntry = { ...rest, state: "queued" };
     changed.push(back);
@@ -257,9 +259,10 @@ export function deliveryStateOf(e: MailboxEntry): {
 }
 
 /**
- * Apply an adapter's report to the entries named by `ids`. A read message stays read, and a
- * refused one stays refused. `delivered` clears `held` and `unknown`. `held`, `refused` and
- * `unknown` take a queued message out of the queue. Returns the entries that changed.
+ * Apply an adapter's report to the entries named by `ids`. A read message stays read, a refused
+ * one stays refused, and a confirmed delivered one stays delivered (reports of one hand-over can
+ * arrive out of order). `delivered` replaces `held` and `unknown`. `held`,
+ * `refused` and `unknown` take a queued message out of the queue. Returns the entries that changed.
  */
 export function reportEntries(
   entries: readonly MailboxEntry[],
@@ -273,12 +276,12 @@ export function reportEntries(
   for (const e of entries) {
     if (!set.has(e.message.id)) continue;
     if (e.state === "read" || e.state === "acked" || e.outcome === "refused") continue;
+    if (e.outcome === "delivered") continue;
     const base = advanceEntry(e, "delivered", at);
     let next: MailboxEntry;
     if (state === "delivered") {
-      if (e.state === "delivered" && e.outcome === undefined) continue;
-      const { outcome: _o, outcomeAt: _a, outcomeDetail: _d, ...rest } = base;
-      next = rest;
+      const { outcomeDetail: _d, ...rest } = base;
+      next = { ...rest, outcome: "delivered", outcomeAt: at };
     } else {
       if (e.outcome === state && e.outcomeDetail === detail) continue;
       const { outcomeDetail: _d, ...rest } = base;

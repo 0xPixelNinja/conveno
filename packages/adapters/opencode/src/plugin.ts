@@ -16,8 +16,8 @@
  *   (`packages/core/src/session/inbox.ts`, `reconcile`: first admission wins), so a failed send is
  *   retried with the same id and can never show the messages twice. Only a definite rejection (no
  *   such session, the id belongs to another session, a bad request) hands them back with `Requeue`.
- *   Each prompt's progress goes to `Report`: `held` once OpenCode took it behind a running turn
- *   (a wake of an idle session starts at once and is never held), `delivered` on
+ *   Each prompt's progress goes to `Report`: `held` once OpenCode took it into a running turn
+ *   (a wake of an idle session, or at the end of a turn, starts at once and is never held), `delivered` on
  *   `session.inbox.delivered`, `unknown` when sending failed and may have landed.
  *   `session.inbox.cancelled` (the user removed the queued item, the session was stopped or moved)
  *   runs `Requeue`.
@@ -174,13 +174,14 @@ export default {
       for (let attempt = 0; ; attempt++) {
         // "steer" reaches a busy agent before its next model call; "queue" waits for it to finish.
         // The idle hook runs while the execution is still open but about to end, so it queues.
-        const wasBusy = forceQueue === true || busy.has(sessionID);
-        const delivery = !forceQueue && busy.has(sessionID) ? "steer" : "queue";
+        const steer = !forceQueue && busy.has(sessionID);
+        const delivery = steer ? "steer" : "queue";
         try {
           await ctx.session.prompt({ sessionID, text, delivery, ...(id ? { id, metadata } : {}) });
-          // Taken but not shown yet (queued behind a running turn), unless it already was. An idle
-          // session starts on it at once, so that is not held: "delivered" follows on its own.
-          if (wasBusy && item && !item.delivered && pending.get(id) === item) void report(item, "held");
+          // Steered into a running turn: taken but not shown until its next step, unless it already
+          // was. An idle session, or one whose turn is ending (the idle hook), starts on it at
+          // once, so that is not held: "delivered" follows on its own.
+          if (steer && item && !item.delivered && pending.get(id) === item) void report(item, "held");
           return;
         } catch (err) {
           if (rejected(err) || attempt >= RETRY_MS.length) {

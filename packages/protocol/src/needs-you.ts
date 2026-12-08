@@ -166,7 +166,7 @@ export type DeliveryState = z.infer<typeof DeliveryState>;
 
 /** What each delivery state means to a person, in plain words. */
 export const DELIVERY_WORDS: Record<DeliveryState, string> = {
-  stored: "Saved, will deliver when it's back",
+  stored: "Saved for its next turn",
   delivered: "Delivered",
   held: "Waiting until it's free",
   refused: "Couldn't deliver",
@@ -174,11 +174,15 @@ export const DELIVERY_WORDS: Record<DeliveryState, string> = {
   read: "Read",
 };
 
-/** The plain words for a state, with the adapter's short reason when it gave one. */
+/**
+ * The plain words for a state, with the adapter's short reason when it gave one. A held message
+ * with a reason reads "On hold (reason)": the reason says what it waits for (a turn to end, or the
+ * person). The reason's own end punctuation is dropped, since callers end the sentence.
+ */
 export function deliveryWords(state: DeliveryState, detail?: string): string {
-  const words = DELIVERY_WORDS[state];
-  const d = detail?.trim();
-  return d ? `${words} (${d})` : words;
+  const d = detail?.trim().replace(/[.!?;:,\s]+$/, "");
+  if (!d) return DELIVERY_WORDS[state];
+  return `${state === "held" ? "On hold" : DELIVERY_WORDS[state]} (${d})`;
 }
 
 /** The states an adapter reports with `message.report`. */

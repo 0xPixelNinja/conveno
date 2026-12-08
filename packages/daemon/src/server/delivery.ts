@@ -14,8 +14,8 @@ import { requireCli } from "./ipc.js";
 import { requireSession } from "./sessions.js";
 
 /**
- * Record what happened to messages handed to `recipient`, and tell their senders about held,
- * refused and unknown. Returns the entries that changed.
+ * Record what happened to messages handed to `recipient`, and tell their senders each change
+ * (delivered too, so a screen that showed "held" can correct it). Returns the entries that changed.
  */
 export function recordDelivery(
   daemon: Daemon,

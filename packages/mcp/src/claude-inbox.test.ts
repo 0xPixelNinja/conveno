@@ -1,5 +1,11 @@
 import type { ConvenoClient, RunWakerOptions, WakeStop } from "@conveno/core";
-import { type Message, newMessageId, newSessionId, type SessionId } from "@conveno/protocol";
+import {
+  deliveryWords,
+  type Message,
+  newMessageId,
+  newSessionId,
+  type SessionId,
+} from "@conveno/protocol";
 import { describe, expect, it, vi } from "vitest";
 import {
   HELD_DETAIL,
@@ -182,7 +188,11 @@ describe("startInboxWaker", () => {
       state: "held",
       detail: HELD_DETAIL,
     });
-    expect(HELD_DETAIL).toContain("crossSessionInbound");
+    // Plain words for the person: no setting key, and no full stop to double after "(...)".
+    expect(deliveryWords("held", HELD_DETAIL)).toBe(
+      "On hold (Claude Code waits for your OK in its window)",
+    );
+    expect(HELD_DETAIL).not.toMatch(/crossSessionInbound|\.$/);
     // No turn runs, so the session the hand-over marked busy is idle again.
     expect(env.clients[0]?.setStatus).toHaveBeenCalledWith({ sessionId: env.sid, status: "idle" });
   });
@@ -204,6 +214,8 @@ describe("startInboxWaker", () => {
       detail: REFUSED_DETAIL,
     });
     expect(REFUSED_DETAIL).not.toBe(HELD_DETAIL);
+    expect(REFUSED_DETAIL).not.toMatch(/crossSessionInbound|\.$/);
+    expect(deliveryWords("refused", REFUSED_DETAIL)).toMatch(/^Couldn't deliver \(Claude Code/);
     expect(env.clients[0]?.setStatus).toHaveBeenCalledWith({ sessionId: env.sid, status: "idle" });
   });
 
