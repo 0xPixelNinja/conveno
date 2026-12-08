@@ -380,7 +380,9 @@ describe("hook", () => {
     expect(parsed.decision).toBe("block");
     expect(parsed.reason).toContain("next task");
     // Codex has no idle wake, so it continues even while stop_hook_active is set.
-    expect(asked).toEqual([{ sessionId: session.id, allowContinue: true }]);
+    expect(asked).toEqual([
+      { sessionId: session.id, allowContinue: true, outcome: "completed", nativeTurnId: "t1" },
+    ]);
   });
   it("Stop prints nothing when nothing is handed over", async () => {
     const client = fakeClient({ "turn.end": async () => turn([]) });
@@ -800,7 +802,13 @@ describe("Interrupt", () => {
       hostPid: 1,
       turnStart: false,
     });
-    expect(end).toHaveBeenCalledWith({ sessionId: sid, allowContinue: false, interrupted: true });
+    expect(end).toHaveBeenCalledWith({
+      sessionId: sid,
+      allowContinue: false,
+      interrupted: true,
+      outcome: "interrupted",
+      nativeTurnId: "t1",
+    });
   });
 
   it("does nothing for a thread no session holds, and never throws", async () => {

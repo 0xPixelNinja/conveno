@@ -353,7 +353,9 @@ describe("permission.ask is human first", () => {
     const notes = async () =>
       (await s.bossC.call("message.inbox", { sessionId: s.boss.id, unreadOnly: false })).messages
         .filter((m) => bodyOf(m).event === "needs.you")
-        .map((m) => String(bodyOf(m).detail));
+        .map((m) => String(bodyOf(m).detail))
+        // The whole inbox comes newest first; oldest first reads better here.
+        .reverse();
     const need = {
       id: "n1",
       kind: "permission" as const,

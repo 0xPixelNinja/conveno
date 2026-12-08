@@ -31,6 +31,8 @@
  * - `session.execution.succeeded` runs `Idle`; `failed`, or `interrupted` by the user or for
  *   inactivity, runs `Stopped`. Then `Listen` waits in the background for work while the session is
  *   idle. An execution that a newer one superseded, or that a shutdown cut off, does nothing.
+ *   Both carry the agent's last answer (the text parts of its newest assistant message, from
+ *   \`session.text.ended\`) and how the turn ended, so a task's result goes back to the lead.
  * - A prompt the user sends (the `prompt` hook sees an admission without our metadata) runs
  *   `Start` when its execution starts, or at once when the session is already busy: the session is
  *   busy and a new chain of messages begins.
@@ -138,6 +140,8 @@ const rejected = (err) =>
   REJECTED.has(err?._tag) || (typeof err?.status === "number" && err.status >= 400 && err.status < 500);
 
 const RETRY_MS = [250, 1000, 3000];
+// How long the idle hook waits for the turn's last text to arrive.
+const TEXT_WAIT_MS = 1500;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export default {
@@ -233,11 +237,38 @@ export default {
       if (text) await prompt(sessionID, text);
     };
 
-    const onEnd = async (sessionID, event) => {
+    // The agent's last answer in each session: the text parts of its newest assistant message,
+    // from session.text.ended. It goes with the end of the turn, as the worker's result.
+    const answers = new Map();
+    // Sessions with a session.text.ended since their last report, and hooks waiting for one.
+    const fresh = new Set();
+    const textWaiters = new Map();
+    // experimental.idle runs a moment before the turn's last session.text.ended reaches this loop:
+    // wait for it, a bounded time, so the answer goes with the end of the turn.
+    const waitForText = (sessionID, ms) =>
+      fresh.has(sessionID)
+        ? Promise.resolve()
+        : new Promise((resolve) => {
+            const done = () => {
+              clearTimeout(timer);
+              if (textWaiters.get(sessionID) === done) textWaiters.delete(sessionID);
+              resolve();
+            };
+            const timer = setTimeout(done, ms);
+            textWaiters.set(sessionID, done);
+          });
+    const answerOf = (sessionID, outcome) => {
+      fresh.delete(sessionID);
+      const a = answers.get(sessionID);
+      const text = a ? a.texts.filter((t) => typeof t === "string").join("\\n\\n") : "";
+      return { outcome, ...(text ? { finalText: text, turnID: a.messageID } : {}) };
+    };
+
+    const onEnd = async (sessionID, event, outcome) => {
       if (!(await ours(sessionID))) return;
       stop();
       void retitle(sessionID);
-      const now = await run(event, sessionID, directory).done;
+      const now = await run(event, sessionID, directory, answerOf(sessionID, outcome)).done;
       if (now) return prompt(sessionID, now);
       await listen(sessionID, "Listen");
     };
@@ -332,7 +363,8 @@ export default {
     hook
       ?.call(ctx.session, "experimental.idle", async ({ sessionID }) => {
         if (!(await ours(sessionID))) return;
-        const now = await run("Idle", sessionID, directory).done;
+        await waitForText(sessionID, TEXT_WAIT_MS);
+        const now = await run("Idle", sessionID, directory, answerOf(sessionID, "completed")).done;
         if (now) await prompt(sessionID, now, true);
       })
       ?.catch?.(() => {});
@@ -359,6 +391,9 @@ export default {
             "session.execution.succeeded",
             "session.execution.failed",
             "session.execution.interrupted",
+            "session.step.started",
+            "session.text.started",
+            "session.text.ended",
             "session.inbox.delivered",
             "session.inbox.cancelled",
             "session.deleted",
@@ -377,6 +412,8 @@ export default {
           switch (event.type) {
             case "session.execution.started":
               busy.add(sessionID);
+              answers.delete(sessionID);
+              fresh.delete(sessionID);
               stop(sessionID);
               if (userPrompt.delete(sessionID)) {
                 void ours(sessionID).then((mine) => mine && run("Start", sessionID, directory).done);
@@ -384,16 +421,29 @@ export default {
               break;
             case "session.execution.succeeded":
               busy.delete(sessionID);
-              void onEnd(sessionID, "Idle");
+              void onEnd(sessionID, "Idle", "completed");
               break;
             case "session.execution.failed":
               busy.delete(sessionID);
-              void onEnd(sessionID, "Stopped");
+              void onEnd(sessionID, "Stopped", "failed");
               break;
             case "session.execution.interrupted":
               busy.delete(sessionID);
-              if (data.reason === "user" || data.reason === "inactivity") void onEnd(sessionID, "Stopped");
+              if (data.reason === "user" || data.reason === "inactivity") void onEnd(sessionID, "Stopped", "interrupted");
               break;
+            case "session.step.started":
+            case "session.text.started":
+              // A new step or text part: the text that ended before it is not the last one.
+              fresh.delete(sessionID);
+              break;
+            case "session.text.ended": {
+              const a = answers.get(sessionID);
+              if (a && a.messageID === data.assistantMessageID) a.texts[data.ordinal ?? a.texts.length] = data.text;
+              else answers.set(sessionID, { messageID: data.assistantMessageID, texts: [data.text] });
+              fresh.add(sessionID);
+              textWaiters.get(sessionID)?.();
+              break;
+            }
             case "session.inbox.delivered": {
               const item = pending.get(data.inboxID);
               if (!item) break;

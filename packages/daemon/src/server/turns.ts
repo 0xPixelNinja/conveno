@@ -24,8 +24,16 @@ import { targetDone } from "./done.js";
 import { emit, emitSession } from "./events.js";
 import { orchestratorNow } from "./lead.js";
 import { countQuickWake, mayQuickWake, personTyped, resumeWaking, stopWaking } from "./loop.js";
+import { noteTypedTurn, postResult } from "./results.js";
 import { requireOnline, requireSession, touchHook, view } from "./sessions.js";
-import { clearInterrupted, listenerConnected, markInterrupted, markWoken } from "./wake.js";
+import {
+  clearInterrupted,
+  listenerConnected,
+  markInterrupted,
+  markWoken,
+  requeueFor,
+  stalledWoken,
+} from "./wake.js";
 
 /** Retired listener ids remembered per session, so an old listener learns it was replaced. */
 const RETIRED_LISTENERS_MAX = 64;
@@ -33,9 +41,12 @@ const RETIRED_LISTENERS_MAX = 64;
 /**
  * The user typed a prompt: the session is busy, and messages it sends start a new chain (0 hops).
  */
-export function turnStart(daemon: Daemon, sessionId: SessionId) {
-  const row = requireOnline(daemon, sessionId);
+export function turnStart(daemon: Daemon, sessionId: SessionId, typed = false) {
+  requireOnline(daemon, sessionId);
   touchHook(daemon, sessionId);
+  // The person typed while a wake that never became a turn waits: it goes back to queued.
+  if (typed) requeueStalled(daemon, sessionId);
+  const row = requireOnline(daemon, sessionId);
   // A wake that a CLI runs as a user-looking turn (codex queue) fires this hook
   // too. That turn is a continuation of the chain, so it keeps its hops; only a prompt on a
   // session that no wake is working on starts a new chain.
@@ -46,13 +57,26 @@ export function turnStart(daemon: Daemon, sessionId: SessionId) {
   markRead(daemon, sessionId, woken);
   daemon.woken.delete(sessionId);
   clearInterrupted(daemon, sessionId);
-  if (!fromWake) personTyped(daemon, sessionId);
+  if (!fromWake) {
+    personTyped(daemon, sessionId);
+    noteTypedTurn(daemon, sessionId);
+  }
   daemon.store.updateSession(
     sessionId,
     fromWake ? { status: "busy" } : { status: "busy", turnHops: 0 },
   );
   emitSession(daemon, sessionId, "updated");
   return { session: view(daemon, requireSession(daemon, sessionId)) };
+}
+
+/**
+ * A wake the CLI took long ago and never turned into a turn (Grok after a cancelled turn): its
+ * messages go back to queued, so neither a later turn of the person's nor an idle notice counts
+ * them as shown, and the next wake hands them over again.
+ */
+function requeueStalled(daemon: Daemon, id: SessionId): void {
+  if (stalledWoken(daemon, id) === 0) return;
+  requeueFor(daemon, id, [...(daemon.woken.get(id) ?? [])] as MessageId[]);
 }
 
 /**
@@ -67,6 +91,8 @@ export function continueWith(
   endOfTurn: boolean,
   maxBytes = RESPONSE_BUDGET_BYTES,
   maxChars?: number,
+  /** A session that just got this session's result: no `session.done` notice for it too. */
+  resultTo?: SessionId,
 ): TurnDelivery {
   const nowMs = daemon.now().getTime();
   const at = daemon.iso();
@@ -130,7 +156,7 @@ export function continueWith(
     else if (daemon.wakeStopped.get(row.id)?.reason !== "quick_wakes") resumeWaking(daemon, row.id);
   }
   if (stopped !== undefined) stopWaking(daemon, row.id, stopped, senders);
-  if (finished) targetDone(daemon, row, "finished");
+  if (finished) targetDone(daemon, row, "finished", resultTo);
   const statusChanged =
     res.messages.length > 0 ? row.status !== "busy" : endOfTurn && row.status !== "idle";
   if (statusChanged) emitSession(daemon, row.id, "updated");
@@ -138,13 +164,16 @@ export function continueWith(
 }
 
 export function turnEnd(daemon: Daemon, p: IpcParams<"turn.end">): TurnDelivery {
+  if (p.idle === true) requeueStalled(daemon, p.sessionId);
   const row = requireOnline(daemon, p.sessionId);
   touchHook(daemon, p.sessionId);
+  // Before anything is handed over: the turn that just ended is the one the result is about.
+  const resultTo = postResult(daemon, row, p);
   if (p.interrupted) {
     // What a wake handed over stays with the CLI until the person continues: keep it as woken,
     // counted unread now. The session is idle and is not woken again until a turn starts.
     markInterrupted(daemon, p.sessionId);
-    return continueWith(daemon, row, false, true);
+    return continueWith(daemon, row, false, true, RESPONSE_BUDGET_BYTES, undefined, resultTo);
   }
   settleHeld(daemon, p.sessionId, daemon.woken.get(p.sessionId) ?? []);
   // The turn that carried the delivered messages is over: the agent was shown them.
@@ -153,7 +182,15 @@ export function turnEnd(daemon: Daemon, p: IpcParams<"turn.end">): TurnDelivery 
   clearInterrupted(daemon, p.sessionId);
   // A session waiting on a question stays that way; only a busy turn ends.
   if (row.status === "waiting_on_question") return continueWith(daemon, row, false, false);
-  return continueWith(daemon, row, p.allowContinue, true, RESPONSE_BUDGET_BYTES, p.maxChars);
+  return continueWith(
+    daemon,
+    row,
+    p.allowContinue,
+    true,
+    RESPONSE_BUDGET_BYTES,
+    p.maxChars,
+    resultTo,
+  );
 }
 
 /**

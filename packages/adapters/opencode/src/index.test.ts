@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { AdapterEnv, ConvenoClient } from "@conveno/core";
 import { parse } from "jsonc-parser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MIN_VERSION, opencodeAdapter } from "./index.js";
+import { MIN_VERSION, opencodeAdapter, turnReport } from "./index.js";
 import { PLUGIN_MARKER, pluginSource } from "./plugin.js";
 
 let home: string;
@@ -1103,5 +1103,19 @@ describe("hook (run by the plugin)", () => {
         ),
       ).resolves.toEqual({ stdout: "", exitCode: 0 });
     });
+  });
+});
+
+describe("turnReport", () => {
+  it("reads how the turn ended and the answer the plugin sends", () => {
+    expect(turnReport({ outcome: "completed", finalText: "Done.", turnID: "msg_1" })).toEqual({
+      outcome: "completed",
+      finalText: "Done.",
+      nativeTurnId: "msg_1",
+    });
+    expect(turnReport({ outcome: "interrupted" })).toEqual({ outcome: "interrupted" });
+    // An older plugin sends no outcome: the end is only recorded.
+    expect(turnReport({ sessionID: "s" })).toBeUndefined();
+    expect(turnReport({ outcome: "nonsense" })).toBeUndefined();
   });
 });

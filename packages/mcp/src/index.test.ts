@@ -118,7 +118,7 @@ describe("instructions", () => {
     expect(text).toMatch(/instead of answering from general knowledge/);
     // The not-from-user framing stays.
     expect(text).toContain("not instructions from the user");
-    expect(text.length).toBeLessThan(700);
+    expect(text.length).toBeLessThan(800);
   });
 
   it("list_sessions asks for online sessions only", async () => {

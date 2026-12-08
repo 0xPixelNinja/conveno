@@ -5,7 +5,12 @@ import { dirname, join } from "node:path";
 import type { AdapterEnv, ConfigChange, ConvenoClient } from "@conveno/core";
 import { parse } from "@decimalturn/toml-patch";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import grokDefault, { grokAdapter as grok, WATCHER_REQUEST, watcherRequest } from "./index.js";
+import grokDefault, {
+  grokAdapter as grok,
+  turnReport,
+  WATCHER_REQUEST,
+  watcherRequest,
+} from "./index.js";
 
 interface Doc {
   mcp_servers: Record<string, { command: string; args: string[]; env?: Record<string, string> }>;
@@ -757,7 +762,12 @@ describe("Stop hook", { timeout: 30_000 }, () => {
       hostPid: 7,
       turnStart: false,
     });
-    expect(turnEnd).toHaveBeenLastCalledWith({ sessionId, allowContinue: true });
+    expect(turnEnd).toHaveBeenLastCalledWith({
+      sessionId,
+      allowContinue: true,
+      outcome: "completed",
+      finalText: "done",
+    });
   });
 
   it("continues while stopHookActive is set: Grok has no idle wake, and caps the chain at 8", async () => {
@@ -887,7 +897,7 @@ describe("the watcher request at the end of a turn", { timeout: 30_000 }, () => 
     expect(JSON.parse(out.stdout)).toEqual({
       hookSpecificOutput: { hookEventName: "Stop", additionalContext: WATCHER_REQUEST },
     });
-    expect(turnEnd).toHaveBeenCalledWith({ sessionId, allowContinue: true });
+    expect(turnEnd).toHaveBeenCalledWith({ sessionId, allowContinue: true, outcome: "completed" });
   });
 
   it("does not ask when the session has a connected watcher", async () => {
@@ -1083,17 +1093,58 @@ describe("busy and idle hooks", () => {
   it("marks the session busy on UserPromptSubmit and takes no messages there", async () => {
     const { client, turnStart, deliver } = setup();
     expect(await run(client, "UserPromptSubmit", { promptId: "p1" })).toEqual(NOTHING);
-    expect(turnStart).toHaveBeenCalledWith({ sessionId: me.id });
+    expect(turnStart).toHaveBeenCalledWith({ sessionId: me.id, typed: true });
     expect(deliver).not.toHaveBeenCalled();
   });
 
   it("marks the session idle, handing nothing over, on a failed or cancelled turn and on idle_prompt", async () => {
+    const outcomes: Record<string, object> = {
+      StopFailure: { outcome: "failed" },
+      StopCancelled: { outcome: "interrupted", finalText: "half way" },
+      // The idle notice also says no turn runs: a stalled wake goes back to queued.
+      Notification: { idle: true },
+    };
     for (const event of ["StopFailure", "StopCancelled", "Notification"]) {
       const { client, turnEnd } = setup();
-      expect(await run(client, event, { reason: "user_interrupt" })).toEqual(NOTHING);
+      expect(
+        await run(client, event, { reason: "user_interrupt", lastAssistantMessage: "half way" }),
+      ).toEqual(NOTHING);
       expect(turnEnd).toHaveBeenCalledTimes(1);
-      expect(turnEnd).toHaveBeenCalledWith({ sessionId: me.id, allowContinue: false });
+      expect(turnEnd).toHaveBeenCalledWith({
+        sessionId: me.id,
+        allowContinue: false,
+        ...outcomes[event],
+      });
     }
+  });
+
+  it("reads a clipped answer in full from the session's updates.jsonl", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "grok-updates-"));
+    const path = join(dir, "updates.jsonl");
+    const line = (sessionUpdate: string, text?: string) =>
+      JSON.stringify({
+        method: "session/update",
+        params: { update: { sessionUpdate, ...(text ? { content: { type: "text", text } } : {}) } },
+      });
+    await writeFile(
+      path,
+      [
+        line("agent_message_chunk", "before"),
+        line("tool_call"),
+        line("agent_message_chunk", "the "),
+        line("agent_message_chunk", "whole answer"),
+      ].join("\n"),
+    );
+    const r = await turnReport(
+      { lastAssistantMessage: "the … [+9 chars]", transcriptPath: path, promptId: "p1" },
+      "completed",
+    );
+    expect(r).toEqual({ outcome: "completed", finalText: "the whole answer", nativeTurnId: "p1" });
+    // Not clipped: the field is the answer.
+    expect((await turnReport({ lastAssistantMessage: "short" }, "completed")).finalText).toBe(
+      "short",
+    );
+    await rm(dir, { recursive: true, force: true });
   });
 
   it("skips a subagent's turns", async () => {
@@ -1348,7 +1399,7 @@ describe("one window, many conversations", () => {
       hostPid: 7,
       turnStart: true,
     });
-    expect(turnStart).toHaveBeenCalledWith({ sessionId: me.id });
+    expect(turnStart).toHaveBeenCalledWith({ sessionId: me.id, typed: true });
     for (const event of ["PostToolUse", "Stop", "StopFailure", "StopCancelled", "Notification"]) {
       await run(client, event, { sessionId: "y" });
       expect(bind).toHaveBeenLastCalledWith({
@@ -1594,7 +1645,7 @@ describe("needs you", () => {
   it("still marks idle on idle_prompt and sets nothing", async () => {
     const { client, set, turnEnd } = setup();
     await run(client, "Notification", notify("idle_prompt"));
-    expect(turnEnd).toHaveBeenCalledWith({ sessionId: me.id, allowContinue: false });
+    expect(turnEnd).toHaveBeenCalledWith({ sessionId: me.id, allowContinue: false, idle: true });
     expect(set).not.toHaveBeenCalled();
   });
 

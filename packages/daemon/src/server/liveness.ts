@@ -12,6 +12,7 @@ import { emit, emitSession } from "./events.js";
 import { leadName, logLead } from "./lead.js";
 import { forgetNeeds } from "./needs.js";
 import { syncObserved } from "./observe.js";
+import { moveTask } from "./results.js";
 import { ALIAS_MS, depart, markAway } from "./sessions.js";
 import { retryDaemonWakes } from "./wake.js";
 
@@ -105,6 +106,7 @@ export function pruneRetention(daemon: Daemon): void {
     daemon.attached.delete(r.id);
     daemon.hookAt.delete(r.id);
     daemon.lastSent.delete(r.id);
+    moveTask(daemon, r.id);
     daemon.modelLabels.delete(r.id);
     forgetNeeds(daemon, r.id);
     forgetWatcher(daemon, r.id);

@@ -35,6 +35,7 @@ import {
   putInList,
   readCommandLine,
   sameJson,
+  type TurnReport,
   uninstallLauncher,
 } from "@conveno/core";
 import { NEED_OPTIONS_MAX, NEED_TEXT_MAX } from "@conveno/protocol";
@@ -574,10 +575,13 @@ function withConversation(data: JsonObject, ctx: HookContext, turnStart: boolean
 }
 
 /** Tells the daemon the session is busy. Never throws; the answer is empty because Grok drops it. */
-async function markBusy(ctx: HookContext): Promise<void> {
+async function markBusy(ctx: HookContext, typed = false): Promise<void> {
   try {
     const session = await ownSession(ctx);
-    if (session) await ctx.client["turn.start"]({ sessionId: session.id });
+    // Grok's wake turns fire no UserPromptSubmit, so that hook's turn is one the person typed.
+    if (session) {
+      await ctx.client["turn.start"]({ sessionId: session.id, ...(typed ? { typed: true } : {}) });
+    }
   } catch {
     // An older daemon has no turn.start; the hook only records.
   }
@@ -734,8 +738,84 @@ async function clearNeeds(
 }
 
 /** Tells the daemon the turn ended without handing anything over. */
-async function markIdle(ctx: HookContext): Promise<void> {
-  await endTurnContinuation(ctx, { allowContinue: false });
+async function markIdle(ctx: HookContext, report?: TurnReport, idle = false): Promise<void> {
+  await endTurnContinuation(ctx, {
+    allowContinue: false,
+    ...(report ? { report } : {}),
+    ...(idle ? { idle: true } : {}),
+  });
+}
+
+/** The marker Grok puts at the end of a clipped free-text field: `… [+N chars]`. */
+const CLIPPED = /… \[\+\d+ chars\]$/;
+
+/** How much of `updates.jsonl` is read to find the last answer in full. */
+const ANSWER_TAIL_BYTES = 2 * 1024 * 1024;
+
+/**
+ * The agent's last answer in full, from the session's `updates.jsonl` (17-sessions.md): the
+ * `agent_message_chunk` text after the last tool call or prompt. Null when it cannot be read.
+ */
+export async function answerFromUpdates(path: unknown): Promise<string | null> {
+  if (typeof path !== "string" || path === "") return null;
+  try {
+    const file = await open(path, "r");
+    try {
+      const { size } = await file.stat();
+      const length = Math.min(size, ANSWER_TAIL_BYTES);
+      const buf = Buffer.alloc(length);
+      await file.read(buf, 0, length, size - length);
+      let text = "";
+      for (const line of buf.toString("utf8").split("\n")) {
+        let row: unknown;
+        try {
+          row = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        const params = isObject(row) ? row.params : undefined;
+        const update = isObject(params) ? params.update : undefined;
+        const kind = isObject(update) ? update.sessionUpdate : undefined;
+        if (kind === "tool_call" || kind === "user_message_chunk") text = "";
+        else if (kind === "agent_message_chunk" && isObject(update)) {
+          const c = update.content;
+          if (isObject(c) && c.type === "text" && typeof c.text === "string") text += c.text;
+        }
+      }
+      return text.trim() === "" ? null : text;
+    } finally {
+      await file.close();
+    }
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What a turn-end hook reports: the last answer (`lastAssistantMessage`, clipped at 32,768
+ * characters, so a clipped one is read in full from the transcript) and the turn's `promptId`.
+ */
+export async function turnReport(
+  input: JsonObject,
+  outcome: TurnReport["outcome"],
+): Promise<TurnReport> {
+  let text =
+    typeof input.lastAssistantMessage === "string" ? input.lastAssistantMessage : undefined;
+  if (text !== undefined && CLIPPED.test(text)) {
+    text = (await answerFromUpdates(input.transcriptPath)) ?? text;
+  }
+  return {
+    outcome,
+    ...(text !== undefined ? { finalText: text } : {}),
+    ...(typeof input.promptId === "string" ? { nativeTurnId: input.promptId } : {}),
+  };
+}
+
+/** How a turn that did not complete ended: `StopFailure`'s `error`, or a cancel. */
+async function failedReport(event: string, input: JsonObject): Promise<TurnReport> {
+  if (event === "StopCancelled") return turnReport(input, "interrupted");
+  // A failure's lastAssistantMessage is the error text, not an answer.
+  return { outcome: input.error === "max_output_tokens" ? "max_tokens" : "failed" };
 }
 
 /**
@@ -746,7 +826,11 @@ async function markIdle(ctx: HookContext): Promise<void> {
 async function stopHook(input: JsonObject, ctx: HookContext): Promise<HookOutput> {
   const genuine = input.reason === undefined || input.reason === "end_turn";
   if (inSubagent(input)) return EMPTY;
-  const continuation = await endTurnContinuation(ctx, { allowContinue: genuine });
+  const continuation = await endTurnContinuation(ctx, {
+    allowContinue: genuine,
+    // The session-end fire is not a turn of its own: it only records.
+    ...(genuine ? { report: await turnReport(input, "completed") } : {}),
+  });
   // With messages handed over, no ask and no command-line read: that read (up to 1.5 s) could
   // pass the hook's budget after the messages were taken. The next quiet turn end asks.
   let askFor: string | null = null;
@@ -873,7 +957,7 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
       if (inSubagent(data)) return EMPTY;
       return (await Promise.all([stopHook(data, ctx), clearNeeds(ctx, "cancelled")]))[0];
     case TURN_START_EVENT:
-      if (!inSubagent(data)) await Promise.all([markBusy(ctx), clearNeeds(ctx, "cancelled")]);
+      if (!inSubagent(data)) await Promise.all([markBusy(ctx, true), clearNeeds(ctx, "cancelled")]);
       return EMPTY;
     case IDLE_EVENT: {
       if (inSubagent(data)) return EMPTY;
@@ -882,7 +966,7 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
         await setNeed("permission", () => pendingCall(data.transcriptPath), ctx);
       } else if (type === QUESTION_NOTICE) {
         await setNeed("question", async () => null, ctx, { unlessOpen: true });
-      } else await markIdle(ctx);
+      } else await markIdle(ctx, undefined, true);
       return EMPTY;
     }
     case QUESTION_TOOL_EVENT: {
@@ -894,7 +978,12 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
     }
     case "StopFailure":
     case "StopCancelled":
-      if (!inSubagent(data)) await Promise.all([markIdle(ctx), clearNeeds(ctx, "cancelled")]);
+      if (!inSubagent(data)) {
+        await Promise.all([
+          markIdle(ctx, await failedReport(event, data)),
+          clearNeeds(ctx, "cancelled"),
+        ]);
+      }
       return EMPTY;
     default:
       return EMPTY;

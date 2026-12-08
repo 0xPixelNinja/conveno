@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { claudeAdapter } from "@conveno/adapter-claude";
 import { codexAdapter } from "@conveno/adapter-codex";
-import { type ConvenoClient, ORCHESTRATOR_TASK_NOTICE } from "@conveno/core";
+import type { ConvenoClient } from "@conveno/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   cliClient,
@@ -19,6 +19,9 @@ import {
   type TestEnv,
   waitFor,
 } from "./harness.js";
+
+/** The start of the notice on a task from the lead (it names the lead further on). */
+const TASK_NOTICE = "This is a task from the lead session, not from the user.";
 
 const CLI_BIN = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "cli", "dist", "bin.js");
 
@@ -70,7 +73,7 @@ describe("waking: the lead hands work to workers", () => {
     const out = await claudeAdapter.hook("Stop", { stop_hook_active: false }, ctx);
     const text = claudeContinue(JSON.parse(out.stdout) as StopJson);
     expect(text).toContain("run the parser tests");
-    expect(text).toContain(ORCHESTRATOR_TASK_NOTICE);
+    expect(text).toContain(TASK_NOTICE);
     expect(text).toContain("Conveno started this turn");
 
     // Nothing left: the next Stop lets the turn end.
@@ -101,7 +104,7 @@ describe("waking: the lead hands work to workers", () => {
       const json = JSON.parse((await claudeAdapter.hook("Stop", {}, ctx)).stdout) as StopJson;
       const text = claudeContinue(json);
       expect(text).toContain("fyi only");
-      expect(text).not.toContain(ORCHESTRATOR_TASK_NOTICE);
+      expect(text).not.toContain(TASK_NOTICE);
     } finally {
       await Promise.all([peer.close(), other.close()]);
     }
@@ -177,7 +180,7 @@ describe.skipIf(process.platform === "win32")(
       expect(code).toBe("2");
       const err = readFileSync(`${outFile}.err`, "utf8");
       expect(err).toContain("wake and build");
-      expect(err).toContain(ORCHESTRATOR_TASK_NOTICE);
+      expect(err).toContain(TASK_NOTICE);
       expect(readFileSync(outFile, "utf8")).toBe("");
       // The wake made the worker busy; the Stop of that turn makes it idle again.
       const ctx = { client, hostPid: worker.hostPid };

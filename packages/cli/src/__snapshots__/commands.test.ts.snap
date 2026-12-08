@@ -115,8 +115,8 @@ Conveno would change 2 files. Nothing else is touched.
     +}
 
   ~/.claude/settings.json  (new file)
-    Add Conveno's SessionStart, UserPromptSubmit, PostToolUse, PostToolUseFailure, PermissionRequest, PermissionDenied, Notification, Stop and SessionEnd hooks to Claude Code. They deliver messages at the next prompt, after a tool call, at the end of a turn, or by waking an idle session through a background listener, and show on Conveno's screen when Claude is waiting for you. Allow Claude to call Conveno's tools (mcp__conveno) without asking. They message your other sessions and can start helpers.
-    A new file of 185 lines, written to the path above.
+    Add Conveno's SessionStart, UserPromptSubmit, PostToolUse, PostToolUseFailure, PermissionRequest, PermissionDenied, Notification, Stop, Interrupt and SessionEnd hooks to Claude Code. They deliver messages at the next prompt, after a tool call, at the end of a turn, or by waking an idle session through a background listener, and show on Conveno's screen when Claude is waiting for you. Allow Claude to call Conveno's tools (mcp__conveno) without asking. They message your other sessions and can start helpers.
+    A new file of 216 lines, written to the path above.
 
 i Dry run: nothing was written. Run conveno init to apply.
 "
@@ -158,8 +158,8 @@ Conveno will change 2 files. Nothing else is touched.
     +}
 
   ~/.claude/settings.json  (new file)
-    Add Conveno's SessionStart, UserPromptSubmit, PostToolUse, PostToolUseFailure, PermissionRequest, PermissionDenied, Notification, Stop and SessionEnd hooks to Claude Code. They deliver messages at the next prompt, after a tool call, at the end of a turn, or by waking an idle session through a background listener, and show on Conveno's screen when Claude is waiting for you. Allow Claude to call Conveno's tools (mcp__conveno) without asking. They message your other sessions and can start helpers.
-    A new file of 185 lines, written to the path above.
+    Add Conveno's SessionStart, UserPromptSubmit, PostToolUse, PostToolUseFailure, PermissionRequest, PermissionDenied, Notification, Stop, Interrupt and SessionEnd hooks to Claude Code. They deliver messages at the next prompt, after a tool call, at the end of a turn, or by waking an idle session through a background listener, and show on Conveno's screen when Claude is waiting for you. Allow Claude to call Conveno's tools (mcp__conveno) without asking. They message your other sessions and can start helpers.
+    A new file of 216 lines, written to the path above.
 
   Backups go to ~/.conveno-data/backups/<timestamp>/
   Undo any time with: conveno uninstall
@@ -206,8 +206,8 @@ Conveno will change 4 files.
      }
 
   ~/.claude/settings.json  (new file)
-    Add Conveno's SessionStart, UserPromptSubmit, PostToolUse, PostToolUseFailure, PermissionRequest, PermissionDenied, Notification, Stop and SessionEnd hooks to Claude Code. They deliver messages at the next prompt, after a tool call, at the end of a turn, or by waking an idle session through a background listener, and show on Conveno's screen when Claude is waiting for you. Allow Claude to call Conveno's tools (mcp__conveno) without asking. They message your other sessions and can start helpers.
-    A new file of 185 lines, written to the path above.
+    Add Conveno's SessionStart, UserPromptSubmit, PostToolUse, PostToolUseFailure, PermissionRequest, PermissionDenied, Notification, Stop, Interrupt and SessionEnd hooks to Claude Code. They deliver messages at the next prompt, after a tool call, at the end of a turn, or by waking an idle session through a background listener, and show on Conveno's screen when Claude is waiting for you. Allow Claude to call Conveno's tools (mcp__conveno) without asking. They message your other sessions and can start helpers.
+    A new file of 216 lines, written to the path above.
 
   ~/.codex/config.toml  (new file)
     Add the "conveno" MCP server in Codex config (mcp_servers.conveno). It lets Codex call Conveno's own tools without asking each time (default_tools_approval_mode = "approve", this server only).

@@ -8,6 +8,7 @@ import {
   SystemContent,
   TextBody,
   TextContent,
+  TurnOutcome,
 } from "./message.js";
 import {
   DeliveryState,
@@ -123,6 +124,12 @@ const RegisterParams = z.object({
       nativeId: z.string().min(1).max(NATIVE_ID_MAX).optional(),
     })
     .optional(),
+  /**
+   * The task the session was started with, when it came as its first prompt rather than as a
+   * message. The daemon keeps it as the session's open task, so its result goes back to the
+   * spawner (or the lead).
+   */
+  firstTask: TextBody.shape.text.optional(),
 });
 
 const SetStatusParams = z
@@ -157,6 +164,9 @@ export const DELIVER_MAX_CHARS = 1_000_000;
  * only the byte limit of one response applies.
  */
 const maxChars = z.number().int().min(DELIVER_MIN_CHARS).max(DELIVER_MAX_CHARS).optional();
+
+/** Most characters of a final answer `turn.end` takes. */
+export const FINAL_TEXT_MAX_CHARS = 200_000;
 
 /** What a turn hook gets back: messages to continue with, if any. */
 export const TurnDelivery = z.object({
@@ -434,7 +444,18 @@ export const ipcMethods = {
       hostPid: z.number().int().positive().optional(),
     }),
   },
-  "turn.start": { params: z.object(sid), result: SessionResult },
+  "turn.start": {
+    params: z.object({
+      ...sid,
+      /**
+       * The CLI says the person typed this prompt (Grok, whose wake turns fire no prompt hook). A
+       * wake handed over long ago that never became a turn goes back to queued instead of being
+       * counted as this turn's.
+       */
+      typed: z.boolean().optional(),
+    }),
+    result: SessionResult,
+  },
   "turn.end": {
     params: z.object({
       ...sid,
@@ -445,7 +466,22 @@ export const ipcMethods = {
        * what a wake handed it until the person continues, so those messages count as unread now.
        */
       interrupted: z.boolean().optional(),
+      /**
+       * The CLI is idle and no turn runs (Grok's idle notice): a wake handed over long ago that never
+       * became a turn goes back to queued instead of being marked read.
+       */
+      idle: z.boolean().optional(),
       maxChars,
+      /**
+       * How the turn ended. Set only by the hook that reports the CLI's own end of turn; with it,
+       * a turn on a task from the lead posts the worker's result to the lead. Without it the call
+       * only records that the session is idle.
+       */
+      outcome: TurnOutcome.optional(),
+      /** The agent's last message of the turn: its answer. */
+      finalText: z.string().max(FINAL_TEXT_MAX_CHARS).optional(),
+      /** The CLI's own id for the turn, so a turn reported twice posts one result. */
+      nativeTurnId: z.string().min(1).max(NATIVE_ID_MAX).optional(),
     }),
     result: TurnDelivery,
   },
@@ -528,7 +564,12 @@ export const ipcMethods = {
       maxChars,
     }),
     // Atomically returns not-yet-delivered messages (urgent first, then createdAt) and marks them delivered, not read.
-    result: z.object({ messages: z.array(Message), remaining: z.number().int().min(0) }),
+    result: z.object({
+      messages: z.array(Message),
+      remaining: z.number().int().min(0),
+      /** The current lead, so the framing can tell its tasks apart. Absent from older daemons. */
+      orchestrator: SessionId.nullable().optional(),
+    }),
   },
   // A waker could not put delivered messages in front of the agent (no turn started): they go back
   // to queued, and a session the wake made busy is idle again. Read or acked messages stay as they are.
