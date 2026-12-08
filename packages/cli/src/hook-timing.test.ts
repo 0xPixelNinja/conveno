@@ -171,3 +171,50 @@ describe("hooks that wait for the person (adapter.waitEvents)", () => {
     await expect(readFile(file, "utf8")).rejects.toThrow();
   });
 });
+
+describe("a listener with no daemon yet", () => {
+  const listenerAdapter = fakeAdapter({
+    cli: "claude",
+    listenEvents: ["Listen"],
+    hook: async () => ({ stdout: "", stderr: "woke", exitCode: 2 }),
+  });
+  const flaky = (failures: number) => {
+    let calls = 0;
+    const connect = async () => {
+      calls++;
+      if (calls <= failures) throw new Error("no daemon");
+      return {
+        close: async () => undefined,
+        "session.hostOf": async () => ({ online: true, complete: true, hostPid: 1 }),
+      };
+    };
+    return { connect: connect as never, calls: () => calls };
+  };
+
+  it("keeps trying until the daemon comes up", async () => {
+    const f = flaky(2);
+    const err: string[] = [];
+    const ctx = base({ adapters: [listenerAdapter], connect: f.connect, err: (s) => err.push(s) });
+    expect(await runHook(ctx, ["claude", "Listen"])).toBe(2);
+    expect(f.calls()).toBe(3);
+    expect(err).toEqual(["woke\n"]);
+  });
+
+  it("gives up after its wait", async () => {
+    const f = flaky(1_000);
+    const ctx = base({
+      adapters: [listenerAdapter],
+      connect: f.connect,
+      listenerConnectWaitMs: 250,
+    });
+    expect(await runHook(ctx, ["claude", "Listen"])).toBe(0);
+    expect(f.calls()).toBeGreaterThan(1);
+  });
+
+  it("an ordinary hook tries once", async () => {
+    const f = flaky(1_000);
+    const ctx = base({ adapters: [listenerAdapter], connect: f.connect });
+    expect(await runHook(ctx, ["claude", "Stop"])).toBe(0);
+    expect(f.calls()).toBe(1);
+  });
+});

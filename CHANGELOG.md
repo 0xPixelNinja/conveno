@@ -12,10 +12,12 @@
 - The lead stays the lead. A missed heartbeat, a computer that slept, an MCP reconnect, a closed window or a daemon restart no longer clear it. Only you change it (or remove it), or the lead session ends for good.
 - A session that stops answering for a moment is now "away" instead of offline, and nothing is lost: its permission requests, questions and "tell me when done" watches stay. Messages to an away or closed session are kept for it, as long as the docs promised (7 days with unread messages, 24 hours without), instead of being deleted after a minute and at every daemon start.
 - Switching the lead moves the work with it: reports sent to the lead, helpers the old lead started, their waiting requests and the "tell me when done" watches. Both sessions get a notice that wakes them, and a task the old lead sent before the switch is still a task.
+- A Claude Code window you just opened now wakes on a Conveno message before its first prompt. This was off by default; set `wakeBeforeFirstPrompt` to `false` in settings to turn it off.
 - Limits no longer stop real work. A session can wake itself 300 times an hour (was 60), and a chain of replies runs 100 rounds (was 20). Conveno's own notices (a helper finished, a helper needs you) do not count toward either. When a limit does stop a session, the lead and the sender get a plain notice, and it shows on the session's row: "<name> paused: it woke itself 300 times this hour. It goes on when you send it a message."
 
 ### Fixed
 
+- The first Claude Code window after login could not be woken until its first turn ended, because its listener gave up when Conveno's background service was not running yet. It now waits up to a minute for it.
 - A message you send now always goes through and wakes the session, in a window too. It clears a paused session and the Claude Code quick-wake stop.
 - A session keeps its name, messages and lead role after `/mcp` reconnects, after `claude --resume` or `codex resume`, and when its window is reopened. Helpers keep reporting to the lead after it reconnects.
 - Background helpers no longer stop when the computer wakes from sleep.
