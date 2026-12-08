@@ -60,6 +60,18 @@ The relay (packages/cli/src/agy-relay.ts):
 
 agy tells the agent when a background command prints or ends, so the relay prints nothing while it works.
 
+### What the relay also reads: agy's log
+
+Antigravity runs no hook when the person declines a tool call or presses Esc (checked live, agy 1.5.25: the turn ends with no `Stop` and no `PostToolUse`), and no hook says that a command permission prompt opened. Without help the session stays busy and holds every message until the person types, and the prompt shows no need. agy's own log (`<ANTIGRAVITY_APP_DATA_DIR>/log/cli-*.log`) records both, and names the conversation, so the relay reads it (packages/cli/src/agy-log.ts and agy-watch.ts), about once a second, for its own conversation only:
+
+- `Surfacing tool confirmation: "Bash" at step N`: a permission prompt opened. The session gets the need `agy-permission`, `in-window`, with the command from the transcript's last planner step ("Antigravity wants to run: ...").
+- `Responding to tool confirmation: convID=<id>, stepIdx=N, approved=...`: it was answered; the need clears.
+- `Cancel requested for cascade <id>`: the turn was cancelled (a decline, or Esc). The need clears and the turn ends (`turn.end`, no continuation) 1.5 s later unless a `Sending user message to conversation <id>` line shows the person already typed the next prompt. The waker then sends whatever waits.
+
+The log is found by the conversation id (newest `cli-*.log` that names it), so a second agy process (a helper, the app) has a log of its own and never touches this conversation. At start the relay reads only the prompt that is open, never old cancels. If a later agy words these lines differently, nothing happens: the hooks work as before. The `Stop` and `PreInvocation` hooks also clear the permission need.
+
+Hooks of a subagent (their `conversationId` differs from `rootConversationId`) are ignored for the turn: the session follows the root conversation, so a subagent's model call can neither move the window to its id nor end the turn.
+
 On Windows agy runs the agent's commands in PowerShell. The rule names the relay as `node <bin.js> agy-relay` (a `conveno.ps1` shim could be blocked by the execution policy), with PowerShell's `&` in front when the node path is quoted.
 
 Setup offers to write one `command(...)` allow rule for the relay, the exact command line the plugin rule tells the agent to run, so agy does not ask the first time. It asks "Allow Conveno's helper in Antigravity now, so it doesn't ask you the first time?" (default yes; `--accept antigravity-allow-relay` says yes without asking), and only when agy 1.5.8 or newer is installed. Before 1.5.8 a `command(...)` rule is not an exact match on every agy. agy parses a POSIX command line into statements and checks each against the rules by prefix (agy.strings changelog: 1.1.2 nested command substitutions checked against the allowlist, 1.1.5 pipelines split, 1.1.8 a chained command needs its own allow-always rule; symbols `splitCmdStatements`, `CheckCommandLists`). On Windows an exact match for PowerShell and cmd is only required since 1.5.8 ("A command with hidden extra statements, such as `git status '&& del secret.txt'`, could otherwise be approved by a rule meant only for `git status`"), and an older agy would let `<relay>; <anything>` pass. Setup removes any other relay rule an earlier version wrote and keeps the exact one the user accepted. If the version cannot be read, existing relay rules are left alone. Without the rule the user approves the relay once (agy offers allow-always); the plugin rule tells the agent that a refusal is fine.

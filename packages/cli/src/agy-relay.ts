@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { RELAY_SUBCOMMAND } from "@conveno/adapter-antigravity";
 import { type ConvenoClient, runWaker as sharedWaker, type WakeStop } from "@conveno/core";
 import type { Session } from "@conveno/protocol";
+import { watchConversation } from "./agy-watch.js";
 import { type Ctx, connectOpts } from "./ctx.js";
 
 /**
@@ -39,6 +40,8 @@ export interface AgyRelayDeps {
   retryMs?: number;
   /** Replaces the process runner of `agentapi`, for tests. */
   run?: SendRun;
+  /** Replaces the reader of agy's log (permission prompts, cancelled turns), for tests. */
+  watch?: typeof watchConversation;
 }
 
 /**
@@ -299,6 +302,21 @@ export async function runAgyRelay(
       }
       const hostPid = session.hostPid;
       const sessionId = session.id;
+      // Besides waking: a permission prompt in the window is a need, and a cancelled turn (agy runs
+      // no hook for one) ends. Both come from agy's log, for this conversation only.
+      const watchCtl = new AbortController();
+      const stopWatch = () => watchCtl.abort();
+      signal.addEventListener("abort", stopWatch, { once: true });
+      const appDataDir = ctx.env.ANTIGRAVITY_APP_DATA_DIR;
+      const watching = appDataDir
+        ? (deps.watch ?? watchConversation)({
+            client: c,
+            sessionId,
+            conversationId,
+            appDataDir,
+            signal: watchCtl.signal,
+          }).catch(() => undefined)
+        : Promise.resolve();
       const reason = await runWaker({
         client: c,
         sessionId: session.id,
@@ -324,6 +342,9 @@ export async function runAgyRelay(
           return r !== "failed";
         },
       });
+      watchCtl.abort();
+      signal.removeEventListener("abort", stopWatch);
+      await watching;
       if (gone) return end(END.gone as string);
       if (reason === "aborted" || reason === "host_exited") return 0;
       if (reason === "superseded") return end(END.superseded as string);
