@@ -33,7 +33,9 @@ import type { SessionRow } from "../store.js";
 import type { Conn, Daemon } from "./context.js";
 import { emitMessage } from "./events.js";
 import { requireCli } from "./ipc.js";
+import { orchestratorNow } from "./lead.js";
 import { sendToRemote } from "./relay.js";
+import { noteTask } from "./results.js";
 import { namedOf, requireOnline, requireSession, resolveId, touchHook } from "./sessions.js";
 import { tierFor } from "./wake.js";
 
@@ -199,6 +201,7 @@ export function deliverFrom(
   }
   const message = make(p.to);
   daemon.store.insertMessage(message, targetRow.id, at, sender.hops);
+  noteTask(daemon, message, targetRow);
   emitMessage(daemon, message, targetRow.id);
   return {
     message,
@@ -256,16 +259,24 @@ export function inbox(daemon: Daemon, p: IpcParams<"message.inbox">) {
   return readInboxOf(daemon, p.sessionId, p.unreadOnly, p.limit);
 }
 
-/** A mailbox's messages, oldest first, marked read. */
+/**
+ * A mailbox's messages, marked read. Unread ones come oldest first, in the order to act on them;
+ * the whole mailbox comes newest first, so the latest (a result just posted) is never cut off.
+ */
 export function readInboxOf(daemon: Daemon, id: SessionId, unreadOnly: boolean, limit: number) {
   const at = daemon.iso();
   return daemon.store.tx(() => {
     const entries = daemon.store.entries(id, unreadOnly ? { states: ["queued"] } : {});
-    const res = readInbox(entries, { unreadOnly, limit, maxBytes: RESPONSE_BUDGET_BYTES }, at);
+    const res = readInbox(
+      entries,
+      { unreadOnly, limit, maxBytes: RESPONSE_BUDGET_BYTES, newest: !unreadOnly },
+      at,
+    );
     const changed = new Set(res.returned.map((e) => e.message.id));
     for (const e of res.entries) if (changed.has(e.message.id)) daemon.store.saveEntry(id, e);
+    const messages = res.returned.map((e) => e.message);
     // With unreadOnly only unread entries were loaded, so unreadCount is complete either way.
-    return { messages: res.returned.map((e) => e.message), unreadCount: res.unreadCount };
+    return { messages: unreadOnly ? messages : messages.reverse(), unreadCount: res.unreadCount };
   });
 }
 
@@ -273,13 +284,14 @@ export function deliver(daemon: Daemon, p: IpcParams<"message.deliver">) {
   requireSession(daemon, p.sessionId);
   touchHook(daemon, p.sessionId);
   const at = daemon.iso();
+  const orchestrator = orchestratorNow(daemon);
   return daemon.store.tx(() => {
     const pending = pendingForInjection(daemon.store.entries(p.sessionId, { states: ["queued"] }));
     const fit = takeWithinBytes(pending.slice(0, p.limit), RESPONSE_BUDGET_BYTES);
     const { taken, preview } =
       p.maxChars === undefined
         ? { taken: fit }
-        : takeWithinChars(fit, p.maxChars, (ms) => formatHookContext(ms));
+        : takeWithinChars(fit, p.maxChars, (ms) => formatHookContext(ms, orchestrator));
     const updated = markDelivered(
       taken,
       taken.map((e) => e.message.id),
@@ -287,8 +299,12 @@ export function deliver(daemon: Daemon, p: IpcParams<"message.deliver">) {
     );
     for (const e of updated) daemon.store.saveEntry(p.sessionId, e);
     // A preview's message stays queued, so the inbox tool still shows it in full.
-    if (preview) return { messages: [preview], remaining: pending.length };
-    return { messages: updated.map((e) => e.message), remaining: pending.length - taken.length };
+    if (preview) return { messages: [preview], remaining: pending.length, orchestrator };
+    return {
+      messages: updated.map((e) => e.message),
+      remaining: pending.length - taken.length,
+      orchestrator,
+    };
   });
 }
 

@@ -620,6 +620,9 @@ describe("hook", () => {
       sessionId: me.id,
       allowContinue: true,
       maxChars: OUTPUT_MAX_CHARS,
+      // The last assistant message goes with the end of the turn, as the result of a task.
+      outcome: "completed",
+      finalText: "I've completed the refactoring.",
     });
   });
 
@@ -637,6 +640,27 @@ describe("hook", () => {
       sessionId: me.id,
       allowContinue: false,
       maxChars: OUTPUT_MAX_CHARS,
+      outcome: "completed",
+      finalText: "I've completed the refactoring.",
+    });
+  });
+
+  it("Interrupt ends the turn as interrupted, with what was written, and never continues", async () => {
+    const me = sess("claude@web");
+    const end = vi.fn(async () => turn([]));
+    const client = clientWith({ "session.byHost": async () => ({ session: me }), "turn.end": end });
+    const out = await claudeAdapter.hook(
+      "Interrupt",
+      { ...stopInput, hook_event_name: "Interrupt", source: "user", reason: "stop" },
+      { client, hostPid: 1 },
+    );
+    expect(out).toEqual({ stdout: "", exitCode: 0 });
+    expect(end).toHaveBeenCalledWith({
+      sessionId: me.id,
+      allowContinue: false,
+      maxChars: OUTPUT_MAX_CHARS,
+      outcome: "interrupted",
+      finalText: "I've completed the refactoring.",
     });
   });
 

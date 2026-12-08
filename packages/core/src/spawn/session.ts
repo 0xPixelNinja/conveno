@@ -263,6 +263,8 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
     cli,
     startedAt: new Date(deps.now()).toISOString(),
     ...(req.requester ? { spawnedBy: req.requester.id } : {}),
+    // A window that gets its task as a message has it as an open task already.
+    ...(task !== undefined && !viaMessage ? { task } : {}),
     ...(!window ? { acp: true } : {}),
     ...(!window && acpRun ? { adapter: acpRun.source } : {}),
   });

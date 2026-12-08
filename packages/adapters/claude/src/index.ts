@@ -33,6 +33,7 @@ import {
   readSettings,
   requeueMessages,
   startTurnContext,
+  type TurnReport,
   waitForWorkBatch,
 } from "@conveno/core";
 import { NEED_WAIT_MAX_MS, type Session } from "@conveno/protocol";
@@ -63,6 +64,8 @@ export const HOOK_EVENTS = [
   "PermissionDenied",
   "Notification",
   "Stop",
+  // 2.1.335+: a turn the person (or something else) stopped. Older versions skip it with a warning.
+  "Interrupt",
   "SessionEnd",
 ] as const;
 type HookEvent = (typeof HOOK_EVENTS)[number];
@@ -143,6 +146,8 @@ const HANDLERS: Record<HookEvent, readonly string[]> = {
   PermissionDenied: ["PermissionDenied"],
   Notification: ["Notification"],
   Stop: ["Stop", LISTEN_EVENT],
+  // No Stop runs after an interrupt: the listener armed here wakes the session for what comes next.
+  Interrupt: ["Interrupt", LISTEN_EVENT],
   SessionEnd: ["SessionEnd"],
 };
 /** The `matcher` of Conveno's group on an event, where it has one. */
@@ -202,7 +207,7 @@ const desiredServer = (env: AdapterEnv): JsonObject => {
 };
 
 const OUR_EVENTS =
-  /^(SessionStart|UserPromptSubmit|PostToolUse|PostToolUseFailure|PermissionRequest|PermissionDenied|Notification|Stop|SessionEnd|Listen)$/;
+  /^(SessionStart|UserPromptSubmit|PostToolUse|PostToolUseFailure|PermissionRequest|PermissionDenied|Notification|Stop|Interrupt|SessionEnd|Listen)$/;
 
 /**
  * Recognizes our hook handler even if the conveno path changed since install: exec form (`args`
@@ -501,6 +506,20 @@ async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<Conf
 const stopHookActive = (input: unknown): boolean =>
   isObject(input) && input.stop_hook_active === true;
 
+/**
+ * What the Stop hook knows about the turn: the last assistant message (2.1.47+) and the prompt's
+ * id (2.1.196+), which every event of one prompt shares.
+ */
+function stopReport(input: unknown): TurnReport {
+  const text = isObject(input) ? input.last_assistant_message : undefined;
+  const id = isObject(input) ? input.prompt_id : undefined;
+  return {
+    outcome: "completed",
+    ...(typeof text === "string" ? { finalText: text } : {}),
+    ...(typeof id === "string" ? { nativeTurnId: id } : {}),
+  };
+}
+
 /** `agent_id` is in a hook's input only when it fires inside a subagent (docs, "Common input fields"). */
 const inSubagent = (input: unknown): boolean =>
   isObject(input) && typeof input.agent_id === "string" && input.agent_id !== "";
@@ -720,8 +739,21 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
       const reason = await endTurnContinuation(withSessionId(ctx, input, false), {
         ...opts,
         allowContinue: !stopHookActive(input),
+        report: stopReport(input),
       });
       return contextOutput(event, reason);
+    }
+    case "Interrupt": {
+      // Esc (or a permission denial, a rewind) ends the turn without a Stop: the session is idle,
+      // and a task's result says the turn was interrupted, with what it wrote so far.
+      await clearPendingTurn(input);
+      await clearNeeds(ctx, input, "all", "cancelled");
+      await endTurnContinuation(withSessionId(ctx, input, false), {
+        ...opts,
+        allowContinue: false,
+        report: { ...stopReport(input), outcome: "interrupted" },
+      });
+      return EMPTY;
     }
     case "SessionEnd":
       await clearPendingTurn(input);

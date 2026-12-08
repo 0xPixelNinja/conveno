@@ -21,6 +21,7 @@ import manifest from "../../package.json" with { type: "json" };
 import type { DaemonLog } from "../log.js";
 import type { RelayHub } from "../relay/hub.js";
 import type { Store } from "../store.js";
+import type { OpenTask } from "./results.js";
 
 export const DAEMON_VERSION: string = manifest.version;
 
@@ -121,6 +122,12 @@ export class Daemon {
   readonly quickWakes = new Map<string, number>();
   /** When the current listener of each session first asked (`turn.wake`), in ms. */
   readonly listenerSince = new Map<string, number>();
+  /** The task each worker's lead gave it, until the lead sends it something new (results.ts). */
+  readonly openTasks = new Map<string, OpenTask[]>();
+  /** When the person typed the turn each session is in, until its result is posted. */
+  readonly typedTurns = new Map<string, string>();
+  /** The CLI's turn id of each session's last posted result, so a turn posts once. */
+  readonly resultTurns = new Map<string, string>();
   /** Sessions to tell when a session finishes, by the session they wait on. In memory only. */
   readonly doneWatch = new Map<string, Set<string>>();
   /** Open "needs you" items of each session, oldest first. In memory only. */

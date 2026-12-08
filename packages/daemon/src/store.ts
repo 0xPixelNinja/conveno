@@ -662,6 +662,23 @@ export class Store {
     return this.all("SELECT 1 AS x FROM messages WHERE id = ?", id).length > 0;
   }
 
+  /**
+   * Did `from` send `to` a message at or after `since` (ISO), other than a result the daemon
+   * posted for it.
+   */
+  sentSince(from: string, to: string, since: string): boolean {
+    return (
+      this.all(
+        `SELECT 1 AS x FROM mailbox b JOIN messages m ON m.id = b.message_id
+         WHERE b.session_id = ? AND json_extract(m.json, '$.from') = ?
+           AND json_extract(m.json, '$.result') IS NULL AND b.queued_at >= ? LIMIT 1`,
+        to,
+        from,
+        since,
+      ).length > 0
+    );
+  }
+
   /** Move every mailbox entry of `from` to `to`. An entry `to` already has stays as it is. */
   moveMailbox(from: string, to: string): void {
     this.run("UPDATE OR IGNORE mailbox SET session_id = ? WHERE session_id = ?", to, from);

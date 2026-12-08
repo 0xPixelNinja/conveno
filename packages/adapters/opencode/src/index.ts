@@ -14,6 +14,7 @@ import {
   ownSession,
   parseCliVersion,
   pruneIfNew,
+  type TurnReport,
   waitForWork,
 } from "@conveno/core";
 import { applyEdits, modify, type ParseError, parse, printParseErrorCode } from "jsonc-parser";
@@ -393,9 +394,11 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
   const ids: string[] = [];
   if (ctx.client) ctx = { ...ctx, client: recordIds(ctx.client, ids) };
   let text: string | null = null;
-  if (event === "Idle") text = await endTurnContinuation(ctx);
-  else if (event === "Stopped") await endTurnContinuation(ctx, { allowContinue: false });
-  else if (event === "Listen" || event === "Rearm") {
+  const report = turnReport(input);
+  if (event === "Idle") text = await endTurnContinuation(ctx, report ? { report } : {});
+  else if (event === "Stopped") {
+    await endTurnContinuation(ctx, { allowContinue: false, ...(report ? { report } : {}) });
+  } else if (event === "Listen" || event === "Rearm") {
     text = await waitForWork(ctx, {
       // After a server restart the plugin arms before the MCP server has registered, and a folder
       // without a window has no session until one opens.
@@ -406,6 +409,30 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
   } else if (event === "Title") text = await sessionName(ctx);
   if (text === null) return EMPTY;
   return { stdout: ids.length > 0 ? `#conveno-ids ${ids.join(",")}\n${text}` : text, exitCode: 0 };
+}
+
+const OUTCOMES: readonly TurnReport["outcome"][] = [
+  "completed",
+  "interrupted",
+  "failed",
+  "refused",
+  "max_tokens",
+];
+
+/**
+ * How the turn ended and the agent's last answer, as the plugin sends them with `Idle` and
+ * `Stopped` (`outcome`, `finalText`, and `turnID`, the assistant message's id). Undefined from an
+ * older plugin, which sends none: the call then only records the end.
+ */
+export function turnReport(input: unknown): TurnReport | undefined {
+  const o = typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
+  const outcome = OUTCOMES.find((x) => x === o.outcome);
+  if (outcome === undefined) return undefined;
+  return {
+    outcome,
+    ...(typeof o.finalText === "string" ? { finalText: o.finalText } : {}),
+    ...(typeof o.turnID === "string" ? { nativeTurnId: o.turnID } : {}),
+  };
 }
 
 /** The client, with the ids of every message `turn.end` and `turn.wake` return copied into `ids`. */

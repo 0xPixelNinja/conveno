@@ -19,6 +19,10 @@
 ### Fixed
 
 - The first Claude Code window after login could not be woken until its first turn ended, because its listener gave up when Conveno's background service was not running yet. It now waits up to a minute for it.
+- When the lead gives a session a task, the session's answer now comes back to the lead by itself when its turn ends, like a subagent's. This works for windows you opened in Claude Code, Codex, OpenCode, Grok and Antigravity, and for background helpers, which now look the same to the lead. Nobody needs to say "report back", and the session does not need to send it. The lead sees which task it answers and how the turn ended: done, ended with a question, or stopped early with what it wrote so far. A turn you type in that window while the task is open is reported too. A helper started from a terminal reports to the lead. A task that reaches a session in the middle of a turn is now shown to it as the lead's task.
+- Claude Code: pressing Esc no longer leaves the session busy, so the next message wakes it (Claude Code 2.1.335 or newer; run `conveno setup` again).
+- Grok: a message handed over right after you stopped a turn, which Grok never started, now goes back to waiting instead of showing as read.
+- The inbox now shows the newest messages first when you ask for all of them, so a new answer is never cut off.
 - A message you send now always goes through and wakes the session, in a window too. It clears a paused session and the Claude Code quick-wake stop.
 - A session keeps its name, messages and lead role after `/mcp` reconnects, after `claude --resume` or `codex resume`, and when its window is reopened. Helpers keep reporting to the lead after it reconnects.
 - Background helpers no longer stop when the computer wakes from sleep.
