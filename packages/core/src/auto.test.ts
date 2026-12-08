@@ -109,6 +109,17 @@ describe("autoCandidates and turnHops", () => {
       "session.done",
     ]);
   });
+  it("never wakes for the lead role coming or going, but wakes for a moved report", () => {
+    const me = newSessionId();
+    const notice = (event: string) =>
+      createEntry({ ...textMessage("x"), kind: "system", body: { event } } as never, iso(T0));
+    const result = createEntry(textMessage("helper result"), iso(T0));
+    expect(
+      autoCandidates([notice("orchestrator.granted"), notice("orchestrator.revoked")], me),
+    ).toEqual([]);
+    const out = autoCandidates([notice("orchestrator.granted"), result], me);
+    expect(out.map((e) => e.message.id)).toEqual([result.message.id]);
+  });
   it("counts one more hop than the most behind any handed-over message", () => {
     expect(turnHops([{}, { hops: 2 }, { hops: 0 }])).toBe(3);
     expect(turnHops([{}])).toBe(1);

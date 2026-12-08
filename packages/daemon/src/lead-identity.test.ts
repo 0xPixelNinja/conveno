@@ -471,17 +471,22 @@ describe("hot swap", () => {
     expect(mine.map((m) => bodyOf(m).event)).toContain("needs.you");
   });
 
-  it("both leads are woken by their notice", async () => {
+  it("a swap alone wakes neither lead, and a moved report wakes the new one", async () => {
     const c = await h.authed();
     const a = (await register(c, { name: "a", hostPid: 965 })).session;
     const b = (await register(c, { name: "b", hostPid: 966 })).session;
+    const s = (await register(c, { name: "s", hostPid: 967 })).session;
     await c.call("orchestrator.claim", { sessionId: a.id });
     await c.call("message.inbox", { sessionId: a.id });
     await c.call("orchestrator.claim", { sessionId: b.id });
     const wa = await c.call("turn.wake", { sessionId: a.id, listenerId: "listener-a" });
-    expect(wa.messages.map((m) => bodyOf(m).event)).toEqual(["orchestrator.revoked"]);
+    expect(wa.messages).toEqual([]);
     const wb = await c.call("turn.wake", { sessionId: b.id, listenerId: "listener-b" });
-    expect(wb.messages.map((m) => bodyOf(m).event)).toEqual(["orchestrator.granted"]);
+    expect(wb.messages).toEqual([]);
+    // A report sent to the lead is an ordinary message: it wakes whoever leads now.
+    await c.call("message.send", text(s.id, "lead", "helper result"));
+    const wb2 = await c.call("turn.wake", { sessionId: b.id, listenerId: "listener-b" });
+    expect(wb2.messages.map((m) => bodyOf(m).text)).toEqual(["helper result"]);
   });
 
   it("every report to lead ends in the final holder's mailbox when claims race sends", async () => {
