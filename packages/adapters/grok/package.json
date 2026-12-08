@@ -1,6 +1,6 @@
 {
   "name": "@conveno/adapter-grok",
-  "version": "0.2.5",
+  "version": "0.2.6-rc.1",
   "private": true,
   "description": "Conveno adapter for Grok, xAI's grok-build CLI.",
   "license": "Apache-2.0",
