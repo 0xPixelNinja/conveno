@@ -2,6 +2,7 @@ import {
   ackEntries,
   ConvenoError,
   formatHookContext,
+  isOnline,
   type MailboxEntry,
   markDelivered,
   type NamedSession,
@@ -16,6 +17,7 @@ import {
 import {
   type CliKind,
   type IpcParams,
+  isLeadAlias,
   type Message,
   newMessageId,
   OWNER_ALIAS,
@@ -33,6 +35,14 @@ import { requireCli } from "./ipc.js";
 import { sendToRemote } from "./relay.js";
 import { namedOf, requireSession, touchHook } from "./sessions.js";
 import { tierFor } from "./wake.js";
+
+/** The online session that spawned `id`, if there is one. */
+function spawnerOf(daemon: Daemon, rows: SessionRow[], id: SessionId): NamedSession | undefined {
+  const spawnedBy = daemon.store.getSession(id)?.spawnedBy;
+  const row = spawnedBy === undefined ? undefined : rows.find((r) => r.id === spawnedBy);
+  const named = row === undefined ? undefined : namedOf([row])[0];
+  return named && isOnline(named) ? named : undefined;
+}
 
 /** Unread messages one session may hold. */
 export const MAX_UNREAD_PER_SESSION = 1000;
@@ -142,18 +152,24 @@ export function deliverFrom(
   try {
     target = resolveRecipient(p.to, namedOf(rows), daemon.store.holder());
   } catch (e) {
-    // No local session by that name or id: try the owner's other devices.
-    const remote =
-      e instanceof ConvenoError && e.code === RpcErrorCode.NotFound
-        ? daemon.relay?.resolveRemote(p.to)
-        : undefined;
-    if (!remote) {
-      if (e instanceof ConvenoError && e.code === RpcErrorCode.NotFound) {
-        throw unreachableError(daemon.relay?.unreachable?.(p.to)) ?? e;
+    // A helper writing to `lead` while nobody holds the role reaches the session that spawned it.
+    const spawner = isLeadAlias(p.to) ? spawnerOf(daemon, rows, sender.id) : undefined;
+    if (spawner) {
+      target = spawner;
+    } else {
+      // No local session by that name or id: try the owner's other devices.
+      const remote =
+        e instanceof ConvenoError && e.code === RpcErrorCode.NotFound
+          ? daemon.relay?.resolveRemote(p.to)
+          : undefined;
+      if (!remote) {
+        if (e instanceof ConvenoError && e.code === RpcErrorCode.NotFound) {
+          throw unreachableError(daemon.relay?.unreachable?.(p.to)) ?? e;
+        }
+        throw e;
       }
-      throw e;
+      return sendToRemote(daemon, make(p.to), remote, sender.hops);
     }
-    return sendToRemote(daemon, make(p.to), remote, sender.hops);
   }
   const targetRow = rows.find((r) => r.id === target.id) as SessionRow;
   if (daemon.store.unreadCount(targetRow.id) >= MAX_UNREAD_PER_SESSION) {

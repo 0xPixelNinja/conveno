@@ -146,6 +146,22 @@ describe("setup --yes follows the choice", () => {
   });
 });
 
+describe("uninstall", () => {
+  it("forgets the chosen tools, so doctor sees a fresh install", async () => {
+    const c = await make({ adapters: [claudeAdapter], exec: execClaude }, null);
+    expect(await main(["setup", "--yes", "--cli", "claude"], c)).toBe(0);
+    expect(settingsOf(c).tools).toEqual(["claude"]);
+    expect(await main(["uninstall", "--yes"], c)).toBe(0);
+    expect(settingsOf(c).tools).toBeUndefined();
+    expect(settingsOf(c).leadCli).toBeUndefined();
+    c.stdout.length = 0;
+    expect(await main(["doctor"], c)).toBe(0);
+    expect(c.outText()).toContain("not set up (not chosen)");
+    expect(c.outText()).not.toContain("missing the MCP server");
+    expect(c.outText()).not.toContain("! claude");
+  });
+});
+
 describe("a faked platform", () => {
   // On a Windows host a faked win32 path is a real path, so there is nothing to guard against.
   it.skipIf(process.platform === "win32")(

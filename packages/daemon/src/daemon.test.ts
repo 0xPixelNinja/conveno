@@ -857,6 +857,32 @@ describe("orchestrator", () => {
     );
   });
 
+  it("delivers lead to the spawner when nobody holds the role", async () => {
+    const c = await h.authed();
+    const boss = (await register(c, { name: "boss", hostPid: 50 })).session;
+    const helper = (
+      await register(c, { name: "helper", hostPid: 60, spawned: true, spawnedBy: boss.id })
+    ).session;
+    const r = await c.call("message.send", text("lead", helper.id, "HELPER-OK-1"));
+    expect(r.deliveredTo.id).toBe(boss.id);
+    // Someone holding the role still wins over the spawner.
+    const other = (await register(c, { name: "other", hostPid: 70 })).session;
+    await c.call("orchestrator.claim", { sessionId: other.id });
+    expect((await c.call("message.send", text("lead", helper.id))).deliveredTo.id).toBe(other.id);
+  });
+
+  it("keeps the error when the spawner is gone too", async () => {
+    const c = await h.authed();
+    const boss = (await register(c, { name: "boss", hostPid: 50 })).session;
+    const helper = (
+      await register(c, { name: "helper", hostPid: 60, spawned: true, spawnedBy: boss.id })
+    ).session;
+    await c.call("session.unregister", { sessionId: boss.id });
+    const r = await c.rpc("message.send", text("lead", helper.id));
+    expect(r.error?.code).toBe(RpcErrorCode.NotFound);
+    expect(r.error?.message).toContain("No session holds the orchestrator role");
+  });
+
   it("vacates the role when the holder unregisters, with no automatic pass", async () => {
     const c = await h.authed();
     const a = (await register(c)).session;

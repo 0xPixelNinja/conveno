@@ -1,6 +1,6 @@
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
-import type { Baseline } from "@conveno/core";
+import { type Baseline, writeSettings } from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
 import {
   applyChanges,
@@ -19,6 +19,7 @@ import type { Ctx } from "./ctx.js";
 import { stopDaemonIfRunning } from "./daemon.js";
 import { cmd, columns, fail, localStamp, plainError, plural, seconds, tilde } from "./fmt.js";
 import { collectPlans, confirmAndApply, detectAll, reportFailures, staleFailure } from "./init.js";
+import { settingsFile } from "./tools.js";
 
 const NOTE: Record<EntryAction, string> = {
   restore: "restored byte for byte",
@@ -31,6 +32,17 @@ const NOTE: Record<EntryAction, string> = {
 async function removeAskedMarkers(ctx: Ctx): Promise<void> {
   for (const folder of ["grok-watch-asked", "agy-relay-asked"]) {
     await rm(join(ctx.dataDir, folder), { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+/** Uninstall removes every tool, so the saved choice goes too: doctor then sees a fresh install. */
+function clearChoice(ctx: Ctx): void {
+  const path = settingsFile(ctx);
+  if (!path) return;
+  try {
+    writeSettings(path, { tools: null, leadCli: null });
+  } catch {
+    // The settings could not be written: the choice stays, and the next setup replaces it.
   }
 }
 
@@ -157,6 +169,7 @@ export async function runUninstall(ctx: Ctx, argv: string[]): Promise<number> {
       });
     }
     await removeAskedMarkers(ctx);
+    clearChoice(ctx);
     ctx.out(`${t.status("ok")} ${t.bold("Done.")} ${seconds(started, ctx.now())}\n`);
     ctx.out(
       `  Restored ${plural(result.restored.length, "file")} to how they were before setup.\n`,
@@ -181,6 +194,7 @@ export async function runUninstall(ctx: Ctx, argv: string[]): Promise<number> {
     // The service can still be running (from an earlier install or a session): stop it anyway.
     const stopped = await stopDaemonIfRunning(ctx);
     if (stopped !== 0) return stopped;
+    clearChoice(ctx);
     ctx.out(
       `${t.status("ok")} Nothing to remove. No Conveno entries were found in any supported CLI.\n`,
     );
@@ -198,6 +212,7 @@ export async function runUninstall(ctx: Ctx, argv: string[]): Promise<number> {
   });
   if ("exit" in result) return result.exit;
   await removeAskedMarkers(ctx);
+  clearChoice(ctx);
   ctx.out(`${t.status("ok")} ${t.bold("Done.")} ${seconds(started, ctx.now())}\n`);
   ctx.out("  Removed the Conveno entries. Restart open sessions to drop Conveno.\n");
   return 0;

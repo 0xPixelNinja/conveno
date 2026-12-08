@@ -48,6 +48,9 @@
 - Grok: Conveno's tools now find the same Conveno as its hooks on Linux and macOS computers that set XDG_RUNTIME_DIR. Grok 2 starts tools without most of your environment, so Conveno passes that setting on.
 - Antigravity: Conveno no longer counts a message as delivered when Antigravity does not know the conversation it was sent to. A message Antigravity did not confirm in time is marked as unknown and is never sent twice.
 - OpenCode on Windows: a Conveno background listener is now stopped completely when OpenCode starts working or closes. Before, it could keep running and take messages it had no way to hand over.
+- Claude Code: a question from Claude no longer shows up a second time as a permission request.
+- After `conveno uninstall`, `conveno doctor` no longer warns that your tools are missing Conveno. It shows them as not set up, like before the first setup.
+- A helper that sends a message to `lead` now reaches the session that started it, even when no session is marked as the lead.
 
 ## 0.2.5 (2026-12-06)
 
