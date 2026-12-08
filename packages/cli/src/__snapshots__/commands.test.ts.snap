@@ -7,7 +7,7 @@ exports[`doctor > is green after init with a daemon up 1`] = `
   ✓ claude  Claude Code  2.1.4    yes    yes      next turn, end of turn, idle wake  wakes idle sessions with a hook (2.1.331 or newer uses its inbox)
 
 Helpers (conveno spawn <cli>)
-  - claude  to enable, type conveno, press /, and turn on Helper downloads under Helper settings. Or install the adapter yourself: npm i -g @agentclientprotocol/claude-agent-acp@0.112.0
+  - claude  npx was not found on PATH. Install Node.js, or install the ACP adapter: npm i -g @agentclientprotocol/claude-agent-acp@0.112.0
 Adapters are third-party npm packages, fetched by npx on first use. They use the CLI's own sign-in.
 Helpers: everything, no questions
 
@@ -301,11 +301,9 @@ Helpers let conveno spawn <cli> start another AI tool to work for you.
   (Apache-2.0). Conveno does not bundle them; npx would download these on first use:
     @agentclientprotocol/claude-agent-acp@0.112.0
     @agentclientprotocol/codex-acp@2.12.0
-i Not asked. Run conveno setup --acp-adapters to allow npx, or install by hand:
-  npm i -g @agentclientprotocol/claude-agent-acp@0.112.0
-  or run it on demand: npx -y @agentclientprotocol/claude-agent-acp@0.112.0
-  npm i -g @agentclientprotocol/codex-acp@2.12.0
-  or run it on demand: npx -y @agentclientprotocol/codex-acp@2.12.0
+✓ Allowed. The first helper for each takes a moment to start. Turn it off with conveno setup --no-acp-adapters.
+i Getting helpers ready (the first download can take a minute).
+✓ Helpers are ready.
 "
 `;
 

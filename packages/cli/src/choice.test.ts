@@ -129,7 +129,11 @@ describe("setup --yes follows the choice", () => {
       leadCli: "codex",
     });
     expect(await main(["setup", "--yes", "--cli", "claude"], c)).toBe(0);
-    expect(settingsOf(c)).toEqual({ tools: ["codex", "claude"], leadCli: "codex" });
+    expect(settingsOf(c)).toEqual({
+      acpAdapterNpx: true,
+      tools: ["codex", "claude"],
+      leadCli: "codex",
+    });
   });
 
   it("adding a tool with --cli later keeps the earlier tools and the lead", async () => {
@@ -137,10 +141,14 @@ describe("setup --yes follows the choice", () => {
       "claude",
     ]);
     expect(await main(["setup", "--yes", "--cli", "claude", "--lead", "claude"], c)).toBe(0);
-    expect(settingsOf(c)).toEqual({ tools: ["claude"], leadCli: "claude" });
+    expect(settingsOf(c)).toEqual({ acpAdapterNpx: true, tools: ["claude"], leadCli: "claude" });
     // Grok is already set up in this test, so this takes the "nothing to change" path.
     expect(await main(["setup", "--yes", "--cli", "grok"], c)).toBe(0);
-    expect(settingsOf(c)).toEqual({ tools: ["claude", "grok"], leadCli: "claude" });
+    expect(settingsOf(c)).toEqual({
+      acpAdapterNpx: true,
+      tools: ["claude", "grok"],
+      leadCli: "claude",
+    });
     // A lead from the saved choice may be named with a newer --cli.
     expect(await main(["setup", "--yes", "--cli", "grok", "--lead", "claude"], c)).toBe(0);
     expect(settingsOf(c).leadCli).toBe("claude");
