@@ -2,6 +2,7 @@ import { type Message, newMessageId, newSessionId, OWNER_SESSION_ID } from "@con
 import { describe, expect, it } from "vitest";
 import {
   FROM_USER_NOTICE,
+  FROM_USER_VIA_CLAUDE_NOTICE,
   formatClock,
   formatContinuation,
   formatFramedMessage,
@@ -120,6 +121,23 @@ describe("formatContinuation", () => {
     expect(out).not.toContain(NOT_FROM_USER_NOTICE);
     expect(out).not.toContain("Task from the orchestrator");
     expect(out).not.toContain("(system)");
+  });
+  it("tells Claude Code's inbox the user wrote it, since Claude Code calls it another session", () => {
+    const m = textMessage("stop", { from: OWNER_SESSION_ID, fromName: "you" });
+    const out = formatContinuation([m], orch, 0, { claudeInbox: true });
+    expect(out).toContain(FROM_USER_VIA_CLAUDE_NOTICE);
+    expect(out).toContain("another session");
+    expect(out).not.toContain(FROM_USER_NOTICE);
+    expect(out).not.toContain(NOT_FROM_USER_NOTICE);
+    const far = textMessage("hi", { from: OWNER_SESSION_ID, fromName: "desktop:you" });
+    const farOut = formatContinuation([far], orch, 0, { claudeInbox: true });
+    expect(farOut).toContain('sent from their computer "desktop"');
+    expect(farOut).toContain(FROM_USER_VIA_CLAUDE_NOTICE);
+    // A message from a session keeps its notice.
+    const peer = textMessage("fyi", { fromName: "codex@api" });
+    expect(formatContinuation([peer], orch, 0, { claudeInbox: true })).toContain(
+      NOT_FROM_USER_NOTICE,
+    );
   });
   it("treats a sender named `you` as the owner whatever its stored id", () => {
     const m = textMessage("hi", { from: newSessionId(), fromName: "you" });

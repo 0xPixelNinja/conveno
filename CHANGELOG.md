@@ -17,6 +17,8 @@
 - Claude Code: an idle session is now woken through Claude Code's own inbox, which works in every permission mode. The background hook stays as the fallback, for older Claude Code versions and when Claude Code is set to hold messages from other sessions.
 - Claude Code: when Claude asks for permission or asks you a question, Conveno knows the session is waiting for you. You can answer from Conveno's screen or in the window, whichever comes first. Forms from other tools can only be answered in the window.
 - `conveno doctor` says how idle Claude Code sessions are woken, and warns when Claude Code holds or drops messages from your other sessions.
+- Claude Code: `conveno setup` now lets Claude use Conveno's own tools (send, notify_when_done, list_sessions and the rest) without asking each time, the same as Grok and Antigravity. `conveno uninstall` takes the rule out again, and leaves one you had added yourself.
+- `conveno doctor` warns when a terminal carries `CLAUDE_CODE_ENTRYPOINT` from another Claude Code, which makes Conveno's hooks skip.
 
 ### Changed
 
@@ -60,6 +62,8 @@
 - Claude Code: a question from Claude no longer shows up a second time as a permission request.
 - After `conveno uninstall`, `conveno doctor` no longer warns that your tools are missing Conveno. It shows them as not set up, like before the first setup.
 - A helper that sends a message to `lead` now reaches the session that started it, even when no session is marked as the lead.
+- Claude Code: when Claude Code holds a message from Conveno, the session no longer stays "working". It is reported as held, and later messages still wake it through the background hook. A message Claude Code drops is reported as refused, not held.
+- Claude Code: a message from you that wakes an idle session now says it came from you through Conveno, and why Claude Code calls it another session, instead of contradicting Claude Code's own note.
 
 ## 0.2.5 (2026-12-06)
 

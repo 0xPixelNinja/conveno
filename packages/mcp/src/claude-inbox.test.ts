@@ -7,6 +7,7 @@ import {
   INBOX_MAX_FAILURES,
   type InboxStop,
   type InboxWakerOptions,
+  REFUSED_DETAIL,
   startInboxWaker,
 } from "./claude-inbox.js";
 
@@ -15,8 +16,13 @@ const msg = (): Message => ({ id: newMessageId() }) as Message;
 function fakeClient() {
   const report = vi.fn(async (_p: unknown) => ({ ok: true }));
   const close = vi.fn(async () => undefined);
-  const client = { "message.report": report, close } as unknown as ConvenoClient;
-  return { client, report, close };
+  const setStatus = vi.fn(async (_p: unknown) => ({}));
+  const client = {
+    "message.report": report,
+    "session.setStatus": setStatus,
+    close,
+  } as unknown as ConvenoClient;
+  return { client, report, setStatus, close };
 }
 
 type Loop = NonNullable<InboxWakerOptions["runWaker"]>;
@@ -177,6 +183,40 @@ describe("startInboxWaker", () => {
       detail: HELD_DETAIL,
     });
     expect(HELD_DETAIL).toContain("crossSessionInbound");
+    // No turn runs, so the session the hand-over marked busy is idle again.
+    expect(env.clients[0]?.setStatus).toHaveBeenCalledWith({ sessionId: env.sid, status: "idle" });
+  });
+
+  it("reports a refused batch as refused, with its own detail, and sets the session idle", async () => {
+    const batch = [msg()];
+    const env = setup({
+      post: vi.fn(async () => "refused" as const),
+      runWaker: scripted(async (o) => {
+        await o.inject("x", batch, {} as never);
+        return "aborted";
+      }),
+    });
+    await vi.waitFor(() => expect(env.stops).toEqual(["held"]));
+    expect(env.clients[0]?.report).toHaveBeenCalledWith({
+      sessionId: env.sid,
+      ids: batch.map((m) => m.id),
+      state: "refused",
+      detail: REFUSED_DETAIL,
+    });
+    expect(REFUSED_DETAIL).not.toBe(HELD_DETAIL);
+    expect(env.clients[0]?.setStatus).toHaveBeenCalledWith({ sessionId: env.sid, status: "idle" });
+  });
+
+  it("asks the loop for text framed for Claude Code's inbox", async () => {
+    let seen: boolean | undefined;
+    const env = setup({
+      runWaker: scripted(async (o) => {
+        seen = o.claudeInbox;
+        return "superseded";
+      }),
+    });
+    await vi.waitFor(() => expect(env.stops).toEqual(["superseded"]));
+    expect(seen).toBe(true);
   });
 
   it("still stops with 'held' when the report itself fails", async () => {

@@ -218,6 +218,43 @@ describe("plan", () => {
     expect(j.hooks.SessionStart[0].hooks[0].command).toBe("echo hi");
   });
 
+  it("allows Conveno's own tools: adds the rule to a new permissions block", async () => {
+    await apply(await claudeAdapter.plan(env()));
+    expect((await readJson(settingsPath())).permissions).toEqual({ allow: ["mcp__conveno"] });
+  });
+
+  it("adds the rule after the user's own allow rules and keeps them", async () => {
+    await put(
+      settingsPath(),
+      JSON.stringify({ permissions: { allow: ["Bash(ls)"], deny: ["Read(.env)"] } }, null, 2),
+    );
+    await apply(await claudeAdapter.plan(env()));
+    const j = await readJson(settingsPath());
+    expect(j.permissions).toEqual({
+      allow: ["Bash(ls)", "mcp__conveno"],
+      deny: ["Read(.env)"],
+    });
+  });
+
+  it("adds only the rule when the hooks are there already", async () => {
+    await apply(await claudeAdapter.plan(env()));
+    const j = await readJson(settingsPath());
+    delete j.permissions;
+    await put(settingsPath(), JSON.stringify(j));
+    const changes = await claudeAdapter.plan(env());
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.parts).toEqual([{ name: "permissions", kind: "add" }]);
+    expect(changes[0]?.description).toContain("mcp__conveno");
+    expect(changes[0]?.description).not.toMatch(/hooks to Claude Code/);
+  });
+
+  it("refuses a permissions block of the wrong shape", async () => {
+    await put(settingsPath(), '{"permissions": []}');
+    await expect(claudeAdapter.plan(env())).rejects.toThrow(/"permissions"/);
+    await put(settingsPath(), '{"permissions": {"allow": "x"}}');
+    await expect(claudeAdapter.plan(env())).rejects.toThrow(/permissions\.allow/);
+  });
+
   it("is empty once installed", async () => {
     await apply(await claudeAdapter.plan(env()));
     expect(await claudeAdapter.plan(env())).toEqual([]);
@@ -412,6 +449,34 @@ describe("uninstallPlan", () => {
     expect(await readJson(settingsPath())).toEqual({});
     // Ours was the only server and `mcpServers` was not there before: it goes too.
     expect(await readJson(mcpPath())).toEqual({});
+  });
+
+  it("uninstall takes out exactly the rule it added and keeps the user's", async () => {
+    const before = JSON.stringify({ permissions: { allow: ["Bash(ls)"] } }, null, 2);
+    await put(settingsPath(), before);
+    await apply(await claudeAdapter.plan(env()));
+    expect((await readJson(settingsPath())).permissions.allow).toEqual([
+      "Bash(ls)",
+      "mcp__conveno",
+    ]);
+    await apply(await claudeAdapter.uninstallPlan(env(), new Map([[settingsPath(), before]])));
+    expect((await readJson(settingsPath())).permissions).toEqual({ allow: ["Bash(ls)"] });
+  });
+
+  it("uninstall keeps an allow list that was there before, empty", async () => {
+    const before = JSON.stringify({ permissions: { allow: [] } }, null, 2);
+    await put(settingsPath(), before);
+    await apply(await claudeAdapter.plan(env()));
+    await apply(await claudeAdapter.uninstallPlan(env(), new Map([[settingsPath(), before]])));
+    expect((await readJson(settingsPath())).permissions).toEqual({ allow: [] });
+  });
+
+  it("uninstall leaves a rule the user had before the install", async () => {
+    const before = JSON.stringify({ permissions: { allow: ["mcp__conveno"] } }, null, 2);
+    await put(settingsPath(), before);
+    await apply(await claudeAdapter.plan(env()));
+    await apply(await claudeAdapter.uninstallPlan(env(), new Map([[settingsPath(), before]])));
+    expect((await readJson(settingsPath())).permissions).toEqual({ allow: ["mcp__conveno"] });
   });
 
   it("keeps an empty mcpServers that the baseline says was there before", async () => {
@@ -1003,18 +1068,41 @@ describe("hook", () => {
       await rm(dataHome, { recursive: true, force: true });
     });
 
-    it("Listen arms the inbox and stands down while the MCP server wakes the session", async () => {
+    it("Listen arms the inbox and stands by while the MCP server wakes the session", async () => {
       expect(note().claim(socket, process.pid)).toBe(true);
-      const wake = vi.fn();
+      const wake = vi.fn(async () => ({ ...turn([]), superseded: true }));
       const client = clientWith({
         "session.byHost": async () => ({ session: sess("claude@web") }),
+        "events.subscribe": async () => ({ subscribed: [] }),
         "turn.wake": wake,
+        onEvent: () => () => undefined,
       });
-      const out = await claudeAdapter.hook("Listen", {}, { client, hostPid: 1 });
-      expect(out).toEqual({ stdout: "", exitCode: 0 });
+      let done = false;
+      const out = claudeAdapter.hook("Listen", {}, { client, hostPid: 1 }).then((o) => {
+        done = true;
+        return o;
+      });
+      await vi.waitFor(() => expect(note().armed(socket)).toBe(true));
+      await new Promise((r) => setTimeout(r, 1_500));
+      expect(done).toBe(false);
       expect(wake).not.toHaveBeenCalled();
-      expect(note().armed(socket)).toBe(true);
-    });
+      // The MCP server gives the inbox up (Claude Code held its post): the listener wakes it itself.
+      note().release(socket, process.pid);
+      expect(await out).toEqual({ stdout: "", exitCode: 0 });
+      expect(wake).toHaveBeenCalled();
+    }, 15_000);
+
+    it("a Listen that a newer Listen replaced stops standing by", async () => {
+      expect(note().claim(socket, process.pid)).toBe(true);
+      const client = clientWith({
+        "session.byHost": async () => ({ session: sess("claude@web") }),
+        "turn.wake": vi.fn(),
+      });
+      const out = claudeAdapter.hook("Listen", {}, { client, hostPid: 1 });
+      await vi.waitFor(() => expect(note().armed(socket)).toBe(true));
+      note().arm(socket, "newer-listener");
+      expect(await out).toEqual({ stdout: "", exitCode: 0 });
+    }, 15_000);
 
     it("Listen listens itself when the note's process is gone", async () => {
       expect(note().claim(socket, DEAD_PID)).toBe(true);
@@ -1131,6 +1219,18 @@ describe("conveno doctor", () => {
     await put(settingsPath(), JSON.stringify({ crossSessionInbound: "maybe" }));
     const [invalid] = (await claudeAdapter.doctorWarnings?.(withVersion("2.1.337"))) ?? [];
     expect(invalid?.what).toContain("does not know");
+  });
+
+  it("hints when the shell carries another Claude Code's entrypoint, so the hooks skip", async () => {
+    const withEntry = (entry: string, platform: NodeJS.Platform = "linux") =>
+      withVersion("2.1.337", { platform, env: { CLAUDE_CODE_ENTRYPOINT: entry } });
+    const [w] = (await claudeAdapter.doctorWarnings?.(withEntry("sdk-cli"))) ?? [];
+    expect(w?.what).toContain("CLAUDE_CODE_ENTRYPOINT");
+    expect(w?.what).toContain("sdk-cli");
+    expect(w?.fix).toContain("unset CLAUDE_CODE_ENTRYPOINT");
+    const [win] = (await claudeAdapter.doctorWarnings?.(withEntry("sdk-ts", "win32"))) ?? [];
+    expect(win?.fix).toContain("Remove-Item Env:CLAUDE_CODE_ENTRYPOINT");
+    expect(await claudeAdapter.doctorWarnings?.(withEntry("cli"))).toEqual([]);
   });
 
   it("does not warn when nothing holds messages, or when the inbox is not used anyway", async () => {

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -8,6 +9,7 @@ import {
   CLAUDE_INBOX_MIN_VERSION,
   CLAUDE_PENDING_TURN_FOLDER,
   type ConfigChange,
+  type ConfigPart,
   claudeInboundSetting,
   claudeInboxNote,
   compareVersions,
@@ -16,6 +18,7 @@ import {
   type DoctorWarning,
   dataDir,
   dataPaths,
+  dropFromList,
   endTurnContinuation,
   existedBefore,
   type HookContext,
@@ -45,6 +48,11 @@ import {
 } from "./needs.js";
 
 export const SERVER_NAME = "conveno";
+/**
+ * The permission rule that lets Claude Code call every Conveno tool without asking: a rule with
+ * just a server's name covers all its tools (https://code.claude.com/docs/en/permissions, "MCP").
+ */
+export const PERMISSION_RULE = `mcp__${SERVER_NAME}`;
 /** Claude Code events Conveno installs hooks for. */
 export const HOOK_EVENTS = [
   "SessionStart",
@@ -280,6 +288,37 @@ function mcpObject(config: JsonObject, path: string): JsonObject {
   return s;
 }
 
+/** The `permissions.allow` list, or undefined when there is none. */
+function allowList(settings: JsonObject, path: string): unknown[] | undefined {
+  const p = settings.permissions;
+  if (p === undefined) return undefined;
+  if (!isObject(p)) {
+    throw new Error(
+      `"permissions" in ${path} must be an object. Fix the file, then run the install again. Nothing was changed.`,
+    );
+  }
+  const a = p.allow;
+  if (a === undefined) return undefined;
+  if (!Array.isArray(a)) {
+    throw new Error(
+      `"permissions.allow" in ${path} must be a list. Fix the file, then run the install again. Nothing was changed.`,
+    );
+  }
+  return a;
+}
+
+/** The settings text from before the install lists the rule: it is the user's own, so it stays. */
+function ruleWasThere(baseline: string | null | undefined): boolean {
+  if (baseline === null || baseline === undefined) return false;
+  try {
+    const j: unknown = JSON.parse(baseline.charCodeAt(0) === 0xfeff ? baseline.slice(1) : baseline);
+    const a = isObject(j) && isObject(j.permissions) ? j.permissions.allow : undefined;
+    return Array.isArray(a) && a.includes(PERMISSION_RULE);
+  } catch {
+    return false;
+  }
+}
+
 async function detect(env: AdapterEnv): Promise<Detection> {
   const p = paths(env);
   const configPaths = [p.mcp, p.settings];
@@ -320,35 +359,61 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
 
   const setFile = await loadJson(p.settings);
   const hooks = hooksObject(setFile.value, p.settings);
+  const allow = allowList(setFile.value, p.settings);
   const missing = HOOK_EVENTS.filter((e) => !eventComplete(env, hooks, e));
-  if (missing.length > 0) {
+  const needRule = !(allow?.includes(PERMISSION_RULE) ?? false);
+  // Hooks and the rule share one file, so they are one change.
+  if (missing.length > 0 || needRule) {
     const next: JsonObject = { ...hooks };
+    const edits: JsonEdit[] = [];
     for (const e of missing) {
       next[e] = [
         ...stripOurHooks(groupsOf(hooks, e)),
         ...HANDLERS[e].map((arg) => groupFor(env, e, arg)),
       ];
+      edits.push({ path: ["hooks", e], value: next[e] });
+    }
+    if (needRule) {
+      if (setFile.value.permissions === undefined) {
+        edits.push({ path: ["permissions"], value: { allow: [PERMISSION_RULE] } });
+      } else if (allow === undefined) {
+        edits.push({ path: ["permissions", "allow"], value: [PERMISSION_RULE] });
+      } else {
+        edits.push({
+          path: ["permissions", "allow", allow.length],
+          value: PERMISSION_RULE,
+          insert: true,
+        });
+      }
     }
     const installed = [...HOOK_EVENTS, ...LEGACY_HOOK_EVENTS].some((e) =>
       groupsOf(hooks, e).some(
         (g) => isObject(g) && Array.isArray(g.hooks) && g.hooks.some(isOurHook),
       ),
     );
+    const parts: ConfigPart[] = missing.map((e) => ({
+      name: hookPartName(e),
+      kind: groupsOf(hooks, e).some(hasOurHandler) ? "update" : "add",
+    }));
+    if (needRule) parts.push({ name: "permissions", kind: "add" });
     changes.push({
       component: "hooks",
       kind: installed ? "update" : "add",
-      parts: missing.map((e) => ({
-        name: hookPartName(e),
-        kind: groupsOf(hooks, e).some(hasOurHandler) ? "update" : "add",
-      })),
+      parts,
       path: p.settings,
       before: setFile.raw,
-      after: editJson(
-        setFile,
-        missing.map((e) => ({ path: ["hooks", e], value: next[e] })),
-      ),
+      after: editJson(setFile, edits),
       ...pruneIfNew(p.settings),
-      description: `Add Conveno's ${listed(missing)} hooks to Claude Code. They deliver messages at the next prompt, after a tool call, at the end of a turn, or by waking an idle session through a background listener, and show on Conveno's screen when Claude is waiting for you.`,
+      description: [
+        missing.length > 0
+          ? `Add Conveno's ${listed(missing)} hooks to Claude Code. They deliver messages at the next prompt, after a tool call, at the end of a turn, or by waking an idle session through a background listener, and show on Conveno's screen when Claude is waiting for you.`
+          : undefined,
+        needRule
+          ? `Allow Claude to call Conveno's tools (${PERMISSION_RULE}) without asking. They message your other sessions and can start helpers.`
+          : undefined,
+      ]
+        .filter((d) => d !== undefined)
+        .join(" "),
     });
   }
   return changes;
@@ -392,18 +457,41 @@ async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<Conf
     else delete next[e];
     edits.push({ path: ["hooks", e], value });
   }
+  const dropsHooks = edits.length > 0;
+  // Dropping the last event takes the empty `hooks` object with it, unless it was there before.
+  if (dropsHooks && Object.keys(next).length === 0 && !existedBefore(before, ["hooks"])) {
+    edits.push({ path: ["hooks"], value: undefined });
+  }
+  // Only the exact rule Conveno adds, and not one the user had before the install.
+  const drops = ruleWasThere(before)
+    ? []
+    : dropFromList(
+        allowList(setFile.value, p.settings),
+        ["permissions", "allow"],
+        (r) => r === PERMISSION_RULE,
+        { keepEmpty: existedBefore(before, ["permissions", "allow"]) },
+      );
+  if (drops.length > 0) {
+    // The rule was the only thing in the list: the list goes, and `permissions` with it when it held nothing else.
+    const alone = drops.length === 1 && drops[0]?.path.length === 2;
+    const only =
+      Object.keys(setFile.value.permissions as JsonObject).length === 1 &&
+      !existedBefore(before, ["permissions"]);
+    edits.push(...(alone && only ? [{ path: ["permissions"], value: undefined }] : drops));
+  }
   if (edits.length > 0) {
-    // Dropping the last event takes the empty `hooks` object with it, unless it was there before.
-    if (Object.keys(next).length === 0 && !existedBefore(before, ["hooks"])) {
-      edits.push({ path: ["hooks"], value: undefined });
-    }
     changes.push({
       component: "hooks",
       kind: "remove",
       path: p.settings,
       before: setFile.raw,
       after: editJson(setFile, edits),
-      description: "Remove Conveno's Claude Code hooks and the listener.",
+      description: [
+        dropsHooks ? "Remove Conveno's Claude Code hooks and the listener." : undefined,
+        drops.length > 0 ? `Remove the ${PERMISSION_RULE} permission.` : undefined,
+      ]
+        .filter((d) => d !== undefined)
+        .join(" "),
     });
   }
   return changes;
@@ -488,15 +576,15 @@ async function registeredSession(ctx: HookContext): Promise<Session | null> {
 /**
  * Conveno's MCP server wakes this session through Claude Code's inbox, so this listener must not
  * listen: the daemon keeps one listener per session, and the newest replaces the other. It arms the
- * server's note instead, which lets the server start waking the session. The server leaves its note
+ * server's note instead, which lets the server start waking the session. `token` marks this arm. The server leaves its note
  * before it registers the session, so this is asked only once the session is registered.
  */
-function armInbox(isAlive = pidAlive): boolean {
+function armInbox(token: string, isAlive = pidAlive): boolean {
   const socket = process.env.CLAUDE_CODE_MESSAGING_SOCKET?.trim();
   if (!socket) return false;
   const note = inboxNote();
   if (!note.active(socket, isAlive)) return false;
-  note.arm(socket);
+  note.arm(socket, token);
   return true;
 }
 
@@ -509,6 +597,28 @@ function noteTurn(isAlive = pidAlive): void {
   if (!socket) return;
   const note = inboxNote();
   if (note.active(socket, isAlive)) note.turnStarted(socket);
+}
+
+/** Milliseconds between looks at whether the MCP server still wakes the session through the inbox. */
+const INBOX_WATCH_MS = 1_000;
+
+/**
+ * The MCP server wakes this session through the inbox, so the listener stands by. It stops waiting
+ * when the server gives the inbox up (Claude Code holds or drops its posts, or they keep failing),
+ * and the listener then wakes the session itself. False when Claude Code exited first.
+ */
+async function inboxGivenUp(ctx: HookContext, token: string, isAlive = pidAlive): Promise<boolean> {
+  const socket = process.env.CLAUDE_CODE_MESSAGING_SOCKET?.trim();
+  if (!socket) return true;
+  const note = inboxNote();
+  for (;;) {
+    await new Promise((r) => setTimeout(r, INBOX_WATCH_MS));
+    // A newer listener (the next Stop) stands by in this one's place.
+    const newest = note.armToken(socket);
+    if (newest !== undefined && newest !== token) return false;
+    if (note.active(socket, isAlive)) continue;
+    return await hostAlive(ctx);
+  }
 }
 
 /** A turn that ended no longer waits for its session to register. */
@@ -632,11 +742,13 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
       const own = withSessionId(ctx, input, armedByStart);
       if (!(await mayListen(own, input))) return EMPTY;
       const session = await registeredSession(own);
-      if (!session || armInbox()) return EMPTY;
+      if (!session) return EMPTY;
       // The host pid as the MCP server found it. A process walk this hook made before the session
       // registered (the first window after a restart) found no session and keeps that answer for
       // the hook's life, which would leave the listener unable to see Claude Code exit.
       const listen = session.hostPid === undefined ? own : { ...own, hostPid: session.hostPid };
+      const token = randomBytes(8).toString("hex");
+      if (armInbox(token) && !(await inboxGivenUp(listen, token))) return EMPTY;
       const r = await waitForWorkBatch(listen, {
         maxMs: LISTEN_MAX_MS,
         registerWaitMs: LISTEN_REGISTER_WAIT_MS,
@@ -881,22 +993,35 @@ const inboxDeliversFor = (env: AdapterEnv): boolean => {
 /** `conveno doctor` warns when Claude Code keeps Conveno's messages from Claude. */
 async function doctorWarnings(env: AdapterEnv): Promise<DoctorWarning[]> {
   const d = await detect(env);
-  if (!d.installed || !inboxVersionOk(d.version)) return [];
+  if (!d.installed) return [];
+  const warnings: DoctorWarning[] = [];
+  const entry = env.env.CLAUDE_CODE_ENTRYPOINT;
+  if (entry !== undefined && NON_INTERACTIVE_ENTRYPOINTS.has(entry)) {
+    const unset =
+      env.platform === "win32"
+        ? "Remove-Item Env:CLAUDE_CODE_ENTRYPOINT"
+        : "unset CLAUDE_CODE_ENTRYPOINT";
+    warnings.push({
+      what: `This terminal has CLAUDE_CODE_ENTRYPOINT set to ${entry}, which another Claude Code left behind. A Claude Code started here skips Conveno's hooks.`,
+      fix: `Run ${unset}, or open a new terminal, then start Claude Code again.`,
+      why: "Claude Code treats the window as a one-off run, so Conveno does not wake it or show its questions.",
+    });
+  }
+  if (!inboxVersionOk(d.version)) return warnings;
   const s = inboundFor(env);
-  if (s.value !== "hold" && s.value !== "refuse") return [];
+  if (s.value !== "hold" && s.value !== "refuse") return warnings;
   const where = s.source ?? "your Claude Code settings";
   const what = s.invalid
     ? `Claude Code holds messages from your other sessions because crossSessionInbound in ${where} has a value it does not know.`
     : s.value === "hold"
       ? `Claude Code holds messages from your other sessions (crossSessionInbound is "hold" in ${where}).`
       : `Claude Code drops messages from your other sessions (crossSessionInbound is "refuse" in ${where}).`;
-  return [
-    {
-      what,
-      fix: `Remove crossSessionInbound from ${where} if you want Conveno to wake idle sessions through Claude Code's inbox.`,
-      why: "Until then Conveno wakes idle Claude Code sessions with its background hook, which works the same but stops after 8 quick wakes in a row.",
-    },
-  ];
+  warnings.push({
+    what,
+    fix: `Remove crossSessionInbound from ${where} if you want Conveno to wake idle sessions through Claude Code's inbox.`,
+    why: "Until then Conveno wakes idle Claude Code sessions with its background hook, which works the same but stops after 8 quick wakes in a row.",
+  });
+  return warnings;
 }
 
 export const claudeAdapter: Adapter = {
