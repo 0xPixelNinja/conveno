@@ -145,6 +145,12 @@ export interface HookContext {
    * listeners, which have no such limit.
    */
   deadline?: number;
+  /**
+   * Starts `conveno <args>` as a background process that outlives this hook (its own session, no
+   * terminal). For a hook that must leave something running, such as Grok's window listener. Unset
+   * when the runner cannot (tests).
+   */
+  startBackground?: (args: string[]) => void;
 }
 
 /**
@@ -230,6 +236,17 @@ export interface Adapter {
    * registered yet). Prints nothing; best effort, it must not throw or take long.
    */
   hookWithoutSession?(event: string, input: unknown): Promise<void>;
+  /**
+   * Called instead of `hook` when the daemon cannot be reached (a first window after boot starts
+   * before the daemon: it starts with the CLI's MCP server). A hook never starts the daemon. Only
+   * for what must not wait for it, such as starting a background listener. Prints nothing; best
+   * effort, it must not throw or take long.
+   */
+  hookWithoutDaemon?(
+    event: string,
+    input: unknown,
+    ctx: Pick<HookContext, "startBackground">,
+  ): Promise<void>;
   /**
    * Hook events that are long-lived listeners, run by `conveno hook` without the 2 s budget
    * (they wait for a message, then exit). Empty or absent: none.

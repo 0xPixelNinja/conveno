@@ -28,9 +28,9 @@ const NOTE: Record<EntryAction, string> = {
   gone: "already gone, left as it is",
 };
 
-/** The "asked once" markers the Grok and Antigravity Stop hooks keep in the data folder. */
+/** The "asked once" markers the Grok and Antigravity Stop hooks keep in the data folder, and Grok's listener markers. */
 async function removeAskedMarkers(ctx: Ctx): Promise<void> {
-  for (const folder of ["grok-watch-asked", "agy-relay-asked"]) {
+  for (const folder of ["grok-watch-asked", "agy-relay-asked", "grok-wake"]) {
     await rm(join(ctx.dataDir, folder), { recursive: true, force: true }).catch(() => undefined);
   }
 }

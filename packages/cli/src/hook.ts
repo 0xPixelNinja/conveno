@@ -35,6 +35,11 @@ export type HookCtx = Pick<
   | "hookTimeoutMs"
 > & {
   /**
+   * Starts `conveno <args>` in the background, detached from this hook (the adapter's
+   * `HookContext.startBackground`). Unset where a hook cannot leave a process behind.
+   */
+  startBackground?: (args: string[]) => void;
+  /**
    * Opt-in timing log (env `CONVENO_HOOK_TIMING_LOG`): the file one line per ordinary hook run is
    * appended to. Unset means no clock reads and no file access.
    */
@@ -232,12 +237,23 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
         return {};
       }
     };
+    const pendingInput = readInput();
     const [input, connected] = await Promise.all([
-      readInput(),
-      // A listener waits for a daemon that is not up yet; every other hook tries once.
-      listener
-        ? connectWithRetry(ctx, ctx.listenerConnectWaitMs ?? LISTENER_CONNECT_WAIT_MS)
-        : ctx.connect(connectOpts(ctx, false)),
+      pendingInput,
+      (
+        // A listener waits for a daemon that is not up yet; every other hook tries once.
+        listener
+          ? connectWithRetry(ctx, ctx.listenerConnectWaitMs ?? LISTENER_CONNECT_WAIT_MS)
+          : ctx.connect(connectOpts(ctx, false))
+      ).catch(async (e: unknown) => {
+        // No daemon yet: only what must not wait for it runs, then the hook ends as before.
+        await adapter
+          .hookWithoutDaemon?.(event, await pendingInput, {
+            ...(ctx.startBackground ? { startBackground: ctx.startBackground } : {}),
+          })
+          .catch(() => {});
+        throw e;
+      }),
     ]);
     client = ctx.hookLog ? traced(connected, trace) : connected;
     if (ctx.hookLog) conversation = conversationIn(input);
@@ -274,6 +290,7 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
       ...(ctx.hostLookup ? { ppid: ctx.hostLookup.ppid } : {}),
       cli: adapter.cli,
       isAlive: ctx.isAlive,
+      ...(ctx.startBackground ? { startBackground: ctx.startBackground } : {}),
       ...(deadline === undefined ? {} : { deadline }),
     });
     // No session of this CLI is online: let the adapter note the event (a prompt before its

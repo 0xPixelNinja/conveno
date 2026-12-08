@@ -360,13 +360,15 @@ describe("uninstall", () => {
     );
   });
 
-  it("removes the Grok and Antigravity asked-once markers from the data folder", async () => {
+  it("removes the Grok and Antigravity asked-once markers and Grok's listener markers from the data folder", async () => {
     const c = await make({
       adapters: [claudeAdapter],
       exec: execFor({ claude: "2.1.4" }),
     });
     await main(["init", "--yes"], c);
-    const markers = ["grok-watch-asked", "agy-relay-asked"].map((d) => join(c.dataDir, d, "s1"));
+    const markers = ["grok-watch-asked", "agy-relay-asked", "grok-wake"].map((d) =>
+      join(c.dataDir, d, "s1"),
+    );
     for (const m of markers) await seed(m, "");
     expect(await main(["uninstall", "--yes"], c)).toBe(0);
     for (const m of markers) expect(existsSync(dirname(m))).toBe(false);

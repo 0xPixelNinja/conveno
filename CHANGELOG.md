@@ -7,6 +7,8 @@
 - A new "research" level for what background helpers may do: they can read, search and look things up on the web, but cannot edit files or run commands. `conveno spawn --access research`, the `spawn_session` tool and setup take it too. The default stays "everything".
 - When a helper waits on you for a permission or a question, the lead's window can now show it as a question box. Conveno tells the lead, the lead opens the box, and you pick the answer there. The lead never sees what you typed. With no lead, the box goes to the session that last messaged the helper. If neither can show it, you answer on Conveno's screen or in the helper's window as before. The first answer counts, and the box closes everywhere else. Esc closes the box without answering.
 
+- Grok Build 2.0.15 and later: a window you just opened now wakes and runs a turn as soon as a message arrives, even before you type. Grok is no longer asked to start a watcher, so there is no extra command to approve. In the default full-screen view the turn runs right away and shows when you touch the window. With `--minimal` it shows live. Grok 1, and windows where this cannot work, keep using the watcher.
+
 ### Changed
 
 - The lead stays the lead. A missed heartbeat, a computer that slept, an MCP reconnect, a closed window or a daemon restart no longer clear it. Only you change it (or remove it), or the lead session ends for good.

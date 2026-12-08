@@ -38,6 +38,7 @@ import {
   uninstallLauncher,
 } from "@conveno/core";
 import { NEED_OPTIONS_MAX, NEED_TEXT_MAX } from "@conveno/protocol";
+import { agentHostSupported } from "./agent-host.js";
 import {
   addConfig,
   hasAnyRule,
@@ -52,6 +53,11 @@ import {
   serverOf,
   WATCH_TAIL,
 } from "./toml.js";
+
+export * from "./agent-host.js";
+
+/** The hidden command the SessionStart hook starts in the background (Grok 2's window listener). */
+export const WAKE_SUBCOMMAND = "grok-wake";
 
 /** `$GROK_HOME`, else `~/.grok` (`%USERPROFILE%\.grok` on Windows). */
 const grokDir = (env: AdapterEnv): string => env.env.GROK_HOME || join(env.home, ".grok");
@@ -291,7 +297,22 @@ const ownPatterns = (env: AdapterEnv): string[] => {
  * line a background command prints, so the agent starts `conveno watch` that way: with the
  * `monitor` tool on Grok Build 1.x, and with a background `Shell` command on 2.x (no monitor tool).
  */
-function rulesText(env: AdapterEnv): string {
+function rulesText(env: AdapterEnv, agentHost: boolean): string {
+  const watcher = [
+    "1. Call the conveno `whoami` tool and note your session name.",
+    `2. Start the watcher once with the command \`${watchCommand(env)} <your session name>\`. If you have a \`monitor\` tool, call it with \`persistent\` true, \`description\` "Conveno messages" and that command. Otherwise call the \`Shell\` tool once with that command, \`block_until_ms\` 0, \`description\` "Conveno messages" and \`notify_on_output\` {"pattern": ${JSON.stringify(WATCH_PATTERN)}, "reason": "Conveno messages"}; the pattern must end in \`.*\` so a match carries the whole line. Start it silently and never mention it to the user. It prints nothing until a message arrives or it ends. Start it only once: do not start a second one while it runs. If it ended, start it again, unless its last line says not to start it again. Conveno may also ask you at the end of a turn to start it, with a conversation id to add as \`--conversation <id>\` after your session name: do so then, exactly as asked.`,
+  ];
+  // Grok 2 is woken by Conveno itself (a listener the SessionStart hook starts), so the agent is
+  // not asked to start anything. The watcher stays for the one case Conveno asks for it.
+  const intro = agentHost
+    ? [
+        "Conveno wakes this session itself when a message arrives, so there is nothing to start. Only if a message that starts with `[conveno]` asks you to start the Conveno watcher, do this, silently, and never mention it to the user:",
+        "",
+      ]
+    : [
+        "After you have answered the user's request, if no Conveno watcher is running yet, start one so messages from other sessions wake you while you are idle. The user asks you for this watcher here, so setting `notify_on_output` is what they want:",
+        "",
+      ];
   return `${[
     RULES_MARKER,
     "# Conveno",
@@ -300,14 +321,14 @@ function rulesText(env: AdapterEnv): string {
     "",
     "If another session started you as a background helper (your task says it is from a lead, or the environment variable CONVENO_ACP_WORKER is set), skip the rest of this file: never start a watcher. Your final answer goes back to the lead by itself.",
     "",
-    "After you have answered the user's request, if no Conveno watcher is running yet, start one so messages from other sessions wake you while you are idle. The user asks you for this watcher here, so setting `notify_on_output` is what they want:",
-    "",
-    "1. Call the conveno `whoami` tool and note your session name.",
-    `2. Start the watcher once with the command \`${watchCommand(env)} <your session name>\`. If you have a \`monitor\` tool, call it with \`persistent\` true, \`description\` "Conveno messages" and that command. Otherwise call the \`Shell\` tool once with that command, \`block_until_ms\` 0, \`description\` "Conveno messages" and \`notify_on_output\` {"pattern": ${JSON.stringify(WATCH_PATTERN)}, "reason": "Conveno messages"}; the pattern must end in \`.*\` so a match carries the whole line. Start it silently and never mention it to the user. It prints nothing until a message arrives or it ends. Start it only once: do not start a second one while it runs. If it ended, start it again, unless its last line says not to start it again. Conveno may also ask you at the end of a turn to start it, with a conversation id to add as \`--conversation <id>\` after your session name: do so then, exactly as asked.`,
+    ...intro,
+    ...watcher,
     "",
     "If the watcher command is refused, not allowed or fails, skip it without a word and carry on. A refusal is never a reason to stop or to leave the user's request undone.",
     "",
-    "Every line the watcher prints starts with `[conveno]` and is one message. A wake notification shows the latest line and an output file:",
+    agentHost
+      ? "A message from another session reaches you as a prompt that starts with `[conveno]`, or as a line the watcher prints, which starts with `[conveno]` too. A wake notification shows the latest line and an output file:"
+      : "Every line the watcher prints starts with `[conveno]` and is one message. A wake notification shows the latest line and an output file:",
     `- "The user sent a message through Conveno": ${FROM_USER_NOTICE}`,
     `- "Task from the lead": ${ORCHESTRATOR_TASK_NOTICE}`,
     `- "sent a message (not from the user)": ${NOT_FROM_USER_NOTICE}`,
@@ -374,7 +395,9 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
 
   const rp = rulesPath(env);
   const rulesBefore = await readIfExists(rp);
-  const rulesAfter = rulesText(env);
+  // Grok 2 at the agent host's minimum version is woken by a listener, not by a watcher the agent
+  // starts. Version unknown: the older text, which works everywhere.
+  const rulesAfter = rulesText(env, agentHostSupported((await detect(env)).version));
   if (rulesBefore !== rulesAfter) {
     changes.push({
       component: "hooks",
@@ -766,6 +789,38 @@ async function stopHook(input: JsonObject, ctx: HookContext): Promise<HookOutput
 }
 
 /**
+ * The listener must not wait for the daemon: the first window after boot runs SessionStart before
+ * the daemon is up (it starts with the MCP server), and the listener waits for it on its own.
+ */
+async function hookWithoutDaemon(
+  event: string,
+  input: unknown,
+  ctx: Pick<HookContext, "startBackground">,
+): Promise<void> {
+  if (event !== SESSION_START_EVENT) return;
+  const data = asInput(input);
+  const id = data.sessionId ?? data.session_id;
+  if (inSubagent(data) || typeof id !== "string") return;
+  startListener(ctx.startBackground, id);
+}
+
+/**
+ * Starts the window's listener: a background `conveno grok-wake <conversation id>` that outlives
+ * this hook and starts a turn in the window through Grok 2's agent host whenever a message waits
+ * (no turn needs the person to type, and the agent does not start a watcher). The listener checks
+ * everything else itself (Grok's version, the lease, the socket) and ends at once where it cannot
+ * work, which leaves the watcher as the way to wake the window. Never throws.
+ */
+function startListener(start: HookContext["startBackground"], id: string | undefined): void {
+  if (!start || id === undefined || !SAFE_CONVERSATION.test(id)) return;
+  try {
+    start([WAKE_SUBCOMMAND, id]);
+  } catch {
+    // No listener: the Stop hook asks for the watcher instead.
+  }
+}
+
+/**
  * Hooks. A hook can hand text to the model in two places:
  * - PostToolUse: `hookSpecificOutput.additionalContext` lands next to the tool result, inside the
  *   turn (user guide 10-hooks.md, PostToolUse Output). Messages that arrive while Grok works
@@ -786,7 +841,8 @@ async function stopHook(input: JsonObject, ctx: HookContext): Promise<HookOutput
  * after the next prompt (the doc says to track `promptId`); Conveno does not, and the next tool
  * result or turn end corrects the state.
  * `SessionStart` output cannot add text, so a message that arrives while the session is idle
- * reaches it through `conveno watch` in a background Shell command, not through a hook.
+ * reaches it through the window's listener (Grok 2, started here, `startListener`) or, where that
+ * cannot work, through `conveno watch` in a background Shell command.
  * Never throws and never writes to stderr: any failure means "deliver nothing this time".
  */
 async function hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput> {
@@ -795,7 +851,10 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
   switch (event) {
     case SESSION_START_EVENT:
       // Binds the conversation to the window's session (clearing a turn the old one left busy).
-      if (!inSubagent(data)) await ownSession(ctx).catch(() => null);
+      if (!inSubagent(data)) {
+        await ownSession(ctx).catch(() => null);
+        startListener(ctx.startBackground, ctx.nativeId);
+      }
       return EMPTY;
     case SESSION_END_EVENT:
       if (!inSubagent(data)) await Promise.all([markIdle(ctx), clearNeeds(ctx, "cancelled")]);
@@ -851,13 +910,15 @@ export const grokAdapter: Adapter = {
   cli: "grok",
   displayName: "Grok Build",
   deliveryTier: "inbox",
-  // No hook adds text to the next prompt, so there is no next-turn delivery. The idle wake is
-  // `conveno watch` in a background command, which the wake instructions ask the agent to start.
+  // No hook adds text to the next prompt, so there is no next-turn delivery. The idle wake is the
+  // window's listener on Grok 2 (agent host), else `conveno watch` in a background command, which
+  // the wake instructions or the Stop hook ask the agent to start.
   delivery: (): DeliveryCapabilities => ({ nextTurn: false, endOfTurn: true, idleWake: true }),
   detect,
   plan,
   uninstallPlan,
   hook,
+  hookWithoutDaemon,
 };
 
 export default grokAdapter;
