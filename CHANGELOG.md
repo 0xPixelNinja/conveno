@@ -35,6 +35,7 @@
 
 ### Fixed
 
+- `conveno devices pair` and `join` without an account now say to sign in, instead of "The background service refused the request".
 - A question's heading and text no longer run together, and the question mark stays when the lead is told a helper is waiting. Setup, help and tool descriptions say "computer", not "machine".
 - A need only the tool's own window can answer no longer says "Press y to answer", and its dialog says where to answer once. A record-only message no longer shows "waking up", and the send note is true for tools that keep messages in an inbox. Setup shows the OpenCode file it will edit.
 - Codex: Conveno's tools inside Codex now find the same Conveno as your terminal when `XDG_RUNTIME_DIR`, `XDG_DATA_HOME` or `CODEX_HOME` is set. Codex starts its tool servers with only a few of your settings, so they used to look in the wrong place and fail to start. Run `conveno setup` again to update the entry.

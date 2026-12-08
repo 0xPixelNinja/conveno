@@ -36,6 +36,15 @@ async function withClient(
     return await run(client);
   } catch (e) {
     if (e instanceof ConvenoError && e.reason === "device_limit") return limitFail(ctx, e.message);
+    if (e instanceof ConvenoError && e.reason === "signed_out") {
+      return fail(ctx, {
+        what: "Sign in to link your computers",
+        detail: ["An account links your computers: 2 free, as many as you like with Pro."],
+        fix: `Run ${cmd(t, "conveno login")}, then try again.`,
+        exit: 1,
+        ref: "e_signed_out",
+      });
+    }
     return fail(ctx, {
       what: "The background service refused the request",
       detail: [plainError(e)],
