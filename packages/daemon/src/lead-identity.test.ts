@@ -188,6 +188,60 @@ describe("stable identity", () => {
     ).toBeDefined();
   });
 
+  it("codex resume with no session in the window: the hook brings the closed session back", async () => {
+    const c = await h.authed();
+    const cwd = join(tmpdir(), "proj");
+    const a = (await register(c, { cli: "codex", hostPid: 810, pid: 91 })).session;
+    await c.call("session.bind", {
+      cli: "codex",
+      nativeId: "thread-u",
+      hostPid: 810,
+      cwd,
+      turnStart: true,
+    });
+    await c.call("orchestrator.claim", { sessionId: a.id });
+    await c.call("message.inbox", { sessionId: a.id });
+    await c.call("session.unregister", { sessionId: a.id });
+    await c.call("owner.send", { to: "lead", text: "kept" });
+    // The hook knows only its parent pid first: it is told to find its host.
+    const first = await c.call("session.bind", {
+      cli: "codex",
+      nativeId: "thread-u",
+      ppid: 4,
+      cwd,
+      turnStart: true,
+    });
+    expect(first).toMatchObject({ session: null, needsHost: true });
+    // Codex hooks send no folder: only the same host process (the shared app-server) resumes.
+    const stranger = await c.call("session.bind", {
+      cli: "codex",
+      nativeId: "thread-u",
+      hostPid: 811,
+      turnStart: true,
+    });
+    expect(stranger.session).toBeNull();
+    const back = await c.call("session.bind", {
+      cli: "codex",
+      nativeId: "thread-u",
+      hostPid: 810,
+      turnStart: true,
+    });
+    expect(back.session?.id).toBe(a.id);
+    expect(back.session?.isOrchestrator).toBe(true);
+    expect(back.session?.status).toBe("idle");
+    // A hook that sends its folder (OpenCode) resumes from a new host process in that folder.
+    await c.call("session.unregister", { sessionId: a.id });
+    const moved = await c.call("session.bind", {
+      cli: "codex",
+      nativeId: "thread-u",
+      hostPid: 812,
+      cwd,
+      turnStart: true,
+    });
+    expect(moved.session?.id).toBe(a.id);
+    expect(moved.session?.hostPid).toBe(812);
+  });
+
   it("answers an ended session with its own reason", async () => {
     const c = await h.authed();
     const a = (await register(c, { hostPid: 900 })).session;

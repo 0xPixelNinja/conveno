@@ -87,7 +87,8 @@ export function pidHolders(
  * `complete: false` means the table could not be read here and the hook should read it itself.
  */
 export async function hostOf(daemon: Daemon, p: IpcParams<"session.hostOf">) {
-  const any = daemon.store.allSessions().some((r) => r.status !== "offline" && r.cli === p.cli);
+  // A closed session counts too: its conversation may be resumed in a window with no session yet.
+  const any = daemon.store.allSessions().some((r) => r.cli === p.cli && !isRetired(r));
   if (!any) return { online: false, complete: true };
   const a = await readAncestry({
     ppid: p.ppid,
@@ -192,6 +193,20 @@ export function windowRow(
  * start of an idle conversation walks.
  */
 export function bindWithoutHost(daemon: Daemon, rows: SessionRow[], p: IpcParams<"session.bind">) {
+  // A turn start of a conversation only a closed session holds: it may be resuming here, which
+  // needs the host pid (see `resumeByHook`).
+  if (
+    p.turnStart &&
+    !rows.some((r) => r.nativeId === p.nativeId) &&
+    daemon.store
+      .allSessions()
+      .some(
+        (r) =>
+          r.cli === p.cli && r.status === "offline" && !isRetired(r) && r.nativeId === p.nativeId,
+      )
+  ) {
+    return { session: null, needsHost: true };
+  }
   if (rows.length === 0) return { session: null };
   const holders = rows.filter((r) => r.nativeId === p.nativeId);
   const [holder] = holders;
@@ -241,7 +256,7 @@ export function bind(daemon: Daemon, p: IpcParams<"session.bind">) {
     return { session: view(daemon, holder) };
   }
   const row = caller ?? windowRow(daemon, rows, p);
-  if (!row) return { session: null };
+  if (!row) return resumeByHook(daemon, p);
   // A closed window resumed (`claude --resume`, `codex resume`, a reopened conversation): this
   // window's new session is merged into the conversation's old one, which keeps its id, mail and
   // lead role. From a hook only at a turn start, like any move of a window.
@@ -272,6 +287,46 @@ export function bind(daemon: Daemon, p: IpcParams<"session.bind">) {
   // Messages that waited while the daemon could not reach the session can go now.
   daemonWake(daemon, row.id);
   return { session: view(daemon, requireSession(daemon, row.id)) };
+}
+
+/**
+ * A hook at a turn start of a conversation that a closed session holds, in a window with no session
+ * of its own (its MCP server is gone, as after a Codex SessionEnd), from the same host process or
+ * folder: the window resumed that conversation, so the closed session is back under this host with its id, mail and lead role.
+ */
+function resumeByHook(daemon: Daemon, p: IpcParams<"session.bind">) {
+  if (!p.turnStart || p.hostPid === undefined) return { session: null };
+  const { cwd, hostPid } = p;
+  const closed = daemon.store
+    .allSessions()
+    .filter(
+      (r) =>
+        r.cli === p.cli &&
+        r.status === "offline" &&
+        !isRetired(r) &&
+        r.deliveryTier !== "acp" &&
+        r.nativeId === p.nativeId &&
+        // The hook's folder when it sends one (OpenCode), else the same host process (Codex
+        // threads share one app-server, which outlives the window).
+        (cwd === undefined ? r.hostPid === hostPid : samePath(r.cwd, cwd, daemon.platform)),
+    )
+    .pop();
+  if (!closed) return { session: null };
+  daemon.store.updateSession(closed.id, {
+    status: "idle",
+    turnHops: 0,
+    awaySince: null,
+    hostPid: p.hostPid,
+    hostPids: null,
+    lastSeenAt: daemon.iso(),
+  });
+  daemon.offlineSince.delete(closed.id);
+  daemon.ended.delete(closed.id);
+  daemon.attached.delete(closed.id);
+  touchHook(daemon, closed.id);
+  emitSession(daemon, closed.id, "updated");
+  daemonWake(daemon, closed.id);
+  return { session: view(daemon, requireSession(daemon, closed.id)) };
 }
 
 /** The closed (offline, not retired) session of the same CLI and folder that holds `nativeId`. */
