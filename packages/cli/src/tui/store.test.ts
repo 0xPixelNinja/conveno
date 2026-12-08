@@ -243,6 +243,33 @@ describe("store: the daemon goes away", () => {
     expect(store.getState().sessions).toHaveLength(3);
   });
 
+  it("says the service is stopped after an uninstall, and comes back once setup runs", async () => {
+    const first = fakeClient({ sessions: [session(1)] });
+    const second = fakeClient({ sessions: [session(1)] });
+    let uninstalled = true;
+    let opens = 0;
+    const { store } = await make(first, {
+      watchMs: 20,
+      backoffMs: [10],
+      connect: async () => {
+        opens++;
+        if (opens === 1) return first;
+        if (uninstalled)
+          throw Object.assign(new Error("stopped because Conveno was uninstalled"), {
+            kind: "uninstalled",
+          });
+        return second;
+      },
+    });
+    first.calls["session.list"]?.mockRejectedValue(
+      new Error("Connection to the Conveno daemon closed."),
+    );
+    await vi.waitFor(() => expect(store.getState().connection).toBe("stopped"));
+    await expect(store.actions.send("x", "y")).rejects.toThrow(/conveno setup/);
+    uninstalled = false;
+    await vi.waitFor(() => expect(store.getState().connection).toBe("ready"));
+  });
+
   it("starts as daemon-down when the first connection fails", async () => {
     const { store } = await make(fakeClient(), {
       connect: async () => {

@@ -140,6 +140,21 @@ describe("conveno init: getting workers ready", () => {
     expect(c.outText()).toContain("Helpers are ready.");
   });
 
+  it("does not get a too-old tool ready, and does not call helpers ready", async () => {
+    const { runner, calls } = fakeRunner(0);
+    const c = await make({
+      adapters: [codexAdapter],
+      exec,
+      warmRunner: runner,
+      compat: { codex: { minimum: "3.0.0" } },
+    });
+    expect(await main(["init", "--yes", "--acp-adapters", "--cli", "codex"], c)).toBe(0);
+    expect(calls).toEqual([]);
+    expect(c.outText()).not.toContain("Helpers are ready.");
+    expect(c.outText()).toMatch(/! codex\s+Codex\s+2\.1\.4\s+too old, needs 3\.0\.0 or newer/);
+    expect(c.outText()).not.toMatch(/✓ codex\s+Codex/);
+  });
+
   it("does not download without the person's yes", async () => {
     const { runner, calls } = fakeRunner(0);
     const c = await make(

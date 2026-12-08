@@ -59,7 +59,7 @@ export async function runTui(ctx: Ctx, opts: { start?: "setup" } = {}): Promise<
   let used = false;
   const store = await createStore(ctx, {
     connect: () => {
-      if (used) return ctx.connect(connectOpts(ctx, true));
+      if (used) return ctx.connect({ ...connectOpts(ctx, true), keepStopped: true });
       used = true;
       return Promise.resolve(first);
     },

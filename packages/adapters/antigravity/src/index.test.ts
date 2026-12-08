@@ -382,9 +382,27 @@ describe("plan", () => {
   });
 
   it("marks the plugin files for pruning, so a manifest uninstall leaves no empty folders", async () => {
+    // The plugins folder is not there yet: setup makes it, so uninstall takes it too.
+    const changes = await agy.plan(env());
+    expect(at(changes, pluginPath()).pruneEmptyDir).toBe(2);
+    expect(at(changes, rulesPath()).pruneEmptyDir).toBe(3);
+  });
+
+  it("keeps a plugins folder that was there before setup", async () => {
+    await mkdir(join(home, ".gemini", "config", "plugins"), { recursive: true });
     const changes = await agy.plan(env());
     expect(at(changes, pluginPath()).pruneEmptyDir).toBe(1);
     expect(at(changes, rulesPath()).pruneEmptyDir).toBe(2);
+  });
+
+  it("marks the plugins.conveno entry Antigravity writes as one to remove at uninstall", async () => {
+    await apply(await agy.plan(env()));
+    const raw =
+      '{\n  "model": "m",\n  "plugins": {\n    "conveno": {\n      "enabled": true\n    }\n  }\n}\n';
+    await put(join(home, ".gemini", "config", "config.json"), raw);
+    const drop = at(await agy.uninstallPlan(env()), join(home, ".gemini", "config", "config.json"));
+    expect(drop.strayEntry).toBe(true);
+    expect(drop.after).toBe('{\n  "model": "m"\n}\n');
   });
 
   describe("relay approval option", () => {

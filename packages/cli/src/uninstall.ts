@@ -133,10 +133,34 @@ async function removeOwnEntries(
   return { edited: mine.map((i) => i.change.path), failures };
 }
 
+/**
+ * Take out the entries a tool wrote for Conveno in files no setup touched (`strayEntry`), such as
+ * the `plugins.conveno` Antigravity adds to its config.json when it first loads our plugin. Best
+ * effort: a file that cannot be read stays as it is.
+ */
+async function removeStrayEntries(ctx: Ctx, manifests: Found[]): Promise<string[]> {
+  const entries = manifests.flatMap((m) => m.manifest.entries);
+  const clis = new Set(entries.map((e) => e.cli));
+  const recorded = new Set(entries.map((e) => e.path));
+  const found = (await detectAll(ctx)).filter((f) => clis.has(f.adapter.cli));
+  const items: PlannedChange[] = [];
+  for (const f of found) {
+    const r = await collectPlans(ctx, [f], "uninstallPlan").catch(() => ({ items: [] }));
+    for (const i of r.items) if (i.change.strayEntry && !recorded.has(i.change.path)) items.push(i);
+  }
+  if (items.length === 0) return [];
+  try {
+    await applyChanges(ctx, items, { markRestored: true });
+  } catch {
+    return [];
+  }
+  return items.map((i) => i.change.path);
+}
+
 async function restoreAll(
   ctx: Ctx,
   manifests: Found[],
-): Promise<{ restored: string[]; edited: string[]; untouched: string[] }> {
+): Promise<{ restored: string[]; edited: string[]; untouched: string[]; stray: string[] }> {
   const restored: string[] = [];
   const edited: string[] = [];
   const untouched: string[] = [];
@@ -157,7 +181,8 @@ async function restoreAll(
     for (const e of needEdit) if (!r.edited.includes(e.path)) untouched.push(e.path);
     await markRestored(ctx, found);
   }
-  return { restored, edited, untouched };
+  const stray = await removeStrayEntries(ctx, manifests);
+  return { restored, edited, untouched, stray };
 }
 
 export async function runUninstall(ctx: Ctx, argv: string[]): Promise<number> {
@@ -221,6 +246,11 @@ export async function runUninstall(ctx: Ctx, argv: string[]): Promise<number> {
     if (result.edited.length > 0) {
       ctx.out(
         `  Edited, not restored, because they changed since setup: ${result.edited.map((p) => tilde(p, ctx.home)).join(", ")}. Only Conveno's entries were removed.\n`,
+      );
+    }
+    if (result.stray.length > 0) {
+      ctx.out(
+        `  Also removed what the tools added for Conveno themselves: ${result.stray.map((p) => tilde(p, ctx.home)).join(", ")}.\n`,
       );
     }
     ctx.out("  Restart open sessions to drop Conveno.\n");

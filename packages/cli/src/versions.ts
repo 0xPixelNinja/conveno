@@ -4,6 +4,7 @@ import {
   type Adapter,
   type CliCompat,
   type CompatStatus,
+  cliDescriptor,
   dataPaths,
   fetchCompat,
   versionLabel,
@@ -27,6 +28,19 @@ export async function loadRules(ctx: Ctx): Promise<Partial<Record<CliKind, CliCo
   ).tools;
 }
 
+/** The command that updates a tool installed through npm, or undefined for one with its own installer. */
+export function updateCommand(cli: string): string | undefined {
+  const route = cliDescriptor(cli)?.install.route;
+  return route?.kind === "npm" ? `npm install -g ${route.package}` : undefined;
+}
+
+/** What a tool's row says instead of its config path when its version is flagged, as doctor's note does. */
+export function flaggedNote(status: CompatStatus): string | undefined {
+  if (status.kind === "older") return `too old, needs ${status.minimum} or newer`;
+  if (status.kind === "broken") return "known problem, update it";
+  return undefined;
+}
+
 /**
  * A warning for a tool that is too old or has a known problem. Nothing else is flagged: a version
  * newer than any Conveno knows gets no warning. `again` is the command to run after updating.
@@ -40,11 +54,13 @@ export function versionBlock(
 ): string | undefined {
   const name =
     `${adapter.displayName} ${version === undefined ? "" : versionLabel(adapter.cli, version)}`.trim();
+  const update = updateCommand(adapter.cli);
+  const how = update ? ` with ${cmd(t, update)}` : "";
   if (status.kind === "older") {
     return warnBlock(
       t,
       `${name} is too old for Conveno.`,
-      `Update it to ${status.minimum} or newer, then run ${cmd(t, again)} again.`,
+      `Update it to ${status.minimum} or newer${how}, then run ${cmd(t, again)} again.`,
     );
   }
   if (status.kind === "broken") {
@@ -52,7 +68,7 @@ export function versionBlock(
     return warnBlock(
       t,
       `${name} has a known problem with Conveno: ${why}.`,
-      `Update it, then run ${cmd(t, again)} again.`,
+      `Update it${how}, then run ${cmd(t, again)} again.`,
     );
   }
   return undefined;

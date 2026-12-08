@@ -448,6 +448,11 @@ const cases: Case[] = [
       connectionDetail: `Couldn't start the background part: EACCES ${WINPATH}\\dist\\daemon.js`,
     },
   },
+  {
+    id: "home-stopped",
+    state: { ...team(0), sessions: [], connection: "stopped" },
+    must: ["stopped"],
+  },
   { id: "home-needs", state: needsRows() },
   { id: "peek-needs", state: needsRows(), keys: [DOWN, " "] },
   { id: "need-permission", state: needsOf(permission), keys: [DOWN, "y"], must: [WINPROJ] },

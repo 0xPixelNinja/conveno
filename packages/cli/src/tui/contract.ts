@@ -138,7 +138,8 @@ export interface MessageEvent {
 
 /** Everything the screens read. Kept up to date by the store from `events.subscribe`. */
 export interface AppState {
-  connection: "connecting" | "ready" | "daemon-down" | "error";
+  /** `stopped`: `conveno uninstall` stopped the background service; the app does not start it again. */
+  connection: "connecting" | "ready" | "daemon-down" | "stopped" | "error";
   connectionDetail?: string;
   /** Every session that is online, this machine's and other machines' (remote). */
   sessions: Session[];

@@ -1,5 +1,6 @@
+import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   type Adapter,
   type AdapterEnv,
@@ -370,6 +371,8 @@ async function dropConfigEntry(
     path: p.config,
     before: cfgFile.raw,
     after: editJson(cfgFile, edits),
+    // Antigravity writes `plugins.conveno` itself when it first loads the plugin, after setup.
+    strayEntry: true,
     description: "Remove Conveno's entries from Antigravity's config.json.",
   };
 }
@@ -594,6 +597,9 @@ async function plan(
     });
   }
 
+  // The plugins folder goes again at uninstall when it is empty and setup made it. Whichever of
+  // our files is removed last takes it: plugin.json is one level below conveno/, the rule two.
+  const pluginsNew = existsSync(dirname(dirname(p.plugin))) ? 0 : 1;
   const pluginFile = await loadJson(p.plugin);
   if (!sameJson(pluginFile.value, desiredPlugin)) {
     const had = pluginFile.raw !== null;
@@ -604,7 +610,7 @@ async function plan(
       path: p.plugin,
       before: pluginFile.raw,
       after: `${JSON.stringify(desiredPlugin, null, 2)}\n`,
-      pruneEmptyDir: 1,
+      pruneEmptyDir: 1 + pluginsNew,
       description: "Add the Conveno plugin to Antigravity, which holds the relay rule.",
     });
   }
@@ -621,7 +627,7 @@ async function plan(
       path: p.rules,
       before: rulesRaw,
       after: wantRulesText,
-      pruneEmptyDir: 2,
+      pruneEmptyDir: 2 + pluginsNew,
       description: `Add a rule that tells the agent to start Conveno's relay (${relayCommand(env)}) in the background, so a message can wake an idle conversation.`,
     });
   }

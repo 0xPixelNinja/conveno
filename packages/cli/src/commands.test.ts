@@ -4,6 +4,7 @@ import { mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/prom
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import antigravityAdapter from "@conveno/adapter-antigravity";
 import claudeAdapter from "@conveno/adapter-claude";
 import codexAdapter from "@conveno/adapter-codex";
 import opencodeAdapter from "@conveno/adapter-opencode";
@@ -292,6 +293,28 @@ describe("uninstall", () => {
       expect(existsSync(join(plugins, "conveno.js"))).toBe(false);
       expect(existsSync(plugins)).toBe(existed);
     }
+  });
+
+  it("takes away the Antigravity plugins folder setup made, and the plugin entry Antigravity wrote", async () => {
+    const c = await make({
+      adapters: [antigravityAdapter],
+      exec: execFor({ agy: "1.5.25" }),
+    });
+    const config = join(c.home, ".gemini", "config");
+    const original = '{\n  "model": "gemini-3.6-flash",\n  "modelProvider": "gemini"\n}\n';
+    await seed(join(config, "config.json"), original);
+    expect(await main(["init", "--yes", "--cli", "antigravity"], c)).toBe(0);
+    expect(existsSync(join(config, "plugins", "conveno", "plugin.json"))).toBe(true);
+    // Antigravity enables the plugin in its own config.json when it first starts.
+    await writeFile(
+      join(config, "config.json"),
+      '{\n  "model": "gemini-3.6-flash",\n  "modelProvider": "gemini",\n  "plugins": {\n    "conveno": {\n      "enabled": true\n    }\n  }\n}\n',
+    );
+    c.stdout.length = 0;
+    expect(await main(["uninstall", "--yes"], c)).toBe(0);
+    expect(existsSync(join(config, "plugins"))).toBe(false);
+    expect(await readFile(join(config, "config.json"), "utf8")).toBe(original);
+    expect(c.outText()).toContain("~/.gemini/config/config.json");
   });
 
   it("removes only Conveno's entries when a file changed since init, using the backup", async () => {

@@ -49,6 +49,10 @@
 - A message that was delivered no longer shows as "Waiting until it's free" on Conveno's screen. A late "held" from Codex or OpenCode can't move it back, and a held message that gets through now shows "Delivered".
 - Clearer words for a message on hold: "On hold (Claude Code waits for your OK in its window)" instead of naming a Claude Code setting, and no more doubled full stop.
 - `conveno send` to an idle Claude Code session says it was handed to Claude Code instead of "Delivered", since Claude Code may still hold it for you.
+- OpenCode on Windows: an open OpenCode window keeps only its own folder online. Before, any window kept every folder the background service had loaded online.
+- An open Conveno screen no longer starts the background service again after `conveno uninstall`. It says the service is stopped, and comes back once you run `conveno setup`.
+- `conveno uninstall` now removes the empty Antigravity plugins folder that setup made, and the Conveno entry Antigravity adds to its own config.json.
+- `conveno setup` no longer ticks a tool that is too old, and does not get it ready as a helper. The warning says how to update a tool installed with npm.
 - Codex: setup can now approve Conveno's hooks when your home folder or CODEX_HOME is reached through a link.
 - Uninstall now finds the Grok and Codex config that setup edited even when `GROK_HOME` or `CODEX_HOME` changed since, and no longer leaves an empty `[hooks.state]` table in Codex config or an empty `mcpServers` in `~/.claude.json`.
 - Grok: the request to start the watcher is now one short line, and no longer makes Grok repeat its last answer.
