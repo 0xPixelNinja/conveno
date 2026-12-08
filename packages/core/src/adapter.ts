@@ -131,6 +131,17 @@ export interface HookContext {
    */
   turnStart?: boolean;
   /**
+   * Re-arm only: a hook that keeps a conversation armed binds only a session that already holds
+   * `nativeId`, and never moves a window (an idle window on its home screen) to it.
+   */
+  holderOnly?: boolean;
+  /**
+   * The process id of the window the hook speaks for (OpenCode's terminal app). With it the hook
+   * finds the window's own session (`session.window`) instead of going by the host pid and folder,
+   * so two windows in one folder stay apart. Unset elsewhere.
+   */
+  windowPid?: number;
+  /**
    * The CLI whose hook this is (`conveno hook <cli> ...`). A CLI can load another CLI's hook file:
    * Grok reads `~/.claude/settings.json`, so Claude's hooks run inside Grok sessions. When the
    * session that owns `hostPid` is of another CLI, the hook delivers nothing and leaves its

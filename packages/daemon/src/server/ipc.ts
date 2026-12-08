@@ -12,7 +12,7 @@ import {
   RpcErrorCode,
   type RpcId,
 } from "@conveno/protocol";
-import { bind, byHost, hostOf, setCwd, setNative } from "./binding.js";
+import { bind, byHost, hostOf, setCwd, setNative, window } from "./binding.js";
 import { type Conn, DAEMON_VERSION, type Daemon } from "./context.js";
 import { report, status } from "./delivery.js";
 import { notifyWhenDone } from "./done.js";
@@ -206,6 +206,8 @@ export function dispatch(
       return setNative(daemon, req.params);
     case "session.bind":
       return bind(daemon, req.params);
+    case "session.window":
+      return window(daemon, req.params);
     case "session.setCwd":
       return setCwd(daemon, req.params);
     case "turn.start":

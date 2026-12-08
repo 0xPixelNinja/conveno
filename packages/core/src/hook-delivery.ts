@@ -41,6 +41,21 @@ const noPpidSupport = (e: unknown): boolean => {
  * (which would print a format that CLI discards) never marks anything delivered.
  */
 export async function ownSession(ctx: HookContext): Promise<Session | null> {
+  // A window that names itself has a session of its own, whatever else shares its host process.
+  if (ctx.windowPid !== undefined && ctx.cli !== undefined && ctx.cwd !== undefined) {
+    try {
+      const { session } = await ctx.client["session.window"]({
+        cli: ctx.cli,
+        cwd: ctx.cwd,
+        windowPid: ctx.windowPid,
+        ...(ctx.nativeId === undefined ? {} : { nativeId: ctx.nativeId }),
+      });
+      return session && session.cli !== ctx.cli ? null : session;
+    } catch (e) {
+      // A daemon from before `session.window` has one session per folder: go by the host.
+      if ((e as { code?: unknown } | null)?.code !== RpcErrorCode.MethodNotFound) throw e;
+    }
+  }
   // The hook knows its conversation: the daemon binds it to the window's session (a turn start
   // may move the window to it) or says no session owns it. With only the parent pid the daemon
   // answers without a process walk when it can; `needsHost` means walk, then ask again.
@@ -51,6 +66,7 @@ export async function ownSession(ctx: HookContext): Promise<Session | null> {
         nativeId: ctx.nativeId,
         ...(ctx.cwd === undefined ? {} : { cwd: ctx.cwd }),
         turnStart: ctx.turnStart === true,
+        ...(ctx.holderOnly === true ? { holderOnly: true } : {}),
       };
       let r: { session: Session | null; needsHost?: boolean | undefined } | undefined;
       if (ctx.hostPid === undefined && ctx.ppid !== undefined) {

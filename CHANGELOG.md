@@ -4,6 +4,7 @@
 
 ### Added
 
+- OpenCode (2.4.5 and newer): a window that is still on its home screen wakes when a message comes for it. Conveno opens a session in that window with its model, shows it and runs the message as the first turn. It waits until you have not typed for two seconds, and a draft you were writing stays on the home screen. Two windows in one folder are now two sessions, so a message wakes only the window it was sent to. A message for a window that is already in a session works as before. Run `conveno setup` to get the new plugin; older OpenCode keeps waiting for the first prompt.
 - A new "research" level for what background helpers may do: they can read, search and look things up on the web, but cannot edit files or run commands. `conveno spawn --access research`, the `spawn_session` tool and setup take it too. The default stays "everything".
 - When a helper waits on you for a permission or a question, the lead's window can now show it as a question box. Conveno tells the lead, the lead opens the box, and you pick the answer there. The lead never sees what you typed. With no lead, the box goes to the session that last messaged the helper. If neither can show it, you answer on Conveno's screen or in the helper's window as before. The first answer counts, and the box closes everywhere else. Esc closes the box without answering.
 - A "Limits" item in Conveno's settings menu. Choose how many turns a session may start by itself in an hour (100, 300, 1000 or no limit) and how long sessions may go back and forth with nobody typing (50, 100, 300 or no limit). The usual 300 and 100 stay. The change applies at once.
@@ -20,6 +21,7 @@
 - A Claude Code window you just opened now wakes on a Conveno message before its first prompt. This was off by default; set `wakeBeforeFirstPrompt` to `false` in settings to turn it off.
 - The app keeps an away session on the map, dimmed, with "away since 14:02", and keeps a closed lead as "closed". After 2 minutes without the lead, a line at the top says its messages are kept and lets you pick another lead or keep waiting. When the lead changes, one note says what moved to the new one.
 - A new Codex window now wakes on a Conveno message before you type anything, when Codex uses its shared background server (the default). Two new windows in one folder each get only their own messages. A window started with `--no-daemon` gets its messages after its first prompt, and `conveno doctor` says so.
+- OpenCode: the plugin is now a folder, `plugins/conveno/`, not the single file `plugins/conveno.js`. `conveno setup` moves an old install over by itself, and `conveno uninstall` removes the folder.
 - Limits no longer stop real work. A session can wake itself 300 times an hour (was 60), and a chain of replies runs 100 rounds (was 20). Conveno's own notices (a helper finished, a helper needs you) do not count toward either. When a limit does stop a session, the lead and the sender get a plain notice, and it shows on the session's row: "<name> paused: it woke itself 300 times this hour. It goes on when you send it a message."
 
 ### Fixed

@@ -288,11 +288,44 @@ describe("uninstall", () => {
       const plugins = join(c.home, ".config", "opencode", "plugins");
       if (existed) await seed(join(plugins, "mine.js"), "export default {}\n");
       expect(await main(["init", "--yes", "--cli", "opencode"], c)).toBe(0);
-      expect(existsSync(join(plugins, "conveno.js"))).toBe(true);
-      expect(await main(["uninstall", "--yes"], c)).toBe(0);
+      expect(existsSync(join(plugins, "conveno", "index.js"))).toBe(true);
+      expect(existsSync(join(plugins, "conveno", "tui.js"))).toBe(true);
       expect(existsSync(join(plugins, "conveno.js"))).toBe(false);
+      expect(await main(["uninstall", "--yes"], c)).toBe(0);
+      // Nothing of Conveno is left: not the files, not its folder.
+      expect(existsSync(join(plugins, "conveno"))).toBe(false);
       expect(existsSync(plugins)).toBe(existed);
     }
+  });
+
+  it("moves the single OpenCode plugin file of an older Conveno into its folder, and uninstall leaves nothing", async () => {
+    const c = await make({
+      adapters: [opencodeAdapter],
+      exec: execFor({ opencode: "2.4.6" }),
+    });
+    const plugins = join(c.home, ".config", "opencode", "plugins");
+    await seed(join(plugins, "conveno.js"), "// conveno-plugin: 2\nexport default {}\n");
+    expect(await main(["init", "--yes", "--cli", "opencode"], c)).toBe(0);
+    expect(existsSync(join(plugins, "conveno.js"))).toBe(false);
+    expect(existsSync(join(plugins, "conveno", "index.js"))).toBe(true);
+    expect(existsSync(join(plugins, "conveno", "tui.js"))).toBe(true);
+    // A second run changes nothing.
+    c.stdout.length = 0;
+    expect(await main(["init", "--yes", "--cli", "opencode"], c)).toBe(0);
+    expect(await main(["uninstall", "--yes"], c)).toBe(0);
+    expect(existsSync(join(plugins, "conveno"))).toBe(false);
+    expect(existsSync(join(plugins, "conveno.js"))).toBe(false);
+  });
+
+  it("an OpenCode older than 2.4.5 gets the server part only", async () => {
+    const c = await make({
+      adapters: [opencodeAdapter],
+      exec: execFor({ opencode: "2.4.4" }),
+    });
+    const plugins = join(c.home, ".config", "opencode", "plugins", "conveno");
+    expect(await main(["init", "--yes", "--cli", "opencode"], c)).toBe(0);
+    expect(existsSync(join(plugins, "index.js"))).toBe(true);
+    expect(existsSync(join(plugins, "tui.js"))).toBe(false);
   });
 
   it("takes away the Antigravity plugins folder setup made, and the plugin entry Antigravity wrote", async () => {

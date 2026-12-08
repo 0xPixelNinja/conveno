@@ -507,6 +507,9 @@ export async function restoreEntry(dir: string, entry: ManifestEntry): Promise<E
   if (action === "remove") {
     await rm(entry.path, { force: true });
     if (entry.pruneEmptyDir !== undefined) await pruneEmptyDirs(entry.path, entry.pruneEmptyDir);
+  } else if (action === "gone" && entry.backup === null && entry.pruneEmptyDir !== undefined) {
+    // A file this setup made that a later setup already moved away: its folder may be empty now.
+    await pruneEmptyDirs(entry.path, entry.pruneEmptyDir);
   } else if (action === "restore" && entry.backup !== null) {
     await writeAtomic(entry.path, await readFile(join(dir, entry.backup)));
   }

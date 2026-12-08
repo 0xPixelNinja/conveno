@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { opencodeAdapter } from "./index.js";
-import { pluginSource } from "./plugin.js";
+import { pluginSource, tuiPluginSource } from "./plugin.js";
 
 let dir: string;
 beforeEach(async () => {
@@ -29,6 +29,7 @@ interface HookRun {
   directory: string;
   ids?: string[];
   hostPid?: number;
+  tuiPid?: number;
   state?: string;
   kind?: string;
   request?: Record<string, unknown>;
@@ -701,6 +702,38 @@ describe("OpenCode 2 plugin: re-arm at setup", () => {
     cleanup();
   });
 
+  it("re-arms the newest sessions of the folder, each with a listener of its own", async () => {
+    const plugin = await load({ hang: ["Rearm"] });
+    const t = v2Context();
+    t.setSessions([
+      info({ id: "ses_a" }),
+      info({ id: "ses_b" }),
+      info({ id: "ses_c", time: { busy: 9, idle: 3 } }),
+    ]);
+    const cleanup = plugin.setup(t.ctx);
+    await until(async () => (await ran("Rearm")).length > 1);
+    expect((await ran("Rearm")).map((r) => r.sessionID).sort()).toEqual(["ses_a", "ses_b"]);
+    // A turn ending in one session leaves the other's listener alone: one of the two still runs.
+    t.ended("ses_a");
+    await until(async () => (await ran("Idle")).length > 0);
+    await pause(200);
+    const alive = readFileSync(HUNG_PIDS_FILE(), "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map(Number)
+      .filter((pid) => {
+        try {
+          process.kill(pid, 0);
+          return true;
+        } catch {
+          return false;
+        }
+      });
+    expect(alive).toHaveLength(1);
+    cleanup();
+    await until(() => hungStopped());
+  });
+
   it("arms a session that has never been busy", async () => {
     const plugin = await load({ hang: ["Rearm"] });
     const t = v2Context();
@@ -1104,5 +1137,255 @@ describe("hook ids and Requeue", () => {
     };
     await opencodeAdapter.hook("Requeue", { ids: [ulid] }, { client: client as never, hostPid: 9 });
     expect(calls).toEqual([{ sessionId: session.id, ids: [ulid] }]);
+  });
+});
+
+interface TuiContextOptions {
+  route?: { type: string; sessionID?: string };
+  model?: { providerID: string; modelID: string; variant?: string } | undefined;
+  /** Make `session.create` fail. */
+  createFails?: boolean;
+  /** Make `session.prompt` fail: with a rejection (a tagged error) or, by count, a transient error. */
+  promptError?: (attempt: number) => unknown;
+}
+
+function tuiContext(opts: TuiContextOptions = {}) {
+  let route: { type: string; sessionID?: string } = opts.route ?? { type: "home" };
+  const calls: string[] = [];
+  const created: unknown[] = [];
+  const prompts: Prompt[] = [];
+  const navigated: unknown[] = [];
+  const keys = new Set<() => void>();
+  let attempts = 0;
+  const ctx = {
+    location: { directory: "/here" },
+    renderer: {
+      keyInput: {
+        on: (_: string, fn: () => void) => void keys.add(fn),
+        off: (_: string, fn: () => void) => void keys.delete(fn),
+      },
+    },
+    data: { session: { root: (id: string) => (id === "sub" ? "ses_main" : id) } },
+    ui: {
+      router: {
+        current: () => route,
+        navigate: (d: { type: string; sessionID?: string }) => {
+          calls.push("navigate");
+          navigated.push(d);
+          route = d;
+        },
+      },
+      model: {
+        current: () => ("model" in opts ? opts.model : { providerID: "mock", modelID: "m1" }),
+      },
+    },
+    client: {
+      session: {
+        create: async (body: unknown) => {
+          calls.push("create");
+          created.push(body);
+          if (opts.createFails) throw new Error("down");
+          return { data: { id: "ses_new" } };
+        },
+        prompt: async (p: Prompt) => {
+          calls.push("prompt");
+          attempts++;
+          const err = opts.promptError?.(attempts);
+          if (err) throw err;
+          prompts.push(p);
+        },
+      },
+    },
+  };
+  return {
+    ctx,
+    calls,
+    created,
+    prompts,
+    navigated,
+    keyPress: () => {
+      for (const fn of keys) fn();
+    },
+    go: (r: { type: string; sessionID?: string }) => {
+      route = r;
+    },
+    keyListeners: () => keys.size,
+  };
+}
+
+async function loadTui(opts: FakeOptions = {}) {
+  const script = await fakeConveno(opts);
+  const file = join(dir, "conveno-tui.mjs");
+  await writeFile(file, tuiPluginSource([process.execPath, script]));
+  return (await import(`${file}?${Math.random()}`)).default;
+}
+
+describe("OpenCode 2 terminal plugin", () => {
+  it("is a module whose default export is { id, setup }", async () => {
+    const plugin = await loadTui();
+    expect(plugin.id).toBe("conveno");
+    expect(typeof plugin.setup).toBe("function");
+  });
+
+  it("tells the daemon where the window is, by its own process id", async () => {
+    const plugin = await loadTui();
+    const t = tuiContext();
+    const cleanup = plugin.setup(t.ctx);
+    await until(async () => (await ran("Window")).length > 0);
+    const [first] = await ran("Window");
+    expect(first).toMatchObject({ directory: "/here", tuiPid: process.pid, hostPid: process.pid });
+    expect(first?.sessionID).toBeUndefined();
+    // Moving into a session reports the conversation; a subagent's view reports its parent.
+    t.go({ type: "session", sessionID: "sub" });
+    await until(async () => (await ran("Window")).some((w) => w.sessionID !== undefined));
+    expect((await ran("Window")).at(-1)?.sessionID).toBe("ses_main");
+    cleanup();
+  });
+
+  it("listens while the window shows the home screen and stops when it leaves", async () => {
+    const plugin = await loadTui({ hang: ["Listen"] });
+    const t = tuiContext();
+    const cleanup = plugin.setup(t.ctx);
+    await until(async () => (await ran("Listen")).length > 0);
+    const [listen] = await ran("Listen");
+    expect(listen).toMatchObject({ directory: "/here", tuiPid: process.pid });
+    expect(listen?.sessionID).toBeUndefined();
+    expect(hungStopped()).toBe(false);
+    t.go({ type: "session", sessionID: "ses_x" });
+    await until(() => hungStopped());
+    expect(hungStopped()).toBe(true);
+    cleanup();
+  });
+
+  it("does not listen in a window that opens on a session", async () => {
+    const plugin = await loadTui({ hang: ["Listen"] });
+    const t = tuiContext({ route: { type: "session", sessionID: "ses_x" } });
+    const cleanup = plugin.setup(t.ctx);
+    await pause(900);
+    expect(await ran("Listen")).toEqual([]);
+    expect((await ran("Window"))[0]?.sessionID).toBe("ses_x");
+    cleanup();
+  });
+
+  it("opens a session for a message, shows it and sends it as the first prompt", async () => {
+    const plugin = await loadTui({ out: { Listen: WAKE } });
+    const t = tuiContext({ model: { providerID: "mock", modelID: "m1", variant: "high" } });
+    const cleanup = plugin.setup(t.ctx);
+    await until(() => t.prompts.length > 0);
+    expect(t.created).toEqual([
+      {
+        location: { directory: "/here" },
+        agent: "build",
+        model: { id: "m1", providerID: "mock", variant: "high" },
+      },
+    ]);
+    expect(t.navigated).toEqual([{ type: "session", sessionID: "ses_new" }]);
+    expect(t.prompts[0]).toMatchObject({
+      sessionID: "ses_new",
+      text: "WAKE",
+      delivery: "queue",
+      metadata: { conveno: { ids: ["m1", "m2"] } },
+    });
+    expect(t.prompts[0]?.id).toMatch(/^msg_conveno_[0-9a-f]{32}$/);
+    // Created, then the daemon learns the conversation, then the window shows it, then the prompt.
+    expect(t.calls).toEqual(["create", "navigate", "prompt"]);
+    const windows = await ran("Window");
+    expect(windows.some((w) => w.sessionID === "ses_new" && w.tuiPid === process.pid)).toBe(true);
+    await until(async () => (await ran("Report")).length > 0);
+    const [report] = await ran("Report");
+    expect(report).toMatchObject({
+      sessionID: "ses_new",
+      ids: ["m1", "m2"],
+      state: "delivered",
+      tuiPid: process.pid,
+    });
+    cleanup();
+  });
+
+  it("makes a session without a model when the window has none selected", async () => {
+    const plugin = await loadTui({ out: { Listen: WAKE } });
+    const t = tuiContext({ model: undefined });
+    const cleanup = plugin.setup(t.ctx);
+    await until(() => t.prompts.length > 0);
+    expect(t.created).toEqual([{ location: { directory: "/here" }, agent: "build" }]);
+    cleanup();
+  });
+
+  it("waits until nobody has typed for two seconds", async () => {
+    const plugin = await loadTui({ out: { Listen: WAKE } });
+    const t = tuiContext();
+    // The key press comes just before the message does.
+    const at = Date.now();
+    const cleanup = plugin.setup(t.ctx);
+    t.keyPress();
+    await until(() => t.prompts.length > 0);
+    expect(Date.now() - at).toBeGreaterThanOrEqual(1900);
+    cleanup();
+  });
+
+  it("hands the messages back when the window left the home screen meanwhile", async () => {
+    const plugin = await loadTui({ out: { Listen: WAKE } });
+    const t = tuiContext();
+    const cleanup = plugin.setup(t.ctx);
+    t.keyPress();
+    // Typing starts a session of its own before the quiet time is over.
+    await pause(700);
+    t.go({ type: "session", sessionID: "ses_typed" });
+    await until(async () => (await ran("Requeue")).length > 0);
+    expect(t.calls).toEqual([]);
+    const [requeue] = await ran("Requeue");
+    expect(requeue).toMatchObject({ ids: ["m1", "m2"], tuiPid: process.pid });
+    cleanup();
+  });
+
+  it("hands the messages back when no session can be created", async () => {
+    const plugin = await loadTui({ out: { Listen: WAKE } });
+    const t = tuiContext({ createFails: true });
+    const cleanup = plugin.setup(t.ctx);
+    await until(async () => (await ran("Requeue")).length > 0);
+    expect(t.calls).toEqual(["create"]);
+    expect((await ran("Requeue"))[0]?.ids).toEqual(["m1", "m2"]);
+    expect(t.navigated).toEqual([]);
+    cleanup();
+  });
+
+  it("sends the same item again after a transient error", async () => {
+    const plugin = await loadTui({ out: { Listen: WAKE } });
+    const t = tuiContext({ promptError: (n) => (n === 1 ? new Error("busy") : undefined) });
+    const cleanup = plugin.setup(t.ctx);
+    await until(() => t.prompts.length > 0);
+    expect(t.prompts).toHaveLength(1);
+    expect(await ran("Requeue")).toEqual([]);
+    cleanup();
+  });
+
+  it("hands the messages back when the server refuses the prompt", async () => {
+    const plugin = await loadTui({ out: { Listen: WAKE } });
+    const t = tuiContext({ promptError: () => ({ _tag: "Session.NotFoundError" }) });
+    const cleanup = plugin.setup(t.ctx);
+    await until(async () => (await ran("Requeue")).length > 0);
+    expect((await ran("Requeue"))[0]).toMatchObject({ sessionID: "ses_new", ids: ["m1", "m2"] });
+    cleanup();
+  });
+
+  it("stops everything when the plugin unloads", async () => {
+    const plugin = await loadTui({ hang: ["Listen"] });
+    const t = tuiContext();
+    const cleanup = plugin.setup(t.ctx);
+    await until(async () => (await ran("Listen")).length > 0);
+    expect(t.keyListeners()).toBe(1);
+    cleanup();
+    expect(t.keyListeners()).toBe(0);
+    await until(() => hungStopped());
+    expect(hungStopped()).toBe(true);
+    const count = (await ran()).length;
+    await pause(900);
+    expect((await ran()).length).toBe(count);
+  });
+
+  it("does nothing, and does not throw, in a window with no folder or router", async () => {
+    const plugin = await loadTui();
+    expect(plugin.setup({})).toBeUndefined();
+    expect(plugin.setup({ location: { directory: "/here" } })).toBeUndefined();
   });
 });

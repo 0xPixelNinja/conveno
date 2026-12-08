@@ -519,3 +519,180 @@ describe("a hook that sends only its parent pid (no process walk)", () => {
     expect(r.session?.id).toBe(a.id);
   });
 });
+
+describe("opencode windows: each window of a folder has a session of its own", () => {
+  const win = async (c: RawClient, windowPid: number, over: Record<string, unknown> = {}) =>
+    (await c.call("session.window", { cli: "opencode", cwd: "/w/a", windowPid, ...over }))
+      .session as Row | null;
+
+  it("gives the folder's session to the first window and none while the folder has no session", async () => {
+    const c = await h.authed();
+    expect(await win(c, 7001)).toBeNull();
+    const mcp = (await register(c, { cli: "opencode", hostPid: 500, pid: 1, cwd: "/w/a" })).session;
+    expect((await win(c, 7001))?.id).toBe(mcp.id);
+    // The same window asking again, from another folder spelling, is the same session.
+    expect((await win(c, 7001, { cwd: "/w/a/" }))?.id).toBe(mcp.id);
+    expect(await online(c, "opencode")).toHaveLength(1);
+    expect(await win(c, 7001, { cwd: "/w/b" })).toBeNull();
+  });
+
+  it("gives a second window a session of its own, a copy of the folder's, and keeps both apart", async () => {
+    const c = await h.authed();
+    const mcp = (await register(c, { cli: "opencode", hostPid: 500, pid: 1, cwd: "/w/a" })).session;
+    const one = await win(c, 7001);
+    const two = await win(c, 7002);
+    expect(one?.id).toBe(mcp.id);
+    expect(two?.id).not.toBe(mcp.id);
+    const rows = (await online(c, "opencode")) as Array<Row & { cwd?: string; hostPid?: number }>;
+    expect(rows).toHaveLength(2);
+    expect(rows.find((r) => r.id === two?.id)).toMatchObject({ cwd: "/w/a", hostPid: 500 });
+    // Asking again does not make more.
+    await win(c, 7002);
+    expect(await online(c, "opencode")).toHaveLength(2);
+    // A third window is a third session.
+    expect(new Set([one?.id, two?.id, (await win(c, 7003))?.id]).size).toBe(3);
+  });
+
+  it("follows the conversation a window shows, and a conversation another live window holds stays there", async () => {
+    const c = await h.authed();
+    await register(c, { cli: "opencode", hostPid: 500, pid: 1, cwd: "/w/a" });
+    const one = await win(c, 7001, { nativeId: "ses_x" });
+    expect(one?.nativeId).toBe("ses_x");
+    const two = await win(c, 7002);
+    expect(await win(c, 7002, { nativeId: "ses_x" })).toMatchObject({ id: two?.id });
+    expect((await byId(c, one?.id as string))?.nativeId).toBe("ses_x");
+    expect((await byId(c, two?.id as string))?.nativeId).toBeUndefined();
+    // Window one went away: window two may take the conversation.
+    h.dead.add(7001);
+    const taken = await win(c, 7002, { nativeId: "ses_x" });
+    expect(taken).toMatchObject({ id: two?.id, nativeId: "ses_x" });
+    expect((await byId(c, one?.id as string))?.nativeId).toBeUndefined();
+  });
+
+  it("a wake that made the session busy is not cleared when the window binds the new conversation", async () => {
+    const c = await h.authed();
+    await register(c, { cli: "opencode", hostPid: 500, pid: 1, cwd: "/w/a" });
+    const one = await win(c, 7001, { nativeId: "ses_old" });
+    await c.call("turn.start", { sessionId: one?.id });
+    const bound = await win(c, 7001, { nativeId: "ses_new" });
+    expect(bound).toMatchObject({ id: one?.id, nativeId: "ses_new", status: "busy" });
+  });
+
+  it("the server plugin's hooks find the right row: by conversation, else the window with none", async () => {
+    const c = await h.authed();
+    await register(c, { cli: "opencode", hostPid: 500, pid: 1, cwd: "/w/a" });
+    const one = await win(c, 7001, { nativeId: "ses_x" });
+    const two = await win(c, 7002);
+    const hook = (nativeId: string, turnStart = false, over: Record<string, unknown> = {}) =>
+      bind(c, { cli: "opencode", nativeId, hostPid: 500, cwd: "/w/a", turnStart, ...over });
+    // A conversation a row holds.
+    expect((await hook("ses_x"))?.id).toBe(one?.id);
+    // A new conversation a person starts goes to the window that has none yet.
+    expect((await hook("ses_y", true))?.id).toBe(two?.id);
+    // Now both hold one: a third one cannot be told apart, so nobody gets it.
+    expect(await hook("ses_z", true)).toBeNull();
+  });
+
+  it("holderOnly answers a session that holds the conversation and never takes one for a window", async () => {
+    const c = await h.authed();
+    await register(c, { cli: "opencode", hostPid: 500, pid: 1, cwd: "/w/a" });
+    const one = await win(c, 7001);
+    const rearm = (nativeId: string, over: Record<string, unknown> = {}) =>
+      bind(c, {
+        cli: "opencode",
+        nativeId,
+        hostPid: 500,
+        cwd: "/w/a",
+        turnStart: true,
+        holderOnly: true,
+        ...over,
+      });
+    // The window is on its home screen: an old conversation is not given to it.
+    expect(await rearm("ses_old")).toBeNull();
+    expect(await rearm("ses_old", { ppid: 500, hostPid: undefined })).toBeNull();
+    expect((await byId(c, one?.id as string))?.nativeId).toBeUndefined();
+    // Once the window holds it, re-arming finds it.
+    await win(c, 7001, { nativeId: "ses_old" });
+    expect((await rearm("ses_old"))?.id).toBe(one?.id);
+  });
+
+  it("a message for one window wakes that window's listener only", async () => {
+    const c = await h.authed();
+    await register(c, { cli: "opencode", hostPid: 500, pid: 1, cwd: "/w/a" });
+    const one = (await win(c, 7001)) as Row;
+    const two = (await win(c, 7002)) as Row;
+    const peer = (await register(c, { cli: "claude", hostPid: 50, name: "peer" })).session;
+    await c.call("orchestrator.claim", { sessionId: peer.id });
+    const l1 = await h.authed();
+    const l2 = await h.authed();
+    await l1.call("turn.wake", { sessionId: one.id, listenerId: "listener-one-0001" });
+    await l2.call("turn.wake", { sessionId: two.id, listenerId: "listener-two-0001" });
+    await c.call("message.send", {
+      sessionId: peer.id,
+      to: two.name,
+      kind: "text",
+      body: { text: "for window two" },
+    });
+    const got2 = await l2.call("turn.wake", { sessionId: two.id, listenerId: "listener-two-0001" });
+    const got1 = await l1.call("turn.wake", { sessionId: one.id, listenerId: "listener-one-0001" });
+    expect(JSON.stringify(got2.messages)).toContain("for window two");
+    expect(got2.superseded).toBe(false);
+    expect(got1.messages).toEqual([]);
+    expect(got1.superseded).toBe(false);
+  });
+
+  describe("liveness", () => {
+    it("a second window's session needs no heartbeat while its window lives, and goes with it", async () => {
+      const c = await h.authed();
+      await register(c, { cli: "opencode", hostPid: 500, pid: 1, cwd: "/w/a" });
+      await win(c, 7001);
+      const two = (await win(c, 7002)) as Row;
+      h.clock.ms += 120_000;
+      // The folder's MCP process keeps heartbeating; the copy has none.
+      const mcp = (await online(c, "opencode")).find((r) => r.id !== two.id) as Row;
+      await c.call("session.heartbeat", { sessionId: mcp.id, pid: 1 });
+      h.daemon.sweep();
+      expect((await byId(c, two.id))?.status).not.toBe("offline");
+      h.dead.add(7002);
+      h.daemon.sweep();
+      expect(await byId(c, two.id)).toBeUndefined();
+      expect((await byId(c, mcp.id))?.status).not.toBe("offline");
+    });
+
+    it("the folder's session stays for its MCP server when its window goes, and the next window takes it", async () => {
+      const c = await h.authed();
+      const mcp = (await register(c, { cli: "opencode", hostPid: 500, pid: 1, cwd: "/w/a" }))
+        .session;
+      await win(c, 7001);
+      h.dead.add(7001);
+      h.daemon.sweep();
+      expect((await byId(c, mcp.id))?.status).not.toBe("offline");
+      expect((await win(c, 7005))?.id).toBe(mcp.id);
+    });
+
+    it("hands the folder's MCP server to the other window when the first window goes", async () => {
+      const c = await h.authed();
+      const mcp = (await register(c, { cli: "opencode", hostPid: 500, pid: 1, cwd: "/w/a" }))
+        .session;
+      await win(c, 7001);
+      const two = (await win(c, 7002)) as Row;
+      const peer = (await register(c, { cli: "claude", hostPid: 50, name: "peer" })).session;
+      await c.call("message.send", {
+        sessionId: peer.id,
+        to: (await byId(c, mcp.id))?.name,
+        kind: "text",
+        body: { text: "for the first window" },
+      });
+      h.dead.add(7001);
+      h.daemon.sweep();
+      // One window is left, so one session is: the first folds into the second, with its mail.
+      expect((await online(c, "opencode")).map((r) => r.id)).toEqual([two.id]);
+      const inbox = await c.call("message.inbox", { sessionId: two.id });
+      expect(JSON.stringify(inbox.messages)).toContain("for the first window");
+      // The MCP server finds its session gone and registers again into the survivor.
+      const again = (await register(c, { cli: "opencode", hostPid: 500, pid: 1, cwd: "/w/a" }))
+        .session;
+      expect(again.id).toBe(two.id);
+    });
+  });
+});

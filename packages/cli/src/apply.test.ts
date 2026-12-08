@@ -10,6 +10,7 @@ import {
   type PlannedChange,
   presentChanges,
   realIo,
+  restoreEntry,
   StaleError,
   StoppedError,
   type WriteIo,
@@ -211,6 +212,25 @@ describe("applyChanges is all or nothing", () => {
     await applyChanges(c, [mk("empty", "a"), mk("empty", "b"), mk("shared", "a")]);
     expect(existsSync(join(c.home, "empty"))).toBe(false);
     expect(existsSync(join(c.home, "shared", "theirs"))).toBe(true);
+  });
+
+  it("takes away the empty folder of a file that a later setup already moved away", async () => {
+    const c = await make();
+    const file = join(c.home, "plugins", "conveno.js");
+    await mkdir(dirname(file), { recursive: true });
+    const entry = {
+      cli: "opencode",
+      path: file,
+      backup: null,
+      description: "x",
+      pruneEmptyDir: true,
+    };
+    expect(await restoreEntry(c.home, entry as never)).toBe("gone");
+    expect(existsSync(join(c.home, "plugins"))).toBe(false);
+    // A file the setup replaced (it has a backup) leaves its folder alone.
+    await mkdir(dirname(file), { recursive: true });
+    await restoreEntry(c.home, { ...entry, backup: "b" } as never);
+    expect(existsSync(join(c.home, "plugins"))).toBe(true);
   });
 
   it("climbs as many empty folders as asked, and stops at one that is not empty", async () => {

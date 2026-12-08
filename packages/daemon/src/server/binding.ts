@@ -15,6 +15,7 @@ import { leadName, logLead } from "./lead.js";
 import { moveTask } from "./results.js";
 import {
   ALIAS_MS,
+  addWindowRow,
   attachedOf,
   isRetired,
   namedOf,
@@ -178,7 +179,11 @@ export function windowRow(
   const cands = rows.filter(
     (r) => r.hostPid === p.hostPid && (cwd === undefined || samePath(r.cwd, cwd, daemon.platform)),
   );
-  if (oneWindowPerHost(p.cli)) return cands.length === 1 ? cands[0] : undefined;
+  // OpenCode tells its windows of one folder apart (`session.window`), so a folder can hold
+  // several sessions: a conversation with no holder goes to the one that has none yet.
+  if (oneWindowPerHost(p.cli) && p.cli !== "opencode") {
+    return cands.length === 1 ? cands[0] : undefined;
+  }
   const unbound = cands.filter((r) => r.nativeId === undefined);
   if (unbound.length > 0) return unbound.length === 1 ? unbound[0] : undefined;
   return cands.length === 1 ? cands[0] : undefined;
@@ -211,6 +216,7 @@ export function bindWithoutHost(daemon: Daemon, rows: SessionRow[], p: IpcParams
   if (rows.length === 0) return { session: null };
   const holders = rows.filter((r) => r.nativeId === p.nativeId);
   const [holder] = holders;
+  if (p.holderOnly && holders.length === 0) return { session: null };
   if (holders.length === 1 && holder) {
     const pids = [
       ...(holder.hostPid === undefined ? [] : [holder.hostPid]),
@@ -263,6 +269,7 @@ export function bind(daemon: Daemon, p: IpcParams<"session.bind">) {
     if (!caller) touchHook(daemon, holder.id);
     return { session: view(daemon, holder) };
   }
+  if (p.holderOnly) return { session: null };
   const row = caller ?? windowRow(daemon, rows, p);
   if (!row) return resumeByHook(daemon, p);
   // A closed window resumed (`claude --resume`, `codex resume`, a reopened conversation): this
@@ -274,13 +281,27 @@ export function bind(daemon: Daemon, p: IpcParams<"session.bind">) {
   // An old conversation finishing (a Stop, an idle) must not change the window's state. A window
   // that has no conversation yet has none to protect.
   if (row.nativeId !== undefined && !p.turnStart) return { session: null };
-  const others = rows.filter((r) => r.id !== row.id && r.nativeId === p.nativeId);
+  return { session: takeNative(daemon, rows, row, p.nativeId) };
+}
+
+/**
+ * The window's session takes the conversation: any other holder lets it go, and a turn of the old
+ * conversation is cleared (`keepBusy` leaves a busy state alone).
+ */
+function takeNative(
+  daemon: Daemon,
+  rows: SessionRow[],
+  row: SessionRow,
+  nativeId: string,
+  keepBusy = false,
+): Session {
+  const others = rows.filter((r) => r.id !== row.id && r.nativeId === nativeId);
   const moved = row.nativeId !== undefined;
-  const stale = moved && row.status === "busy";
+  const stale = !keepBusy && moved && row.status === "busy";
   daemon.store.tx(() => {
     for (const o of others) daemon.store.updateSession(o.id, { nativeId: null });
     daemon.store.updateSession(row.id, {
-      nativeId: p.nativeId,
+      nativeId,
       // A turn of the old conversation can no longer report its end.
       ...(stale ? { status: "idle" as const, turnHops: 0 } : {}),
     });
@@ -294,7 +315,43 @@ export function bind(daemon: Daemon, p: IpcParams<"session.bind">) {
   emitSession(daemon, row.id, "updated");
   // Messages that waited while the daemon could not reach the session can go now.
   daemonWake(daemon, row.id);
-  return { session: view(daemon, requireSession(daemon, row.id)) };
+  return view(daemon, requireSession(daemon, row.id));
+}
+
+/**
+ * The session of one window of a CLI that tells windows of a folder apart (OpenCode). The window
+ * holds one session for as long as it lives: the folder's session when no live window holds it, a
+ * copy of it for a second window. With `nativeId` the window is in that conversation now, so the
+ * session follows it, unless another live window holds it.
+ */
+export function window(daemon: Daemon, p: IpcParams<"session.window">) {
+  const rows = daemon.store
+    .allSessions()
+    .filter((r) => r.status !== "offline" && r.cli === p.cli && r.deliveryTier !== "acp");
+  const folder = rows.filter((r) => samePath(r.cwd, p.cwd, daemon.platform));
+  const held = (r: SessionRow): number | undefined => {
+    const pid = daemon.windows.get(r.id);
+    return pid !== undefined && (pid === p.windowPid || daemon.isAlive(pid)) ? pid : undefined;
+  };
+  let row = folder.find((r) => held(r) === p.windowPid);
+  if (!row) {
+    const free = folder.filter((r) => held(r) === undefined);
+    row =
+      free.find((r) => p.nativeId !== undefined && r.nativeId === p.nativeId) ??
+      free.find((r) => r.nativeId === undefined) ??
+      free[0];
+    if (!row && folder[0]) row = addWindowRow(daemon, folder[0]);
+  }
+  if (!row) return { session: null };
+  daemon.windows.set(row.id, p.windowPid);
+  touchHook(daemon, row.id);
+  if (p.nativeId === undefined || row.nativeId === p.nativeId)
+    return { session: view(daemon, row) };
+  const holder = rows.find((r) => r.id !== row.id && r.nativeId === p.nativeId);
+  // Open in another live window: that one keeps it.
+  if (holder && held(holder) !== undefined) return { session: view(daemon, row) };
+  // The window is in the conversation: a turn Conveno just started in it (a wake) stays busy.
+  return { session: takeNative(daemon, rows, row, p.nativeId, true) };
 }
 
 /**
@@ -417,6 +474,7 @@ export function merge(
   daemon.listeners.delete(from.id);
   daemon.woken.delete(from.id);
   daemon.attached.delete(from.id);
+  daemon.windows.delete(from.id);
   daemon.hookAt.delete(from.id);
   daemon.offlineSince.delete(from.id);
   daemon.lastSent.delete(from.id);

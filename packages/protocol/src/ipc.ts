@@ -413,11 +413,33 @@ export const ipcMethods = {
         ppid: z.number().int().positive().optional(),
         cwd: z.string().min(1).optional(),
         turnStart: z.boolean().default(false),
+        /**
+         * Only a session that already holds `nativeId` answers; no window is moved to it and no
+         * session takes it. For a hook that only keeps a known conversation armed (OpenCode's
+         * re-arm after a restart), so a window on its home screen is never bound to an old one.
+         */
+        holderOnly: z.boolean().optional(),
       })
       .refine((p) => p.sessionId !== undefined || p.hostPid !== undefined || p.ppid !== undefined, {
         message: "provide sessionId, hostPid or ppid",
       }),
     result: z.object({ session: Session.nullable(), needsHost: z.boolean().optional() }),
+  },
+  // A window of a CLI that can tell windows of one folder apart (OpenCode's terminal app) asks for
+  // its own session by the window's process id. The daemon keeps one session per window: the
+  // folder's session when no live window holds it yet, else a new one for the folder. Null when the
+  // folder has no session online yet (the caller asks again). With `nativeId` the session also
+  // follows that conversation, as `session.bind` does with `turnStart`; a conversation another
+  // live window holds stays there. In memory: a daemon that restarted learns its windows again
+  // from their next call.
+  "session.window": {
+    params: z.object({
+      cli: CliKind,
+      cwd: z.string().min(1),
+      windowPid: z.number().int().positive(),
+      nativeId: z.string().min(1).max(NATIVE_ID_MAX).optional(),
+    }),
+    result: z.object({ session: Session.nullable() }),
   },
   // A hook of a desktop app session says which workspace the app has open. The daemon moves the
   // row there (cwd, repo, and a name made from the folder unless the user renamed it), and only for

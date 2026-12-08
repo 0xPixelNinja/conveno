@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import {
@@ -19,7 +20,7 @@ import {
 } from "@conveno/core";
 import { applyEdits, modify, type ParseError, parse, printParseErrorCode } from "jsonc-parser";
 import { formNeed, type MappedNeed, type NeedAnswer, permissionNeed } from "./needs.js";
-import { PLUGIN_MARKER_PREFIX, pluginSource } from "./plugin.js";
+import { PLUGIN_MARKER_PREFIX, pluginSource, tuiPluginSource } from "./plugin.js";
 
 const SERVER_NAME = "conveno";
 const FORMAT = { insertSpaces: true, tabSize: 2, eol: "\n" } as const;
@@ -178,8 +179,22 @@ async function detect(env: AdapterEnv): Promise<Detection> {
 
 /* ---------- plugin ---------- */
 
-/** `<config dir>/plugins/conveno.js`, in the global plugin folder OpenCode loads. */
-const pluginPath = (env: AdapterEnv): string => join(configDir(env), "plugins", "conveno.js");
+/**
+ * The first OpenCode where Conveno can open a session in a window that is on its home screen: the
+ * terminal plugin (`tui.js`) is written for this version and newer, and live-tested on 2.4.5 and
+ * 2.4.6. An older OpenCode gets the server plugin only. `compat.json` is left alone: 2.2.1 is
+ * still the minimum for everything else.
+ */
+export const WAKE_HOME_VERSION: readonly [number, number, number] = [2, 4, 5];
+
+/** `<config dir>/plugins/`, the global plugin folder OpenCode loads. */
+const pluginsDir = (env: AdapterEnv): string => join(configDir(env), "plugins");
+/** Conveno's own folder in it: `index.js` for the server, `tui.js` for each terminal window. */
+const pluginDir = (env: AdapterEnv): string => join(pluginsDir(env), "conveno");
+const serverPath = (env: AdapterEnv): string => join(pluginDir(env), "index.js");
+const tuiPath = (env: AdapterEnv): string => join(pluginDir(env), "tui.js");
+/** The single file Conveno 0.2 and earlier wrote. A folder and this file would load twice. */
+const oldPluginPath = (env: AdapterEnv): string => join(pluginsDir(env), "conveno.js");
 
 async function readText(path: string): Promise<string | null> {
   try {
@@ -191,16 +206,26 @@ async function readText(path: string): Promise<string | null> {
 }
 
 /**
- * The plugin, for a known supported version. An unknown version gets none rather than a file that
- * might not load. An OpenCode 1 plugin Conveno wrote at the same path is replaced.
+ * `pruneEmptyDir` for a file Conveno writes into its own plugin folder: uninstall takes the folder
+ * away again when it is empty, and the `plugins` folder too when Conveno made that as well.
  */
-async function planPlugin(
+function pruneNew(env: AdapterEnv): { pruneEmptyDir: number } | Record<string, never> {
+  if (existsSync(pluginDir(env))) return {};
+  return { pruneEmptyDir: existsSync(pluginsDir(env)) ? 1 : 2 };
+}
+
+/**
+ * One file of the plugin folder: written when it differs, never over a file Conveno did not write.
+ * A file Conveno wrote for an OpenCode that cannot use it (`want` null) is removed.
+ */
+async function planFile(
   env: AdapterEnv,
-  version: [number, number, number] | undefined,
+  path: string,
+  want: string | null,
+  part: "server part" | "window part",
+  what: string,
+  folderIsNew: boolean,
 ): Promise<ConfigChange[]> {
-  if (version === undefined) return [];
-  const want = pluginSource(env.conveno.command);
-  const path = pluginPath(env);
   const before = await readText(path);
   if (before === want) return [];
   if (before !== null && !before.startsWith(PLUGIN_MARKER_PREFIX)) {
@@ -208,37 +233,104 @@ async function planPlugin(
       `${path} exists and was not written by Conveno. Move or rename it, then run conveno again. The file was not changed.`,
     );
   }
+  if (want === null) {
+    return [
+      {
+        component: "hooks",
+        kind: "update",
+        parts: [{ name: "plugin file", kind: "update" }],
+        path,
+        before,
+        after: "",
+        deleteFile: true,
+        description: `Remove the ${part} of the Conveno plugin for OpenCode, which this version cannot use.`,
+      },
+    ];
+  }
+  const kind = before === null ? "add" : "update";
   return [
     {
       component: "hooks",
-      kind: before === null ? "add" : "update",
-      parts: [{ name: "plugin file", kind: before === null ? "add" : "update" }],
+      kind,
+      parts: [{ name: "plugin file", kind }],
       path,
       before,
       after: want,
-      // The plugins folder goes again at uninstall when it is empty and Conveno made it.
-      ...(before === null ? pruneIfNew(path) : {}),
-      description: `${before === null ? "Add" : "Update"} the Conveno plugin for OpenCode. It hands waiting messages to a session when its turn ends or while it is idle.`,
+      ...(before === null && folderIsNew ? pruneNew(env) : {}),
+      description: `${kind === "add" ? "Add" : "Update"} the ${part} of the Conveno plugin for OpenCode. ${what}.`,
     },
   ];
 }
 
-/** Removes the plugin, including an OpenCode 1 plugin an older Conveno wrote at the same path. */
+/**
+ * The plugin, for a known supported version. An unknown version gets none rather than a file that
+ * might not load. The single `plugins/conveno.js` an older Conveno wrote moves into the folder
+ * (it goes first, so the plugin never loads twice); an OpenCode older than 2.4.5 gets no
+ * terminal part.
+ */
+async function planPlugin(
+  env: AdapterEnv,
+  version: [number, number, number] | undefined,
+): Promise<ConfigChange[]> {
+  if (version === undefined) return [];
+  const changes: ConfigChange[] = [];
+  const old = await readText(oldPluginPath(env));
+  if (old !== null && old.startsWith(PLUGIN_MARKER_PREFIX)) {
+    changes.push({
+      component: "hooks",
+      kind: "update",
+      parts: [{ name: "plugin file", kind: "update" }],
+      path: oldPluginPath(env),
+      before: old,
+      after: "",
+      deleteFile: true,
+      description: "Move the Conveno plugin for OpenCode into its own folder.",
+    });
+  }
+  const first = !existsSync(pluginDir(env));
+  changes.push(
+    ...(await planFile(
+      env,
+      serverPath(env),
+      pluginSource(env.conveno.command),
+      "server part",
+      "It hands waiting messages to a session when its turn ends or while it is idle",
+      first,
+    )),
+  );
+  const tui = atLeast(version, WAKE_HOME_VERSION) ? tuiPluginSource(env.conveno.command) : null;
+  changes.push(
+    ...(await planFile(
+      env,
+      tuiPath(env),
+      tui,
+      "window part",
+      "It opens a session when a message comes for a window that is still on its home screen",
+      first,
+    )),
+  );
+  return changes;
+}
+
+/** Removes the plugin: the folder's files, and the single file an older Conveno wrote. */
 async function uninstallPlugin(env: AdapterEnv): Promise<ConfigChange[]> {
-  const path = pluginPath(env);
-  const before = await readText(path);
-  if (before === null || !before.startsWith(PLUGIN_MARKER_PREFIX)) return [];
-  return [
-    {
+  const out: ConfigChange[] = [];
+  for (const path of [serverPath(env), tuiPath(env), oldPluginPath(env)]) {
+    const before = await readText(path);
+    if (before === null || !before.startsWith(PLUGIN_MARKER_PREFIX)) continue;
+    out.push({
       component: "hooks",
       kind: "remove",
       path,
       before,
       after: "",
       deleteFile: true,
+      // The folder goes with its last file, and the plugins folder when that is empty too.
+      ...(path === oldPluginPath(env) ? {} : { pruneEmptyDir: 2 }),
       description: "Remove the Conveno plugin for OpenCode.",
-    },
-  ];
+    });
+  }
+  return out;
 }
 
 async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
@@ -319,11 +411,16 @@ const LISTEN_RECONNECT_MS = 5_000;
 
 /**
  * Run by the plugin, never by OpenCode itself. Each prints the prompt to send as plain text, which
- * the plugin sends to the session with `ctx.session.prompt`.
+ * the plugin sends to the session with `ctx.session.prompt`. The terminal plugin (`tui.js`) runs
+ * the same events for its window and adds `tuiPid`, its own process id; the hook then finds the
+ * window's session by it, whatever other windows share the folder.
+ * - Window: the terminal plugin reports where its window is (`sessionID` when it shows a
+ *   conversation, none on the home screen). Makes sure the window has a session of its own.
  * - Idle: the session's turn ended. With messages waiting, the prompt to continue with.
  * - Stopped: the turn failed or the user interrupted it. Records the end and never continues.
  * - Listen: the background listener. Waits for work while the session is idle.
- * - Rearm: Listen after a server restart or a plugin reload, for the newest session of the folder.
+ * - Rearm: Listen after a server restart or a plugin reload, for a recent session of the folder
+ *   that a window already holds. It never gives a conversation to a window.
  * - Start: the user sent a prompt. The session is busy and a new chain of messages starts.
  * - Report: how far the messages (`ids`) got: `delivered` (OpenCode put the prompt in front of the
  *   agent), `held` (queued behind a running turn) or `unknown` (sending failed and may have landed).
@@ -352,6 +449,15 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
   if (typeof hostPid === "number" && Number.isInteger(hostPid) && hostPid > 0) {
     ctx = { ...ctx, hostPid };
   }
+  // The terminal plugin runs in the window itself and names it. The daemon keeps one session per
+  // window, so two windows of one folder stay apart, and the listener ends with the window.
+  const tuiPid =
+    typeof input === "object" && input !== null
+      ? (input as { tuiPid?: unknown }).tuiPid
+      : undefined;
+  if (typeof tuiPid === "number" && Number.isInteger(tuiPid) && tuiPid > 0) {
+    ctx = { ...ctx, cli: ctx.cli ?? "opencode", windowPid: tuiPid, hostPid: tuiPid };
+  }
   // The plugin names the OpenCode session; the daemon matches it to the right Conveno session.
   const native =
     typeof input === "object" && input !== null
@@ -369,8 +475,16 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
       turnStart: event === "Idle" || event === "Stopped" || event === "Start" || event === "Rearm",
     };
   }
+  // Re-arming keeps a conversation a window already holds armed; it never takes one for a window.
+  if (event === "Rearm") ctx = { ...ctx, holderOnly: true };
   if (event === "Deleted") {
     await release(ctx, input);
+    return EMPTY;
+  }
+  if (event === "Window") {
+    // The terminal plugin says where its window is. Only a window gets here; an older daemon
+    // that cannot tell windows apart answers with the folder's session, which changes nothing.
+    await ownSession(ctx).catch(() => null);
     return EMPTY;
   }
   if (event === "Requeue") {
@@ -624,12 +738,17 @@ function delivery(detection: Detection): DeliveryCapabilities {
 /** The first OpenCode where a plugin can answer a question or a permission request for Conveno. */
 const ANSWER_VERSION: readonly [number, number, number] = [2, 4, 5];
 
-/** OpenCode older than 2.4.5 shows questions only in its own window. */
+/**
+ * OpenCode older than 2.4.5 shows questions only in its own window, and cannot open a session for
+ * a message that comes while a window is still on its home screen. A message to such a window
+ * waits for the first prompt, as before.
+ */
 async function doctorNotes(env: AdapterEnv): Promise<string[]> {
   const v = await installedVersion(env);
   if (v === undefined || atLeast(v, ANSWER_VERSION)) return [];
   return [
     `OpenCode ${v.join(".")} cannot answer questions from Conveno. They show in OpenCode's own window. Update to ${ANSWER_VERSION.join(".")} or newer to answer them from Conveno.`,
+    `OpenCode ${v.join(".")} cannot wake a window that has no session yet: a message waits for the first prompt. Update to ${WAKE_HOME_VERSION.join(".")} or newer to wake it.`,
   ];
 }
 
