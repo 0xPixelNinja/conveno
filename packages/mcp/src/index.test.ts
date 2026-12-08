@@ -233,6 +233,40 @@ describe("tools", () => {
     expect(r.text).toContain("none (not in a git repository)");
   });
 
+  it("send says when no answer comes back by itself, and whether the window starts now", async () => {
+    const a = await startPeer(root);
+    const b = await startPeer(root, "codex");
+    await Promise.all([a.text("whoami"), b.text("whoami")]);
+    const bRow = [...daemon.sessions.values()].find((s) => s.cli === "codex");
+    const bName = bRow?.name ?? "";
+    daemon.tiers.set(bRow?.id as string, "live");
+    // A free window starts on it now; one in a turn starts after it.
+    const idle = await a.text("send", { to: bName, text: "do it" });
+    expect(idle.text).toContain("It starts on it now.");
+    expect(idle.text).not.toContain("as soon as they are free");
+    daemon.busy.add(bRow?.id as string);
+    const busy = await a.text("send", { to: bName, text: "do it too" });
+    expect(busy.text).toContain("It starts after its current turn.");
+    // The sender is not the lead: plain words, and how to lead.
+    daemon.sendExtra = { noAnswer: "no_lead" };
+    const none = await a.text("send", { to: bName, text: "and this" });
+    expect(none.text).toContain("This window is not the lead, so no answer comes back by itself.");
+    expect(none.text).toContain("become_lead");
+    daemon.sendExtra = { noAnswer: "other_lead" };
+    const other = await a.text("send", { to: bName, text: "and that" });
+    expect(other.text).toContain("Another session is the lead, not this window");
+    expect(other.text).toContain("become_lead");
+    const hand = await a.text("handoff", {
+      to: bName,
+      goal: "finish it",
+      state: "half done",
+      next_steps: ["test"],
+    });
+    expect(hand.text).toContain("no answer comes back by itself");
+    // No long dashes or exclamation marks in what the AI is told.
+    for (const t of [idle, busy, none, other, hand]) expect(t.text).not.toMatch(/[—–!]/);
+  });
+
   it("send, inbox and ack move a message between two sessions", async () => {
     const a = await startPeer(root);
     const b = await startPeer(root, "codex");

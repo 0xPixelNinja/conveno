@@ -107,6 +107,36 @@ describe("task results", () => {
     expect(got[0]?.result?.afterPerson).toBe(true);
   });
 
+  it("says in the send result when no answer comes back by itself, and whether the window is busy", async () => {
+    const { c, lead, worker } = await setup();
+    const third = (await register(c, { name: "oc", cli: "opencode" })).session;
+    // The lead's message is a task.
+    const task = await send(c, lead.id, "agy", "Build it");
+    expect(task.task).toBe(true);
+    expect(task.noAnswer).toBeUndefined();
+    expect(task.deliveredTo.busy).toBeUndefined();
+    // A helper writing to another helper opens no task, and another session leads.
+    const peer = await send(c, worker.id, third.name, "Look at this");
+    expect(peer.task).toBeUndefined();
+    expect(peer.noAnswer).toBe("other_lead");
+    // To the lead, in a reply, or record only: nothing to warn about.
+    expect((await send(c, worker.id, "lead", "Done")).noAnswer).toBeUndefined();
+    expect((await send(c, worker.id, third.name, "fyi", { wake: false })).noAnswer).toBeUndefined();
+    // A window in a turn says so.
+    await c.call("turn.start", { sessionId: third.id });
+    expect((await send(c, lead.id, third.name, "next")).deliveredTo.busy).toBe(true);
+  });
+
+  it("says no_lead when nobody leads", async () => {
+    h = await startHarness();
+    const c = await h.authed();
+    const a = (await register(c, { name: "a", cli: "claude" })).session;
+    const b = (await register(c, { name: "b", cli: "codex" })).session;
+    const r = await send(c, a.id, b.name, "Do this");
+    expect(r.task).toBeUndefined();
+    expect(r.noAnswer).toBe("no_lead");
+  });
+
   it("a woken turn that ended without any hook reports its tasks, so the person's next turn is not their answer", async () => {
     const { c, lead, worker } = await setup();
     const first = (await send(c, lead.id, "agy", "Write the essay")).message;

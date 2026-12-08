@@ -356,12 +356,28 @@ const firstMessageNote = (name: string): string =>
 /** What a send that gave a window or helper a task says: the answer comes by itself, so no polling. */
 const TASK_NOTE = "Its answer comes back to you by itself when it finishes. You can end your turn.";
 
+/** What a send says when the sender is not the lead: its message is no task, so no answer comes back. */
+const NO_ANSWER_NOTE = {
+  no_lead:
+    "This window is not the lead, so no answer comes back by itself. To get answers back, call become_lead (the user can also pick the lead in Conveno).",
+  other_lead:
+    "Another session is the lead, not this window, so no answer comes back by itself. To get answers back, call become_lead if the user wants this window to lead, or ask them to pick the lead in Conveno.",
+} as const;
+
+/** A window that is free starts on a message now; one in a turn starts after it. */
+const liveNote = (to: { busy?: true }): string =>
+  to.busy === true ? "It starts after its current turn." : "It starts on it now.";
+
 const DELIVERY_NOTE: Record<string, string> = {
-  live: "It becomes their next prompt as soon as they are free.",
+  live: "It starts on it now.",
   next_turn: "They will see it at their next turn.",
   acp: "It was delivered to their session.",
   inbox: "It is in their inbox. They will see it when they check it.",
 };
+
+/** The line for how a message reaches its recipient. */
+const deliveryNote = (res: { delivery: string; deliveredTo: { busy?: true } }): string =>
+  res.delivery === "live" ? liveNote(res.deliveredTo) : (DELIVERY_NOTE[res.delivery] ?? "");
 
 /**
  * Build the MCP server. The session registers when the MCP handshake completes (or on the first
@@ -936,11 +952,15 @@ export function createServer(opts: CreateServerOptions): McpServer {
             ? res.delivery === "inbox"
               ? "Recorded only: it waits in their inbox until they check it. It does not wake them."
               : "Recorded only: it shows with their next turn and does not wake them."
-            : awayNote(res.deliveredTo) || (DELIVERY_NOTE[res.delivery] ?? "");
+            : awayNote(res.deliveredTo) || deliveryNote(res);
         return [
           `Sent to ${res.deliveredTo.name} (message id ${res.message.id}).`,
           note,
-          res.task === true ? TASK_NOTE : "Check the state later with message_status.",
+          res.task === true
+            ? TASK_NOTE
+            : res.noAnswer
+              ? `${NO_ANSWER_NOTE[res.noAnswer]} Check the state later with message_status.`
+              : "Check the state later with message_status.",
         ]
           .filter((x) => x !== "")
           .join(" ");
@@ -1212,7 +1232,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
           to: a.to,
           urgent: false,
         } as Parameters<ConvenoClient["message.send"]>[0]);
-        return `Handed off to ${res.deliveredTo.name} (message id ${res.message.id}). ${res.deliveredTo.awaitsFirstMessage ? firstMessageNote(res.deliveredTo.name) : awayNote(res.deliveredTo) || (DELIVERY_NOTE[res.delivery] ?? "")}${res.task === true ? ` ${TASK_NOTE}` : ""}`.trimEnd();
+        return `Handed off to ${res.deliveredTo.name} (message id ${res.message.id}). ${res.deliveredTo.awaitsFirstMessage ? firstMessageNote(res.deliveredTo.name) : awayNote(res.deliveredTo) || deliveryNote(res)}${res.task === true ? ` ${TASK_NOTE}` : ""}${res.noAnswer ? ` ${NO_ANSWER_NOTE[res.noAnswer]}` : ""}`.trimEnd();
       },
     ),
   );
