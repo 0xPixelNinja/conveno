@@ -15,6 +15,7 @@ import {
   ownSession,
   parseCliVersion,
   pruneIfNew,
+  type TurnEndNote,
   type TurnReport,
   waitForWork,
 } from "@conveno/core";
@@ -525,6 +526,15 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
   return { stdout: ids.length > 0 ? `#conveno-ids ${ids.join(",")}\n${text}` : text, exitCode: 0 };
 }
 
+/** The turn ends the daemon must not lose (`Adapter.turnEnd`): Idle and Stopped with an outcome. */
+function turnEnd(event: string, input: unknown): TurnEndNote | undefined {
+  if (event !== "Idle" && event !== "Stopped") return undefined;
+  const report = turnReport(input);
+  const native = (input as { sessionID?: unknown } | null)?.sessionID;
+  if (!report || typeof native !== "string" || native === "") return undefined;
+  return { nativeId: native, ...report };
+}
+
 const OUTCOMES: readonly TurnReport["outcome"][] = [
   "completed",
   "interrupted",
@@ -761,6 +771,7 @@ export const opencodeAdapter: Adapter = {
   doctorNotes,
   uninstallPlan,
   hook,
+  turnEnd,
   listenEvents: ["Listen", "Rearm", "Ask"],
   delivery,
 };

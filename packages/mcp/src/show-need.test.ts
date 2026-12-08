@@ -3,7 +3,14 @@ import { ConvenoError } from "@conveno/core";
 import { type NeedsYou, newSessionId, RpcErrorCode } from "@conveno/protocol";
 import type { ElicitResult } from "@modelcontextprotocol/sdk/types.js";
 import { describe, expect, it } from "vitest";
-import { answerOf, needForm, type ShowNeedDeps, showNeeds } from "./show-need.js";
+import {
+  answerOf,
+  lateAnswerNote,
+  needForm,
+  type ShowNeedDeps,
+  showNeeds,
+  staleBoxes,
+} from "./show-need.js";
 
 const lead = newSessionId();
 const helper = { sessionId: newSessionId(), name: "w1", cli: "codex" as const };
@@ -200,6 +207,9 @@ describe("showNeeds", () => {
     const run = await done;
     expect(f.seen[0]?.aborted()).toBe(true);
     expect(run.text).toContain("w1 (Codex) was answered in Conveno or in its own window.");
+    // A host may keep the box up: the AI is told it does nothing.
+    expect(run.text).toContain("If the user answers it, nothing changes: the first answer stands.");
+    expect(run.stale.map((a) => a.name)).toEqual(["w1"]);
   });
 
   it("says the helper stopped waiting when its need is cleared", async () => {
@@ -264,5 +274,43 @@ describe("showNeeds", () => {
     expect(run.text).toContain("w2 (Codex) is asking in its own window. The user answers there.");
     const none = await showNeeds({ client: fakeDaemon([]).client, elicit: forms([]).elicit }, lead);
     expect(none.text).toBe("Nothing is waiting for the user here.");
+  });
+});
+
+describe("staleBoxes", () => {
+  const reply = (action: string) =>
+    `Received a response for an unknown message ID: ${JSON.stringify({
+      jsonrpc: "2.0",
+      id: 7,
+      result: { action, content: { choice: "ok" } },
+    })}`;
+
+  it("reports once when the user answers a box that was already answered elsewhere", () => {
+    const s = staleBoxes();
+    s.add([helper]);
+    expect(s.late(reply("accept"))).toBe(true);
+    const notes = s.take();
+    expect(notes).toEqual([lateAnswerNote(["w1 (Codex)"])]);
+    expect(notes[0]).toContain("the first answer stands");
+    expect(s.take()).toEqual([]);
+  });
+
+  it("says nothing when the box was only closed, and ignores other errors and unknown replies", () => {
+    const s = staleBoxes();
+    s.add([helper]);
+    expect(s.late("Connection closed")).toBe(false);
+    expect(s.late(reply("cancel"))).toBe(true);
+    expect(s.take()).toEqual([]);
+    // No stale box is open any more: a stray reply is not attributed to anything.
+    expect(s.late(reply("accept"))).toBe(false);
+    expect(s.take()).toEqual([]);
+  });
+
+  it("forgets a box after its time", () => {
+    let t = 0;
+    const s = staleBoxes(() => t, 1_000);
+    s.add([helper]);
+    t = 2_000;
+    expect(s.late(reply("accept"))).toBe(false);
   });
 });

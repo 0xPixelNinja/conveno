@@ -3,8 +3,10 @@ import {
   type Ancestry,
   appendHookLog,
   type ConvenoClient,
+  dropTurnEnd,
   type HookOutput,
   hookLogLine,
+  spoolTurnEnd,
 } from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
 import { type Ctx, connectOpts } from "./ctx.js";
@@ -123,6 +125,8 @@ interface HookTrace {
   session?: string;
   delivered: number;
   turn?: "busy" | "idle";
+  /** The daemon took a turn end that carried the CLI's outcome. */
+  ended?: boolean;
   error?: string;
 }
 
@@ -154,6 +158,9 @@ function traced(client: ConvenoClient, trace: HookTrace): ConvenoClient {
         } else if (prop === "turn.start") {
           trace.turn = "busy";
         } else if (prop === "turn.end") {
+          if ((args[0] as { outcome?: unknown } | undefined)?.outcome !== undefined) {
+            trace.ended = true;
+          }
           trace.delivered += count;
           trace.turn = count > 0 ? "busy" : "idle";
         } else if (prop === "message.deliver" || prop === "turn.wake") {
@@ -238,6 +245,16 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
       }
     };
     const pendingInput = readInput();
+    // A turn end is kept on disk before the daemon is asked: if the daemon is frozen, restarting or
+    // slower than this hook's budget, the daemon takes it from the spool when it answers again.
+    const spooled = pendingInput.then((input) => {
+      try {
+        const note = adapter.turnEnd?.(event, input);
+        return note ? spoolTurnEnd(ctx.dataDir, adapter.cli, note) : undefined;
+      } catch {
+        return undefined;
+      }
+    });
     const [input, connected] = await Promise.all([
       pendingInput,
 
@@ -255,7 +272,7 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
         throw e;
       }),
     ]);
-    client = ctx.hookLog ? traced(connected, trace) : connected;
+    client = traced(connected, trace);
     if (ctx.hookLog) conversation = conversationIn(input);
     let hostPid: Promise<number | undefined> | undefined;
     // The walk up to the host CLI, paid only when an adapter (or the daemon's `needsHost`) asks.
@@ -297,6 +314,11 @@ export async function runHook(ctx: HookCtx, argv: string[]): Promise<number> {
     // session registered).
     if (hostResolved && hostMissing)
       await adapter.hookWithoutSession?.(event, input).catch(() => {});
+    // The daemon has the turn end: the spool copy would only post it again.
+    if (trace.ended) {
+      const file = await spooled;
+      if (file !== undefined) dropTurnEnd(file);
+    }
     return out;
   })();
   work.then(

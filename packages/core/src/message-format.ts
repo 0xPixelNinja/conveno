@@ -136,6 +136,8 @@ function resultStatus(m: Message, who: string): string {
     };
     return `${how[r.outcome] ?? "Turn ended."}${after}`;
   }
+  // A failed turn has no answer: the text is the error the CLI showed, not something the helper wrote.
+  if (r.outcome === "failed") return `${who}'s turn failed:${after}`;
   if (r.outcome !== "completed") {
     const why =
       r.outcome === "interrupted"

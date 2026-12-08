@@ -62,7 +62,7 @@ import {
   type InboxWakerOptions,
   startInboxWaker,
 } from "./claude-inbox.js";
-import { FORM_REFUSALS_OFF, SHOW_NEED_DESCRIPTION, showNeeds } from "./show-need.js";
+import { FORM_REFUSALS_OFF, SHOW_NEED_DESCRIPTION, showNeeds, staleBoxes } from "./show-need.js";
 
 const SERVER_VERSION: string = manifest.version;
 
@@ -353,6 +353,9 @@ const awayNote = (to: { name: string; presence?: "here" | "away" | "offline" }):
 const firstMessageNote = (name: string): string =>
   `Antigravity can only wake after its first message. Ask the person to type anything in ${name}'s window; your message waits until then.`;
 
+/** What a send that gave a window or helper a task says: the answer comes by itself, so no polling. */
+const TASK_NOTE = "Its answer comes back to you by itself when it finishes. You can end your turn.";
+
 const DELIVERY_NOTE: Record<string, string> = {
   live: "It becomes their next prompt as soon as they are free.",
   next_turn: "They will see it at their next turn.",
@@ -416,6 +419,13 @@ export function createServer(opts: CreateServerOptions): McpServer {
   let formRefusals = 0;
   /** A `show_need` call is showing boxes; one at a time. */
   let showing = false;
+  /** Boxes closed because the need was answered elsewhere, and any late answer to one. */
+  const stale = staleBoxes();
+  // A host that keeps a cancelled box open sends its answer as a reply to a request the SDK
+  // dropped. That is not an error to log: it is the user answering a box that was already answered.
+  mcp.server.onerror = (e) => {
+    stale.late(e instanceof Error ? e.message : String(e));
+  };
 
   const isAlive = opts.isAlive ?? pidAlive;
   const parentGone = (): boolean => opts.parentPid !== undefined && !isAlive(opts.parentPid);
@@ -826,14 +836,19 @@ export function createServer(opts: CreateServerOptions): McpServer {
       const args = (given.length > 1 ? given[0] : {}) as A;
       const conversation = conversationOf(extra ?? given[0]);
       const ex = extra ?? given[0];
+      // What the user did in a box that was already answered is told once, with the next result.
+      const withNotes = (text: string): string => {
+        const notes = stale.take();
+        return notes.length === 0 ? text : `${text}\n\n${notes.join("\n")}`;
+      };
       try {
-        return ok(await body(await sessionFor(conversation), args, ex));
+        return ok(withNotes(await body(await sessionFor(conversation), args, ex)));
       } catch (err) {
         if (!isSessionGone(err)) return fail(err);
         forgetSession();
       }
       try {
-        return ok(await body(await sessionFor(conversation), args, ex));
+        return ok(withNotes(await body(await sessionFor(conversation), args, ex)));
       } catch (err) {
         return isSessionGone(err) ? fail(new Error(SESSION_LOST_TEXT)) : fail(err);
       }
@@ -921,7 +936,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
         return [
           `Sent to ${res.deliveredTo.name} (message id ${res.message.id}).`,
           note,
-          "Check the state later with message_status.",
+          res.task === true ? TASK_NOTE : "Check the state later with message_status.",
         ]
           .filter((x) => x !== "")
           .join(" ");
@@ -1128,6 +1143,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
         // more of them: the daemon stops routing needs to this window.
         if (run.shown > 0) formRefusals = 0;
         formRefusals += run.refusedFast;
+        stale.add(run.stale);
         if (formRefusals >= FORM_REFUSALS_OFF && formsOn) {
           formsOn = false;
           await client["session.heartbeat"]({
@@ -1192,7 +1208,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
           to: a.to,
           urgent: false,
         } as Parameters<ConvenoClient["message.send"]>[0]);
-        return `Handed off to ${res.deliveredTo.name} (message id ${res.message.id}). ${res.deliveredTo.awaitsFirstMessage ? firstMessageNote(res.deliveredTo.name) : awayNote(res.deliveredTo) || (DELIVERY_NOTE[res.delivery] ?? "")}`.trimEnd();
+        return `Handed off to ${res.deliveredTo.name} (message id ${res.message.id}). ${res.deliveredTo.awaitsFirstMessage ? firstMessageNote(res.deliveredTo.name) : awayNote(res.deliveredTo) || (DELIVERY_NOTE[res.delivery] ?? "")}${res.task === true ? ` ${TASK_NOTE}` : ""}`.trimEnd();
       },
     ),
   );

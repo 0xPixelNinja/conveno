@@ -25,6 +25,7 @@ import {
   pruneIfNew,
   type SpawnPlan,
   startTurnContext,
+  type TurnEndNote,
   type TurnReport,
   type WakeOutcome,
 } from "@conveno/core";
@@ -345,6 +346,19 @@ function turnReport(input: unknown, outcome: TurnReport["outcome"]): TurnReport 
       ? { finalText: o.last_assistant_message }
       : {}),
     ...(typeof o.turn_id === "string" ? { nativeTurnId: o.turn_id } : {}),
+  };
+}
+
+/** The turn ends the daemon must not lose (`Adapter.turnEnd`): Stop and Interrupt. */
+function turnEnd(event: string, input: unknown): TurnEndNote | undefined {
+  if (event !== "Stop" && event !== "Interrupt") return undefined;
+  const nativeId = asObject(input).session_id;
+  if (typeof nativeId !== "string" || nativeId === "") return undefined;
+  const interrupted = event === "Interrupt";
+  return {
+    nativeId,
+    ...turnReport(input, interrupted ? "interrupted" : "completed"),
+    ...(interrupted ? { interrupted: true } : {}),
   };
 }
 
@@ -814,6 +828,7 @@ export function createCodexAdapter(deps: TrustDeps = {}): Adapter & {
       ];
     },
     hook,
+    turnEnd,
     delivery,
     daemonWake,
     observer: codexObserver,

@@ -256,6 +256,15 @@ describe("results", () => {
     );
   });
 
+  it("shows a failed turn's error as the error, not as what the helper wrote", () => {
+    const out = formatFramedMessage(
+      result("API Error: 400 invalid_request_error", { outcome: "failed" }),
+    );
+    expect(out).toContain("agy-1's turn failed:");
+    expect(out).toContain("API Error: 400 invalid_request_error");
+    expect(out).not.toContain("wrote so far");
+  });
+
   it("caps the answer in a wake and points to the inbox, which shows all of it", () => {
     const long = "x".repeat(RESULT_WAKE_MAX_CHARS + 50);
     const woke = formatContinuation([result(long)], null);

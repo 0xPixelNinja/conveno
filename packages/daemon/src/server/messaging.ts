@@ -209,11 +209,12 @@ export function deliverFrom(
     toolNamedBy(p.to) !== undefined && target.name !== p.to ? target.name : p.to,
   );
   daemon.store.insertMessage(message, targetRow.id, at, sender.hops);
-  noteTask(daemon, message, targetRow);
+  const isTask = noteTask(daemon, message, targetRow);
   emitMessage(daemon, message, targetRow.id);
   return {
     message,
     delivery: tierFor(daemon, targetRow),
+    ...(isTask ? { task: true as const } : {}),
     deliveredTo: {
       id: targetRow.id,
       name: targetRow.name,

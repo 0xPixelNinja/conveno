@@ -35,6 +35,7 @@ import {
   putInList,
   readCommandLine,
   sameJson,
+  type TurnEndNote,
   type TurnReport,
   uninstallLauncher,
 } from "@conveno/core";
@@ -1006,6 +1007,42 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
   }
 }
 
+/**
+ * The turn ends the daemon must not lose (`Adapter.turnEnd`): a genuine Stop, StopFailure and
+ * StopCancelled. The text is what the hook sends; a clipped answer is not read in full from the
+ * transcript here.
+ */
+function turnEnd(event: string, input: unknown): TurnEndNote | undefined {
+  const data = asInput(input);
+  if (inSubagent(data)) return undefined;
+  const id = data.sessionId ?? data.session_id;
+  if (typeof id !== "string" || id === "" || id.length > 256) return undefined;
+  const promptId = typeof data.promptId === "string" ? data.promptId : undefined;
+  if (event === HOOK_EVENT) {
+    if (!(data.reason === undefined || data.reason === "end_turn")) return undefined;
+    const text =
+      typeof data.lastAssistantMessage === "string" ? data.lastAssistantMessage : undefined;
+    return { nativeId: id, outcome: "completed", finalText: text, nativeTurnId: promptId };
+  }
+  if (event === "StopCancelled") {
+    const text =
+      typeof data.lastAssistantMessage === "string" ? data.lastAssistantMessage : undefined;
+    return { nativeId: id, outcome: "interrupted", finalText: text, nativeTurnId: promptId };
+  }
+  if (event === "StopFailure") {
+    const text = [data.lastAssistantMessage, data.errorDetails, data.error]
+      .map((v) => (typeof v === "string" ? v.trim() : ""))
+      .find((v) => v !== "");
+    return {
+      nativeId: id,
+      outcome: data.error === "max_output_tokens" ? "max_tokens" : "failed",
+      finalText: text,
+      nativeTurnId: promptId,
+    };
+  }
+  return undefined;
+}
+
 const context = (hookEventName: string, additionalContext: string): HookOutput => ({
   stdout: JSON.stringify({ hookSpecificOutput: { hookEventName, additionalContext } }),
   exitCode: 0,
@@ -1023,6 +1060,7 @@ export const grokAdapter: Adapter = {
   plan,
   uninstallPlan,
   hook,
+  turnEnd,
   hookWithoutDaemon,
 };
 

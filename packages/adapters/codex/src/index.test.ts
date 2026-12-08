@@ -1048,3 +1048,25 @@ describe("a moved conveno keeps the user's hooks where they are", () => {
     ]);
   });
 });
+
+describe("turnEnd (kept until the daemon has it)", () => {
+  const input = { session_id: "thread-1", turn_id: "t1", last_assistant_message: "Done." };
+
+  it("reads a Stop, and an Interrupt as interrupted", () => {
+    expect(codexAdapter.turnEnd?.("Stop", input)).toEqual({
+      nativeId: "thread-1",
+      outcome: "completed",
+      finalText: "Done.",
+      nativeTurnId: "t1",
+    });
+    expect(codexAdapter.turnEnd?.("Interrupt", input)).toMatchObject({
+      outcome: "interrupted",
+      interrupted: true,
+    });
+  });
+
+  it("ignores other events and input with no thread", () => {
+    expect(codexAdapter.turnEnd?.("UserPromptSubmit", input)).toBeUndefined();
+    expect(codexAdapter.turnEnd?.("Stop", { turn_id: "t1" })).toBeUndefined();
+  });
+});

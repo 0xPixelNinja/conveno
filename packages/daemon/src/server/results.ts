@@ -84,13 +84,14 @@ export function taskTitle(m: Message): string {
  * it. A message sent record only, one to the lead itself, and one from the person do not. A reply
  * to the same helper keeps the task's title: it continues the task.
  */
-export function noteTask(daemon: Daemon, message: Message, recipient: SessionRow): void {
+export function noteTask(daemon: Daemon, message: Message, recipient: SessionRow): boolean {
   const from = message.from as SessionId;
-  if (from === OWNER_SESSION_ID || message.kind === "system" || message.quiet === true) return;
+  if (from === OWNER_SESSION_ID || message.kind === "system" || message.quiet === true)
+    return false;
   const lead = orchestratorNow(daemon);
-  if (recipient.id === lead || recipient.id === from) return;
+  if (recipient.id === lead || recipient.id === from) return false;
   const fromLead = message.fromLead ?? from === lead;
-  if (!fromLead && recipient.spawnedBy !== from && recipient.reportsTo !== from) return;
+  if (!fromLead && recipient.spawnedBy !== from && recipient.reportsTo !== from) return false;
   const tasks = daemon.openTasks.get(recipient.id) ?? [];
   const open = tasks.at(-1);
   const title =
@@ -104,6 +105,7 @@ export function noteTask(daemon: Daemon, message: Message, recipient: SessionRow
     { task: message.id, lead: from, title, reported: false },
   ]);
   persistTasks(daemon, recipient.id);
+  return true;
 }
 
 /** Tasks one helper keeps waiting for their turn. */

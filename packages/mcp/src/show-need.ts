@@ -120,9 +120,9 @@ export function outcomeLine(from: Asker, o: BoxOutcome): string {
     case "answered":
       return `The user ${EFFECT_WORDS[o.effect]} here for ${name}.`;
     case "elsewhere":
-      return `${name} was answered in Conveno or in its own window.`;
+      return `${name} was answered in Conveno or in its own window. ${STALE_BOX_HINT}`;
     case "window":
-      return `${name} was answered in its own window.`;
+      return `${name} was answered in its own window. ${STALE_BOX_HINT}`;
     case "gone":
       return `${name} stopped waiting.`;
     case "timeout":
@@ -130,6 +130,68 @@ export function outcomeLine(from: Asker, o: BoxOutcome): string {
     case "not_here":
       return `The user closed the box for ${name}. It is still open in Conveno and in its own window.`;
   }
+}
+
+/**
+ * Some hosts keep the box open after the server cancels it (Claude Code 2.1.339 ignores the
+ * `notifications/cancelled` the SDK sends when the request is aborted). Said right away, so the AI
+ * can tell the person that nothing they pick there changes anything.
+ */
+const STALE_BOX_HINT =
+  "The box may stay open in this window. If the user answers it, nothing changes: the first answer stands.";
+
+/** What the AI is told when the user answered a box that was already answered elsewhere. */
+export const lateAnswerNote = (names: readonly string[]): string =>
+  `The user answered a question box for ${names.join(" and ")} after it was already answered elsewhere. That answer was not used: the first answer stands. Tell the user so.`;
+
+/**
+ * Boxes closed because their need was answered elsewhere, kept for a while so a late answer to one
+ * of them (the host still showed it) is noticed and reported once, never silently ignored. The
+ * host's late reply reaches the SDK as a response to a request it no longer knows; the server's
+ * `onerror` hands those here.
+ */
+export function staleBoxes(now: () => number = Date.now, ttlMs = SHOW_NEED_MAX_MS) {
+  let open: { name: string; at: number }[] = [];
+  const notes: string[] = [];
+  return {
+    /** Boxes just closed because the need was answered elsewhere. */
+    add(askers: readonly Asker[]): void {
+      const t = now();
+      open = [
+        ...open.filter((b) => t - b.at < ttlMs),
+        ...askers.map((a) => ({ name: who(a), at: t })),
+      ];
+    },
+    /**
+     * An error the SDK reported. True when it was a form reply to a box closed earlier: the user
+     * answered it. Declined and closed boxes say nothing.
+     */
+    late(message: string): boolean {
+      if (!message.includes("unknown message ID")) return false;
+      const t = now();
+      open = open.filter((b) => t - b.at < ttlMs);
+      const json = message.slice(message.indexOf("{"));
+      let action: unknown;
+      try {
+        action = (JSON.parse(json) as { result?: { action?: unknown } }).result?.action;
+      } catch {
+        return false;
+      }
+      if (
+        open.length === 0 ||
+        (action !== "accept" && action !== "decline" && action !== "cancel")
+      ) {
+        return false;
+      }
+      const box = open.shift();
+      if (action === "accept" && box) notes.push(lateAnswerNote([box.name]));
+      return true;
+    },
+    /** The notes waiting for the AI, once each. */
+    take(): string[] {
+      return notes.splice(0);
+    },
+  };
 }
 
 const isNotFound = (e: unknown): boolean =>
@@ -172,7 +234,7 @@ async function showOne(
   pres: Presentation,
   timeoutMs: number,
   outer: AbortSignal | undefined,
-): Promise<{ outcome: BoxOutcome; fast: boolean }> {
+): Promise<{ outcome: BoxOutcome; fast: boolean; cancelled?: true }> {
   const { client } = deps;
   const now = deps.now ?? Date.now;
   const box = new AbortController();
@@ -198,7 +260,8 @@ async function showOne(
       box.abort();
       await formP;
       const kind = first.w === "answered" ? "elsewhere" : first.w === "window" ? "window" : "gone";
-      return { outcome: { kind }, fast: false };
+      // The abort sent the host `notifications/cancelled`; the box may still stay up there.
+      return { outcome: { kind }, fast: false, cancelled: true };
     }
     box.abort();
     const fast = now() - started < FORM_REFUSED_FAST_MS;
@@ -241,6 +304,8 @@ export interface ShowNeedRun {
   refusedFast: number;
   /** Boxes the person saw (anything that was not refused at once). */
   shown: number;
+  /** Askers whose box was closed because the need was answered elsewhere. */
+  stale: Asker[];
 }
 
 /**
@@ -259,6 +324,7 @@ export async function showNeeds(
   let refusedFast = 0;
   let shown = 0;
   let closed = false;
+  const stale: Asker[] = [];
   for (let n = 0; n < SHOW_NEED_MAX && !outer?.aborted; n++) {
     const left = deadline - now();
     if (left <= 0) break;
@@ -268,10 +334,13 @@ export async function showNeeds(
     if (!pres) break;
     const expires = pres.need.expiresAt ? Date.parse(pres.need.expiresAt) - now() : left;
     const timeout = Math.max(1_000, Math.min(left, Number.isNaN(expires) ? left : expires));
-    const { outcome, fast } = await showOne(deps, asker, pres, timeout, outer);
+    const { outcome, fast, cancelled } = await showOne(deps, asker, pres, timeout, outer);
     if (fast) refusedFast++;
     else shown++;
     lines.push(outcomeLine(pres.from, outcome));
+    if (cancelled && (outcome.kind === "elsewhere" || outcome.kind === "window")) {
+      stale.push(pres.from);
+    }
     if (outcome.kind === "not_here") {
       closed = true;
       break;
@@ -281,8 +350,8 @@ export async function showNeeds(
     lines.push(`${who(a)} is asking in its own window. The user answers there.`);
   }
   if (lines.length === 0)
-    return { text: "Nothing is waiting for the user here.", refusedFast, shown };
+    return { text: "Nothing is waiting for the user here.", refusedFast, shown, stale };
   if (closed) lines.push("Don't call show_need again until a new note arrives.");
   lines.push("Don't answer for these sessions yourself.");
-  return { text: lines.join("\n"), refusedFast, shown };
+  return { text: lines.join("\n"), refusedFast, shown, stale };
 }

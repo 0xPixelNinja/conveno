@@ -4,6 +4,7 @@ import type { CliKind } from "@conveno/protocol";
 import type { ConvenoClient } from "./client.js";
 import { CLIS, cliDescriptor } from "./clis/index.js";
 import type { Launcher } from "./launcher.js";
+import type { TurnEndNote } from "./turn-spool.js";
 import type { DaemonWake } from "./waker.js";
 
 /**
@@ -242,6 +243,13 @@ export interface Adapter {
    */
   uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<ConfigChange[]>;
   hook(event: string, input: unknown, ctx: HookContext): Promise<HookOutput>;
+  /**
+   * What an end-of-turn event reports (the conversation, how it ended, the final answer), read off
+   * the hook's input alone. `conveno hook` keeps it on disk until the daemon has taken the turn
+   * end, so a daemon that is frozen, restarting or too slow does not lose the result and leave the
+   * session "working". Undefined: this event is not a turn end, or the input names no conversation.
+   */
+  turnEnd?(event: string, input: unknown): TurnEndNote | undefined;
   /**
    * Called instead of `hook` when no session of this CLI is online (its MCP server may not have
    * registered yet). Prints nothing; best effort, it must not throw or take long.
