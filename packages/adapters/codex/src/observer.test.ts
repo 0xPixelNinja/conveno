@@ -479,6 +479,7 @@ describe("observer windows", () => {
     r.server.info.set("b", win("/w/one"));
     await until(() => r.opened.includes("open:b:/w/one"), 3000);
     expect(r.server.connectCount).toBeGreaterThanOrEqual(2);
+    expect(r.logs.filter((l) => l === "codex app-server: connected").length).toBeGreaterThanOrEqual(2);
     // The window that is still loaded was never closed.
     expect(r.opened).not.toContain("close:a");
   });

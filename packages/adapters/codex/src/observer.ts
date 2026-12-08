@@ -238,6 +238,8 @@ export function createCodexObserver(deps: CodexObserverDeps = {}): CodexObserver
     );
     closeConn(c);
     failures = 0;
+    // So the new connection is logged too.
+    lastState = "";
     void connectOnce();
   }
 
