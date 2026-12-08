@@ -81,7 +81,8 @@ export function turnStart(
   clearInterrupted(daemon, sessionId);
   if (!fromWake && !continuation) {
     personTyped(daemon, sessionId);
-    noteTypedTurn(daemon, sessionId);
+    // Typed while a turn runs: Claude Code holds the prompt and runs it after the turn's result.
+    noteTypedTurn(daemon, sessionId, row.status === "busy");
   }
   daemon.store.updateSession(
     sessionId,

@@ -145,8 +145,8 @@ describe("wake limits", () => {
     await send(c, y.id, "x", "again");
     expect((await wake(c, x.id)).messages).toEqual([]);
     expect((await sessionOf(c, x.id))?.wakeStopped?.reason).toBe("hourly");
-    // Neither another helper's message nor the lead's task lifts the pause.
-    await send(c, lead.id, "x", "go on");
+    // Neither another helper's message nor the lead's task lifts the pause, and send says it waits.
+    expect((await send(c, lead.id, "x", "go on")).deliveredTo.paused).toBe("hourly");
     expect((await wake(c, x.id)).messages).toEqual([]);
     expect((await sessionOf(c, x.id))?.wakeStopped?.reason).toBe("hourly");
     // The person's message does, and brings what waited with it.
@@ -154,6 +154,22 @@ describe("wake limits", () => {
     const got = (await wake(c, x.id)).messages.map((m) => bodyOf(m).text);
     expect(got).toEqual(["again", "go on", "carry on"]);
     expect((await sessionOf(c, x.id))?.wakeStopped).toBeUndefined();
+  });
+
+  it("says a session is paused for the hour only while the hour is still full", async () => {
+    const c = await setup({ limit: 1, windowMs: 60_000, chain: 20 });
+    const y = (await register(c, { name: "y", cli: "opencode" })).session;
+    const x = (await register(c, { name: "x", cli: "opencode" })).session;
+    expect((await send(c, y.id, "x", "start")).deliveredTo.paused).toBeUndefined();
+    await wake(c, x.id);
+    await c.call("turn.end", { sessionId: x.id, allowContinue: false });
+    // The hour is full: the next message is held, and send says so before any wake is refused.
+    expect((await send(c, y.id, "x", "again")).deliveredTo.paused).toBe("hourly");
+    expect((await wake(c, x.id)).messages).toEqual([]);
+    expect((await send(c, y.id, "x", "more")).deliveredTo.paused).toBe("hourly");
+    // The hour has room again: the next message goes on by itself.
+    if (h) h.clock.ms += 61_000;
+    expect((await send(c, y.id, "x", "later")).deliveredTo.paused).toBeUndefined();
   });
 
   it("holds the lead's task sent from the turn the pause notice started, and counts that turn", async () => {
@@ -243,7 +259,8 @@ describe("wake limits", () => {
     const b = (await register(c, { name: "b", cli: "opencode" })).session;
     await send(c, a.id, "b", "start");
     expect((await wake(c, b.id)).messages).toHaveLength(1);
-    await send(c, b.id, "a", "reply");
+    // Sent from a turn already at the back-and-forth limit: send says it waits.
+    expect((await send(c, b.id, "a", "reply")).deliveredTo.paused).toBe("chain");
     await c.call("turn.end", { sessionId: b.id, allowContinue: false });
     expect((await wake(c, a.id)).messages).toEqual([]);
     expect((await sessionOf(c, a.id))?.wakeStopped?.reason).toBe("chain");
@@ -259,16 +276,18 @@ describe("wake limits", () => {
     const x = (await register(c, { name: "x", cli: "opencode" })).session;
     await send(c, a.id, "b", "start");
     expect((await wake(c, b.id)).messages).toHaveLength(1);
-    await send(c, b.id, "a", "reply");
+    // Sent from a turn already at the back-and-forth limit: send says it waits.
+    expect((await send(c, b.id, "a", "reply")).deliveredTo.paused).toBe("chain");
     await c.call("turn.end", { sessionId: b.id, allowContinue: false });
     expect((await wake(c, a.id)).messages).toEqual([]);
     expect((await sessionOf(c, a.id))?.wakeStopped?.reason).toBe("chain");
-    await send(c, x.id, "a", "fresh");
+    expect((await send(c, x.id, "a", "fresh")).deliveredTo.paused).toBe("chain");
     expect((await wake(c, a.id)).messages).toEqual([]);
     // The person types in its window: what it holds from the old chain starts over.
     await c.call("turn.start", { sessionId: a.id, typed: true });
     await c.call("turn.end", { sessionId: a.id, allowContinue: false });
     expect((await wake(c, a.id)).messages.map((m) => bodyOf(m).text)).toEqual(["reply", "fresh"]);
+    expect((await send(c, x.id, "a", "next")).deliveredTo.paused).toBeUndefined();
   });
 
   it("does not tell a paused lead about itself, and keeps its helpers' needs on Conveno's screen", async () => {

@@ -107,6 +107,94 @@ describe("task results", () => {
     expect(got[0]?.result?.afterPerson).toBe(true);
   });
 
+  it("reports a prompt the person typed while the task ran, which the CLI runs after the result", async () => {
+    const { c, lead, worker } = await setup();
+    await send(c, lead.id, "agy", "Name a moon");
+    await wake(c, worker.id);
+    await c.call("turn.start", { sessionId: worker.id });
+    // Typed while the task's turn runs: Claude Code fires its prompt hook now and holds the prompt.
+    await c.call("turn.start", { sessionId: worker.id });
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "completed",
+      finalText: "Titan.",
+      nativeTurnId: "p1",
+    });
+    // The held prompt runs as its own turn, with no prompt hook.
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "completed",
+      finalText: "Blue, as you asked.",
+      nativeTurnId: "p2",
+    });
+    const got = await results(c, lead.id);
+    expect(got.map((m) => bodyOf(m).text)).toEqual(["Blue, as you asked.", "Titan."]);
+    expect(got[0]?.result?.afterPerson).toBe(true);
+    // The task is done: the person's own chat after that stays in the window.
+    await c.call("turn.start", { sessionId: worker.id });
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "completed",
+      finalText: "private",
+      nativeTurnId: "p3",
+    });
+    expect(await results(c, lead.id)).toHaveLength(2);
+  });
+
+  it("keeps the person's chat private when a prompt typed mid-task ran inside the task's turn", async () => {
+    const { c, lead, worker } = await setup();
+    await send(c, lead.id, "agy", "Name a sea");
+    await wake(c, worker.id);
+    await c.call("turn.start", { sessionId: worker.id });
+    await c.call("turn.start", { sessionId: worker.id });
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "completed",
+      finalText: "Coral Sea, and green.",
+      nativeTurnId: "q1",
+    });
+    // No held turn followed: the person's next prompt is their own.
+    await c.call("turn.start", { sessionId: worker.id });
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "completed",
+      finalText: "private",
+      nativeTurnId: "q2",
+    });
+    expect(await results(c, lead.id)).toHaveLength(1);
+  });
+
+  it("does not take a wake's turn after the result for a held prompt", async () => {
+    const { c, lead, worker } = await setup();
+    const other = (await register(c, { name: "peer", cli: "opencode" })).session;
+    await send(c, lead.id, "agy", "Name a river");
+    await wake(c, worker.id);
+    await c.call("turn.start", { sessionId: worker.id });
+    await c.call("turn.start", { sessionId: worker.id });
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "completed",
+      finalText: "Nile.",
+      nativeTurnId: "r1",
+    });
+    await send(c, other.id, "agy", "fyi");
+    expect((await wake(c, worker.id)).messages).toHaveLength(1);
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "completed",
+      finalText: "Noted.",
+      nativeTurnId: "r2",
+    });
+    expect(await results(c, lead.id)).toHaveLength(1);
+  });
+
   it("says in the send result when no answer comes back by itself, and whether the window is busy", async () => {
     const { c, lead, worker } = await setup();
     const third = (await register(c, { name: "oc", cli: "opencode" })).session;

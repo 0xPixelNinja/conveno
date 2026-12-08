@@ -484,6 +484,28 @@ describe("awaitsFirstMessage", () => {
   });
 });
 
+describe("awaitsFirstMessage for a Codex window with its own server", () => {
+  it("is set once a new Codex window has gone a while without its conversation", async () => {
+    const c = await h.authed();
+    const lead = (await register(c, { cli: "claude", hostPid: 921, pid: 2 })).session;
+    const cx = (await register(c, { cli: "codex", hostPid: 922, pid: 3 })).session;
+    // Just opened: the shared server normally shows its conversation in a moment.
+    expect((await byId(c, cx.id))?.awaitsFirstMessage).toBeUndefined();
+    h.clock.ms += 10_000;
+    expect((await byId(c, cx.id))?.awaitsFirstMessage).toBe(true);
+    const sent = await c.call("message.send", {
+      sessionId: lead.id,
+      to: cx.id,
+      kind: "text",
+      body: { text: "hi" },
+    });
+    expect(sent.deliveredTo).toMatchObject({ awaitsFirstMessage: true, cli: "codex" });
+    // Its first prompt binds its conversation: it wakes from then on.
+    await c.call("session.setNative", { sessionId: cx.id, nativeId: "thread-1" });
+    expect((await byId(c, cx.id))?.awaitsFirstMessage).toBeUndefined();
+  });
+});
+
 describe("awaitsFirstMessage for Grok on Windows", () => {
   it("is set on an idle Grok window with no watcher, and not on other computers", async () => {
     await h.stop();

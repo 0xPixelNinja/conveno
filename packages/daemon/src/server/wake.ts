@@ -39,15 +39,32 @@ export function tierFor(daemon: Daemon, row: SessionRow): DeliveryTier {
 }
 
 /**
+ * How long a new Codex window may go without its conversation before Conveno takes it for one that
+ * keeps its own server: the shared server's window is normally found within a second or two.
+ */
+export const CODEX_OWN_SERVER_AFTER_MS = 10_000;
+
+/**
  * A window nothing can wake before the person types in it: an Antigravity window that has not had
- * its first turn (its hooks have not bound a conversation yet, no `nativeId`), or a Grok window on
+ * its first turn (its hooks have not bound a conversation yet, no `nativeId`), a Grok window on
  * Windows whose watcher is not running (the agent starts it after its first answer; a message waits
- * until then). True only while the window is not wakeable some other way.
+ * until then), or a Codex window that keeps its own server (`codex --profile`, `--no-daemon`, ...):
+ * the shared server never shows its conversation, so it has none until its first prompt. True only
+ * while the window is not wakeable some other way.
  */
 export function awaitsFirstMessage(daemon: Daemon, row: SessionRow): boolean {
   if (row.status === "offline") return false;
   if (row.cli === "antigravity")
     return row.nativeId === undefined && tierFor(daemon, row) === "next_turn";
+  if (row.cli === "codex") {
+    return (
+      row.nativeId === undefined &&
+      row.status === "idle" &&
+      !row.spawned &&
+      daemon.now().getTime() - Date.parse(row.startedAt) >= CODEX_OWN_SERVER_AFTER_MS &&
+      tierFor(daemon, row) === "next_turn"
+    );
+  }
   return (
     row.cli === "grok" &&
     row.status !== "busy" &&

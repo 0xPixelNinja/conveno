@@ -69,7 +69,13 @@ The daemon (`packages/daemon/src/server/windows.ts`) turns each window into a se
 - Sessions of windows the server lists stay online without heartbeats (their MCP process may be serving another window). A window the server unloads (`thread/closed`, about 60 s after the last client left) or a lost connection takes its session offline, unless an MCP process holds that session. The same window listed again brings it back under its name.
 - A window whose process has exited stays loaded for about 60 s. A message sent in that gap runs a turn nobody sees (it is in the thread's history on the next `codex resume`). Conveno does not look at the TUI process to tell.
 
-Windows that use their own embedded server (`--no-daemon`, `--oss`, `--profile`, `-c` overrides other than `features.*`, `--strict-config`, and the other cases above) are not in the shared server's list. Nothing outside them can reach a window like that, so Conveno does not try: its messages arrive after its first prompt, as before. `conveno doctor` says so.
+Windows that use their own embedded server (`--no-daemon`, `--oss`, `--profile`, `-c` overrides other than `features.*`, `--strict-config`, and the other cases above) are not in the shared server's list. Nothing outside them can reach a window like that, so Conveno does not try: its messages arrive after its first prompt, as before. `conveno doctor` says so. A Codex window that has no conversation 10 s after it registered is taken for one of these: `send` tells the sender that it wakes only after its first message and asks it to have the person type there, and Conveno's screen shows it as waiting for its first message.
+
+The shared server updates itself and restarts. On Windows the observer talks to it through `codex app-server proxy`, which stays up across that restart without saying anything. So while connected, the observer lists the loaded threads again every 30 s: a new server's windows are found that way, and a list that fails or gets no answer makes it connect again, which reaches the new server and lists every window afresh.
+
+### Answers Conveno cannot read
+
+A task's result is Codex's last agent message of the turn. A model (or a gateway in front of one) that answers with a reasoning item only, and no message, leaves Codex with no answer text (`last_agent_message: null` in its rollout). The lead then gets "finished the turn, but Conveno could not read its answer". That is the model's reply, not a lost message: use a model that answers with text.
 
 Checked live with codex-cli 0.174.0, the real TUI and the Conveno daemon from this tree (scratch `CODEX_HOME` and data folder, no sign-in, a local fake model): a message woke the TUI's thread through `thread/queue/add` and showed as delivered; a pending approval in the TUI showed as a need and cleared when answered in the window. The Windows proxy path was not run.
 

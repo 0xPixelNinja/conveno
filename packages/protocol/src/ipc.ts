@@ -227,6 +227,13 @@ const SendResult = z.object({
     awaitsFirstMessage: z.literal(true).optional(),
     /** The recipient is in a turn: the message starts after it. Unset: it starts now. */
     busy: z.literal(true).optional(),
+    /**
+     * A limit paused the recipient, so the message waits: `chain` (back-and-forth) until the person
+     * writes, `hourly` until the hour has room again or the person writes.
+     */
+    paused: z.enum(["chain", "hourly"]).optional(),
+    /** The closed window the sender named: the message went to the open one in its folder instead. */
+    insteadOf: SessionName.optional(),
   }),
 });
 

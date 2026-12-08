@@ -200,3 +200,44 @@ describe("lead log", () => {
     expect(lines().at(-1)).toMatch(/^\S+ lead=none previous=alpha via=ended$/);
   });
 });
+
+describe("a closed window by name", () => {
+  const sendTo = (c: Awaited<ReturnType<Harness["authed"]>>, from: string, to: string) =>
+    c.call("message.send", { sessionId: from, to, kind: "text", body: { text: "go" } });
+
+  it("goes to the one window of that tool open in the same folder, and says so", async () => {
+    const c = await h.authed();
+    const lead = (await register(c, { name: "main", hostPid: 7000 })).session;
+    await register(c, { name: "codex@p-1", cli: "codex", hostPid: 7001 });
+    await goOffline(7001);
+    const open = (await register(c, { name: "codex@p-2", cli: "codex", hostPid: 7002 })).session;
+    // A plain tool word already means the open one.
+    expect((await sendTo(c, lead.id, "codex")).deliveredTo.id).toBe(open.id);
+    // The old name the lead remembers reaches the open window too.
+    const r = await sendTo(c, lead.id, "codex@p-1");
+    expect(r.deliveredTo).toMatchObject({ id: open.id, insteadOf: "codex@p-1" });
+  });
+
+  it("keeps the message for the closed window when no window of that tool is open in its folder", async () => {
+    const c = await h.authed();
+    const lead = (await register(c, { name: "main", hostPid: 7000 })).session;
+    const old = (await register(c, { name: "codex@p-1", cli: "codex", hostPid: 7001 })).session;
+    await goOffline(7001);
+    await register(c, { name: "codex@q-1", cli: "codex", hostPid: 7002, cwd: "/elsewhere" });
+    const r = await sendTo(c, lead.id, "codex@p-1");
+    expect(r.deliveredTo).toMatchObject({ id: old.id, presence: "offline" });
+    expect(r.deliveredTo.insteadOf).toBeUndefined();
+  });
+
+  it("asks the sender to pick when several windows of that tool are open in its folder", async () => {
+    const c = await h.authed();
+    const lead = (await register(c, { name: "main", hostPid: 7000 })).session;
+    await register(c, { name: "codex@p-1", cli: "codex", hostPid: 7001 });
+    await goOffline(7001);
+    await register(c, { name: "codex@p-2", cli: "codex", hostPid: 7002 });
+    await register(c, { name: "codex@p-3", cli: "codex", hostPid: 7003 });
+    await expect(sendTo(c, lead.id, "codex@p-1")).rejects.toThrow(
+      "codex@p-1 is closed. These Codex windows are open in its folder: codex@p-2, codex@p-3. Pick one.",
+    );
+  });
+});

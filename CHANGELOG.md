@@ -30,6 +30,11 @@
 
 ### Fixed
 
+- A message to a session that a limit paused no longer says "It starts on it now". The lead is told it is paused and waits until the person writes to it, or, for the hourly limit, until the hour has room again.
+- What the person types in a Claude Code helper's window while its task runs now reaches the lead, even when Claude Code holds it and runs it after the task's result.
+- A message sent by name to a Codex window that was closed goes to the Codex window open in the same folder, and the lead is told. With several open there, the lead is asked to pick one.
+- After Codex's background server updates itself, its open windows and new ones show up in Conveno again without restarting anything. Conveno now checks the server's list every 30 seconds and connects again when it gets no answer.
+- A Codex window started with its own server (for example `codex --profile`) is now shown as waiting for its first message, and the lead is told to ask the person to type there first, instead of "Saved for its next turn".
 - A lead window you quit and brought back (`codex resume`, `claude --resume`) is asked for a helper's question again. Before, Conveno forgot that the window could show a question box, so the lead was told to send you to Conveno's screen instead.
 
 - Codex: while a window waits on a permission or a question, Conveno reads the conversation again every few seconds. If Codex's shared background server restarted behind the scenes (it updates itself), the "needs you" line now goes away instead of staying for good. A turn that ends already cleared it.
