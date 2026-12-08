@@ -35,6 +35,8 @@ export class FakeDaemon {
   holder: SessionId | null = null;
   readonly deviceId: DeviceId = newDeviceId();
   now = (): string => new Date().toISOString();
+  /** Delivery tier the fake reports per recipient id; `inbox` when not set. */
+  tiers = new Map<string, "inbox" | "next_turn">();
   private all = (): Session[] => [...this.sessions.values()];
   private need(id: SessionId): Session {
     const s = this.sessions.get(id);
@@ -235,7 +237,7 @@ export class FakeDaemon {
         this.mailboxes.get(target.id)?.push(createEntry(message, this.now()));
         return {
           message,
-          delivery: "inbox" as const,
+          delivery: (this.tiers.get(target.id as string) ?? "inbox") as "inbox" | "next_turn",
           deliveredTo: { id: target.id, name: target.name as Session["name"] },
         };
       }),

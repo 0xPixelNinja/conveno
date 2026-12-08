@@ -89,7 +89,7 @@ exit 2 · ref e_usage
 `;
 
 exports[`init > --dry-run prints the plan and diffs, exits 0 and writes nothing 1`] = `
-"Looking for AI tools on this machine
+"Looking for AI tools on this computer
   ✓ claude  Claude Code  2.1.4  ~/.claude.json
 
 Conveno would change 2 files. Nothing else is touched.
@@ -311,7 +311,7 @@ exit 2 · ref e_no_tty
 `;
 
 exports[`init > prints the plan and exits 2 without a terminal or --yes, changing nothing > stdout 1`] = `
-"Looking for AI tools on this machine
+"Looking for AI tools on this computer
   ✓ claude  Claude Code  2.1.4  ~/.claude.json
 
 Conveno will change 2 files. Nothing else is touched.
@@ -535,7 +535,7 @@ exit 1 · ref e_plan
 `;
 
 exports[`init > with --yes backs up, writes files, records a manifest and notes the Codex trust step 1`] = `
-"Looking for AI tools on this machine
+"Looking for AI tools on this computer
   ✓ claude  Claude Code  2.1.4   ~/.claude.json
   ✓ codex   Codex        0.46.0  ~/.codex/config.toml
 

@@ -141,7 +141,13 @@ export function formNeed(form: unknown, canAnswer: boolean): MappedNeed | undefi
       str(x?.title),
       str(x?.description),
     ].filter((p): p is string => p !== undefined);
-    if (parts.length > 0) return parts.join("\n");
+    // A heading and the question after it stay apart: "Pick: Which one?".
+    if (parts.length > 0) {
+      return parts.reduce(
+        (all, p) => (all === "" ? p : `${all}${/[.!?:]$/.test(all) ? " " : ": "}${p}`),
+        "",
+      );
+    }
     return visible
       .map((v) => str(v.title) ?? v.key)
       .join("\n")

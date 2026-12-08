@@ -101,7 +101,7 @@ async function toolsToSet(
 
 function printDetections(ctx: Ctx, found: Found[]): void {
   const t = ctx.theme;
-  ctx.out(`${t.bold("Looking for AI tools on this machine")}\n`);
+  ctx.out(`${t.bold("Looking for AI tools on this computer")}\n`);
   const rows = found.map(({ adapter, detection }) =>
     detection.installed
       ? [

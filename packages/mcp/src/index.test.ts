@@ -312,6 +312,15 @@ describe("tools", () => {
     const bName = (await b.text("whoami")).text.match(/Name: (\S+)/)?.[1] ?? "";
     const quiet = await a.text("send", { to: bName, text: "for the record", wake: false });
     expect(quiet.text).toContain("Recorded only");
+    // An inbox-tier tool shows no message on its next turn: say where it waits.
+    expect(quiet.text).toContain("waits in their inbox until they check it");
+    expect(quiet.text).not.toContain("next turn");
+    const c = await startPeer(root, "codex");
+    const cName = (await c.text("whoami")).text.match(/Name: (\S+)/)?.[1] ?? "";
+    const cId = [...daemon.sessions.values()].find((x) => x.name === cName)?.id ?? "";
+    daemon.tiers.set(cId as never, "next_turn");
+    const nextTurn = await a.text("send", { to: cName, text: "for the record", wake: false });
+    expect(nextTurn.text).toContain("shows with their next turn");
     const call = daemon.calls.filter((c) => c.method === "message.send").at(-1);
     expect(call?.params).toMatchObject({ wake: false });
     const r = await a.text("notify_when_done", { session: bName });

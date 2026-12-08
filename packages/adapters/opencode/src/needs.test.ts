@@ -111,7 +111,7 @@ describe("formNeed: the question form", () => {
     expect(m?.need).toEqual({
       id: "frm_x",
       kind: "question",
-      text: "Pick a color\nWhich color do you want to pick?",
+      text: "Pick a color: Which color do you want to pick?",
       options: [
         { id: "Red", label: "Red", effect: "other" },
         { id: "Blue", label: "Blue", effect: "other" },
@@ -138,7 +138,7 @@ describe("formNeed: the question form", () => {
 
   it("keeps a form title other than Questions", () => {
     const m = formNeed(form([field()], { title: "Setup" }), true);
-    expect(m?.need.text).toBe("Setup\nPick a color\nWhich color do you want to pick?");
+    expect(m?.need.text).toBe("Setup: Pick a color: Which color do you want to pick?");
   });
 
   it("a plain string field with no options takes text", () => {
@@ -222,7 +222,7 @@ describe("formNeed: shown in the window instead", () => {
 
   it("the window text names the question", () => {
     const m = formNeed(form([field()]), false);
-    expect(m?.need.text).toBe("Pick a color\nWhich color do you want to pick?");
+    expect(m?.need.text).toBe("Pick a color: Which color do you want to pick?");
   });
 
   it("is undefined for a bad id, no fields or a broken field", () => {

@@ -160,10 +160,10 @@ function servers(config: Record<string, unknown>): Record<string, unknown> | und
 }
 
 async function detect(env: AdapterEnv): Promise<Detection> {
-  const custom = customConfig(env);
-  const configPaths = custom
-    ? [custom]
-    : [join(configDir(env), "opencode.jsonc"), join(configDir(env), "opencode.json")];
+  // The file setup will edit: the one that exists, else the one it would create.
+  const configPaths = [
+    (await locateConfig(env).catch(() => undefined))?.path ?? join(configDir(env), "opencode.json"),
+  ];
   try {
     const res = await env.exec("opencode", ["--version"]);
     if (res.code !== 0) return { installed: false, configPaths };
