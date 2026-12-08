@@ -13,7 +13,6 @@ import { emit, emitSession } from "./events.js";
 import { leadName, logLead } from "./lead.js";
 import { forgetNeeds } from "./needs.js";
 import { syncObserved } from "./observe.js";
-import { merge } from "./binding.js";
 import { moveTask } from "./results.js";
 import { ALIAS_MS, depart, markAway, samePath } from "./sessions.js";
 import { retryDaemonWakes } from "./wake.js";
