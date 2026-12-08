@@ -773,6 +773,10 @@ async function untrustChanges(
   ];
 }
 
+/** What `conveno doctor` says about windows Codex keeps to itself. */
+export const EMBEDDED_NOTE =
+  "A window wakes on a message even before its first prompt, when Codex uses its shared background server (the default). A window started with --no-daemon, --oss, --profile or -c keeps its own server: Conveno cannot reach it and its messages arrive after its first prompt.";
+
 export function createCodexAdapter(deps: TrustDeps = {}): Adapter & {
   daemonWake: typeof daemonWake;
   observer: typeof codexObserver;
@@ -787,6 +791,9 @@ export function createCodexAdapter(deps: TrustDeps = {}): Adapter & {
       return [...(await planMcp(env)), ...(await planHooks(env))];
     },
     optional: [createTrustOption(deps)],
+    async doctorNotes() {
+      return [EMBEDDED_NOTE];
+    },
     async uninstallPlan(env, baseline) {
       return [
         ...(await untrustChanges(env, deps, await uninstallMcp(env), baseline)),

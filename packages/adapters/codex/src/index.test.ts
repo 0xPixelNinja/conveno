@@ -75,6 +75,15 @@ describe("exports", () => {
   });
 });
 
+describe("doctor notes", () => {
+  it("says plainly that a window with its own server gets messages after its first prompt", async () => {
+    const notes = (await codexAdapter.doctorNotes?.(env())) ?? [];
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatch(/--no-daemon/);
+    expect(notes[0]).toMatch(/after its first prompt/);
+  });
+});
+
 describe("detect", () => {
   it("reports version and config paths", async () => {
     const d = await named.detect(env());

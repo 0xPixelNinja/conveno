@@ -252,7 +252,14 @@ export function bind(daemon: Daemon, p: IpcParams<"session.bind">) {
     }
   }
   if (holder) {
-    if (caller && caller.id !== holder.id) return { session: merge(daemon, caller, holder, p.pid) };
+    if (caller && caller.id !== holder.id) {
+      // One Codex MCP process serves every window in a folder and acts as each in turn: the
+      // session it acted as before is another window's, and stays.
+      if (!oneWindowPerHost(p.cli) && caller.nativeId !== undefined) {
+        return { session: view(daemon, holder) };
+      }
+      return { session: merge(daemon, caller, holder, p.pid) };
+    }
     if (!caller) touchHook(daemon, holder.id);
     return { session: view(daemon, holder) };
   }

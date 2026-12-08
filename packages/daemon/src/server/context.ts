@@ -86,6 +86,13 @@ export class Daemon {
   readonly interrupted = new Set<string>();
   /** Per-CLI observers of the CLI's own server (Codex app-server). Set once at start. */
   observers: Partial<Record<CliKind, DaemonObserver>> = {};
+  /**
+   * Windows an observer reported open, by conversation id, with their folder. A session holding
+   * one of these ids is alive while it is listed, whatever its MCP server says. In memory only.
+   */
+  readonly windows = new Map<string, { cli: CliKind; cwd: string }>();
+  /** Windows being given a session right now, so one is made once. */
+  readonly adopting = new Set<string>();
   /** The last watch list given to each observer, to call it only on a change. */
   readonly observedWatch = new Map<string, string>();
   /** Daemon wakes an observer may confirm, by wake id, oldest first. In memory only. */

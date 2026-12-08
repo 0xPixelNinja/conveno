@@ -1,13 +1,15 @@
 // Read-only observer of the Codex app-server daemon. It reports what the daemon says about the
-// watched threads and queues wakes through `thread/queue/add`, confirming them by looking for the
-// queued text's `clientId` in the thread's recent turns. It never resumes, starts or answers
-// anything.
+// watched threads, tells the daemon which windows are open (even before their first prompt: the
+// shared server loads a window's thread at launch), and queues wakes through `thread/queue/add`,
+// confirming them by looking for the queued text's `clientId` in the thread's recent turns. It
+// never resumes, starts or answers anything.
 
 import type {
   ConfirmableWake,
   DaemonObserver,
   ObservedThread,
   ObserverSink,
+  OpenedThread,
   WakeOutcome,
 } from "@conveno/core";
 import { RpcClient, RpcClosedError, RpcError, RpcTimeoutError } from "./app-server/rpc.js";
@@ -59,6 +61,22 @@ function toObserved(nativeId: string, status: Status): ObservedThread {
   return { nativeId, active: status.type === "active", waitingOn };
 }
 
+/**
+ * The window a thread object describes, or undefined for what is not one: an ephemeral thread
+ * (title helpers), a subagent or other child thread, a thread another tool started (an IDE), or
+ * one with no folder.
+ */
+export function windowOf(t: Record<string, unknown>): OpenedThread | undefined {
+  if (typeof t.id !== "string" || t.id === "") return undefined;
+  if (typeof t.cwd !== "string" || t.cwd === "") return undefined;
+  if (t.ephemeral !== false || t.threadSource !== "user") return undefined;
+  if (t.parentThreadId !== null && t.parentThreadId !== undefined) return undefined;
+  if (t.originator !== "codex-tui") return undefined;
+  return { nativeId: t.id, cwd: t.cwd };
+}
+
+const IGNORED_MAX = 500;
+
 const clientIdOf = (wakeId: string) => `conveno-${wakeId}`;
 
 export function createCodexObserver(deps: CodexObserverDeps = {}): CodexObserver {
@@ -80,6 +98,13 @@ export function createCodexObserver(deps: CodexObserverDeps = {}): CodexObserver
   let sink: ObserverSink | undefined;
   let stopped = false;
   let watched = new Set<string>();
+  /** Sessions of Codex that are online, with or without a thread: the reason to stay connected. */
+  let online = 0;
+  /** Windows the sink has been told about and not told are closed. */
+  const windows = new Map<string, string>();
+  /** Threads found not to be windows, so a status change does not read them again. */
+  const ignored = new Set<string>();
+  const learning = new Set<string>();
   let conn: Conn | undefined;
   let connecting: Promise<Conn | undefined> | undefined;
   let failures = 0;
@@ -108,6 +133,7 @@ export function createCodexObserver(deps: CodexObserverDeps = {}): CodexObserver
   };
   let wakesInFlight = 0;
   const hasPending = () => pending.size > 0 || wakesInFlight > 0;
+  const interested = () => watched.size > 0 || online > 0;
 
   const unref = (t: ReturnType<typeof setTimeout>) => {
     (t as { unref?: () => void }).unref?.();
@@ -134,19 +160,20 @@ export function createCodexObserver(deps: CodexObserverDeps = {}): CodexObserver
   }
 
   function maybeIdle() {
-    if (conn && watched.size === 0 && !hasPending()) {
+    if (conn && !interested() && !hasPending()) {
       reported.clear();
+      for (const id of [...windows.keys()]) windowClosed(id);
       closeConn(conn);
     }
   }
 
   function scheduleRetry() {
-    if (retryTimer || stopped || watched.size === 0) return;
+    if (retryTimer || stopped || !interested()) return;
     const delay = Math.min(firstMs * 2 ** Math.max(0, failures - 1), maxMs);
     retryTimer = unref(
       setT(() => {
         retryTimer = undefined;
-        if (stopped || watched.size === 0 || conn) return;
+        if (stopped || !interested() || conn) return;
         void connectOnce();
       }, delay),
     );
@@ -213,11 +240,11 @@ export function createCodexObserver(deps: CodexObserverDeps = {}): CodexObserver
     noteState("connected", "codex app-server: connected");
     rpc.onNotification((m, p) => onNotification(c, m, p));
     rpc.onClose(() => lost(c));
-    if (watched.size === 0 && !hasPending()) {
+    if (!interested() && !hasPending()) {
       closeConn(c);
       return c;
     }
-    if (watched.size > 0) void syncIds(c, [...watched]);
+    void syncAll(c);
     if (hasPending()) schedulePoll();
     return c;
   }
@@ -227,12 +254,19 @@ export function createCodexObserver(deps: CodexObserverDeps = {}): CodexObserver
     conn = undefined;
     noteState("lost", "codex app-server: connection lost");
     for (const id of [...reported]) gone(id);
+    // With the server gone its windows are gone too: they are listed again on the next connect.
+    for (const id of [...windows.keys()]) windowClosed(id);
+    ignored.clear();
     failures = Math.max(failures, 1);
     scheduleRetry();
   }
 
-  async function syncIds(c: Conn, ids: string[]) {
-    if (ids.length === 0) return;
+  /**
+   * After a connect: every loaded thread is read once. Watched ones report their state; those that
+   * are a person's window are announced together (the daemon decides which session each one is
+   * after seeing them all); windows seen before that are gone are closed.
+   */
+  async function syncAll(c: Conn, only?: readonly string[]) {
     try {
       const loaded = new Set<string>();
       let cursor: string | null = null;
@@ -245,21 +279,68 @@ export function createCodexObserver(deps: CodexObserverDeps = {}): CodexObserver
         cursor = typeof res.nextCursor === "string" ? res.nextCursor : null;
         if (!cursor) break;
       }
-      for (const id of ids) {
-        if (conn !== c || !watched.has(id) || !loaded.has(id)) continue;
+      const found: OpenedThread[] = [];
+      for (const id of loaded) {
+        const wantStatus = watched.has(id) && (only === undefined || only.includes(id));
+        const wantWindow = only === undefined && !windows.has(id) && !ignored.has(id);
+        if (!wantStatus && !wantWindow) continue;
         try {
           const r = obj(await c.rpc.request("thread/read", { threadId: id }, reqMs));
-          if (conn !== c || !watched.has(id)) continue;
-          report(id, obj(obj(r.thread).status));
+          if (conn !== c) return;
+          const t = obj(r.thread);
+          if (wantStatus && watched.has(id)) report(id, obj(t.status));
+          if (wantWindow) {
+            const w = windowOf({ ...t, id });
+            if (w) found.push(w);
+            else noteIgnored(id);
+          }
         } catch (e) {
           if (e instanceof RpcClosedError) return;
           log(`codex app-server: thread/read failed (${errText(e)})`);
         }
       }
+      if (conn !== c) return;
+      if (only === undefined) {
+        for (const id of [...windows.keys()]) if (!loaded.has(id)) windowClosed(id);
+      }
+      for (const w of found) windowOpened(w);
     } catch (e) {
       if (!(e instanceof RpcClosedError)) {
         log(`codex app-server: thread/loaded/list failed (${errText(e)})`);
       }
+    }
+  }
+
+  function noteIgnored(id: string) {
+    if (ignored.size >= IGNORED_MAX) ignored.clear();
+    ignored.add(id);
+  }
+  function windowOpened(w: OpenedThread) {
+    if (windows.get(w.nativeId) === w.cwd) return;
+    windows.set(w.nativeId, w.cwd);
+    safe((s) => s.threadOpened(w));
+  }
+  function windowClosed(id: string) {
+    ignored.delete(id);
+    if (!windows.delete(id)) return;
+    safe((s) => s.threadClosed(id));
+  }
+
+  /** A thread this connection has not described yet (a resume, or a start it missed). */
+  async function learn(c: Conn, id: string) {
+    if (learning.has(id)) return;
+    learning.add(id);
+    try {
+      const r = obj(await c.rpc.request("thread/read", { threadId: id }, reqMs));
+      if (conn !== c) return;
+      const w = windowOf({ ...obj(r.thread), id });
+      if (w) windowOpened(w);
+      else noteIgnored(id);
+    } catch (e) {
+      if (!(e instanceof RpcClosedError))
+        log(`codex app-server: thread/read failed (${errText(e)})`);
+    } finally {
+      learning.delete(id);
     }
   }
 
@@ -271,12 +352,22 @@ export function createCodexObserver(deps: CodexObserverDeps = {}): CodexObserver
       if (typeof id !== "string") return;
       if (watched.has(id)) report(id, obj(p.status));
       if (pending.has(id)) void checkPending(id);
+      // A window that was closed and comes back (`codex resume`) sends only a status change.
+      if (obj(p.status).type !== "notLoaded" && !windows.has(id) && !ignored.has(id)) {
+        void learn(c, id);
+      }
     } else if (method === "thread/closed") {
       const id = p.threadId;
-      if (typeof id === "string" && watched.has(id)) gone(id);
+      if (typeof id !== "string") return;
+      if (watched.has(id)) gone(id);
+      windowClosed(id);
     } else if (method === "thread/started") {
       const t = obj(p.thread);
-      if (typeof t.id === "string" && watched.has(t.id) && t.status) report(t.id, obj(t.status));
+      if (typeof t.id !== "string") return;
+      if (watched.has(t.id) && t.status) report(t.id, obj(t.status));
+      const w = windowOf(t);
+      if (w) windowOpened(w);
+      else noteIgnored(t.id);
     }
   }
 
@@ -356,13 +447,15 @@ export function createCodexObserver(deps: CodexObserverDeps = {}): CodexObserver
       sink = s;
     },
 
-    watch(ids) {
+    watch(ids, ctx) {
       if (stopped) return;
       const next = new Set(ids);
       const added = [...next].filter((id) => !watched.has(id));
       for (const id of [...reported]) if (!next.has(id)) reported.delete(id);
       watched = next;
-      if (next.size === 0) {
+      const before = online;
+      online = ctx?.online ?? 0;
+      if (!interested()) {
         if (retryTimer) {
           clearT(retryTimer);
           retryTimer = undefined;
@@ -372,8 +465,15 @@ export function createCodexObserver(deps: CodexObserverDeps = {}): CodexObserver
         return;
       }
       if (conn) {
-        void syncIds(conn, added);
-      } else if (!connecting && !retryTimer) {
+        if (added.length > 0) void syncAll(conn, added);
+      } else if (!connecting) {
+        // A window just opened (a new Codex session): look for the server now, not after a backoff.
+        if (online > before && retryTimer) {
+          clearT(retryTimer);
+          retryTimer = undefined;
+          failures = 0;
+        }
+        if (retryTimer) return;
         if (failures > 0) scheduleRetry();
         else void connectOnce();
       }

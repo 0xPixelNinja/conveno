@@ -23,6 +23,7 @@ interface Rig {
   threads: ObservedThread[];
   logs: string[];
   wakes: string[];
+  opened: string[];
 }
 const open: CodexObserver[] = [];
 function rig(over: Parameters<typeof createCodexObserver>[0] = {}, throwing = false): Rig {
@@ -35,7 +36,7 @@ function rig(over: Parameters<typeof createCodexObserver>[0] = {}, throwing = fa
     ...over,
   });
   open.push(obs);
-  const r: Rig = { server, obs, events: [], threads: [], logs: [], wakes: [] };
+  const r: Rig = { server, obs, events: [], threads: [], logs: [], wakes: [], opened: [] };
   const sink: ObserverSink = {
     thread: (t) => {
       r.threads.push(t);
@@ -43,6 +44,8 @@ function rig(over: Parameters<typeof createCodexObserver>[0] = {}, throwing = fa
       if (throwing) throw new Error("boom");
     },
     threadGone: (id) => r.events.push(`gone:${id}`),
+    threadOpened: (t) => r.opened.push(`open:${t.nativeId}:${t.cwd}`),
+    threadClosed: (id) => r.opened.push(`close:${id}`),
     wakeStarted: (id, w) => {
       r.wakes.push(`${id}:${w}`);
       if (throwing) throw new Error("boom");
@@ -331,5 +334,127 @@ describe("daemonWake fallback", () => {
     } finally {
       await rm(home, { recursive: true, force: true });
     }
+  });
+});
+
+const win = (cwd: string, extra: Record<string, unknown> = {}) => ({
+  cwd,
+  originator: "codex-tui",
+  threadSource: "user",
+  ephemeral: false,
+  parentThreadId: null,
+  turns: [],
+  ...extra,
+});
+
+describe("observer windows", () => {
+  it("stays disconnected with no Codex session, connects once one is online", async () => {
+    const r = rig();
+    r.server.threads.set("a", idle);
+    r.server.info.set("a", win("/w/one"));
+    r.obs.watch([], { online: 0 });
+    await tick(60);
+    expect(r.server.connectCount).toBe(0);
+    r.obs.watch([], { online: 1 });
+    await until(() => r.opened.length === 1);
+    expect(r.opened).toEqual(["open:a:/w/one"]);
+  });
+
+  it("lists loaded windows on connect and keeps only a person's windows", async () => {
+    const r = rig();
+    for (const [id, over] of [
+      ["w1", {}],
+      ["w2", {}],
+      ["title", { ephemeral: true, threadSource: "thread_title" }],
+      ["child", { parentThreadId: "w1" }],
+      ["agent", { threadSource: "subagent" }],
+      ["ide", { originator: "codex_vscode" }],
+      ["nocwd", { cwd: "" }],
+    ] as const) {
+      r.server.threads.set(id, idle);
+      r.server.info.set(id, win("/w/one", over));
+    }
+    r.obs.watch([], { online: 1 });
+    await until(() => r.opened.length === 2);
+    await tick(30);
+    expect(r.opened).toEqual(["open:w1:/w/one", "open:w2:/w/one"]);
+  });
+
+  it("follows thread/started, closed and a resume's status change", async () => {
+    const r = rig();
+    r.obs.watch([], { online: 1 });
+    await until(() => r.server.methods().includes("thread/loaded/list"));
+    await tick(20);
+    r.server.push("thread/started", { thread: { id: "n1", status: idle, ...win("/w/two") } });
+    r.server.push("thread/started", {
+      thread: { id: "t", status: idle, ...win("/w/two", { ephemeral: true }) },
+    });
+    await until(() => r.opened.length === 1);
+    expect(r.opened).toEqual(["open:n1:/w/two"]);
+    r.server.push("thread/started", { thread: { id: "n1", status: idle, ...win("/w/two") } });
+    r.server.push("thread/closed", { threadId: "n1" });
+    await until(() => r.opened.length === 2);
+    expect(r.opened[1]).toBe("close:n1");
+    // `codex resume`: no thread/started, only a status change from notLoaded to idle.
+    r.server.threads.set("n1", idle);
+    r.server.info.set("n1", win("/w/two", { turns: [{ id: "t1" }] }));
+    r.server.push("thread/status/changed", { threadId: "n1", status: idle });
+    await until(() => r.opened.length === 3);
+    expect(r.opened[2]).toBe("open:n1:/w/two");
+    // The title helper's own status changes are read once, then ignored.
+    r.server.threads.set("t", idle);
+    r.server.info.set("t", win("/w/two", { ephemeral: true }));
+    const reads = () => r.server.methods().filter((m) => m === "thread/read").length;
+    r.server.push("thread/status/changed", { threadId: "t", status: active() });
+    await until(() => reads() >= 1);
+    const n = reads();
+    r.server.push("thread/status/changed", { threadId: "t", status: idle });
+    await tick(40);
+    expect(reads()).toBe(n);
+  });
+
+  it("closes every window when the connection is lost and lists them again", async () => {
+    const r = rig();
+    r.server.threads.set("a", idle);
+    r.server.info.set("a", win("/w/one"));
+    r.obs.watch([], { online: 1 });
+    await until(() => r.opened.length === 1);
+    r.server.dropAll();
+    await until(() => r.opened.length === 3);
+    expect(r.opened).toEqual(["open:a:/w/one", "close:a", "open:a:/w/one"]);
+  });
+
+  it("closes a window missing from the list after a reconnect", async () => {
+    const r = rig();
+    r.server.threads.set("a", idle);
+    r.server.info.set("a", win("/w/one"));
+    r.obs.watch([], { online: 1 });
+    await until(() => r.opened.length === 1);
+    r.server.threads.delete("a");
+    r.server.dropAll();
+    await until(() => r.server.connectCount === 2);
+    await tick(30);
+    expect(r.opened).toEqual(["open:a:/w/one", "close:a"]);
+  });
+
+  it("wakes a thread with no turn through thread/queue/add", async () => {
+    const r = rig();
+    r.server.threads.set("a", idle);
+    r.server.info.set("a", win("/w/one"));
+    r.obs.watch(["a"], { online: 1 });
+    await until(() => r.opened.length === 1);
+    expect(await r.obs.wake({ nativeId: "a", text: "hi", wakeId: "w9" })).toBe("queued");
+  });
+
+  it("looks for the server at once when a new session comes online after a failure", async () => {
+    const r = rig({ backoff: { firstMs: 5_000, maxMs: 5_000 } });
+    r.server.down = true;
+    r.obs.watch([], { online: 1 });
+    await tick(30);
+    r.server.down = false;
+    r.server.threads.set("a", idle);
+    r.server.info.set("a", win("/w/one"));
+    r.obs.watch([], { online: 2 });
+    await until(() => r.opened.length === 1);
   });
 });

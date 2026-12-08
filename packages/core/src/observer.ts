@@ -17,12 +17,28 @@ export interface ObservedThread {
   waitingOn: readonly ("approval" | "question")[];
 }
 
+/** A window the CLI's server has loaded, seen before any message reaches it. */
+export interface OpenedThread {
+  /** The CLI's own id for the conversation (Codex: the thread id). */
+  nativeId: string;
+  /** The folder the window runs in. */
+  cwd: string;
+}
+
 /** Where an observer reports. Every call is cheap and never throws back into the observer. */
 export interface ObserverSink {
   /** A watched conversation's state: after each change, and once after (re)connecting. */
   thread(t: ObservedThread): void;
   /** A watched conversation is no longer known: unloaded, or the connection closed. */
   threadGone(nativeId: string): void;
+  /**
+   * A person's window is open on a conversation, even one with no turn yet. Sent after each
+   * (re)connect for every loaded window, and when a new one starts. Ephemeral, helper and other
+   * non-window conversations are never reported.
+   */
+  threadOpened(t: OpenedThread): void;
+  /** A window's conversation was unloaded, or the connection to the server ended. */
+  threadClosed(nativeId: string): void;
   /** The text of a wake (`DaemonWake` `wakeId`) reached the agent: a turn started with it. */
   wakeStarted(nativeId: string, wakeId: string): void;
   /** A line for the daemon log. */
@@ -34,10 +50,11 @@ export interface DaemonObserver {
   start(sink: ObserverSink): void;
   /**
    * The conversations the daemon wants watched: online sessions of this CLI with an id. Called
-   * whenever the set may have changed (the same set again is a no-op). Empty: the observer may
-   * disconnect.
+   * whenever the set may have changed (the same set again is a no-op). `online` is how many
+   * sessions of this CLI are online, with or without an id: while there are any, an observer that
+   * reports windows keeps its connection. Empty ids and no sessions: the observer may disconnect.
    */
-  watch(nativeIds: readonly string[]): void;
+  watch(nativeIds: readonly string[], ctx?: { online: number }): void;
   /** Called once when the daemon stops. */
   stop(): Promise<void>;
 }

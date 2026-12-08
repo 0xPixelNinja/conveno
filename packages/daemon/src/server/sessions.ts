@@ -163,6 +163,31 @@ export async function detect(p: IpcParams<"session.register">) {
   return found.root ? { root: found.root } : undefined;
 }
 
+/**
+ * The session of a window an MCP process registered for after the window was seen: the one
+ * session in the folder that has a window but no MCP process. With several, the process keeps a
+ * session of its own and binds to a window by thread id when a tool call names it.
+ */
+export function windowSessionForMcp(
+  daemon: Daemon,
+  p: IpcParams<"session.register">,
+): SessionRow | undefined {
+  if (p.acp || p.spawned || p.name !== undefined || p.pid === undefined) return undefined;
+  if (daemon.windows.size === 0) return undefined;
+  const rows = daemon.store
+    .allSessions()
+    .filter(
+      (r) =>
+        r.status !== "offline" &&
+        r.cli === p.cli &&
+        r.pid === undefined &&
+        r.nativeId !== undefined &&
+        daemon.windows.get(r.nativeId)?.cli === p.cli &&
+        samePath(r.cwd, p.cwd, daemon.platform),
+    );
+  return rows.length === 1 ? rows[0] : undefined;
+}
+
 /** The MCP pids attached to a session; seeded with the pid it registered with. */
 export function attachedOf(daemon: Daemon, row: SessionRow): Set<number> {
   let set = daemon.attached.get(row.id);
@@ -312,6 +337,12 @@ export function register(
 ) {
   const found = adoptTarget(daemon, p);
   if (found) return adopt(daemon, found, p);
+  const known = windowSessionForMcp(daemon, p);
+  if (known && p.pid !== undefined) {
+    attachedOf(daemon, known).add(p.pid);
+    daemon.store.updateSession(known.id, { pid: p.pid, lastSeenAt: daemon.iso() });
+    return { session: view(daemon, daemon.store.getSession(known.id) ?? known) };
+  }
   const id = newSessionId();
   const at = daemon.iso();
   const row = daemon.store.tx(() => {

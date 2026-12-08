@@ -16,6 +16,7 @@
 - Switching the lead moves the work with it: reports sent to the lead, helpers the old lead started, their waiting requests and the "tell me when done" watches. Both sessions get a notice that wakes them, and a task the old lead sent before the switch is still a task.
 - A Claude Code window you just opened now wakes on a Conveno message before its first prompt. This was off by default; set `wakeBeforeFirstPrompt` to `false` in settings to turn it off.
 - The app keeps an away session on the map, dimmed, with "away since 14:02", and keeps a closed lead as "closed". After 2 minutes without the lead, a line at the top says its messages are kept and lets you pick another lead or keep waiting. When the lead changes, one note says what moved to the new one.
+- A new Codex window now wakes on a Conveno message before you type anything, when Codex uses its shared background server (the default). Two new windows in one folder each get only their own messages. A window started with `--no-daemon` gets its messages after its first prompt, and `conveno doctor` says so.
 - Limits no longer stop real work. A session can wake itself 300 times an hour (was 60), and a chain of replies runs 100 rounds (was 20). Conveno's own notices (a helper finished, a helper needs you) do not count toward either. When a limit does stop a session, the lead and the sender get a plain notice, and it shows on the session's row: "<name> paused: it woke itself 300 times this hour. It goes on when you send it a message."
 
 ### Fixed
