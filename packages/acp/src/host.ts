@@ -327,6 +327,7 @@ class AcpHost {
                 },
               ]
             : [],
+          ...(spec.sessionMeta ? { _meta: spec.sessionMeta } : {}),
         }),
         timeout,
         "session/new",

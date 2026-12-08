@@ -170,6 +170,20 @@ describe("spawnSession", () => {
     expect(odd.env).toEqual({ OK: "y" });
   });
 
+  it("asks Grok to turn off its own always-approve for a worker's session", async () => {
+    registerAs = (name) => sessions.push(session(name, { cli: "grok" }));
+    await spawnSession(
+      deps({ which: (n) => (n === "grok" ? "/bin/grok" : undefined) }),
+      req({ cli: "grok", name: "gk", task: "go", access: "read" }),
+    );
+    const text = readFileSync(join(root, "launch", "gk.json"), "utf8");
+    expect(decodeAcpLaunchSpec(text).sessionMeta).toEqual({ yoloMode: false });
+    const odd = decodeAcpLaunchSpec(
+      JSON.stringify({ ...JSON.parse(text), sessionMeta: { a: 1, b: [], yoloMode: false } }),
+    );
+    expect(odd.sessionMeta).toEqual({ yoloMode: false });
+  });
+
   it("uses the usual naming when no name is given", async () => {
     const res = await spawnSession(deps(), req({ task: "go" }));
     expect(res.name).toBe("claude@p-1");
