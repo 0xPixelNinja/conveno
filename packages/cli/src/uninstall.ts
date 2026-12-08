@@ -17,7 +17,7 @@ import {
 import { COMMANDS, parseFlags } from "./args.js";
 import type { Ctx } from "./ctx.js";
 import { stopDaemonIfRunning } from "./daemon.js";
-import { cmd, columns, fail, localStamp, plainError, plural, seconds, tilde } from "./fmt.js";
+import { cmd, columns, fail, plainError, plural, seconds, tilde } from "./fmt.js";
 import { collectPlans, confirmAndApply, detectAll, reportFailures, staleFailure } from "./init.js";
 import { settingsFile } from "./tools.js";
 
@@ -33,6 +33,11 @@ async function removeAskedMarkers(ctx: Ctx): Promise<void> {
   for (const folder of ["grok-watch-asked", "agy-relay-asked", "grok-wake"]) {
     await rm(join(ctx.dataDir, folder), { recursive: true, force: true }).catch(() => undefined);
   }
+}
+
+/** Uninstall keeps the history and the backups: say where they are and how to remove them. */
+function dataFolderLine(ctx: Ctx): string {
+  return `  Your history and backups stay in ${tilde(ctx.dataDir, ctx.home)}. Delete that folder to remove them.\n`;
 }
 
 /** Uninstall removes every tool, so the saved choice goes too: doctor then sees a fresh install. */
@@ -57,10 +62,32 @@ async function stopDaemonOnUninstall(ctx: Ctx): Promise<number> {
   } catch {
     // The daemon is still stopped; an open window may start it again.
   }
-  return stopDaemonIfRunning(ctx);
+  return stopDaemonIfRunning(ctx, () => ctx.out("Stopping Conveno's background service...\n"));
 }
 
 type Found = { dir: string; manifest: Manifest };
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** `8 Dec 12:31`, in local time. */
+function plainDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${hm}`;
+}
+
+/**
+ * "the setup from 8 Dec 12:31". One setup writes a backup per tool, a few seconds apart, so the
+ * minute is what matters; setups made at different times say from the first to the last.
+ */
+export function setupWhen(manifests: Found[]): string {
+  const dates = [...new Set(manifests.map((m) => plainDate(m.manifest.createdAt)))].reverse();
+  if (dates.length === 0) return "the setup";
+  const first = dates[0] ?? "";
+  const last = dates[dates.length - 1] ?? "";
+  return dates.length === 1 ? `the setup from ${first}` : `the setups from ${first} to ${last}`;
+}
 
 /**
  * The files as init found them, from the backups: their text, or null when they did not exist. A
@@ -197,10 +224,7 @@ export async function runUninstall(ctx: Ctx, argv: string[]): Promise<number> {
   const manifests = await listManifests(ctx).catch(() => [] as Found[]);
   if (manifests.length > 0) {
     const rows = await previewRestore(manifests);
-    const made = manifests.map((m) => localStamp(m.manifest.createdAt));
-    ctx.out(
-      `${t.bold(`Conveno will undo ${plural(manifests.length, "install")}`)}, made ${made.join(", ")} (local time).\n\n`,
-    );
+    ctx.out(`${t.bold(`Conveno will undo ${setupWhen(manifests)}.`)}\n\n`);
     ctx.out(
       `${columns(rows.map((r) => [`  ${tilde(r.entry.path, ctx.home)}`, t.paint("quiet", NOTE[r.action])])).join("\n")}\n\n`,
     );
@@ -254,6 +278,7 @@ export async function runUninstall(ctx: Ctx, argv: string[]): Promise<number> {
       );
     }
     ctx.out("  Restart open sessions to drop Conveno.\n");
+    ctx.out(dataFolderLine(ctx));
     return 0;
   }
 
@@ -289,5 +314,6 @@ export async function runUninstall(ctx: Ctx, argv: string[]): Promise<number> {
   clearChoice(ctx);
   ctx.out(`${t.status("ok")} ${t.bold("Done.")} ${seconds(started, ctx.now())}\n`);
   ctx.out("  Removed the Conveno entries. Restart open sessions to drop Conveno.\n");
+  ctx.out(dataFolderLine(ctx));
   return 0;
 }

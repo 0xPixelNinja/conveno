@@ -506,6 +506,8 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
       path: p.settings,
       before: setFile.raw,
       after: editJson(setFile, ruleEdits),
+      // The folder goes again at uninstall when it is empty and setup made it.
+      ...(setFile.raw === null && !existsSync(dirname(p.settings)) ? { pruneEmptyDir: 1 } : {}),
       description: [
         missing.includes(PERMISSION_RULE)
           ? `Allow the agent to call Conveno's tools (${PERMISSION_RULE}) without asking. They only exchange messages between your own sessions.`
@@ -549,6 +551,8 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
   // The plugins folder goes again at uninstall when it is empty and setup made it. Whichever of
   // our files is removed last takes it: plugin.json is one level below conveno/, the rule two.
   const pluginsNew = existsSync(dirname(dirname(p.plugin))) ? 0 : 1;
+  // And `config/` itself, which also holds mcp_config.json and hooks.json, goes with the last one.
+  const configNew = existsSync(dirname(dirname(dirname(p.plugin)))) ? 0 : 1;
   const pluginFile = await loadJson(p.plugin);
   if (!sameJson(pluginFile.value, desiredPlugin)) {
     const had = pluginFile.raw !== null;
@@ -559,7 +563,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
       path: p.plugin,
       before: pluginFile.raw,
       after: `${JSON.stringify(desiredPlugin, null, 2)}\n`,
-      pruneEmptyDir: 1 + pluginsNew,
+      pruneEmptyDir: 1 + pluginsNew + configNew,
       description: "Add the Conveno plugin to Antigravity, which holds the relay rule.",
     });
   }
@@ -576,7 +580,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
       path: p.rules,
       before: rulesRaw,
       after: wantRulesText,
-      pruneEmptyDir: 2 + pluginsNew,
+      pruneEmptyDir: 2 + pluginsNew + configNew,
       description: `Add a rule that tells the agent to start Conveno's relay (${relayCommand(env)}) when Conveno asks, so a message can wake an idle conversation.`,
     });
   }

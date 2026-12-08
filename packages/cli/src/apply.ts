@@ -37,6 +37,8 @@ export interface ManifestEntry {
    * has this hash. Missing in manifests written by older builds.
    */
   afterSha256?: string;
+  /** The file's permission bits before setup (for example 0o644), so a restore puts them back. Missing in older manifests. */
+  mode?: number;
   /**
    * The change's `pruneEmptyDir`: when uninstall removes a file this setup created, it also
    * removes the empty folders that held it, that many levels up and never further. Missing in manifests written by older builds, which prune nothing.
@@ -309,7 +311,9 @@ export async function applyChanges(
   for (const { cli, change } of unique) {
     const original = originals.get(change.path) ?? null;
     let backup: string | null = null;
+    let mode: number | undefined;
     if (original !== null) {
+      mode = await realIo.mode(change.path);
       backup = mirrored(change.path);
       const dest = join(backupDir, backup);
       await mkdir(dirname(dest), { recursive: true, mode: 0o700 });
@@ -320,6 +324,7 @@ export async function applyChanges(
       path: change.path,
       backup,
       description: change.description,
+      ...(mode === undefined ? {} : { mode }),
       // A deleted file has no "after": uninstall then finds it gone and leaves it alone.
       ...(change.deleteFile ? {} : { afterSha256: sha256(change.after) }),
       ...(change.pruneEmptyDir === undefined ? {} : { pruneEmptyDir: change.pruneEmptyDir }),
@@ -511,7 +516,7 @@ export async function restoreEntry(dir: string, entry: ManifestEntry): Promise<E
     // A file this setup made that a later setup already moved away: its folder may be empty now.
     await pruneEmptyDirs(entry.path, entry.pruneEmptyDir);
   } else if (action === "restore" && entry.backup !== null) {
-    await writeAtomic(entry.path, await readFile(join(dir, entry.backup)));
+    await writeAtomic(entry.path, await readFile(join(dir, entry.backup)), realIo, entry.mode);
   }
   return action;
 }

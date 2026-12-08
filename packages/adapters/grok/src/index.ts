@@ -356,7 +356,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
       path,
       before,
       after: addConfig(path, before ?? "", spec, pattern),
-      description: `Register the "${SERVER_NAME}" MCP server (conveno mcp --cli grok) and allow its tools (permission rule MCPTool(${RULE_PATTERN})) and the idle-wake watcher (permission rule Bash(${pattern})). Grok runs the hooks Conveno adds only in folders the user trusts.`,
+      description: `Register the "${SERVER_NAME}" MCP server (conveno mcp --cli grok) and allow its tools (permission rule MCPTool(${RULE_PATTERN})) and the idle-wake watcher (permission rule Bash(${pattern})). Grok runs the hooks Conveno adds only in folders you trust.`,
     });
   }
 
@@ -390,7 +390,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
       before: hookFile.raw,
       after: editJson(hookFile, edits),
       pruneEmptyDir: 1,
-      description: `Add a ${HOOK_EVENT} hook that continues the agent with waiting Conveno messages at the end of a turn, a ${MID_TURN_EVENT} hook that adds them to a tool result while it works, and hooks that tell Conveno when a conversation starts or ends and when a turn starts, fails or is cancelled. Approvals and questions in Grok show in Conveno as waiting in Grok's window. Grok runs these hooks in folders the user trusts.`,
+      description: `Add a ${HOOK_EVENT} hook that continues the agent with waiting Conveno messages at the end of a turn, a ${MID_TURN_EVENT} hook that adds them to a tool result while it works, and hooks that tell Conveno when a conversation starts or ends and when a turn starts, fails or is cancelled. Approvals and questions in Grok show in Conveno as waiting in Grok's window.`,
     });
   }
 

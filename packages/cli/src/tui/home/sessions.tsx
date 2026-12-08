@@ -253,16 +253,19 @@ export function DetailBody({
   const asking = needsYou(s) || wasDenied(s);
   // The wake line has its own section below; the field says the plain state.
   const { wakeStopped: _stopped, ...plainState } = s;
+  // A session that hit its limit is not being woken, so it is idle with its messages waiting.
+  const stopped = s.wakeStopped !== undefined && s.status !== "busy" && !asking && !isGone(s);
+  const stateField = stopped
+    ? `idle${(s.unreadCount ?? 0) > 0 ? ` · ${s.unreadCount} unread` : ""}`
+    : asking
+      ? stateWord(s)
+      : stateText(plainState, now);
 
   const field = (key: string, value: string, tone?: Tone): ReactNode[] =>
     fieldRows(k, { key, label: key, value, width, ...(tone ? { tone } : {}) });
   const fields: ReactNode[] = [
     ...(s.isOrchestrator ? field("role", `${k.ascii ? "*" : "◆"} ${leadBadge(s)}`, "entry") : []),
-    ...field(
-      "state",
-      `${icon.text} ${asking ? stateWord(s) : stateText(plainState, now)}`,
-      icon.tone,
-    ),
+    ...field("state", `${icon.text} ${stateField}`, icon.tone),
     ...(s.model ? field("model", s.model) : []),
     ...field("where", where),
     ...(spawner ? field("spawned", `by ${sessionLabel(spawner, all)}`) : []),

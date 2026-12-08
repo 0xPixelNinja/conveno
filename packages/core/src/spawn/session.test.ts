@@ -491,7 +491,12 @@ describe("spawnSession in the background", () => {
       }),
       req({ name: "n1", onProgress: (l) => progress.push(l) }),
     );
-    expect(progress.join("\n")).toMatch(/Starting the claude adapter with npx/);
+    expect(progress.join("\n")).toMatch(/Starting the claude add-on with npx/);
+    // Plain words: no protocol name, no process id, no "adapter".
+    expect(progress.join("\n")).toContain(
+      "Started claude in the background. Waiting for it to connect.",
+    );
+    expect(progress.join("\n")).not.toMatch(/ACP|pid|adapter/i);
     expect(plan).toMatchObject({
       setupTimeoutMs: 300_000,
       file: "/bin/npx",

@@ -404,10 +404,17 @@ describe("plan", () => {
   });
 
   it("marks the plugin files for pruning, so a manifest uninstall leaves no empty folders", async () => {
-    // The plugins folder is not there yet: setup makes it, so uninstall takes it too.
+    // Neither config/ nor plugins/ is there yet: setup makes them, so uninstall takes them too.
     const changes = await agy.plan(env());
-    expect(at(changes, pluginPath()).pruneEmptyDir).toBe(2);
-    expect(at(changes, rulesPath()).pruneEmptyDir).toBe(3);
+    expect(at(changes, pluginPath()).pruneEmptyDir).toBe(3);
+    expect(at(changes, rulesPath()).pruneEmptyDir).toBe(4);
+  });
+
+  it("also takes the antigravity-cli folder a new settings.json made, and only then", async () => {
+    const settings = join(home, ".gemini", "antigravity-cli", "settings.json");
+    expect(at(await agy.plan(env()), settings).pruneEmptyDir).toBe(1);
+    await put(settings, "{}\n");
+    expect(at(await agy.plan(env()), settings).pruneEmptyDir).toBeUndefined();
   });
 
   it("keeps a plugins folder that was there before setup", async () => {

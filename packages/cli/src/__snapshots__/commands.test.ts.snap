@@ -7,7 +7,7 @@ exports[`doctor > is green after init with a daemon up 1`] = `
   ✓ claude  Claude Code  2.1.4    yes    yes      next turn, end of turn, idle wake  wakes idle sessions with a hook (2.1.331 or newer uses its inbox)
 
 Helpers (conveno spawn <cli>)
-  - claude  to enable, install the ACP adapter: npm i -g @agentclientprotocol/claude-agent-acp@0.112.0 (or run conveno setup to fetch it with npx)
+  - claude  to enable, type conveno, press /, and turn on Helper downloads under Helper settings. Or install the adapter yourself: npm i -g @agentclientprotocol/claude-agent-acp@0.112.0
 Adapters are third-party npm packages, fetched by npx on first use. They use the CLI's own sign-in.
 Helpers: everything, no questions
 
@@ -34,7 +34,7 @@ exports[`doctor > reports each CLI, the daemon and fixes when nothing is set up 
   - codex   Codex                                                           not found on PATH
 
 Helpers (conveno spawn <cli>)
-  - claude  to enable, install the ACP adapter: npm i -g @agentclientprotocol/claude-agent-acp@0.112.0 (or run conveno setup to fetch it with npx)
+  - claude  to enable, type conveno, press /, and turn on Helper downloads under Helper settings. Or install the adapter yourself: npm i -g @agentclientprotocol/claude-agent-acp@0.112.0
 Adapters are third-party npm packages, fetched by npx on first use. They use the CLI's own sign-in.
 Helpers: everything, no questions
 
@@ -342,7 +342,7 @@ exports[`status > warns with a fix when no daemon is running 1`] = `
 `;
 
 exports[`uninstall > restores files byte for byte from the latest manifest and removes files that did not exist 1`] = `
-"Conveno will undo 1 install, made 2026-11-27 14:02:11 (local time).
+"Conveno will undo the setup from 27 Nov 14:02.
 
   ~/.claude.json           restored byte for byte
   ~/.claude/settings.json  removed, it did not exist before
@@ -352,5 +352,6 @@ exports[`uninstall > restores files byte for byte from the latest manifest and r
 ✓ Done. 0.0s
   Restored 4 files to how they were before setup.
   Restart open sessions to drop Conveno.
+  Your history and backups stay in ~/.conveno-data. Delete that folder to remove them.
 "
 `;

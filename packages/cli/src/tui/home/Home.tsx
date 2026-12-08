@@ -61,6 +61,7 @@ import { UpdateScreen } from "./update.js";
 import {
   awayFor,
   clock,
+  isClosed,
   LEAD_AWAY_MS,
   leadBadge,
   limitBannerText,
@@ -678,7 +679,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
         }}
         onMessage={() => startMessage(still(from.id, sessionLabel(from, all)))}
       />,
-      { title: sessionLabel(from, store.getState().sessions), size: "medium", back },
+      { title: sessionLabel(from, store.getState().sessions), size: "medium", back, keepRows: 2 },
     );
     return true;
   }
@@ -692,6 +693,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     dialog.push(<DialogSelect items={KEY_ITEMS} filter={false} onSelect={(id) => pick(id)} />, {
       title: "All the keys",
       size: "medium",
+      keepRows: 2,
     });
   }
 
@@ -752,7 +754,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   const heads = breakpoint !== "narrow";
   const empty = all.length === 0;
   const bannerText = banner
-    ? `${k.ascii ? "!" : "▲"} Your lead is away. Messages for it are kept. Press p to pick another lead or w to keep waiting.`
+    ? `${k.ascii ? "!" : "▲"} ${lead && isClosed(lead) ? "Your lead's window is closed." : "Your lead is away."} Messages for it are kept. Press p to pick another lead or w to keep waiting.`
     : "";
   // A limit stopped a session (the lead first): the person hears it plainly, whoever is looking.
   const limited =

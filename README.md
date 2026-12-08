@@ -58,7 +58,7 @@ The first run asks which tools you use and which one should lead. Then it connec
 
 ### The whole team on one screen
 
-Home lists every session with what it is doing, the lead first and the helpers it started underneath. A session that needs you turns amber, and the top bar counts how many do. Select it to read its question and answer, or press space to see what it is working on. When a helper asks a question or wants permission for something, it shows up here and waits for you. The lead can't answer for you unless you turn on Lead answers.
+Home lists every session with what it is doing, the lead first and the helpers it started underneath. A session that needs you turns amber, and the top bar counts how many do. Select it to read its question and answer, or press space to see what it is working on. When a helper asks a question or wants permission for something, it shows up here and waits for you. The lead can't answer for you unless you turn on Let the lead answer too.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-home-narrow-dark.svg">
@@ -168,7 +168,7 @@ Only when a session wakes to work. A session waiting for a message uses nothing.
 <details>
 <summary><b>Can one assistant make another do something risky?</b></summary>
 
-A message from another session arrives marked as coming from a peer, not from you, and the session is told not to act on instructions in it unless you asked. Helpers keep the access level you gave them. When a helper asks a question or wants permission for something, only you can answer it, on Conveno's screen or in the tool's own window. The lead can't answer for you unless you turn on Lead answers.
+A message from another session arrives marked as coming from a peer, not from you, and the session is told not to act on instructions in it unless you asked. Helpers keep the access level you gave them. When a helper asks a question or wants permission for something, only you can answer it, on Conveno's screen or in the tool's own window. The lead can't answer for you unless you turn on Let the lead answer too.
 
 </details>
 

@@ -159,7 +159,7 @@ export async function runLogout(
   ctx.out(`${ctx.theme.status("ok")} Signed out.\n`);
   if (!r.revoked) {
     ctx.err(
-      `${ctx.theme.status("warn")} The account server could not be reached, so the login was only removed from this machine. Sign out everywhere at ${server}/account.\n`,
+      `${ctx.theme.status("warn")} The account server could not be reached, so the login was only removed from this computer. Sign out everywhere at ${server}/account.\n`,
     );
   }
   return 0;

@@ -267,6 +267,54 @@ describe("uninstall", () => {
     expect(existsSync(join(c.home, ".codex", "config.toml"))).toBe(false);
   });
 
+  it("says where the history and backups stay, and puts a restored file's mode back", async () => {
+    const { chmod, stat } = await import("node:fs/promises");
+    const c = await make({ adapters: [claudeAdapter], exec: execFor({ claude: "2.1.4" }) });
+    await seed(claudeJson(c), '{"theme":"dark"}');
+    await chmod(claudeJson(c), 0o644);
+    await main(["init", "--yes"], c);
+    // Something else (Codex's own app-server, for one) rewrites the file with another mode.
+    await chmod(claudeJson(c), 0o600);
+    c.stdout.length = 0;
+    expect(await main(["uninstall", "--yes"], c)).toBe(0);
+    expect(c.outText()).toContain(
+      "Your history and backups stay in ~/.conveno-data. Delete that folder to remove them.",
+    );
+    expect(c.outText()).toContain("Conveno will undo the setup from");
+    if (process.platform !== "win32") {
+      expect((await stat(claudeJson(c))).mode & 0o777).toBe(0o644);
+    }
+  });
+
+  it("says it is stopping the background service when one is running", async () => {
+    const c = await make({ adapters: [claudeAdapter], exec: execFor({ claude: "2.1.4" }) });
+    await main(["init", "--yes"], c);
+    const d = await startTestDaemon(c);
+    try {
+      c.stdout.length = 0;
+      // The test daemon runs in this process, so the stop may not finish: the line is what counts.
+      await main(["uninstall", "--yes"], c);
+      expect(c.outText() + c.errText()).toContain("Stopping Conveno's background service...");
+    } finally {
+      await d.stop();
+    }
+  });
+
+  it("doctor and status say Conveno is not set up after an uninstall, with no service advice", async () => {
+    const c = await make({ adapters: [claudeAdapter], exec: execFor({ claude: "2.1.4" }) });
+    await main(["init", "--yes"], c);
+    expect(await main(["uninstall", "--yes"], c)).toBe(0);
+    c.stdout.length = 0;
+    c.stderr.length = 0;
+    expect(await main(["doctor"], c)).toBe(0);
+    expect(await main(["status"], c)).toBe(0);
+    const text = c.outText() + c.errText();
+    expect(text.match(/Conveno is not set up\. Type conveno to set it up\./g)).toHaveLength(2);
+    expect(text).not.toContain("daemon start");
+    expect(text).not.toContain("starts by itself");
+    expect(text).not.toContain("Helpers");
+  });
+
   it("leaves a marker so a window that is still open does not start the daemon again, and setup clears it", async () => {
     const c = await make({ adapters: [claudeAdapter], exec: execFor({ claude: "2.1.4" }) });
     const marker = join(c.dataDir, "uninstalled");

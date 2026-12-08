@@ -5,6 +5,7 @@ import { type Ctx, connectOpts } from "./ctx.js";
 import { daemonProblem } from "./daemonError.js";
 import { cmd, columns, plural, tilde, warnBlock } from "./fmt.js";
 import { workerAccessLine } from "./helper-access.js";
+import { isUninstalled, NOT_SET_UP } from "./tools.js";
 
 function stateCell(theme: Theme, s: Session): { glyph: string; word: string } {
   // Missed its heartbeats: nothing changed for it, it is just not answering right now.
@@ -98,6 +99,10 @@ export async function runStatus(ctx: Ctx, argv: string[] = []): Promise<number> 
   if (spec) {
     const parsed = parseFlags(ctx, spec, argv);
     if (typeof parsed === "number") return parsed;
+  }
+  if (isUninstalled(ctx)) {
+    ctx.out(`${t.status("info")} ${NOT_SET_UP.replace("conveno", cmd(t, "conveno"))}\n`);
+    return 0;
   }
   let client: Awaited<ReturnType<Ctx["connect"]>>;
   try {

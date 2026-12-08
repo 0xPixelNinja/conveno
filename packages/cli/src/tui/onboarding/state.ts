@@ -663,7 +663,13 @@ export function progress(s: State): { stages: Stage[]; index: number } {
     lead: current === "lead" || (decided ? s.lead !== undefined : true),
     questions:
       current === "questions" ||
-      (past("lead") ? s.questions.length > 0 : decided && buildQuestions(s).length > 0),
+      (past("lead")
+        ? s.questions.length > 0
+        : decided
+          ? buildQuestions(s).length > 0
+          : // A tool that asks something (Codex's approval) will bring a question, ticked or not,
+            // so the total does not jump when the list is left.
+            (s.tools ?? []).some((t) => t.installed && t.options.length > 0)),
     access: true,
     working: true,
     account: current === "account" || !decided || !s.signedIn || s.signedInNow,

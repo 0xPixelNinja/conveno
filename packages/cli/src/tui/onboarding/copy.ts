@@ -43,6 +43,4 @@ export const SAMPLE_TASK = "write tests for the login page";
 export const FIRST_RUN_APPROVALS: Partial<Record<CliKind, string>> = {
   codex:
     'Codex: when it says "Hooks need review", choose "Review hooks" and trust only the ones that run `conveno hook codex`.',
-  antigravity:
-    'Antigravity: when it asks to run Conveno\'s helper, choose the "always allow" option that saves to settings.',
 };

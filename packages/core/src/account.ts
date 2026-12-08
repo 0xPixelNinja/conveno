@@ -377,7 +377,7 @@ export async function bindAccountDevice(
   if (res.status === 409) {
     throw new AccountError(
       "session_expired",
-      "This login belongs to another device. Run conveno login on this machine again.",
+      "This login belongs to another computer. Run conveno login on this computer again.",
     );
   }
   if (!res.ok) throw new AccountError("server", `The account server answered ${res.status}.`);

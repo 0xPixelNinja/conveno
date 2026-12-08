@@ -170,7 +170,7 @@ describe("uninstall keeps what changed since init", () => {
     await main(["init", "--yes"], c);
     c.stdout.length = 0;
     await main(["uninstall"], c);
-    expect(c.outText()).toContain("made 2026-11-27 14:02:11 (local time)");
+    expect(c.outText()).toMatch(/Conveno will undo the setup from 27 Nov \d\d:\d\d\./);
     expect(c.outText()).not.toContain("T14:02:11.000Z");
   });
 });

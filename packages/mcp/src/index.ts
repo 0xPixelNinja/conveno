@@ -1142,11 +1142,14 @@ export function createServer(opts: CreateServerOptions): McpServer {
       }
     }),
   );
+  // The old name of become_lead. Older rules and prompts may still call it, so it works, but it is
+  // not listed: the model only sees become_lead.
   mcp.registerTool(
     "orchestrate",
     { description: "The old name of become_lead. Use become_lead instead." },
     becomeLead,
   );
+  hideFromToolList(mcp, ["orchestrate"]);
 
   mcp.registerTool(
     "handoff",
@@ -1369,4 +1372,21 @@ export async function runStdio(opts: { cli: CliKind; daemonEntry?: string }): Pr
 
   await mcp.connect(new StdioServerTransport());
   await done;
+}
+
+type Handler = (request: unknown, extra: unknown) => Promise<{ tools: { name: string }[] }>;
+
+/**
+ * Leave tools out of `tools/list` while they still answer a call. The SDK has no switch for it, so
+ * the list handler it installed is wrapped. Nothing changes if the SDK keeps its handlers elsewhere.
+ */
+function hideFromToolList(mcp: McpServer, names: readonly string[]): void {
+  const handlers = (mcp.server as unknown as { _requestHandlers?: Map<string, Handler> })
+    ._requestHandlers;
+  const list = handlers?.get("tools/list");
+  if (!handlers || !list) return;
+  handlers.set("tools/list", async (request, extra) => {
+    const result = await list(request, extra);
+    return { ...result, tools: result.tools.filter((t) => !names.includes(t.name)) };
+  });
 }
