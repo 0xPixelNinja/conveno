@@ -7,7 +7,7 @@ import { dataPaths } from "../paths.js";
 import { detectRepo } from "../repo.js";
 import { DEFAULT_WORKER_ASK_TIMEOUT_SEC } from "../settings.js";
 import type { Env, SpawnPlan } from "../win-spawn.js";
-import { DEFAULT_WORKER_ACCESS, modeKey, type WorkerAccess } from "./access.js";
+import { accessEnvFor, DEFAULT_WORKER_ACCESS, modeKey, type WorkerAccess } from "./access.js";
 import { adapterInstallCommand, adapterNpxCommand, resolveAcpProgram } from "./acp-adapter.js";
 import { type AcpLaunchSpec, writeAcpLaunchFile } from "./acp-launch.js";
 import { planProgram, SpawnError } from "./command.js";
@@ -281,10 +281,15 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
       const launchPath = files.launchPath(name);
       const [node, ...script] = deps.runner;
       if (node === undefined) throw new SpawnError("No runner to start conveno acp-host with.");
+      const byAccess = accessEnvFor(spec.acp?.accessEnv, access, deps.env);
+      const launchEnv =
+        acpRun?.env || Object.keys(byAccess).length > 0
+          ? { ...acpRun?.env, ...byAccess }
+          : undefined;
       const launch: AcpLaunchSpec = {
         file: plan.file,
         args: plan.args,
-        ...(acpRun?.env ? { env: acpRun.env } : {}),
+        ...(launchEnv ? { env: launchEnv } : {}),
         ...(plan.windowsVerbatimArguments ? { windowsVerbatimArguments: true as const } : {}),
         cwd,
         cli,

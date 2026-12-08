@@ -90,3 +90,54 @@ export function accessAllows(
 /** The key of a CLI's `modes` table for a preset: research has no mode of its own, it uses read's. */
 export const modeKey = (access: WorkerAccess): "read" | "edit" | "full" =>
   access === "research" ? "read" : access;
+
+const isPlainObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+function mergeJson(
+  base: Record<string, unknown>,
+  over: Record<string, unknown>,
+): Record<string, unknown> {
+  const out = { ...base };
+  for (const [k, v] of Object.entries(over)) {
+    const b = out[k];
+    // Lists (OpenCode's ordered rules) are joined, theirs first: the last matching rule wins.
+    out[k] =
+      isPlainObject(b) && isPlainObject(v)
+        ? mergeJson(b, v)
+        : Array.isArray(b) && Array.isArray(v)
+          ? [...b, ...v]
+          : v;
+  }
+  return out;
+}
+
+/**
+ * The variables a CLI's ACP server gets for an access preset (`AcpCliSpec.accessEnv`). When the
+ * user already set the same variable to a JSON object, ours is merged into it (lists are joined, ours last, so ours wins), so their
+ * other settings stay.
+ */
+export function accessEnvFor(
+  accessEnv: Partial<Record<WorkerAccess, Readonly<Record<string, string>>>> | undefined,
+  access: WorkerAccess,
+  userEnv: Readonly<Record<string, string | undefined>>,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(accessEnv?.[access] ?? {})) {
+    out[name] = value;
+    const mine = safeParse(value);
+    const theirs = safeParse(userEnv[name]);
+    if (isPlainObject(mine) && isPlainObject(theirs))
+      out[name] = JSON.stringify(mergeJson(theirs, mine));
+  }
+  return out;
+}
+
+function safeParse(s: string | undefined): unknown {
+  if (s === undefined) return undefined;
+  try {
+    return JSON.parse(s);
+  } catch {
+    return undefined;
+  }
+}

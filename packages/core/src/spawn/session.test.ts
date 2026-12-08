@@ -589,6 +589,31 @@ describe("spawnSession in the background", () => {
     );
   });
 
+  it("makes an OpenCode helper with edit access ask before shell commands", async () => {
+    registerAs = (name) => sessions.push(session(name, { cli: "opencode" }));
+    const envOf = async (name: string, access: SpawnRequest["access"]) => {
+      let spec: Record<string, unknown> | undefined;
+      await spawnSession(
+        deps({
+          which: withAcp,
+          launchBackground: async (plan, o) => {
+            spec = JSON.parse(readFileSync(plan.args[2] as string, "utf8"));
+            registerAs(name);
+            return { pid: 1, exit: new Promise(() => undefined), ...o } as never;
+          },
+        }),
+        req({ name, cli: "opencode", access }),
+      );
+      return spec?.env as Record<string, string> | undefined;
+    };
+    const edit = await envOf("oc-edit", "edit");
+    expect(JSON.parse(edit?.OPENCODE_CONFIG_CONTENT ?? "null")).toEqual({
+      permissions: [{ action: "shell", resource: "*", effect: "ask" }],
+    });
+    expect((await envOf("oc-full", "full"))?.OPENCODE_CONFIG_CONTENT).toBeUndefined();
+    expect((await envOf("oc-read", "read"))?.OPENCODE_CONFIG_CONTENT).toBeUndefined();
+  });
+
   it("resolves model and effort: request, then settings default, then nothing", async () => {
     const launched = async (
       name: string,

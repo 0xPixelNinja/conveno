@@ -32,6 +32,8 @@
 
 - Closing your lead's window and opening the same tool again in the same folder now keeps the lead. The new window is the lead, with the same name, helpers, open tasks and waiting results, so what it sends comes back to it. Before, it became a second session with the same name, the lead stayed on the closed one and no results came back. The first new window takes it. This works for every tool.
 - Mail for a closed session no longer reaches a new window of the same tool in that folder. The notice that a closed lead lost its role was handed to the new window, which then thought it had lost the role.
+- Grok Build 2 on Windows is woken again. The Conveno listener cannot run there yet, so Grok is asked to start the watcher as before.
+- An OpenCode helper with "Read and edit" access now asks before it runs a shell command, as the setup menu says. Before, it ran them without asking.
 - An answer now applies to exactly the one request it answered. Before, "Yes (once)" was reused for the same command for ten minutes, so a repeated command ran again with nobody asked, and a repeated question got the old choice. A later identical request is a new question. "Don't ask again" is still the tool's own setting.
 - "Until I answer" now really waits. Before, a helper's request was told no after 10 seconds while the question still showed on Conveno's screen. An answer that comes after a request has ended is refused with a plain message.
 - Conveno's own notes to the lead (such as "call show_need") are now marked as coming from Conveno, so the lead opens the question box instead of treating them as a message from another session.

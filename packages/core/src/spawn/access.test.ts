@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   accessAllows,
+  accessEnvFor,
   accessRules,
   DEFAULT_WORKER_ACCESS,
   isSafeReadCommand,
@@ -119,4 +120,34 @@ describe("isSafeReadCommand", () => {
     "Executes ls",
     "Execute `ls` `rm x`",
   ])("rejects %j", (c) => expect(isSafeReadCommand(c)).toBe(false));
+});
+
+describe("accessEnvFor", () => {
+  const table = {
+    edit: {
+      OPENCODE_CONFIG_CONTENT: '{"permissions":[{"action":"shell","resource":"*","effect":"ask"}]}',
+    },
+  };
+  it("gives edit access its variables and the other presets none", () => {
+    expect(accessEnvFor(table, "edit", {})).toEqual(table.edit);
+    for (const a of ["research", "read", "full"] as const)
+      expect(accessEnvFor(table, a, {})).toEqual({});
+    expect(accessEnvFor(undefined, "edit", {})).toEqual({});
+  });
+  it("merges into a JSON object the user set and wins on conflict", () => {
+    const user = JSON.stringify({
+      model: "x/y",
+      permissions: [{ action: "shell", resource: "*", effect: "allow" }],
+    });
+    const out = accessEnvFor(table, "edit", { OPENCODE_CONFIG_CONTENT: user });
+    expect(JSON.parse(out.OPENCODE_CONFIG_CONTENT as string)).toEqual({
+      model: "x/y",
+      permissions: [
+        { action: "shell", resource: "*", effect: "allow" },
+        { action: "shell", resource: "*", effect: "ask" },
+      ],
+    });
+    // Not JSON: ours replaces it.
+    expect(accessEnvFor(table, "edit", { OPENCODE_CONFIG_CONTENT: "nope" })).toEqual(table.edit);
+  });
 });
