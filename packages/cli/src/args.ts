@@ -40,11 +40,11 @@ const SETUP_FLAGS: Record<string, FlagSpec> = {
   },
   "acp-adapters": {
     type: "boolean",
-    help: "Let ACP workers fetch the Codex and Claude adapters with npx, without asking",
+    help: "Let helpers fetch the Codex and Claude adapters with npx, without asking",
   },
   "no-acp-adapters": {
     type: "boolean",
-    help: "Do not let ACP workers fetch adapters; print how to install them",
+    help: "Do not let helpers fetch adapters; print how to install them",
   },
 };
 
@@ -110,7 +110,7 @@ export const COMMANDS: CommandSpec[] = [
     summary: "Send a message to a running session",
     flags: { urgent: { type: "boolean", help: "Mark the message urgent" } },
     notes: [
-      "<to> is a session name or id, lead, or device:name for a session on another device.",
+      "<to> is a session name or id, lead, or computer:name for a session on another computer.",
       "Give - as the text to read it from standard input.",
       "The session sees the message as coming from you.",
     ],
@@ -207,13 +207,13 @@ export const COMMANDS: CommandSpec[] = [
       yes: { type: "boolean", short: "y", help: "Revoke, accept or reset without asking" },
     },
     notes: [
-      "conveno devices lists your devices. revoke takes a device name or id, rename a new name.",
-      "pair runs on a device you already use, join on the new one, at the same time.",
-      "Each device shows a code of two groups of four digits. Type the code from the other screen on each device.",
-      "revoke removes a device for good: it can no longer read or send for your sessions.",
-      "accept <head> ends a device list conflict by taking the relay's list with that head.",
-      "reset forgets this device's list after you reset your devices on the account page.",
-      "Needs a Conveno login on both devices. Free links 2 computers, Pro links as many as you like.",
+      "conveno devices lists your computers. revoke takes a computer name or id, rename a new name.",
+      "pair runs on a computer you already use, join on the new one, at the same time.",
+      "Each computer shows a code of two groups of four digits. Type the code from the other screen on each computer.",
+      "revoke removes a computer for good: it can no longer read or send for your sessions.",
+      "accept <head> ends a computer list conflict by taking the relay's list with that head.",
+      "reset forgets this computer's list after you reset your computers on the account page.",
+      "Needs a Conveno login on both computers. Free links 2 computers, Pro links as many as you like.",
     ],
     positionals: true,
     hidden: true,

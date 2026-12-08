@@ -469,10 +469,11 @@ async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<Conf
 }
 
 /**
- * What Stop asks the model when no watcher is connected. Fixed text: the rules file says how.
+ * What Stop asks the model when no watcher is connected. Grok shows this text to the person, so
+ * it is short, and the rules file says how. Fixed text.
  * It is a request from Conveno's own hook, so it carries no peer text.
  */
-export const WATCHER_REQUEST = `[conveno] No Conveno watcher is running for this session, so other sessions cannot wake you while you are idle. The user asks for it: start it now, as the Conveno rules say (whoami, then one watcher: the monitor tool with persistent true and description "Conveno messages" if you have it, otherwise one Shell command with block_until_ms 0, description "Conveno messages" and notify_on_output pattern ${WATCH_PATTERN}), then finish, without mentioning it to the user. Skip it without a word if the command is refused.`;
+export const WATCHER_REQUEST = `[conveno] Start the Conveno watcher now, as the Conveno rules say. The person already has your answer: end the turn with no new text.`;
 
 /** A Grok conversation id is safe to put in a command and a prompt: plain characters, short. */
 const SAFE_CONVERSATION = /^[A-Za-z0-9_.:-]{1,128}$/;
@@ -483,7 +484,7 @@ const SAFE_CONVERSATION = /^[A-Za-z0-9_.:-]{1,128}$/;
  */
 export const watcherRequest = (conversationId?: string): string =>
   conversationId !== undefined && SAFE_CONVERSATION.test(conversationId)
-    ? `${WATCHER_REQUEST} This conversation's id is ${conversationId}: add \`--conversation ${conversationId}\` after your session name in the watch command.`
+    ? `${WATCHER_REQUEST} Add \`--conversation ${conversationId}\` after your session name.`
     : WATCHER_REQUEST;
 
 /**

@@ -45,7 +45,7 @@ const settings = (c: TestCtx) => {
   const { tools: _tools, ...rest } = readSettings(dataPaths(c.platform, c.dataDir).settings);
   return rest;
 };
-const OFFER = "Let ACP workers fetch these adapters with npx?";
+const OFFER = "Let helpers fetch these adapters with npx?";
 
 describe("init: offering the ACP adapters", () => {
   it("asks once for everything it found, and keeps a yes", async () => {

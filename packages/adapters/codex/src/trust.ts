@@ -332,6 +332,36 @@ export function untrustHooks(toml: string, keys: string[]): string {
   return out.join("\n");
 }
 
+/**
+ * Drop a `[hooks.state]` header with nothing under it, the husk that is left once the last trust
+ * entry goes. A file that had the table before setup keeps it.
+ */
+export function dropEmptyHooksState(toml: string, baseline?: string | null): string {
+  if (baseline !== undefined && baseline !== null && /^\s*\[hooks\.state\]/m.test(baseline))
+    return toml;
+  const lines = toml.split("\n");
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] as string;
+    if (/^\s*\[hooks\.state\]\s*(#.*)?$/.test(line)) {
+      let j = i + 1;
+      while (j < lines.length && (lines[j] as string).trim() === "") j++;
+      const next = lines[j];
+      if (next === undefined || next.trim().startsWith("[")) {
+        // At the end of the file its separating blank line goes too; before a table it stays.
+        if (next === undefined) {
+          if (out.at(-1)?.trim() === "") out.pop();
+          out.push("");
+        }
+        i = j - 1;
+        continue;
+      }
+    }
+    out.push(line);
+  }
+  return out.join("\n");
+}
+
 /** The text of a key as a TOML string, in the quote style the old one had. */
 const requote = (old: string, key: string): string =>
   old.startsWith("'") ? `'${key}'` : `"${key.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;

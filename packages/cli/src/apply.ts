@@ -67,9 +67,33 @@ export class StaleError extends Error {
   }
 }
 
+/** Does `now` equal `planned` except for an empty `mcpServers` object that `planned` leaves out? */
+export function leftEmptyContainer(now: string, planned: string): boolean {
+  try {
+    const a = JSON.parse(now) as Record<string, unknown>;
+    const b = JSON.parse(planned) as Record<string, unknown>;
+    const s = a.mcpServers;
+    if (
+      !s ||
+      typeof s !== "object" ||
+      Array.isArray(s) ||
+      Object.keys(s).length > 0 ||
+      "mcpServers" in b
+    )
+      return false;
+    const { mcpServers: _drop, ...rest } = a;
+    return JSON.stringify(rest) === JSON.stringify(b);
+  } catch {
+    return false;
+  }
+}
+
 /** Will this change be made by the CLI's own command? Yes when the CLI is installed and the plan has one. */
 export const usesCommand = (item: PlannedChange): boolean =>
   Boolean(item.change.viaCommand) && item.installed;
+
+/** A new file longer than this many lines is summarised, not printed. */
+const LONG_NEW_FILE = 60;
 
 /** Print one block per file: path, what changes, the command that will run, the unified diff. */
 export function presentChanges(ctx: Ctx, items: PlannedChange[]): void {
@@ -86,6 +110,15 @@ export function presentChanges(ctx: Ctx, items: PlannedChange[]): void {
       ctx.out(
         `    ${t.paint("quiet", "expected result (the command may format the file differently)")}\n`,
       );
+    }
+    // A long new file (the OpenCode plugin) is not worth reading here: one line says where it goes.
+    const length = change.after.split("\n").length;
+    if (change.before === null && !change.deleteFile && length > LONG_NEW_FILE) {
+      ctx.out(
+        `    ${t.paint("quiet", `A new file of ${length} lines, written to the path above.`)}\n`,
+      );
+      ctx.out("\n");
+      continue;
     }
     const body = paintDiff(t, unifiedDiff(change.before, change.after));
     if (body.length > 0) ctx.out(`${body.join("\n")}\n`);
@@ -321,6 +354,10 @@ export async function applyChanges(
           // A command that exits 0 but leaves the file alone did nothing we can rely on.
           const now = await readBytes(change.path);
           done = r.code === 0 && now !== null && now.toString("utf8") !== change.before;
+          // The CLI's own remove leaves an empty `mcpServers` that the plan dropped: the plan wins.
+          if (done && now !== null && leftEmptyContainer(now.toString("utf8"), change.after)) {
+            await writeAtomic(change.path, change.after, io, change.mode);
+          }
         } catch {
           done = false;
         }

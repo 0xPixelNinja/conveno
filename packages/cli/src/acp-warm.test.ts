@@ -129,7 +129,7 @@ describe("conveno init: getting workers ready", () => {
     const c = await make({ adapters: [claudeAdapter, codexAdapter], exec, warmRunner: runner });
     expect(await main(["init", "--yes", "--acp-adapters"], c)).toBe(0);
     expect(calls.length).toBe(2);
-    expect(c.outText()).toContain("Getting workers ready");
+    expect(c.outText()).toContain("Getting helpers ready");
     expect(c.outText()).toContain("They download the first time one starts");
   });
 
@@ -137,7 +137,7 @@ describe("conveno init: getting workers ready", () => {
     const { runner } = fakeRunner(0);
     const c = await make({ adapters: [claudeAdapter, codexAdapter], exec, warmRunner: runner });
     expect(await main(["init", "--yes", "--acp-adapters"], c)).toBe(0);
-    expect(c.outText()).toContain("Workers are ready.");
+    expect(c.outText()).toContain("Helpers are ready.");
   });
 
   it("does not download without the person's yes", async () => {
@@ -148,6 +148,6 @@ describe("conveno init: getting workers ready", () => {
     );
     expect(await main(["init", "--yes", "--no-acp-adapters"], c)).toBe(0);
     expect(calls).toEqual([]);
-    expect(c.outText()).not.toContain("Getting workers ready");
+    expect(c.outText()).not.toContain("Getting helpers ready");
   });
 });

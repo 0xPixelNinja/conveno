@@ -283,7 +283,15 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
   const rows = await Promise.all(adapters.map((a) => inspect(ctx, a)));
   const q = (w: string) => t.paint("quiet", w);
   const table: string[][] = [
-    [`    ${q("CLI")}`, q("NAME"), q("VERSION"), q("MCP"), q("HOOKS"), q("DELIVERY"), q("NOTE")],
+    [
+      `    ${q("CLI")}`,
+      q("NAME"),
+      q("VERSION"),
+      q("TOOLS"),
+      q("WAKE-UP"),
+      q("MESSAGES"),
+      q("NOTE"),
+    ],
   ];
   const yesNo = (v: Part | null): string =>
     v === null
@@ -351,8 +359,8 @@ export async function runDoctor(ctx: Ctx, argv: string[] = []): Promise<number> 
     } else {
       warnings++;
       const named = [
-        ["the MCP server", r.mcp],
-        ["the hooks", r.hooks],
+        ["the tools", r.mcp],
+        ["the wake-up hooks", r.hooks],
       ] as const;
       const list = (state: Part) =>
         named

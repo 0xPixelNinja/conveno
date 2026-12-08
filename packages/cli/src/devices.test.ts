@@ -124,7 +124,7 @@ describe("conveno devices pair", () => {
       },
     });
     expect(await main(["devices", "pair"], c)).toBe(0);
-    expect(c.outText()).toContain("Type this code on the other device");
+    expect(c.outText()).toContain("Type this code on the other computer");
     expect(c.outText()).toContain("1234 5678");
     expect(c.outText()).toContain("Paired.");
     // Typing this device's own code is refused; the other device's code is accepted.
@@ -186,7 +186,7 @@ describe("conveno devices and relay status", () => {
   it("lists devices", async () => {
     const { c } = await ctxWith(flow);
     expect(await main(["devices"], c)).toBe(0);
-    expect(c.outText()).toContain("laptop (this device)");
+    expect(c.outText()).toContain("laptop (this computer)");
     expect(c.outText()).toContain("desktop");
     expect(c.outText()).toContain(FP);
   });
@@ -206,7 +206,7 @@ describe("conveno devices and relay status", () => {
     expect(calls).toEqual([]);
     expect(await main(["devices", "reset", "--yes"], c)).toBe(0);
     expect(calls).toEqual(["reset"]);
-    expect(c.outText()).toContain("forgot its device list");
+    expect(c.outText()).toContain("forgot its list");
   });
 
   it("shows the device list head, and alerts loudly on a conflict", async () => {
@@ -215,7 +215,7 @@ describe("conveno devices and relay status", () => {
     expect(quiet.c.outText()).toContain(HEAD);
     const { c } = await ctxWith(flow, {}, true);
     expect(await main(["devices"], c)).toBe(1);
-    expect(c.errText()).toContain("Your device list has a conflict");
+    expect(c.errText()).toContain("Your computer list has a conflict");
     expect(c.errText()).toContain("different lists");
     expect(c.errText()).toContain("tablet");
     expect(c.errText()).toContain(OTHER.slice(0, 16));
@@ -223,7 +223,7 @@ describe("conveno devices and relay status", () => {
     expect(c.errText()).toContain("conveno devices reset");
     const status = await ctxWith(flow, {}, true);
     expect(await main(["relay", "status"], status.c)).toBe(1);
-    expect(status.c.errText()).toContain("Your device list has a conflict");
+    expect(status.c.errText()).toContain("Your computer list has a conflict");
   });
 
   it("accepts the relay's list only with a full head and a confirmation", async () => {

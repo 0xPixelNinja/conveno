@@ -69,6 +69,7 @@ export function saveWorkerAccess(ctx: Ctx, patch: Partial<WorkerAccessChoice>): 
 /** One quiet line for `conveno status` and `conveno doctor`. */
 export function workerAccessLine(ctx: Ctx): string {
   const { access, unanswered, waitSec } = readWorkerAccess(ctx);
-  if (access === "full") return "Workers: full · no questions";
-  return `Workers: ${access} · asks wait ${waitText(waitSec)}, then ${unanswered}`;
+  if (access === "full") return "Helpers: everything, no questions";
+  const then = unanswered === "allow" ? "allowed" : "denied";
+  return `Helpers: ${ACCESS_TEXT[access].label.toLowerCase()} · a question waits ${waitText(waitSec)}, then it is ${then}`;
 }
