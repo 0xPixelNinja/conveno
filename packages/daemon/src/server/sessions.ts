@@ -632,7 +632,7 @@ export function depart(
   daemon.windowPids.delete(sessionId);
   daemon.hookAt.delete(sessionId);
   settleAsksOf(daemon, sessionId);
-  forgetNeeds(daemon, sessionId);
+  forgetNeeds(daemon, sessionId, { keepForms: !opts.retire });
   forgetLoop(daemon, sessionId);
   if (row.status !== "offline") targetDone(daemon, row, "offline");
   if (opts.retire) forgetWatcher(daemon, sessionId);
