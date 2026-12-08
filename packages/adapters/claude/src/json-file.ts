@@ -54,6 +54,8 @@ function detectIndent(raw: string): string | number {
 export interface JsonEdit {
   path: (string | number)[];
   value: unknown;
+  /** The last path step is an index in an array: put the value there instead of replacing the item. */
+  insert?: boolean;
 }
 
 /**
@@ -71,7 +73,13 @@ export function editJson(file: LoadedJson, edits: JsonEdit[]): string {
     eol,
   };
   for (const e of edits) {
-    text = applyEdits(text, modify(text, e.path, e.value, { formattingOptions }));
+    text = applyEdits(
+      text,
+      modify(text, e.path, e.value, {
+        formattingOptions,
+        ...(e.insert ? { isArrayInsertion: true } : {}),
+      }),
+    );
   }
   return (bom ? "\uFEFF" : "") + text;
 }

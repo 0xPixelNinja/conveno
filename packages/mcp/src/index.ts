@@ -418,7 +418,10 @@ export function createServer(opts: CreateServerOptions): McpServer {
         // Claude Code says nothing back. A turn that starts is the sign the message got through.
         const turn = AbortSignal.timeout(o.turnWaitMs ?? INBOX_TURN_WAIT_MS);
         const started = await waitUntil(() => inboxNote.turnSince(target.path, since), turn, 250);
-        return started ? true : "held";
+        if (started) return true;
+        // No turn: Claude Code held the post, or dropped it (`refuse`). Read the setting again.
+        const now = (o.inbound ?? (() => claudeInboundSetting({ ...o, cwd })))();
+        return now.value === "refuse" ? "refused" : "held";
       },
       isHostAlive: () => {
         const pid = hostPidKnown;

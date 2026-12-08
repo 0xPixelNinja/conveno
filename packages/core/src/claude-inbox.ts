@@ -316,12 +316,23 @@ export function claudeInboxNote(dataDir: string) {
         // ignore
       }
     },
-    /** The hook listener let the session be woken. Best effort. */
-    arm(socketPath: string): void {
+    /**
+     * The hook listener let the session be woken. Best effort. `token` tells the arming listeners
+     * apart: the newest arm leaves its own, and an older listener standing by sees it is replaced.
+     */
+    arm(socketPath: string, token = ""): void {
       try {
-        writeFileSync(`${file(socketPath)}.armed`, "", { mode: 0o600 });
+        writeFileSync(`${file(socketPath)}.armed`, token, { mode: 0o600 });
       } catch {
         // ignore
+      }
+    },
+    /** What the newest `arm` left, or undefined when none is there. */
+    armToken(socketPath: string): string | undefined {
+      try {
+        return readFileSync(`${file(socketPath)}.armed`, "utf8");
+      } catch {
+        return undefined;
       }
     },
     armed(socketPath: string): boolean {

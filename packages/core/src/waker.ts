@@ -57,6 +57,8 @@ export interface WaitForWakeOptions {
    * `maxChars`). The rest stays queued for the next batch. Default: no budget.
    */
   maxChars?: number;
+  /** The batch is posted to Claude Code's inbox: frame the user's messages for that (`formatContinuation`). */
+  claudeInbox?: boolean;
 }
 
 export interface RunWakerOptions extends WaitForWakeOptions {
@@ -185,7 +187,12 @@ function openWatch(o: WaitForWakeOptions) {
             ok: true,
             batch: {
               messages: r.messages,
-              text: formatContinuation(r.messages, r.orchestrator, r.remaining),
+              text: formatContinuation(
+                r.messages,
+                r.orchestrator,
+                r.remaining,
+                o.claudeInbox ? { claudeInbox: true } : {},
+              ),
               remaining: r.remaining,
               orchestrator: r.orchestrator,
             },
