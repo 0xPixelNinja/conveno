@@ -16,10 +16,13 @@ export function needsText(needs: readonly NeedsYou[]): string {
 }
 
 /** Why Conveno stopped waking a session, and what to do. */
-export function wakeStopText(reason: NonNullable<Session["wakeStopped"]>["reason"]): string {
-  return reason === "hourly"
-    ? "Hit the hourly limit. Type in its window to go on."
-    : "Stopped waking itself. Type in its window to go on.";
+export function wakeStopText(
+  reason: NonNullable<Session["wakeStopped"]>["reason"],
+  tier?: Session["deliveryTier"],
+): string {
+  // A background helper has no window: a message from the person is how it goes on.
+  const go = tier === "acp" ? "Send it a message to go on." : "Type in its window to go on.";
+  return reason === "hourly" ? `Hit the hourly limit. ${go}` : `Stopped waking itself. ${go}`;
 }
 
 /** Allow choices first, deny last, the rest between, each group in the order given. */

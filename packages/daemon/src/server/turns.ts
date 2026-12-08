@@ -12,6 +12,7 @@ import {
   DELIVER_DEFAULT_LIMIT,
   type IpcParams,
   type Message,
+  OWNER_SESSION_ID,
   type SessionId,
   type TurnDelivery,
 } from "@conveno/protocol";
@@ -68,16 +69,19 @@ export function continueWith(
   const orchestrator = orchestratorNow(daemon);
   let stopped: "chain" | "hourly" | undefined;
   let finished = false;
+  let fromPerson = false;
   const res = daemon.store.tx(() => {
     const queued = daemon.store.entries(row.id, { states: ["queued"] });
     const waiting = autoCandidates(queued, row.id);
     const candidates = allow ? waiting : [];
-    const decision = decideAutoContinue(
-      { runs: row.autoRuns },
-      candidates,
-      nowMs,
-      daemon.autoLimits,
-    );
+    // A background helper has no window to type in, so a message from the person is its typed
+    // prompt: it is not an automatic turn, and the chain starts over.
+    fromPerson =
+      row.deliveryTier === "acp" &&
+      candidates.some((e) => e.message.from === OWNER_SESSION_ID && e.message.kind !== "system");
+    const decision = fromPerson
+      ? { continue: true as const, runs: row.autoRuns }
+      : decideAutoContinue({ runs: row.autoRuns }, candidates, nowMs, daemon.autoLimits);
     if (decision.continue) {
       const fit = takeWithinBytes(candidates.slice(0, DELIVER_DEFAULT_LIMIT), maxBytes);
       const { taken, preview } =
@@ -96,7 +100,7 @@ export function continueWith(
         status: "busy",
         autoRuns: decision.runs,
         // A preview's message stays queued, but the turn it starts still carries its hops.
-        turnHops: turnHops(preview ? fit.slice(0, 1) : taken),
+        turnHops: fromPerson ? 0 : turnHops(preview ? fit.slice(0, 1) : taken),
       });
       if (preview) return { messages: [preview], remaining: queued.length };
       return { messages: updated.map((e) => e.message), remaining: queued.length - taken.length };
@@ -113,7 +117,8 @@ export function continueWith(
   });
   if (res.messages.length > 0) {
     touchHook(daemon, row.id);
-    if (daemon.wakeStopped.get(row.id)?.reason !== "quick_wakes") resumeWaking(daemon, row.id);
+    if (fromPerson) personTyped(daemon, row.id);
+    else if (daemon.wakeStopped.get(row.id)?.reason !== "quick_wakes") resumeWaking(daemon, row.id);
   }
   if (stopped !== undefined) stopWaking(daemon, row.id, stopped);
   if (finished) targetDone(daemon, row, "finished");

@@ -98,6 +98,10 @@ describe("needs you rows", () => {
     expect(stateText({ ...base, wakeStopped: { reason: "hourly", since: SINCE } })).toBe(
       wakeStopText("hourly"),
     );
+    // A background helper has no window: the person's message is how it goes on.
+    expect(
+      stateText({ ...base, deliveryTier: "acp", wakeStopped: { reason: "chain", since: SINCE } }),
+    ).toBe("Stopped waking itself. Send it a message to go on.");
     expect(wakeStopText("hourly")).toContain("hourly limit");
   });
 

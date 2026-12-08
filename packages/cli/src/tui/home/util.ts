@@ -111,10 +111,12 @@ export function stateText(
     | "wakeable"
     | "needsYou"
     | "wakeStopped"
-  >,
+  > &
+    Partial<Pick<Session, "deliveryTier">>,
 ): string {
   if (s.needsYou && s.needsYou.length > 0) return needsText(s.needsYou);
-  if (s.wakeStopped && s.status !== "busy") return wakeStopText(s.wakeStopped.reason);
+  if (s.wakeStopped && s.status !== "busy")
+    return wakeStopText(s.wakeStopped.reason, s.deliveryTier);
   const word = stateWord(s);
   const text = s.statusText?.trim() ?? "";
   if (needsYou(s) || wasDenied(s)) return text || word;

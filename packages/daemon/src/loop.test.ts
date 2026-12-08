@@ -106,6 +106,40 @@ describe("wake limits", () => {
     expect((await wake(c, a.id)).messages).toEqual([]);
     expect((await sessionOf(c, a.id))?.wakeStopped?.reason).toBe("chain");
   });
+
+  it("lets the person's message go on with a background helper a limit stopped", async () => {
+    const c = await setup({ limit: 60, windowMs: 3_600_000, chain: 1 });
+    const boss = (await register(c, { name: "boss", cli: "opencode" })).session;
+    const w = (await register(c, { name: "w", cli: "opencode", spawned: true, acp: true })).session;
+    await send(c, w.id, "boss", "start");
+    expect((await wake(c, boss.id)).messages).toHaveLength(1);
+    await send(c, boss.id, "w", "reply");
+    await c.call("turn.end", { sessionId: boss.id, allowContinue: false });
+    expect((await wake(c, w.id)).messages).toEqual([]);
+    expect((await sessionOf(c, w.id))?.wakeStopped?.reason).toBe("chain");
+    // The helper has no window to type in: the person's message is its prompt.
+    await c.call("owner.send", { to: "w", text: "go on" });
+    const got = (await wake(c, w.id)).messages.map((m) => bodyOf(m).text);
+    expect(got).toEqual(["reply", "go on"]);
+    expect((await sessionOf(c, w.id))?.wakeStopped).toBeUndefined();
+    // Its turn starts a new chain, so what it sends now can wake its spawner again.
+    await send(c, w.id, "boss", "done");
+    await c.call("turn.end", { sessionId: w.id, allowContinue: false });
+    expect((await wake(c, boss.id)).messages).toHaveLength(1);
+  });
+
+  it("keeps the limit for a window, where the person types instead", async () => {
+    const c = await setup({ limit: 60, windowMs: 3_600_000, chain: 1 });
+    const a = (await register(c, { name: "a", cli: "opencode" })).session;
+    const b = (await register(c, { name: "b", cli: "opencode" })).session;
+    await send(c, a.id, "b", "start");
+    expect((await wake(c, b.id)).messages).toHaveLength(1);
+    await send(c, b.id, "a", "reply");
+    await c.call("turn.end", { sessionId: b.id, allowContinue: false });
+    await c.call("owner.send", { to: "a", text: "hello" });
+    expect((await wake(c, a.id)).messages).toEqual([]);
+    expect((await sessionOf(c, a.id))?.wakeStopped?.reason).toBe("chain");
+  });
 });
 
 describe("tell me when it's done", () => {
