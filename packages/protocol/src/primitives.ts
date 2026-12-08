@@ -24,6 +24,12 @@ export const LEAD_ALIAS = "lead";
 /** True for either name of the lead role. */
 export const isLeadAlias = (to: string): boolean => to === LEAD_ALIAS || to === ORCHESTRATOR_ALIAS;
 
+/**
+ * Literal recipient for "the session I report to": the session that started this helper, or the
+ * lead it was handed to. Resolved by the daemon, so a helper never holds a stale id.
+ */
+export const REPORTS_TO_ALIAS = "@reports-to";
+
 /** Literal recipient (and sender name) for the person at the computer, the owner. */
 export const OWNER_ALIAS = "you";
 

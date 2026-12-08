@@ -70,7 +70,8 @@ export function relayHost(daemon: Daemon) {
       if (m.kind === "system") return "not_allowed";
       const row = daemon.store.getSession(to);
       if (!row) return "session_gone";
-      if (row.status === "offline") return "session_offline";
+      // A closed session keeps its mail like any other; only one that ended refuses it.
+      if (row.retiredAt !== undefined) return "session_offline";
       if (daemon.store.hasMessage(m.id)) return undefined;
       if (daemon.store.unreadCount(row.id) >= MAX_UNREAD_PER_SESSION) return "mailbox_full";
       daemon.store.insertMessage(m, row.id, daemon.iso(), hops);

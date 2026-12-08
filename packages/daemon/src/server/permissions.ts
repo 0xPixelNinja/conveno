@@ -3,6 +3,7 @@ import { ConvenoError, readSettings } from "@conveno/core";
 import {
   type IpcParams,
   type IpcResult,
+  LEAD_ALIAS,
   type Message,
   type NeedAnswer,
   type NeedsYou,
@@ -14,7 +15,7 @@ import { DAEMON_SENDER_ID, type Daemon } from "./context.js";
 import { emitMessage, emitSession } from "./events.js";
 import { orchestratorNow } from "./lead.js";
 import { dropNeeds, needsSet } from "./needs.js";
-import { requireOnline } from "./sessions.js";
+import { requireOnline, resolveId } from "./sessions.js";
 
 /** Permission requests one worker may have waiting at once. */
 const MAX_ASKS_PER_WORKER = 5;
@@ -38,8 +39,9 @@ export function permissionAsk(
   p: IpcParams<"permission.ask">,
 ): Promise<IpcResult<"permission.ask">> {
   const worker = requireOnline(daemon, p.sessionId);
-  const spawner = worker.spawnedBy ? daemon.store.getSession(worker.spawnedBy) : undefined;
-  const lead = leadAnswers(daemon) && spawner && spawner.status !== "offline" ? spawner : undefined;
+  // The session it reports to: its spawner, or the lead it was handed to. Away is fine, the notice waits.
+  const boss = worker.reportsTo ? resolveId(daemon, worker.reportsTo) : undefined;
+  const lead = leadAnswers(daemon) && boss && boss.retiredAt === undefined ? boss : undefined;
   let mine = 0;
   for (const a of daemon.asks.values()) if (a.worker === worker.id) mine++;
   if (mine >= MAX_ASKS_PER_WORKER) {
@@ -75,23 +77,7 @@ export function permissionAsk(
     // The spawner's own "wants to run" notice says it already; do not tell the same lead twice.
     { noLeadNotice: lead !== undefined && orchestratorNow(daemon) === lead.id },
   );
-  if (lead) {
-    const at = daemon.iso();
-    const m: Message = {
-      id: newMessageId(),
-      from: DAEMON_SENDER_ID,
-      to: lead.id,
-      kind: "system",
-      body: {
-        event: "permission.asked",
-        detail: `${worker.name} wants to run: ${what}. Answer with the answer_permission tool: request ${id}, answer allow, always or deny. No answer in ${p.timeoutMs >= 60_000 && p.timeoutMs % 60_000 === 0 ? `${p.timeoutMs / 60_000} min` : `${Math.round(p.timeoutMs / 1000)} s`}: ${fallback}.`,
-      },
-      urgent: false,
-      createdAt: at,
-    };
-    daemon.store.insertMessage(m, lead.id, at);
-    emitMessage(daemon, m, lead.id);
-  }
+  if (lead) tellAsked(daemon, lead.id, worker.name, id, what, p.timeoutMs, fallback);
   return new Promise((resolve) => {
     const timer = setTimeout(() => settleAsk(daemon, id, { answer: "unanswered" }), p.timeoutMs);
     timer.unref();
@@ -99,10 +85,47 @@ export function permissionAsk(
       worker: worker.id,
       ...(lead ? { spawner: lead.id } : {}),
       needId,
+      what,
+      fallback,
+      deadlineMs: daemon.now().getTime() + p.timeoutMs,
       resolve,
       timer,
     });
   });
+}
+
+/**
+ * The `permission.asked` notice to the session that may answer for the person. To the lead it is
+ * addressed to `lead`, so it moves with the role in a swap.
+ */
+export function tellAsked(
+  daemon: Daemon,
+  to: string,
+  workerName: string,
+  id: string,
+  what: string,
+  timeoutMs: number,
+  fallback: string,
+): void {
+  const at = daemon.iso();
+  const left =
+    timeoutMs >= 60_000 && timeoutMs % 60_000 === 0
+      ? `${timeoutMs / 60_000} min`
+      : `${Math.round(timeoutMs / 1000)} s`;
+  const m: Message = {
+    id: newMessageId(),
+    from: DAEMON_SENDER_ID,
+    to: daemon.store.holder() === to ? LEAD_ALIAS : (to as Message["from"]),
+    kind: "system",
+    body: {
+      event: "permission.asked",
+      detail: `${workerName} wants to run: ${what}. Answer with the answer_permission tool: request ${id}, answer allow, always or deny. No answer in ${left}: ${fallback}.`,
+    },
+    urgent: false,
+    createdAt: at,
+  };
+  daemon.store.insertMessage(m, to as Message["from"], at);
+  emitMessage(daemon, m, to as Message["from"]);
 }
 
 export function permissionAnswer(daemon: Daemon, p: IpcParams<"permission.answer">) {

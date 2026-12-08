@@ -6,6 +6,7 @@ import {
   LEAD_ALIAS,
   ORCHESTRATOR_ALIAS,
   OWNER_ALIAS,
+  REPORTS_TO_ALIAS,
   RemoteSessionName,
   SessionName,
 } from "./primitives.js";
@@ -21,6 +22,7 @@ export const Recipient = z.union([
   z.literal(ORCHESTRATOR_ALIAS),
   z.literal(LEAD_ALIAS),
   z.literal(OWNER_ALIAS),
+  z.literal(REPORTS_TO_ALIAS),
   SessionId,
   SessionName,
   RemoteSessionName,
@@ -67,6 +69,13 @@ export const messageEnvelopeShape = {
   fromCli: CliKind.optional(),
   /** Sent "record only": stored and shown with the next turn, but it never wakes the recipient. */
   quiet: z.literal(true).optional(),
+  /**
+   * Set by the daemon on every message a session sends: true when the sender held the lead role at
+   * send time. A message from the lead stays a task after the lead changed or while it is away; a
+   * message the old lead sends after a swap is not one. Absent on older messages and on messages
+   * from other computers: then the current holder decides.
+   */
+  fromLead: z.boolean().optional(),
 };
 
 export const Message = z.discriminatedUnion("kind", [

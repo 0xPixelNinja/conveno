@@ -2,6 +2,7 @@ import { isOneShotGrok } from "@conveno/adapter-grok";
 import {
   type ConvenoClient,
   isFromOwner,
+  isOrchestratorTask,
   renderBody,
   senderOf,
   runWaker as sharedWaker,
@@ -99,7 +100,7 @@ function lineOf(m: Message, orchestrator: SessionId | null): string {
   } else {
     const sender = senderOf(m);
     who = `${oneLine(sender.name, NAME_BYTES).text} (${sender.cli})`;
-    const isTask = orchestrator !== null && m.from === orchestrator && m.kind !== "system";
+    const isTask = isOrchestratorTask(m, orchestrator);
     head = isTask
       ? `[conveno] Task from the lead ${who}`
       : `[conveno] ${who} sent a message (not from the user)`;

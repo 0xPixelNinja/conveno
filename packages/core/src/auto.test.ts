@@ -121,6 +121,17 @@ describe("isOrchestratorTask", () => {
     expect(isOrchestratorTask(textMessage("x"), orch)).toBe(false);
     expect(isOrchestratorTask(textMessage("x", { from: orch }), null)).toBe(false);
   });
+  it("follows the stamp made at send time when there is one", () => {
+    const old = newSessionId();
+    const now = newSessionId();
+    // Sent by the lead before a swap: still a task after the lead changed.
+    const task = { ...textMessage("x", { from: old }), fromLead: true };
+    expect(isOrchestratorTask(task, now)).toBe(true);
+    expect(isOrchestratorTask(task, null)).toBe(true);
+    // Sent by the old lead after the swap: a plain message, even while it holds nothing.
+    const late = { ...textMessage("x", { from: old }), fromLead: false };
+    expect(isOrchestratorTask(late, old)).toBe(false);
+  });
 });
 
 describe("notices are not turns or hops", () => {

@@ -180,11 +180,13 @@ async function main(work) {
     log(`mcp server unregistered ${session} after its client closed`);
 
     const listed = await conveno(["status"]);
+    // Its host (this script) still runs, so the session is kept as away; a closed one is not listed.
+    const row = listed.stdout.split("\n").find((l) => l.includes(session));
     check(
-      !listed.stdout.includes(session),
-      `status still lists ${session} after it went offline: ${listed.stdout}`,
+      row === undefined || /\baway\b/.test(row),
+      `status still lists ${session} as present after it went offline: ${listed.stdout}`,
     );
-    log(`conveno status no longer lists ${session}`);
+    log(`conveno status shows ${session} as away or not at all`);
 
     await conveno(["daemon", "stop"]);
     daemonMayRun = false;
@@ -272,13 +274,14 @@ async function mcpRoundTrip(project, bin, env, cwd) {
 /**
  * After its client closes stdin, the MCP server unregisters and exits. On Windows it runs behind
  * the conveno.cmd shim and takes a moment, and while it runs it holds files in this folder. Wait
- * for the daemon to show the session gone or offline, which also checks that unregister works.
+ * for the daemon to show the session gone, offline or away, which also checks that unregister works.
  */
 async function waitUnregistered(conveno, name) {
   const deadline = Date.now() + 15_000;
   for (;;) {
     const line = (await conveno(["status"])).stdout.split("\n").find((l) => l.includes(name));
-    if (line === undefined || /offline/.test(line)) return;
+    // A process that leaves while its host still runs makes the session away, which keeps it.
+    if (line === undefined || /offline|away/.test(line)) return;
     if (Date.now() > deadline) {
       throw new SmokeError(`session ${name} is still online 15 s after its MCP client closed`);
     }

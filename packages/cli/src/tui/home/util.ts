@@ -37,6 +37,9 @@ export const REASON_TEXT: Record<ErrorReason, string> = {
   device_limit: "Free links 2 computers. Pro links as many as you like.",
   name_locked:
     "Its name can't change while it's linked. To rename it, remove it on another computer, start over here, rename it, then link again.",
+  session_offline: "That session's window is closed. Its messages are kept until it opens again.",
+  session_gone: "That session isn't here any more.",
+  session_ended: "That session has ended.",
 };
 
 /** What the app says for each account error that tells the person to sign in. */

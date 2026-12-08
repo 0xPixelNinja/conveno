@@ -82,10 +82,11 @@ describe("turn.end", () => {
   it("never wakes a session with its own messages or daemon notices", async () => {
     const a = (await register(c, { name: "a" })).session;
     await send(a.id, "a", "note to self");
-    await c.call("orchestrator.claim", { sessionId: a.id }); // a system notice to a
+    await c.call("orchestrator.claim", { sessionId: a.id }); // a waking system notice to a
+    await c.call("turn.end", { sessionId: a.id });
     const r = await c.call("turn.end", { sessionId: a.id });
     expect(r.messages).toEqual([]);
-    expect(r.remaining).toBe(2);
+    expect(r.remaining).toBe(1);
   });
 
   it("stops at the rate limit, keeps the messages, and recovers when the window passes", async () => {

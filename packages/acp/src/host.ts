@@ -43,7 +43,9 @@ import {
   CliKind,
   type Message,
   NATIVE_ID_MAX,
+  REPORTS_TO_ALIAS,
   RpcErrorCode,
+  SESSION_ENDED_TEXT,
   type Session,
   type SessionId,
   SessionId as SessionIdSchema,
@@ -111,6 +113,17 @@ export const WAKE_POLL_MS = 30_000;
 export const STOP_GRACE_MS = 5_000;
 /** How often the host looks for a stop request from `conveno stop`. */
 const STOP_POLL_MS = 500;
+
+/**
+ * The daemon has no session for this host any more (removed, pruned) or ended it: the worker stops.
+ * An away or offline session is not gone, so a sleep or a missed heartbeat never stops a worker.
+ * The text check is for an older daemon that sends no reason.
+ */
+export function sessionGone(e: unknown): boolean {
+  if (!(e instanceof ConvenoError) || e.code !== RpcErrorCode.NotFound) return false;
+  if (e.reason !== undefined) return e.reason === "session_gone" || e.reason === "session_ended";
+  return /No session with id/.test(e.message) || e.message.includes(SESSION_ENDED_TEXT);
+}
 
 /** A stop request file: `conveno stop` writes it next to the spawn record. */
 export const stopRequestPath = (recordPath: string): string =>
@@ -564,7 +577,7 @@ class AcpHost {
       if (next === null) await this.status(undefined, this.failedText ?? this.deniedText ?? null);
       return next;
     } catch (e) {
-      if (e instanceof ConvenoError && e.code === RpcErrorCode.NotFound) {
+      if (sessionGone(e)) {
         this.stop({ kind: "session-gone", detail: errText(e) });
         return null;
       }
@@ -687,7 +700,7 @@ class AcpHost {
       return null;
     } catch (e) {
       if (this.stopping) return null;
-      if (e instanceof ConvenoError && e.code === RpcErrorCode.NotFound) {
+      if (sessionGone(e)) {
         this.stop({ kind: "session-gone", detail: errText(e) });
         return null;
       }
@@ -891,7 +904,7 @@ class AcpHost {
         ...(this.modelLabel ? { model: this.modelLabel } : {}),
       });
     } catch (e) {
-      if (e instanceof ConvenoError && e.code === RpcErrorCode.NotFound) {
+      if (sessionGone(e)) {
         this.stop({ kind: "session-gone", detail: errText(e) });
       }
       // Anything else: the daemon may be restarting; the next tick retries.
@@ -976,13 +989,15 @@ class AcpHost {
     await this.tell(lines.join("\n"));
   }
 
-  /** Send a text message from this session to its spawner. Never throws. */
+  /**
+   * Send a text message from this session to the session it reports to: its spawner, or the lead
+   * it was handed to. The daemon resolves `@reports-to`, so a stale id is never used. Never throws.
+   */
   private async tell(text: string): Promise<void> {
-    const to = this.spec.spawnedBy;
-    if (!to || !this.sessionId) return;
+    if (!this.spec.spawnedBy || !this.sessionId) return;
     await this.client["message.send"]({
       sessionId: this.sessionId,
-      to,
+      to: REPORTS_TO_ALIAS,
       kind: "text",
       body: { text },
     } as Parameters<ConvenoClient["message.send"]>[0]).catch((e: unknown) => {

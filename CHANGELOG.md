@@ -9,11 +9,17 @@
 
 ### Changed
 
+- The lead stays the lead. A missed heartbeat, a computer that slept, an MCP reconnect, a closed window or a daemon restart no longer clear it. Only you change it (or remove it), or the lead session ends for good.
+- A session that stops answering for a moment is now "away" instead of offline, and nothing is lost: its permission requests, questions and "tell me when done" watches stay. Messages to an away or closed session are kept for it, as long as the docs promised (7 days with unread messages, 24 hours without), instead of being deleted after a minute and at every daemon start.
+- Switching the lead moves the work with it: reports sent to the lead, helpers the old lead started, their waiting requests and the "tell me when done" watches. Both sessions get a notice that wakes them, and a task the old lead sent before the switch is still a task.
 - Limits no longer stop real work. A session can wake itself 300 times an hour (was 60), and a chain of replies runs 100 rounds (was 20). Conveno's own notices (a helper finished, a helper needs you) do not count toward either. When a limit does stop a session, the lead and the sender get a plain notice, and it shows on the session's row: "<name> paused: it woke itself 300 times this hour. It goes on when you send it a message."
 
 ### Fixed
 
 - A message you send now always goes through and wakes the session, in a window too. It clears a paused session and the Claude Code quick-wake stop.
+- A session keeps its name, messages and lead role after `/mcp` reconnects, after `claude --resume` or `codex resume`, and when its window is reopened. Helpers keep reporting to the lead after it reconnects.
+- Background helpers no longer stop when the computer wakes from sleep.
+- Questions to you and "tell me when done" watches survive a daemon restart.
 - Windows: each process lookup left a `conveno-wmi-*.js` file in the temp folder (69 on one computer). One file per script is now reused, and the old ones are removed when the daemon starts.
 - A background helper's answer now reaches the lead by itself. The first task says who it is from and that the answer goes back automatically. When the helper's turn ends and it did not send anything, its final answer is sent to the lead as its reply (a long one wakes the lead with a preview and stays whole in the inbox). If the helper stopped early (refused, ran out of room, hit its limit, or was cancelled), the message says so.
 - `conveno watch` now does nothing inside a background helper, and Grok's rules tell helpers not to start a watcher, so a Grok helper no longer fights Conveno for its messages.

@@ -12,6 +12,10 @@ export interface NamedSession {
   id: SessionId;
   name: string;
   status: "idle" | "busy" | "waiting_on_question" | "offline";
+  /** Missed its heartbeats since then; still a member (see `Session.awaySince`). */
+  awaySince?: string;
+  /** Ended for good: never a recipient, never the lead. */
+  retired?: boolean;
 }
 
 const MAX_NAME = 64;

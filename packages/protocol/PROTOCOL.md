@@ -41,8 +41,10 @@ Session {
   hostPid?: int > 0      (the CLI process hosting the session)
   hostPids?: int > 0 [1..8]  (the MCP server's raw ancestor chain, nearest first)
   status: SessionStatus    statusText?: string (<= 200 chars)
+  awaySince?: IsoTimestamp (missed its heartbeats since then; see below)
   isOrchestrator: bool     deliveryTier: DeliveryTier
   spawnedBy?: SessionId    spawned: bool (default false)   spawnDepth: int >= 0   (see 6.6)
+  reportsTo?: SessionId    (who it reports to: its spawner, or the lead it was handed to)
   auto?: bool              (auto mode, section 5.7; absent means off)
   autoPausedAt?: IsoTimestamp   autoPausedBy?: "limit"
   autoLimit?: int 1..1000  (this session's own auto-mode limit)
@@ -80,9 +82,33 @@ diagnostics and is never used to match hooks. If the process list cannot be read
 non-admin NETWORK logons), both sides fall back to their direct parent as the host pid. That is
 still an exact equality and matches only when no launcher sits in between.
 
-A session goes `offline` when its `hostPid` is gone, or when its heartbeat stops. Only `hostPid` is
-watched: the launchers exit with the MCP server, and the shells and terminals above the CLI can
-outlive it, so neither says anything about whether the session is alive.
+Presence. A session whose heartbeat stops for 45 s is away (`awaySince` set, `status` unchanged).
+Away changes nothing: the session keeps its id, mail, lead role, questions to the person and
+permission requests, and messages to it are kept. Any call or heartbeat from it brings it back.
+Away for 10 minutes while its host still runs, the session counts as closed (`status: "offline"`),
+still with nothing else changing. A session goes `offline` at once when its `hostPid` is gone, or
+when its last MCP process leaves and no host process is running; only then do its permission
+requests end (`worker_offline`), its questions go and sessions waiting for it to finish get "went
+offline". Unregister without a pid ends a session. A background helper (its ACP host exited) is
+then retired: it is never brought back or adopted, leaves the lead role, and messages to it are
+refused. A window whose CLI ended its session (a Codex SessionEnd) is closed and refuses its
+leftover processes, but keeps its mail and lead role, and the same conversation resumed later takes
+it back. Only
+`hostPid` is watched: the launchers exit with the MCP server, and the shells and terminals above the
+CLI can outlive it, so neither says anything about whether the session is alive. After a sleep or a
+clock step (the wall clock moved far more than the monotonic one between two sweeps, or the other
+way round) every session gets a fresh 45 s window, as after a daemon start.
+
+Stable identity. `session.register` takes `resume: { sessionId?, nativeId? }`: the id this process
+acted as before (an MCP reconnect, a restarted server) and the CLI's own conversation id. Before
+making a new session the daemon adopts an existing one of the same CLI on this computer that is not
+retired, in this order: the same conversation in the same folder (unless another live window holds
+it); the given id (following aliases) whose host is gone or is the caller's, in the same folder; for
+a CLI with one window per process, the same host process (away or closed rows only in the same
+folder). Adopting keeps the id, name (a fresh one if another session took it), mail, lead role and
+helpers. `session.bind` (from the MCP server, or a hook at a turn start) merges the window's new session into
+a closed one of the same CLI and folder that holds the conversation, the same way. A merged or replaced id stays an alias of the survivor for 7 days: messages and references to
+it reach the survivor.
 
 ## 4. Message
 
@@ -91,8 +117,13 @@ Every message has the envelope:
 ```
 id: MessageId   from: SessionId   to: Recipient   kind: <below>   body: <by kind>
 urgent: bool (default false)   replyTo?: MessageId   createdAt: IsoTimestamp
-fromName?: SessionName   fromCli?: CliKind   quiet?: true
+fromName?: SessionName   fromCli?: CliKind   quiet?: true   fromLead?: bool
 ```
+
+`fromLead` is set by the daemon on every message a session sends: true when the sender held the
+lead role at send time. Framing uses it, so a task stays a task after the lead changed or while the
+lead is away, and the old lead's messages after a swap are not tasks. Without it (older messages,
+messages from another computer) the current holder decides.
 
 `quiet` marks a message sent "record only" (`message.send` with `wake: false`): it is stored and
 shown with the recipient's next turn, but never starts one (section 5.7).
@@ -101,8 +132,9 @@ shown with the recipient's next turn, but never starts one (section 5.7).
 session-sent messages; they are absent only on daemon-made `system` messages. Receivers use them for
 framing and never need a lookup.
 
-`Recipient` is a `SessionId`, a `SessionName`, or the literal `orchestrator` (resolved by the
-daemon to whichever session holds the role when the message is routed).
+`Recipient` is a `SessionId`, a `SessionName`, the literal `orchestrator` or `lead` (resolved by
+the daemon to whichever session holds the role when the message is routed), or `@reports-to`
+(resolved to the sender's `reportsTo`, else its spawner; ACP hosts send their notices this way).
 
 `body` is selected by `kind`:
 
@@ -152,7 +184,7 @@ Error codes:
 | -32602 | InvalidParams | Params failed validation; `error.data` holds the issue list |
 | -32603 | InternalError | Daemon fault |
 | -32001 | Unauthorized | Handshake (`hello` and `auth`) not yet completed, or a wrong proof |
-| -32002 | NotFound | Unknown session or message |
+| -32002 | NotFound | Unknown session or message. A session-scoped call carries `data.reason`: `session_gone` (no such session: register again, passing `resume`), `session_ended` (retired) or `session_offline` (closed and its host is gone). An away session, or a closed one whose host still runs, is never an error: the call brings it back. |
 | -32003 | PermissionRequired | Owner approval needed (spawn); `data` describes the pending action |
 | -32004 | LimitExceeded | Spawn concurrency/depth guard, rate limit, size limit, or too many unread messages for a recipient (1000) |
 | -32005 | VersionMismatch | `hello.protocolVersion` unsupported; `data.supported` lists versions |
@@ -166,7 +198,7 @@ Session-scoped methods carry the caller's `sessionId` explicitly. The last colum
 |---|---|---|
 | `hello` | `{ protocolVersion, client: "mcp"\|"cli"\|"adapter", nonce }` | `{ protocolVersion, daemonVersion, proof, challenge }`. MUST be the first call. `nonce` and `challenge` are 32 random bytes as lowercase hex. |
 | `auth` | `{ proof }` | `{ ok: true }`. MUST follow `hello`; everything else returns -32001 until it succeeds. |
-| `session.register` | `{ name?, cli, cliVersion?, cwd, repo?, pid?, hostPid?, hostPids?, spawnedBy?, spawned?, auto?, acp?, forms? }` (no name: daemon assigns, e.g. `claude@repo-1`) | `{ session }`. `auto` defaults to true when `spawned` is true or `spawnedBy` is set, and false otherwise (section 5.7). `acp` (default false) marks a session a `conveno acp-host` drives: its tier is `acp` (section 5.8). `forms: true`: the session's window can show question boxes (section 5.10). |
+| `session.register` | `{ name?, cli, cliVersion?, cwd, repo?, pid?, hostPid?, hostPids?, spawnedBy?, spawned?, auto?, acp?, forms?, resume? }` (no name: daemon assigns, e.g. `claude@repo-1`) | `{ session }`. `resume` may hand back an existing session (section 3, stable identity). `auto` defaults to true when `spawned` is true or `spawnedBy` is set, and false otherwise (section 5.7). `acp` (default false) marks a session a `conveno acp-host` drives: its tier is `acp` (section 5.8). `forms: true`: the session's window can show question boxes (section 5.10). |
 | `session.heartbeat` | `{ sessionId, pid?, model?, forms? }` | `{ lastSeenAt }`. `forms` as in `session.register`, sent again so a restarted daemon knows it. |
 | `session.unregister` | `{ sessionId }` | `{ ok: true }` |
 | `session.rename` | `{ sessionId, name }` | `{ session }` |
@@ -181,7 +213,7 @@ Session-scoped methods carry the caller's `sessionId` explicitly. The last colum
 | `daemon.shutdown` | `{}` | `{ ok: true }`. The daemon sends the reply, stops accepting connections, closes its store, removes its socket (POSIX) and its lock file, and exits with code 0. Needs the completed handshake like every other method. `conveno daemon stop` uses it instead of signals. |
 | `session.list` | `{ repo?, cli?, includeOffline = false }` | `{ sessions }` |
 | `orchestrator.claim` | `{ sessionId }` | `{ orchestrator, previous }` (`previous` is `null` if none) |
-| `message.send` | `{ sessionId, to, kind, body, urgent = false, replyTo?, wake = true }` (`wake: false`: record only, the message gets `quiet: true` and never wakes the recipient) | `{ message, delivery, deliveredTo: { id, name } }` (`delivery` is the tier used). `replyTo` must be the id of an existing message (else -32002). Clients cannot send `kind: "system"` (-32602); only the daemon creates those. A recipient with 1000 unread messages is refused with -32004. |
+| `message.send` | `{ sessionId, to, kind, body, urgent = false, replyTo?, wake = true }` (`wake: false`: record only, the message gets `quiet: true` and never wakes the recipient) | `{ message, delivery, deliveredTo: { id, name, presence? } }` (`delivery` is the tier used; `presence` is `here`, `away` or `offline`, and a message to an away or offline session is kept for it). `replyTo` must be the id of an existing message (else -32002). Clients cannot send `kind: "system"` (-32602); only the daemon creates those. A recipient with 1000 unread messages is refused with -32004. |
 | `message.inbox` | `{ sessionId, unreadOnly = true, limit = 50 }` (limit 1..200) | `{ messages, unreadCount }`. `unreadOnly` returns only messages never shown, that is neither delivered by a hook nor read. A response is capped at about 900 KB; the rest stay unread for the next call. |
 | `message.deliver` | `{ sessionId, limit = 20 }` (limit 1..200) | `{ messages, remaining }`. Atomically returns messages not yet delivered (urgent first, then `createdAt`) and marks them delivered, not read. At most about 900 KB of messages are returned per call; `remaining` counts the rest. Hooks use it; `message.inbox` still returns and marks read. |
 | `message.ack` | `{ sessionId, ids }` (1..100 ids) | `{ acked }` |
@@ -229,13 +261,29 @@ Recipient resolution and its errors (all -32002 NotFound):
 
 | Case | Message |
 |---|---|
-| `orchestrator` with no online holder | `No session holds the orchestrator role. Run orchestrate in the session you want to use.` |
+| `orchestrator` with no holder (and, from a helper, nobody it reports to) | `No session holds the orchestrator role. Run orchestrate in the session you want to use.` |
 | unknown name or id | `No session named "<to>". Run list_sessions to see who is available.` |
-| offline session | `Session "<name>" is offline. Run list_sessions to see who is available.` |
+| retired session (a background helper that ended) | `Session "<name>" has ended. Run list_sessions to see who is available.` |
 
-`orchestrator.claim` sends a `system` message to the new holder (`event: "orchestrator.granted"`) and,
-when there was an online previous holder, to that session (`event: "orchestrator.revoked"`). An offline
-holder counts as no holder, and the role is never passed on automatically.
+Away and offline sessions are recipients like any other: the message is queued for them. A name
+several sessions share means the present one, else the newest.
+
+The lead is an assignment, not a presence. Away, closed, a daemon restart, a sleep or an MCP
+reconnect never change the holder. Only `orchestrator.claim`, `orchestrator.clear`, the person
+removing the lead, a background lead ending (retired), or retention pruning it do; each change bumps an epoch.
+A preferred lead CLI claims only when nobody holds the role. The person may make an away or closed
+session the lead.
+
+`orchestrator.claim` is one transaction. With a previous holder (old) it also moves to the new lead:
+old's unread messages sent to `lead` or `orchestrator` (and the daemon's `needs.you`,
+`permission.asked` and `session.done` notices about its helpers, which are addressed to `lead`); the
+`reportsTo` of every helper old started while it led (helpers it started before it led stay); their
+waiting permission requests (the new lead gets a `permission.asked` notice for any whose notice did
+not move); and old's done watches on them. Mail sent to old by name stays. The new holder gets
+`orchestrator.granted` (naming the helpers it takes over and the reports moved to it), old gets
+`orchestrator.revoked`; both notices wake their session. `orchestrator.changed` carries `epoch` and
+`moved: { messages, helpers, asks, watches }`. `orchestrator.clear` tells old and leaves its mail
+and helpers with it; a helper's `lead` then reaches the session it reports to.
 
 Handshake. The shared secret is the token; it never crosses the socket.
 
@@ -251,7 +299,11 @@ A connection that has not finished `auth` within 5 seconds is closed.
 
 Daemon limits: the periodic sweep deletes offline sessions with their mailbox. A session with
 unread messages goes after 7 days offline, one replaced by a newer live session with the same name,
-CLI and repo after 5 minutes, and any other after 24 hours. The sweep also forgets an offline session whose
+CLI and repo after 5 minutes (its unread mail moves to the replacement first, and its id becomes an
+alias of it), and any other after 24 hours. The lead is kept while it holds the role, up to the 7
+days. Nothing is wiped when the daemon starts: it applies the same rules, and open questions to the
+person (`needs`, except a permission request's, whose helper asks again) and done watches are
+restored. The sweep also forgets an offline session whose
 recorded working directory or repository root has been missing for 5 minutes, unless it has unread
 messages or its host process is still running (it could still come back).
 
@@ -406,8 +458,9 @@ where the CLIs run, or start it with `conveno daemon start` from a shell that ha
 
 `session.notifyWhenDone` (`notify_when_done` tool): the caller gets one `session.done` notice, which
 wakes it, the next time the target's turn ends with nothing more it could continue with, or when the
-target goes offline. The notice carries the hops of the target's chain. A target that is not busy
-answers `done: true` and nothing is watched.
+target goes offline (its host gone; being away is not offline). The notice carries the hops of the
+target's chain. A watcher that is away or offline gets it in its mailbox. Watches are kept across a
+daemon restart. A target that is not busy answers `done: true` and nothing is watched.
 
 ### 5.8 Workers driven over ACP
 
@@ -493,10 +546,11 @@ NeedsYou = { id, kind: "permission"|"question", text, options?: { id, label, eff
   shows it and says where to answer.
 - The first time a session other than the lead gets a need, one system message (`needs.you`)
   names it. With `askIn` set it goes to that session and asks it to call `show_need` (see "Question
-  boxes in the lead's window" below). Otherwise it goes to the lead when the lead started the
-  session, saying only the user can answer.
-- Needs live in the daemon's memory. They end when answered, cleared, or when the session goes
-  offline. An adapter that outlives a daemon restart sets them again.
+  boxes in the lead's window" below). Otherwise it goes to the lead when the session reports to
+  the lead, saying only the user can answer.
+- Needs are kept across a daemon restart (a permission request's need excepted: its helper asks
+  again). They end when answered, cleared, or when the session goes offline (its host gone); being
+  away ends nothing. An adapter that sets one again after a restart replaces it.
 
 Flow for an adapter (an ACP host, a hook):
 

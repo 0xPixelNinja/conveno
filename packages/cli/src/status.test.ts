@@ -46,6 +46,33 @@ describe("status and offline sessions", () => {
     });
   });
 
+  it("says away for a session whose process left while its tool still runs", async () => {
+    const c = await testCtx();
+    ctxs.push(c);
+    const d = await startTestDaemon(c);
+    const client = await connect({
+      kind: "mcp",
+      dataDir: c.dataDir,
+      socketPath: c.socketPath as string,
+      autoStart: false,
+    });
+    try {
+      const r = await client["session.register"]({
+        cli: "claude",
+        cwd: "/work/away",
+        repo: { root: "/work/away" },
+        pid: 999_999,
+        hostPid: process.pid,
+      } as never);
+      await client["session.unregister"]({ sessionId: r.session.id, pid: 999_999 });
+      expect(await main(["status"], c)).toBe(0);
+      expect(c.outText()).toMatch(/claude@away-1\s+Claude Code\s+away/);
+    } finally {
+      await client.close();
+      await d.stop();
+    }
+  });
+
   it("marks a spawned session", async () => {
     const c = await testCtx();
     ctxs.push(c);

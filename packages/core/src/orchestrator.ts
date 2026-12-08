@@ -1,6 +1,5 @@
 import { RpcErrorCode, type SessionId } from "@conveno/protocol";
 import { ConvenoError } from "./errors.js";
-import { isOnline } from "./liveness.js";
 import type { NamedSession } from "./naming.js";
 
 /** A `system` message the daemon should deliver as a result of an orchestrator change. */
@@ -12,19 +11,33 @@ export interface SystemNotice {
 
 export interface ClaimResult {
   orchestrator: SessionId;
-  /** The previous online holder, or null. An offline holder counts as no holder. */
+  /** The previous holder (present, away or offline), or null. */
   previous: SessionId | null;
   notices: SystemNotice[];
 }
 
-/** The current holder, treating an offline or unknown holder as nobody. */
+/**
+ * The current holder, whether it is present, away or offline: the lead is an assignment, not a
+ * presence. Only an unknown or retired holder counts as nobody.
+ */
 export function effectiveHolder(
   holder: SessionId | null,
   sessions: readonly NamedSession[],
 ): NamedSession | null {
   if (holder === null) return null;
   const s = sessions.find((x) => x.id === holder);
-  return s && isOnline(s) ? s : null;
+  return s && s.retired !== true ? s : null;
+}
+
+/** Where the lead is: here, away, offline (window closed), or none. */
+export function leadPresence(
+  holder: SessionId | null,
+  sessions: readonly NamedSession[],
+): "here" | "away" | "offline" | "none" {
+  const h = effectiveHolder(holder, sessions);
+  if (!h) return "none";
+  if (h.status === "offline") return "offline";
+  return h.awaySince !== undefined ? "away" : "here";
 }
 
 /**
@@ -37,8 +50,9 @@ export function claimOrchestrator(
   sessions: readonly NamedSession[],
 ): ClaimResult {
   const me = sessions.find((s) => s.id === claimer);
-  if (!me || !isOnline(me)) {
-    throw new ConvenoError(RpcErrorCode.NotFound, "This session is not registered or is offline.");
+  // The person may make an away or closed session the lead: the assignment waits for it.
+  if (!me || me.retired === true) {
+    throw new ConvenoError(RpcErrorCode.NotFound, "This session is not registered or has ended.");
   }
   const prev = effectiveHolder(holder, sessions);
   if (prev?.id === claimer) return { orchestrator: claimer, previous: null, notices: [] };
@@ -61,7 +75,7 @@ export function claimOrchestrator(
   return { orchestrator: claimer, previous: prev?.id ?? null, notices };
 }
 
-/** `conveno lead --clear`: nobody is the lead afterwards. The online holder is told. */
+/** `conveno lead --clear`: nobody is the lead afterwards. The holder is told. */
 export function clearOrchestrator(
   holder: SessionId | null,
   sessions: readonly NamedSession[],
@@ -79,12 +93,4 @@ export function clearOrchestrator(
       },
     ],
   };
-}
-
-/** Holder after a session unregisters or goes offline: the role is vacated, never passed on. */
-export function holderAfterDeparture(
-  holder: SessionId | null,
-  departed: SessionId,
-): SessionId | null {
-  return holder === departed ? null : holder;
 }

@@ -23,6 +23,8 @@ import {
   createServer,
   formatAge,
   formatSessionTable,
+  isSessionEnded,
+  isSessionGone,
   modelMenuNote,
   SERVER_INSTRUCTIONS,
 } from "./index.js";
@@ -540,7 +542,19 @@ describe("session recovery", () => {
       cwd: root,
       hostPid: 4242,
       hostPids: [4242, 4241],
+      // It asks for the same session back.
+      resume: { sessionId: oldId },
     });
+  });
+
+  it("a new server of the same window asks for the session the last one had", async () => {
+    const a = await startPeer(root);
+    await a.text("whoami");
+    const first = [...daemon.sessions.keys()][0];
+    const b = await startPeer(root);
+    await b.text("whoami");
+    const regs = daemon.calls.filter((c) => c.method === "session.register");
+    expect(regs.at(-1)?.params).toMatchObject({ resume: { sessionId: first } });
   });
 
   it("says what happened when registering again does not help", async () => {
@@ -1372,5 +1386,21 @@ describe("claudeInbox", () => {
     expect(exists(noteFile())).toBe(true);
     await p.mcp.close();
     expect(exists(noteFile())).toBe(false);
+  });
+});
+
+describe("isSessionGone", () => {
+  const nf = (msg: string, reason?: ConstructorParameters<typeof ConvenoError>[2]) =>
+    new ConvenoError(RpcErrorCode.NotFound, msg, reason);
+  it("matches on the reason, not the text", () => {
+    expect(isSessionGone(nf("anything", "session_gone"))).toBe(true);
+    // An offline session is not gone: registering again would not help.
+    expect(isSessionGone(nf("Register the session again.", "session_offline"))).toBe(false);
+    expect(isSessionGone(nf("x", "session_ended"))).toBe(false);
+    expect(isSessionEnded(nf("x", "session_ended"))).toBe(true);
+  });
+  it("still understands an older daemon that sends no reason", () => {
+    expect(isSessionGone(nf("No session with id X. Register the session again."))).toBe(true);
+    expect(isSessionGone(nf('No session named "x". Run list_sessions.'))).toBe(false);
   });
 });

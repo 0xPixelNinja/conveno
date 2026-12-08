@@ -6,7 +6,6 @@ import {
   detectRepo,
   effectiveHolder,
   generateSessionName,
-  holderAfterDeparture,
   isOnline,
   type NamedSession,
   oneWindowPerHost,
@@ -21,18 +20,47 @@ import {
   type SessionId,
   sanitizeLine,
 } from "@conveno/protocol";
-import { type SessionRow, toSession } from "../store.js";
+import { type SessionRow, type Store, toSession } from "../store.js";
 import type { Daemon } from "./context.js";
-import { forgetWatcher, targetDone } from "./done.js";
+import { forgetTarget, forgetWatcher, targetDone } from "./done.js";
 import { emit, emitSession } from "./events.js";
-import { claimPreferredLead, leadName, logLead } from "./lead.js";
+import { claimPreferredLead, leadName, logLead, orchestratorNow } from "./lead.js";
 import { forgetLoop } from "./loop.js";
 import { forgetNeeds } from "./needs.js";
 import { settleAsksOf } from "./permissions.js";
-import { stalledWoken, tierFor } from "./wake.js";
+import { daemonWake, stalledWoken, tierFor } from "./wake.js";
 
 export function namedOf(rows: SessionRow[]): NamedSession[] {
-  return rows.map((r) => ({ id: r.id, name: r.name, status: r.status }));
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    status: r.status,
+    ...(r.awaySince !== undefined && r.status !== "offline" ? { awaySince: r.awaySince } : {}),
+    ...(r.retiredAt !== undefined ? { retired: true } : {}),
+  }));
+}
+
+/** Ended for good: never adopted, revived or chosen as a recipient. */
+export const isRetired = (r: SessionRow): boolean => r.retiredAt !== undefined;
+
+/** Here right now: not away, not offline. */
+export const isHere = (r: SessionRow): boolean =>
+  r.status !== "offline" && r.awaySince === undefined;
+
+/** How long an alias keeps an old id working after a merge or a replacement (as long as mail is kept). */
+export const ALIAS_MS = 7 * 24 * 60 * 60_000;
+
+/** The row an id names, following the aliases a merge or a replacement left. */
+export function resolveId(daemon: Daemon, id: string): SessionRow | undefined {
+  let cur = id;
+  for (let i = 0; i < 8; i++) {
+    const row = daemon.store.getSession(cur);
+    if (row) return row;
+    const next = daemon.store.aliasOf(cur);
+    if (next === undefined) return undefined;
+    cur = next;
+  }
+  return undefined;
 }
 
 export function requireSession(daemon: Daemon, id: string): SessionRow {
@@ -41,20 +69,64 @@ export function requireSession(daemon: Daemon, id: string): SessionRow {
     throw new ConvenoError(
       RpcErrorCode.NotFound,
       `No session with id ${id}. Register the session again.`,
+      "session_gone",
     );
   }
   return row;
 }
 
+function endedError(row: SessionRow): ConvenoError {
+  return new ConvenoError(
+    RpcErrorCode.NotFound,
+    `Session "${row.name}" ${SESSION_ENDED_TEXT}.`,
+    "session_ended",
+  );
+}
+
+/**
+ * The session a call acts as. A call is proof of life: an away session, or an offline one whose
+ * host process still runs, is back at once instead of failing. Only an ended session, or an offline
+ * one whose host is gone, is refused, each with its own reason.
+ */
 export function requireOnline(daemon: Daemon, id: string): SessionRow {
   const row = requireSession(daemon, id);
-  if (row.status === "offline") {
+  if (isRetired(row) || daemon.ended.has(row.id)) throw endedError(row);
+  if (isHere(row)) return row;
+  return revive(daemon, row);
+}
+
+/** An away or offline session is back. Keeps its id, mail, lead role and helpers. */
+export function revive(daemon: Daemon, row: SessionRow): SessionRow {
+  if (row.status === "offline" && row.hostPid !== undefined && !daemon.isAlive(row.hostPid)) {
     throw new ConvenoError(
       RpcErrorCode.NotFound,
-      `Session "${row.name}" is offline. Register the session again.`,
+      `Session "${row.name}" is offline: its window closed. Its mail is kept until it is resumed.`,
+      "session_offline",
     );
   }
-  return row;
+  const fields: Parameters<Store["updateSession"]>[1] = {
+    awaySince: null,
+    lastSeenAt: daemon.iso(),
+  };
+  if (row.status === "offline") {
+    fields.status = "idle";
+    fields.turnHops = 0;
+    const named = namedOf(daemon.store.allSessions());
+    if (named.some((s) => s.id !== row.id && isOnline(s) && s.name === row.name)) {
+      fields.name = generateSessionName(row.cli, baseName(row.repoRoot ?? row.cwd), named);
+    }
+  }
+  daemon.store.updateSession(row.id, fields);
+  daemon.offlineSince.delete(row.id);
+  emitSession(daemon, row.id, "updated");
+  return requireSession(daemon, row.id);
+}
+
+/** The session missed its heartbeats. Nothing else changes: lead, mail, questions and asks stay. */
+export function markAway(daemon: Daemon, row: SessionRow): void {
+  if (row.awaySince !== undefined || row.status === "offline") return;
+  daemon.store.updateSession(row.id, { awaySince: daemon.iso() });
+  emitSession(daemon, row.id, "updated");
 }
 
 /** `unreadQuiet`: the unread messages sent with `wake: false`. Left out when there are none. */
@@ -88,28 +160,6 @@ export async function detect(p: IpcParams<"session.register">) {
   if (p.repo) return p.repo;
   const found = await detectRepo(p.cwd, { exists: (path) => existsSync(path) });
   return found.root ? { root: found.root } : undefined;
-}
-
-/**
- * The session an MCP server of a one-window-per-host CLI attaches to: the online, non-ACP
- * session of the same CLI under the same host process (and in the same folder, for OpenCode,
- * whose server hosts every folder).
- */
-export function attachTarget(
-  daemon: Daemon,
-  p: IpcParams<"session.register">,
-): SessionRow | undefined {
-  if (p.acp || p.hostPid === undefined || !oneWindowPerHost(p.cli)) return undefined;
-  return daemon.store
-    .allSessions()
-    .find(
-      (r) =>
-        r.status !== "offline" &&
-        r.cli === p.cli &&
-        r.deliveryTier !== "acp" &&
-        r.hostPid === p.hostPid &&
-        (p.cli !== "opencode" || samePath(r.cwd, p.cwd, daemon.platform)),
-    );
 }
 
 /** The MCP pids attached to a session; seeded with the pid it registered with. */
@@ -150,17 +200,117 @@ function nameBeforeRemoval(
   return undefined;
 }
 
+/**
+ * The row a registration takes over instead of making a new one, so the id, name, mail, lead role
+ * and helpers survive an MCP reconnect, a resumed conversation or a reopened window. Same computer,
+ * same CLI, not ended, and, in order:
+ * 1. the CLI's conversation id (`resume.nativeId`) in the same folder, unless another live window
+ *    holds that row;
+ * 2. the id this process acted as (`resume.sessionId`, following aliases) with a dead or equal host
+ *    and the same folder;
+ * 3. the same host process (and folder, for OpenCode) for a CLI that has one window per process.
+ * Several candidates: the lead, else the newest.
+ */
+export function adoptTarget(
+  daemon: Daemon,
+  p: IpcParams<"session.register">,
+): SessionRow | undefined {
+  const acp = p.acp === true;
+  const rows = daemon.store
+    .allSessions()
+    .filter(
+      (r) =>
+        !isRetired(r) &&
+        r.cli === p.cli &&
+        r.deviceId === daemon.deviceId &&
+        (r.deliveryTier === "acp") === acp,
+    );
+  const holder = daemon.store.holder();
+  const pick = (c: SessionRow[]) => c.find((r) => r.id === holder) ?? c[c.length - 1];
+  // A live window elsewhere has it: the same conversation open twice stays two sessions.
+  const elsewhere = (r: SessionRow) =>
+    isHere(r) && r.hostPid !== undefined && r.hostPid !== p.hostPid && daemon.isAlive(r.hostPid);
+  const nativeId = p.resume?.nativeId;
+  if (nativeId !== undefined) {
+    const c = rows.filter(
+      (r) => r.nativeId === nativeId && samePath(r.cwd, p.cwd, daemon.platform) && !elsewhere(r),
+    );
+    if (c.length > 0) return pick(c);
+  }
+  const before =
+    p.resume?.sessionId === undefined ? undefined : resolveId(daemon, p.resume.sessionId);
+  // A window whose CLI said it ended comes back only as the same conversation (rule 1).
+  if (
+    before &&
+    !daemon.ended.has(before.id) &&
+    rows.some((r) => r.id === before.id) &&
+    samePath(before.cwd, p.cwd, daemon.platform) &&
+    (before.hostPid === undefined ||
+      before.hostPid === p.hostPid ||
+      !daemon.isAlive(before.hostPid))
+  ) {
+    return before;
+  }
+  if (acp || p.hostPid === undefined || !oneWindowPerHost(p.cli)) return undefined;
+  const same = rows.filter(
+    (r) =>
+      !daemon.ended.has(r.id) &&
+      r.hostPid === p.hostPid &&
+      (p.cli !== "opencode" || samePath(r.cwd, p.cwd, daemon.platform)),
+  );
+  const here = same.filter(isHere);
+  if (here.length > 0) return pick(here);
+  // A session that is away or closed is taken back only in its own folder.
+  const back = same.filter((r) => samePath(r.cwd, p.cwd, daemon.platform));
+  return back.length > 0 ? pick(back) : undefined;
+}
+
+/** Take over `row` for this registration (see `adoptTarget`). */
+function adopt(daemon: Daemon, row: SessionRow, p: IpcParams<"session.register">) {
+  const fields: Parameters<Store["updateSession"]>[1] = {
+    lastSeenAt: daemon.iso(),
+    awaySince: null,
+  };
+  if (row.status === "offline") {
+    fields.status = "idle";
+    fields.turnHops = 0;
+    const named = namedOf(daemon.store.allSessions());
+    if (named.some((s) => s.id !== row.id && isOnline(s) && s.name === row.name)) {
+      fields.name = generateSessionName(row.cli, baseName(row.repoRoot ?? row.cwd), named);
+    }
+  }
+  if (p.hostPid !== undefined && p.hostPid !== row.hostPid) {
+    fields.hostPid = p.hostPid;
+    fields.hostPids = p.hostPids ?? null;
+    // The old host's processes are gone with it.
+    daemon.attached.delete(row.id);
+  }
+  const live = [...(daemon.attached.get(row.id) ?? [])].filter((q) => daemon.isAlive(q));
+  if (p.pid !== undefined && live.length === 0) fields.pid = p.pid;
+  if (p.resume?.nativeId !== undefined && row.nativeId === undefined) {
+    fields.nativeId = p.resume.nativeId;
+  }
+  if (p.cliVersion !== undefined) fields.cliVersion = p.cliVersion;
+  daemon.store.updateSession(row.id, fields);
+  daemon.offlineSince.delete(row.id);
+  daemon.ended.delete(row.id);
+  const now = requireSession(daemon, row.id);
+  if (p.pid !== undefined) attachedOf(daemon, now).add(p.pid);
+  if (p.model !== undefined) setModelLabel(daemon, row.id, p.model);
+  emitSession(daemon, row.id, "updated");
+  claimPreferredLead(daemon, now);
+  // Mail kept while it was away can go now.
+  daemonWake(daemon, row.id);
+  return { session: view(daemon, requireSession(daemon, row.id)) };
+}
+
 export function register(
   daemon: Daemon,
   p: IpcParams<"session.register">,
   repo?: { root: string; remoteUrlHash?: string },
 ) {
-  const window = attachTarget(daemon, p);
-  if (window) {
-    if (p.pid !== undefined) attachedOf(daemon, window).add(p.pid);
-    daemon.store.updateSession(window.id, { lastSeenAt: daemon.iso() });
-    return { session: view(daemon, daemon.store.getSession(window.id) ?? window) };
-  }
+  const found = adoptTarget(daemon, p);
+  if (found) return adopt(daemon, found, p);
   const id = newSessionId();
   const at = daemon.iso();
   const row = daemon.store.tx(() => {
@@ -180,7 +330,7 @@ export function register(
       p.name !== undefined
         ? validateRename(id, p.name, named)
         : generateSessionName(p.cli, base, named);
-    const parent = p.spawnedBy ? daemon.store.getSession(p.spawnedBy) : undefined;
+    const parent = p.spawnedBy ? resolveId(daemon, p.spawnedBy) : undefined;
     const r: SessionRow = {
       id,
       name,
@@ -206,6 +356,19 @@ export function register(
     if (p.hostPid !== undefined) r.hostPid = p.hostPid;
     if (p.hostPids !== undefined) r.hostPids = p.hostPids;
     if (p.spawnedBy !== undefined) r.spawnedBy = p.spawnedBy;
+    // The CLI said which conversation this is: the row holds it unless a live window does.
+    const conv = p.resume?.nativeId;
+    if (
+      conv !== undefined &&
+      !daemon.store.allSessions().some((o) => o.nativeId === conv && isHere(o))
+    ) {
+      r.nativeId = conv;
+    }
+    if (parent) {
+      // It reports to its spawner; a swap hands it on only if the spawner was the lead then.
+      r.reportsTo = parent.id;
+      if (orchestratorNow(daemon) === parent.id) r.spawnedAsLead = true;
+    }
     daemon.store.insertSession(r);
     return r;
   });
@@ -222,29 +385,19 @@ export async function registerAsync(daemon: Daemon, p: IpcParams<"session.regist
 
 export function heartbeat(daemon: Daemon, sessionId: SessionId, pid?: number) {
   const row = requireSession(daemon, sessionId);
-  if (daemon.retired.has(sessionId)) {
-    throw new ConvenoError(RpcErrorCode.NotFound, `Session "${row.name}" ${SESSION_ENDED_TEXT}.`);
-  }
+  if (isRetired(row) || daemon.ended.has(row.id)) throw endedError(row);
   const at = daemon.iso();
-  if (row.status !== "offline") {
+  if (isHere(row)) {
     if (pid !== undefined) attachedOf(daemon, row).add(pid);
     daemon.store.updateSession(sessionId, { lastSeenAt: at });
     return { lastSeenAt: at };
   }
-  // An offline session that heartbeats again comes back, unless its host died or its name was taken.
-  const named = namedOf(daemon.store.allSessions());
-  const taken = named.some((s) => s.id !== sessionId && isOnline(s) && s.name === row.name);
-  if ((row.hostPid !== undefined && !daemon.isAlive(row.hostPid)) || taken) {
-    throw new ConvenoError(
-      RpcErrorCode.NotFound,
-      `Session "${row.name}" is offline and cannot come back. Register the session again.`,
-    );
-  }
-  daemon.store.updateSession(sessionId, { status: "idle", lastSeenAt: at });
-  if (pid !== undefined) attachedOf(daemon, row).add(pid);
-  daemon.offlineSince.delete(sessionId);
-  emitSession(daemon, sessionId, "updated");
-  return { lastSeenAt: at };
+  // An away or offline session that heartbeats again is back, with its id, mail and role. A name
+  // another session took meanwhile is replaced by a fresh one.
+  const back = revive(daemon, row);
+  if (pid !== undefined) attachedOf(daemon, back).add(pid);
+  daemonWake(daemon, sessionId);
+  return { lastSeenAt: back.lastSeenAt };
 }
 
 /** The model label a session reports, as one line of plain text (it is shown in a terminal). */
@@ -254,19 +407,31 @@ export function setModelLabel(daemon: Daemon, sessionId: SessionId, model: strin
   else daemon.modelLabels.set(sessionId, clean);
 }
 
+/**
+ * The session went offline for real: its host process died, its last process left with no host to
+ * wait for, or it ended (`retire`). Its waiting permission requests end, its questions to the person
+ * go, and sessions waiting for it to finish are told. The lead role stays with it unless it ended.
+ * Its mail is kept (see the retention in liveness.ts).
+ */
 export function depart(
   daemon: Daemon,
   sessionId: SessionId,
   change: "unregistered" | "offline",
+  opts: { retire?: boolean } = {},
 ): void {
+  const row = requireSession(daemon, sessionId);
   const before = daemon.store.holder();
-  const after = holderAfterDeparture(before, sessionId);
+  const vacate = opts.retire === true && before === sessionId;
   const prevName = leadName(daemon, before);
   daemon.store.tx(() => {
-    daemon.store.updateSession(sessionId, { status: "offline" });
-    if (after !== before) daemon.store.setHolder(after);
+    daemon.store.updateSession(sessionId, {
+      status: "offline",
+      awaySince: null,
+      ...(opts.retire ? { retiredAt: daemon.iso() } : {}),
+    });
+    if (vacate) daemon.store.setHolder(null, "ended", daemon.iso());
   });
-  logLead(daemon, prevName, before, after, "departed");
+  if (vacate) logLead(daemon, prevName, before, null, "ended");
   daemon.listeners.delete(sessionId);
   daemon.woken.delete(sessionId);
   daemon.attached.delete(sessionId);
@@ -274,14 +439,14 @@ export function depart(
   settleAsksOf(daemon, sessionId);
   forgetNeeds(daemon, sessionId);
   forgetLoop(daemon, sessionId);
-  targetDone(daemon, requireSession(daemon, sessionId), "offline");
-  forgetWatcher(daemon, sessionId);
+  if (row.status !== "offline") targetDone(daemon, row, "offline");
+  if (opts.retire) forgetWatcher(daemon, sessionId);
   daemon.offlineSince.set(sessionId, daemon.now().getTime());
   emitSession(daemon, sessionId, change);
-  if (after !== before) {
+  if (vacate) {
     emit(daemon, {
       event: "orchestrator.changed",
-      data: { orchestrator: after, previous: before },
+      data: { orchestrator: null, previous: before, epoch: daemon.store.leadEpoch() },
     });
   }
 }
@@ -292,17 +457,35 @@ export function depart(
  */
 export function unregister(daemon: Daemon, sessionId: SessionId, pid?: number) {
   const row = requireSession(daemon, sessionId);
-  if (row.status === "offline") return { ok: true as const };
+  if (isRetired(row) || daemon.ended.has(row.id)) return { ok: true as const };
   if (pid !== undefined) {
+    if (row.status === "offline") return { ok: true as const };
     const set = attachedOf(daemon, row);
     set.delete(pid);
     if (set.size > 0) {
       if (row.pid === pid) daemon.store.updateSession(sessionId, { pid: [...set][0] as number });
       return { ok: true as const };
     }
+    // The last process left while the CLI still runs (an MCP reconnect, a window probe that missed):
+    // away, so a new process of the same window takes the session back as it was.
+    if (row.hostPid !== undefined && daemon.isAlive(row.hostPid)) {
+      daemon.attached.delete(sessionId);
+      markAway(daemon, row);
+      return { ok: true as const };
+    }
+    depart(daemon, sessionId, "unregistered");
+    return { ok: true as const };
   }
-  if (pid === undefined) daemon.retired.add(sessionId);
-  depart(daemon, sessionId, "unregistered");
+  // Without a pid the session ended. A background helper (its ACP host exited) ends for good: it
+  // can never come back, and leaves the lead role if it had it. A window (a Codex SessionEnd) is
+  // closed, refusing its leftover processes, but its conversation may be resumed: it keeps its mail
+  // and lead role until then, as any closed window does.
+  if (row.deliveryTier === "acp") {
+    depart(daemon, sessionId, "unregistered", { retire: true });
+    return { ok: true as const };
+  }
+  daemon.ended.add(sessionId);
+  if (row.status !== "offline") depart(daemon, sessionId, "unregistered");
   return { ok: true as const };
 }
 
@@ -314,7 +497,7 @@ export function remove(daemon: Daemon, sessionId: SessionId) {
   const row = requireSession(daemon, sessionId);
   const shown = { ...view(daemon, row), status: "offline" as const };
   // A window that is still open registers again: it keeps this name, which may be one the person chose.
-  if (row.status !== "offline" && !daemon.retired.has(sessionId)) {
+  if (row.status !== "offline" && !isRetired(row) && !daemon.ended.has(row.id)) {
     const pids = new Set(attachedOf(daemon, row));
     daemon.removedNames.set(sessionId, {
       cli: row.cli,
@@ -325,10 +508,10 @@ export function remove(daemon: Daemon, sessionId: SessionId) {
     });
   }
   const before = daemon.store.holder();
-  const after = holderAfterDeparture(before, sessionId);
+  const after = before === sessionId ? null : before;
   const prevName = leadName(daemon, before);
   daemon.store.tx(() => {
-    if (after !== before) daemon.store.setHolder(after);
+    if (after !== before) daemon.store.setHolder(after, "removed", daemon.iso());
     daemon.store.deleteSession(sessionId);
   });
   logLead(daemon, prevName, before, after, "removed");
@@ -344,12 +527,14 @@ export function remove(daemon: Daemon, sessionId: SessionId) {
   daemon.modelLabels.delete(sessionId);
   forgetNeeds(daemon, sessionId);
   settleAsksOf(daemon, sessionId);
+  forgetWatcher(daemon, sessionId);
+  forgetTarget(daemon, sessionId);
   emit(daemon, { event: "session.updated", data: { session: shown, change: "unregistered" } });
   daemon.relay?.sessionsChanged();
   if (after !== before) {
     emit(daemon, {
       event: "orchestrator.changed",
-      data: { orchestrator: after, previous: before },
+      data: { orchestrator: after, previous: before, epoch: daemon.store.leadEpoch() },
     });
   }
   return { ok: true as const };
@@ -366,13 +551,7 @@ export function rename(daemon: Daemon, p: IpcParams<"session.rename">) {
 }
 
 export function setStatus(daemon: Daemon, p: IpcParams<"session.setStatus">) {
-  const row = requireSession(daemon, p.sessionId);
-  if (row.status === "offline") {
-    throw new ConvenoError(
-      RpcErrorCode.NotFound,
-      `Session "${row.name}" is offline. Register the session again.`,
-    );
-  }
+  const row = requireOnline(daemon, p.sessionId);
   if (p.status === "offline") {
     throw new ConvenoError(
       RpcErrorCode.InvalidParams,

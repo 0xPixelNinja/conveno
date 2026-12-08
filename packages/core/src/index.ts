@@ -28,6 +28,7 @@ export * from "./private-file.js";
 export * from "./process-info.js";
 export * from "./recipient.js";
 export * from "./repo.js";
+export * from "./session-hint.js";
 export * from "./settings.js";
 export * from "./shim-target.js";
 export * from "./spawn/index.js";

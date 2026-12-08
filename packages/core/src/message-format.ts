@@ -5,6 +5,7 @@ import {
   OWNER_SESSION_ID,
   type SessionId,
 } from "@conveno/protocol";
+import { isOrchestratorTask } from "./auto.js";
 
 /** The sentence every framed message carries. Tests assert it is never dropped. */
 export const NOT_FROM_USER_NOTICE =
@@ -180,8 +181,7 @@ export function formatContinuation(
   const blocks = messages.map((m) =>
     formatFramedMessage(m, {
       variant: "hook",
-      task:
-        orchestrator !== null && m.from === orchestrator && m.kind !== "system" && !isFromOwner(m),
+      task: isOrchestratorTask(m, orchestrator) && !isFromOwner(m),
       ...(options.claudeInbox ? { claudeInbox: true } : {}),
     }),
   );

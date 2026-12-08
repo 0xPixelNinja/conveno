@@ -132,7 +132,8 @@ export interface Harness {
   socketPath: string;
   daemon: DaemonHandle;
   token(): string;
-  clock: { ms: number };
+  /** `ms` is the wall clock; the monotonic clock is `ms - slept` (raise both to simulate a sleep). */
+  clock: { ms: number; slept: number };
   dead: Set<number>;
   clients: RawClient[];
   client(): Promise<RawClient>;
@@ -155,7 +156,7 @@ export function socketIn(dir: string): string {
 export async function startHarness(over: Partial<DaemonOptions> = {}): Promise<Harness> {
   const dir = mkdtempSync(join(tmpdir(), "convenod-"));
   const socketPath = socketIn(dir);
-  const clock = { ms: START };
+  const clock = { ms: START, slept: 0 };
   const dead = new Set<number>();
   const clients: RawClient[] = [];
   const base = (): DaemonOptions => ({
@@ -163,6 +164,7 @@ export async function startHarness(over: Partial<DaemonOptions> = {}): Promise<H
     socketPath,
     now: () => new Date(clock.ms),
     isAlive: (pid) => !dead.has(pid),
+    mono: () => clock.ms - clock.slept,
     idleExitMs: Number.POSITIVE_INFINITY,
     sweepIntervalMs: 3_600_000,
     ...over,

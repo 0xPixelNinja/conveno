@@ -102,12 +102,14 @@ export function decideAutoContinue(
 
 /**
  * Daemon notices that may wake a session: a helper started waiting on the person, a helper the
- * session asked about finished, a session was paused by a limit.
+ * session asked about finished, a session was paused by a limit, the lead role came or went.
  */
 export const WAKING_NOTICES: ReadonlySet<string> = new Set([
   "needs.you",
   "session.done",
   "session.paused",
+  "orchestrator.granted",
+  "orchestrator.revoked",
 ]);
 
 /**
@@ -141,6 +143,10 @@ export function pausedNotice(name: string, which: "hourly" | "chain", limits: Au
   return `${name} paused: ${why}. It goes on when you send it a message.`;
 }
 
-/** Is this message a task from the current orchestrator? */
+/**
+ * Is this message a task from the lead? The daemon stamps `fromLead` at send time, so a task stays
+ * a task after the lead changed, and the old lead's later messages are not tasks. A message without
+ * the stamp (older, or from another computer) is a task when it is from the current lead.
+ */
 export const isOrchestratorTask = (m: Message, orchestrator: SessionId | null): boolean =>
-  orchestrator !== null && m.from === orchestrator && m.kind !== "system";
+  m.kind !== "system" && (m.fromLead ?? (orchestrator !== null && m.from === orchestrator));
