@@ -93,9 +93,8 @@ export function renderBody(message: Message): string {
     case "text":
       return message.body.text;
     case "system":
-      return message.body.detail
-        ? `${message.body.event}: ${message.body.detail}`
-        : message.body.event;
+      // Only the plain detail: internal event ids (`needs.you`) mean nothing to a person or a model.
+      return message.body.detail ? `Conveno: ${message.body.detail}` : "Conveno notice.";
     case "handoff": {
       const b = message.body;
       const lines = [`Goal: ${b.goal}`, `State: ${b.state}`];

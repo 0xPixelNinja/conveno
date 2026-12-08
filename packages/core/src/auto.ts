@@ -127,14 +127,14 @@ export function decideAutoContinue(
 
 /**
  * Daemon notices that may wake a session: a helper started waiting on the person, a helper the
- * session asked about finished, a session was paused by a limit, the lead role came or went.
+ * session asked about finished, a session was paused by a limit. Not the lead role coming or going
+ * (`orchestrator.granted` / `orchestrator.revoked`): a new window is woken before its first prompt,
+ * so that notice would start a turn nobody typed. It shows with the next turn.
  */
 export const WAKING_NOTICES: ReadonlySet<string> = new Set([
   "needs.you",
   "session.done",
   "session.paused",
-  "orchestrator.granted",
-  "orchestrator.revoked",
 ]);
 
 /**

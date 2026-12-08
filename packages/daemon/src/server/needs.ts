@@ -78,6 +78,13 @@ function wakeWaiters(daemon: Daemon, key: string, result: WaitResult): void {
   }
 }
 
+/** The id Claude's adapter gives an MCP elicitation form (see adapters/claude/src/needs.ts). */
+const CLAUDE_ELICITATION_NEED_ID = "cc-elicitation";
+
+/** Is one of Conveno's question boxes (`show_need`) open in this session's window? */
+const boxOpenIn = (daemon: Daemon, id: string): boolean =>
+  [...daemon.presentations.values()].some((p) => p.asker === id && !p.conn.socket.destroyed);
+
 /** An adapter or hook says its session waits on the person. */
 export function needsSet(
   daemon: Daemon,
@@ -122,6 +129,11 @@ export function needsSet(
     since: old >= 0 ? (list[old] as NeedsYou).since : at,
     ...(askIn !== undefined ? { askIn } : {}),
   };
+  // Claude's "needs your input" for Conveno's own question box (show_need) is not a need: answer
+  // the call but keep nothing.
+  if (old < 0 && need.id === CLAUDE_ELICITATION_NEED_ID && boxOpenIn(daemon, row.id)) {
+    return { need };
+  }
   // The same request set again after the person answered it (an adapter that reconnected): the
   // answer stands, and `needs.wait` hands it over. A different request under that id starts over.
   const answered = daemon.needAnswers.get(keyOf(row.id, id));
@@ -155,6 +167,8 @@ function canAsk(daemon: Daemon, id: string | null | undefined, helper: string): 
  */
 function askerFor(daemon: Daemon, row: { id: string }): SessionId | undefined {
   const lead = orchestratorNow(daemon);
+  // The lead's own needs stay on Conveno's screen: never sent on to a helper that messaged it.
+  if (lead === row.id) return undefined;
   if (canAsk(daemon, lead, row.id)) return lead;
   const last = daemon.store.lastSenderTo(row.id, DAEMON_SENDER_ID);
   return canAsk(daemon, last, row.id) ? last : undefined;

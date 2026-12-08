@@ -47,6 +47,26 @@ describe("message format", () => {
     );
     expect(formatFramedMessage(textMessage("hi"))).not.toContain("Reply to message");
   });
+  it("shows a system notice as its plain detail, never the event id", () => {
+    const granted = kinds[2] as Message;
+    const out = formatFramedMessage(granted);
+    expect(out).toContain("Conveno: You are now the orchestrator.");
+    expect(out).not.toContain("orchestrator.granted");
+    const needs = {
+      ...base,
+      kind: "system",
+      body: { event: "needs.you", detail: "Claude Code (w1) is waiting for the user: Bash." },
+    } as Message;
+    for (const text of [
+      formatFramedMessage(needs),
+      formatHookContext([needs]),
+      formatInbox([needs], 0),
+    ]) {
+      expect(text).toContain("Conveno: Claude Code (w1) is waiting for the user: Bash.");
+      expect(text).not.toContain("needs.you");
+    }
+    expect(formatFramedMessage(kinds[3] as Message)).not.toContain("ping");
+  });
   it("uses the spec header", () => {
     const out = formatFramedMessage(textMessage("hi"));
     expect(out.split("\n")[0]).toBe(

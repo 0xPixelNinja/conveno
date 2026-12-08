@@ -223,4 +223,49 @@ describe("helper needs in the lead's window", () => {
     const { need } = await t.leadC.call("needs.set", { sessionId: t.lead.id, need: permission });
     expect(need.askIn).toBeUndefined();
   });
+
+  it("never routes a lead's own need to a helper that sent it something", async () => {
+    const t = await team();
+    await t.helperC.call("session.heartbeat", { sessionId: t.helper.id, forms: true });
+    await t.helperC.call("message.send", {
+      sessionId: t.helper.id,
+      to: t.lead.id,
+      kind: "text",
+      body: { text: "done" },
+      wake: false,
+    });
+    await t.leadC.call("message.send", {
+      sessionId: t.lead.id,
+      to: t.helper.id,
+      kind: "text",
+      body: { text: "task" },
+      wake: false,
+    });
+    const { need } = await t.leadC.call("needs.set", { sessionId: t.lead.id, need: permission });
+    expect(need.askIn).toBeUndefined();
+    expect(await notes(t.helperC, t.helper.id)).toEqual([]);
+  });
+
+  it("keeps Claude's 'needs your input' for Conveno's own question box off the list", async () => {
+    const t = await team();
+    await t.helperC.call("needs.set", { sessionId: t.helper.id, need: permission });
+    const elicitation = {
+      id: "cc-elicitation",
+      kind: "question" as const,
+      text: "Claude Code needs your input",
+      answerable: "in-window" as const,
+    };
+    // No box open: it is a real need of the lead.
+    await t.leadC.call("needs.set", { sessionId: t.lead.id, need: elicitation });
+    expect(
+      (await tui.call("session.list", {})).sessions.find((s) => s.id === t.lead.id)?.needsYou,
+    ).toHaveLength(1);
+    await t.leadC.call("needs.clear", { sessionId: t.lead.id });
+    // The box is open: the same notification is not a need.
+    await t.leadC.call("needs.present", { sessionId: t.lead.id });
+    await t.leadC.call("needs.set", { sessionId: t.lead.id, need: elicitation });
+    const lead = (await tui.call("session.list", {})).sessions.find((s) => s.id === t.lead.id);
+    expect(lead?.needsYou ?? []).toEqual([]);
+    expect(await notes(t.helperC, t.helper.id)).toEqual([]);
+  });
 });
