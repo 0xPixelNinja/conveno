@@ -195,6 +195,13 @@ describe("isOneShotGrok", () => {
 });
 
 describe("conveno watch", () => {
+  it("exits quietly in a background helper, without connecting", async () => {
+    const { c } = await fixture([me], { connectFails: true });
+    c.env = { ...c.env, CONVENO_ACP_WORKER: "1" };
+    expect(await runWatch(c, ["grok@web"])).toBe(0);
+    expect(c.outText()).toBe("");
+  });
+
   it("exits at once, without connecting, when its Grok host is a one-shot run", async () => {
     const { c } = await fixture([me], { connectFails: true });
     c.ancestry = async () => ({

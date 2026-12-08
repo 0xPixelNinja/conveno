@@ -726,37 +726,123 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(o)).toBe(0);
   });
 
-  it("tells the spawner once when a turn ends without a reply", async () => {
+  it("sends the helper's answer to the spawner as its reply when it did not send", async () => {
     const s = await start({ task: "think about it" });
-    const note = await waitFor("the note", async () =>
-      (await inboxOf(s)).find(
-        (m) => m.kind === "text" && m.body.text.includes("finished its turn without replying"),
-      ),
+    const w = await waitFor("idle", async () => {
+      const x = await s.worker().catch(() => undefined);
+      return x?.status === "idle" ? x : undefined;
+    });
+    const reply = await waitFor("the reply", async () =>
+      (await inboxOf(s)).find((m) => m.kind === "text" && m.body.text === "echo: think about it"),
     );
-    expect(note.kind === "text" && note.body.text).toBe(
-      "[conveno] Worker w1 (opencode, over ACP) finished its turn without replying.",
+    // A normal message from the helper, not a notice about it.
+    expect(reply.from).toBe(w.id);
+    expect(reply.kind === "text" && reply.body.text).not.toContain("[conveno]");
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("frames the first task: who it is from, and that the answer goes back by itself", async () => {
+    const s = await start({ task: "look at the tests" });
+    const prompt = await waitFor("a prompt", () => promptsSent()[0]);
+    expect(prompt).toContain(`from ${s.boss.name}, the lead session that started you`);
+    expect(prompt).toContain("final answer goes back to");
+    expect(prompt).toContain("automatically");
+    expect(prompt).toContain("Do not start a Conveno watcher");
+    expect(prompt.endsWith("Task:\nlook at the tests")).toBe(true);
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("does not send the answer again when the helper already sent to the lead", async () => {
+    const s = await start({ task: "SLOW:1000 work" });
+    const w = await waitFor("busy", async () => {
+      const x = await s.worker().catch(() => undefined);
+      return x?.status === "busy" ? x : undefined;
+    });
+    await s.bossClient["message.send"]({
+      sessionId: w.id,
+      to: s.boss.name,
+      kind: "text",
+      body: { text: "done, here is the result" },
+    } as Parameters<ConvenoClient["message.send"]>[0]);
+    await waitFor("idle", async () => {
+      const x = await s.worker().catch(() => undefined);
+      return x?.status === "idle" ? x : undefined;
+    });
+    await new Promise((r) => setTimeout(r, 300));
+    const texts = (await inboxOf(s)).flatMap((m) => (m.kind === "text" ? [m.body.text] : []));
+    expect(texts).toEqual(["done, here is the result"]);
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("sends the answer of every turn that did not send, also after a later message", async () => {
+    const s = await start({ task: "first one" });
+    await waitFor("the first reply", async () =>
+      (await inboxOf(s)).find((m) => m.kind === "text" && m.body.text === "echo: first one"),
+    );
+    await new Promise((r) => setTimeout(r, 100));
+    await send(s, "second one");
+    await waitFor("the second reply", async () =>
+      (await inboxOf(s)).find(
+        (m) => m.kind === "text" && m.body.text.startsWith("echo: [conveno]"),
+      ),
     );
     expect(await stop(s)).toBe(0);
   });
 
-  it("puts a silent turn and its denied calls in one note", async () => {
+  it("says plainly when the turn did not end normally", async () => {
+    for (const [reason, words] of [
+      ["refusal", "refused"],
+      ["max_tokens", "ran out of room"],
+      ["max_turn_requests", "limit on model requests"],
+    ] as const) {
+      const s = await start({ task: `STOP:${reason}` });
+      const reply = await waitFor("the reply", async () =>
+        (await inboxOf(s)).find((m) => m.kind === "text" && m.body.text.includes(words)),
+      );
+      // The answer is there too, with the note after it.
+      expect(reply.kind === "text" && reply.body.text).toContain(`echo: STOP:${reason}`);
+      expect(await stop(s)).toBe(0);
+    }
+  });
+
+  it("keeps only the words after the last tool call as the answer", async () => {
+    const s = await start({ task: "NARRATE TOOL:read:src/a.ts", access: "edit" });
+    const reply = await waitFor("the reply", async () =>
+      (await inboxOf(s)).find((m) => m.kind === "text" && m.body.text.includes("echo:")),
+    );
+    const text = reply.kind === "text" ? reply.body.text : "";
+    expect(text).not.toContain("narration");
+    expect(text).toContain("permission yes");
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("cuts a very long answer", async () => {
+    const s = await start(
+      { task: `LONG:${"word ".repeat(2)}`, access: "edit" },
+      { FAKE_AGENT_LONG: "70000" },
+    );
+    const reply = await waitFor("the reply", async () =>
+      (await inboxOf(s)).find((m) => m.kind === "text" && m.body.text.includes("was cut")),
+    );
+    expect(reply.kind === "text" && reply.body.text.length).toBeLessThan(40_000);
+    expect(await stop(s)).toBe(0);
+  });
+
+  it("puts the answer and its denied calls in one message", async () => {
     const s = await start({ task: "TOOL:execute:rm -rf build", access: "read" });
     await waitFor("the note", async () =>
       (await inboxOf(s)).find((m) => m.kind === "text" && m.body.text.includes("not allowed")),
     );
-    const notes = (await inboxOf(s)).filter(
-      (m) => m.kind === "text" && m.body.text.startsWith("[conveno]"),
-    );
-    expect(notes).toHaveLength(1);
-    const text = notes[0]?.kind === "text" ? notes[0].body.text : "";
-    expect(text).toContain("finished its turn without replying.");
-    expect(text).toContain("rm -rf build (execute)");
+    const texts = (await inboxOf(s)).flatMap((m) => (m.kind === "text" ? [m.body.text] : []));
+    expect(texts).toHaveLength(1);
+    expect(texts[0]).toContain("echo: TOOL:execute:rm -rf build");
+    expect(texts[0]).toContain("rm -rf build (execute)");
     expect(await stop(s)).toBe(0);
   });
 
   it("sends nothing when the worker has no spawner", async () => {
     const s = await start({ task: "think about it" });
-    // A second worker, started from a terminal: no spawner. Its turn ends silently.
+    // A second worker, started from a terminal: no spawner. Its answer has nowhere to go.
     const hostClient = await client();
     const { spawnedBy: _spawner, ...noSpawner } = s.spec;
     const spec = { ...noSpawner, name: "w2" };
@@ -785,14 +871,13 @@ describe("conveno acp-host with a fake ACP agent", () => {
       },
     );
     await waitFor("both answers", () => said().filter((x) => x.startsWith("echo:")).length >= 2);
-    await waitFor("w1's note", async () =>
-      (await inboxOf(s)).filter((m) => m.kind === "text" && m.body.text.includes("w1")).length > 0
-        ? true
-        : undefined,
+    await waitFor("w1's reply", async () =>
+      (await inboxOf(s)).some((m) => m.kind === "text") ? true : undefined,
     );
+    await new Promise((r) => setTimeout(r, 300));
     const texts = (await inboxOf(s)).flatMap((m) => (m.kind === "text" ? [m.body.text] : []));
-    expect(texts.some((x) => x.includes("Worker w1"))).toBe(true);
-    expect(texts.some((x) => x.includes("Worker w2"))).toBe(false);
+    // Only w1's answer: w2 has no one to send to.
+    expect(texts).toEqual(["echo: think about it"]);
     writeFileSync(stopRequestPath(join(dir, "spawn", "w2.json")), "");
     await exit;
     expect(await stop(s)).toBe(0);

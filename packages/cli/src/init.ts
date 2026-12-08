@@ -781,7 +781,7 @@ export async function runSetup(ctx: Ctx, argv: string[]): Promise<number> {
   if (access !== undefined && !isWorkerAccess(access)) {
     return fail(ctx, {
       what: `Unknown worker access "${String(access)}"`,
-      detail: ["Choose read, edit or full."],
+      detail: ["Choose research, read, edit or full."],
       fix: `Pass ${cmd(ctx.theme, "--worker-access edit")} or leave it out.`,
       exit: 2,
       ref: "e_usage",

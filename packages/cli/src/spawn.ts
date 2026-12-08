@@ -48,7 +48,7 @@ export async function runSpawn(ctx: Ctx, argv: string[]): Promise<number> {
   ) {
     return fail(ctx, {
       what: "--allow was removed",
-      detail: ["Use --access read, edit or full."],
+      detail: ["Use --access research, read, edit or full."],
       fix: `Run ${cmd(ctx.theme, "conveno spawn --help")} to see the options.`,
       exit: 2,
       ref: "e_usage",

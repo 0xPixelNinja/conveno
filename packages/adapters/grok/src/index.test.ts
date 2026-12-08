@@ -424,6 +424,14 @@ describe("launcher", () => {
       },
     });
 
+  it("tells a background helper never to start a watcher", async () => {
+    const changes = await grok.plan(withLauncher(false, shown));
+    const rules = at(changes, rulesFile()).after;
+    expect(rules).toMatch(/background helper/);
+    expect(rules).toMatch(/never start a watcher/);
+    expect(rules).toContain("CONVENO_ACP_WORKER");
+  });
+
   it("runs and allows the launcher, not node, and says to start it silently", async () => {
     const changes = await grok.plan(withLauncher(false, shown));
     expect(at(changes, shown).kind).toBe("add");

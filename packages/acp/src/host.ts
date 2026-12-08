@@ -63,6 +63,47 @@ import { ToolTracker } from "./tools.js";
 
 export const HOST_VERSION: string = manifest.version;
 /** How long the agent gets to answer `initialize` and `session/new`. */
+/** The most of a helper's answer one message carries; the daemon's text limit is 64 KiB. */
+const ANSWER_MAX_CHARS = 30_000;
+
+const cutAnswer = (t: string): string =>
+  t.length <= ANSWER_MAX_CHARS
+    ? t
+    : `${t.slice(0, ANSWER_MAX_CHARS)}\n[The rest of the answer was cut.]`;
+
+/** A plain line for a turn that did not end the normal way; undefined when it did. */
+export function stopReasonNote(reason: string | undefined): string | undefined {
+  switch (reason) {
+    case "refusal":
+      return "The model refused to continue this task.";
+    case "max_tokens":
+      return "The model ran out of room mid-answer, so the answer may be cut off.";
+    case "max_turn_requests":
+      return "The turn hit its limit on model requests, so the work may be unfinished.";
+    case "cancelled":
+      return "The turn was cancelled before it finished.";
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * The first prompt: who the task is from and where the answer goes, like a task given to a Claude
+ * subagent. Without a spawner there is no one to send the answer to.
+ */
+export function frameFirstTask(task: string, spec: { from: string; spawnedBy?: string }): string {
+  return [
+    "Conveno started this turn; the user did not type it.",
+    spec.spawnedBy !== undefined
+      ? `This task is from ${spec.from}, the lead session that started you as a background helper. When you finish, your final answer goes back to ${spec.from} automatically, so there is no need to be asked to report. Use the conveno send tool only to ask a question or share something before you finish.`
+      : `This task is from ${spec.from}, who started you as a background helper.`,
+    "Do not start a Conveno watcher: messages reach you without one. Do the task within what you were allowed to do; the repository's rules still apply.",
+    "",
+    "Task:",
+    task,
+  ].join("\n");
+}
+
 const SETUP_TIMEOUT_MS = 120_000;
 /** Ask the daemon for work this often while idle, even without an event. */
 export const WAKE_POLL_MS = 30_000;
@@ -192,6 +233,12 @@ class AcpHost {
   private deniedText: string | undefined;
   /** The worker called Conveno's `send` (or `handoff`) in the turn that is running. */
   private sentThisTurn = false;
+  /** The agent's message text since its last tool call in the turn that is running. */
+  private turnText = "";
+  /** The last non-empty message text before that tool call, for a turn that ends on a tool. */
+  private priorText = "";
+  /** How the turn that just ended stopped, as the agent reported it. */
+  private turnStop: string | undefined;
   /** The daemon's `lastSentAt` of this session when the turn began. */
   private sentAtTurnStart: string | undefined;
   /** The messages the next turn's prompt hands over; undefined for the first task. */
@@ -495,6 +542,7 @@ class AcpHost {
     let next: string | null = this.spec.task ?? null;
     // No first task: ready for messages now. Otherwise turn.end makes the session idle.
     if (next === null) await this.status("idle", null);
+    else next = frameFirstTask(next, this.spec);
     while (!this.stopping) {
       if (next !== null) {
         const finished = await this.prompt(next);
@@ -542,6 +590,9 @@ class AcpHost {
     this.denials = [];
     this.deniedText = undefined;
     this.sentThisTurn = false;
+    this.turnText = "";
+    this.priorText = "";
+    this.turnStop = undefined;
     this.askedAt = (this.answering ?? [])
       .filter((m) => m.kind !== "system")
       .map((m) => m.createdAt)
@@ -555,7 +606,8 @@ class AcpHost {
       prompt: [{ type: "text", text }],
     });
     try {
-      await this.untilStopped(turn);
+      const done = await this.untilStopped(turn);
+      this.turnStop = (done as { stopReason?: string } | undefined)?.stopReason;
     } catch (e) {
       if (!this.stopping) {
         const reason = requestReason(e);
@@ -652,6 +704,7 @@ class AcpHost {
 
   private onUpdate(n: SessionNotification): void {
     if (n.sessionId !== this.acpSessionId) return;
+    this.collectAnswer(n.update as { sessionUpdate: string; content?: unknown });
     const doing = this.tools.update(n.update as Parameters<ToolTracker["update"]>[0]);
     const id = (n.update as { toolCallId?: string }).toolCallId;
     if (id !== undefined) this.noteConvenoCall(this.tools.tools.get(id));
@@ -660,6 +713,18 @@ class AcpHost {
       // A denial stays on the card until the next turn, whatever the agent does after it.
       void this.status(undefined, this.deniedText ?? doing);
     }
+  }
+
+  /** Keep the agent's own words: the text after its last tool call is the turn's answer. */
+  private collectAnswer(u: { sessionUpdate: string; content?: unknown }): void {
+    if (u.sessionUpdate === "tool_call") {
+      if (this.turnText.trim() !== "") this.priorText = this.turnText;
+      this.turnText = "";
+      return;
+    }
+    if (u.sessionUpdate !== "agent_message_chunk") return;
+    const c = u.content as { type?: string; text?: unknown } | undefined;
+    if (c?.type === "text" && typeof c.text === "string") this.turnText += c.text;
   }
 
   private async onPermission(p: RequestPermissionRequest): Promise<RequestPermissionResponse> {
@@ -871,6 +936,9 @@ class AcpHost {
   private async reportTurnEnd(finished: boolean): Promise<void> {
     const denials = this.denials;
     this.denials = [];
+    this.log(
+      `turn ended: ${this.turnStop ?? "no stop reason"}, ${this.turnText.length} characters of answer`,
+    );
     if (!this.spec.spawnedBy) return;
     // The tool title is the fast path; the daemon knows whether this session really sent something
     // (Codex's code mode and OpenCode name their calls in other ways). A reply sent after the
@@ -883,10 +951,18 @@ class AcpHost {
       if (sent !== this.sentAtTurnStart) silent = false;
       else if (sent !== undefined && askedAt !== undefined && sent >= askedAt) silent = false;
     }
-    if (denials.length === 0 && !silent) return;
+    const answer = (this.turnText.trim() || this.priorText.trim()).slice(0, ANSWER_MAX_CHARS * 2);
+    const stopNote = stopReasonNote(this.turnStop);
+    if (denials.length === 0 && !silent && !stopNote) return;
     const who = await this.who();
     const lines: string[] = [];
-    if (silent) lines.push(`${who} finished its turn without replying.`);
+    if (silent && answer !== "") {
+      // The helper answered in its own words and never called send: that answer is its reply.
+      lines.push(cutAnswer(answer));
+    } else if (silent) {
+      lines.push(`${who} finished its turn without replying.`);
+    }
+    if (stopNote) lines.push(silent && answer !== "" ? `(${stopNote})` : stopNote);
     if (denials.length > 0) {
       const list = denials.slice(0, 5).map((d) => `- ${d}`);
       if (denials.length > 5) list.push(`- and ${denials.length - 5} more`);
