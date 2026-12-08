@@ -45,6 +45,11 @@ export const ERROR_REASONS = [
   "session_gone",
   /** The session ended for good (a Codex SessionEnd, an ACP host that exited). */
   "session_ended",
+  /**
+   * The daemon does not know that question box (it restarted, or the window's connection to it
+   * did), though the question is still open: show it again.
+   */
+  "box_lost",
 ] as const;
 export type ErrorReason = (typeof ERROR_REASONS)[number];
 export const isErrorReason = (v: unknown): v is ErrorReason =>

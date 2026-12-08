@@ -28,6 +28,7 @@ function fakeHost() {
     ends,
     stopped: () => stopped,
     host: {
+      exeNames: ["agy", "agy.exe"],
       start: (req: HostedWakeRequest) => {
         started.push(req);
         let end: () => void = () => undefined;
@@ -76,6 +77,19 @@ describe("wake.host", () => {
     await new Promise((r) => setTimeout(r, 10));
     await h.daemon.close();
     expect(f.stopped()).toBe(2);
+  });
+
+  it("runs no program but agy's own", async () => {
+    const f = fakeHost();
+    h = await startHarness({ wakeHosts: { antigravity: f.host } });
+    const c = await h.authed();
+    for (const exe of ["/bin/sh", "C:\\Windows\\System32\\cmd.exe", "/tmp/agy-evil", "agy.cmd"]) {
+      expect(await c.call("wake.host", params({ exe })), exe).toEqual({ hosted: false });
+    }
+    expect(f.started).toEqual([]);
+    expect(await c.call("wake.host", params({ exe: "C:\\Users\\a\\AGY.EXE" }))).toEqual({
+      hosted: true,
+    });
   });
 
   it("takes only agy's own variables, and logs nothing of them", async () => {

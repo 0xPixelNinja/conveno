@@ -271,6 +271,7 @@ describe("runAgyRelay", () => {
     const d = await startTestDaemon(c, {
       wakeHosts: {
         antigravity: {
+          exeNames: ["agy", "agy.exe"],
           start: (req) => {
             started.push(req);
             let end: () => void = () => undefined;

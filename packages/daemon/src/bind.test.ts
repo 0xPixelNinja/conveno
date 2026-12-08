@@ -102,6 +102,39 @@ describe("a codex window: one session across the MCP servers of its thread", () 
     expect((await byId(c, a.id))?.awaySince).toBeDefined();
   });
 
+  it("a merge moves the folded session's needs and the watches waiting for it", async () => {
+    const c = await h.authed();
+    const a = (await register(c, { cli: "codex", hostPid: 900, pid: 1001, name: "alpha" })).session;
+    await bind(c, { cli: "codex", nativeId: "thread-x", hostPid: 900, turnStart: true });
+    await c.call("turn.start", { sessionId: a.id });
+    const b = (await register(c, { cli: "codex", hostPid: 900, pid: 1002, name: "beta" })).session;
+    // B is busy with a turn, waits on the person, and a peer waits for it to finish.
+    await c.call("turn.start", { sessionId: b.id });
+    const mcp = await h.authed("mcp");
+    await mcp.call("needs.set", {
+      sessionId: b.id,
+      need: { id: "q1", kind: "question", text: "Which one?", allowText: true, answerable: "here" },
+    });
+    const peer = (await register(c, { cli: "claude", hostPid: 50, name: "peer" })).session;
+    expect(
+      (await c.call("session.notifyWhenDone", { sessionId: peer.id, target: "beta" })).done,
+    ).toBe(false);
+    const merged = await bind(c, {
+      cli: "codex",
+      nativeId: "thread-x",
+      sessionId: b.id,
+      pid: 1002,
+      turnStart: true,
+    });
+    expect(merged?.id).toBe(a.id);
+    const row = (await c.call("session.list", {})).sessions.find((s) => s.id === a.id);
+    expect(row?.needsYou?.map((n) => n.id)).toEqual(["q1"]);
+    // The survivor finishes: the peer that waited on B hears of it.
+    await c.call("turn.end", { sessionId: a.id, allowContinue: false });
+    const got = (await c.call("message.inbox", { sessionId: peer.id, unreadOnly: false })).messages;
+    expect(JSON.stringify(got)).toContain("session.done");
+  });
+
   it("keeps two windows on one app-server apart: each binds its own thread, nothing merges", async () => {
     const c = await h.authed();
     const a = (await register(c, { cli: "codex", hostPid: 900, pid: 1001 })).session;

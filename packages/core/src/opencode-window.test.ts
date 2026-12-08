@@ -47,6 +47,27 @@ function io(platform: NodeJS.Platform, rows: Array<[number, string]>): ProcessIo
   };
 }
 
+describe("isOpenCodeWindow, by subcommand only", () => {
+  it("counts a window whose options or folder hold a subcommand's word", () => {
+    for (const argv of [
+      ["/x/opencode", "--log-level", "debug"],
+      ["/x/opencode", "-s", "serve"],
+      ["/x/opencode", "run", "serve the api"],
+      ["/x/opencode", "/srv/api"],
+      ["/x/opencode", "mini"],
+    ]) {
+      expect(isOpenCodeWindow(argv), argv.join(" ")).toBe(true);
+    }
+    for (const argv of [
+      ["/x/opencode", "serve"],
+      ["/x/opencode", "--log-level", "info", "service", "start"],
+      ["/x/opencode", "api", "get", "/run"],
+    ]) {
+      expect(isOpenCodeWindow(argv), argv.join(" ")).toBe(false);
+    }
+  });
+});
+
 describe("openCodeWindowOpen", () => {
   const service = [10, "/x/opencode serve --service"] as [number, string];
   const tui = [20, "/x/opencode"] as [number, string];

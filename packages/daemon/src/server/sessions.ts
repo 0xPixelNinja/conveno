@@ -44,6 +44,24 @@ export function namedOf(rows: SessionRow[]): NamedSession[] {
   }));
 }
 
+/**
+ * Every session's name for picking a new one. Some names stay taken while their session is
+ * offline: the closed lead's, and that of a quit window whose conversation can be resumed (a CLI
+ * with a window check, Codex, keeps it), which returns under its own name. A new window must not
+ * take one of those, or mail sent to the old window by name would reach it.
+ */
+export function namesTaken(daemon: Daemon, rows: SessionRow[] = daemon.store.allSessions()) {
+  const holder = daemon.store.holder();
+  const kept = (r: SessionRow): boolean =>
+    r.status === "offline" &&
+    !isRetired(r) &&
+    (r.id === holder ||
+      (r.deliveryTier !== "acp" && r.nativeId !== undefined && r.cli in daemon.windowChecks));
+  return namedOf(rows).map((n, i) =>
+    kept(rows[i] as SessionRow) ? { ...n, status: "idle" as const } : n,
+  );
+}
+
 /** Ended for good: never adopted, revived or chosen as a recipient. */
 export const isRetired = (r: SessionRow): boolean => r.retiredAt !== undefined;
 
@@ -124,7 +142,7 @@ export function revive(daemon: Daemon, row: SessionRow): SessionRow {
   if (row.status === "offline") {
     fields.status = "idle";
     fields.turnHops = 0;
-    const named = namedOf(daemon.store.allSessions());
+    const named = namesTaken(daemon);
     if (named.some((s) => s.id !== row.id && isOnline(s) && s.name === row.name)) {
       fields.name = generateSessionName(row.cli, baseName(row.repoRoot ?? row.cwd), named);
     }
@@ -389,7 +407,7 @@ function adopt(
   if (row.status === "offline") {
     fields.status = "idle";
     fields.turnHops = 0;
-    const named = namedOf(daemon.store.allSessions());
+    const named = namesTaken(daemon);
     if (named.some((s) => s.id !== row.id && isOnline(s) && s.name === row.name)) {
       fields.name = generateSessionName(row.cli, baseName(row.repoRoot ?? row.cwd), named);
     }
@@ -446,11 +464,8 @@ export function register(
   const id = newSessionId();
   const at = daemon.iso();
   const row = daemon.store.tx(() => {
-    // The closed lead keeps its name: two rows never share one.
-    const holder = daemon.store.holder();
-    const named = namedOf(daemon.store.allSessions()).map((n) =>
-      n.id === holder && n.status === "offline" ? { ...n, status: "idle" as const } : n,
-    );
+    // The closed lead and a quit window that can come back keep their names.
+    const named = namesTaken(daemon);
     const base = baseName(repo?.root ?? p.cwd);
     const before = p.name === undefined ? nameBeforeRemoval(daemon, p) : undefined;
     let name: string | undefined;
@@ -526,7 +541,7 @@ export function addWindowRow(daemon: Daemon, from: SessionRow): SessionRow {
   const id = newSessionId();
   const at = daemon.iso();
   const row = daemon.store.tx(() => {
-    const named = namedOf(daemon.store.allSessions());
+    const named = namesTaken(daemon);
     const r: SessionRow = {
       id,
       name: generateSessionName(from.cli, baseName(from.repoRoot ?? from.cwd), named),
@@ -636,6 +651,28 @@ export function depart(
  * servers it runs) lives on: the sessions go offline and stay so until a window resumes them. Mail
  * waits; nothing runs a turn with no window to show it.
  */
+/**
+ * A window check found no window of `row`'s CLI in its folder. The folder's sessions go offline
+ * only when every one of them is idle and had its window seen by a check before: a turn in
+ * progress is never cut off (it ends on its own), and a session whose window no check ever saw (a
+ * window the check does not recognise) is not taken for closed. True when they went offline.
+ */
+export function windowGone(daemon: Daemon, row: SessionRow): boolean {
+  const online = daemon.store
+    .allSessions()
+    .filter(
+      (r) =>
+        r.status !== "offline" &&
+        r.cli === row.cli &&
+        r.deliveryTier !== "acp" &&
+        samePath(r.cwd, row.cwd, daemon.platform),
+    );
+  if (online.length === 0) return false;
+  if (!online.every((r) => r.status === "idle" && daemon.windowSeen.has(r.id))) return false;
+  closeWindows(daemon, online[0] as SessionRow);
+  return true;
+}
+
 export function closeWindows(daemon: Daemon, row: SessionRow): void {
   const folder = daemon.store
     .allSessions()
@@ -796,9 +833,11 @@ export function list(daemon: Daemon, p: IpcParams<"session.list">) {
 
 /** Do two directory paths name the same place, ignoring trailing separators (and case on Windows)? */
 export function samePath(a: string, b: string, platform: NodeJS.Platform): boolean {
+  // Windows and macOS folders do not tell case apart (macOS by default), as in core's `same`.
   const norm = (p: string): string => {
     const s = p.replace(/[\\/]+$/, "");
-    return platform === "win32" ? s.replace(/\\/g, "/").toLowerCase() : s;
+    if (platform === "win32") return s.replace(/\\/g, "/").toLowerCase();
+    return platform === "darwin" ? s.toLowerCase() : s;
   };
   return norm(a) === norm(b);
 }

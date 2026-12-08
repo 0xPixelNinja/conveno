@@ -40,6 +40,7 @@ export const REASON_TEXT: Record<ErrorReason, string> = {
   session_offline: "That session's window is closed. Its messages are kept until it opens again.",
   session_gone: "That session isn't here any more.",
   session_ended: "That session has ended.",
+  box_lost: "Conveno restarted, so that answer wasn't used. The question is still open.",
 };
 
 /** What the app says for each account error that tells the person to sign in. */

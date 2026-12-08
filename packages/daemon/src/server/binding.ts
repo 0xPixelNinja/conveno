@@ -12,13 +12,14 @@ import type { Daemon } from "./context.js";
 import { setWatch } from "./done.js";
 import { emit, emitSession } from "./events.js";
 import { leadName, logLead } from "./lead.js";
+import { moveNeeds } from "./needs.js";
 import { moveTask } from "./results.js";
 import {
   ALIAS_MS,
   addWindowRow,
   attachedOf,
   isRetired,
-  namedOf,
+  namesTaken,
   requireOnline,
   requireSession,
   samePath,
@@ -153,7 +154,10 @@ export async function setCwd(daemon: Daemon, p: IpcParams<"session.setCwd">) {
     fields.cwd = p.cwd;
     fields.repoRoot = found.root ?? null;
     if (auto) {
-      const others = namedOf(daemon.store.allSessions().filter((r) => r.id !== cur.id));
+      const others = namesTaken(
+        daemon,
+        daemon.store.allSessions().filter((r) => r.id !== cur.id),
+      );
       fields.name = generateSessionName(cur.cli, baseName(found.root ?? p.cwd), others);
     }
   }
@@ -357,7 +361,7 @@ function reopenClosed(daemon: Daemon, p: IpcParams<"session.window">): SessionRo
     awaySince: null,
     lastSeenAt: daemon.iso(),
   };
-  const named = namedOf(daemon.store.allSessions());
+  const named = namesTaken(daemon);
   if (named.some((s) => s.id !== row.id && s.status !== "offline" && s.name === row.name)) {
     fields.name = generateSessionName(row.cli, baseName(row.repoRoot ?? row.cwd), named);
   }
@@ -532,8 +536,18 @@ export function merge(
   for (const [target, set] of [...daemon.doneWatch]) {
     if (!set.has(from.id)) continue;
     setWatch(daemon, target, from.id, false);
-    setWatch(daemon, target, into.id, true);
+    if (target !== into.id) setWatch(daemon, target, into.id, true);
   }
+  // Those waiting for `from` to finish wait for the survivor now.
+  for (const watcher of [...(daemon.doneWatch.get(from.id) ?? [])]) {
+    setWatch(daemon, from.id, watcher, false);
+    if (watcher !== into.id) setWatch(daemon, into.id, watcher, true);
+  }
+  moveNeeds(daemon, from.id, into.id);
+  const stopped = daemon.wakeStopped.get(from.id);
+  if (stopped && !daemon.wakeStopped.has(into.id)) daemon.wakeStopped.set(into.id, stopped);
+  daemon.wakeStopped.delete(from.id);
+  if (daemon.windowSeen.delete(from.id)) daemon.windowSeen.add(into.id);
   if (lead) logLead(daemon, prevName, before, into.id, "merged");
   daemon.listeners.delete(from.id);
   daemon.woken.delete(from.id);

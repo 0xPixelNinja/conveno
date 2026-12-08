@@ -4,37 +4,136 @@
 // `opencode run`) that is not the service itself, working in the folder.
 import { execFile } from "node:child_process";
 import { readlink } from "node:fs/promises";
-import { resolve } from "node:path";
+import { isAbsolute, resolve, win32 } from "node:path";
 import {
+  argsOf,
   defaultProcessIo,
   type ProcessEntry,
   type ProcessIo,
   readProcessList,
 } from "./process-info.js";
 
-/** Arguments that make an `opencode` process something other than a window. */
-const NOT_A_WINDOW = new Set(["serve", "service", "mcp", "acp", "api"]);
-
-function words(command: string): string[] {
-  const out: string[] = [];
-  for (const m of command.matchAll(/"([^"]*)"|(\S+)/g)) out.push(m[1] ?? m[2] ?? "");
-  return out;
-}
+/**
+ * OpenCode's subcommands that are not a window. `run` and `mini` are; a first argument that is no
+ * subcommand is the folder to open.
+ */
+const NOT_A_WINDOW = new Set([
+  "upgrade",
+  "update",
+  "uninstall",
+  "acp",
+  "api",
+  "debug",
+  "auth",
+  "mcp",
+  "plugin",
+  "models",
+  "stats",
+  "session",
+  "service",
+  "reload",
+  "machine",
+  "pair",
+  "serve",
+  "web",
+  "help",
+]);
+/** OpenCode's options that take a value, so the word after them is not the subcommand. */
+const VALUE_OPTIONS = new Set([
+  "--server",
+  "--session",
+  "-s",
+  "--prompt",
+  "-p",
+  "--completions",
+  "--log-level",
+  "--model",
+  "-m",
+  "--agent",
+  "--port",
+  "--hostname",
+]);
 
 const baseName = (p: string): string =>
   (p.replaceAll("\\", "/").split("/").pop() ?? "").toLowerCase().replace(/\.(exe|cmd|js|mjs)$/, "");
 
-/** Is this command line an OpenCode window (not the service, an MCP or ACP command, or another program)? */
-export function isOpenCodeWindow(command: string): boolean {
-  const parts = words(command);
+/**
+ * The arguments after the program named `name` (`codex`, `opencode`), or undefined when the
+ * command is another program. `node .../<name>.js ...` is how npm launchers start them.
+ */
+export function toolArgs(argv: readonly string[], name: string): string[] | undefined {
   let i = 0;
-  // `node .../opencode ...`, how npm shims may start it.
-  if (baseName(parts[0] ?? "") === "node" || baseName(parts[0] ?? "") === "nodejs") {
-    i = parts.findIndex((p, n) => n > 0 && !p.startsWith("-"));
-    if (i < 0) return false;
+  const first = baseName(argv[0] ?? "");
+  if (first === "node" || first === "nodejs") {
+    i = argv.findIndex((p, n) => n > 0 && !p.startsWith("-"));
+    if (i < 0) return undefined;
   }
-  if (baseName(parts[i] ?? "") !== "opencode") return false;
-  return !parts.slice(i + 1).some((a) => NOT_A_WINDOW.has(a));
+  if (baseName(argv[i] ?? "") !== name) return undefined;
+  return argv.slice(i + 1);
+}
+
+/**
+ * The first argument that is not an option or an option's value: the subcommand, the prompt or
+ * the folder. Only it says what the process is: a prompt or a profile may hold any word. `plain`
+ * when it came after `--`, so it cannot be a subcommand.
+ */
+export function firstPositional(
+  args: readonly string[],
+  valueOptions: ReadonlySet<string>,
+): { word: string; plain: boolean } | undefined {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] as string;
+    if (a === "--") {
+      const next = args[i + 1];
+      return next === undefined ? undefined : { word: next, plain: true };
+    }
+    if (!a.startsWith("-") || a === "-") return { word: a, plain: false };
+    if (!a.includes("=") && valueOptions.has(a)) i++;
+  }
+  return undefined;
+}
+
+/** The subcommand a command line runs, if its first plain argument is one of `subcommands`. */
+export function subcommandOf(
+  args: readonly string[],
+  valueOptions: ReadonlySet<string>,
+  subcommands: ReadonlySet<string>,
+): string | undefined {
+  const first = firstPositional(args, valueOptions);
+  return first && !first.plain && subcommands.has(first.word) ? first.word : undefined;
+}
+
+/** The value of the first of `names` (`-C dir`, `--cd dir`, `--cd=dir`, `-Cdir`), if given. */
+export function optionValue(args: readonly string[], names: readonly string[]): string | undefined {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] as string;
+    if (a === "--") return undefined;
+    for (const n of names) {
+      if (a === n) return args[i + 1];
+      if (n.startsWith("--") && a.startsWith(`${n}=`)) return a.slice(n.length + 1);
+      if (!n.startsWith("--") && a.length > 2 && a.startsWith(n)) return a.slice(n.length);
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Is this command line an OpenCode window (not the service, an MCP or ACP command, or another
+ * program)? Takes the arguments one by one when the OS keeps them apart.
+ */
+export function isOpenCodeWindow(command: string | readonly string[]): boolean {
+  const args = toolArgs(typeof command === "string" ? argsOf({ command }) : command, "opencode");
+  if (!args) return false;
+  return subcommandOf(args, VALUE_OPTIONS, NOT_A_WINDOW) === undefined;
+}
+
+/** The folder an OpenCode window was told to open (`opencode <dir>`), if any. */
+function openCodeFolderArg(argv: readonly string[]): string | undefined {
+  const args = toolArgs(argv, "opencode");
+  const first = args && firstPositional(args, VALUE_OPTIONS);
+  if (first === undefined || (!first.plain && (first.word === "run" || first.word === "mini")))
+    return undefined;
+  return first.word;
 }
 
 /**
@@ -201,10 +300,19 @@ export interface WindowCheckOptions {
   io?: ProcessIo;
   cwdOf?: CwdOf;
   timeoutMs?: number;
+  /** The process list to look in, when a caller shares one between checks (`sharedProcessList`). */
+  list?: () => Promise<ProcessEntry[] | null>;
 }
 
 /** How a process's folder counts for the folder asked about. */
 export type FolderMatch = (cwd: string, folder: string, platform: NodeJS.Platform) => boolean;
+
+/** What a window check looks for: which processes are windows, and the folder a window names. */
+export interface WindowKind {
+  isWindow(argv: readonly string[]): boolean;
+  /** A folder named on the command line (`codex -C dir`), relative to the process's own folder. */
+  folderArg?(argv: readonly string[]): string | undefined;
+}
 
 /**
  * Is a window open for `folder`? True when one is, false when none is. Undefined when it cannot be
@@ -213,24 +321,37 @@ export type FolderMatch = (cwd: string, folder: string, platform: NodeJS.Platfor
  */
 export async function windowOpenIn(
   folder: string,
-  isWindow: (command: string) => boolean,
+  kind: WindowKind,
   opts: WindowCheckOptions = {},
   match: FolderMatch = same,
 ): Promise<boolean | undefined> {
   const io = opts.io ?? defaultProcessIo;
-  const list = await readProcessList(io, opts.timeoutMs ?? 5_000);
+  const list = await (opts.list ? opts.list() : readProcessList(io, opts.timeoutMs ?? 5_000));
   if (list === null) return undefined;
-  const windows: ProcessEntry[] = list.filter(
-    (e) => e.command !== undefined && isWindow(e.command),
-  );
+  const windows = list
+    .filter((e) => e.command !== undefined || e.argv !== undefined)
+    .map((e) => ({ e, argv: argsOf(e) }))
+    .filter((w) => kind.isWindow(w.argv));
   if (windows.length === 0) return false;
   const cwdOf = opts.cwdOf ?? defaultCwdOf;
-  const cwds = await Promise.all(
-    windows.map((w) => cwdOf(w.pid, w.command).catch(() => undefined)),
+  // A window counts for its own folder and for a folder its command line names: looser on
+  // purpose, as a word taken for a folder may be something else.
+  const folders = await Promise.all(
+    windows.map(async ({ e, argv }): Promise<Array<string | undefined>> => {
+      const named = kind.folderArg?.(argv);
+      if (named !== undefined && (isAbsolute(named) || win32.isAbsolute(named))) {
+        // Only the named folder: no need to read the process's own.
+        if (match(named, folder, io.platform)) return [named];
+      }
+      const cwd = await cwdOf(e.pid, e.command).catch(() => undefined);
+      if (cwd === undefined || named === undefined) return [cwd];
+      const at = io.platform === "win32" ? win32.resolve(cwd, named) : resolve(cwd, named);
+      return [cwd, at];
+    }),
   );
   // A folder that cannot be read counts for this one: better a stray online session than a
   // window whose session goes offline.
-  return cwds.some((cwd) => cwd === undefined || match(cwd, folder, io.platform));
+  return folders.flat().some((f) => f === undefined || match(f, folder, io.platform));
 }
 
 /** Is an OpenCode window open in `folder`? See `windowOpenIn`. */
@@ -238,5 +359,5 @@ export function openCodeWindowOpen(
   folder: string,
   opts: WindowCheckOptions = {},
 ): Promise<boolean | undefined> {
-  return windowOpenIn(folder, isOpenCodeWindow, opts);
+  return windowOpenIn(folder, { isWindow: isOpenCodeWindow, folderArg: openCodeFolderArg }, opts);
 }

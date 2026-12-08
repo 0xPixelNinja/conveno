@@ -240,6 +240,17 @@ describe("showNeeds", () => {
     expect(run.text).toContain("was answered in Conveno or in its own window.");
   });
 
+  it("says Conveno restarted when the daemon no longer knows the box, and asks to call again", async () => {
+    const d = fakeDaemon([permission("p1"), permission("p2")]);
+    d.failAnswers(new ConvenoError(RpcErrorCode.NotFound, "lost", "box_lost"));
+    const f = forms([{ action: "accept", content: { choice: "ok" } }]);
+    const run = await showNeeds({ client: d.client, elicit: f.elicit, now: slowClock() }, lead);
+    expect(run.text).toContain("Conveno restarted while the box for");
+    expect(run.text).toContain("call show_need again");
+    expect(run.text).not.toContain("answered in Conveno or in its own window");
+    expect(run.shown).toBe(1);
+  });
+
   it("gives each box the need's time left, and a timeout says so", async () => {
     let t = Date.parse("2026-12-08T09:00:00.000Z");
     const d = fakeDaemon([permission("p1", { expiresAt: "2026-12-08T09:02:00.000Z" })]);

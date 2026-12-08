@@ -13,7 +13,7 @@ import type { Conn, Daemon } from "./context.js";
 import { recordDelivery } from "./delivery.js";
 import { emitSession } from "./events.js";
 import { forgetWake, rememberWake } from "./observe.js";
-import { closeWindows, requireSession, view } from "./sessions.js";
+import { closeWindows, requireSession, view, windowGone } from "./sessions.js";
 import { continueWith } from "./turns.js";
 
 /** Message bytes one daemon wake hands over: the text goes on a command line (\`codex queue\`). */
@@ -101,9 +101,15 @@ export function daemonWake(daemon: Daemon, id: SessionId): void {
     .then((open) => {
       daemon.daemonWaking.delete(id);
       if (daemon.stopping) return;
+      if (open) daemon.windowSeen.add(id);
       if (open === false) {
+        // No window: nothing is handed over, so no turn runs that nobody sees. The folder's
+        // sessions go offline only when their windows were seen and none is in a turn; else the
+        // check runs again later.
         daemon.wakeRetry.delete(id);
-        closeWindows(daemon, row);
+        const cur = daemon.store.getSession(id);
+        if (cur && !windowGone(daemon, cur) && cur.status !== "offline")
+          scheduleWakeRetry(daemon, id);
         return;
       }
       startDaemonWake(daemon, id);
@@ -165,10 +171,15 @@ function startDaemonWake(daemon: Daemon, id: SessionId): void {
     }
     forgetWake(daemon, wakeId);
     if (outcome === "closed") {
-      // Nobody has the window open: the messages wait for it, and the session goes offline.
+      // Nobody has the window open: the messages wait for it. With a window check the session
+      // goes offline only when that is safe (see `windowGone`), else the wake is tried again later;
+      // without one the waker's word is all there is.
       daemon.wakeRetry.delete(id);
       requeueFor(daemon, id, ids);
-      closeWindows(daemon, row);
+      const cur = daemon.store.getSession(id);
+      if (!daemon.windowChecks[row.cli]) closeWindows(daemon, row);
+      else if (cur && !windowGone(daemon, cur) && cur.status !== "offline")
+        scheduleWakeRetry(daemon, id);
       return;
     }
     if (outcome === "unsupported") {

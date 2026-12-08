@@ -417,6 +417,20 @@ export class Store {
     return id;
   }
 
+  /** A value kept in the meta table, or undefined. */
+  meta(key: string): string | undefined {
+    const r = this.all("SELECT value FROM meta WHERE key = ?", key)[0];
+    return r ? String(r.value) : undefined;
+  }
+
+  setMeta(key: string, value: string): void {
+    this.run(
+      "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      key,
+      value,
+    );
+  }
+
   /* ---- sessions ---- */
 
   insertSession(s: SessionRow): void {
