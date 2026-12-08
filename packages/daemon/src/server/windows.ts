@@ -1,0 +1,135 @@
+// Windows an observer reports open (Codex: the app-server's loaded threads), before any message
+// reaches them. Codex runs one Conveno MCP process for every window in a folder and gives it no
+// thread id, so the app-server's list is the only way to tell windows apart: each window gets a
+// session of its own, keyed by its thread id, that Conveno can wake before its first prompt.
+
+import { existsSync } from "node:fs";
+import { detectRepo, type OpenedThread } from "@conveno/core";
+import type { CliKind } from "@conveno/protocol";
+import type { SessionRow } from "../store.js";
+import type { Daemon } from "./context.js";
+import { emitSession } from "./events.js";
+import { depart, isRetired, register, samePath } from "./sessions.js";
+import { daemonWake } from "./wake.js";
+
+const online = (r: SessionRow): boolean => r.status !== "offline";
+
+/** Online sessions of `cli` that hold conversation `nativeId`. */
+const holders = (daemon: Daemon, cli: CliKind, nativeId: string): SessionRow[] =>
+  daemon.store.allSessions().filter((r) => r.cli === cli && r.nativeId === nativeId && online(r));
+
+/**
+ * A session an MCP process made that no conversation is attached to yet: the folder's MCP
+ * session. Helpers started by Conveno over ACP are not windows.
+ */
+function unboundIn(daemon: Daemon, cli: CliKind, cwd: string): SessionRow[] {
+  return daemon.store
+    .allSessions()
+    .filter(
+      (r) =>
+        r.cli === cli &&
+        online(r) &&
+        r.nativeId === undefined &&
+        r.deliveryTier !== "acp" &&
+        samePath(r.cwd, cwd, daemon.platform),
+    );
+}
+
+/** Windows in `cwd` that no online session holds yet. */
+function unclaimedIn(daemon: Daemon, cli: CliKind, cwd: string): string[] {
+  const out: string[] = [];
+  for (const [id, w] of daemon.windows) {
+    if (w.cli !== cli || !samePath(w.cwd, cwd, daemon.platform)) continue;
+    if (holders(daemon, cli, id).length === 0) out.push(id);
+  }
+  return out;
+}
+
+/** An observer says a window is open. Windows that arrive together are settled together. */
+export function windowOpened(daemon: Daemon, cli: CliKind, t: OpenedThread): void {
+  daemon.windows.set(t.nativeId, { cli, cwd: t.cwd });
+  // The same tick may bring the folder's other windows: decide once they are all known.
+  queueMicrotask(() => {
+    if (daemon.stopping) return;
+    void settle(daemon, cli, t.cwd).catch((e) => daemon.log.error(`${cli} window failed`, e));
+  });
+}
+
+/** An observer says a window is gone (unloaded, or the server ended). */
+export function windowClosed(daemon: Daemon, cli: CliKind, nativeId: string): void {
+  if (!daemon.windows.delete(nativeId)) return;
+  for (const row of holders(daemon, cli, nativeId)) {
+    // A session an MCP process keeps alive stays as it is; one only the observer kept goes.
+    const mcp = daemon.attached.get(row.id);
+    if (mcp && mcp.size > 0) continue;
+    if (row.pid !== undefined && daemon.isAlive(row.pid)) continue;
+    depart(daemon, row.id, "offline");
+  }
+}
+
+async function settle(daemon: Daemon, cli: CliKind, cwd: string): Promise<void> {
+  const fresh = unclaimedIn(daemon, cli, cwd).filter((id) => !daemon.adopting.has(id));
+  if (fresh.length === 0) return;
+  // An offline session on the window (it was closed and came back, or the server dropped for a
+  // moment) returns under its own name.
+  const revived = fresh.filter((id) => revive(daemon, cli, id));
+  const left = fresh.filter((id) => !revived.includes(id));
+  if (left.length === 0) return;
+  // Exactly one window and one MCP session in the folder: they are the same window.
+  const mcp = unboundIn(daemon, cli, cwd);
+  if (left.length === 1 && mcp.length === 1 && unclaimedIn(daemon, cli, cwd).length === 1) {
+    const row = mcp[0] as SessionRow;
+    daemon.store.updateSession(row.id, { nativeId: left[0] as string });
+    emitSession(daemon, row.id, "updated");
+    daemonWake(daemon, row.id);
+    return;
+  }
+  for (const id of left) {
+    daemon.adopting.add(id);
+    try {
+      const found = await detectRepo(cwd, { exists: (path) => existsSync(path) });
+      const repo = found.root ? { root: found.root } : undefined;
+      // It may have been claimed or closed while the folder was looked at.
+      if (!daemon.windows.has(id) || holders(daemon, cli, id).length > 0) continue;
+      const { session } = register(daemon, { cli, cwd, spawned: false, acp: false }, repo);
+      daemon.store.updateSession(session.id, { nativeId: id });
+      emitSession(daemon, session.id, "updated");
+      daemonWake(daemon, session.id);
+    } finally {
+      daemon.adopting.delete(id);
+    }
+  }
+}
+
+/** Bring back an offline session that held this window's conversation. */
+function revive(daemon: Daemon, cli: CliKind, nativeId: string): boolean {
+  const row = daemon.store
+    .allSessions()
+    .find((r) => r.cli === cli && r.nativeId === nativeId && r.status === "offline");
+  if (!row || isRetired(row) || daemon.ended.has(row.id)) return false;
+  const taken = daemon.store
+    .allSessions()
+    .some((r) => r.id !== row.id && online(r) && r.name === row.name);
+  if (taken) return false;
+  daemon.store.updateSession(row.id, { status: "idle", awaySince: null, lastSeenAt: daemon.iso() });
+  daemon.offlineSince.delete(row.id);
+  emitSession(daemon, row.id, "updated");
+  daemonWake(daemon, row.id);
+  return true;
+}
+
+/**
+ * Keep the sessions of reported windows alive. Their MCP process may serve another window, so its
+ * heartbeat is not theirs; the server listing the window is.
+ */
+export function touchWindows(daemon: Daemon): void {
+  if (daemon.windows.size === 0) return;
+  const at = daemon.iso();
+  for (const r of daemon.store.allSessions()) {
+    if (r.status === "offline" || r.nativeId === undefined) continue;
+    if (daemon.windows.get(r.nativeId)?.cli !== r.cli) continue;
+    const wasAway = r.awaySince !== undefined;
+    daemon.store.updateSession(r.id, { lastSeenAt: at, ...(wasAway ? { awaySince: null } : {}) });
+    if (wasAway) emitSession(daemon, r.id, "updated");
+  }
+}

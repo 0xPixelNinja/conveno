@@ -9,6 +9,7 @@ import type { Daemon } from "./context.js";
 import { markRead, recordDelivery } from "./delivery.js";
 import { emitSession } from "./events.js";
 import { dropNeeds, needsOf, needsSet } from "./needs.js";
+import { windowClosed, windowOpened } from "./windows.js";
 
 /** Wakes remembered for confirmation, oldest dropped first. */
 const WAKE_IDS_MAX = 1_000;
@@ -103,6 +104,8 @@ function sinkFor(daemon: Daemon, cli: CliKind): ObserverSink {
   return {
     thread: (t) => guard(() => applyWaits(daemon, cli, t.nativeId, t.active ? t.waitingOn : [])),
     threadGone: (nativeId) => guard(() => applyWaits(daemon, cli, nativeId, [])),
+    threadOpened: (t) => guard(() => windowOpened(daemon, cli, t)),
+    threadClosed: (nativeId) => guard(() => windowClosed(daemon, cli, nativeId)),
     wakeStarted: (_nativeId, wakeId) => guard(() => confirmWake(daemon, wakeId)),
     log: (line) => daemon.log.note(`${cli} observer: ${line}`),
   };
@@ -139,11 +142,12 @@ export function syncObserved(daemon: Daemon): void {
           .map((r) => r.nativeId as string),
       ),
     ].sort();
-    const key = ids.join("\n");
+    const online = rows.filter((r) => r.cli === cli && r.status !== "offline").length;
+    const key = `${online}\n${ids.join("\n")}`;
     if (daemon.observedWatch.get(cli) === key) continue;
     daemon.observedWatch.set(cli, key);
     try {
-      o.watch(ids);
+      o.watch(ids, { online });
     } catch (e) {
       daemon.log.error(`${cli} observer watch failed`, e);
     }

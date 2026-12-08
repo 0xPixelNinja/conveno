@@ -15,6 +15,7 @@ import { syncObserved } from "./observe.js";
 import { moveTask } from "./results.js";
 import { ALIAS_MS, depart, markAway } from "./sessions.js";
 import { retryDaemonWakes } from "./wake.js";
+import { touchWindows } from "./windows.js";
 
 /** Offline sessions with unread mail are kept this long (PROTOCOL.md, daemon limits). */
 export const KEEP_WITH_MAIL_MS = 7 * 24 * 60 * 60_000;
@@ -150,6 +151,7 @@ export function sweep(daemon: Daemon, sweepMs = DEFAULT_SWEEP_MS): void {
   pruneRetention(daemon);
   retryDaemonWakes(daemon, nowMs);
   syncObserved(daemon);
+  touchWindows(daemon);
   let online = 0;
   const rows = daemon.store.allSessions();
   // After a start, a sleep or a clock step, nobody is judged on time that may not have passed.

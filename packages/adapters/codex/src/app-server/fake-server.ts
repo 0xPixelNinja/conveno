@@ -87,6 +87,8 @@ export class FakeServer {
   readonly handlers = new Map<string, Handler>();
   /** Thread id to status, for `thread/loaded/list` and `thread/read`. */
   readonly threads = new Map<string, Json>();
+  /** Thread id to extra `thread/read` fields (cwd, originator, ...). */
+  readonly info = new Map<string, Json>();
   /** Thread id to turns (newest first), for `thread/turns/list`. */
   readonly turns = new Map<string, Json[]>();
   /** Fail the next connect(): the daemon is not there. */
@@ -103,7 +105,7 @@ export class FakeServer {
       const id = String(p.threadId);
       const status = this.threads.get(id);
       if (!status) throw new FakeServerError(-32600, `thread not found: ${id}`);
-      return { thread: { id, status } };
+      return { thread: { id, status, ...(this.info.get(id) ?? {}) } };
     });
     this.handlers.set("thread/turns/list", (p) => ({
       data: this.turns.get(String(p.threadId)) ?? [],
