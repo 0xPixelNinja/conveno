@@ -95,27 +95,6 @@ describe("detect", () => {
   });
 });
 
-describe("seeing Codex wait on the person", () => {
-  const ver = (v: string) => env({ exec: async () => ({ code: 0, stdout: `codex-cli ${v}\n` }) });
-  it("says plainly when Codex has no shared server by default", async () => {
-    const e = ver("0.149.0");
-    const d = await named.detect(e);
-    expect(await named.wakeNote?.(e, d)).toBe(
-      "wakes idle sessions, can't tell when it waits on you",
-    );
-    expect(await named.doctorNotes?.(e)).toEqual([
-      "Codex 0.149.0 can't tell Conveno when it waits on you. Check its window. 0.157.0 or newer can.",
-    ]);
-  });
-  it("says nothing from 0.157.0 on", async () => {
-    for (const v of ["0.157.0", "0.172.0"]) {
-      const e = ver(v);
-      expect(await named.wakeNote?.(e, await named.detect(e))).toBeUndefined();
-      expect(await named.doctorNotes?.(e)).toEqual([]);
-    }
-  });
-});
-
 describe("plan on an empty home", () => {
   it("adds the MCP table and both hooks", async () => {
     const changes = await named.plan(env());

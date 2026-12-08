@@ -181,12 +181,13 @@ describe("Grok minimum", () => {
 });
 
 describe("Codex minimum", () => {
-  // 0.149.0 added `codex queue` and the dispatch of messages queued by another process, which
-  // the idle wake needs (upstream release notes rust-v0.149.0, #39092 and #39034).
-  it("flags a Codex older than 0.149.0 and accepts that release", () => {
-    expect(COMPAT.codex?.minimum).toBe("0.149.0");
-    expect(compatStatus("codex", "0.148.0")).toEqual({ kind: "older", minimum: "0.149.0" });
-    expect(compatStatus("codex", "0.149.0").kind).not.toBe("older");
+  // 0.149.0 added `codex queue` for the idle wake; 0.157.0 starts Codex's shared background
+  // server by itself, which is what lets Conveno see Codex waiting on the person (upstream
+  // release notes rust-v0.149.0 #39092 and #39034, rust-v0.157.0 #47179).
+  it("flags a Codex older than 0.157.0 and accepts that release", () => {
+    expect(COMPAT.codex?.minimum).toBe("0.157.0");
+    expect(compatStatus("codex", "0.156.0")).toEqual({ kind: "older", minimum: "0.157.0" });
+    expect(compatStatus("codex", "0.157.0").kind).not.toBe("older");
   });
 });
 
