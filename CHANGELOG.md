@@ -30,6 +30,8 @@
 
 ### Fixed
 
+- Codex: while a window waits on a permission or a question, Conveno reads the conversation again every few seconds. If Codex's shared background server restarted behind the scenes (it updates itself), the "needs you" line now goes away instead of staying for good. A turn that ends already cleared it.
+- A turn-end report that starts with a byte order mark (a Windows tool writing the input) is read instead of dropped. When a Codex answer still arrives empty, it is the model service sending the final message without its text, as one gateway does; Codex shows nothing then either, and the lead is told Conveno could not read the answer.
 - Codex: an open window is no longer taken for closed because a word in its prompt or options looks like a Codex command (`codex "review and apply the fix"`, `codex --profile debug`). Only the command itself counts, and on Linux each argument is read apart. A window started with `-C` in another folder counts for that folder. A check that finds no window now never takes a session in a turn offline, nor one whose window it never saw.
 - Codex: a new window no longer takes the name of a closed window that can come back. The old window returns under its own name, and mail sent to that name waits for it.
 - Codex: a question box in a Codex lead no longer ends after 60 seconds. `conveno setup` sets `tool_timeout_sec = 900` on Conveno's MCP server in Codex's config (a longer value you set stays), and `conveno uninstall` removes it with the rest.

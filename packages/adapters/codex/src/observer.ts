@@ -115,6 +115,9 @@ export function createCodexObserver(deps: CodexObserverDeps = {}): CodexObserver
   /** Threads whose state the sink has been given and not told are gone. */
   const reported = new Set<string>();
   const pending = new Map<string, PendingWake[]>();
+  /** Threads last reported as waiting on the person: read again while they wait (see `recheck`). */
+  const waiting = new Set<string>();
+  let recheckTimer: ReturnType<typeof setTimeout> | undefined;
   const checking = new Map<string, boolean>();
 
   const safe = (fn: (s: ObserverSink) => void) => {
@@ -147,10 +150,15 @@ export function createCodexObserver(deps: CodexObserverDeps = {}): CodexObserver
     }
     reported.add(nativeId);
     const t = toObserved(nativeId, status);
+    if (t.active && t.waitingOn.length > 0) {
+      waiting.add(nativeId);
+      scheduleRecheck();
+    } else waiting.delete(nativeId);
     safe((s) => s.thread(t));
   }
   function gone(nativeId: string) {
     reported.delete(nativeId);
+    waiting.delete(nativeId);
     safe((s) => s.threadGone(nativeId));
   }
 
@@ -159,9 +167,45 @@ export function createCodexObserver(deps: CodexObserverDeps = {}): CodexObserver
     c.rpc.close();
   }
 
+  /**
+   * While a thread waits on the person, read it again every poll. Codex's shared server can
+   * restart (it updates itself) behind the `app-server proxy` this observer talks to; the proxy
+   * stays up, no close or status change comes, and the wait would stay on screen after the person
+   * answered. A thread the new server has not loaded reads as `notLoaded` and is reported gone.
+   */
+  function scheduleRecheck() {
+    if (recheckTimer || stopped) return;
+    recheckTimer = unref(
+      setT(() => {
+        recheckTimer = undefined;
+        void recheck();
+      }, pollMs),
+    );
+  }
+
+  async function recheck() {
+    const c = conn;
+    if (!c || waiting.size === 0) return;
+    await Promise.all(
+      [...waiting].map(async (id) => {
+        try {
+          const r = obj(await c.rpc.request("thread/read", { threadId: id }, reqMs));
+          if (conn !== c) return;
+          if (waiting.has(id) && watched.has(id)) report(id, obj(obj(r.thread).status));
+        } catch (e) {
+          if (e instanceof RpcClosedError) return;
+          // The new server does not know the thread: the wait is over.
+          if (e instanceof RpcError && watched.has(id)) gone(id);
+        }
+      }),
+    );
+    if (waiting.size > 0) scheduleRecheck();
+  }
+
   function maybeIdle() {
     if (conn && !interested() && !hasPending()) {
       reported.clear();
+      waiting.clear();
       for (const id of [...windows.keys()]) windowClosed(id);
       closeConn(conn);
     }
@@ -494,8 +538,11 @@ export function createCodexObserver(deps: CodexObserverDeps = {}): CodexObserver
       stopped = true;
       if (retryTimer) clearT(retryTimer);
       if (pollTimer) clearT(pollTimer);
+      if (recheckTimer) clearT(recheckTimer);
       retryTimer = undefined;
       pollTimer = undefined;
+      recheckTimer = undefined;
+      waiting.clear();
       pending.clear();
       reported.clear();
       const c = conn;

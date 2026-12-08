@@ -109,6 +109,31 @@ describe("observer state", () => {
     ]);
   });
 
+  it("reads a waiting thread again, so a server restart behind the proxy ends the wait", async () => {
+    const r = rig();
+    r.server.threads.set("a", active("waitingOnApproval"));
+    r.obs.watch(["a"]);
+    await until(() => r.events.length === 1);
+    // The server restarted behind the proxy: no close, no status change, the thread is idle now.
+    r.server.threads.set("a", idle);
+    await until(() => r.events.length === 2);
+    expect(r.events).toEqual(["thread:a:true:approval", "thread:a:false:"]);
+    // Nothing waits any more: no more reads.
+    const reads = r.server.methods().filter((m) => m === "thread/read").length;
+    await tick(150);
+    expect(r.server.methods().filter((m) => m === "thread/read").length).toBe(reads);
+  });
+
+  it("reports a waiting thread the restarted server no longer knows as gone", async () => {
+    const r = rig();
+    r.server.threads.set("a", active("waitingOnUserInput"));
+    r.obs.watch(["a"]);
+    await until(() => r.events.length === 1);
+    r.server.threads.delete("a");
+    await until(() => r.events.length === 2);
+    expect(r.events[1]).toBe("gone:a");
+  });
+
   it("picks up ids added while connected and tolerates a throwing sink", async () => {
     const r = rig({}, true);
     r.server.threads.set("a", idle);
