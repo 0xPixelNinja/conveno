@@ -24,6 +24,12 @@ export interface ServerSpec {
    * (auto, prompt, writes or approve). Conveno writes `approve` so Codex does not ask before each call.
    */
   approval: string;
+  /**
+   * Names for `env_vars`: variables Codex passes through to the server. Codex starts MCP servers
+   * with a short fixed environment (HOME, PATH, TERM and a few more), so without these the server
+   * would look for a different daemon socket than the CLI and the hooks.
+   */
+  envVars?: string[];
 }
 
 /** The approval mode Conveno asks for. A mode the user already set on the server is kept instead. */
@@ -43,7 +49,8 @@ export function matchesSpec(server: Table | undefined, spec: ServerSpec): boolea
     server !== undefined &&
     server.command === spec.command &&
     JSON.stringify(server.args) === JSON.stringify(spec.args) &&
-    server.default_tools_approval_mode === spec.approval
+    server.default_tools_approval_mode === spec.approval &&
+    JSON.stringify(server.env_vars) === JSON.stringify(spec.envVars)
   );
 }
 
@@ -57,6 +64,7 @@ function tableText(spec: ServerSpec, eol: string): string {
     `[mcp_servers.${SERVER_NAME}]`,
     `command = ${q(spec.command)}`,
     `args = [${spec.args.map(q).join(", ")}]`,
+    ...(spec.envVars ? [`env_vars = [${spec.envVars.map(q).join(", ")}]`] : []),
     `default_tools_approval_mode = ${q(spec.approval)}`,
     "",
   ].join(eol);
@@ -83,6 +91,7 @@ export function addServer(path: string, before: string, spec: ServerSpec): strin
   servers[SERVER_NAME] = {
     command: spec.command,
     args: spec.args,
+    ...(spec.envVars ? { env_vars: spec.envVars } : {}),
     default_tools_approval_mode: spec.approval,
   };
   expected.mcp_servers = servers;

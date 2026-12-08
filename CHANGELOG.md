@@ -35,6 +35,7 @@
 
 ### Fixed
 
+- Codex: Conveno's tools inside Codex now find the same Conveno as your terminal when `XDG_RUNTIME_DIR`, `XDG_DATA_HOME` or `CODEX_HOME` is set. Codex starts its tool servers with only a few of your settings, so they used to look in the wrong place and fail to start. Run `conveno setup` again to update the entry.
 - Background helpers started over ACP now always reach the same Conveno as your windows. Grok Build 2 started their Conveno tools without XDG_RUNTIME_DIR, so on computers that set it a helper ended up talking to a second, empty Conveno and its messages went nowhere.
 - A tool's background listener that started before its Conveno connection was ready could stay unable to wake that session until the tool restarted.
 - Messages sent to an OpenCode session can no longer show up twice when a send is retried, and a message you remove from OpenCode's queue goes back to Conveno instead of getting lost.

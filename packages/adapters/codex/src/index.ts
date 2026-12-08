@@ -260,6 +260,13 @@ async function uninstallHooks(env: AdapterEnv): Promise<ConfigChange[]> {
   ];
 }
 
+/**
+ * Variables Codex passes to Conveno's MCP server. Codex drops the rest of its environment for MCP
+ * servers (checked live on 0.149 and 0.174), and these decide which daemon socket and data folder
+ * Conveno uses, and which Codex folder the daemon watches. An unset one is skipped.
+ */
+const SERVER_ENV_VARS = ["XDG_RUNTIME_DIR", "XDG_DATA_HOME", "CODEX_HOME"];
+
 function serverSpec(env: AdapterEnv, existing?: Record<string, unknown>) {
   const [command, ...rest] = env.conveno.command;
   if (!command) throw new Error("conveno command is empty; cannot build the Codex MCP entry.");
@@ -268,6 +275,7 @@ function serverSpec(env: AdapterEnv, existing?: Record<string, unknown>) {
   return {
     command,
     args: [...rest, "mcp", "--cli", "codex"],
+    envVars: SERVER_ENV_VARS,
     approval: typeof chosen === "string" ? chosen : APPROVAL_MODE,
   };
 }
