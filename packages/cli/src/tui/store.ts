@@ -115,7 +115,12 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
     // The activity list reads the sessions as they were before this event.
     const seen = tracker.handle(e, state.sessions, ctx.now().getTime());
     const patch: Partial<AppState> = {};
-    if (seen.entries.length > 0) patch.activity = appendActivity(state.activity, seen.entries);
+    if (seen.entries.length > 0 || seen.retract) {
+      const kept = seen.retract
+        ? state.activity.filter((a) => !seen.retract?.includes(a.id))
+        : state.activity;
+      patch.activity = appendActivity(kept, seen.entries);
+    }
     if (seen.message) patch.lastMessage = seen.message;
     switch (e.event) {
       case "session.updated": {

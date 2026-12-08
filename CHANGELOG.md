@@ -53,6 +53,7 @@
 - `conveno uninstall` now keeps the background service stopped. An OpenCode (or other) window that was still open used to start it again a second later. Setup or any `conveno` command starts it again.
 - `conveno uninstall` removes the OpenCode plugins folder when setup created it and nothing else is in it.
 - Antigravity: a conversation no longer stays "busy" after you decline a tool call or press Esc, so messages are delivered again instead of waiting until you type. A helper's or subagent's own activity no longer moves or ends your conversation's turn.
+- Claude Code: a message Claude Code holds or drops no longer stays in Conveno's Activity list as "woke up", and it no longer counts against the hourly wake limit.
 - Conveno's screen: two things waiting on one helper no longer cause a rendering warning, the answer window closes when the question is answered elsewhere or runs out of time, and an arrow key that arrives in pieces over a slow connection is no longer typed into an answer as "[B".
 - `conveno devices pair` and `join` without an account now say to sign in, instead of "The background service refused the request".
 - A background helper that stopped waking itself (after 20 rounds of back-and-forth, or 60 turns in an hour) now goes on when you send it a message. It used to stay stuck, and its row said to type in a window it doesn't have.

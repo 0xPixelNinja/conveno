@@ -243,3 +243,37 @@ describe("activity: delivery", () => {
     expect(r.entries.map((e) => e.text)).toEqual(["you → Codex: Waiting until it's free"]);
   });
 });
+
+describe("activity: a wake the tool turned down", () => {
+  const stateOf = (s: string): EventPayload =>
+    ({
+      event: "message.state",
+      data: { id: "01m1".padEnd(26, "0"), from: claude.id, to: codex.id, state: s },
+    }) as unknown as EventPayload;
+
+  it.each([
+    ["held", "Waiting until it's free"],
+    ["refused", "Couldn't deliver"],
+  ])("takes back woke up when the message turns out %s", (state, words) => {
+    const t = createActivityTracker();
+    t.handle(text(claude, codex.id, "go"), [claude, codex], 10);
+    const woke = t.handle(
+      updated({ ...codex, status: "busy" } as Session, "updated"),
+      [claude, codex],
+      11,
+    );
+    const wokeId = woke.entries[0]?.id;
+    const r = t.handle(stateOf(state), [claude, codex], 12);
+    expect(r.retract).toEqual([wokeId]);
+    expect(r.entries.map((e) => e.text)).toEqual([`Claude Code → Codex: ${words}`]);
+    // Said once: a second report does not retract again.
+    expect(t.handle(stateOf(state), [claude, codex], 13).retract).toBeUndefined();
+  });
+
+  it("leaves woke up alone when the message was delivered", () => {
+    const t = createActivityTracker();
+    t.handle(text(claude, codex.id, "go"), [claude, codex], 10);
+    t.handle(updated({ ...codex, status: "busy" } as Session, "updated"), [claude, codex], 11);
+    expect(t.handle(stateOf("delivered"), [claude, codex], 12).retract).toBeUndefined();
+  });
+});

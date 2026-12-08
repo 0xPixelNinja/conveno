@@ -26,6 +26,8 @@ export function firstLine(text: string): string {
 
 interface ActivityResult {
   entries: ActivityEntry[];
+  /** Ids of earlier entries that turned out wrong and go: a "woke up" for a message that was held. */
+  retract?: number[];
   message?: MessageEvent;
 }
 
@@ -41,6 +43,10 @@ export function createActivityTracker(): ActivityTracker {
   const received = new Map<string, number>();
   /** Messages that were held, so the later "delivered" is worth a line. */
   const held = new Set<string>();
+  /** Messages a session got that no "woke up" line has claimed yet, by session. */
+  const unclaimed = new Map<string, string[]>();
+  /** The "woke up" line each message started, so a held or refused one can take it back. */
+  const wokeLine = new Map<string, number>();
   const entry = (at: number, text: string): ActivityEntry => ({ id: ++seq, at, text });
 
   const line = (from: string, to: string, said: string): string => {
@@ -88,7 +94,10 @@ export function createActivityTracker(): ActivityTracker {
                 ? toolName(m.fromCli)
                 : (m.fromName ?? "Someone");
           const said = m.kind === "text" ? m.body.text : m.body.goal;
-          if (target) received.set(target.id, now);
+          if (target) {
+            received.set(target.id, now);
+            unclaimed.set(target.id, [...(unclaimed.get(target.id) ?? []), m.id].slice(-20));
+          }
           const message: MessageEvent = {
             id: m.id,
             from: sender?.id ?? (m.fromName === "you" ? "you" : m.from),
@@ -104,19 +113,32 @@ export function createActivityTracker(): ActivityTracker {
           const { id, from, to, state, detail } = e.data;
           // Held, refused and not sure are always worth a line. A plain "delivered" is only news
           // when the message was waiting.
+          const retract: number[] = [];
+          if (state === "held" || state === "refused") {
+            const line = wokeLine.get(id);
+            if (line !== undefined) {
+              retract.push(line);
+              wokeLine.delete(id);
+            }
+          }
           if (state === "held") held.add(id);
           const worthy =
             state === "held" ||
             state === "refused" ||
             state === "unknown" ||
             (state === "delivered" && held.delete(id));
-          if (!worthy) return { entries: [] };
+          if (!worthy) return { entries: [], ...(retract.length > 0 ? { retract } : {}) };
           const sender = from === OWNER_SESSION_ID ? undefined : before.find((x) => x.id === from);
           const target = before.find((x) => x.id === to);
-          if (!target || (!sender && from !== OWNER_SESSION_ID)) return { entries: [] };
+          if (!target || (!sender && from !== OWNER_SESSION_ID)) {
+            return { entries: [], ...(retract.length > 0 ? { retract } : {}) };
+          }
           const fromLabel = sender ? sessionLabel(sender, before) : "you";
           const who = `${fromLabel} → ${sessionLabel(target, before)}`;
-          return { entries: [entry(now, `${who}: ${deliveryWords(state, detail)}`)] };
+          return {
+            entries: [entry(now, `${who}: ${deliveryWords(state, detail)}`)],
+            ...(retract.length > 0 ? { retract } : {}),
+          };
         }
         case "session.updated": {
           const s = e.data.session;
@@ -127,6 +149,7 @@ export function createActivityTracker(): ActivityTracker {
             s.status === "offline";
           if (gone) {
             received.delete(s.id);
+            unclaimed.delete(s.id);
             return { entries: prev ? [entry(now, `${sessionLabel(prev, before)} left`)] : [] };
           }
           if (e.data.change === "registered") {
@@ -137,7 +160,14 @@ export function createActivityTracker(): ActivityTracker {
             const at = received.get(s.id);
             received.delete(s.id);
             if (at !== undefined && now - at <= WAKE_MS) {
-              return { entries: [entry(now, `${sessionLabel(s, before)} woke up`)] };
+              const line = entry(now, `${sessionLabel(s, before)} woke up`);
+              for (const id of unclaimed.get(s.id) ?? []) wokeLine.set(id, line.id);
+              unclaimed.delete(s.id);
+              // Old messages whose line is long gone need not be kept.
+              for (const k of [...wokeLine.keys()].slice(0, Math.max(0, wokeLine.size - 100))) {
+                wokeLine.delete(k);
+              }
+              return { entries: [line] };
             }
           }
           return { entries: [] };

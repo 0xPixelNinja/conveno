@@ -307,7 +307,7 @@ const permission = {
   ],
   allowText: false,
   answerable: "here" as const,
-  expiresAt: "2026-11-27T14:07:00.000Z",
+  expiresAt: "2999-11-27T14:07:00.000Z",
   since: SINCE,
 };
 const question = {

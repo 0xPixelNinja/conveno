@@ -68,6 +68,7 @@ const CONVENO_TOOLS = [
   "handoff",
   "spawn_session",
   "answer_permission",
+  "message_status",
 ] as const;
 
 const CONVENO_TOOL_TITLE = new RegExp(

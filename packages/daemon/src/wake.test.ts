@@ -256,6 +256,24 @@ describe("turn.wake", () => {
     expect((await sessionOf(w.id))?.status).toBe("idle");
   });
 
+  it("gives the wake back when the tool holds or refuses what it handed over", async () => {
+    const a = (await register(c, { name: "a" })).session;
+    const w = (await register(c, { name: "w" })).session;
+    // The limit is 3 an hour: without the refund the fourth wake would be refused.
+    for (let i = 0; i < 4; i++) {
+      await send(a.id, "w", `try ${i}`);
+      const woke = await c.call("turn.wake", { sessionId: w.id, listenerId: "listener-1" });
+      expect(woke.messages).toHaveLength(1);
+      await c.call("message.report", {
+        sessionId: w.id,
+        ids: woke.messages.map((m) => m.id),
+        state: i % 2 === 0 ? "held" : "refused",
+      });
+      await c.call("session.setStatus", { sessionId: w.id, status: "idle" });
+    }
+    expect((await sessionOf(w.id))?.wakeStopped).toBeUndefined();
+  });
+
   it("supersedes an older listener and tells it through an event", async () => {
     const w = (await register(c, { name: "w" })).session;
     const old = await h.authed();
