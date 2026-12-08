@@ -668,11 +668,13 @@ class AcpHost {
     const known = this.tools.tools.get(p.toolCall.toolCallId) ?? {};
     const title = p.toolCall.title ?? known.title;
     const kind = p.toolCall.kind ?? known.kind;
-    this.noteConvenoCall({ title, kind });
+    const rawInput = p.toolCall.rawInput ?? known.rawInput;
+    this.noteConvenoCall({ title, kind, rawInput });
     const ask = {
       toolCallId: p.toolCall.toolCallId,
       ...(title ? { title } : {}),
       ...(kind ? { kind } : {}),
+      ...(rawInput !== undefined && rawInput !== null ? { rawInput } : {}),
       options: p.options,
     };
     const signal = this.turnCtl.signal;
@@ -854,7 +856,7 @@ class AcpHost {
 
   /** Remember that the worker sent something this turn. Only Conveno's own send tools count. */
   private noteConvenoCall(
-    call: { title?: string | undefined; kind?: string | undefined } | undefined,
+    call: { title?: string | undefined; kind?: string | undefined; rawInput?: unknown } | undefined,
   ) {
     if (!call) return;
     const tool = convenoToolOf(call);

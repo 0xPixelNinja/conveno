@@ -11,6 +11,8 @@ export interface PermissionAsk {
   /** From the request, or from the tool call this session already reported. */
   title?: string;
   kind?: string;
+  /** The call's `rawInput`, from the request or the tool call this session already reported. */
+  rawInput?: unknown;
   options: readonly { optionId: string; name: string; kind: PermissionOptionKind | string }[];
 }
 
@@ -113,17 +115,47 @@ export function isRelayCommand(call: {
 /** Kinds whose title is a command line or a path, so a title that looks like a tool name is not one. */
 const COMMAND_OR_FILE_KINDS = new Set(["execute", "edit", "delete", "move"]);
 
+/** The server name Conveno gives its MCP server, in the agent's config and in `session/new`. */
+const CONVENO_SERVER = "conveno";
+
+/**
+ * The MCP server and tool a call names in its `rawInput`, or undefined. Antigravity (1.5.26 and
+ * later) reports every MCP call as its `call_mcp_tool` tool, titled `MCP Tool <tool>` with kind
+ * `execute`, and `rawInput` `{ ServerName, ToolName, Arguments }`.
+ */
+function mcpCallOf(rawInput: unknown): { server: string; tool: string } | undefined {
+  if (typeof rawInput !== "object" || rawInput === null) return undefined;
+  const { ServerName: server, ToolName: tool } = rawInput as Record<string, unknown>;
+  return typeof server === "string" && typeof tool === "string" ? { server, tool } : undefined;
+}
+
+const isConvenoTool = (name: string): name is (typeof CONVENO_TOOLS)[number] =>
+  (CONVENO_TOOLS as readonly string[]).includes(name);
+
 /**
  * The Conveno tool a tool call is, or undefined. Only a call that names the whole tool counts, and
  * never one the agent reports as a command it runs or a file it changes: the title of such a call
- * is the command line or the path.
+ * is the command line or the path. When `rawInput` names the MCP server, that decides: only
+ * Conveno's server counts, so another server's `send` or `inbox` is never taken for Conveno's.
  */
 export function convenoToolOf(call: {
   title?: string | null | undefined;
   kind?: string | null | undefined;
+  rawInput?: unknown;
 }): (typeof CONVENO_TOOLS)[number] | undefined {
+  const title = (call.title ?? "").trim();
+  const mcp = mcpCallOf(call.rawInput);
+  if (mcp) {
+    if (mcp.server !== CONVENO_SERVER || !isConvenoTool(mcp.tool)) return undefined;
+    // The title must be about the same tool: Antigravity's `MCP Tool <tool>`, or one of the forms below.
+    const sameTool =
+      title === "" ||
+      title.toLowerCase() === `mcp tool ${mcp.tool}` ||
+      CONVENO_TOOL_TITLE.exec(title)?.[1]?.toLowerCase() === mcp.tool;
+    return sameTool ? mcp.tool : undefined;
+  }
   if (call.kind && COMMAND_OR_FILE_KINDS.has(call.kind)) return undefined;
-  const m = CONVENO_TOOL_TITLE.exec((call.title ?? "").trim());
+  const m = CONVENO_TOOL_TITLE.exec(title);
   return m ? (m[1]?.toLowerCase() as (typeof CONVENO_TOOLS)[number]) : undefined;
 }
 

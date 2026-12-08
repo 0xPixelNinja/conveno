@@ -2,6 +2,8 @@
 // read from the prompt text:
 //   SLOW:<ms>            wait that long before answering (session/cancel ends the wait)
 //   TOOL:<kind>:<title>  report a tool call and ask session/request_permission for it
+//   MCPTOOL:<server>:<tool>  ask session/request_permission for an MCP tool call as Antigravity
+//                        1.5.26 does: title "MCP Tool <tool>", kind execute, the server in rawInput
 //   ELICIT:<json>        ask elicitation/create: {"message": "...", "properties": {...}}; the reply is said
 //   AFTER:<kind>:<title> report one more tool call after the permission answer
 //   CRASH              exit with code 3 in the middle of the turn
@@ -172,6 +174,26 @@ const app = agent({ name: "fake-agent" })
           { optionId: "yes", name: "Allow once", kind: "allow_once" },
           { optionId: "always", name: "Always allow", kind: "allow_always" },
           { optionId: "no", name: "Reject", kind: "reject_once" },
+        ],
+      });
+      const picked = res.outcome.outcome === "selected" ? res.outcome.optionId : "cancelled";
+      await say(`permission ${picked}. `);
+    }
+
+    const mcpTool = /MCPTOOL:([a-z_]+):([a-z_]+)/.exec(text);
+    if (mcpTool) {
+      const res = await client.request(methods.client.session.requestPermission, {
+        sessionId: params.sessionId,
+        toolCall: {
+          toolCallId: `mcp-${Date.now()}`,
+          title: `MCP Tool ${mcpTool[2]}`,
+          kind: "execute",
+          status: "pending",
+          rawInput: { Arguments: {}, ServerName: mcpTool[1], ToolName: mcpTool[2] },
+        },
+        options: [
+          { optionId: "allow", name: "Allow", kind: "allow_once" },
+          { optionId: "deny", name: "Deny", kind: "reject_once" },
         ],
       });
       const picked = res.outcome.outcome === "selected" ? res.outcome.optionId : "cancelled";
