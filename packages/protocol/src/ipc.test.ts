@@ -80,6 +80,7 @@ describe("method table", () => {
         "message.report",
         "message.status",
         "session.notifyWhenDone",
+        "session.note",
       ].sort(),
     );
   });

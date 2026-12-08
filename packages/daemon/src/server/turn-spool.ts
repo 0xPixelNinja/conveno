@@ -22,19 +22,26 @@ export function replayTurnSpool(daemon: Daemon): void {
     // Not registered (yet): keep it until the session is back, or it ages out.
     if (!row || row.status === "offline") continue;
     const newer = (daemon.turnStartedAt.get(row.id) ?? 0) > entry.at;
-    if (newer || daemon.woken.has(row.id)) {
+    // The daemon took this end (the hook ran out of time before it could drop the file), or a
+    // later one: replaying it now would post its answer for whatever task came since.
+    const taken = (daemon.turnEndTaken.get(row.id) ?? -1) >= entry.at;
+    if (newer || taken || daemon.woken.has(row.id)) {
       dropTurnEnd(file);
       continue;
     }
     try {
-      turnEnd(daemon, {
-        sessionId: row.id as never,
-        allowContinue: false,
-        ...(entry.interrupted ? { interrupted: true } : {}),
-        outcome: entry.outcome,
-        ...(entry.finalText === undefined ? {} : { finalText: entry.finalText }),
-        ...(entry.nativeTurnId === undefined ? {} : { nativeTurnId: entry.nativeTurnId }),
-      });
+      turnEnd(
+        daemon,
+        {
+          sessionId: row.id as never,
+          allowContinue: false,
+          ...(entry.interrupted ? { interrupted: true } : {}),
+          outcome: entry.outcome,
+          ...(entry.finalText === undefined ? {} : { finalText: entry.finalText }),
+          ...(entry.nativeTurnId === undefined ? {} : { nativeTurnId: entry.nativeTurnId }),
+        },
+        entry.at,
+      );
       dropTurnEnd(file);
     } catch {
       // The session went away between the lookup and the call: try again next sweep.

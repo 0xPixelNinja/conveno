@@ -19,7 +19,7 @@ const note = {
   nativeTurnId: "p1",
 } as const;
 
-const clientWith = (turnEnd: () => Promise<unknown>) =>
+const clientWith = (turnEnd: (p?: unknown) => Promise<unknown>) =>
   ({
     close: async () => undefined,
     "session.hostOf": async () => ({ online: true, complete: true, hostPid: 1 }),
@@ -93,6 +93,22 @@ describe("turn end spool", () => {
       clientWith(async () => ({ messages: [], remaining: 0, orchestrator: null }))) as never);
     await runHook(ctx, ["claude", "Stop"]);
     expect(await files(spool)).toEqual([]);
+  });
+
+  it("names the spool file in the turn end, so the daemon removes it even when the hook runs out of time", async () => {
+    const seen: unknown[] = [];
+    const { ctx, spool } = await setup(
+      (async () =>
+        clientWith(async (p?: unknown) => {
+          seen.push(p);
+          return new Promise(() => undefined);
+        })) as never,
+      30,
+    );
+    await runHook(ctx, ["claude", "Stop"]);
+    const names = await files(spool);
+    expect(names).toHaveLength(1);
+    expect(seen).toEqual([expect.objectContaining({ outcome: "completed", spool: names[0] })]);
   });
 
   it("writes nothing for an event that is not a turn end", async () => {

@@ -133,6 +133,7 @@ export function decideAutoContinue(
  * so that notice would start a turn nobody typed. It shows with the next turn.
  */
 export const WAKING_NOTICES: ReadonlySet<string> = new Set([
+  "helper.note",
   "needs.you",
   "session.done",
   "session.paused",
@@ -151,11 +152,13 @@ export function autoCandidates(entries: readonly MailboxEntry[], self: SessionId
   });
 }
 
-/** Hops of the automatic turn that starts with these entries: one more than the most behind any of them. */
-export const turnHops = (entries: readonly CountedEntry[]): number => {
-  const work = entries.filter((e) => !isNotice(e));
-  return work.length === 0 ? 0 : work.reduce((max, e) => Math.max(max, e.hops ?? 0), 0) + 1;
-};
+/**
+ * Hops of the automatic turn that starts with these entries: one more than the most behind any
+ * message. A notice adds no hop but keeps the hops it carries (a `session.paused` or `session.done`
+ * notice carries its chain's), so a turn a notice started still counts toward the chain.
+ */
+export const turnHops = (entries: readonly CountedEntry[]): number =>
+  entries.reduce((max, e) => Math.max(max, (e.hops ?? 0) + (isNotice(e) ? 0 : 1)), 0);
 
 /**
  * The plain notice sent to the lead and the sender when a limit stops `name`. `which` is the limit
@@ -164,9 +167,9 @@ export const turnHops = (entries: readonly CountedEntry[]): number => {
 export function pausedNotice(name: string, which: "hourly" | "chain", limits: AutoLimits): string {
   if (which === "chain") {
     const times = chainLimitOf(limits);
-    return `${name} paused: it and the others answered each other ${times} times with nobody typing. Only the user can start it again: they type in its window.`;
+    return `${name} paused: it and the others answered each other ${times} times with nobody typing. Messages to it wait, the lead's too. Only the user can start it again: they type in its window or write to it in Conveno.`;
   }
-  return `${name} paused: it woke itself ${limits.limit} times this hour. A message from the lead or the user starts it again.`;
+  return `${name} paused: it woke itself ${limits.limit} times this hour. Messages to it wait, the lead's too. It goes on when the hour allows it, or at once when the user types in its window or writes to it in Conveno.`;
 }
 
 /**

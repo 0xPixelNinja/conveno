@@ -83,7 +83,7 @@ export interface Moved {
 }
 
 /** Notices about helpers that a swap moves along with the reports sent to `lead`. */
-const HELPER_NOTICES = new Set(["needs.you", "permission.asked", "session.done"]);
+const HELPER_NOTICES = new Set(["helper.note", "needs.you", "permission.asked", "session.done"]);
 
 /**
  * Hand everything that points at the lead from `old` to `next`, inside the claim's transaction:

@@ -34,6 +34,7 @@ export type ClientMethodName =
   | "message.report"
   | "message.status"
   | "session.notifyWhenDone"
+  | "session.note"
   | "message.send"
   | "message.inbox"
   | "message.deliver"

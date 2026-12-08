@@ -706,20 +706,20 @@ export class Store {
   }
 
   /**
-   * Did `from` send `to` a message at or after `since` (ISO), other than a result the daemon
-   * posted for it.
+   * How many messages `from` sent `to` at or after `since` (ISO), other than results the daemon
+   * posted for it and daemon notices.
    */
-  sentSince(from: string, to: string, since: string): boolean {
-    return (
-      this.all(
-        `SELECT 1 AS x FROM mailbox b JOIN messages m ON m.id = b.message_id
-         WHERE b.session_id = ? AND json_extract(m.json, '$.from') = ?
-           AND json_extract(m.json, '$.result') IS NULL AND b.queued_at >= ? LIMIT 1`,
-        to,
-        from,
-        since,
-      ).length > 0
-    );
+  sentSince(from: string, to: string, since: string): number {
+    const r = this.all(
+      `SELECT COUNT(*) AS n FROM mailbox b JOIN messages m ON m.id = b.message_id
+       WHERE b.session_id = ? AND json_extract(m.json, '$.from') = ?
+         AND json_extract(m.json, '$.kind') != 'system'
+         AND json_extract(m.json, '$.result') IS NULL AND b.queued_at >= ?`,
+      to,
+      from,
+      since,
+    )[0];
+    return (num(r?.n) ?? 0) as number;
   }
 
   /** Move every mailbox entry of `from` to `to`. An entry `to` already has stays as it is. */

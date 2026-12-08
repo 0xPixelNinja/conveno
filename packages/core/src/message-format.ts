@@ -179,7 +179,11 @@ function formatResult(message: Message, options: FrameOptions): string {
   const tool = cliDescriptor(sender.cli)?.name ?? sender.cli;
   const when = formatClock(message.createdAt);
   const also = (r.alsoFor ?? []).map((t) => ` and "${t}"`).join("");
-  const header = `[conveno] Result from ${sender.name} (${tool}) for your ${also === "" ? "task" : "tasks"} "${r.title}"${also} at ${when}. Reply to message ${r.task}. ${resultStatus(message, sender.name)}`;
+  const sent =
+    r.alsoSent === undefined
+      ? ""
+      : ` (it also sent you ${r.alsoSent} ${r.alsoSent === 1 ? "message" : "messages"} while on it)`;
+  const header = `[conveno] Result from ${sender.name} (${tool}) for your ${also === "" ? "task" : "tasks"} "${r.title}"${also} at ${when}${sent}. Reply to message ${r.task}. ${resultStatus(message, sender.name)}`;
   const meta =
     r.noText === true
       ? `Message id: ${message.id}. The text below is from Conveno.`

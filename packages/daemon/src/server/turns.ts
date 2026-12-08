@@ -1,14 +1,16 @@
+import { join } from "node:path";
 import {
   autoCandidates,
   chainLimitOf,
   decideAutoContinue,
+  dropTurnEnd,
   formatContinuation,
-  isOrchestratorTask,
   markDelivered,
   RESPONSE_BUDGET_BYTES,
   takeWithinBytes,
   takeWithinChars,
   turnHops,
+  turnSpoolDir,
 } from "@conveno/core";
 import {
   DELIVER_DEFAULT_LIMIT,
@@ -25,7 +27,14 @@ import { markRead, settleHeld } from "./delivery.js";
 import { targetDone } from "./done.js";
 import { emit, emitSession } from "./events.js";
 import { orchestratorNow } from "./lead.js";
-import { countQuickWake, mayQuickWake, personTyped, resumeWaking, stopWaking } from "./loop.js";
+import {
+  chainHeld,
+  countQuickWake,
+  mayQuickWake,
+  personTyped,
+  resumeWaking,
+  stopWaking,
+} from "./loop.js";
 import { dropNeeds } from "./needs.js";
 import { observedNeedId } from "./observe.js";
 import { noteTypedTurn, postResult } from "./results.js";
@@ -110,28 +119,14 @@ export function continueWith(
   const nowMs = daemon.now().getTime();
   const at = daemon.iso();
   const orchestrator = orchestratorNow(daemon);
-  // A task from the lead lifts an hourly pause (the notice says so): the counts start over, as
-  // when the person types. A back-and-forth pause is only the person's to lift: the lead is
-  // usually the other half of that loop, and its next task would undo the limit at once.
-  const pausedBy = daemon.wakeStopped.get(row.id)?.reason;
-  if (
-    allow &&
-    pausedBy === "hourly" &&
-    daemon.store
-      .entries(row.id, { states: ["queued"] })
-      .some(
-        (e) =>
-          e.message.kind !== "system" &&
-          e.message.from !== OWNER_SESSION_ID &&
-          e.message.from !== row.id &&
-          isOrchestratorTask(e.message, orchestrator),
-      )
-  ) {
-    personTyped(daemon, row.id);
-    row = { ...row, autoRuns: [] };
-  }
+  // A session a limit paused takes nothing automatic until the person writes: not the lead's next
+  // task (the lead is usually the other half of the loop), not a notice. An hourly pause also ends
+  // once the hour has room again (the limit decides that below), so only a back-and-forth pause
+  // holds here.
+  const held = chainHeld(daemon, row.id);
   let stopped: "chain" | "hourly" | undefined;
   let senders: SessionId[] = [];
+  let stoppedHops = 0;
   let finished = false;
   let fromPerson = false;
   const res = daemon.store.tx(() => {
@@ -141,17 +136,19 @@ export function continueWith(
     // never holds back, nor lends its count to, what the person started since.
     const chain = chainLimitOf(daemon.autoLimits);
     const fresh = waiting.filter((e) => e.message.kind === "system" || (e.hops ?? 0) < chain);
-    const candidates = allow
-      ? fresh.some((e) => e.message.kind !== "system")
-        ? fresh
-        : waiting
-      : [];
+    const isPerson = (e: (typeof waiting)[number]) =>
+      e.message.from === OWNER_SESSION_ID && e.message.kind !== "system";
+    const candidates = !allow
+      ? []
+      : held
+        ? waiting.filter(isPerson)
+        : fresh.some((e) => e.message.kind !== "system")
+          ? fresh
+          : waiting;
     // A message from the person is never held back by a limit: it is the session's typed prompt
     // (a background helper has no window to type in), so it is not an automatic turn and the
     // chain starts over.
-    fromPerson = candidates.some(
-      (e) => e.message.from === OWNER_SESSION_ID && e.message.kind !== "system",
-    );
+    fromPerson = candidates.some(isPerson);
     const decision = fromPerson
       ? { continue: true as const, runs: row.autoRuns }
       : decideAutoContinue({ runs: row.autoRuns }, candidates, nowMs, daemon.autoLimits);
@@ -183,11 +180,12 @@ export function continueWith(
     if (decision.reason === "limit") {
       stopped = decision.which;
       senders = candidates.map((e) => e.message.from as SessionId);
+      stoppedHops = candidates.reduce((max, e) => Math.max(max, e.hops ?? 0), 0);
     }
     if (endOfTurn) {
       daemon.store.updateSession(row.id, { status: "idle", turnHops: 0 });
       // Nothing left that could start another turn: the session is done for now.
-      finished = row.status === "busy" && (waiting.length === 0 || stopped !== undefined);
+      finished = row.status === "busy" && (waiting.length === 0 || stopped !== undefined || held);
     }
     return { messages: [] as Message[], remaining: queued.length };
   });
@@ -196,7 +194,7 @@ export function continueWith(
     if (fromPerson) personTyped(daemon, row.id);
     else if (daemon.wakeStopped.get(row.id)?.reason !== "quick_wakes") resumeWaking(daemon, row.id);
   }
-  if (stopped !== undefined) stopWaking(daemon, row.id, stopped, senders);
+  if (stopped !== undefined) stopWaking(daemon, row.id, stopped, senders, stoppedHops);
   if (finished) targetDone(daemon, row, "finished", resultTo);
   const statusChanged =
     res.messages.length > 0 ? row.status !== "busy" : endOfTurn && row.status !== "idle";
@@ -204,10 +202,21 @@ export function continueWith(
   return { ...res, orchestrator };
 }
 
-export function turnEnd(daemon: Daemon, p: IpcParams<"turn.end">): TurnDelivery {
+export function turnEnd(
+  daemon: Daemon,
+  p: IpcParams<"turn.end">,
+  /** A turn end replayed from the spool: when the CLI said the turn ended. */
+  endedAt?: number,
+): TurnDelivery {
   if (p.idle === true) requeueStalled(daemon, p.sessionId);
   const row = requireOnline(daemon, p.sessionId);
   touchHook(daemon, p.sessionId);
+  if (p.outcome !== undefined) {
+    // Taken: the hook's spool copy must never be replayed, for this turn or a later one.
+    daemon.turnEndTaken.set(row.id, endedAt ?? daemon.now().getTime());
+    const dir = daemon.hostAt?.dataDir;
+    if (p.spool !== undefined && dir !== undefined) dropTurnEnd(join(turnSpoolDir(dir), p.spool));
+  }
   // A wait the window showed (Codex asks in its own window) is over once its turn is: the shared
   // server may have restarted meanwhile and never said so.
   if (row.cli === "codex") {
