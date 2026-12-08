@@ -447,8 +447,8 @@ async function start(ctx: HookContext): Promise<void> {
 
 const REPORT_STATES = new Set(["delivered", "held", "unknown"]);
 const REPORT_DETAIL: Record<string, string> = {
-  held: "Waiting in OpenCode's queue until the current turn ends.",
-  unknown: "OpenCode did not answer; it may or may not have shown it.",
+  held: "OpenCode shows it at its next step",
+  unknown: "OpenCode did not answer",
 };
 
 /** `Report`: how far messages handed to OpenCode got (PROTOCOL.md 5.11). */

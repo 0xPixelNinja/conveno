@@ -203,7 +203,7 @@ describe("tools", () => {
     expect(sent.text).toContain("message_status");
     const sentId = /message id (\w+)/.exec(sent.text)?.[1] ?? "";
     const before = await a.text("message_status", { ids: [sentId] });
-    expect(before.text).toBe(`${sentId}: Saved, will deliver when it's back.`);
+    expect(before.text).toBe(`${sentId}: Saved for its next turn.`);
 
     const inbox = await b.text("inbox");
     expect(inbox.text).toContain(NOT_FROM_USER_NOTICE);

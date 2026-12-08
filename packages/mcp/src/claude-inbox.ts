@@ -10,12 +10,13 @@ export const INBOX_MAX_CHARS = 50_000;
 /** Posts in a row that fail before the inbox is given up for this process. */
 export const INBOX_MAX_FAILURES = 3;
 const RETRY_MS = 5_000;
-/** The `message.report` detail for a held batch. */
-export const HELD_DETAIL =
-  "Claude Code is holding it: crossSessionInbound is set to hold messages from other sessions.";
-/** The `message.report` detail for a refused batch. */
-export const REFUSED_DETAIL =
-  "Claude Code dropped it: crossSessionInbound is set to refuse messages from other sessions.";
+/**
+ * The `message.report` detail for a held batch: Claude Code keeps messages from other sessions
+ * until the person lets them in from its window (or changes its setting). Shown as "On hold (...)".
+ */
+export const HELD_DETAIL = "Claude Code waits for your OK in its window";
+/** The `message.report` detail for a refused batch, shown as "Couldn't deliver (...)". */
+export const REFUSED_DETAIL = "Claude Code is set to turn away messages from other sessions";
 
 /** Why the inbox waker stopped for good. */
 export type InboxStop = WakeStop | "failed" | "held" | "stopped";

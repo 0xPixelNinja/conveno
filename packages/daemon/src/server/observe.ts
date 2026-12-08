@@ -73,9 +73,11 @@ function confirmWake(daemon: Daemon, wakeId: string): void {
   if (!rec) return;
   daemon.wakeIds.delete(wakeId);
   if (!daemon.store.getSession(rec.sessionId)) return;
+  // The turn can start before the waker returns, so the messages may not be held yet: confirming
+  // them now keeps a late "held" from moving them back.
   const pending = daemon.store
     .entries(rec.sessionId, { ids: rec.ids })
-    .filter((e) => e.outcome === "held" || e.outcome === "unknown")
+    .filter((e) => e.state === "delivered" && e.outcome !== "delivered")
     .map((e) => e.message.id);
   if (pending.length > 0) recordDelivery(daemon, rec.sessionId, pending, "delivered");
   // The wake became a turn: it no longer counts as stalled, whether or not a hook says so.
@@ -146,7 +148,10 @@ export function syncObserved(daemon: Daemon): void {
   }
 }
 
-/** Remember a wake so its observer can confirm it. Old and excess ones are dropped. */
+/**
+ * Remember a wake so its observer can confirm it. Called before the wake is handed over, since the
+ * turn can start before the waker returns. Old and excess ones are dropped.
+ */
 export function rememberWake(
   daemon: Daemon,
   wakeId: string,
@@ -160,4 +165,9 @@ export function rememberWake(
     } else break;
   }
   daemon.wakeIds.set(wakeId, { sessionId, ids: [...ids], atMs: nowMs });
+}
+
+/** A wake that was not handed over after all: nothing to confirm. */
+export function forgetWake(daemon: Daemon, wakeId: string): void {
+  daemon.wakeIds.delete(wakeId);
 }

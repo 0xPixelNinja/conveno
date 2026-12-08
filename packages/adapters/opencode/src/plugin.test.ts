@@ -531,7 +531,7 @@ describe("OpenCode 2 plugin: delivery reports", () => {
     cleanup();
   });
 
-  it("reports held and then delivered, in that order, for a prompt queued behind the running turn", async () => {
+  it("does not report held for a prompt queued at the end of a turn, only delivered", async () => {
     const plugin = await load({ out: { Idle: WAKE } });
     const t = v2Context();
     const cleanup = plugin.setup(t.ctx);
@@ -540,6 +540,25 @@ describe("OpenCode 2 plugin: delivery reports", () => {
       sessionID: "ses_main",
     });
     await until(() => t.prompts.length > 0);
+    expect(t.prompts[0]?.delivery).toBe("queue");
+    await pause(300);
+    expect(await ran("Report")).toEqual([]);
+    t.push(delivered(t.prompts[0]?.id));
+    await until(async () => (await states()).length > 0);
+    await pause();
+    expect(await states()).toEqual(["delivered"]);
+    cleanup();
+  });
+
+  it("reports held and then delivered, in that order, for a prompt steered into a running turn", async () => {
+    const plugin = await load({ out: { Listen: WAKE } });
+    const t = v2Context();
+    const cleanup = plugin.setup(t.ctx);
+    t.ended();
+    t.push({ type: "session.execution.started", data: { sessionID: "ses_main" } });
+    await until(() => t.prompts.length > 0);
+    expect(t.prompts[0]?.delivery).toBe("steer");
+    await until(async () => (await states()).length > 0);
     t.push(delivered(t.prompts[0]?.id));
     await until(async () => (await states()).length >= 2);
     expect(await states()).toEqual(["held", "delivered"]);

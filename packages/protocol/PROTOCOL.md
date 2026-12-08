@@ -533,12 +533,15 @@ the others with `message.report` (`sessionId` is the recipient). Rules:
 - `held`, `refused` and `unknown` take a queued message out of the queue.
 - `refused` and `unknown` are never handed over again automatically: `message.requeue` skips them,
   so a message cannot arrive twice. A requeued `held` message goes back to `stored`.
-- `delivered` clears `held` and `unknown`. `read` and `refused` are final; later reports are ignored.
+- A reported `delivered` replaces `held` and `unknown`. `read`, `refused` and a reported
+  `delivered` are final; later reports are ignored (reports of one hand-over can arrive out of
+  order, so a late `held` never moves a delivered message back).
 - A daemon wake that answers `queued` marks its messages `held`, and the session's next turn start
   or end marks them `delivered`. One that answers `unknown` marks them `unknown`.
 
 A sender asks with `message.status` (only its own messages; the owner's id needs a `cli`
-connection) and hears about `held`, `refused` and `unknown` through the `message.state` event.
+connection) and hears about every reported state, `delivered` included, through the
+`message.state` event.
 Messages to another computer are not listed: their mailbox is on that computer.
 
 ## 6. Relay

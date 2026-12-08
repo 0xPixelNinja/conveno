@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import {
   autoCandidates,
+  CLI_DESCRIPTORS,
   type DaemonWake,
   formatContinuation,
   requeueEntries,
@@ -11,7 +12,7 @@ import type { SessionRow } from "../store.js";
 import type { Conn, Daemon } from "./context.js";
 import { recordDelivery } from "./delivery.js";
 import { emitSession } from "./events.js";
-import { rememberWake } from "./observe.js";
+import { forgetWake, rememberWake } from "./observe.js";
 import { requireSession, view } from "./sessions.js";
 import { continueWith } from "./turns.js";
 
@@ -89,6 +90,10 @@ export function daemonWake(daemon: Daemon, id: SessionId): void {
   const wakeId = randomBytes(12).toString("base64url");
   const text = formatContinuation(d.messages, d.orchestrator, d.remaining);
   const session = view(daemon, requireSession(daemon, id));
+  const ids = d.messages.map((m) => m.id);
+  // An observer of the CLI's server may see the turn start with this wake, even before `wake`
+  // returns.
+  rememberWake(daemon, wakeId, id, ids);
   void (async () => {
     let outcome: WakeOutcome;
     try {
@@ -108,14 +113,14 @@ export function daemonWake(daemon: Daemon, id: SessionId): void {
       daemon.wakeRetry.delete(id);
       if (!daemon.stopping) {
         // `queued`: the tool holds them until its turn starts. `unknown`: never handed over again.
-        const ids = d.messages.map((m) => m.id);
-        // An observer of the CLI's server may confirm the turn started with this wake.
-        rememberWake(daemon, wakeId, id, ids);
-        if (outcome === "queued") recordDelivery(daemon, id, ids, "held", "queued in the tool");
-        else recordDelivery(daemon, id, ids, "unknown", "the wake did not answer in time");
+        // Either is ignored for messages the observer already confirmed delivered.
+        const name = CLI_DESCRIPTORS.find((c) => c.id === row.cli)?.name ?? row.cli;
+        if (outcome === "queued") recordDelivery(daemon, id, ids, "held", `${name} has it queued`);
+        else recordDelivery(daemon, id, ids, "unknown", `${name} did not answer in time`);
       }
       return;
     }
+    forgetWake(daemon, wakeId);
     if (outcome === "unsupported") {
       daemon.wakeRetry.delete(id);
       daemon.wakersOff.add(row.id);
@@ -125,11 +130,7 @@ export function daemonWake(daemon: Daemon, id: SessionId): void {
       daemon.wakeRetry.delete(id);
       return;
     }
-    requeueFor(
-      daemon,
-      id,
-      d.messages.map((m) => m.id),
-    );
+    requeueFor(daemon, id, ids);
     if (outcome === "failed") scheduleWakeRetry(daemon, id);
   })();
 }

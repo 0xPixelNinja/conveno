@@ -79,11 +79,29 @@ describe("delivery states", () => {
     const { c, a, b } = await setup();
     const m = await send(c, a.id, "b");
     await c.call("message.report", { sessionId: b.id, ids: [m.id], state: "held" });
-    await c.call("message.report", { sessionId: b.id, ids: [m.id], state: "delivered" });
-    expect((await stateOf(c, a.id, m.id))?.state).toBe("delivered");
     await c.call("message.report", { sessionId: b.id, ids: [m.id], state: "refused" });
     await c.call("message.report", { sessionId: b.id, ids: [m.id], state: "delivered" });
     expect((await stateOf(c, a.id, m.id))?.state).toBe("refused");
+  });
+
+  it("tells the sender when held becomes delivered, and never moves it back", async () => {
+    const { c, a, b } = await setup();
+    const sender = await h?.authed();
+    await sender?.call("events.subscribe", { sessionId: a.id });
+    const m = await send(c, a.id, "b");
+    await c.call("message.report", { sessionId: b.id, ids: [m.id], state: "held" });
+    await c.call("message.report", { sessionId: b.id, ids: [m.id], state: "delivered" });
+    expect((await stateOf(c, a.id, m.id))?.state).toBe("delivered");
+    // A late report of the same hand-over changes nothing.
+    for (const late of ["held", "unknown", "refused"] as const) {
+      const r = await c.call("message.report", { sessionId: b.id, ids: [m.id], state: late });
+      expect(r).toEqual({ updated: 0 });
+    }
+    expect((await stateOf(c, a.id, m.id))?.state).toBe("delivered");
+    const states = (await sender?.waitForEvents(2))
+      ?.filter((e) => e.event === "message.state")
+      .map((e) => (e.data as { state: string }).state);
+    expect(states).toEqual(["held", "delivered"]);
   });
 
   it("only lists the caller's own messages, and the owner's only to the conveno command", async () => {

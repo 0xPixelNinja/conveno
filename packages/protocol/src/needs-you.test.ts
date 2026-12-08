@@ -128,7 +128,7 @@ describe("delivery states", () => {
 describe("deliveryWords", () => {
   it("has plain words for every state", () => {
     expect(DELIVERY_STATES.map((s) => deliveryWords(s))).toEqual([
-      "Saved, will deliver when it's back",
+      "Saved for its next turn",
       "Delivered",
       "Waiting until it's free",
       "Couldn't deliver",
@@ -136,5 +136,14 @@ describe("deliveryWords", () => {
       "Read",
     ]);
     expect(deliveryWords("refused", " not allowed ")).toBe("Couldn't deliver (not allowed)");
+  });
+
+  it("says what a held message waits for, and never doubles the full stop", () => {
+    expect(deliveryWords("held", "Codex has it queued")).toBe("On hold (Codex has it queued)");
+    expect(deliveryWords("held", "OpenCode shows it at its next step.")).toBe(
+      "On hold (OpenCode shows it at its next step)",
+    );
+    expect(deliveryWords("held", "  ")).toBe("Waiting until it's free");
+    expect(`${deliveryWords("unknown", "it did not answer.")}.`).not.toContain(".).");
   });
 });
