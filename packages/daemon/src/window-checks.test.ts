@@ -14,7 +14,7 @@ const CWD = "/work/proj";
 type WakeArgs = { text: string; messages: Message[]; nativeId?: string };
 
 /** Codex with a window check the test answers: true, false, or undefined (cannot tell). */
-async function setup() {
+async function setup(opts: { open?: boolean } = {}) {
   let sink: ObserverSink | undefined;
   const observer: DaemonObserver = {
     start: (s) => {
@@ -23,7 +23,7 @@ async function setup() {
     watch: () => undefined,
     async stop() {},
   };
-  const state = { open: true as boolean | undefined, resumed: [] as string[] };
+  const state = { open: (opts.open ?? true) as boolean | undefined, resumed: [] as string[] };
   const wakes: WakeArgs[] = [];
   h = await startHarness({
     observers: { codex: observer },
@@ -76,11 +76,82 @@ describe("Codex window checks", () => {
   });
 
   it("leaves a session alone when no window was ever seen for it", async () => {
-    const { c, lead, state } = await setup();
-    state.open = false;
+    const { c, lead } = await setup({ open: false });
     h?.daemon.sweep();
     await new Promise((r) => setTimeout(r, 50));
     expect((await rowOf(c, lead.id))?.status).toBe("idle");
+  });
+
+  it("a wake that finds no window for a session never seen hands nothing over and takes nothing offline", async () => {
+    // A window the check does not recognise (or one from before a restart) is not taken for closed.
+    const { c, peer, lead, wakes } = await setup({ open: false });
+    const res = await sendTo(c, peer.id, lead.name, "hello");
+    await new Promise((r) => setTimeout(r, 80));
+    expect((await rowOf(c, lead.id))?.status).toBe("idle");
+    expect(wakes).toHaveLength(0);
+    expect(await stateOf(c, peer.id, res.message.id)).toBe("stored");
+  });
+
+  it("a wake that finds no window never takes a busy session of the folder offline", async () => {
+    const { c, peer, lead, state, wakes } = await setup();
+    // A second window, seen too, is in a turn.
+    sinkOf?.threadOpened({ nativeId: "thread-b", cwd: CWD });
+    await new Promise((r) => setTimeout(r, 50));
+    h?.daemon.sweep();
+    await new Promise((r) => setTimeout(r, 50));
+    const other = (await c.call("session.list", { includeOffline: true })).sessions.find(
+      (s) => s.cli === "codex" && s.id !== lead.id,
+    ) as { id: string };
+    await c.call("turn.start", { sessionId: other.id });
+    state.open = false;
+    const res = await sendTo(c, peer.id, lead.name, "hello");
+    h?.daemon.sweep();
+    await new Promise((r) => setTimeout(r, 100));
+    expect((await rowOf(c, other.id))?.status).toBe("busy");
+    expect((await rowOf(c, lead.id))?.status).toBe("idle");
+    expect(wakes).toHaveLength(0);
+    expect(await stateOf(c, peer.id, res.message.id)).toBe("stored");
+    // Its turn ends and still no window: now the folder's windows are gone.
+    await c.call("turn.end", { sessionId: other.id, allowContinue: false });
+    h?.daemon.sweep();
+    await expect.poll(async () => (await rowOf(c, lead.id))?.status).toBe("offline");
+    expect((await rowOf(c, other.id))?.status).toBe("offline");
+  });
+
+  it("a new window does not take a closed window's name; the old one comes back under its own", async () => {
+    const { c, peer, lead, state, wakes } = await setup();
+    state.open = false;
+    await sendTo(c, peer.id, lead.name, "for the old window");
+    await expect.poll(async () => (await rowOf(c, lead.id))?.status).toBe("offline");
+    state.open = true;
+    const fresh = (await register(c, { cli: "codex", cwd: CWD, pid: 4005, hostPid: 902 })).session;
+    expect(fresh.id).not.toBe(lead.id);
+    expect(fresh.name).not.toBe(lead.name);
+    // Mail sent by the old name stays for the old window.
+    const again = await sendTo(c, peer.id, lead.name, "still for the old window");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(await stateOf(c, peer.id, again.message.id)).toBe("stored");
+    state.resumed = ["thread-a"];
+    h?.daemon.sweep();
+    await expect.poll(() => wakes.some((w) => w.nativeId === "thread-a")).toBe(true);
+    const back = await rowOf(c, lead.id);
+    expect(back?.status).not.toBe("offline");
+    expect(back?.name).toBe(lead.name);
+    expect((await rowOf(c, fresh.id))?.name).toBe(fresh.name);
+  });
+
+  it("remembers which windows were seen and closed across a daemon restart", async () => {
+    const { c, lead, state } = await setup();
+    h?.daemon.sweep();
+    await new Promise((r) => setTimeout(r, 50));
+    await h?.restart();
+    const c2 = await h?.authed("cli");
+    if (!c2) throw new Error("no client");
+    void c;
+    // Its window quit while the daemon was down: the first sweep after the restart sees that.
+    state.open = false;
+    h?.daemon.sweep();
+    await expect.poll(async () => (await rowOf(c2, lead.id))?.status).toBe("offline");
   });
 
   it("a check that cannot tell changes nothing", async () => {

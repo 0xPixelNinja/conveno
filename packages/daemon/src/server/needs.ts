@@ -371,6 +371,15 @@ export function needsAnswer(daemon: Daemon, conn: Conn, p: IpcParams<"needs.answ
   if (p.via === "lead-form") {
     // Only the box this connection opened for this need, still open, and once.
     const pres = p.presentationId ? daemon.presentations.get(p.presentationId) : undefined;
+    // The question is still open but its box is not known here: Conveno restarted (boxes are kept
+    // in memory) or the window reconnected. The box must be shown again, not taken as answered.
+    if (!pres && p.presentationId) {
+      throw new ConvenoError(
+        RpcErrorCode.NotFound,
+        "Conveno lost that question box. The answer was not used. The question is still open.",
+        "box_lost",
+      );
+    }
     if (
       !pres ||
       pres.conn !== conn ||
@@ -503,6 +512,8 @@ export function needsPresent(daemon: Daemon, conn: Conn, p: IpcParams<"needs.pre
   const inWindow = new Map<string, NonNullable<ReturnType<typeof askerOf>>>();
   for (const [helper, list] of daemon.needs) {
     if (p.from !== undefined && helper !== p.from) continue;
+    // A session whose row is gone has no one to show: the next oldest need is shown instead.
+    if (!daemon.store.getSession(helper)) continue;
     for (const need of list) {
       if (need.askIn !== p.sessionId || (p.id !== undefined && need.id !== p.id)) continue;
       // A need with nothing to pick or type can only be answered in its own window.
@@ -534,6 +545,46 @@ export function needsRelease(daemon: Daemon, conn: Conn, p: IpcParams<"needs.rel
   if (!pres || pres.conn !== conn || pres.asker !== p.sessionId) return { released: false };
   daemon.presentations.delete(p.presentationId);
   return { released: true };
+}
+
+/**
+ * A merge folds `from` into `into`: its own open needs, the needs routed to its window, the
+ * question boxes it shows or is asked about, the answers not picked up yet and the adapters
+ * waiting on them, and whether its window shows question boxes, all go to `into`.
+ */
+export function moveNeeds(daemon: Daemon, from: string, into: string): void {
+  const own = daemon.needs.get(from);
+  if (own && own.length > 0) {
+    const kept = daemon.needs.get(into) ?? [];
+    const ids = new Set(kept.map((n) => n.id));
+    daemon.needs.set(into, [...kept, ...own.filter((n) => !ids.has(n.id))]);
+    persist(daemon, into);
+  }
+  if (own) {
+    daemon.needs.delete(from);
+    persist(daemon, from);
+  }
+  for (const [h, list] of [...daemon.needs]) {
+    if (!list.some((n) => n.askIn === from)) continue;
+    daemon.needs.set(
+      h,
+      list.map((n) => (n.askIn === from ? { ...n, askIn: into as SessionId } : n)),
+    );
+    persist(daemon, h);
+  }
+  for (const pres of daemon.presentations.values()) {
+    if (pres.asker === from) pres.asker = into;
+    if (pres.helper === from) pres.helper = into;
+  }
+  for (const map of [daemon.needAnswers, daemon.needWaiters] as Map<string, unknown>[]) {
+    for (const [k, v] of [...map]) {
+      if (!k.startsWith(`${from}/`)) continue;
+      map.delete(k);
+      const to = keyOf(into, k.slice(from.length + 1));
+      if (!map.has(to)) map.set(to, v);
+    }
+  }
+  if (daemon.forms.delete(from)) daemon.forms.add(into);
 }
 
 /** The session went offline or was removed: its needs end, and their waiters stop. */

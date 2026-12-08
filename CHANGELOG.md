@@ -30,6 +30,14 @@
 
 ### Fixed
 
+- Codex: an open window is no longer taken for closed because a word in its prompt or options looks like a Codex command (`codex "review and apply the fix"`, `codex --profile debug`). Only the command itself counts, and on Linux each argument is read apart. A window started with `-C` in another folder counts for that folder. A check that finds no window now never takes a session in a turn offline, nor one whose window it never saw.
+- Codex: a new window no longer takes the name of a closed window that can come back. The old window returns under its own name, and mail sent to that name waits for it.
+- Codex: a question box in a Codex lead no longer ends after 60 seconds. `conveno setup` sets `tool_timeout_sec = 900` on Conveno's MCP server in Codex's config (a longer value you set stays), and `conveno uninstall` removes it with the rest.
+- When Conveno restarts while a question box is open, an answer in that box is no longer called "answered elsewhere". The lead is told the question is still open and to show it again.
+- Merging two sessions of one Codex window now also moves the folded session's open questions, the "tell me when done" watches on it and its paused wakes.
+- A question box shows the next question when the oldest one belongs to a session that is gone.
+- Conveno remembers which Codex windows it saw open or closed across a restart, compares folders without case on macOS, and reads the process list once per check round on Windows.
+- An Antigravity window's wake runs only agy itself.
 - Codex: opening a new `codex` in a folder where a window was quit no longer brings the old session back or runs its stored messages in a hidden conversation. The old session stays closed with its messages until its own conversation is resumed. If it was the lead, the new window becomes the lead and gets the stored messages and open tasks.
 - Codex: a closed session now comes back only when its own conversation is back in a window (`codex resume <id>`). A new `codex` in the same folder, or resuming another conversation there, no longer brings it back or runs its saved message where nobody can see it. A new window in a closed lead's folder still takes over the lead, and its saved messages go to that window's conversation.
 - The back-and-forth limit stops a lead and helper loop again. A message from the lead lifts only the hourly pause. After a back-and-forth pause only you can start the helper again, by typing in its window or sending it a message from Conveno, and the note to the lead says so.

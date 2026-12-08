@@ -475,6 +475,7 @@ export async function serveRelay(w: RelayWindow, deps: ServeDeps): Promise<Relay
  * relay's memory; the log gets only why it ended.
  */
 export const agyRelayHost: DaemonWakeHost = {
+  exeNames: ["agy", "agy.exe"],
   start(req, io) {
     const ctl = new AbortController();
     const done = serveRelay(

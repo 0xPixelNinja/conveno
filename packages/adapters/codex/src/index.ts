@@ -8,7 +8,6 @@ import {
   type Baseline,
   type ConfigChange,
   type ConfigPart,
-  codexWindowOpen,
   type DeliveryCapabilities,
   type Detection,
   endTurnContinuation,
@@ -40,6 +39,7 @@ import {
   removeServer,
   SERVER_NAME,
   serverOf,
+  TOOL_TIMEOUT_SEC,
 } from "./toml.js";
 import {
   convenoHooks,
@@ -278,11 +278,15 @@ function serverSpec(env: AdapterEnv, existing?: Record<string, unknown>) {
   if (!command) throw new Error("conveno command is empty; cannot build the Codex MCP entry.");
   // A mode the user chose for this server stays; only a missing one is filled in.
   const chosen = existing?.default_tools_approval_mode;
+  // A longer tool timeout the user set stays too.
+  const timeout = existing?.tool_timeout_sec;
   return {
     command,
     args: [...rest, "mcp", "--cli", "codex"],
     envVars: SERVER_ENV_VARS,
     approval: typeof chosen === "string" ? chosen : APPROVAL_MODE,
+    toolTimeoutSec:
+      typeof timeout === "number" && timeout > TOOL_TIMEOUT_SEC ? timeout : TOOL_TIMEOUT_SEC,
   };
 }
 
@@ -301,7 +305,7 @@ async function planMcp(env: AdapterEnv): Promise<ConfigChange[]> {
       before,
       after: addServer(path, before ?? "", spec),
       ...pruneIfNew(path),
-      description: `${existing ? "Update" : "Add"} the "${SERVER_NAME}" MCP server in Codex config (mcp_servers.${SERVER_NAME}). It lets Codex call Conveno's own tools without asking each time (default_tools_approval_mode = "${spec.approval}", this server only).`,
+      description: `${existing ? "Update" : "Add"} the "${SERVER_NAME}" MCP server in Codex config (mcp_servers.${SERVER_NAME}). It lets Codex call Conveno's own tools without asking each time (default_tools_approval_mode = "${spec.approval}", this server only), and wait for your answer to a question it shows you (tool_timeout_sec = ${spec.toolTimeoutSec}).`,
       // No viaCommand: `codex mcp add` has no flag for the approval mode, so Conveno writes the whole entry.
     },
   ];
@@ -564,11 +568,8 @@ async function daemonWake(a: {
   wakeId?: string;
   interrupted?: boolean;
 }): Promise<WakeOutcome> {
-  // The shared app-server keeps a conversation loaded after its window quit, and a wake would run
-  // a turn nobody sees. No Codex window in the folder: the messages wait for one.
-  if (a.session && (await codexWindowOpen(a.session.cwd).catch(() => undefined)) === false) {
-    return "closed";
-  }
+  // The daemon looked for the window just before (its `windowChecks`), and decides what a
+  // folder with no window means: a second look here could only take a live window for closed.
   if (a.wakeId && a.nativeId) {
     // The app-server daemon, when it runs: it can confirm the turn started. Else `codex queue`.
     const out = await codexObserver.wake({

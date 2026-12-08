@@ -59,6 +59,44 @@ export type WindowCheck = (folder: string) => Promise<boolean | undefined>;
 /** The conversations open windows were started to resume (lower case ids). Undefined when it cannot be told. */
 export type WindowThreads = () => Promise<string[] | undefined>;
 
+/** Where the window sets (`windowSeen`, `windowClosed`, `closedThreads`) are kept. */
+const WINDOW_STATE_KEY = "window_state";
+
+/** A set of ids that calls `changed` when it changes, so its owner can save it. */
+export class StoredSet extends Set<string> {
+  private readonly changed?: () => void;
+
+  constructor(changed: () => void) {
+    super();
+    this.changed = changed;
+  }
+
+  /** Fill it without counting as a change. */
+  load(ids: Iterable<string>): void {
+    for (const id of ids) super.add(id);
+  }
+
+  override add(id: string): this {
+    if (!this.has(id)) {
+      super.add(id);
+      this.changed?.();
+    }
+    return this;
+  }
+
+  override delete(id: string): boolean {
+    const had = super.delete(id);
+    if (had) this.changed?.();
+    return had;
+  }
+
+  override clear(): void {
+    const had = this.size > 0;
+    super.clear();
+    if (had) this.changed?.();
+  }
+}
+
 export class Daemon {
   readonly conns = new Set<Conn>();
   /** Reaches the owner's other devices; set by startDaemon unless disabled. */
@@ -106,8 +144,11 @@ export class Daemon {
   windowThreads: Partial<Record<CliKind, WindowThreads>> = {};
   /** A window check of the sweep is running: the next sweep does not start another. */
   windowSweeping = false;
-  /** Sessions whose window a check has seen: only those are taken offline when it later finds none. */
-  readonly windowSeen = new Set<string>();
+  /**
+   * Sessions whose window a check has seen: only those are taken offline when it later finds none.
+   * Kept across a daemon restart (`WINDOW_STATE_KEY`).
+   */
+  readonly windowSeen = new StoredSet(() => this.saveWindowState());
   /** Windows being given a session right now, so one is made once. */
   readonly adopting = new Set<string>();
   /** Per-CLI hosts of a window's own wake (`wake.host`, Antigravity). Set once at start. */
@@ -219,16 +260,17 @@ export class Daemon {
    * Sessions whose window closed while an MCP process of a shared server still runs (OpenCode's
    * background service outlives its windows). They are offline and stay so: that process's
    * heartbeats, calls and wake listeners do not bring them back, so no turn runs with no window.
-   * The next window of the folder (or the same conversation resumed) takes the row back. In memory only.
+   * The next window of the folder (or the same conversation resumed) takes the row back. Kept across
+   * a daemon restart.
    */
-  readonly windowClosed = new Set<string>();
+  readonly windowClosed = new StoredSet(() => this.saveWindowState());
   /**
    * Conversations whose window the window check found gone (Codex's server keeps them loaded). Such
    * a conversation is not a window: the observer reporting it again, as it does when a new window
    * opens, neither brings its session back nor makes a new one. Only its own `codex resume`, or its
-   * own hooks, take it out. In memory only.
+   * own hooks, take it out. Kept across a daemon restart.
    */
-  readonly closedThreads = new Set<string>();
+  readonly closedThreads = new StoredSet(() => this.saveWindowState());
   /**
    * Conversations the observer lost with their server (it ended): their sessions went offline for
    * that, not because a person quit the window, so the server listing them again brings them back.
@@ -268,6 +310,48 @@ export class Daemon {
     this.deviceId = store.deviceId();
     this.startedMs = now().getTime();
     this.idleSince = this.startedMs;
+    this.loadWindowState();
+  }
+
+  private windowStateDirty = false;
+
+  /** Save the window sets once the current changes are done (one write for many changes). */
+  private saveWindowState(): void {
+    if (this.windowStateDirty) return;
+    this.windowStateDirty = true;
+    queueMicrotask(() => {
+      this.windowStateDirty = false;
+      try {
+        this.store.setMeta(
+          WINDOW_STATE_KEY,
+          JSON.stringify({
+            seen: [...this.windowSeen],
+            closed: [...this.windowClosed],
+            threads: [...this.closedThreads],
+          }),
+        );
+      } catch {
+        // The store closed (the daemon is stopping): the last saved state stands.
+      }
+    });
+  }
+
+  /** The window sets as the last daemon left them, for the sessions that are still there. */
+  private loadWindowState(): void {
+    let saved: { seen?: unknown; closed?: unknown; threads?: unknown };
+    try {
+      saved = JSON.parse(this.store.meta(WINDOW_STATE_KEY) ?? "{}");
+    } catch {
+      return;
+    }
+    const rows = this.store.allSessions();
+    const ids = new Set(rows.map((r) => r.id as string));
+    const threads = new Set(rows.flatMap((r) => (r.nativeId === undefined ? [] : [r.nativeId])));
+    const strings = (v: unknown): string[] =>
+      Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+    this.windowSeen.load(strings(saved.seen).filter((id) => ids.has(id)));
+    this.windowClosed.load(strings(saved.closed).filter((id) => ids.has(id)));
+    this.closedThreads.load(strings(saved.threads).filter((id) => threads.has(id)));
   }
 
   /** The wake limits now: read each time, so a choice made in the app applies at once. */

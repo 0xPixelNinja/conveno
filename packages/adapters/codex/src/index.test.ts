@@ -118,6 +118,7 @@ describe("plan on an empty home", () => {
       args: ["mcp", "--cli", "codex"],
       env_vars: ["XDG_RUNTIME_DIR", "XDG_DATA_HOME", "CODEX_HOME"],
       default_tools_approval_mode: "approve",
+      tool_timeout_sec: 900,
     });
     const h = JSON.parse(hooks.after);
     expect(h.hooks.SessionStart[0].hooks[0]).toEqual({
@@ -260,8 +261,20 @@ describe("tool approval", () => {
   it("keeps a mode the user set on the conveno server", async () => {
     await write(
       cfg(),
-      `[mcp_servers.conveno]\ncommand = "conveno"\nargs = ["mcp", "--cli", "codex"]\nenv_vars = ["XDG_RUNTIME_DIR", "XDG_DATA_HOME", "CODEX_HOME"]\ndefault_tools_approval_mode = "prompt"\n`,
+      `[mcp_servers.conveno]\ncommand = "conveno"\nargs = ["mcp", "--cli", "codex"]\nenv_vars = ["XDG_RUNTIME_DIR", "XDG_DATA_HOME", "CODEX_HOME"]\ndefault_tools_approval_mode = "prompt"\ntool_timeout_sec = 900\n`,
     );
+    expect((await named.plan(env())).map((c) => c.path)).toEqual([hooksFile()]);
+  });
+  it("adds a tool timeout long enough for a question box, keeping a longer one the user set", async () => {
+    const base = `[mcp_servers.conveno]\ncommand = "conveno"\nargs = ["mcp", "--cli", "codex"]\nenv_vars = ["XDG_RUNTIME_DIR", "XDG_DATA_HOME", "CODEX_HOME"]\ndefault_tools_approval_mode = "approve"\n`;
+    await write(cfg(), base);
+    const mcp = (await named.plan(env())).find((c) => c.path === cfg());
+    expect(at(asToml(mcp?.after ?? ""), "mcp_servers", "conveno", "tool_timeout_sec")).toBe(900);
+    expect(mcp?.description).toContain("tool_timeout_sec");
+    await write(cfg(), `${base}tool_timeout_sec = 60\n`);
+    const short = (await named.plan(env())).find((c) => c.path === cfg());
+    expect(at(asToml(short?.after ?? ""), "mcp_servers", "conveno", "tool_timeout_sec")).toBe(900);
+    await write(cfg(), `${base}tool_timeout_sec = 3600\n`);
     expect((await named.plan(env())).map((c) => c.path)).toEqual([hooksFile()]);
   });
   it("adds the pass-through variables to an install from before them, keeping the user's mode", async () => {
@@ -669,18 +682,6 @@ describe("idle wake through codex queue", () => {
       expect(await promise).toBe("unsupported");
       expect(calls).toEqual([]);
     });
-  });
-
-  it("daemonWake refuses a window that closed: no Codex window runs in the folder", async () => {
-    // The test host runs no Codex window, so the check finds none for any folder.
-    expect(
-      await named.daemonWake({
-        session: { cwd: "/w/closed" },
-        nativeId: "thread-1",
-        text: "x",
-        wakeId: "w1",
-      }),
-    ).toBe("closed");
   });
 
   it("daemonWake needs a thread id", async () => {

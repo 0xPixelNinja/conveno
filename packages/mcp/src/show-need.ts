@@ -37,6 +37,7 @@ type Asker = Presentation["from"];
 export type BoxOutcome =
   | { kind: "answered"; effect: "allow_once" | "allow_always" | "deny" | "other" }
   | { kind: "elsewhere" }
+  | { kind: "lost" }
   | { kind: "gone" }
   | { kind: "window" }
   | { kind: "timeout" }
@@ -123,6 +124,8 @@ export function outcomeLine(from: Asker, o: BoxOutcome): string {
       return `${name} was answered in Conveno or in its own window. ${STALE_BOX_HINT}`;
     case "window":
       return `${name} was answered in its own window. ${STALE_BOX_HINT}`;
+    case "lost":
+      return `Conveno restarted while the box for ${name} was open, so that answer was not used. The question is still open: call show_need again to ask the user.`;
     case "gone":
       return `${name} stopped waiting.`;
     case "timeout":
@@ -287,7 +290,10 @@ async function showOne(
         presentationId: pres.id,
       });
     } catch (e) {
-      // Answered elsewhere a moment before, or the helper stopped waiting.
+      // Answered elsewhere a moment before, or the helper stopped waiting. Or Conveno restarted and
+      // no longer knows the box: the question is still open.
+      if ((e as { reason?: unknown } | null)?.reason === "box_lost")
+        return { outcome: { kind: "lost" }, fast: false };
       return { outcome: { kind: isNotFound(e) ? "elsewhere" : "not_here" }, fast: false };
     }
     const effect =
@@ -345,6 +351,8 @@ export async function showNeeds(
       closed = true;
       break;
     }
+    // The AI asks again with a new call: its line says so.
+    if (outcome.kind === "lost") break;
   }
   for (const a of inWindow) {
     lines.push(`${who(a)} is asking in its own window. The user answers there.`);
