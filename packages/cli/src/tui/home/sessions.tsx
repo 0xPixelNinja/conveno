@@ -18,7 +18,7 @@ import { sessionLabel, sessionTool, shortName } from "../names.js";
 import { needLine, wakeStopText } from "../needs.js";
 import { plain, ScrollView } from "../ui.js";
 import { age, type SessionRow } from "./layout.js";
-import { clock, needsYou, stateText, stateWord, wasDenied } from "./util.js";
+import { clock, isGone, leadBadge, needsYou, stateText, stateWord, wasDenied } from "./util.js";
 
 /** How long a row shows the arrow of a message it sent (→) or got (←). */
 export const FLASH_MS = 1500;
@@ -33,6 +33,7 @@ export interface Flash {
 function stateIcon(s: Session, ascii: boolean): Cell {
   if (wasDenied(s)) return { text: ascii ? "x" : "✗", tone: "error" };
   if (needsYou(s)) return { text: ascii ? "@" : "◉", tone: "warn" };
+  if (isGone(s)) return { text: ascii ? "." : "·", tone: "quiet" };
   if (s.status === "busy") return { text: ascii ? "*" : "●", tone: "ok" };
   if (s.status === "offline") return { text: ascii ? "." : "·", tone: "quiet" };
   return { text: ascii ? "o" : "○", tone: "quiet" };
@@ -41,12 +42,13 @@ function stateIcon(s: Session, ascii: boolean): Cell {
 function stateTone(s: Session): Tone | undefined {
   if (wasDenied(s)) return "error";
   if (needsYou(s)) return "warn";
+  if (isGone(s)) return "quiet";
   if (s.status === "busy") return undefined;
   if (s.wakeStopped) return "warn";
   return "quiet";
 }
 
-/** "Codex api-fix", plus "lead" for the lead. */
+/** "Codex api-fix", plus "lead" for the lead. Its STATE says when it is away or closed. */
 function sessionName(s: Session): string {
   return `${sessionTool(s)} ${shortName(s.name)}${s.isOrchestrator ? "  lead" : ""}`;
 }
@@ -107,6 +109,8 @@ export function sessionColumns(opts: {
               : "";
         const text = `${treePrefix(row.lasts, { ascii, compact })}${sessionName(s)}${arrow}`;
         if (arrow) return { text, tone: "entry", bold: true };
+        // A session that is away or closed is dimmed, the lead badge still bold.
+        if (isGone(s)) return { text, tone: "quiet", ...(s.isOrchestrator ? { bold: true } : {}) };
         return s.isOrchestrator ? { text, bold: true } : text;
       },
     },
@@ -121,7 +125,8 @@ export function sessionColumns(opts: {
         const s = only(row);
         if (!s) return "";
         const tone = stateTone(s);
-        return tone ? { text: stateText(s), tone } : stateText(s);
+        const text = stateText(s, opts.now);
+        return tone ? { text, tone } : text;
       },
     },
     {
@@ -227,12 +232,15 @@ export function DetailBody({
   activity,
   width,
   height,
+  now,
 }: {
   session: Session;
   all: readonly Session[];
   activity: readonly ActivityEntry[];
   width: number;
   height: number;
+  /** The clock, for "away since". Default: the system's. */
+  now?: number;
 }) {
   const k = useKit();
   const icon = stateIcon(s, k.ascii);
@@ -249,8 +257,12 @@ export function DetailBody({
   const field = (key: string, value: string, tone?: Tone): ReactNode[] =>
     fieldRows(k, { key, label: key, value, width, ...(tone ? { tone } : {}) });
   const fields: ReactNode[] = [
-    ...(s.isOrchestrator ? field("role", k.ascii ? "* lead" : "◆ lead", "entry") : []),
-    ...field("state", `${icon.text} ${asking ? stateWord(s) : stateText(plainState)}`, icon.tone),
+    ...(s.isOrchestrator ? field("role", `${k.ascii ? "*" : "◆"} ${leadBadge(s)}`, "entry") : []),
+    ...field(
+      "state",
+      `${icon.text} ${asking ? stateWord(s) : stateText(plainState, now)}`,
+      icon.tone,
+    ),
     ...(s.model ? field("model", s.model) : []),
     ...field("where", where),
     ...(spawner ? field("spawned", `by ${sessionLabel(spawner, all)}`) : []),
@@ -324,7 +336,7 @@ export function DetailBody({
               {padCells(cutCells(sessionName(w), 22, k.ascii), 23, { ascii: k.ascii })}
             </Text>
             <Text {...k.quiet}>
-              {cutCells(plain(stateText(w), k.ascii), Math.max(0, width - 25), k.ascii)}
+              {cutCells(plain(stateText(w, now), k.ascii), Math.max(0, width - 25), k.ascii)}
             </Text>
           </Text>
         );

@@ -136,6 +136,8 @@ const none = async (): Promise<void> => undefined;
 export function fakeStore(
   initial: Partial<AppState> = {},
   actions: Partial<AppActions> = {},
+  /** The clock the screens read. Default: the system's. */
+  now?: () => number,
 ): FakeStore {
   let state = fakeState(initial);
   const listeners = new Set<() => void>();
@@ -181,6 +183,7 @@ export function fakeStore(
   };
   return {
     getState: () => state,
+    ...(now ? { now } : {}),
     subscribe(l) {
       listeners.add(l);
       return () => listeners.delete(l);

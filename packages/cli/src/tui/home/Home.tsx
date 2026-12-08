@@ -5,13 +5,14 @@
  * questions and the other screens open as dialogs over it.
  */
 import { SPAWN_TABLE } from "@conveno/core";
-import { SESSION_NAME_PATTERN } from "@conveno/protocol";
+import { SESSION_NAME_PATTERN, type Session } from "@conveno/protocol";
 import { Box, Text, useInput } from "ink";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Store } from "../contract.js";
 import {
   boxInner,
   breakpointOf,
+  type ChoiceItem,
   DialogConfirm,
   DialogPrompt,
   DialogSelect,
@@ -56,7 +57,19 @@ import { ActivityList, DetailBody, FLASH_MS, type Flash, sessionColumns } from "
 import { type HelperTool, StartHelperScreen } from "./start.js";
 import { UninstallScreen } from "./uninstall.js";
 import { UpdateScreen } from "./update.js";
-import { clock, needsYou, problemLine, problemsOf, reasonOf, wasDenied } from "./util.js";
+import {
+  awayFor,
+  clock,
+  LEAD_AWAY_MS,
+  leadBadge,
+  needsYou,
+  problemLine,
+  problemsOf,
+  reasonOf,
+  stateText,
+  swapText,
+  wasDenied,
+} from "./util.js";
 
 export interface HomeProps {
   store: Store;
@@ -84,6 +97,9 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   const [toast, setToast] = useState<{ text: string; tone: ToastTone; n: number } | undefined>();
   const [flash, setFlash] = useState<Flash | undefined>();
   const toasts = useRef(0);
+  // The lead the person chose to keep waiting for, by id and the time it went away.
+  const [waiting, setWaiting] = useState<string | undefined>();
+  const [, setTick] = useState(0);
 
   const say = (text: string, tone: ToastTone = "ok"): void => {
     toasts.current += 1;
@@ -99,13 +115,35 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     return () => clearTimeout(t);
   }, [message]);
 
+  // One toast for each swap of the lead, saying what moved.
+  const swap = state.swap;
+  const seenSwap = useRef(swap?.n);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `say` is only the toast setter
+  useEffect(() => {
+    if (!swap || swap.n === seenSwap.current) return;
+    seenSwap.current = swap.n;
+    say(swapText(swap));
+  }, [swap]);
+
   const all = state.sessions;
+  const nowMs = store.now?.() ?? Date.now();
   const tableRows = sessionRows(all);
   const ordered = tableRows.flatMap((r) => (r.kind === "session" ? [r.session] : []));
   const sel = ordered.find((s) => s.id === selId) ?? ordered[0];
   const liveSel = useLive(sel?.id);
   const problems = problemsOf(state.setup);
   const lead = all.find((s) => s.isOrchestrator);
+  // The banner shows once the lead has been away or closed for 2 minutes, until it is dismissed.
+  const leadSince = lead ? awayFor(lead) : undefined;
+  const leadKey = lead && leadSince !== undefined ? `${lead.id}:${leadSince}` : undefined;
+  const bannerOn = leadKey !== undefined && nowMs - (leadSince ?? 0) >= LEAD_AWAY_MS;
+  const banner = bannerOn && waiting !== leadKey;
+  // While the lead is away the screen looks again every few seconds, so the banner shows on time.
+  useEffect(() => {
+    if (leadKey === undefined) return;
+    const t = setInterval(() => setTick((n) => n + 1), 5_000);
+    return () => clearInterval(t);
+  }, [leadKey]);
 
   /* ---------- dialogs ---------- */
 
@@ -194,8 +232,8 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     return true;
   };
 
-  const startLead = (back = false): boolean => {
-    const who = target();
+  const startLead = (back = false, pick?: Session): boolean => {
+    const who = pick ?? target();
     if (!who) return false;
     const label = sessionLabel(who, all);
     if (who.isOrchestrator) {
@@ -212,13 +250,43 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
         detail="The lead hands out the work to the others."
         defaultNo
         onYes={() => {
+          const before = store.getState().swap?.n;
           actions.setLead(who.id).then(
-            () => say(`${label} is in charge now.`),
+            // A swap already said what moved.
+            () => {
+              if (store.getState().swap?.n === before) say(`${label} is in charge now.`);
+            },
             (e: unknown) => say(reasonOf(e), "error"),
           );
         }}
       />,
       { title: "Put in charge", size: "small", back },
+    );
+    return true;
+  };
+
+  /** A list of the sessions on this computer to put in charge, away ones and a closed lead too. */
+  const startPickLead = (): boolean => {
+    const here = all.filter((s) => !s.remote);
+    if (here.length === 0) {
+      say("Nobody is open yet.", "warn");
+      return false;
+    }
+    const items: ChoiceItem[] = here.map((s) => ({
+      id: s.id,
+      label: sessionTitle(s),
+      hint: s.isOrchestrator ? leadBadge(s) : stateText(s, nowMs),
+    }));
+    dialog.push(
+      <DialogSelect
+        items={items}
+        filter={false}
+        onSelect={(id) => {
+          const who = store.getState().sessions.find((s) => s.id === id);
+          if (who) startLead(false, who);
+        }}
+      />,
+      { title: "Pick a lead", size: "medium" },
     );
     return true;
   };
@@ -631,6 +699,8 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     if (input === "y") return void startAnswer();
     if (input === "a") return openActivity();
     if (input === "l") return startLead();
+    if (banner && input === "p") return void startPickLead();
+    if (banner && input === "w") return setWaiting(leadKey);
     if (input === "r") return startRename();
     if (input === "x") return startRemove();
     if (input === "n") return startHelper();
@@ -658,12 +728,16 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   const width = columns - 2;
   const heads = breakpoint !== "narrow";
   const empty = all.length === 0;
+  const bannerText = banner
+    ? `${k.ascii ? "!" : "▲"} Your lead is away. Messages for it are kept. Press p to pick another lead or w to keep waiting.`
+    : "";
+  const bannerRows = banner ? wrapRows(bannerText, width).length : 0;
   const lay = layoutHome(
     width,
     rows,
     breakpoint,
     empty ? 2 : tableRows.length + (heads ? 1 : 0),
-    toast ? toastRows(toast.text, width) : 1,
+    (toast ? toastRows(toast.text, width) : 1) + bannerRows,
   );
   const showActivity = lay.activityH > 0;
   const sessIn = boxInner(lay.mainW, lay.sessionsH, lay.boxed);
@@ -747,7 +821,13 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     </Box>
   ) : (
     <Table
-      columns={sessionColumns({ ascii: k.ascii, compact: width < 80, flash, rows: tableRows })}
+      columns={sessionColumns({
+        ascii: k.ascii,
+        compact: width < 80,
+        flash,
+        rows: tableRows,
+        now: nowMs,
+      })}
       rows={tableRows}
       width={sessIn.width}
       height={sessIn.height}
@@ -828,6 +908,13 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
         middle={middle}
         counts={state.connection === "stopped" ? [] : counts}
       />
+      {banner
+        ? wrapRows(bannerText, width).map((row) => (
+            <Text key={row} wrap="truncate" {...tint(k.c.warn)}>
+              {row}
+            </Text>
+          ))
+        : null}
       <Box height={bodyH} width={width}>
         <Box flexDirection="column" width={lay.mainW} flexShrink={0}>
           <TitledBox
@@ -859,6 +946,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
                   session={sel}
                   all={all}
                   activity={state.activity}
+                  now={nowMs}
                   width={boxInner(lay.detailW, bodyH).width}
                   height={boxInner(lay.detailW, bodyH).height}
                 />

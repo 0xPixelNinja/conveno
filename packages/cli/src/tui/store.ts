@@ -43,6 +43,7 @@ import {
   type RelayStatus,
   type Store,
 } from "./contract.js";
+import { shortName } from "./names.js";
 import { answerErrorText } from "./needs.js";
 import { cancelPair, confirmPair, pairStatus, startPair } from "./pair.js";
 import { applyFix, getExtras, loadCheckup, loadSetup, planFix, setHelpers } from "./setup-data.js";
@@ -83,8 +84,9 @@ function upsert<T extends { id: string }>(list: T[], item: T): T[] {
   return next;
 }
 
-/** Only sessions that are online show in the app. */
-const online = (list: Session[]): Session[] => list.filter((s) => s.status !== "offline");
+/** Open and away sessions show in the app, and the lead too when its window is closed. */
+const shown = (s: Session): boolean => s.status !== "offline" || s.isOrchestrator;
+const online = (list: Session[]): Session[] => list.filter(shown);
 
 export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<Store> {
   // Trying again by itself, the app never starts a service that `conveno uninstall` stopped.
@@ -99,6 +101,7 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
   let reconnecting = false;
   const timers = new Set<ReturnType<typeof setInterval>>();
   const tracker = createActivityTracker();
+  let lastEpoch: number | undefined;
 
   const set = (patch: Partial<AppState>): void => {
     state = { ...state, ...patch };
@@ -135,14 +138,26 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
     switch (e.event) {
       case "session.updated": {
         const s = e.data.session;
-        if (e.data.change === "unregistered" || s.status === "offline") {
+        if (e.data.change === "unregistered" || !shown(s)) {
           patch.sessions = state.sessions.filter((x) => x.id !== s.id);
         } else patch.sessions = upsert(state.sessions, s);
         break;
       }
       case "orchestrator.changed": {
         const id = e.data.orchestrator;
-        patch.sessions = state.sessions.map((s) => ({ ...s, isOrchestrator: s.id === id }));
+        patch.sessions = online(state.sessions.map((s) => ({ ...s, isOrchestrator: s.id === id })));
+        const { previous, epoch, moved } = e.data;
+        const to = id ? patch.sessions.find((s) => s.id === id) : undefined;
+        // One toast per swap: a later event with the same epoch is the same swap.
+        if (to && previous && previous !== id && (epoch === undefined || epoch !== lastEpoch)) {
+          if (epoch !== undefined) lastEpoch = epoch;
+          patch.swap = {
+            n: (state.swap?.n ?? 0) + 1,
+            name: shortName(to.name),
+            helpers: moved?.helpers ?? 0,
+            messages: moved?.messages ?? 0,
+          };
+        }
         break;
       }
     }
@@ -198,7 +213,7 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
 
   /** Everything the screens need, in one pass. Safe to call again after a reconnect. */
   async function load(c: ConvenoClient): Promise<void> {
-    const r = await c["session.list"]({});
+    const r = await c["session.list"]({ includeOffline: true });
     const sessions = online(r.sessions as Session[]);
     set({ sessions });
     // The messages from before the app opened, once: after a reconnect the list goes on as it was.
@@ -258,7 +273,7 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
     const c = client;
     if (!c || reconnecting || closed) return;
     try {
-      const r = await c["session.list"]({});
+      const r = await c["session.list"]({ includeOffline: true });
       set({ sessions: online(r.sessions as Session[]) });
     } catch {
       void reconnect();
@@ -273,11 +288,13 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
     },
     async setLead(sessionId) {
       await live()["orchestrator.claim"]({ sessionId: sessionId as never, via: "home" });
-      set({ sessions: state.sessions.map((s) => ({ ...s, isOrchestrator: s.id === sessionId })) });
+      set({
+        sessions: online(state.sessions.map((s) => ({ ...s, isOrchestrator: s.id === sessionId }))),
+      });
     },
     async clearLead() {
       await live()["orchestrator.clear"]({});
-      set({ sessions: state.sessions.map((s) => ({ ...s, isOrchestrator: false })) });
+      set({ sessions: online(state.sessions.map((s) => ({ ...s, isOrchestrator: false }))) });
     },
     async rename(sessionId, name) {
       const res = await live()["session.rename"]({ sessionId: sessionId as never, name });
@@ -531,6 +548,7 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
 
   return {
     getState: () => state,
+    now: () => ctx.now().getTime(),
     subscribe(l) {
       listeners.add(l);
       return () => listeners.delete(l);

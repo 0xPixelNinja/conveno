@@ -33,6 +33,8 @@ interface Mount {
   actions?: Partial<AppActions>;
   deps?: HomeDeps;
   ascii?: boolean;
+  /** The clock the screens read. */
+  now?: () => number;
 }
 
 const mounted: { unmount(): void }[] = [];
@@ -41,7 +43,7 @@ afterEach(() => {
 });
 
 function mount(opts: Mount = {}) {
-  const store = fakeStore(opts.state ?? {}, opts.actions ?? {});
+  const store = fakeStore(opts.state ?? {}, opts.actions ?? {}, opts.now);
   const onQuit = vi.fn();
   const onSetup = vi.fn();
   let write = (_k: string): void => undefined;
@@ -1278,5 +1280,149 @@ describe("the header at the computer limit", () => {
     });
     await flush();
     expect(free.frame()).not.toContain("limit");
+  });
+});
+
+describe("home: a lead that is away or closed", () => {
+  const at = (h: number, m: number) => new Date(2026, 10, 27, h, m).getTime();
+  const iso = (h: number, m: number) => new Date(at(h, m)).toISOString();
+  const lead = (over: Record<string, unknown> = {}) =>
+    fakeSession(1, { name: "boss", isOrchestrator: true, ...over });
+  const helper = (over: Record<string, unknown> = {}) =>
+    fakeSession(2, { cli: "codex", name: "api-fix", spawnedBy: sid(1) as never, ...over });
+  const BANNER = "Your lead is away. Messages for it are kept.";
+
+  it("shows an away session with the time it went away, and a closed lead as closed", async () => {
+    const m = mount({
+      state: {
+        sessions: [lead({ awaySince: iso(14, 2) }), helper({ awaySince: iso(14, 5) })],
+      },
+      now: () => at(14, 3),
+      columns: 120,
+    });
+    await flush();
+    const text = m.frame();
+    expect(text).toMatch(/Claude Code boss {2}lead\s+away since 14:02/);
+    expect(text).toContain("away since 14:05");
+    const closed = mount({
+      state: { sessions: [lead({ status: "offline" }), helper()] },
+      now: () => at(14, 3),
+      columns: 120,
+    });
+    await flush();
+    expect(closed.frame()).toMatch(/Claude Code boss {2}lead\s+closed/);
+  });
+
+  it("names the lead's role in its detail: lead, away and lead, closed", async () => {
+    const away = mount({
+      state: { sessions: [lead({ awaySince: iso(14, 2) })] },
+      now: () => at(14, 3),
+      columns: 120,
+    });
+    await flush();
+    await away.press(" ", () => expect(away.frame()).toContain("lead, away"));
+    const closed = mount({
+      state: { sessions: [lead({ status: "offline" })] },
+      now: () => at(14, 3),
+      columns: 120,
+    });
+    await flush();
+    await closed.press(" ", () => expect(closed.frame()).toContain("lead, closed"));
+  });
+
+  it("dims an away row", async () => {
+    const m = mount({
+      state: { sessions: [lead(), helper({ awaySince: iso(14, 2) })] },
+      now: () => at(14, 3),
+      columns: 120,
+    });
+    await flush();
+    // colour is off in the harness, so check the state text and that the helper keeps its row
+    expect(m.frame()).toMatch(/Codex api-fix.*away since 14:02/);
+  });
+
+  it("shows the banner only after 2 minutes, and says what to do", async () => {
+    let t = at(14, 3);
+    const m = mount({
+      state: { sessions: [lead({ awaySince: iso(14, 2) }), helper()] },
+      now: () => t,
+      columns: 120,
+    });
+    await flush();
+    expect(m.frame()).not.toContain(BANNER);
+    t = at(14, 4);
+    m.store.set({});
+    await flush();
+    expect(m.frame()).toContain(BANNER);
+    expect(m.frame()).toContain("pick another lead");
+    expect(m.frame()).toContain("keep waiting");
+  });
+
+  it("shows the banner for a closed lead too", async () => {
+    const m = mount({
+      state: { sessions: [lead({ status: "offline", lastSeenAt: iso(14, 0) }), helper()] },
+      now: () => at(14, 10),
+      columns: 120,
+    });
+    await flush();
+    expect(m.frame()).toContain(BANNER);
+  });
+
+  it("keeps waiting: w hides the banner until the lead comes back and goes away again", async () => {
+    const m = mount({
+      state: { sessions: [lead({ awaySince: iso(14, 2) }), helper()] },
+      now: () => at(14, 10),
+      columns: 120,
+    });
+    await flush();
+    await m.press("w", () => expect(m.frame()).not.toContain(BANNER));
+    // Back, then away again later: it shows again.
+    m.store.set({ sessions: [lead(), helper()] });
+    await flush();
+    m.store.set({ sessions: [lead({ awaySince: iso(14, 6) }), helper()] });
+    await flush();
+    expect(m.frame()).toContain(BANNER);
+  });
+
+  it("p opens the picker with the away rows and the closed lead", async () => {
+    const setLead = vi.fn(async () => undefined);
+    const m = mount({
+      state: {
+        sessions: [
+          lead({ status: "offline", lastSeenAt: iso(14, 0) }),
+          helper({ awaySince: iso(14, 5) }),
+          fakeSession(3, { name: "login", cli: "opencode" }),
+        ],
+      },
+      actions: { setLead },
+      now: () => at(14, 10),
+      columns: 120,
+    });
+    await flush();
+    await m.press("p", () => expect(m.frame()).toContain("Pick a lead"));
+    expect(m.frame()).toContain("Codex (api-fix)");
+    expect(m.frame()).toContain("away since 14:05");
+    expect(m.frame()).toContain("Claude Code (boss)");
+    expect(m.frame()).toContain("lead, closed");
+    expect(m.frame()).toContain("OpenCode (login)");
+  });
+
+  it("no banner without a lead, and the usual line says to pick one", async () => {
+    const m = mount({ state: { sessions: [helper()] }, columns: 120 });
+    await flush();
+    expect(m.frame()).not.toContain(BANNER);
+    expect(m.frame()).toContain("No one's in charge. Press l to pick one.");
+  });
+
+  it("says once what a swap moved", async () => {
+    const m = mount({
+      state: { sessions: [lead(), helper({ isOrchestrator: true })] },
+      columns: 120,
+    });
+    await flush();
+    m.store.set({ swap: { n: 1, name: "api-fix", helpers: 3, messages: 2 } });
+    await vi.waitFor(() =>
+      expect(m.frame()).toContain("api-fix leads now. 3 helpers and 2 unread reports moved to it."),
+    );
   });
 });

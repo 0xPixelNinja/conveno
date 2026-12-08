@@ -1,7 +1,7 @@
 import { AccountError, ConvenoError } from "@conveno/core";
 import { ERROR_REASONS, RELAY_STATES, RpcErrorCode } from "@conveno/protocol";
 import { describe, expect, it } from "vitest";
-import { ACCOUNT_TEXT, REASON_TEXT, reasonOf, relayReason } from "./util.js";
+import { ACCOUNT_TEXT, REASON_TEXT, reasonOf, relayReason, swapText } from "./util.js";
 
 const noCommands = (text: string): void => {
   expect(text).not.toMatch(/\bconveno [a-z]/);
@@ -52,5 +52,23 @@ describe("relayReason", () => {
   it("falls back to the daemon's own detail for other states", () => {
     const other = RELAY_STATES.find((s) => s === "disconnected");
     expect(relayReason(other ?? "disconnected", "Retrying.")).toBe("Retrying.");
+  });
+});
+
+describe("swapText", () => {
+  it("says what moved and leaves out zero parts", () => {
+    expect(swapText({ name: "codex-api", helpers: 3, messages: 2 })).toBe(
+      "codex-api leads now. 3 helpers and 2 unread reports moved to it.",
+    );
+    expect(swapText({ name: "codex-api", helpers: 1, messages: 1 })).toBe(
+      "codex-api leads now. 1 helper and 1 unread report moved to it.",
+    );
+    expect(swapText({ name: "codex-api", helpers: 2, messages: 0 })).toBe(
+      "codex-api leads now. 2 helpers moved to it.",
+    );
+    expect(swapText({ name: "codex-api", helpers: 0, messages: 4 })).toBe(
+      "codex-api leads now. 4 unread reports moved to it.",
+    );
+    expect(swapText({ name: "codex-api", helpers: 0, messages: 0 })).toBe("codex-api leads now.");
   });
 });
