@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A message now shows as read as soon as the turn that carried it starts or ends, even when the helper never opens its inbox. Held, refused and unsure messages stay as they were.
+
 ## 0.2.6-rc.1 (2026-12-08)
 
 ### Added

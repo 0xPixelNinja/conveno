@@ -12,13 +12,14 @@ import {
   DELIVER_DEFAULT_LIMIT,
   type IpcParams,
   type Message,
+  type MessageId,
   OWNER_SESSION_ID,
   type SessionId,
   type TurnDelivery,
 } from "@conveno/protocol";
 import type { SessionRow } from "../store.js";
 import type { Conn, Daemon } from "./context.js";
-import { settleHeld } from "./delivery.js";
+import { markRead, settleHeld } from "./delivery.js";
 import { targetDone } from "./done.js";
 import { emit, emitSession } from "./events.js";
 import { orchestratorNow } from "./lead.js";
@@ -39,7 +40,10 @@ export function turnStart(daemon: Daemon, sessionId: SessionId) {
   // too. That turn is a continuation of the chain, so it keeps its hops; only a prompt on a
   // session that no wake is working on starts a new chain.
   const fromWake = daemon.woken.has(sessionId) && row.status === "busy";
-  settleHeld(daemon, sessionId, daemon.woken.get(sessionId) ?? []);
+  const woken = [...(daemon.woken.get(sessionId) ?? [])] as MessageId[];
+  settleHeld(daemon, sessionId, woken);
+  // A turn started with what the wake handed over: the agent has it.
+  markRead(daemon, sessionId, woken);
   daemon.woken.delete(sessionId);
   clearInterrupted(daemon, sessionId);
   if (!fromWake) personTyped(daemon, sessionId);
@@ -138,6 +142,8 @@ export function turnEnd(daemon: Daemon, p: IpcParams<"turn.end">): TurnDelivery 
     return continueWith(daemon, row, false, true);
   }
   settleHeld(daemon, p.sessionId, daemon.woken.get(p.sessionId) ?? []);
+  // The turn that carried the delivered messages is over: the agent was shown them.
+  markRead(daemon, p.sessionId);
   daemon.woken.delete(p.sessionId);
   clearInterrupted(daemon, p.sessionId);
   // A session waiting on a question stays that way; only a busy turn ends.

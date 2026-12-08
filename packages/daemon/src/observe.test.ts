@@ -133,11 +133,11 @@ describe("observers", () => {
     o.sink?.wakeStarted("thread-1", "not-ours");
     expect(await state()).toBe("held");
     o.sink?.wakeStarted("thread-1", wakeId);
-    expect(await state()).toBe("delivered");
+    expect(await state()).toBe("read");
     expect((await sessionOf(c, cx.id))?.unreadCount).toBe(0);
     // Once only.
     o.sink?.wakeStarted("thread-1", wakeId);
-    expect(await state()).toBe("delivered");
+    expect(await state()).toBe("read");
   });
 
   it("a turn that starts before the waker returns stays delivered, with no held", async () => {
@@ -161,15 +161,15 @@ describe("observers", () => {
     await expect.poll(() => calls.length).toBe(1);
     const state = async () =>
       (await c.call("message.status", { sessionId: peer.id, ids: [sent.message.id] })).statuses[0];
-    await expect.poll(async () => (await state())?.state).toBe("delivered");
+    await expect.poll(async () => (await state())?.state).toBe("read");
     await new Promise((r) => setTimeout(r, 100));
-    expect((await state())?.state).toBe("delivered");
+    expect((await state())?.state).toBe("read");
     expect((await sessionOf(c, cx.id))?.unreadCount).toBe(0);
     const events = (await watcher?.waitForEvents(1)) ?? [];
     const states = events
       .filter((e) => e.event === "message.state")
       .map((e) => (e.data as { state: string }).state);
-    expect(states).toEqual(["delivered"]);
+    expect(states).toEqual(["delivered", "read"]);
   });
 
   it("a confirmed wake that timed out (unknown) becomes delivered", async () => {
@@ -192,7 +192,7 @@ describe("observers", () => {
         ?.state;
     await expect.poll(state).toBe("unknown");
     o.sink?.wakeStarted("thread-1", calls[0]?.wakeId ?? "");
-    expect(await state()).toBe("delivered");
+    expect(await state()).toBe("read");
   });
 
   it("an interrupted turn keeps a wake held until the next turn starts", async () => {
@@ -217,7 +217,7 @@ describe("observers", () => {
     await c.call("turn.end", { sessionId: cx.id, interrupted: true });
     expect(await state()).toBe("held");
     await c.call("turn.start", { sessionId: cx.id });
-    expect(await state()).toBe("delivered");
+    expect(await state()).toBe("read");
   });
 
   it("a sink call after a session left, or a throwing observer, does not hurt the daemon", async () => {

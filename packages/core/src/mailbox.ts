@@ -199,6 +199,27 @@ export function markDelivered(
   return entries.map((e) => (set.has(e.message.id) ? advanceEntry(e, "delivered", at) : e));
 }
 
+/**
+ * Move delivered entries to read: the turn that carried them started or ended, so the agent was
+ * shown them. Queued entries were never handed over, and held, refused and unknown ones may not
+ * have landed: all stay as they are. With no `ids`, every entry qualifies. Returns the changed ones.
+ */
+export function readDelivered(
+  entries: readonly MailboxEntry[],
+  at: string,
+  ids?: readonly MessageId[],
+): MailboxEntry[] {
+  const set = ids ? new Set<string>(ids) : undefined;
+  const changed: MailboxEntry[] = [];
+  for (const e of entries) {
+    if (set && !set.has(e.message.id)) continue;
+    if (e.state !== "delivered") continue;
+    if (e.outcome !== undefined && e.outcome !== "delivered") continue;
+    changed.push(advanceEntry(e, "read", at));
+  }
+  return changed;
+}
+
 /** Ack by id. Unknown ids are ignored; already-acked ids are not counted again. */
 export function ackEntries(
   entries: readonly MailboxEntry[],

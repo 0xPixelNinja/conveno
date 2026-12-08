@@ -6,7 +6,7 @@
 import { CLI_DESCRIPTORS, type ObservedThread, type ObserverSink } from "@conveno/core";
 import type { CliKind, MessageId, SessionId } from "@conveno/protocol";
 import type { Daemon } from "./context.js";
-import { recordDelivery } from "./delivery.js";
+import { markRead, recordDelivery } from "./delivery.js";
 import { emitSession } from "./events.js";
 import { dropNeeds, needsOf, needsSet } from "./needs.js";
 
@@ -80,6 +80,8 @@ function confirmWake(daemon: Daemon, wakeId: string): void {
     .filter((e) => e.state === "delivered" && e.outcome !== "delivered")
     .map((e) => e.message.id);
   if (pending.length > 0) recordDelivery(daemon, rec.sessionId, pending, "delivered");
+  // The wake's text started a turn, so the agent has read it.
+  markRead(daemon, rec.sessionId, rec.ids as MessageId[]);
   // The wake became a turn: it no longer counts as stalled, whether or not a hook says so.
   const woken = daemon.woken.get(rec.sessionId);
   if (woken && [...woken].every((m) => rec.ids.includes(m as MessageId))) {
