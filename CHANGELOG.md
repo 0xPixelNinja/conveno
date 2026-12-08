@@ -35,6 +35,8 @@
 
 ### Fixed
 
+- A question's heading and text no longer run together, and the question mark stays when the lead is told a helper is waiting. Setup, help and tool descriptions say "computer", not "machine".
+- A need only the tool's own window can answer no longer says "Press y to answer", and its dialog says where to answer once. A record-only message no longer shows "waking up", and the send note is true for tools that keep messages in an inbox. Setup shows the OpenCode file it will edit.
 - Codex: Conveno's tools inside Codex now find the same Conveno as your terminal when `XDG_RUNTIME_DIR`, `XDG_DATA_HOME` or `CODEX_HOME` is set. Codex starts its tool servers with only a few of your settings, so they used to look in the wrong place and fail to start. Run `conveno setup` again to update the entry.
 - Grok: a background helper now keeps to its access (read or edit) even when Grok itself is set to always approve. It used to change files without asking.
 - Background helpers in OpenCode and Antigravity can now ask you questions on Conveno's screen. Their questions used to be declined.

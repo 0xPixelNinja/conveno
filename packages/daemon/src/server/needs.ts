@@ -110,8 +110,9 @@ function tellLead(
   const lead = orchestratorNow(daemon);
   if (lead === null || lead === row.id) return;
   const tool = need.tool ? `${need.tool}: ` : "";
-  const line = sanitizeLine(`${tool}${need.text}`).replace(/[.!?:;,\s]+$/, "");
+  const line = sanitizeLine(`${tool}${need.text}`).replace(/[:;,\s]+$/, "");
   const text = line.length > 200 ? `${line.slice(0, 197)}...` : line;
+  const stop = /[.!?]$/.test(text) ? "" : ".";
   const who = cliDescriptor(row.cli)?.name ?? row.cli;
   const at = daemon.iso();
   const m: Message = {
@@ -121,7 +122,7 @@ function tellLead(
     kind: "system",
     body: {
       event: "needs.you",
-      detail: `${who} (${row.name}) is waiting for you: ${text}. Only the user can answer it, in Conveno or in that window.`,
+      detail: `${who} (${row.name}) is waiting for you: ${text}${stop} Only the user can answer it, in Conveno or in that window.`,
     },
     urgent: false,
     createdAt: at,

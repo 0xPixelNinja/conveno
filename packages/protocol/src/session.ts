@@ -71,6 +71,8 @@ export const Session = z.object({
   spawnDepth: z.number().int().min(0),
   /** Messages queued for this session that it has not been shown yet. */
   unreadCount: z.number().int().min(0).optional(),
+  /** How many of the unread messages were sent as "record only" (`wake: false`): they wake no one. */
+  unreadQuiet: z.number().int().min(0).optional(),
   startedAt: IsoTimestamp,
   lastSeenAt: IsoTimestamp,
   /** When the session last sent a message. Absent until it has sent one. */

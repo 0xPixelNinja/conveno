@@ -80,7 +80,7 @@ describe("observers", () => {
       id: "codex-approval",
       kind: "permission",
       answerable: "in-window",
-      text: "Codex is waiting for your permission. Answer it in the Codex window.",
+      text: "Codex is waiting for your permission.",
     });
     // The person cannot answer it from Conveno.
     const r = await c.rpc("needs.answer", {

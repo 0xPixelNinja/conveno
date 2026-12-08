@@ -57,6 +57,14 @@ export function requireOnline(daemon: Daemon, id: string): SessionRow {
   return row;
 }
 
+/** `unreadQuiet`: the unread messages sent with `wake: false`. Left out when there are none. */
+function quietUnread(daemon: Daemon, id: SessionId): { unreadQuiet?: number } {
+  const n = daemon.store
+    .entries(id, { states: ["queued"] })
+    .filter((e) => e.message.quiet === true).length;
+  return n > 0 ? { unreadQuiet: n } : {};
+}
+
 /** The wire view of a session. Its `deliveryTier` is the live one (`tierFor`). */
 export function view(daemon: Daemon, row: SessionRow): Session {
   const holder = effectiveHolder(daemon.store.holder(), namedOf([row]));
@@ -68,6 +76,7 @@ export function view(daemon: Daemon, row: SessionRow): Session {
       daemon.store.unreadCount(row.id) + stalledWoken(daemon, row.id),
     ),
     wakeable: tier === "live" || tier === "acp",
+    ...quietUnread(daemon, row.id),
     ...(daemon.lastSent.has(row.id) ? { lastSentAt: daemon.lastSent.get(row.id) } : {}),
     ...(daemon.modelLabels.has(row.id) ? { model: daemon.modelLabels.get(row.id) } : {}),
     ...(daemon.needs.has(row.id) ? { needsYou: daemon.needs.get(row.id) } : {}),

@@ -73,11 +73,12 @@ export function reasonOf(e: unknown, fallback = "That did not work."): string {
  * (`wakeable` false, such as a window nothing listens in yet) gets it at its next prompt.
  */
 export function stateWord(
-  s: Pick<Session, "status" | "unreadCount" | "wakeable" | "needsYou">,
+  s: Pick<Session, "status" | "unreadCount" | "unreadQuiet" | "wakeable" | "needsYou">,
 ): string {
   if (s.status === "busy") return "working";
   if (s.status === "waiting_on_question" || (s.needsYou?.length ?? 0) > 0) return "waiting for you";
-  if ((s.unreadCount ?? 0) === 0) return "idle";
+  // Messages sent "record only" wake no one: they are only unread.
+  if ((s.unreadCount ?? 0) - (s.unreadQuiet ?? 0) <= 0) return "idle";
   return s.wakeable === false ? "on next prompt" : "waking up";
 }
 
@@ -103,7 +104,13 @@ export function wasDenied(s: Pick<Session, "statusText">): boolean {
 export function stateText(
   s: Pick<
     Session,
-    "status" | "statusText" | "unreadCount" | "wakeable" | "needsYou" | "wakeStopped"
+    | "status"
+    | "statusText"
+    | "unreadCount"
+    | "unreadQuiet"
+    | "wakeable"
+    | "needsYou"
+    | "wakeStopped"
   >,
 ): string {
   if (s.needsYou && s.needsYou.length > 0) return needsText(s.needsYou);

@@ -68,7 +68,7 @@ async function findWorker(
     return fail(ctx, {
       what: `${name} is not a worker started here`,
       detail: [
-        "Only sessions started by conveno spawn or spawn_session on this machine are workers.",
+        "Only sessions started by conveno spawn or spawn_session on this computer are workers.",
       ],
       fix: `Run ${cmd(ctx.theme, "conveno status")} to see the names.`,
       exit: 1,
@@ -84,7 +84,7 @@ async function findWorker(
     return fail(ctx, {
       what: `No running worker named "${name}"`,
       detail: [
-        "Only sessions started by conveno spawn or spawn_session on this machine are workers.",
+        "Only sessions started by conveno spawn or spawn_session on this computer are workers.",
       ],
       fix: `Run ${cmd(ctx.theme, "conveno status")} to see the names.`,
       exit: 1,

@@ -371,6 +371,12 @@ describe("permission.ask is human first", () => {
     expect(got[0]).toContain("(w1)");
     await s.bossC.call("needs.set", { sessionId: s.boss.id, need });
     expect(await notes()).toHaveLength(1);
+    // A question keeps its own question mark.
+    await s.workerC.call("needs.set", {
+      sessionId: s.worker.id,
+      need: { id: "n2", kind: "question", text: "Pick: Which one?", answerable: "here" },
+    });
+    expect((await notes()).at(-1)).toContain("is waiting for you: Pick: Which one? Only the user");
   });
 });
 

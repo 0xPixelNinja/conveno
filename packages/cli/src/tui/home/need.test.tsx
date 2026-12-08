@@ -78,6 +78,12 @@ describe("needs you rows", () => {
     await pressUntil(m.r.stdin, DOWN, () => expect(m.frame()).toContain("y answer"));
   });
 
+  it("does not say waking up for messages that wake no one", () => {
+    const base = { status: "idle" as const, wakeable: true };
+    expect(stateText({ ...base, unreadCount: 1, unreadQuiet: 1 })).toBe("idle · 1 unread");
+    expect(stateText({ ...base, unreadCount: 2, unreadQuiet: 1 })).toBe("waking up · 2 unread");
+  });
+
   it("counts the others", () => {
     expect(needsText([permission, question, inWindow])).toBe(
       "needs you (+2 more) · Bash: npm test",
@@ -157,6 +163,15 @@ describe("the answer dialog", () => {
     m.r.stdin.write("\r");
     await vi.waitFor(() => expect(m.frame()).not.toContain("Answer this in its own window."));
     expect(answerNeed).not.toHaveBeenCalled();
+  });
+
+  it("does not offer to answer a need only the window can answer", async () => {
+    const m = mount({ needsYou: [inWindow] });
+    await pressUntil(m.r.stdin, DOWN, () => expect(m.frame()).toMatch(/› .*api-fix/));
+    await pressUntil(m.r.stdin, " ", () =>
+      expect(m.frame()).toContain("Answer it in its own window."),
+    );
+    expect(m.frame()).not.toContain("Press y to answer.");
   });
 
   it("says where to answer for a session on another computer", async () => {

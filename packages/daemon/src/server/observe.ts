@@ -25,8 +25,8 @@ const nameOf = (cli: string): string => CLI_DESCRIPTORS.find((d) => d.id === cli
 function needText(cli: string, w: Waiting): string {
   const name = nameOf(cli);
   return w === "approval"
-    ? `${name} is waiting for your permission. Answer it in the ${name} window.`
-    : `${name} has a question for you. Answer it in the ${name} window.`;
+    ? `${name} is waiting for your permission.`
+    : `${name} has a question for you.`;
 }
 
 /** Online sessions of `cli` on conversation `nativeId`. */

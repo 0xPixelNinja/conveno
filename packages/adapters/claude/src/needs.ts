@@ -79,7 +79,8 @@ function permissionText(name: string, input: JsonObject): string {
   if (file) return clip(`${name} ${file}`, TEXT_MAX);
   const url = str(input.url);
   if (url) return clip(`${name} ${url}`, TEXT_MAX);
-  return clip(`Use ${name}`, TEXT_MAX);
+  const mcp = /^mcp__(.+?)__(.+)$/.exec(name);
+  return clip(mcp ? `Use ${mcp[2]} from ${mcp[1]}` : `Use ${name}`, TEXT_MAX);
 }
 
 interface Question {

@@ -86,6 +86,11 @@ describe("needForPermission", () => {
     expect(must(perm("Task", null)).text).toBe("Use Task");
   });
 
+  it("shows an MCP tool as the tool and its server", () => {
+    expect(must(perm("mcp__conveno__send", {})).text).toBe("Use send from conveno");
+    expect(must(perm("mcp__my_server__do__it", {})).text).toBe("Use do__it from my_server");
+  });
+
   it("labels edits and writes with the file", () => {
     const edit = must(perm("Edit", { file_path: "src/a.ts", old_string: "a", new_string: "b" }));
     expect(edit.tool).toBe("edit src/a.ts");

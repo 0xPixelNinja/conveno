@@ -150,7 +150,7 @@ describe("opencodeAdapter", () => {
       }),
     );
     expect(missing.installed).toBe(false);
-    expect(missing.configPaths.length).toBe(2);
+    expect(missing.configPaths.length).toBe(1);
   });
 
   it("honours XDG_CONFIG_HOME", async () => {
@@ -291,10 +291,7 @@ describe("config directory", () => {
       join(dir, "opencode.json"),
       join(dir, "plugins", "conveno.js"),
     ]);
-    expect((await opencodeAdapter.detect(env)).configPaths).toEqual([
-      join(dir, "opencode.jsonc"),
-      join(dir, "opencode.json"),
-    ]);
+    expect((await opencodeAdapter.detect(env)).configPaths).toEqual([join(dir, "opencode.json")]);
   });
 
   it("OPENCODE_CONFIG_DIR finds an existing opencode.jsonc there", async () => {
@@ -303,6 +300,7 @@ describe("config directory", () => {
     await writeFile(join(dir, "opencode.jsonc"), "{}");
     const env = { ...ver("2.4.5"), env: { OPENCODE_CONFIG_DIR: dir } };
     expect((await opencodeAdapter.plan(env))[0]?.path).toBe(join(dir, "opencode.jsonc"));
+    expect((await opencodeAdapter.detect(env)).configPaths).toEqual([join(dir, "opencode.jsonc")]);
   });
 
   it("a relative OPENCODE_CONFIG_DIR is ignored", async () => {

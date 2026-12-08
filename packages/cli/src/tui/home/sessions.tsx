@@ -275,7 +275,14 @@ export function DetailBody({
       tone: "warn",
       rows: [
         ...needs.flatMap((n) => lines(needLine(n), "warn")),
-        ...(s.remote ? [] : lines("Press y to answer.", "warn")),
+        ...(s.remote
+          ? []
+          : lines(
+              needs.some((n) => n.answerable === "here")
+                ? "Press y to answer."
+                : "Answer it in its own window.",
+              "warn",
+            )),
       ],
     });
   } else if (asking && s.statusText) {
