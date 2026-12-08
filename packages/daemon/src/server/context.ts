@@ -222,6 +222,19 @@ export class Daemon {
    * The next window of the folder (or the same conversation resumed) takes the row back. In memory only.
    */
   readonly windowClosed = new Set<string>();
+  /**
+   * Conversations whose window the window check found gone (Codex's server keeps them loaded). Such
+   * a conversation is not a window: the observer reporting it again, as it does when a new window
+   * opens, neither brings its session back nor makes a new one. Only its own `codex resume`, or its
+   * own hooks, take it out. In memory only.
+   */
+  readonly closedThreads = new Set<string>();
+  /**
+   * Conversations the observer lost with their server (it ended): their sessions went offline for
+   * that, not because a person quit the window, so the server listing them again brings them back.
+   * In memory only.
+   */
+  readonly droppedThreads = new Set<string>();
   /** When a hook last touched each session (a turn start or end, a delivery, a bind). In memory only. */
   readonly hookAt = new Map<string, number>();
   /** When each session's latest turn started (epoch ms). In memory only. */

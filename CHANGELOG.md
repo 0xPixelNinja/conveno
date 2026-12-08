@@ -30,6 +30,7 @@
 
 ### Fixed
 
+- Codex: opening a new `codex` in a folder where a window was quit no longer brings the old session back or runs its stored messages in a hidden conversation. The old session stays closed with its messages until its own conversation is resumed. If it was the lead, the new window becomes the lead and gets the stored messages and open tasks.
 - Codex: a closed session now comes back only when its own conversation is back in a window (`codex resume <id>`). A new `codex` in the same folder, or resuming another conversation there, no longer brings it back or runs its saved message where nobody can see it. A new window in a closed lead's folder still takes over the lead, and its saved messages go to that window's conversation.
 - The back-and-forth limit stops a lead and helper loop again. A message from the lead lifts only the hourly pause. After a back-and-forth pause only you can start the helper again, by typing in its window or sending it a message from Conveno, and the note to the lead says so.
 - A lead whose window cannot show question boxes (Grok, Antigravity) is no longer told to call `show_need` in Conveno's notes.

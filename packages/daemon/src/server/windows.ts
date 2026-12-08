@@ -4,12 +4,12 @@
 // session of its own, keyed by its thread id, that Conveno can wake before its first prompt.
 
 import { existsSync } from "node:fs";
-import { detectRepo, type OpenedThread } from "@conveno/core";
+import { baseName, detectRepo, generateSessionName, type OpenedThread } from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
 import type { SessionRow } from "../store.js";
 import type { Daemon } from "./context.js";
 import { emitSession } from "./events.js";
-import { closeWindows, depart, isRetired, register, samePath } from "./sessions.js";
+import { closeWindows, depart, isRetired, namedOf, register, samePath } from "./sessions.js";
 import { daemonWake } from "./wake.js";
 
 const online = (r: SessionRow): boolean => r.status !== "offline";
@@ -35,12 +35,25 @@ function unboundIn(daemon: Daemon, cli: CliKind, cwd: string): SessionRow[] {
     );
 }
 
+const heldOffline = (daemon: Daemon, cli: CliKind, nativeId: string): boolean =>
+  daemon.store
+    .allSessions()
+    .some(
+      (r) => r.cli === cli && r.nativeId === nativeId && r.status === "offline" && !isRetired(r),
+    );
+
 /** Windows in `cwd` that no online session holds yet. */
 function unclaimedIn(daemon: Daemon, cli: CliKind, cwd: string): string[] {
   const out: string[] = [];
   for (const [id, w] of daemon.windows) {
     if (w.cli !== cli || !samePath(w.cwd, cwd, daemon.platform)) continue;
-    if (holders(daemon, cli, id).length === 0) out.push(id);
+    if (daemon.closedThreads.has(id)) continue;
+    if (holders(daemon, cli, id).length > 0) continue;
+    // A session that is offline for any other reason than the server going away (a quit window,
+    // as the daemon may have restarted since) holds its conversation: the server still listing it
+    // is no window.
+    if (!daemon.droppedThreads.has(id) && heldOffline(daemon, cli, id)) continue;
+    out.push(id);
   }
   return out;
 }
@@ -57,12 +70,15 @@ export function windowOpened(daemon: Daemon, cli: CliKind, t: OpenedThread): voi
 
 /** An observer says a window is gone (unloaded, or the server ended). */
 export function windowClosed(daemon: Daemon, cli: CliKind, nativeId: string): void {
+  daemon.closedThreads.delete(nativeId);
+  daemon.droppedThreads.delete(nativeId);
   if (!daemon.windows.delete(nativeId)) return;
   for (const row of holders(daemon, cli, nativeId)) {
     // A session an MCP process keeps alive stays as it is; one only the observer kept goes.
     const mcp = daemon.attached.get(row.id);
     if (mcp && mcp.size > 0) continue;
     if (row.pid !== undefined && daemon.isAlive(row.pid)) continue;
+    daemon.droppedThreads.add(nativeId);
     depart(daemon, row.id, "offline");
   }
 }
@@ -106,7 +122,9 @@ function revive(daemon: Daemon, cli: CliKind, nativeId: string): boolean {
   const row = daemon.store
     .allSessions()
     .find((r) => r.cli === cli && r.nativeId === nativeId && r.status === "offline");
-  if (!row || isRetired(row) || daemon.ended.has(row.id)) return false;
+  if (!row || isRetired(row) || daemon.ended.has(row.id) || daemon.windowClosed.has(row.id)) {
+    return false;
+  }
   const taken = daemon.store
     .allSessions()
     .some((r) => r.id !== row.id && online(r) && r.name === row.name);
@@ -185,7 +203,6 @@ export async function sweepWindows(daemon: Daemon): Promise<void> {
         const closed = rows.filter(
           (r) =>
             r.status === "offline" &&
-            daemon.windowClosed.has(r.id) &&
             r.nativeId !== undefined &&
             daemon.windows.get(r.nativeId)?.cli === cli,
         );
@@ -205,13 +222,24 @@ export async function sweepWindows(daemon: Daemon): Promise<void> {
 /** A window is back for an offline session: it is idle again, and what waited is handed over. */
 function reopen(daemon: Daemon, row: SessionRow): void {
   if (isRetired(row) || daemon.ended.has(row.id)) return;
-  const taken = daemon.store
-    .allSessions()
-    .some((r) => r.id !== row.id && online(r) && r.name === row.name);
-  if (taken) return;
-  daemon.store.updateSession(row.id, { status: "idle", awaySince: null, lastSeenAt: daemon.iso() });
+  // Another window may have taken its name meanwhile (a new window in the folder): it returns
+  // under a fresh one rather than not at all.
+  const named = namedOf(daemon.store.allSessions());
+  const taken = named.some((r) => r.id !== row.id && r.status !== "offline" && r.name === row.name);
+  daemon.store.updateSession(row.id, {
+    status: "idle",
+    awaySince: null,
+    lastSeenAt: daemon.iso(),
+    ...(taken
+      ? { name: generateSessionName(row.cli, baseName(row.repoRoot ?? row.cwd), named) }
+      : {}),
+  });
   daemon.offlineSince.delete(row.id);
   daemon.windowClosed.delete(row.id);
+  if (row.nativeId !== undefined) {
+    daemon.closedThreads.delete(row.nativeId);
+    daemon.droppedThreads.delete(row.nativeId);
+  }
   emitSession(daemon, row.id, "updated");
   daemonWake(daemon, row.id);
 }

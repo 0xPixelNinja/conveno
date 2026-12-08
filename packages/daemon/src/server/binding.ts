@@ -111,6 +111,7 @@ export async function hostOf(daemon: Daemon, p: IpcParams<"session.hostOf">) {
  */
 export function setNative(daemon: Daemon, p: IpcParams<"session.setNative">) {
   const row = requireOnline(daemon, p.sessionId);
+  daemon.closedThreads.delete(p.nativeId);
   if (row.nativeId === p.nativeId) return { session: view(daemon, row) };
   const all = daemon.store.allSessions().filter((r) => r.id !== row.id && !isRetired(r));
   // A closed window resumed: the conversation's old session survives, with its id, mail and role.
@@ -309,6 +310,7 @@ function takeNative(
   keepBusy = false,
 ): Session {
   const others = rows.filter((r) => r.id !== row.id && r.nativeId === nativeId);
+  daemon.closedThreads.delete(nativeId);
   const moved = row.nativeId !== undefined;
   const stale = !keepBusy && moved && row.status === "busy";
   daemon.store.tx(() => {
@@ -441,6 +443,7 @@ function resumeByHook(daemon: Daemon, p: IpcParams<"session.bind">) {
   daemon.offlineSince.delete(closed.id);
   daemon.ended.delete(closed.id);
   daemon.windowClosed.delete(closed.id);
+  daemon.closedThreads.delete(p.nativeId);
   daemon.attached.delete(closed.id);
   touchHook(daemon, closed.id);
   emitSession(daemon, closed.id, "updated");

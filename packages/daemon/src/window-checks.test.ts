@@ -172,4 +172,81 @@ describe("Codex window checks", () => {
     expect(wakes[0]?.nativeId).toBe("thread-new");
     expect(wakes[0]?.messages.map((m) => m.id)).toEqual([res.message.id]);
   });
+
+  it("a new window while the quit window's thread stays loaded: no revive, no hidden session, mail stays stored", async () => {
+    const { c, peer, lead, state, wakes } = await setup();
+    state.open = false;
+    const res = await sendTo(c, peer.id, lead.name, "for the old window");
+    await expect.poll(async () => (await rowOf(c, lead.id))?.status).toBe("offline");
+    // A plain `codex` opens: the server reports both its loaded threads again.
+    state.open = true;
+    state.resumed = [];
+    const before = (await c.call("session.list", { includeOffline: true })).sessions.length;
+    // Its MCP process carries the folder's hint: the closed session's id (the windows share a host).
+    const mcp = (
+      await register(c, {
+        cli: "codex",
+        cwd: CWD,
+        pid: 4003,
+        hostPid: 900,
+        resume: { sessionId: lead.id },
+      })
+    ).session;
+    expect(mcp.id).not.toBe(lead.id);
+    sinkOf?.threadOpened({ nativeId: "thread-a", cwd: CWD });
+    sinkOf?.threadOpened({ nativeId: "thread-new", cwd: CWD });
+    await new Promise((r) => setTimeout(r, 150));
+    h?.daemon.sweep();
+    await new Promise((r) => setTimeout(r, 100));
+    expect((await rowOf(c, lead.id))?.status).toBe("offline");
+    const all = (await c.call("session.list", { includeOffline: true })).sessions;
+    // Only the new window's own session was added; none holds the old thread.
+    expect(all.length).toBe(before + 1);
+    expect(all.filter((s) => s.id !== lead.id && s.cli === "codex").length).toBe(1);
+    expect(all.find((s) => s.id === mcp.id)?.status).not.toBe("offline");
+    expect(wakes.every((w) => w.nativeId !== "thread-a")).toBe(true);
+    expect(await stateOf(c, peer.id, res.message.id)).toBe("stored");
+    // The old thread's own resume still brings it back.
+    state.resumed = ["thread-a"];
+    await expect
+      .poll(() => {
+        h?.daemon.sweep();
+        return wakes.some((w) => w.nativeId === "thread-a");
+      })
+      .toBe(true);
+    expect((await rowOf(c, lead.id))?.status).not.toBe("offline");
+  });
+
+  it("closed lead, its thread still loaded, new window: the new window is the lead and gets the mail, the old thread nothing", async () => {
+    const { c, peer, lead, state, wakes } = await setup();
+    await c.call("orchestrator.claim", { sessionId: lead.id });
+    state.open = false;
+    const res = await sendTo(c, peer.id, lead.name, "for the lead");
+    await expect.poll(async () => (await rowOf(c, lead.id))?.status).toBe("offline");
+    state.open = true;
+    state.resumed = [];
+    // The server reports the old thread again first, then the new one.
+    sinkOf?.threadOpened({ nativeId: "thread-a", cwd: CWD });
+    const fresh = (
+      await register(c, {
+        cli: "codex",
+        cwd: CWD,
+        pid: 4004,
+        hostPid: 900,
+        resume: { sessionId: lead.id },
+      })
+    ).session;
+    sinkOf?.threadOpened({ nativeId: "thread-new", cwd: CWD });
+    await expect.poll(() => wakes.length).toBe(1);
+    expect(fresh.id).toBe(lead.id);
+    expect(wakes[0]?.nativeId).toBe("thread-new");
+    expect(wakes[0]?.messages.map((m) => m.id)).toEqual([res.message.id]);
+    expect(
+      (await c.call("session.list", { includeOffline: true })).sessions.filter(
+        (s) => s.cli === "codex",
+      ),
+    ).toHaveLength(1);
+    await new Promise((r) => setTimeout(r, 150));
+    expect(wakes).toHaveLength(1);
+  });
 });
