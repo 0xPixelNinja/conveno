@@ -133,6 +133,28 @@ describe("wake limits", () => {
     );
   });
 
+  it("lets a task from the lead go on with a session the hourly limit paused, and another helper's message not", async () => {
+    const c = await setup({ limit: 1, windowMs: 3_600_000, chain: 20 });
+    const lead = (await register(c, { name: "main", cli: "opencode" })).session;
+    const x = (await register(c, { name: "x", cli: "opencode" })).session;
+    const y = (await register(c, { name: "y", cli: "opencode" })).session;
+    await c.call("orchestrator.claim", { sessionId: lead.id });
+    await send(c, y.id, "x", "start");
+    expect((await wake(c, x.id)).messages).toHaveLength(1);
+    await c.call("turn.end", { sessionId: x.id, allowContinue: false });
+    await send(c, y.id, "x", "again");
+    expect((await wake(c, x.id)).messages).toEqual([]);
+    expect((await sessionOf(c, x.id))?.wakeStopped?.reason).toBe("hourly");
+    // Another helper's message does not lift the pause.
+    await send(c, y.id, "x", "and again");
+    expect((await wake(c, x.id)).messages).toEqual([]);
+    // The lead's does, as the notice says.
+    await send(c, lead.id, "x", "go on");
+    const got = (await wake(c, x.id)).messages.map((m) => bodyOf(m).text);
+    expect(got).toContain("go on");
+    expect((await sessionOf(c, x.id))?.wakeStopped).toBeUndefined();
+  });
+
   it("tells the lead and the sender when a limit pauses a session, once", async () => {
     const c = await setup({ limit: 60, windowMs: 3_600_000, chain: 1 });
     const a = (await register(c, { name: "a", cli: "opencode" })).session;
@@ -145,7 +167,7 @@ describe("wake limits", () => {
     const { messages } = await c.call("message.inbox", { sessionId: b.id });
     const notice = messages.filter((m) => bodyOf(m).event === "session.paused");
     expect(notice.map((m) => bodyOf(m).detail)).toEqual([
-      "a paused: it and the others answered each other 1 times with nobody typing. It goes on when you send it a message.",
+      "a paused: it and the others answered each other 1 times with nobody typing. A message from the lead or the user starts it again.",
     ]);
     // Asking again does not send it again.
     await wake(c, a.id);

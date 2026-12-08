@@ -106,6 +106,16 @@ describe("observers", () => {
     expect((await sessionOf(c, cx.id))?.needsYou).toBeUndefined();
   });
 
+  it("clears a wait the window showed when the turn ends, even if the server never said so", async () => {
+    const o = fakeObserver();
+    const c = await setup(o);
+    const { cx } = await codexSession(c, "thread-1");
+    o.sink?.thread({ nativeId: "thread-1", active: true, waitingOn: ["approval", "question"] });
+    expect((await sessionOf(c, cx.id))?.needsYou).toHaveLength(2);
+    await c.call("turn.end", { sessionId: cx.id, allowContinue: false });
+    expect((await sessionOf(c, cx.id))?.needsYou).toBeUndefined();
+  });
+
   it("marks a wake's messages delivered when the observer sees its turn start", async () => {
     const o = fakeObserver();
     const calls: WakeArgs[] = [];

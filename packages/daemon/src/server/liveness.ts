@@ -17,7 +17,7 @@ import { moveTask } from "./results.js";
 import { ALIAS_MS, depart, markAway, samePath } from "./sessions.js";
 import { replayTurnSpool } from "./turn-spool.js";
 import { retryDaemonWakes } from "./wake.js";
-import { touchWindows } from "./windows.js";
+import { sweepWindows, touchWindows } from "./windows.js";
 
 /** Offline sessions with unread mail are kept this long (PROTOCOL.md, daemon limits). */
 export const KEEP_WITH_MAIL_MS = 7 * 24 * 60 * 60_000;
@@ -118,6 +118,7 @@ export function pruneRetention(daemon: Daemon): void {
     daemon.attached.delete(r.id);
     daemon.windowPids.delete(r.id);
     daemon.windowClosed.delete(r.id);
+    daemon.windowSeen.delete(r.id);
     daemon.hookAt.delete(r.id);
     daemon.turnStartedAt.delete(r.id);
     daemon.lastSent.delete(r.id);
@@ -247,6 +248,7 @@ export function sweep(daemon: Daemon, sweepMs = DEFAULT_SWEEP_MS): void {
     if (pids) for (const q of [...pids]) if (!daemon.isAlive(q)) pids.delete(q);
     clearStuckBusy(daemon, row, nowMs);
   }
+  void sweepWindows(daemon).catch((e) => daemon.log.error("window check failed", e));
   if (online > 0 || appOpen(daemon) || daemon.relay?.pairingActive()) {
     daemon.idleSince = nowMs;
   } else if (nowMs - daemon.idleSince >= daemon.idleExitMs) {

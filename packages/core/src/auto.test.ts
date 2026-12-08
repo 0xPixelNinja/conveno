@@ -191,7 +191,7 @@ describe("a chain of no limit", () => {
 describe("pausedNotice", () => {
   it("says plainly what stopped and how to go on", () => {
     expect(pausedNotice("api", "hourly", DEFAULT_AUTO_LIMITS)).toBe(
-      "api paused: it woke itself 300 times this hour. It goes on when you send it a message.",
+      "api paused: it woke itself 300 times this hour. A message from the lead or the user starts it again.",
     );
     expect(pausedNotice("api", "chain", DEFAULT_AUTO_LIMITS)).toContain(
       "100 times with nobody typing",

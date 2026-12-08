@@ -289,7 +289,18 @@ async function currentIfUnchanged(change: ConfigChange): Promise<Buffer | null> 
 export async function applyChanges(
   ctx: Ctx,
   items: PlannedChange[],
-  opts: { markRestored?: boolean; io?: WriteIo; signal?: AbortSignal } = {},
+  opts: {
+    markRestored?: boolean;
+    io?: WriteIo;
+    signal?: AbortSignal;
+    /**
+     * The plan made again from the files as they are now. A tool's own command (`claude mcp add`)
+     * may change another file we planned, such as Claude Code moving an old setting from
+     * `~/.claude.json` into `~/.claude/settings.json`; the files still to write are then planned
+     * again once, from what the tool left, instead of failing as changed by someone else.
+     */
+    replan?: () => Promise<PlannedChange[]>;
+  } = {},
 ): Promise<Applied> {
   if (opts.signal?.aborted) throw new StoppedError();
   const paths = dataPaths(ctx.platform, ctx.dataDir);
@@ -347,16 +358,21 @@ export async function applyChanges(
   // Files touched so far, so a failure can put them back. A path is listed before its write is
   // tried, because a CLI's own command may change the file and then fail.
   const touched: string[] = [];
+  const queue = [...unique];
+  let ranCommand = false;
+  let replanned = false;
   try {
-    for (const item of unique) {
+    for (let i = 0; i < queue.length; i++) {
       // Stopping is only ever done between files: never in the middle of one.
       if (opts.signal?.aborted) throw new StoppedError();
+      const item = queue[i] as PlannedChange;
       const { cli, change } = item;
       let done = false;
-      touched.push(change.path);
+      if (!touched.includes(change.path)) touched.push(change.path);
       if (usesCommand(item) && change.viaCommand) {
         const [bin, ...args] = change.viaCommand;
         try {
+          ranCommand = true;
           const r = await ctx.exec(bin as string, args);
           // A command that exits 0 but leaves the file alone did nothing we can rely on.
           const now = await readBytes(change.path);
@@ -370,7 +386,18 @@ export async function applyChanges(
         }
       }
       if (!done) {
-        await currentIfUnchanged(change);
+        try {
+          await currentIfUnchanged(change);
+        } catch (e) {
+          if (!(e instanceof StaleError) || !ranCommand || !opts.replan || replanned) throw e;
+          // A command that ran in this setup changed the file: plan what is left once more.
+          replanned = true;
+          const waiting = new Set(queue.slice(i).map((q) => q.change.path));
+          const fresh = (await opts.replan()).filter((f) => waiting.has(f.change.path));
+          queue.splice(i, queue.length - i, ...fresh);
+          i--;
+          continue;
+        }
         if (change.deleteFile) {
           await io.rm(change.path);
           if (change.pruneEmptyDir !== undefined)

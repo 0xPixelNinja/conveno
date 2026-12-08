@@ -15,6 +15,7 @@ import {
   ownSession,
   parseCliVersion,
   pruneIfNew,
+  startTurnContext,
   type TurnEndNote,
   type TurnReport,
   waitForWork,
@@ -422,7 +423,8 @@ const LISTEN_RECONNECT_MS = 5_000;
  * - Listen: the background listener. Waits for work while the session is idle.
  * - Rearm: Listen after a server restart or a plugin reload, for a recent session of the folder
  *   that a window already holds. It never gives a conversation to a window.
- * - Start: the user sent a prompt. The session is busy and a new chain of messages starts.
+ * - Start: the user sent a prompt. The session is busy and a new chain of messages starts. What waits
+ *   for a next turn (notices held on purpose) is printed, for the plugin to steer into the turn.
  * - Report: how far the messages (`ids`) got: `delivered` (OpenCode put the prompt in front of the
  *   agent), `held` (queued behind a running turn) or `unknown` (sending failed and may have landed).
  * - Ask: a permission request or form (`kind`, `request`, `canAnswer`) waits on the person. Sets a
@@ -493,8 +495,18 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
     return EMPTY;
   }
   if (event === "Start") {
-    await start(ctx);
-    return EMPTY;
+    // The turn the person started also gets what waits for a next turn (held notices such as the
+    // lead role changing), which OpenCode has no prompt hook to add: the plugin sends it as a
+    // steered prompt.
+    const started: string[] = [];
+    const text = await startTurnContext(
+      ctx.client ? { ...ctx, client: recordIds(ctx.client, started) } : ctx,
+    );
+    if (text === null) return EMPTY;
+    return {
+      stdout: started.length > 0 ? `#conveno-ids ${started.join(",")}\n${text}` : text,
+      exitCode: 0,
+    };
   }
   if (event === "Report") {
     await reportState(ctx, input);
@@ -564,7 +576,10 @@ function recordIds(client: ConvenoClient, ids: string[]): ConvenoClient {
   return new Proxy(client, {
     get(target, prop, receiver) {
       const value = Reflect.get(target, prop, receiver);
-      if ((prop !== "turn.end" && prop !== "turn.wake") || typeof value !== "function")
+      if (
+        (prop !== "turn.end" && prop !== "turn.wake" && prop !== "message.deliver") ||
+        typeof value !== "function"
+      )
         return value;
       return async (...args: unknown[]) => {
         const r = await value.apply(target, args);
@@ -584,16 +599,6 @@ async function release(ctx: HookContext, input: unknown): Promise<void> {
   // Without the OpenCode session id the owner is ambiguous; never guess which one it was.
   if (typeof id !== "string" || id === "") return;
   await endTurnContinuation(ctx, { allowContinue: false });
-}
-
-/** `Start`: the user sent a prompt, so the session is busy and its hop count starts again. */
-async function start(ctx: HookContext): Promise<void> {
-  try {
-    const session = await ownSession(ctx);
-    if (session) await ctx.client["turn.start"]({ sessionId: session.id });
-  } catch {
-    // The turn still runs; the next end of turn records it.
-  }
 }
 
 const REPORT_STATES = new Set(["delivered", "held", "unknown"]);

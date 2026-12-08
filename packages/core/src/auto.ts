@@ -166,7 +166,7 @@ export function pausedNotice(name: string, which: "hourly" | "chain", limits: Au
     which === "hourly"
       ? `it woke itself ${limits.limit} times this hour`
       : `it and the others answered each other ${chainLimitOf(limits)} times with nobody typing`;
-  return `${name} paused: ${why}. It goes on when you send it a message.`;
+  return `${name} paused: ${why}. A message from the lead or the user starts it again.`;
 }
 
 /**

@@ -637,6 +637,23 @@ describe("OpenCode 2 plugin: a prompt from the user", () => {
     cleanup();
   });
 
+  it("steers what Start prints (held notices) into the turn the user started", async () => {
+    const plugin = await load({ out: { Start: "#conveno-ids n1\nNOTICE" } });
+    const t = v2Context();
+    const cleanup = plugin.setup(t.ctx);
+    await promptHook(t)({ sessionID: "ses_main" });
+    t.push(started());
+    await until(() => t.prompts.length > 0);
+    expect(t.prompts).toHaveLength(1);
+    expect(t.prompts[0]).toMatchObject({
+      sessionID: "ses_main",
+      text: "NOTICE",
+      delivery: "steer",
+      metadata: { conveno: { ids: ["n1"] } },
+    });
+    cleanup();
+  });
+
   it("does not run Start for a prompt that carries Conveno metadata", async () => {
     const plugin = await load();
     const t = v2Context();

@@ -187,6 +187,41 @@ describe("applyChanges is all or nothing", () => {
     expect((await readdir(c.home)).filter((n) => n.endsWith(".tmp"))).toEqual([]);
   });
 
+  it("plans the rest again when the tool's own command changed another planned file", async () => {
+    // `claude mcp add` also moves an old setting into a new ~/.claude/settings.json.
+    const c = await make();
+    const a = plan(c, ".claude.json", '{"a":1}', '{"a":2}');
+    const b = plan(c, "settings.json", null, '{"hooks":1}');
+    a.installed = true;
+    a.change.viaCommand = ["claude", "mcp", "add"];
+    await writeFile(a.change.path, a.change.before ?? "");
+    c.exec = async () => {
+      await writeFile(a.change.path, '{"a":2}');
+      await writeFile(b.change.path, '{"migrated":true}');
+      return { code: 0, stdout: "" };
+    };
+    let replans = 0;
+    const applied = await applyChanges(c, [a, b], {
+      replan: async () => {
+        replans++;
+        const fresh = plan(c, "settings.json", '{"migrated":true}', '{"migrated":true,"hooks":1}');
+        return [fresh];
+      },
+    });
+    expect(replans).toBe(1);
+    expect(await readFile(b.change.path, "utf8")).toBe('{"migrated":true,"hooks":1}');
+    expect(await readFile(a.change.path, "utf8")).toBe('{"a":2}');
+    expect(applied.how.map((h) => h.via)).toEqual(["command", "file"]);
+  });
+
+  it("still fails as changed when nothing the tool ran explains it", async () => {
+    const c = await make();
+    const b = plan(c, "settings.json", null, '{"hooks":1}');
+    await writeFile(b.change.path, "{}");
+    const err = await applyChanges(c, [b], { replan: async () => [b] }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(StaleError);
+  });
+
   it("removes a folder left empty by a deleted file, and keeps one with other files", async () => {
     const c = await make();
     const mk = (dir: string, name: string): PlannedChange => ({

@@ -9,7 +9,7 @@ import type { CliKind } from "@conveno/protocol";
 import type { SessionRow } from "../store.js";
 import type { Daemon } from "./context.js";
 import { emitSession } from "./events.js";
-import { depart, isRetired, register, samePath } from "./sessions.js";
+import { closeWindows, depart, isRetired, register, samePath } from "./sessions.js";
 import { daemonWake } from "./wake.js";
 
 const online = (r: SessionRow): boolean => r.status !== "offline";
@@ -133,4 +133,76 @@ export function touchWindows(daemon: Daemon): void {
     daemon.store.updateSession(r.id, { lastSeenAt: at, ...(wasAway ? { awaySince: null } : {}) });
     if (wasAway) emitSession(daemon, r.id, "updated");
   }
+}
+
+/**
+ * For a CLI with a window check (Codex): is a window open in each folder where it has sessions?
+ * Its server keeps a conversation loaded after the window quit, and runs no hook when a window
+ * resumes one, so the sweep looks. No window: its idle sessions go offline and their mail waits.
+ * A window back: the sessions that went offline for want of one return, and what waited is
+ * handed over. A check that cannot tell changes nothing. One run at a time.
+ */
+export async function sweepWindows(daemon: Daemon): Promise<void> {
+  if (daemon.windowSweeping || daemon.stopping) return;
+  const clis = Object.keys(daemon.windowChecks) as CliKind[];
+  if (clis.length === 0) return;
+  daemon.windowSweeping = true;
+  try {
+    const folders = new Map<string, { cli: CliKind; cwd: string }>();
+    for (const r of daemon.store.allSessions()) {
+      if (!clis.includes(r.cli) || r.deliveryTier === "acp" || isRetired(r)) continue;
+      if (daemon.ended.has(r.id)) continue;
+      const key = `${r.cli}\n${daemon.platform === "linux" ? r.cwd : r.cwd.toLowerCase()}`;
+      if (!folders.has(key)) folders.set(key, { cli: r.cli, cwd: r.cwd });
+    }
+    for (const { cli, cwd } of folders.values()) {
+      const check = daemon.windowChecks[cli];
+      if (!check) continue;
+      const open = await check(cwd).catch(() => undefined);
+      if (open === undefined || daemon.stopping) continue;
+      const rows = daemon.store
+        .allSessions()
+        .filter(
+          (r) => r.cli === cli && r.deliveryTier !== "acp" && samePath(r.cwd, cwd, daemon.platform),
+        );
+      const online = rows.filter((r) => r.status !== "offline");
+      if (open) for (const r of online) daemon.windowSeen.add(r.id);
+      if (open === false) {
+        // Idle only: a turn in progress is not cut off by a probe, and ends on its own. Only a
+        // window that was seen can have closed: a session with no process of the CLI behind it
+        // (a stand-in, a window the check does not know) is left to the wake's own check.
+        if (
+          online.length > 0 &&
+          online.every((r) => r.status === "idle" && daemon.windowSeen.has(r.id))
+        ) {
+          const first = online[0] as SessionRow;
+          closeWindows(daemon, first);
+        }
+      } else {
+        for (const r of rows) {
+          // Only a session whose conversation the server still has loaded: that is the one a
+          // `codex resume` brought back. A folder's other windows are not guessed at.
+          if (r.status === "offline" && daemon.windowClosed.has(r.id) && r.nativeId !== undefined) {
+            if (daemon.windows.get(r.nativeId)?.cli === cli) reopen(daemon, r);
+          }
+        }
+      }
+    }
+  } finally {
+    daemon.windowSweeping = false;
+  }
+}
+
+/** A window is back for an offline session: it is idle again, and what waited is handed over. */
+function reopen(daemon: Daemon, row: SessionRow): void {
+  if (isRetired(row) || daemon.ended.has(row.id)) return;
+  const taken = daemon.store
+    .allSessions()
+    .some((r) => r.id !== row.id && online(r) && r.name === row.name);
+  if (taken) return;
+  daemon.store.updateSession(row.id, { status: "idle", awaySince: null, lastSeenAt: daemon.iso() });
+  daemon.offlineSince.delete(row.id);
+  daemon.windowClosed.delete(row.id);
+  emitSession(daemon, row.id, "updated");
+  daemonWake(daemon, row.id);
 }

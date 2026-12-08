@@ -9,7 +9,7 @@ import { type DaemonOptions, startDaemon } from "./server.js";
  * not depend on the adapters.
  */
 export function runConvenod(
-  opts: Pick<DaemonOptions, "wakers" | "observers" | "wakeHosts"> = {},
+  opts: Pick<DaemonOptions, "wakers" | "observers" | "wakeHosts" | "windowChecks"> = {},
 ): void {
   main(opts).catch((e: unknown) => {
     if (e instanceof DaemonAlreadyRunningError) {
@@ -24,11 +24,12 @@ export function runConvenod(
 }
 
 async function main(
-  opts: Pick<DaemonOptions, "wakers" | "observers" | "wakeHosts">,
+  opts: Pick<DaemonOptions, "wakers" | "observers" | "wakeHosts" | "windowChecks">,
 ): Promise<void> {
   const handle = await startDaemon({
     dataDir: dataDir(process.platform, process.env, homedir()),
     ...(opts.wakers ? { wakers: opts.wakers } : {}),
+    ...(opts.windowChecks ? { windowChecks: opts.windowChecks } : {}),
     ...(opts.observers ? { observers: opts.observers } : {}),
     ...(opts.wakeHosts ? { wakeHosts: opts.wakeHosts } : {}),
     onIdleExit: () => {
