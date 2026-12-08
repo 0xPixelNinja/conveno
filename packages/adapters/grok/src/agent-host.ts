@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { open, readdir, readFile } from "node:fs/promises";
 import http2 from "node:http2";
 import { createConnection } from "node:net";
 import { join } from "node:path";
@@ -180,24 +180,300 @@ export async function sendMessage(
 /** What a session is doing: `idle`, `busy` (a turn runs or waits for the person) or `missing`. */
 export type HostStatus = "idle" | "busy" | "missing";
 
+/** How the host says the session's last turn ended, in Conveno's words (`TurnOutcome`). */
+export type HostTurnEnd = "completed" | "interrupted" | "failed" | "max_tokens" | "refused";
+
+/** The host's view of one session: what it is doing and how its last turn ended. */
+export interface HostState {
+  status: HostStatus;
+  /** Unset while the host has not finished a turn in this session, or says nothing about it. */
+  lastTurn?: HostTurnEnd;
+}
+
 const STATUS_IDLE = "AGENT_HOST_SESSION_STATUS_IDLE";
+
+/** An enum the host sends as its name (`AGENT_HOST_TURN_OUTCOME_FAILED`) or its number. */
+function enumIs(v: unknown, name: string, num: number): boolean {
+  return (typeof v === "string" && v.endsWith(`_${name}`)) || v === num;
+}
+
+/**
+ * How the last turn ended, from a `ListSessions` row's `lastTurnOutcome` and `lastTurnStopReason`.
+ * A cancel (the person's Ctrl+C, a client quit) is `interrupted`; a failure is `failed`; a turn
+ * that stopped for the model's limit or a refusal says so.
+ */
+export function turnEndOf(row: Record<string, unknown>): HostTurnEnd | undefined {
+  const o = row.lastTurnOutcome;
+  const r = row.lastTurnStopReason;
+  if (enumIs(r, "CLIENT_QUIT", 1000)) return "interrupted";
+  if (enumIs(o, "INTERRUPTED", 2)) return "interrupted";
+  if (enumIs(r, "REFUSAL", 2)) return "refused";
+  if (enumIs(r, "MAX_TOKENS", 3)) return "max_tokens";
+  if (enumIs(o, "FAILED", 3)) return "failed";
+  if (enumIs(o, "COMPLETED", 1)) return "completed";
+  return undefined;
+}
 
 /**
  * The state of one session from `ListSessions`. `missing` when the host does not list it. Any
  * status that is not idle (RUNNING, AWAITING_INPUT, ...) counts as busy: a turn that waits for the
  * person has not ended.
  */
-export async function sessionStatus(
+export async function sessionState(
   socket: string,
   sessionId: string,
   timeoutMs?: number,
-): Promise<HostStatus> {
+): Promise<HostState> {
   const r = await call(socket, "ListSessions", { allWorkspaces: true, sessionId }, timeoutMs);
   const list = Array.isArray(r.sessions) ? r.sessions : [];
   const row = list.find(
     (s): s is Record<string, unknown> =>
       s !== null && typeof s === "object" && (s as Record<string, unknown>).sessionId === sessionId,
   );
-  if (!row) return "missing";
-  return row.status === STATUS_IDLE ? "idle" : "busy";
+  if (!row) return { status: "missing" };
+  const lastTurn = turnEndOf(row);
+  return {
+    status: row.status === STATUS_IDLE ? "idle" : "busy",
+    ...(lastTurn !== undefined ? { lastTurn } : {}),
+  };
+}
+
+/** `sessionState`'s status alone. */
+export async function sessionStatus(
+  socket: string,
+  sessionId: string,
+  timeoutMs?: number,
+): Promise<HostStatus> {
+  return (await sessionState(socket, sessionId, timeoutMs)).status;
+}
+
+/* ---------- the answer, from the host itself ---------- */
+
+/** One field of a protobuf message: its number and a varint, or the bytes of a nested value. */
+type Field = { n: number; bytes?: Buffer };
+
+/** The fields of a protobuf message; null when the bytes are not one. Only what the answer needs. */
+function fields(buf: Buffer): Field[] | null {
+  const out: Field[] = [];
+  let i = 0;
+  const varint = (): number | null => {
+    let r = 0;
+    let shift = 0;
+    for (;;) {
+      const b = buf[i++];
+      if (b === undefined || shift > 49) return null;
+      r += (b & 127) * 2 ** shift;
+      if ((b & 128) === 0) return r;
+      shift += 7;
+    }
+  };
+  while (i < buf.length) {
+    const tag = varint();
+    if (tag === null || tag < 8) return null;
+    const n = Math.floor(tag / 8);
+    const wire = tag % 8;
+    if (wire === 0) {
+      if (varint() === null) return null;
+      out.push({ n });
+    } else if (wire === 1 || wire === 5) {
+      i += wire === 1 ? 8 : 4;
+      if (i > buf.length) return null;
+      out.push({ n });
+    } else if (wire === 2) {
+      const len = varint();
+      if (len === null || i + len > buf.length) return null;
+      out.push({ n, bytes: buf.subarray(i, i + len) });
+      i += len;
+    } else return null;
+  }
+  return out;
+}
+
+/** The text of a field-1 string of a message, when the bytes are a message that starts like one. */
+function firstString(buf: Buffer | undefined): string | undefined {
+  const f = buf ? fields(buf)?.find((x) => x.n === 1 && x.bytes !== undefined) : undefined;
+  if (!f?.bytes) return undefined;
+  const text = f.bytes.toString("utf8");
+  // A string field, not a nested message or a blob id: valid UTF-8 without control bytes.
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: that is the point
+  return text.includes("\ufffd") || /[\u0000-\u0008\u000e-\u001f]/.test(text) ? undefined : text;
+}
+
+/** How many of the newest turns are looked at to find the one Conveno's prompt started. */
+const TURNS_LOOKED_AT = 4;
+
+/**
+ * The answer of a session's turn from the host's own record (`ReadSession`, then the turn's blobs),
+ * which holds it also in a window that never showed the turn (the transcript on disk is written by
+ * the window, so it stays empty there). A turn is a message of the person's prompt and its steps;
+ * a step is the model's text, a tool call or its thinking, told apart by the field the step uses.
+ * The answer is the last step of text. With `prompt`, the newest turn whose prompt contains it
+ * (the turn Conveno started), else the newest turn. Undefined when the turn has no text (yet), or
+ * when any of it does not read the way it was checked (Grok 2.0.15): the caller falls back.
+ */
+export async function hostAnswer(
+  socket: string,
+  sessionId: string,
+  prompt?: string,
+): Promise<string | undefined> {
+  if (!SAFE_ID.test(sessionId)) return undefined;
+  const read = await call(socket, "ReadSession", { sessionId });
+  const state = (read.checkpoint as { conversationState?: { turns?: unknown } } | undefined)
+    ?.conversationState;
+  const turns = Array.isArray(state?.turns)
+    ? state.turns.filter((t): t is string => typeof t === "string")
+    : [];
+  const blobs = async (ids: string[]): Promise<Map<string, Buffer>> => {
+    const got = new Map<string, Buffer>();
+    if (ids.length === 0) return got;
+    const r = await call(socket, "GetSessionBlobs", { sessionId, blobIds: ids });
+    for (const b of Array.isArray(r.blobs) ? r.blobs : []) {
+      const row = b as { blobId?: unknown; data?: unknown };
+      if (typeof row.blobId === "string" && typeof row.data === "string") {
+        got.set(row.blobId, Buffer.from(row.data, "base64"));
+      }
+    }
+    return got;
+  };
+  const needle = prompt?.trim();
+  const newest = turns.slice(-TURNS_LOOKED_AT).reverse();
+  const turnBlobs = await blobs(newest);
+  for (const id of newest) {
+    const turn = turnBlobs.get(id);
+    // The turn is a message whose first field holds the prompt's blob id and the step blob ids.
+    const body = turn ? fields(turn)?.find((f) => f.n === 1)?.bytes : undefined;
+    const parts = body ? fields(body) : null;
+    if (!parts) continue;
+    const ids = (n: number) =>
+      parts
+        .filter((f) => f.n === n && f.bytes?.length === 32)
+        .map((f) => (f.bytes as Buffer).toString("base64"));
+    const [promptId] = ids(1);
+    const stepIds = ids(2);
+    if (needle !== undefined && needle !== "") {
+      const asked = promptId ? firstString((await blobs([promptId])).get(promptId)) : undefined;
+      if (asked === undefined || !asked.includes(needle)) continue;
+    }
+    const steps = await blobs(stepIds);
+    for (const sid of [...stepIds].reverse()) {
+      // Field 1 of a step is the model's text; 2 is a tool call, 3 its thinking.
+      const step = steps.get(sid);
+      const message = step ? fields(step)?.find((f) => f.n === 1)?.bytes : undefined;
+      const text = firstString(message)?.trim();
+      if (text) return text;
+    }
+    return undefined;
+  }
+  return undefined;
+}
+
+/** How much of a transcript's end is read to find the last answer. */
+const ANSWER_TAIL_BYTES = 4 * 1024 * 1024;
+
+/**
+ * The text of a transcript line's blocks (`{ role, message: { content: [{ type: "text", text }] } }`),
+ * and whether the line is the person's (or Conveno's) prompt rather than a tool result.
+ */
+function lineText(row: unknown): { role: string; text: string; hasText: boolean } | undefined {
+  if (row === null || typeof row !== "object") return undefined;
+  const r = row as { role?: unknown; message?: { content?: unknown } };
+  const content = r.message?.content;
+  if (typeof r.role !== "string") return undefined;
+  let text = "";
+  let hasText = false;
+  if (typeof content === "string") {
+    text = content;
+    hasText = true;
+  } else if (Array.isArray(content)) {
+    for (const b of content) {
+      if (b !== null && typeof b === "object" && (b as { type?: unknown }).type === "text") {
+        const t = (b as { text?: unknown }).text;
+        if (typeof t === "string") {
+          text += t;
+          hasText = true;
+        }
+      }
+    }
+  }
+  return { role: r.role, text, hasText };
+}
+
+/** Where Grok keeps a session's transcript: `agent-host/projects/<folder>/agent-transcripts/<id>/<id>.jsonl`. */
+async function transcriptFile(grokHome: string, sessionId: string): Promise<string | undefined> {
+  if (!SAFE_ID.test(sessionId)) return undefined;
+  const projects = join(grokHome, "agent-host", "projects");
+  let folders: string[];
+  try {
+    folders = await readdir(projects);
+  } catch {
+    return undefined;
+  }
+  for (const f of folders) {
+    const file = join(projects, f, "agent-transcripts", sessionId, `${sessionId}.jsonl`);
+    try {
+      await (await open(file, "r")).close();
+      return file;
+    } catch {
+      // Not in this project folder.
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The last answer of a session's last turn, read from Grok's transcript on disk: the text of the
+ * last assistant message after the last prompt. Undefined when there is no transcript or the turn
+ * has no text yet. After a cancel it is whatever was written before it, which is the partial answer.
+ * With `prompt` (the text Conveno sent), the answer is the one to that prompt, even when the person
+ * typed something after it that the host queued behind; a prompt not found in the transcript's end
+ * means the last turn.
+ */
+export async function lastAnswer(
+  grokHome: string,
+  sessionId: string,
+  prompt?: string,
+): Promise<string | undefined> {
+  const file = await transcriptFile(grokHome, sessionId);
+  if (!file) return undefined;
+  try {
+    const h = await open(file, "r");
+    try {
+      const { size } = await h.stat();
+      const length = Math.min(size, ANSWER_TAIL_BYTES);
+      const buf = Buffer.alloc(length);
+      await h.read(buf, 0, length, size - length);
+      const lines = buf.toString("utf8").split("\n");
+      // A tail cut inside a line: that line is not whole.
+      if (size > length) lines.shift();
+      const needle = prompt?.trim();
+      // One entry per prompt, with the last assistant text written after it.
+      const turns: { asked: boolean; answer: string }[] = [];
+      for (const line of lines) {
+        if (line.trim() === "") continue;
+        let row: ReturnType<typeof lineText>;
+        try {
+          row = lineText(JSON.parse(line));
+        } catch {
+          continue;
+        }
+        if (!row) continue;
+        if (row.role === "user" && row.hasText) {
+          turns.push({
+            asked: needle !== undefined && needle !== "" && row.text.includes(needle),
+            answer: "",
+          });
+        } else if (row.role === "assistant" && row.text.trim() !== "") {
+          const turn = turns.at(-1);
+          if (turn) turn.answer = row.text;
+        }
+      }
+      const turn = turns.findLast((t) => t.asked) ?? turns.at(-1);
+      const text = (turn?.answer ?? "").trim();
+      return text === "" ? undefined : text;
+    } finally {
+      await h.close();
+    }
+  } catch {
+    return undefined;
+  }
 }

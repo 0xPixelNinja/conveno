@@ -82,7 +82,7 @@ export function taskTitle(m: Message): string {
 /**
  * A message from the lead (or the session that spawned the recipient) to a helper opens a task on
  * it. A message sent record only, one to the lead itself, and one from the person do not. A reply
- * to the same helper keeps the task's title: it continues the task.
+ * to the same helper keeps the task's title: it continues the task. True when a task was opened.
  */
 export function noteTask(daemon: Daemon, message: Message, recipient: SessionRow): boolean {
   const from = message.from as SessionId;

@@ -107,6 +107,69 @@ describe("task results", () => {
     expect(got[0]?.result?.afterPerson).toBe(true);
   });
 
+  it("says in the send result when no answer comes back by itself, and whether the window is busy", async () => {
+    const { c, lead, worker } = await setup();
+    const third = (await register(c, { name: "oc", cli: "opencode" })).session;
+    // The lead's message is a task.
+    const task = await send(c, lead.id, "agy", "Build it");
+    expect(task.task).toBe(true);
+    expect(task.noAnswer).toBeUndefined();
+    expect(task.deliveredTo.busy).toBeUndefined();
+    // A helper writing to another helper opens no task, and another session leads.
+    const peer = await send(c, worker.id, third.name, "Look at this");
+    expect(peer.task).toBeUndefined();
+    expect(peer.noAnswer).toBe("other_lead");
+    // To the lead, in a reply, or record only: nothing to warn about.
+    expect((await send(c, worker.id, "lead", "Done")).noAnswer).toBeUndefined();
+    expect((await send(c, worker.id, third.name, "fyi", { wake: false })).noAnswer).toBeUndefined();
+    // A window in a turn says so.
+    await c.call("turn.start", { sessionId: third.id });
+    expect((await send(c, lead.id, third.name, "next")).deliveredTo.busy).toBe(true);
+  });
+
+  it("says no_lead when nobody leads", async () => {
+    h = await startHarness();
+    const c = await h.authed();
+    const a = (await register(c, { name: "a", cli: "claude" })).session;
+    const b = (await register(c, { name: "b", cli: "codex" })).session;
+    const r = await send(c, a.id, b.name, "Do this");
+    expect(r.task).toBeUndefined();
+    expect(r.noAnswer).toBe("no_lead");
+  });
+
+  it("a woken turn that ended without any hook reports its tasks, so the person's next turn is not their answer", async () => {
+    const { c, lead, worker } = await setup();
+    const first = (await send(c, lead.id, "agy", "Write the essay")).message;
+    await send(c, lead.id, "agy", "Say KIWI");
+    // One wake hands over both. Grok runs no hook for it: the listener ends the turn when the host
+    // says it was cancelled.
+    expect((await wake(c, worker.id)).messages).toHaveLength(2);
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "interrupted",
+      finalText: "Rivers are",
+      nativeTurnId: "w1",
+    });
+    let got = await results(c, lead.id);
+    expect(got).toHaveLength(1);
+    expect(got[0]?.result).toMatchObject({ outcome: "interrupted", task: first.id });
+    expect(got[0]?.result?.alsoFor).toEqual(["Say KIWI"]);
+    // The person types afterwards: their turn is marked as theirs and is not the answer of the tasks.
+    await c.call("turn.start", { sessionId: worker.id });
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "completed",
+      finalText: "DONE",
+    });
+    got = await results(c, lead.id);
+    expect(got).toHaveLength(2);
+    expect(bodyOf(got[0]).text).toBe("DONE");
+    expect(got[0]?.result).toMatchObject({ outcome: "completed", afterPerson: true });
+    expect(got[0]?.result?.alsoFor).toBeUndefined();
+  });
+
   it("posts nothing for Conveno's own continuation turn, and still reports a later typed turn", async () => {
     const { c, lead, worker } = await setup();
     await send(c, lead.id, "agy", "Say hi");

@@ -211,6 +211,11 @@ const SendResult = z.object({
   delivery: DeliveryTier,
   /** The message is a task: the recipient's answer comes back to the sender by itself. */
   task: z.literal(true).optional(),
+  /**
+   * The message is no task, because the sender is not the lead: `no_lead` when nobody leads,
+   * `other_lead` when another session does. No answer comes back by itself.
+   */
+  noAnswer: z.enum(["no_lead", "other_lead"]).optional(),
   deliveredTo: z.object({
     id: SessionId,
     name: z.union([SessionName, RemoteSessionName, z.literal(OWNER_ALIAS)]),
@@ -218,6 +223,8 @@ const SendResult = z.object({
     presence: z.enum(["here", "away", "offline"]).optional(),
     /** An Antigravity window with no first turn yet: the message waits for the person to type there. */
     awaitsFirstMessage: z.literal(true).optional(),
+    /** The recipient is in a turn: the message starts after it. Unset: it starts now. */
+    busy: z.literal(true).optional(),
   }),
 });
 

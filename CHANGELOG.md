@@ -30,6 +30,10 @@
 
 ### Fixed
 
+- Grok Build: a helper window that Conveno woke now reports back. Before, the lead heard nothing, the task stayed open, and the next thing you typed in that window was sent to the lead as the answer. Now the lead gets the answer when the turn ends, an "interrupted" result with what was written so far if you press Ctrl+C, and a "failed" result if the turn fails. What you type later is marked as typed by you.
+- `conveno setup --cli grok` (or any `--cli`) now adds to the tools you already chose and keeps your lead. Before, it replaced the list with that one tool and dropped the lead, so "tell it to ..." stopped bringing answers back. The setup screen also keeps ticking the tools that are already connected, so adding one no longer asks to remove the others.
+- Grok Build as lead: questions for you now show on Conveno's screen, not as a box in Grok. Grok 2.0.15 keeps a closed box on screen and ignores its keys, which hid the next question.
+- A message to a helper from a session that is not the lead now says so: no answer comes back by itself, and how to become the lead. A message to an idle window says it starts now, a busy one that it starts after its current turn.
 - Closing your lead's window and opening the same tool again in the same folder now keeps the lead. The new window is the lead, with the same name, helpers, open tasks and waiting results, so what it sends comes back to it. Before, it became a second session with the same name, the lead stayed on the closed one and no results came back. The first new window takes it. This works for every tool.
 - Mail for a closed session no longer reaches a new window of the same tool in that folder. The notice that a closed lead lost its role was handed to the new window, which then thought it had lost the role.
 - Grok Build 2 on Windows is woken again. The Conveno listener cannot run there yet, so Grok is asked to start the watcher as before.

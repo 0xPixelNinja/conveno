@@ -211,17 +211,46 @@ export function deliverFrom(
   daemon.store.insertMessage(message, targetRow.id, at, sender.hops);
   const isTask = noteTask(daemon, message, targetRow);
   emitMessage(daemon, message, targetRow.id);
+  // A session that is not the lead gets no answer by itself: its message opens no task.
+  const noAnswer = answerNote(daemon, sender.id, targetRow, message, isTask, fromLead);
   return {
     message,
     delivery: tierFor(daemon, targetRow),
     ...(isTask ? { task: true as const } : {}),
+    ...(noAnswer ? { noAnswer } : {}),
     deliveredTo: {
       id: targetRow.id,
       name: targetRow.name,
       presence: presenceOf(target),
+      ...(targetRow.status === "busy" ? { busy: true as const } : {}),
       ...(awaitsFirstMessage(daemon, targetRow) ? { awaitsFirstMessage: true as const } : {}),
     },
   };
+}
+
+/**
+ * Why a message from a window to another session opens no task, when its sender may have meant
+ * one: `no_lead` (nobody leads) or `other_lead` (another session leads). Nothing for the lead's
+ * own messages, replies, record-only and system messages, and mail to the lead, to oneself or to
+ * the session the sender reports to.
+ */
+function answerNote(
+  daemon: Daemon,
+  from: SessionId,
+  to: SessionRow,
+  message: Message,
+  isTask: boolean,
+  fromLead: boolean | undefined,
+): "no_lead" | "other_lead" | undefined {
+  if (isTask || from === OWNER_SESSION_ID || fromLead !== false) return undefined;
+  if (message.kind === "system" || message.quiet === true || message.replyTo !== undefined) {
+    return undefined;
+  }
+  const lead = orchestratorNow(daemon);
+  const sender = daemon.store.getSession(from);
+  if (to.id === lead || to.id === from) return undefined;
+  if (sender && (sender.spawnedBy === to.id || sender.reportsTo === to.id)) return undefined;
+  return lead === null ? "no_lead" : "other_lead";
 }
 
 /** The last messages between sessions, oldest first, for the app's activity list. */

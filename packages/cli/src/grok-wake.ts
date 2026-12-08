@@ -4,13 +4,17 @@ import {
   AGENT_HOST_MIN_VERSION,
   AgentHostError,
   agentHostSupported,
+  type HostTurnEnd,
+  hostAnswer,
   type Lease,
+  lastAnswer,
   readLease,
   sendMessage,
+  sessionState,
   sessionStatus,
 } from "@conveno/adapter-grok";
 import { type ConvenoClient, parseCliVersion, runWaker as sharedWaker } from "@conveno/core";
-import type { Session } from "@conveno/protocol";
+import { FINAL_TEXT_MAX_CHARS, type Session } from "@conveno/protocol";
 import { type Ctx, connectOpts } from "./ctx.js";
 
 /**
@@ -26,9 +30,11 @@ import { type Ctx, connectOpts } from "./ctx.js";
  * socket) leaves the window's Conveno session without a listener, which is exactly when the Stop
  * hook asks the agent for the watcher instead.
  *
- * A turn started this way fires no `UserPromptSubmit` or `Stop` hook, so the session would stay
- * busy: after each send this follows the host's status (`ListSessions`) and ends the turn in the
- * daemon once the host says the session is idle.
+ * A turn started this way fires no `UserPromptSubmit`, `Stop`, `StopFailure` or `StopCancelled`
+ * hook, so the session would stay busy and a task the lead gave would never be answered: after each
+ * send this follows the host's status (`ListSessions`) and, once the host says the session is idle,
+ * ends the turn in the daemon with how it ended (finished, cancelled, failed) and its answer, read
+ * from the session's transcript on disk. That is the result the lead gets.
  */
 
 /** The shared waker of `@conveno/core`. */
@@ -48,6 +54,8 @@ export interface GrokWakeDeps {
   statusMs?: number;
   /** How long an idle host after a send counts as "the turn never started". Default 5 s. */
   startGraceMs?: number;
+  /** How long to wait between looks for the answer. Default 300 ms. */
+  answerWaitMs?: number;
   /** Replaces the agent host calls, for tests. */
   host?: Partial<HostApi>;
 }
@@ -57,9 +65,33 @@ export interface HostApi {
   readLease: typeof readLease;
   sendMessage: typeof sendMessage;
   sessionStatus: typeof sessionStatus;
+  /** How the host says the last turn ended. */
+  turnEnd(socket: string, sessionId: string): Promise<HostTurnEnd | undefined>;
+  /**
+   * The answer to `prompt` (the text Conveno sent): from the host's own record of the turn, which
+   * a window that never showed the turn lacks in its transcript, else from Grok's transcript.
+   */
+  lastAnswer(
+    socket: string,
+    grokHome: string,
+    sessionId: string,
+    prompt?: string,
+  ): Promise<string | undefined>;
 }
 
-const REAL_HOST: HostApi = { readLease, sendMessage, sessionStatus };
+const REAL_HOST: HostApi = {
+  readLease,
+  sendMessage,
+  sessionStatus,
+  turnEnd: async (socket, id) => (await sessionState(socket, id)).lastTurn,
+  lastAnswer: async (socket, grokHome, id, prompt) =>
+    (await hostAnswer(socket, id, prompt).catch(() => undefined)) ??
+    (await lastAnswer(grokHome, id, prompt)),
+};
+
+/** How many times, and how far apart, the answer is looked for when the turn ended without text. */
+const ANSWER_TRIES = 4;
+const ANSWER_WAIT_MS = 300;
 
 /** A Grok conversation id: a UUID in practice. It names a file and goes into a JSON field. */
 const CONVERSATION = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
@@ -255,6 +287,7 @@ async function listen(a: ListenArgs): Promise<Ended> {
       signal.addEventListener("abort", done, { once: true });
     });
   const windowOpen = (): boolean => ctx.isAlive(lease.windowPid);
+  const grokHome = ctx.env.GROK_HOME || join(ctx.home, ".grok");
 
   let client: ConvenoClient | undefined;
   let retry = retryBase;
@@ -308,11 +341,39 @@ async function listen(a: ListenArgs): Promise<Ended> {
       const sessionId = session.id;
       // One tracker of the running turn at a time; a new send restarts its clock.
       let sentAt = 0;
+      let turnId: string | undefined;
+      let sentText: string | undefined;
       let tracking: Promise<void> | undefined;
       const follow = (): Promise<void> => {
         sentAt = Date.now();
         tracking ??= (async () => {
           let sawBusy = false;
+          let gone = false;
+          /** How the turn ended and what it said, for the lead. Never throws. */
+          const reportOf = async (): Promise<{
+            outcome?: HostTurnEnd;
+            finalText?: string;
+            nativeTurnId?: string;
+          }> => {
+            // A host that does not say how the turn ended is taken as finished: the lead then hears
+            // that Conveno could not read the answer, and the tasks do not wait for a person's turn.
+            const outcome = await host
+              .turnEnd(lease.socket, conversation)
+              .catch(() => undefined)
+              .then((o) => o ?? ("completed" as const));
+            let text: string | undefined;
+            for (let i = 0; i < ANSWER_TRIES && text === undefined && !signal.aborted; i++) {
+              if (i > 0) await sleep(deps.answerWaitMs ?? ANSWER_WAIT_MS);
+              text = await host
+                .lastAnswer(lease.socket, grokHome, conversation, sentText)
+                .catch(() => undefined);
+            }
+            return {
+              outcome,
+              ...(text !== undefined ? { finalText: text.slice(0, FINAL_TEXT_MAX_CHARS) } : {}),
+              ...(turnId !== undefined ? { nativeTurnId: turnId } : {}),
+            };
+          };
           try {
             for (;;) {
               await sleep(statusMs);
@@ -329,10 +390,13 @@ async function listen(a: ListenArgs): Promise<Ended> {
                 status === "missing" ||
                 (status === "idle" && (sawBusy || Date.now() - sentAt > startGraceMs))
               ) {
+                gone = status === "missing";
                 break;
               }
             }
-            await c["turn.end"]({ sessionId, allowContinue: false });
+            // The window is gone: the turn has no end to report, and the tasks wait for the next one.
+            const report = gone ? {} : await reportOf();
+            await c["turn.end"]({ sessionId, allowContinue: false, ...report });
           } catch {
             // An older daemon, or the connection broke: the next hook or wake corrects the state.
           } finally {
@@ -353,7 +417,10 @@ async function listen(a: ListenArgs): Promise<Ended> {
         ...(deps.retryMs === undefined ? {} : { retryMs: deps.retryMs }),
         inject: async (text, messages) => {
           try {
-            await host.sendMessage(lease.socket, conversation, wakeText(text, messages.length));
+            const shown = wakeText(text, messages.length);
+            const sent = await host.sendMessage(lease.socket, conversation, shown);
+            turnId = sent.turnId;
+            sentText = shown;
             failures = 0;
             void follow();
             return true;

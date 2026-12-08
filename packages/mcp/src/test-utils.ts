@@ -31,13 +31,17 @@ export class FakeDaemon {
   readonly sessions = new Map<SessionId, Session>();
   readonly mailboxes = new Map<SessionId, MailboxEntry[]>();
   readonly calls: { method: string; params: unknown }[] = [];
+  /** Added to the next `message.send` results, as the daemon would (`noAnswer`, `task`). */
+  sendExtra: { noAnswer?: "no_lead" | "other_lead"; task?: true } = {};
+  /** Recipients in a turn: their `deliveredTo` says `busy`. */
+  readonly busy = new Set<string>();
   /** Sessions unregistered without a pid: the real daemon refuses their heartbeats. */
   readonly retired = new Set<SessionId>();
   holder: SessionId | null = null;
   readonly deviceId: DeviceId = newDeviceId();
   now = (): string => new Date().toISOString();
   /** Delivery tier the fake reports per recipient id; `inbox` when not set. */
-  tiers = new Map<string, "inbox" | "next_turn">();
+  tiers = new Map<string, "inbox" | "next_turn" | "live">();
   /** Sessions that report `awaitsFirstMessage` when a message is sent to them. */
   awaitingFirst = new Set<string>();
   private all = (): Session[] => [...this.sessions.values()];
@@ -240,12 +244,17 @@ export class FakeDaemon {
         this.mailboxes.get(target.id)?.push(createEntry(message, this.now()));
         return {
           message,
-          delivery: (this.tiers.get(target.id as string) ?? "inbox") as "inbox" | "next_turn",
+          delivery: (this.tiers.get(target.id as string) ?? "inbox") as
+            | "inbox"
+            | "next_turn"
+            | "live",
           // A message from the lead to anyone else is a task, as in the daemon.
           ...(this.holder === from.id && target.id !== from.id ? { task: true as const } : {}),
+          ...this.sendExtra,
           deliveredTo: {
             id: target.id,
             name: target.name as Session["name"],
+            ...(this.busy.has(target.id as string) ? { busy: true as const } : {}),
             ...(this.awaitingFirst.has(target.id as string)
               ? { awaitsFirstMessage: true as const }
               : {}),

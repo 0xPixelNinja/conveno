@@ -101,6 +101,15 @@ async function toolsToSet(
   return { adapters: ctx.adapters.filter((a) => saved.includes(a.cli)), explicit: false };
 }
 
+/**
+ * `--cli` adds to the saved choice: the tools set up before stay chosen, and so does the lead. Only
+ * the wizard, where the person ticks the whole list, replaces it.
+ */
+async function saveExplicit(ctx: Ctx, installed: Found[]): Promise<void> {
+  const before = await chosenTools(ctx);
+  saveChoice(ctx, [...before, ...installed.map((f) => f.adapter.cli)]);
+}
+
 /** `notes`: what to say instead of the config path for a tool whose version is flagged, as doctor does. */
 function printDetections(
   ctx: Ctx,
@@ -460,7 +469,13 @@ export async function runInit(ctx: Ctx, argv: string[], name: SetupName = "init"
   if (typeof lead === "string") {
     const rawCli = early?.values.cli;
     const picked = await toolsToSet(ctx, typeof rawCli === "string" ? rawCli : undefined);
-    if ("adapters" in picked && !picked.adapters.some((a) => a.cli === lead)) {
+    // `--cli` adds to the saved choice, so a tool chosen earlier can lead too.
+    const earlier = "explicit" in picked && picked.explicit ? await chosenTools(ctx) : [];
+    if (
+      "adapters" in picked &&
+      !picked.adapters.some((a) => a.cli === lead) &&
+      !earlier.includes(lead as CliKind)
+    ) {
       return fail(ctx, {
         what: `${lead} is not one of the chosen AI tools, so it can't lead`,
         detail: [`Chosen: ${picked.adapters.map((a) => a.cli).join(", ") || "none"}.`],
@@ -657,11 +672,7 @@ async function initSetup(
     );
     if (!dryRun) {
       await approveTools(ctx, installed, accepted, new Set<CliKind>());
-      if (picked.explicit)
-        saveChoice(
-          ctx,
-          installed.map((f) => f.adapter.cli),
-        );
+      if (picked.explicit) await saveExplicit(ctx, installed);
     }
     outcome.offer = helpers;
     return 0;
@@ -724,11 +735,7 @@ async function initSetup(
   if (byCli.has("codex") && !approved.has("codex")) {
     ctx.out(`${t.status("info")} ${CODEX_NOTE}\n`);
   }
-  if (picked.explicit)
-    saveChoice(
-      ctx,
-      installed.map((f) => f.adapter.cli),
-    );
+  if (picked.explicit) await saveExplicit(ctx, installed);
   ctx.out(`  Next: type ${cmd(t, "conveno")} to open the app and see your sessions.\n`);
   outcome.offer = helpers;
   return 0;

@@ -335,14 +335,20 @@ const pushLog = (r: Row, lines: string[]): Row => ({
 export function reduce(s: State, a: Action): State {
   switch (a.type) {
     case "loaded": {
-      // The first setup starts with nothing ticked. A later one ticks what was chosen before,
-      // unless the person already ticked something while the tools were being looked up.
+      // The first setup starts with nothing ticked. A later one ticks what was chosen before and
+      // what is already connected (a saved choice that lost a tool must not turn adding one into
+      // removing the others), unless the person already ticked something while the tools were
+      // being looked up.
       const known = new Set(a.tools.map((t) => t.cli));
+      const before =
+        a.chosen.length === 0
+          ? []
+          : [...new Set([...a.chosen, ...a.tools.filter((t) => t.connected).map((t) => t.cli)])];
       const loaded: State = {
         ...s,
         tools: a.tools,
         signedIn: a.signedIn,
-        picked: s.touched ? s.picked : a.chosen.filter((c) => known.has(c)),
+        picked: s.touched ? s.picked : before.filter((c) => known.has(c)),
         pendingSubmit: false,
         ...(a.access ? { access: a.access } : {}),
       };
