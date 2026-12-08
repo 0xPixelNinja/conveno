@@ -254,7 +254,15 @@ export function bind(daemon: Daemon, p: IpcParams<"session.bind">) {
     ];
     if (pids.length > 0 && !pids.includes(p.hostPid)) {
       const mine = rows.filter((r) => r.hostPid === p.hostPid);
-      if (mine.length === 1 && mine[0]?.id !== holder.id) holder = undefined;
+      const first = mine[0];
+      if (mine.length === 1 && first && first.id !== holder.id) {
+        // The conversation's host is gone (the CLI's shared server restarted) and this host's
+        // session has no conversation yet: the same window under a new host, not a second terminal.
+        if (first.nativeId === undefined && pids.every((q) => !daemon.isAlive(q))) {
+          return { session: merge(daemon, first, holder, first.pid) };
+        }
+        holder = undefined;
+      }
     }
   }
   if (holder) {
@@ -276,7 +284,12 @@ export function bind(daemon: Daemon, p: IpcParams<"session.bind">) {
   // window's new session is merged into the conversation's old one, which keeps its id, mail and
   // lead role. From a hook only at a turn start, like any move of a window.
   const closed = row.deliveryTier === "acp" ? undefined : closedHolder(daemon, row, p.nativeId);
-  if (closed && (caller || p.turnStart)) return { session: merge(daemon, row, closed, p.pid) };
+  // A hook that is no turn start also names it when the window's session has no conversation yet
+  // (the CLI's shared server restarted and the window's MCP server registered again): that session
+  // is the old one's window, whatever the hook is.
+  if (closed && (caller || p.turnStart || row.nativeId === undefined)) {
+    return { session: merge(daemon, row, closed, p.pid) };
+  }
   if (!caller) touchHook(daemon, row.id);
   // An old conversation finishing (a Stop, an idle) must not change the window's state. A window
   // that has no conversation yet has none to protect.
@@ -318,6 +331,42 @@ function takeNative(
   return view(daemon, requireSession(daemon, row.id));
 }
 
+/** The session of a folder whose last window closed, back online for a new window. */
+function reopenClosed(daemon: Daemon, p: IpcParams<"session.window">): SessionRow | undefined {
+  const closed = daemon.store
+    .allSessions()
+    .filter(
+      (r) =>
+        r.cli === p.cli &&
+        r.status === "offline" &&
+        daemon.windowClosed.has(r.id) &&
+        !isRetired(r) &&
+        r.deliveryTier !== "acp" &&
+        samePath(r.cwd, p.cwd, daemon.platform),
+    );
+  const row =
+    closed.find((r) => p.nativeId !== undefined && r.nativeId === p.nativeId) ??
+    closed.find((r) => daemon.store.holder() === r.id) ??
+    closed[closed.length - 1];
+  if (!row) return undefined;
+  const fields: Parameters<Store["updateSession"]>[1] = {
+    status: "idle",
+    turnHops: 0,
+    awaySince: null,
+    lastSeenAt: daemon.iso(),
+  };
+  const named = namedOf(daemon.store.allSessions());
+  if (named.some((s) => s.id !== row.id && s.status !== "offline" && s.name === row.name)) {
+    fields.name = generateSessionName(row.cli, baseName(row.repoRoot ?? row.cwd), named);
+  }
+  daemon.store.updateSession(row.id, fields);
+  daemon.windowClosed.delete(row.id);
+  daemon.offlineSince.delete(row.id);
+  emitSession(daemon, row.id, "updated");
+  daemonWake(daemon, row.id);
+  return requireSession(daemon, row.id);
+}
+
 /**
  * The session of one window of a CLI that tells windows of a folder apart (OpenCode). The window
  * holds one session for as long as it lives: the folder's session when no live window holds it, a
@@ -342,6 +391,10 @@ export function window(daemon: Daemon, p: IpcParams<"session.window">) {
       free[0];
     if (!row && folder[0]) row = addWindowRow(daemon, folder[0]);
   }
+  // Every window of the folder closed and the folder's session went offline with it (its MCP
+  // server lives on in OpenCode's service): a new window takes it back, the conversation it shows
+  // first.
+  if (!row) row = reopenClosed(daemon, p);
   if (!row) return { session: null };
   daemon.windowPids.set(row.id, p.windowPid);
   touchHook(daemon, row.id);
@@ -387,6 +440,7 @@ function resumeByHook(daemon: Daemon, p: IpcParams<"session.bind">) {
   });
   daemon.offlineSince.delete(closed.id);
   daemon.ended.delete(closed.id);
+  daemon.windowClosed.delete(closed.id);
   daemon.attached.delete(closed.id);
   touchHook(daemon, closed.id);
   emitSession(daemon, closed.id, "updated");
@@ -439,6 +493,13 @@ export function merge(
     if (lead) daemon.store.setHolder(into.id, "merged", at);
     for (const r of reports) daemon.store.updateSession(r.id, { reportsTo: into.id });
     const fields: Parameters<Store["updateSession"]>[1] = { lastSeenAt: at, awaySince: null };
+    // A survivor whose host is gone (the CLI's shared server restarted) runs under the caller's
+    // host now, online or not.
+    if (into.status !== "offline" && into.hostPid !== undefined && !daemon.isAlive(into.hostPid)) {
+      if (from.hostPid !== undefined) fields.hostPid = from.hostPid;
+      if (from.hostPids !== undefined) fields.hostPids = from.hostPids;
+      if (from.pid !== undefined) fields.pid = from.pid;
+    }
     if (into.status === "offline") {
       fields.status = "idle";
       fields.turnHops = 0;
@@ -475,6 +536,7 @@ export function merge(
   daemon.woken.delete(from.id);
   daemon.attached.delete(from.id);
   daemon.windowPids.delete(from.id);
+  daemon.windowClosed.delete(from.id);
   daemon.hookAt.delete(from.id);
   daemon.offlineSince.delete(from.id);
   daemon.lastSent.delete(from.id);
@@ -489,6 +551,7 @@ export function merge(
   }
   if (back) daemon.offlineSince.delete(into.id);
   daemon.ended.delete(into.id);
+  daemon.windowClosed.delete(into.id);
   for (const r of reports) emitSession(daemon, r.id, "updated");
   emitSession(daemon, into.id, "updated");
   // The moved mail may now wake the survivor.

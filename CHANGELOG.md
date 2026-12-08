@@ -35,6 +35,10 @@
 - Conveno's own notes to the lead (such as "call show_need") are now marked as coming from Conveno, so the lead opens the question box instead of treating them as a message from another session.
 - In the lead's question box, a typed reply can be sent on its own and is no longer dropped when a choice is also picked. The typed reply wins.
 - When you answered in the helper's own window, the lead is now told it was answered there, not that the helper "stopped waiting".
+- OpenCode: a window you close now goes offline within seconds, and messages for it wait. Before, the session stayed idle and a message ran a turn in OpenCode's background service with no window open. Opening a window in the folder again brings the session back with its messages.
+- Codex: a window you quit no longer takes work. A message for it waits until you open Codex in that folder again, instead of running a turn nobody sees.
+- Codex: after you stop a turn (Esc, declining an approval, Ctrl+C) the next task from the lead wakes Codex again. Before, it waited until you typed something.
+- Codex: when Codex restarts its background server by itself (it does this after updates), the window keeps its Conveno session, its open task and its result. Before, the window came back as a new session and the lead never got the result.
 - A message to "claude", "codex", "antigravity" and the other tools' plain names now reaches the one other window of that tool. With several, the reply lists them: "There are 2 Claude Code windows: claude@a-1, claude@b-2. Pick one." A session's exact name still wins.
 - Codex as the lead: while Conveno's own question box is open, the lead no longer also shows as "needs you · Codex is waiting for your permission".
 - Antigravity: the relay command now prints one short line ("Relay on. End your turn now.") and the model is asked to reply with just "Done". Before, it printed nothing, and one model thought for minutes about an empty reply while another ran the command twice. Running it twice is harmless.

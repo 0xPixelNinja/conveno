@@ -77,6 +77,14 @@ export function requireSession(daemon: Daemon, id: string): SessionRow {
   return row;
 }
 
+function windowClosedError(row: SessionRow): ConvenoError {
+  return new ConvenoError(
+    RpcErrorCode.NotFound,
+    `Session "${row.name}" is offline: its window closed. Its mail is kept until it is resumed.`,
+    "session_offline",
+  );
+}
+
 function endedError(row: SessionRow): ConvenoError {
   return new ConvenoError(
     RpcErrorCode.NotFound,
@@ -93,6 +101,7 @@ function endedError(row: SessionRow): ConvenoError {
 export function requireOnline(daemon: Daemon, id: string): SessionRow {
   const row = requireSession(daemon, id);
   if (isRetired(row) || daemon.ended.has(row.id)) throw endedError(row);
+  if (daemon.windowClosed.has(row.id)) throw windowClosedError(row);
   if (isHere(row)) return row;
   return revive(daemon, row);
 }
@@ -279,7 +288,8 @@ export function adoptTarget(
   ) {
     return before;
   }
-  if (acp || p.hostPid === undefined || !oneWindowPerHost(p.cli)) return undefined;
+  if (acp || p.hostPid === undefined) return undefined;
+  if (!oneWindowPerHost(p.cli)) return restartedHost(daemon, rows, p);
   const same = rows.filter(
     (r) =>
       !daemon.ended.has(r.id) &&
@@ -291,6 +301,38 @@ export function adoptTarget(
   // A session that is away or closed is taken back only in its own folder.
   const back = same.filter((r) => samePath(r.cwd, p.cwd, daemon.platform));
   return back.length > 0 ? pick(back) : undefined;
+}
+
+/** A host that went away this recently (a restart) leaves a window that may come back under a new host. */
+const RESTART_WINDOW_MS = 5 * 60_000;
+
+/**
+ * The CLI's shared background server (Codex's app-server) restarted, for a CLI whose one host
+ * serves several windows: the window's MCP server registers again under a new host, with no
+ * conversation id yet. When exactly one session of the folder holds a conversation and its host is
+ * gone (and it did not end or close), it is that window: the registration takes it over, so its
+ * id, mail, open tasks and role stay.
+ */
+function restartedHost(
+  daemon: Daemon,
+  rows: SessionRow[],
+  p: IpcParams<"session.register">,
+): SessionRow | undefined {
+  const nowMs = daemon.now().getTime();
+  const lost = rows.filter(
+    (r) =>
+      r.nativeId !== undefined &&
+      r.hostPid !== undefined &&
+      r.hostPid !== p.hostPid &&
+      !daemon.isAlive(r.hostPid) &&
+      !daemon.ended.has(r.id) &&
+      !daemon.windowClosed.has(r.id) &&
+      samePath(r.cwd, p.cwd, daemon.platform) &&
+      nowMs - (daemon.offlineSince.get(r.id) ?? Date.parse(r.lastSeenAt)) < RESTART_WINDOW_MS,
+  );
+  // Another window of the folder may also have lost its host: not told apart until a hook names
+  // the conversation (`session.bind`).
+  return lost.length === 1 ? lost[0] : undefined;
 }
 
 /** Take over `row` for this registration (see `adoptTarget`). */
@@ -322,6 +364,7 @@ function adopt(daemon: Daemon, row: SessionRow, p: IpcParams<"session.register">
   daemon.store.updateSession(row.id, fields);
   daemon.offlineSince.delete(row.id);
   daemon.ended.delete(row.id);
+  daemon.windowClosed.delete(row.id);
   const now = requireSession(daemon, row.id);
   if (p.pid !== undefined) attachedOf(daemon, now).add(p.pid);
   if (p.model !== undefined) setModelLabel(daemon, row.id, p.model);
@@ -461,6 +504,8 @@ export async function registerAsync(daemon: Daemon, p: IpcParams<"session.regist
 export function heartbeat(daemon: Daemon, sessionId: SessionId, pid?: number) {
   const row = requireSession(daemon, sessionId);
   if (isRetired(row) || daemon.ended.has(row.id)) throw endedError(row);
+  // The process of a shared server outlives the window: its beat is not the window's.
+  if (daemon.windowClosed.has(row.id)) throw windowClosedError(row);
   const at = daemon.iso();
   if (isHere(row)) {
     if (pid !== undefined) attachedOf(daemon, row).add(pid);
@@ -528,6 +573,27 @@ export function depart(
 }
 
 /**
+ * Every window of `row`'s CLI in its folder is closed, though the CLI's server (and the MCP
+ * servers it runs) lives on: the sessions go offline and stay so until a window resumes them. Mail
+ * waits; nothing runs a turn with no window to show it.
+ */
+export function closeWindows(daemon: Daemon, row: SessionRow): void {
+  const folder = daemon.store
+    .allSessions()
+    .filter(
+      (r) =>
+        r.status !== "offline" &&
+        r.cli === row.cli &&
+        r.deliveryTier !== "acp" &&
+        samePath(r.cwd, row.cwd, daemon.platform),
+    );
+  for (const r of folder) {
+    daemon.windowClosed.add(r.id);
+    depart(daemon, r.id, "offline");
+  }
+}
+
+/**
  * With `pid`, that MCP process detaches and the session stays online while another is attached;
  * the session departs with its last one. Without `pid` it departs at once.
  */
@@ -540,6 +606,14 @@ export function unregister(daemon: Daemon, sessionId: SessionId, pid?: number) {
     set.delete(pid);
     if (set.size > 0) {
       if (row.pid === pid) daemon.store.updateSession(sessionId, { pid: [...set][0] as number });
+      return { ok: true as const };
+    }
+    // OpenCode's MCP server runs in a background service that outlives its windows, and it leaves
+    // when it finds no window in the folder: the window closed, the session is offline and stays
+    // so against the service's wake listener, until a window opens (see `windowClosed`).
+    if (row.cli === "opencode" && row.deliveryTier !== "acp") {
+      daemon.windowClosed.add(sessionId);
+      depart(daemon, sessionId, "offline");
       return { ok: true as const };
     }
     // The last process left while the CLI still runs (an MCP reconnect, a window probe that missed):
@@ -600,6 +674,7 @@ export function remove(daemon: Daemon, sessionId: SessionId) {
   moveTask(daemon, sessionId);
   daemon.attached.delete(sessionId);
   daemon.windowPids.delete(sessionId);
+  daemon.windowClosed.delete(sessionId);
   daemon.hookAt.delete(sessionId);
   daemon.lastSent.delete(sessionId);
   daemon.modelLabels.delete(sessionId);

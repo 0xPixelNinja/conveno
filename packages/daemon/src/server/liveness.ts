@@ -107,6 +107,7 @@ export function pruneRetention(daemon: Daemon): void {
     daemon.offlineSince.delete(r.id);
     daemon.attached.delete(r.id);
     daemon.windowPids.delete(r.id);
+    daemon.windowClosed.delete(r.id);
     daemon.hookAt.delete(r.id);
     daemon.lastSent.delete(r.id);
     moveTask(daemon, r.id);
@@ -200,8 +201,13 @@ export function sweep(daemon: Daemon, sweepMs = DEFAULT_SWEEP_MS): void {
         depart(daemon, row.id, "offline");
         continue;
       }
-      // The folder's own session stays for its MCP server; a window that opens next takes it.
       if (handOver(daemon, row)) continue;
+      // The last window of the folder closed. The MCP server of OpenCode's shared background
+      // service still runs and heartbeats, but nothing can show a turn: the session goes offline,
+      // its mail waits, and the next window of the folder takes it back.
+      daemon.windowClosed.add(row.id);
+      depart(daemon, row.id, "offline");
+      continue;
     }
     const ownsMcp = pidsOf(daemon, row) > 0;
     const lastSeenMs =

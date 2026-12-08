@@ -671,6 +671,18 @@ describe("idle wake through codex queue", () => {
     });
   });
 
+  it("daemonWake refuses a window that closed: no Codex window runs in the folder", async () => {
+    // The test host runs no Codex window, so the check finds none for any folder.
+    expect(
+      await named.daemonWake({
+        session: { cwd: "/w/closed" },
+        nativeId: "thread-1",
+        text: "x",
+        wakeId: "w1",
+      }),
+    ).toBe("closed");
+  });
+
   it("daemonWake needs a thread id", async () => {
     expect(await named.daemonWake({ text: "x" })).toBe("unsupported");
   });

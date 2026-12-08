@@ -189,7 +189,7 @@ export const defaultCwdOf: CwdOf = async (pid, command) => {
   });
 };
 
-const same = (a: string, b: string, platform: NodeJS.Platform): boolean => {
+export const same: FolderMatch = (a: string, b: string, platform: NodeJS.Platform): boolean => {
   const norm = (p: string) => {
     const r = resolve(p).replace(/[\\/]+$/, "");
     return platform === "linux" ? r : r.toLowerCase();
@@ -203,20 +203,25 @@ export interface WindowCheckOptions {
   timeoutMs?: number;
 }
 
+/** How a process's folder counts for the folder asked about. */
+export type FolderMatch = (cwd: string, folder: string, platform: NodeJS.Platform) => boolean;
+
 /**
- * Is an OpenCode window open in `folder`? True when one is, false when none is. Undefined when it
- * cannot be told (the process table is unreadable); callers then keep things as they are. A window
- * whose folder cannot be read (yet) counts for every folder.
+ * Is a window open for `folder`? True when one is, false when none is. Undefined when it cannot be
+ * told (the process table is unreadable); callers then keep things as they are. A window whose
+ * folder cannot be read (yet) counts for every folder.
  */
-export async function openCodeWindowOpen(
+export async function windowOpenIn(
   folder: string,
+  isWindow: (command: string) => boolean,
   opts: WindowCheckOptions = {},
+  match: FolderMatch = same,
 ): Promise<boolean | undefined> {
   const io = opts.io ?? defaultProcessIo;
   const list = await readProcessList(io, opts.timeoutMs ?? 5_000);
   if (list === null) return undefined;
   const windows: ProcessEntry[] = list.filter(
-    (e) => e.command !== undefined && isOpenCodeWindow(e.command),
+    (e) => e.command !== undefined && isWindow(e.command),
   );
   if (windows.length === 0) return false;
   const cwdOf = opts.cwdOf ?? defaultCwdOf;
@@ -225,5 +230,13 @@ export async function openCodeWindowOpen(
   );
   // A folder that cannot be read counts for this one: better a stray online session than a
   // window whose session goes offline.
-  return cwds.some((cwd) => cwd === undefined || same(cwd, folder, io.platform));
+  return cwds.some((cwd) => cwd === undefined || match(cwd, folder, io.platform));
+}
+
+/** Is an OpenCode window open in `folder`? See `windowOpenIn`. */
+export function openCodeWindowOpen(
+  folder: string,
+  opts: WindowCheckOptions = {},
+): Promise<boolean | undefined> {
+  return windowOpenIn(folder, isOpenCodeWindow, opts);
 }

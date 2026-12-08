@@ -8,6 +8,7 @@ export * from "./cli-descriptor.js";
 export * from "./cli-version.js";
 export * from "./client.js";
 export * from "./clis/index.js";
+export * from "./codex-window.js";
 export * from "./compat.js";
 export * from "./compat-source.js";
 export * from "./errors.js";

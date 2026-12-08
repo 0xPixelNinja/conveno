@@ -113,6 +113,7 @@ function revive(daemon: Daemon, cli: CliKind, nativeId: string): boolean {
   if (taken) return false;
   daemon.store.updateSession(row.id, { status: "idle", awaySince: null, lastSeenAt: daemon.iso() });
   daemon.offlineSince.delete(row.id);
+  daemon.windowClosed.delete(row.id);
   emitSession(daemon, row.id, "updated");
   daemonWake(daemon, row.id);
   return true;
