@@ -16,6 +16,8 @@ export interface NamedSession {
   status: "idle" | "busy" | "waiting_on_question" | "offline";
   /** Missed its heartbeats since then; still a member (see `Session.awaySince`). */
   awaySince?: string;
+  /** A background helper Conveno drives, not a window someone has open. */
+  helper?: boolean;
   /** Ended for good: never a recipient, never the lead. */
   retired?: boolean;
 }

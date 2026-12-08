@@ -414,6 +414,18 @@ describe("tools", () => {
     }
   });
 
+  it("names Grok Build in the first message note", async () => {
+    const a = await startPeer(root);
+    const b = await startPeer(root);
+    await Promise.all([a.text("whoami"), b.text("whoami")]);
+    const bName = (await b.text("whoami")).text.match(/Name: (\S+)/)?.[1] ?? "";
+    const bId = [...daemon.sessions.values()].find((x) => x.name === bName)?.id ?? "";
+    daemon.awaitingFirst.add(bId);
+    daemon.deliveredCli = "grok";
+    const r = await a.text("send", { to: bName, text: "do it" });
+    expect(r.text).toContain("Grok Build can only wake after its first message.");
+  });
+
   it("send tells the lead a new Antigravity window waits for its first message", async () => {
     const a = await startPeer(root);
     const b = await startPeer(root);

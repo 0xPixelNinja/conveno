@@ -451,6 +451,36 @@ describe("awaitsFirstMessage", () => {
   });
 });
 
+describe("awaitsFirstMessage for Grok on Windows", () => {
+  it("is set on an idle Grok window with no watcher, and not on other computers", async () => {
+    await h.stop();
+    h = await startHarness({ platform: "win32" });
+    const c = await h.authed();
+    const lead = (await register(c, { cli: "claude", hostPid: 911, pid: 2 })).session;
+    const grok = (await register(c, { cli: "grok", hostPid: 912, pid: 3 })).session;
+    expect((await byId(c, grok.id))?.awaitsFirstMessage).toBe(true);
+    const sent = await c.call("message.send", {
+      sessionId: lead.id,
+      to: grok.id,
+      kind: "text",
+      body: { text: "hi" },
+    });
+    expect(sent.deliveredTo.awaitsFirstMessage).toBe(true);
+    expect(sent.deliveredTo.cli).toBe("grok");
+    // Its watcher is running: the window wakes, so nothing waits for a first message.
+    await c.call("turn.wake", { sessionId: grok.id, listenerId: "listener-1xxxx" });
+    expect((await byId(c, grok.id))?.awaitsFirstMessage).toBeUndefined();
+  });
+
+  it("is not set on Linux or macOS", async () => {
+    await h.stop();
+    h = await startHarness({ platform: "linux" });
+    const c = await h.authed();
+    const grok = (await register(c, { cli: "grok", hostPid: 913, pid: 3 })).session;
+    expect((await byId(c, grok.id))?.awaitsFirstMessage).toBeUndefined();
+  });
+});
+
 describe("a hook that sends only its parent pid (no process walk)", () => {
   const ask = (c: RawClient, params: Record<string, unknown>) =>
     c.call("session.bind", params) as Promise<{ session: Row | null; needsHost?: boolean }>;

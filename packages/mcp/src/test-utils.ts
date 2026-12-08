@@ -32,6 +32,8 @@ export class FakeDaemon {
   readonly mailboxes = new Map<SessionId, MailboxEntry[]>();
   readonly calls: { method: string; params: unknown }[] = [];
   /** Added to the next `message.send` results, as the daemon would (`noAnswer`, `task`). */
+  /** The tool `deliveredTo` reports for a session that awaits its first message. */
+  deliveredCli?: Session["cli"];
   sendExtra: { noAnswer?: "no_lead" | "other_lead"; task?: true } = {};
   /** Recipients in a turn: their `deliveredTo` says `busy`. */
   readonly busy = new Set<string>();
@@ -256,7 +258,10 @@ export class FakeDaemon {
             name: target.name as Session["name"],
             ...(this.busy.has(target.id as string) ? { busy: true as const } : {}),
             ...(this.awaitingFirst.has(target.id as string)
-              ? { awaitsFirstMessage: true as const }
+              ? {
+                  awaitsFirstMessage: true as const,
+                  ...(this.deliveredCli ? { cli: this.deliveredCli } : {}),
+                }
               : {}),
           },
         };

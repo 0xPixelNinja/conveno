@@ -67,9 +67,10 @@ export function resolveRecipient(
     );
     if (same.length === 1) return same[0] as NamedSession;
     if (same.length > 1) {
+      const bg = same.filter((s) => s.helper === true).length;
       throw new ConvenoError(
         RpcErrorCode.NotFound,
-        `There are ${same.length} ${TOOL_TITLE[tool]} windows: ${same.map((s) => s.name).join(", ")}. Pick one.`,
+        `There are ${same.length} ${TOOL_TITLE[tool]} ${bg === 0 ? "windows" : bg === same.length ? "helpers" : "windows and helpers"}: ${same.map((s) => s.name).join(", ")}. Pick one.`,
       );
     }
   }

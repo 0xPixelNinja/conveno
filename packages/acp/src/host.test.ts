@@ -1073,7 +1073,8 @@ describe("conveno acp-host with a fake ACP agent", () => {
     const note = (await inboxOf(s)).find(
       (m) => m.kind === "text" && m.body.text.includes("stopped"),
     );
-    expect(note?.kind === "text" && note.body.text).toMatch(/ACP server exited \(code 3\)/);
+    expect(note?.kind === "text" && note.body.text).toMatch(/it exited \(code 3\)/);
+    expect(note?.kind === "text" && note.body.text).not.toMatch(/ACP/);
     expect(existsSync(s.spec.record)).toBe(false);
   });
 

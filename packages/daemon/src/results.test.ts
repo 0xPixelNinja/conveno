@@ -468,6 +468,15 @@ describe("results across a restart and with no lead", () => {
     db.close();
   });
 
+  it("counts a lead-change notice as unread that wakes no one", async () => {
+    const { c, lead, worker } = await setup();
+    await c.call("orchestrator.claim", { sessionId: worker.id });
+    const old = (await c.call("session.list", {})).sessions.find((s) => s.id === lead.id);
+    // The role notices (granted, then revoked) are unread, and none of them wakes the session.
+    expect(old?.unreadCount).toBeGreaterThan(0);
+    expect(old?.unreadQuiet).toBe(old?.unreadCount);
+  });
+
   it("keeps a result for the person when nobody leads, as an unread result on the helper only", async () => {
     h = await startHarness();
     const c = await h.authed();
