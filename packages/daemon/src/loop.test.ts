@@ -168,6 +168,72 @@ describe("wake limits", () => {
     expect((await sessionOf(c, a.id))?.wakeStopped).toBeUndefined();
   });
 
+  it("never lets a stopped chain hold back or lend its count to a new one", async () => {
+    const c = await setup({ limit: 60, windowMs: 3_600_000, chain: 1 });
+    const a = (await register(c, { name: "a", cli: "opencode" })).session;
+    const b = (await register(c, { name: "b", cli: "opencode" })).session;
+    const x = (await register(c, { name: "x", cli: "opencode" })).session;
+    await send(c, a.id, "b", "start");
+    expect((await wake(c, b.id)).messages).toHaveLength(1);
+    await send(c, b.id, "a", "reply");
+    await c.call("turn.end", { sessionId: b.id, allowContinue: false });
+    expect((await wake(c, a.id)).messages).toEqual([]);
+    expect((await sessionOf(c, a.id))?.wakeStopped?.reason).toBe("chain");
+    // A new message with no automatic turns behind it is not held back by the old one.
+    await send(c, x.id, "a", "fresh");
+    expect((await wake(c, a.id)).messages.map((m) => bodyOf(m).text)).toEqual(["fresh"]);
+    await c.call("turn.end", { sessionId: a.id, allowContinue: false });
+    // The person types in its window: what it still holds from the old chain starts over.
+    await c.call("turn.start", { sessionId: a.id, typed: true });
+    await c.call("turn.end", { sessionId: a.id, allowContinue: false });
+    expect((await wake(c, a.id)).messages.map((m) => bodyOf(m).text)).toEqual(["reply"]);
+  });
+
+  it("does not tell a paused lead about itself, and keeps its helpers' needs on Conveno's screen", async () => {
+    const c = await setup({ limit: 60, windowMs: 3_600_000, chain: 1 });
+    const lead = (await register(c, { name: "a", cli: "opencode", forms: true })).session;
+    const b = (await register(c, { name: "b", cli: "opencode" })).session;
+    await c.call("orchestrator.claim", { sessionId: lead.id });
+    await send(c, lead.id, "b", "start");
+    expect((await wake(c, b.id)).messages).toHaveLength(1);
+    await send(c, b.id, "a", "reply");
+    await c.call("turn.end", { sessionId: b.id, allowContinue: false });
+    expect((await wake(c, lead.id)).messages).toEqual([]);
+    expect((await sessionOf(c, lead.id))?.wakeStopped?.reason).toBe("chain");
+    const mine = await c.call("message.inbox", { sessionId: lead.id, unreadOnly: false });
+    expect(mine.messages.filter((m) => bodyOf(m).event === "session.paused")).toEqual([]);
+    const told = await c.call("message.inbox", { sessionId: b.id, unreadOnly: false });
+    expect(told.messages.some((m) => bodyOf(m).event === "session.paused")).toBe(true);
+    // A helper's question is not sent to a window nothing can wake: the person sees it here.
+    const { need } = await c.call("needs.set", {
+      sessionId: b.id,
+      need: { id: "q", kind: "question", text: "Which branch?", answerable: "here" },
+    });
+    expect(need.askIn).toBeUndefined();
+  });
+
+  it("lifts an hourly pause when the person types, not for one turn only", async () => {
+    const c = await setup({ limit: 2, windowMs: 3_600_000, chain: 50 });
+    const a = (await register(c, { name: "a", cli: "opencode" })).session;
+    const b = (await register(c, { name: "b", cli: "opencode" })).session;
+    for (let i = 1; i <= 2; i++) {
+      await send(c, b.id, "a", `m${i}`);
+      expect((await wake(c, a.id)).messages).toHaveLength(1);
+      await c.call("turn.end", { sessionId: a.id, allowContinue: false });
+    }
+    await send(c, b.id, "a", "m3");
+    expect((await wake(c, a.id)).messages).toEqual([]);
+    expect((await sessionOf(c, a.id))?.wakeStopped?.reason).toBe("hourly");
+    // The person types in its window: it goes on, and keeps going on afterwards.
+    await c.call("turn.start", { sessionId: a.id, typed: true });
+    expect((await sessionOf(c, a.id))?.wakeStopped).toBeUndefined();
+    await c.call("turn.end", { sessionId: a.id, allowContinue: false });
+    expect((await wake(c, a.id)).messages.map((m) => bodyOf(m).text)).toEqual(["m3"]);
+    await c.call("turn.end", { sessionId: a.id, allowContinue: false });
+    await send(c, b.id, "a", "m4");
+    expect((await wake(c, a.id)).messages.map((m) => bodyOf(m).text)).toEqual(["m4"]);
+  });
+
   it("lets the person's message reset the Claude Code quick-wake stop", async () => {
     const c = await setup();
     const peer = (await register(c, { name: "peer" })).session;

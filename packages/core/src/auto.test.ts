@@ -4,6 +4,7 @@ import {
   autoCandidates,
   autoLimitsFromEnv,
   autoLimitsOf,
+  chainLimitOf,
   DEFAULT_AUTO_LIMITS,
   decideAutoContinue,
   isOrchestratorTask,
@@ -168,6 +169,22 @@ describe("notices are not turns or hops", () => {
   });
   it("a message with no hops (the person's) starts the chain at one", () => {
     expect(turnHops([{ hops: 0 }])).toBe(1);
+  });
+});
+
+describe("a chain of no limit", () => {
+  it("is none, even under an hourly limit of 100", () => {
+    const l = autoLimitsOf({}, { autoTurnsPerHour: 100, autoHops: 0 });
+    expect(l.limit).toBe(100);
+    expect(chainLimitOf(l)).toBe(Number.POSITIVE_INFINITY);
+    expect(decideAutoContinue({ runs: [] }, [{ hops: 100 }, { hops: 500 }], T0, l)).toMatchObject({
+      continue: true,
+    });
+  });
+  it("still stops at the hourly limit, and a chosen chain above the hourly limit is capped by it", () => {
+    const l = autoLimitsOf({}, { autoTurnsPerHour: 100, autoHops: 300 });
+    expect(chainLimitOf(l)).toBe(100);
+    expect(chainLimitOf(autoLimitsOf({ CONVENO_AUTO_LIMIT: "50" }, {}))).toBe(50);
   });
 });
 

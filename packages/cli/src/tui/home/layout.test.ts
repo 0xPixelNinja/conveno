@@ -99,6 +99,17 @@ describe("sessionRows", () => {
     expect(sessionRows(fleet(2)).every((r) => r.kind === "session")).toBe(true);
   });
 
+  it("draws a helper under the lead it reports to after a swap, not under its spawner", () => {
+    const rows = sessionRows([
+      fakeSession(1, { name: "old", isOrchestrator: false }),
+      fakeSession(2, { name: "new", isOrchestrator: true }),
+      fakeSession(3, { name: "helper", spawnedBy: sid(1) as never, reportsTo: sid(2) as never }),
+    ]);
+    expect(names(rows)).toEqual(["new", "  helper", "old"]);
+    const helper = rows.find((r) => r.kind === "session" && r.session.name === "helper");
+    expect(helper?.kind === "session" && helper.lasts).toEqual([true]);
+  });
+
   it("keeps the tree's last-child marks", () => {
     const rows = sessionRows(fleet(6)).filter((r) => r.kind === "session");
     const job7 = rows.find((r) => r.kind === "session" && r.session.id === sid(6));

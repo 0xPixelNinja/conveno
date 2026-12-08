@@ -63,6 +63,7 @@ import {
   clock,
   LEAD_AWAY_MS,
   leadBadge,
+  limitBannerText,
   needsYou,
   problemLine,
   problemsOf,
@@ -248,7 +249,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     dialog.push(
       <DialogConfirm
         message={`Make ${sessionTitle(who)} the lead?`}
-        detail="The lead hands out the work to the others."
+        detail="The lead hands out the work to the others. Its helpers, open tasks and waiting questions move to the new lead."
         defaultNo
         onYes={() => {
           const before = store.getState().swap?.n;
@@ -753,7 +754,17 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   const bannerText = banner
     ? `${k.ascii ? "!" : "▲"} Your lead is away. Messages for it are kept. Press p to pick another lead or w to keep waiting.`
     : "";
-  const bannerRows = banner ? wrapRows(bannerText, width).length : 0;
+  // A limit stopped a session (the lead first): the person hears it plainly, whoever is looking.
+  const limited =
+    lead?.wakeStopped && lead.wakeStopped.reason !== "quick_wakes"
+      ? lead
+      : all.find((x) => x.wakeStopped && x.wakeStopped.reason !== "quick_wakes");
+  const limitText = limited ? `${k.ascii ? "!" : "▲"} ${limitBannerText(limited, all)}` : "";
+  const bannerLines = [
+    ...(banner ? wrapRows(bannerText, width) : []),
+    ...(limited ? wrapRows(limitText, width) : []),
+  ];
+  const bannerRows = bannerLines.length;
   const lay = layoutHome(
     width,
     rows,
@@ -930,13 +941,12 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
         middle={middle}
         counts={state.connection === "stopped" ? [] : counts}
       />
-      {banner
-        ? wrapRows(bannerText, width).map((row) => (
-            <Text key={row} wrap="truncate" {...tint(k.c.warn)}>
-              {row}
-            </Text>
-          ))
-        : null}
+      {bannerLines.map((row, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: wrapped lines of two notices
+        <Text key={`${i}:${row}`} wrap="truncate" {...tint(k.c.warn)}>
+          {row}
+        </Text>
+      ))}
       <Box height={bodyH} width={width}>
         <Box flexDirection="column" width={lay.mainW} flexShrink={0}>
           <TitledBox

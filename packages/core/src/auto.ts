@@ -11,7 +11,7 @@ import type { Settings } from "./settings.js";
  * - Per chain (`chain`): every queued message carries its hops, the number of automatic turns
  *   behind it with no person in between. A session never continues with a message of `chain` hops
  *   or more, so sessions answering each other stop after `chain` rounds, however many of them take
- *   part. A turn the user types resets the chain. `chain` is never above `limit`.
+ *   part. A turn the user types resets the chain. A chain is never above `limit`, unless it is no limit.
  *
  * Messages held back this way stay queued and arrive with the next prompt; the session shows why
  * (`Session.wakeStopped`).
@@ -40,8 +40,9 @@ export const DEFAULT_AUTO_LIMITS: Required<AutoLimits> = {
   chain: 100,
 };
 
-/** The chain limit in force: `chain`, never above `limit`. */
-export const chainLimitOf = (l: AutoLimits): number => Math.min(l.chain ?? l.limit, l.limit);
+/** The chain limit in force: `chain`, never above `limit`; a chain of "no limit" is none whatever the hourly limit. */
+export const chainLimitOf = (l: AutoLimits): number =>
+  l.chain === Number.POSITIVE_INFINITY ? l.chain : Math.min(l.chain ?? l.limit, l.limit);
 
 /**
  * The limits in force: what `CONVENO_AUTO_LIMIT`, `CONVENO_AUTO_WINDOW_MINUTES` and

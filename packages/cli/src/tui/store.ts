@@ -157,6 +157,8 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
             name: shortName(to.name),
             helpers: moved?.helpers ?? 0,
             messages: moved?.messages ?? 0,
+            tasks: moved?.tasks ?? 0,
+            needs: moved?.needs ?? 0,
           };
         }
         break;
