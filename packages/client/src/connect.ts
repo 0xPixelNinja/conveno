@@ -71,6 +71,7 @@ const CLIENT_METHODS = [
   "session.hostOf",
   "session.setNative",
   "session.bind",
+  "session.window",
   "turn.start",
   "turn.end",
   "turn.wake",

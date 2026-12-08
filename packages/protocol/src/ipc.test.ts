@@ -42,6 +42,7 @@ describe("method table", () => {
         "session.hostOf",
         "session.setNative",
         "session.bind",
+        "session.window",
         "session.setCwd",
         "turn.start",
         "turn.end",

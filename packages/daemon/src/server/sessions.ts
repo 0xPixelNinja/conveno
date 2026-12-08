@@ -413,6 +413,45 @@ export function register(
   return { session: view(daemon, daemon.store.getSession(row.id) ?? row) };
 }
 
+/**
+ * A second window in a folder gets a session of its own: a copy of the folder's session, without
+ * an MCP process (the folder's MCP server stays attached to the first one). It lives as long as
+ * its window (`session.window`).
+ */
+export function addWindowRow(daemon: Daemon, from: SessionRow): SessionRow {
+  const id = newSessionId();
+  const at = daemon.iso();
+  const row = daemon.store.tx(() => {
+    const named = namedOf(daemon.store.allSessions());
+    const r: SessionRow = {
+      id,
+      name: generateSessionName(from.cli, baseName(from.repoRoot ?? from.cwd), named),
+      cli: from.cli,
+      deviceId: daemon.deviceId,
+      cwd: from.cwd,
+      status: "idle",
+      deliveryTier: from.deliveryTier,
+      spawned: false,
+      spawnDepth: 0,
+      autoRuns: [],
+      turnHops: 0,
+      startedAt: at,
+      lastSeenAt: at,
+    };
+    if (from.cliVersion !== undefined) r.cliVersion = from.cliVersion;
+    if (from.variant !== undefined) r.variant = from.variant;
+    if (from.repoRoot !== undefined) r.repoRoot = from.repoRoot;
+    if (from.repoRemoteUrlHash !== undefined) r.repoRemoteUrlHash = from.repoRemoteUrlHash;
+    if (from.hostPid !== undefined) r.hostPid = from.hostPid;
+    if (from.hostPids !== undefined) r.hostPids = from.hostPids;
+    daemon.store.insertSession(r);
+    return r;
+  });
+  emitSession(daemon, row.id, "registered");
+  claimPreferredLead(daemon, row);
+  return daemon.store.getSession(row.id) ?? row;
+}
+
 export async function registerAsync(daemon: Daemon, p: IpcParams<"session.register">) {
   return register(daemon, p, await detect(p));
 }
@@ -469,6 +508,7 @@ export function depart(
   daemon.listeners.delete(sessionId);
   daemon.woken.delete(sessionId);
   daemon.attached.delete(sessionId);
+  daemon.windowPids.delete(sessionId);
   daemon.hookAt.delete(sessionId);
   settleAsksOf(daemon, sessionId);
   forgetNeeds(daemon, sessionId);
@@ -557,6 +597,7 @@ export function remove(daemon: Daemon, sessionId: SessionId) {
   daemon.offlineSince.delete(sessionId);
   moveTask(daemon, sessionId);
   daemon.attached.delete(sessionId);
+  daemon.windowPids.delete(sessionId);
   daemon.hookAt.delete(sessionId);
   daemon.lastSent.delete(sessionId);
   daemon.modelLabels.delete(sessionId);

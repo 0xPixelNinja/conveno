@@ -13,6 +13,7 @@ export type ClientMethodName =
   | "session.hostOf"
   | "session.setNative"
   | "session.bind"
+  | "session.window"
   | "session.setCwd"
   | "turn.start"
   | "turn.end"

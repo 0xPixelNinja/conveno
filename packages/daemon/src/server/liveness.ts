@@ -6,6 +6,7 @@ import {
   OFFLINE_AFTER_MS,
 } from "@conveno/core";
 import type { SessionRow } from "../store.js";
+import { merge } from "./binding.js";
 import type { Daemon } from "./context.js";
 import { forgetTarget, forgetWatcher } from "./done.js";
 import { emit, emitSession } from "./events.js";
@@ -13,7 +14,7 @@ import { leadName, logLead } from "./lead.js";
 import { forgetNeeds } from "./needs.js";
 import { syncObserved } from "./observe.js";
 import { moveTask } from "./results.js";
-import { ALIAS_MS, depart, markAway } from "./sessions.js";
+import { ALIAS_MS, depart, markAway, samePath } from "./sessions.js";
 import { retryDaemonWakes } from "./wake.js";
 import { touchWindows } from "./windows.js";
 
@@ -105,6 +106,7 @@ export function pruneRetention(daemon: Daemon): void {
     daemon.wakersOff.delete(r.id);
     daemon.offlineSince.delete(r.id);
     daemon.attached.delete(r.id);
+    daemon.windowPids.delete(r.id);
     daemon.hookAt.delete(r.id);
     daemon.lastSent.delete(r.id);
     moveTask(daemon, r.id);
@@ -135,6 +137,34 @@ function appOpen(daemon: Daemon): boolean {
   return false;
 }
 
+/** How many MCP processes are attached to the session. */
+function pidsOf(daemon: Daemon, row: SessionRow): number {
+  const set = daemon.attached.get(row.id);
+  return set ? set.size : row.pid === undefined ? 0 : 1;
+}
+
+/**
+ * A window left the folder's session. If another window of the folder holds a session of its own
+ * without an MCP process, the folder's session folds into it and the MCP server goes with it, so
+ * the folder keeps one session per window. True when it did.
+ */
+function handOver(daemon: Daemon, row: SessionRow): boolean {
+  const heir = daemon.store
+    .allSessions()
+    .find(
+      (r) =>
+        r.id !== row.id &&
+        r.status !== "offline" &&
+        r.cli === row.cli &&
+        samePath(r.cwd, row.cwd, daemon.platform) &&
+        daemon.windowPids.has(r.id) &&
+        pidsOf(daemon, r) === 0,
+    );
+  if (!heir) return false;
+  merge(daemon, row, heir, undefined);
+  return true;
+}
+
 /**
  * Notice a sleep or a clock step since the last sweep. Every session then gets a fresh window to
  * heartbeat, as after a daemon start.
@@ -161,7 +191,21 @@ export function sweep(daemon: Daemon, sweepMs = DEFAULT_SWEEP_MS): void {
       : daemon.startedMs;
   for (const row of rows) {
     if (row.status === "offline") continue;
-    const lastSeenMs = Math.max(Date.parse(row.lastSeenAt), graceFrom);
+    // A window's session of its own (a second window in a folder) has no MCP process to heartbeat:
+    // it lives while its window does.
+    const win = daemon.windowPids.get(row.id);
+    if (win !== undefined && !daemon.isAlive(win)) {
+      daemon.windowPids.delete(row.id);
+      if (pidsOf(daemon, row) === 0) {
+        depart(daemon, row.id, "offline");
+        continue;
+      }
+      // The folder's own session stays for its MCP server; a window that opens next takes it.
+      if (handOver(daemon, row)) continue;
+    }
+    const ownsMcp = pidsOf(daemon, row) > 0;
+    const lastSeenMs =
+      win !== undefined && !ownsMcp ? nowMs : Math.max(Date.parse(row.lastSeenAt), graceFrom);
     const verdict = evaluateLiveness({ lastSeenMs, hostPid: row.hostPid }, nowMs, daemon.isAlive);
     if (!verdict.alive && verdict.reason === "host_dead") {
       depart(daemon, row.id, "offline");

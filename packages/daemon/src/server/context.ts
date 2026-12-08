@@ -181,6 +181,11 @@ export class Daemon {
    * process sends its pid with each heartbeat, and the session's own `pid` seeds the set.
    */
   readonly attached = new Map<string, Set<number>>();
+  /**
+   * The window (its process id) that holds each session of a CLI that tells the windows of a
+   * folder apart (`session.window`). In memory only: a window asks again with its next call.
+   */
+  readonly windowPids = new Map<string, number>();
   /** When a hook last touched each session (a turn start or end, a delivery, a bind). In memory only. */
   readonly hookAt = new Map<string, number>();
   /**

@@ -6,7 +6,7 @@ import type { AdapterEnv, ConvenoClient } from "@conveno/core";
 import { parse } from "jsonc-parser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MIN_VERSION, opencodeAdapter, turnReport } from "./index.js";
-import { PLUGIN_MARKER, pluginSource } from "./plugin.js";
+import { PLUGIN_MARKER, pluginSource, tuiPluginSource } from "./plugin.js";
 
 let home: string;
 beforeEach(async () => {
@@ -185,10 +185,16 @@ const ver = (v: string | null): AdapterEnv =>
     if (v === null) throw new Error("ENOENT");
     return { code: 0, stdout: `${v}\n` };
   });
-const pluginFile = () => join(home, ".config", "opencode", "plugins", "conveno.js");
-const seedPlugin = async (text: string) => {
-  await mkdir(join(home, ".config", "opencode", "plugins"), { recursive: true });
-  await writeFile(pluginFile(), text);
+const pluginDir = () => join(home, ".config", "opencode", "plugins", "conveno");
+/** The server part of the plugin, `plugins/conveno/index.js`. */
+const pluginFile = () => join(pluginDir(), "index.js");
+/** The window part, `plugins/conveno/tui.js`. */
+const tuiFile = () => join(pluginDir(), "tui.js");
+/** The single file Conveno 0.2 wrote. */
+const oldFile = () => join(home, ".config", "opencode", "plugins", "conveno.js");
+const seedPlugin = async (text: string, file = pluginFile()) => {
+  await mkdir(join(file, ".."), { recursive: true });
+  await writeFile(file, text);
 };
 
 describe("MCP entry", () => {
@@ -289,7 +295,8 @@ describe("config directory", () => {
     const changes = await opencodeAdapter.plan(env);
     expect(changes.map((c) => c.path)).toEqual([
       join(dir, "opencode.json"),
-      join(dir, "plugins", "conveno.js"),
+      join(dir, "plugins", "conveno", "index.js"),
+      join(dir, "plugins", "conveno", "tui.js"),
     ]);
     expect((await opencodeAdapter.detect(env)).configPaths).toEqual([join(dir, "opencode.json")]);
   });
@@ -309,6 +316,7 @@ describe("config directory", () => {
     expect(changes.map((c) => c.path)).toEqual([
       join(home, ".config", "opencode", "opencode.json"),
       pluginFile(),
+      tuiFile(),
     ]);
   });
 
@@ -318,7 +326,8 @@ describe("config directory", () => {
     const changes = await opencodeAdapter.plan(env);
     expect(changes.map((c) => c.path)).toEqual([
       join(xdg, "opencode", "opencode.json"),
-      join(xdg, "opencode", "plugins", "conveno.js"),
+      join(xdg, "opencode", "plugins", "conveno", "index.js"),
+      join(xdg, "opencode", "plugins", "conveno", "tui.js"),
     ]);
   });
 
@@ -330,23 +339,31 @@ describe("config directory", () => {
       env: { OPENCODE_CONFIG: file, OPENCODE_CONFIG_DIR: dir },
     };
     const changes = await opencodeAdapter.plan(env);
-    expect(changes.map((c) => c.path)).toEqual([file, join(dir, "plugins", "conveno.js")]);
+    expect(changes.map((c) => c.path)).toEqual([
+      file,
+      join(dir, "plugins", "conveno", "index.js"),
+      join(dir, "plugins", "conveno", "tui.js"),
+    ]);
   });
 });
 
 describe("doctor note about questions", () => {
   it("says an OpenCode older than 2.4.5 cannot answer questions from Conveno", async () => {
     const notes = (await opencodeAdapter.doctorNotes?.(ver("2.4.3"))) ?? [];
-    expect(notes).toHaveLength(1);
+    expect(notes).toHaveLength(2);
     expect(notes[0]).toContain("2.4.3");
     expect(notes[0]).toContain("cannot answer questions from Conveno");
     expect(notes[0]).toContain("own window");
     expect(notes[0]).toContain("2.4.5");
     expect(notes[0]).not.toMatch(/[\u2013\u2014!]/);
+    // A window with no session yet is only woken from 2.4.5.
+    expect(notes[1]).toContain("cannot wake a window that has no session yet");
+    expect(notes[1]).toContain("2.4.5");
+    expect(notes[1]).not.toMatch(/[\u2013\u2014!]/);
   });
 
   it("says it for the minimum version too", async () => {
-    expect(await opencodeAdapter.doctorNotes?.(ver("2.2.1"))).toHaveLength(1);
+    expect(await opencodeAdapter.doctorNotes?.(ver("2.2.1"))).toHaveLength(2);
   });
 
   it("says nothing for 2.4.5 or newer, or when the version is unknown", async () => {
@@ -383,6 +400,69 @@ describe("plugin file", () => {
     const update = (await opencodeAdapter.plan(ver("2.4.5"))).find((c) => c.path === pluginFile());
     expect(update?.kind).toBe("update");
     expect(update?.after).toBe(pluginSource(["conveno"]));
+  });
+
+  it("plans the window part from 2.4.5, with the command baked in", async () => {
+    const tui = (await opencodeAdapter.plan(ver("2.4.5"))).find((c) => c.path === tuiFile());
+    expect(tui?.component).toBe("hooks");
+    expect(tui?.kind).toBe("add");
+    expect(tui?.after).toBe(tuiPluginSource(["conveno"]));
+    expect(tui?.after.startsWith(PLUGIN_MARKER)).toBe(true);
+    expect(tui?.after).toContain('const COMMAND = ["conveno"];');
+    expect((await opencodeAdapter.plan(ver("2.6.0"))).some((c) => c.path === tuiFile())).toBe(true);
+  });
+
+  it("plans no window part for an OpenCode older than 2.4.5", async () => {
+    for (const v of ["2.2.1", "2.4.4"]) {
+      const paths = (await opencodeAdapter.plan(ver(v))).map((c) => c.path);
+      expect(paths).toContain(pluginFile());
+      expect(paths).not.toContain(tuiFile());
+    }
+  });
+
+  it("removes a window part that an older OpenCode cannot use", async () => {
+    await seedPlugin(pluginSource(["conveno"]));
+    await seedPlugin(tuiPluginSource(["conveno"]), tuiFile());
+    const gone = (await opencodeAdapter.plan(ver("2.4.4"))).find((c) => c.path === tuiFile());
+    expect(gone?.deleteFile).toBe(true);
+    expect(gone?.before).toBe(tuiPluginSource(["conveno"]));
+  });
+
+  it("is idempotent for the window part and updates a stale copy", async () => {
+    await seedPlugin(pluginSource(["conveno"]));
+    await seedPlugin(tuiPluginSource(["conveno"]), tuiFile());
+    expect(await opencodeAdapter.plan(ver("2.4.5"))).toHaveLength(1);
+    await seedPlugin(tuiPluginSource(["/old/conveno"]), tuiFile());
+    const update = (await opencodeAdapter.plan(ver("2.4.5"))).find((c) => c.path === tuiFile());
+    expect(update?.kind).toBe("update");
+    expect(update?.after).toBe(tuiPluginSource(["conveno"]));
+  });
+
+  it("moves the single plugins/conveno.js of an older Conveno into the folder, deleting it first", async () => {
+    await seedPlugin("// conveno-plugin: 2\nold single file\n", oldFile());
+    const changes = await opencodeAdapter.plan(ver("2.4.5"));
+    expect(changes.filter((c) => c.component === "hooks").map((c) => c.path)).toEqual([
+      oldFile(),
+      pluginFile(),
+      tuiFile(),
+    ]);
+    const old = changes.find((c) => c.path === oldFile());
+    expect(old?.deleteFile).toBe(true);
+    expect(old?.before).toContain("old single file");
+    // The plugins folder was there, so only Conveno's own folder goes at uninstall.
+    expect(changes.find((c) => c.path === pluginFile())?.pruneEmptyDir).toBe(1);
+  });
+
+  it("leaves a single plugins/conveno.js that Conveno did not write alone", async () => {
+    await seedPlugin("export default { id: 'mine', setup() {} }\n", oldFile());
+    const paths = (await opencodeAdapter.plan(ver("2.4.5"))).map((c) => c.path);
+    expect(paths).not.toContain(oldFile());
+    expect(paths).toContain(pluginFile());
+  });
+
+  it("a folder file that Conveno did not write makes plan throw", async () => {
+    await seedPlugin("export default { id: 'mine', setup() {} }\n", tuiFile());
+    await expect(opencodeAdapter.plan(ver("2.4.5"))).rejects.toThrow(/not written by Conveno/);
   });
 
   it("a file Conveno did not write makes plan throw", async () => {
@@ -437,14 +517,41 @@ describe("uninstall", () => {
     expect(c?.kind).toBe("remove");
   });
 
-  it("marks the plugins folder for removal when Conveno creates it, not when it was there", async () => {
-    const fresh = (await opencodeAdapter.plan(ver("2.4.5"))).find((c) => c.path === pluginFile());
-    expect(fresh?.pruneEmptyDir).toBe(true);
+  it("marks the folders for removal when Conveno creates them, not when they were there", async () => {
+    const fresh = await opencodeAdapter.plan(ver("2.4.5"));
+    // Neither `plugins` nor `plugins/conveno` was there: both go, climbing two folders.
+    expect(fresh.find((c) => c.path === pluginFile())?.pruneEmptyDir).toBe(2);
+    expect(fresh.find((c) => c.path === tuiFile())?.pruneEmptyDir).toBe(2);
     await mkdir(join(home, ".config", "opencode", "plugins"), { recursive: true });
-    const existing = (await opencodeAdapter.plan(ver("2.4.5"))).find(
-      (c) => c.path === pluginFile(),
+    const existing = await opencodeAdapter.plan(ver("2.4.5"));
+    expect(existing.find((c) => c.path === pluginFile())?.pruneEmptyDir).toBe(1);
+    expect(existing.find((c) => c.path === tuiFile())?.pruneEmptyDir).toBe(1);
+    await mkdir(pluginDir(), { recursive: true });
+    const folder = await opencodeAdapter.plan(ver("2.4.5"));
+    expect(folder.find((c) => c.path === pluginFile())?.pruneEmptyDir).toBeUndefined();
+  });
+
+  it("removes the folder's files and an old single file, and prunes the folders", async () => {
+    await seedPlugin(pluginSource(["conveno"]));
+    await seedPlugin(tuiPluginSource(["conveno"]), tuiFile());
+    await seedPlugin("// conveno-plugin: 2\nold\n", oldFile());
+    const changes = (await opencodeAdapter.uninstallPlan(envFor())).filter(
+      (c) => c.component === "hooks",
     );
-    expect(existing?.pruneEmptyDir).toBeUndefined();
+    expect(changes.map((c) => c.path)).toEqual([pluginFile(), tuiFile(), oldFile()]);
+    for (const c of changes) {
+      expect(c.deleteFile).toBe(true);
+      expect(c.kind).toBe("remove");
+    }
+    expect(changes[0]?.pruneEmptyDir).toBe(2);
+    expect(changes[1]?.pruneEmptyDir).toBe(2);
+  });
+
+  it("leaves a foreign window file alone", async () => {
+    await seedPlugin("export default { id: 'mine', setup() {} }\n", tuiFile());
+    expect((await opencodeAdapter.uninstallPlan(envFor())).some((x) => x.path === tuiFile())).toBe(
+      false,
+    );
   });
 
   it("deletes the plugin file whether it starts with marker 1 or 2", async () => {
@@ -473,11 +580,11 @@ describe("uninstall", () => {
 
   it("uninstall uses OPENCODE_CONFIG_DIR for the plugin too", async () => {
     const dir = join(home, "custom-dir");
-    await mkdir(join(dir, "plugins"), { recursive: true });
-    await writeFile(join(dir, "plugins", "conveno.js"), pluginSource(["conveno"]));
+    await mkdir(join(dir, "plugins", "conveno"), { recursive: true });
+    await writeFile(join(dir, "plugins", "conveno", "index.js"), pluginSource(["conveno"]));
     const env = { ...envFor(), env: { OPENCODE_CONFIG_DIR: dir } };
     const changes = await opencodeAdapter.uninstallPlan(env);
-    expect(changes.map((c) => c.path)).toEqual([join(dir, "plugins", "conveno.js")]);
+    expect(changes.map((c) => c.path)).toEqual([join(dir, "plugins", "conveno", "index.js")]);
   });
 });
 
@@ -810,6 +917,125 @@ describe("hook (run by the plugin)", () => {
         await opencodeAdapter.hook(event, { sessionID: "ses_2" }, ctx);
       }
       expect(binds.map((b) => b.turnStart)).toEqual([true, true, true, true, false]);
+    });
+  });
+
+  describe("Rearm never takes a conversation for a window", () => {
+    it("asks the daemon for a session that already holds the conversation only", async () => {
+      const binds: Array<{ holderOnly?: boolean; turnStart: boolean }> = [];
+      const client = {
+        "events.subscribe": async () => ({ subscribed: [] }),
+        onEvent: () => () => undefined,
+        "session.bind": async (p: { holderOnly?: boolean; turnStart: boolean }) => {
+          binds.push(p);
+          return { session };
+        },
+        "turn.wake": async () => ({ ...turn([]), superseded: true }),
+      } as unknown as ConvenoClient;
+      await opencodeAdapter.hook("Rearm", { sessionID: "ses_old" }, { client, hostPid: 9 });
+      await opencodeAdapter.hook("Listen", { sessionID: "ses_old" }, { client, hostPid: 9 });
+      expect(binds.map((b) => b.holderOnly)).toEqual([true, undefined]);
+    });
+  });
+
+  describe("window (terminal plugin)", () => {
+    const windows: Array<Record<string, unknown>> = [];
+    const client = (found: unknown = session) =>
+      ({
+        "session.window": async (p: Record<string, unknown>) => {
+          windows.push(p);
+          return { session: found };
+        },
+        "session.bind": async () => {
+          throw new Error("a window never goes by the host");
+        },
+        "events.subscribe": async () => ({ subscribed: [] }),
+        onEvent: () => () => undefined,
+        "turn.wake": async () => ({ ...turn([message("wake")]), superseded: false }),
+      }) as unknown as ConvenoClient;
+    beforeEach(() => {
+      windows.length = 0;
+    });
+
+    it("Window finds the window's own session by its process id and the folder", async () => {
+      const out = await opencodeAdapter.hook(
+        "Window",
+        { tuiPid: 4321, directory: "/work/a" },
+        { client: client() },
+      );
+      expect(out).toEqual({ stdout: "", exitCode: 0 });
+      expect(windows).toEqual([{ cli: "opencode", cwd: "/work/a", windowPid: 4321 }]);
+    });
+
+    it("Window with a conversation says which one the window shows", async () => {
+      await opencodeAdapter.hook(
+        "Window",
+        { tuiPid: 4321, directory: "/work/a", sessionID: "ses_9" },
+        { client: client() },
+      );
+      expect(windows).toEqual([
+        { cli: "opencode", cwd: "/work/a", windowPid: 4321, nativeId: "ses_9" },
+      ]);
+    });
+
+    it("ignores a tuiPid that is not a positive integer", async () => {
+      await opencodeAdapter.hook(
+        "Window",
+        { tuiPid: "77", directory: "/work/a" },
+        { client: client(), hostPid: 9 },
+      );
+      expect(windows).toEqual([]);
+    });
+
+    it("Listen from a window waits on the window's session and prints the prompt", async () => {
+      const out = await opencodeAdapter.hook(
+        "Listen",
+        { tuiPid: 4321, directory: "/work/a" },
+        { client: client() },
+      );
+      expect(windows).toEqual([{ cli: "opencode", cwd: "/work/a", windowPid: 4321 }]);
+      expect(out.stdout).toContain("wake");
+      expect(out.stdout.startsWith("#conveno-ids ")).toBe(true);
+    });
+
+    it("Listen from a window with no session in its folder yet keeps looking, then ends with the window", async () => {
+      let asked = 0;
+      const c = {
+        ...(client(null) as unknown as Record<string, unknown>),
+        "session.window": async () => {
+          asked++;
+          return { session: null };
+        },
+      } as unknown as ConvenoClient;
+      const out = await opencodeAdapter.hook(
+        "Listen",
+        { tuiPid: 4321, directory: "/work/a" },
+        // The window is gone after the first look, so the listener ends.
+        { client: c, isAlive: () => asked < 1 },
+      );
+      expect(out).toEqual({ stdout: "", exitCode: 0 });
+      expect(asked).toBe(1);
+    });
+
+    it("Requeue and Report from a window go to the window's session", async () => {
+      const calls: Array<[string, unknown]> = [];
+      const c = {
+        ...(client() as unknown as Record<string, unknown>),
+        "message.requeue": async (p: unknown) => void calls.push(["requeue", p]),
+        "message.report": async (p: unknown) => void calls.push(["report", p]),
+      } as unknown as ConvenoClient;
+      await opencodeAdapter.hook(
+        "Requeue",
+        { tuiPid: 4321, directory: "/work/a", ids: ["m1"] },
+        { client: c },
+      );
+      await opencodeAdapter.hook(
+        "Report",
+        { tuiPid: 4321, directory: "/work/a", sessionID: "ses_9", ids: ["m1"], state: "delivered" },
+        { client: c },
+      );
+      expect(calls.map(([k]) => k)).toEqual(["requeue", "report"]);
+      expect(windows).toHaveLength(2);
     });
   });
 
