@@ -77,6 +77,15 @@ describe("conveno send", () => {
     });
   });
 
+  it("says a message to a closed window is saved for when the window is back", async () => {
+    await withSessions(async ({ c, client, worker }) => {
+      await client["session.unregister"]({ sessionId: worker as never });
+      expect(await main(["send", "worker", "hi"], c)).toBe(0);
+      expect(c.outText()).toContain("Sent to worker. Saved for when its window is back.");
+      expect(c.outText()).not.toContain("Delivered");
+    });
+  });
+
   it("sends to lead", async () => {
     await withSessions(async ({ c, client, leader }) => {
       expect(await main(["send", "lead", "hello"], c)).toBe(0);

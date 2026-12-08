@@ -29,6 +29,19 @@ async function settledStatus(
   }
 }
 
+/** True when the session is offline now: a message for it is only stored until its window is back. */
+async function isOffline(
+  client: Awaited<ReturnType<Ctx["connect"]>>,
+  to: string,
+): Promise<boolean> {
+  try {
+    const { sessions } = await client["session.list"]({ includeOffline: true });
+    return sessions.some((s) => s.id === to && s.status === "offline");
+  } catch {
+    return false;
+  }
+}
+
 /**
  * True when `to` is a Claude Code session. A wake hands Claude Code the message through its inbox,
  * and only a turn that starts later (up to 20 s) shows Claude got it: Claude Code may hold it for
@@ -84,6 +97,9 @@ export async function runSend(ctx: Ctx, argv: string[]): Promise<number> {
     });
     const status = await settledStatus(client, res.message.id);
     let where = status ? ` ${deliveryWords(status.state, status.detail)}.` : "";
+    if (status?.state === "stored" && (await isOffline(client, res.deliveredTo.id))) {
+      where = " Saved for when its window is back.";
+    }
     if (status?.state === "delivered" && (await isClaude(client, res.deliveredTo.id))) {
       where = ` Handed to Claude Code. Run ${cmd(t, "conveno")} to see if it got through.`;
     }

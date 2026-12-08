@@ -404,6 +404,7 @@ export async function applyFix(
         await applyChanges(ctx, [...items, ...writes.backups], {
           ...(parsed?.kind === "uninstall" ? { markRestored: true } : {}),
           ...(opts.signal ? { signal: opts.signal } : {}),
+          replan: async () => [...(await planFor(ctx, fixId)).items, ...writes.backups],
         })
       ).backupDir;
     } catch (e) {

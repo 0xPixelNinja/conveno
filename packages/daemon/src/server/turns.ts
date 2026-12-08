@@ -3,6 +3,7 @@ import {
   chainLimitOf,
   decideAutoContinue,
   formatContinuation,
+  isOrchestratorTask,
   markDelivered,
   RESPONSE_BUDGET_BYTES,
   takeWithinBytes,
@@ -25,6 +26,8 @@ import { targetDone } from "./done.js";
 import { emit, emitSession } from "./events.js";
 import { orchestratorNow } from "./lead.js";
 import { countQuickWake, mayQuickWake, personTyped, resumeWaking, stopWaking } from "./loop.js";
+import { dropNeeds } from "./needs.js";
+import { observedNeedId } from "./observe.js";
 import { noteTypedTurn, postResult } from "./results.js";
 import { requireOnline, requireSession, touchHook, view } from "./sessions.js";
 import {
@@ -107,6 +110,26 @@ export function continueWith(
   const nowMs = daemon.now().getTime();
   const at = daemon.iso();
   const orchestrator = orchestratorNow(daemon);
+  // A task from the lead lifts a limit pause (the notice says so): the counts start over, as when
+  // the person types. It never stops real lead work, and the loop it could start is bounded again
+  // by the same limits from here.
+  const pausedBy = daemon.wakeStopped.get(row.id)?.reason;
+  if (
+    allow &&
+    (pausedBy === "hourly" || pausedBy === "chain") &&
+    daemon.store
+      .entries(row.id, { states: ["queued"] })
+      .some(
+        (e) =>
+          e.message.kind !== "system" &&
+          e.message.from !== OWNER_SESSION_ID &&
+          e.message.from !== row.id &&
+          isOrchestratorTask(e.message, orchestrator),
+      )
+  ) {
+    personTyped(daemon, row.id);
+    row = { ...row, autoRuns: [] };
+  }
   let stopped: "chain" | "hourly" | undefined;
   let senders: SessionId[] = [];
   let finished = false;
@@ -185,6 +208,15 @@ export function turnEnd(daemon: Daemon, p: IpcParams<"turn.end">): TurnDelivery 
   if (p.idle === true) requeueStalled(daemon, p.sessionId);
   const row = requireOnline(daemon, p.sessionId);
   touchHook(daemon, p.sessionId);
+  // A wait the window showed (Codex asks in its own window) is over once its turn is: the shared
+  // server may have restarted meanwhile and never said so.
+  if (row.cli === "codex") {
+    let cleared = false;
+    for (const w of ["approval", "question"] as const) {
+      cleared = dropNeeds(daemon, row.id, observedNeedId(row.cli, w)) > 0 || cleared;
+    }
+    if (cleared) emitSession(daemon, row.id, "updated");
+  }
   // Before anything is handed over: the turn that just ended is the one the result is about.
   const resultTo = postResult(daemon, row, p);
   if (p.interrupted) {

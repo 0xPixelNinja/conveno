@@ -35,6 +35,13 @@
 - A lead or a closed session whose only unread item is a lead-change notice shows "idle", not "waking up".
 - Notes to the lead call background helpers "helpers", not windows, and no longer say "ACP".
 - Grok on Windows: a new window cannot wake before its first message, and the lead and Conveno's screen now say so, as they do for Antigravity.
+- `conveno send` to a Codex window that was quit now says "Saved for when its window is back." instead of "Delivered.".
+- A Codex window you quit now shows as closed within about 30 seconds, not only after something is sent to it. When you open it again with `codex resume`, Conveno marks it live and hands over what waited, with no need to type first.
+- An OpenCode lead now gets Conveno's held notices, such as "You are now the lead", with the next prompt you type, and wakes no longer say "1 more waits" for them.
+- A paused helper now starts again when the lead sends it a task, as its pause note says: "A message from the lead or the user starts it again."
+- `conveno setup --yes` (and setup without a terminal) now lets helpers fetch their add-ons, like the setup wizard. `--no-acp-adapters` turns it off.
+- Setup no longer fails over "A settings file changed while we waited" when Claude Code moves an old `bypassPermissionsModeAccepted` setting into `~/.claude/settings.json` while setup runs. It plans the rest again from what Claude Code left.
+- A Codex permission or question that Conveno showed is cleared when the turn ends, even if Codex's shared server restarted meanwhile.
 - Grok Build: a helper window that Conveno woke now reports back. Before, the lead heard nothing, the task stayed open, and the next thing you typed in that window was sent to the lead as the answer. Now the lead gets the answer when the turn ends, an "interrupted" result with what was written so far if you press Ctrl+C, and a "failed" result if the turn fails. What you type later is marked as typed by you.
 - `conveno setup --cli grok` (or any `--cli`) now adds to the tools you already chose and keeps your lead. Before, it replaced the list with that one tool and dropped the lead, so "tell it to ..." stopped bringing answers back. The setup screen also keeps ticking the tools that are already connected, so adding one no longer asks to remove the others.
 - Grok Build as lead: questions for you now show on Conveno's screen, not as a box in Grok. Grok 2.0.15 keeps a closed box on screen and ignores its keys, which hid the next question.

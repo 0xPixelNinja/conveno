@@ -100,20 +100,35 @@ describe("init: offering the ACP adapters", () => {
     expect(c.outText()).toContain("claude-agent-acp");
   });
 
-  it("asks nothing and saves nothing with --yes, and prints the flag and the manual command", async () => {
+  it("--yes takes the wizard's default: asks nothing and allows the adapters", async () => {
     const { c, asked } = await make([]);
     expect(await main(["init", "--yes"], c)).toBe(0);
     expect(asked).toEqual([]);
-    expect(settings(c)).toEqual({});
-    expect(c.outText()).toContain("conveno setup --acp-adapters");
-    expect(c.outText()).toMatch(/npm i -g @agentclientprotocol\/codex-acp@/);
+    expect(settings(c)).toEqual({ acpAdapterNpx: true });
+    expect(c.outText()).toContain("Allowed.");
+    expect(c.outText()).toContain("conveno setup --no-acp-adapters");
   });
 
-  it("asks nothing without a terminal", async () => {
+  it("--yes with --no-acp-adapters leaves them off", async () => {
+    const { c, asked } = await make([]);
+    expect(await main(["init", "--yes", "--no-acp-adapters"], c)).toBe(0);
+    expect(asked).toEqual([]);
+    expect(settings(c)).toEqual({ acpAdapterNpx: false });
+  });
+
+  it("--yes keeps an earlier answer", async () => {
+    const first = await make([true, false]);
+    expect(await main(["init"], first.c)).toBe(0);
+    const again = await make([], { home: first.c.home, dataDir: first.c.dataDir });
+    expect(await main(["init", "--yes"], again.c)).toBe(0);
+    expect(settings(again.c)).toEqual({ acpAdapterNpx: false });
+  });
+
+  it("asks nothing without a terminal and takes the default", async () => {
     const { c, asked } = await make([], { interactive: false });
     expect(await main(["init", "--yes"], c)).toBe(0);
     expect(asked).toEqual([]);
-    expect(settings(c)).toEqual({});
+    expect(settings(c)).toEqual({ acpAdapterNpx: true });
   });
 
   it("--acp-adapters answers yes without asking, and replaces an earlier no", async () => {

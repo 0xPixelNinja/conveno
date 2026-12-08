@@ -236,6 +236,14 @@ export default {
       }
     };
 
+    // The user's prompt started a turn: Conveno starts a new chain, and what waits for a next turn
+    // (held notices) is steered into it.
+    const startTurn = async (sessionID) => {
+      if (!(await ours(sessionID))) return;
+      const out = await run("Start", sessionID, directory).done;
+      if (out) await prompt(sessionID, out);
+    };
+
     // Wait in the background for work while the session is idle.
     const listen = async (sessionID, event) => {
       stop(sessionID);
@@ -385,7 +393,7 @@ export default {
       ?.call(ctx.session, "prompt", async ({ sessionID, metadata }) => {
         if (metadata && typeof metadata === "object" && metadata.conveno) return;
         if (busy.has(sessionID)) {
-          void ours(sessionID).then((mine) => mine && run("Start", sessionID, directory).done);
+          void startTurn(sessionID);
         } else {
           userPrompt.add(sessionID);
         }
@@ -426,7 +434,7 @@ export default {
               fresh.delete(sessionID);
               stop(sessionID);
               if (userPrompt.delete(sessionID)) {
-                void ours(sessionID).then((mine) => mine && run("Start", sessionID, directory).done);
+                void startTurn(sessionID);
               }
               break;
             case "session.execution.succeeded":

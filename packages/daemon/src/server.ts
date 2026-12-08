@@ -32,7 +32,7 @@ import {
 } from "./lifecycle.js";
 import { createDaemonLog } from "./log.js";
 import type { RelayHub, RelayHubOptions } from "./relay/hub.js";
-import { AUTH_TIMEOUT_MS, Daemon } from "./server/context.js";
+import { AUTH_TIMEOUT_MS, Daemon, type WindowCheck } from "./server/context.js";
 import { restoreWatches } from "./server/done.js";
 import { stopHosted } from "./server/hosted.js";
 import { attach } from "./server/ipc.js";
@@ -93,6 +93,12 @@ export interface DaemonOptions {
    * `codex queue`). See `DaemonWake` and `Adapter.daemonWake`.
    */
   wakers?: Partial<Record<CliKind, DaemonWake>>;
+  /**
+   * Per-CLI check that a window of the CLI is open in a folder (Codex). The sweep runs it for the
+   * CLI's idle sessions: no window takes them offline, a window back brings them back and delivers
+   * what waited. A wake runs it first too, so a message for a quit window stays stored.
+   */
+  windowChecks?: Partial<Record<CliKind, WindowCheck>>;
   /**
    * Per-CLI observers of the CLI's own background server (Codex app-server), read only. They
    * confirm daemon wakes and report a conversation waiting on the person. See `DaemonObserver`.
@@ -177,6 +183,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       leadLogPath(opts.dataDir),
     );
     if (opts.mono) daemon.mono = opts.mono;
+    daemon.windowChecks = opts.windowChecks ?? {};
     // Nothing is wiped at start: sessions, their mail, the lead, open questions and done watches
     // stay, and only the normal retention applies.
     restoreNeeds(daemon);

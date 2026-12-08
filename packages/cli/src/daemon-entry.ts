@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { codexAdapter } from "@conveno/adapter-codex";
+import { codexWindowOpen } from "@conveno/core";
 import { runConvenod } from "@conveno/daemon";
 import { agyRelayHost } from "./agy-relay.js";
 
@@ -9,6 +10,7 @@ import { agyRelayHost } from "./agy-relay.js";
 // Antigravity windows hand the daemon their relay (`conveno agy-relay`), which it runs here.
 runConvenod({
   wakers: { codex: codexAdapter.daemonWake },
+  windowChecks: { codex: (folder) => codexWindowOpen(folder) },
   observers: { codex: codexAdapter.observer },
   wakeHosts: { antigravity: agyRelayHost },
 });

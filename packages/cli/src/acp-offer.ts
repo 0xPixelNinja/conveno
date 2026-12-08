@@ -59,7 +59,7 @@ function printManual(ctx: Ctx, missing: Missing[]): void {
 /**
  * Ask once whether ACP helpers may fetch the adapters with npx. `--acp-adapters` and
  * `--no-acp-adapters` answer without asking and replace an earlier answer. Without a terminal, or
- * with `--yes`, nothing is asked and nothing is saved.
+ * with `--yes`, nothing is asked and the default (allowed, like the setup wizard) is saved.
  */
 export async function offerAcpAdapters(ctx: Ctx, opts: AcpOfferOptions): Promise<void> {
   const t = ctx.theme;
@@ -90,14 +90,15 @@ export async function offerAcpAdapters(ctx: Ctx, opts: AcpOfferOptions): Promise
       "  (Apache-2.0). Conveno does not bundle them; npx would download these on first use:\n" +
       `${missing.map((m) => `    ${pinnedAdapter(m.pkg) ?? m.pkg}\n`).join("")}`,
   );
+  // The default is the wizard's: allowed. Nobody to ask (`--yes`, no terminal) takes it.
   if (!ctx.interactive || opts.yes) {
+    writeSettings(path, { acpAdapterNpx: true });
     ctx.out(
-      `${t.status("info")} Not asked. Run ${cmd(t, "conveno setup --acp-adapters")} to allow npx, or install by hand:\n`,
+      `${t.status("ok")} Allowed. The first helper for each takes a moment to start. Turn it off with ${cmd(t, "conveno setup --no-acp-adapters")}.\n`,
     );
-    printManual(ctx, missing);
     return;
   }
-  if (await ctx.confirm("Let helpers fetch these adapters with npx?", false)) {
+  if (await ctx.confirm("Let helpers fetch these adapters with npx?", true)) {
     writeSettings(path, { acpAdapterNpx: true });
     ctx.out(`${t.status("ok")} Allowed. The first helper for each takes a moment to start.\n`);
   } else {

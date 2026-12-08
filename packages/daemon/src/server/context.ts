@@ -53,6 +53,9 @@ export interface Conn {
   queue: Promise<void>;
 }
 
+/** Is a window of the CLI open in `folder`? Undefined when it cannot be told. */
+export type WindowCheck = (folder: string) => Promise<boolean | undefined>;
+
 export class Daemon {
   readonly conns = new Set<Conn>();
   /** Reaches the owner's other devices; set by startDaemon unless disabled. */
@@ -94,6 +97,10 @@ export class Daemon {
    * one of these ids is alive while it is listed, whatever its MCP server says. In memory only.
    */
   readonly windows = new Map<string, { cli: CliKind; cwd: string }>();
+  /** Per-CLI check that a window is open in a folder (see `DaemonOptions.windowChecks`). Set at start. */
+  windowChecks: Partial<Record<CliKind, WindowCheck>> = {};
+  /** A window check of the sweep is running: the next sweep does not start another. */
+  windowSweeping = false;
   /** Windows being given a session right now, so one is made once. */
   readonly adopting = new Set<string>();
   /** Per-CLI hosts of a window's own wake (`wake.host`, Antigravity). Set once at start. */

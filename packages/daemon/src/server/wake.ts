@@ -87,6 +87,32 @@ export function daemonWakerFor(daemon: Daemon, row: SessionRow): DaemonWake | un
 export function daemonWake(daemon: Daemon, id: SessionId): void {
   if (daemon.daemonWaking.has(id)) return;
   const row = daemon.store.getSession(id);
+  const check = row && row.deliveryTier !== "acp" ? daemon.windowChecks[row.cli] : undefined;
+  if (!row || !check || row.status !== "idle" || !daemonWakerFor(daemon, row)) {
+    startDaemonWake(daemon, id);
+    return;
+  }
+  // The CLI's server keeps a conversation loaded after its window quit: look for the window
+  // before anything is handed over, so a message for a quit window stays stored and is never
+  // reported delivered.
+  daemon.daemonWaking.add(id);
+  void check(row.cwd)
+    .catch(() => undefined)
+    .then((open) => {
+      daemon.daemonWaking.delete(id);
+      if (daemon.stopping) return;
+      if (open === false) {
+        daemon.wakeRetry.delete(id);
+        closeWindows(daemon, row);
+        return;
+      }
+      startDaemonWake(daemon, id);
+    });
+}
+
+function startDaemonWake(daemon: Daemon, id: SessionId): void {
+  if (daemon.daemonWaking.has(id)) return;
+  const row = daemon.store.getSession(id);
   const wake =
     row?.status === "idle" && !listenerConnected(daemon, id) && daemonWakerFor(daemon, row);
   if (!row || !wake) {

@@ -204,6 +204,8 @@ export async function confirmAndApply(
     notes?: string[];
     /** Files to back up with the rest although the plan does not change them. */
     backups?: PlannedChange[];
+    /** The plan made again from the files now (see `applyChanges`). */
+    replan?: () => Promise<PlannedChange[]>;
   },
 ): Promise<{ applied: Applied } | { exit: number }> {
   const t = ctx.theme;
@@ -244,11 +246,10 @@ export async function confirmAndApply(
   }
   try {
     return {
-      applied: await applyChanges(
-        ctx,
-        [...items, ...(opts.backups ?? [])],
-        opts.markRestored ? { markRestored: true } : {},
-      ),
+      applied: await applyChanges(ctx, [...items, ...(opts.backups ?? [])], {
+        ...(opts.markRestored ? { markRestored: true } : {}),
+        ...(opts.replan ? { replan: opts.replan } : {}),
+      }),
     };
   } catch (e) {
     if (e instanceof StaleError) return { exit: staleFailure(ctx, e, opts.rerun) };
@@ -710,6 +711,10 @@ async function initSetup(
     rerun: `conveno ${name}`,
     notes: writes.notes,
     backups: writes.backups,
+    replan: async () => [
+      ...(await collectPlans(ctx, installed, "plan", undefined, [...accepted])).items,
+      ...writes.backups,
+    ],
   });
   if ("exit" in result) return result.exit;
 

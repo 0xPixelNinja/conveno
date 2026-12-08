@@ -844,6 +844,31 @@ describe("hook (run by the plugin)", () => {
       expect(started).toEqual([{ sessionId: session.id }]);
     });
 
+    it("Start prints what waits for a next turn, with the ids, so the plugin can steer it in", async () => {
+      const notice = {
+        id: "01HZ0000000000000000000001",
+        from: "daemon",
+        to: session.id,
+        kind: "system",
+        body: { event: "orchestrator.granted", detail: "You are now the lead." },
+        urgent: false,
+        createdAt: "2026-12-08T00:00:00.000Z",
+      };
+      const client = {
+        "session.bind": async () => ({ session }),
+        "turn.start": async () => ({}),
+        "message.deliver": async () => ({ messages: [notice], remaining: 0, orchestrator: null }),
+      } as unknown as ConvenoClient;
+      const out = await opencodeAdapter.hook(
+        "Start",
+        { sessionID: "ses_2" },
+        { client, hostPid: 9 },
+      );
+      expect(out.exitCode).toBe(0);
+      expect(out.stdout).toMatch(/^#conveno-ids 01HZ0000000000000000000001\n/);
+      expect(out.stdout).toContain("You are now the lead.");
+    });
+
     it("Start does nothing when no session owns the process", async () => {
       const started: unknown[] = [];
       const client = {
