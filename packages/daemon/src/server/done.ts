@@ -75,10 +75,16 @@ function hasPendingFrom(daemon: Daemon, from: string, to: string): boolean {
  * ended, so the loop guard still counts it. A notice to the lead about one of its helpers is
  * addressed to `lead`, so it moves with the role in a swap.
  */
-export function targetDone(daemon: Daemon, target: SessionRow, how: "finished" | "offline"): void {
-  const watchers = [...(daemon.doneWatch.get(target.id) ?? [])];
-  if (watchers.length === 0) return;
+export function targetDone(
+  daemon: Daemon,
+  target: SessionRow,
+  how: "finished" | "offline",
+  /** Got the target's result for this turn already, which says the same and more. */
+  skip?: SessionId,
+): void {
+  const watchers = [...(daemon.doneWatch.get(target.id) ?? [])].filter((w) => w !== skip);
   forgetTarget(daemon, target.id);
+  if (watchers.length === 0) return;
   const who = `${cliDescriptor(target.cli)?.name ?? target.cli} (${target.name})`;
   const detail =
     how === "finished"

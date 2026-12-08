@@ -28,6 +28,7 @@ import { claimPreferredLead, leadName, logLead, orchestratorNow } from "./lead.j
 import { forgetLoop } from "./loop.js";
 import { forgetNeeds } from "./needs.js";
 import { settleAsksOf } from "./permissions.js";
+import { moveTask, openFirstTask } from "./results.js";
 import { daemonWake, stalledWoken, tierFor } from "./wake.js";
 
 export function namedOf(rows: SessionRow[]): NamedSession[] {
@@ -373,6 +374,8 @@ export function register(
     return r;
   });
   attachedOf(daemon, row);
+  if (p.firstTask !== undefined && p.firstTask.trim() !== "")
+    openFirstTask(daemon, row, p.firstTask);
   if (p.model !== undefined) setModelLabel(daemon, row.id, p.model);
   emitSession(daemon, row.id, "registered");
   claimPreferredLead(daemon, row);
@@ -521,6 +524,7 @@ export function remove(daemon: Daemon, sessionId: SessionId) {
   daemon.interrupted.delete(sessionId);
   daemon.wakersOff.delete(sessionId);
   daemon.offlineSince.delete(sessionId);
+  moveTask(daemon, sessionId);
   daemon.attached.delete(sessionId);
   daemon.hookAt.delete(sessionId);
   daemon.lastSent.delete(sessionId);

@@ -56,6 +56,44 @@ export type MessageContent = z.infer<typeof MessageContent>;
 export const MESSAGE_KINDS = ["text", "handoff", "system"] as const;
 export type MessageKind = (typeof MESSAGE_KINDS)[number];
 
+/** How a worker's turn ended, as its tool reported it. */
+export const TURN_OUTCOMES = [
+  "completed",
+  "interrupted",
+  "failed",
+  "refused",
+  "max_tokens",
+] as const;
+export const TurnOutcome = z.enum(TURN_OUTCOMES);
+export type TurnOutcome = z.infer<typeof TurnOutcome>;
+
+/** Most characters of a task's text a result names it by. */
+export const TASK_TITLE_MAX = 80;
+
+/**
+ * On a message the daemon posts for a worker when a turn on a task the lead gave it ends: the
+ * worker's final answer goes back to the lead without the worker sending it. `replyTo` is the task.
+ */
+export const ResultMeta = z.object({
+  /** The task message this answers. */
+  task: MessageId,
+  /** The start of the task's text, so the lead knows which task this is. */
+  title: z.string().max(TASK_TITLE_MAX * 4),
+  outcome: TurnOutcome,
+  /** Titles of other tasks the same turn carried: one answer covers them all. */
+  alsoFor: z
+    .array(z.string().max(TASK_TITLE_MAX * 4))
+    .max(5)
+    .optional(),
+  /** The turn ended with a question to the lead or the person, so it is not done. */
+  question: z.literal(true).optional(),
+  /** The person typed this turn in the worker's window while the task was open. */
+  afterPerson: z.literal(true).optional(),
+  /** The tool did not say what the worker answered: the body is only a status. */
+  noText: z.literal(true).optional(),
+});
+export type ResultMeta = z.infer<typeof ResultMeta>;
+
 export const messageEnvelopeShape = {
   id: MessageId,
   from: SessionId,
@@ -76,6 +114,8 @@ export const messageEnvelopeShape = {
    * from other computers: then the current holder decides.
    */
   fromLead: z.boolean().optional(),
+  /** Set on a worker's result for a task (`ResultMeta`). */
+  result: ResultMeta.optional(),
 };
 
 export const Message = z.discriminatedUnion("kind", [

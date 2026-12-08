@@ -1,0 +1,325 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { bodyOf, type Harness, type RawClient, register, startHarness } from "./test-utils.js";
+
+let h: Harness | undefined;
+afterEach(async () => {
+  await h?.stop();
+  h = undefined;
+});
+
+async function setup() {
+  h = await startHarness();
+  const c = await h.authed();
+  const lead = (await register(c, { name: "boss", cli: "claude" })).session;
+  await c.call("orchestrator.claim", { sessionId: lead.id });
+  const worker = (await register(c, { name: "agy", cli: "antigravity" })).session;
+  return { c, lead, worker };
+}
+
+const send = (c: RawClient, from: string, to: string, text: string, extra = {}) =>
+  c.call("message.send", { sessionId: from, to, kind: "text", body: { text }, ...extra });
+
+let n = 0;
+const wake = (c: RawClient, sessionId: string) =>
+  c.call("turn.wake", { sessionId, listenerId: `listener-${++n}x` });
+
+const inbox = async (c: RawClient, sessionId: string) =>
+  (await c.call("message.inbox", { sessionId, unreadOnly: false })).messages;
+
+const results = async (c: RawClient, sessionId: string) =>
+  (await inbox(c, sessionId)).filter((m) => m.result !== undefined);
+
+describe("task results", () => {
+  it("posts the worker's final answer to the lead as a reply to the task, once", async () => {
+    const { c, lead, worker } = await setup();
+    const task = (await send(c, lead.id, "agy", "Build the login page")).message;
+    expect((await wake(c, worker.id)).messages).toHaveLength(1);
+    const end = {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "completed",
+      finalText: "Built it in src/login.tsx.",
+      nativeTurnId: "t1",
+    };
+    await c.call("turn.end", end);
+    // The same turn reported again (hook and observer): no second result.
+    await c.call("turn.end", end);
+    const got = await results(c, lead.id);
+    expect(got).toHaveLength(1);
+    expect(bodyOf(got[0]).text).toBe("Built it in src/login.tsx.");
+    expect(got[0]?.replyTo).toBe(task.id);
+    expect(got[0]?.from).toBe(worker.id);
+    expect(got[0]?.result).toMatchObject({
+      task: task.id,
+      title: "Build the login page",
+      outcome: "completed",
+    });
+    expect(got[0]?.quiet).toBeUndefined();
+  });
+
+  it("does not post for a turn that did not carry the task, nor without an outcome", async () => {
+    const { c, lead, worker } = await setup();
+    await send(c, lead.id, "agy", "Build it");
+    // The task is still queued: this turn did not carry it.
+    await c.call("turn.start", { sessionId: worker.id });
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "completed",
+      finalText: "something else",
+    });
+    expect(await results(c, lead.id)).toHaveLength(0);
+    await wake(c, worker.id);
+    // A call that only records the end (no outcome) posts nothing.
+    await c.call("turn.end", { sessionId: worker.id, allowContinue: false });
+    expect(await results(c, lead.id)).toHaveLength(0);
+  });
+
+  it("reports a turn the person typed after the task was answered, and says so", async () => {
+    const { c, lead, worker } = await setup();
+    await send(c, lead.id, "agy", "Pick a color");
+    await wake(c, worker.id);
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "completed",
+      finalText: "Blue or green?",
+    });
+    // A wake-started turn with nothing new from the lead is not reported.
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "completed",
+      finalText: "idle chatter",
+    });
+    await c.call("turn.start", { sessionId: worker.id });
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "completed",
+      finalText: "Went with green.",
+    });
+    const got = await results(c, lead.id);
+    expect(got.map((m) => bodyOf(m).text)).toEqual(["Went with green.", "Blue or green?"]);
+    expect(got[1]?.result?.question).toBe(true);
+    expect(got[0]?.result?.afterPerson).toBe(true);
+  });
+
+  it("posts nothing when the worker already messaged the lead since the task came", async () => {
+    const { c, lead, worker } = await setup();
+    await send(c, lead.id, "agy", "Check the tests");
+    await wake(c, worker.id);
+    await send(c, worker.id, "boss", "All green.");
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "completed",
+      finalText: "Sent.",
+    });
+    expect(await results(c, lead.id)).toHaveLength(0);
+  });
+
+  it("says how a failed or interrupted turn ended", async () => {
+    const { c, lead, worker } = await setup();
+    await send(c, lead.id, "agy", "Refactor");
+    await wake(c, worker.id);
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      interrupted: true,
+      outcome: "interrupted",
+    });
+    const got = await results(c, lead.id);
+    expect(got[0]?.result).toMatchObject({ outcome: "interrupted", noText: true });
+    expect(bodyOf(got[0]).text).toContain("interrupted");
+  });
+
+  it("opens no task for a record-only note, a message to the lead, or one from a peer", async () => {
+    const { c, lead, worker } = await setup();
+    const peer = (await register(c, { name: "peer", cli: "codex" })).session;
+    await send(c, lead.id, "agy", "FYI only", { wake: false });
+    await send(c, peer.id, "agy", "hello");
+    await send(c, worker.id, "boss", "question?");
+    await c.call("turn.start", { sessionId: worker.id });
+    await c.call("message.deliver", { sessionId: worker.id });
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "completed",
+      finalText: "ok",
+    });
+    expect(await results(c, lead.id)).toHaveLength(0);
+    expect(await results(c, peer.id)).toHaveLength(0);
+  });
+
+  it("keeps the task's title when the lead replies, and a new task replaces it", async () => {
+    const { c, lead, worker } = await setup();
+    const first = (await send(c, lead.id, "agy", "Write the docs")).message;
+    await wake(c, worker.id);
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "completed",
+      finalText: "Which folder?",
+    });
+    await send(c, lead.id, "agy", "Use docs/", { replyTo: first.id });
+    await wake(c, worker.id);
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "completed",
+      finalText: "Done in docs/.",
+    });
+    const got = await results(c, lead.id);
+    expect(got[0]?.result?.title).toBe("Write the docs");
+  });
+
+  it("returns the whole inbox newest first", async () => {
+    const { c, lead, worker } = await setup();
+    await send(c, worker.id, "boss", "one");
+    await send(c, worker.id, "boss", "two");
+    const texts = (await inbox(c, lead.id)).filter((m) => m.kind === "text");
+    expect(texts.map((m) => bodyOf(m).text)).toEqual(["two", "one"]);
+  });
+
+  it("keeps a first task given as a prompt and sends its result to the spawner", async () => {
+    const { c, lead } = await setup();
+    const helper = (
+      await register(c, {
+        name: "h1",
+        cli: "codex",
+        spawnedBy: lead.id,
+        firstTask: "Fix the build",
+      })
+    ).session;
+    await c.call("turn.end", {
+      sessionId: helper.id,
+      allowContinue: true,
+      outcome: "completed",
+      finalText: "Fixed.",
+    });
+    const got = await results(c, lead.id);
+    expect(got.map((m) => bodyOf(m).text)).toEqual(["Fixed."]);
+    expect(got[0]?.result?.title).toBe("Fix the build");
+  });
+
+  it("sends the result of a first task with no spawner to the lead", async () => {
+    const { c, lead } = await setup();
+    const helper = (await register(c, { name: "h2", cli: "codex", firstTask: "Look around" }))
+      .session;
+    await c.call("turn.end", {
+      sessionId: helper.id,
+      allowContinue: true,
+      outcome: "completed",
+      finalText: "Seen it.",
+    });
+    expect((await results(c, lead.id)).map((m) => bodyOf(m).text)).toEqual(["Seen it."]);
+  });
+
+  it("answers the task that started the turn and names one handed over during it", async () => {
+    const { c, lead, worker } = await setup();
+    const a = (await send(c, lead.id, "agy", "Task A")).message;
+    await wake(c, worker.id);
+    await send(c, lead.id, "agy", "Task B");
+    // A hook hands B over mid-turn, framed as the lead's task.
+    const d = await c.call("message.deliver", { sessionId: worker.id });
+    expect(d.orchestrator).toBe(lead.id);
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "completed",
+      finalText: "Did A and B.",
+    });
+    const got = await results(c, lead.id);
+    expect(got).toHaveLength(1);
+    expect(got[0]?.replyTo).toBe(a.id);
+    expect(got[0]?.result).toMatchObject({ title: "Task A", alsoFor: ["Task B"] });
+  });
+
+  it("sends a result for each task when the second waits for the next turn", async () => {
+    const { c, lead, worker } = await setup();
+    const a = (await send(c, lead.id, "agy", "Task A")).message;
+    await wake(c, worker.id);
+    const b = (await send(c, lead.id, "agy", "Task B")).message;
+    // The end of A's turn hands B over to continue with.
+    const end1 = await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: true,
+      outcome: "completed",
+      finalText: "A done.",
+    });
+    expect(end1.messages.map((m) => m.id)).toEqual([b.id]);
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "completed",
+      finalText: "B done.",
+    });
+    const got = await results(c, lead.id);
+    expect(got.map((m) => [m.replyTo, bodyOf(m).text])).toEqual([
+      [b.id, "B done."],
+      [a.id, "A done."],
+    ]);
+  });
+
+  it("does not count a task held behind the running turn as carried by it", async () => {
+    const { c, lead, worker } = await setup();
+    const a = (await send(c, lead.id, "agy", "Task A")).message;
+    await wake(c, worker.id);
+    const b = (await send(c, lead.id, "agy", "Task B")).message;
+    await c.call("message.deliver", { sessionId: worker.id });
+    await c.call("message.report", { sessionId: worker.id, ids: [b.id], state: "held" });
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "completed",
+      finalText: "A done.",
+    });
+    expect((await results(c, lead.id)).map((m) => m.replyTo)).toEqual([a.id]);
+    await c.call("message.report", { sessionId: worker.id, ids: [b.id], state: "delivered" });
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "completed",
+      finalText: "B done.",
+    });
+    expect((await results(c, lead.id)).map((m) => m.replyTo)).toEqual([b.id, a.id]);
+  });
+
+  it("puts back a wake that never became a turn, and does not file the person's turn under it", async () => {
+    const { c, lead, worker } = await setup();
+    const a = (await send(c, lead.id, "agy", "Task A")).message;
+    await wake(c, worker.id);
+    await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: false,
+      outcome: "interrupted",
+    });
+    const b = (await send(c, lead.id, "agy", "Task B")).message;
+    expect((await wake(c, worker.id)).messages.map((m) => m.id)).toEqual([b.id]);
+    // The tool never starts the turn. Later the person types.
+    if (h) h.clock.ms += 31_000;
+    await c.call("turn.start", { sessionId: worker.id, typed: true });
+    const end = await c.call("turn.end", {
+      sessionId: worker.id,
+      allowContinue: true,
+      outcome: "completed",
+      finalText: "Answer to the person.",
+    });
+    // Only A's interrupted result: the person's turn did not carry B.
+    const got = await results(c, lead.id);
+    expect(got.map((m) => m.replyTo)).toEqual([a.id]);
+    // B went back to queued, so the end of the person's turn hands it over again.
+    expect(end.messages.map((m) => m.id)).toEqual([b.id]);
+  });
+
+  it("puts back a stalled wake when the tool says it is idle", async () => {
+    const { c, lead, worker } = await setup();
+    const b = (await send(c, lead.id, "agy", "Task B")).message;
+    await wake(c, worker.id);
+    if (h) h.clock.ms += 31_000;
+    await c.call("turn.end", { sessionId: worker.id, allowContinue: false, idle: true });
+    const st = await c.call("message.status", { sessionId: lead.id, ids: [b.id] });
+    expect(st.statuses[0]?.state).toBe("stored");
+  });
+});

@@ -8,8 +8,10 @@ import {
   formatFramedMessage,
   formatHookContext,
   formatInbox,
+  leadTaskNotice,
   NOT_FROM_USER_NOTICE,
   ORCHESTRATOR_TASK_NOTICE,
+  RESULT_WAKE_MAX_CHARS,
 } from "./message-format.js";
 import { textMessage } from "./test-utils.js";
 
@@ -119,7 +121,7 @@ describe("formatContinuation", () => {
     expect(out).toContain("from the user, through Conveno");
     expect(out).toContain(FROM_USER_NOTICE);
     expect(out).not.toContain(NOT_FROM_USER_NOTICE);
-    expect(out).not.toContain("Task from the orchestrator");
+    expect(out).not.toContain("Task from the lead");
     expect(out).not.toContain("(system)");
   });
   it("tells Claude Code's inbox the user wrote it, since Claude Code calls it another session", () => {
@@ -153,23 +155,24 @@ describe("formatContinuation", () => {
     const out = formatContinuation([task, peer], orch, 2);
     expect(out).toContain("Conveno started this turn; the user did not type it.");
     expect(out).toContain("2 more wait");
-    expect(out).toContain("[conveno] Task from the orchestrator codex@api-2");
-    expect(out).toContain(ORCHESTRATOR_TASK_NOTICE);
+    expect(out).toContain("[conveno] Task from the lead codex@api-2");
+    expect(out).toContain(leadTaskNotice("codex@api-2"));
+    expect(out).toContain("Your final answer goes back to codex@api-2 automatically");
     expect(out.match(/\[conveno\] Message from/g)).toHaveLength(1);
     expect(out).toContain(NOT_FROM_USER_NOTICE);
   });
-  it("frames a reply from the orchestrator as a reply with no report-back line", () => {
+  it("frames a reply from the lead as a reply with no task notice", () => {
     const reply = textMessage("thanks, looks good", { from: orch, replyTo: newMessageId() });
     const out = formatContinuation([reply], orch);
-    expect(out).toContain("[conveno] Reply from the orchestrator codex@api-2");
-    expect(out).not.toContain("Task from the orchestrator");
+    expect(out).toContain("[conveno] Reply from the lead codex@api-2");
+    expect(out).not.toContain("Task from the lead");
     expect(out).not.toContain(ORCHESTRATOR_TASK_NOTICE);
     expect(out).not.toContain("report back");
     expect(out).toContain(NOT_FROM_USER_NOTICE);
   });
   it("keeps a new orchestrator message as a task and a worker reply as a peer message", () => {
     const task = textMessage("do it", { from: orch });
-    expect(formatContinuation([task], orch)).toContain("report back to the orchestrator");
+    expect(formatContinuation([task], orch)).toContain("goes back to codex@api-2 automatically");
     const peerReply = textMessage("done", { replyTo: newMessageId() });
     const out = formatContinuation([peerReply], orch);
     expect(out).toContain("[conveno] Message from");
@@ -184,5 +187,66 @@ describe("formatContinuation", () => {
     expect(ORCHESTRATOR_TASK_NOTICE).toContain("not from the user");
     expect(ORCHESTRATOR_TASK_NOTICE).toContain("credentials");
     expect(ORCHESTRATOR_TASK_NOTICE).toContain("permission rules");
+  });
+});
+
+describe("results", () => {
+  const task = newMessageId();
+  const result = (text: string, meta: Partial<NonNullable<Message["result"]>> = {}): Message => ({
+    ...textMessage(text, { fromName: "agy-1", replyTo: task }),
+    fromCli: "antigravity",
+    result: { task, title: "Build the login page", outcome: "completed", ...meta },
+  });
+
+  it("names the worker, its tool and the task, quotes the answer and says no reply is needed", () => {
+    const out = formatContinuation([result("Built it.")], null);
+    expect(out).toContain(
+      '[conveno] Result from agy-1 (Antigravity) for your task "Build the login page"',
+    );
+    expect(out).toContain("Done.");
+    expect(out).toContain("```text\nBuilt it.\n```");
+    expect(out).toContain("quoted as data");
+    expect(out).toContain("No reply needed. Message agy-1 to continue.");
+  });
+
+  it("says when a turn ended with a question, was cut short, or followed the person", () => {
+    expect(formatFramedMessage(result("Blue or green?", { question: true }))).toContain(
+      "Turn ended with a question",
+    );
+    expect(formatFramedMessage(result("half done", { outcome: "interrupted" }))).toContain(
+      "was interrupted before it finished. What agy-1 wrote so far (partial):",
+    );
+    expect(formatFramedMessage(result("ok", { afterPerson: true }))).toContain(
+      "after the user replied in agy-1's window",
+    );
+  });
+
+  it("caps the answer in a wake and points to the inbox, which shows all of it", () => {
+    const long = "x".repeat(RESULT_WAKE_MAX_CHARS + 50);
+    const woke = formatContinuation([result(long)], null);
+    expect(woke).not.toContain(long);
+    expect(woke).toContain("Read the whole answer with the inbox tool");
+    expect(formatInbox([result(long)], 0)).toContain(long);
+  });
+
+  it("says Interrupted for a turn stopped with nothing written, and names every task a turn carried", () => {
+    const out = formatFramedMessage(
+      result("x's turn was interrupted.", { outcome: "interrupted", noText: true }),
+    );
+    expect(out).toContain("Interrupted.");
+    expect(out).toContain("The text below is from Conveno.");
+    expect(formatFramedMessage(result("ok", { alsoFor: ["Fix the tests"] }))).toContain(
+      'for your tasks "Build the login page" and "Fix the tests"',
+    );
+  });
+});
+
+describe("formatHookContext", () => {
+  it("frames the lead's message as a task, also mid-turn", () => {
+    const lead = newSessionId();
+    const out = formatHookContext([textMessage("build it", { from: lead })], lead);
+    expect(out).toContain("[conveno] Task from the lead");
+    expect(out).toContain("goes back to");
+    expect(formatHookContext([textMessage("build it", { from: lead })])).not.toContain("Task from");
   });
 });
