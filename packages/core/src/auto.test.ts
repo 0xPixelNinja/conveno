@@ -193,8 +193,8 @@ describe("pausedNotice", () => {
     expect(pausedNotice("api", "hourly", DEFAULT_AUTO_LIMITS)).toBe(
       "api paused: it woke itself 300 times this hour. A message from the lead or the user starts it again.",
     );
-    expect(pausedNotice("api", "chain", DEFAULT_AUTO_LIMITS)).toContain(
-      "100 times with nobody typing",
+    expect(pausedNotice("api", "chain", DEFAULT_AUTO_LIMITS)).toBe(
+      "api paused: it and the others answered each other 100 times with nobody typing. Only the user can start it again: they type in its window.",
     );
   });
 });

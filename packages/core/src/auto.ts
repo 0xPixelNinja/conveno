@@ -162,11 +162,11 @@ export const turnHops = (entries: readonly CountedEntry[]): number => {
  * that was hit.
  */
 export function pausedNotice(name: string, which: "hourly" | "chain", limits: AutoLimits): string {
-  const why =
-    which === "hourly"
-      ? `it woke itself ${limits.limit} times this hour`
-      : `it and the others answered each other ${chainLimitOf(limits)} times with nobody typing`;
-  return `${name} paused: ${why}. A message from the lead or the user starts it again.`;
+  if (which === "chain") {
+    const times = chainLimitOf(limits);
+    return `${name} paused: it and the others answered each other ${times} times with nobody typing. Only the user can start it again: they type in its window.`;
+  }
+  return `${name} paused: it woke itself ${limits.limit} times this hour. A message from the lead or the user starts it again.`;
 }
 
 /**

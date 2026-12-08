@@ -9,6 +9,7 @@ import {
   type WindowCheckOptions,
   windowOpenIn,
 } from "./opencode-window.js";
+import { defaultProcessIo, readProcessList } from "./process-info.js";
 
 /** Arguments that make a `codex` process something other than a window. */
 const NOT_A_WINDOW = new Set([
@@ -80,4 +81,35 @@ export function codexWindowOpen(
   opts: WindowCheckOptions = {},
 ): Promise<boolean | undefined> {
   return windowOpenIn(folder, isCodexWindow, opts, nearby);
+}
+
+const THREAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The conversation a window was started to resume (`codex resume <id>`), lower case, if it names one. */
+export function codexResumeId(command: string): string | undefined {
+  if (!isCodexWindow(command)) return undefined;
+  const parts = words(command);
+  const at = parts.indexOf("resume");
+  if (at < 0) return undefined;
+  const id = parts.slice(at + 1).find((a) => THREAD_ID.test(a));
+  return id?.toLowerCase();
+}
+
+/**
+ * The conversations that open Codex windows were started to resume. Undefined when the process
+ * table cannot be read. A window that was not started with `codex resume <id>` names none: it is
+ * a new conversation, or one Codex tells Conveno about itself.
+ */
+export async function codexResumedThreads(
+  opts: Pick<WindowCheckOptions, "io" | "timeoutMs"> = {},
+): Promise<string[] | undefined> {
+  const io = opts.io ?? defaultProcessIo;
+  const list = await readProcessList(io, opts.timeoutMs ?? 5_000);
+  if (list === null) return undefined;
+  const out: string[] = [];
+  for (const e of list) {
+    const id = e.command === undefined ? undefined : codexResumeId(e.command);
+    if (id !== undefined) out.push(id);
+  }
+  return out;
 }

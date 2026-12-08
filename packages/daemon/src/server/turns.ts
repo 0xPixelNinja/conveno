@@ -110,13 +110,13 @@ export function continueWith(
   const nowMs = daemon.now().getTime();
   const at = daemon.iso();
   const orchestrator = orchestratorNow(daemon);
-  // A task from the lead lifts a limit pause (the notice says so): the counts start over, as when
-  // the person types. It never stops real lead work, and the loop it could start is bounded again
-  // by the same limits from here.
+  // A task from the lead lifts an hourly pause (the notice says so): the counts start over, as
+  // when the person types. A back-and-forth pause is only the person's to lift: the lead is
+  // usually the other half of that loop, and its next task would undo the limit at once.
   const pausedBy = daemon.wakeStopped.get(row.id)?.reason;
   if (
     allow &&
-    (pausedBy === "hourly" || pausedBy === "chain") &&
+    pausedBy === "hourly" &&
     daemon.store
       .entries(row.id, { states: ["queued"] })
       .some(

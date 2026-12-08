@@ -1,4 +1,8 @@
-import { FROM_CONVENO_NOTICE, NO_ORCHESTRATOR_MESSAGE, NOT_FROM_USER_NOTICE } from "@conveno/core";
+import {
+  FROM_CONVENO_PLAIN_NOTICE,
+  NO_ORCHESTRATOR_MESSAGE,
+  NOT_FROM_USER_NOTICE,
+} from "@conveno/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   type DaemonProc,
@@ -108,7 +112,7 @@ describe("three sessions on one daemon", () => {
 
     const oldHolder = await c.call("inbox", { unread_only: false });
     expect(oldHolder.text).toContain("Note from Conveno");
-    expect(oldHolder.text).toContain(FROM_CONVENO_NOTICE);
+    expect(oldHolder.text).toContain(FROM_CONVENO_PLAIN_NOTICE);
     const newHolder = await b.call("inbox", { unread_only: false });
     expect(newHolder.text).toContain("Note from Conveno");
   });

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { codexAdapter } from "@conveno/adapter-codex";
-import { codexWindowOpen } from "@conveno/core";
+import { codexResumedThreads, codexWindowOpen } from "@conveno/core";
 import { runConvenod } from "@conveno/daemon";
 import { agyRelayHost } from "./agy-relay.js";
 
@@ -11,6 +11,7 @@ import { agyRelayHost } from "./agy-relay.js";
 runConvenod({
   wakers: { codex: codexAdapter.daemonWake },
   windowChecks: { codex: (folder) => codexWindowOpen(folder) },
+  windowThreads: { codex: () => codexResumedThreads() },
   observers: { codex: codexAdapter.observer },
   wakeHosts: { antigravity: agyRelayHost },
 });
