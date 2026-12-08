@@ -64,9 +64,20 @@ describe("Codex window checks", () => {
   it("the sweep takes an idle session offline when its window is gone", async () => {
     const { c, lead, state } = await setup();
     expect((await rowOf(c, lead.id))?.status).toBe("idle");
+    // The window was seen once.
+    h?.daemon.sweep();
+    await new Promise((r) => setTimeout(r, 50));
     state.open = false;
     h?.daemon.sweep();
     await expect.poll(async () => (await rowOf(c, lead.id))?.status).toBe("offline");
+  });
+
+  it("leaves a session alone when no window was ever seen for it", async () => {
+    const { c, lead, state } = await setup();
+    state.open = false;
+    h?.daemon.sweep();
+    await new Promise((r) => setTimeout(r, 50));
+    expect((await rowOf(c, lead.id))?.status).toBe("idle");
   });
 
   it("a check that cannot tell changes nothing", async () => {

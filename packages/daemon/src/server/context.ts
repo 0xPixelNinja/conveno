@@ -101,6 +101,8 @@ export class Daemon {
   windowChecks: Partial<Record<CliKind, WindowCheck>> = {};
   /** A window check of the sweep is running: the next sweep does not start another. */
   windowSweeping = false;
+  /** Sessions whose window a check has seen: only those are taken offline when it later finds none. */
+  readonly windowSeen = new Set<string>();
   /** Windows being given a session right now, so one is made once. */
   readonly adopting = new Set<string>();
   /** Per-CLI hosts of a window's own wake (`wake.host`, Antigravity). Set once at start. */

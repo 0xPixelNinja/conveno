@@ -165,10 +165,16 @@ export async function sweepWindows(daemon: Daemon): Promise<void> {
         .filter(
           (r) => r.cli === cli && r.deliveryTier !== "acp" && samePath(r.cwd, cwd, daemon.platform),
         );
+      const online = rows.filter((r) => r.status !== "offline");
+      if (open) for (const r of online) daemon.windowSeen.add(r.id);
       if (open === false) {
-        // Idle only: a turn in progress is not cut off by a probe, and ends on its own.
-        const online = rows.filter((r) => r.status !== "offline");
-        if (online.length > 0 && online.every((r) => r.status === "idle")) {
+        // Idle only: a turn in progress is not cut off by a probe, and ends on its own. Only a
+        // window that was seen can have closed: a session with no process of the CLI behind it
+        // (a stand-in, a window the check does not know) is left to the wake's own check.
+        if (
+          online.length > 0 &&
+          online.every((r) => r.status === "idle" && daemon.windowSeen.has(r.id))
+        ) {
           const first = online[0] as SessionRow;
           closeWindows(daemon, first);
         }

@@ -118,6 +118,7 @@ export function pruneRetention(daemon: Daemon): void {
     daemon.attached.delete(r.id);
     daemon.windowPids.delete(r.id);
     daemon.windowClosed.delete(r.id);
+    daemon.windowSeen.delete(r.id);
     daemon.hookAt.delete(r.id);
     daemon.turnStartedAt.delete(r.id);
     daemon.lastSent.delete(r.id);
