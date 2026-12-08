@@ -38,6 +38,7 @@ export type BoxOutcome =
   | { kind: "answered"; effect: "allow_once" | "allow_always" | "deny" | "other" }
   | { kind: "elsewhere" }
   | { kind: "gone" }
+  | { kind: "window" }
   | { kind: "timeout" }
   | { kind: "not_here" };
 
@@ -68,7 +69,8 @@ export function needForm(from: Asker, need: NeedsYou): ElicitRequestFormParams {
       title: "Answer",
       oneOf: options.map((o) => ({ const: o.id, title: o.label })),
     };
-    required.push("choice");
+    // With a reply line the choice is optional: a typed reply alone is an answer.
+    if (!need.allowText) required.push("choice");
   }
   if (need.allowText) {
     properties.reply = {
@@ -119,6 +121,8 @@ export function outcomeLine(from: Asker, o: BoxOutcome): string {
       return `The user ${EFFECT_WORDS[o.effect]} here for ${name}.`;
     case "elsewhere":
       return `${name} was answered in Conveno or in its own window.`;
+    case "window":
+      return `${name} was answered in its own window.`;
     case "gone":
       return `${name} stopped waiting.`;
     case "timeout":
@@ -137,15 +141,17 @@ async function waitNeed(
   sessionId: SessionId,
   id: string,
   signal: AbortSignal,
-): Promise<"answered" | "cleared" | "aborted"> {
+): Promise<"answered" | "window" | "cleared" | "aborted"> {
   while (!signal.aborted) {
     try {
       const r = await client["needs.wait"]({
         sessionId,
         id,
         timeoutMs: Math.min(WAIT_STEP_MS, NEED_WAIT_MAX_MS),
+        peek: true,
       });
       if (signal.aborted) break;
+      if (r.outcome === "cleared" && r.reason === "answered_elsewhere") return "window";
       if (r.outcome !== "timeout") return r.outcome;
     } catch {
       if (signal.aborted) break;
@@ -191,7 +197,8 @@ async function showOne(
       // Answered on Conveno's screen or in the helper's window, or it ended: close the box.
       box.abort();
       await formP;
-      return { outcome: { kind: first.w === "answered" ? "elsewhere" : "gone" }, fast: false };
+      const kind = first.w === "answered" ? "elsewhere" : first.w === "window" ? "window" : "gone";
+      return { outcome: { kind }, fast: false };
     }
     box.abort();
     const fast = now() - started < FORM_REFUSED_FAST_MS;

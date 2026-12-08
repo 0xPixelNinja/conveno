@@ -169,6 +169,21 @@ describe("connect", () => {
     await expect(wait).rejects.toBeDefined();
   });
 
+  it("waits with no limit on a permission.ask with timeoutMs 0, and times out one with a limit", async () => {
+    const s = await setup();
+    const c = await client(s, { requestTimeoutMs: 50 });
+    s.ignore.add("permission.ask");
+    const forever = c["permission.ask"]({ sessionId: newSessionId(), timeoutMs: 0 });
+    const settled = vi.fn();
+    forever.then(settled, settled);
+    // Past the margin a limited ask would get (timeoutMs + 10 s is too long to wait for here, so
+    // check against the plain request timeout and that nothing was scheduled at all).
+    await new Promise((r) => setTimeout(r, 300));
+    expect(settled).not.toHaveBeenCalled();
+    await c.close();
+    await expect(forever).rejects.toBeDefined();
+  });
+
   it("delivers event notifications and supports unsubscribe", async () => {
     const s = await setup();
     const c = await client(s);

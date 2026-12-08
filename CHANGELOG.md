@@ -30,6 +30,11 @@
 
 ### Fixed
 
+- An answer now applies to exactly the one request it answered. Before, "Yes (once)" was reused for the same command for ten minutes, so a repeated command ran again with nobody asked, and a repeated question got the old choice. A later identical request is a new question. "Don't ask again" is still the tool's own setting.
+- "Until I answer" now really waits. Before, a helper's request was told no after 10 seconds while the question still showed on Conveno's screen. An answer that comes after a request has ended is refused with a plain message.
+- Conveno's own notes to the lead (such as "call show_need") are now marked as coming from Conveno, so the lead opens the question box instead of treating them as a message from another session.
+- In the lead's question box, a typed reply can be sent on its own and is no longer dropped when a choice is also picked. The typed reply wins.
+- When you answered in the helper's own window, the lead is now told it was answered there, not that the helper "stopped waiting".
 - A message to "claude", "codex", "antigravity" and the other tools' plain names now reaches the one other window of that tool. With several, the reply lists them: "There are 2 Claude Code windows: claude@a-1, claude@b-2. Pick one." A session's exact name still wins.
 - Codex as the lead: while Conveno's own question box is open, the lead no longer also shows as "needs you · Codex is waiting for your permission".
 - Antigravity: the relay command now prints one short line ("Relay on. End your turn now.") and the model is asked to reply with just "Done". Before, it printed nothing, and one model thought for minutes about an empty reply while another ran the command twice. Running it twice is harmless.

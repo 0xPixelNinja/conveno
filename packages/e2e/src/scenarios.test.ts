@@ -1,4 +1,4 @@
-import { NO_ORCHESTRATOR_MESSAGE, NOT_FROM_USER_NOTICE } from "@conveno/core";
+import { FROM_CONVENO_NOTICE, NO_ORCHESTRATOR_MESSAGE, NOT_FROM_USER_NOTICE } from "@conveno/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   type DaemonProc,
@@ -107,10 +107,10 @@ describe("three sessions on one daemon", () => {
     expect(o.text).toContain(`Previous holder: ${nameC}`);
 
     const oldHolder = await c.call("inbox", { unread_only: false });
-    expect(oldHolder.text).toContain("(system)");
-    expect(oldHolder.text).toContain(NOT_FROM_USER_NOTICE);
+    expect(oldHolder.text).toContain("Note from Conveno");
+    expect(oldHolder.text).toContain(FROM_CONVENO_NOTICE);
     const newHolder = await b.call("inbox", { unread_only: false });
-    expect(newHolder.text).toContain("(system)");
+    expect(newHolder.text).toContain("Note from Conveno");
   });
 
   it("urgent messages are read before normal ones, and ack works", async () => {

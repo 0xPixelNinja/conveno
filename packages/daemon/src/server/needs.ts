@@ -8,6 +8,7 @@ import {
   NEED_IN_WINDOW_MAX,
   NEEDS_MAX_PER_SESSION,
   type NeedAnswer,
+  type NeedClearReason,
   NeedsYou,
   newMessageId,
   RpcErrorCode,
@@ -21,8 +22,12 @@ import { orchestratorNow } from "./lead.js";
 import { settleAskForNeed, settleAsksWithoutNeed } from "./permissions.js";
 import { requireOnline, requireSession, resolveId } from "./sessions.js";
 
-/** How long an answer stays available to `needs.wait` after the person gave it. */
-export const NEED_ANSWER_TTL_MS = 10 * 60_000;
+/**
+ * How long an answer nobody has picked up yet stays available to `needs.wait`: only the gap while
+ * an adapter re-asks. An answer applies to the one request it answered and is gone once handed
+ * over, so a later identical request is a new need.
+ */
+export const NEED_ANSWER_TTL_MS = 30_000;
 
 type WaitResult = IpcResult<"needs.wait">;
 
@@ -68,14 +73,17 @@ function pruneAnswers(daemon: Daemon): void {
   for (const [k, a] of daemon.needAnswers) if (a.untilMs <= nowMs) daemon.needAnswers.delete(k);
 }
 
-function wakeWaiters(daemon: Daemon, key: string, result: WaitResult): void {
+function wakeWaiters(daemon: Daemon, key: string, result: WaitResult): number {
   const set = daemon.needWaiters.get(key);
-  if (!set) return;
+  if (!set) return 0;
   daemon.needWaiters.delete(key);
+  let owners = 0;
   for (const w of set) {
     clearTimeout(w.timer);
     w.resolve(result);
+    if (!w.peek) owners += 1;
   }
+  return owners;
 }
 
 /** The id Claude's adapter gives an MCP elicitation form (see adapters/claude/src/needs.ts). */
@@ -288,7 +296,12 @@ function tellLead(
 }
 
 /** Remove needs of a session (one, or all) and stop their waiters. Returns how many went. */
-export function dropNeeds(daemon: Daemon, sessionId: string, id?: string): number {
+export function dropNeeds(
+  daemon: Daemon,
+  sessionId: string,
+  id?: string,
+  reason?: NeedClearReason,
+): number {
   const list = needsOf(daemon, sessionId);
   const gone = id === undefined ? list : list.filter((n) => n.id === id);
   if (gone.length === 0) return 0;
@@ -298,14 +311,23 @@ export function dropNeeds(daemon: Daemon, sessionId: string, id?: string): numbe
   persist(daemon, sessionId);
   for (const n of gone) {
     endPresentations(daemon, sessionId, n.id);
-    wakeWaiters(daemon, keyOf(sessionId, n.id), { outcome: "cleared" });
+    wakeWaiters(daemon, keyOf(sessionId, n.id), {
+      outcome: "cleared",
+      ...(reason !== undefined ? { reason } : {}),
+    });
   }
   return gone.length;
 }
 
 export function needsClear(daemon: Daemon, p: IpcParams<"needs.clear">) {
   requireSession(daemon, p.sessionId);
-  const cleared = dropNeeds(daemon, p.sessionId, p.id);
+  const cleared = dropNeeds(daemon, p.sessionId, p.id, p.reason);
+  // The request is over (its tool ran or was refused): an answer nobody picked up goes with it.
+  for (const k of [...daemon.needAnswers.keys()]) {
+    if (p.id === undefined ? k.startsWith(`${p.sessionId}/`) : k === keyOf(p.sessionId, p.id)) {
+      daemon.needAnswers.delete(k);
+    }
+  }
   // A permission request whose need the adapter took away has no one left to answer it.
   settleAsksWithoutNeed(daemon, p.sessionId, p.id);
   if (cleared > 0) emitSession(daemon, p.sessionId, "updated");
@@ -362,7 +384,10 @@ export function needsAnswer(daemon: Daemon, conn: Conn, p: IpcParams<"needs.answ
   if (left.length > 0) daemon.needs.set(row.id, left);
   else daemon.needs.delete(row.id);
   persist(daemon, row.id);
-  wakeWaiters(daemon, key, { outcome: "answered", answer: p.answer, answeredAt: at });
+  // Handed to a waiter that owns the request: this request is done, nothing stays to answer the next one.
+  if (wakeWaiters(daemon, key, { outcome: "answered", answer: p.answer, answeredAt: at }) > 0) {
+    daemon.needAnswers.delete(key);
+  }
   settleAskForNeed(daemon, row.id, need, p.answer);
   emit(
     daemon,
@@ -398,6 +423,7 @@ export function needsWait(daemon: Daemon, p: IpcParams<"needs.wait">): Promise<W
   const key = keyOf(p.sessionId, p.id);
   const done = daemon.needAnswers.get(key);
   if (done) {
+    if (p.peek !== true) daemon.needAnswers.delete(key);
     return Promise.resolve({ outcome: "answered", answer: done.answer, answeredAt: done.at });
   }
   if (!needsOf(daemon, p.sessionId).some((n) => n.id === p.id)) {
@@ -406,6 +432,7 @@ export function needsWait(daemon: Daemon, p: IpcParams<"needs.wait">): Promise<W
   return new Promise((resolve) => {
     const set = daemon.needWaiters.get(key) ?? new Set();
     const w = {
+      peek: p.peek === true,
       resolve,
       timer: setTimeout(() => {
         set.delete(w);

@@ -180,7 +180,8 @@ export function decisionFor(
     const [q] = questionsOf(toolInput);
     if (!q) return null;
     const picked = need.options?.find((o) => o.id === answer.optionId)?.label;
-    const text = picked ?? answer.text?.trim();
+    // A typed reply is the person's own words (the tool's "Other"): it wins over a choice.
+    const text = answer.text?.trim() || picked;
     if (!text) return null;
     return {
       behavior: "allow",

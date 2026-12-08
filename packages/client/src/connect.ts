@@ -268,7 +268,7 @@ async function readToken(tokenPath: string): Promise<string> {
 interface Pending {
   resolve: (v: unknown) => void;
   reject: (e: Error) => void;
-  timer: NodeJS.Timeout;
+  timer: NodeJS.Timeout | undefined;
 }
 
 class Connection {
@@ -346,15 +346,18 @@ class Connection {
     }
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id);
-        reject(
-          new ClientError(
-            `Request ${method} timed out after ${timeoutMs} ms. Check that the daemon is running with "conveno daemon status".`,
-            { kind: "connection" },
-          ),
-        );
-      }, timeoutMs);
+      // Infinity: a request that waits for a person with no limit never times out here.
+      const timer = Number.isFinite(timeoutMs)
+        ? setTimeout(() => {
+            this.pending.delete(id);
+            reject(
+              new ClientError(
+                `Request ${method} timed out after ${timeoutMs} ms. Check that the daemon is running with "conveno daemon status".`,
+                { kind: "connection" },
+              ),
+            );
+          }, timeoutMs)
+        : undefined;
       this.pending.set(id, { resolve, reject, timer });
       try {
         this.socket.write(encodeFrame({ jsonrpc: "2.0", id, method, params }));
@@ -673,11 +676,13 @@ class Link {
     if (this.closed) throw new ClientError("The Conveno client is closed.");
     const used = this.conn;
     let result: unknown;
-    // A request that waits for a person's answer gets that long, plus a margin.
-    const wait =
-      method === "permission.ask" || method === "needs.wait"
-        ? (wire as { timeoutMs: number }).timeoutMs + 10_000
-        : undefined;
+    // A request that waits for a person's answer gets that long, plus a margin. 0 on a permission
+    // ask means no limit: it waits until answered.
+    let wait: number | undefined;
+    if (method === "permission.ask" || method === "needs.wait") {
+      const ms = (wire as { timeoutMs: number }).timeoutMs;
+      wait = method === "permission.ask" && ms <= 0 ? Number.POSITIVE_INFINITY : ms + 10_000;
+    }
     try {
       result = await used.call(method, wire, wait);
     } catch (e) {

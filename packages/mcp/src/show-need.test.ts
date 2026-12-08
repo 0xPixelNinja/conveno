@@ -29,7 +29,7 @@ function fakeDaemon(needs: NeedsYou[], opts: { inWindow?: boolean } = {}) {
   const calls: { method: string; params: Record<string, unknown> }[] = [];
   const queue = [...needs];
   /** Resolve this to settle the current `needs.wait` as answered elsewhere. */
-  let settle: ((outcome: "answered" | "cleared") => void) | undefined;
+  let settle: ((outcome: "answered" | "cleared", reason?: string) => void) | undefined;
   let answerError: unknown;
   const client = {
     "needs.present": async (p: Record<string, unknown>) => {
@@ -45,7 +45,7 @@ function fakeDaemon(needs: NeedsYou[], opts: { inWindow?: boolean } = {}) {
     "needs.wait": (p: Record<string, unknown>) => {
       calls.push({ method: "needs.wait", params: p });
       return new Promise((resolve) => {
-        settle = (outcome) => resolve({ outcome });
+        settle = (outcome, reason) => resolve({ outcome, ...(reason ? { reason } : {}) });
       });
     },
     "needs.answer": async (p: Record<string, unknown>) => {
@@ -62,7 +62,7 @@ function fakeDaemon(needs: NeedsYou[], opts: { inWindow?: boolean } = {}) {
   return {
     client,
     calls,
-    elsewhere: (o: "answered" | "cleared" = "answered") => settle?.(o),
+    elsewhere: (o: "answered" | "cleared" = "answered", reason?: string) => settle?.(o, reason),
     failAnswers: (e: unknown) => {
       answerError = e;
     },
@@ -108,6 +108,23 @@ describe("needForm", () => {
       ],
     });
     expect(JSON.stringify(f)).not.toContain("codex_approval_kind");
+  });
+
+  it("makes the choice optional when a typed reply is allowed, and sends the typed text", () => {
+    const q = permission("q2", {
+      kind: "question",
+      text: "Which color?",
+      options: [{ id: "o0", label: "Blue", effect: "other" }],
+      allowText: true,
+    });
+    expect(needForm(helper, q).requestedSchema.required).toEqual([]);
+    expect(answerOf(q, { reply: "Green" })).toEqual({ text: "Green" });
+    expect(answerOf(q, { choice: "o0", reply: "Green" })).toEqual({
+      optionId: "o0",
+      text: "Green",
+    });
+    expect(answerOf(q, { choice: "o0" })).toEqual({ optionId: "o0" });
+    expect(answerOf(q, {})).toBeUndefined();
   });
 
   it("adds a reply line for a question that takes typed text", () => {
@@ -192,6 +209,17 @@ describe("showNeeds", () => {
     await expect.poll(() => d.calls.some((c) => c.method === "needs.wait")).toBe(true);
     d.elsewhere("cleared");
     expect((await done).text).toContain("w1 (Codex) stopped waiting.");
+  });
+
+  it("says it was answered in the helper's own window, not that it stopped waiting", async () => {
+    const d = fakeDaemon([permission("p1")]);
+    const f = forms(["wait"]);
+    const done = showNeeds({ client: d.client, elicit: f.elicit, now: slowClock() }, lead);
+    await expect.poll(() => d.calls.some((c) => c.method === "needs.wait")).toBe(true);
+    d.elsewhere("cleared", "answered_elsewhere");
+    const text = (await done).text;
+    expect(text).toContain("w1 (Codex) was answered in its own window.");
+    expect(text).not.toContain("stopped waiting");
   });
 
   it("reports a lost race as answered elsewhere", async () => {
