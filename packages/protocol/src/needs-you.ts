@@ -175,18 +175,22 @@ export const needsIpcMethods = {
   },
   // The adapter waits for the person's answer to one of its needs. Answers at once when the
   // answer is already in. `timeout`: nothing yet, ask again. `cleared`: the need was cleared or
-  // the session went offline; stop waiting. An answer stays available to `needs.wait` for
-  // 10 minutes, so a wait that was cut off can ask again.
+  // the session went offline; stop waiting (`reason` says why when the adapter gave one). An answer
+  // is handed over once, to the request it answered; it is never kept for a later, identical one.
   "needs.wait": {
     params: z.object({
       sessionId: SessionId,
       id: NeedId,
       timeoutMs: z.number().int().min(1).max(NEED_WAIT_MAX_MS),
+      // Only watching (a question box in the lead's window): the answer is not handed over for
+      // good, so it still reaches the adapter that is the request's own.
+      peek: z.boolean().optional(),
     }),
     result: z.object({
       outcome: z.enum(["answered", "timeout", "cleared"]),
       answer: NeedAnswer.optional(),
       answeredAt: IsoTimestamp.optional(),
+      reason: NeedClearReason.optional(),
     }),
   },
 } as const;

@@ -56,10 +56,10 @@ describe("needs you", () => {
     await expect
       .poll(() => adapter.events.find((e) => e.event === "needs.answered"))
       .toMatchObject({ data: { sessionId: w.id, id: need.id, answer: { optionId: "ok" } } });
-    // A wait that was cut off can ask again and still gets the answer.
+    // The answer went to the request it answered. Asking again gets nothing to reuse.
     expect(
       await adapter.call("needs.wait", { sessionId: w.id, id: need.id, timeoutMs: 1 }),
-    ).toMatchObject({ outcome: "answered" });
+    ).toEqual({ outcome: "cleared" });
   });
 
   it("never takes an answer from a session's own connection", async () => {
@@ -157,7 +157,7 @@ describe("needs you", () => {
     expect(await adapter.call("needs.clear", { sessionId: w.id, id: a.id })).toEqual({
       cleared: 1,
     });
-    expect(await waitA).toEqual({ outcome: "cleared" });
+    expect(await waitA).toEqual({ outcome: "cleared", reason: "cancelled" });
     expect(await adapter.call("needs.clear", { sessionId: w.id, id: a.id })).toEqual({
       cleared: 0,
     });
@@ -180,8 +180,103 @@ describe("needs you", () => {
   });
 });
 
+describe("a request that waits until answered", () => {
+  it("stays open with no limit, and a late answer after it ended is refused plainly", async () => {
+    const w = await worker();
+    const ask = waiter.call("permission.ask", {
+      sessionId: w.id,
+      title: "Run git push",
+      timeoutMs: 0,
+    });
+    await expect.poll(async () => (await sessionOf(w.id))?.needsYou?.length).toBe(1);
+    const need = (await sessionOf(w.id))?.needsYou?.[0];
+    expect(need?.expiresAt).toBeUndefined();
+    // Nobody is left to answer once the helper's side ended the request.
+    await adapter.call("needs.clear", { sessionId: w.id, id: need?.id });
+    expect(await ask).toEqual({ answer: "unanswered" });
+    const late = await tui.rpc("needs.answer", {
+      sessionId: w.id,
+      id: need?.id,
+      answer: { optionId: "allow" },
+      via: "tui",
+    });
+    expect(late.error?.code).toBe(RpcErrorCode.NotFound);
+    expect(late.error?.message).toContain("not waiting on that any more");
+  });
+});
+
+describe("an answer belongs to the request it answered", () => {
+  it("never answers a later identical request, and asks the person again", async () => {
+    const a = await h.authed("adapter");
+    const w = (await register(a, { name: "w3", cli: "claude", spawned: true })).session;
+    const rm = {
+      id: "same-hash",
+      kind: "permission",
+      text: "Run rm -f important.txt",
+      tool: "Bash",
+      answerable: "here",
+      options: [{ id: "ok", label: "Allow once", effect: "allow_once" }],
+    };
+    await a.call("needs.set", { sessionId: w.id, need: rm });
+    const first = a.call("needs.wait", { sessionId: w.id, id: "same-hash", timeoutMs: 60_000 });
+    await tui.call("needs.answer", {
+      sessionId: w.id,
+      id: "same-hash",
+      answer: { optionId: "ok" },
+      via: "tui",
+    });
+    expect(await first).toMatchObject({ outcome: "answered" });
+    // The same request again, a moment later: a new need, nobody has answered it.
+    await a.call("needs.set", { sessionId: w.id, need: rm });
+    expect((await sessionOf(w.id))?.needsYou?.map((n) => n.id)).toEqual(["same-hash"]);
+    expect(await a.call("needs.wait", { sessionId: w.id, id: "same-hash", timeoutMs: 1 })).toEqual({
+      outcome: "timeout",
+    });
+  });
+
+  it("a watching wait (the lead's box) does not use up the answer the adapter still waits for", async () => {
+    const a = await h.authed("adapter");
+    const w = (await register(a, { name: "w5", cli: "claude", spawned: true })).session;
+    const q = { id: "q8", kind: "question", text: "Which?", allowText: true, answerable: "here" };
+    await a.call("needs.set", { sessionId: w.id, need: q });
+    const watch = waiter.call("needs.wait", {
+      sessionId: w.id,
+      id: "q8",
+      timeoutMs: 60_000,
+      peek: true,
+    });
+    await tui.call("needs.answer", {
+      sessionId: w.id,
+      id: "q8",
+      answer: { text: "x" },
+      via: "tui",
+    });
+    expect(await watch).toMatchObject({ outcome: "answered" });
+    expect(await a.call("needs.wait", { sessionId: w.id, id: "q8", timeoutMs: 1 })).toMatchObject({
+      outcome: "answered",
+      answer: { text: "x" },
+    });
+  });
+
+  it("drops an answer nobody picked up when the request is cleared", async () => {
+    const a = await h.authed("adapter");
+    const w = (await register(a, { name: "w4", cli: "claude", spawned: true })).session;
+    const q = { id: "q9", kind: "question", text: "Which?", allowText: true, answerable: "here" };
+    await a.call("needs.set", { sessionId: w.id, need: q });
+    await tui.call("needs.answer", {
+      sessionId: w.id,
+      id: "q9",
+      answer: { text: "x" },
+      via: "tui",
+    });
+    await a.call("needs.clear", { sessionId: w.id, id: "q9" });
+    await a.call("needs.set", { sessionId: w.id, need: q });
+    expect((await sessionOf(w.id))?.needsYou).toHaveLength(1);
+  });
+});
+
 describe("an adapter that sets a need again", () => {
-  it("keeps the person's answer for the same request, and starts over for a new one", async () => {
+  it("keeps an unclaimed answer for the same request, and starts over for a new one", async () => {
     const h2 = h;
     const a = await h2.authed("adapter");
     const w = (await register(a, { name: "w2", cli: "opencode", spawned: true, acp: true }))
@@ -201,6 +296,10 @@ describe("an adapter that sets a need again", () => {
       outcome: "answered",
       answer: { text: "staging" },
     });
+    // Handed over once: it does not answer the same question asked later.
+    await a.call("needs.set", { sessionId: w.id, need: { ...q, id: "q1" } });
+    expect((await sessionOf(w.id))?.needsYou?.map((n) => n.text)).toEqual(["Which db?"]);
+    await a.call("needs.clear", { sessionId: w.id, id: "q1" });
     // A new question under the same id is asked afresh.
     await a.call("needs.set", { sessionId: w.id, need: { ...q, id: "q1", text: "Which branch?" } });
     expect((await sessionOf(w.id))?.needsYou?.map((n) => n.text)).toEqual(["Which branch?"]);

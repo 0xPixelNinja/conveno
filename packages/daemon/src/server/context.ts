@@ -159,7 +159,11 @@ export class Daemon {
   /** Adapters waiting in `needs.wait`, by `<session>/<need id>`. */
   readonly needWaiters = new Map<
     string,
-    Set<{ resolve: (r: IpcResult<"needs.wait">) => void; timer: NodeJS.Timeout }>
+    Set<{
+      resolve: (r: IpcResult<"needs.wait">) => void;
+      timer: NodeJS.Timeout;
+      peek: boolean;
+    }>
   >();
   /** Sessions whose window can show a question box for another session's need. In memory only. */
   readonly forms = new Set<string>();

@@ -306,9 +306,9 @@ describe("decisionFor", () => {
         updatedInput: { ...qInput, answers: { "Which db?": "MySQL" } },
       });
     });
-    it("prefers the picked option over text", () => {
+    it("takes the typed reply over the picked option", () => {
       const d = decisionFor(input, need, answer("o0", "other"));
-      expect(d).toMatchObject({ updatedInput: { answers: { "Which db?": "Postgres" } } });
+      expect(d).toMatchObject({ updatedInput: { answers: { "Which db?": "other" } } });
     });
     it("is null for an unknown option without text, or blank text", () => {
       expect(decisionFor(input, need, answer("o9"))).toBeNull();
