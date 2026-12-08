@@ -32,5 +32,10 @@ export interface HostedWake {
 }
 
 export interface DaemonWakeHost {
+  /**
+   * The only file names `exe` may have (lower case, with no folder), such as `agy` and `agy.exe`.
+   * The daemon runs no other program for a window: any client of it can send `wake.host`.
+   */
+  exeNames: readonly string[];
   start(req: HostedWakeRequest, io: HostedWakeIo): HostedWake;
 }

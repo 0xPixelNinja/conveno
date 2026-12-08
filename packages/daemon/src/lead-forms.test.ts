@@ -314,4 +314,48 @@ describe("helper needs in the lead's window", () => {
     expect(lead?.needsYou ?? []).toEqual([]);
     expect(await notes(t.helperC, t.helper.id)).toEqual([]);
   });
+
+  it("says a box was lost, not answered, when Conveno restarted while it was open", async () => {
+    const t = await team();
+    await t.helperC.call("needs.set", { sessionId: t.helper.id, need: permission });
+    const { presentation } = await t.leadC.call("needs.present", { sessionId: t.lead.id });
+    expect(presentation).toBeDefined();
+    await h.restart();
+    const c = await h.authed("mcp");
+    const r = await c.rpc("needs.answer", {
+      sessionId: t.helper.id,
+      id: "p1",
+      answer: { optionId: "ok" },
+      via: "lead-form",
+      presentationId: presentation?.id,
+    });
+    expect(r.error?.code).toBe(RpcErrorCode.NotFound);
+    expect(r.error?.data).toEqual({ reason: "box_lost" });
+  });
+
+  it("shows the next need when the oldest one's session row is gone", async () => {
+    const t = await team();
+    await t.helperC.call("needs.set", { sessionId: t.helper.id, need: permission });
+    const otherC = await h.authed("adapter");
+    const other = (
+      await register(otherC, {
+        name: "w2",
+        cli: "codex",
+        spawned: true,
+        acp: true,
+        spawnedBy: t.lead.id,
+      })
+    ).session;
+    h.clock.ms += 1_000;
+    await otherC.call("needs.set", { sessionId: other.id, need: { ...permission, id: "p2" } });
+    // The first helper's row goes while its need is still held in memory.
+    const { DatabaseSync } = await import("node:sqlite");
+    const { join } = await import("node:path");
+    const db = new DatabaseSync(join(h.dir, "conveno.db"));
+    db.prepare("DELETE FROM sessions WHERE id = ?").run(t.helper.id);
+    db.close();
+    const { presentation } = await t.leadC.call("needs.present", { sessionId: t.lead.id });
+    expect(presentation?.from.sessionId).toBe(other.id);
+    expect(presentation?.need.id).toBe("p2");
+  });
 });

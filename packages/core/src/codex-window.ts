@@ -5,55 +5,99 @@
 import { resolve } from "node:path";
 import {
   type FolderMatch,
+  optionValue,
   same,
+  subcommandOf,
+  toolArgs,
   type WindowCheckOptions,
   windowOpenIn,
 } from "./opencode-window.js";
-import { defaultProcessIo, readProcessList } from "./process-info.js";
+import { argsOf, defaultProcessIo, readProcessList } from "./process-info.js";
 
-/** Arguments that make a `codex` process something other than a window. */
+/**
+ * Codex's subcommands that are not a window. A window is `codex` with no subcommand, with a
+ * prompt, or `codex resume` / `codex fork`. Only the first argument that is not an option counts:
+ * `codex "review and apply the fix"` or `codex --profile debug` is a window.
+ */
 const NOT_A_WINDOW = new Set([
-  "app-server",
-  "mcp",
-  "mcp-server",
+  "agents",
+  "tcp-tunnel",
   "exec",
   "e",
-  "queue",
-  "proxy",
+  "review",
   "login",
+  "git-credential",
   "logout",
-  "completion",
-  "doctor",
-  "features",
+  "mcp",
+  "mcp-server",
   "plugin",
-  "apply",
-  "cloud",
+  "app-server",
+  "remote-control",
+  "app",
+  "completion",
+  "update",
+  "doctor",
   "sandbox",
   "debug",
-  "review",
-  "remote-control",
+  "execpolicy",
+  "apply",
+  "a",
+  "queue",
+  "archive",
+  "delete",
+  "migrate-rollouts",
+  "migrate-nfs-db",
+  "unarchive",
+  "cloud",
+  "proxy",
+  "responses-api-proxy",
+  "exec-server",
+  "features",
+  "help",
 ]);
 
-function words(command: string): string[] {
-  const out: string[] = [];
-  for (const m of command.matchAll(/"([^"]*)"|(\S+)/g)) out.push(m[1] ?? m[2] ?? "");
-  return out;
+/** Codex's options that take a value, so the word after them is not the subcommand or prompt. */
+const VALUE_OPTIONS = new Set([
+  "-c",
+  "--config",
+  "--enable",
+  "--disable",
+  "--remote",
+  "--remote-auth-token-env",
+  "--env",
+  "-i",
+  "--image",
+  "-m",
+  "--model",
+  "--local-provider",
+  "-p",
+  "--profile",
+  "-s",
+  "--sandbox",
+  "-C",
+  "--cd",
+  "--add-dir",
+  "-a",
+  "--ask-for-approval",
+]);
+
+const asArgs = (command: string | readonly string[]): readonly string[] =>
+  typeof command === "string" ? argsOf({ command }) : command;
+
+/**
+ * Is this command line a Codex window (not the server, an MCP or hook command, or another
+ * program)? Takes the arguments one by one when the OS keeps them apart.
+ */
+export function isCodexWindow(command: string | readonly string[]): boolean {
+  const args = toolArgs(asArgs(command), "codex");
+  if (!args) return false;
+  return subcommandOf(args, VALUE_OPTIONS, NOT_A_WINDOW) === undefined;
 }
 
-const baseName = (p: string): string =>
-  (p.replaceAll("\\", "/").split("/").pop() ?? "").toLowerCase().replace(/\.(exe|cmd|js|mjs)$/, "");
-
-/** Is this command line a Codex window (not the server, an MCP or hook command, or another program)? */
-export function isCodexWindow(command: string): boolean {
-  const parts = words(command);
-  let i = 0;
-  // `node .../codex.js ...`, how the npm launcher starts it.
-  if (baseName(parts[0] ?? "") === "node" || baseName(parts[0] ?? "") === "nodejs") {
-    i = parts.findIndex((p, n) => n > 0 && !p.startsWith("-"));
-    if (i < 0) return false;
-  }
-  if (baseName(parts[i] ?? "") !== "codex") return false;
-  return !parts.slice(i + 1).some((a) => NOT_A_WINDOW.has(a));
+/** The folder a Codex window was told to work in (`-C dir`, `--cd dir`), if any. */
+function codexFolderArg(argv: readonly string[]): string | undefined {
+  const args = toolArgs(argv, "codex");
+  return args && optionValue(args, ["--cd", "-C"]);
 }
 
 /**
@@ -80,18 +124,19 @@ export function codexWindowOpen(
   folder: string,
   opts: WindowCheckOptions = {},
 ): Promise<boolean | undefined> {
-  return windowOpenIn(folder, isCodexWindow, opts, nearby);
+  return windowOpenIn(folder, { isWindow: isCodexWindow, folderArg: codexFolderArg }, opts, nearby);
 }
 
+const RESUME = new Set(["resume"]);
 const THREAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The conversation a window was started to resume (`codex resume <id>`), lower case, if it names one. */
-export function codexResumeId(command: string): string | undefined {
+export function codexResumeId(command: string | readonly string[]): string | undefined {
   if (!isCodexWindow(command)) return undefined;
-  const parts = words(command);
-  const at = parts.indexOf("resume");
-  if (at < 0) return undefined;
-  const id = parts.slice(at + 1).find((a) => THREAD_ID.test(a));
+  const args = toolArgs(asArgs(command), "codex") ?? [];
+  if (subcommandOf(args, VALUE_OPTIONS, RESUME) === undefined) return undefined;
+  const at = args.indexOf("resume");
+  const id = args.slice(at + 1).find((a) => THREAD_ID.test(a));
   return id?.toLowerCase();
 }
 
@@ -101,14 +146,15 @@ export function codexResumeId(command: string): string | undefined {
  * a new conversation, or one Codex tells Conveno about itself.
  */
 export async function codexResumedThreads(
-  opts: Pick<WindowCheckOptions, "io" | "timeoutMs"> = {},
+  opts: Pick<WindowCheckOptions, "io" | "timeoutMs" | "list"> = {},
 ): Promise<string[] | undefined> {
   const io = opts.io ?? defaultProcessIo;
-  const list = await readProcessList(io, opts.timeoutMs ?? 5_000);
+  const list = await (opts.list ? opts.list() : readProcessList(io, opts.timeoutMs ?? 5_000));
   if (list === null) return undefined;
   const out: string[] = [];
   for (const e of list) {
-    const id = e.command === undefined ? undefined : codexResumeId(e.command);
+    if (e.command === undefined && e.argv === undefined) continue;
+    const id = codexResumeId(argsOf(e));
     if (id !== undefined) out.push(id);
   }
   return out;

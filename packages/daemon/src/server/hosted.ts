@@ -13,6 +13,14 @@ const keyOf = (p: IpcParams<"wake.host">): string =>
 export function hostWake(daemon: Daemon, p: IpcParams<"wake.host">): IpcResult<"wake.host"> {
   const host = daemon.wakeHosts[p.cli];
   if (!host || !daemon.hostAt || daemon.stopping) return { hosted: false };
+  // Only the CLI's own program is run, whatever a client sends.
+  const file = (p.exe.split(/[\\/]/).pop() ?? "").toLowerCase();
+  if (!host.exeNames.includes(file)) {
+    daemon.log.note(
+      `no wake for the ${p.cli} window: its program is not ${host.exeNames.join(" or ")}`,
+    );
+    return { hosted: false };
+  }
   const key = keyOf(p);
   const what = `the ${p.cli} window${p.hostPid !== undefined ? ` (pid ${p.hostPid})` : ""}`;
   // A newer request for the same window replaces the older one: it may carry a new conversation.

@@ -9,7 +9,7 @@ import type { CliKind } from "@conveno/protocol";
 import type { SessionRow } from "../store.js";
 import type { Daemon } from "./context.js";
 import { emitSession } from "./events.js";
-import { closeWindows, depart, isRetired, namedOf, register, samePath } from "./sessions.js";
+import { depart, isRetired, namesTaken, register, samePath, windowGone } from "./sessions.js";
 import { daemonWake } from "./wake.js";
 
 const online = (r: SessionRow): boolean => r.status !== "offline";
@@ -188,14 +188,8 @@ export async function sweepWindows(daemon: Daemon): Promise<void> {
       if (open === false) {
         // Idle only: a turn in progress is not cut off by a probe, and ends on its own. Only a
         // window that was seen can have closed: a session with no process of the CLI behind it
-        // (a stand-in, a window the check does not know) is left to the wake's own check.
-        if (
-          online.length > 0 &&
-          online.every((r) => r.status === "idle" && daemon.windowSeen.has(r.id))
-        ) {
-          const first = online[0] as SessionRow;
-          closeWindows(daemon, first);
-        }
+        // (a stand-in, a window the check does not know) is left as it is.
+        if (online.length > 0) windowGone(daemon, online[0] as SessionRow);
       } else {
         // A session comes back only with its own conversation: a window started with
         // `codex resume <its id>`. A new window in the folder, or another conversation resumed
@@ -224,7 +218,7 @@ function reopen(daemon: Daemon, row: SessionRow): void {
   if (isRetired(row) || daemon.ended.has(row.id)) return;
   // Another window may have taken its name meanwhile (a new window in the folder): it returns
   // under a fresh one rather than not at all.
-  const named = namedOf(daemon.store.allSessions());
+  const named = namesTaken(daemon);
   const taken = named.some((r) => r.id !== row.id && r.status !== "offline" && r.name === row.name);
   daemon.store.updateSession(row.id, {
     status: "idle",
