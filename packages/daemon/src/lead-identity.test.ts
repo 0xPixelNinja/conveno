@@ -135,9 +135,10 @@ describe("stable identity", () => {
     h.dead.add(900);
     h.daemon.sweep();
     await c.call("message.send", text(b.id, "lead", "while closed"));
-    // An older MCP server registers without the hint, then its hook binds the conversation.
+    // A window opens in the lead's folder while it is closed: it is the lead's session again,
+    // and its hook binds the conversation.
     const n = (await register(c, { hostPid: 906, pid: 66 })).session;
-    expect(n.id).not.toBe(a.id);
+    expect(n.id).toBe(a.id);
     const bound = await c.call("session.bind", {
       cli: "claude",
       nativeId: "conv-n",
@@ -148,10 +149,7 @@ describe("stable identity", () => {
     expect(bound.session?.id).toBe(a.id);
     expect(bound.session?.isOrchestrator).toBe(true);
     expect(bound.session?.status).not.toBe("offline");
-    expect(await one(c, n.id)).toBeUndefined();
     expect((await unread(c, a.id)).map((m) => bodyOf(m).text)).toEqual(["while closed"]);
-    // The merged id still reaches the survivor.
-    expect((await c.call("message.send", text(b.id, n.id))).deliveredTo.id).toBe(a.id);
   });
 
   it("codex resume: the window's hook binds the thread and the ended session comes back", async () => {

@@ -81,7 +81,16 @@ export function pruneRetention(daemon: Daemon): void {
   daemon.store.tx(() => {
     for (const { row, into } of gone) {
       if (into) {
-        daemon.store.moveMailbox(row.id, into.id);
+        // Mail goes with the window's name, but a notice about the old session's role is the old
+        // session's: it must not tell the new window it lost a role it never had.
+        const own = daemon.store
+          .entries(row.id)
+          .filter(
+            (e) =>
+              !(e.message.kind === "system" && e.message.body.event.startsWith("orchestrator.")),
+          )
+          .map((e) => e.message.id);
+        daemon.store.moveEntries(row.id, into.id, own);
         daemon.store.setAlias(row.id, into.id, until);
       }
       if (row.id === holder) {
