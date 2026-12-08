@@ -79,11 +79,12 @@ export function continueWith(
     const queued = daemon.store.entries(row.id, { states: ["queued"] });
     const waiting = autoCandidates(queued, row.id);
     const candidates = allow ? waiting : [];
-    // A background helper has no window to type in, so a message from the person is its typed
-    // prompt: it is not an automatic turn, and the chain starts over.
-    fromPerson =
-      row.deliveryTier === "acp" &&
-      candidates.some((e) => e.message.from === OWNER_SESSION_ID && e.message.kind !== "system");
+    // A message from the person is never held back by a limit: it is the session's typed prompt
+    // (a background helper has no window to type in), so it is not an automatic turn and the
+    // chain starts over.
+    fromPerson = candidates.some(
+      (e) => e.message.from === OWNER_SESSION_ID && e.message.kind !== "system",
+    );
     const decision = fromPerson
       ? { continue: true as const, runs: row.autoRuns }
       : decideAutoContinue({ runs: row.autoRuns }, candidates, nowMs, daemon.autoLimits);
@@ -197,6 +198,14 @@ export function turnWake(daemon: Daemon, conn: Conn, p: IpcParams<"turn.wake">) 
   }
   // The session became wakeable: other devices see the new tier.
   if (!wasConnected) daemon.relay?.sessionsChanged();
+  // A message from the person starts every count over, the quick-wake stop included.
+  const waiting = autoCandidates(daemon.store.entries(row.id, { states: ["queued"] }), row.id);
+  if (
+    row.status === "idle" &&
+    waiting.some((e) => e.message.from === OWNER_SESSION_ID && e.message.kind !== "system")
+  ) {
+    personTyped(daemon, row.id);
+  }
   // Conveno stopped waking it after quick wakes in a row: messages wait for the person's prompt.
   const mayWake = row.status === "idle" && mayQuickWake(daemon, row.id, row.cli);
   const d = continueWith(daemon, row, mayWake, false, RESPONSE_BUDGET_BYTES, p.maxChars);

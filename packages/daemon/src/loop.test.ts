@@ -151,7 +151,7 @@ describe("wake limits", () => {
     expect(again.messages.filter((m) => bodyOf(m).event === "session.paused")).toHaveLength(1);
   });
 
-  it("keeps the limit for a window, where the person types instead", async () => {
+  it("lets the person's message wake a window a limit stopped", async () => {
     const c = await setup({ limit: 60, windowMs: 3_600_000, chain: 1 });
     const a = (await register(c, { name: "a", cli: "opencode" })).session;
     const b = (await register(c, { name: "b", cli: "opencode" })).session;
@@ -159,9 +159,26 @@ describe("wake limits", () => {
     expect((await wake(c, b.id)).messages).toHaveLength(1);
     await send(c, b.id, "a", "reply");
     await c.call("turn.end", { sessionId: b.id, allowContinue: false });
-    await c.call("owner.send", { to: "a", text: "hello" });
     expect((await wake(c, a.id)).messages).toEqual([]);
     expect((await sessionOf(c, a.id))?.wakeStopped?.reason).toBe("chain");
+    await c.call("owner.send", { to: "a", text: "hello" });
+    expect((await wake(c, a.id)).messages.map((m) => bodyOf(m).text)).toEqual(["reply", "hello"]);
+    expect((await sessionOf(c, a.id))?.wakeStopped).toBeUndefined();
+  });
+
+  it("lets the person's message reset the Claude Code quick-wake stop", async () => {
+    const c = await setup();
+    const peer = (await register(c, { name: "peer" })).session;
+    const lead = (await register(c, { name: "boss", cli: "claude" })).session;
+    for (let i = 1; i <= 7; i++) {
+      await send(c, peer.id, "boss", `m${i}`);
+      await wake(c, lead.id);
+      await c.call("turn.end", { sessionId: lead.id, allowContinue: false });
+    }
+    expect((await sessionOf(c, lead.id))?.wakeStopped?.reason).toBe("quick_wakes");
+    await c.call("owner.send", { to: "boss", text: "hi" });
+    expect((await wake(c, lead.id)).messages.map((m) => bodyOf(m).text)).toEqual(["hi"]);
+    expect((await sessionOf(c, lead.id))?.wakeStopped).toBeUndefined();
   });
 });
 

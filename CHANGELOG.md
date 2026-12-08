@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- A message you send now always goes through and wakes the session, in a window too. It clears a paused session and the Claude Code quick-wake stop.
 - Windows: each process lookup left a `conveno-wmi-*.js` file in the temp folder (69 on one computer). One file per script is now reused, and the old ones are removed when the daemon starts.
 - A message now shows as read as soon as the turn that carried it starts or ends, even when the helper never opens its inbox. Held, refused and unsure messages stay as they were.
 
