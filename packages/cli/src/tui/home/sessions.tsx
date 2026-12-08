@@ -297,7 +297,7 @@ export function DetailBody({
     sections.push({
       title: "Not waking itself",
       tone: "warn",
-      rows: lines(wakeStopText(s.wakeStopped.reason), "warn"),
+      rows: lines(wakeStopText(s.wakeStopped.reason, s.deliveryTier), "warn"),
     });
   }
   if (mine.length > 0) {
