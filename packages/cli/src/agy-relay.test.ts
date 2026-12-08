@@ -291,7 +291,7 @@ describe("runAgyRelay", () => {
     const detach = vi.fn<Detach>(async () => undefined);
     try {
       expect(await runAgyRelay(c, [], { detach })).toBe(0);
-      expect(c.outText()).toBe("");
+      expect(c.outText()).toBe("Relay on. End your turn now.\n");
       expect(detach).not.toHaveBeenCalled();
       expect(started).toEqual([
         {
@@ -311,6 +311,10 @@ describe("runAgyRelay", () => {
       expect(await runAgyRelay(c, [], { detach })).toBe(0);
       expect(started).toHaveLength(2);
       expect(stops).toEqual([CONV]);
+      // Harmless: it exits 0 and says the relay was already on.
+      expect(c.outText()).toBe(
+        "Relay on. End your turn now.\nRelay is already on. End your turn now.\n",
+      );
     } finally {
       await d.stop();
     }
@@ -338,7 +342,7 @@ describe("runAgyRelay", () => {
       // This daemon has no host for Antigravity, like an older one.
       expect(await runAgyRelay(c, [], { detach })).toBe(0);
       expect(detach).toHaveBeenCalledWith(c, 31);
-      expect(c.outText()).toBe("");
+      expect(c.outText()).toBe("Relay on. End your turn now.\n");
     } finally {
       await d.stop();
     }

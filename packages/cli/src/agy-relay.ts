@@ -22,7 +22,7 @@ import { type Ctx, connectOpts } from "./ctx.js";
  * only for that command (checked live, agy 1.5.26).
  *
  * The command hands all of that to the Conveno daemon (`wake.host`, over the same-user socket) and
- * exits at once, printing nothing, so agy shows one collapsed line and no running task. The daemon
+ * exits at once, printing one short line ("Relay on. End your turn now."), so agy shows one collapsed line and no running task. The daemon
  * keeps it in memory only and runs one relay per agy window (`serveRelay`): the shared waker for the
  * Conveno session whose native id is the conversation, sending each batch with
  * `<agy> agentapi send-message <conversation id> <text>`, which starts a turn in an idle
@@ -78,7 +78,7 @@ export interface ServeDeps {
 }
 
 /** How the command hands a window to the daemon. True: the daemon runs its relay now. */
-export type HandOver = (ctx: Ctx, w: RelayWindow) => Promise<boolean>;
+export type HandOver = (ctx: Ctx, w: RelayWindow) => Promise<boolean | "already">;
 /** How the command starts the relay as a process of its own, outside agy's command. */
 export type Detach = (ctx: Ctx, agyPid: number | undefined) => Promise<void>;
 
@@ -516,7 +516,7 @@ export const handOver: HandOver = async (ctx, w) => {
       env: { ...w.env },
       ...(w.agyPid ? { hostPid: w.agyPid } : {}),
     });
-    return r.hosted;
+    return r.hosted ? (r.already ? "already" : true) : false;
   } catch {
     return false;
   } finally {
@@ -573,6 +573,10 @@ export const detach: Detach = async (ctx, agyPid) => {
   child.on("error", () => undefined);
   child.unref();
 };
+
+/** What the command prints in the agent's shell, once the relay runs. */
+export const RELAY_ON = "Relay on. End your turn now.";
+export const RELAY_ALREADY = "Relay is already on. End your turn now.";
 
 export async function runAgyRelay(
   ctx: Ctx,
@@ -632,8 +636,14 @@ export async function runAgyRelay(
   const agy = agyAbove(await ctx.ancestry(2_000).catch(() => undefined));
   if (agy.oneShot) return end(END.one_shot as string);
   // Hand the window to the daemon, else start the relay outside agy's command. Either way this
-  // command ends now and prints nothing.
-  if (await (deps.handOver ?? handOver)(ctx, window(agy.pid))) return 0;
-  await (deps.detach ?? detach)(ctx, agy.pid).catch(() => undefined);
+  // command ends now and prints one short line: the model reads no output as a failure and runs it
+  // again, or waits to say something. Running it twice is harmless.
+  const handed = await (deps.handOver ?? handOver)(ctx, window(agy.pid));
+  if (handed === "already") {
+    ctx.out(`${RELAY_ALREADY}\n`);
+    return 0;
+  }
+  if (!handed) await (deps.detach ?? detach)(ctx, agy.pid).catch(() => undefined);
+  ctx.out(`${RELAY_ON}\n`);
   return 0;
 }

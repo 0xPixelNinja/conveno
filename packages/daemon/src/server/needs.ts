@@ -81,6 +81,17 @@ function wakeWaiters(daemon: Daemon, key: string, result: WaitResult): void {
 /** The id Claude's adapter gives an MCP elicitation form (see adapters/claude/src/needs.ts). */
 const CLAUDE_ELICITATION_NEED_ID = "cc-elicitation";
 
+/**
+ * What Codex's background server reports while Conveno's own form is open in the window: its MCP
+ * elicitation shows as "waiting on approval" (`codex-approval`, see observe.ts), the same flag a
+ * real command or patch approval sets, so the two cannot be told apart. While Conveno's box is
+ * open the wait is the box, not a need.
+ */
+const CODEX_BOX_NEED_IDS = new Set(["codex-approval", "codex-question"]);
+
+const isOwnBoxNeed = (id: string): boolean =>
+  id === CLAUDE_ELICITATION_NEED_ID || CODEX_BOX_NEED_IDS.has(id);
+
 /** Is one of Conveno's question boxes (`show_need`) open in this session's window? */
 const boxOpenIn = (daemon: Daemon, id: string): boolean =>
   [...daemon.presentations.values()].some((p) => p.asker === id && !p.conn.socket.destroyed);
@@ -129,9 +140,9 @@ export function needsSet(
     since: old >= 0 ? (list[old] as NeedsYou).since : at,
     ...(askIn !== undefined ? { askIn } : {}),
   };
-  // Claude's "needs your input" for Conveno's own question box (show_need) is not a need: answer
-  // the call but keep nothing.
-  if (old < 0 && need.id === CLAUDE_ELICITATION_NEED_ID && boxOpenIn(daemon, row.id)) {
+  // Claude's "needs your input" and Codex's "waiting for permission" for Conveno's own question box
+  // (show_need) are not needs: answer the call but keep nothing.
+  if (old < 0 && isOwnBoxNeed(need.id) && boxOpenIn(daemon, row.id)) {
     return { need };
   }
   // The same request set again after the person answered it (an adapter that reconnected): the

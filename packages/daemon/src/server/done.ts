@@ -40,6 +40,7 @@ export function notifyWhenDone(daemon: Daemon, p: IpcParams<"session.notifyWhenD
     p.target,
     namedOf(daemon.store.allSessions()),
     daemon.store.holder(),
+    me.id,
   );
   const row = daemon.store.getSession(target.id) as SessionRow;
   const named = { id: row.id, name: row.name };

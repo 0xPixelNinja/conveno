@@ -1,4 +1,4 @@
-import { isLeadAlias, RpcErrorCode, SessionId } from "@conveno/protocol";
+import { type CliKind, isLeadAlias, RpcErrorCode, SessionId, toolNamedBy } from "@conveno/protocol";
 import {
   ConvenoError,
   endedRecipientMessage,
@@ -21,16 +21,27 @@ export function presenceOf(
   return s.awaySince === undefined ? "here" : "away";
 }
 
+const TOOL_TITLE: Record<CliKind, string> = {
+  claude: "Claude Code",
+  codex: "Codex",
+  opencode: "OpenCode",
+  grok: "Grok Build",
+  antigravity: "Antigravity",
+};
+
 /**
  * Resolve a recipient (`lead`, `orchestrator`, session id or session name) to a session. Away and
  * offline sessions are recipients too: their mail is kept until they are back. Only a session that
  * ended for good, or none, is an error. A name used by several sessions means the present one,
- * else the newest. `sessions` is oldest first.
+ * else the newest. `sessions` is oldest first. An exact name or id always wins; else a tool's name
+ * ("claude", "Claude Code", "codex", "agy") means its one live session other than `fromId`, and
+ * several is an error that lists them.
  */
 export function resolveRecipient(
   to: string,
   sessions: readonly NamedSession[],
   holder: SessionId | null,
+  fromId?: SessionId,
 ): NamedSession {
   if (isLeadAlias(to)) {
     const h = effectiveHolder(holder, sessions);
@@ -49,5 +60,18 @@ export function resolveRecipient(
   const found = live.find(isPresent) ?? live.find(isOnline) ?? live[live.length - 1];
   if (found) return found;
   if (named.length > 0) throw new ConvenoError(RpcErrorCode.NotFound, endedRecipientMessage(to));
+  const tool = toolNamedBy(to);
+  if (tool !== undefined) {
+    const same = sessions.filter(
+      (s) => s.cli === tool && s.retired !== true && isOnline(s) && s.id !== fromId,
+    );
+    if (same.length === 1) return same[0] as NamedSession;
+    if (same.length > 1) {
+      throw new ConvenoError(
+        RpcErrorCode.NotFound,
+        `There are ${same.length} ${TOOL_TITLE[tool]} windows: ${same.map((s) => s.name).join(", ")}. Pick one.`,
+      );
+    }
+  }
   throw new ConvenoError(RpcErrorCode.NotFound, unknownRecipientMessage(to));
 }

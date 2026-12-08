@@ -74,6 +74,36 @@ export const RemoteSessionName = z
   .regex(REMOTE_SESSION_NAME_PATTERN, "invalid remote session name");
 export type RemoteSessionName = z.infer<typeof RemoteSessionName>;
 
+/** What a person calls each tool, as plain words ("claude", "Claude Code", "agy"). */
+const TOOL_WORDS: Record<string, CliKind> = {
+  claude: "claude",
+  "claude code": "claude",
+  codex: "codex",
+  opencode: "opencode",
+  "open code": "opencode",
+  grok: "grok",
+  "grok build": "grok",
+  antigravity: "antigravity",
+  "antigravity cli": "antigravity",
+  agy: "antigravity",
+};
+
+/** The tool a word names, ignoring case and spaces, dashes and underscores. */
+export function toolNamedBy(word: string): CliKind | undefined {
+  return TOOL_WORDS[
+    word
+      .trim()
+      .toLowerCase()
+      .replace(/[\s_-]+/g, " ")
+  ];
+}
+
+/** A tool's plain name as a recipient: it means that tool's one other live session. */
+export const ToolWord = z
+  .string()
+  .max(32)
+  .refine((w) => toolNamedBy(w) !== undefined, { message: "not a tool name" });
+
 /** UTC ISO-8601 timestamp, e.g. `2026-11-27T09:30:00.000Z`. */
 export const IsoTimestamp = z.iso.datetime();
 export type IsoTimestamp = z.infer<typeof IsoTimestamp>;

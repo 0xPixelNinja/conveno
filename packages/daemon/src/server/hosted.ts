@@ -39,7 +39,7 @@ export function hostWake(daemon: Daemon, p: IpcParams<"wake.host">): IpcResult<"
       daemon.hosted.delete(key);
       daemon.log.note(`the wake of ${what} ended`);
     });
-  return { hosted: true };
+  return { hosted: true, ...(old ? { already: true } : {}) };
 }
 
 /** How long the daemon waits at stop for its hosted wakes to end (one may be mid-send). */

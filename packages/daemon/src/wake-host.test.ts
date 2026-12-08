@@ -66,7 +66,7 @@ describe("wake.host", () => {
       hostPid: 4242,
     });
     // The same window again: the older wake stops.
-    await c.call("wake.host", params());
+    expect(await c.call("wake.host", params())).toEqual({ hosted: true, already: true });
     expect(f.stopped()).toBe(1);
     // Another window: both run.
     await c.call("wake.host", params({ hostPid: 4343 }));
