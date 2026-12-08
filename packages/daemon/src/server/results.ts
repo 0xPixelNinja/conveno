@@ -141,6 +141,31 @@ export function openFirstTask(daemon: Daemon, row: SessionRow, text: string): vo
   persistTasks(daemon, row.id);
 }
 
+/**
+ * A lead swap: the tasks the old lead gave (to helpers and to any window) now report to the new
+ * lead, so their results go to whoever leads when they are posted. Tasks the old lead gave the new
+ * lead itself are dropped. Returns how many unanswered tasks moved.
+ */
+export function moveTasksToLead(daemon: Daemon, old: SessionId, next: SessionId): number {
+  let moved = 0;
+  for (const [worker, tasks] of [...daemon.openTasks]) {
+    if (!tasks.some((t) => t.lead === old)) continue;
+    if (worker === next) {
+      const left = tasks.filter((t) => t.lead !== old);
+      if (left.length === 0) daemon.openTasks.delete(worker);
+      else daemon.openTasks.set(worker, left);
+    } else {
+      for (const t of tasks) {
+        if (t.lead !== old) continue;
+        t.lead = next;
+        if (!t.reported) moved++;
+      }
+    }
+    persistTasks(daemon, worker);
+  }
+  return moved;
+}
+
 /** Mark a turn the person typed in the window, so a result can say so. */
 export function noteTypedTurn(daemon: Daemon, id: SessionId): void {
   daemon.typedTurns.set(id, daemon.iso());

@@ -2,7 +2,7 @@
 import { AccountError, type AccountErrorCode, ConvenoError } from "@conveno/core";
 import type { ErrorReason, RelayState, Session } from "@conveno/protocol";
 import type { AppState, CliCheck, HealthItem } from "../contract.js";
-import { toolName } from "../names.js";
+import { sessionLabel, toolName } from "../names.js";
 import { needsText, wakeStopText } from "../needs.js";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -89,6 +89,24 @@ export function leadBadge(s: Pick<Session, "status" | "awaySince">): string {
   return isClosed(s) ? "lead, closed" : isAway(s) ? "lead, away" : "lead";
 }
 
+/**
+ * What the banner says when a limit stopped a session: who, why, and how to go on. Plain words;
+ * the reason is the limit (`hourly`) or a long back and forth (`chain`).
+ */
+export function limitBannerText(
+  s: Pick<Session, "wakeStopped" | "deliveryTier" | "name" | "cli" | "id" | "variant">,
+  all: readonly Session[],
+): string {
+  const who = sessionLabel(s, all);
+  const why =
+    s.wakeStopped?.reason === "hourly"
+      ? "it used up its automatic turns this hour"
+      : "it and the others answered each other many times with nobody typing";
+  const go =
+    s.deliveryTier === "acp" ? "Send it a message to go on" : "Type in its window to go on";
+  return `${who} stopped waking itself: ${why}. ${go}, or raise the limit in Settings.`;
+}
+
 /** Since when the lead is not here, in epoch milliseconds. */
 export function awayFor(
   s: Pick<Session, "status" | "awaySince" | "lastSeenAt">,
@@ -99,19 +117,32 @@ export function awayFor(
 }
 
 /**
- * "codex-api leads now. 3 helpers and 2 unread reports moved to it." Parts that are zero are left
- * out.
+ * "codex-api leads now. 3 helpers, 2 open tasks, 1 question and 2 unread reports moved to it."
+ * Parts that are zero are left out.
  */
-export function swapText(swap: { name: string; helpers: number; messages: number }): string {
+export function swapText(swap: {
+  name: string;
+  helpers: number;
+  messages: number;
+  tasks?: number;
+  needs?: number;
+}): string {
+  const one = (n: number, a: string, b: string) => `${n} ${n === 1 ? a : b}`;
   const parts = [
-    ...(swap.helpers > 0 ? [`${swap.helpers} ${swap.helpers === 1 ? "helper" : "helpers"}`] : []),
+    ...(swap.helpers > 0 ? [one(swap.helpers, "helper", "helpers")] : []),
+    ...((swap.tasks ?? 0) > 0 ? [one(swap.tasks ?? 0, "open task", "open tasks")] : []),
+    ...((swap.needs ?? 0) > 0 ? [one(swap.needs ?? 0, "question", "questions")] : []),
     ...(swap.messages > 0
       ? [`${swap.messages} unread ${swap.messages === 1 ? "report" : "reports"}`]
       : []),
   ];
   const lead = `${swap.name} leads now.`;
   if (parts.length === 0) return lead;
-  return `${lead} ${parts.join(" and ")} moved to it.`;
+  const list =
+    parts.length === 1
+      ? parts[0]
+      : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+  return `${lead} ${list} moved to it.`;
 }
 
 /**

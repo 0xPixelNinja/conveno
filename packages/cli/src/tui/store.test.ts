@@ -210,12 +210,19 @@ describe("store: an away or closed lead", () => {
         orchestrator: ID(2) as never,
         previous: ID(1) as never,
         epoch: 4,
-        moved: { messages: 2, helpers: 3, asks: 0, watches: 0 },
+        moved: { messages: 2, helpers: 3, asks: 0, watches: 0, tasks: 1, needs: 2 },
       },
     } as const;
     client.emit(swap);
     client.emit(swap);
-    expect(store.getState().swap).toEqual({ n: 1, name: "api", helpers: 3, messages: 2 });
+    expect(store.getState().swap).toEqual({
+      n: 1,
+      name: "api",
+      helpers: 3,
+      messages: 2,
+      tasks: 1,
+      needs: 2,
+    });
   });
 
   it("says nothing for a first lead", async () => {
@@ -235,7 +242,14 @@ describe("store: an away or closed lead", () => {
       event: "orchestrator.changed",
       data: { orchestrator: ID(2) as never, previous: ID(1) as never },
     });
-    expect(store.getState().swap).toEqual({ n: 1, name: "api", helpers: 0, messages: 0 });
+    expect(store.getState().swap).toEqual({
+      n: 1,
+      name: "api",
+      helpers: 0,
+      messages: 0,
+      tasks: 0,
+      needs: 0,
+    });
   });
 });
 

@@ -19,8 +19,9 @@ import { type Conn, DAEMON_SENDER_ID, type Daemon } from "./context.js";
 import { setWatch } from "./done.js";
 import { emit, emitMessage, emitSession } from "./events.js";
 import { requireCli } from "./ipc.js";
-import { rerouteNeeds } from "./needs.js";
+import { rerouteNeeds, tellRerouted } from "./needs.js";
 import { tellAsked } from "./permissions.js";
+import { moveTasksToLead } from "./results.js";
 import { namedOf, requireSession } from "./sessions.js";
 
 /**
@@ -75,6 +76,10 @@ export interface Moved {
   helpers: number;
   asks: number;
   watches: number;
+  /** Unanswered tasks the old lead gave, whose results now go to the new lead. */
+  tasks: number;
+  /** Open needs routed to the old lead's window, now routed to the new one. */
+  needs: number;
 }
 
 /** Notices about helpers that a swap moves along with the reports sent to `lead`. */
@@ -96,6 +101,8 @@ function moveToNewLead(
   helpers: SessionRow[];
   /** Waiting requests the new lead may answer whose notice did not move with the mail. */
   asks: string[];
+  /** Rerouted needs the new lead is told about once the claim commits. */
+  notify: Parameters<typeof tellRerouted>[1];
 } {
   const helpers = daemon.store
     .allSessions()
@@ -124,7 +131,8 @@ function moveToNewLead(
       if (!movedText.includes(`request ${id},`)) asks.push(id);
     }
   }
-  rerouteNeeds(daemon, [...helperIds], old, next);
+  const needs = rerouteNeeds(daemon, old, next, movedText);
+  const tasks = moveTasksToLead(daemon, old, next);
   let watches = 0;
   for (const [target, set] of [...daemon.doneWatch]) {
     if (!helperIds.has(target) || !set.has(old)) continue;
@@ -133,9 +141,17 @@ function moveToNewLead(
     watches++;
   }
   return {
-    moved: { messages: mail.length, helpers: helpers.length, asks: askCount, watches },
+    moved: {
+      messages: mail.length,
+      helpers: helpers.length,
+      asks: askCount,
+      watches,
+      tasks,
+      needs: needs.count,
+    },
     helpers,
     asks,
+    notify: needs.notify,
   };
 }
 
@@ -187,6 +203,9 @@ export function claim(daemon: Daemon, sessionId: SessionId, via: string) {
         const { moved, helpers } = swap;
         if (helpers.length > 0)
           detail += ` Helpers reporting to you: ${helperSummary(daemon, helpers)}.`;
+        if (moved.tasks > 0) {
+          detail += ` ${plural(moved.tasks, "task you were waiting on was", "tasks you were waiting on were")} handed to you: their results come to you.`;
+        }
         if (moved.messages > 0) {
           detail += ` ${plural(moved.messages, "unread report from before was", "unread reports from before were")} moved to you.`;
         }
@@ -221,6 +240,7 @@ export function claim(daemon: Daemon, sessionId: SessionId, via: string) {
         a.deadlineMs === undefined ? 0 : Math.max(1_000, a.deadlineMs - daemon.now().getTime());
       tellAsked(daemon, res.orchestrator, worker.name, id, a.what, left, a.fallback ?? "deny");
     }
+    tellRerouted(daemon, s?.notify ?? []);
     emit(daemon, {
       event: "orchestrator.changed",
       data: {

@@ -70,5 +70,11 @@ describe("swapText", () => {
       "codex-api leads now. 4 unread reports moved to it.",
     );
     expect(swapText({ name: "codex-api", helpers: 0, messages: 0 })).toBe("codex-api leads now.");
+    expect(swapText({ name: "codex-api", helpers: 1, messages: 2, tasks: 2, needs: 1 })).toBe(
+      "codex-api leads now. 1 helper, 2 open tasks, 1 question and 2 unread reports moved to it.",
+    );
+    expect(swapText({ name: "codex-api", helpers: 0, messages: 0, tasks: 1 })).toBe(
+      "codex-api leads now. 1 open task moved to it.",
+    );
   });
 });

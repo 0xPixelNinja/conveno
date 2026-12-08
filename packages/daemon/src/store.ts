@@ -713,6 +713,14 @@ export class Store {
     this.run("UPDATE OR IGNORE mailbox SET session_id = ? WHERE session_id = ?", to, from);
   }
 
+  /** The person typed to this session: what it still holds from a stopped chain starts over. */
+  resetQueuedHops(id: string): void {
+    this.run(
+      "UPDATE mailbox SET hops = 0 WHERE session_id = ? AND state = 'queued' AND hops > 0",
+      id,
+    );
+  }
+
   /** Move some unread entries of `from` to `to`, keeping their order and hops. */
   moveEntries(from: string, to: string, ids: readonly string[]): void {
     for (const id of ids) {

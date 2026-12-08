@@ -432,3 +432,62 @@ describe("results across a restart and with no lead", () => {
     expect((await list())?.unreadCount ?? 0).toBe(0);
   });
 });
+
+describe("results after a lead swap", () => {
+  it("goes to the new lead for tasks the old lead gave a window and a helper, and moves needs", async () => {
+    h = await startHarness();
+    const c = await h.authed("mcp");
+    const l1 = (await register(c, { name: "l1", hostPid: 981, forms: true })).session;
+    const l2 = (await register(c, { name: "l2", hostPid: 982, forms: true })).session;
+    await c.call("orchestrator.claim", { sessionId: l1.id });
+    const win = (await register(c, { name: "win", cli: "claude", hostPid: 983 })).session;
+    const helper = (
+      await register(c, {
+        name: "hlp",
+        cli: "codex",
+        hostPid: 984,
+        spawned: true,
+        spawnedBy: l1.id,
+      })
+    ).session;
+    await send(c, l1.id, "win", "window task");
+    await send(c, l1.id, "hlp", "helper task");
+    await wake(c, win.id);
+    await wake(c, helper.id);
+    // The window waits on the person; the question was routed to the old lead's window.
+    await c.call("needs.set", {
+      sessionId: win.id,
+      need: { id: "q1", kind: "question", text: "Which branch?", answerable: "here" },
+    });
+    const view = async (id: string) =>
+      (await c.call("session.list", {})).sessions.find((s) => s.id === id);
+    expect((await view(win.id))?.needsYou?.[0]?.askIn).toBe(l1.id);
+    const ev = await h.authed();
+    await ev.call("events.subscribe", { topics: ["orchestrator.changed"] });
+
+    await c.call("orchestrator.claim", { sessionId: l2.id, via: "home" });
+
+    expect((await view(win.id))?.needsYou?.[0]?.askIn).toBe(l2.id);
+    expect((await inbox(c, l2.id)).map((m) => bodyOf(m).event)).toContain("needs.you");
+    await ev.waitForEvents(1);
+    expect(ev.events.at(-1)?.data).toMatchObject({ moved: { tasks: 2, needs: 1 } });
+
+    for (const [w, t] of [
+      [win, "window done"],
+      [helper, "helper done"],
+    ] as const) {
+      await c.call("turn.end", {
+        sessionId: w.id,
+        allowContinue: false,
+        outcome: "completed",
+        finalText: t,
+        nativeTurnId: `t-${w.name}`,
+      });
+    }
+    expect((await results(c, l2.id)).map((m) => bodyOf(m).text).sort()).toEqual([
+      "helper done",
+      "window done",
+    ]);
+    expect(await results(c, l1.id)).toHaveLength(0);
+  });
+});
