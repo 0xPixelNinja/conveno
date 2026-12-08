@@ -110,6 +110,7 @@ export class FakeServer {
     this.handlers.set("thread/turns/list", (p) => ({
       data: this.turns.get(String(p.threadId)) ?? [],
     }));
+    this.handlers.set("turn/start", (p) => ({ turn: { id: "t1", p } }));
     this.handlers.set("thread/queue/add", (p) => ({ queuedSubmission: { id: "q1", p } }));
   }
 

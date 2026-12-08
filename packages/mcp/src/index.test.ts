@@ -25,6 +25,7 @@ import {
   formatSessionTable,
   isSessionEnded,
   isSessionGone,
+  isSessionOffline,
   modelMenuNote,
   SERVER_INSTRUCTIONS,
 } from "./index.js";
@@ -1420,6 +1421,10 @@ describe("isSessionGone", () => {
     expect(isSessionGone(nf("Register the session again.", "session_offline"))).toBe(false);
     expect(isSessionGone(nf("x", "session_ended"))).toBe(false);
     expect(isSessionEnded(nf("x", "session_ended"))).toBe(true);
+    // A session kept closed while a shared server's process runs: this process registers again
+    // when a window opens, and only then.
+    expect(isSessionOffline(nf("closed", "session_offline"))).toBe(true);
+    expect(isSessionOffline(nf("x", "session_gone"))).toBe(false);
   });
   it("still understands an older daemon that sends no reason", () => {
     expect(isSessionGone(nf("No session with id X. Register the session again."))).toBe(true);

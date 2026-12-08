@@ -8,6 +8,7 @@ import {
   type Baseline,
   type ConfigChange,
   type ConfigPart,
+  codexWindowOpen,
   type DeliveryCapabilities,
   type Detection,
   endTurnContinuation,
@@ -543,13 +544,25 @@ export { fitQueueText, MAX_QUEUE_TEXT };
 
 /** The daemon calls this when a message arrives for an idle Codex session (see WAKE-NOTES). */
 async function daemonWake(a: {
+  session?: { cwd: string };
   nativeId?: string;
   text: string;
   wakeId?: string;
+  interrupted?: boolean;
 }): Promise<WakeOutcome> {
+  // The shared app-server keeps a conversation loaded after its window quit, and a wake would run
+  // a turn nobody sees. No Codex window in the folder: the messages wait for one.
+  if (a.session && (await codexWindowOpen(a.session.cwd).catch(() => undefined)) === false) {
+    return "closed";
+  }
   if (a.wakeId && a.nativeId) {
     // The app-server daemon, when it runs: it can confirm the turn started. Else `codex queue`.
-    const out = await codexObserver.wake({ nativeId: a.nativeId, text: a.text, wakeId: a.wakeId });
+    const out = await codexObserver.wake({
+      nativeId: a.nativeId,
+      text: a.text,
+      wakeId: a.wakeId,
+      ...(a.interrupted ? { interrupted: true } : {}),
+    });
     if (out) return out;
   }
   return wakeCodexThread({ nativeId: a.nativeId, text: a.text });

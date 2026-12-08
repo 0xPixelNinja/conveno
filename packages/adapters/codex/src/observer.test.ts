@@ -446,6 +446,28 @@ describe("observer windows", () => {
     expect(await r.obs.wake({ nativeId: "a", text: "hi", wakeId: "w9" })).toBe("queued");
   });
 
+  it("starts a turn directly for an interrupted thread, where Codex holds queued input", async () => {
+    const r = rig();
+    r.server.threads.set("a", idle);
+    r.obs.watch(["a"]);
+    await until(() => r.events.length === 1);
+    expect(
+      await r.obs.wake({ nativeId: "a", text: "next task", wakeId: "w2", interrupted: true }),
+    ).toBe("queued");
+    expect(r.server.methods()).not.toContain("thread/queue/add");
+    expect(r.server.requests.find((q) => q.method === "turn/start")?.params).toEqual({
+      threadId: "a",
+      input: [{ type: "text", text: "next task", text_elements: [] }],
+    });
+    // A refused start is not a wake that worked.
+    r.server.handlers.set("turn/start", () => {
+      throw new Error("thread not found");
+    });
+    expect(
+      await r.obs.wake({ nativeId: "a", text: "again", wakeId: "w3", interrupted: true }),
+    ).toBe(undefined);
+  });
+
   it("looks for the server at once when a new session comes online after a failure", async () => {
     const r = rig({ backoff: { firstMs: 5_000, maxMs: 5_000 } });
     r.server.down = true;

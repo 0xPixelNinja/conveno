@@ -13,7 +13,7 @@ import type { Conn, Daemon } from "./context.js";
 import { recordDelivery } from "./delivery.js";
 import { emitSession } from "./events.js";
 import { forgetWake, rememberWake } from "./observe.js";
-import { requireSession, view } from "./sessions.js";
+import { closeWindows, requireSession, view } from "./sessions.js";
 import { continueWith } from "./turns.js";
 
 /** Message bytes one daemon wake hands over: the text goes on a command line (\`codex queue\`). */
@@ -69,8 +69,6 @@ export function listenerGone(daemon: Daemon, conn: Conn): void {
 
 export function daemonWakerFor(daemon: Daemon, row: SessionRow): DaemonWake | undefined {
   if (row.nativeId === undefined || daemon.wakersOff.has(row.id)) return undefined;
-  // An interrupted turn keeps a wake waiting until the person continues: not wakeable until then.
-  if (daemon.interrupted.has(row.id)) return undefined;
   return daemon.wakers[row.cli];
 }
 
@@ -117,6 +115,7 @@ export function daemonWake(daemon: Daemon, id: SessionId): void {
         messages: d.messages,
         ...(row.nativeId !== undefined ? { nativeId: row.nativeId } : {}),
         wakeId,
+        ...(daemon.interrupted.has(id) ? { interrupted: true } : {}),
       });
     } catch (e) {
       daemon.log.error(`${row.cli} waker failed`, e);
@@ -135,6 +134,13 @@ export function daemonWake(daemon: Daemon, id: SessionId): void {
       return;
     }
     forgetWake(daemon, wakeId);
+    if (outcome === "closed") {
+      // Nobody has the window open: the messages wait for it, and the session goes offline.
+      daemon.wakeRetry.delete(id);
+      requeueFor(daemon, id, ids);
+      closeWindows(daemon, row);
+      return;
+    }
     if (outcome === "unsupported") {
       daemon.wakeRetry.delete(id);
       daemon.wakersOff.add(row.id);

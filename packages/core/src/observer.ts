@@ -67,6 +67,8 @@ export interface ConfirmableWake {
   nativeId: string;
   text: string;
   wakeId: string;
+  /** The last turn was interrupted: the server holds queued input, so a turn is started directly. */
+  interrupted?: boolean;
 }
 
 export type { WakeOutcome };

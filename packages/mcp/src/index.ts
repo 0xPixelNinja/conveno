@@ -307,6 +307,12 @@ export const isSessionGone = (err: unknown): boolean =>
     (err.reason === undefined &&
       /No session with id|not registered|Register the session again/.test(err.message)));
 
+/** The daemon keeps the session closed: its window left, and a shared server's calls do not reopen it. */
+export const isSessionOffline = (err: unknown): boolean =>
+  err instanceof ConvenoError &&
+  err.code === RpcErrorCode.NotFound &&
+  err.reason === "session_offline";
+
 /** The daemon retired this session: it will not take heartbeats from it again. */
 export const isSessionEnded = (err: unknown): boolean =>
   err instanceof ConvenoError &&
@@ -660,7 +666,9 @@ export function createServer(opts: CreateServerOptions): McpServer {
         opts.onExit?.();
         return;
       }
-      if (isSessionGone(err)) forgetSession();
+      // The window closed and the session went offline with it: a window is open again, so this
+      // process registers as that window's session and takes the closed one back.
+      if (isSessionGone(err) || isSessionOffline(err)) forgetSession();
     }
   };
 

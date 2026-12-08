@@ -201,6 +201,13 @@ export class Daemon {
    * folder apart (`session.window`). In memory only: a window asks again with its next call.
    */
   readonly windowPids = new Map<string, number>();
+  /**
+   * Sessions whose window closed while an MCP process of a shared server still runs (OpenCode's
+   * background service outlives its windows). They are offline and stay so: that process's
+   * heartbeats, calls and wake listeners do not bring them back, so no turn runs with no window.
+   * The next window of the folder (or the same conversation resumed) takes the row back. In memory only.
+   */
+  readonly windowClosed = new Set<string>();
   /** When a hook last touched each session (a turn start or end, a delivery, a bind). In memory only. */
   readonly hookAt = new Map<string, number>();
   /**

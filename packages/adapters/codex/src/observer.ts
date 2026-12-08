@@ -514,6 +514,19 @@ export function createCodexObserver(deps: CodexObserverDeps = {}): CodexObserver
       if (!c) return undefined;
     }
     try {
+      if (a.interrupted) {
+        // After an interrupt Codex keeps queued input until the person types, so a turn is started
+        // directly: the window shows it like any turn.
+        await c.rpc.request(
+          "turn/start",
+          {
+            threadId: a.nativeId,
+            input: [{ type: "text", text: fitQueueText(a.text), text_elements: [] }],
+          },
+          reqMs,
+        );
+        return "queued";
+      }
       await c.rpc.request(
         "thread/queue/add",
         {

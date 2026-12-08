@@ -77,9 +77,11 @@ export interface RunWakerOptions extends WaitForWakeOptions {
  * What came of a daemon wake. `queued`: the CLI took the text, the messages stay delivered.
  * `unknown`: no answer in time, so the CLI may have taken it; the messages stay delivered rather
  * than risk a second copy. `unsupported`: this CLI cannot be woken this way (missing or too old),
- * so the daemon stops asking. `failed`: the daemon tries again later.
+ * so the daemon stops asking. `failed`: the daemon tries again later. `closed`: the window is gone
+ * (the CLI's server still holds the conversation): the daemon takes the session offline and the
+ * messages wait for the window to come back.
  */
-export type WakeOutcome = "queued" | "unknown" | "unsupported" | "failed";
+export type WakeOutcome = "queued" | "unknown" | "unsupported" | "failed" | "closed";
 
 /**
  * What runs a CLI's idle wake from inside the daemon, for a CLI woken by running a command (Codex
@@ -96,6 +98,11 @@ export type DaemonWake = (a: {
    * (`ObserverSink.wakeStarted`).
    */
   wakeId?: string;
+  /**
+   * The person interrupted the session's last turn, so the CLI keeps queued input until the person
+   * types (Codex). A waker that can start a turn another way does that.
+   */
+  interrupted?: boolean;
 }) => Promise<WakeOutcome>;
 
 const DEFAULT_POLL_MS = 30_000;
