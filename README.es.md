@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:f5ac467eb5383a28d3a653708b5d6b30d635159dd8859d9e399e65dd8761a40c synced: 2026-12-08 -->
+<!-- source: README.md sha256:bfef21b42b35bc1e5a9b4d1637fb7ddf9b35997399c9b03525d0bd4656052884 synced: 2026-12-08 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -155,7 +155,7 @@ Conveno no hace llamadas a modelos por su cuenta y no tiene clave de API. Cada s
 <details>
 <summary><b>¿Pueden dos sesiones despertarse entre sí para siempre?</b></summary>
 
-No. Conveno cuenta los turnos que una sesión da sin ninguna persona de por medio. Una sesión da como máximo 60 de esos turnos por hora, y una cadena de respuestas se detiene tras 20 rondas, sin importar cuántas sesiones haya. Cualquier cosa que escribas reinicia la cuenta. Los mensajes retenidos esperan en la bandeja de entrada y llegan con tu siguiente instrucción. `CONVENO_AUTO_LIMIT` cambia el número.
+No. Conveno cuenta los turnos que una sesión da sin ninguna persona de por medio. Una sesión da como máximo 300 de esos turnos por hora, y una cadena de respuestas se detiene tras 100 rondas, sin importar cuántas sesiones haya. Cualquier cosa que escribas reinicia la cuenta. Los mensajes retenidos esperan en la bandeja de entrada y llegan con tu siguiente instrucción. `CONVENO_AUTO_LIMIT` cambia el número.
 
 </details>
 

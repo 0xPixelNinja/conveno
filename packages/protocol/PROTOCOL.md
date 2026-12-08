@@ -380,12 +380,12 @@ the CLI's own tier.
 
 Limits keep waking from running away:
 
-- Per chain (default 20): every queued message carries its hops, the number of automatic turns
+- Per chain (default 100): every queued message carries its hops, the number of automatic turns
   behind it with no person in between. A message sent during a turn a person started has 0 hops; a
   turn Conveno started has one more hop than the most behind the messages that started it, and the
-  messages it sends carry that number. A session never continues with a message of 20 or more hops,
-  so sessions answering each other stop after 20 rounds, however many take part.
-- Per session (default 60 in any rolling hour): enough for a lead woken by the replies of several
+  messages it sends carry that number. A session never continues with a message of 100 or more hops,
+  so sessions answering each other stop after 100 rounds, however many take part.
+- Per session (default 300 in any rolling hour): enough for a lead woken by the replies of several
   busy helpers; a loop is already caught by the chain limit, so this one only bounds cost.
 - Quick wakes (Claude Code only): Claude Code 2.1.333 and newer stops taking a background hook's
   wakes after 8 quick ones in a row (`CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`; quick means the hook ran
@@ -398,7 +398,7 @@ When a limit holds messages back, the session shows why in `wakeStopped` (`reaso
 automatic turn starts again. Messages stay queued and arrive with the next prompt.
 
 The daemon reads the defaults from its environment: `CONVENO_AUTO_LIMIT` (turns per window,
-default 60), `CONVENO_AUTO_WINDOW_MINUTES` (default 60) and `CONVENO_AUTO_CHAIN` (default 20; never
+default 300), `CONVENO_AUTO_WINDOW_MINUTES` (default 60) and `CONVENO_AUTO_CHAIN` (default 100; never
 above the per-window limit). The daemon is started by the first client that needs it, so set them
 where the CLIs run, or start it with `conveno daemon start` from a shell that has them.
 

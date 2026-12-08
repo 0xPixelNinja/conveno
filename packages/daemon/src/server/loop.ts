@@ -1,8 +1,10 @@
-import type { CliKind, Message } from "@conveno/protocol";
+import { pausedNotice } from "@conveno/core";
+import type { CliKind, Message, SessionId } from "@conveno/protocol";
 import { newMessageId } from "@conveno/protocol";
 import type { Daemon } from "./context.js";
 import { DAEMON_SENDER_ID } from "./context.js";
-import { emitSession } from "./events.js";
+import { emitMessage, emitSession } from "./events.js";
+import { orchestratorNow } from "./lead.js";
 
 export type WakeStopReason = "quick_wakes" | "chain" | "hourly";
 
@@ -26,10 +28,50 @@ export function forgetLoop(daemon: Daemon, id: string): void {
 }
 
 /** Conveno stopped waking `id` by itself. Shown on the session until a turn starts. */
-export function stopWaking(daemon: Daemon, id: string, reason: WakeStopReason): void {
+export function stopWaking(
+  daemon: Daemon,
+  id: string,
+  reason: WakeStopReason,
+  senders: readonly SessionId[] = [],
+): void {
   if (daemon.wakeStopped.get(id)?.reason === reason) return;
   daemon.wakeStopped.set(id, { reason, since: daemon.iso() });
   emitSession(daemon, id, "updated");
+  if (reason !== "quick_wakes") notifyPaused(daemon, id, reason, senders);
+}
+
+/**
+ * Tell the lead, and whoever sent what is now held back, that a limit paused `id`: one plain
+ * notice that wakes them, so the person hears of it. Sent once per stop.
+ */
+function notifyPaused(
+  daemon: Daemon,
+  id: string,
+  which: "hourly" | "chain",
+  senders: readonly SessionId[],
+): void {
+  const row = daemon.store.getSession(id as SessionId);
+  if (!row) return;
+  const detail = pausedNotice(row.name, which, daemon.autoLimits);
+  const to = new Set<string>([...senders]);
+  const lead = orchestratorNow(daemon);
+  if (lead) to.add(lead);
+  const at = daemon.iso();
+  for (const target of to) {
+    const t = daemon.store.getSession(target as SessionId);
+    if (!t || t.status === "offline") continue;
+    const m = {
+      id: newMessageId(),
+      from: DAEMON_SENDER_ID,
+      to: target,
+      kind: "system",
+      body: { event: "session.paused", detail },
+      urgent: false,
+      createdAt: at,
+    } as Message;
+    daemon.store.insertMessage(m, t.id, at, 0);
+    emitMessage(daemon, m, t.id);
+  }
 }
 
 /** Waking works again (a hand-over happened). Returns whether anything changed. */

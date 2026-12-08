@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:f5ac467eb5383a28d3a653708b5d6b30d635159dd8859d9e399e65dd8761a40c synced: 2026-12-08 -->
+<!-- source: README.md sha256:bfef21b42b35bc1e5a9b4d1637fb7ddf9b35997399c9b03525d0bd4656052884 synced: 2026-12-08 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -155,7 +155,7 @@ Conveno 自己不调用任何模型，也没有 API 密钥。每个会话都在�
 <details>
 <summary><b>两个会话会无限互相唤醒吗？</b></summary>
 
-不会。Conveno 会统计一个会话在没有人介入的情况下连续进行的轮次。每个会话每小时最多 60 轮，一串回复无论涉及多少会话，都会在 20 轮后停止。只要你输入任何内容，计数就会重新开始。被拦下的消息会留在收件箱里，在你下一次输入时送达。`CONVENO_AUTO_LIMIT` 可以修改这个数字。
+不会。Conveno 会统计一个会话在没有人介入的情况下连续进行的轮次。每个会话每小时最多 300 轮，一串回复无论涉及多少会话，都会在 100 轮后停止。只要你输入任何内容，计数就会重新开始。被拦下的消息会留在收件箱里，在你下一次输入时送达。`CONVENO_AUTO_LIMIT` 可以修改这个数字。
 
 </details>
 

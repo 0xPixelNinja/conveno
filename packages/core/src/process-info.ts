@@ -7,8 +7,8 @@
 //            is unavailable one PowerShell call (see `readTable` for why cscript goes first)
 // The OS access is injected (`ProcessIo`) so tests feed in process tables.
 import { type ChildProcessWithoutNullStreams, execFile, spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { createHash, randomBytes } from "node:crypto";
+import { readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { planSpawn } from "./win-spawn.js";
@@ -60,18 +60,79 @@ export const defaultProcessIo: ProcessIo = {
   readFile: (path) => readFile(path, "utf8"),
   run: exec,
   jscript: async (source, timeoutMs) => {
-    // cscript needs a file; a fresh name per call keeps concurrent callers apart.
-    const file = join(tmpdir(), `conveno-wmi-${process.pid}-${randomBytes(4).toString("hex")}.js`);
     try {
-      await writeFile(file, source, { flag: "wx" });
-      return await exec("cscript.exe", ["//nologo", "//E:JScript", file], timeoutMs);
+      return await exec(
+        "cscript.exe",
+        ["//nologo", "//E:JScript", await wmiScriptFile(source)],
+        timeoutMs,
+      );
     } catch {
       return null;
-    } finally {
-      await rm(file, { force: true }).catch(() => undefined);
     }
   },
 };
+
+/**
+ * cscript needs a file. One file per script, named by a hash of its content, written once and
+ * kept: callers (hooks that are killed mid-run) never leave a new file behind each time.
+ */
+export async function wmiScriptFile(source: string, dir: string = tmpdir()): Promise<string> {
+  const hash = createHash("sha256").update(source).digest("hex").slice(0, 16);
+  const file = join(dir, `conveno-wmi-${hash}.js`);
+  if (
+    await readFile(file, "utf8").then(
+      (t) => t === source,
+      () => false,
+    )
+  )
+    return file;
+  // Write beside it and rename, so a concurrent reader never sees half a script.
+  const part = `${file}.${process.pid}-${randomBytes(4).toString("hex")}.tmp`;
+  try {
+    await writeFile(part, source, { flag: "wx" });
+    await rename(part, file);
+  } catch (e) {
+    await rm(part, { force: true }).catch(() => undefined);
+    // Another process won the rename and has the script open: its copy is the same content.
+    if (
+      !(await readFile(file, "utf8").then(
+        (t) => t === source,
+        () => false,
+      ))
+    )
+      throw e;
+  }
+  return file;
+}
+
+/**
+ * Delete query scripts that older versions left in the temp folder (`conveno-wmi-<pid>-<hash>.js`,
+ * one per call) and half-written ones. The current content-named scripts stay. Never throws.
+ */
+export async function cleanStaleWmiScripts(dir: string = tmpdir()): Promise<number> {
+  let names: string[];
+  try {
+    names = await readdir(dir);
+  } catch {
+    return 0;
+  }
+  const stale = names.filter(
+    (n) =>
+      /^conveno-wmi-\d+-[0-9a-f]{8}\.js$/.test(n) ||
+      /^conveno-wmi-[0-9a-f]{16}\.js\..+\.tmp$/.test(n),
+  );
+  let removed = 0;
+  for (const n of stale) {
+    if (
+      await rm(join(dir, n), { force: true }).then(
+        () => true,
+        () => false,
+      )
+    )
+      removed++;
+  }
+  return removed;
+}
 
 /** Windows: the whole process table as `<pid> <ppid> <command line>` lines, in one query. */
 export const WINDOWS_TABLE_SCRIPT =

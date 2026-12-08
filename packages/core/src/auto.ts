@@ -15,10 +15,15 @@ import { pendingForInjection } from "./mailbox.js";
  * Messages held back this way stay queued and arrive with the next prompt; the session shows why
  * (`Session.wakeStopped`).
  *
- * Why 60 an hour and chains of 20: a lead with a handful of busy helpers is woken by each of their
- * replies, so 20 an hour (the old limit) stopped real teams before lunch. A loop between agents is
- * caught by the chain limit after 20 rounds whatever the hourly limit is, so the hourly limit only
- * has to bound cost: 60 is about one automatic turn a minute, sustained.
+ * Conveno's own bookkeeping notices (`WAKING_NOTICES`: a helper finished, a helper needs the
+ * person) are not hops and not automatic turns: they never count toward either limit and are never
+ * held back by one.
+ *
+ * Why 300 an hour and chains of 100: limits must never stop real lead and helper work. A lead with
+ * a handful of busy helpers is woken by each of their replies. A loop between agents is still
+ * caught by the chain limit whatever the hourly limit is, so the hourly limit only bounds cost:
+ * 300 is five automatic turns a minute, sustained. When a limit does stop a session, the lead and
+ * the sender get a plain notice (`pausedNotice`).
  */
 export interface AutoLimits {
   limit: number;
@@ -27,11 +32,11 @@ export interface AutoLimits {
   chain?: number;
 }
 
-/** 60 automatic turns per rolling hour, and chains of at most 20 automatic turns. */
+/** 300 automatic turns per rolling hour, and chains of at most 100 automatic turns. */
 export const DEFAULT_AUTO_LIMITS: Required<AutoLimits> = {
-  limit: 60,
+  limit: 300,
   windowMs: 60 * 60_000,
-  chain: 20,
+  chain: 100,
 };
 
 /** The chain limit in force: `chain`, never above `limit`. */
@@ -56,6 +61,12 @@ export function autoLimitsFromEnv(env: Readonly<Record<string, string | undefine
   };
 }
 
+/** The part of a queued entry the limits look at. `message` is absent in plain hop counts. */
+export type CountedEntry = Pick<MailboxEntry, "hops"> & { message?: Pick<Message, "kind"> };
+
+/** A daemon notice: bookkeeping, not work. Not counted as a hop or a turn. */
+const isNotice = (e: CountedEntry): boolean => e.message?.kind === "system";
+
 export interface AutoState {
   /** ISO times of recent automatic turns, oldest first. */
   runs: string[];
@@ -72,12 +83,15 @@ export type AutoDecision =
  */
 export function decideAutoContinue(
   state: AutoState,
-  candidates: readonly Pick<MailboxEntry, "hops">[],
+  candidates: readonly CountedEntry[],
   nowMs: number,
   limits: AutoLimits,
 ): AutoDecision {
   if (candidates.length === 0) return { continue: false, reason: "nothing" };
   const recent = state.runs.filter((t) => nowMs - Date.parse(t) < limits.windowMs);
+  // Only Conveno's own notices: not a hop and not an automatic turn.
+  if (candidates.every(isNotice)) return { continue: true, runs: recent };
+  candidates = candidates.filter((c) => !isNotice(c));
   const chain = chainLimitOf(limits);
   if (candidates.some((c) => (c.hops ?? 0) >= chain)) {
     return { continue: false, reason: "limit", which: "chain" };
@@ -88,9 +102,13 @@ export function decideAutoContinue(
 
 /**
  * Daemon notices that may wake a session: a helper started waiting on the person, a helper the
- * session asked about finished.
+ * session asked about finished, a session was paused by a limit.
  */
-export const WAKING_NOTICES: ReadonlySet<string> = new Set(["needs.you", "session.done"]);
+export const WAKING_NOTICES: ReadonlySet<string> = new Set([
+  "needs.you",
+  "session.done",
+  "session.paused",
+]);
 
 /**
  * Queued entries that may start an automatic turn: not sent by the session itself (a session never
@@ -106,8 +124,22 @@ export function autoCandidates(entries: readonly MailboxEntry[], self: SessionId
 }
 
 /** Hops of the automatic turn that starts with these entries: one more than the most behind any of them. */
-export const turnHops = (entries: readonly Pick<MailboxEntry, "hops">[]): number =>
-  entries.reduce((max, e) => Math.max(max, e.hops ?? 0), 0) + 1;
+export const turnHops = (entries: readonly CountedEntry[]): number => {
+  const work = entries.filter((e) => !isNotice(e));
+  return work.length === 0 ? 0 : work.reduce((max, e) => Math.max(max, e.hops ?? 0), 0) + 1;
+};
+
+/**
+ * The plain notice sent to the lead and the sender when a limit stops `name`. `which` is the limit
+ * that was hit.
+ */
+export function pausedNotice(name: string, which: "hourly" | "chain", limits: AutoLimits): string {
+  const why =
+    which === "hourly"
+      ? `it woke itself ${limits.limit} times this hour`
+      : `it and the others answered each other ${chainLimitOf(limits)} times with nobody typing`;
+  return `${name} paused: ${why}. It goes on when you send it a message.`;
+}
 
 /** Is this message a task from the current orchestrator? */
 export const isOrchestratorTask = (m: Message, orchestrator: SessionId | null): boolean =>

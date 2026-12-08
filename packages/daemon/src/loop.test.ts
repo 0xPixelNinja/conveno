@@ -125,7 +125,30 @@ describe("wake limits", () => {
     // Its turn starts a new chain, so what it sends now can wake its spawner again.
     await send(c, w.id, "boss", "done");
     await c.call("turn.end", { sessionId: w.id, allowContinue: false });
-    expect((await wake(c, boss.id)).messages).toHaveLength(1);
+    // The sender heard it was paused, and gets the helper's answer.
+    expect((await wake(c, boss.id)).messages.map((m) => bodyOf(m).event ?? bodyOf(m).text)).toEqual(
+      ["session.paused", "done"],
+    );
+  });
+
+  it("tells the lead and the sender when a limit pauses a session, once", async () => {
+    const c = await setup({ limit: 60, windowMs: 3_600_000, chain: 1 });
+    const a = (await register(c, { name: "a", cli: "opencode" })).session;
+    const b = (await register(c, { name: "b", cli: "opencode" })).session;
+    await send(c, a.id, "b", "start");
+    expect((await wake(c, b.id)).messages).toHaveLength(1);
+    await send(c, b.id, "a", "reply");
+    await c.call("turn.end", { sessionId: b.id, allowContinue: false });
+    expect((await wake(c, a.id)).messages).toEqual([]);
+    const { messages } = await c.call("message.inbox", { sessionId: b.id });
+    const notice = messages.filter((m) => bodyOf(m).event === "session.paused");
+    expect(notice.map((m) => bodyOf(m).detail)).toEqual([
+      "a paused: it and the others answered each other 1 times with nobody typing. It goes on when you send it a message.",
+    ]);
+    // Asking again does not send it again.
+    await wake(c, a.id);
+    const again = await c.call("message.inbox", { sessionId: b.id, unreadOnly: false });
+    expect(again.messages.filter((m) => bodyOf(m).event === "session.paused")).toHaveLength(1);
   });
 
   it("keeps the limit for a window, where the person types instead", async () => {

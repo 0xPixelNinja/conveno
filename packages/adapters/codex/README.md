@@ -45,7 +45,7 @@ Codex runs the command with a JSON object on stdin. The adapter ignores that inp
 
 No Codex hook can start a turn in an idle session, so Conveno does it from the daemon: `codex queue --thread <id> --message=<text>` starts a turn as if you had typed the message. A `Stop` hook that waits for work would show the turn as running, stop the user from typing and make Esc interrupt a hook, so Conveno does not use one. In auto mode a session also gets waiting messages when its current turn ends, or with the next prompt the user types; `conveno status` and `list_sessions` show its unread count.
 
-Unlike Claude Code, the `Stop` hook also continues when `stop_hook_active` is true. A message that arrives during a continuation would otherwise wait for a person, since a message arriving then would otherwise wait for the next prompt. Codex has no cap of its own on Stop continuations in the source read; Conveno's auto-mode limit (20 automatic turns per hour, and per chain) bounds it.
+Unlike Claude Code, the `Stop` hook also continues when `stop_hook_active` is true. A message that arrives during a continuation would otherwise wait for a person, since a message arriving then would otherwise wait for the next prompt. Codex has no cap of its own on Stop continuations in the source read; Conveno's auto-mode limit (300 automatic turns per hour, 100 per chain) bounds it.
 
 ### The app-server observer
 

@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import {
   type AutoLimits,
   autoLimitsFromEnv,
+  cleanStaleWmiScripts,
   createWmiWalker,
   type DaemonObserver,
   type DaemonWake,
@@ -62,7 +63,7 @@ export interface DaemonOptions {
   authTimeoutMs?: number;
   /**
    * The wake limit. Default: `CONVENO_AUTO_LIMIT` and `CONVENO_AUTO_WINDOW_MINUTES` from the
-   * daemon's environment, else 60 automatic turns per hour per session, and 20 in a chain.
+   * daemon's environment, else 300 automatic turns per hour per session, and 100 in a chain.
    */
   autoLimits?: AutoLimits;
   /**
@@ -122,6 +123,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     opts.processIo ?? (walker ? { ...defaultProcessIo, walk: walker.walk } : defaultProcessIo);
 
   ensureDir(opts.dataDir);
+  // Older versions left one query script per process walk in the temp folder.
+  if (platform === "win32" && opts.processIo === undefined) void cleanStaleWmiScripts();
   const releaseLock = await acquireLock(paths.lock, socketPath);
   let store: Store | undefined;
   let server: Server | undefined;

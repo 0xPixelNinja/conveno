@@ -72,6 +72,7 @@ export function continueWith(
   const at = daemon.iso();
   const orchestrator = orchestratorNow(daemon);
   let stopped: "chain" | "hourly" | undefined;
+  let senders: SessionId[] = [];
   let finished = false;
   let fromPerson = false;
   const res = daemon.store.tx(() => {
@@ -111,7 +112,10 @@ export function continueWith(
     }
     // Over the limit: the messages stay queued. The window slides on its own, so the next wake
     // or end of turn tries again; a message at the hop limit waits for the next prompt a person types.
-    if (decision.reason === "limit") stopped = decision.which;
+    if (decision.reason === "limit") {
+      stopped = decision.which;
+      senders = candidates.map((e) => e.message.from as SessionId);
+    }
     if (endOfTurn) {
       daemon.store.updateSession(row.id, { status: "idle", turnHops: 0 });
       // Nothing left that could start another turn: the session is done for now.
@@ -124,7 +128,7 @@ export function continueWith(
     if (fromPerson) personTyped(daemon, row.id);
     else if (daemon.wakeStopped.get(row.id)?.reason !== "quick_wakes") resumeWaking(daemon, row.id);
   }
-  if (stopped !== undefined) stopWaking(daemon, row.id, stopped);
+  if (stopped !== undefined) stopWaking(daemon, row.id, stopped, senders);
   if (finished) targetDone(daemon, row, "finished");
   const statusChanged =
     res.messages.length > 0 ? row.status !== "busy" : endOfTurn && row.status !== "idle";

@@ -154,7 +154,7 @@ Conveno makes no model calls of its own and has no API key. Each session runs in
 <details>
 <summary><b>Can two assistants wake each other forever?</b></summary>
 
-No. Conveno counts the turns a session takes with no person in between. A session takes at most 60 of those an hour, and a chain of replies stops after 20 rounds, however many sessions are in it. Anything you type starts the count again. Messages held back wait in the inbox and arrive with your next prompt. `CONVENO_AUTO_LIMIT` changes the number.
+No. Conveno counts the turns a session takes with no person in between. A session takes at most 300 of those an hour, and a chain of replies stops after 100 rounds, however many sessions are in it. Anything you type starts the count again. Messages held back wait in the inbox and arrive with your next prompt. `CONVENO_AUTO_LIMIT` changes the number.
 
 </details>
 
