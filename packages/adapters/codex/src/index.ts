@@ -7,6 +7,7 @@ import {
   type AdapterEnv,
   type ConfigChange,
   type ConfigPart,
+  compareVersions,
   type DeliveryCapabilities,
   type Detection,
   endTurnContinuation,
@@ -39,6 +40,7 @@ import {
 } from "./toml.js";
 import {
   convenoHooks,
+  fileForms,
   hookStateEntries,
   normalizePath,
   ownHookFilter,
@@ -542,6 +544,30 @@ async function daemonWake(a: {
 /** Idle wake goes through `codex queue`; on a Codex without it the message waits for the next hook. */
 const delivery = (): DeliveryCapabilities => ({ nextTurn: true, endOfTurn: true, idleWake: true });
 
+/** The first Codex that starts its shared background server by itself (0.156 had it opt in). */
+export const SHARED_SERVER_MIN_VERSION = "0.157.0";
+
+const noSharedServer = (v: string | undefined): boolean => {
+  const c = v ? compareVersions(v, SHARED_SERVER_MIN_VERSION) : undefined;
+  return c !== undefined && c < 0;
+};
+
+/** `conveno doctor`'s table note: wakes work on every Codex; seeing it wait on you needs its shared server. */
+async function wakeNote(_env: AdapterEnv, d: Detection): Promise<string | undefined> {
+  return noSharedServer(d.version)
+    ? "wakes idle sessions, can't tell when it waits on you"
+    : undefined;
+}
+
+async function doctorNotes(env: AdapterEnv): Promise<string[]> {
+  const d = await detect(env);
+  return noSharedServer(d.version)
+    ? [
+        `Codex ${d.version} can't tell Conveno when it waits on you. Check its window. ${SHARED_SERVER_MIN_VERSION} or newer can.`,
+      ]
+    : [];
+}
+
 /** The option that has setup trust Conveno's hooks in Codex, so `/hooks` never has to be run. */
 export const TRUST_OPTION = "codex-trust-hooks";
 const TRUST_QUESTION =
@@ -650,6 +676,8 @@ const STATE_EVENTS: Record<HookEvent, string> = {
 async function ownTrustKeys(env: AdapterEnv, toml: string): Promise<string[]> {
   const file = hooksPath(env);
   const norm = (p: string): string => normalizePath(p, env.platform);
+  // Codex keys by the real path, which differs from `file` when HOME or CODEX_HOME is a link.
+  const forms = fileForms(file);
   const raw = await readIfExists(file).catch(() => "");
   const exists = raw !== null;
   const events = Object.keys(STATE_EVENTS) as HookEvent[];
@@ -665,7 +693,7 @@ async function ownTrustKeys(env: AdapterEnv, toml: string): Promise<string[]> {
       asArray(hooks[event]).forEach((group, g) => {
         handlersOf(group).forEach((h, i) => {
           if (isOurs(asObject(h).command, event)) {
-            want.add(norm(`${file}:${STATE_EVENTS[event]}:${g}:${i}`));
+            for (const f of forms) want.add(norm(`${f}:${STATE_EVENTS[event]}:${g}:${i}`));
           }
         });
       });
@@ -675,7 +703,9 @@ async function ownTrustKeys(env: AdapterEnv, toml: string): Promise<string[]> {
   for (const { key } of hookStateEntries(toml)) {
     const k = norm(key);
     if (
-      exists ? want.has(k) : events.some((e) => k.startsWith(norm(`${file}:${STATE_EVENTS[e]}:`)))
+      exists
+        ? want.has(k)
+        : events.some((e) => forms.some((f) => k.startsWith(norm(`${f}:${STATE_EVENTS[e]}:`))))
     ) {
       out.push(key);
     }
@@ -700,10 +730,10 @@ async function shiftedKeys(env: AdapterEnv): Promise<(key: string) => string | u
   } catch {
     return () => undefined;
   }
-  const same = normalizePath(file, env.platform);
+  const same = new Set(fileForms(file).map((f) => normalizePath(f, env.platform)));
   return (key) => {
     const k = parseHookKey(key);
-    if (!k || normalizePath(k.file, env.platform) !== same) return undefined;
+    if (!k || !same.has(normalizePath(k.file, env.platform))) return undefined;
     const tail = /:([a-z_]+:\d+:\d+)$/.exec(key)?.[1];
     const to = tail ? moves.get(tail) : undefined;
     return to === undefined ? undefined : `${key.slice(0, key.length - (tail?.length ?? 0))}${to}`;
@@ -771,6 +801,8 @@ export function createCodexAdapter(deps: TrustDeps = {}): Adapter & {
     },
     hook,
     delivery,
+    wakeNote,
+    doctorNotes,
     daemonWake,
     observer: codexObserver,
   };
