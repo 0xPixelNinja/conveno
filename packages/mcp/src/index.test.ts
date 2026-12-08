@@ -1071,6 +1071,7 @@ describe("claudeInbox", () => {
 
   it("a post that starts no turn is held: reported, not requeued, and the hook takes over", async () => {
     const reports: unknown[] = [];
+    const statuses: unknown[] = [];
     const results: unknown[] = [];
     const msgs = [{ id: "m1" }, { id: "m2" }];
     const runWaker: ClaudeInboxOptions["runWaker"] = async (o) => {
@@ -1088,6 +1089,10 @@ describe("claudeInbox", () => {
               reports.push(r);
               return { ok: true };
             },
+            "session.setStatus": async (r: unknown) => {
+              statuses.push(r);
+              return {};
+            },
             close: async () => undefined,
           }) as unknown as ConvenoClient,
       }),
@@ -1096,6 +1101,8 @@ describe("claudeInbox", () => {
     await vi.waitFor(() => expect(reports).toHaveLength(1));
     expect(results).toEqual([true]);
     expect(reports[0]).toMatchObject({ ids: ["m1", "m2"], state: "held" });
+    await vi.waitFor(() => expect(statuses).toHaveLength(1));
+    expect(statuses[0]).toMatchObject({ status: "idle" });
     await vi.waitFor(async () =>
       expect((await p.text("whoami")).text).toContain(
         "Idle wake: background hook (the inbox stopped (held))",
@@ -1103,6 +1110,38 @@ describe("claudeInbox", () => {
     );
     // The note is released so the hook listener takes over again.
     expect(exists(noteFile())).toBe(false);
+  });
+
+  it("a post that starts no turn is refused when the setting now says refuse", async () => {
+    const results: unknown[] = [];
+    let inbound: { value?: "refuse" } = {};
+    const runWaker: ClaudeInboxOptions["runWaker"] = async (o) => {
+      results.push(await o.inject("x", [{ id: "m1" }] as never, {} as never));
+      return never(o);
+    };
+    const reports: unknown[] = [];
+    const p = await startPeer(root, "claude", {
+      claudeInbox: inboxOpts({
+        runWaker,
+        post: async () => true,
+        turnWaitMs: 40,
+        inbound: () => inbound,
+        connect: async () =>
+          ({
+            "message.report": async (r: unknown) => {
+              reports.push(r);
+              return { ok: true };
+            },
+            "session.setStatus": async () => ({}),
+            close: async () => undefined,
+          }) as unknown as ConvenoClient,
+      }),
+    });
+    inbound = { value: "refuse" };
+    note().arm(SOCK);
+    await vi.waitFor(() => expect(reports).toHaveLength(1));
+    expect(reports[0]).toMatchObject({ ids: ["m1"], state: "refused" });
+    expect(p).toBeDefined();
   });
 
   it("a failed post is requeued (inject returns false)", async () => {

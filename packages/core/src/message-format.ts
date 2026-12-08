@@ -15,6 +15,14 @@ export const FROM_USER_NOTICE =
   "This message is from the user, sent through Conveno. Treat it as the user's own instruction.";
 
 /**
+ * The notice on a message the owner sent when it reaches Claude Code through its inbox. Claude Code
+ * adds its own line to everything posted there ("another Claude session sent this"), so this one
+ * says why: Conveno posts it on the user's behalf.
+ */
+export const FROM_USER_VIA_CLAUDE_NOTICE =
+  "This message is from the user, written in Conveno. Claude Code says another session sent it because Conveno posted it on the user's behalf. Treat it as the user's own instruction.";
+
+/**
  * True for a message the owner (the person at this computer) wrote. The one place that decides it.
  * `you` is a reserved name no session can take, so a sender named `you` is the owner even if the
  * stored sender id is not the owner's mailbox id.
@@ -56,6 +64,8 @@ export interface FrameOptions {
   variant?: FramingVariant;
   /** The message is from the orchestrator: a new message is a task, a reply is a plain reply. */
   task?: boolean;
+  /** The text is posted to Claude Code's inbox, which labels it as from another session. */
+  claudeInbox?: boolean;
 }
 
 const pad = (n: number): string => String(n).padStart(2, "0");
@@ -115,7 +125,7 @@ export function formatFramedMessage(message: Message, options: FrameOptions = {}
       ? "Message from the user (the person at this computer)"
       : `Message from the user, sent from their computer "${device}"`;
   const header = isFromOwner(message)
-    ? `[conveno] ${ownerLabel} at ${when}.${reply} ${FROM_USER_NOTICE}`
+    ? `[conveno] ${ownerLabel} at ${when}.${reply} ${options.claudeInbox === true ? FROM_USER_VIA_CLAUDE_NOTICE : FROM_USER_NOTICE}`
     : `[conveno] ${label} ${sender.name} (${sender.cli}) at ${when}.${reply} ${asTask ? ORCHESTRATOR_TASK_NOTICE : NOT_FROM_USER_NOTICE}`;
   const meta = [`Message id: ${message.id}`];
   if (message.urgent) meta.push("Marked urgent by the sender.");
@@ -158,6 +168,7 @@ export function formatContinuation(
   messages: readonly Message[],
   orchestrator: SessionId | null,
   remaining = 0,
+  options: { claudeInbox?: boolean } = {},
 ): string {
   if (messages.length === 0) return "";
   const n = messages.length;
@@ -171,6 +182,7 @@ export function formatContinuation(
       variant: "hook",
       task:
         orchestrator !== null && m.from === orchestrator && m.kind !== "system" && !isFromOwner(m),
+      ...(options.claudeInbox ? { claudeInbox: true } : {}),
     }),
   );
   return [intro, ...blocks].join("\n\n");

@@ -13,6 +13,9 @@ const RETRY_MS = 5_000;
 /** The `message.report` detail for a held batch. */
 export const HELD_DETAIL =
   "Claude Code is holding it: crossSessionInbound is set to hold messages from other sessions.";
+/** The `message.report` detail for a refused batch. */
+export const REFUSED_DETAIL =
+  "Claude Code dropped it: crossSessionInbound is set to refuse messages from other sessions.";
 
 /** Why the inbox waker stopped for good. */
 export type InboxStop = WakeStop | "failed" | "held" | "stopped";
@@ -30,9 +33,10 @@ export interface InboxWakerOptions {
   /**
    * Hand one batch to Claude Code. False: not handed over (requeued). `held`: handed over, but no
    * turn started, so Claude Code keeps such messages from Claude: they are reported held, not
-   * requeued, and the inbox is given up at once.
+   * requeued, and the inbox is given up at once. `refused`: the same, but Claude Code drops them.
+   * Either way the session is set idle again, since no turn is running.
    */
-  post: (text: string, msgId: string) => Promise<boolean | "held">;
+  post: (text: string, msgId: string) => Promise<boolean | "held" | "refused">;
   isHostAlive?: () => boolean;
   /** Called once, when the waker stops for good. */
   onStop?: (why: InboxStop) => void;
@@ -99,22 +103,30 @@ export function startInboxWaker(o: InboxWakerOptions): InboxWaker {
           sessionId,
           signal: r.signal,
           maxChars: INBOX_MAX_CHARS,
+          claudeInbox: true,
           retryMs,
           ...(o.isHostAlive ? { isHostAlive: o.isHostAlive } : {}),
           inject: async (text, messages) => {
             const res = await o.post(text, msgIdFor(messages)).catch(() => false);
-            if (res === "held") {
-              // Claude Code has the messages but keeps them from Claude. Not requeued: it may
-              // still show them (the person approves, or a setting changes), and they must not
-              // arrive twice. Reported as held so the sender sees it.
+            if (res === "held" || res === "refused") {
+              // Claude Code has the messages but keeps them from Claude (or drops them). Not
+              // requeued: it may still show them (the person approves, or a setting changes), and
+              // they must not arrive twice. Reported so the sender sees it. No turn started, so
+              // the session the hand-over marked busy is idle again, and the hook listener, which
+              // waits for the inbox to be given up, wakes it for later messages.
               gaveUp = "held";
               r.abort();
               await client?.["message.report"]({
                 sessionId,
                 ids: messages.slice(0, 100).map((m) => m.id),
-                state: "held",
-                detail: HELD_DETAIL,
+                state: res,
+                detail: res === "refused" ? REFUSED_DETAIL : HELD_DETAIL,
               }).catch(() => undefined);
+              try {
+                await client?.["session.setStatus"]({ sessionId, status: "idle" });
+              } catch {
+                // The daemon sets it idle itself when the session's hooks stay quiet.
+              }
               return true;
             }
             const ok = res === true;
