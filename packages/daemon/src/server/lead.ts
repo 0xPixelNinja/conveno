@@ -217,7 +217,8 @@ export function claim(daemon: Daemon, sessionId: SessionId, via: string) {
       const a = daemon.asks.get(id);
       const worker = a ? daemon.store.getSession(a.worker) : undefined;
       if (!a || !worker || a.what === undefined) continue;
-      const left = Math.max(1_000, (a.deadlineMs ?? 0) - daemon.now().getTime());
+      const left =
+        a.deadlineMs === undefined ? 0 : Math.max(1_000, a.deadlineMs - daemon.now().getTime());
       tellAsked(daemon, res.orchestrator, worker.name, id, a.what, left, a.fallback ?? "deny");
     }
     emit(daemon, {

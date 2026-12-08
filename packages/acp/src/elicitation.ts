@@ -141,7 +141,7 @@ export function answerElicitation(form: FormNeed, answer: NeedAnswer): CreateEli
 }
 
 /** The need of a form, as `needs.set` takes it. */
-export function formNeed(id: string, form: FormNeed, expiresAt: string): Omit<NeedsYou, "since"> {
+export function formNeed(id: string, form: FormNeed, expiresAt?: string): Omit<NeedsYou, "since"> {
   return {
     id,
     kind: "question",
@@ -149,6 +149,6 @@ export function formNeed(id: string, form: FormNeed, expiresAt: string): Omit<Ne
     ...(form.options ? { options: form.options } : {}),
     allowText: form.allowText,
     answerable: "here",
-    expiresAt,
+    ...(expiresAt !== undefined ? { expiresAt } : {}),
   };
 }

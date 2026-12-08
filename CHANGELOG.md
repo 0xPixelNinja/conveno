@@ -6,7 +6,10 @@
 
 - A new "research" level for what background helpers may do: they can read, search and look things up on the web, but cannot edit files or run commands. `conveno spawn --access research`, the `spawn_session` tool and setup take it too. The default stays "everything".
 - When a helper waits on you for a permission or a question, the lead's window can now show it as a question box. Conveno tells the lead, the lead opens the box, and you pick the answer there. The lead never sees what you typed. With no lead, the box goes to the session that last messaged the helper. If neither can show it, you answer on Conveno's screen or in the helper's window as before. The first answer counts, and the box closes everywhere else. Esc closes the box without answering.
-
+- A "Limits" item in Conveno's settings menu. Choose how many turns a session may start by itself in an hour (100, 300, 1000 or no limit) and how long sessions may go back and forth with nobody typing (50, 100, 300 or no limit). The usual 300 and 100 stay. The change applies at once.
+- A helper's question can now wait "until I answer". The wait choices are 1, 2, 5, 15 and 30 minutes, or until you answer; 30 minutes stays the usual.
+- Claude Code: a turn that ends on an error from Claude (rate limit, sign-in, server error) now reaches the lead as a failed result with the error text, instead of nothing (run `conveno setup` again to add the hook). Grok's failed turns carry their error text too.
+- A helper started from a terminal, with no lead set, keeps its result for you. It shows as an unread result on the helper in Conveno.
 - Grok Build 2.0.15 and later: a window you just opened now wakes and runs a turn as soon as a message arrives, even before you type. Grok is no longer asked to start a watcher, so there is no extra command to approve. In the default full-screen view the turn runs right away and shows when you touch the window. With `--minimal` it shows live. Grok 1, and windows where this cannot work, keep using the watcher.
 
 ### Changed
@@ -29,6 +32,7 @@
 - A session keeps its name, messages and lead role after `/mcp` reconnects, after `claude --resume` or `codex resume`, and when its window is reopened. Helpers keep reporting to the lead after it reconnects.
 - Background helpers no longer stop when the computer wakes from sleep.
 - Questions to you and "tell me when done" watches survive a daemon restart.
+- A helper's task now survives a daemon restart, so its answer still reaches the lead.
 - Windows: each process lookup left a `conveno-wmi-*.js` file in the temp folder (69 on one computer). One file per script is now reused, and the old ones are removed when the daemon starts.
 - A background helper's answer now reaches the lead by itself. The first task says who it is from and that the answer goes back automatically. When the helper's turn ends and it did not send anything, its final answer is sent to the lead as its reply (a long one wakes the lead with a preview and stays whole in the inbox). If the helper stopped early (refused, ran out of room, hit its limit, or was cancelled), the message says so.
 - `conveno watch` now does nothing inside a background helper, and Grok's rules tell helpers not to start a watcher, so a Grok helper no longer fights Conveno for its messages.

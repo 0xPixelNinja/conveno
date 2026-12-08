@@ -129,11 +129,18 @@ export function WorkerAccessScreen({ actions, onBack, onSaved, onFailed }: Worke
     wait: {
       lead: "Wait for an answer",
       sub: "Asked requests go to the session that started the worker.",
-      rows: WORKER_ASK_TIMEOUT_CHOICES.map((sec) => ({ id: String(sec), label: waitText(sec) })),
+      rows: WORKER_ASK_TIMEOUT_CHOICES.map((sec) => ({
+        id: String(sec),
+        label: sec === 0 ? "Until I answer" : waitText(sec),
+        ...(sec === 0 ? { hint: "Waits until you answer" } : {}),
+      })),
       current: String(waitSec),
       pick: (id) => {
-        setWaitSec(WORKER_ASK_TIMEOUT_CHOICES.find((s) => String(s) === id) ?? waitSec);
-        go("unanswered");
+        const next = WORKER_ASK_TIMEOUT_CHOICES.find((s) => String(s) === id) ?? waitSec;
+        setWaitSec(next);
+        // A request that waits for you is never left unanswered, so there is nothing more to ask.
+        if (next === 0) save({ access, unanswered, waitSec: next });
+        else go("unanswered");
       },
     },
     unanswered: {

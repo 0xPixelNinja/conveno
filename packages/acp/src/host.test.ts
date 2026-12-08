@@ -340,6 +340,27 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
   });
 
+  it("waits as long as it takes when the time is 'until I answer' (0), with no expiry", async () => {
+    const s = await start(
+      { task: "TOOL:execute:rm -rf build", access: "read" },
+      {},
+      { askTimeoutMs: 0 },
+    );
+    const need = await needOf(s, "permission");
+    expect(need.expiresAt).toBeUndefined();
+    await new Promise((r) => setTimeout(r, 1_200));
+    expect((await s.worker()).needsYou).toHaveLength(1);
+    const tui = await person();
+    await tui["needs.answer"]({
+      sessionId: (await s.worker()).id,
+      id: need.id,
+      answer: { optionId: "allow" },
+      via: "tui",
+    });
+    await waitFor("the answer", () => said().some((x) => x.startsWith("permission yes")));
+    expect(await stop(s)).toBe(0);
+  });
+
   it("denies a call the person says no to, and names them in the note", async () => {
     const s = await start(
       { task: "TOOL:execute:rm -rf build", access: "read" },

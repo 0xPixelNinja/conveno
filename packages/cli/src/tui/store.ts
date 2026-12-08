@@ -30,6 +30,7 @@ import { openInBrowser } from "../account.js";
 import { type Ctx, connectOpts } from "../ctx.js";
 import { tilde } from "../fmt.js";
 import { realInstallDeps } from "../installers.js";
+import { readLimits, saveLimits } from "../limits.js";
 import { chosenTools, settingsFile } from "../tools.js";
 import { isNewer, latestVersion, runUpdate } from "../update.js";
 import { VERSION } from "../version.js";
@@ -422,6 +423,12 @@ export async function createStore(ctx: Ctx, opts: StoreOptions = {}): Promise<St
     },
     async setWorkerAccess(choice) {
       saveWorkerAccess(ctx, choice);
+    },
+    async getLimits() {
+      return readLimits(ctx);
+    },
+    async setLimits(choice) {
+      saveLimits(ctx, choice);
     },
     async getLeadAnswers() {
       return (

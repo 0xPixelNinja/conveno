@@ -49,6 +49,7 @@ export function menuItems(ctx: MenuContext): ChoiceItem[] {
     item("Team", "activity", "Show all the activity", "a"),
     item("Settings", "check", "Your tools", "c"),
     item("Settings", "helpers", "Helper settings"),
+    item("Settings", "limits", "Limits"),
     item("Settings", "account", "Account"),
     item("Settings", "computers", "Other computers"),
     ...(ctx.update ? [item("Conveno", "update", "Update Conveno", "u")] : []),

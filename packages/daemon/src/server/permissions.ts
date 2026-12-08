@@ -71,7 +71,9 @@ export function permissionAsk(
         ],
         allowText: false,
         answerable: "here",
-        expiresAt: new Date(daemon.now().getTime() + p.timeoutMs).toISOString(),
+        ...(p.timeoutMs > 0
+          ? { expiresAt: new Date(daemon.now().getTime() + p.timeoutMs).toISOString() }
+          : {}),
       },
     },
     // The spawner's own "wants to run" notice says it already; do not tell the same lead twice.
@@ -79,15 +81,19 @@ export function permissionAsk(
   );
   if (lead) tellAsked(daemon, lead.id, worker.name, id, what, p.timeoutMs, fallback);
   return new Promise((resolve) => {
-    const timer = setTimeout(() => settleAsk(daemon, id, { answer: "unanswered" }), p.timeoutMs);
-    timer.unref();
+    // No limit (`0`): nothing ends the wait but an answer, or the worker going away.
+    const timer =
+      p.timeoutMs > 0
+        ? setTimeout(() => settleAsk(daemon, id, { answer: "unanswered" }), p.timeoutMs)
+        : undefined;
+    timer?.unref();
     daemon.asks.set(id, {
       worker: worker.id,
       ...(lead ? { spawner: lead.id } : {}),
       needId,
       what,
       fallback,
-      deadlineMs: daemon.now().getTime() + p.timeoutMs,
+      ...(p.timeoutMs > 0 ? { deadlineMs: daemon.now().getTime() + p.timeoutMs } : {}),
       resolve,
       timer,
     });
@@ -109,9 +115,11 @@ export function tellAsked(
 ): void {
   const at = daemon.iso();
   const left =
-    timeoutMs >= 60_000 && timeoutMs % 60_000 === 0
-      ? `${timeoutMs / 60_000} min`
-      : `${Math.round(timeoutMs / 1000)} s`;
+    timeoutMs <= 0
+      ? undefined
+      : timeoutMs >= 60_000 && timeoutMs % 60_000 === 0
+        ? `${timeoutMs / 60_000} min`
+        : `${Math.round(timeoutMs / 1000)} s`;
   const m: Message = {
     id: newMessageId(),
     from: DAEMON_SENDER_ID,
@@ -119,7 +127,7 @@ export function tellAsked(
     kind: "system",
     body: {
       event: "permission.asked",
-      detail: `${workerName} wants to run: ${what}. Answer with the answer_permission tool: request ${id}, answer allow, always or deny. No answer in ${left}: ${fallback}.`,
+      detail: `${workerName} wants to run: ${what}. Answer with the answer_permission tool: request ${id}, answer allow, always or deny. ${left === undefined ? "It waits until it is answered." : `No answer in ${left}: ${fallback}.`}`,
     },
     urgent: false,
     createdAt: at,
@@ -157,7 +165,7 @@ export function settleAsk(daemon: Daemon, id: string, result: IpcResult<"permiss
   const ask = daemon.asks.get(id);
   if (!ask) return;
   daemon.asks.delete(id);
-  clearTimeout(ask.timer);
+  if (ask.timer) clearTimeout(ask.timer);
   // However it ended, the person's screen stops showing it.
   if (ask.needId !== undefined && dropNeeds(daemon, ask.worker, ask.needId) > 0) {
     emitSession(daemon, ask.worker, "updated");

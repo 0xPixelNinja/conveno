@@ -19,6 +19,7 @@ Conveno adapter for Claude Code. Exports `claudeAdapter` (named and default), an
    | `PermissionDenied` | `<conveno> hook claude PermissionDenied` (`timeout: 5`): ends the call's "needs you" |
    | `Notification` | `<conveno> hook claude Notification` (`timeout: 5`), matcher `permission_prompt\|elicitation_dialog` |
    | `Stop` | `<conveno> hook claude Stop` (`timeout: 5`), then the listener |
+   | `StopFailure` | `<conveno> hook claude StopFailure` (`timeout: 5`), then the listener: a turn that ended on an API error (rate limit, sign-in, server error) reports as failed, with the error text, to the lead |
    | `SessionEnd` | `<conveno> hook claude SessionEnd` (`timeout: 5`): ends the turn (the session is idle) without delivering anything, so a turn cut short by Esc or `/clear` does not leave the session busy |
 
    Every handler is in exec form: `{ "type": "command", "command": "conveno", "args": ["hook", "claude", "Stop"], "timeout": 5 }`. The listener is `{ "type": "command", "command": "conveno", "args": ["hook", "claude", "Listen"], "asyncRewake": true, "timeout": 1728000 }` (20 days). Each handler sits in its own matcher group, without a matcher except on `Notification`.

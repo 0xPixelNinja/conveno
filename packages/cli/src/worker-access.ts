@@ -19,8 +19,9 @@ export { WORKER_ACCESS, WORKER_ASK_TIMEOUT_CHOICES, WORKER_UNANSWERED };
 
 export type WorkerAskTimeout = (typeof WORKER_ASK_TIMEOUT_CHOICES)[number];
 
-/** "1 min", "2 min", "5 min". */
-export const waitText = (sec: number): string => `${Math.round(sec / 60)} min`;
+/** "1 min", "2 min", "5 min". `0` is no time limit. */
+export const waitText = (sec: number): string =>
+  sec === 0 ? "until you answer" : `${Math.round(sec / 60)} min`;
 
 /** Plain words for each level. */
 export const ACCESS_TEXT: Record<WorkerAccess, { label: string; hint: string }> = {
@@ -63,7 +64,7 @@ export function saveWorkerAccess(ctx: Ctx, patch: Partial<WorkerAccessChoice>): 
   writeSettings(path, {
     ...(patch.access ? { workerAccess: patch.access } : {}),
     ...(patch.unanswered ? { workerUnanswered: patch.unanswered } : {}),
-    ...(patch.waitSec ? { workerAskTimeoutSec: patch.waitSec } : {}),
+    ...(patch.waitSec !== undefined ? { workerAskTimeoutSec: patch.waitSec } : {}),
   });
 }
 
@@ -72,5 +73,9 @@ export function workerAccessLine(ctx: Ctx): string {
   const { access, unanswered, waitSec } = readWorkerAccess(ctx);
   if (access === "full") return "Helpers: everything, no questions";
   const then = unanswered === "allow" ? "allowed" : "denied";
-  return `Helpers: ${ACCESS_TEXT[access].label.toLowerCase()} · a question waits ${waitText(waitSec)}, then it is ${then}`;
+  const waits =
+    waitSec === 0
+      ? "a question waits until you answer"
+      : `a question waits ${waitText(waitSec)}, then it is ${then}`;
+  return `Helpers: ${ACCESS_TEXT[access].label.toLowerCase()} · ${waits}`;
 }

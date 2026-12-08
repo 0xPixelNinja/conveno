@@ -763,7 +763,8 @@ class AcpHost {
     }
     const sessionId = this.sessionId;
     const timeoutMs = this.deps.askTimeoutMs ?? this.spec.askTimeoutMs ?? ASK_TIMEOUT_MS;
-    const deadline = Date.now() + timeoutMs;
+    // `0`: no time limit. The question stays until the person answers or the turn ends.
+    const deadline = timeoutMs > 0 ? Date.now() + timeoutMs : Number.POSITIVE_INFINITY;
     let id: string;
     try {
       ({
@@ -773,7 +774,7 @@ class AcpHost {
         need: formNeed(
           `q-${randomBytes(6).toString("base64url")}`,
           form,
-          new Date(deadline).toISOString(),
+          Number.isFinite(deadline) ? new Date(deadline).toISOString() : undefined,
         ),
       }));
     } catch (e) {

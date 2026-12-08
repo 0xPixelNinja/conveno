@@ -1,3 +1,5 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { bodyOf, type Harness, type RawClient, register, startHarness } from "./test-utils.js";
 
@@ -264,5 +266,34 @@ describe("record only", () => {
     expect((await wake(c, w.id)).messages).toEqual([]);
     const d = await c.call("message.deliver", { sessionId: w.id });
     expect(d.messages.map((m) => bodyOf(m).text)).toEqual(["fyi"]);
+  });
+});
+
+describe("limits chosen in settings", () => {
+  it("applies the saved choice at once, and no limit never pauses", async () => {
+    h = await startHarness();
+    const c = await h.authed();
+    const peer = (await register(c, { name: "peer" })).session;
+    const w = (await register(c, { name: "oc", cli: "opencode" })).session;
+    const save = (s: object) =>
+      writeFileSync(join(h?.dir ?? "", "settings.json"), JSON.stringify(s));
+    save({ autoHops: 50, autoTurnsPerHour: 100 });
+    for (let i = 0; i < 3; i++) {
+      await send(c, peer.id, "oc");
+      expect((await wake(c, w.id)).messages).toHaveLength(1);
+      await c.call("turn.end", { sessionId: w.id, allowContinue: false });
+    }
+    expect((await sessionOf(c, w.id))?.wakeStopped).toBeUndefined();
+    // Saving a limit of 100 an hour with 100 runs in the hour stops the next one, no restart needed.
+    for (let i = 0; i < 97; i++) {
+      await send(c, peer.id, "oc");
+      await wake(c, w.id);
+      await c.call("turn.end", { sessionId: w.id, allowContinue: false });
+    }
+    await send(c, peer.id, "oc");
+    expect((await wake(c, w.id)).messages).toEqual([]);
+    expect((await sessionOf(c, w.id))?.wakeStopped?.reason).toBe("hourly");
+    save({ autoHops: 0, autoTurnsPerHour: 0 });
+    expect((await wake(c, w.id)).messages).toHaveLength(1);
   });
 });

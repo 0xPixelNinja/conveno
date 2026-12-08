@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   autoCandidates,
   autoLimitsFromEnv,
+  autoLimitsOf,
   DEFAULT_AUTO_LIMITS,
   decideAutoContinue,
   isOrchestratorTask,
@@ -167,5 +168,33 @@ describe("pausedNotice", () => {
     expect(pausedNotice("api", "chain", DEFAULT_AUTO_LIMITS)).toContain(
       "100 times with nobody typing",
     );
+  });
+});
+
+describe("autoLimitsOf", () => {
+  it("uses the defaults when nothing is chosen", () => {
+    expect(autoLimitsOf({}, {})).toEqual(DEFAULT_AUTO_LIMITS);
+  });
+  it("uses the choice saved in settings, and 0 means no limit", () => {
+    expect(autoLimitsOf({}, { autoTurnsPerHour: 1000, autoHops: 50 })).toMatchObject({
+      limit: 1000,
+      chain: 50,
+    });
+    const none = autoLimitsOf({}, { autoTurnsPerHour: 0, autoHops: 0 });
+    expect(none.limit).toBe(Number.POSITIVE_INFINITY);
+    expect(none.chain).toBe(Number.POSITIVE_INFINITY);
+    // Nothing stops a session that has no limit.
+    const runs = Array.from({ length: 5000 }, () => iso(T0));
+    expect(decideAutoContinue({ runs }, [{ hops: 9000 }], T0, none).continue).toBe(true);
+  });
+  it("lets the environment override the saved choice", () => {
+    expect(
+      autoLimitsOf(
+        { CONVENO_AUTO_LIMIT: "20", CONVENO_AUTO_CHAIN: "5" },
+        { autoTurnsPerHour: 0, autoHops: 0 },
+      ),
+    ).toMatchObject({ limit: 20, chain: 5 });
+    // A value that is not a positive number does not override it.
+    expect(autoLimitsOf({ CONVENO_AUTO_LIMIT: "0" }, { autoTurnsPerHour: 100 }).limit).toBe(100);
   });
 });

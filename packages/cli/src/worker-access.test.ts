@@ -31,6 +31,13 @@ describe("worker access", () => {
     expect(workerAccessLine(c)).toBe("Helpers: everything, no questions");
   });
 
+  it("saves and says 'until you answer' (0 seconds)", async () => {
+    const c = await make();
+    saveWorkerAccess(c, { access: "read", unanswered: "allow", waitSec: 0 });
+    expect(readWorkerAccess(c).waitSec).toBe(0);
+    expect(workerAccessLine(c)).toBe("Helpers: read only · a question waits until you answer");
+  });
+
   it("is one quiet line in conveno doctor", async () => {
     const c = await make();
     writeSettings(dataPaths(c.platform, c.dataDir).settings, {

@@ -733,6 +733,59 @@ describe("home: the menu", () => {
     expect(m.frame()).not.toContain("What would you like to do?");
   });
 
+  it("saves the limits from the menu: turns an hour, then back and forth", async () => {
+    const setLimits = vi.fn(async () => undefined);
+    const m = mount({ state: team(6), actions: { setLimits } });
+    await flush();
+    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await type(m, "limits");
+    await m.press("\r", () => expect(m.frame()).toContain("╭─ Limits"));
+    await vi.waitFor(() => expect(m.frame()).toContain("› 300"));
+    expect(m.frame()).toContain("1000");
+    expect(m.frame()).toContain("No limit");
+    await m.press(DOWN, () => expect(m.frame()).toContain("› 1000"));
+    await m.press("\r", () => expect(m.frame()).toContain("Back and forth in a row"));
+    expect(m.frame()).toContain("› 100");
+    await m.press(DOWN, () => expect(m.frame()).toContain("› 300"));
+    await m.press(DOWN, () => expect(m.frame()).toContain("› No limit"));
+    await m.press("\r", () => expect(m.frame()).toContain("Limits saved."));
+    expect(setLimits).toHaveBeenCalledWith({ turns: 1000, hops: 0 });
+    expect(m.frame()).not.toContain("What would you like to do?");
+  });
+
+  it("goes back from the second limits step to the first, and then to the menu", async () => {
+    const m = mount({ state: team(6) });
+    await flush();
+    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await type(m, "limits");
+    await m.press("\r", () => expect(m.frame()).toContain("╭─ Limits"));
+    await vi.waitFor(() => expect(m.frame()).toContain("› 300"));
+    await m.press("\r", () => expect(m.frame()).toContain("Back and forth in a row"));
+    await m.press(ESC, () => expect(m.frame()).toContain("Automatic turns an hour"));
+    await m.press(ESC, () => expect(m.frame()).not.toContain("╭─ Limits"));
+    expect(m.frame()).toContain("What would you like to do?");
+  });
+
+  it("offers 'until I answer' as a wait, saves it and skips the last question", async () => {
+    const setWorkerAccess = vi.fn(async () => undefined);
+    const m = mount({ state: team(6), actions: { setWorkerAccess } });
+    await flush();
+    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await type(m, "helper settings");
+    await m.press("\r", () => expect(m.frame()).toContain("╭─ Helper settings"));
+    await m.press("\r", () => expect(m.frame()).toContain("› Read and edit"));
+    await m.press("\r", () => expect(m.frame()).toContain("Wait for an answer"));
+    for (let i = 0; i < 5; i++) await m.press(DOWN, () => undefined);
+    await vi.waitFor(() => expect(m.frame()).toContain("› Until I answer"));
+    expect(m.frame()).toContain("Waits until you answer");
+    await m.press("\r", () => expect(m.frame()).toContain("Workers now get edit access."));
+    expect(setWorkerAccess).toHaveBeenCalledWith({
+      access: "edit",
+      unanswered: "deny",
+      waitSec: 0,
+    });
+  });
+
   it("closes the menu for a pick that is not a screen", async () => {
     const m = mount({ state: team(6) });
     await flush();

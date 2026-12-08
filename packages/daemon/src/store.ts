@@ -217,6 +217,17 @@ export const MIGRATIONS: Migration[] = [
       );
     `,
   },
+  {
+    // The tasks a lead gave its helpers stay open across a restart, so a result that comes after
+    // one still reaches the lead.
+    name: "011_open_tasks",
+    sql: `
+      CREATE TABLE open_tasks (
+        session_id TEXT PRIMARY KEY,
+        json TEXT NOT NULL
+      );
+    `,
+  },
 ];
 
 type Row = Record<string, unknown>;
@@ -635,6 +646,24 @@ export class Store {
     }));
   }
 
+  /** Keep the open tasks of one worker (JSON). An empty list removes them. */
+  saveTasks(sessionId: string, json: string | undefined): void {
+    if (json === undefined) this.run("DELETE FROM open_tasks WHERE session_id = ?", sessionId);
+    else
+      this.run(
+        "INSERT INTO open_tasks (session_id, json) VALUES (?, ?) ON CONFLICT(session_id) DO UPDATE SET json = excluded.json",
+        sessionId,
+        json,
+      );
+  }
+
+  allTasks(): { sessionId: string; json: string }[] {
+    return this.all("SELECT session_id, json FROM open_tasks").map((r) => ({
+      sessionId: r.session_id as string,
+      json: r.json as string,
+    }));
+  }
+
   /* ---- messages and mailbox ---- */
 
   /** `hops`: automatic turns behind the message (the wake limit counts them). */
@@ -700,6 +729,7 @@ export class Store {
   deleteSession(id: string): void {
     this.run("DELETE FROM needs WHERE session_id = ?", id);
     this.run("DELETE FROM done_watch WHERE target = ? OR watcher = ?", id, id);
+    this.run("DELETE FROM open_tasks WHERE session_id = ?", id);
     this.run("DELETE FROM mailbox WHERE session_id = ?", id);
     this.run("DELETE FROM messages WHERE id NOT IN (SELECT message_id FROM mailbox)");
     this.run("DELETE FROM sessions WHERE id = ?", id);

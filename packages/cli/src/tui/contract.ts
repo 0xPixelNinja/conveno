@@ -5,6 +5,7 @@
  */
 import type { ModelMenu, ModelMenus, WorkerModelChoice } from "@conveno/core";
 import type { CliKind, IpcResult, Session } from "@conveno/protocol";
+import type { LimitsChoice } from "../limits.js";
 import type { WorkerAccessChoice } from "../worker-access.js";
 
 /* ---------- data ---------- */
@@ -245,6 +246,9 @@ export interface AppActions {
   /** What background workers may do, as saved (the defaults when never chosen). */
   getWorkerAccess(): Promise<WorkerAccessChoice>;
   setWorkerAccess(choice: WorkerAccessChoice): Promise<void>;
+  /** How much the sessions may do by themselves, as saved (the defaults when never chosen). */
+  getLimits(): Promise<LimitsChoice>;
+  setLimits(choice: LimitsChoice): Promise<void>;
   /** May the lead answer a helper's requests? Off means only the person does. */
   getLeadAnswers(): Promise<boolean>;
   setLeadAnswers(on: boolean): Promise<void>;

@@ -1099,7 +1099,7 @@ describe("busy and idle hooks", () => {
 
   it("marks the session idle, handing nothing over, on a failed or cancelled turn and on idle_prompt", async () => {
     const outcomes: Record<string, object> = {
-      StopFailure: { outcome: "failed" },
+      StopFailure: { outcome: "failed", finalText: "half way" },
       StopCancelled: { outcome: "interrupted", finalText: "half way" },
       // The idle notice also says no turn runs: a stalled wake goes back to queued.
       Notification: { idle: true },

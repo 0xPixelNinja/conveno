@@ -814,8 +814,15 @@ export async function turnReport(
 /** How a turn that did not complete ended: `StopFailure`'s `error`, or a cancel. */
 async function failedReport(event: string, input: JsonObject): Promise<TurnReport> {
   if (event === "StopCancelled") return turnReport(input, "interrupted");
-  // A failure's lastAssistantMessage is the error text, not an answer.
-  return { outcome: input.error === "max_output_tokens" ? "max_tokens" : "failed" };
+  // A failure's lastAssistantMessage is the error text, not an answer: it is the result's text.
+  const text = [input.lastAssistantMessage, input.errorDetails, input.error]
+    .map((v) => (typeof v === "string" ? v.trim() : ""))
+    .find((v) => v !== "");
+  return {
+    outcome: input.error === "max_output_tokens" ? "max_tokens" : "failed",
+    ...(text !== undefined ? { finalText: text } : {}),
+    ...(typeof input.promptId === "string" ? { nativeTurnId: input.promptId } : {}),
+  };
 }
 
 /**

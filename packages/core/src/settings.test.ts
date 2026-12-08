@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   readSettings,
+  WORKER_ASK_TIMEOUT_CHOICES,
   workerAccessOf,
   workerAskTimeoutOf,
   workerUnansweredOf,
@@ -93,5 +94,22 @@ describe("settings", () => {
     expect(readSettings(p)).toEqual({});
     expect(workerAskTimeoutOf({})).toBe(1800);
     expect(workerAskTimeoutOf({ workerAskTimeoutSec: 60 })).toBe(60);
+  });
+});
+
+describe("limits and waiting settings", () => {
+  it("reads the limits and ignores a value that is not a choice", () => {
+    const p = join(dir, "settings.json");
+    writeSettings(p, { autoTurnsPerHour: 1000, autoHops: 0 });
+    expect(readSettings(p)).toEqual({ autoTurnsPerHour: 1000, autoHops: 0 });
+    writeFileSync(p, JSON.stringify({ autoTurnsPerHour: 7, autoHops: "50" }));
+    expect(readSettings(p)).toEqual({});
+  });
+
+  it("keeps 'until I answer' (0) as a wait choice", () => {
+    const p = join(dir, "settings.json");
+    expect(WORKER_ASK_TIMEOUT_CHOICES).toContain(0);
+    writeSettings(p, { workerAskTimeoutSec: 0 });
+    expect(workerAskTimeoutOf(readSettings(p))).toBe(0);
   });
 });

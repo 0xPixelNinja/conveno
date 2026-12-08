@@ -613,6 +613,19 @@ const cases: Case[] = [
   { id: "models", state: helperTeam(), keys: [...menu("helper settings"), DOWN, "\r"] },
   { id: "workers", state: helperTeam(), keys: [...menu("helper settings"), "\r"] },
   { id: "helper-settings", state: helperTeam(), keys: menu("helper settings") },
+  { id: "limits-turns", state: helperTeam(), keys: [...menu("limits"), "WAIT"] },
+  { id: "limits-hops", state: helperTeam(), keys: [...menu("limits"), "WAIT", "\r"] },
+  {
+    id: "limits-saved",
+    state: helperTeam(),
+    keys: [...menu("limits"), "WAIT", "\r", DOWN, DOWN, DOWN, "\r"],
+  },
+  {
+    id: "workers-wait-until",
+    state: helperTeam(),
+    keys: [...menu("helper settings"), "\r", "\r", DOWN, DOWN, DOWN, DOWN, DOWN],
+    must: ["Waits until you answer"],
+  },
   { id: "uninstall", state: team(5), keys: menu("uninstall") },
   {
     id: "update-dialog",

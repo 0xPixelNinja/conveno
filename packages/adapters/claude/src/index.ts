@@ -66,6 +66,8 @@ export const HOOK_EVENTS = [
   "Stop",
   // 2.1.335+: a turn the person (or something else) stopped. Older versions skip it with a warning.
   "Interrupt",
+  // A turn that ended on an API error (rate limit, sign-in, server error). No Stop runs after it.
+  "StopFailure",
   "SessionEnd",
 ] as const;
 type HookEvent = (typeof HOOK_EVENTS)[number];
@@ -148,6 +150,8 @@ const HANDLERS: Record<HookEvent, readonly string[]> = {
   Stop: ["Stop", LISTEN_EVENT],
   // No Stop runs after an interrupt: the listener armed here wakes the session for what comes next.
   Interrupt: ["Interrupt", LISTEN_EVENT],
+  // Like an interrupt, the session is idle after it, so the listener is armed again.
+  StopFailure: ["StopFailure", LISTEN_EVENT],
   SessionEnd: ["SessionEnd"],
 };
 /** The `matcher` of Conveno's group on an event, where it has one. */
@@ -207,7 +211,7 @@ const desiredServer = (env: AdapterEnv): JsonObject => {
 };
 
 const OUR_EVENTS =
-  /^(SessionStart|UserPromptSubmit|PostToolUse|PostToolUseFailure|PermissionRequest|PermissionDenied|Notification|Stop|Interrupt|SessionEnd|Listen)$/;
+  /^(SessionStart|UserPromptSubmit|PostToolUse|PostToolUseFailure|PermissionRequest|PermissionDenied|Notification|Stop|Interrupt|StopFailure|SessionEnd|Listen)$/;
 
 /**
  * Recognizes our hook handler even if the conveno path changed since install: exec form (`args`
@@ -520,6 +524,25 @@ function stopReport(input: unknown): TurnReport {
   };
 }
 
+/**
+ * What the StopFailure hook knows: `error` is a short code (`rate_limit`, `authentication_failed`,
+ * `billing_error`, `invalid_request`, `server_error`, `max_output_tokens`, `unknown`),
+ * `last_assistant_message` the error text Claude Code showed, `error_details` the raw API message.
+ * The turn failed, and the error text is its result.
+ */
+function failureReport(input: unknown): TurnReport {
+  const o = isObject(input) ? input : {};
+  const pick = (v: unknown): string | undefined =>
+    typeof v === "string" && v.trim() !== "" ? v.trim() : undefined;
+  const text = pick(o.last_assistant_message) ?? pick(o.error_details) ?? pick(o.error);
+  const id = o.prompt_id;
+  return {
+    outcome: o.error === "max_output_tokens" ? "max_tokens" : "failed",
+    ...(text !== undefined ? { finalText: text } : {}),
+    ...(typeof id === "string" ? { nativeTurnId: id } : {}),
+  };
+}
+
 /** `agent_id` is in a hook's input only when it fires inside a subagent (docs, "Common input fields"). */
 const inSubagent = (input: unknown): boolean =>
   isObject(input) && typeof input.agent_id === "string" && input.agent_id !== "";
@@ -752,6 +775,19 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
         ...opts,
         allowContinue: false,
         report: { ...stopReport(input), outcome: "interrupted" },
+      });
+      return EMPTY;
+    }
+    case "StopFailure": {
+      // The API refused or failed the turn: no Stop follows. The session is idle, and a task's
+      // result says it failed, with the error.
+      if (inSubagent(input)) return EMPTY;
+      await clearPendingTurn(input);
+      await clearNeeds(ctx, input, "all", "cancelled");
+      await endTurnContinuation(withSessionId(ctx, input, false), {
+        ...opts,
+        allowContinue: false,
+        report: failureReport(input),
       });
       return EMPTY;
     }
