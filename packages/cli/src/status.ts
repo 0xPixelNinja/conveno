@@ -7,6 +7,8 @@ import { cmd, columns, plural, tilde, warnBlock } from "./fmt.js";
 import { workerAccessLine } from "./worker-access.js";
 
 function stateCell(theme: Theme, s: Session): { glyph: string; word: string } {
+  // Missed its heartbeats: nothing changed for it, it is just not answering right now.
+  if (s.awaySince !== undefined) return { glyph: theme.status("idle"), word: "away" };
   if (s.isOrchestrator) {
     return { glyph: theme.status("orchestrator"), word: s.status === "busy" ? "working" : "idle" };
   }
