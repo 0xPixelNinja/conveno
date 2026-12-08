@@ -19,7 +19,16 @@ import { notifyWhenDone } from "./done.js";
 import { subscribe } from "./events.js";
 import { claim, clearLead } from "./lead.js";
 import { ack, deliver, inbox, ownerSend, recent, sendMessage } from "./messaging.js";
-import { needsAnswer, needsClear, needsSet, needsWait } from "./needs.js";
+import {
+  needsAnswer,
+  needsClear,
+  needsPresent,
+  needsRelease,
+  needsSet,
+  needsWait,
+  releaseConn,
+  setForms,
+} from "./needs.js";
 import { permissionAnswer, permissionAsk } from "./permissions.js";
 import { relayCall } from "./relay.js";
 import {
@@ -52,6 +61,7 @@ export function attach(daemon: Daemon, socket: Socket): void {
     clearTimeout(authTimer);
     daemon.conns.delete(conn);
     listenerGone(daemon, conn);
+    releaseConn(daemon, conn);
   });
   socket.on("error", () => socket.destroy());
 }
@@ -164,12 +174,18 @@ export function dispatch(
       return hello(daemon, conn, req.params);
     case "auth":
       return auth(daemon, conn, req.params);
-    case "session.register":
-      return registerAsync(daemon, req.params);
+    case "session.register": {
+      const p = req.params;
+      return registerAsync(daemon, p).then((r) => {
+        if (p.forms !== undefined) setForms(daemon, r.session.id, p.forms);
+        return r;
+      });
+    }
     case "session.heartbeat": {
       const beat = heartbeat(daemon, req.params.sessionId, req.params.pid);
       if (req.params.model !== undefined)
         setModelLabel(daemon, req.params.sessionId, req.params.model);
+      if (req.params.forms !== undefined) setForms(daemon, req.params.sessionId, req.params.forms);
       return beat;
     }
     case "session.unregister":
@@ -234,6 +250,10 @@ export function dispatch(
       return needsAnswer(daemon, conn, req.params);
     case "needs.wait":
       return needsWait(daemon, req.params);
+    case "needs.present":
+      return needsPresent(daemon, conn, req.params);
+    case "needs.release":
+      return needsRelease(daemon, conn, req.params);
     case "session.notifyWhenDone":
       return notifyWhenDone(daemon, req.params);
     case "events.subscribe":
@@ -300,6 +320,12 @@ export function requireCli(conn: Conn, what: string): void {
       RpcErrorCode.Unauthorized,
       `Only the conveno command and app can ${what}. A session cannot act as the owner.`,
     );
+  }
+}
+
+export function requireMcp(conn: Conn, what: string): void {
+  if (conn.client !== "mcp") {
+    throw new ConvenoError(RpcErrorCode.Unauthorized, `Only Conveno's MCP server can ${what}.`);
   }
 }
 

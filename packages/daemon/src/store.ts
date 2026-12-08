@@ -536,6 +536,22 @@ export class Store {
     }));
   }
 
+  /** Who last sent `sessionId` a message: a session, never the owner or the daemon. */
+  lastSenderTo(sessionId: string, daemonId: string): SessionId | undefined {
+    const r = this.all(
+      `SELECT json_extract(m.json, '$.from') AS sender FROM mailbox b
+       JOIN messages m ON m.id = b.message_id
+       WHERE b.session_id = ? AND json_extract(m.json, '$.kind') != 'system'
+         AND json_extract(m.json, '$.from') NOT IN (?, ?, ?)
+       ORDER BY b.queued_at DESC, b.rowid DESC LIMIT 1`,
+      sessionId,
+      OWNER_SESSION_ID,
+      daemonId,
+      sessionId,
+    )[0];
+    return typeof r?.sender === "string" ? (r.sender as SessionId) : undefined;
+  }
+
   /**
    * Mailbox entries of the given messages wherever they went, with their recipient. For
    * `message.status`.

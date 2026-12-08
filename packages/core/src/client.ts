@@ -27,6 +27,8 @@ export type ClientMethodName =
   | "needs.wait"
   | "needs.clear"
   | "needs.answer"
+  | "needs.present"
+  | "needs.release"
   | "message.report"
   | "message.status"
   | "session.notifyWhenDone"

@@ -73,6 +73,8 @@ describe("method table", () => {
         "needs.clear",
         "needs.answer",
         "needs.wait",
+        "needs.present",
+        "needs.release",
         "message.report",
         "message.status",
         "session.notifyWhenDone",

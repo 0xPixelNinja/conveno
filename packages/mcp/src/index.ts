@@ -61,6 +61,7 @@ import {
   type InboxWakerOptions,
   startInboxWaker,
 } from "./claude-inbox.js";
+import { FORM_REFUSALS_OFF, SHOW_NEED_DESCRIPTION, showNeeds } from "./show-need.js";
 
 const SERVER_VERSION: string = manifest.version;
 
@@ -374,6 +375,15 @@ export function createServer(opts: CreateServerOptions): McpServer {
   let eagerGate = false;
   /** A session Conveno started or an ACP host owns: not tied to a window. */
   let windowExempt = false;
+  /**
+   * The host can show question boxes (MCP form elicitation). Known once the client said what it
+   * supports. Antigravity stays off: its current releases cancel forms, or hand them to the chat.
+   */
+  let formsOn = false;
+  /** Host refusals of a box in a row; after `FORM_REFUSALS_OFF` the window stops taking them. */
+  let formRefusals = 0;
+  /** A `show_need` call is showing boxes; one at a time. */
+  let showing = false;
 
   const isAlive = opts.isAlive ?? pidAlive;
   const parentGone = (): boolean => opts.parentPid !== undefined && !isAlive(opts.parentPid);
@@ -509,6 +519,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
       ...(repo.root ? { repo: { root: repo.root } } : {}),
       ...(spawnedBy.success ? { spawnedBy: spawnedBy.data } : {}),
       ...(record ? { spawned: true } : {}),
+      forms: formsOn,
     };
     const res = await (record
       ? client["session.register"]({ ...params, name: record.name }).catch((err) => {
@@ -544,17 +555,19 @@ export function createServer(opts: CreateServerOptions): McpServer {
       // SessionEnd hook) is gone for good: this process has nothing left to do. A session it lost
       // (removed from the app, or pruned) is registered again at once, so a window that is still
       // open comes back.
-      client["session.heartbeat"]({ sessionId: actingId, pid: process.pid }).catch((err) => {
-        if (isSessionEnded(err)) {
-          if (timer) clearInterval(timer);
-          timer = undefined;
-          opts.onExit?.();
-          return;
-        }
-        if (!isSessionGone(err)) return;
-        forgetSession();
-        ensure().catch(() => {});
-      });
+      client["session.heartbeat"]({ sessionId: actingId, pid: process.pid, forms: formsOn }).catch(
+        (err) => {
+          if (isSessionEnded(err)) {
+            if (timer) clearInterval(timer);
+            timer = undefined;
+            opts.onExit?.();
+            return;
+          }
+          if (!isSessionGone(err)) return;
+          forgetSession();
+          ensure().catch(() => {});
+        },
+      );
     }, HEARTBEAT_INTERVAL_MS);
     beat.unref();
     if (timer) clearInterval(timer);
@@ -686,6 +699,8 @@ export function createServer(opts: CreateServerOptions): McpServer {
   };
 
   mcp.server.oninitialized = () => {
+    formsOn =
+      cli !== "antigravity" && mcp.server.getClientCapabilities()?.elicitation?.form !== undefined;
     const inbox = chooseWakePath();
     watchWindow();
     ensure(true).then(
@@ -751,19 +766,20 @@ export function createServer(opts: CreateServerOptions): McpServer {
    * extras last: after the arguments, or alone for a tool without arguments.
    */
   const tool =
-    <A>(body: (me: Session, args: A) => Promise<string>) =>
+    <A>(body: (me: Session, args: A, extra: unknown) => Promise<string>) =>
     async (...given: unknown[]): Promise<ToolResult> => {
       const extra = given.length > 1 ? given[given.length - 1] : undefined;
       const args = (given.length > 1 ? given[0] : {}) as A;
       const conversation = conversationOf(extra ?? given[0]);
+      const ex = extra ?? given[0];
       try {
-        return ok(await body(await sessionFor(conversation), args));
+        return ok(await body(await sessionFor(conversation), args, ex));
       } catch (err) {
         if (!isSessionGone(err)) return fail(err);
         forgetSession();
       }
       try {
-        return ok(await body(await sessionFor(conversation), args));
+        return ok(await body(await sessionFor(conversation), args, ex));
       } catch (err) {
         return isSessionGone(err) ? fail(new Error(SESSION_LOST_TEXT)) : fail(err);
       }
@@ -1027,6 +1043,45 @@ export function createServer(opts: CreateServerOptions): McpServer {
   const LEAD_DESCRIPTION =
     "Become the lead session (orchestrator), the one others reach with `to: lead`. Use it only when the user asks this session to coordinate. It takes the role from the current holder.";
   mcp.registerTool("become_lead", { description: LEAD_DESCRIPTION }, becomeLead);
+
+  mcp.registerTool(
+    "show_need",
+    { description: SHOW_NEED_DESCRIPTION },
+    tool(async (me, _args, extra) => {
+      if (!formsOn) {
+        return "This window can't show question boxes. The user answers in Conveno or in that session's own window. Don't answer for them.";
+      }
+      if (showing) return "A question box is already open here. The user answers it there.";
+      showing = true;
+      try {
+        const signal = (extra as { signal?: AbortSignal } | undefined)?.signal;
+        const run = await showNeeds(
+          {
+            client,
+            // An explicit timeout: the SDK's default of 60 s is too short for a person.
+            elicit: (form, o) => mcp.server.elicitInput(form, o),
+          },
+          actingId ?? me.id,
+          signal,
+        );
+        // A host that closes every box at once (a headless run, a "never ask" setting) gets no
+        // more of them: the daemon stops routing needs to this window.
+        if (run.shown > 0) formRefusals = 0;
+        formRefusals += run.refusedFast;
+        if (formRefusals >= FORM_REFUSALS_OFF && formsOn) {
+          formsOn = false;
+          await client["session.heartbeat"]({
+            sessionId: actingId ?? me.id,
+            pid: process.pid,
+            forms: false,
+          }).catch(() => undefined);
+        }
+        return run.text;
+      } finally {
+        showing = false;
+      }
+    }),
+  );
   mcp.registerTool(
     "orchestrate",
     { description: `${LEAD_DESCRIPTION} Same as become_lead.` },

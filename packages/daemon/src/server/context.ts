@@ -131,6 +131,16 @@ export class Daemon {
     string,
     Set<{ resolve: (r: IpcResult<"needs.wait">) => void; timer: NodeJS.Timeout }>
   >();
+  /** Sessions whose window can show a question box for another session's need. In memory only. */
+  readonly forms = new Set<string>();
+  /**
+   * Needs shown as a question box in a lead's window, by presentation id. Each belongs to the MCP
+   * connection that asked for it and ends with an answer, a release, or that connection closing.
+   */
+  readonly presentations = new Map<
+    string,
+    { conn: Conn; asker: string; helper: string; needId: string }
+  >();
   /** When each session went offline, for the removal grace. In memory only. */
   readonly offlineSince = new Map<string, number>();
   /**

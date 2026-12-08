@@ -166,8 +166,8 @@ Session-scoped methods carry the caller's `sessionId` explicitly. The last colum
 |---|---|---|
 | `hello` | `{ protocolVersion, client: "mcp"\|"cli"\|"adapter", nonce }` | `{ protocolVersion, daemonVersion, proof, challenge }`. MUST be the first call. `nonce` and `challenge` are 32 random bytes as lowercase hex. |
 | `auth` | `{ proof }` | `{ ok: true }`. MUST follow `hello`; everything else returns -32001 until it succeeds. |
-| `session.register` | `{ name?, cli, cliVersion?, cwd, repo?, pid?, hostPid?, hostPids?, spawnedBy?, spawned?, auto?, acp? }` (no name: daemon assigns, e.g. `claude@repo-1`) | `{ session }`. `auto` defaults to true when `spawned` is true or `spawnedBy` is set, and false otherwise (section 5.7). `acp` (default false) marks a session a `conveno acp-host` drives: its tier is `acp` (section 5.8). |
-| `session.heartbeat` | `{ sessionId }` | `{ lastSeenAt }` |
+| `session.register` | `{ name?, cli, cliVersion?, cwd, repo?, pid?, hostPid?, hostPids?, spawnedBy?, spawned?, auto?, acp?, forms? }` (no name: daemon assigns, e.g. `claude@repo-1`) | `{ session }`. `auto` defaults to true when `spawned` is true or `spawnedBy` is set, and false otherwise (section 5.7). `acp` (default false) marks a session a `conveno acp-host` drives: its tier is `acp` (section 5.8). `forms: true`: the session's window can show question boxes (section 5.10). |
+| `session.heartbeat` | `{ sessionId, pid?, model?, forms? }` | `{ lastSeenAt }`. `forms` as in `session.register`, sent again so a restarted daemon knows it. |
 | `session.unregister` | `{ sessionId }` | `{ ok: true }` |
 | `session.rename` | `{ sessionId, name }` | `{ session }` |
 | `session.setStatus` | `{ sessionId, status?, statusText? }` (at least one; `statusText: null` clears) | `{ session }` |
@@ -190,7 +190,9 @@ Session-scoped methods carry the caller's `sessionId` explicitly. The last colum
 | `session.notifyWhenDone` | `{ sessionId, target }` | `{ target: { id, name }, done }`. Section 5.7. |
 | `needs.set` | `{ sessionId, need: { id?, kind, text, options?, allowText = false, tool?, answerable, expiresAt? } }` | `{ need }`. Section 5.10. |
 | `needs.clear` | `{ sessionId, id?, reason = "cancelled" }` | `{ cleared }`. Section 5.10. |
-| `needs.answer` | `{ sessionId, id, answer: { optionId?, text? }, via: "tui" }` | `{ ok: true }`. `cli` connections only. Section 5.10. |
+| `needs.answer` | `{ sessionId, id, answer: { optionId?, text? }, via: "tui"\|"lead-form", presentationId? }` | `{ ok: true }`. `tui`: `cli` connections only. `lead-form`: `mcp` connections only, with the presentation this connection opened. Section 5.10. |
+| `needs.present` | `{ sessionId, from?, id? }` | `{ presentation?: { id, from: { sessionId, name, cli }, need }, inWindow: { sessionId, name, cli }[] }`. `mcp` connections only. Section 5.10. |
+| `needs.release` | `{ sessionId, presentationId }` | `{ released }`. Section 5.10. |
 | `needs.wait` | `{ sessionId, id, timeoutMs }` (1..300000) | `{ outcome: "answered"\|"timeout"\|"cleared", answer?, answeredAt? }`. Section 5.10. |
 | `message.report` | `{ sessionId, ids, state: "delivered"\|"held"\|"refused"\|"unknown", detail? }` (1..100 ids) | `{ updated }`. Section 5.11. |
 | `message.status` | `{ sessionId, ids }` (1..100 ids) | `{ statuses: { id, to, state, at, detail? }[] }`. Section 5.11. |
@@ -308,7 +310,7 @@ connection:
 | `message.received` | `{ message }` |
 | `session.updated` | `{ session, change: "registered"\|"updated"\|"unregistered"\|"offline" }` |
 | `orchestrator.changed` | `{ orchestrator: SessionId\|null, previous: SessionId\|null }` |
-| `needs.answered` | `{ sessionId, id, answer }`: the person answered a need (section 5.10). To the session's subscribers and global ones. |
+| `needs.answered` | `{ sessionId, id, answer, via?, answeredIn? }`: the person answered a need (section 5.10), on Conveno's screen (`via: "tui"`) or in a lead's question box (`via: "lead-form"`, `answeredIn` is the lead). To the session's subscribers and global ones. |
 | `message.state` | `{ id, from, to, state, detail? }`: a message became `held`, `refused` or `unknown` (section 5.11). To the sender's subscribers and global ones. |
 
 When a new idle-wake listener registers through `turn.wake`, the daemon sends `session.updated`
@@ -481,7 +483,7 @@ asked a question (`question`). `Session.needsYou` lists what is open, oldest fir
 
 ```
 NeedsYou = { id, kind: "permission"|"question", text, options?: { id, label, effect }[],
-             allowText: bool, tool?, answerable: "here"|"in-window", expiresAt?, since }
+             allowText: bool, tool?, answerable: "here"|"in-window", expiresAt?, since, askIn? }
 ```
 
 - `effect` is `allow_once`, `allow_always`, `deny` or `other`, so every screen labels a
@@ -489,8 +491,10 @@ NeedsYou = { id, kind: "permission"|"question", text, options?: { id, label, eff
 - `answerable: "here"`: the person can answer on Conveno's screen, and the adapter waits for it.
   `"in-window"`: only the tool's own window can answer (a Claude Code permission prompt); Conveno
   shows it and says where to answer.
-- The first time a session other than the lead gets a need, the lead receives one system message
-  (`needs.you`) naming it, saying only the user can answer.
+- The first time a session other than the lead gets a need, one system message (`needs.you`)
+  names it. With `askIn` set it goes to that session and asks it to call `show_need` (see "Question
+  boxes in the lead's window" below). Otherwise it goes to the lead when the lead started the
+  session, saying only the user can answer.
 - Needs live in the daemon's memory. They end when answered, cleared, or when the session goes
   offline. An adapter that outlives a daemon restart sets them again.
 
@@ -506,13 +510,62 @@ Flow for an adapter (an ACP host, a hook):
    timeout, the person answered in the window, the turn was cancelled), call `needs.clear` with a
    `reason` (`expired`, `answered_elsewhere`, `cancelled`). A `cleared` wait means stop waiting.
 
-Only a person answers. `needs.answer` is accepted from `cli` connections only and carries
-`via: "tui"`. No MCP tool calls it, and the `conveno` command calls it only from its interactive
-screen, never from a subcommand an agent could run in a shell. This keeps an agent from answering
+Only a person answers. `needs.answer` with `via: "tui"` is accepted from `cli` connections only;
+`via: "lead-form"` only from a question box, as described below. No MCP tool takes an answer as
+input, and the `conveno` command calls it only from its interactive screen, never from a subcommand an agent could run in a shell. This keeps an agent from answering
 for a helper by mistake; it is not a boundary against a process that reads `daemon.token`, which
 can act as the owner anyway (section 7). The daemon checks that `optionId` is one of the need's
 options and that `text` is only given when `allowText` is true (else -32602), and refuses a need
 that is `in-window` (-32006). An unknown or already answered need is -32002.
+
+#### Question boxes in the lead's window
+
+A helper's need can also be answered in another session's window, as a question box: an MCP form
+elicitation that Conveno's MCP server opens while that session's `show_need` tool call is open.
+The AI there only calls the tool. It never sees the box's content come back, and no tool takes an
+answer as input.
+
+1. Capability. The MCP server sends `forms: true` in `session.register` and in each
+   `session.heartbeat` when the client declared `elicitation.form` (an empty `elicitation`
+   object counts) and the host is not known to break forms (Antigravity is off for now: its
+   current releases cancel forms or hand them to the chat). After two boxes in a row that the host
+   closes in under a second, the server sends `forms: false`.
+2. Routing. When a need is first set, the daemon sets `askIn`: the lead, if it is online, is not
+   the session itself and has `forms`; otherwise the session that last messaged the helper, under
+   the same conditions; otherwise none, and the need shows only on Conveno's screen and in the
+   helper's window. A replaced need keeps its `askIn`. With `leadAnswersHelpers` on and the lead
+   answering for its helper, nothing is routed.
+3. Note. The `askIn` session gets one `needs.you` system message: "<tool> (<name>) is waiting for
+   the user: <need>. Call show_need now so the user can answer it in this window. Don't answer it
+   yourself." For an `in-window` need it says the user answers in the helper's own window.
+4. `show_need` (MCP tool, no arguments). The server asks `needs.present` for the oldest open
+   `here` need routed to its session that no box shows yet. The daemon records a presentation with
+   a one-time id, owned by that connection, and returns it with the need and the helper's name. A
+   need with neither options nor `allowText` is answered in its own window and is never presented.
+5. The box. `elicitation/create` in form mode with a required `choice` (a `oneOf` of the need's
+   options as `const`/`title`), plus a `reply` string when `allowText` is set. The schema is never
+   empty, so a host cannot accept it without the person. The request carries an explicit timeout:
+   the need's time left (`expiresAt`), at most what is left of the call's 10 minutes.
+6. The race. While the box is open the server waits on the need with `needs.wait`. When the need
+   is answered elsewhere or cleared, it aborts the request, so the host gets
+   `notifications/cancelled` and closes the box. When the box returns first:
+   - `accept`: `needs.answer` with `via: "lead-form"` and the `presentationId`. The daemon takes it
+     only from the same `mcp` connection, for that need, while the presentation is open and the
+     need is still routed to the presenting session, and only once; otherwise -32002 (-32001 from
+     a connection that is not `mcp`). The answer is handed to the helper like any other.
+   - `decline` or `cancel` (Esc): the person said "not here", never "deny" (deny is one of the
+     choices). The server calls `needs.release`, and the need stays open on Conveno's screen and in
+     the helper's window.
+7. One box at a time per server, at most 5 per call. The call stops at the first box the person
+   closes. A presentation also ends when its need is answered or cleared, when its connection
+   closes, or when the presenting session goes offline.
+8. The tool result names each helper and only the kind of outcome: allowed once, always allowed,
+   denied, answered, answered elsewhere, stopped waiting, no answer in time, or closed. Typed text
+   is never in it.
+
+This keeps the lead's AI from answering through its tools. As with `via: "tui"`, it is not a
+boundary against a process that reads `daemon.token`, or against a host setting or hook that
+answers forms by itself.
 
 ### 5.11 Delivery states
 

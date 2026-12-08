@@ -9,6 +9,18 @@ import { type ConvenoClient, dataDir } from "@conveno/core";
 import { type CliKind, defaultSocketPath } from "@conveno/protocol";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import {
+  type ClientCapabilities,
+  type ElicitRequest,
+  ElicitRequestSchema,
+  type ElicitResult,
+} from "@modelcontextprotocol/sdk/types.js";
+
+/** Answers a form the MCP server opens; `signal` aborts when the server withdraws it. */
+export type ElicitHandler = (
+  req: ElicitRequest,
+  extra: { signal: AbortSignal },
+) => Promise<ElicitResult>;
 
 const here = dirname(fileURLToPath(import.meta.url));
 const DAEMON_BIN = join(here, "..", "..", "cli", "dist", "daemon.js");
@@ -145,6 +157,8 @@ export async function startFakeSession(
   cli: CliKind,
   repo: string,
   extraEnv: Record<string, string> = {},
+  /** What the fake host's MCP client declares, and how it answers forms (question boxes). */
+  mcpClient: { capabilities?: ClientCapabilities; onElicit?: ElicitHandler } = {},
 ): Promise<FakeSession> {
   const pidFile = join(t.root, `mcp-${Math.random().toString(36).slice(2)}.pid`);
   const transport = new StdioClientTransport({
@@ -157,7 +171,11 @@ export async function startFakeSession(
     >,
     stderr: "pipe",
   });
-  const client = new Client({ name: `fake-${cli}`, version: "0.0.0" });
+  const client = new Client(
+    { name: `fake-${cli}`, version: "0.0.0" },
+    mcpClient.capabilities ? { capabilities: mcpClient.capabilities } : {},
+  );
+  if (mcpClient.onElicit) client.setRequestHandler(ElicitRequestSchema, mcpClient.onElicit);
   await client.connect(transport);
   const hostPid = transport.pid;
   if (hostPid === null) throw new Error("fake host has no pid");
