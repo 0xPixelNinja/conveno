@@ -37,6 +37,8 @@
 
 ### Fixed
 
+- Codex: setup can now approve Conveno's hooks when your home folder or CODEX_HOME is reached through a link.
+- `conveno doctor` tells you when your Codex is too old to say that it is waiting on you (before 0.157.0), so you know to check its window.
 - `conveno devices pair` and `join` without an account now say to sign in, instead of "The background service refused the request".
 - A background helper that stopped waking itself (after 20 rounds of back-and-forth, or 60 turns in an hour) now goes on when you send it a message. It used to stay stuck, and its row said to type in a window it doesn't have.
 - A question's heading and text no longer run together, and the question mark stays when the lead is told a helper is waiting. Setup, help and tool descriptions say "computer", not "machine".

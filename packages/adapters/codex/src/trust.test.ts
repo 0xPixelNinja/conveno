@@ -1,4 +1,6 @@
 import { EventEmitter } from "node:events";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import type { AdapterEnv } from "@conveno/core";
@@ -186,6 +188,32 @@ describe("ownHookFilter", () => {
     expect(
       linux({ key: "/a/hooks.json:stop:0:0", command: "c", currentHash: "", trustStatus: "" }),
     ).toBe(false);
+  });
+});
+
+describe("ownHookFilter through a link", () => {
+  it("takes the hook Codex keys by the real path when HOME or CODEX_HOME is a link", () => {
+    const base = realpathSync.native(mkdtempSync(join(tmpdir(), "cvn-link-")));
+    try {
+      const real = join(base, "real");
+      mkdirSync(join(real, ".codex"), { recursive: true });
+      writeFileSync(join(real, ".codex", "hooks.json"), "{}");
+      const link = join(base, "link");
+      symlinkSync(real, link, "junction");
+      const file = join(link, ".codex", "hooks.json");
+      const f = ownHookFilter({ file, platform: "linux", commandFor: (e) => `conveno hook ${e}` });
+      const meta = (path: string): HookMeta => ({
+        key: `${path}:stop:0:0`,
+        command: "conveno hook Stop",
+        currentHash: "h",
+        trustStatus: "untrusted",
+      });
+      expect(f(meta(join(real, ".codex", "hooks.json")))).toBe(true);
+      expect(f(meta(file))).toBe(true);
+      expect(f(meta(join(real, "other", "hooks.json")))).toBe(false);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 });
 

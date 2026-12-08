@@ -194,7 +194,12 @@ export function createCodexObserver(deps: CodexObserverDeps = {}): CodexObserver
       rpc?.close();
       transport.close();
       failures++;
-      noteState("failed", `codex app-server: handshake failed (${errText(e)})`);
+      // On Windows the proxy ends at once when there is no shared server behind it.
+      const closed = e instanceof Error && e.message === "connection closed";
+      noteState(
+        "failed",
+        `codex app-server: handshake failed (${errText(e)})${closed ? "; usually no shared server is running, so Codex waits are not visible" : ""}`,
+      );
       scheduleRetry();
       return undefined;
     }
