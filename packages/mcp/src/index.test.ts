@@ -1185,13 +1185,23 @@ describe("spawn_session", () => {
     expect(note).not.toContain("m12");
   });
 
-  it("will not start a session outside the home folder", async () => {
+  it("starts in the lead's own folder when it is outside the home folder", async () => {
     const p = await startPeer(root, "codex", {
       spawnDeps: fakeDeps({ home: join(root, "elsewhere") }),
     });
     const res = await p.text("spawn_session", { cli: "claude", task: "x" });
+    expect(res.isError).toBeFalsy();
+    expect(calls).toHaveLength(1);
+  });
+
+  it("will not start a session in a folder with no connected session and outside home", async () => {
+    const p = await startPeer(root, "codex", {
+      spawnDeps: fakeDeps({ home: join(root, "elsewhere") }),
+    });
+    const res = await p.text("spawn_session", { cli: "claude", cwd: tmpdir(), task: "x" });
     expect(res.isError).toBe(true);
     expect(res.text).toMatch(/outside your home folder/);
+    expect(res.text).toMatch(/open a tool in that folder first/);
     expect(calls).toHaveLength(0);
   });
 

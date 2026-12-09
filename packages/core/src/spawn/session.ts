@@ -51,6 +51,8 @@ export interface SpawnDeps {
   sleep(ms: number): Promise<void>;
   isAlive(pid: number): boolean;
   isDir(path: string): boolean;
+  /** Resolve links and junctions in a path. Default: the path as it is. */
+  realpath?(path: string): string;
   /** Absolute path of a program on PATH, or undefined. */
   which(name: string): string | undefined;
   /** The user allowed ACP helpers to fetch the Codex and Claude adapters with npx. Default: no. */
@@ -97,7 +99,7 @@ export interface SpawnRequest {
   effort?: string | undefined;
   /** The session that asked, when an agent did. It becomes the new session's `spawnedBy`. */
   requester?: Session | undefined;
-  /** Hold an explicit cwd to the home folder (the MCP tool does). */
+  /** Hold an explicit cwd to the allowed folders too (the MCP tool does). */
   confineToHome: boolean;
   timeoutMs?: number;
   /** Called with a status line while waiting, for the CLI to print. */
@@ -117,6 +119,19 @@ export interface SpawnResult {
   terminal?: string;
   /** Background only: what runs the server, such as `npx:@agentclientprotocol/codex-acp@2.12.0`. */
   adapter?: string;
+}
+
+/** Folders of the sessions the daemon knows, away or closed ones still kept, and the caller's own. */
+async function openSessionFolders(deps: SpawnDeps, req: SpawnRequest): Promise<string[]> {
+  const out = new Set<string>();
+  if (req.requester?.cwd) out.add(req.requester.cwd);
+  try {
+    const { sessions } = await deps.client["session.list"]({ includeOffline: true });
+    for (const s of sessions) if (s.cwd) out.add(s.cwd);
+  } catch {
+    // No daemon answer: only the home folder and the caller's own folder count.
+  }
+  return [...out];
 }
 
 const taskMessage = (from: string, text: string): string =>
@@ -149,7 +164,10 @@ export async function spawnSession(deps: SpawnDeps, req: SpawnRequest): Promise<
     );
   }
   // The folder is checked before anything about the CLI, so a refused folder is always reported.
+  const openFolders = await openSessionFolders(deps, req);
   const cwd = resolveSpawnCwd({
+    openFolders,
+    ...(deps.realpath ? { realpath: deps.realpath } : {}),
     cwd: req.cwd,
     callerCwd: req.callerCwd,
     home: deps.home,

@@ -306,6 +306,15 @@ describe("spawnSession", () => {
       await expect(fails({ task: "x", callerCwd: "/etc" })).rejects.toThrow(/outside your home/);
     });
 
+    it("starts outside home where a connected session, even an offline one, is open", async () => {
+      sessions = [session("old", { cwd: "/srv/proj", status: "offline" } as Partial<Session>)];
+      const res = await spawnSession(deps(), req({ task: "x", callerCwd: "/srv/proj/sub" }));
+      expect(res.cwd).toBe("/srv/proj/sub");
+      await expect(
+        spawnSession(deps(), req({ task: "x", callerCwd: "/etc", confineToHome: true })),
+      ).rejects.toThrow(/outside your home/);
+    });
+
     it("has no way to run a program other than the table's", async () => {
       await spawnSession(deps(), req({ task: "rm -rf / ; echo $(id)", name: "inj" }));
       // The host command line carries a path only; the task sits in the launch file.
