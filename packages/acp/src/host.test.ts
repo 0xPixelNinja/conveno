@@ -167,10 +167,10 @@ const stop = async (s: Started) => {
   return s.exit;
 };
 
-const send = (s: Started, text: string) =>
+const send = (s: Started, text: string, to = "w1") =>
   s.starterClient["message.send"]({
     sessionId: s.main.id,
-    to: "w1",
+    to,
     kind: "text",
     body: { text },
   } as Parameters<ConvenoClient["message.send"]>[0]);
@@ -1016,7 +1016,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
     const s = await start();
     const w = await waitFor("the helper", () => s.worker().catch(() => undefined));
     await s.starterClient["session.rename"]({ sessionId: w.id, name: "planner" });
-    await send(s, "CRASH");
+    await send(s, "CRASH", "planner");
     expect(await s.exit).toBe(1);
     const note = (await inboxOf(s)).find((m) => noteOf(m).includes("stopped"));
     expect(noteOf(note)).toMatch(/^Helper planner \(/);
