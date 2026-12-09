@@ -71,12 +71,7 @@ adapterContract({
   "mcp": {
     "servers": {
       // keep me
-      "other": {
-        "type": "local",
-        "command": [
-          "a"
-        ],
-      },
+      "other": { "type": "local", "command": ["a"] },
     },
   },
 }
@@ -87,6 +82,14 @@ adapterContract({
 });
 
 describe("opencodeAdapter", () => {
+  it("uninstall leaves opencode.json byte for byte", async () => {
+    const text = '{ "theme": "x" }\n';
+    const p = await seed("opencode.json", text);
+    await writeFile(p, (await mcpOnly(envFor()))[0]?.after ?? "");
+    const [c] = await opencodeAdapter.uninstallPlan(envFor());
+    expect(c?.after).toBe(text);
+  });
+
   it("creates opencode.json when no config exists", async () => {
     const [c] = await opencodeAdapter.plan(envFor());
     expect(c?.before).toBeNull();
