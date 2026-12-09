@@ -1,10 +1,11 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type { AdapterEnv, ConfigChange, ConvenoClient } from "@conveno/core";
 import { parse } from "@decimalturn/toml-patch";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { adapterContract, apply, put } from "../../claude/src/contract-kit.js";
 import grokDefault, {
   grokAdapter as grok,
   turnReport,
@@ -60,22 +61,6 @@ const exists = (p: string) =>
     () => false,
   );
 
-async function put(path: string, text: string) {
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, text);
-}
-
-async function apply(changes: ConfigChange[]) {
-  for (const c of changes) {
-    if (c.deleteFile) {
-      await rm(c.path);
-      continue;
-    }
-    await mkdir(dirname(c.path), { recursive: true });
-    await writeFile(c.path, c.after);
-  }
-}
-
 const read = (p: string) => readFile(p, "utf8");
 const toml = async (p = cfg()) => parse(await read(p)) as Doc;
 const readJson = async (p: string) => JSON.parse(await read(p));
@@ -98,34 +83,41 @@ const SERVER_ENV = {
 const firstNeedText = (set: { mock: { calls: unknown[] } }): string | undefined =>
   (set.mock.calls[0] as unknown as [{ need: { text: string } }] | undefined)?.[0].need.text;
 
-describe("metadata", () => {
-  it("is exported by name and as default; the next turn is reached through the inbox", async () => {
-    expect(grokDefault).toBe(grok);
-    expect(grok.cli).toBe("grok");
-    expect(grok.deliveryTier).toBe("inbox");
-    for (const event of ["SessionStart", "PreToolUse"]) {
-      expect(await grok.hook(event, {}, {} as never)).toEqual({ stdout: "", exitCode: 0 });
-    }
-  });
-
-  it("reports end-of-turn delivery and the idle wake through the watcher: no next-turn hook", () => {
-    expect(grok.delivery?.({ installed: true, configPaths: [] })).toEqual({
-      nextTurn: false,
-      endOfTurn: true,
-      idleWake: true,
-    });
-  });
+adapterContract({
+  name: "grok",
+  adapter: grok,
+  defaultExport: grokDefault,
+  binary: "grok",
+  versionOutput: "grok 1.0.92 (b06756fd6256)\n",
+  version: "1.0.92",
+  env: (h, over = {}) => env({ ...over, home: h, cwd: h }),
+  configPaths: (h) => [join(h, ".grok", "config.toml")],
+  components: ["mcp", "hooks", "hooks"],
+  existing: [
+    { ".grok/config.toml": '# my grok\nmodel = "x"\n' },
+    {
+      ".grok/config.toml": '[mcp_servers.other]\ncommand = "o"\n\n[permission]\nallow = ["Read"]\n',
+    },
+    {
+      ".grok/config.toml":
+        '[[permission.rules]]\naction = "deny"\ntool = "bash"\npattern = "rm *"\n',
+    },
+    { ".grok/config.toml": 'model = "x"\r\n' },
+    {
+      ".grok/config.toml": 'model = "x"\n',
+      ".grok/hooks/conveno.json":
+        '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"mine.sh"}]}]}}',
+    },
+  ],
+  malformed: [
+    { ".grok/config.toml": "model = = oops\n" },
+    { ".grok/hooks/conveno.json": '{"hooks": []}' },
+    { ".grok/hooks/conveno.json": '{"hooks": {"Stop": {}}}' },
+    { ".grok/hooks/conveno.json": "{oops" },
+  ],
 });
 
 describe("detect", () => {
-  it("reports the version when grok runs", async () => {
-    const exec = vi.fn(async () => ({ code: 0, stdout: "grok 1.0.92 (b06756fd6256)\n" }));
-    const d = await grok.detect(env({ exec }));
-    expect(exec).toHaveBeenCalledWith("grok", ["--version"]);
-    expect(d).toMatchObject({ installed: true, version: "1.0.92", binary: "grok" });
-    expect(d.configPaths).toEqual([cfg()]);
-  });
-
   it("reports Grok 2 with its own version, not the public one", async () => {
     const exec = vi.fn(async () => ({
       code: 0,
@@ -153,20 +145,6 @@ describe("detect", () => {
 
   it("looks at nothing else: the hook file is one Conveno writes", async () => {
     expect((await grok.detect(env())).configPaths).not.toContain(hooksFile());
-  });
-
-  it("reports not installed when exec fails or exits non-zero", async () => {
-    const thrown = await grok.detect(
-      env({
-        exec: async () => {
-          throw new Error("ENOENT");
-        },
-      }),
-    );
-    expect(thrown.installed).toBe(false);
-    expect(
-      (await grok.detect(env({ exec: async () => ({ code: 2, stdout: "" }) }))).installed,
-    ).toBe(false);
   });
 
   it("honors GROK_HOME", async () => {
@@ -234,11 +212,6 @@ describe("plan", () => {
     expect(t.mcp_servers.other?.command).toBe("o");
     expect(t.permission.rules).toHaveLength(3);
     expect(t.permission.rules[0]?.action).toBe("deny");
-  });
-
-  it("is empty once installed", async () => {
-    await apply(await grok.plan(env()));
-    expect(await grok.plan(env())).toEqual([]);
   });
 
   it("adds only the missing rule", async () => {
@@ -338,21 +311,6 @@ describe("plan", () => {
     expect((await toml()).permission).toBeUndefined();
   });
 
-  it("replaces a stale conveno command instead of duplicating it", async () => {
-    await apply(await grok.plan(env({ conveno: { command: ["/old/conveno"] } })));
-    await apply(await grok.plan(env({ conveno: { command: ["/new/conveno"] } })));
-    const t = await toml();
-    expect(t.mcp_servers.conveno).toEqual({
-      command: "/new/conveno",
-      args: ["mcp", "--cli", "grok"],
-      env: SERVER_ENV,
-    });
-    expect(t.permission.rules).toEqual([
-      MCP_RULE,
-      { action: "allow", tool: "bash", pattern: "/new/conveno watch *" },
-    ]);
-  });
-
   it("splits a node entry point into command and args", async () => {
     const e = env({ conveno: { command: ["/opt/my node/node", "/c/cli.js"] } });
     await apply(await grok.plan(e));
@@ -406,10 +364,8 @@ describe("plan", () => {
     expect(t.permission.rules).toEqual([{ action: "ask", tool: "edit" }, MCP_RULE, WATCH_RULE]);
   });
 
-  it("refuses malformed TOML and leaves the file alone", async () => {
+  it("refuses to uninstall from malformed TOML", async () => {
     await put(cfg(), "model = = oops\n");
-    await expect(grok.plan(env())).rejects.toThrow(/Cannot parse .*config\.toml as TOML/);
-    expect(await read(cfg())).toBe("model = = oops\n");
     await expect(grok.uninstallPlan(env())).rejects.toThrow(/Cannot parse/);
   });
 });
@@ -473,27 +429,6 @@ describe("launcher", () => {
 });
 
 describe("uninstallPlan", () => {
-  it("is empty when nothing is installed or the file is missing", async () => {
-    expect(await grok.uninstallPlan(env())).toEqual([]);
-    await put(cfg(), 'model = "x"\n');
-    expect(await grok.uninstallPlan(env())).toEqual([]);
-  });
-
-  it("gives back every byte after install then uninstall", async () => {
-    const originals = [
-      '# my grok\nmodel = "x"\n',
-      '[mcp_servers.other]\ncommand = "o"\n\n[permission]\nallow = ["Read"]\n',
-      '[[permission.rules]]\naction = "deny"\ntool = "bash"\npattern = "rm *"\n',
-      'model = "x"\r\n',
-    ];
-    for (const original of originals) {
-      await put(cfg(), original);
-      await apply(await grok.plan(env()));
-      await apply(await grok.uninstallPlan(env()));
-      expect(await read(cfg())).toBe(original);
-    }
-  });
-
   it("leaves an empty file when only our entries were there", async () => {
     await apply(await grok.plan(env()));
     await apply(await grok.uninstallPlan(env()));
@@ -543,29 +478,6 @@ describe("uninstallPlan", () => {
     );
     await apply(await grok.uninstallPlan(env()));
     expect(await toml()).toEqual({ mcp_servers: { other: { command: "o" } } });
-  });
-});
-
-describe("change component and kind", () => {
-  it("marks install, move and uninstall", async () => {
-    expect((await grok.plan(env())).map((c) => [c.component, c.kind])).toEqual([
-      ["mcp", "add"],
-      ["hooks", "add"],
-      ["hooks", "add"],
-    ]);
-    await apply(await grok.plan(env()));
-    expect(
-      (await grok.plan(env({ conveno: { command: ["/new"] } }))).map((c) => [c.component, c.kind]),
-    ).toEqual([
-      ["mcp", "update"],
-      ["hooks", "update"],
-      ["hooks", "update"],
-    ]);
-    expect((await grok.uninstallPlan(env())).map((c) => [c.component, c.kind])).toEqual([
-      ["mcp", "remove"],
-      ["hooks", "remove"],
-      ["hooks", "remove"],
-    ]);
   });
 });
 
@@ -646,16 +558,6 @@ describe("the Stop hook file", () => {
     expect(await read(hooksFile())).toBe(mine);
   });
 
-  it("refuses a file of the wrong shape and leaves it alone", async () => {
-    await put(hooksFile(), '{"hooks": []}');
-    await expect(grok.plan(env())).rejects.toThrow(/"hooks" in .*conveno\.json must be an object/);
-    await put(hooksFile(), '{"hooks": {"Stop": {}}}');
-    await expect(grok.plan(env())).rejects.toThrow(/"hooks.Stop" .* must be a list/);
-    await put(hooksFile(), "{oops");
-    await expect(grok.plan(env())).rejects.toThrow(/not valid JSON/);
-    expect(await read(hooksFile())).toBe("{oops");
-  });
-
   it("is deleted on uninstall when it only held our hook and did not exist before", async () => {
     await apply(await grok.plan(env()));
     const un = at(await grok.uninstallPlan(env()), hooksFile());
@@ -696,15 +598,6 @@ describe("the Stop hook file", () => {
     expect(await read(hooksFile())).toBe(
       '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"mine.sh"}]}]}}',
     );
-  });
-
-  it("gives every file back byte for byte, with and without a hook file before", async () => {
-    const original = 'model = "x"\r\n';
-    await put(cfg(), original);
-    await apply(await grok.plan(env()));
-    await apply(await grok.uninstallPlan(env()));
-    expect(await read(cfg())).toBe(original);
-    expect(await exists(hooksFile())).toBe(false);
   });
 });
 

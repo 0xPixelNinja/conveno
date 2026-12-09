@@ -4,9 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import type { AdapterEnv, ConfigChange, ConvenoClient } from "@conveno/core";
-import { type Message, newMessageId, newSessionId } from "@conveno/protocol";
+import { newSessionId } from "@conveno/protocol";
 import { parse } from "@decimalturn/toml-patch";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { adapterContract, apply, put, textMessage } from "../../claude/src/contract-kit.js";
 import codexAdapter, {
   createCodexAdapter,
   fitQueueText,
@@ -34,27 +35,6 @@ const env = (over: Partial<AdapterEnv> = {}): AdapterEnv => ({
 });
 const cfg = () => join(home, ".codex", "config.toml");
 const hooksFile = () => join(home, ".codex", "hooks.json");
-const write = async (path: string, text: string) => {
-  await mkdir(join(home, ".codex"), { recursive: true });
-  await writeFile(path, text);
-};
-/** What `conveno init` would do: write `after` for each change. */
-const apply = async (changes: ConfigChange[]) => {
-  await mkdir(join(home, ".codex"), { recursive: true });
-  for (const c of changes) await writeFile(c.path, c.after);
-};
-const textMessage = (text: string): Message =>
-  ({
-    kind: "text",
-    body: { text },
-    id: newMessageId(),
-    from: newSessionId(),
-    to: "someone",
-    urgent: false,
-    createdAt: "2026-11-27T14:02:11.000Z",
-    fromName: "codex@api-2",
-    fromCli: "codex",
-  }) as Message;
 const asToml = (s: string): unknown => parse(s);
 
 /** Reads a nested value from parsed config; undefined when any step is missing. */
@@ -67,12 +47,27 @@ function at(root: unknown, ...path: string[]): unknown {
   return cur;
 }
 
-describe("exports", () => {
-  it("default and named export are the adapter", () => {
-    expect(codexAdapter).toBe(named);
-    expect(named.cli).toBe("codex");
-    expect(named.deliveryTier).toBe("next_turn");
-  });
+adapterContract({
+  name: "codex",
+  adapter: named,
+  defaultExport: codexAdapter,
+  binary: "codex",
+  versionOutput: "codex-cli 0.99.1\n",
+  version: "0.99.1",
+  env: (h, over = {}) => env({ ...over, home: h, cwd: h }),
+  configPaths: (h) => [join(h, ".codex", "config.toml"), join(h, ".codex", "hooks.json")],
+  components: ["mcp", "hooks"],
+  existing: [
+    {
+      ".codex/config.toml": `# top\nmodel = "x"\n\n[mcp_servers.docs]\ncommand = "d" # keep\n`,
+      ".codex/hooks.json": `${JSON.stringify(
+        { hooks: { UserPromptSubmit: [{ hooks: [{ type: "command", command: "mine.sh" }] }] } },
+        null,
+        2,
+      )}\n`,
+    },
+  ],
+  malformed: [{ ".codex/config.toml": "model = = oops\n" }, { ".codex/hooks.json": "{ not json" }],
 });
 
 describe("doctor notes", () => {
@@ -81,26 +76,6 @@ describe("doctor notes", () => {
     expect(notes).toHaveLength(1);
     expect(notes[0]).toMatch(/--no-daemon/);
     expect(notes[0]).toMatch(/after its first prompt/);
-  });
-});
-
-describe("detect", () => {
-  it("reports version and config paths", async () => {
-    const d = await named.detect(env());
-    expect(d).toMatchObject({ installed: true, version: "0.99.1", binary: "codex" });
-    expect(d.configPaths).toEqual([cfg(), hooksFile()]);
-  });
-  it("is not installed when exec throws or exits non-zero", async () => {
-    const throws = await named.detect(
-      env({
-        exec: async () => {
-          throw new Error("ENOENT");
-        },
-      }),
-    );
-    expect(throws.installed).toBe(false);
-    const bad = await named.detect(env({ exec: async () => ({ code: 1, stdout: "" }) }));
-    expect(bad.installed).toBe(false);
   });
 });
 
@@ -192,7 +167,7 @@ args = ["-y", "docs-mcp"]
 model = "mini"
 `;
   it("preserves comments and other servers byte for byte", async () => {
-    await write(cfg(), existing);
+    await put(cfg(), existing);
     const [mcp] = await named.plan(env());
     expect(mcp?.before).toBe(existing);
     expect(mcp?.after.startsWith(existing)).toBe(true);
@@ -202,13 +177,13 @@ model = "mini"
     expect(at(doc, "profiles", "fast", "model")).toBe("mini");
   });
   it("adds a separator when the file has no trailing newline", async () => {
-    await write(cfg(), 'model = "x"');
+    await put(cfg(), 'model = "x"');
     const [mcp] = await named.plan(env());
     expect(at(asToml(mcp?.after ?? ""), "mcp_servers", "conveno", "command")).toBe("conveno");
     expect(mcp?.after.startsWith('model = "x"\n\n[mcp_servers.conveno]')).toBe(true);
   });
   it("keeps other hooks and unrelated hooks.json keys", async () => {
-    await write(
+    await put(
       hooksFile(),
       JSON.stringify({
         extra: 1,
@@ -247,7 +222,7 @@ model = "mini"
 
 describe("tool approval", () => {
   it("adds the approval mode to an install that lacks it", async () => {
-    await write(
+    await put(
       cfg(),
       `[mcp_servers.conveno]\ncommand = "conveno"\nargs = ["mcp", "--cli", "codex"]\n`,
     );
@@ -259,7 +234,7 @@ describe("tool approval", () => {
     expect(mcp?.description).toMatch(/^Update/);
   });
   it("keeps a mode the user set on the conveno server", async () => {
-    await write(
+    await put(
       cfg(),
       `[mcp_servers.conveno]\ncommand = "conveno"\nargs = ["mcp", "--cli", "codex"]\nenv_vars = ["XDG_RUNTIME_DIR", "XDG_DATA_HOME", "CODEX_HOME"]\ndefault_tools_approval_mode = "prompt"\ntool_timeout_sec = 900\n`,
     );
@@ -267,18 +242,18 @@ describe("tool approval", () => {
   });
   it("adds a tool timeout long enough for a question box, keeping a longer one the user set", async () => {
     const base = `[mcp_servers.conveno]\ncommand = "conveno"\nargs = ["mcp", "--cli", "codex"]\nenv_vars = ["XDG_RUNTIME_DIR", "XDG_DATA_HOME", "CODEX_HOME"]\ndefault_tools_approval_mode = "approve"\n`;
-    await write(cfg(), base);
+    await put(cfg(), base);
     const mcp = (await named.plan(env())).find((c) => c.path === cfg());
     expect(at(asToml(mcp?.after ?? ""), "mcp_servers", "conveno", "tool_timeout_sec")).toBe(900);
     expect(mcp?.description).toContain("tool_timeout_sec");
-    await write(cfg(), `${base}tool_timeout_sec = 60\n`);
+    await put(cfg(), `${base}tool_timeout_sec = 60\n`);
     const short = (await named.plan(env())).find((c) => c.path === cfg());
     expect(at(asToml(short?.after ?? ""), "mcp_servers", "conveno", "tool_timeout_sec")).toBe(900);
-    await write(cfg(), `${base}tool_timeout_sec = 3600\n`);
+    await put(cfg(), `${base}tool_timeout_sec = 3600\n`);
     expect((await named.plan(env())).map((c) => c.path)).toEqual([hooksFile()]);
   });
   it("adds the pass-through variables to an install from before them, keeping the user's mode", async () => {
-    await write(
+    await put(
       cfg(),
       `[mcp_servers.conveno]\ncommand = "conveno"\nargs = ["mcp", "--cli", "codex"]\ndefault_tools_approval_mode = "prompt"\n`,
     );
@@ -291,7 +266,7 @@ describe("tool approval", () => {
     expect(mcp?.description).toMatch(/^Update/);
   });
   it("does not touch other servers", async () => {
-    await write(cfg(), `[mcp_servers.docs]\ncommand = "d"\n`);
+    await put(cfg(), `[mcp_servers.docs]\ncommand = "d"\n`);
     const mcp = (await named.plan(env())).find((c) => c.path === cfg());
     const doc = asToml(mcp?.after ?? "");
     expect(at(doc, "mcp_servers", "docs")).toEqual({ command: "d" });
@@ -300,48 +275,19 @@ describe("tool approval", () => {
 });
 
 describe("idempotence and uninstall", () => {
-  it("plans nothing once installed", async () => {
-    await apply(await named.plan(env()));
-    expect(await named.plan(env())).toEqual([]);
-  });
-  it("uninstall removes only our entries and restores the original", async () => {
-    const original = `# top\nmodel = "x"\n\n[mcp_servers.docs]\ncommand = "d" # keep\n`;
-    await write(cfg(), original);
-    await write(
-      hooksFile(),
-      JSON.stringify({
-        hooks: { UserPromptSubmit: [{ hooks: [{ type: "command", command: "mine.sh" }] }] },
-      }),
-    );
-    await apply(await named.plan(env()));
-    const changes = await named.uninstallPlan(env());
-    expect(changes).toHaveLength(2);
-    expect(changes[0]?.after).toBe(original);
-    const h = JSON.parse(changes[1]?.after ?? "");
-    expect(h.hooks.SessionStart).toBeUndefined();
-    expect(h.hooks.UserPromptSubmit).toEqual([
-      { hooks: [{ type: "command", command: "mine.sh" }] },
-    ]);
-    await apply(changes);
-    expect(await named.uninstallPlan(env())).toEqual([]);
-    expect(await readFile(cfg(), "utf8")).toBe(original);
-  });
   it("uninstall of a conveno-only install leaves empty config and no hooks key", async () => {
     await apply(await named.plan(env()));
     const changes = await named.uninstallPlan(env());
     expect(changes[0]?.after).toBe("");
     expect(JSON.parse(changes[1]?.after ?? "")).toEqual({});
   });
-  it("uninstall is empty when nothing exists", async () => {
-    expect(await named.uninstallPlan(env())).toEqual([]);
-  });
   it("removes our table when it sits in the middle of the file", async () => {
-    await write(cfg(), `[mcp_servers.conveno]\ncommand = "c"\nargs = []\n\n[other]\na = 1 # c\n`);
+    await put(cfg(), `[mcp_servers.conveno]\ncommand = "c"\nargs = []\n\n[other]\na = 1 # c\n`);
     const [c] = await named.uninstallPlan(env());
     expect(c?.after).toBe(`\n[other]\na = 1 # c\n`.replace(/^\n/, ""));
   });
   it("falls back to a patch when conveno is defined inline", async () => {
-    await write(cfg(), `# c\n[mcp_servers]\nconveno = { command = "old", args = [] }\n`);
+    await put(cfg(), `# c\n[mcp_servers]\nconveno = { command = "old", args = [] }\n`);
     const [c] = await named.plan(env());
     expect(at(asToml(c?.after ?? ""), "mcp_servers", "conveno", "command")).toBe("conveno");
     expect(c?.after).toContain("# c");
@@ -351,15 +297,10 @@ describe("idempotence and uninstall", () => {
 });
 
 describe("malformed input", () => {
-  it("throws a fix-it error for bad TOML and leaves the file alone", async () => {
-    await write(cfg(), "model = = oops\n");
-    await expect(named.plan(env())).rejects.toThrow(/Cannot parse .*config\.toml as TOML/);
+  it("refuses to uninstall from bad TOML and leaves the file alone", async () => {
+    await put(cfg(), "model = = oops\n");
     await expect(named.uninstallPlan(env())).rejects.toThrow(/did not change it/);
     expect(await readFile(cfg(), "utf8")).toBe("model = = oops\n");
-  });
-  it("throws for bad hooks.json", async () => {
-    await write(hooksFile(), "{ not json");
-    await expect(named.plan(env())).rejects.toThrow(/Cannot parse .*hooks\.json as a JSON object/);
   });
 });
 
@@ -478,17 +419,10 @@ describe("CODEX_HOME", () => {
 });
 
 describe("change component and kind", () => {
-  it("marks a first install as an addition of both parts", async () => {
-    const changes = await named.plan(env());
-    expect(changes.map((c) => [c.component, c.kind])).toEqual([
-      ["mcp", "add"],
-      ["hooks", "add"],
-    ]);
-  });
   it("marks an install that only lacks the approval mode as an update of the MCP server", async () => {
     await apply(await named.plan(env()));
     const text = await readFile(cfg(), "utf8");
-    await write(cfg(), text.replace(/^default_tools_approval_mode.*\n/m, ""));
+    await put(cfg(), text.replace(/^default_tools_approval_mode.*\n/m, ""));
     const changes = await named.plan(env());
     expect(changes.map((c) => [c.component, c.kind])).toEqual([["mcp", "update"]]);
     // The new text differs from the old by the one missing line only.
@@ -496,29 +430,13 @@ describe("change component and kind", () => {
     const added = (changes[0]?.after ?? "").split("\n").filter((l) => !before.includes(l));
     expect(added).toEqual(['default_tools_approval_mode = "approve"']);
   });
-  it("marks a moved conveno command as an update of both parts", async () => {
-    await apply(await named.plan(env()));
-    const changes = await named.plan(env({ conveno: { command: ["/new/conveno"] } }));
-    expect(changes.map((c) => [c.component, c.kind])).toEqual([
-      ["mcp", "update"],
-      ["hooks", "update"],
-    ]);
-  });
   it("marks one missing hook event of an installed pair as an update", async () => {
     await apply(await named.plan(env()));
     const h = JSON.parse(await readFile(hooksFile(), "utf8"));
     delete h.hooks.UserPromptSubmit;
-    await write(hooksFile(), JSON.stringify(h));
+    await put(hooksFile(), JSON.stringify(h));
     const changes = await named.plan(env());
     expect(changes.map((c) => [c.component, c.kind])).toEqual([["hooks", "update"]]);
-  });
-  it("marks uninstall changes as removals", async () => {
-    await apply(await named.plan(env()));
-    const changes = await named.uninstallPlan(env());
-    expect(changes.map((c) => [c.component, c.kind])).toEqual([
-      ["mcp", "remove"],
-      ["hooks", "remove"],
-    ]);
   });
 });
 
@@ -774,7 +692,7 @@ describe("SessionEnd", () => {
   });
 
   it("an install from before SessionEnd is offered the new hook", async () => {
-    await write(
+    await put(
       hooksFile(),
       JSON.stringify({
         hooks: {
@@ -900,7 +818,7 @@ describe("uninstall removes the trust Codex recorded", () => {
   it("drops Conveno's trust tables and no others, with the MCP entry in one change", async () => {
     const adapter = await withServer([`${hooksFile()}:stop:0:0`]);
     await apply(await named.plan(env()));
-    await write(cfg(), `${await readFile(cfg(), "utf8")}\n${trusted()}`);
+    await put(cfg(), `${await readFile(cfg(), "utf8")}\n${trusted()}`);
     const changes = await adapter.uninstallPlan(env());
     const toml = changes.filter((c) => c.path === cfg());
     expect(toml).toHaveLength(1);
@@ -912,7 +830,7 @@ describe("uninstall removes the trust Codex recorded", () => {
   it("changes config.toml on its own when there is no MCP entry", async () => {
     const adapter = await withServer([`${hooksFile()}:stop:0:0`]);
     await apply((await named.plan(env())).filter((c) => c.component === "hooks"));
-    await write(cfg(), trusted());
+    await put(cfg(), trusted());
     const changes = await adapter.uninstallPlan(env());
     const c = changes.find((x) => x.path === cfg());
     expect(c).toMatchObject({ kind: "remove" });
@@ -922,7 +840,7 @@ describe("uninstall removes the trust Codex recorded", () => {
 
   it("leaves the file alone when Conveno's hooks are not installed", async () => {
     const adapter = await withServer(["/other/hooks.json:stop:0:0"]);
-    await write(cfg(), trusted().replace(hooksFile(), "/elsewhere/hooks.json"));
+    await put(cfg(), trusted().replace(hooksFile(), "/elsewhere/hooks.json"));
     expect((await adapter.uninstallPlan(env())).filter((c) => c.path === cfg())).toEqual([]);
   });
 
@@ -940,7 +858,7 @@ describe("uninstall removes the trust Codex recorded", () => {
       'trusted_hash = "sha256:3"',
       "",
     ].join("\n");
-    await write(cfg(), toml);
+    await put(cfg(), toml);
     const changes = await adapter.uninstallPlan(env());
     const c = changes.find((x) => x.path === cfg());
     expect(c?.after).not.toContain(`${mine}:`);
@@ -954,8 +872,8 @@ describe("uninstall removes the trust Codex recorded", () => {
     const mine = join(home, ".codex", "hooks.json");
     const doc = JSON.parse(await readFile(hooksFile(), "utf8"));
     doc.hooks.Stop.push({ hooks: [{ type: "command", command: "other stop" }] });
-    await write(hooksFile(), JSON.stringify(doc));
-    await write(
+    await put(hooksFile(), JSON.stringify(doc));
+    await put(
       cfg(),
       `[hooks.state.'${mine}:stop:0:0']\ntrusted_hash = "a"\n\n[hooks.state.'${mine}:stop:1:0']\ntrusted_hash = "b"\n`,
     );
@@ -969,7 +887,7 @@ describe("uninstall removes the trust Codex recorded", () => {
   it("moves the trust of later groups and handlers of the same event, and no other event's", async () => {
     const adapter = await withServer([]);
     const mine = join(home, ".codex", "hooks.json");
-    await write(
+    await put(
       hooksFile(),
       JSON.stringify({
         hooks: {
@@ -988,7 +906,7 @@ describe("uninstall removes the trust Codex recorded", () => {
       }),
     );
     const entry = (k: string, h: string) => `[hooks.state.'${mine}:${k}']\ntrusted_hash = "${h}"\n`;
-    await write(
+    await put(
       cfg(),
       [
         entry("stop:0:0", "first"),
@@ -1014,7 +932,7 @@ describe("uninstall removes the trust Codex recorded", () => {
 
 describe("a moved conveno keeps the user's hooks where they are", () => {
   it("replaces Conveno's group in place, so the groups after it keep their trust keys", async () => {
-    await write(
+    await put(
       hooksFile(),
       JSON.stringify({
         hooks: {
@@ -1036,7 +954,7 @@ describe("a moved conveno keeps the user's hooks where they are", () => {
   });
 
   it("appends the group when there is none of ours to replace", async () => {
-    await write(
+    await put(
       hooksFile(),
       JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: "mine" }] }] } }),
     );

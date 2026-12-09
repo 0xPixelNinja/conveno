@@ -4,7 +4,8 @@ import { join } from "node:path";
 import type { AdapterEnv, ConvenoClient } from "@conveno/core";
 import { parse } from "jsonc-parser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MIN_VERSION, opencodeAdapter, turnReport } from "./index.js";
+import { adapterContract } from "../../claude/src/contract-kit.js";
+import opencodeDefault, { MIN_VERSION, opencodeAdapter, turnReport } from "./index.js";
 import { PLUGIN_MARKER, pluginSource, tuiPluginSource } from "./plugin.js";
 
 let home: string;
@@ -52,12 +53,40 @@ function at(root: unknown, ...path: string[]): unknown {
   return cur;
 }
 
-describe("opencodeAdapter", () => {
-  it("has the expected identity", () => {
-    expect(opencodeAdapter.cli).toBe("opencode");
-    expect(opencodeAdapter.deliveryTier).toBe("inbox");
-  });
+adapterContract({
+  name: "opencode",
+  adapter: opencodeAdapter,
+  defaultExport: opencodeDefault,
+  binary: "opencode",
+  versionOutput: "2.4.2\n",
+  version: "2.4.2",
+  env: (h, over = {}) => ({ ...envFor(), ...over, home: h, cwd: h }),
+  configPaths: (h) => [join(h, ".config", "opencode", "opencode.json")],
+  components: ["mcp", "hooks"],
+  existing: [
+    {
+      ".config/opencode/opencode.jsonc": `{
+  // my theme
+  "theme": "x", /* inline */
+  "mcp": {
+    "servers": {
+      // keep me
+      "other": {
+        "type": "local",
+        "command": [
+          "a"
+        ],
+      },
+    },
+  },
+}
+`,
+    },
+  ],
+  malformed: [{ ".config/opencode/opencode.json": '{"mcp": {' }],
+});
 
+describe("opencodeAdapter", () => {
   it("creates opencode.json when no config exists", async () => {
     const [c] = await opencodeAdapter.plan(envFor());
     expect(c?.before).toBeNull();
@@ -98,23 +127,8 @@ describe("opencodeAdapter", () => {
     expect(at(parsed(c?.after), "mcp", "servers", "conveno")).toEqual(ENTRY);
   });
 
-  it("is idempotent when already installed", async () => {
-    await seed("opencode.json", JSON.stringify({ mcp: { servers: { conveno: ENTRY } } }));
-    expect(await mcpOnly(envFor())).toEqual([]);
-  });
-
-  it("rewrites a stale conveno entry", async () => {
-    await seed(
-      "opencode.json",
-      JSON.stringify({ mcp: { servers: { conveno: { type: "local", command: ["old"] } } } }),
-    );
-    const [c] = await opencodeAdapter.plan(envFor());
-    expect(at(parsed(c?.after), "mcp", "servers", "conveno")).toEqual(ENTRY);
-  });
-
-  it("refuses a malformed config without changing it", async () => {
+  it("refuses to uninstall from a malformed config", async () => {
     await seed("opencode.json", '{"mcp": {');
-    await expect(opencodeAdapter.plan(envFor())).rejects.toThrow(/Cannot read .*opencode\.json/);
     await expect(opencodeAdapter.uninstallPlan(envFor())).rejects.toThrow(/Cannot read/);
   });
 
@@ -138,18 +152,6 @@ describe("opencodeAdapter", () => {
     expect(await opencodeAdapter.uninstallPlan(envFor())).toEqual([]);
     await seed("opencode.json", "{}");
     expect(await opencodeAdapter.uninstallPlan(envFor())).toEqual([]);
-  });
-
-  it("detect reads the version and handles a missing binary", async () => {
-    const d = await opencodeAdapter.detect(envFor());
-    expect(d).toMatchObject({ installed: true, version: "2.4.2" });
-    const missing = await opencodeAdapter.detect(
-      envFor(async () => {
-        throw new Error("ENOENT");
-      }),
-    );
-    expect(missing.installed).toBe(false);
-    expect(missing.configPaths.length).toBe(1);
   });
 
   it("honours XDG_CONFIG_HOME", async () => {
@@ -588,10 +590,6 @@ describe("uninstall", () => {
 });
 
 describe("change component and kind", () => {
-  it("marks a first install as an addition of the MCP server", async () => {
-    const changes = await mcpOnly(envFor());
-    expect(changes.map((c) => [c.component, c.kind])).toEqual([["mcp", "add"]]);
-  });
   it("marks a stale conveno entry as an update", async () => {
     await seed(
       "opencode.json",
@@ -607,11 +605,6 @@ describe("change component and kind", () => {
     );
     const changes = await mcpOnly(envFor());
     expect(changes.map((c) => [c.component, c.kind])).toEqual([["mcp", "update"]]);
-  });
-  it("marks an uninstall change as a removal", async () => {
-    await seed("opencode.json", `{"mcp":{"servers":{"conveno":${JSON.stringify(ENTRY)}}}}`);
-    const changes = await opencodeAdapter.uninstallPlan(envFor());
-    expect(changes.map((c) => [c.component, c.kind])).toEqual([["mcp", "remove"]]);
   });
 });
 

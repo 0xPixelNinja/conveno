@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import {
   type AdapterEnv,
   CLAUDE_PENDING_TURN_FOLDER,
@@ -13,8 +13,9 @@ import {
   formatHookContext,
   pendingTurn,
 } from "@conveno/core";
-import { type Message, newMessageId, newSessionId } from "@conveno/protocol";
+import { type Message, newSessionId } from "@conveno/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { adapterContract, apply, put, textMessage } from "./contract-kit.js";
 import claudeDefault, {
   claudeAdapter,
   HOOK_EVENTS,
@@ -28,19 +29,6 @@ import claudeDefault, {
 import { DENIED_HERE, needIdFor } from "./needs.js";
 
 let home: string;
-
-const textMessage = (text: string, over: { urgent?: boolean } = {}): Message =>
-  ({
-    kind: "text",
-    body: { text },
-    id: newMessageId(),
-    from: newSessionId(),
-    to: "someone",
-    urgent: over.urgent ?? false,
-    createdAt: "2026-11-27T14:02:11.000Z",
-    fromName: "codex@api-2",
-    fromCli: "codex",
-  }) as Message;
 
 const sess = (name: string) => ({ id: newSessionId(), name, cli: "claude" });
 
@@ -57,18 +45,6 @@ const env = (over: Partial<AdapterEnv> = {}): AdapterEnv => ({
 const mcpPath = () => join(home, ".claude.json");
 const settingsPath = () => join(home, ".claude", "settings.json");
 
-async function put(path: string, text: string) {
-  await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, text);
-}
-
-async function apply(changes: ConfigChange[]) {
-  for (const c of changes) {
-    await mkdir(dirname(c.path), { recursive: true });
-    await writeFile(c.path, c.after);
-  }
-}
-
 const readJson = async (p: string) => JSON.parse(await readFile(p, "utf8"));
 
 beforeEach(async () => {
@@ -79,38 +55,39 @@ afterEach(async () => {
   await rm(home, { recursive: true, force: true });
 });
 
-describe("metadata", () => {
-  it("is exported by name and as default", () => {
-    expect(claudeDefault).toBe(claudeAdapter);
-    expect(claudeAdapter.cli).toBe("claude");
-    expect(claudeAdapter.deliveryTier).toBe("next_turn");
-  });
+adapterContract({
+  name: "claude",
+  adapter: claudeAdapter,
+  defaultExport: claudeDefault,
+  binary: "claude",
+  versionOutput: "2.1.0 (Claude Code)\n",
+  version: "2.1.0",
+  env: (h, over = {}) => env({ ...over, home: h, cwd: h }),
+  configPaths: (h) => [join(h, ".claude.json"), join(h, ".claude", "settings.json")],
+  components: ["mcp", "hooks"],
+  existing: [
+    {
+      ".claude.json": JSON.stringify(
+        { mcpServers: { other: { command: "x" } }, keep: true },
+        null,
+        2,
+      ),
+      ".claude/settings.json": JSON.stringify(
+        { theme: "dark", hooks: { Stop: [{ hooks: [{ type: "command", command: "notify" }] }] } },
+        null,
+        2,
+      ),
+    },
+  ],
+  malformed: [
+    { ".claude/settings.json": '{ "hooks": { oops }' },
+    { ".claude.json": "[]" },
+    { ".claude/settings.json": '{"hooks": []}' },
+    { ".claude.json": '{"mcpServers": 1}' },
+  ],
 });
 
 describe("detect", () => {
-  it("reports the version when claude runs", async () => {
-    const exec = vi.fn(async () => ({ code: 0, stdout: "2.1.0 (Claude Code)\n" }));
-    const d = await claudeAdapter.detect(env({ exec }));
-    expect(exec).toHaveBeenCalledWith("claude", ["--version"]);
-    expect(d).toMatchObject({ installed: true, version: "2.1.0", binary: "claude" });
-    expect(d.configPaths).toEqual([mcpPath(), settingsPath()]);
-  });
-
-  it("reports not installed when exec fails or exits non-zero", async () => {
-    const thrown = await claudeAdapter.detect(
-      env({
-        exec: async () => {
-          throw new Error("ENOENT");
-        },
-      }),
-    );
-    expect(thrown.installed).toBe(false);
-    const nonZero = await claudeAdapter.detect(
-      env({ exec: async () => ({ code: 1, stdout: "" }) }),
-    );
-    expect(nonZero.installed).toBe(false);
-  });
-
   it("honors CLAUDE_CONFIG_DIR", async () => {
     const d = await claudeAdapter.detect(env({ env: { CLAUDE_CONFIG_DIR: join(home, "alt") } }));
     expect(d.configPaths).toEqual([
@@ -255,11 +232,6 @@ describe("plan", () => {
     await expect(claudeAdapter.plan(env())).rejects.toThrow(/permissions\.allow/);
   });
 
-  it("is empty once installed", async () => {
-    await apply(await claudeAdapter.plan(env()));
-    expect(await claudeAdapter.plan(env())).toEqual([]);
-  });
-
   it("repairs a missing hook only for that event", async () => {
     await apply(await claudeAdapter.plan(env()));
     const j = await readJson(settingsPath());
@@ -269,25 +241,6 @@ describe("plan", () => {
     expect(changes).toHaveLength(1);
     expect(changes[0]?.description).toMatch(/UserPromptSubmit/);
     expect(changes[0]?.description).not.toMatch(/SessionStart/);
-  });
-
-  it("replaces a stale conveno command instead of duplicating it", async () => {
-    await apply(await claudeAdapter.plan(env({ conveno: { command: ["/old/conveno"] } })));
-    const changes = await claudeAdapter.plan(env({ conveno: { command: ["/new/conveno"] } }));
-    await apply(changes);
-    const j = await readJson(settingsPath());
-    expect(j.hooks.SessionStart).toHaveLength(2);
-    expect(j.hooks.SessionStart[0].hooks[0]).toMatchObject({
-      command: "/new/conveno",
-      args: ["hook", "claude", "SessionStart"],
-    });
-    expect(j.hooks.SessionStart[1].hooks[0]).toMatchObject({
-      command: "/new/conveno",
-      args: ["hook", "claude", "Listen"],
-    });
-    expect(j.hooks.Stop).toHaveLength(2);
-    const m = await readJson(mcpPath());
-    expect(m.mcpServers.conveno.command).toBe("/new/conveno");
   });
 
   it("splits node entry points into command and args, paths as they are", async () => {
@@ -356,24 +309,6 @@ describe("plan", () => {
       Stop: [{ hooks: [{ type: "command", command: "notify" }] }],
     });
   });
-
-  it("refuses malformed JSON with a clear error and leaves the file alone", async () => {
-    await put(settingsPath(), '{ "hooks": { oops }');
-    await expect(claudeAdapter.plan(env())).rejects.toThrow(
-      /settings\.json is not valid JSON.*Nothing was changed/s,
-    );
-    expect(await readFile(settingsPath(), "utf8")).toBe('{ "hooks": { oops }');
-    await put(mcpPath(), "[]");
-    await expect(claudeAdapter.plan(env())).rejects.toThrow(/must contain a JSON object/);
-  });
-
-  it("refuses wrongly shaped hooks or mcpServers", async () => {
-    await put(settingsPath(), '{"hooks": []}');
-    await expect(claudeAdapter.plan(env())).rejects.toThrow(/"hooks".*must be an object/);
-    await put(settingsPath(), "{}");
-    await put(mcpPath(), '{"mcpServers": 1}');
-    await expect(claudeAdapter.plan(env())).rejects.toThrow(/"mcpServers".*must be an object/);
-  });
 });
 
 describe("byte-exact edits", () => {
@@ -396,10 +331,6 @@ describe("byte-exact edits", () => {
 });
 
 describe("uninstallPlan", () => {
-  it("is empty when nothing is installed", async () => {
-    expect(await claudeAdapter.uninstallPlan(env())).toEqual([]);
-  });
-
   it("removes only what we added", async () => {
     await put(
       mcpPath(),
@@ -1315,21 +1246,6 @@ describe("conveno doctor", () => {
 });
 
 describe("change component and kind", () => {
-  it("marks a first install as an addition of both parts", async () => {
-    const changes = await claudeAdapter.plan(env());
-    expect(changes.map((c) => [c.component, c.kind])).toEqual([
-      ["mcp", "add"],
-      ["hooks", "add"],
-    ]);
-  });
-  it("marks a moved conveno command as an update of both parts", async () => {
-    await apply(await claudeAdapter.plan(env()));
-    const changes = await claudeAdapter.plan(env({ conveno: { command: ["/new/conveno"] } }));
-    expect(changes.map((c) => [c.component, c.kind])).toEqual([
-      ["mcp", "update"],
-      ["hooks", "update"],
-    ]);
-  });
   it("marks one missing hook event of an installed pair as an update", async () => {
     await apply(await claudeAdapter.plan(env()));
     const settings = await readJson(settingsPath());
@@ -1337,14 +1253,6 @@ describe("change component and kind", () => {
     await put(settingsPath(), JSON.stringify(settings));
     const changes = await claudeAdapter.plan(env());
     expect(changes.map((c) => [c.component, c.kind])).toEqual([["hooks", "update"]]);
-  });
-  it("marks uninstall changes as removals", async () => {
-    await apply(await claudeAdapter.plan(env()));
-    const changes = await claudeAdapter.uninstallPlan(env());
-    expect(changes.map((c) => [c.component, c.kind])).toEqual([
-      ["mcp", "remove"],
-      ["hooks", "remove"],
-    ]);
   });
 });
 

@@ -72,8 +72,6 @@ export const HOOK_EVENTS = [
   "SessionEnd",
 ] as const;
 type HookEvent = (typeof HOOK_EVENTS)[number];
-/** Events of older versions that this one no longer installs; uninstall still removes them. */
-const LEGACY_HOOK_EVENTS = [] as const;
 /** Seconds. Hooks run before the model turn, so keep this short. */
 export const HOOK_TIMEOUT_SECONDS = 5;
 /**
@@ -396,7 +394,7 @@ async function plan(env: AdapterEnv): Promise<ConfigChange[]> {
         });
       }
     }
-    const installed = [...HOOK_EVENTS, ...LEGACY_HOOK_EVENTS].some((e) =>
+    const installed = HOOK_EVENTS.some((e) =>
       groupsOf(hooks, e).some(
         (g) => isObject(g) && Array.isArray(g.hooks) && g.hooks.some(isOurHook),
       ),
@@ -457,7 +455,7 @@ async function uninstallPlan(env: AdapterEnv, baseline?: Baseline): Promise<Conf
   const next: JsonObject = { ...hooks };
   const edits: JsonEdit[] = [];
   const before = baseline?.get(p.settings);
-  for (const e of [...HOOK_EVENTS, ...LEGACY_HOOK_EVENTS]) {
+  for (const e of HOOK_EVENTS) {
     const groups = groupsOf(hooks, e);
     const stripped = stripOurHooks(groups);
     if (sameJson(groups, stripped)) continue;

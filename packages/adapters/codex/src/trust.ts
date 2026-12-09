@@ -59,7 +59,7 @@ export const normalizePath = (p: string, platform: NodeJS.Platform): string => {
  * The real path of `p`, links resolved (Codex keys hooks by it): of the folder when the file is
  * not there yet, and `p` itself when nothing can be resolved.
  */
-export function realPath(p: string): string {
+function realPath(p: string): string {
   try {
     return realpathSync.native(p);
   } catch {

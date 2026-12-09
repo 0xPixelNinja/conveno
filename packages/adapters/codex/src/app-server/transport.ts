@@ -21,7 +21,7 @@ export const defaultConnectEnv = (): ConnectEnv => ({
 });
 
 /** `$CODEX_HOME/app-server-control/app-server-control.sock`. */
-export function controlSocketPath(c: ConnectEnv): string {
+function controlSocketPath(c: ConnectEnv): string {
   const codexHome = c.env.CODEX_HOME?.trim() || join(c.home, ".codex");
   return join(codexHome, "app-server-control", "app-server-control.sock");
 }

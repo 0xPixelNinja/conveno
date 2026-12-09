@@ -68,7 +68,7 @@ function toObserved(nativeId: string, status: Status): ObservedThread {
  * (title helpers), a subagent or other child thread, a thread another tool started (an IDE), or
  * one with no folder.
  */
-export function windowOf(t: Record<string, unknown>): OpenedThread | undefined {
+function windowOf(t: Record<string, unknown>): OpenedThread | undefined {
   if (typeof t.id !== "string" || t.id === "") return undefined;
   if (typeof t.cwd !== "string" || t.cwd === "") return undefined;
   if (t.ephemeral !== false || t.threadSource !== "user") return undefined;
