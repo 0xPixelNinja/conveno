@@ -152,7 +152,7 @@ const toolOf = (s: State, cli: CliKind): ToolInfo | undefined =>
 const usable = (t: ToolInfo | undefined): boolean => Boolean(t && (t.installed || t.installable));
 
 /** The picked tools that are going to be set up, in list order. */
-export function activeTools(s: State): ToolInfo[] {
+function activeTools(s: State): ToolInfo[] {
   return (s.tools ?? []).filter(
     (t) => s.picked.includes(t.cli) && usable(t) && !s.dropped.includes(t.cli),
   );
@@ -180,8 +180,6 @@ export const didSomething = (s: State): boolean => s.rows.some((r) => r.state ==
 
 export const settled = (s: State): boolean =>
   s.rows.every((r) => r.state === "done" || r.state === "skipped");
-
-export const hasFailed = (s: State): boolean => s.rows.some((r) => r.state === "failed");
 
 function buildQuestions(s: State): Question[] {
   const tools = activeTools(s);
@@ -545,16 +543,6 @@ function toQuestionsAt(s: State, index: number): State {
 
 /** A group of screens in the progress list. `remove` counts as `tools`, `question` as `questions`. */
 export type Stage = "welcome" | "tools" | "questions" | "access" | "working" | "account" | "finish";
-
-export const STAGE_LABELS: Record<Stage, string> = {
-  welcome: "Welcome",
-  tools: "Your tools",
-  questions: "Questions",
-  access: "Helpers",
-  working: "Setting up",
-  account: "Other computers",
-  finish: "Done",
-};
 
 const STAGE_ORDER: readonly Stage[] = [
   "welcome",

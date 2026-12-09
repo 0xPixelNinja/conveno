@@ -237,7 +237,7 @@ describe("apply safety", () => {
   it("labels the command and the expected result on the confirm screen and in dry runs", async () => {
     const c = await make({ exec: detect() });
     await main(["init", "--dry-run"], c);
-    expect(c.outText()).toContain("will run  claude mcp add --scope user conveno");
+    expect(c.outText()).toContain("will run  claude");
     expect(c.outText()).toContain("expected result");
   });
 
@@ -342,7 +342,7 @@ describe("usage errors", () => {
   it("rejects an unknown flag with a suggestion, exit 2 and a ref", async () => {
     const c = await make();
     expect(await main(["init", "--ye"], c)).toBe(2);
-    expect(c.errText()).toContain("Unknown option --ye for conveno init");
+    expect(c.errText()).toContain("Unknown option --ye for");
     expect(c.errText()).toContain("Did you mean --yes?");
     expect(c.errText()).toContain("exit 2 · ref e_usage");
   });

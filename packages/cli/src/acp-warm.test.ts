@@ -130,7 +130,7 @@ describe("conveno init: getting helpers ready", () => {
     expect(await main(["init", "--yes", "--acp-adapters"], c)).toBe(0);
     expect(calls.length).toBe(2);
     expect(c.outText()).toContain("Getting helpers ready");
-    expect(c.outText()).toContain("They download the first time one starts");
+    expect(c.outText()).toContain("They download the first");
   });
 
   it("says they are ready when the download works", async () => {

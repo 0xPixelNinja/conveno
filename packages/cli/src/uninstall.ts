@@ -81,7 +81,7 @@ function plainDate(iso: string): string {
  * "the setup from 8 Dec 12:31". One setup writes a backup per tool, a few seconds apart, so the
  * minute is what matters; setups made at different times say from the first to the last.
  */
-export function setupWhen(manifests: Found[]): string {
+function setupWhen(manifests: Found[]): string {
   const dates = [...new Set(manifests.map((m) => plainDate(m.manifest.createdAt)))].reverse();
   if (dates.length === 0) return "the setup";
   const first = dates[0] ?? "";

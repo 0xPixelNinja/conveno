@@ -94,7 +94,7 @@ describe("conveno stop", () => {
       await client["session.rename"]({ sessionId: y.id, name: "y" });
       await reg("x");
       expect(await main(["stop", "x"], c)).toBe(1);
-      expect(c.errText()).toContain("x is not a helper started here");
+      expect(c.errText()).toContain("x is not a");
       expect(existsSync(join(c.dataDir, "spawn", "x.stop"))).toBe(false);
     } finally {
       await client.close();

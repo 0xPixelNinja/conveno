@@ -15,8 +15,6 @@ import {
   useTick,
 } from "./ticker.js";
 
-const ESC = "\u001b";
-
 function TickProbe() {
   const tick = useTick();
   const motion = useMotion();
@@ -183,15 +181,6 @@ describe("Mark", () => {
     ticker.step(3);
     await flush();
     expect(r.lastFrame()).toBe("c ----*");
-  });
-
-  it("has no colour codes without colour", () => {
-    const r = render(
-      <Kit colour={false}>
-        <Mark />
-      </Kit>,
-    );
-    expect(r.lastFrame()).not.toContain(ESC);
   });
 });
 

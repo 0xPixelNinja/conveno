@@ -164,9 +164,10 @@ describe("sessionRows", () => {
 });
 
 describe("words", () => {
-  it("says the status text when there is one", () => {
+  it("says one word, and the status text only when you must act", () => {
     expect(stateText(fleet(2)[1] as never)).toBe("waiting for permission: pnpm test --filter api");
-    expect(stateText(fleet(2)[0] as never)).toBe("working · reviewing api/auth");
+    expect(stateText(fleet(2)[0] as never)).toBe("working");
+    expect(stateText(fleet(2)[0] as never, undefined, true)).toBe("working · reviewing api/auth");
     expect(stateText(fakeSession(1, { unreadCount: 1 }))).toBe("waking up · 1 unread");
     expect(stateText(fakeSession(1))).toBe("idle");
     expect(

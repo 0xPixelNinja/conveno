@@ -29,7 +29,7 @@ export async function loadRules(ctx: Ctx): Promise<Partial<Record<CliKind, CliCo
 }
 
 /** The command that updates a tool installed through npm, or undefined for one with its own installer. */
-export function updateCommand(cli: string): string | undefined {
+function updateCommand(cli: string): string | undefined {
   const route = cliDescriptor(cli)?.install.route;
   return route?.kind === "npm" ? `npm install -g ${route.package}` : undefined;
 }

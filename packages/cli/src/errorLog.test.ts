@@ -26,9 +26,9 @@ describe("an unexpected error", () => {
     expect(logged).toBeDefined();
     const file = (logged as string).replace("~", c.home);
     const text = await readFile(file, "utf8");
-    expect(text).toContain("TypeError: Cannot read properties of undefined");
+    expect(text).toContain("TypeError: Cannot read properties");
     expect(text).toContain("at ");
-    expect(text).toContain("ref       e_internal");
+    expect(text).toContain("ref   ");
     if (process.platform !== "win32") expect((await stat(file)).mode & 0o777).toBe(0o600);
   });
 

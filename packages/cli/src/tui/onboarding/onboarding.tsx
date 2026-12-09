@@ -74,7 +74,7 @@ function buttonKeys(
   o: { list?: boolean; back?: boolean; extra?: KeyHint[] } = {},
 ): KeyHint[] {
   const label = items.find((b) => b.id === focus.button)?.label ?? "ok";
-  const keys: KeyHint[] = [hint("enter", label.toLowerCase(), ENTER, 4)];
+  const keys: KeyHint[] = [hint("enter", label.charAt(0).toLowerCase() + label.slice(1), ENTER, 4)];
   if (o.list) keys.push(hint("↑", "list", UP, 3));
   else if (items.length > 1) keys.push(hint("←→", "choose", undefined, 3));
   keys.push(...(o.extra ?? []));
@@ -610,7 +610,7 @@ function AccountStep({
   );
 }
 
-const ACCOUNT_TEXT = "Have another computer? Sign in and its tools join your team.";
+const ACCOUNT_TEXT = "Have another computer? Sign in and its tools join this one.";
 
 function AccountAsk({ s, signIn, later }: { s: State; signIn(): void; later(): void }) {
   const count = useRows();
@@ -774,7 +774,7 @@ function FinishStep({
         { id: "back", label: "Back to the list" },
         { id: "quit", label: "Quit" },
       ]
-    : [{ id: "home", label: "Open my team" }];
+    : [{ id: "home", label: "Open Conveno" }];
   const focus = useCardFocus({
     buttons: items.map((b) => b.id),
     onPress: (id) => {

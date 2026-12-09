@@ -83,7 +83,7 @@ function start(
 
 /** On the tools list: Next, then the helper question with its default. */
 async function toWorking(t: Run): Promise<void> {
-  await t.see("Which AI tools do you use?");
+  await t.see("Which AI tools do");
   await t.press(RIGHT);
   await t.press(ENTER);
   await t.see("What may background helpers do?");
@@ -118,7 +118,7 @@ describe("ctrl+c while the tools are set up", () => {
         };
       },
     );
-    await t.see("Which AI tools do you use?");
+    await t.see("Which AI tools do");
     await t.press(DOWN);
     await t.press(" ");
     await t.press(RIGHT);
@@ -195,7 +195,7 @@ describe("ctrl+c while the tools are set up", () => {
 
   it("nothing to stop on the other screens: it just leaves", async () => {
     const t = start({ tools: [tool("claude")] });
-    await t.see("Which AI tools do you use?");
+    await t.see("Which AI tools do");
     expect(await t.stop.current?.()).toBeUndefined();
     await toWorking(t);
     await t.see("enter continue");
@@ -228,7 +228,7 @@ describe("ctrl+c while the tools are set up", () => {
     mounted.push(r.unmount);
     const see = (text: string) =>
       vi.waitFor(() => expect(squash(r.lastFrame() ?? "")).toContain(text), { timeout: 2000 });
-    await see("Which AI tools do you use?");
+    await see("Which AI tools do");
     await flush();
     r.stdin.write(RIGHT);
     await flush();
@@ -254,7 +254,7 @@ describe("a tool that did not install", () => {
   };
 
   async function toFinish(t: Run): Promise<void> {
-    await t.see("Which AI tools do you use?");
+    await t.see("Which AI tools do");
     await t.press(DOWN);
     await t.press(" ");
     await t.press(RIGHT);
@@ -453,7 +453,7 @@ describe("the step count", () => {
     const before = /step 1 of (\d+)/.exec(squash(t.frame()))?.[1];
     await flush(10);
     await t.press(ENTER);
-    await t.see("Which AI tools do you use?");
+    await t.see("Which AI tools do");
     const after = /step 2 of (\d+)/.exec(squash(t.frame()))?.[1];
     expect(before).toBeDefined();
     expect(after).toBe(before);

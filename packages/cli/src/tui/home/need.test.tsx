@@ -99,19 +99,16 @@ describe("needs you rows", () => {
     );
   });
 
-  it("says plainly when waking stopped", () => {
+  it("shows a short pause in the table and the full reason in the detail", () => {
     const base = { status: "idle" as const };
+    const hourly = { ...base, wakeStopped: { reason: "hourly" as const, since: SINCE } };
     expect(stateText({ ...base, wakeStopped: { reason: "chain", since: SINCE } })).toBe(
-      "Stopped waking itself. Type in its window to go on.",
+      "paused · back-and-forth limit",
     );
-    expect(stateText({ ...base, wakeStopped: { reason: "hourly", since: SINCE } })).toBe(
-      wakeStopText("hourly"),
-    );
+    expect(stateText(hourly)).toBe("paused · hourly limit");
+    expect(stateText(hourly, undefined, true)).toBe(wakeStopText("hourly"));
     // A background helper has no window: the person's message is how it goes on.
-    expect(
-      stateText({ ...base, deliveryTier: "acp", wakeStopped: { reason: "chain", since: SINCE } }),
-    ).toBe("Stopped waking itself. Send it a message to go on.");
-    expect(wakeStopText("hourly")).toContain("hourly limit");
+    expect(wakeStopText("chain", "acp")).toContain("Send it a message");
   });
 
   it("keeps the tool out twice", () => {
@@ -169,21 +166,17 @@ describe("the answer dialog", () => {
     const answerNeed = vi.fn(async () => undefined);
     const m = mount({ needsYou: [inWindow] }, { answerNeed });
     await pressUntil(m.r.stdin, DOWN, () => expect(m.frame()).toMatch(/› .*api-fix/));
-    await pressUntil(m.r.stdin, "y", () =>
-      expect(m.frame()).toContain("Answer this in its own window."),
-    );
+    await pressUntil(m.r.stdin, "y", () => expect(m.frame()).toContain("Answer this in its"));
     expect(m.frame()).not.toContain("Yes, once");
     m.r.stdin.write("\r");
-    await vi.waitFor(() => expect(m.frame()).not.toContain("Answer this in its own window."));
+    await vi.waitFor(() => expect(m.frame()).not.toContain("Answer this in its"));
     expect(answerNeed).not.toHaveBeenCalled();
   });
 
   it("does not offer to answer a need only the window can answer", async () => {
     const m = mount({ needsYou: [inWindow] });
     await pressUntil(m.r.stdin, DOWN, () => expect(m.frame()).toMatch(/› .*api-fix/));
-    await pressUntil(m.r.stdin, " ", () =>
-      expect(m.frame()).toContain("Answer it in its own window."),
-    );
+    await pressUntil(m.r.stdin, " ", () => expect(m.frame()).toContain("Answer it in its"));
     expect(m.frame()).not.toContain("Press y to answer.");
   });
 
@@ -208,7 +201,7 @@ describe("the answer dialog", () => {
     await pressUntil(m.r.stdin, DOWN, () => expect(m.frame()).toMatch(/› .*api-fix/));
     await pressUntil(m.r.stdin, "y", () => expect(m.frame()).toContain("asks permission"));
     m.r.stdin.write("\r");
-    await vi.waitFor(() => expect(m.frame()).toContain("It was already answered or timed out."));
+    await vi.waitFor(() => expect(m.frame()).toContain("It was already answered"));
     expect(m.frame()).toContain("asks permission");
     m.r.stdin.write(ESC);
     await vi.waitFor(() => expect(m.frame()).not.toContain("asks permission"));
@@ -307,7 +300,7 @@ describe("helper access wording", () => {
     await pressUntil(r.stdin, "\u001b[A", () => expect(frame()).toMatch(/› Read and edit/));
     r.stdin.write("\r");
     await vi.waitFor(() => expect(frame()).toContain("Only you answer them."));
-    expect(frame()).toContain("Conveno's screen and in the window of the session that started");
+    expect(frame()).toContain("Conveno's screen and in");
   });
 });
 

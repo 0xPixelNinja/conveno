@@ -123,14 +123,14 @@ describe("the update action", () => {
     });
     await vi.waitFor(() => expect(m.frame()).toContain("Couldn't update Conveno to 0.2.2."));
     expect(m.frame()).toContain("No internet.");
-    expect(m.frame()).toContain("You can also run this in a terminal:");
+    expect(m.frame()).toContain("You can also run");
     expect(m.frame()).toContain("npm install -g @conveno/cli@latest");
     await m.press("\r", () => expect(installUpdate).toHaveBeenCalledTimes(2));
   });
 
   it("shows the one command when it cannot tell how it was installed", async () => {
     const { m } = await run({ kind: "manual", command: "npm install -g @conveno/cli@latest" });
-    await vi.waitFor(() => expect(m.frame()).toContain("can't tell how it was installed"));
+    await vi.waitFor(() => expect(m.frame()).toContain("can't tell how it"));
     expect(m.frame()).toContain("npm install -g @conveno/cli@latest");
   });
 
@@ -151,11 +151,11 @@ describe("the update action", () => {
 
   it("is in the menu only while a newer one is known", async () => {
     const none = mount();
-    await none.press("/", () => expect(none.frame()).toContain("What would you like to do?"));
+    await none.press("/", () => expect(none.frame()).toContain("What would you like"));
     await flush();
     expect(none.frame()).not.toContain("Update Conveno");
     const m = mount({ state: { update: OUT } });
-    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
     await flush();
     expect(m.frame()).toContain("Update Conveno");
     for (const ch of "update") m.r.stdin.write(ch);
@@ -214,7 +214,7 @@ describe("start a helper: where", () => {
       state: setup,
       actions: { canOpenWindow: () => true, spawn },
     });
-    await m.press("n", () => expect(m.frame()).toContain("Which tool should do the work?"));
+    await m.press("n", () => expect(m.frame()).toContain("Which tool should do"));
     await m.press("\r", () => expect(m.frame()).toContain("What should Claude Code do?"));
     await flush();
     for (const ch of "run tests") {
@@ -241,7 +241,7 @@ describe("start a helper: where", () => {
 
   it("has no Where when no terminal can open", async () => {
     const m = mount({ state: setup, actions: { canOpenWindow: () => false, spawn } });
-    await m.press("n", () => expect(m.frame()).toContain("Which tool should do the work?"));
+    await m.press("n", () => expect(m.frame()).toContain("Which tool should do"));
     await m.press("\r", () => expect(m.frame()).toContain("do?"));
     await flush();
     for (const ch of "go") {

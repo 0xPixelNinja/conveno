@@ -163,7 +163,7 @@ export function fleetActivity(): ActivityEntry[] {
   }));
 }
 
-export function fakeState(over: Partial<AppState> = {}): AppState {
+function fakeState(over: Partial<AppState> = {}): AppState {
   return { connection: "ready", sessions: [], activity: [], ...over };
 }
 

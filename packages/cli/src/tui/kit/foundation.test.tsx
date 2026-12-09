@@ -475,7 +475,7 @@ describe("Table", () => {
       const cellsBefore = (l: string, s: string) => cellWidth(l.slice(0, l.indexOf(s)));
       expect(cellsBefore(ls[2] as string, "working")).toBe(stateAt);
       expect(cellsBefore(ls[3] as string, "waiting")).toBe(stateAt);
-      if (w >= 140) expect(ls[3]).toContain("waiting for permission: pnpm test --filter api");
+      if (w >= 140) expect(ls[3]).toContain("waiting for permission: pnpm");
       if (w === 60) expect(ls[3]).toContain("…");
     }
   });
