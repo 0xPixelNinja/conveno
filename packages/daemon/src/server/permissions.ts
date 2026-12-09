@@ -63,22 +63,17 @@ export function permissionAsk(
         ? setTimeout(() => settleAsk(daemon, id, { answer: "unanswered" }), p.timeoutMs)
         : undefined;
     timer?.unref();
-    daemon.asks.set(id, {
-      worker: worker.id,
-      needId,
-      resolve,
-      timer,
-    });
+    daemon.asks.set(id, { worker: worker.id, needId, resolve, timer });
   });
 }
 
-export function settleAsk(daemon: Daemon, id: string, result: IpcResult<"permission.ask">): void {
+function settleAsk(daemon: Daemon, id: string, result: IpcResult<"permission.ask">): void {
   const ask = daemon.asks.get(id);
   if (!ask) return;
   daemon.asks.delete(id);
   if (ask.timer) clearTimeout(ask.timer);
   // However it ended, the person's screen stops showing it.
-  if (ask.needId !== undefined && dropNeeds(daemon, ask.worker, ask.needId) > 0) {
+  if (dropNeeds(daemon, ask.worker, ask.needId) > 0) {
     emitSession(daemon, ask.worker, "updated");
   }
   ask.resolve(result);

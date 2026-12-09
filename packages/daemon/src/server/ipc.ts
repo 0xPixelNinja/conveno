@@ -88,7 +88,7 @@ export function send(conn: Conn, obj: unknown, flushed?: () => void): void {
   }
 }
 
-export async function onFrame(
+async function onFrame(
   daemon: Daemon,
   conn: Conn,
   frame: ReturnType<ReturnType<typeof createLineDecoder>["push"]>[number],
@@ -149,7 +149,7 @@ export async function onFrame(
   }
 }
 
-export function sendError(daemon: Daemon, conn: Conn, id: RpcId, method: string, e: unknown): void {
+function sendError(daemon: Daemon, conn: Conn, id: RpcId, method: string, e: unknown): void {
   if (e instanceof ConvenoError) {
     send(conn, makeError(id, e.code, e.message, e.reason ? { reason: e.reason } : undefined));
   } else {
@@ -165,11 +165,7 @@ export function sendError(daemon: Daemon, conn: Conn, id: RpcId, method: string,
   }
 }
 
-export function dispatch(
-  daemon: Daemon,
-  conn: Conn,
-  req: ParsedIpcRequest,
-): unknown | Promise<unknown> {
+function dispatch(daemon: Daemon, conn: Conn, req: ParsedIpcRequest): unknown | Promise<unknown> {
   switch (req.method) {
     case "hello":
       return hello(daemon, conn, req.params);
@@ -286,7 +282,7 @@ export function dispatch(
   }
 }
 
-export function hello(daemon: Daemon, conn: Conn, p: IpcParams<"hello">) {
+function hello(daemon: Daemon, conn: Conn, p: IpcParams<"hello">) {
   if (conn.challenge !== undefined) {
     throw new ConvenoError(
       RpcErrorCode.Conflict,
@@ -299,7 +295,6 @@ export function hello(daemon: Daemon, conn: Conn, p: IpcParams<"hello">) {
       `Protocol version "${p.protocolVersion}" is not supported. This daemon speaks "${PROTOCOL_VERSION}". Update the client or the daemon so the versions match.`,
     );
   }
-  conn.kind = p.client;
   conn.challenge = newAuthNonce();
   conn.client = p.client;
   return {
@@ -311,7 +306,7 @@ export function hello(daemon: Daemon, conn: Conn, p: IpcParams<"hello">) {
   };
 }
 
-export function auth(daemon: Daemon, conn: Conn, p: IpcParams<"auth">) {
+function auth(daemon: Daemon, conn: Conn, p: IpcParams<"auth">) {
   if (conn.challenge === undefined) {
     throw new ConvenoError(RpcErrorCode.Unauthorized, unauthorizedMessage);
   }

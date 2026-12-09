@@ -49,8 +49,8 @@ export {
   STUCK_BUSY_MS,
 } from "./server/liveness.js";
 
-export const DEFAULT_IDLE_EXIT_MS = 10 * 60_000;
-export const SWEEP_INTERVAL_MS = 15_000;
+const DEFAULT_IDLE_EXIT_MS = 10 * 60_000;
+const SWEEP_INTERVAL_MS = 15_000;
 
 export interface DaemonOptions {
   dataDir: string;
@@ -183,7 +183,6 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       processIo,
       opts.platform,
       opts.wakers ?? {},
-      paths.settings,
     );
     if (opts.mono) daemon.mono = opts.mono;
     daemon.windowChecks = opts.windowChecks ?? {};

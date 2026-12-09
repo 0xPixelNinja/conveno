@@ -44,36 +44,29 @@ const answer = (tui: RawClient, worker: string, id: string, optionId: string) =>
   tui.call("needs.answer", { sessionId: worker, id, answer: { optionId }, via: "tui" });
 
 describe("permission.ask: only the person answers", () => {
-  it("answers unanswered after the time is up", async () => {
-    const s = await setup();
+  it.each([
+    ["its starter is online", () => setup()],
+    ["nobody started it", () => setup(false)],
+    [
+      "its starter is offline",
+      async () => {
+        const s = await setup();
+        await s.workerC.call("turn.start", { sessionId: s.worker.id });
+        await s.mainC.call("session.unregister", { sessionId: s.main.id });
+        return s;
+      },
+    ],
+  ])("answers unanswered after the time is up and clears the need, when %s", async (_, make) => {
+    const s = await make();
     const r = await s.workerC.call("permission.ask", {
       sessionId: s.worker.id,
       title: "t",
-      timeoutMs: 1000,
+      timeoutMs: 20,
     });
     expect(r).toEqual({ answer: "unanswered" });
-  });
-
-  it("waits for the person when nobody started the helper, then answers unanswered", async () => {
-    const s = await setup(false);
-    const r = await s.workerC.call("permission.ask", {
-      sessionId: s.worker.id,
-      title: "t",
-      timeoutMs: 1000,
-    });
-    expect(r).toEqual({ answer: "unanswered" });
-  });
-
-  it("still waits for the person when the starter is offline", async () => {
-    const s = await setup();
-    await s.workerC.call("turn.start", { sessionId: s.worker.id });
-    await s.mainC.call("session.unregister", { sessionId: s.main.id });
-    const r = await s.workerC.call("permission.ask", {
-      sessionId: s.worker.id,
-      title: "t",
-      timeoutMs: 1000,
-    });
-    expect(r).toEqual({ answer: "unanswered" });
+    const tui = await h.authed("cli");
+    const row = (await tui.call("session.list", {})).sessions.find((x) => x.id === s.worker.id);
+    expect(row?.needsYou).toBeUndefined();
   });
 
   it("resolves a waiting request as worker_offline when the helper goes offline", async () => {
@@ -147,7 +140,7 @@ describe("permission.ask: only the person answers", () => {
     for (let i = 0; i < 5; i++) {
       const c = await h.authed();
       pending.push(
-        c.call("permission.ask", { sessionId: s.worker.id, title: `t${i}`, timeoutMs: 300 }),
+        c.call("permission.ask", { sessionId: s.worker.id, title: `t${i}`, timeoutMs: 120_000 }),
       );
     }
     await vi_waitFor(async () => {
@@ -158,7 +151,8 @@ describe("permission.ask: only the person answers", () => {
     await expect(
       c.call("permission.ask", { sessionId: s.worker.id, title: "t6", timeoutMs: 300 }),
     ).rejects.toThrow(/already has 5 permission requests/);
-    await Promise.all(pending);
+    await s.workerC.call("session.unregister", { sessionId: s.worker.id });
+    expect(await Promise.all(pending)).toEqual(Array(5).fill({ answer: "worker_offline" }));
   });
 
   it("never sends the starter a request to answer, and has no method for a session to answer", async () => {
@@ -247,37 +241,23 @@ describe("permission.ask is human first", () => {
     expect(row?.needsYou).toBeUndefined();
   });
 
-  it("maps a deny to deny", async () => {
-    const s = await setup();
-    const { waiting, tui, need } = await ask(s);
-    await tui.call("needs.answer", {
-      sessionId: s.worker.id,
-      id: need.id,
-      answer: { optionId: "deny" },
-      via: "tui",
-    });
-    expect(await waiting).toEqual({ answer: "deny" });
-  });
-
-  it("clears the need when the ask times out", async () => {
-    const s = await setup();
-    const { waiting, tui } = await ask(s, 300);
-    expect(await waiting).toEqual({ answer: "unanswered" });
-    const row = (await tui.call("session.list", {})).sessions.find((x) => x.id === s.worker.id);
-    expect(row?.needsYou).toBeUndefined();
-  });
-
-  it("works for a helper nobody started", async () => {
-    const s = await setup(false);
-    const { waiting, tui, need } = await ask(s);
-    await tui.call("needs.answer", {
-      sessionId: s.worker.id,
-      id: need.id,
-      answer: { optionId: "allow" },
-      via: "tui",
-    });
-    expect(await waiting).toEqual({ answer: "allow_once" });
-  });
+  it.each([
+    [true, "deny", "deny"],
+    [false, "allow", "allow_once"],
+  ])(
+    "with a starter: %s, the person's %s settles the ask as %s",
+    async (started, optionId, want) => {
+      const s = await setup(started);
+      const { waiting, tui, need } = await ask(s);
+      await tui.call("needs.answer", {
+        sessionId: s.worker.id,
+        id: need.id,
+        answer: { optionId },
+        via: "tui",
+      });
+      expect(await waiting).toEqual({ answer: want });
+    },
+  );
 
   it("tells the starter once when its helper first waits, and not about itself", async () => {
     const s = await setup();

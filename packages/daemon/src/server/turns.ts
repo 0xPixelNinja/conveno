@@ -227,8 +227,7 @@ export function turnEnd(
     if (cleared) emitSession(daemon, row.id, "updated");
   }
   keepAnswer(daemon, row, p);
-  const onFinished = () => postFinished(daemon, row, p);
-  const d = endTurn(daemon, row, p, onFinished);
+  const d = endTurn(daemon, row, p, () => postFinished(daemon, row, p));
   stopOrphanedHelpers(daemon);
   return d;
 }

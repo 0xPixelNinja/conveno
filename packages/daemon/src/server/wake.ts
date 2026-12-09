@@ -42,7 +42,7 @@ export function tierFor(daemon: Daemon, row: SessionRow): DeliveryTier {
  * How long a new Codex window may go without its conversation before Conveno takes it for one that
  * keeps its own server: the shared server's window is normally found within a second or two.
  */
-export const CODEX_OWN_SERVER_AFTER_MS = 10_000;
+const CODEX_OWN_SERVER_AFTER_MS = 10_000;
 
 /**
  * A window nothing can wake before the person types in it: an Antigravity window that has not had
@@ -88,7 +88,7 @@ export function listenerGone(daemon: Daemon, conn: Conn): void {
   }
 }
 
-export function daemonWakerFor(daemon: Daemon, row: SessionRow): DaemonWake | undefined {
+function daemonWakerFor(daemon: Daemon, row: SessionRow): DaemonWake | undefined {
   if (row.nativeId === undefined || daemon.wakersOff.has(row.id)) return undefined;
   return daemon.wakers[row.cli];
 }
@@ -214,7 +214,7 @@ function startDaemonWake(daemon: Daemon, id: SessionId): void {
 }
 
 /** Try a daemon wake of \`id\` again later, each time waiting twice as long, up to a cap. */
-export function scheduleWakeRetry(daemon: Daemon, id: SessionId): void {
+function scheduleWakeRetry(daemon: Daemon, id: SessionId): void {
   const delayMs = Math.min(
     (daemon.wakeRetry.get(id)?.delayMs ?? 0) * 2 || WAKE_RETRY_MS,
     WAKE_RETRY_MAX_MS,

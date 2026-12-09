@@ -114,7 +114,7 @@ export function onEnvelope(hub: RelayHub, env: RelayEnvelope): void {
   ack(hub, env);
 }
 
-export function ack(hub: RelayHub, env: RelayEnvelope): void {
+function ack(hub: RelayHub, env: RelayEnvelope): void {
   hub.link?.send({ t: "ack", id: env.id });
 }
 
@@ -134,12 +134,7 @@ function withLegacyWaiting(json: unknown): unknown {
   };
 }
 
-export function onPayload(
-  hub: RelayHub,
-  from: DeviceId,
-  p: RelayPayload,
-  envelopeId: string,
-): void {
+function onPayload(hub: RelayHub, from: DeviceId, p: RelayPayload, envelopeId: string): void {
   switch (p.type) {
     case "sessions": {
       // Envelopes can arrive out of order (a queued one after a live one): keep the newest.
@@ -190,7 +185,7 @@ export function onPayload(
  * `<device>:<session>`, with the device name from the signed list, whatever the sender put in
  * the message. One that arrives before the device's session list is stored durably and waits.
  */
-export function onMessage(
+function onMessage(
   hub: RelayHub,
   from: DeviceId,
   p: MessagePayload,
@@ -241,7 +236,7 @@ export function onMessage(
   if (reason !== undefined) bounce(hub, from, p, reason);
 }
 
-export function bounce(hub: RelayHub, to: DeviceId, p: MessagePayload, reason: BounceReason): void {
+function bounce(hub: RelayHub, to: DeviceId, p: MessagePayload, reason: BounceReason): void {
   sendPayload(hub, to, {
     type: "bounce",
     messageId: p.message.id,

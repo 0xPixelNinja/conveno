@@ -96,16 +96,16 @@ describe("handshake and auth", () => {
 
   it("closes a connection that does not finish the handshake in time", async () => {
     await h.stop();
-    h = await startHarness({ authTimeoutMs: 150 });
+    h = await startHarness({ authTimeoutMs: 50 });
     const c = await h.client();
     await c.waitClosed();
   });
 
   it("keeps a connection that finished the handshake open past the handshake timeout", async () => {
     await h.stop();
-    h = await startHarness({ authTimeoutMs: 150 });
+    h = await startHarness({ authTimeoutMs: 50 });
     const c = await h.authed();
-    await new Promise((r) => setTimeout(r, 400));
+    await new Promise((r) => setTimeout(r, 100));
     expect(c.closed).toBe(false);
     expect((await c.call("session.list", {})).sessions).toEqual([]);
   });
@@ -1360,8 +1360,9 @@ describe("liveness", () => {
     const c = await h.authed();
     await register(c, { hostPid: 6001 });
     h.dead.add(6001);
-    await new Promise((r) => setTimeout(r, 120));
-    expect((await c.call("session.list", {})).sessions).toHaveLength(0);
+    await vi.waitFor(async () =>
+      expect((await c.call("session.list", {})).sessions).toHaveLength(0),
+    );
   });
 });
 
@@ -1644,14 +1645,26 @@ describe("daemon.shutdown", () => {
 });
 
 describe("store migrations", () => {
+  /**
+   * A database an older version left, at its first `upTo` migrations. Written without syncing to
+   * disk (a per-connection setting), which made the setup take seconds under load.
+   */
+  function oldDatabase(path: string, upTo: number): DatabaseSync {
+    const db = new DatabaseSync(path);
+    db.exec("PRAGMA journal_mode = MEMORY; PRAGMA synchronous = OFF");
+    db.exec("CREATE TABLE migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)");
+    for (const m of MIGRATIONS.slice(0, upTo)) {
+      db.exec(m.sql);
+      db.prepare("INSERT INTO migrations (name, applied_at) VALUES (?, 'then')").run(m.name);
+    }
+    return db;
+  }
+
   it("keeps host_pid and adds a one-entry hostPids chain from it", () => {
     const dir = mkdtempSync(join(tmpdir(), "convenod-mig-"));
     const path = join(dir, "conveno.db");
     try {
-      const old = new DatabaseSync(path);
-      old.exec(MIGRATIONS[0]?.sql ?? "");
-      old.exec("CREATE TABLE migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)");
-      old.prepare("INSERT INTO migrations (name, applied_at) VALUES ('001_initial', 'then')").run();
+      const old = oldDatabase(path, 1);
       old
         .prepare(
           `INSERT INTO sessions (id, name, cli, device_id, cwd, host_pid, status, delivery_tier, spawn_depth, started_at, last_seen_at)
@@ -1683,12 +1696,7 @@ describe("store migrations", () => {
     const W = "01J000000000000000000000CC";
     const ZERO = "0".repeat(26);
     try {
-      const old = new DatabaseSync(path);
-      old.exec("CREATE TABLE migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)");
-      for (const m of MIGRATIONS.slice(0, 11)) {
-        old.exec(m.sql);
-        old.prepare("INSERT INTO migrations (name, applied_at) VALUES (?, 'then')").run(m.name);
-      }
+      const old = oldDatabase(path, 11);
       const row = old.prepare(
         `INSERT INTO sessions (id, name, cli, device_id, cwd, status, delivery_tier, spawned_by, spawn_depth, started_at, last_seen_at, reports_to, spawned_as_lead)
          VALUES (?, ?, 'claude', 'D1', '/w', 'idle', ?, ?, 0, 't', 't', ?, ?)`,
@@ -1831,18 +1839,13 @@ describe("store migrations", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
-  }, 30_000);
+  });
 
   it("upgrades a 0.1.1 database (001 and 002) through every later migration", () => {
     const dir = mkdtempSync(join(tmpdir(), "convenod-mig-"));
     const path = join(dir, "conveno.db");
     try {
-      const old = new DatabaseSync(path);
-      old.exec("CREATE TABLE migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)");
-      for (const m of MIGRATIONS.slice(0, 2)) {
-        old.exec(m.sql);
-        old.prepare("INSERT INTO migrations (name, applied_at) VALUES (?, 'then')").run(m.name);
-      }
+      const old = oldDatabase(path, 2);
       old
         .prepare(
           `INSERT INTO sessions (id, name, cli, device_id, cwd, host_pid, host_pids, status, delivery_tier, spawn_depth, started_at, last_seen_at)

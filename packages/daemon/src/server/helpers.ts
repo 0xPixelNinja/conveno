@@ -25,19 +25,16 @@ import type { Conn, Daemon } from "./context.js";
 import { emitMessage } from "./events.js";
 import { requireCli } from "./ipc.js";
 import { MAX_UNREAD_PER_SESSION } from "./messaging.js";
+import { openStarterOf } from "./needs.js";
 import { depart, isRetired, requireSession, resolveId } from "./sessions.js";
 
 /** A background session with no window, run over ACP. */
-export const isHelper = (r: Pick<SessionRow, "deliveryTier">): boolean => r.deliveryTier === "acp";
+const isHelper = (r: Pick<SessionRow, "deliveryTier">): boolean => r.deliveryTier === "acp";
 
 /** The session that started `row`, following merges. Undefined when the person started it. */
 function starterOf(daemon: Daemon, row: SessionRow): SessionRow | undefined {
   return row.spawnedBy === undefined ? undefined : resolveId(daemon, row.spawnedBy);
 }
-
-/** A starter that is gone, ended or offline. Away does not count. */
-const isClosed = (starter: SessionRow | undefined): boolean =>
-  starter === undefined || isRetired(starter) || starter.status === "offline";
 
 /**
  * A session started with a task as its first prompt (`session.register`'s `firstTask`): keep the
@@ -122,7 +119,7 @@ export function postFinished(
  * a running turn and leaves, which retires the row. A helper with no spawn record here is retired
  * at once; its host learns that on its next call. False when it was already offline.
  */
-export function stopHelper(daemon: Daemon, row: SessionRow): boolean {
+function stopHelper(daemon: Daemon, row: SessionRow): boolean {
   if (isRetired(row) || row.status === "offline") return false;
   daemon.stoppingHelpers.add(row.id);
   const dir = daemon.hostAt?.dataDir;
@@ -148,7 +145,7 @@ export function stopOrphanedHelpers(daemon: Daemon): void {
     const row = daemon.store.getSession(id);
     if (!row || !isHelper(row) || row.spawnedBy === undefined) continue;
     if (isRetired(row) || row.status === "offline" || daemon.stoppingHelpers.has(row.id)) continue;
-    if (!isClosed(starterOf(daemon, row))) continue;
+    if (openStarterOf(daemon, row) !== undefined) continue;
     if (!isIdle(daemon, row)) continue;
     stopHelper(daemon, row);
   }

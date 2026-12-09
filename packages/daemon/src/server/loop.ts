@@ -17,9 +17,9 @@ export type WakeStopReason = "quick_wakes" | "chain" | "hourly";
  * short of that, at 7, so its last wake can still say so, instead of Claude Code silently holding
  * the next one.
  */
-export const QUICK_WAKE_CAP: Partial<Record<CliKind, number>> = { claude: 7 };
+const QUICK_WAKE_CAP: Partial<Record<CliKind, number>> = { claude: 7 };
 /** A wake handed over this long after its listener first asked was certainly not quick. */
-export const QUICK_WAKE_MS = 2_000;
+const QUICK_WAKE_MS = 2_000;
 
 /** The session left: its counts go. */
 export function forgetLoop(daemon: Daemon, id: string): void {

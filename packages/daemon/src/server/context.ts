@@ -33,7 +33,7 @@ export const AUTH_TIMEOUT_MS = 5_000;
 /** Sender id on `system` messages made by the daemon itself (no session sent them). */
 export const DAEMON_SENDER_ID = SessionId.parse("0".repeat(26));
 
-export interface Subscription {
+interface Subscription {
   /** Absent: the subscriber gets every event (a `cli` connection that gave no session). */
   sessionId?: SessionId;
   topics: Set<EventName>;
@@ -47,8 +47,6 @@ export interface Conn {
   /** What the client said it is in `hello`. */
   client?: ClientKind;
   sub?: Subscription;
-  /** What the client said it is in `hello`. */
-  kind?: ClientKind;
   queue: Promise<void>;
 }
 
@@ -62,7 +60,7 @@ export type WindowThreads = () => Promise<string[] | undefined>;
 const WINDOW_STATE_KEY = "window_state";
 
 /** A set of ids that calls `changed` when it changes, so its owner can save it. */
-export class StoredSet extends Set<string> {
+class StoredSet extends Set<string> {
   private readonly changed?: () => void;
 
   constructor(changed: () => void) {
@@ -174,7 +172,7 @@ export class Daemon {
     {
       worker: string;
       /** The need that shows this request to the person. */
-      needId?: string;
+      needId: string;
       resolve: (r: IpcResult<"permission.ask">) => void;
       /** Unset when the request waits until the person answers. */
       timer?: NodeJS.Timeout;
@@ -302,7 +300,6 @@ export class Daemon {
     readonly processIo: ProcessIo = defaultProcessIo,
     readonly platform: NodeJS.Platform = process.platform,
     readonly wakers: Partial<Record<CliKind, DaemonWake>> = {},
-    readonly settingsPath?: string,
   ) {
     this.deviceId = store.deviceId();
     this.startedMs = now().getTime();

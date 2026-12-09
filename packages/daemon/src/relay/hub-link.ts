@@ -251,7 +251,7 @@ function scheduleRotate(hub: RelayHub): void {
   hub.rotateTimer.unref();
 }
 
-export const REVOKED_TEXT = "This device was removed from the device list.";
+const REVOKED_TEXT = "This device was removed from the device list.";
 const SIGN_IN_AGAIN =
   'This device started over with a new identity, so its login must be renewed. Run "conveno login" again.';
 
@@ -270,7 +270,7 @@ export function saveIdentity(hub: RelayHub): void {
   hub.identitySaved = true;
 }
 
-export function idle(hub: RelayHub, state: RelayStateName, detail: string): void {
+function idle(hub: RelayHub, state: RelayStateName, detail: string): void {
   hub.connState = state;
   hub.detail = detail;
   disconnect(hub);
@@ -296,7 +296,7 @@ function dropNext(hub: RelayHub): void {
   hub.rotateTimer = undefined;
 }
 
-export function onReady(hub: RelayHub, online: DeviceId[]): void {
+function onReady(hub: RelayHub, online: DeviceId[]): void {
   hub.linkReady = true;
   hub.listReceived = false;
   hub.failures = 0;
@@ -383,7 +383,7 @@ export function onDown(
   hub.retryTimer.unref();
 }
 
-export function onFrame(hub: RelayHub, f: RelayFrame): void {
+function onFrame(hub: RelayHub, f: RelayFrame): void {
   switch (f.t) {
     case "list":
       onRelayList(

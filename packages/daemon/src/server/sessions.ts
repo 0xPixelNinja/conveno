@@ -64,8 +64,7 @@ export function namesTaken(daemon: Daemon, rows: SessionRow[] = daemon.store.all
 export const isRetired = (r: SessionRow): boolean => r.retiredAt !== undefined;
 
 /** Here right now: not away, not offline. */
-export const isHere = (r: SessionRow): boolean =>
-  r.status !== "offline" && r.awaySince === undefined;
+const isHere = (r: SessionRow): boolean => r.status !== "offline" && r.awaySince === undefined;
 
 /** How long an alias keeps an old id working after a merge or a replacement (as long as mail is kept). */
 export const ALIAS_MS = 7 * 24 * 60 * 60_000;
@@ -125,7 +124,7 @@ export function requireOnline(daemon: Daemon, id: string): SessionRow {
 }
 
 /** An away or offline session is back. Keeps its id, mail and helpers. */
-export function revive(daemon: Daemon, row: SessionRow): SessionRow {
+function revive(daemon: Daemon, row: SessionRow): SessionRow {
   if (row.status === "offline" && row.hostPid !== undefined && !daemon.isAlive(row.hostPid)) {
     throw new ConvenoError(
       RpcErrorCode.NotFound,
@@ -194,7 +193,7 @@ export function view(daemon: Daemon, row: SessionRow): Session {
   };
 }
 
-export async function detect(p: IpcParams<"session.register">) {
+async function detect(p: IpcParams<"session.register">) {
   if (p.repo) return p.repo;
   const found = await detectRepo(p.cwd, { exists: (path) => existsSync(path) });
   return found.root ? { root: found.root } : undefined;
@@ -205,7 +204,7 @@ export async function detect(p: IpcParams<"session.register">) {
  * session in the folder that has a window but no MCP process. With several, the process keeps a
  * session of its own and binds to a window by thread id when a tool call names it.
  */
-export function windowSessionForMcp(
+function windowSessionForMcp(
   daemon: Daemon,
   p: IpcParams<"session.register">,
 ): SessionRow | undefined {
@@ -274,10 +273,7 @@ function nameBeforeRemoval(
  * 3. the same host process (and folder, for OpenCode) for a CLI that has one window per process.
  * Several candidates: the newest.
  */
-export function adoptTarget(
-  daemon: Daemon,
-  p: IpcParams<"session.register">,
-): SessionRow | undefined {
+function adoptTarget(daemon: Daemon, p: IpcParams<"session.register">): SessionRow | undefined {
   const acp = p.acp === true;
   const rows = daemon.store
     .allSessions()
@@ -340,7 +336,7 @@ const RESTART_WINDOW_MS = 5 * 60_000;
  * serves several windows: the window's MCP server registers again under a new host, with no
  * conversation id yet. When exactly one session of the folder holds a conversation and its host is
  * gone (and it did not end or close), it is that window: the registration takes it over, so its
- * id, mail, open tasks and role stay.
+ * id and mail stay.
  */
 function restartedHost(
   daemon: Daemon,
@@ -534,7 +530,7 @@ export function heartbeat(daemon: Daemon, sessionId: SessionId, pid?: number) {
     daemon.store.updateSession(sessionId, { lastSeenAt: at });
     return { lastSeenAt: at };
   }
-  // An away or offline session that heartbeats again is back, with its id, mail and role. A name
+  // An away or offline session that heartbeats again is back, with its id and mail. A name
   // another session took meanwhile is replaced by a fresh one.
   const back = revive(daemon, row);
   if (pid !== undefined) attachedOf(daemon, back).add(pid);

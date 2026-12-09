@@ -86,7 +86,7 @@ export function sendMessage(daemon: Daemon, p: IpcParams<"message.send">) {
 }
 
 /** The recipient names the owner: `you`, or the id of a message the owner sent. */
-export function isOwnerRecipient(to: string): boolean {
+function isOwnerRecipient(to: string): boolean {
   return to === OWNER_ALIAS || to === OWNER_SESSION_ID;
 }
 
@@ -94,7 +94,7 @@ export function isOwnerRecipient(to: string): boolean {
  * Route one message from \`sender\` (a session, or the owner) to a session, or to a session on
  * another device. The owner is not a session and has no inbox: a session cannot message \`you\`.
  */
-export function deliverFrom(
+function deliverFrom(
   daemon: Daemon,
   sender: { id: SessionId; name: string; cli?: CliKind; hops: number },
   p: {
@@ -287,7 +287,7 @@ export function inbox(daemon: Daemon, p: IpcParams<"message.inbox">) {
  * A mailbox's messages, marked read. Unread ones come oldest first, in the order to act on them;
  * the whole mailbox comes newest first, so the latest is never cut off.
  */
-export function readInboxOf(daemon: Daemon, id: SessionId, unreadOnly: boolean, limit: number) {
+function readInboxOf(daemon: Daemon, id: SessionId, unreadOnly: boolean, limit: number) {
   const at = daemon.iso();
   return daemon.store.tx(() => {
     const entries = daemon.store.entries(id, unreadOnly ? { states: ["queued"] } : {});
@@ -332,7 +332,7 @@ export function ack(daemon: Daemon, p: IpcParams<"message.ack">) {
   return ackFor(daemon, p.sessionId, p.ids);
 }
 
-export function ackFor(daemon: Daemon, id: SessionId, ids: Message["id"][]) {
+function ackFor(daemon: Daemon, id: SessionId, ids: Message["id"][]) {
   const at = daemon.iso();
   return daemon.store.tx(() => {
     const entries: MailboxEntry[] = daemon.store.entries(id, { ids });
@@ -343,6 +343,6 @@ export function ackFor(daemon: Daemon, id: SessionId, ids: Message["id"][]) {
 }
 
 /** The first line of a text that has something on it. */
-export function firstLineOf(text: string): string {
+function firstLineOf(text: string): string {
   return text.split(/\r?\n/).find((l) => l.trim() !== "") ?? "";
 }

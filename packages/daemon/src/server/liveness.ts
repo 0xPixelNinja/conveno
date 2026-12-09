@@ -30,7 +30,7 @@ export const KEEP_REPLACED_MS = 5 * 60_000;
  */
 export const STUCK_BUSY_MS = 30 * 60_000;
 /** The sweep period the daemon runs with unless told otherwise. */
-export const DEFAULT_SWEEP_MS = 15_000;
+const DEFAULT_SWEEP_MS = 15_000;
 
 /** When `row` went offline: in memory while the daemon runs, its last heartbeat after a restart. */
 function offlineSinceOf(daemon: Daemon, row: SessionRow): number {
@@ -110,7 +110,7 @@ export function pruneRetention(daemon: Daemon): void {
 }
 
 /** A busy session no hook has touched for `STUCK_BUSY_MS` is idle: its turn end never came. */
-export function clearStuckBusy(daemon: Daemon, row: SessionRow, nowMs: number): void {
+function clearStuckBusy(daemon: Daemon, row: SessionRow, nowMs: number): void {
   if (row.status !== "busy") return;
   const last = daemon.hookAt.get(row.id) ?? Math.max(Date.parse(row.startedAt), daemon.startedMs);
   if (nowMs - last <= STUCK_BUSY_MS) return;

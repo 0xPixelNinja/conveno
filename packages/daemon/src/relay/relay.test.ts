@@ -4,6 +4,7 @@ import { AccountError } from "@conveno/core";
 import { OWNER_SESSION_ID, type PairStatus, type Session } from "@conveno/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { bodyOf, type Harness, type RawClient, register, startHarness } from "../test-utils.js";
+import { limitText } from "./hub-account.js";
 import { FakeRelay } from "./test-relay.js";
 
 const jwt = (claims: object) =>
@@ -144,7 +145,7 @@ describe("the free plan links two computers", { timeout: 30_000 }, () => {
 
     // The inviter says so at once, before anything waits for the third computer.
     const early = await A.c.rpc("devices.pair", { role: "invite" });
-    expect(early.error?.message).toBe("Free links 2 computers. Pro links as many as you like.");
+    expect(early.error?.message).toBe(limitText(2));
     expect((early.error?.data as { reason?: string } | undefined)?.reason).toBe("device_limit");
 
     // The third one is refused by the relay and says why.
@@ -153,7 +154,7 @@ describe("the free plan links two computers", { timeout: 30_000 }, () => {
       const s = await C.c.call("devices.pairStatus", { pairingId: join.pairingId });
       return s.state === "failed" ? s : undefined;
     }, "pairing failed");
-    expect(failed.error).toBe("Free links 2 computers. Pro links as many as you like.");
+    expect(failed.error).toBe(limitText(2));
 
     // Upgrading shows in the next token: the inviter now starts, and the third computer joins.
     plan = "pro";
@@ -180,7 +181,7 @@ describe("the free plan links two computers", { timeout: 30_000 }, () => {
       const s = await A.c.call("relay.status");
       return s.state === "device_limit" ? s : undefined;
     }, "A paused");
-    expect(paused.detail).toContain("Free links 2 computers. Pro links as many as you like.");
+    expect(paused.detail).toContain(limitText(2));
     expect(paused.detail).toContain("Remove a computer or subscribe");
     // The list is untouched, and the other two keep working.
     expect((await A.c.call("devices.list")).devices).toHaveLength(3);
@@ -348,16 +349,18 @@ describe("two devices through the relay", { timeout: 30_000 }, () => {
       kind: "text",
       body: { text: "ping" },
     });
-    // Each side wakes, then answers from inside the woken turn.
+    // Each side wakes, then answers from inside the woken turn. Once the message has arrived, a
+    // wake that brings nothing means the loop guard holds it.
     const turn = async (side: typeof A, self: Session, peer: Session) => {
-      const woke = await until(async () => {
-        const r = await side.c.call("turn.wake", {
-          sessionId: self.id,
-          listenerId: "listener-one",
-        });
-        return r.messages.length > 0 ? r : undefined;
-      }, "a wake").catch(() => undefined);
-      if (!woke) return false;
+      await until(async () => {
+        const { sessions } = await side.c.call("session.list", {});
+        return (sessions.find((s) => s.id === self.id)?.unreadCount ?? 0) > 0;
+      }, "the message");
+      const woke = await side.c.call("turn.wake", {
+        sessionId: self.id,
+        listenerId: "listener-one",
+      });
+      if (woke.messages.length === 0) return false;
       await side.c.call("message.send", {
         sessionId: self.id,
         to: peer.name,
@@ -413,9 +416,14 @@ describe("two devices through the relay", { timeout: 30_000 }, () => {
     const target = await remoteNamed(A.c, "api");
     const bId = (await B.c.call("devices.list")).devices.find((d) => d.self)?.deviceId;
     // B's session leaves, and A misses the update: it still lists "api".
-    relay.tamper = (f) => (f.t === "envelope" && f.fromDevice === bId ? null : f);
+    let dropped = false;
+    relay.tamper = (f) => {
+      if (f.t !== "envelope" || f.fromDevice !== bId) return f;
+      dropped = true;
+      return null;
+    };
     await B.c.call("session.unregister", { sessionId: b1.id });
-    await new Promise((r) => setTimeout(r, 400));
+    await until(() => dropped, "B's session update");
     relay.tamper = undefined;
     await A.c.call("message.send", {
       sessionId: a1.id,
