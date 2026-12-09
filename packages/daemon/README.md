@@ -2,7 +2,7 @@
 
 `convenod`: the local daemon. It serves the Conveno IPC protocol (JSON-RPC 2.0 over NDJSON) on a
 Unix socket or Windows named pipe, stores sessions and messages in SQLite, and tracks which sessions
-are alive. All rules (naming, liveness, lead, mailbox) come from `@conveno/core`.
+are alive. All rules (naming, liveness, mailbox) come from `@conveno/core`.
 
 This is a private workspace package. `@conveno/cli` bundles it and ships it as `dist/daemon.js`.
 
@@ -42,7 +42,7 @@ SIGINT or SIGTERM after closing cleanly.
 - Start log: a client that starts the daemon sends its stdout and stderr to `<data>/logs/daemon-start.log`, truncated at each start. It catches what the daemon prints before its own log is open, such as a crash at startup, and a failed start shows its last lines.
 - Hook lookup: `session.byHost` takes the hook's host pid and returns the one online session whose `hostPid` equals it. No walking to ancestors; none or two matches give `null`.
 - Liveness: every 15 s a session with no heartbeat for 45 s becomes away (`awaySince`), which changes
-  nothing else: it keeps its lead role, mail, questions to the person and permission requests. Away
+  nothing else: it keeps its mail, questions to the person and permission requests. Away
   for 10 minutes while its host runs, it counts as closed (`offline`), still with nothing else
   changing. A session whose `hostPid` (the CLI hosting the MCP server) is gone goes `offline` at once:
   its permission requests end, its questions go and its done watchers are told. Any call or heartbeat
@@ -51,15 +51,17 @@ SIGINT or SIGTERM after closing cleanly.
   session gets a full window to heartbeat again.
 - Identity: `session.register` adopts an existing row instead of making a new one when `resume`
   (or the same host process) matches it, so an MCP reconnect, `--resume` or a reopened window keeps
-  the id, name, mail and lead role. A merged or replaced id stays an alias for 7 days.
-- Lead: an assignment, not a presence. It changes only on a claim, a clear, the person removing the
-  lead, a background lead ending, or retention pruning it. A claim moves the old lead's reports to `lead`, its
-  helpers (the ones it started while leading), their requests and its done watches to the new lead.
+  the id, name and mail. A merged or replaced id stays an alias for 7 days.
+- Helpers: a helper is a background session driven over ACP (`helper` on the session view). Its
+  starter is the session that started it (`startedBy`), fixed for life; a merge of the starter
+  moves it to the survivor. When a helper goes idle, the daemon posts one short "finished" note
+  from the helper to its starter and keeps the whole last answer for the dashboard
+  (`helper.lastAnswer`). `helper.stop` stops a helper: a session may stop only helpers it started,
+  the person any helper on this computer. A helper whose starter is closed is stopped when it is idle.
 - Limits: a recipient may hold 1000 unread messages (`-32004` beyond that). One `message.inbox` or
   `message.deliver` response carries at most about 900 KB of messages; the rest stay unread for the
   next call.
-- Offline cleanup: an offline session is kept 7 days when it has unread mail (the lead too, while it
-  holds the role), 24 hours when it has none, and 5 minutes when a newer live session took its name
+- Offline cleanup: an offline session is kept 7 days when it has unread mail, 24 hours when it has none, and 5 minutes when a newer live session took its name
   in the same CLI and repo (its unread mail moves to that one first). Nothing is wiped at start.
   Open questions (`needs`) and done watches are kept in the store across a restart.
   `session.list` returns open sessions (away ones included); `includeOffline` also returns closed ones.

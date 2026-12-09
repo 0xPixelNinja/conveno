@@ -75,7 +75,7 @@ The shared server updates itself and restarts. On Windows the observer talks to 
 
 ### Answers Conveno cannot read
 
-A task's result is Codex's last agent message of the turn. A model (or a gateway in front of one) that answers with a reasoning item only, and no message, leaves Codex with no answer text (`last_agent_message: null` in its rollout). The lead then gets "finished the turn, but Conveno could not read its answer". That is the model's reply, not a lost message: use a model that answers with text.
+A helper's finished note carries Codex's last agent message of the turn. A model (or a gateway in front of one) that answers with a reasoning item only, and no message, leaves Codex with no answer text (`last_agent_message: null` in its rollout). Its starter then gets "<helper> finished: Conveno could not read its answer. Ask it if you need it." That is the model's reply, not a lost message: use a model that answers with text.
 
 Checked live with codex-cli 0.174.0, the real TUI and the Conveno daemon from this tree (scratch `CODEX_HOME` and data folder, no sign-in, a local fake model): a message woke the TUI's thread through `thread/queue/add` and showed as delivered; a pending approval in the TUI showed as a need and cleared when answered in the window. The Windows proxy path was not run.
 
