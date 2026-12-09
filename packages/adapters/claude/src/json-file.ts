@@ -1,7 +1,7 @@
 // Separate from @conveno/core's json-file.ts on purpose: this loader is strict JSON (comments and
 // trailing commas are refused, not rewritten) and its editor is the plain jsonc-parser one.
 import { readFile } from "node:fs/promises";
-import { applyEdits, modify } from "jsonc-parser";
+import { applyEdits, findNodeAtLocation, modify, parseTree } from "jsonc-parser";
 
 export type JsonObject = Record<string, unknown>;
 
@@ -74,9 +74,12 @@ export function editJson(file: LoadedJson, edits: JsonEdit[]): string {
   };
   const blank = file.raw === null || file.raw.trim() === "";
   for (const e of edits) {
-    // Formatting reflows the container it touches, so only do it for a new file or a replaced
-    // value; adding or deleting a key in the user's file leaves their other entries as written.
-    const format = blank || (e.value !== undefined && valueAt(file.value, e.path) !== undefined);
+    // Formatting reflows the container it touches, so a container the user wrote on one line is
+    // left as written; a multi-line one gets our entry laid out like the rest of the file.
+    const format =
+      blank ||
+      (e.value !== undefined && valueAt(file.value, e.path) !== undefined) ||
+      spansLines(text, e.path.slice(0, -1));
     text = applyEdits(
       text,
       modify(text, e.path, e.value, {
@@ -92,4 +95,15 @@ function valueAt(root: unknown, path: (string | number)[]): unknown {
   let cur = root;
   for (const k of path) cur = (cur as Record<string | number, unknown> | undefined)?.[k];
   return cur;
+}
+
+/** Whether the nearest existing container on `path` is written over more than one line. */
+function spansLines(text: string, path: (string | number)[]): boolean {
+  const root = parseTree(text);
+  if (!root) return false;
+  for (let n = path.length; n >= 0; n--) {
+    const node = findNodeAtLocation(root, path.slice(0, n));
+    if (node) return text.slice(node.offset, node.offset + node.length).includes("\n");
+  }
+  return false;
 }
