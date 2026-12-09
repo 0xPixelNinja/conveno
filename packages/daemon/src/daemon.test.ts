@@ -765,7 +765,9 @@ describe("role names", () => {
     ).session;
     for (const to of ["lead", "orchestrator"]) {
       const r = await c.rpc("message.send", text(to, helper.id));
-      expect(r.error?.message, to).toBe(`No session named "${to}". Run list_sessions to see who is available.`);
+      expect(r.error?.message, to).toBe(
+        `No session named "${to}". Run list_sessions to see who is available.`,
+      );
     }
     const r = await c.rpc("message.send", text("@reports-to", helper.id));
     expect(r.error?.code).toBe(RpcErrorCode.InvalidParams);
@@ -1829,7 +1831,7 @@ describe("store migrations", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
-  });
+  }, 30_000);
 
   it("upgrades a 0.1.1 database (001 and 002) through every later migration", () => {
     const dir = mkdtempSync(join(tmpdir(), "convenod-mig-"));

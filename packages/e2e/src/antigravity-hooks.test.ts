@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { antigravityAdapter } from "@conveno/adapter-antigravity";
-import { NOT_FROM_USER_NOTICE } from "@conveno/core";
+import { peerNotice } from "@conveno/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   type DaemonProc,
@@ -85,7 +85,7 @@ describe.skipIf(process.platform === "win32")("Antigravity CLI hook commands", (
       expect(json.injectSteps).toHaveLength(1);
       const text = json.injectSteps[0]?.systemMessage.systemMessage ?? "";
       expect(text).toContain(`for agy ${event}`);
-      expect(text).toContain(NOT_FROM_USER_NOTICE);
+      expect(text).toContain(peerNotice(nameOf((await sender.call("whoami")).text)));
     });
   }
 });

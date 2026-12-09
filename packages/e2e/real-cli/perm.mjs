@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Real-CLI check of ACP helper permissions (`conveno spawn <cli> --access read|edit|full`). Plain
-// Node (>= 24), no dependencies. This script plays the LEAD: it registers a fake lead session with
-// the daemon over its IPC, runs `conveno spawn` as its own child (so the spawner is found from the
-// process ancestry), answers the helpers' permission asks and reads their replies. See README.md.
+// Node (>= 24), no dependencies. This script plays the STARTER and the person: it registers a
+// stand-in session with the daemon over its IPC, runs `conveno spawn` as its own child (so the
+// starter is found from the process ancestry), reads the helpers' replies, and answers their
+// permission asks the way the person does on Conveno's screen (needs.answer over a cli connection). See README.md.
 //
 // Runs on the REAL home directory, because the real CLIs need your logins. It changes CLI config
 // through `conveno setup`, undone with `conveno uninstall` at the end unless --keep-installed.
@@ -24,7 +25,7 @@ import {
   restoreSettings,
   writeMarker,
 } from "./marker.ts";
-import { grepLog, judge, parseAsk, summaryTable, taskText, trim, workersFor } from "./perm.ts";
+import { askOf, grepLog, judge, summaryTable, taskText, trim, workersFor } from "./perm.ts";
 
 const USAGE = `Usage: node perm.mjs [options]
 
@@ -66,7 +67,7 @@ const CONVENO_BIN = CONVENO_IS_SCRIPT ? process.execPath : CONVENO;
 const CONVENO_PREFIX = CONVENO_IS_SCRIPT ? [resolve(CONVENO)] : [];
 const WORK = resolve(opt("--work-dir", mkdtempSync(join(tmpdir(), "cvn-perm-"))));
 mkdirSync(WORK, { recursive: true });
-const LEAD_NAME = `permlead-${NONCE}`;
+const STARTER_NAME = `permstarter-${NONCE}`;
 const DEFAULT_CLIS = "claude,codex,opencode,grok,antigravity";
 
 function dataDir() {
@@ -105,7 +106,7 @@ const report = {
   node: process.version,
   conveno: CONVENO,
   workDir: WORK,
-  lead: LEAD_NAME,
+  starter: STARTER_NAME,
   steps,
   results,
   summary: {},
@@ -178,7 +179,7 @@ function run(cmd, cmdArgs, o = {}) {
 }
 const conveno = (...a) => run(CONVENO_BIN, [...CONVENO_PREFIX, ...a]);
 
-/** Like `run`, but the event loop keeps going (the fake lead's heartbeat and inbox). */
+/** Like `run`, but the event loop keeps going (the stand-in starter's heartbeat and inbox). */
 function runAsync(cmd, cmdArgs, o = {}) {
   return new Promise((done) => {
     const plan = planSpawn(cmd, cmdArgs);
@@ -286,7 +287,7 @@ class Ipc {
 }
 
 /** Connect and run the mutual handshake: hello (the daemon proves the token), then auth. */
-async function connectIpc() {
+async function connectIpc(client = "mcp") {
   const token = readFileSync(join(dataDir(), "daemon.token"), "utf8").trim();
   if (!token) throw new Error("the daemon token file is empty");
   const socket = await new Promise((resolve, reject) => {
@@ -302,7 +303,7 @@ async function connectIpc() {
     const nonce = randomBytes(32).toString("hex");
     const hello = await ipc.call("hello", {
       protocolVersion: PROTOCOL_VERSION,
-      client: "mcp",
+      client,
       nonce,
     });
     const want = Buffer.from(hmac(token, `${PROTOCOL_VERSION} daemon ${nonce}`));
@@ -318,9 +319,9 @@ async function connectIpc() {
   }
 }
 
-/* ---------- the fake lead ---------- */
+/* ---------- the stand-in starter and the person ---------- */
 
-class Lead {
+class Starter {
   constructor(ipc, cwd) {
     this.ipc = ipc;
     this.cwd = cwd;
@@ -331,7 +332,7 @@ class Lead {
 
   async register() {
     const r = await this.ipc.call("session.register", {
-      name: LEAD_NAME,
+      name: STARTER_NAME,
       cli: "claude",
       cwd: this.cwd,
       pid: process.pid,
@@ -344,7 +345,7 @@ class Lead {
     return r.session;
   }
 
-  /** New messages for the lead, acked. */
+  /** New messages for the starter, acked. */
   async inbox() {
     const r = await this.ipc.call("message.inbox", {
       sessionId: this.id,
@@ -361,13 +362,47 @@ class Lead {
     return fresh;
   }
 
-  answer(requestId, answer) {
-    return this.ipc.call("permission.answer", { sessionId: this.id, requestId, answer });
-  }
-
   async unregister() {
     clearInterval(this.beat);
     if (this.id) await this.ipc.call("session.unregister", { sessionId: this.id }).catch(() => {});
+    this.ipc.close();
+  }
+}
+
+/** The person: reads each helper's open permission asks and answers them like the app does. */
+class Person {
+  constructor(ipc) {
+    this.ipc = ipc;
+    this.seen = new Set();
+  }
+
+  /** Asks not seen yet, from the helpers' open needs. */
+  async asks() {
+    const { sessions } = await this.ipc.call("session.list", { includeOffline: false });
+    const fresh = [];
+    for (const s of sessions) {
+      for (const n of s.needsYou ?? []) {
+        const key = `${s.id}/${n.id}`;
+        if (n.kind !== "permission" || this.seen.has(key)) continue;
+        this.seen.add(key);
+        fresh.push({ sessionId: s.id, need: n, ask: askOf(s.name, n) });
+      }
+    }
+    return fresh;
+  }
+
+  answer(sessionId, need, effect) {
+    const option = (need.options ?? []).find((o) => o.effect === effect);
+    if (!option) throw new Error(`no ${effect} option on ${need.id}`);
+    return this.ipc.call("needs.answer", {
+      sessionId,
+      id: need.id,
+      answer: { optionId: option.id },
+      via: "tui",
+    });
+  }
+
+  close() {
     this.ipc.close();
   }
 }
@@ -379,30 +414,32 @@ function spawnLogFor(name) {
   return existsSync(file) ? readFileSync(file, "utf8") : "";
 }
 
-/** Helpers in flight. The one pump below reads the lead's inbox and routes each message to its helper. */
+/** Helpers in flight. The one pump below reads the starter's inbox and the open asks and routes each to its helper. */
 const live = [];
 
 const findByName = (name) =>
   live.find((w) => w.names.has(name) || [...w.names].some((n) => name.startsWith(n)));
 
-async function dispatch(lead, m) {
-  if (m.kind === "system") {
-    const a = parseAsk(m.body);
-    const w = a && findByName(a.worker);
-    if (!a || !w) return;
-    w.out.asks.push(a);
-    w.timings.firstAskMs ??= w.at();
-    const sc = w.spec;
-    console.log(`   [${w.label}] ask: ${a.kind}: ${trim(a.title, 100)} -> ${sc.answer}`);
-    w.ev.push([w.at(), `ask ${a.kind} "${trim(a.title, 120)}" request ${a.requestId}`]);
-    try {
-      await lead.answer(a.requestId, sc.answer);
-      w.timings.answeredMs ??= w.at();
-      w.ev.push([w.at(), `answered ${sc.answer}`]);
-    } catch (e) {
-      w.ev.push([w.at(), `answer failed: ${e.message}`]);
-    }
-  } else if (m.kind === "text") {
+async function onAsk(person, { sessionId, need, ask: a }) {
+  const w = a && findByName(a.worker);
+  if (!a || !w) return;
+  w.out.asks.push(a);
+  w.timings.firstAskMs ??= w.at();
+  const sc = w.spec;
+  console.log(`   [${w.label}] ask: ${a.kind}: ${trim(a.title, 100)} -> ${sc.answer}`);
+  w.ev.push([w.at(), `ask ${a.kind} "${trim(a.title, 120)}" request ${a.requestId}`]);
+  try {
+    await person.answer(sessionId, need, sc.answer);
+    w.timings.answeredMs ??= w.at();
+    w.ev.push([w.at(), `answered ${sc.answer}`]);
+  } catch (e) {
+    w.ev.push([w.at(), `answer failed: ${e.message}`]);
+  }
+}
+
+async function dispatch(m) {
+  if (m.kind === "text") {
+    if (m.finished) return;
     const text = String(m.body?.text ?? "");
     const w = (m.fromName && findByName(m.fromName)) || live.find((x) => text.includes(x.tag));
     if (!w) return;
@@ -420,11 +457,12 @@ async function dispatch(lead, m) {
 }
 
 const pump = { stop: false, done: undefined };
-function startPump(lead) {
+function startPump(starter, person) {
   pump.done = (async () => {
     while (!pump.stop) {
       try {
-        for (const m of await lead.inbox()) await dispatch(lead, m);
+        for (const m of await starter.inbox()) await dispatch(m);
+        for (const a of await person.asks()) await onAsk(person, a);
       } catch (e) {
         for (const w of live) w.ev.push([w.at(), `inbox failed: ${e.message}`]);
       }
@@ -441,7 +479,7 @@ async function runWorker(cli, sc) {
   for (const f of sc.seed) writeFileSync(join(folder, f), `${f}\n`);
   const tag = `${NONCE}-${cli.slice(0, 3)}-${sc.id}`;
   const workerName = `pw-${cli.slice(0, 4)}-${sc.id}-${NONCE}`;
-  const task = taskText(sc.id, LEAD_NAME, tag, IS_WIN);
+  const task = taskText(sc.id, STARTER_NAME, tag, IS_WIN);
   const t0 = Date.now();
   const w = {
     label,
@@ -456,7 +494,7 @@ async function runWorker(cli, sc) {
   live.push(w);
   const { out, ev, timings } = w;
 
-  // The spawn runs as our child, so its process ancestry finds the fake lead. It returns once the
+  // The spawn runs as our child, so its process ancestry finds the stand-in starter. It returns once the
   // helper registered; asks can only come after that, but the pump listens during the spawn too.
   const spawnP = convenoAsync(
     [
@@ -645,10 +683,10 @@ console.log(
   "   --acp-adapters lets ACP helpers fetch the Claude and Codex adapters with npx, when this build has it)",
 );
 console.log(
-  `2. Register a fake lead session "${LEAD_NAME}" with the daemon (heartbeat every 10 s).`,
+  `2. Register a stand-in starter session "${STARTER_NAME}" with the daemon (heartbeat every 10 s).`,
 );
 console.log(
-  `3. For each of ${targets.join(", ")} and each helper (${workers.map((s) => `${s.id}: --access ${s.access}, lead ${s.answer === "deny" ? "denies" : "allows"} every ask`).join("; ")}):`,
+  `3. For each of ${targets.join(", ")} and each helper (${workers.map((s) => `${s.id}: --access ${s.access}, the person ${s.answer === "deny" ? "denies" : "allows"} every ask`).join("; ")}):`,
 );
 console.log(
   "   run `conveno spawn <cli> --access <level> --task ...` as a child of this script in its own folder,",
@@ -657,7 +695,7 @@ console.log(
   `   all ${targets.length * workers.length} helpers ${concurrency > 0 ? `at most ${concurrency} at a time` : "at once"}; answer their permission asks, read their replies, then \`conveno stop\` each.`,
 );
 console.log(
-  `4. ${flag("--keep-installed") ? "Leave Conveno installed." : "Unregister the lead, conveno daemon stop, conveno uninstall --yes, restore settings.json."}`,
+  `4. ${flag("--keep-installed") ? "Leave Conveno installed." : "Unregister the starter, conveno daemon stop, conveno uninstall --yes, restore settings.json."}`,
 );
 console.log(`   Each helper is one real model run, up to ${WORKER_MS / 1000} s each.`);
 let approved = flag("--approve-setup");
@@ -676,7 +714,8 @@ if (!approved) {
 }
 
 let setupAttempted = false;
-let lead;
+let starter;
+let person;
 const settingsBefore = existsSync(SETTINGS_FILE) ? readFileSync(SETTINGS_FILE, "utf8") : null;
 try {
   setupAttempted = true;
@@ -712,19 +751,24 @@ try {
     return { detail: s.out.split("\n")[0], data: { start: r.out, status: s.out } };
   });
 
-  const reg = await step("lead", "fake lead session registers over the daemon IPC", async () => {
-    const ipc = await connectIpc();
-    lead = new Lead(ipc, WORK);
-    const s = await lead.register();
-    return { detail: `${s.name} (daemon ${ipc.daemonVersion ?? "?"}, ${socketPath()})` };
-  });
+  const reg = await step(
+    "starter",
+    "stand-in starter session registers over the daemon IPC",
+    async () => {
+      const ipc = await connectIpc();
+      starter = new Starter(ipc, WORK);
+      person = new Person(await connectIpc("cli"));
+      const s = await starter.register();
+      return { detail: `${s.name} (daemon ${ipc.daemonVersion ?? "?"}, ${socketPath()})` };
+    },
+  );
 
   if (reg.status === "pass") {
     await step(
       "workers",
       `${targets.length * workers.length} helpers (${workers.map((w) => w.id).join(", ")} x ${targets.join(", ")}), ${concurrency > 0 ? `${concurrency} at a time` : "all at once"}`,
       async () => {
-        startPump(lead);
+        startPump(starter, person);
         const jobs = targets.flatMap((cli) => workers.map((spec) => ({ cli, spec })));
         await runAll(jobs, concurrency > 0 ? concurrency : jobs.length);
         pump.stop = true;
@@ -736,7 +780,8 @@ try {
   }
 } finally {
   pump.stop = true;
-  await lead?.unregister().catch(() => undefined);
+  await starter?.unregister().catch(() => undefined);
+  person?.close();
   if (setupAttempted && !flag("--keep-installed")) {
     await step(
       "uninstall",

@@ -34,12 +34,7 @@ describe("liveness when a host CLI dies", () => {
     if (t) await removeEnv(t);
   });
 
-  it("leaves the list within the sweep window, keeps the lead role and keeps mail for it", async () => {
-    expect((await doomed.call("orchestrate")).isError).toBe(false);
-    expect((await survivor.call("send", { to: "orchestrator", text: "alive?" })).isError).toBe(
-      false,
-    );
-
+  it("leaves the list within the sweep window and keeps mail for it", async () => {
     // Crash the host CLI and its MCP server: no unregister, so only the sweep can notice.
     const killedAt = Date.now();
     doomed.killHost();
@@ -52,13 +47,9 @@ describe("liveness when a host CLI dies", () => {
     // One sweep period is 15 s; allow a little more.
     expect(Date.now() - killedAt).toBeLessThan(25_000);
 
-    // The lead is an assignment: a closed lead keeps it, and its mail waits for it.
-    const toOrch = await survivor.call("send", { to: "orchestrator", text: "anyone?" });
-    expect(toOrch.isError).toBe(false);
-    expect(toOrch.text).toContain(`${doomedName} is closed. It gets this when it is opened again.`);
-
     const toDead = await survivor.call("send", { to: doomedName, text: "you there?" });
     expect(toDead.isError).toBe(false);
+    expect(toDead.text).toContain(`${doomedName} is closed. It gets this when it is opened again.`);
   });
 
   it("a replacement session reuses the freed name", async () => {

@@ -14,7 +14,6 @@ import {
   hostAlive,
   ownSession,
   parseCliVersion,
-  pruneIfNew,
   startTurnContext,
   type TurnEndNote,
   type TurnReport,
@@ -44,7 +43,6 @@ interface ServerEntry {
  * or 2.1.x releases; OpenCode 1 is not supported.
  */
 export const MIN_VERSION: readonly [number, number, number] = [2, 2, 1];
-const MIN_TEXT = MIN_VERSION.join(".");
 
 /**
  * The global config directory: `OPENCODE_CONFIG_DIR` when it is an absolute path (OpenCode then
@@ -277,7 +275,7 @@ async function planPlugin(
   if (version === undefined) return [];
   const changes: ConfigChange[] = [];
   const old = await readText(oldPluginPath(env));
-  if (old !== null && old.startsWith(PLUGIN_MARKER_PREFIX)) {
+  if (old?.startsWith(PLUGIN_MARKER_PREFIX)) {
     changes.push({
       component: "hooks",
       kind: "update",
