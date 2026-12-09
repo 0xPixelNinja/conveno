@@ -99,19 +99,16 @@ describe("needs you rows", () => {
     );
   });
 
-  it("says plainly when waking stopped", () => {
+  it("shows a short pause in the table and the full reason in the detail", () => {
     const base = { status: "idle" as const };
+    const hourly = { ...base, wakeStopped: { reason: "hourly" as const, since: SINCE } };
     expect(stateText({ ...base, wakeStopped: { reason: "chain", since: SINCE } })).toBe(
-      "Stopped waking itself. Type in its window to go on.",
+      "paused · back-and-forth limit",
     );
-    expect(stateText({ ...base, wakeStopped: { reason: "hourly", since: SINCE } })).toBe(
-      wakeStopText("hourly"),
-    );
+    expect(stateText(hourly)).toBe("paused · hourly limit");
+    expect(stateText(hourly, undefined, true)).toBe(wakeStopText("hourly"));
     // A background helper has no window: the person's message is how it goes on.
-    expect(
-      stateText({ ...base, deliveryTier: "acp", wakeStopped: { reason: "chain", since: SINCE } }),
-    ).toBe("Stopped waking itself. Send it a message to go on.");
-    expect(wakeStopText("hourly")).toContain("hourly limit");
+    expect(wakeStopText("chain", "acp")).toContain("Send it a message");
   });
 
   it("keeps the tool out twice", () => {

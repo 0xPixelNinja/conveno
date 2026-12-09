@@ -180,7 +180,9 @@ export function stateText(
   const since = s.awaySince ? Date.parse(s.awaySince) : Number.NaN;
   if (!Number.isNaN(since)) return `away since ${clock(since, now)}`;
   if (s.wakeStopped && s.status !== "busy")
-    return wakeStopText(s.wakeStopped.reason, s.deliveryTier);
+    return doing
+      ? wakeStopText(s.wakeStopped.reason, s.deliveryTier)
+      : `paused · ${s.wakeStopped.reason === "hourly" ? "hourly limit" : "back-and-forth limit"}`;
   const word = stateWord(s);
   const text = s.statusText?.trim() ?? "";
   if (needsYou(s) || wasDenied(s)) return text || word;
