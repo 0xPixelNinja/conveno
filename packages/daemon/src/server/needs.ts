@@ -182,17 +182,28 @@ function canAsk(daemon: Daemon, id: string | null | undefined, helper: string): 
 }
 
 /**
- * Where a helper's new need is also asked: the lead, or else the session that last messaged the
- * helper, when its window can show a question box. Otherwise only Conveno's screen and the
- * helper's own window.
+ * Who gave `row` its work: the session behind its open task, or else the one that started it (a
+ * background helper). A session nobody gave work to and nobody started has none: its need is not
+ * anyone else's business.
  */
-function askerFor(daemon: Daemon, row: { id: string }): SessionId | undefined {
-  const lead = orchestratorNow(daemon);
-  // The lead's own needs stay on Conveno's screen: never sent on to a helper that messaged it.
-  if (lead === row.id) return undefined;
-  if (canAsk(daemon, lead, row.id)) return lead;
-  const last = daemon.store.lastSenderTo(row.id, DAEMON_SENDER_ID);
-  return canAsk(daemon, last, row.id) ? last : undefined;
+function giverOf(daemon: Daemon, row: { id: string; spawnedBy?: string }): SessionId | undefined {
+  const tasks = (daemon.openTasks.get(row.id) ?? []).filter((t) => t.closed !== true);
+  const task = tasks[tasks.length - 1];
+  if (task !== undefined) {
+    const from = task.lead ?? orchestratorNow(daemon);
+    if (from !== null) return from;
+  }
+  return row.spawnedBy === undefined ? undefined : resolveId(daemon, row.spawnedBy)?.id;
+}
+
+/**
+ * Where a helper's new need is also asked: the session that gave it an open task, or that started
+ * it, when its window can show a question box. Never the lead just for being the lead. Otherwise
+ * only Conveno's screen and the session's own window.
+ */
+function askerFor(daemon: Daemon, row: { id: string; spawnedBy?: string }): SessionId | undefined {
+  const from = giverOf(daemon, row);
+  return canAsk(daemon, from, row.id) ? from : undefined;
 }
 
 /**
@@ -293,21 +304,18 @@ function requestOf(n: Pick<NeedsYou, "kind" | "text" | "tool" | "options">): str
 }
 
 /**
- * One notice to the lead when one of its own helpers (one that reports to it, or a window working
- * on an open task from it) starts waiting on the person. A session that is neither is not the
+ * One notice to the lead when one of its own helpers (one it gave an open task, or started) starts waiting on the person. A session that is neither is not the
  * lead's business, and the notice would wake it for nothing. Addressed to `lead`, so it moves with the role in a swap; kept while the lead
  * is away.
  */
 function tellLead(
   daemon: Daemon,
-  row: { id: string; name: string; cli: string; reportsTo?: string },
+  row: { id: string; name: string; cli: string; spawnedBy?: string },
   need: NeedsYou,
 ): void {
   const lead = orchestratorNow(daemon);
-  const upstream = row.reportsTo === undefined ? undefined : resolveId(daemon, row.reportsTo)?.id;
   if (lead === null || lead === row.id) return;
-  const onLeadTask = (daemon.openTasks.get(row.id) ?? []).some((t) => (t.lead ?? lead) === lead);
-  if (upstream !== lead && !onLeadTask) return;
+  if (giverOf(daemon, row) !== lead) return;
   const who = cliDescriptor(row.cli)?.name ?? row.cli;
   sendNotice(
     daemon,

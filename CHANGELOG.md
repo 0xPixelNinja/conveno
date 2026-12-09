@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A question from a session in an unrelated project no longer shows up in another window. Conveno now sends a helper's question or permission request on only to the session that gave it a task or started it. Otherwise it stays in that window and on Conveno's screen.
+- The lead no longer moves on its own. A new window in the lead's folder does not take over the role, and a window of your preferred tool does not become the lead when it opens. You set the lead yourself.
+
 ## 0.2.6-rc.3 (2026-12-09)
 
 ### Fixed

@@ -925,15 +925,14 @@ describe("preferred lead", () => {
   const save = (leadCli: string) =>
     writeFileSync(join(h.dir, "settings.json"), JSON.stringify({ leadCli }));
 
-  it("makes a session of the saved CLI the lead when nobody leads, with the usual notice", async () => {
+  it("never makes a session the lead by itself, saved CLI or not", async () => {
     save("codex");
     const c = await h.authed();
     const other = (await register(c)).session;
     expect(other.isOrchestrator).toBe(false);
     const a = (await register(c, { cli: "codex" })).session;
-    expect(a.isOrchestrator).toBe(true);
-    const inbox = await c.call("message.inbox", { sessionId: a.id });
-    expect(bodyOf(inbox.messages[0]).event).toBe("orchestrator.granted");
+    expect(a.isOrchestrator).toBe(false);
+    expect((await c.call("session.list", {})).sessions.some((s) => s.isOrchestrator)).toBe(false);
   });
 
   it("leaves an online lead alone", async () => {
@@ -947,13 +946,9 @@ describe("preferred lead", () => {
     expect(list.find((s) => s.id === a.id)?.isOrchestrator).toBe(true);
   });
 
-  it("does nothing for another CLI or with no saved choice, and reads the file at register time", async () => {
+  it("does nothing with no saved choice", async () => {
     const c = await h.authed();
     expect((await register(c, { cli: "codex" })).session.isOrchestrator).toBe(false);
-    save("codex");
-    expect((await register(c, { cli: "claude" })).session.isOrchestrator).toBe(false);
-    const again = (await register(c, { cli: "codex" })).session;
-    expect(again.isOrchestrator).toBe(true);
   });
 });
 
@@ -1459,10 +1454,10 @@ describe("liveness", () => {
     h.daemon.sweep();
     const queued = await c.call("message.send", text("orchestrator", b.id));
     expect(queued.deliveredTo).toMatchObject({ id: a.id, presence: "offline" });
-    // A new window in its folder is the lead's session again, name and role kept.
+    // A new window in its folder is a session of its own: the role stays with the closed lead.
     const again = await register(c, { hostPid: 5003 });
-    expect(again.session.id).toBe(a.id);
-    expect(again.session.isOrchestrator).toBe(true);
+    expect(again.session.id).not.toBe(a.id);
+    expect(again.session.isOrchestrator).toBe(false);
     const byId = await c.call("message.send", text(a.id, b.id));
     expect(byId.deliveredTo.id).toBe(a.id);
   });

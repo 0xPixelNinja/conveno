@@ -106,16 +106,16 @@ describe("helper needs in the lead's window", () => {
     expect(got[0]).not.toContain("show_need");
   });
 
-  it("falls back to the session that last messaged the helper, and then to no one", async () => {
+  it("asks the lead that gave the helper a task, and no one else", async () => {
     const t = await team({ claim: false });
     const otherC = await h.authed("mcp");
     const other = (await register(otherC, { name: "peer", hostPid: 71, forms: true })).session;
+    await otherC.call("orchestrator.claim", { sessionId: other.id });
     await otherC.call("message.send", {
       sessionId: other.id,
       to: t.helper.id,
       kind: "text",
       body: { text: "please look" },
-      wake: false,
     });
     const a = await t.helperC.call("needs.set", { sessionId: t.helper.id, need: permission });
     expect(a.need.askIn).toBe(other.id);
@@ -126,6 +126,41 @@ describe("helper needs in the lead's window", () => {
       need: { ...permission, id: "p2" },
     });
     expect(b.need.askIn).toBeUndefined();
+  });
+
+  it("an unrelated session's question never reaches the lead's window", async () => {
+    const t = await team();
+    const strangerC = await h.authed("adapter");
+    const stranger = (await register(strangerC, { name: "larynth", cli: "claude", hostPid: 90 }))
+      .session;
+    // It was once messaged by the lead's helper, which is not a task from anyone.
+    await t.helperC.call("message.send", {
+      sessionId: t.helper.id,
+      to: stranger.id,
+      kind: "text",
+      body: { text: "fyi" },
+      wake: false,
+    });
+    const { need } = await strangerC.call("needs.set", {
+      sessionId: stranger.id,
+      need: permission,
+    });
+    expect(need.askIn).toBeUndefined();
+    expect(await notes(t.leadC, t.lead.id)).toHaveLength(0);
+    expect((await needOf(stranger.id))?.id).toBe("p1");
+  });
+
+  it("a spawned helper's need goes to the session that started it, not to the lead", async () => {
+    const t = await team();
+    const mainC = await h.authed("mcp");
+    const main = (await register(mainC, { name: "spawner", hostPid: 72, forms: true })).session;
+    const hc = await h.authed("adapter");
+    const helper = (
+      await register(hc, { name: "w2", cli: "codex", spawned: true, acp: true, spawnedBy: main.id })
+    ).session;
+    const { need } = await hc.call("needs.set", { sessionId: helper.id, need: permission });
+    expect(need.askIn).toBe(main.id);
+    expect(await notes(t.leadC, t.lead.id)).toHaveLength(0);
   });
 
   it("presents one need at a time and takes its answer once, from that connection only", async () => {
