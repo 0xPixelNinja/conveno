@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:fce642cc5a197589adfe4ef46969cc3ea6492189ce463540ffbd45eaabaab015 synced: 2026-12-08 -->
+<!-- source: README.md sha256:8bd5623ca772ad1e149a3fef4de5a17014bfae504e5d6e82a204b9e054051108 synced: 2026-12-08 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -74,7 +74,7 @@ Claude Code に、昼までに失敗している認証テストを直し、ロ�
 
 ### セッションの手が足りないときのヘルパー
 
-`n` を押し、ツールを選んでタスクを渡します。ウィンドウのないバックグラウンドのセッションであるヘルパーとして始まるか、様子を見たり引き継いだりできるターミナルウィンドウで始まります。どのセッションもヘルパーを起動できます。ヘルパーは止めるまで動き続けます。Conveno で止められるほか、起動したセッションも `stop_helper` で止められます。ヘルパーは作業を終えるたびに、起動したセッションへ、最後の回答の終わりの部分を添えた短い「完了」のメモを 1 つ送ります。残りは Conveno の画面にあります。ヘルパーは、アクセスレベルで許可されていない操作をする前に、Conveno の画面であなたに確認します。
+`n` を押し、ツールを選んでタスクを渡します。ウィンドウのないバックグラウンドのセッションであるヘルパーとして始まるか、新しいターミナルウィンドウで普通のセッションとして始まります。どのセッションもヘルパーを起動できます。ヘルパーは止めるまで動き続けます。Conveno で止められるほか、起動したセッションも `stop_helper` で止められます。ヘルパーは作業を終えるたびに、起動したセッションへ、最後の回答の終わりの部分を添えた短い「完了」のメモを 1 つ送ります。残りは Conveno の画面にあります。ヘルパーは、アクセスレベルで許可されていない操作をする前に、Conveno の画面であなたに確認します。
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-helper-narrow-dark.svg">

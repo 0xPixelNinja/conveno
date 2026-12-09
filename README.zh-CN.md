@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:fce642cc5a197589adfe4ef46969cc3ea6492189ce463540ffbd45eaabaab015 synced: 2026-12-08 -->
+<!-- source: README.md sha256:8bd5623ca772ad1e149a3fef4de5a17014bfae504e5d6e82a204b9e054051108 synced: 2026-12-08 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -74,7 +74,7 @@ conveno
 
 ### 会话人手不够时，叫协助会话
 
-按 `n`，选一个工具，给它一个任务。它会作为协助会话启动，也就是没有窗口的后台会话；也可以在一个终端窗口里启动，你能看着它，也能随时接手。任何会话也都可以启动协助会话。协助会话会一直运行，直到被停止：你可以在 Conveno 里停止它，启动它的会话也可以用 `stop_helper` 停止它。每次它完成工作，启动它的会话会收到一条简短的“已完成”通知，附上它最后一次回答的结尾，其余内容在 Conveno 的界面上。协助会话遇到超出其访问级别的操作，会先在 Conveno 的界面上询问你。
+按 `n`，选一个工具，给它一个任务。它会作为协助会话启动，也就是没有窗口的后台会话；也可以作为普通会话在一个新的终端窗口里启动。任何会话也都可以启动协助会话。协助会话会一直运行，直到被停止：你可以在 Conveno 里停止它，启动它的会话也可以用 `stop_helper` 停止它。每次它完成工作，启动它的会话会收到一条简短的“已完成”通知，附上它最后一次回答的结尾，其余内容在 Conveno 的界面上。协助会话遇到超出其访问级别的操作，会先在 Conveno 的界面上询问你。
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-helper-narrow-dark.svg">

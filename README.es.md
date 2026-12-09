@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:fce642cc5a197589adfe4ef46969cc3ea6492189ce463540ffbd45eaabaab015 synced: 2026-12-08 -->
+<!-- source: README.md sha256:8bd5623ca772ad1e149a3fef4de5a17014bfae504e5d6e82a204b9e054051108 synced: 2026-12-08 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -74,7 +74,7 @@ Inicio lista todas las sesiones con lo que hace cada una, agrupadas por carpeta,
 
 ### Auxiliares cuando una sesión necesita más manos
 
-Pulsa `n`, elige una herramienta y dale una tarea. Empieza como auxiliar, una sesión en segundo plano sin ventana, o en una ventana de terminal que puedes mirar y tomar el control. Cualquier sesión también puede iniciar auxiliares. Un auxiliar sigue activo hasta que lo detienen: puedes detenerlo en Conveno, y la sesión que lo inició puede detenerlo con `stop_helper`. Cada vez que termina, la sesión que lo inició recibe una nota breve de "terminado" con el final de su última respuesta, y el resto está en la pantalla de Conveno. Un auxiliar te pregunta a ti en la pantalla de Conveno antes de hacer algo que su nivel de acceso no cubre.
+Pulsa `n`, elige una herramienta y dale una tarea. Empieza como auxiliar, una sesión en segundo plano sin ventana, o como una sesión normal en una nueva ventana de terminal. Cualquier sesión también puede iniciar auxiliares. Un auxiliar sigue activo hasta que lo detienen: puedes detenerlo en Conveno, y la sesión que lo inició puede detenerlo con `stop_helper`. Cada vez que termina, la sesión que lo inició recibe una nota breve de "terminado" con el final de su última respuesta, y el resto está en la pantalla de Conveno. Un auxiliar te pregunta a ti en la pantalla de Conveno antes de hacer algo que su nivel de acceso no cubre.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-helper-narrow-dark.svg">

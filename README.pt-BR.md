@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:fce642cc5a197589adfe4ef46969cc3ea6492189ce463540ffbd45eaabaab015 synced: 2026-12-08 -->
+<!-- source: README.md sha256:8bd5623ca772ad1e149a3fef4de5a17014bfae504e5d6e82a204b9e054051108 synced: 2026-12-08 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -74,7 +74,7 @@ A tela inicial lista todas as sessões com o que cada uma está fazendo, agrupad
 
 ### Auxiliares quando uma sessão precisa de mais mãos
 
-Pressione `n`, escolha uma ferramenta e dê a ela uma tarefa. Ela começa como auxiliar, uma sessão em segundo plano sem janela, ou em uma janela de terminal que você pode acompanhar e assumir. Qualquer sessão também pode iniciar auxiliares. Um auxiliar continua ativo até ser parado: você pode pará-lo no Conveno, e a sessão que o iniciou pode pará-lo com `stop_helper`. Cada vez que ele termina, a sessão que o iniciou recebe uma nota curta de "concluído" com o fim da última resposta dele, e o resto está na tela do Conveno. Um auxiliar pergunta a você, na tela do Conveno, antes de fazer algo que o nível de acesso dele não cobre.
+Pressione `n`, escolha uma ferramenta e dê a ela uma tarefa. Ela começa como auxiliar, uma sessão em segundo plano sem janela, ou como uma sessão normal em uma nova janela de terminal. Qualquer sessão também pode iniciar auxiliares. Um auxiliar continua ativo até ser parado: você pode pará-lo no Conveno, e a sessão que o iniciou pode pará-lo com `stop_helper`. Cada vez que ele termina, a sessão que o iniciou recebe uma nota curta de "concluído" com o fim da última resposta dele, e o resto está na tela do Conveno. Um auxiliar pergunta a você, na tela do Conveno, antes de fazer algo que o nível de acesso dele não cobre.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-helper-narrow-dark.svg">

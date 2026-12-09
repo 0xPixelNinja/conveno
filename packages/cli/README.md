@@ -49,7 +49,7 @@ Home lists every session with what it is doing, grouped by folder, with the help
 
 ### Helpers when a session needs more hands
 
-Press `n`, pick a tool and give it a task. It starts as a helper, a background session with no window, or in a terminal window you can watch and take over. Any session can start a helper too. A helper stays until it is stopped: you can stop it in Conveno, and the session that started it can stop it with `stop_helper`. Each time it finishes, the session that started it gets one short "finished" note with the end of its last answer, and the rest is on Conveno's screen. A helper asks you on Conveno's screen before it does anything its access level doesn't cover.
+Press `n`, pick a tool and give it a task. It starts as a helper, a background session with no window, or as a normal session in a new terminal window. Any session can start a helper too. A helper stays until it is stopped: you can stop it in Conveno, and the session that started it can stop it with `stop_helper`. Each time it finishes, the session that started it gets one short "finished" note with the end of its last answer, and the rest is on Conveno's screen. A helper asks you on Conveno's screen before it does anything its access level doesn't cover.
 
 <img alt="Starting a helper from the Conveno home screen. A dialog asks you to check the details: a Codex session in ~/code/shop, in the background, allowed to read and edit, with the task: write tests for the cart." src="https://raw.githubusercontent.com/0xPixelNinja/conveno/main/brand/assets/readme-helper-light.svg?sanitize=true">
 

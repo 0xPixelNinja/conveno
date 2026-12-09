@@ -1,4 +1,4 @@
-<!-- source: README.md sha256:fce642cc5a197589adfe4ef46969cc3ea6492189ce463540ffbd45eaabaab015 synced: 2026-12-08 -->
+<!-- source: README.md sha256:8bd5623ca772ad1e149a3fef4de5a17014bfae504e5d6e82a204b9e054051108 synced: 2026-12-08 -->
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-poster-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="brand/assets/readme-poster-narrow-light.svg">
@@ -74,7 +74,7 @@ Claude Code에게 점심 전까지 실패하는 인증 테스트를 고치고 �
 
 ### 세션의 손이 모자랄 때 쓰는 헬퍼
 
-`n`을 누르고 도구를 고른 다음 작업을 맡깁니다. 창이 없는 백그라운드 세션인 헬퍼로 시작하거나, 지켜보다가 직접 이어받을 수 있는 터미널 창에서 시작합니다. 어느 세션이든 헬퍼를 시작할 수 있습니다. 헬퍼는 멈추기 전까지 계속 실행됩니다. Conveno에서 멈출 수 있고, 시작한 세션도 `stop_helper`로 멈출 수 있습니다. 헬퍼가 작업을 끝낼 때마다, 시작한 세션은 마지막 답변의 끝부분이 담긴 짧은 "완료" 메모를 하나 받습니다. 나머지는 Conveno 화면에 있습니다. 헬퍼는 접근 수준이 허용하지 않는 작업을 하기 전에, Conveno 화면에서 사용자에게 먼저 물어봅니다.
+`n`을 누르고 도구를 고른 다음 작업을 맡깁니다. 창이 없는 백그라운드 세션인 헬퍼로 시작하거나, 새 터미널 창에서 일반 세션으로 시작합니다. 어느 세션이든 헬퍼를 시작할 수 있습니다. 헬퍼는 멈추기 전까지 계속 실행됩니다. Conveno에서 멈출 수 있고, 시작한 세션도 `stop_helper`로 멈출 수 있습니다. 헬퍼가 작업을 끝낼 때마다, 시작한 세션은 마지막 답변의 끝부분이 담긴 짧은 "완료" 메모를 하나 받습니다. 나머지는 Conveno 화면에 있습니다. 헬퍼는 접근 수준이 허용하지 않는 작업을 하기 전에, Conveno 화면에서 사용자에게 먼저 물어봅니다.
 
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="brand/assets/readme-helper-narrow-dark.svg">
