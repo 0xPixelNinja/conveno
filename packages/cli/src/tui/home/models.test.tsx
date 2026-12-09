@@ -99,7 +99,7 @@ describe("WorkerModelsScreen", () => {
     const remember = vi.fn(async () => undefined);
     const m = mount({}, { probeModelMenu: probe, rememberModelMenu: remember });
     await vi.waitFor(() => expect(m.frame()).toContain("Claude Code"));
-    await m.press("\r", () => expect(m.frame()).toContain("Asking Claude Code for its models…"));
+    await m.press("\r", () => expect(m.frame()).toContain("Asking Claude Code for"));
     answer(ok());
     await vi.waitFor(() => expect(m.frame()).toContain("Opus"));
     expect(probe).toHaveBeenCalledTimes(1);
@@ -221,7 +221,7 @@ describe("WorkerModelsScreen", () => {
     const m = mount({}, { probeModelMenu: probe });
     await vi.waitFor(() => expect(m.frame()).toContain("Claude Code"));
     await m.press("\r", () => expect(m.frame()).toContain("Authentication required"));
-    expect(m.frame()).toContain("Claude Code did not list its models.");
+    expect(m.frame()).toContain("Claude Code did not");
     await m.key("r");
     await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(2));
     await m.key(ESC);

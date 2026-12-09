@@ -50,7 +50,7 @@ export const ACCOUNT_TEXT: Partial<Record<AccountErrorCode, string>> = {
 };
 
 /** Why the link to other computers is off, by relay state, in the app's words. */
-export const RELAY_TEXT: Partial<Record<RelayState, string>> = {
+const RELAY_TEXT: Partial<Record<RelayState, string>> = {
   logged_out: "You're not signed in. Sign in from Other computers.",
   unpaired: "This computer isn't linked yet. Open Other computers to link it.",
   device_limit: "Free links 2 computers. Pro links as many as you like.",
@@ -72,10 +72,10 @@ export function reasonOf(e: unknown, fallback = "That did not work."): string {
 }
 
 /** The session's window is closed. */
-export const isClosed = (s: Pick<Session, "status">): boolean => s.status === "offline";
+const isClosed = (s: Pick<Session, "status">): boolean => s.status === "offline";
 
 /** The session missed its heartbeats and has not come back; its window may still be open. */
-export const isAway = (s: Pick<Session, "status" | "awaySince">): boolean =>
+const isAway = (s: Pick<Session, "status" | "awaySince">): boolean =>
   !isClosed(s) && s.awaySince !== undefined;
 
 /** The session is away or closed: dimmed on the map. */
@@ -139,10 +139,20 @@ export function wasDenied(s: Pick<Session, "statusText">): boolean {
   return /^denied\b/i.test(s.statusText ?? "");
 }
 
+/** One word for the table's STATE and for counting helpers by it. */
+export function stateGroup(s: Parameters<typeof stateText>[0]): string {
+  if (wasDenied(s)) return "denied";
+  if (needsYou(s)) return "needs you";
+  if (isClosed(s)) return "closed";
+  if (isAway(s)) return "away";
+  return stateWord(s);
+}
+
 /**
- * What the STATE column says: the session's own status text when it has one ("waiting for
- * permission: pnpm test", "denied: rm -rf dist", "working · reviewing api/auth"), else the state
- * word, with the unread count while a message waits.
+ * What the STATE column says: one plain word ("working", "idle", "closed", "waking up · 1
+ * unread"), with detail only when the person must act: the session's own text for a permission
+ * request, a question or a denial. `doing` adds what the session says it is doing (the detail
+ * view, not the table).
  */
 export function stateText(
   s: Pick<
@@ -162,6 +172,7 @@ export function stateText(
       >
     >,
   now: number = Date.now(),
+  doing = false,
 ): string {
   if (s.needsYou && s.needsYou.length > 0) return needsText(s.needsYou);
   if (s.waitingForYou) return `waiting for you on ${s.deviceName ?? "that computer"}`;
@@ -175,7 +186,7 @@ export function stateText(
   if (needsYou(s) || wasDenied(s)) return text || word;
   const unread = s.unreadCount ?? 0;
   const tail = unread > 0 && s.status !== "busy" ? ` · ${unread} unread` : "";
-  if (!text || text === word) return `${word}${tail}`;
+  if (!doing || !text || text === word) return `${word}${tail}`;
   return `${word} · ${text}${tail}`;
 }
 

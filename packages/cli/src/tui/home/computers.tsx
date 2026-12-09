@@ -129,7 +129,7 @@ const NAME_LOCKED_NOTE =
  * Why something failed, in words for this screen: the person is already on Other computers, so
  * the fix is a key here, not "open Other computers".
  */
-export function hereText(e: unknown, fallback?: string): string {
+function hereText(e: unknown, fallback?: string): string {
   if (e instanceof ConvenoError) {
     switch (e.reason) {
       case "device_removed":

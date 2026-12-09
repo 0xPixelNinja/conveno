@@ -19,7 +19,7 @@ import { sessionLabel, sessionTool, shortName } from "../names.js";
 import { needLine, wakeStopText } from "../needs.js";
 import { plain, ScrollView } from "../ui.js";
 import { age, parentOf, type SessionRow } from "./layout.js";
-import { clock, isGone, needsYou, stateText, stateWord, wasDenied } from "./util.js";
+import { clock, isGone, needsYou, stateGroup, stateText, stateWord, wasDenied } from "./util.js";
 
 /** How long a row shows the arrow of a message it sent (→) or got (←). */
 export const FLASH_MS = 1500;
@@ -49,6 +49,12 @@ function stateTone(s: Session): Tone | undefined {
   return "quiet";
 }
 
+const GROUP_ORDER = ["working", "needs you", "denied", "waking up"];
+const groupRank = (group: string): number => {
+  const i = GROUP_ORDER.indexOf(group);
+  return i < 0 ? GROUP_ORDER.length : i;
+};
+
 /** "Codex api-fix". Its STATE says when it is away or closed. */
 function sessionName(s: Session): string {
   return `${sessionTool(s)} ${shortName(s.name)}`;
@@ -60,8 +66,7 @@ const startedText = (s: Session, short = false): string => startedByLabel(s, sho
 /** The ways to say it, longest first, for a SESSION cell that may be short. */
 const startedTails = (s: Session): string[] => {
   const full = startedText(s);
-  if (!full) return [];
-  return [...new Set([full, startedText(s, true), ...(s.helper ? ["helper"] : [])])];
+  return full ? [full, startedText(s, true), s.helper ? "helper" : ""] : [];
 };
 
 /**
@@ -250,7 +255,12 @@ export function DetailBody({
   const k = useKit();
   const icon = stateIcon(s, k.ascii);
   const workers = all.filter((o) => parentOf(o) === s.id);
-  const busy = workers.filter((w) => w.status === "busy").length;
+  const counts = new Map<string, number>();
+  for (const w of workers) counts.set(stateGroup(w), (counts.get(stateGroup(w)) ?? 0) + 1);
+  const helperCounts = [...counts]
+    .sort(([a], [b]) => groupRank(a) - groupRank(b))
+    .map(([group, n]) => `${n} ${group}`)
+    .join(", ");
   const label = sessionLabel(s, all);
   const mine = activity.filter((e) => e.text.includes(label)).slice(-4);
   const where = `${s.remote ? (s.deviceName ?? "another computer") : "this computer"} · ${s.cwd}`;
@@ -263,7 +273,7 @@ export function DetailBody({
     ? `idle${(s.unreadCount ?? 0) > 0 ? ` · ${s.unreadCount} unread` : ""}`
     : asking
       ? stateWord(s)
-      : stateText(plainState, now);
+      : stateText(plainState, now, true);
 
   const field = (key: string, value: string, tone?: Tone): ReactNode[] =>
     fieldRows(k, { key, label: key, value, width, ...(tone ? { tone } : {}) });
@@ -272,9 +282,7 @@ export function DetailBody({
     ...(s.helper && s.model ? field("model", s.model) : []),
     ...field("where", where),
     ...(startedText(s) ? field("started", startedText(s)) : []),
-    ...(workers.length > 0
-      ? field("helpers", `${workers.length} (${busy} working, ${workers.length - busy} idle)`)
-      : []),
+    ...(workers.length > 0 ? field("helpers", `${workers.length} (${helperCounts})`) : []),
     ...((s.unreadCount ?? 0) > 0 ? field("unread", String(s.unreadCount)) : []),
   ];
 

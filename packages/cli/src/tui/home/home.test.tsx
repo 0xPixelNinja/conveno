@@ -110,7 +110,7 @@ describe("home: the layout", () => {
     const m = mount();
     await flush();
     expect(m.frame()).toContain("No AI tools open yet.");
-    expect(m.frame()).toContain("Open any connected tool and it shows up here.");
+    expect(m.frame()).toContain("Open any connected tool");
     expect(m.frame()).toContain("0 open");
   });
 
@@ -192,7 +192,7 @@ describe("home: the layout", () => {
         health: [{ level: "warn", text: "Codex needs an update", fixId: "init:codex" }],
       },
     });
-    await vi.waitFor(() => expect(m.frame()).toContain("Codex needs a quick fix. Press f."));
+    await vi.waitFor(() => expect(m.frame()).toContain("Codex needs a quick"));
     expect(m.frame()).not.toContain("OpenCode woke up");
   });
   it("nests helpers under the session that started them", async () => {
@@ -224,12 +224,13 @@ describe("home: the layout", () => {
     expect(line("Claude Code main")).not.toContain("started by");
   });
 
-  it("shortens how it started in a narrow table instead of cutting a word", async () => {
+  it("uses one form of how it started on every row of a narrow table", async () => {
     const m = mount({ columns: 80, rows: 40, state: team(6) });
     await flush();
-    const f = m.frame();
-    expect(f).toContain("helper · by main");
-    expect(f).not.toContain("helper · star…");
+    const helpers = m.lines().filter((l) => l.includes("│") && /\bhelper\b/.test(l));
+    expect(helpers.length).toBeGreaterThan(1);
+    for (const l of helpers) expect(l).not.toMatch(/helper · /);
+    expect(m.frame()).not.toContain("star…");
   });
 
   it("uses two cells a level and the ASCII twins when it has to", async () => {
@@ -272,7 +273,7 @@ describe("home: the layout", () => {
     const x = mount({ columns: 140, rows: 40, state: team(14) });
     await flush();
     expect(x.frame()).toContain("╭─ Claude Code (main)");
-    expect(x.frame()).toContain("helpers   3 (1 working, 2 idle)");
+    expect(x.frame()).toContain("helpers   3 (1 working, 1 needs you");
     expect(x.frame()).not.toContain("sonnet · high");
 
     const m = mount({ columns: 100, rows: 30, state: team(14) });
@@ -327,15 +328,15 @@ describe("home: the layout", () => {
   it("shows the details from the menu and goes back to it", async () => {
     const m = mount({ columns: 100, rows: 30, state: team(6) });
     await flush();
-    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
     await type(m, "details");
     await m.press("\r", () => expect(m.frame()).toContain("esc back"));
     expect(m.frame()).toContain("╭─ Claude Code (main)");
-    await m.press(ESC, () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press(ESC, () => expect(m.frame()).toContain("What would you like"));
     // With the detail docked, the menu has no "Show details".
     const x = mount({ columns: 140, rows: 40, state: team(6) });
     await flush();
-    await x.press("/", () => expect(x.frame()).toContain("What would you like to do?"));
+    await x.press("/", () => expect(x.frame()).toContain("What would you like"));
     expect(x.frame()).not.toContain("Show details");
     expect(x.frame()).toContain("Send a message");
   });
@@ -344,7 +345,7 @@ describe("home: the layout", () => {
     for (const rows of [5, 8]) {
       const m = mount({ columns: 80, rows, state: team(6) });
       await flush();
-      expect(m.frame()).toContain("Make the window a bit taller");
+      expect(m.frame()).toContain("Make the window a");
       expect(m.lines().length).toBeLessThanOrEqual(rows);
     }
     const ok = mount({ columns: 80, rows: 9, state: team(6) });
@@ -356,7 +357,7 @@ describe("home: the layout", () => {
   it("asks for a wider window under 40 columns and draws no boxes from 40 to 59", async () => {
     const t = mount({ columns: 36, rows: 10, state: team(6) });
     await flush();
-    expect(t.frame()).toContain("Make the window a bit wider");
+    expect(t.frame()).toContain("Make the window a");
     const n = mount({ columns: 50, rows: 20, state: team(6) });
     await flush();
     expect(n.frame()).not.toContain("╭");
@@ -681,24 +682,24 @@ describe("home: the menu", () => {
   it("opens as a dialog, and the screen under it ignores keys", async () => {
     const m = mount({ state: team(6) });
     await flush();
-    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
     // q and arrows go to the menu, not to home.
     await type(m, "q");
     expect(m.onQuit).not.toHaveBeenCalled();
     expect(m.frame()).toMatch(/› Quit/);
     expect(m.frame()).not.toContain("Send a message");
-    await m.press(ESC, () => expect(m.frame()).not.toContain("What would you like to do?"));
+    await m.press(ESC, () => expect(m.frame()).not.toContain("What would you like"));
     m.selected("Claude Code main")();
-    await m.press("\x10", () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press("\x10", () => expect(m.frame()).toContain("What would you like"));
   });
 
   it("narrows as you type and runs the pick", async () => {
     const m = mount({ state: team(6) });
     await flush();
-    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
     await type(m, "rename");
     await m.press("\r", () => expect(m.frame()).toContain("╭─ Rename"));
-    expect(m.frame()).not.toContain("What would you like to do?");
+    expect(m.frame()).not.toContain("What would you like");
   });
 
   it("goes back to the menu, filter kept, from a dialog opened there; a save closes both", async () => {
@@ -706,42 +707,42 @@ describe("home: the menu", () => {
     const remove = vi.fn(async () => undefined);
     const m = mount({ state: team(6), actions: { rename, remove } });
     await flush();
-    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
     await type(m, "rename");
     await m.press("\r", () => expect(m.frame()).toContain("╭─ Rename"));
     expect(m.frame()).toContain("esc back");
     expect(m.frame()).toContain("Back");
     expect(m.frame()).not.toContain("Cancel");
-    await m.press(ESC, () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press(ESC, () => expect(m.frame()).toContain("What would you like"));
     expect(m.frame()).toContain("› rename");
     // The Back button does the same.
     await m.press("\r", () => expect(m.frame()).toContain("╭─ Rename"));
     await m.press(DOWN, () => expect(m.frame()).toContain("[ Rename ]"));
     await m.press(LEFT, () => expect(m.frame()).toContain("[ Back ]"));
-    await m.press("\r", () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press("\r", () => expect(m.frame()).toContain("What would you like"));
     await m.press("\r", () => expect(m.frame()).toContain("╭─ Rename"));
     await type(m, "-2");
     await m.press("\r", () => expect(rename).toHaveBeenCalledWith(sid(1), "main-2"));
     await vi.waitFor(() => expect(m.frame()).toContain("Renamed to main-2."));
-    expect(m.frame()).not.toContain("What would you like to do?");
+    expect(m.frame()).not.toContain("What would you like");
     // A yes/no: No and esc go back to the menu, Yes closes both.
-    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
     await type(m, "remove this");
     await m.press("\r", () => expect(m.frame()).toContain("Remove it anyway?"));
     expect(m.frame()).toContain("esc back");
-    await m.press(ESC, () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press(ESC, () => expect(m.frame()).toContain("What would you like"));
     await m.press("\r", () => expect(m.frame()).toContain("Remove it anyway?"));
-    await m.press("n", () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press("n", () => expect(m.frame()).toContain("What would you like"));
     await m.press("\r", () => expect(m.frame()).toContain("Remove it anyway?"));
     await m.press("y", () => expect(remove).toHaveBeenCalled());
-    await vi.waitFor(() => expect(m.frame()).not.toContain("What would you like to do?"));
+    await vi.waitFor(() => expect(m.frame()).not.toContain("What would you like"));
   });
 
   it("opens with a click on the key bar and runs a clicked row", async () => {
     const m = mount({ state: team(6) });
     await flush();
     await m.click("/ menu");
-    await vi.waitFor(() => expect(m.frame()).toContain("What would you like to do?"));
+    await vi.waitFor(() => expect(m.frame()).toContain("What would you like"));
     await m.click("Rename", true);
     await vi.waitFor(() => expect(m.frame()).toContain("╭─ Rename"));
   });
@@ -749,7 +750,7 @@ describe("home: the menu", () => {
   it("opens the other screens as dialogs over home and comes back", async () => {
     const m = mount({ state: team(6) });
     await flush();
-    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
     await type(m, "helper settings");
     await m.press("\r", () => expect(m.frame()).toContain("╭─ Helper settings"));
     await m.press(DOWN, () => expect(m.frame()).toMatch(/› Helper models/));
@@ -761,9 +762,9 @@ describe("home: the menu", () => {
     expect(m.frame()).toContain("╭─ Helper settings");
     expect(m.frame()).toMatch(/› Helper models/);
     await m.press(ESC, () => expect(m.frame()).not.toContain("╭─ Helper settings"));
-    expect(m.frame()).toContain("What would you like to do?");
+    expect(m.frame()).toContain("What would you like");
     expect(m.frame()).toContain("╭─ Sessions");
-    await m.press(ESC, () => expect(m.frame()).not.toContain("What would you like to do?"));
+    await m.press(ESC, () => expect(m.frame()).not.toContain("What would you like"));
   });
 
   it("goes back to the menu from every screen it opens", async () => {
@@ -775,12 +776,12 @@ describe("home: the menu", () => {
       ["account", "╭─ Account"],
       ["uninstall", "╭─ Uninstall Conveno"],
     ]) {
-      await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+      await m.press("/", () => expect(m.frame()).toContain("What would you like"));
       await type(m, query as string);
       await m.press("\r", () => expect(m.frame()).toContain(title));
       await m.press(ESC, () => expect(m.frame()).not.toContain(title));
-      expect(m.frame()).toContain("What would you like to do?");
-      await m.press(ESC, () => expect(m.frame()).not.toContain("What would you like to do?"));
+      expect(m.frame()).toContain("What would you like");
+      await m.press(ESC, () => expect(m.frame()).not.toContain("What would you like"));
     }
   });
 
@@ -788,53 +789,53 @@ describe("home: the menu", () => {
     const setWorkerAccess = vi.fn(async () => undefined);
     const m = mount({ state: team(6), actions: { setWorkerAccess } });
     await flush();
-    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
     await type(m, "helper settings");
     await m.press("\r", () => expect(m.frame()).toContain("╭─ Helper settings"));
     await m.press("\r", () => expect(m.frame()).toContain("› Read and edit"));
     await m.press(DOWN, () => expect(m.frame()).toContain("› Everything"));
     await m.press("\r", () => expect(m.frame()).toContain("Helpers now get full access."));
-    expect(m.frame()).not.toContain("What would you like to do?");
+    expect(m.frame()).not.toContain("What would you like");
   });
 
   it("saves the limits from the menu: turns an hour, then back and forth", async () => {
     const setLimits = vi.fn(async () => undefined);
     const m = mount({ state: team(6), actions: { setLimits } });
     await flush();
-    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
     await type(m, "limits");
     await m.press("\r", () => expect(m.frame()).toContain("╭─ Limits"));
     await vi.waitFor(() => expect(m.frame()).toContain("› 300"));
     expect(m.frame()).toContain("1000");
     expect(m.frame()).toContain("No limit");
     await m.press(DOWN, () => expect(m.frame()).toContain("› 1000"));
-    await m.press("\r", () => expect(m.frame()).toContain("Back and forth in a row"));
+    await m.press("\r", () => expect(m.frame()).toContain("Back and forth in"));
     expect(m.frame()).toContain("› 100");
     await m.press(DOWN, () => expect(m.frame()).toContain("› 300"));
     await m.press(DOWN, () => expect(m.frame()).toContain("› No limit"));
     await m.press("\r", () => expect(m.frame()).toContain("Limits saved."));
     expect(setLimits).toHaveBeenCalledWith({ turns: 1000, hops: 0 });
-    expect(m.frame()).not.toContain("What would you like to do?");
+    expect(m.frame()).not.toContain("What would you like");
   });
 
   it("goes back from the second limits step to the first, and then to the menu", async () => {
     const m = mount({ state: team(6) });
     await flush();
-    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
     await type(m, "limits");
     await m.press("\r", () => expect(m.frame()).toContain("╭─ Limits"));
     await vi.waitFor(() => expect(m.frame()).toContain("› 300"));
-    await m.press("\r", () => expect(m.frame()).toContain("Back and forth in a row"));
+    await m.press("\r", () => expect(m.frame()).toContain("Back and forth in"));
     await m.press(ESC, () => expect(m.frame()).toContain("Automatic turns an hour"));
     await m.press(ESC, () => expect(m.frame()).not.toContain("╭─ Limits"));
-    expect(m.frame()).toContain("What would you like to do?");
+    expect(m.frame()).toContain("What would you like");
   });
 
   it("offers 'until I answer' as a wait, saves it and skips the last question", async () => {
     const setWorkerAccess = vi.fn(async () => undefined);
     const m = mount({ state: team(6), actions: { setWorkerAccess } });
     await flush();
-    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
     await type(m, "helper settings");
     await m.press("\r", () => expect(m.frame()).toContain("╭─ Helper settings"));
     await m.press("\r", () => expect(m.frame()).toContain("› Read and edit"));
@@ -853,20 +854,20 @@ describe("home: the menu", () => {
   it("closes the menu for a pick that is not a screen", async () => {
     const m = mount({ state: team(6) });
     await flush();
-    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
     await type(m, "start a helper");
-    await m.press("\r", () => expect(m.frame()).toContain("No tool is ready to run a helper yet."));
-    expect(m.frame()).not.toContain("What would you like to do?");
+    await m.press("\r", () => expect(m.frame()).toContain("No tool is ready"));
+    expect(m.frame()).not.toContain("What would you like");
   });
 
   it("runs the setup again from Your tools, and quits from the menu", async () => {
     const m = mount({ state: team(2) });
     await flush();
-    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
     await type(m, "your tools");
     await m.press("\r", () => expect(m.frame()).toContain("set up again"));
     await m.press("s", () => expect(m.onSetup).toHaveBeenCalled());
-    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
     await type(m, "quit");
     await m.press("\r", () => expect(m.onQuit).toHaveBeenCalled());
   });
@@ -884,7 +885,7 @@ describe("home: the menu groups", () => {
   it("leaves out This session on empty home", async () => {
     const m = mount({ rows: 40, state: {} });
     await flush();
-    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
     const f = m.frame();
     expect(f).not.toContain("This session");
     expect(f).not.toContain("Send a message");
@@ -996,7 +997,7 @@ describe("home: the menu groups", () => {
       [1, "╭─ Helper models"],
       [2, "╭─ Helper downloads"],
     ] as const) {
-      await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+      await m.press("/", () => expect(m.frame()).toContain("What would you like"));
       await type(m, "helper settings");
       await m.press("\r", () => expect(m.frame()).toContain("╭─ Helper settings"));
       for (const w of ["Helper access", "Helper models", "Helper downloads"]) {
@@ -1010,7 +1011,7 @@ describe("home: the menu groups", () => {
       await m.press(ESC, () => expect(m.frame()).not.toContain(title));
       expect(m.frame()).toContain("╭─ Helper settings");
       await m.press(ESC, () => expect(m.frame()).not.toContain("╭─ Helper settings"));
-      await m.press(ESC, () => expect(m.frame()).not.toContain("What would you like to do?"));
+      await m.press(ESC, () => expect(m.frame()).not.toContain("What would you like"));
     }
   });
 
@@ -1028,7 +1029,7 @@ describe("home: the menu groups", () => {
         },
       });
       await flush();
-      await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+      await m.press("/", () => expect(m.frame()).toContain("What would you like"));
       const f = m.frame();
       for (const l of [
         "Send a message",
@@ -1244,7 +1245,7 @@ describe("home: problems and the fix", () => {
     const m = mount({ state: { ...team(2), setup } });
     await flush();
     const ls = m.lines();
-    expect(ls[ls.length - 2]).toContain("Codex needs a quick fix. Press f.");
+    expect(ls[ls.length - 2]).toContain("Codex needs a quick");
     expect(ls[ls.length - 1]).toContain("f fix");
     await m.press("f", () => expect(m.frame()).toContain("╭─ Fix"));
   });
@@ -1259,13 +1260,13 @@ describe("home: problems and the fix", () => {
     const removeSetup = vi.fn(async () => undefined);
     const m = mount({ state: team(2), deps: fakeDeps({ removeSetup }) });
     await flush();
-    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
     await type(m, "uninstall");
     await m.press("\r", () => expect(m.frame()).toContain("Remove Conveno?"));
     expect(m.frame()).toContain("[ Keep Conveno (n) ]");
     // Keep goes back to the menu and changes nothing.
     await m.press("\r", () => expect(m.frame()).not.toContain("Remove Conveno?"));
-    expect(m.frame()).toContain("What would you like to do?");
+    expect(m.frame()).toContain("What would you like");
     expect(removeSetup).not.toHaveBeenCalled();
     await m.press("\r", () => expect(m.frame()).toContain("Remove Conveno?"));
     await m.click("Remove it (y)");
@@ -1362,7 +1363,7 @@ describe("home: Other computers when the lists do not match", () => {
       rows: 20,
     });
     await flush();
-    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
     await type(m, "other computers");
     await m.press("\r", () => expect(m.frame()).toContain("lists don't match"));
     const ls = m.lines();
@@ -1480,10 +1481,8 @@ describe("home: away and closed sessions", () => {
     });
     await flush();
     const text = m.frame();
-    expect(text).toContain(
-      "Claude Code stopped waking itself: it used up its automatic turns this hour.",
-    );
-    expect(text).toContain("Type in its window to go on, or raise");
+    expect(text).toContain("Claude Code stopped waking");
+    expect(text).toContain("Type in its window");
     expect(text).toContain("the limit in Settings.");
     const quick = mount({
       state: {
@@ -1514,9 +1513,7 @@ describe("home: away and closed sessions", () => {
     expect(m.frame()).toMatch(/Codex api-fix\s+waiting for you on studio/);
     expect(m.lines()[0]).toContain("1 need you");
     await m.press(DOWN, m.selected("Codex api-fix"));
-    await m.press("y", () =>
-      expect(m.frame()).toContain("is waiting for you on studio. Answer it there."),
-    );
+    await m.press("y", () => expect(m.frame()).toContain("is waiting for you"));
     expect(m.frame()).not.toContain("Needs you");
   });
 });

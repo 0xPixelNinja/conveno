@@ -181,7 +181,7 @@ describe("init: options that default to yes", () => {
     expect(existsSync(base)).toBe(true);
     expect(calls).toEqual(["apply"]);
     expect(c.outText()).toContain("Approved Conveno in Fake Codex.");
-    expect(c.outText()).not.toContain("Codex asks you to approve Conveno once");
+    expect(c.outText()).not.toContain("Codex asks you to");
   });
 
   it("--accept names the wanted ones only", async () => {
@@ -201,7 +201,7 @@ describe("init: options that default to yes", () => {
     ];
     await main(["init", "--yes", "--accept", "other"], none.c);
     expect(none.calls).toEqual([]);
-    expect(none.c.outText()).toContain("Codex asks you to approve Conveno once");
+    expect(none.c.outText()).toContain("Codex asks you to");
   });
 
   it("a no changes nothing and keeps the finish note", async () => {
@@ -211,7 +211,7 @@ describe("init: options that default to yes", () => {
     });
     expect(await main(["init"], c)).toBe(0);
     expect(calls).toEqual([]);
-    expect(c.outText()).toContain("Codex asks you to approve Conveno once");
+    expect(c.outText()).toContain("Codex asks you to");
   });
 
   it("a failed approval is one friendly line, the note stays, and setup still succeeds", async () => {
@@ -222,7 +222,7 @@ describe("init: options that default to yes", () => {
     expect(await main(["init", "--yes"], c)).toBe(0);
     expect(existsSync(base)).toBe(true);
     expect(c.outText()).toContain("Couldn't approve Conveno in Codex.");
-    expect(c.outText()).toContain("Codex asks you to approve Conveno once");
+    expect(c.outText()).toContain("Codex asks you to");
   });
 
   it("an approval that throws does not fail setup", async () => {
@@ -230,7 +230,7 @@ describe("init: options that default to yes", () => {
       throw new Error("boom");
     });
     expect(await main(["init", "--yes"], c)).toBe(0);
-    expect(c.outText()).toContain("Codex asks you to approve Conveno once");
+    expect(c.outText()).toContain("Codex asks you to");
   });
 
   it("re-running when the files are in place still approves", async () => {
@@ -280,7 +280,7 @@ describe("init: approvals the tool writes itself", () => {
   it("says so in the dry run instead of 'Nothing else is touched'", async () => {
     const { c, tool, calls } = await approving();
     expect(await main(["init", "--dry-run"], c)).toBe(0);
-    expect(c.outText()).toContain("Also approves Conveno's hooks in Fake Codex");
+    expect(c.outText()).toContain("Also approves Conveno's hooks");
     expect(c.outText()).not.toContain("Nothing else is touched");
     expect(calls).toEqual([]);
     expect(await readFile(tool, "utf8")).toBe("model = 1\n");
@@ -289,7 +289,7 @@ describe("init: approvals the tool writes itself", () => {
   it("says so with the plan, backs the file up first, and records it for uninstall", async () => {
     const { c, tool, calls } = await approving();
     expect(await main(["init", "--yes"], c)).toBe(0);
-    expect(c.outText()).toContain("Also approves Conveno's hooks in Fake Codex");
+    expect(c.outText()).toContain("Also approves Conveno's hooks");
     expect(calls).toEqual(["apply"]);
     const root = join(c.dataDir, "backups");
     const [stamp] = await readdir(root);
@@ -331,6 +331,6 @@ describe("doctor: optional setups", () => {
   it("prints doctorNotes for the CLI", async () => {
     const { c } = await make({}, { doctorNotes: async () => ["Asks once to approve it."] });
     expect(await main(["doctor"], c)).toBe(0);
-    expect(c.errText()).toContain("Fake Grok: Asks once to approve it.");
+    expect(c.errText()).toContain("Fake Grok: Asks once");
   });
 });

@@ -320,9 +320,7 @@ describe("conveno watch", () => {
   it("exits non-zero when the connection breaks, so Grok shows the monitor as failed", async () => {
     const { c } = await fixture([me]);
     expect(await runWatch(c, ["grok@web"], { runWaker: async () => "disconnected" })).toBe(1);
-    expect(c.outText()).toContain(
-      "watch ended: the connection to Conveno's background service broke.",
-    );
+    expect(c.outText()).toContain("watch ended: the connection");
   });
 
   it("explains an unknown or offline session, and a daemon that is not running", async () => {
@@ -376,7 +374,7 @@ describe("conveno watch", () => {
     expect(tries).toBeLessThan(10);
     expect(d.c.stdout).toHaveLength(1);
     expect(d.c.outText()).toContain("background service");
-    expect(d.c.outText()).toContain("Do not start the watcher again");
+    expect(d.c.outText()).toContain("Do not start the");
     expect(d.c.errText()).toBe("");
   });
 

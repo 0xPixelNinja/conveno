@@ -20,7 +20,7 @@ const TOAST_MS = 3000;
 const TOAST_MAX_MS = 10_000;
 const FADE_BEFORE_MS = 600;
 /** Rows a message may take. */
-export const TOAST_MAX_ROWS = 3;
+const TOAST_MAX_ROWS = 3;
 
 /** How long a message shows. */
 export function toastMs(text: string): number {

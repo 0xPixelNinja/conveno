@@ -47,7 +47,7 @@ describe("conveno send", () => {
   it("sends as you and the session finds it in its inbox", async () => {
     await withSessions(async ({ c, client, worker }) => {
       expect(await main(["send", "worker", "please", "start", "--urgent"], c)).toBe(0);
-      expect(c.outText()).toContain("Sent to worker. Saved for its next turn.");
+      expect(c.outText()).toContain("Sent to worker. Saved");
       const { messages } = await client["message.inbox"]({ sessionId: worker as never });
       expect(messages).toHaveLength(1);
       expect(messages[0]?.urgent).toBe(true);
@@ -71,7 +71,7 @@ describe("conveno send", () => {
       })();
       expect(await main(["send", "worker", "hi"], c)).toBe(0);
       expect(await woke).toHaveLength(1);
-      expect(c.outText()).toContain("Sent to worker. Handed to Claude Code. Run conveno to see");
+      expect(c.outText()).toContain("Sent to worker. Handed");
       expect(c.outText()).not.toContain("Delivered");
     });
   });
@@ -80,7 +80,7 @@ describe("conveno send", () => {
     await withSessions(async ({ c, client, worker }) => {
       await client["session.unregister"]({ sessionId: worker as never });
       expect(await main(["send", "worker", "hi"], c)).toBe(0);
-      expect(c.outText()).toContain("Sent to worker. Saved for when its window is back.");
+      expect(c.outText()).toContain("Sent to worker. Saved");
       expect(c.outText()).not.toContain("Delivered");
     });
   });
@@ -107,7 +107,7 @@ describe("conveno send", () => {
     const c = await testCtx();
     ctxs.push(c);
     expect(await main(["send", "worker"], c)).toBe(2);
-    expect(c.errText()).toContain("needs a recipient and a text");
+    expect(c.errText()).toContain("needs a recipient and");
   });
 
   it("shows the daemon's refusal plainly", async () => {

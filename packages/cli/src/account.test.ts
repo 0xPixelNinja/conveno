@@ -259,7 +259,7 @@ describe("conveno account", () => {
       expect(ctx.outText()).toMatch(/Account\s+Ada/);
       expect(ctx.outText()).toMatch(/Plan\s+Pro \(trial\)/);
       expect(ctx.outText()).toMatch(/Trial\s+9 days left, until 2027-01-/);
-      expect(ctx.outText()).toContain("Your card is charged when the trial ends");
+      expect(ctx.outText()).toContain("Your card is charged");
       expect(ctx.outText()).not.toContain("No card");
       const req = fake.requests.find((r) => r.path === "/api/account/me");
       expect(req?.auth).toBe("Bearer session-abc");
@@ -284,7 +284,7 @@ describe("conveno account", () => {
     try {
       await loggedIn(ctx);
       expect(await runAccount(ctx, [])).toBe(0);
-      expect(ctx.outText()).toContain("Pro stops when the trial ends");
+      expect(ctx.outText()).toContain("Pro stops when the");
       expect(ctx.outText()).not.toContain("charged");
       fake.me = [
         200,

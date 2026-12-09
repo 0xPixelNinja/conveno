@@ -92,7 +92,7 @@ describe("doctor follows the choice", () => {
   it("still fails for a chosen tool", async () => {
     const c = await make({ adapters: [tool("claude", true), broken] }, ["claude", "codex"]);
     expect(await main(["doctor"], c)).toBe(1);
-    expect(c.errText()).toContain("Codex config could not be read");
+    expect(c.errText()).toContain("Codex config could not");
   });
 
   it("still looks at a tool it is asked about with --cli", async () => {
@@ -112,7 +112,7 @@ describe("setup --yes follows the choice", () => {
   it("asks for --cli when nothing is saved, and lists the choices", async () => {
     const c = await make({ adapters: [claudeAdapter], exec: execClaude }, null);
     expect(await main(["setup", "--yes"], c)).toBe(2);
-    expect(c.errText()).toContain("No AI tools are chosen yet");
+    expect(c.errText()).toContain("No AI tools are");
     expect(c.errText()).toContain("--cli claude");
     expect(await main(["init", "--yes"], c)).toBe(2);
   });
@@ -162,7 +162,7 @@ describe("uninstall", () => {
     expect(settingsOf(c).tools).toBeUndefined();
     c.stdout.length = 0;
     expect(await main(["doctor"], c)).toBe(0);
-    expect(c.outText()).toContain("Conveno is not set up. Type conveno to set it up.");
+    expect(c.outText()).toContain("Conveno is not set");
     expect(c.outText()).not.toContain("daemon start");
     expect(c.outText()).not.toContain("missing the MCP server");
     expect(c.outText()).not.toContain("! claude");

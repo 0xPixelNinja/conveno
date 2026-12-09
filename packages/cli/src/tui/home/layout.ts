@@ -93,7 +93,7 @@ function computerOf(s: Session): string {
 }
 
 /** The folder a session works in: its repository's root, else its own folder. */
-export const folderOf = (s: Session): string => s.repo?.root ?? s.cwd;
+const folderOf = (s: Session): string => s.repo?.root ?? s.cwd;
 
 const asks = (s: Session): boolean => needsYou(s) || wasDenied(s);
 

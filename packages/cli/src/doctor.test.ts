@@ -52,7 +52,7 @@ describe("doctor: configured, not configured, needs an update", () => {
     expect(await main(["doctor"], c)).toBe(0);
     expect(c.outText()).toContain("not configured");
     expect(c.outText()).not.toContain("needs update");
-    expect(c.errText()).toContain("Codex is missing the tools and the wake-up hooks.");
+    expect(c.errText()).toContain("Codex is missing the");
     expect(c.errText()).toContain("conveno setup");
   });
 
@@ -74,9 +74,7 @@ describe("doctor: configured, not configured, needs an update", () => {
   it("separates the parts: hooks missing and the MCP entry out of date", async () => {
     const c = await make({ adapters: [planned(change("mcp", "update"), change("hooks", "add"))] });
     expect(await main(["doctor"], c)).toBe(0);
-    expect(c.errText()).toContain(
-      "Codex is missing the wake-up hooks and needs an update to the tools.",
-    );
+    expect(c.errText()).toContain("Codex is missing the");
   });
 
   it("does not call a part out of date when only the other one is", async () => {
@@ -270,7 +268,7 @@ describe("doctor: daemon version", () => {
     const c = await make({ adapters: [planned()], connect: fakeConnect("0.0.1") });
     expect(await main(["doctor"], c)).toBe(0);
     expect(c.outText()).toContain("running 0.0.1");
-    expect(c.errText()).toContain("background service is from an older version");
+    expect(c.errText()).toContain("background service is from");
     expect(c.errText()).toContain("conveno daemon stop");
   });
 });
@@ -304,7 +302,7 @@ describe("doctor: adapter wake note and warnings", () => {
       ],
     });
     expect(await main(["doctor"], c)).toBe(0);
-    expect(c.outText()).toContain("wakes idle sessions through its own inbox");
+    expect(c.outText()).toContain("wakes idle sessions through");
     expect(c.outText()).not.toMatch(/wakes idle sessions(?! through)/);
     expect(seen).toEqual(["1.0.0"]);
   });

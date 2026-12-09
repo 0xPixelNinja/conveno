@@ -118,7 +118,7 @@ async function byCurrentName(ctx: Ctx, name: string): Promise<SpawnRecord | null
  * stop request the helper's host polls for. Then wait: the host cancels a running turn and ends
  * the agent. After `STOP_WAIT_MS` the process trees are ended.
  */
-export async function stopWorker(ctx: Ctx, rec: SpawnRecord): Promise<void> {
+async function stopWorker(ctx: Ctx, rec: SpawnRecord): Promise<void> {
   const alive = () => rec.pid !== undefined && ctx.isAlive(rec.pid);
   const client = await ctx.connect(connectOpts(ctx, false)).catch(() => undefined);
   let asked = false;

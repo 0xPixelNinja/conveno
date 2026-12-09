@@ -130,7 +130,7 @@ export function hang(prefix: string, text: string, width?: number): string {
 }
 
 /** Columns to wrap stderr text to: the terminal's width, or none when it is not a terminal. */
-export function errWidth(): number | undefined {
+function errWidth(): number | undefined {
   return process.stderr.isTTY && process.stderr.columns ? process.stderr.columns : undefined;
 }
 

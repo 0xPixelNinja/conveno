@@ -16,12 +16,12 @@ import { type AgyLogEvent, agyLogFollower, lastToolCall } from "./agy-log.js";
  */
 
 /** How often the log is read. */
-export const WATCH_POLL_MS = 1_000;
+const WATCH_POLL_MS = 1_000;
 /**
  * How long after a cancel the turn is ended. A prompt the person types right after Esc starts a new
  * turn, and that one must stay busy: its log line, seen within this time, cancels the end.
  */
-export const CANCEL_SETTLE_MS = 1_500;
+const CANCEL_SETTLE_MS = 1_500;
 
 export interface WatchOptions {
   client: ConvenoClient;

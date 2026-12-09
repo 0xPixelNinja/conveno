@@ -4,10 +4,10 @@ exports[`doctor > is green after init with a daemon up 1`] = `
 "  ✓ daemon  running, 0 sessions
 
     CLI     NAME         VERSION  TOOLS  WAKE-UP  MESSAGES                           NOTE
-  ✓ claude  Claude Code  2.1.4    yes    yes      next turn, end of turn, idle wake  wakes idle sessions with a hook (2.1.331 or newer uses its inbox)
+  ✓ claude  Claude Code  <version>    yes    yes      next turn, end of turn, idle wake  wakes idle sessions with a hook (<version> or newer uses its inbox)
 
 Helpers (conveno spawn <cli>)
-  - claude  npx was not found on PATH. Install Node.js, or install the ACP adapter: npm i -g @agentclientprotocol/claude-agent-acp@0.112.0
+  - claude  npx was not found on PATH. Install Node.js, or install the ACP adapter: npm i -g @agentclientprotocol/claude-agent-acp@<version>
 Adapters are third-party npm packages, fetched by npx on first use. They use the CLI's own sign-in.
 Helpers: everything, no questions
 
@@ -30,11 +30,11 @@ exports[`doctor > reports each CLI, the daemon and fixes when nothing is set up 
 "  ! daemon  not running
 
     CLI     NAME         VERSION  TOOLS           WAKE-UP         MESSAGES  NOTE
-  ! claude  Claude Code  2.1.4    not configured  not configured  inbox     not fully configured
+  ! claude  Claude Code  <version>    not configured  not configured  inbox     not fully configured
   - codex   Codex                                                           not found on PATH
 
 Helpers (conveno spawn <cli>)
-  - claude  to enable, type conveno, press /, and turn on Helper downloads under Helper settings. Or install the adapter yourself: npm i -g @agentclientprotocol/claude-agent-acp@0.112.0
+  - claude  to enable, type conveno, press /, and turn on Helper downloads under Helper settings. Or install the adapter yourself: npm i -g @agentclientprotocol/claude-agent-acp@<version>
 Adapters are third-party npm packages, fetched by npx on first use. They use the CLI's own sign-in.
 Helpers: everything, no questions
 

@@ -242,8 +242,7 @@ Each step is one card. `esc` goes back a step (never out of the Working step).
 6. **Done.** "Conveno is ready." in bold, the connected tools as `✓ Name   note` rows, "Open Claude
    Code as usual and try:" with the example in the entry colour (a picked tool's name and another
    picked tool), the signed-in line, a warning for each connected tool that is open ("Claude Code
-   is open. Restart it to pick up Conveno."), the first-run approval notes, and "Run conveno any
-   time to see your team." Focused button: "Open my team" (enter opens the home screen); `q` quits.
+   is open. Restart it to pick up Conveno."), and the first-run approval notes. Focused button: "Open Conveno" (enter opens the home screen); `q` quits.
    When nothing got connected or removed it does not claim success: "Nothing was set up." with the
    buttons "Back to the list" and "Quit".
 

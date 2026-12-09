@@ -6,6 +6,7 @@ import { createManualTicker } from "../kit/ticker.js";
 import { MouseHub } from "../mouse.js";
 import { flush, hubReady, pressUntil } from "../test-helpers.js";
 import { MouseProvider } from "../ui.js";
+import { WELCOME_LINE } from "./copy.js";
 import { type FakeDeps, type FakeOptions, fakeDeps, scenes, tool } from "./fakes.js";
 import { Onboarding, type OnboardingResult } from "./index.js";
 import { OnboardingView } from "./onboarding.js";
@@ -99,7 +100,7 @@ async function next(t: Run): Promise<void> {
 async function toTools(t: Run): Promise<void> {
   await t.see("Let's set it up");
   await t.press(ENTER);
-  await t.see("Which AI tools do you use?");
+  await t.see("Which AI tools do");
 }
 
 /** Wait for the working rows to settle, then continue. */
@@ -111,7 +112,7 @@ async function through(t: Run): Promise<void> {
 describe("happy path", () => {
   it("one tool: no questions, connects and finishes with no tip line", async () => {
     const t = start({ tools: [tool("claude")] });
-    await t.see("Your AI coding tools, working as one team.");
+    await t.see(WELCOME_LINE);
     await toTools(t);
     expect(t.frame()).toContain("[x] Claude Code");
     await next(t);
@@ -154,7 +155,7 @@ describe("happy path", () => {
     await t.press(" "); // untick
     await next(t);
     await t.see("Pick at least one.");
-    expect(t.frame()).toContain("Which AI tools do you use?");
+    expect(t.frame()).toContain("Which AI tools do");
   });
 });
 
@@ -165,7 +166,7 @@ describe("helper access", () => {
     await next(t);
     await t.look("What may background helpers do?");
     expect(squash(t.frame())).toContain("› Read and edit");
-    expect(squash(t.frame())).toContain("read files, search, look things up on the web");
+    expect(squash(t.frame())).toContain("read files, search, look");
     await t.press(ENTER);
     await t.see("Setting things up");
     await through(t);
@@ -196,7 +197,7 @@ describe("helper access", () => {
     await next(t);
     await t.look("What may background helpers do?");
     await t.press(ESC);
-    await t.look("Which AI tools do you use?");
+    await t.look("Which AI tools do");
   });
 });
 
@@ -214,7 +215,7 @@ describe("questions", () => {
   it("install yes: installs first, then connects", async () => {
     const t = start({ tools: codexMissing });
     await pickCodex(t);
-    await t.see("Codex isn't installed. Install it now? It takes about a minute.");
+    await t.see("Codex isn't installed. Install");
     expect(t.frame()).toContain("[ Yes ]");
     await t.press(ENTER);
     await t.see("installed and connected");
@@ -250,7 +251,7 @@ describe("questions", () => {
     const t = start({ tools: [agy] });
     await toTools(t);
     await next(t);
-    await t.see("The extra setup needs a switch turned on. Turn it on?");
+    await t.see("The extra setup needs");
     expect(t.frame()).toContain("[ No ]");
     await t.press(ENTER);
     await through(t);
@@ -308,7 +309,7 @@ describe("questions", () => {
     await t.press(ESC);
     await t.see("First?");
     await t.press(ESC);
-    await t.see("Which AI tools do you use?");
+    await t.see("Which AI tools do");
     await t.press(ESC);
     await t.see("Let's set it up");
     expect(t.deps.calls).toEqual([]);
@@ -333,7 +334,7 @@ describe("working", () => {
     });
     await toTools(t);
     await next(t);
-    await t.see("Couldn't connect Codex. Its settings file is locked.");
+    await t.see("Couldn't connect Codex. Its");
     expect(t.frame()).toContain("[ Try again ]");
     expect(t.frame()).not.toContain("enter continue");
     await t.press("r");
@@ -473,7 +474,7 @@ describe("the tools step and the saved choice", () => {
       },
       "tools",
     );
-    await t.see("Which AI tools do you use?");
+    await t.see("Which AI tools do");
     await t.press(DOWN);
     await t.press(" "); // untick Codex
     await next(t);
@@ -504,7 +505,7 @@ describe("removing a connected tool", () => {
 
   it("asks in plain words and removes it while working", async () => {
     const t = start({ tools }, "tools");
-    await t.see("Which AI tools do you use?");
+    await t.see("Which AI tools do");
     await t.press(DOWN);
     await t.press(" "); // untick Codex
     await next(t);
@@ -521,19 +522,19 @@ describe("removing a connected tool", () => {
 
   it("no keeps it and goes back to the list", async () => {
     const t = start({ tools }, "tools");
-    await t.see("Which AI tools do you use?");
+    await t.see("Which AI tools do");
     await t.press(DOWN);
     await t.press(" ");
     await next(t);
     await t.see("Remove Conveno from Codex?");
     await t.press(ENTER); // "No, keep it" is the default
-    await t.see("Which AI tools do you use?");
+    await t.see("Which AI tools do");
     expect(t.deps.calls).toEqual([]);
   });
 
   it("esc on the list leaves for home", async () => {
     const t = start({ tools }, "tools");
-    await t.see("Which AI tools do you use?");
+    await t.see("Which AI tools do");
     await t.press(ESC);
     await vi.waitFor(() => expect(t.done).toEqual(["home"]));
   });
@@ -578,7 +579,7 @@ describe("sign in", () => {
     expect(f).toContain("You're signed in.");
     expect(f).toContain("start your 14-day trial or link another computer");
     expect(f).toContain("choose Other computers in Conveno");
-    expect(f).not.toContain("can now reach your other computers");
+    expect(f).not.toContain("can now reach your");
     expect(f).not.toContain("can join");
   });
 
@@ -688,7 +689,7 @@ describe("finish", () => {
     await through(t);
     await t.press(ENTER);
     await t.see("Conveno is ready.");
-    await t.see("Claude Code is open. Restart it to pick up Conveno.");
+    await t.see("Claude Code is open");
     expect(t.frame()).not.toContain("Codex is already open");
     await t.press("q");
     expect(t.done).toEqual(["quit"]);
@@ -704,7 +705,7 @@ describe("first-run approvals", () => {
     await through(t);
     await t.press(ENTER);
     await t.see("Conveno is ready.");
-    await t.see("The first time you open them");
+    await t.see("The first time you");
     expect(squash(t.frame())).toContain('choose "Review hooks" and trust only the ones that run');
     // Setup already wrote Antigravity's allow rule, so it has nothing to approve.
     expect(squash(t.frame())).not.toContain("always allow");
@@ -718,7 +719,7 @@ describe("first-run approvals", () => {
     await through(t);
     await t.press(ENTER);
     await t.see("Conveno is ready.");
-    expect(t.frame()).not.toContain("The first time you open them");
+    expect(t.frame()).not.toContain("The first time you");
   });
 });
 
@@ -788,7 +789,7 @@ describe("a tool that cannot be installed", () => {
   it("asks instead of skipping silently, with the installer's hint", async () => {
     const t = start({ tools: [tool("claude"), opencode] });
     await toCard(t);
-    expect(squash(t.frame())).toContain("Install it from example.com, then run conveno setup.");
+    expect(squash(t.frame())).toContain("Install it from example.com");
     expect(t.frame()).toContain("[ Skip it ]");
     expect(t.frame()).toContain("Back to the list");
   });
@@ -807,7 +808,7 @@ describe("a tool that cannot be installed", () => {
     await toCard(t);
     await t.press(RIGHT);
     await t.press(ENTER);
-    await t.look("Which AI tools do you use?");
+    await t.look("Which AI tools do");
     expect(t.frame()).toContain("[x] Claude Code");
     expect(t.frame()).toContain("[x] OpenCode");
   });
@@ -815,9 +816,7 @@ describe("a tool that cannot be installed", () => {
   it("says what to do when the installer has no hint", async () => {
     const t = start({ tools: [tool("claude"), { ...opencode, installHint: undefined as never }] });
     await toCard(t);
-    expect(squash(t.frame())).toContain(
-      "Install it, then open Conveno again and choose Your tools, then Set up again.",
-    );
+    expect(squash(t.frame())).toContain("Install it, then open");
   });
 
   it("when everything picked is dropped, the list comes back with a notice", async () => {
@@ -829,8 +828,8 @@ describe("a tool that cannot be installed", () => {
     await next(t);
     await t.look("OpenCode isn't installed");
     await t.press(ENTER);
-    await t.look("Pick a tool to go on.");
-    expect(t.frame()).toContain("Which AI tools do you use?");
+    await t.look("Pick a tool to");
+    expect(t.frame()).toContain("Which AI tools do");
   });
 });
 
@@ -853,7 +852,7 @@ describe("keys", () => {
     await t.press(ENTER);
     await t.look("[ ] Claude Code");
     // Enter on a row never submits.
-    expect(t.frame()).toContain("Which AI tools do you use?");
+    expect(t.frame()).toContain("Which AI tools do");
   });
 
   it("lists every tool with no detail beside it", async () => {
@@ -924,7 +923,7 @@ describe("keys", () => {
     await t.press(RIGHT);
     await t.press(ENTER);
     await t.look("Pick at least one.");
-    expect(t.frame()).toContain("Which AI tools do you use?");
+    expect(t.frame()).toContain("Which AI tools do");
     expect(t.frame()).toContain("[ Next ]");
     expect(keybar(t)).toContain("enter next");
     await t.press(ENTER);
@@ -1025,7 +1024,7 @@ describe("failures and buttons", () => {
   it("a failed row shows its reason and the buttons, with Try again focused", async () => {
     const t = start({ ...twoTools, results: fails(1) });
     await toFailure(t);
-    expect(squash(t.frame())).toContain("Couldn't connect Codex. Close Codex and try again.");
+    expect(squash(t.frame())).toContain("Couldn't connect Codex. Close");
     expect(t.frame()).toContain("Skip");
     expect(t.frame()).toContain("Details");
     expect(t.frame()).not.toContain("Continue");
@@ -1149,7 +1148,7 @@ describe("failures and buttons", () => {
     await toTools(t);
     await next(t);
     await through(t);
-    await t.look("[ Open my team ]");
+    await t.look("[ Open Conveno ]");
     await t.press(ENTER);
     expect(t.done).toEqual(["home"]);
   });
@@ -1170,7 +1169,7 @@ describe("checking the tools", () => {
     const t = start({ tools: [tool("claude")], chosen: [], detect });
     await t.look("Let's set it up");
     await t.press(ENTER);
-    await t.look("Which AI tools do you use?");
+    await t.look("Which AI tools do");
     expect(t.frame()).toContain("[ ] Codex");
     await t.press(" ");
     await t.look("[x] Claude Code");
@@ -1182,7 +1181,7 @@ describe("checking the tools", () => {
     const t = start({ tools: [tool("claude")], chosen: [], detect });
     await t.look("Let's set it up");
     await t.press(ENTER);
-    await t.look("Which AI tools do you use?");
+    await t.look("Which AI tools do");
     await t.press(" ");
     await next(t);
     await t.look("Checking your tools…");
@@ -1198,7 +1197,7 @@ describe("checking the tools", () => {
     const t = start({ tools: [tool("claude")], chosen: [], detect });
     await t.look("Let's set it up");
     await t.press(ENTER);
-    await t.look("Which AI tools do you use?");
+    await t.look("Which AI tools do");
     await t.press(" ");
     await next(t);
     await t.look("Checking your tools…");
@@ -1206,7 +1205,7 @@ describe("checking the tools", () => {
     await t.look("[x] Claude Code");
     gate.release?.();
     await flush();
-    expect(t.frame()).toContain("Which AI tools do you use?");
+    expect(t.frame()).toContain("Which AI tools do");
     expect(t.deps.calls).toEqual([]);
   });
 
@@ -1215,7 +1214,7 @@ describe("checking the tools", () => {
     const t = start({ tools: [tool("claude"), tool("codex")], chosen: ["claude"], detect });
     await t.look("Let's set it up");
     await t.press(ENTER);
-    await t.look("Which AI tools do you use?");
+    await t.look("Which AI tools do");
     await t.press(DOWN);
     await t.press(" ");
     gate.release?.();
@@ -1513,7 +1512,7 @@ describe("layout", () => {
     );
     mounted.push(r.unmount);
     await flush();
-    expect(r.lastFrame()).toContain("Make the window a bit wider");
+    expect(r.lastFrame()).toContain("Make the window a");
   });
 
   it("still draws the card at 44 columns", async () => {

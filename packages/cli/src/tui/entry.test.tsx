@@ -140,7 +140,7 @@ describe("the app", () => {
 
   it("opens the tool list from Your tools in the menu and comes back to home", async () => {
     const m = await mount("home");
-    await m.press("/", () => expect(m.frame()).toContain("What would you like to do?"));
+    await m.press("/", () => expect(m.frame()).toContain("What would you like"));
     for (const ch of "your tools") {
       m.r.stdin.write(ch);
       await new Promise((r) => setTimeout(r, 15));

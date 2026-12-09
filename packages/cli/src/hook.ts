@@ -64,7 +64,7 @@ export type HookCtx = Pick<
  * login (or after the daemon stopped) runs its start hook before its MCP server has started the
  * daemon; without this wait nothing would listen until the first turn ends.
  */
-export const LISTENER_CONNECT_WAIT_MS = 60_000;
+const LISTENER_CONNECT_WAIT_MS = 60_000;
 
 /** Connects, retrying with backoff (capped at 2 s) until `waitMs` has passed. */
 async function connectWithRetry(ctx: HookCtx, waitMs: number): Promise<ConvenoClient> {
