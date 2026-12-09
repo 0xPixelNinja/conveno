@@ -2,7 +2,7 @@ import { appendFileSync, chmodSync, mkdirSync, renameSync, rmSync, statSync } fr
 import { dirname } from "node:path";
 
 /** A log file is rotated to `<path>.1` once it reaches this size, so it never grows without bound. */
-export const LOG_MAX_BYTES = 1024 * 1024;
+const LOG_MAX_BYTES = 1024 * 1024;
 
 export interface DaemonLog {
   /** Where the log is written. */

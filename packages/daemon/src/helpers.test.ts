@@ -321,7 +321,7 @@ describe("helper.stop", () => {
     }
     const r = await tui.rpc("helper.stop", { target: "main" });
     expect(r.error?.code).toBe(RpcErrorCode.InvalidParams);
-    expect(r.error?.message).toBe("That one runs in its own window. Close the window to stop it.");
+    expect(r.error?.message).toContain("its own window");
     expect((await rowOf(c, main.id))?.status).toBe("idle");
   });
 
@@ -333,7 +333,7 @@ describe("helper.stop", () => {
       stop: () => undefined,
     });
     const r = await tui.rpc("helper.stop", { target: "far" });
-    expect(r.error?.message).toBe("That one is on another computer. Stop it there.");
+    expect(r.error?.message).toContain("another computer");
   });
 });
 

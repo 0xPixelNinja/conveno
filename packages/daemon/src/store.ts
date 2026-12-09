@@ -225,9 +225,9 @@ export const MIGRATIONS: Migration[] = [
     `,
   },
   {
-    // No session holds a computer-wide role and no task results are kept. Mail that only made sense with them goes, mail
-    // sent to a role name is readdressed to the session holding it, so every row still parses.
-    // Helpers keep their whole last answer for the app.
+    // No session holds a computer-wide role and no task results are kept. Mail that only made
+    // sense with them goes, mail sent to a role name is readdressed to the session holding it, so
+    // every row still parses. Helpers keep their whole last answer for the app.
     name: "012_peer_model",
     sql: `
       DROP TABLE orchestrator;

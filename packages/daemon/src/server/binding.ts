@@ -66,7 +66,7 @@ export function byHost(daemon: Daemon, p: IpcParams<"session.byHost">) {
 }
 
 /** Sessions whose host is `pid` (in `cwd`, when given), online ones first. */
-export function pidHolders(
+function pidHolders(
   daemon: Daemon,
   rows: SessionRow[],
   pid: number,
@@ -113,7 +113,7 @@ export function setNative(daemon: Daemon, p: IpcParams<"session.setNative">) {
   daemon.closedThreads.delete(p.nativeId);
   if (row.nativeId === p.nativeId) return { session: view(daemon, row) };
   const all = daemon.store.allSessions().filter((r) => r.id !== row.id && !isRetired(r));
-  // A closed window resumed: the conversation's old session survives, with its id, mail and role.
+  // A closed window resumed: the conversation's old session survives, with its id and mail.
   const closed = row.deliveryTier === "acp" ? undefined : closedOwnerOf(daemon, row, p.nativeId);
   if (closed) return { session: merge(daemon, row, closed, row.pid) };
   const others = all.filter((r) => r.nativeId === p.nativeId && r.status !== "offline");
@@ -172,7 +172,7 @@ export async function setCwd(daemon: Daemon, p: IpcParams<"session.setCwd">) {
  * between windows, so there it prefers a session that has no conversation yet, and takes a bound
  * one only when it is the only one. Null when it is ambiguous or none matches.
  */
-export function windowRow(
+function windowRow(
   daemon: Daemon,
   rows: SessionRow[],
   p: IpcParams<"session.bind">,
@@ -201,7 +201,7 @@ export function windowRow(
  * conversation) answers none. Anything else needs the host pid: `needsHost`. So only the turn
  * start of an idle conversation walks.
  */
-export function bindWithoutHost(daemon: Daemon, rows: SessionRow[], p: IpcParams<"session.bind">) {
+function bindWithoutHost(daemon: Daemon, rows: SessionRow[], p: IpcParams<"session.bind">) {
   // A turn start of a conversation only a closed session holds: it may be resuming here, which
   // needs the host pid (see `resumeByHook`).
   if (

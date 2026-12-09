@@ -339,54 +339,40 @@ describe("helper needs in the starter's window", () => {
     expect(await notes(t.helperC, t.helper.id)).toEqual([]);
   });
 
-  it("keeps Claude's 'needs your input' for Conveno's own question box off the list", async () => {
+  it.each([
+    [
+      "Claude's 'needs your input'",
+      {
+        id: "cc-elicitation",
+        kind: "question" as const,
+        text: "Claude Code needs your input",
+        answerable: "in-window" as const,
+      },
+    ],
+    [
+      "Codex's 'waiting for your permission'",
+      {
+        id: "codex-approval",
+        kind: "permission" as const,
+        text: "Codex is waiting for your permission.",
+        allowText: false,
+        answerable: "in-window" as const,
+      },
+    ],
+  ])("keeps %s for Conveno's own question box off the list", async (_, own) => {
     const t = await team();
     await t.helperC.call("needs.set", { sessionId: t.helper.id, need: permission });
-    const elicitation = {
-      id: "cc-elicitation",
-      kind: "question" as const,
-      text: "Claude Code needs your input",
-      answerable: "in-window" as const,
-    };
-    // No box open: it is a real need of the starter.
-    await t.starterC.call("needs.set", { sessionId: t.starter.id, need: elicitation });
-    expect(
-      (await tui.call("session.list", {})).sessions.find((s) => s.id === t.starter.id)?.needsYou,
-    ).toHaveLength(1);
+    const starterNeeds = async () =>
+      (await tui.call("session.list", {})).sessions.find((s) => s.id === t.starter.id)?.needsYou ??
+      [];
+    // No box open: a real need of the starter, shown.
+    await t.starterC.call("needs.set", { sessionId: t.starter.id, need: own });
+    expect(await starterNeeds()).toHaveLength(1);
     await t.starterC.call("needs.clear", { sessionId: t.starter.id });
-    // The box is open: the same notification is not a need.
+    // The box is open: the same notification is the box, not a need.
     await t.starterC.call("needs.present", { sessionId: t.starter.id });
-    await t.starterC.call("needs.set", { sessionId: t.starter.id, need: elicitation });
-    const starter = (await tui.call("session.list", {})).sessions.find(
-      (s) => s.id === t.starter.id,
-    );
-    expect(starter?.needsYou ?? []).toEqual([]);
-    expect(await notes(t.helperC, t.helper.id)).toEqual([]);
-  });
-
-  it("keeps Codex's 'waiting for your permission' for Conveno's own question box off the list", async () => {
-    const t = await team();
-    await t.helperC.call("needs.set", { sessionId: t.helper.id, need: permission });
-    const waiting = {
-      id: "codex-approval",
-      kind: "permission" as const,
-      text: "Codex is waiting for your permission.",
-      allowText: false,
-      answerable: "in-window" as const,
-    };
-    // No box open: a real approval, shown.
-    await t.starterC.call("needs.set", { sessionId: t.starter.id, need: waiting });
-    expect(
-      (await tui.call("session.list", {})).sessions.find((s) => s.id === t.starter.id)?.needsYou,
-    ).toHaveLength(1);
-    await t.starterC.call("needs.clear", { sessionId: t.starter.id });
-    // The box is open: the same wait is the box.
-    await t.starterC.call("needs.present", { sessionId: t.starter.id });
-    await t.starterC.call("needs.set", { sessionId: t.starter.id, need: waiting });
-    const starter = (await tui.call("session.list", {})).sessions.find(
-      (s) => s.id === t.starter.id,
-    );
-    expect(starter?.needsYou ?? []).toEqual([]);
+    await t.starterC.call("needs.set", { sessionId: t.starter.id, need: own });
+    expect(await starterNeeds()).toEqual([]);
     expect(await notes(t.helperC, t.helper.id)).toEqual([]);
   });
 

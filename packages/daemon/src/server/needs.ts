@@ -25,7 +25,7 @@ import { isRetired, requireOnline, requireSession, resolveId } from "./sessions.
  * an adapter re-asks. An answer applies to the one request it answered and is gone once handed
  * over, so a later identical request is a new need.
  */
-export const NEED_ANSWER_TTL_MS = 30_000;
+const NEED_ANSWER_TTL_MS = 30_000;
 
 type WaitResult = IpcResult<"needs.wait">;
 

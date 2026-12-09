@@ -35,7 +35,7 @@ const PAIRING_TIMEOUT_MS = 5 * 60_000;
 const PAIR_CODE_ATTEMPTS = 3;
 
 /** After this long with nobody answering, the status carries a hint about the other computer. */
-export const PAIR_HINT_AFTER_MS = 20_000;
+const PAIR_HINT_AFTER_MS = 20_000;
 /** A sign of another inviter (or joiner) counts for this long. */
 const PAIR_SIGN_MS = 8_000;
 /** Connecting for longer than this while waiting counts as the relay being out of reach. */
@@ -228,7 +228,7 @@ function candidates(hub: RelayHub): DeviceId[] {
   );
 }
 
-export function sendPair(hub: RelayHub, m: PairMessage, to?: DeviceId): void {
+function sendPair(hub: RelayHub, m: PairMessage, to?: DeviceId): void {
   if (!hub.link || !hub.linkReady) return;
   hub.link.send({
     t: "pair",
@@ -308,7 +308,7 @@ export function onPair(
   }
 }
 
-export function onPairAsInviter(
+function onPairAsInviter(
   hub: RelayHub,
   p: Pairing,
   inv: InviterPairing,
@@ -353,7 +353,7 @@ export function onPairAsInviter(
   }
 }
 
-export function onPairAsJoiner(
+function onPairAsJoiner(
   hub: RelayHub,
   p: Pairing,
   j: JoinerPairing,
@@ -404,7 +404,7 @@ export function onPairAsJoiner(
  * Both owners typed the right codes: add the joiner to the list, and once the relay has
  * accepted the new list, send the joiner its welcome.
  */
-export async function finishInvite(hub: RelayHub, p: Pairing, inv: InviterPairing): Promise<void> {
+async function finishInvite(hub: RelayHub, p: Pairing, inv: InviterPairing): Promise<void> {
   if (p.finishing || p.state === "done") return;
   p.finishing = true;
   p.state = "waiting_peer";
