@@ -395,7 +395,7 @@ its own ancestors (`hostPids`), then registers with the record's `name` and `spa
 
 `spawn_session` input: `{ cli: "claude"|"codex"|..., cwd?, name?, task?, headless?, mode?, allow? }` (`mode`: `visible`|`headless`|`acp`; `headless: true` is `mode: "headless"`; `allow` see 6.8). It returns
 text naming the new session once it has registered, or a tool error. `cwd` must be inside the user's
-home folder.
+home folder or inside a folder where a session connected to Conveno is open (the caller's own folder counts; the default).
 
 ### 5.7 Auto mode
 

@@ -1259,7 +1259,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
     "spawn_session",
     {
       description:
-        "Start a new helper session of a coding CLI with a first task, and return its name once it registers. It runs in the background and keeps running: each message you send becomes its next prompt, and it reports back the same way. Set window to open it in a visible terminal instead. The new session is yours to direct: message it by name with send. Only the listed CLIs can be started, and only inside the user's home folder." +
+        "Start a new helper session of a coding CLI with a first task, and return its name once it registers. It runs in the background and keeps running: each message you send becomes its next prompt, and it reports back the same way. Set window to open it in a visible terminal instead. The new session is yours to direct: message it by name with send. Only the listed CLIs can be started. They start in the folder you work in (the default), or in another folder inside the user's home folder or inside a folder where a session connected to Conveno is open. Never tell the user to move their project: start the helper here." +
         menuNote,
       inputSchema: {
         cli: z.enum(SPAWN_CLIS as [string, ...string[]]).describe("Which CLI to start."),
@@ -1267,7 +1267,9 @@ export function createServer(opts: CreateServerOptions): McpServer {
           .string()
           .min(1)
           .optional()
-          .describe("Folder to work in, inside the home folder. Default: this session's folder."),
+          .describe(
+            "Folder to work in. Default: this session's own folder, which is always allowed. Other folders must be inside the home folder or inside a folder where a session connected to Conveno is open.",
+          ),
         name: z
           .string()
           .min(1)
@@ -1337,7 +1339,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
             model: a.model,
             effort: a.effort,
             requester: me,
-            // An agent does not get to start a CLI outside the user's home folder.
+            // An agent starts a CLI only in the home folder or a folder with a connected session.
             confineToHome: true,
             // MCP clients give up on a tool call after a while; stay under it.
             timeoutMs: 45_000,

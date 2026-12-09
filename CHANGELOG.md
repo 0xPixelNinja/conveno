@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A lead working in a folder outside your home folder (for example `C:\Projects\app`) can start helpers there again. A helper may now start in your home folder, or in any folder where a tool connected to Conveno is open, or inside one. This includes the lead's own folder, which is the default. Other folders, like `C:\Windows` or `/etc`, are still refused, and the message says which folders are allowed. `conveno spawn` without `--cwd` follows the same rule. Windows drive letters, letter case on Windows and macOS, and linked folders are compared correctly.
+
 ## 0.2.6-rc.2 (2026-12-09)
 
 After updating, run `conveno setup` once so every tool gets the new hooks and plugins.
