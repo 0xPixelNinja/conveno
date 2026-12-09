@@ -32,10 +32,12 @@ import {
   type PublishedSession,
   type RelayFrame,
   RelayPayload,
+  type Session,
   type SessionId,
 } from "@conveno/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { type RelayHost, RelayHub, remoteSessionName, upgradeText } from "./hub.js";
+import { publishTo } from "./hub-sessions.js";
 import { RelayState } from "./state.js";
 import { FakeRelay, loadOrCreateIdentity, testToken } from "./test-relay.js";
 
@@ -175,6 +177,8 @@ interface HubOptions {
   noWait?: boolean;
   clientVersion?: string;
   now?: () => Date;
+  /** What the hub reports as its local sessions. */
+  sessions?: Session[];
 }
 
 /** A hub whose stored device list is built by `chain` from its own identity; the relay holds it too. */
@@ -204,7 +208,7 @@ async function hub(
   const notices: Hub["notices"] = [];
   const host: RelayHost = {
     log: { path: "", error: () => {}, note: () => {} },
-    localSessions: () => [],
+    localSessions: () => o.sessions ?? [],
     deliverLocal: (m) => {
       delivered.push(m);
       return undefined;
@@ -249,7 +253,6 @@ function published(name: string): PublishedSession {
     deviceId: newDeviceId(),
     cwd: "/tmp",
     status: "idle",
-    isOrchestrator: false,
     deliveryTier: "inbox",
     spawned: false,
     spawnDepth: 0,
@@ -351,6 +354,97 @@ describe("messages from another device", () => {
     B.send(A.pub, { type: "sessions", deviceName: "desktop", seq: 9, sessions: [] });
     await settle();
     expect(A.hub.remoteSessions().map((s) => s.name)).toEqual(["desktop:api"]);
+  });
+
+  it("never publishes a need's text, only that the session waits", async () => {
+    const relay = new FakeRelay();
+    let a: DevicePublic | undefined;
+    const B = raw(relay, "desktop", () => (a ? [a] : []));
+    const local = {
+      ...published("api"),
+      needsYou: [
+        {
+          id: "need_1",
+          kind: "question",
+          text: "Which database should I wipe?",
+          since: new Date().toISOString(),
+        },
+      ],
+    } as unknown as Session;
+    const A = await hub(
+      relay,
+      (self, pub) => appendAdd(createChain(self, pub, TS), self, B.pub, TS),
+      { sessions: [local] },
+    );
+    a = A.pub;
+    publishTo(A.hub, B.id.deviceId);
+    const p = await until(() => B.got.find((x) => x.type === "sessions"), "published list");
+    const sent = (p as Extract<RelayPayload, { type: "sessions" }>).sessions;
+    expect(sent[0]?.waiting).toBe(true);
+    expect(JSON.stringify(sent)).not.toContain("wipe");
+    expect(sent[0]).not.toHaveProperty("needsYou");
+  });
+
+  it("shows a session of another computer as waiting, from a flag or a legacy need", async () => {
+    const { A, B } = await twoDevices();
+    const flagged = { ...published("web"), waiting: true } as PublishedSession;
+    const legacy = {
+      ...published("old"),
+      needsYou: [
+        { id: "need_9", kind: "question", text: "secret?", since: new Date().toISOString() },
+      ],
+    } as unknown as PublishedSession;
+    const quiet = published("calm");
+    B.send(A.pub, {
+      type: "sessions",
+      deviceName: "desktop",
+      seq: 1,
+      sessions: [flagged, legacy, quiet],
+    });
+    await until(() => A.hub.remoteSessions().length === 3, "sessions");
+    const by = new Map(A.hub.remoteSessions().map((s) => [s.name, s]));
+    expect(by.get("desktop:web")?.waitingForYou).toBe(true);
+    expect(by.get("desktop:old")?.waitingForYou).toBe(true);
+    expect(by.get("desktop:calm")?.waitingForYou).toBeUndefined();
+    expect(JSON.stringify([...by.values()])).not.toContain("secret");
+    expect(by.get("desktop:old")).not.toHaveProperty("needsYou");
+  });
+
+  it("nests a remote helper under its remote starter", async () => {
+    const { A, B } = await twoDevices();
+    const starter = published("api");
+    const helper = {
+      ...published("api-1"),
+      helper: true,
+      startedBy: starter.id,
+    } as PublishedSession;
+    B.send(A.pub, { type: "sessions", deviceName: "desktop", seq: 1, sessions: [starter, helper] });
+    await until(() => A.hub.remoteSessions().length === 2, "sessions");
+    const list = A.hub.remoteSessions();
+    const s = list.find((x) => x.name === "desktop:api");
+    const h = list.find((x) => x.name === "desktop:api-1");
+    expect(h?.startedBy).toBe(s?.id);
+    expect(h?.startedBy).not.toBe(starter.id);
+    expect(h?.startedByName).toBe("desktop:api");
+  });
+
+  it("delivers a helper's finished note intact", async () => {
+    const { A, B } = await twoDevices();
+    const helper = published("api-1");
+    const to = newSessionId();
+    B.send(A.pub, { type: "sessions", deviceName: "desktop", seq: 1, sessions: [helper] });
+    await until(() => A.hub.remoteSessions().length === 1, "sessions");
+    B.send(A.pub, {
+      type: "message",
+      toSession: to,
+      message: text(helper.id, to, {
+        body: { text: "api-1 finished:\n\nAll done." },
+        finished: { outcome: "completed", cut: true },
+      } as Partial<Message>),
+    });
+    const m = await until(() => A.delivered[0], "delivery");
+    expect(m.finished).toEqual({ outcome: "completed", cut: true });
+    expect(m.body).toEqual({ text: "api-1 finished:\n\nAll done." });
   });
 
   it("names remote sessions so they cannot collide with local ones", () => {
