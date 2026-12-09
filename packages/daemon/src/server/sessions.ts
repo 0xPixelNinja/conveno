@@ -4,7 +4,6 @@ import {
   ConvenoError,
   cliDeliveryTier,
   detectRepo,
-  effectiveHolder,
   generateSessionName,
   isOnline,
   type NamedSession,
@@ -25,11 +24,10 @@ import { type SessionRow, type Store, toSession } from "../store.js";
 import type { Daemon } from "./context.js";
 import { forgetTarget, forgetWatcher, targetDone } from "./done.js";
 import { emit, emitSession } from "./events.js";
-import { leadName, logLead, orchestratorNow } from "./lead.js";
+import { recordFirstTask, stopOrphanedHelpers } from "./helpers.js";
 import { forgetLoop } from "./loop.js";
 import { forgetNeeds } from "./needs.js";
 import { settleAsksOf } from "./permissions.js";
-import { moveTask, openFirstTask } from "./results.js";
 import { awaitsFirstMessage, daemonWake, stalledWoken, tierFor } from "./wake.js";
 
 export function namedOf(rows: SessionRow[]): NamedSession[] {
@@ -45,18 +43,18 @@ export function namedOf(rows: SessionRow[]): NamedSession[] {
 }
 
 /**
- * Every session's name for picking a new one. Some names stay taken while their session is
- * offline: the closed lead's, and that of a quit window whose conversation can be resumed (a CLI
- * with a window check, Codex, keeps it), which returns under its own name. A new window must not
+ * Every session's name for picking a new one. The name of a quit window whose conversation can be
+ * resumed (a CLI with a window check, Codex, keeps it) stays taken while it is offline, so it
+ * returns under its own name. A new window must not
  * take one of those, or mail sent to the old window by name would reach it.
  */
 export function namesTaken(daemon: Daemon, rows: SessionRow[] = daemon.store.allSessions()) {
-  const holder = daemon.store.holder();
   const kept = (r: SessionRow): boolean =>
     r.status === "offline" &&
     !isRetired(r) &&
-    (r.id === holder ||
-      (r.deliveryTier !== "acp" && r.nativeId !== undefined && r.cli in daemon.windowChecks));
+    r.deliveryTier !== "acp" &&
+    r.nativeId !== undefined &&
+    r.cli in daemon.windowChecks;
   return namedOf(rows).map((n, i) =>
     kept(rows[i] as SessionRow) ? { ...n, status: "idle" as const } : n,
   );
@@ -126,7 +124,7 @@ export function requireOnline(daemon: Daemon, id: string): SessionRow {
   return revive(daemon, row);
 }
 
-/** An away or offline session is back. Keeps its id, mail, lead role and helpers. */
+/** An away or offline session is back. Keeps its id, mail and helpers. */
 export function revive(daemon: Daemon, row: SessionRow): SessionRow {
   if (row.status === "offline" && row.hostPid !== undefined && !daemon.isAlive(row.hostPid)) {
     throw new ConvenoError(
@@ -153,7 +151,7 @@ export function revive(daemon: Daemon, row: SessionRow): SessionRow {
   return requireSession(daemon, row.id);
 }
 
-/** The session missed its heartbeats. Nothing else changes: lead, mail, questions and asks stay. */
+/** The session missed its heartbeats. Nothing else changes: mail, questions and asks stay. */
 export function markAway(daemon: Daemon, row: SessionRow): void {
   if (row.awaySince !== undefined || row.status === "offline") return;
   daemon.store.updateSession(row.id, { awaySince: daemon.iso() });
@@ -162,7 +160,7 @@ export function markAway(daemon: Daemon, row: SessionRow): void {
 
 /**
  * `unreadQuiet`: the unread messages that wake no one: sent with `wake: false`, or a daemon notice
- * that never starts a turn (the lead role coming or going). Left out when there are none.
+ * that never starts a turn. Left out when there are none.
  */
 function quietUnread(daemon: Daemon, id: SessionId): { unreadQuiet?: number } {
   const n = daemon.store
@@ -177,14 +175,15 @@ function quietUnread(daemon: Daemon, id: SessionId): { unreadQuiet?: number } {
 
 /** The wire view of a session. Its `deliveryTier` is the live one (`tierFor`). */
 export function view(daemon: Daemon, row: SessionRow): Session {
-  const holder = effectiveHolder(daemon.store.holder(), namedOf([row]));
   const tier = tierFor(daemon, row);
+  const starter = row.spawnedBy !== undefined ? resolveId(daemon, row.spawnedBy) : undefined;
   return {
     ...toSession(
       { ...row, deliveryTier: tier },
-      holder?.id === row.id,
       daemon.store.unreadCount(row.id) + stalledWoken(daemon, row.id),
     ),
+    ...(row.deliveryTier === "acp" ? { helper: true as const } : {}),
+    ...(starter !== undefined ? { startedByName: starter.name } : {}),
     wakeable: tier === "live" || tier === "acp",
     ...(awaitsFirstMessage(daemon, row) ? { awaitsFirstMessage: true as const } : {}),
     ...quietUnread(daemon, row.id),
@@ -265,15 +264,15 @@ function nameBeforeRemoval(
 }
 
 /**
- * The row a registration takes over instead of making a new one, so the id, name, mail, lead role
- * and helpers survive an MCP reconnect, a resumed conversation or a reopened window. Same computer,
+ * The row a registration takes over instead of making a new one, so the id, name, mail and
+ * helpers survive an MCP reconnect, a resumed conversation or a reopened window. Same computer,
  * same CLI, not ended, and, in order:
  * 1. the CLI's conversation id (`resume.nativeId`) in the same folder, unless another live window
  *    holds that row;
  * 2. the id this process acted as (`resume.sessionId`, following aliases) with a dead or equal host
  *    and the same folder;
  * 3. the same host process (and folder, for OpenCode) for a CLI that has one window per process.
- * Several candidates: the lead, else the newest.
+ * Several candidates: the newest.
  */
 export function adoptTarget(
   daemon: Daemon,
@@ -289,8 +288,7 @@ export function adoptTarget(
         r.deviceId === daemon.deviceId &&
         (r.deliveryTier === "acp") === acp,
     );
-  const holder = daemon.store.holder();
-  const pick = (c: SessionRow[]) => c.find((r) => r.id === holder) ?? c[c.length - 1];
+  const pick = (c: SessionRow[]) => c[c.length - 1];
   // A live window elsewhere has it: the same conversation open twice stays two sessions.
   const elsewhere = (r: SessionRow) =>
     isHere(r) && r.hostPid !== undefined && r.hostPid !== p.hostPid && daemon.isAlive(r.hostPid);
@@ -421,7 +419,7 @@ export function register(
   const id = newSessionId();
   const at = daemon.iso();
   const row = daemon.store.tx(() => {
-    // The closed lead and a quit window that can come back keep their names.
+    // A quit window that can come back keeps its name.
     const named = namesTaken(daemon);
     const base = baseName(repo?.root ?? p.cwd);
     const before = p.name === undefined ? nameBeforeRemoval(daemon, p) : undefined;
@@ -438,7 +436,7 @@ export function register(
       p.name !== undefined
         ? validateRename(id, p.name, named)
         : generateSessionName(p.cli, base, named);
-    const parent = p.spawnedBy ? resolveId(daemon, p.spawnedBy) : undefined;
+    const parent = p.startedBy ? resolveId(daemon, p.startedBy) : undefined;
     const r: SessionRow = {
       id,
       name,
@@ -463,7 +461,7 @@ export function register(
     if (p.pid !== undefined) r.pid = p.pid;
     if (p.hostPid !== undefined) r.hostPid = p.hostPid;
     if (p.hostPids !== undefined) r.hostPids = p.hostPids;
-    if (p.spawnedBy !== undefined) r.spawnedBy = p.spawnedBy;
+    if (p.startedBy !== undefined) r.spawnedBy = parent?.id ?? p.startedBy;
     // The CLI said which conversation this is: the row holds it unless a live window does.
     const conv = p.resume?.nativeId;
     if (
@@ -472,17 +470,12 @@ export function register(
     ) {
       r.nativeId = conv;
     }
-    if (parent) {
-      // It reports to its spawner; a swap hands it on only if the spawner was the lead then.
-      r.reportsTo = parent.id;
-      if (orchestratorNow(daemon) === parent.id) r.spawnedAsLead = true;
-    }
     daemon.store.insertSession(r);
     return r;
   });
   attachedOf(daemon, row);
   if (p.firstTask !== undefined && p.firstTask.trim() !== "")
-    openFirstTask(daemon, row, p.firstTask);
+    recordFirstTask(daemon, row, p.firstTask);
   if (p.model !== undefined) setModelLabel(daemon, row.id, p.model);
   emitSession(daemon, row.id, "registered");
   return { session: view(daemon, daemon.store.getSession(row.id) ?? row) };
@@ -559,8 +552,8 @@ export function setModelLabel(daemon: Daemon, sessionId: SessionId, model: strin
 /**
  * The session went offline for real: its host process died, its last process left with no host to
  * wait for, or it ended (`retire`). Its waiting permission requests end, its questions to the person
- * go, and sessions waiting for it to finish are told. The lead role stays with it unless it ended.
- * Its mail is kept (see the retention in liveness.ts).
+ * go, and sessions waiting for it to finish are told. Its mail is kept (see the retention in
+ * liveness.ts). Idle helpers it started stop.
  */
 export function depart(
   daemon: Daemon,
@@ -569,18 +562,11 @@ export function depart(
   opts: { retire?: boolean } = {},
 ): void {
   const row = requireSession(daemon, sessionId);
-  const before = daemon.store.holder();
-  const vacate = opts.retire === true && before === sessionId;
-  const prevName = leadName(daemon, before);
-  daemon.store.tx(() => {
-    daemon.store.updateSession(sessionId, {
-      status: "offline",
-      awaySince: null,
-      ...(opts.retire ? { retiredAt: daemon.iso() } : {}),
-    });
-    if (vacate) daemon.store.setHolder(null, "ended", daemon.iso());
+  daemon.store.updateSession(sessionId, {
+    status: "offline",
+    awaySince: null,
+    ...(opts.retire ? { retiredAt: daemon.iso() } : {}),
   });
-  if (vacate) logLead(daemon, prevName, before, null, "ended");
   daemon.listeners.delete(sessionId);
   daemon.woken.delete(sessionId);
   daemon.attached.delete(sessionId);
@@ -592,13 +578,9 @@ export function depart(
   if (row.status !== "offline") targetDone(daemon, row, "offline");
   if (opts.retire) forgetWatcher(daemon, sessionId);
   daemon.offlineSince.set(sessionId, daemon.now().getTime());
+  daemon.finishedSent.delete(sessionId);
   emitSession(daemon, sessionId, change);
-  if (vacate) {
-    emit(daemon, {
-      event: "orchestrator.changed",
-      data: { orchestrator: null, previous: before, epoch: daemon.store.leadEpoch() },
-    });
-  }
+  stopOrphanedHelpers(daemon);
 }
 
 /**
@@ -679,9 +661,8 @@ export function unregister(daemon: Daemon, sessionId: SessionId, pid?: number) {
     return { ok: true as const };
   }
   // Without a pid the session ended. A background helper (its ACP host exited) ends for good: it
-  // can never come back, and leaves the lead role if it had it. A window (a Codex SessionEnd) is
-  // closed, refusing its leftover processes, but its conversation may be resumed: it keeps its mail
-  // and lead role until then, as any closed window does.
+  // can never come back. A window (a Codex SessionEnd) is closed, refusing its leftover processes,
+  // but its conversation may be resumed: it keeps its mail until then, as any closed window does.
   if (row.deliveryTier === "acp") {
     depart(daemon, sessionId, "unregistered", { retire: true });
     return { ok: true as const };
@@ -692,7 +673,7 @@ export function unregister(daemon: Daemon, sessionId: SessionId, pid?: number) {
 }
 
 /**
- * Delete a session and its mail (the app's "Remove this session"). The lead role goes with it.
+ * Delete a session and its mail (the app's "Remove this session"). Idle helpers it started stop.
  * A window that is still open registers again on its next heartbeat or tool call.
  */
 export function remove(daemon: Daemon, sessionId: SessionId) {
@@ -709,21 +690,15 @@ export function remove(daemon: Daemon, sessionId: SessionId) {
       until: daemon.now().getTime() + REMOVED_NAME_MS,
     });
   }
-  const before = daemon.store.holder();
-  const after = before === sessionId ? null : before;
-  const prevName = leadName(daemon, before);
-  daemon.store.tx(() => {
-    if (after !== before) daemon.store.setHolder(after, "removed", daemon.iso());
-    daemon.store.deleteSession(sessionId);
-  });
-  logLead(daemon, prevName, before, after, "removed");
+  daemon.store.deleteSession(sessionId);
   daemon.listeners.delete(sessionId);
   daemon.woken.delete(sessionId);
   daemon.wokenAt.delete(sessionId);
   daemon.interrupted.delete(sessionId);
   daemon.wakersOff.delete(sessionId);
   daemon.offlineSince.delete(sessionId);
-  moveTask(daemon, sessionId);
+  daemon.finishedSent.delete(sessionId);
+  daemon.stoppingHelpers.delete(sessionId);
   daemon.attached.delete(sessionId);
   daemon.windowPids.delete(sessionId);
   daemon.windowClosed.delete(sessionId);
@@ -736,12 +711,7 @@ export function remove(daemon: Daemon, sessionId: SessionId) {
   forgetTarget(daemon, sessionId);
   emit(daemon, { event: "session.updated", data: { session: shown, change: "unregistered" } });
   daemon.relay?.sessionsChanged();
-  if (after !== before) {
-    emit(daemon, {
-      event: "orchestrator.changed",
-      data: { orchestrator: after, previous: before, epoch: daemon.store.leadEpoch() },
-    });
-  }
+  stopOrphanedHelpers(daemon);
   return { ok: true as const };
 }
 

@@ -10,10 +10,8 @@ import type { IpcParams, Session } from "@conveno/protocol";
 import type { SessionRow, Store } from "../store.js";
 import type { Daemon } from "./context.js";
 import { setWatch } from "./done.js";
-import { emit, emitSession } from "./events.js";
-import { leadName, logLead } from "./lead.js";
+import { emitSession } from "./events.js";
 import { moveNeeds } from "./needs.js";
-import { moveTask } from "./results.js";
 import {
   ALIAS_MS,
   addWindowRow,
@@ -116,7 +114,7 @@ export function setNative(daemon: Daemon, p: IpcParams<"session.setNative">) {
   if (row.nativeId === p.nativeId) return { session: view(daemon, row) };
   const all = daemon.store.allSessions().filter((r) => r.id !== row.id && !isRetired(r));
   // A closed window resumed: the conversation's old session survives, with its id, mail and role.
-  const closed = row.deliveryTier === "acp" ? undefined : closedHolder(daemon, row, p.nativeId);
+  const closed = row.deliveryTier === "acp" ? undefined : closedOwnerOf(daemon, row, p.nativeId);
   if (closed) return { session: merge(daemon, row, closed, row.pid) };
   const others = all.filter((r) => r.nativeId === p.nativeId && r.status !== "offline");
   daemon.store.tx(() => {
@@ -286,9 +284,9 @@ export function bind(daemon: Daemon, p: IpcParams<"session.bind">) {
   const row = caller ?? windowRow(daemon, rows, p);
   if (!row) return resumeByHook(daemon, p);
   // A closed window resumed (`claude --resume`, `codex resume`, a reopened conversation): this
-  // window's new session is merged into the conversation's old one, which keeps its id, mail and
-  // lead role. From a hook only at a turn start, like any move of a window.
-  const closed = row.deliveryTier === "acp" ? undefined : closedHolder(daemon, row, p.nativeId);
+  // window's new session is merged into the conversation's old one, which keeps its id and mail.
+  // From a hook only at a turn start, like any move of a window.
+  const closed = row.deliveryTier === "acp" ? undefined : closedOwnerOf(daemon, row, p.nativeId);
   // A hook that is no turn start also names it when the window's session has no conversation yet
   // (the CLI's shared server restarted and the window's MCP server registered again): that session
   // is the old one's window, whatever the hook is.
@@ -352,7 +350,6 @@ function reopenClosed(daemon: Daemon, p: IpcParams<"session.window">): SessionRo
     );
   const row =
     closed.find((r) => p.nativeId !== undefined && r.nativeId === p.nativeId) ??
-    closed.find((r) => daemon.store.holder() === r.id) ??
     closed[closed.length - 1];
   if (!row) return undefined;
   const fields: Parameters<Store["updateSession"]>[1] = {
@@ -416,7 +413,7 @@ export function window(daemon: Daemon, p: IpcParams<"session.window">) {
 /**
  * A hook at a turn start of a conversation that a closed session holds, in a window with no session
  * of its own (its MCP server is gone, as after a Codex SessionEnd), from the same host process or
- * folder: the window resumed that conversation, so the closed session is back under this host with its id, mail and lead role.
+ * folder: the window resumed that conversation, so the closed session is back under this host with its id and mail.
  */
 function resumeByHook(daemon: Daemon, p: IpcParams<"session.bind">) {
   if (!p.turnStart || p.hostPid === undefined) return { session: null };
@@ -456,7 +453,7 @@ function resumeByHook(daemon: Daemon, p: IpcParams<"session.bind">) {
 }
 
 /** The closed (offline, not retired) session of the same CLI and folder that holds `nativeId`. */
-function closedHolder(daemon: Daemon, row: SessionRow, nativeId: string): SessionRow | undefined {
+function closedOwnerOf(daemon: Daemon, row: SessionRow, nativeId: string): SessionRow | undefined {
   return daemon.store
     .allSessions()
     .filter(
@@ -474,8 +471,8 @@ function closedHolder(daemon: Daemon, row: SessionRow, nativeId: string): Sessio
 
 /**
  * Fold the session of an MCP process into the session that holds its conversation: the process
- * attaches to the survivor, the mail, the lead role, helpers that report to it, permission requests
- * it may answer and its done watches move to it, and the caller's row goes. Its id stays an alias of
+ * attaches to the survivor, the mail, the helpers it started and its done watches move to it, and
+ * the caller's row goes. Its id stays an alias of
  * the survivor, so anyone still holding it reaches the survivor. A survivor that was away or offline
  * is back.
  */
@@ -488,17 +485,13 @@ export function merge(
   const pids = attachedOf(daemon, into);
   for (const q of attachedOf(daemon, from)) pids.add(q);
   if (pid !== undefined) pids.add(pid);
-  const before = daemon.store.holder();
-  const lead = before === from.id;
-  const prevName = leadName(daemon, before);
   const back = into.status === "offline" || into.awaySince !== undefined;
   const at = daemon.iso();
   const until = new Date(daemon.now().getTime() + ALIAS_MS).toISOString();
-  const reports = daemon.store.allSessions().filter((r) => r.reportsTo === from.id);
+  const started = daemon.store.allSessions().filter((r) => r.spawnedBy === from.id);
   daemon.store.tx(() => {
     daemon.store.moveMailbox(from.id, into.id);
-    if (lead) daemon.store.setHolder(into.id, "merged", at);
-    for (const r of reports) daemon.store.updateSession(r.id, { reportsTo: into.id });
+    for (const r of started) daemon.store.updateSession(r.id, { spawnedBy: into.id });
     const fields: Parameters<Store["updateSession"]>[1] = { lastSeenAt: at, awaySince: null };
     // A survivor whose host is gone (the CLI's shared server restarted) runs under the caller's
     // host now, online or not.
@@ -532,7 +525,6 @@ export function merge(
     daemon.store.setAlias(from.id, into.id, until);
     daemon.store.deleteSession(from.id);
   });
-  for (const a of daemon.asks.values()) if (a.spawner === from.id) a.spawner = into.id;
   for (const [target, set] of [...daemon.doneWatch]) {
     if (!set.has(from.id)) continue;
     setWatch(daemon, target, from.id, false);
@@ -548,7 +540,6 @@ export function merge(
   if (stopped && !daemon.wakeStopped.has(into.id)) daemon.wakeStopped.set(into.id, stopped);
   daemon.wakeStopped.delete(from.id);
   if (daemon.windowSeen.delete(from.id)) daemon.windowSeen.add(into.id);
-  if (lead) logLead(daemon, prevName, before, into.id, "merged");
   daemon.listeners.delete(from.id);
   daemon.woken.delete(from.id);
   daemon.attached.delete(from.id);
@@ -557,19 +548,13 @@ export function merge(
   daemon.hookAt.delete(from.id);
   daemon.offlineSince.delete(from.id);
   daemon.lastSent.delete(from.id);
-  moveTask(daemon, from.id, into.id);
+  daemon.finishedSent.delete(from.id);
   daemon.modelLabels.delete(from.id);
   daemon.relay?.sessionsChanged();
-  if (lead) {
-    emit(daemon, {
-      event: "orchestrator.changed",
-      data: { orchestrator: into.id, previous: from.id, epoch: daemon.store.leadEpoch() },
-    });
-  }
   if (back) daemon.offlineSince.delete(into.id);
   daemon.ended.delete(into.id);
   daemon.windowClosed.delete(into.id);
-  for (const r of reports) emitSession(daemon, r.id, "updated");
+  for (const r of started) emitSession(daemon, r.id, "updated");
   emitSession(daemon, into.id, "updated");
   // The moved mail may now wake the survivor.
   daemonWake(daemon, into.id);

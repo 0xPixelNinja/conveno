@@ -17,8 +17,8 @@ import { type Conn, DAEMON_VERSION, type Daemon } from "./context.js";
 import { report, status } from "./delivery.js";
 import { helperNote, notifyWhenDone } from "./done.js";
 import { subscribe } from "./events.js";
+import { helperLastAnswer, helperStop } from "./helpers.js";
 import { hostWake } from "./hosted.js";
-import { claim, clearLead } from "./lead.js";
 import { ack, deliver, inbox, ownerSend, recent, sendMessage } from "./messaging.js";
 import {
   needsAnswer,
@@ -30,7 +30,7 @@ import {
   releaseConn,
   setForms,
 } from "./needs.js";
-import { permissionAnswer, permissionAsk } from "./permissions.js";
+import { permissionAsk } from "./permissions.js";
 import { relayCall } from "./relay.js";
 import {
   heartbeat,
@@ -226,14 +226,12 @@ export function dispatch(
       return hostWake(daemon, req.params);
     case "daemon.shutdown":
       return { ok: true as const };
-    case "orchestrator.claim":
-      return claim(daemon, req.params.sessionId, req.params.via ?? "unknown");
-    case "orchestrator.clear":
-      return clearLead(daemon, conn);
     case "permission.ask":
       return permissionAsk(daemon, req.params);
-    case "permission.answer":
-      return permissionAnswer(daemon, req.params);
+    case "helper.stop":
+      return helperStop(daemon, conn, req.params);
+    case "helper.lastAnswer":
+      return helperLastAnswer(daemon, conn, req.params);
     case "message.send":
       return sendMessage(daemon, req.params);
     case "owner.send":

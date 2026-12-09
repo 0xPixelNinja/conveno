@@ -24,7 +24,6 @@ import manifest from "../../package.json" with { type: "json" };
 import type { DaemonLog } from "../log.js";
 import type { RelayHub } from "../relay/hub.js";
 import type { Store } from "../store.js";
-import type { OpenTask } from "./results.js";
 
 export const DAEMON_VERSION: string = manifest.version;
 
@@ -169,19 +168,13 @@ export class Daemon {
   readonly lastSent = new Map<string, string>();
   /** The model label a helper host reported at registration. Memory only. */
   readonly modelLabels = new Map<string, string>();
-  /** Permission requests of helpers that wait for their spawner, by request id. In memory only. */
+  /** Permission requests of helpers that wait for the person, by request id. In memory only. */
   readonly asks = new Map<
     string,
     {
       worker: string;
-      /** Who may answer for the person when `leadAnswersHelpers` is on; unset otherwise. */
-      spawner?: string;
       /** The need that shows this request to the person. */
       needId?: string;
-      /** What it asks and what happens with no answer, for the notice a new lead gets in a swap. */
-      what?: string;
-      fallback?: string;
-      deadlineMs?: number;
       resolve: (r: IpcResult<"permission.ask">) => void;
       /** Unset when the request waits until the person answers. */
       timer?: NodeJS.Timeout;
@@ -203,14 +196,10 @@ export class Daemon {
   readonly quickWakes = new Map<string, number>();
   /** When the current listener of each session first asked (`turn.wake`), in ms. */
   readonly listenerSince = new Map<string, number>();
-  /** The task each helper's lead gave it, until the lead sends it something new (results.ts). */
-  readonly openTasks = new Map<string, OpenTask[]>();
-  /** When the person typed the turn each session is in, until its result is posted. */
-  readonly typedTurns = new Map<string, string>();
-  /** When the person typed while a turn of the session ran, until that turn's result is posted. */
-  readonly typedMidTurn = new Map<string, string>();
-  /** The CLI's turn id of each session's last posted result, so a turn posts once. */
-  readonly resultTurns = new Map<string, string>();
+  /** Helpers that sent their starter a finished note since they last became busy. In memory only. */
+  readonly finishedSent = new Set<string>();
+  /** Helpers asked to stop: they send no finished note. In memory only. */
+  readonly stoppingHelpers = new Set<string>();
   /** Sessions to tell when a session finishes, by the session they wait on. In memory only. */
   readonly doneWatch = new Map<string, Set<string>>();
   /** Open "needs you" items of each session, oldest first. In memory only. */
@@ -232,7 +221,7 @@ export class Daemon {
   /** Sessions whose window can show a question box for another session's need. In memory only. */
   readonly forms = new Set<string>();
   /**
-   * Needs shown as a question box in a lead's window, by presentation id. Each belongs to the MCP
+   * Needs shown as a question box in a starter's window, by presentation id. Each belongs to the MCP
    * connection that asked for it and ends with an answer, a release, or that connection closing.
    */
   readonly presentations = new Map<
@@ -250,7 +239,7 @@ export class Daemon {
   /**
    * Windows whose CLI said the session ended (a Codex SessionEnd: unregister without a pid). Their
    * heartbeats and calls are refused, so a leftover MCP process cannot bring them back, but the same
-   * conversation resumed later (`codex resume`) takes the row back with its mail and lead role.
+   * conversation resumed later (`codex resume`) takes the row back with its mail.
    * In memory only.
    */
   readonly ended = new Set<string>();
@@ -314,7 +303,6 @@ export class Daemon {
     readonly platform: NodeJS.Platform = process.platform,
     readonly wakers: Partial<Record<CliKind, DaemonWake>> = {},
     readonly settingsPath?: string,
-    readonly leadLog?: string,
   ) {
     this.deviceId = store.deviceId();
     this.startedMs = now().getTime();

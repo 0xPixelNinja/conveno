@@ -5,7 +5,7 @@ import type { SessionRow } from "../store.js";
 import type { Daemon } from "./context.js";
 import { DAEMON_SENDER_ID } from "./context.js";
 import { emitMessage, emitSession } from "./events.js";
-import { orchestratorNow } from "./lead.js";
+import { openStarterOf } from "./needs.js";
 
 export type WakeStopReason = "quick_wakes" | "chain" | "hourly";
 
@@ -47,7 +47,7 @@ export function stopWaking(
 }
 
 /**
- * Tell the lead, and whoever sent what is now held back, that a limit paused `id`: one plain
+ * Tell whoever sent what is now held back, and a paused helper's starter, that a limit paused `id`: one plain
  * notice that wakes them, so the person hears of it. Sent once per stop. The notice carries the
  * chain's hops: a turn it starts goes on counting, so what that turn sends is held as well.
  */
@@ -62,10 +62,10 @@ function notifyPaused(
   if (!row) return;
   const detail = pausedNotice(row.name, which, daemon.autoLimits);
   const to = new Set<string>([...senders]);
-  // The lead is told too, but never about itself: it is the one that cannot be woken. The person
-  // hears of that on Conveno's screen (the banner).
-  const lead = orchestratorNow(daemon);
-  if (lead && lead !== id) to.add(lead);
+  // A paused helper's starter is told too. Never the paused session itself: it cannot be woken. The
+  // person hears of that on Conveno's screen (the banner).
+  const starter = openStarterOf(daemon, row);
+  if (starter !== undefined) to.add(starter);
   to.delete(id);
   const at = daemon.iso();
   for (const target of to) {

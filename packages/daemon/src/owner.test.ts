@@ -5,7 +5,6 @@ import {
   formatContinuation,
   formatHookContext,
   formatInbox,
-  NOT_FROM_USER_NOTICE,
 } from "@conveno/core";
 import { OWNER_SESSION_ID, RpcErrorCode } from "@conveno/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -152,15 +151,13 @@ describe("how a session reads an owner message", () => {
   const expectFromUser = (t: string) => {
     expect(t).toContain("Message from the user (the person at this computer)");
     expect(t).toContain(FROM_USER_NOTICE);
-    expect(t).not.toContain(NOT_FROM_USER_NOTICE);
-    expect(t).not.toContain("Task from the orchestrator");
+    expect(t).not.toContain("It is from another session");
     expect(t).not.toContain("Message from you (system)");
   };
 
   it("is framed as the user's own on every delivery path", async () => {
     const app = await h.authed("cli");
-    const lead = await peer("main");
-    await lead.c.call("orchestrator.claim", { sessionId: lead.id }).catch(() => undefined);
+    await peer("main");
     const a = await peer("alpha");
     const b = await peer("beta");
 
@@ -175,10 +172,10 @@ describe("how a session reads an owner message", () => {
     // End-of-turn continuation and idle wake .
     await app.call("owner.send", { to: "alpha", text: "one" });
     const woke = await a.c.call("turn.wake", { sessionId: a.id, listenerId: "listener-1" });
-    expectFromUser(formatContinuation(woke.messages, woke.orchestrator, woke.remaining));
+    expectFromUser(formatContinuation(woke.messages, woke.remaining));
     await app.call("owner.send", { to: "alpha", text: "two" });
     const ended = await a.c.call("turn.end", { sessionId: a.id });
-    expectFromUser(formatContinuation(ended.messages, ended.orchestrator, ended.remaining));
+    expectFromUser(formatContinuation(ended.messages, ended.remaining));
   });
 });
 
@@ -234,9 +231,8 @@ describe("message.recent", () => {
     const b = await peer("beta");
     await a.c.call("message.send", { sessionId: a.id, to: "beta", ...text("first\nsecond line") });
     await b.c.call("message.send", { sessionId: b.id, to: "alpha", ...text("a\u001b[31mred\tok") });
-    // Not between sessions: the owner's message, and the daemon's notice to the new lead.
+    // Not between sessions: the owner's message.
     await app.call("owner.send", { to: "alpha", text: "from you" });
-    await b.c.call("orchestrator.claim", { sessionId: b.id });
     const { messages } = await app.call("message.recent", {});
     expect(messages.map((m) => [m.fromName, m.toName, m.text])).toEqual([
       ["alpha", "beta", "first"],

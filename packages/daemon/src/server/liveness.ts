@@ -9,11 +9,10 @@ import type { SessionRow } from "../store.js";
 import { merge } from "./binding.js";
 import type { Daemon } from "./context.js";
 import { forgetTarget, forgetWatcher } from "./done.js";
-import { emit, emitSession } from "./events.js";
-import { leadName, logLead } from "./lead.js";
+import { emitSession } from "./events.js";
+import { stopOrphanedHelpers } from "./helpers.js";
 import { forgetNeeds } from "./needs.js";
 import { syncObserved } from "./observe.js";
-import { moveTask } from "./results.js";
 import { ALIAS_MS, depart, markAway, samePath } from "./sessions.js";
 import { replayTurnSpool } from "./turn-spool.js";
 import { retryDaemonWakes } from "./wake.js";
@@ -54,60 +53,38 @@ function replacementOf(rows: SessionRow[], row: SessionRow): SessionRow | undefi
 /**
  * Delete offline sessions as PROTOCOL.md promises: with unread mail after 7 days offline, without
  * after 24 hours, and one a newer live session replaced (same name, CLI and repo) after 5 minutes,
- * once its unread mail moved to the replacement, which its id then names. The lead is kept while it
- * holds the role, up to the 7 days. Runs at every sweep and at start; nothing else deletes a session
+ * once its unread mail moved to the replacement, which its id then names. Runs at every sweep and at start; nothing else deletes a session
  * except the person.
  */
 export function pruneRetention(daemon: Daemon): void {
   const nowMs = daemon.now().getTime();
   const rows = daemon.store.allSessions();
-  const holder = daemon.store.holder();
   const gone: { row: SessionRow; into?: SessionRow }[] = [];
   for (const r of rows) {
     if (r.status !== "offline") continue;
     const since = offlineSinceOf(daemon, r);
     const unread = daemon.store.unreadCount(r.id);
-    const into = r.id === holder ? undefined : replacementOf(rows, r);
+    const into = replacementOf(rows, r);
     if (into && nowMs - since >= KEEP_REPLACED_MS) {
       gone.push({ row: r, into });
       continue;
     }
-    const keep = unread > 0 || r.id === holder ? KEEP_WITH_MAIL_MS : KEEP_WITHOUT_MAIL_MS;
+    const keep = unread > 0 ? KEEP_WITH_MAIL_MS : KEEP_WITHOUT_MAIL_MS;
     if (nowMs - since >= keep) gone.push({ row: r });
   }
   daemon.store.pruneAliases(daemon.iso());
   if (gone.length === 0) return;
   const until = new Date(nowMs + ALIAS_MS).toISOString();
-  let vacated = false;
   daemon.store.tx(() => {
     for (const { row, into } of gone) {
       if (into) {
-        // Mail goes with the window's name, but a notice about the old session's role is the old
-        // session's: it must not tell the new window it lost a role it never had.
-        const own = daemon.store
-          .entries(row.id)
-          .filter(
-            (e) =>
-              !(e.message.kind === "system" && e.message.body.event.startsWith("orchestrator.")),
-          )
-          .map((e) => e.message.id);
-        daemon.store.moveEntries(row.id, into.id, own);
+        // Mail goes with the window's name.
+        daemon.store.moveMailbox(row.id, into.id);
         daemon.store.setAlias(row.id, into.id, until);
-      }
-      if (row.id === holder) {
-        daemon.store.setHolder(null, "pruned", daemon.iso());
-        vacated = true;
       }
       daemon.store.deleteSession(row.id);
     }
   });
-  if (vacated) {
-    logLead(daemon, leadName(daemon, holder), holder, null, "pruned");
-    emit(daemon, {
-      event: "orchestrator.changed",
-      data: { orchestrator: null, previous: holder, epoch: daemon.store.leadEpoch() },
-    });
-  }
   for (const { row: r, into } of gone) {
     daemon.listeners.delete(r.id);
     daemon.woken.delete(r.id);
@@ -122,7 +99,8 @@ export function pruneRetention(daemon: Daemon): void {
     daemon.hookAt.delete(r.id);
     daemon.turnStartedAt.delete(r.id);
     daemon.lastSent.delete(r.id);
-    moveTask(daemon, r.id);
+    daemon.finishedSent.delete(r.id);
+    daemon.stoppingHelpers.delete(r.id);
     daemon.modelLabels.delete(r.id);
     forgetNeeds(daemon, r.id);
     forgetWatcher(daemon, r.id);
@@ -232,7 +210,7 @@ export function sweep(daemon: Daemon, sweepMs = DEFAULT_SWEEP_MS): void {
     }
     if (!verdict.alive) {
       // Missed heartbeats: away, which changes nothing. Away long enough: closed, still nothing
-      // but the status (the lead role, mail, questions and requests stay).
+      // but the status (mail, questions and requests stay).
       if (row.awaySince === undefined) {
         markAway(daemon, row);
       } else if (nowMs - Math.max(Date.parse(row.awaySince), graceFrom) >= AWAY_TO_OFFLINE_MS) {
@@ -248,6 +226,7 @@ export function sweep(daemon: Daemon, sweepMs = DEFAULT_SWEEP_MS): void {
     if (pids) for (const q of [...pids]) if (!daemon.isAlive(q)) pids.delete(q);
     clearStuckBusy(daemon, row, nowMs);
   }
+  stopOrphanedHelpers(daemon);
   void sweepWindows(daemon).catch((e) => daemon.log.error("window check failed", e));
   if (online > 0 || appOpen(daemon) || daemon.relay?.pairingActive()) {
     daemon.idleSince = nowMs;

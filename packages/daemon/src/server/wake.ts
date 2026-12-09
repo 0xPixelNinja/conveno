@@ -153,7 +153,7 @@ function startDaemonWake(daemon: Daemon, id: SessionId): void {
   markWoken(daemon, id, d.messages);
   daemon.daemonWaking.add(id);
   const wakeId = randomBytes(12).toString("base64url");
-  const text = formatContinuation(d.messages, d.orchestrator, d.remaining);
+  const text = formatContinuation(d.messages, d.remaining);
   const session = view(daemon, requireSession(daemon, id));
   const ids = d.messages.map((m) => m.id);
   // An observer of the CLI's server may see the turn start with this wake, even before `wake`

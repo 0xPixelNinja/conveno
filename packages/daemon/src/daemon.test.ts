@@ -176,6 +176,9 @@ describe("protocol errors", () => {
       ["ticket.create", { sessionId: sid }],
       ["owner.inbox", {}],
       ["session.forget", {}],
+      ["orchestrator.claim", { sessionId: sid }],
+      ["orchestrator.clear", {}],
+      ["permission.answer", { sessionId: sid, requestId: "abc", answer: "allow_once" }],
     ];
     for (const [m, p] of calls) {
       expect((await c.rpc(m, p)).error?.code, m).toBe(RpcErrorCode.MethodNotFound);
@@ -272,7 +275,6 @@ describe("sessions", () => {
       cli: "opencode",
       cliVersion: "1.2.3",
       status: "idle",
-      isOrchestrator: false,
       deliveryTier: "inbox",
       spawned: false,
       spawnDepth: 0,
@@ -286,11 +288,11 @@ describe("sessions", () => {
     expect((await register(c)).session.deliveryTier).toBe("next_turn");
   });
 
-  it("stores spawned and shows it in the list, with spawnedBy left unset for a person's spawn", async () => {
+  it("stores spawned and shows it in the list, with startedBy left unset for a person's spawn", async () => {
     const c = await h.authed();
     const { session } = await register(c, { name: "helper-a", spawned: true });
     expect(session).toMatchObject({ spawned: true, spawnDepth: 0 });
-    expect(session.spawnedBy).toBeUndefined();
+    expect(session.startedBy).toBeUndefined();
     const listed = (await c.call("session.list", {})) as {
       sessions: { name: string; spawned: boolean }[];
     };
@@ -694,29 +696,6 @@ describe("session.remove", () => {
     );
   });
 
-  it("clears the lead role when the removed session held it", async () => {
-    const watcher = await h.authed();
-    const actor = await h.authed();
-    const w = (await register(watcher)).session;
-    await watcher.call("events.subscribe", { sessionId: w.id });
-    const x = (await register(actor)).session;
-    await actor.call("orchestrator.claim", { sessionId: x.id });
-    await actor.call("session.remove", { sessionId: x.id });
-    expect((await watcher.call("session.list", {})).sessions.map((s) => s.isOrchestrator)).toEqual([
-      false,
-    ]);
-    await vi.waitFor(() =>
-      expect(
-        watcher.events.some(
-          (e) =>
-            e.event === "orchestrator.changed" &&
-            e.data.orchestrator === null &&
-            e.data.previous === x.id,
-        ),
-      ).toBe(true),
-    );
-  });
-
   it("answers NotFound for a session that is not there", async () => {
     const c = await h.authed();
     const x = (await register(c)).session;
@@ -757,90 +736,14 @@ describe("session.remove", () => {
   });
 });
 
-describe("orchestrator", () => {
-  it("claims the role, flags the session and sends a granted system message", async () => {
+describe("role names", () => {
+  it("delivers a handoff message by name with its body", async () => {
     const c = await h.authed();
-    const a = (await register(c)).session;
-    expect(await c.call("orchestrator.claim", { sessionId: a.id })).toEqual({
-      orchestrator: a.id,
-      previous: null,
-    });
-    const listed = (await c.call("session.list", {})).sessions[0];
-    expect(listed?.isOrchestrator).toBe(true);
-    const inbox = await c.call("message.inbox", { sessionId: a.id });
-    expect(inbox.messages).toHaveLength(1);
-    expect(inbox.messages[0]).toMatchObject({
-      kind: "system",
-      body: { event: "orchestrator.granted" },
-    });
-    expect(inbox.messages[0]?.fromName).toBeUndefined();
-  });
-
-  it("hands over: new holder granted, previous holder revoked, exactly one holder", async () => {
-    const c = await h.authed();
-    const a = (await register(c)).session;
-    const b = (await register(c)).session;
-    await c.call("orchestrator.claim", { sessionId: a.id });
-    const r = await c.call("orchestrator.claim", { sessionId: b.id });
-    expect(r).toEqual({ orchestrator: b.id, previous: a.id });
-    const flags = (await c.call("session.list", {})).sessions.map((s) => s.isOrchestrator);
-    expect(flags).toEqual([false, true]);
-    // The whole inbox comes newest first.
-    const aMsgs = (await c.call("message.inbox", { sessionId: a.id, unreadOnly: false })).messages;
-    expect(aMsgs.map((m) => bodyOf(m).event)).toEqual([
-      "orchestrator.revoked",
-      "orchestrator.granted",
-    ]);
-    expect(bodyOf(aMsgs[0]).detail).toContain(b.name);
-    const bMsgs = (await c.call("message.inbox", { sessionId: b.id })).messages;
-    expect(bMsgs).toHaveLength(1);
-    expect(bodyOf(bMsgs[0]).detail).toContain(a.name);
-  });
-
-  it("claiming while already the holder changes nothing", async () => {
-    const c = await h.authed();
-    const a = (await register(c)).session;
-    await c.call("orchestrator.claim", { sessionId: a.id });
-    await c.call("message.inbox", { sessionId: a.id });
-    expect(await c.call("orchestrator.claim", { sessionId: a.id })).toEqual({
-      orchestrator: a.id,
-      previous: null,
-    });
-    expect((await c.call("message.inbox", { sessionId: a.id })).messages).toEqual([]);
-  });
-
-  it("routes messages to orchestrator to whoever holds the role", async () => {
-    const c = await h.authed();
-    const a = (await register(c)).session;
-    const b = (await register(c)).session;
+    const a = (await register(c, { name: "planner" })).session;
     const s = (await register(c)).session;
-    await c.call("orchestrator.claim", { sessionId: a.id });
-    const first = await c.call("message.send", text("orchestrator", s.id, "one"));
-    expect(first.deliveredTo).toEqual({ id: a.id, name: a.name, presence: "here" });
-    await c.call("orchestrator.claim", { sessionId: b.id });
-    const second = await c.call("message.send", text("orchestrator", s.id, "two"));
-    expect(second.deliveredTo.id).toBe(b.id);
-    expect(second.message.to).toBe("orchestrator");
-  });
-
-  it("routes messages to lead like orchestrator", async () => {
-    const c = await h.authed();
-    const a = (await register(c)).session;
-    const s = (await register(c)).session;
-    await c.call("orchestrator.claim", { sessionId: a.id });
-    const sent = await c.call("message.send", text("lead", s.id, "hi"));
-    expect(sent.deliveredTo.id).toBe(a.id);
-    expect(sent.message.to).toBe("lead");
-  });
-
-  it("delivers a handoff message with its body formatted", async () => {
-    const c = await h.authed();
-    const a = (await register(c)).session;
-    const s = (await register(c)).session;
-    await c.call("orchestrator.claim", { sessionId: a.id });
     const sent = await c.call("message.send", {
       sessionId: s.id,
-      to: "lead",
+      to: "planner",
       kind: "handoff",
       body: { goal: "ship", state: "half done", nextSteps: ["test"], filesTouched: ["a.ts"] },
     } as never);
@@ -848,118 +751,41 @@ describe("orchestrator", () => {
     expect(sent.deliveredTo.id).toBe(a.id);
   });
 
-  it("fails with NotFound and the documented text when nobody holds the role", async () => {
-    const c = await h.authed();
-    const s = (await register(c)).session;
-    const r = await c.rpc("message.send", text("orchestrator", s.id));
-    expect(r.error?.code).toBe(RpcErrorCode.NotFound);
-    expect(r.error?.message).toBe(
-      "No session is the lead yet. Run become_lead in the session you want to use.",
-    );
-  });
-
-  it("delivers lead to the spawner when nobody holds the role", async () => {
+  it("treats lead and orchestrator as unknown names, even from a helper", async () => {
     const c = await h.authed();
     const main = (await register(c, { name: "main", hostPid: 50 })).session;
     const helper = (
-      await register(c, { name: "helper", hostPid: 60, spawned: true, spawnedBy: main.id })
+      await register(c, {
+        name: "helper",
+        hostPid: 60,
+        spawned: true,
+        startedBy: main.id,
+        acp: true,
+      })
     ).session;
-    const r = await c.call("message.send", text("lead", helper.id, "HELPER-OK-1"));
-    expect(r.deliveredTo.id).toBe(main.id);
-    // Someone holding the role still wins over the spawner.
-    const other = (await register(c, { name: "other", hostPid: 70 })).session;
-    await c.call("orchestrator.claim", { sessionId: other.id });
-    expect((await c.call("message.send", text("lead", helper.id))).deliveredTo.id).toBe(other.id);
+    for (const to of ["lead", "orchestrator", "@reports-to"]) {
+      const r = await c.rpc("message.send", text(to, helper.id));
+      expect(r.error?.code, to).toBe(RpcErrorCode.InvalidParams);
+    }
+    expect(await c.call("message.inbox", { sessionId: main.id })).toMatchObject({ messages: [] });
   });
 
-  it("keeps the error when the spawner ended too", async () => {
+  it("shows a helper's starter by id and name", async () => {
     const c = await h.authed();
-    const main = (await register(c, { name: "main", hostPid: 50, acp: true })).session;
+    const main = (await register(c, { name: "main", hostPid: 50 })).session;
     const helper = (
-      await register(c, { name: "helper", hostPid: 60, spawned: true, spawnedBy: main.id })
+      await register(c, {
+        name: "helper",
+        hostPid: 60,
+        spawned: true,
+        startedBy: main.id,
+        acp: true,
+      })
     ).session;
-    await c.call("session.unregister", { sessionId: main.id });
-    const r = await c.rpc("message.send", text("lead", helper.id));
-    expect(r.error?.code).toBe(RpcErrorCode.NotFound);
-    expect(r.error?.message).toContain("No session is the lead yet");
-  });
-
-  it("vacates the role when a background holder ends, with no automatic pass", async () => {
-    const c = await h.authed();
-    const a = (await register(c, { acp: true })).session;
-    const b = (await register(c)).session;
-    await c.call("orchestrator.claim", { sessionId: a.id });
-    await c.call("session.unregister", { sessionId: a.id });
-    const r = await c.rpc("message.send", text("orchestrator", b.id));
-    expect(r.error?.code).toBe(RpcErrorCode.NotFound);
-    expect(await c.call("orchestrator.claim", { sessionId: b.id })).toEqual({
-      orchestrator: b.id,
-      previous: null,
-    });
-  });
-
-  it("keeps the role with a window whose CLI ended its session, for a resume", async () => {
-    const c = await h.authed();
-    const a = (await register(c)).session;
-    const b = (await register(c)).session;
-    await c.call("orchestrator.claim", { sessionId: a.id });
-    await c.call("session.unregister", { sessionId: a.id });
-    const r = await c.call("message.send", text("orchestrator", b.id));
-    expect(r.deliveredTo).toMatchObject({ id: a.id, presence: "offline" });
-  });
-
-  it("rejects a claim from an unknown or ended session", async () => {
-    const c = await h.authed();
-    expect(
-      (await c.rpc("orchestrator.claim", { sessionId: "01J0000000000000000000000A" })).error?.code,
-    ).toBe(RpcErrorCode.NotFound);
-    const a = (await register(c, { acp: true })).session;
-    await c.call("session.unregister", { sessionId: a.id });
-    expect((await c.rpc("orchestrator.claim", { sessionId: a.id })).error?.code).toBe(
-      RpcErrorCode.NotFound,
-    );
-  });
-});
-
-describe("preferred lead", () => {
-  const save = (leadCli: string) =>
-    writeFileSync(join(h.dir, "settings.json"), JSON.stringify({ leadCli }));
-
-  it("never makes a session the lead by itself, saved CLI or not", async () => {
-    save("codex");
-    const c = await h.authed();
-    const other = (await register(c)).session;
-    expect(other.isOrchestrator).toBe(false);
-    const a = (await register(c, { cli: "codex" })).session;
-    expect(a.isOrchestrator).toBe(false);
-    expect((await c.call("session.list", {})).sessions.some((s) => s.isOrchestrator)).toBe(false);
-  });
-
-  it("leaves an online lead alone", async () => {
-    save("codex");
-    const c = await h.authed();
-    const a = (await register(c)).session;
-    await c.call("orchestrator.claim", { sessionId: a.id });
-    const b = (await register(c, { cli: "codex" })).session;
-    expect(b.isOrchestrator).toBe(false);
-    const list = (await c.call("session.list", {})).sessions;
-    expect(list.find((s) => s.id === a.id)?.isOrchestrator).toBe(true);
-  });
-
-  it("does nothing with no saved choice", async () => {
-    const c = await h.authed();
-    expect((await register(c, { cli: "codex" })).session.isOrchestrator).toBe(false);
-  });
-});
-
-describe("preferred lead outside the chosen tools", () => {
-  it("does not lead when its tool is not among the chosen ones", async () => {
-    writeFileSync(
-      join(h.dir, "settings.json"),
-      JSON.stringify({ leadCli: "codex", tools: ["claude"] }),
-    );
-    const c = await h.authed();
-    expect((await register(c, { cli: "codex" })).session.isOrchestrator).toBe(false);
+    expect(helper).toMatchObject({ helper: true, startedBy: main.id, startedByName: "main" });
+    expect(main.helper).toBeUndefined();
+    const listed = (await c.call("session.list", {})).sessions.find((s) => s.id === helper.id);
+    expect(listed).toMatchObject({ helper: true, startedBy: main.id, startedByName: "main" });
   });
 });
 
@@ -1293,7 +1119,7 @@ describe("messages", () => {
 });
 
 describe("events", () => {
-  it("sends session, orchestrator and message notifications to subscribers", async () => {
+  it("sends session and message notifications to subscribers", async () => {
     const watcher = await h.authed();
     const actor = await h.authed();
     const w = (await register(watcher)).session;
@@ -1301,29 +1127,24 @@ describe("events", () => {
     expect(sub.subscribed).toEqual([
       "message.received",
       "session.updated",
-      "orchestrator.changed",
       "needs.answered",
       "message.state",
     ]);
     const x = (await register(actor)).session;
     await actor.call("message.send", text(w.name, x.id, "ping"));
-    await actor.call("orchestrator.claim", { sessionId: x.id });
     await actor.call("session.rename", { sessionId: x.id, name: "renamed" });
     await actor.call("session.unregister", { sessionId: x.id });
-    // registered, message, orchestrator granted msg to x (not w), changed, updated(x), updated(rename), unregistered...
-    await watcher.waitForEvents(6);
+    // registered, message, updated(rename), unregistered.
+    await watcher.waitForEvents(4);
     const evs = watcher.events;
     expect(evs[0]).toMatchObject({ event: "session.updated", data: { change: "registered" } });
     expect(evs[1]).toMatchObject({
       event: "message.received",
       data: { message: { body: { text: "ping" } } },
     });
-    const names = evs.map((e) => e.event);
-    expect(names).toContain("orchestrator.changed");
     expect(evs.some((e) => e.event === "session.updated" && e.data.change === "unregistered")).toBe(
       true,
     );
-    // The orchestrator.granted system message went to x, not to the watcher.
     expect(
       evs.some((e) => e.event === "message.received" && e.data.message.kind === "system"),
     ).toBe(false);
@@ -1445,30 +1266,27 @@ describe("liveness", () => {
     expect(online.map((s) => s.id)).toEqual([other.session.id]);
   });
 
-  it("keeps the lead with a closed session and queues messages for it", async () => {
+  it("keeps a closed session and queues messages for it", async () => {
     const c = await h.authed();
-    const a = (await register(c, { hostPid: 5001 })).session;
+    const a = (await register(c, { name: "alpha", hostPid: 5001 })).session;
     const b = (await register(c)).session;
-    await c.call("orchestrator.claim", { sessionId: a.id });
     h.dead.add(5001);
     h.daemon.sweep();
-    const queued = await c.call("message.send", text("orchestrator", b.id));
+    const queued = await c.call("message.send", text("alpha", b.id));
     expect(queued.deliveredTo).toMatchObject({ id: a.id, presence: "offline" });
-    // A new window in its folder is a session of its own: the role stays with the closed lead.
+    // A new window in its folder is a session of its own.
     const again = await register(c, { hostPid: 5003 });
     expect(again.session.id).not.toBe(a.id);
-    expect(again.session.isOrchestrator).toBe(false);
     const byId = await c.call("message.send", text(a.id, b.id));
     expect(byId.deliveredTo.id).toBe(a.id);
   });
 
-  it("emits session.updated offline and no lead change when the lead's host dies", async () => {
+  it("emits only session.updated offline when a session's host dies", async () => {
     const w = await h.authed();
     const ws = (await register(w)).session;
     await w.call("events.subscribe", { sessionId: ws.id });
     const c = await h.authed();
-    const a = (await register(c, { hostPid: 5001 })).session;
-    await c.call("orchestrator.claim", { sessionId: a.id });
+    await register(c, { hostPid: 5001 });
     await w.call("session.list", {});
     const before = w.events.length;
     h.dead.add(5001);
@@ -1603,11 +1421,10 @@ describe("idle exit", () => {
 });
 
 describe("persistence", () => {
-  it("keeps sessions, messages, mailbox state, orchestrator and device id across a restart", async () => {
+  it("keeps sessions, messages, mailbox state and device id across a restart", async () => {
     const c = await h.authed();
     const a = (await register(c, { name: "alpha" })).session;
     const b = (await register(c, { name: "beta" })).session;
-    await c.call("orchestrator.claim", { sessionId: b.id });
     await c.call("message.send", text("beta", a.id, "read me"));
     await c.call("message.send", text("beta", a.id, "inject me"));
     await c.call("message.send", text("beta", a.id, "leave me"));
@@ -1619,18 +1436,15 @@ describe("persistence", () => {
     await h.restart();
     const d = await h.authed();
     const sessions = (await d.call("session.list", {})).sessions;
-    expect(sessions.map((s) => [s.name, s.isOrchestrator])).toEqual([
-      ["alpha", false],
-      ["beta", true],
-    ]);
+    expect(sessions.map((s) => s.name)).toEqual(["alpha", "beta"]);
     expect(sessions[0]?.deviceId).toBe(deviceId);
     const rest = await d.call("message.inbox", { sessionId: b.id });
-    // "read me" was delivered by the hook, so it is no longer unread.
-    expect(rest.messages.map((m) => bodyOf(m).text)).toEqual(["inject me", "leave me"]);
+    // "read me" was read and "inject me" was delivered by the hook: neither is unread.
+    expect(rest.messages.map((m) => bodyOf(m).text)).toEqual(["leave me"]);
     const all = await d.call("message.inbox", { sessionId: b.id, unreadOnly: false });
-    expect(all.messages).toHaveLength(4);
-    // Messages still route to the persisted holder, and new messages queue after a restart.
-    const sent = await d.call("message.send", text("orchestrator", a.id, "after"));
+    expect(all.messages).toHaveLength(3);
+    // New messages queue after a restart.
+    const sent = await d.call("message.send", text("beta", a.id, "after"));
     expect(sent.deliveredTo.id).toBe(b.id);
   });
 
@@ -1853,6 +1667,168 @@ describe("store migrations", () => {
     }
   });
 
+  it("opens a database at 011 with the lead's leftovers, and every entry parses", () => {
+    const dir = mkdtempSync(join(tmpdir(), "convenod-mig-"));
+    const path = join(dir, "conveno.db");
+    const M = (id: string, json: Record<string, unknown>) => ({
+      id,
+      json: JSON.stringify({ id, urgent: false, createdAt: "2026-11-27T09:00:00.000Z", ...json }),
+    });
+    const A = "01J000000000000000000000AA";
+    const B = "01J000000000000000000000BB";
+    const W = "01J000000000000000000000CC";
+    const ZERO = "0".repeat(26);
+    try {
+      const old = new DatabaseSync(path);
+      old.exec("CREATE TABLE migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)");
+      for (const m of MIGRATIONS.slice(0, 11)) {
+        old.exec(m.sql);
+        old.prepare("INSERT INTO migrations (name, applied_at) VALUES (?, 'then')").run(m.name);
+      }
+      const row = old.prepare(
+        `INSERT INTO sessions (id, name, cli, device_id, cwd, status, delivery_tier, spawned_by, spawn_depth, started_at, last_seen_at, reports_to, spawned_as_lead)
+         VALUES (?, ?, 'claude', 'D1', '/w', 'idle', ?, ?, 0, 't', 't', ?, ?)`,
+      );
+      row.run(A, "main", "next_turn", null, null, 0);
+      row.run(B, "peer", "next_turn", null, null, 0);
+      row.run(W, "w1", "acp", A, A, 1);
+      old.prepare("UPDATE orchestrator SET session_id = ?, epoch = 3 WHERE slot = 1").run(A);
+      old.prepare("INSERT INTO open_tasks (session_id, json) VALUES (?, '[]')").run(W);
+      const put = (box: string, m: { id: string; json: string }) => {
+        old.prepare("INSERT INTO messages (id, json) VALUES (?, ?)").run(m.id, m.json);
+        old
+          .prepare(
+            "INSERT INTO mailbox (session_id, message_id, state, queued_at) VALUES (?, ?, 'queued', 't')",
+          )
+          .run(box, m.id);
+      };
+      const text = (t: string) => ({ kind: "text", body: { text: t } });
+      put(
+        A,
+        M("01J00000000000000000000M01", {
+          from: B,
+          to: "lead",
+          ...text("to the lead"),
+          fromLead: false,
+        }),
+      );
+      put(
+        A,
+        M("01J00000000000000000000M02", { from: W, to: "@reports-to", ...text("to my starter") }),
+      );
+      put(
+        A,
+        M("01J00000000000000000000M03", {
+          from: W,
+          to: A,
+          ...text("Result."),
+          result: { task: "01J00000000000000000000M09", title: "t", outcome: "completed" },
+        }),
+      );
+      put(
+        A,
+        M("01J00000000000000000000M04", {
+          from: ZERO,
+          to: A,
+          kind: "system",
+          body: { event: "orchestrator.granted", detail: "x" },
+        }),
+      );
+      put(
+        A,
+        M("01J00000000000000000000M05", {
+          from: ZERO,
+          to: "lead",
+          kind: "system",
+          body: { event: "permission.asked", detail: "x" },
+        }),
+      );
+      put(
+        A,
+        M("01J00000000000000000000M06", {
+          from: ZERO,
+          to: "lead",
+          kind: "system",
+          body: { event: "needs.you", detail: "w1 waits" },
+        }),
+      );
+      put(
+        W,
+        M("01J00000000000000000000M07", {
+          from: W,
+          to: "you",
+          ...text("Kept for you."),
+          result: { task: "01J00000000000000000000M08", title: "t", outcome: "completed" },
+        }),
+      );
+      put(
+        B,
+        M("01J00000000000000000000M08", { from: A, to: "w1", ...text("plain"), fromLead: true }),
+      );
+      old
+        .prepare("INSERT INTO messages (id, json) VALUES ('01J00000000000000000000M00', ?)")
+        .run(
+          M("01J00000000000000000000M00", { from: B, to: "orchestrator", ...text("lost") }).json,
+        );
+      old.prepare("INSERT INTO needs (session_id, need_id, ord, json) VALUES (?, 'q1', 0, ?)").run(
+        W,
+        JSON.stringify({
+          id: "q1",
+          kind: "question",
+          text: "Which?",
+          answerable: "here",
+          since: "t",
+          askIn: A,
+        }),
+      );
+      old.close();
+
+      const store = new Store(path);
+      expect(store.migrationNames()).toEqual(MIGRATIONS.map((m) => m.name));
+      expect(store.getSession(W)).toMatchObject({ spawnedBy: A, deliveryTier: "acp" });
+      const ids = (id: string) =>
+        store.entries(id as never).map((e) => [e.message.id, e.message.to]);
+      expect(ids(A)).toEqual([
+        ["01J00000000000000000000M01", A],
+        ["01J00000000000000000000M02", A],
+        ["01J00000000000000000000M03", A],
+        ["01J00000000000000000000M06", A],
+      ]);
+      expect(ids(B)).toEqual([["01J00000000000000000000M08", "w1"]]);
+      expect(ids(W)).toEqual([]);
+      expect(store.allNeeds().map((n) => JSON.parse(n.json).askIn)).toEqual([undefined]);
+      store.saveAnswer(W, "{}");
+      expect(store.answerOf(W)).toBe("{}");
+      store.close();
+      const raw = new DatabaseSync(path);
+      const tables = raw
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .all()
+        .map((r) => (r as { name: string }).name);
+      expect(tables).not.toContain("orchestrator");
+      expect(tables).not.toContain("open_tasks");
+      expect(tables).toContain("helper_answers");
+      const cols = raw
+        .prepare("SELECT name FROM pragma_table_info('sessions')")
+        .all()
+        .map((r) => (r as { name: string }).name);
+      expect(cols).not.toContain("reports_to");
+      expect(cols).not.toContain("spawned_as_lead");
+      expect(raw.prepare("SELECT id FROM messages ORDER BY id").all()).toEqual(
+        [
+          "01J00000000000000000000M01",
+          "01J00000000000000000000M02",
+          "01J00000000000000000000M03",
+          "01J00000000000000000000M06",
+          "01J00000000000000000000M08",
+        ].map((id) => ({ id })),
+      );
+      raw.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    }
+  });
+
   it("upgrades a 0.1.1 database (001 and 002) through every later migration", () => {
     const dir = mkdtempSync(join(tmpdir(), "convenod-mig-"));
     const path = join(dir, "conveno.db");
@@ -1889,6 +1865,7 @@ describe("store migrations", () => {
         "009_delivery_outcome",
         "010_lead_identity",
         "011_open_tasks",
+        "012_peer_model",
       ]);
       expect(store.getSession("S1")).toMatchObject({
         hostPids: [4321],

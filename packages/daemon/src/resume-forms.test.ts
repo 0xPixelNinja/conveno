@@ -24,10 +24,10 @@ const need = {
   answerable: "here" as const,
 };
 
-describe("a resumed lead window keeps its question boxes", () => {
-  it("a Codex window starts no MCP server until its first Conveno call, so the resumed lead is still asked", async () => {
+describe("a resumed starter window keeps its question boxes", () => {
+  it("a Codex window starts no MCP server until its first Conveno call, so the resumed starter is still asked", async () => {
     const c = await h.authed("mcp");
-    const lead = (
+    const main = (
       await register(c, {
         name: "main",
         cli: "codex",
@@ -40,16 +40,15 @@ describe("a resumed lead window keeps its question boxes", () => {
     await c.call("session.bind", {
       cli: "codex",
       nativeId: "thread-x",
-      sessionId: lead.id,
+      sessionId: main.id,
       turnStart: false,
     });
-    await c.call("orchestrator.claim", { sessionId: lead.id });
     // The window was seen, then quit: the session goes offline.
     h.daemon.sweep();
     await new Promise((r) => setTimeout(r, 50));
     state.open = false;
     h.daemon.sweep();
-    await expect.poll(async () => await statusOf(c, lead.id)).toBe("offline");
+    await expect.poll(async () => await statusOf(c, main.id)).toBe("offline");
     // `codex resume`: its hook names the old thread; no MCP server runs yet, so nothing registers.
     state.open = true;
     const back = await c.call("session.bind", {
@@ -59,8 +58,8 @@ describe("a resumed lead window keeps its question boxes", () => {
       cwd: CWD,
       turnStart: true,
     });
-    expect(back.session?.id).toBe(lead.id);
-    expect(await statusOf(c, lead.id)).not.toBe("offline");
+    expect(back.session?.id).toBe(main.id);
+    expect(await statusOf(c, main.id)).not.toBe("offline");
     const helperC = await h.authed("adapter");
     const helper = (
       await register(helperC, {
@@ -68,13 +67,13 @@ describe("a resumed lead window keeps its question boxes", () => {
         cli: "codex",
         spawned: true,
         acp: true,
-        spawnedBy: lead.id,
+        startedBy: main.id,
       })
     ).session;
     const set = await helperC.call("needs.set", { sessionId: helper.id, need });
-    expect(set.need.askIn).toBe(lead.id);
+    expect(set.need.askIn).toBe(main.id);
     const notes = (
-      await c.call("message.inbox", { sessionId: lead.id, unreadOnly: false })
+      await c.call("message.inbox", { sessionId: main.id, unreadOnly: false })
     ).messages
       .filter((m) => bodyOf(m).event === "needs.you")
       .map((m) => String(bodyOf(m).detail));

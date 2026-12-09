@@ -12,7 +12,6 @@ import {
   type DaemonWakeHost,
   dataPaths,
   defaultProcessIo,
-  leadLogPath,
   type ProcessIo,
   readSettings,
 } from "@conveno/core";
@@ -40,7 +39,6 @@ import { pruneRetention, sweep } from "./server/liveness.js";
 import { restoreNeeds } from "./server/needs.js";
 import { startObservers, stopObservers } from "./server/observe.js";
 import { relayHost, startRelay } from "./server/relay.js";
-import { restoreTasks } from "./server/results.js";
 import { Store } from "./store.js";
 
 export { DAEMON_VERSION } from "./server/context.js";
@@ -186,16 +184,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       opts.platform,
       opts.wakers ?? {},
       paths.settings,
-      leadLogPath(opts.dataDir),
     );
     if (opts.mono) daemon.mono = opts.mono;
     daemon.windowChecks = opts.windowChecks ?? {};
     daemon.windowThreads = opts.windowThreads ?? {};
-    // Nothing is wiped at start: sessions, their mail, the lead, open questions and done watches
+    // Nothing is wiped at start: sessions, their mail, open questions and done watches
     // stay, and only the normal retention applies.
     restoreNeeds(daemon);
     restoreWatches(daemon);
-    restoreTasks(daemon);
     pruneRetention(daemon);
     daemon.observers = opts.observers ?? {};
     daemon.wakeHosts = opts.wakeHosts ?? {};
