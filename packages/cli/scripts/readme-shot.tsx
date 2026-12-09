@@ -29,12 +29,17 @@ Date.now = () => NOW;
 
 const ROWS = 18;
 const ago = (min: number): string => new Date(NOW - min * 60_000).toISOString();
-const by = (n: number): Session["id"] => sid(n) as Session["id"];
+const startedBy = (n: number, name: string): Partial<Session> => ({
+  helper: true,
+  deliveryTier: "acp",
+  spawned: true,
+  startedBy: sid(n) as Session["id"],
+  startedByName: name as never,
+});
 
 const sessions: Session[] = [
   fakeSession(1, {
     name: "main",
-    isOrchestrator: true,
     status: "busy",
     statusText: "planning the work",
     model: "opus · high",
@@ -47,8 +52,7 @@ const sessions: Session[] = [
     status: "busy",
     statusText: "fixing auth tests",
     model: "gpt-5 · high",
-    spawned: true,
-    spawnedBy: by(1),
+    ...startedBy(1, "main"),
     startedAt: ago(31),
   }),
   fakeSession(3, {
@@ -57,8 +61,7 @@ const sessions: Session[] = [
     status: "busy",
     statusText: "building the form",
     model: "kimi-k2",
-    spawned: true,
-    spawnedBy: by(1),
+    ...startedBy(1, "main"),
     startedAt: ago(29),
   }),
   fakeSession(4, {
@@ -66,8 +69,7 @@ const sessions: Session[] = [
     name: "styles",
     unreadCount: 1,
     model: "gemini-3",
-    spawned: true,
-    spawnedBy: by(1),
+    ...startedBy(1, "main"),
     startedAt: ago(12),
   }),
   fakeSession(5, {
@@ -126,7 +128,7 @@ async function draw(columns: number): Promise<string> {
 }
 
 const ALT =
-  "The Conveno home screen in a terminal. Claude Code session main is the lead and is planning the work. Under it, Codex api and OpenCode login-page are working and Antigravity styles is waking up. Grok Build docs is waiting for you, in amber, asking: publish now? An activity box below lists the messages the sessions sent each other.";
+  "The Conveno home screen in a terminal. Claude Code session main is planning the work. Under it, Codex api and OpenCode login-page, helpers it started, are working and Antigravity styles is waking up. Grok Build docs is waiting for you, in amber, asking: publish now? An activity box below lists the messages the sessions sent each other.";
 
 function svg(frame: string, page: "light" | "dark"): string {
   const cells = parse(frame);

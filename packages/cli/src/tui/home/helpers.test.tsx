@@ -465,8 +465,14 @@ describe("on home", () => {
     return { r, frame, press: (k: string, c: () => void) => pressUntil(r.stdin, k, c) };
   }
   const setup = { clis: [ready("claude", "Claude Code"), ready("codex", "Codex")], health: [] };
-  const main = fakeSession(1, { name: "main", isOrchestrator: true });
-  const worker = fakeSession(2, { cli: "codex", name: "api-fix", spawned: true });
+  const main = fakeSession(1, { name: "main" });
+  const worker = fakeSession(2, {
+    cli: "codex",
+    name: "api-fix",
+    spawned: true,
+    helper: true,
+    deliveryTier: "acp",
+  });
 
   it("n opens the helper dialog and esc closes it", async () => {
     const m = mountHome({ sessions: [main], setup });
@@ -484,7 +490,7 @@ describe("on home", () => {
   it("the key list explains the new keys", async () => {
     const m = mountHome({ sessions: [main], setup }, {}, { columns: 100, rows: 40 });
     await m.press("?", () => expect(m.frame()).toContain("start a new helper"));
-    expect(m.frame()).toContain("stop a helper you started");
+    expect(m.frame()).toContain("stop a helper");
     expect(m.frame()).toContain("check your tools");
   });
 
@@ -518,10 +524,10 @@ describe("on home", () => {
     await m.press("y", () => expect(m.frame()).toContain("runs in its own window"));
   });
 
-  it("will not stop a session Conveno did not start", async () => {
+  it("will not stop a session that runs in its own window", async () => {
     const stop = vi.fn(async () => undefined);
     const m = mountHome({ sessions: [main], setup }, { stop });
-    await m.press("s", () => expect(m.frame()).toContain("Conveno didn't start that one"));
+    await m.press("s", () => expect(m.frame()).toContain("runs in its own window"));
     expect(stop).not.toHaveBeenCalled();
   });
 

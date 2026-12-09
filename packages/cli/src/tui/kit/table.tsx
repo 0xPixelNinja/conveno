@@ -13,13 +13,15 @@ import { Box, Text } from "ink";
 import type { ReactNode } from "react";
 import { plain, ScrollList } from "../ui.js";
 import type { Tone } from "./header-bar.js";
-import { padCells } from "./text.js";
+import { cellWidth, cutCells, padCells } from "./text.js";
 import { strong, tint, useKit } from "./util.js";
 
 export interface Cell {
   text: string;
   tone?: Tone;
   bold?: boolean;
+  /** Quiet words after `text`, longest first: the first that fits whole shows, else none. */
+  tail?: string[];
 }
 
 export interface Column<T> {
@@ -246,13 +248,26 @@ export function Table<T>({
               const raw = col.cell(row);
               const c = typeof raw === "string" ? { text: raw } : raw;
               const align = col.align ?? "left";
+              const body = plain(c.text, k.ascii);
+              const room = w - cellWidth(body) - 2;
+              const tail = (c.tail ?? [])
+                .map((x) => plain(x, k.ascii))
+                .find((x) => cellWidth(x) <= room);
               return (
-                <Text
-                  key={col.id}
-                  {...(c.tone ? tint(k.c[c.tone]) : k.ink)}
-                  {...(c.bold || (isSel && !c.tone) ? strong(k) : {})}
-                >
-                  {padCells(plain(c.text, k.ascii), w, { ascii: k.ascii, align })}
+                <Text key={col.id}>
+                  <Text
+                    {...(c.tone ? tint(k.c[c.tone]) : k.ink)}
+                    {...(c.bold || (isSel && !c.tone) ? strong(k) : {})}
+                  >
+                    {tail
+                      ? cutCells(body, w, k.ascii)
+                      : padCells(body, w, { ascii: k.ascii, align })}
+                  </Text>
+                  {tail ? (
+                    <Text {...k.quiet}>
+                      {padCells(`  ${tail}`, Math.max(0, w - cellWidth(body)), { ascii: k.ascii })}
+                    </Text>
+                  ) : null}
                 </Text>
               );
             }),

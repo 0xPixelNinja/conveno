@@ -106,15 +106,15 @@ export interface Failure {
 }
 
 /**
- * `text` after `lead`, wrapped at spaces to `width` columns with the rows after the first
+ * `text` after `prefix`, wrapped at spaces to `width` columns with the rows after the first
  * indented to line up under it. A word longer than a row (a path, a URL, a command) is kept whole
  * on a row of its own and left to the terminal. No `width`: one row, as before.
  */
-export function hang(lead: string, text: string, width?: number): string {
-  if (!width) return `${lead}${text}`;
-  const indent = " ".repeat(visibleLength(lead));
+export function hang(prefix: string, text: string, width?: number): string {
+  if (!width) return `${prefix}${text}`;
+  const indent = " ".repeat(visibleLength(prefix));
   const rows: string[] = [];
-  let row = lead;
+  let row = prefix;
   let empty = true;
   for (const word of text.split(" ")) {
     if (!empty && visibleLength(`${row} ${word}`) > width) {
@@ -188,11 +188,6 @@ export function plainError(e: unknown): string {
   // Some daemon and client errors are worded for an AI agent; say the same thing to a person.
   return e.message
     .replace(/,? or enable autoStart\.?/i, ".")
-    .replace(/No session holds the orchestrator role/, "No session is the lead yet")
-    .replace(
-      /Run (orchestrate|become_lead) in the session you want to use/,
-      "Run conveno lead <session>",
-    )
     .replace(/ Run list_sessions to see who is available\./, "")
     .replace(
       /^No Conveno daemon is listening at /,

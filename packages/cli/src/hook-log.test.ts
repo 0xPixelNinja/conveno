@@ -30,7 +30,6 @@ const clientFor = (n = 0) =>
     "turn.end": async () => ({
       messages: Array.from({ length: n }, () => ({ body: { text: "SECRET TEXT" } })),
       remaining: 0,
-      orchestrator: null,
     }),
   }) as never;
 

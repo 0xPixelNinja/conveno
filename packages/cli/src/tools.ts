@@ -61,16 +61,9 @@ export async function chosenTools(ctx: Ctx): Promise<CliKind[]> {
   return derived;
 }
 
-/**
- * Save the choice, after the setup worked. The lead must be one of the chosen tools: a new one is
- * kept, the earlier one stays while it is still chosen, and a lead that was dropped is cleared.
- */
-export function saveChoice(ctx: Ctx, tools: readonly CliKind[], lead?: CliKind): void {
+/** Save the choice, after the setup worked. */
+export function saveChoice(ctx: Ctx, tools: readonly CliKind[]): void {
   const path = settingsFile(ctx);
   if (!path) return;
-  const next = lead ?? readSettings(path).leadCli;
-  writeSettings(path, {
-    tools: [...new Set(tools)],
-    leadCli: next && tools.includes(next) ? next : null,
-  });
+  writeSettings(path, { tools: [...new Set(tools)] });
 }

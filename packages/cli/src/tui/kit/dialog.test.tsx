@@ -322,16 +322,16 @@ describe("DialogConfirm", () => {
     const onYes = vi.fn();
     const onNo = vi.fn();
     const r = mountOpener((d) =>
-      d.push(<DialogConfirm message="Make Codex the lead?" onYes={onYes} onNo={onNo} />, {
-        title: "Lead",
+      d.push(<DialogConfirm message="Stop Codex api-fix?" onYes={onYes} onNo={onNo} />, {
+        title: "Stop",
       }),
     );
     await flush();
-    await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("Make Codex the lead?"));
+    await pressUntil(r.stdin, "o", () => expect(r.lastFrame()).toContain("Stop Codex api-fix?"));
     expect(r.lastFrame()).toContain("[ Yes (y) ]");
     await pressUntil(r.stdin, "y", () => expect(onYes).toHaveBeenCalledTimes(1));
     expect(onNo).not.toHaveBeenCalled();
-    await vi.waitFor(() => expect(r.lastFrame()).not.toContain("Make Codex the lead?"));
+    await vi.waitFor(() => expect(r.lastFrame()).not.toContain("Stop Codex api-fix?"));
   });
 
   it("answers No with a click on the button", async () => {

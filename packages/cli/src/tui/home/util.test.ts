@@ -1,7 +1,7 @@
 import { AccountError, ConvenoError } from "@conveno/core";
 import { ERROR_REASONS, RELAY_STATES, RpcErrorCode } from "@conveno/protocol";
 import { describe, expect, it } from "vitest";
-import { ACCOUNT_TEXT, REASON_TEXT, reasonOf, relayReason, swapText } from "./util.js";
+import { ACCOUNT_TEXT, needsYou, REASON_TEXT, reasonOf, relayReason, stateText } from "./util.js";
 
 const noCommands = (text: string): void => {
   expect(text).not.toMatch(/\bconveno [a-z]/);
@@ -55,26 +55,19 @@ describe("relayReason", () => {
   });
 });
 
-describe("swapText", () => {
-  it("says what moved and leaves out zero parts", () => {
-    expect(swapText({ name: "codex-api", helpers: 3, messages: 2 })).toBe(
-      "codex-api leads now. 3 helpers and 2 unread reports moved to it.",
-    );
-    expect(swapText({ name: "codex-api", helpers: 1, messages: 1 })).toBe(
-      "codex-api leads now. 1 helper and 1 unread report moved to it.",
-    );
-    expect(swapText({ name: "codex-api", helpers: 2, messages: 0 })).toBe(
-      "codex-api leads now. 2 helpers moved to it.",
-    );
-    expect(swapText({ name: "codex-api", helpers: 0, messages: 4 })).toBe(
-      "codex-api leads now. 4 unread reports moved to it.",
-    );
-    expect(swapText({ name: "codex-api", helpers: 0, messages: 0 })).toBe("codex-api leads now.");
-    expect(swapText({ name: "codex-api", helpers: 1, messages: 2, tasks: 2, needs: 1 })).toBe(
-      "codex-api leads now. 1 helper, 2 open tasks, 1 question and 2 unread reports moved to it.",
-    );
-    expect(swapText({ name: "codex-api", helpers: 0, messages: 0, tasks: 1 })).toBe(
-      "codex-api leads now. 1 open task moved to it.",
-    );
+describe("stateText for a session on another computer", () => {
+  it("says it waits for you on that computer", () => {
+    expect(
+      stateText({
+        status: "waiting_on_question",
+        waitingForYou: true,
+        deviceName: "studio-linux",
+      } as never),
+    ).toBe("waiting for you on studio-linux");
+  });
+
+  it("counts it as waiting for you", () => {
+    expect(needsYou({ status: "idle", waitingForYou: true } as never)).toBe(true);
+    expect(needsYou({ status: "idle" } as never)).toBe(false);
   });
 });

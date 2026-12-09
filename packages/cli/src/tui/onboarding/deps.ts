@@ -101,10 +101,9 @@ export interface OnboardingDeps {
   /** The tools saved from an earlier setup. Empty on the first one. */
   chosen(): Promise<CliKind[]>;
   /**
-   * Save the choice once the setup worked: the tools that were set up, and the lead among them.
-   * A saved lead that is no longer among the tools is cleared.
+   * Save the choice once the setup worked: the tools that were set up.
    */
-  saveChoice(tools: CliKind[], lead?: CliKind): Promise<void>;
+  saveChoice(tools: CliKind[]): Promise<void>;
   /** What helpers may do, as saved (the default when never chosen). */
   workerAccess(): Promise<WorkerAccess>;
   /** Save what helpers may do. */
@@ -508,8 +507,8 @@ export function createOnboardingDeps(ctx: Ctx): OnboardingDeps {
     },
     resetProbes: () => probes.reset(),
     chosen: () => chosenTools(ctx),
-    saveChoice: async (tools, lead) => {
-      saveChoice(ctx, tools, lead);
+    saveChoice: async (tools) => {
+      saveChoice(ctx, tools);
     },
     workerAccess: async () => readWorkerAccess(ctx).access,
     saveWorkerAccess: async (access) => {

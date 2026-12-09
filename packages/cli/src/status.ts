@@ -5,14 +5,12 @@ import { type Ctx, connectOpts } from "./ctx.js";
 import { daemonProblem } from "./daemonError.js";
 import { cmd, columns, plural, tilde, warnBlock } from "./fmt.js";
 import { workerAccessLine } from "./helper-access.js";
+import { startedByLabel } from "./started-by.js";
 import { isUninstalled, NOT_SET_UP } from "./tools.js";
 
 function stateCell(theme: Theme, s: Session): { glyph: string; word: string } {
   // Missed its heartbeats: nothing changed for it, it is just not answering right now.
   if (s.awaySince !== undefined) return { glyph: theme.status("idle"), word: "away" };
-  if (s.isOrchestrator) {
-    return { glyph: theme.status("orchestrator"), word: s.status === "busy" ? "working" : "idle" };
-  }
   // Busy is the terminal's own ink, so the glyph is not painted.
   if (s.status === "busy") return { glyph: theme.glyph("busy"), word: "working" };
   return { glyph: theme.status("idle"), word: "idle" };
@@ -45,10 +43,8 @@ function renderSessions(ctx: Ctx, sessions: Session[]): string {
     ];
     const rows = list.map((s) => {
       const st = stateCell(t, s);
-      const tags = [
-        ...(s.isOrchestrator ? [t.paint("entry", "lead")] : []),
-        ...(s.spawned || s.spawnedBy ? [q("spawned")] : []),
-      ];
+      const started = startedByLabel(s);
+      const tags = started ? [q(started)] : [];
       return [
         `${st.glyph} ${t.bold(s.name)}${tags.length > 0 ? ` ${tags.join(" ")}` : ""}`,
         (s.variant === "app" ? "Antigravity app" : toolName(s.cli)) +

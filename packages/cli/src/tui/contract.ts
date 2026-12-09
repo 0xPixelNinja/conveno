@@ -4,7 +4,7 @@
  * parts.
  */
 import type { ModelMenu, ModelMenus, WorkerModelChoice } from "@conveno/core";
-import type { CliKind, IpcResult, Session } from "@conveno/protocol";
+import type { CliKind, IpcResult, Session, TurnOutcome } from "@conveno/protocol";
 import type { WorkerAccessChoice } from "../helper-access.js";
 import type { LimitsChoice } from "../limits.js";
 
@@ -142,7 +142,7 @@ export interface AppState {
   /** `stopped`: `conveno uninstall` stopped the background service; the app does not start it again. */
   connection: "connecting" | "ready" | "daemon-down" | "stopped" | "error";
   connectionDetail?: string;
-  /** Every session that is open or away, and the lead even when its window is closed; on this computer and others (remote). */
+  /** Every session that is open or away; on this computer and others (remote). */
   sessions: Session[];
   relay?: RelayStatus;
   devices?: DeviceList;
@@ -153,15 +153,6 @@ export interface AppState {
   activity: ActivityEntry[];
   /** The latest message between two sessions. */
   lastMessage?: MessageEvent;
-  /** The latest change of lead that moved things from one lead to another. `n` counts them. */
-  swap?: {
-    n: number;
-    name: string;
-    helpers: number;
-    messages: number;
-    tasks: number;
-    needs: number;
-  };
   /** A newer Conveno on npm. `installed` once the update ran: the new one starts on the next open. */
   update?: { current: string; latest: string; installed?: boolean };
 }
@@ -182,13 +173,16 @@ export interface WorkerModelsData {
 
 export type ModelMenuProbe = { ok: true; menu: ModelMenu } | { ok: false; message: string };
 
+/** What a helper last answered, whole. */
+export interface HelperAnswer {
+  text: string;
+  outcome: TurnOutcome;
+  at: string;
+}
+
 /** Everything the screens can do. Each returns when the daemon has answered. */
 export interface AppActions {
   send(to: string, text: string): Promise<void>;
-  /** Make a session the lead. */
-  setLead(sessionId: string): Promise<void>;
-  /** Leave no lead. */
-  clearLead(): Promise<void>;
   rename(sessionId: string, name: string): Promise<void>;
   /** Take a session out of the list, with its unread messages. A window still open comes back. */
   remove(sessionId: string): Promise<void>;
@@ -209,10 +203,12 @@ export interface AppActions {
   /** The folder a new helper works in, as shown (`~` for the home folder). */
   workFolder(): string;
   /**
-   * Stop a helper Conveno started in the background, and wait until it has ended. Throws with a
-   * plain reason for anything else (a window, another computer, a session Conveno did not start).
+   * Stop a helper in the background (the daemon's `helper.stop`). Throws with a plain reason for
+   * anything else (a window, another computer).
    */
   stop(sessionId: string): Promise<void>;
+  /** The whole last answer of a helper, for its detail. Undefined while it has not answered. */
+  lastAnswer(sessionId: string): Promise<HelperAnswer | undefined>;
   /** Read the whole setup check again. */
   getCheckup(): Promise<Checkup>;
   refreshSetup(): Promise<void>;
@@ -256,9 +252,6 @@ export interface AppActions {
   /** How much the sessions may do by themselves, as saved (the defaults when never chosen). */
   getLimits(): Promise<LimitsChoice>;
   setLimits(choice: LimitsChoice): Promise<void>;
-  /** May the lead answer a helper's requests? Off means only the person does. */
-  getLeadAnswers(): Promise<boolean>;
-  setLeadAnswers(on: boolean): Promise<void>;
   /**
    * Answer something a session waits on you for, from this screen. Throws with a plain reason
    * (already answered or timed out, answer in the window, answer not accepted).

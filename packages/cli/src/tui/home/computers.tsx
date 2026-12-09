@@ -28,7 +28,7 @@ import { strong, useKit } from "../kit/util.js";
 import { canStartTrial, planText, proEnded, useAccountRefresh } from "./account.js";
 import type { HomeDeps } from "./deps.js";
 import { useStoreState } from "./hooks.js";
-import { Keys, Lead, PickList, Quiet, useRoom } from "./parts.js";
+import { Keys, Lede, PickList, Quiet, useRoom } from "./parts.js";
 import { SignIn } from "./signin.js";
 import { reasonOf } from "./util.js";
 
@@ -620,7 +620,7 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
     const idle: KeyHint = { k: "enter", label: "back", run: () => setPhase({ k: "idle" }) };
     return frame(
       <>
-        <Lead>{TITLE[role]}</Lead>
+        <Lede>{TITLE[role]}</Lede>
         <Text wrap="wrap" {...k.ink}>
           {wrapWords(
             role === "invite"
@@ -679,7 +679,7 @@ export function ComputersScreen({ store, deps, onBack }: ComputersProps) {
     }`,
   }));
   const inner = boxed ? room.width - 4 : room.width;
-  // Lead line, blank, box border (2), conflict line, blank, the bottom part (3-4), key bar (2).
+  // Lede line, blank, box border (2), conflict line, blank, the bottom part (3-4), key bar (2).
   // The rows under the list: the buttons, the privacy line, the key bar, and any warning (which
   // wraps when the room is narrow).
   const warnRows =

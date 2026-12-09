@@ -15,27 +15,21 @@ import {
 } from "../../helper-access.js";
 import type { AppActions } from "../contract.js";
 import { useKeys } from "../kit/index.js";
-import { Keys, Lead, type ListRow, PickList, Quiet, useRoom } from "./parts.js";
+import { Keys, Lede, type ListRow, PickList, Quiet, useRoom } from "./parts.js";
 
 export interface WorkerAccessProps {
-  actions: Pick<
-    AppActions,
-    "getWorkerAccess" | "setWorkerAccess" | "getLeadAnswers" | "setLeadAnswers"
-  >;
+  actions: Pick<AppActions, "getWorkerAccess" | "setWorkerAccess">;
   onBack(): void;
   /** Called after the choice is saved, with it. */
   onSaved(choice: WorkerAccessChoice): void;
   onFailed(e: unknown): void;
 }
 
-/** Id of the row that switches the lead answering for helpers. */
-const LEAD_ROW = "lead-answers";
-
 type Phase = "access" | "wait" | "unanswered";
 
 /** What each step asks, its rows, and the row it starts on. */
 interface Step {
-  lead: string;
+  lede: string;
   sub?: string;
   rows: ListRow[];
   current: string;
@@ -50,7 +44,6 @@ export function WorkerAccessScreen({ actions, onBack, onSaved, onFailed }: Worke
   const [waitSec, setWaitSec] = useState<WorkerAskTimeout>(120);
   const [unanswered, setUnanswered] = useState<WorkerUnanswered>("deny");
   const [loaded, setLoaded] = useState(false);
-  const [leadAnswers, setLeadAnswers] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -62,11 +55,6 @@ export function WorkerAccessScreen({ actions, onBack, onSaved, onFailed }: Worke
         setFocus(Math.max(0, WORKER_ACCESS.indexOf(c.access)));
         setWaitSec(c.waitSec);
         setUnanswered(c.unanswered);
-      })
-      .catch(() => undefined)
-      .then(() => actions.getLeadAnswers())
-      .then((on) => {
-        if (live) setLeadAnswers(on);
       })
       .catch(() => undefined)
       .finally(() => {
@@ -90,35 +78,16 @@ export function WorkerAccessScreen({ actions, onBack, onSaved, onFailed }: Worke
     void actions.setWorkerAccess(choice).then(() => onSaved(choice), onFailed);
   };
 
-  /** The lead's switch sits under the levels: enter turns it on or off and saves it. */
-  const toggleLead = (): void => {
-    const next = !leadAnswers;
-    setLeadAnswers(next);
-    actions.setLeadAnswers(next).catch((e: unknown) => {
-      setLeadAnswers(!next);
-      onFailed(e);
-    });
-  };
-
   const steps: Record<Phase, Step> = {
     access: {
-      lead: "What may background helpers do?",
-      rows: [
-        ...WORKER_ACCESS.map((id) => ({
-          id,
-          label: ACCESS_TEXT[id].label,
-          hint: ACCESS_TEXT[id].hint,
-        })),
-        {
-          id: LEAD_ROW,
-          label: "Let the lead answer too",
-          hint: leadAnswers ? "on: the lead can answer for you" : "off: only you answer",
-          note: leadAnswers ? "on" : "off",
-        },
-      ],
+      lede: "What may background helpers do?",
+      rows: WORKER_ACCESS.map((id) => ({
+        id,
+        label: ACCESS_TEXT[id].label,
+        hint: ACCESS_TEXT[id].hint,
+      })),
       current: access,
       pick: (id) => {
-        if (id === LEAD_ROW) return toggleLead();
         const next = WORKER_ACCESS.find((a) => a === id) ?? access;
         setAccess(next);
         // Full access asks nothing, so there is nothing to wait for.
@@ -127,8 +96,8 @@ export function WorkerAccessScreen({ actions, onBack, onSaved, onFailed }: Worke
       },
     },
     wait: {
-      lead: "Wait for an answer",
-      sub: "Questions show on Conveno's screen and in the lead's window. Only you answer them.",
+      lede: "Wait for an answer",
+      sub: "Questions show on Conveno's screen and in the window of the session that started the helper. Only you answer them.",
       rows: WORKER_ASK_TIMEOUT_CHOICES.map((sec) => ({
         id: String(sec),
         label: sec === 0 ? "Until I answer" : waitText(sec),
@@ -144,7 +113,7 @@ export function WorkerAccessScreen({ actions, onBack, onSaved, onFailed }: Worke
       },
     },
     unanswered: {
-      lead: `If nobody answers in ${waitText(waitSec)}`,
+      lede: `If nobody answers in ${waitText(waitSec)}`,
       rows: WORKER_UNANSWERED.map((id) => ({
         id,
         label: UNANSWERED_TEXT[id].label,
@@ -188,7 +157,7 @@ export function WorkerAccessScreen({ actions, onBack, onSaved, onFailed }: Worke
   };
   return (
     <Box flexDirection="column" width={room.width}>
-      <Lead>{step.lead}</Lead>
+      <Lede>{step.lede}</Lede>
       {step.sub ? <Quiet>{step.sub}</Quiet> : null}
       <Box marginTop={1}>
         <PickList

@@ -7,7 +7,7 @@ import type { AppActions, HelperBlock, WorkerModelsData } from "../contract.js";
 import { cutCells, Spinner, useKeys } from "../kit/index.js";
 import { tint, useKit } from "../kit/util.js";
 import { TextBox } from "../ui.js";
-import { Keys, Lead, type ListRow, PickList, Quiet, useRoom } from "./parts.js";
+import { Keys, Lede, type ListRow, PickList, Quiet, useRoom } from "./parts.js";
 import { reasonOf } from "./util.js";
 
 export interface HelperTool {
@@ -189,7 +189,7 @@ export function StartHelperScreen({
   if (phase === "failed") {
     return (
       <Box flexDirection="column" width={room.width}>
-        <Lead>{`Couldn't start ${tool?.name ?? "the helper"}.`}</Lead>
+        <Lede>{`Couldn't start ${tool?.name ?? "the helper"}.`}</Lede>
         <Text wrap="wrap" {...tint(k.c.error)}>
           {error}
         </Text>
@@ -225,7 +225,7 @@ export function StartHelperScreen({
     };
     return (
       <Box flexDirection="column" width={room.width}>
-        <Lead>Which tool should do the work?</Lead>
+        <Lede>Which tool should do the work?</Lede>
         <Box marginTop={1}>
           <PickList
             rows={rows}
@@ -251,7 +251,7 @@ export function StartHelperScreen({
   if (phase === "task") {
     return (
       <Box flexDirection="column" width={room.width}>
-        <Lead>{`What should ${tool?.name ?? "it"} do?`}</Lead>
+        <Lede>{`What should ${tool?.name ?? "it"} do?`}</Lede>
         <Quiet>It works on its own and reports back to you.</Quiet>
         <Box marginTop={1}>
           <Text {...tint(k.c.entry)}>{k.ascii ? "> " : "› "}</Text>
@@ -282,7 +282,7 @@ export function StartHelperScreen({
   if (phase === "model") {
     return (
       <Box flexDirection="column" width={room.width}>
-        <Lead>Which model?</Lead>
+        <Lede>Which model?</Lede>
         <Quiet>Type the tool's own name for it, or leave this empty to use the default.</Quiet>
         <Box marginTop={1}>
           <Text {...tint(k.c.entry)}>{k.ascii ? "> " : "› "}</Text>
@@ -310,7 +310,7 @@ export function StartHelperScreen({
     };
     return (
       <Box flexDirection="column" width={room.width}>
-        <Lead>Where should it run?</Lead>
+        <Lede>Where should it run?</Lede>
         <Box marginTop={1}>
           <PickList
             rows={rows}
@@ -350,7 +350,7 @@ export function StartHelperScreen({
     };
     return (
       <Box flexDirection="column" width={room.width}>
-        <Lead>What may it do?</Lead>
+        <Lede>What may it do?</Lede>
         <Box marginTop={1}>
           <PickList
             rows={rows}
@@ -396,7 +396,7 @@ export function StartHelperScreen({
   };
   return (
     <Box flexDirection="column" width={room.width}>
-      <Lead>{`Start ${tool?.name ?? "a helper"}?`}</Lead>
+      <Lede>{`Start ${tool?.name ?? "a helper"}?`}</Lede>
       <Quiet>{`Works in ${actions.workFolder()}`}</Quiet>
       <Text wrap="truncate" {...k.quiet}>
         {cutCells(`Task: ${task.trim()}`, room.width, k.ascii)}

@@ -85,8 +85,8 @@ export function fakeDeps(opts: FakeOptions = {}): FakeDeps {
       return run(`disconnect:${cli}`, io);
     },
     chosen: async () => opts.chosen ?? [],
-    saveChoice: async (tools, lead) => {
-      calls.push(`saveChoice:${tools.join(",")}${lead ? `:${lead}` : ""}`);
+    saveChoice: async (tools) => {
+      calls.push(`saveChoice:${tools.join(",")}`);
     },
     workerAccess: async () => opts.workerAccess ?? "edit",
     saveWorkerAccess: async (a) => {
@@ -158,10 +158,7 @@ export function scenes(): Scene[] {
   add("2-tools", "2. Your tools", pickList);
 
   const picked = play(pickList, { type: "pick", ids: ["claude", "codex", "opencode"] });
-  const lead = play(picked, { type: "submitTools" });
-  add("3-lead", "3. Who's in charge", lead);
-
-  const asked = play(lead, { type: "chooseLead", cli: "claude" });
+  const asked = play(picked, { type: "submitTools" });
   add("4-question-install", "4. A question (install)", asked);
   add(
     "4-question-option",
@@ -250,7 +247,6 @@ export function scenes(): Scene[] {
       loaded("tools", [tool("claude"), tool("codex")]),
       { type: "pick", ids: ["claude", "codex"] },
       { type: "submitTools" },
-      { type: "chooseLead", cli: "claude" },
       { type: "chooseAccess", access: "edit" },
       { type: "rowStart", cli: "claude" },
       { type: "rowDone", cli: "claude", result: { ok: true } },
@@ -298,7 +294,6 @@ export function scenes(): Scene[] {
     loaded("tools", [tool("claude"), tool("codex"), tool("antigravity")]),
     { type: "pick", ids: ["claude", "codex", "antigravity"] },
     { type: "submitTools" },
-    { type: "chooseLead", cli: "claude" },
     { type: "chooseAccess", access: "edit" },
     ...(["claude", "codex", "antigravity"] as const).flatMap((cli): Action[] => [
       { type: "rowStart", cli },
@@ -313,7 +308,6 @@ export function scenes(): Scene[] {
     loaded("tools", [tool("claude"), tool("codex")]),
     { type: "pick", ids: ["claude", "codex"] },
     { type: "submitTools" },
-    { type: "chooseLead", cli: "claude" },
     { type: "chooseAccess", access: "edit" },
     { type: "rowStart", cli: "claude" },
     {

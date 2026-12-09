@@ -109,7 +109,7 @@ async function through(t: Run): Promise<void> {
 }
 
 describe("happy path", () => {
-  it("one tool: no lead step, no questions, connects and finishes", async () => {
+  it("one tool: no questions, connects and finishes with no tip line", async () => {
     const t = start({ tools: [tool("claude")] });
     await t.see("Your AI coding tools, working as one team.");
     await toTools(t);
@@ -120,44 +120,32 @@ describe("happy path", () => {
     await t.see("Other computers");
     await t.press(ENTER); // Maybe later
     await t.see("Conveno is ready.");
-    expect(squash(t.frame())).toContain("Open Claude Code as usual.");
-    expect(t.frame()).toContain("Run conveno any time to see your team.");
+    expect(t.frame()).not.toContain("as usual");
+    expect(t.frame()).not.toContain("Run conveno");
+    expect(t.frame()).not.toMatch(/try:/);
     expect(t.deps.calls).toEqual(["connect:claude", "saveChoice:claude"]);
     await t.press(ENTER);
     expect(t.done).toEqual(["home"]);
   });
 
-  it("three tools: asks who is in charge, saves the lead, names another tool", async () => {
+  it("three tools: no extra question, goes on to the work, and saves the tools", async () => {
     const t = start({ tools: [tool("claude"), tool("codex"), tool("grok")] });
     await toTools(t);
     await next(t);
-    await t.see("Who's in charge?");
-    expect(t.frame()).toContain("Claude Code");
-    await t.press(ENTER); // Claude Code is the default
+    await t.look("What may background helpers do?");
+    expect(t.frame()).not.toMatch(/lead|in charge/i);
+    await t.press(ENTER);
     await t.see("Setting things up");
     await through(t);
     await t.press(ENTER);
     await t.see("Conveno is ready.");
-    expect(squash(t.frame())).toContain('Open Claude Code as usual and try: "ask codex to');
+    expect(t.frame()).not.toContain("as usual");
     expect(t.deps.calls).toEqual([
       "connect:claude",
       "connect:codex",
       "connect:grok",
-      "saveChoice:claude,codex,grok:claude",
+      "saveChoice:claude,codex,grok",
     ]);
-  });
-
-  it("the lead can be another tool", async () => {
-    const t = start({ tools: [tool("claude"), tool("codex")] });
-    await toTools(t);
-    await next(t);
-    await t.see("Who's in charge?");
-    await t.press(DOWN);
-    await t.press(ENTER);
-    await through(t);
-    await t.press(ENTER);
-    await t.look('Open Codex as usual and try: "ask claude to');
-    expect(t.deps.calls.at(-1)).toBe("saveChoice:claude,codex:codex");
   });
 
   it("won't go on with nothing picked", async () => {
@@ -226,13 +214,12 @@ describe("questions", () => {
   it("install yes: installs first, then connects", async () => {
     const t = start({ tools: codexMissing });
     await pickCodex(t);
-    await t.press(ENTER); // lead: Claude Code
     await t.see("Codex isn't installed. Install it now? It takes about a minute.");
     expect(t.frame()).toContain("[ Yes ]");
     await t.press(ENTER);
     await t.see("installed and connected");
     await through(t);
-    await vi.waitFor(() => expect(t.deps.calls.at(-1)).toBe("saveChoice:claude,codex:claude"));
+    await vi.waitFor(() => expect(t.deps.calls.at(-1)).toBe("saveChoice:claude,codex"));
     expect(t.deps.calls.indexOf("install:codex")).toBeLessThan(
       t.deps.calls.indexOf("connect:codex"),
     );
@@ -241,7 +228,6 @@ describe("questions", () => {
   it("install no: the tool is dropped from the run", async () => {
     const t = start({ tools: codexMissing });
     await pickCodex(t);
-    await t.press(ENTER);
     await t.see("Install it now?");
     await t.press(RIGHT);
     await t.see("[ No ]");
@@ -249,7 +235,7 @@ describe("questions", () => {
     await t.see("Setting things up");
     await through(t);
     expect(t.frame()).not.toContain("Codex");
-    expect(t.deps.calls).toEqual(["connect:claude", "saveChoice:claude:claude"]);
+    expect(t.deps.calls).toEqual(["connect:claude", "saveChoice:claude"]);
   });
 
   it("asks an optional question with the adapter's text, default no", async () => {
@@ -316,14 +302,11 @@ describe("questions", () => {
     });
     await toTools(t);
     await next(t);
-    await t.press(ENTER); // lead
     await t.see("First?");
     await t.press(ENTER);
     await t.see("Second?");
     await t.press(ESC);
     await t.see("First?");
-    await t.press(ESC);
-    await t.see("Who's in charge?");
     await t.press(ESC);
     await t.see("Which AI tools do you use?");
     await t.press(ESC);
@@ -350,7 +333,6 @@ describe("working", () => {
     });
     await toTools(t);
     await next(t);
-    await t.press(ENTER); // lead
     await t.see("Couldn't connect Codex. Its settings file is locked.");
     expect(t.frame()).toContain("[ Try again ]");
     expect(t.frame()).not.toContain("enter continue");
@@ -374,7 +356,6 @@ describe("working", () => {
     await t.press(DOWN);
     await t.press(" ");
     await next(t);
-    await t.press(ENTER); // lead
     await t.press(ENTER); // install yes
     await t.see("Could not reach the internet.");
     await t.press("s");
@@ -383,7 +364,7 @@ describe("working", () => {
     await t.press(ENTER);
     await t.see("Conveno is ready.");
     expect(t.deps.calls).not.toContain("connect:codex");
-    expect(squash(t.frame())).toContain("Open Claude Code as usual.");
+    expect(squash(t.frame())).not.toContain("as usual");
   });
 
   it("retrying an install failure installs again, then connects", async () => {
@@ -503,7 +484,7 @@ describe("the tools step and the saved choice", () => {
     expect(t.deps.calls).toContain("disconnect:codex");
   });
 
-  it("saves only the tools that were set up, with a lead among them", async () => {
+  it("saves only the tools that were set up", async () => {
     const t = start({
       tools: [tool("claude"), tool("codex")],
       chosen: ["claude", "codex"],
@@ -511,9 +492,6 @@ describe("the tools step and the saved choice", () => {
     });
     await toTools(t);
     await next(t);
-    await t.see("Who's in charge?");
-    await t.press(DOWN);
-    await t.press(ENTER); // Codex leads, but it fails
     await t.see("[ Try again ]");
     await t.press("s");
     await through(t);
@@ -769,7 +747,6 @@ describe("approvals done by setup", () => {
     });
     await toTools(done);
     await next(done);
-    await done.press(ENTER); // lead
     await done.press(ENTER); // question, Yes
     await through(done);
     await done.press(ENTER);
@@ -978,16 +955,12 @@ describe("keys", () => {
     const t = start({ tools: [tool("claude"), tool("codex")] });
     await toTools(t);
     await next(t);
-    await t.look("Who's in charge?");
-    expect(keybar(t)).toBe("↑↓ move · enter choose · esc back · ctrl+c quit");
-    await t.press(DOWN);
-    await t.look("› Codex");
-    await t.press(" ");
     await t.look("What may background helpers do?");
+    expect(keybar(t)).toBe("↑↓ move · enter choose · esc back · ctrl+c quit");
     await t.press("k");
     await t.look("› Read only");
-    await t.press(ESC);
-    await t.look("Who's in charge?");
+    await t.press(" ");
+    await t.look("Setting things up");
   });
 
   it("yes and no cards: left, right and tab choose, enter presses, y and n answer at once", async () => {
@@ -999,7 +972,6 @@ describe("keys", () => {
     });
     await toTools(t);
     await next(t);
-    await t.press(ENTER); // lead
     await t.look("First?");
     expect(t.frame()).toContain("[ No ]");
     await t.press(LEFT);
@@ -1047,7 +1019,6 @@ describe("failures and buttons", () => {
   async function toFailure(t: Run): Promise<void> {
     await toTools(t);
     await next(t);
-    await t.press(ENTER); // lead
     await t.see("[ Try again ]");
   }
 
@@ -1293,8 +1264,6 @@ describe("clicks on the card", () => {
     const nextBtn = find(r.lastFrame(), "Next");
     await hubReady(hub, "click", nextBtn.x, nextBtn.y);
     hub.dispatch(press(nextBtn.x, nextBtn.y));
-    await vi.waitFor(() => expect(r.lastFrame()).toContain("Who's in charge?"));
-    r.stdin.write(ENTER);
     await vi.waitFor(() => expect(r.lastFrame()).toContain("What may background helpers do?"));
     r.stdin.write(ENTER);
     await vi.waitFor(() => expect(r.lastFrame()).toContain("Try again"));

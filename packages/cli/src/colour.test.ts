@@ -54,8 +54,7 @@ describe("every command in a colour terminal", () => {
         hostPid: process.pid,
         hostPids: [process.pid],
       });
-      await reg({ cli: "codex" });
-      await client["orchestrator.claim"]({ sessionId: a.session.id });
+      await reg({ cli: "codex", acp: true, startedBy: a.session.id });
       expect(await main(["status"], c)).toBe(0);
       expect(c.errText()).toBe("");
       expect(c.outText()).toContain(ESC);

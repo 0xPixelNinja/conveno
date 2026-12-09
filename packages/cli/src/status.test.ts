@@ -73,7 +73,7 @@ describe("status and offline sessions", () => {
     }
   });
 
-  it("marks a spawned session", async () => {
+  it("says who started a helper, and who started a window", async () => {
     const c = await testCtx();
     ctxs.push(c);
     const d = await startTestDaemon(c);
@@ -84,17 +84,42 @@ describe("status and offline sessions", () => {
       autoStart: false,
     });
     try {
+      const main1 = await client["session.register"]({
+        cli: "claude",
+        cwd: "/work/a",
+        name: "main",
+      });
+      const startedBy = main1.session.id;
       await client["session.register"]({
         cli: "claude",
         cwd: "/work/a",
         name: "worker",
         spawned: true,
+        acp: true,
+        startedBy,
+      });
+      await client["session.register"]({
+        cli: "claude",
+        cwd: "/work/a",
+        name: "window",
+        spawned: true,
+        startedBy,
+      });
+      await client["session.register"]({
+        cli: "claude",
+        cwd: "/work/a",
+        name: "alone",
+        spawned: true,
+        acp: true,
       });
       await client["session.register"]({ cli: "claude", cwd: "/work/a", name: "plain" });
       expect(await main(["status"], c)).toBe(0);
       const lines = c.outText().split("\n");
-      expect(lines.find((l) => l.includes("worker"))).toContain("spawned");
-      expect(lines.find((l) => l.includes("plain"))).not.toContain("spawned");
+      expect(lines.find((l) => l.includes("worker"))).toContain("helper · started by main");
+      expect(lines.find((l) => l.includes("window"))).toContain("started by main");
+      expect(lines.find((l) => l.includes("window"))).not.toContain("helper");
+      expect(lines.find((l) => l.includes("alone"))).toContain("helper · started by you");
+      expect(lines.find((l) => l.includes("plain"))).not.toContain("started by");
     } finally {
       await client.close();
       await d.stop();

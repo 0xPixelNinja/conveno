@@ -47,12 +47,21 @@ afterEach(() => {
   for (const m of mounted.splice(0)) m.unmount();
 });
 
-/** The lead on top, then one helper that has `over`. The helper is the second row. */
+/** A session on top, then one helper it started that has `over`. The helper is the second row. */
 function mount(over: Partial<Session>, actions: Partial<AppActions> = {}, columns = 100) {
   const state: Partial<AppState> = {
     sessions: [
-      fakeSession(1, { name: "main", isOrchestrator: true, status: "busy" }),
-      fakeSession(2, { cli: "codex", name: "api-fix", status: "waiting_on_question", ...over }),
+      fakeSession(1, { name: "main", status: "busy" }),
+      fakeSession(2, {
+        cli: "codex",
+        name: "api-fix",
+        status: "waiting_on_question",
+        helper: true,
+        deliveryTier: "acp",
+        startedBy: sid(1) as never,
+        startedByName: "main" as never,
+        ...over,
+      }),
     ],
   };
   const store = fakeStore(state, actions);
@@ -277,35 +286,8 @@ function Opener({ actions }: { actions: AppActions }) {
   return null;
 }
 
-describe("the lead's switch in Helper access", () => {
-  it("turns on and saves", async () => {
-    const setLeadAnswers = vi.fn(async () => undefined);
-    const store = fakeStore({}, { setLeadAnswers });
-    const r = renderAt(
-      <Kit colour={false}>
-        <DialogProvider>
-          <Opener actions={store.actions} />
-        </DialogProvider>
-      </Kit>,
-      100,
-      30,
-    );
-    mounted.push(r);
-    const frame = (): string => stripVTControlCharacters(r.lastFrame() ?? "");
-    (globalThis as { __open?: () => void }).__open?.();
-    await vi.waitFor(() => expect(frame()).toContain("Let the lead answer too"));
-    expect(frame()).toContain("off: only you answer");
-    await pressUntil(r.stdin, DOWN, () => expect(frame()).toMatch(/› Read and edit/));
-    await pressUntil(r.stdin, DOWN, () => expect(frame()).toMatch(/› Everything/));
-    await pressUntil(r.stdin, DOWN, () => expect(frame()).toMatch(/› Let the lead answer too/));
-    r.stdin.write("\r");
-    await vi.waitFor(() => expect(setLeadAnswers).toHaveBeenCalledWith(true));
-    await vi.waitFor(() => expect(frame()).toContain("the lead can answer"));
-  });
-});
-
 describe("helper access wording", () => {
-  it("says that only you answer, on Conveno's screen or in the lead's window", async () => {
+  it("says that only you answer, on Conveno's screen or in the window that started the helper", async () => {
     const store = fakeStore();
     const r = renderAt(
       <Kit colour={false}>
@@ -319,13 +301,13 @@ describe("helper access wording", () => {
     mounted.push(r);
     const frame = (): string => stripVTControlCharacters(r.lastFrame() ?? "");
     (globalThis as { __open?: () => void }).__open?.();
-    await vi.waitFor(() => expect(frame()).toContain("Let the lead answer too"));
+    await vi.waitFor(() => expect(frame()).toContain("What may background helpers do?"));
+    expect(frame()).not.toContain("lead");
     // Everything asks nothing, so it has no wait step: pick a level that does.
     await pressUntil(r.stdin, "\u001b[A", () => expect(frame()).toMatch(/› Read and edit/));
     r.stdin.write("\r");
     await vi.waitFor(() => expect(frame()).toContain("Only you answer them."));
-    expect(frame()).toContain("Conveno's screen and in the lead's window");
-    expect(frame()).not.toContain("session that started the helper");
+    expect(frame()).toContain("Conveno's screen and in the window of the session that started");
   });
 });
 
