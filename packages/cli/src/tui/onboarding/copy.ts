@@ -16,10 +16,7 @@ export const toolName = (cli: CliKind, fallback?: string): string => {
   return name;
 };
 
-export const WELCOME_LINES = [
-  "Your AI coding tools, working as one team.",
-  "One leads, the others pick up the work.",
-];
+export const WELCOME_LINE = "Your AI coding tools, working as one team.";
 
 export const installQuestion = (name: string): string =>
   `${name} isn't installed. Install it now? It takes about a minute.`;

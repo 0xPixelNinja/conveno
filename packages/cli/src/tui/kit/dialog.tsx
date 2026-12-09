@@ -13,7 +13,7 @@
  * shadow on its right (none below: that row is the page's). With 16 colours the screen is only drawn in bright black.
  *
  *   const dialog = useDialog();
- *   dialog.push(<DialogConfirm message="Make Codex the lead?" onYes={lead} />, { title: "Lead" });
+ *   dialog.push(<DialogConfirm message="Stop Codex api-fix?" onYes={stop} />, { title: "Stop" });
  */
 
 import type { DOMElement } from "ink";
@@ -74,7 +74,7 @@ interface DialogOptions {
   onClose?: () => void;
   /**
    * Rows at the bottom of the window the dialog leaves to the page. Default 1 (the key bar); 2
-   * also keeps the status line above it ("No one's in charge", a toast) readable.
+   * also keeps the status line above it (a toast) readable.
    */
   keepRows?: 1 | 2;
 }

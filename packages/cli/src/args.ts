@@ -53,16 +53,10 @@ const SETUP_FLAGS: Record<string, FlagSpec> = {
 export const COMMANDS: CommandSpec[] = [
   {
     name: "setup",
-    usage:
-      "conveno setup [--yes] [--dry-run] [--cli <list>] [--lead <cli>] [--helper-access <level>]",
+    usage: "conveno setup [--yes] [--dry-run] [--cli <list>] [--helper-access <level>]",
     summary: "Connect Conveno to your AI tools",
     flags: {
       ...SETUP_FLAGS,
-      lead: {
-        type: "string",
-        value: "<cli>",
-        help: "The AI tool that should lead when it starts, such as claude",
-      },
       "helper-access": {
         type: "string",
         value: "<research|read|edit|full>",
@@ -121,7 +115,7 @@ export const COMMANDS: CommandSpec[] = [
     summary: "Send a message to a running session",
     flags: { urgent: { type: "boolean", help: "Mark the message urgent" } },
     notes: [
-      "<to> is a session name or id, lead, or computer:name for a session on another computer.",
+      "<to> is a session name or id, or computer:name for a session on another computer.",
       "Give - as the text to read it from standard input.",
       "The session sees the message as coming from you.",
     ],
@@ -133,19 +127,6 @@ export const COMMANDS: CommandSpec[] = [
     summary: "Give an online session a new name",
     flags: {},
     notes: ["<session> is a name or id. Names use lowercase letters, digits and . _ @ -."],
-    positionals: true,
-    hidden: true,
-  },
-  {
-    name: "lead",
-    usage: "conveno lead <session> | conveno lead --clear",
-    summary: "Make a session the lead, or clear the lead",
-    flags: { clear: { type: "boolean", help: "Make no session the lead" } },
-    notes: [
-      "The lead gets the messages sent to lead.",
-      "<session> is a name or id. The old lead is told.",
-      "--clear leaves no lead.",
-    ],
     positionals: true,
     hidden: true,
   },
@@ -188,7 +169,7 @@ export const COMMANDS: CommandSpec[] = [
       "it becomes its next prompt: right away when it is idle, else when its turn ends.",
       "--window opens the real CLI in a new terminal instead, so you can watch it and take over.",
       "In the background, tool calls the preset does not cover are asked of the person, on Conveno's screen,",
-      'and denied if nobody answers in time. The "Let the lead answer too" setting lets the lead session answer as well.',
+      "and denied if nobody answers in time.",
       "Conveno's own tools, such as send, are always allowed.",
       "claude and codex need a small add-on, which setup lets Conveno fetch with npx. End a helper with conveno stop.",
       "Waits until the session registers, then prints its name.",
@@ -309,7 +290,6 @@ export const COMMANDS: CommandSpec[] = [
  */
 export const TECHNICAL_COMMANDS = [
   "rename",
-  "lead",
   "spawn",
   "stop",
   "devices",

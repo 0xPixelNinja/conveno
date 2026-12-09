@@ -5,14 +5,13 @@
  * questions and the other screens open as dialogs over it.
  */
 import { SPAWN_TABLE } from "@conveno/core";
-import { SESSION_NAME_PATTERN, type Session } from "@conveno/protocol";
+import { SESSION_NAME_PATTERN } from "@conveno/protocol";
 import { Box, Text, useInput } from "ink";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Store } from "../contract.js";
 import {
   boxInner,
   breakpointOf,
-  type ChoiceItem,
   DialogConfirm,
   DialogPrompt,
   DialogSelect,
@@ -42,12 +41,13 @@ import { cut } from "../ui.js";
 import { WorkerAccessScreen } from "./access.js";
 import { AccountScreen } from "./account.js";
 import { ActivityDialog } from "./activity-dialog.js";
+import { AnswerDialog } from "./answer-dialog.js";
 import { CheckupScreen } from "./checkup.js";
 import { ComputersScreen } from "./computers.js";
 import type { HomeDeps } from "./deps.js";
 import { FixScreen } from "./fix.js";
 import { HelperDownloadsScreen } from "./helpers.js";
-import { useStoreState } from "./hooks.js";
+import { useHelperAnswer, useStoreState } from "./hooks.js";
 import { layoutHome, minHomeRows, sessionRows } from "./layout.js";
 import { LimitsScreen } from "./limits.js";
 import { HELPER_SETTINGS, KEY_ITEMS, menuItems } from "./menu.js";
@@ -59,18 +59,12 @@ import { type HelperTool, StartHelperScreen } from "./start.js";
 import { UninstallScreen } from "./uninstall.js";
 import { UpdateScreen } from "./update.js";
 import {
-  awayFor,
   clock,
-  isClosed,
-  LEAD_AWAY_MS,
-  leadBadge,
   limitBannerText,
   needsYou,
   problemLine,
   problemsOf,
   reasonOf,
-  stateText,
-  swapText,
   wasDenied,
 } from "./util.js";
 
@@ -100,9 +94,6 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   const [toast, setToast] = useState<{ text: string; tone: ToastTone; n: number } | undefined>();
   const [flash, setFlash] = useState<Flash | undefined>();
   const toasts = useRef(0);
-  // The lead the person chose to keep waiting for, by id and the time it went away.
-  const [waiting, setWaiting] = useState<string | undefined>();
-  const [, setTick] = useState(0);
 
   const say = (text: string, tone: ToastTone = "ok"): void => {
     toasts.current += 1;
@@ -118,35 +109,14 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     return () => clearTimeout(t);
   }, [message]);
 
-  // One toast for each swap of the lead, saying what moved.
-  const swap = state.swap;
-  const seenSwap = useRef(swap?.n);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `say` is only the toast setter
-  useEffect(() => {
-    if (!swap || swap.n === seenSwap.current) return;
-    seenSwap.current = swap.n;
-    say(swapText(swap));
-  }, [swap]);
-
   const all = state.sessions;
   const nowMs = store.now?.() ?? Date.now();
   const tableRows = sessionRows(all);
   const ordered = tableRows.flatMap((r) => (r.kind === "session" ? [r.session] : []));
   const sel = ordered.find((s) => s.id === selId) ?? ordered[0];
   const liveSel = useLive(sel?.id);
+  const answer = useHelperAnswer(store, sel);
   const problems = problemsOf(state.setup);
-  const lead = all.find((s) => s.isOrchestrator);
-  // The banner shows once the lead has been away or closed for 2 minutes, until it is dismissed.
-  const leadSince = lead ? awayFor(lead) : undefined;
-  const leadKey = lead && leadSince !== undefined ? `${lead.id}:${leadSince}` : undefined;
-  const bannerOn = leadKey !== undefined && nowMs - (leadSince ?? 0) >= LEAD_AWAY_MS;
-  const banner = bannerOn && waiting !== leadKey;
-  // While the lead is away the screen looks again every few seconds, so the banner shows on time.
-  useEffect(() => {
-    if (leadKey === undefined) return;
-    const t = setInterval(() => setTick((n) => n + 1), 5_000);
-    return () => clearInterval(t);
-  }, [leadKey]);
 
   /* ---------- dialogs ---------- */
 
@@ -204,6 +174,13 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     const label = sessionLabel(who, all);
     const needs = who.needsYou ?? [];
     const first = needs[0];
+    if (!first && who.waitingForYou) {
+      say(
+        `${label} is waiting for you on ${who.deviceName ?? "that computer"}. Answer it there.`,
+        "info",
+      );
+      return false;
+    }
     if (!first) {
       say(`${label} isn't waiting on you.`, "info");
       return false;
@@ -231,65 +208,6 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
         }}
       />,
       { title: "Needs you", size: "medium", back },
-    );
-    return true;
-  };
-
-  const startLead = (back = false, pick?: Session): boolean => {
-    const who = pick ?? target();
-    if (!who) return false;
-    const label = sessionLabel(who, all);
-    if (who.isOrchestrator) {
-      say(`${label} is already in charge.`, "info");
-      return false;
-    }
-    if (who.remote) {
-      say("That one's on another computer. Pick one here.", "warn");
-      return false;
-    }
-    dialog.push(
-      <DialogConfirm
-        message={`Make ${sessionTitle(who)} the lead?`}
-        detail="The lead hands out the work to the others. Its helpers, open tasks and waiting questions move to the new lead."
-        defaultNo
-        onYes={() => {
-          const before = store.getState().swap?.n;
-          actions.setLead(who.id).then(
-            // A swap already said what moved.
-            () => {
-              if (store.getState().swap?.n === before) say(`${label} is in charge now.`);
-            },
-            (e: unknown) => say(reasonOf(e), "error"),
-          );
-        }}
-      />,
-      { title: "Put in charge", size: "small", back },
-    );
-    return true;
-  };
-
-  /** A list of the sessions on this computer to put in charge, away ones and a closed lead too. */
-  const startPickLead = (): boolean => {
-    const here = all.filter((s) => !s.remote);
-    if (here.length === 0) {
-      say("Nobody is open yet.", "warn");
-      return false;
-    }
-    const items: ChoiceItem[] = here.map((s) => ({
-      id: s.id,
-      label: sessionTitle(s),
-      hint: s.isOrchestrator ? leadBadge(s) : stateText(s, nowMs),
-    }));
-    dialog.push(
-      <DialogSelect
-        items={items}
-        filter={false}
-        onSelect={(id) => {
-          const who = store.getState().sessions.find((s) => s.id === id);
-          if (who) startLead(false, who);
-        }}
-      />,
-      { title: "Pick a lead", size: "medium" },
     );
     return true;
   };
@@ -426,8 +344,11 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
       say("That one's on another computer. Stop it there.", "warn");
       return false;
     }
-    if (!who.spawned) {
-      say("Conveno didn't start that one, so it can't stop it. Use x to remove it.", "warn");
+    if (!who.helper) {
+      say(
+        "That one runs in its own window. Close the window to stop it, or use x to remove it.",
+        "warn",
+      );
       return false;
     }
     dialog.push(
@@ -523,7 +444,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   const pick = (id: string, back = false): boolean => {
     if (id === "answer") return startAnswer(back);
     if (id === "send") return startMessage(target(), back);
-    if (id === "lead") return startLead(back);
+    if (id === "enter") return openEnter(target());
     if (id === "rename") return startRename(back);
     if (id === "remove") return startRemove(back);
     if (id === "start") return startHelper(back);
@@ -611,8 +532,8 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   const OVER_MENU = new Set([
     "answer",
     "send",
+    "enter",
     "peek",
-    "lead",
     "rename",
     "remove",
     "start",
@@ -641,7 +562,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
             ? {
                 session: {
                   remote: !!sel.remote,
-                  spawned: !!sel.spawned,
+                  helper: !!sel.helper,
                   needs: (sel.needsYou?.length ?? 0) > 0,
                 },
               }
@@ -684,6 +605,21 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     return true;
   }
 
+  /** Enter: a helper shows its whole last answer, any other session takes a message. */
+  function openEnter(who: typeof sel): boolean {
+    if (!who) return startMessage(target());
+    if (!who.helper || who.remote) return startMessage(who);
+    dialog.push(
+      <AnswerDialog
+        store={store}
+        id={who.id}
+        onMessage={() => startMessage(still(who.id, sessionLabel(who, all)))}
+      />,
+      { title: sessionLabel(who, store.getState().sessions), size: "large" },
+    );
+    return true;
+  }
+
   function openActivity(back = false): boolean {
     dialog.push(<ActivityDialog store={store} />, { title: "Activity", size: "large", back });
     return true;
@@ -719,13 +655,11 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
     if (key.ctrl) return;
     if (key.upArrow) return move(-1);
     if (key.downArrow) return move(1);
-    if (key.return || input === "m") return startMessage(target());
+    if (key.return) return openEnter(target());
+    if (input === "m") return startMessage(target());
     if (input === " ") return openPeek();
     if (input === "y") return void startAnswer();
     if (input === "a") return openActivity();
-    if (input === "l") return startLead();
-    if (banner && input === "p") return void startPickLead();
-    if (banner && input === "w") return setWaiting(leadKey);
     if (input === "r") return startRename();
     if (input === "x") return startRemove();
     if (input === "n") return startHelper();
@@ -753,19 +687,10 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
   const width = columns - 2;
   const heads = breakpoint !== "narrow";
   const empty = all.length === 0;
-  const bannerText = banner
-    ? `${k.ascii ? "!" : "▲"} ${lead && isClosed(lead) ? "Your lead's window is closed." : "Your lead is away."} Messages for it are kept. Press p to pick another lead or w to keep waiting.`
-    : "";
-  // A limit stopped a session (the lead first): the person hears it plainly, whoever is looking.
-  const limited =
-    lead?.wakeStopped && lead.wakeStopped.reason !== "quick_wakes"
-      ? lead
-      : all.find((x) => x.wakeStopped && x.wakeStopped.reason !== "quick_wakes");
+  // A limit stopped a session: the person hears it plainly, whoever is looking.
+  const limited = all.find((x) => x.wakeStopped && x.wakeStopped.reason !== "quick_wakes");
   const limitText = limited ? `${k.ascii ? "!" : "▲"} ${limitBannerText(limited, all)}` : "";
-  const bannerLines = [
-    ...(banner ? wrapRows(bannerText, width) : []),
-    ...(limited ? wrapRows(limitText, width) : []),
-  ];
+  const bannerLines = limited ? wrapRows(limitText, width) : [];
   const bannerRows = bannerLines.length;
   const lay = layoutHome(
     width,
@@ -821,13 +746,17 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
       ]
     : [
         { k: "↑↓", label: "move", priority: 6 },
-        { k: "enter", label: "message", send: "\r", priority: 9 },
+        sel?.helper && !sel.remote
+          ? { k: "enter", label: "last answer", send: "\r", priority: 9 }
+          : { k: "enter", label: "message", send: "\r", priority: 9 },
+        ...(sel?.helper && !sel.remote
+          ? [{ k: "m", label: "message", send: "m", priority: 4 }]
+          : []),
         ...((sel?.needsYou?.length ?? 0) > 0
           ? [{ k: "y", label: "answer", send: "y", priority: 10 }]
           : []),
         { k: "a", label: "activity", send: "a", priority: showActivity ? 5 : 7 },
         ...(docked ? [] : [{ k: "space", label: "peek", send: " ", priority: 7 }]),
-        { k: "l", label: "lead", send: "l", priority: 4 },
         { k: "r", label: "rename", send: "r", priority: 3 },
         { k: "n", label: "new helper", send: "n", priority: 8 },
         { k: "x", label: "remove", send: "x", priority: 2 },
@@ -878,7 +807,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
         const r = tableRows[i];
         if (r?.kind === "session") {
           setSelId(r.session.id);
-          startMessage(r.session);
+          openEnter(r.session);
         }
       }}
     />
@@ -913,12 +842,6 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
           width,
           k.ascii,
         )}
-      </Text>
-    );
-  } else if (!lead && !empty) {
-    status = (
-      <Text wrap="truncate" {...k.quiet}>
-        {cut("No one's in charge. Press l to pick one.", width, k.ascii)}
       </Text>
     );
   } else if (!showActivity && state.activity.length > 0) {
@@ -978,6 +901,7 @@ export function Home({ store, deps, size, onSetup, onQuit }: HomeProps) {
               {sel ? (
                 <DetailBody
                   session={sel}
+                  answer={answer}
                   all={all}
                   activity={state.activity}
                   now={nowMs}

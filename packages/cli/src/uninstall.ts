@@ -45,7 +45,7 @@ function clearChoice(ctx: Ctx): void {
   const path = settingsFile(ctx);
   if (!path) return;
   try {
-    writeSettings(path, { tools: null, leadCli: null });
+    writeSettings(path, { tools: null });
   } catch {
     // The settings could not be written: the choice stays, and the next setup replaces it.
   }

@@ -154,9 +154,8 @@ describe("the app", () => {
   });
 
   it("picks a session with a click and moves with the wheel", async () => {
-    const lead = fakeSession(1, { isOrchestrator: true });
     const m = await mount("home", [
-      lead,
+      fakeSession(1),
       fakeSession(2, { cli: "codex", name: "api-fix" }),
       fakeSession(3, { cli: "grok", name: "docs" }),
     ]);

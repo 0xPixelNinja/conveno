@@ -91,7 +91,7 @@ describe("turn end spool", () => {
 
   it("removes it once the daemon has taken the turn end", async () => {
     const { ctx, spool } = await setup((async () =>
-      clientWith(async () => ({ messages: [], remaining: 0, orchestrator: null }))) as never);
+      clientWith(async () => ({ messages: [], remaining: 0 }))) as never);
     await runHook(ctx, ["claude", "Stop"]);
     expect(await files(spool)).toEqual([]);
   });
@@ -114,7 +114,7 @@ describe("turn end spool", () => {
 
   it("writes nothing for an event that is not a turn end", async () => {
     const { ctx, spool } = await setup((async () =>
-      clientWith(async () => ({ messages: [], remaining: 0, orchestrator: null }))) as never);
+      clientWith(async () => ({ messages: [], remaining: 0 }))) as never);
     await runHook(ctx, ["claude", "UserPromptSubmit"]);
     expect(await files(spool)).toEqual([]);
   });

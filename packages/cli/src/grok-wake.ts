@@ -31,10 +31,10 @@ import { type Ctx, connectOpts } from "./ctx.js";
  * hook asks the agent for the watcher instead.
  *
  * A turn started this way fires no `UserPromptSubmit`, `Stop`, `StopFailure` or `StopCancelled`
- * hook, so the session would stay busy and a task the lead gave would never be answered: after each
+ * hook, so the session would stay busy and a message it was sent would never be answered: after each
  * send this follows the host's status (`ListSessions`) and, once the host says the session is idle,
  * ends the turn in the daemon with how it ended (finished, cancelled, failed) and its answer, read
- * from the session's transcript on disk. That is the result the lead gets.
+ * from the session's transcript on disk. The daemon uses it for the finished note.
  */
 
 /** The shared waker of `@conveno/core`. */
@@ -151,7 +151,7 @@ export async function runGrokWake(
   };
   // Agent-host on Windows is untested (no Unix socket known): the watcher serves it.
   if (ctx.platform === "win32") return end("windows");
-  // A helper's turns are driven by its host, and its answer reaches the lead by itself.
+  // A helper's turns are driven by its host, and the session that started it hears when it finishes.
   if (ctx.env.CONVENO_ACP_WORKER) return end("worker");
   // `grok -p` and other headless runs have nobody to wake.
   const kind = ctx.env.GROK_AGENT_HOST_RUN_KIND;
@@ -349,14 +349,14 @@ async function listen(a: ListenArgs): Promise<Ended> {
         tracking ??= (async () => {
           let sawBusy = false;
           let gone = false;
-          /** How the turn ended and what it said, for the lead. Never throws. */
+          /** How the turn ended and what it said. Never throws. */
           const reportOf = async (): Promise<{
             outcome?: HostTurnEnd;
             finalText?: string;
             nativeTurnId?: string;
           }> => {
-            // A host that does not say how the turn ended is taken as finished: the lead then hears
-            // that Conveno could not read the answer, and the tasks do not wait for a person's turn.
+            // A host that does not say how the turn ended is taken as finished: the daemon then
+            // says that Conveno could not read the answer.
             const outcome = await host
               .turnEnd(lease.socket, conversation)
               .catch(() => undefined)

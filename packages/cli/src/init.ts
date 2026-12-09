@@ -6,7 +6,6 @@ import {
   compatStatus,
   type Detection,
   dataPaths,
-  writeSettings,
 } from "@conveno/core";
 import { CLI_KINDS, type CliKind } from "@conveno/protocol";
 import { offerAcpAdapters } from "./acp-offer.js";
@@ -102,7 +101,7 @@ async function toolsToSet(
 }
 
 /**
- * `--cli` adds to the saved choice: the tools set up before stay chosen, and so does the lead. Only
+ * `--cli` adds to the saved choice: the tools set up before stay chosen. Only
  * the wizard, where the person ticks the whole list, replaces it.
  */
 async function saveExplicit(ctx: Ctx, installed: Found[]): Promise<void> {
@@ -455,37 +454,6 @@ export async function runInit(ctx: Ctx, argv: string[], name: SetupName = "init"
   const first = COMMANDS.find((c) => c.name === name);
   const early = first ? parseFlags(ctx, first, argv) : undefined;
   if (typeof early === "number") return early;
-  const lead = early?.values.lead;
-  if (typeof lead === "string" && !(CLI_KINDS as readonly string[]).includes(lead)) {
-    const suggestion = closest(lead, [...CLI_KINDS]);
-    return fail(ctx, {
-      what: `Unknown AI tool "${lead}" for --lead`,
-      detail: [`Known AI tools: ${CLI_KINDS.join(", ")}.`],
-      fix: `Pass ${cmd(ctx.theme, `--lead ${CLI_KINDS[0]}`)} or leave it out.`,
-      ...(suggestion ? { didYouMean: `Did you mean ${suggestion}?` } : {}),
-      exit: 2,
-      ref: "e_usage",
-    });
-  }
-  if (typeof lead === "string") {
-    const rawCli = early?.values.cli;
-    const picked = await toolsToSet(ctx, typeof rawCli === "string" ? rawCli : undefined);
-    // `--cli` adds to the saved choice, so a tool chosen earlier can lead too.
-    const earlier = "explicit" in picked && picked.explicit ? await chosenTools(ctx) : [];
-    if (
-      "adapters" in picked &&
-      !picked.adapters.some((a) => a.cli === lead) &&
-      !earlier.includes(lead as CliKind)
-    ) {
-      return fail(ctx, {
-        what: `${lead} is not one of the chosen AI tools, so it can't lead`,
-        detail: [`Chosen: ${picked.adapters.map((a) => a.cli).join(", ") || "none"}.`],
-        fix: `Pass ${cmd(ctx.theme, `--cli ${lead}`)} too, or pick a lead from the list above.`,
-        exit: 2,
-        ref: "e_usage",
-      });
-    }
-  }
   if (early?.values["dry-run"] !== true) {
     // An upgrade can leave the old daemon running: stop it, the next connect starts this one.
     const restarted = await replaceStaleDaemon(ctx);
@@ -498,11 +466,6 @@ export async function runInit(ctx: Ctx, argv: string[], name: SetupName = "init"
   if (isWorkerAccess(access) && early?.values["dry-run"] !== true) {
     saveWorkerAccess(ctx, { access });
     ctx.out(`${ctx.theme.status("ok")} Helpers get ${access} access.\n`);
-  }
-  if (typeof lead === "string" && early?.values["dry-run"] !== true) {
-    writeSettings(dataPaths(ctx.platform, ctx.dataDir).settings, { leadCli: lead as CliKind });
-    const shown = ctx.adapters.find((a) => a.cli === lead)?.displayName ?? lead;
-    ctx.out(`${ctx.theme.status("ok")} ${shown} will lead when it starts and nobody else leads.\n`);
   }
   if (!outcome.offer) return code;
   const spec = COMMANDS.find((c) => c.name === name);
@@ -785,7 +748,7 @@ async function approveTools(
 
 /**
  * `conveno setup`. In a terminal with no --yes it opens the onboarding in the app. Anywhere else
- * it does what `conveno init` does, and also saves --lead.
+ * it does what `conveno init` does, as well.
  */
 export async function runSetup(ctx: Ctx, argv: string[]): Promise<number> {
   const spec = COMMANDS.find((c) => c.name === "setup");

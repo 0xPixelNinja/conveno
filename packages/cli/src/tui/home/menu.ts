@@ -7,8 +7,8 @@ export interface MenuContext {
   session?: {
     /** On another computer: it cannot be stopped from here. */
     remote: boolean;
-    /** Conveno started it in the background: it can be stopped. */
-    spawned: boolean;
+    /** It is a helper in the background: it can be stopped. */
+    helper: boolean;
     /** It has something waiting on you, so "Answer" shows. */
     needs: boolean;
   };
@@ -36,12 +36,11 @@ export function menuItems(ctx: MenuContext): ChoiceItem[] {
     ...(s
       ? [
           ...(s.needs ? [item(here, "answer", "Answer what it asks", "y")] : []),
-          item(here, "send", "Send a message", "enter"),
+          item(here, "send", "Send a message", s.helper && !s.remote ? "m" : "enter"),
           ...(ctx.docked ? [] : [item(here, "peek", "Show details", "space")]),
-          item(here, "lead", "Put in charge", "l"),
           item(here, "rename", "Rename", "r"),
-          // Stop is for helpers this computer started. Remove works for any session here.
-          ...(s.remote || !s.spawned ? [] : [item(here, "stop", "Stop this helper", "s")]),
+          // Stop is for helpers on this computer. Remove works for any session here.
+          ...(s.remote || !s.helper ? [] : [item(here, "stop", "Stop this helper", "s")]),
           item(here, "remove", "Remove this session", "x"),
         ]
       : []),
@@ -68,13 +67,13 @@ export const HELPER_SETTINGS: ChoiceItem[] = [
 /** The key list. Picking a row does what the key does. */
 export const KEY_ITEMS: ChoiceItem[] = [
   { id: "move", label: "↑ ↓", hint: "move between your sessions (or click one)" },
-  { id: "send", label: "enter or m", hint: "send a message to the one you picked" },
+  { id: "send", label: "m", hint: "send a message to the one you picked" },
+  { id: "enter", label: "enter", hint: "helper: its last answer. Others: a message" },
   { id: "peek", label: "space", hint: "show its details" },
   { id: "activity", label: "a", hint: "all the activity between your sessions" },
-  { id: "lead", label: "l", hint: "put it in charge" },
   { id: "rename", label: "r", hint: "rename it" },
   { id: "start", label: "n", hint: "start a new helper" },
-  { id: "stop", label: "s", hint: "stop a helper you started" },
+  { id: "stop", label: "s", hint: "stop a helper" },
   { id: "remove", label: "x", hint: "take it off the list" },
   { id: "answer", label: "y", hint: "answer what it asks" },
   { id: "check", label: "c", hint: "check your tools" },

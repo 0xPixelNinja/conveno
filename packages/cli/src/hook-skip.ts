@@ -4,7 +4,7 @@
 /**
  * Whether `conveno <argv>` is a hook that must exit 0 at once, with no output:
  * - an ACP helper's agent (`CONVENO_ACP_WORKER`, set by the ACP host): the host drives its turns
- *   and delivery itself, and a hook's process walk could reach the lead's session instead;
+ *   and delivery itself, and a hook's process walk could reach the session that started it instead;
  * - Claude hooks run by Grok, which imports `~/.claude/settings.json` and sets `GROK_HOOK_EVENT`
  *   on every hook process. Claude Code never sets it. Grok's own hooks (`hook grok ...`) still run.
  */

@@ -84,11 +84,11 @@ describe("activity: messages", () => {
     expect(r.message).toMatchObject({ from: claude.id, to: codex.id, at: 1000 });
   });
 
-  it("resolves a name, and lead", () => {
+  it("resolves a name, and leaves a word that names no session as it is", () => {
     const t = createActivityTracker();
-    const lead = { ...claude, isOrchestrator: true } as Session;
-    expect(t.handle(text(codex, "main", "hi"), [lead, codex], 1).message?.to).toBe(claude.id);
-    expect(t.handle(text(codex, "lead", "hi"), [lead, codex], 2).message?.to).toBe(claude.id);
+    const named = { ...claude, name: "main" } as Session;
+    expect(t.handle(text(codex, "main", "hi"), [named, codex], 1).message?.to).toBe(claude.id);
+    expect(t.handle(text(codex, "lead", "hi"), [named, codex], 2).message?.to).toBeUndefined();
   });
 
   it("names two sessions of one tool apart", () => {
@@ -161,7 +161,7 @@ describe("activity: waking up", () => {
   });
 });
 
-describe("activity: joining, leaving and the lead", () => {
+describe("activity: joining and leaving", () => {
   it("logs joined, once", () => {
     const t = createActivityTracker();
     expect(t.handle(updated(grok, "registered"), [claude], 1).entries[0]?.text).toBe(
@@ -180,20 +180,6 @@ describe("activity: joining, leaving and the lead", () => {
         .entries[0]?.text,
     ).toBe("Codex left");
     expect(t.handle(updated(codex, "unregistered"), [claude], 3).entries).toEqual([]);
-  });
-
-  it("logs who is now in charge", () => {
-    const t = createActivityTracker();
-    const e = {
-      event: "orchestrator.changed",
-      data: { orchestrator: codex.id, previous: null },
-    } as EventPayload;
-    expect(t.handle(e, [claude, codex], 1).entries[0]?.text).toBe("Codex is now in charge");
-    const none = {
-      event: "orchestrator.changed",
-      data: { orchestrator: null, previous: codex.id },
-    } as EventPayload;
-    expect(t.handle(none, [claude, codex], 2).entries).toEqual([]);
   });
 });
 

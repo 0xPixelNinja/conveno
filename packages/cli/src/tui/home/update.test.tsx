@@ -196,7 +196,7 @@ describe("the key bar", () => {
   it("the list of keys still has everything", async () => {
     const m = mount({ columns: 60, rows: 30 });
     await m.press("?", () => expect(m.frame()).toContain("All the keys"));
-    for (const t of ["start a new helper", "stop a helper you started", "update Conveno"]) {
+    for (const t of ["start a new helper", "stop a helper", "update Conveno"]) {
       expect(m.frame()).toContain(t);
     }
   });

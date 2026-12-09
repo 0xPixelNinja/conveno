@@ -34,7 +34,13 @@ const NOW = Date.parse("2026-12-05T10:30:00.000Z");
 Date.now = () => NOW;
 
 const ago = (min: number): string => new Date(NOW - min * 60_000).toISOString();
-const by = (n: number): Session["id"] => sid(n) as Session["id"];
+const startedBy = (n: number, name: string): Partial<Session> => ({
+  helper: true,
+  deliveryTier: "acp",
+  spawned: true,
+  startedBy: sid(n) as Session["id"],
+  startedByName: name as never,
+});
 const flush = async (): Promise<void> => {
   for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
 };
@@ -55,7 +61,6 @@ const setup = play(
   { type: "begin" },
   { type: "pick", ids: picked },
   { type: "submitTools" },
-  { type: "chooseLead", cli: "claude" },
   { type: "chooseAccess", access: "edit" },
   ...done("claude", [
     "changes ~/.claude.json: add the conveno MCP server",
@@ -94,7 +99,6 @@ async function drawSetup(COLUMNS: number): Promise<string> {
 const team = (): Session[] => [
   fakeSession(1, {
     name: "main",
-    isOrchestrator: true,
     status: "busy",
     statusText: "planning the work",
     model: "opus · high",
@@ -108,8 +112,7 @@ const team = (): Session[] => [
     statusText: "fixing auth tests",
     model: "gpt-5 · high",
     cwd: "/code/shop",
-    spawned: true,
-    spawnedBy: by(1),
+    ...startedBy(1, "main"),
     startedAt: ago(31),
   }),
   fakeSession(3, {
@@ -119,8 +122,7 @@ const team = (): Session[] => [
     statusText: "building the form",
     model: "kimi-k2",
     cwd: "/code/shop",
-    spawned: true,
-    spawnedBy: by(1),
+    ...startedBy(1, "main"),
     startedAt: ago(29),
   }),
 ];

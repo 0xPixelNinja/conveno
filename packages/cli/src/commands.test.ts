@@ -476,7 +476,7 @@ describe("status", () => {
     expect(c.errText()).toMatchSnapshot();
   });
 
-  it("groups sessions by repo and marks the orchestrator, against a real daemon", async () => {
+  it("groups sessions by repo and says who started a helper, against a real daemon", async () => {
     const c = await make();
     const d = await startTestDaemon(c);
     const client = await connect({
@@ -498,11 +498,14 @@ describe("status", () => {
         hostPid: process.pid,
         hostPids: [process.pid],
       });
-      await reg({ cli: "codex" });
+      await reg({ cli: "codex", acp: true, startedBy: a.session.id });
       await reg({ cli: "opencode", cwd: "/work/docs", repo: { root: "/work/docs" } });
-      await client["orchestrator.claim"]({ sessionId: a.session.id });
       expect(await main(["status"], c)).toBe(0);
-      expect(c.outText()).toMatchSnapshot();
+      const text = c.outText();
+      expect(text).toContain("/work/api");
+      expect(text).toContain("/work/docs");
+      expect(text).toContain("helper · started by claude@api-1");
+      expect(text).not.toContain("lead");
     } finally {
       await client.close();
       await d.stop();

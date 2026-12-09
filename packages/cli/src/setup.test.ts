@@ -42,7 +42,6 @@ describe("help", () => {
     }
     for (const technical of [
       "rename",
-      "lead",
       "spawn",
       "stop",
       "devices",
@@ -84,19 +83,15 @@ describe("conveno setup", () => {
     expect(runTui).toHaveBeenCalledWith(c, { start: "setup" });
   });
 
-  it("does the same as init --yes without a terminal, and saves --lead", async () => {
+  it("does the same as init --yes without a terminal", async () => {
     const viaInit = await make({ exec: execClaude });
     expect(await main(["init", "--yes"], viaInit)).toBe(0);
     const viaSetup = await make({ exec: execClaude });
-    expect(await main(["setup", "--yes", "--lead", "claude"], viaSetup)).toBe(0);
+    expect(await main(["setup", "--yes"], viaSetup)).toBe(0);
     expect(runTui).not.toHaveBeenCalled();
     expect(await readFile(join(viaSetup.home, ".claude.json"), "utf8")).toBe(
       await readFile(join(viaInit.home, ".claude.json"), "utf8"),
     );
-    expect(readSettings(dataPaths(viaSetup.platform, viaSetup.dataDir).settings).leadCli).toBe(
-      "claude",
-    );
-    expect(viaSetup.outText()).toContain("Claude Code will lead");
     expect(viaSetup.outText()).toContain("Looking for AI tools");
   });
 
@@ -106,17 +101,10 @@ describe("conveno setup", () => {
     expect(c.errText()).toContain("conveno setup --yes");
   });
 
-  it("rejects an unknown --lead before changing anything", async () => {
+  it("no longer takes --lead", async () => {
     const c = await make({ exec: execClaude });
-    expect(await main(["setup", "--yes", "--lead", "vim"], c)).toBe(2);
-    expect(c.errText()).toContain('Unknown AI tool "vim"');
-    expect(readSettings(dataPaths(c.platform, c.dataDir).settings).leadCli).toBeUndefined();
-  });
-
-  it("does not save --lead on a dry run", async () => {
-    const c = await make({ exec: execClaude });
-    expect(await main(["setup", "--dry-run", "--lead", "claude"], c)).toBe(0);
-    expect(readSettings(dataPaths(c.platform, c.dataDir).settings).leadCli).toBeUndefined();
+    expect(await main(["setup", "--yes", "--lead", "claude"], c)).toBe(2);
+    expect(c.errText()).toContain("--lead");
   });
 });
 

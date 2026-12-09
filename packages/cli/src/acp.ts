@@ -114,12 +114,27 @@ async function byCurrentName(ctx: Ctx, name: string): Promise<SpawnRecord | null
 }
 
 /**
- * Ask a background helper to stop and wait for it: its host cancels a running turn and ends the
- * agent. After `STOP_WAIT_MS` the process trees are ended.
+ * Ask the daemon to stop a background helper, and when the daemon cannot be reached, write the
+ * stop request the helper's host polls for. Then wait: the host cancels a running turn and ends
+ * the agent. After `STOP_WAIT_MS` the process trees are ended.
  */
 export async function stopWorker(ctx: Ctx, rec: SpawnRecord): Promise<void> {
   const alive = () => rec.pid !== undefined && ctx.isAlive(rec.pid);
-  writeFileSync(stopRequestPath(spawnRecordPath(ctx.dataDir, rec.name)), "", { mode: 0o600 });
+  const client = await ctx.connect(connectOpts(ctx, false)).catch(() => undefined);
+  let asked = false;
+  if (client) {
+    try {
+      await client["helper.stop"]({ target: rec.sessionId ?? rec.name });
+      asked = true;
+    } catch {
+      asked = false;
+    } finally {
+      await client.close().catch(() => undefined);
+    }
+  }
+  if (!asked) {
+    writeFileSync(stopRequestPath(spawnRecordPath(ctx.dataDir, rec.name)), "", { mode: 0o600 });
+  }
   const end = Date.now() + STOP_WAIT_MS;
   while (alive() && Date.now() < end) await new Promise((r) => setTimeout(r, 100));
   if (alive() && rec.pid !== undefined) killProcessTree(rec.pid, ctx.platform);
@@ -130,7 +145,7 @@ export async function stopWorker(ctx: Ctx, rec: SpawnRecord): Promise<void> {
 
 /**
  * `conveno stop <helper>`. An ACP helper gets a stop request: its host sends `session/cancel` for
- * a running turn, ends the agent, reports to the spawner and takes the session offline. A helper in a
+ * a running turn, ends the agent and takes the session offline. A helper in a
  * terminal window is the user's to close.
  */
 export async function runStop(ctx: Ctx, argv: string[]): Promise<number> {

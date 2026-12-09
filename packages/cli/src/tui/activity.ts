@@ -78,15 +78,11 @@ export function createActivityTracker(): ActivityTracker {
           const m = e.data.message;
           if (m.kind === "system") return { entries: [] };
           const sender = before.find((s) => s.id === m.from);
-          const lead = before.find((s) => s.isOrchestrator);
           let target: Session | undefined;
           let toLabel: string;
           if (m.to === "you") toLabel = "you";
           else {
-            target =
-              m.to === "lead" || m.to === "orchestrator"
-                ? lead
-                : before.find((s) => s.id === m.to || s.name === m.to);
+            target = before.find((s) => s.id === m.to || s.name === m.to);
             toLabel = target ? sessionLabel(target, before) : m.to;
           }
           const fromLabel = sender
@@ -183,14 +179,6 @@ export function createActivityTracker(): ActivityTracker {
             }
           }
           return { entries: [] };
-        }
-        case "orchestrator.changed": {
-          const id = e.data.orchestrator;
-          if (!id || id === e.data.previous) return { entries: [] };
-          const who = before.find((s) => s.id === id);
-          return {
-            entries: who ? [entry(now, `${sessionLabel(who, before)} is now in charge`)] : [],
-          };
         }
         default:
           return { entries: [] };

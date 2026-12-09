@@ -11,7 +11,7 @@ import {
 } from "../../limits.js";
 import type { AppActions } from "../contract.js";
 import { useKeys } from "../kit/index.js";
-import { Keys, Lead, type ListRow, PickList, Quiet, useRoom } from "./parts.js";
+import { Keys, Lede, type ListRow, PickList, Quiet, useRoom } from "./parts.js";
 
 export interface LimitsProps {
   actions: Pick<AppActions, "getLimits" | "setLimits">;
@@ -106,7 +106,7 @@ export function LimitsScreen({ actions, onBack, onSaved, onFailed }: LimitsProps
   };
   return (
     <Box flexDirection="column" width={room.width}>
-      <Lead>{isTurns ? "Automatic turns an hour" : "Back and forth in a row"}</Lead>
+      <Lede>{isTurns ? "Automatic turns an hour" : "Back and forth in a row"}</Lede>
       <Quiet>
         {isTurns
           ? "How many turns a session may start by itself. It pauses at this."
