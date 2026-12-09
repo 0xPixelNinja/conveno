@@ -325,8 +325,7 @@ describe("byte-exact edits", () => {
     // Removing our key again gives back every other byte.
     await writeFile(mcpPath(), after);
     const [u] = await claudeAdapter.uninstallPlan(env());
-    expect(JSON.parse(u?.after ?? "").mcpServers).toEqual({ other: { command: "x" } });
-    expect(u?.after).toContain('"a": 1,\r\n  "a": 2,\r\n  "path": "C:\\\\x\\u00e9\\/y"');
+    expect(u?.after).toBe(original);
   });
 });
 

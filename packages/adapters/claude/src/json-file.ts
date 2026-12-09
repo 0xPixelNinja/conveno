@@ -72,14 +72,24 @@ export function editJson(file: LoadedJson, edits: JsonEdit[]): string {
     tabSize: typeof file.indent === "number" ? file.indent : 2,
     eol,
   };
+  const blank = file.raw === null || file.raw.trim() === "";
   for (const e of edits) {
+    // Formatting reflows the container it touches, so only do it for a new file or a replaced
+    // value; adding or deleting a key in the user's file leaves their other entries as written.
+    const format = blank || (e.value !== undefined && valueAt(file.value, e.path) !== undefined);
     text = applyEdits(
       text,
       modify(text, e.path, e.value, {
-        formattingOptions,
+        ...(format ? { formattingOptions } : {}),
         ...(e.insert ? { isArrayInsertion: true } : {}),
       }),
     );
   }
   return (bom ? "\uFEFF" : "") + text;
+}
+
+function valueAt(root: unknown, path: (string | number)[]): unknown {
+  let cur = root;
+  for (const k of path) cur = (cur as Record<string | number, unknown> | undefined)?.[k];
+  return cur;
 }
