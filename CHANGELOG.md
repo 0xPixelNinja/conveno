@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.6-rc.2 (2026-12-09)
+
+After updating, run `conveno setup` once so every tool gets the new hooks and plugins.
 
 ### Added
 

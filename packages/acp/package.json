@@ -1,6 +1,6 @@
 {
   "name": "@conveno/acp",
-  "version": "0.2.6-rc.1",
+  "version": "0.2.6-rc.2",
   "private": true,
   "description": "Drives a coding CLI's Agent Client Protocol server as a Conveno worker session.",
   "license": "Apache-2.0",
