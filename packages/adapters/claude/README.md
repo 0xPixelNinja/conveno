@@ -19,7 +19,7 @@ Conveno adapter for Claude Code. Exports `claudeAdapter` (named and default), an
    | `PermissionDenied` | `<conveno> hook claude PermissionDenied` (`timeout: 5`): ends the call's "needs you" |
    | `Notification` | `<conveno> hook claude Notification` (`timeout: 5`), matcher `permission_prompt\|elicitation_dialog` |
    | `Stop` | `<conveno> hook claude Stop` (`timeout: 5`), then the listener |
-   | `StopFailure` | `<conveno> hook claude StopFailure` (`timeout: 5`), then the listener: a turn that ended on an API error (rate limit, sign-in, server error) reports as failed, with the error text, to the lead |
+   | `StopFailure` | `<conveno> hook claude StopFailure` (`timeout: 5`), then the listener: a turn that ended on an API error (rate limit, sign-in, server error) reports as failed, with the error text |
    | `SessionEnd` | `<conveno> hook claude SessionEnd` (`timeout: 5`): ends the turn (the session is idle) without delivering anything, so a turn cut short by Esc or `/clear` does not leave the session busy |
 
    Every handler is in exec form: `{ "type": "command", "command": "conveno", "args": ["hook", "claude", "Stop"], "timeout": 5 }`. The listener is `{ "type": "command", "command": "conveno", "args": ["hook", "claude", "Listen"], "asyncRewake": true, "timeout": 1728000 }` (20 days). Each handler sits in its own matcher group, without a matcher except on `Notification`.
@@ -35,7 +35,7 @@ If `CLAUDE_CONFIG_DIR` is set, both files live in that directory (`.claude.json`
 
 `hook(event, input, ctx)` binds Claude Code's own session id, `CLAUDE_CODE_SESSION_ID` (or the input's `session_id`, the same value), to the window's session with `session.bind({ cli, nativeId, hostPid, turnStart })`. One Claude Code window is one Conveno session that follows its conversation: Claude Code gives hooks a new id on `/clear`, `--resume` and `--continue` while the MCP server keeps the one it was started with (https://code.claude.com/docs/en/env-vars, `CLAUDE_CODE_SESSION_ID`), so `SessionStart` and `UserPromptSubmit` (`turnStart: true`) move the window's session to the new id, and every other hook of an id that is not the window's current one is ignored. A second MCP registration in the same process (`/mcp` reconnect) attaches to the same session.
 
-Setting `wakeBeforeFirstPrompt` in `<data dir>/settings.json` (default on): a window you opened wakes on a Conveno message even before its first prompt. Set it to `false` to turn that off: then the `Listen` armed by a `SessionStart` with `source: "startup"` exits at once, so an idle window that has not had a first prompt is not woken. Resume, clear, compact, fork and every `Stop` listen as before, and so does a session the lead started.
+Setting `wakeBeforeFirstPrompt` in `<data dir>/settings.json` (default on): a window you opened wakes on a Conveno message even before its first prompt. Set it to `false` to turn that off: then the `Listen` armed by a `SessionStart` with `source: "startup"` exits at once, so an idle window that has not had a first prompt is not woken. Resume, clear, compact, fork and every `Stop` listen as before, and so does a session another session started.
 
 - `SessionStart`: calls `message.deliver` and, when messages exist, prints
   `{ "hookSpecificOutput": { "hookEventName": "SessionStart", "additionalContext": "<formatHookContext(messages)>" } }`.

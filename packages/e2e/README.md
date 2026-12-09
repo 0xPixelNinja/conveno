@@ -6,11 +6,11 @@ Each test file starts the real `convenod` (`packages/cli/dist/daemon.js`, the da
 
 | File | Covers |
 |---|---|
-| `scenarios.test.ts` | Three sessions: names, list, send by name and `lead`, framing, urgent order, ack, rename and conflict, set_status, become_lead handover, no-holder error |
+| `scenarios.test.ts` | Three sessions: names, list, send by name, framing, urgent order, ack, rename and conflict, set_status, a message to an unknown name |
 | `hooks.test.ts` | `claudeAdapter.hook` and `codexAdapter.hook` with real host pids: JSON shape, delivered once, messages stay readable with `inbox` |
-| `liveness.test.ts` | Crashes a host and its MCP server; the 15 s sweep removes it from the list, vacates the lead, and sends fail |
-| `waking.test.ts` | Waking: the lead's task and a peer's message end a Claude and a Codex turn with `decision: "block"`; the real `conveno hook claude Listen` under `sh -c` wakes an idle helper with exit 2, is replaced by a newer listener, and exits when its host dies (POSIX only) |
-| `persistence.test.ts` | Sessions, the lead and queued messages survive a daemon restart |
+| `liveness.test.ts` | Crashes a host and its MCP server; the 15 s sweep removes it from the list, and sends fail |
+| `waking.test.ts` | Waking: a peer's message ends a Claude and a Codex turn with `decision: "block"`; the real `conveno hook claude Listen` under `sh -c` wakes an idle helper with exit 2, is replaced by a newer listener, and exits when its host dies (POSIX only) |
+| `persistence.test.ts` | Sessions and queued messages survive a daemon restart |
 | `hook-shell.test.ts` | The installed hook command under `/bin/sh -c`, where the hook's parent is the shell and not the CLI: it still finds the session further up the process tree (POSIX only) |
 | `shutdown.test.ts` | The real ancestor chain a session registers, and `daemon.shutdown`: the daemon replies, exits 0 and leaves no lock or socket behind |
 | `marker.test.ts` | The real-CLI script's run marker and stale-run cleanup |
