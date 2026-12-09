@@ -1,6 +1,6 @@
 import { newDeviceId, newMessageId, newSessionId } from "./ids.js";
 
-export const NOW = "2026-11-27T09:30:00.000Z";
+const NOW = "2026-11-27T09:30:00.000Z";
 
 export function sessionFixture(overrides: Record<string, unknown> = {}) {
   return {

@@ -17,11 +17,11 @@ import {
 import type { ElicitRequestFormParams, ElicitResult } from "@modelcontextprotocol/sdk/types.js";
 
 /** Most needs one `show_need` call shows, one after another. */
-export const SHOW_NEED_MAX = 5;
+const SHOW_NEED_MAX = 5;
 /** Longest one `show_need` call stays open. */
-export const SHOW_NEED_MAX_MS = 10 * 60_000;
+const SHOW_NEED_MAX_MS = 10 * 60_000;
 /** A box the host closes faster than this was refused by the host, not by the person. */
-export const FORM_REFUSED_FAST_MS = 1_000;
+const FORM_REFUSED_FAST_MS = 1_000;
 /** Host refusals in a row after which this window stops taking question boxes. */
 export const FORM_REFUSALS_OFF = 2;
 /** How long each wait on the daemon lasts before it asks again. */
@@ -34,7 +34,7 @@ type Presentation = NonNullable<IpcResult<"needs.present">["presentation"]>;
 type Asker = Presentation["from"];
 
 /** How one box ended, as the AI may know it. Never the person's words. */
-export type BoxOutcome =
+type BoxOutcome =
   | { kind: "answered"; effect: "allow_once" | "allow_always" | "deny" | "other" }
   | { kind: "elsewhere" }
   | { kind: "lost" }
@@ -115,7 +115,7 @@ const EFFECT_WORDS = {
 } as const;
 
 /** One line for the AI about one box. */
-export function outcomeLine(from: Asker, o: BoxOutcome): string {
+function outcomeLine(from: Asker, o: BoxOutcome): string {
   const name = who(from);
   switch (o.kind) {
     case "answered":

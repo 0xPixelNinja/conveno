@@ -15,7 +15,7 @@ export interface ProbeOptions {
   timeoutMs?: number;
 }
 
-export interface ToolResult {
+interface ToolResult {
   text: string;
   isError: boolean;
 }

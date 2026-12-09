@@ -42,13 +42,13 @@ const PS = [
 ].join("\n");
 
 /** What `runPowerShell` gets and gives back; replaced in tests. */
-export type PowerShellRun = (
+type PowerShellRun = (
   script: string,
   stdin: string,
   timeoutMs: number,
 ) => Promise<{ code: number | null; stdout: string }>;
 
-export const runPowerShell: PowerShellRun = (script, stdin, timeoutMs) =>
+const runPowerShell: PowerShellRun = (script, stdin, timeoutMs) =>
   new Promise((resolve) => {
     let out = "";
     let done = false;
