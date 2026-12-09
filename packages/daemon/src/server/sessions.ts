@@ -25,7 +25,7 @@ import { type SessionRow, type Store, toSession } from "../store.js";
 import type { Daemon } from "./context.js";
 import { forgetTarget, forgetWatcher, targetDone } from "./done.js";
 import { emit, emitSession } from "./events.js";
-import { claimPreferredLead, leadName, logLead, orchestratorNow } from "./lead.js";
+import { leadName, logLead, orchestratorNow } from "./lead.js";
 import { forgetLoop } from "./loop.js";
 import { forgetNeeds } from "./needs.js";
 import { settleAsksOf } from "./permissions.js";
@@ -309,7 +309,7 @@ export function adoptTarget(
     !daemon.ended.has(before.id) &&
     // Codex's windows share one host, so its hint cannot tell them apart: a window whose window
     // was seen closed is not taken back by whatever MCP process registers next in its folder (a
-    // new window). It returns with its own conversation, or as the lead (`reopenedLead`).
+    // new window). It returns with its own conversation,.
     !(before.cli === "codex" && daemon.windowClosed.has(before.id)) &&
     rows.some((r) => r.id === before.id) &&
     samePath(before.cwd, p.cwd, daemon.platform) &&
@@ -366,40 +366,8 @@ function restartedHost(
   return lost.length === 1 ? lost[0] : undefined;
 }
 
-/**
- * The lead whose window is gone (closed, or away with its host process dead) when a new window of
- * the same tool registers in its folder with no conversation of the lead's: that window is the lead
- * now. The lead's row is kept, so its id, name, helpers, open tasks and mail all stay. The first
- * window to register takes it; a later one finds the lead online. Never for a helper Conveno started.
- */
-function reopenedLead(daemon: Daemon, p: IpcParams<"session.register">): SessionRow | undefined {
-  if (p.acp === true || p.spawned === true || p.spawnedBy !== undefined) return undefined;
-  const id = daemon.store.holder();
-  const row = id === null ? undefined : daemon.store.getSession(id);
-  if (
-    !row ||
-    isRetired(row) ||
-    row.cli !== p.cli ||
-    row.deviceId !== daemon.deviceId ||
-    row.deliveryTier === "acp" ||
-    !samePath(row.cwd, p.cwd, daemon.platform)
-  ) {
-    return undefined;
-  }
-  const hostGone = row.hostPid === undefined || !daemon.isAlive(row.hostPid);
-  const gone =
-    daemon.windowClosed.has(row.id) ||
-    ((row.status === "offline" || row.awaySince !== undefined) && hostGone);
-  return gone ? row : undefined;
-}
-
 /** Take over `row` for this registration (see `adoptTarget`). */
-function adopt(
-  daemon: Daemon,
-  row: SessionRow,
-  p: IpcParams<"session.register">,
-  reopened = false,
-) {
+function adopt(daemon: Daemon, row: SessionRow, p: IpcParams<"session.register">) {
   const fields: Parameters<Store["updateSession"]>[1] = {
     lastSeenAt: daemon.iso(),
     awaySince: null,
@@ -424,14 +392,6 @@ function adopt(
     fields.nativeId = p.resume.nativeId;
   }
   if (p.cliVersion !== undefined) fields.cliVersion = p.cliVersion;
-  if (reopened) {
-    // A new conversation: the old one's id is not this window's, and stays a closed one (the
-    // CLI's server may keep it loaded).
-    if (row.nativeId !== undefined) daemon.closedThreads.add(row.nativeId);
-    fields.nativeId = p.resume?.nativeId ?? null;
-    fields.status = "idle";
-    fields.turnHops = 0;
-  }
   daemon.store.updateSession(row.id, fields);
   daemon.offlineSince.delete(row.id);
   daemon.ended.delete(row.id);
@@ -440,7 +400,6 @@ function adopt(
   if (p.pid !== undefined) attachedOf(daemon, now).add(p.pid);
   if (p.model !== undefined) setModelLabel(daemon, row.id, p.model);
   emitSession(daemon, row.id, "updated");
-  claimPreferredLead(daemon, now);
   // Mail kept while it was away can go now.
   daemonWake(daemon, row.id);
   return { session: view(daemon, requireSession(daemon, row.id)) };
@@ -459,8 +418,6 @@ export function register(
     daemon.store.updateSession(known.id, { pid: p.pid, lastSeenAt: daemon.iso() });
     return { session: view(daemon, daemon.store.getSession(known.id) ?? known) };
   }
-  const lead = reopenedLead(daemon, p);
-  if (lead) return adopt(daemon, lead, p, true);
   const id = newSessionId();
   const at = daemon.iso();
   const row = daemon.store.tx(() => {
@@ -528,7 +485,6 @@ export function register(
     openFirstTask(daemon, row, p.firstTask);
   if (p.model !== undefined) setModelLabel(daemon, row.id, p.model);
   emitSession(daemon, row.id, "registered");
-  claimPreferredLead(daemon, row);
   return { session: view(daemon, daemon.store.getSession(row.id) ?? row) };
 }
 
@@ -567,7 +523,6 @@ export function addWindowRow(daemon: Daemon, from: SessionRow): SessionRow {
     return r;
   });
   emitSession(daemon, row.id, "registered");
-  claimPreferredLead(daemon, row);
   return daemon.store.getSession(row.id) ?? row;
 }
 

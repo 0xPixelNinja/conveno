@@ -38,53 +38,20 @@ const close = (pid: number) => {
 
 describe("a lead window opened again in its folder", () => {
   for (const cli of ["claude", "codex", "grok", "antigravity"]) {
-    it(`${cli}: the new window is the lead, with the old name, tasks and results`, async () => {
-      const { c, lead, worker } = await leadWithTask(cli);
+    it(`${cli}: a new window does not take the closed lead's role`, async () => {
+      const { c, lead } = await leadWithTask(cli);
       close(6001);
       const again = (await register(c, { cli, hostPid: 6002, pid: 6002 })).session;
-      expect(again.id).toBe(lead.id);
-      expect(again.name).toBe(lead.name);
-      expect(again.isOrchestrator).toBe(true);
-      expect(again.status).toBe("idle");
+      expect(again.id).not.toBe(lead.id);
+      expect(again.isOrchestrator).toBe(false);
       const all = (await lists(c)).filter((s) => s.cli === cli);
-      expect(all).toHaveLength(1);
-      // The task the old window sent comes back to the new one.
-      await c.call("turn.wake", { sessionId: worker.id, listenerId: "listener-1xx" });
-      await c.call("turn.end", {
-        sessionId: worker.id,
-        allowContinue: false,
-        outcome: "completed",
-        finalText: "Done.",
-        nativeTurnId: "t1",
-      });
-      const got = (await inbox(c, lead.id)).filter((m) => m.result !== undefined);
-      expect(got.map((m) => bodyOf(m).text)).toEqual(["Done."]);
+      expect(all).toHaveLength(2);
+      // The closed lead keeps the role until the person moves it.
+      expect(all.find((s) => s.id === lead.id)?.isOrchestrator).toBe(true);
     });
   }
 
-  it("a task the new window sends gets its result", async () => {
-    const { c, lead, worker } = await leadWithTask();
-    close(6001);
-    const again = (await register(c, { hostPid: 6002, pid: 6002 })).session;
-    await c.call("message.send", {
-      sessionId: again.id,
-      to: "agy",
-      kind: "text",
-      body: { text: "Second job" },
-    });
-    await c.call("turn.wake", { sessionId: worker.id, listenerId: "listener-2xx" });
-    await c.call("turn.end", {
-      sessionId: worker.id,
-      allowContinue: false,
-      outcome: "completed",
-      finalText: "Second done.",
-      nativeTurnId: "t2",
-    });
-    const got = (await inbox(c, lead.id)).filter((m) => m.result !== undefined);
-    expect(got.map((m) => bodyOf(m).text)).toContain("Second done.");
-  });
-
-  it("takes over a lead that is away with its host gone, and the first window wins", async () => {
+  it("a lead that is away with its host gone is not taken over by a new window", async () => {
     h = await startHarness();
     const c = await h.authed();
     const lead = (await register(c, { hostPid: 6001, pid: 6001 })).session;
@@ -94,9 +61,10 @@ describe("a lead window opened again in its folder", () => {
     h.daemon.sweep();
     const first = (await register(c, { hostPid: 6002, pid: 6002 })).session;
     const second = (await register(c, { hostPid: 6003, pid: 6003 })).session;
-    expect(first.id).toBe(lead.id);
-    expect(second.id).not.toBe(lead.id);
-    expect(second.isOrchestrator).toBe(false);
+    for (const s of [first, second]) {
+      expect(s.id).not.toBe(lead.id);
+      expect(s.isOrchestrator).toBe(false);
+    }
     const names = (await lists(c)).map((s) => s.name);
     expect(new Set(names).size).toBe(names.length);
   });

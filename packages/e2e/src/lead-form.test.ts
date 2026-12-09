@@ -54,6 +54,14 @@ describe("helper needs as a question box in the lead's window", () => {
     expect((await lead.call("become_lead")).text).toContain("You are now the lead");
     adapter = await cliClient(t, "adapter");
     owner = await cliClient(t, "cli");
+    // The helper works on a task from the lead: only then are its questions asked in the lead's window.
+    const leadId = idOf((await lead.call("whoami")).text) as SessionId;
+    await adapter["message.send"]({
+      sessionId: leadId,
+      to: helperId,
+      kind: "text",
+      body: { text: "Clean the build" },
+    });
   });
 
   afterAll(async () => {

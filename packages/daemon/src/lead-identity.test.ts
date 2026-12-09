@@ -135,10 +135,10 @@ describe("stable identity", () => {
     h.dead.add(900);
     h.daemon.sweep();
     await c.call("message.send", text(b.id, "lead", "while closed"));
-    // A window opens in the lead's folder while it is closed: it is the lead's session again,
-    // and its hook binds the conversation.
+    // A window opens in the lead's folder while it is closed: it is not the lead's session. Its
+    // hook binds the same conversation, which is the real resume.
     const n = (await register(c, { hostPid: 906, pid: 66 })).session;
-    expect(n.id).toBe(a.id);
+    expect(n.id).not.toBe(a.id);
     const bound = await c.call("session.bind", {
       cli: "claude",
       nativeId: "conv-n",
@@ -567,11 +567,12 @@ describe("daemon restart", () => {
 });
 
 describe("preferred lead", () => {
-  it("does not take the role from an away lead; does when nobody leads", async () => {
+  it("never takes the role by itself: not from an away lead, not when nobody leads", async () => {
     settings({ leadCli: "claude" });
     const c = await h.authed();
     const a = (await register(c, { name: "a", hostPid: 990 })).session;
-    expect(a.isOrchestrator).toBe(true);
+    expect(a.isOrchestrator).toBe(false);
+    await c.call("orchestrator.claim", { sessionId: a.id });
     h.clock.ms += 50_000;
     h.daemon.sweep();
     const b = (await register(c, { name: "b", hostPid: 991 })).session;
@@ -579,7 +580,8 @@ describe("preferred lead", () => {
     expect(await holder(c)).toBe(a.id);
     await c.call("orchestrator.clear", {});
     const d = (await register(c, { name: "d", hostPid: 992 })).session;
-    expect(d.isOrchestrator).toBe(true);
+    expect(d.isOrchestrator).toBe(false);
+    expect(await holder(c)).toBeNull();
   });
 });
 

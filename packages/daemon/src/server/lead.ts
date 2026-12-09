@@ -5,7 +5,6 @@ import {
   cliDescriptor,
   effectiveHolder,
   leadLogLine,
-  readSettings,
 } from "@conveno/core";
 import {
   isLeadAlias,
@@ -30,21 +29,6 @@ import { namedOf, requireSession } from "./sessions.js";
  */
 export function orchestratorNow(daemon: Daemon): SessionId | null {
   return effectiveHolder(daemon.store.holder(), namedOf(daemon.store.allSessions()))?.id ?? null;
-}
-
-/**
- * The saved preferred lead CLI takes the lead when it registers and nobody leads. An away or
- * closed lead still leads: a window of the preferred CLI opening meanwhile does not take the role.
- * The settings are read on each register, so a change needs no restart. It is the normal claim.
- */
-export function claimPreferredLead(daemon: Daemon, row: SessionRow): void {
-  if (daemon.settingsPath === undefined) return;
-  const settings = readSettings(daemon.settingsPath);
-  if (settings.leadCli !== row.cli) return;
-  // A lead must be one of the tools the user chose.
-  if (settings.tools && !settings.tools.includes(row.cli)) return;
-  if (orchestratorNow(daemon) !== null) return;
-  claim(daemon, row.id, "preferred");
 }
 
 export function leadName(daemon: Daemon, id: SessionId | null): string | null {
