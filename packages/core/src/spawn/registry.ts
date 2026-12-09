@@ -9,7 +9,10 @@ import { join } from "node:path";
 export interface SpawnRecord {
   name: string;
   cli: string;
-  /** Session id of the requester, when an agent asked for this session. */
+  /**
+   * Session id of the session that asked for this one, if any. The wire calls it `startedBy`; the
+   * file keeps this name so records of helpers that run across an update still parse.
+   */
   spawnedBy?: string;
   /** The first task, when the CLI gets it as its first prompt (not as a message). */
   task?: string;
@@ -39,6 +42,10 @@ export const PENDING_GRACE_MS = 90_000;
 export const spawnDir = (dataDir: string): string => join(dataDir, "spawn");
 export const spawnRecordPath = (dataDir: string, name: string): string =>
   join(spawnDir(dataDir), `${name}.json`);
+
+/** The file that asks a helper's host to stop: next to its record, `<name>.stop`. */
+export const stopRequestPath = (recordPath: string): string =>
+  recordPath.replace(/\.json$/, ".stop");
 
 export function writeSpawnRecord(path: string, rec: SpawnRecord): void {
   mkdirSync(join(path, ".."), { recursive: true, mode: 0o700 });

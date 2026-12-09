@@ -30,7 +30,6 @@ const session = (name: string, over: Partial<Session> = {}): Session => ({
   deviceId: newDeviceId(),
   cwd: "/home/u/p",
   status: "idle",
-  isOrchestrator: false,
   spawned: false,
   deliveryTier: "inbox",
   spawnDepth: 0,
@@ -205,7 +204,7 @@ describe("spawnSession", () => {
     await expect(spawnSession(deps(), req({ task: "x", name: "taken" }))).rejects.toThrow(
       /already used/,
     );
-    await expect(spawnSession(deps(), req({ task: "x", name: "orchestrator" }))).rejects.toThrow(
+    await expect(spawnSession(deps(), req({ task: "x", name: "conveno" }))).rejects.toThrow(
       /reserved/,
     );
   });

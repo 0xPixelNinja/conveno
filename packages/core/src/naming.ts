@@ -18,7 +18,7 @@ export interface NamedSession {
   awaySince?: string;
   /** A background helper Conveno drives, not a window someone has open. */
   helper?: boolean;
-  /** Ended for good: never a recipient, never the lead. */
+  /** Ended for good: never a recipient. */
   retired?: boolean;
 }
 

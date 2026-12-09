@@ -20,11 +20,11 @@ import type { Settings } from "./settings.js";
  * person) are not hops and not automatic turns: they never count toward either limit and are never
  * held back by one.
  *
- * Why 300 an hour and chains of 100: limits must never stop real lead and helper work. A lead with
- * a handful of busy helpers is woken by each of their replies. A loop between agents is still
+ * Why 300 an hour and chains of 100: limits must never stop real work. A session with a handful of
+ * busy helpers is woken by each of their replies. A loop between agents is still
  * caught by the chain limit whatever the hourly limit is, so the hourly limit only bounds cost:
- * 300 is five automatic turns a minute, sustained. When a limit does stop a session, the lead and
- * the sender get a plain notice (`pausedNotice`).
+ * 300 is five automatic turns a minute, sustained. When a limit does stop a session, the senders
+ * and the session that started it, if it is a helper, get a plain notice (`pausedNotice`).
  */
 export interface AutoLimits {
   limit: number;
@@ -128,9 +128,8 @@ export function decideAutoContinue(
 
 /**
  * Daemon notices that may wake a session: a helper started waiting on the person, a helper the
- * session asked about finished, a session was paused by a limit. Not the lead role coming or going
- * (`orchestrator.granted` / `orchestrator.revoked`): a new window is woken before its first prompt,
- * so that notice would start a turn nobody typed. It shows with the next turn.
+ * session asked about finished, a session was paused by a limit. Other notices show with the next
+ * turn.
  */
 export const WAKING_NOTICES: ReadonlySet<string> = new Set([
   "helper.note",
@@ -161,21 +160,14 @@ export const turnHops = (entries: readonly CountedEntry[]): number =>
   entries.reduce((max, e) => Math.max(max, (e.hops ?? 0) + (isNotice(e) ? 0 : 1)), 0);
 
 /**
- * The plain notice sent to the lead and the sender when a limit stops `name`. `which` is the limit
+ * The plain notice sent to the senders, and to the session that started `name` if it is a helper,
+ * when a limit stops `name`. `which` is the limit
  * that was hit.
  */
 export function pausedNotice(name: string, which: "hourly" | "chain", limits: AutoLimits): string {
   if (which === "chain") {
     const times = chainLimitOf(limits);
-    return `${name} paused: it and the others answered each other ${times} times with nobody typing. Messages to it wait, the lead's too. Only the user can start it again: they type in its window or write to it in Conveno.`;
+    return `${name} paused: it and the others answered each other ${times} times with nobody typing. Messages to it wait. Only the user can start it again: they type in its window or write to it in Conveno.`;
   }
-  return `${name} paused: it woke itself ${limits.limit} times this hour. Messages to it wait, the lead's too. It goes on when the hour allows it, or at once when the user types in its window or writes to it in Conveno.`;
+  return `${name} paused: it woke itself ${limits.limit} times this hour. Messages to it wait. It goes on when the hour allows it, or at once when the user types in its window or writes to it in Conveno.`;
 }
-
-/**
- * Is this message a task from the lead? The daemon stamps `fromLead` at send time, so a task stays
- * a task after the lead changed, and the old lead's later messages are not tasks. A message without
- * the stamp (older, or from another computer) is a task when it is from the current lead.
- */
-export const isOrchestratorTask = (m: Message, orchestrator: SessionId | null): boolean =>
-  m.kind !== "system" && (m.fromLead ?? (orchestrator !== null && m.from === orchestrator));

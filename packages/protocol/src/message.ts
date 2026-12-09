@@ -3,10 +3,7 @@ import { MessageId, SessionId } from "./ids.js";
 import {
   CliKind,
   IsoTimestamp,
-  LEAD_ALIAS,
-  ORCHESTRATOR_ALIAS,
   OWNER_ALIAS,
-  REPORTS_TO_ALIAS,
   RemoteSessionName,
   SessionName,
   ToolWord,
@@ -18,12 +15,12 @@ export const TEXT_MAX_BYTES = 64 * 1024;
 const boundedText = (maxBytes: number) =>
   z.string().refine((s) => utf8ByteLength(s) <= maxBytes, { message: `exceeds ${maxBytes} bytes` });
 
-/** A message recipient: a session id, a session name, `lead` (or `orchestrator`), or `you` (the owner). */
+/**
+ * A message recipient: a session id, a session name, `<device>:<name>`, a tool's name, or `you`
+ * (the person).
+ */
 export const Recipient = z.union([
-  z.literal(ORCHESTRATOR_ALIAS),
-  z.literal(LEAD_ALIAS),
   z.literal(OWNER_ALIAS),
-  z.literal(REPORTS_TO_ALIAS),
   SessionId,
   SessionName,
   RemoteSessionName,
@@ -69,34 +66,18 @@ export const TURN_OUTCOMES = [
 export const TurnOutcome = z.enum(TURN_OUTCOMES);
 export type TurnOutcome = z.infer<typeof TurnOutcome>;
 
-/** Most characters of a task's text a result names it by. */
-export const TASK_TITLE_MAX = 80;
+/** Most characters of a helper's last answer a "finished" note carries. */
+export const FINISHED_NOTE_MAX_CHARS = 2_000;
 
-/**
- * On a message the daemon posts for a helper when a turn on a task the lead gave it ends: the
- * helper's final answer goes back to the lead without the helper sending it. `replyTo` is the task.
- */
-export const ResultMeta = z.object({
-  /** The task message this answers. */
-  task: MessageId,
-  /** The start of the task's text, so the lead knows which task this is. */
-  title: z.string().max(TASK_TITLE_MAX * 4),
+/** On the one note a helper's starter gets when the helper goes idle. */
+export const FinishedMeta = z.object({
   outcome: TurnOutcome,
-  /** Titles of other tasks the same turn carried: one answer covers them all. */
-  alsoFor: z
-    .array(z.string().max(TASK_TITLE_MAX * 4))
-    .max(5)
-    .optional(),
-  /** The turn ended with a question to the lead or the person, so it is not done. */
-  question: z.literal(true).optional(),
-  /** The person typed this turn in the helper's window while the task was open. */
-  afterPerson: z.literal(true).optional(),
-  /** The tool did not say what the helper answered: the body is only a status. */
+  /** The answer was longer and was cut; the whole answer is on Conveno's screen. */
+  cut: z.literal(true).optional(),
+  /** The tool did not say what the helper answered: the body is only a status line. */
   noText: z.literal(true).optional(),
-  /** Messages the helper sent the lead itself while on this task; the result is posted anyway. */
-  alsoSent: z.number().int().positive().optional(),
 });
-export type ResultMeta = z.infer<typeof ResultMeta>;
+export type FinishedMeta = z.infer<typeof FinishedMeta>;
 
 export const messageEnvelopeShape = {
   id: MessageId,
@@ -111,15 +92,8 @@ export const messageEnvelopeShape = {
   fromCli: CliKind.optional(),
   /** Sent "record only": stored and shown with the next turn, but it never wakes the recipient. */
   quiet: z.literal(true).optional(),
-  /**
-   * Set by the daemon on every message a session sends: true when the sender held the lead role at
-   * send time. A message from the lead stays a task after the lead changed or while it is away; a
-   * message the old lead sends after a swap is not one. Absent on older messages and on messages
-   * from other computers: then the current holder decides.
-   */
-  fromLead: z.boolean().optional(),
-  /** Set on a helper's result for a task (`ResultMeta`). */
-  result: ResultMeta.optional(),
+  /** Set on a helper's "finished" note (kind "text", from the helper, to the session that started it). */
+  finished: FinishedMeta.optional(),
 };
 
 export const Message = z.discriminatedUnion("kind", [

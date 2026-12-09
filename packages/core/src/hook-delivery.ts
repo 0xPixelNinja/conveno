@@ -133,7 +133,7 @@ async function deliverFramed(
   opts: DeliverOptions,
 ): Promise<string | null> {
   if (late(ctx, opts)) return null;
-  const { messages, orchestrator } = await ctx.client["message.deliver"]({
+  const { messages } = await ctx.client["message.deliver"]({
     sessionId: session.id,
     ...budget(opts),
   });
@@ -141,7 +141,7 @@ async function deliverFramed(
     await requeueMessages(ctx.client, session.id, messages);
     return null;
   }
-  const text = formatHookContext(messages, orchestrator ?? null);
+  const text = formatHookContext(messages);
   return text === "" ? null : text;
 }
 
@@ -190,8 +190,8 @@ export async function startTurnContext(
 }
 
 /**
- * How a turn ended, from the CLI's own end-of-turn hook. With it, a turn on a task from the lead
- * posts the helper's answer to the lead (`turn.end`'s `outcome`, `finalText`, `nativeTurnId`).
+ * How a turn ended, from the CLI's own end-of-turn hook (`turn.end`'s `outcome`, `finalText`,
+ * `nativeTurnId`). For a helper, the daemon sends its starter a short "finished" note from it.
  */
 export interface TurnReport {
   outcome: TurnOutcome;
@@ -276,7 +276,7 @@ export async function endTurnContinuation(
       await ctx.client["turn.end"]({ sessionId: session.id, allowContinue: false });
       return null;
     }
-    const text = formatContinuation(r.messages, r.orchestrator, r.remaining);
+    const text = formatContinuation(r.messages, r.remaining);
     return text === "" ? null : text;
   } catch {
     return null;

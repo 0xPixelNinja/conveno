@@ -68,9 +68,8 @@ export const NeedsYou = z.object({
   ...needShape,
   since: IsoTimestamp,
   /**
-   * Set by the daemon: the session whose own window can also show this need as a question box (the
-   * lead, or else the session that last messaged this one). Absent: only Conveno's screen and the
-   * tool's own window.
+   * Set by the daemon: the session that started this helper, when its window can show a question
+   * box. Absent: only Conveno's screen and the tool's own window.
    */
   askIn: SessionId.optional(),
 });
@@ -87,15 +86,15 @@ export const NeedAnswer = z
   });
 export type NeedAnswer = z.infer<typeof NeedAnswer>;
 
-/** One-time id of a need shown as a question box in a lead's window (`needs.present`). */
+/** One-time id of a need shown as a question box in the starter's window (`needs.present`). */
 export const PresentationId = z.string().regex(/^[A-Za-z0-9_-]{16,64}$/, "invalid presentation id");
 export type PresentationId = z.infer<typeof PresentationId>;
 
-/** Where the person answered: Conveno's screen, or the question box in a lead's window. */
-export const NeedAnsweredVia = z.enum(["tui", "lead-form"]);
+/** Where the person answered: Conveno's screen, or the question box in the starter's window. */
+export const NeedAnsweredVia = z.enum(["tui", "box"]);
 export type NeedAnsweredVia = z.infer<typeof NeedAnsweredVia>;
 
-/** A helper that waits on the person, as the lead's question box names it. */
+/** A helper that waits on the person, as the starter's question box names it. */
 const NeedAsker = z.object({
   sessionId: SessionId,
   name: z.string().min(1).max(128),
@@ -135,8 +134,8 @@ export const needsIpcMethods = {
     result: z.object({ cleared: z.number().int().min(0) }),
   },
   // The person answers. `via: "tui"`: from Conveno's screen, `cli` connections only; the conveno
-  // command offers it only on its interactive screen. `via: "lead-form"`: from the question box in
-  // a lead's window, `mcp` connections only, with the `presentationId` this same connection got
+  // command offers it only on its interactive screen. `via: "box"`: from a question box in the
+  // starter's window, `mcp` connections only, with the `presentationId` this same connection got
   // from `needs.present` for this need, once. No MCP tool takes an answer as input. A need that is
   // `in-window` is refused with -32006.
   "needs.answer": {
@@ -149,7 +148,7 @@ export const needsIpcMethods = {
     }),
     result: z.object({ ok: z.literal(true) }),
   },
-  // The MCP server of `sessionId` (a lead) asks for the next need to show the person as a question
+  // The MCP server of `sessionId` (a helper's starter) asks for the next need to show the person as a question
   // box: the oldest open `here` need whose `askIn` is `sessionId` and that no box shows yet (or
   // need `id` of helper `from`). `mcp` connections only. The presentation belongs to this
   // connection and ends when the need is answered or cleared, with `needs.release`, or when the
@@ -182,7 +181,7 @@ export const needsIpcMethods = {
       sessionId: SessionId,
       id: NeedId,
       timeoutMs: z.number().int().min(1).max(NEED_WAIT_MAX_MS),
-      // Only watching (a question box in the lead's window): the answer is not handed over for
+      // Only watching (a question box in the starter's window): the answer is not handed over for
       // good, so it still reaches the adapter that is the request's own.
       peek: z.boolean().optional(),
     }),

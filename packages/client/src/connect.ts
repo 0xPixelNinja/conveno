@@ -79,10 +79,7 @@ const CLIENT_METHODS = [
   "wake.host",
   "daemon.shutdown",
   "session.list",
-  "orchestrator.claim",
-  "orchestrator.clear",
   "permission.ask",
-  "permission.answer",
   "needs.set",
   "needs.wait",
   "needs.clear",
@@ -93,6 +90,8 @@ const CLIENT_METHODS = [
   "message.status",
   "session.notifyWhenDone",
   "session.note",
+  "helper.stop",
+  "helper.lastAnswer",
   "message.send",
   "message.inbox",
   "message.deliver",
@@ -388,10 +387,10 @@ function validate(method: string, params: unknown): Record<string, unknown> {
     const detail = parsed.error.issues
       .map((i) => (i.path.length > 0 ? `"${i.path.join(".")}": ${i.message}` : i.message))
       .join("; ");
-    const lead = parsed.error.issues.every((i) => i.path.length > 0)
+    const prefix = parsed.error.issues.every((i) => i.path.length > 0)
       ? "Invalid "
       : "Invalid request: ";
-    throw new ConvenoError(RpcErrorCode.InvalidParams, `${lead}${detail}.`);
+    throw new ConvenoError(RpcErrorCode.InvalidParams, `${prefix}${detail}.`);
   }
   return parsed.data as Record<string, unknown>;
 }

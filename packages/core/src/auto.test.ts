@@ -7,7 +7,6 @@ import {
   chainLimitOf,
   DEFAULT_AUTO_LIMITS,
   decideAutoContinue,
-  isOrchestratorTask,
   pausedNotice,
   turnHops,
 } from "./auto.js";
@@ -110,40 +109,21 @@ describe("autoCandidates and turnHops", () => {
       "session.done",
     ]);
   });
-  it("never wakes for the lead role coming or going, but wakes for a moved report", () => {
+  it("never wakes for other notices, but wakes for a helper's finished note", () => {
     const me = newSessionId();
     const notice = (event: string) =>
       createEntry({ ...textMessage("x"), kind: "system", body: { event } } as never, iso(T0));
-    const result = createEntry(textMessage("helper result"), iso(T0));
-    expect(
-      autoCandidates([notice("orchestrator.granted"), notice("orchestrator.revoked")], me),
-    ).toEqual([]);
-    const out = autoCandidates([notice("orchestrator.granted"), result], me);
-    expect(out.map((e) => e.message.id)).toEqual([result.message.id]);
+    const finished = createEntry(
+      { ...textMessage("planner finished:\n\ndone"), finished: { outcome: "completed" } },
+      iso(T0),
+    );
+    expect(autoCandidates([notice("session.renamed"), notice("permission.asked")], me)).toEqual([]);
+    const out = autoCandidates([notice("session.renamed"), finished], me);
+    expect(out.map((e) => e.message.id)).toEqual([finished.message.id]);
   });
   it("counts one more hop than the most behind any handed-over message", () => {
     expect(turnHops([{}, { hops: 2 }, { hops: 0 }])).toBe(3);
     expect(turnHops([{}])).toBe(1);
-  });
-});
-
-describe("isOrchestratorTask", () => {
-  it("is true only for a non-system message from the current orchestrator", () => {
-    const orch = newSessionId();
-    expect(isOrchestratorTask(textMessage("x", { from: orch }), orch)).toBe(true);
-    expect(isOrchestratorTask(textMessage("x"), orch)).toBe(false);
-    expect(isOrchestratorTask(textMessage("x", { from: orch }), null)).toBe(false);
-  });
-  it("follows the stamp made at send time when there is one", () => {
-    const old = newSessionId();
-    const now = newSessionId();
-    // Sent by the lead before a swap: still a task after the lead changed.
-    const task = { ...textMessage("x", { from: old }), fromLead: true };
-    expect(isOrchestratorTask(task, now)).toBe(true);
-    expect(isOrchestratorTask(task, null)).toBe(true);
-    // Sent by the old lead after the swap: a plain message, even while it holds nothing.
-    const late = { ...textMessage("x", { from: old }), fromLead: false };
-    expect(isOrchestratorTask(late, old)).toBe(false);
   });
 });
 
@@ -198,10 +178,10 @@ describe("a chain of no limit", () => {
 describe("pausedNotice", () => {
   it("says plainly what stopped and how to go on", () => {
     expect(pausedNotice("api", "hourly", DEFAULT_AUTO_LIMITS)).toBe(
-      "api paused: it woke itself 300 times this hour. Messages to it wait, the lead's too. It goes on when the hour allows it, or at once when the user types in its window or writes to it in Conveno.",
+      "api paused: it woke itself 300 times this hour. Messages to it wait. It goes on when the hour allows it, or at once when the user types in its window or writes to it in Conveno.",
     );
     expect(pausedNotice("api", "chain", DEFAULT_AUTO_LIMITS)).toBe(
-      "api paused: it and the others answered each other 100 times with nobody typing. Messages to it wait, the lead's too. Only the user can start it again: they type in its window or write to it in Conveno.",
+      "api paused: it and the others answered each other 100 times with nobody typing. Messages to it wait. Only the user can start it again: they type in its window or write to it in Conveno.",
     );
   });
 });

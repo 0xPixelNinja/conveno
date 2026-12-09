@@ -80,14 +80,14 @@ describe("validateRename", () => {
     expect(validateRename(a.id, "old", all)).toBe("old");
   });
   it("rejects invalid and reserved names", () => {
-    for (const bad of ["", "Upper", "-x", "has space", "a".repeat(65), "orchestrator"]) {
+    for (const bad of ["", "Upper", "-x", "has space", "a".repeat(65), "conveno"]) {
       expect(code(() => validateRename(a.id, bad, all))).toBe(RpcErrorCode.InvalidParams);
     }
   });
 });
 
 describe("reserved names", () => {
-  it.each(["conveno", "orchestrator", "system", "user"])("refuses %s on rename", (name) => {
+  it.each(["conveno", "you", "system", "user"])("refuses %s on rename", (name) => {
     expect(() => validateRename(newSessionId(), name, [])).toThrow(/reserved/);
   });
 });

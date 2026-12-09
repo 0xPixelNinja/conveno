@@ -1,16 +1,27 @@
 import { describe, expect, it } from "vitest";
 import { newMessageId, newSessionId } from "./ids.js";
-import { Message, Recipient, TEXT_MAX_BYTES } from "./message.js";
+import {
+  FINISHED_NOTE_MAX_CHARS,
+  FinishedMeta,
+  Message,
+  Recipient,
+  TEXT_MAX_BYTES,
+} from "./message.js";
 import { parseMessage } from "./parse.js";
 import { messageFixture } from "./test-utils.js";
 
 describe("Recipient", () => {
-  it("accepts a session id, a name, and the orchestrator alias", () => {
+  it("accepts a session id, a name, a remote name, a tool and you", () => {
     expect(Recipient.safeParse(newSessionId()).success).toBe(true);
     expect(Recipient.safeParse("codex@repo-2").success).toBe(true);
-    expect(Recipient.safeParse("orchestrator").success).toBe(true);
-    expect(Recipient.safeParse("lead").success).toBe(true);
+    expect(Recipient.safeParse("laptop:web").success).toBe(true);
+    expect(Recipient.safeParse("Claude Code").success).toBe(true);
     expect(Recipient.safeParse("you").success).toBe(true);
+  });
+  it("rejects the old role aliases", () => {
+    expect(Recipient.safeParse("@reports-to").success).toBe(false);
+    expect(Recipient.safeParse("lead").success).toBe(false);
+    expect(Recipient.safeParse("orchestrator").success).toBe(false);
   });
   it("rejects garbage", () => {
     expect(Recipient.safeParse("Not A Name").success).toBe(false);
@@ -45,7 +56,7 @@ describe("Message", () => {
   });
 
   it("accepts all three recipient forms", () => {
-    for (const to of ["orchestrator", newSessionId(), "claude@repo-1"]) {
+    for (const to of ["you", newSessionId(), "claude@repo-1"]) {
       expect(Message.safeParse(messageFixture({ to })).success).toBe(true);
     }
   });
@@ -81,8 +92,7 @@ describe("Message", () => {
 
   it("parses system messages", () => {
     expect(
-      Message.safeParse(messageFixture({ kind: "system", body: { event: "orchestrator.changed" } }))
-        .success,
+      Message.safeParse(messageFixture({ kind: "system", body: { event: "helper.note" } })).success,
     ).toBe(true);
     expect(
       Message.safeParse(messageFixture({ kind: "system", body: { event: "x", detail: "d" } }))
@@ -116,5 +126,25 @@ describe("Message", () => {
     expect(bad.ok).toBe(false);
     if (!bad.ok) expect(bad.error.issues.length).toBeGreaterThan(0);
     expect(parseMessage(null).ok).toBe(false);
+  });
+});
+
+describe("FinishedMeta", () => {
+  it("round-trips on a text message", () => {
+    const finished = { outcome: "completed", cut: true } as const;
+    const m = Message.parse(messageFixture({ finished }));
+    expect(m.finished).toEqual(finished);
+    expect(Message.parse(JSON.parse(JSON.stringify(m))).finished).toEqual(finished);
+    expect(FinishedMeta.parse({ outcome: "failed", noText: true })).toEqual({
+      outcome: "failed",
+      noText: true,
+    });
+  });
+  it("rejects an unknown outcome or a false flag", () => {
+    expect(FinishedMeta.safeParse({ outcome: "done" }).success).toBe(false);
+    expect(FinishedMeta.safeParse({ outcome: "completed", cut: false }).success).toBe(false);
+  });
+  it("caps a note at 2,000 characters", () => {
+    expect(FINISHED_NOTE_MAX_CHARS).toBe(2_000);
   });
 });

@@ -27,7 +27,6 @@ export interface WakeBatch {
   text: string;
   /** Messages still queued after this batch. */
   remaining: number;
-  orchestrator: SessionId | null;
 }
 
 export type WakeResult = { ok: true; batch: WakeBatch } | { ok: false; reason: WakeStop };
@@ -196,12 +195,10 @@ function openWatch(o: WaitForWakeOptions) {
               messages: r.messages,
               text: formatContinuation(
                 r.messages,
-                r.orchestrator,
                 r.remaining,
                 o.claudeInbox ? { claudeInbox: true } : {},
               ),
               remaining: r.remaining,
-              orchestrator: r.orchestrator,
             },
           };
         }

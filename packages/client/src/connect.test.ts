@@ -108,11 +108,18 @@ describe("connect", () => {
   it("maps JSON-RPC errors to ConvenoError with code and message", async () => {
     const s = await setup();
     const c = await client(s);
-    const err = await c["orchestrator.claim"]({ sessionId: newSessionId() }).catch((e) => e);
+    const err = await c["helper.stop"]({ sessionId: newSessionId(), target: "planner" }).catch(
+      (e) => e,
+    );
     expect(err).toBeInstanceOf(ConvenoError);
-    expect(err.code).toBe(RpcErrorCode.Conflict);
-    expect(err.message).toBe("Another session holds the role.");
-    expect(err.reason).toBe("list_conflict");
+    expect(err.code).toBe(RpcErrorCode.PermissionRequired);
+    expect(err.message).toBe(
+      "planner isn't a helper you started. The user can stop it in Conveno.",
+    );
+    expect(err.reason).toBeUndefined();
+    const conflict = await c["devices.revoke"]({ device: "laptop" }).catch((e) => e);
+    expect(conflict.code).toBe(RpcErrorCode.Conflict);
+    expect(conflict.reason).toBe("list_conflict");
   });
 
   it("fails when the daemon returns a result that breaks the schema", async () => {
@@ -191,7 +198,7 @@ describe("connect", () => {
     const off = c.onEvent((e) => seen.push(e));
     await c["events.subscribe"]({ sessionId: newSessionId() });
     await settle();
-    expect(seen.map((e) => e.event)).toEqual(["orchestrator.changed"]);
+    expect(seen.map((e) => e.event)).toEqual(["needs.answered"]);
     off();
     await c["events.subscribe"]({ sessionId: newSessionId() });
     await settle();

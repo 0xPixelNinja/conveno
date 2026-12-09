@@ -15,32 +15,19 @@ export type SessionStatus = z.infer<typeof SessionStatus>;
 
 export const SESSION_NAME_PATTERN = /^[a-z0-9][a-z0-9._@-]{0,63}$/;
 
-/** Literal recipient meaning "whoever currently holds the orchestrator role". */
-export const ORCHESTRATOR_ALIAS = "orchestrator";
-
-/** Literal recipient, the same as `orchestrator`: whoever currently holds the lead role. */
-export const LEAD_ALIAS = "lead";
-
-/** True for either name of the lead role. */
-export const isLeadAlias = (to: string): boolean => to === LEAD_ALIAS || to === ORCHESTRATOR_ALIAS;
-
-/**
- * Literal recipient for "the session I report to": the session that started this helper, or the
- * lead it was handed to. Resolved by the daemon, so a helper never holds a stale id.
- */
-export const REPORTS_TO_ALIAS = "@reports-to";
-
 /** Literal recipient (and sender name) for the person at the computer, the owner. */
 export const OWNER_ALIAS = "you";
 
 /**
- * Names no session may take. `orchestrator`, `lead` and `you` are recipient aliases; the others are the
- * senders the daemon uses for its own messages, so a session must not pose as them.
+ * Names no session may take. `you` is the person's recipient alias; `conveno`, `system` and `user`
+ * are the senders the daemon uses for its own messages, so a session must not pose as them.
+ * `lead` and `orchestrator` mean nothing now: they stay reserved so an old prompt that sends to
+ * them fails with "No session named lead" instead of reaching a session someone named that way.
  */
 export const RESERVED_SESSION_NAMES = [
   "conveno",
-  ORCHESTRATOR_ALIAS,
-  LEAD_ALIAS,
+  "orchestrator",
+  "lead",
   OWNER_ALIAS,
   "system",
   "user",

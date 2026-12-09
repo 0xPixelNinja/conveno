@@ -64,20 +64,26 @@ export const Session = z.object({
   status: SessionStatus,
   /**
    * The session missed its heartbeats since then, but its host process may still be alive (a busy
-   * CLI, a computer that slept). Nothing changes for an away session: it keeps its lead role, its
-   * mail, its questions and its permission requests, and messages to it are kept. Absent: present.
+   * CLI, a computer that slept). Nothing changes for an away session: it keeps its mail, its questions and its permission requests, and messages to it are kept. Absent: present.
    */
   awaySince: IsoTimestamp.optional(),
   statusText: z.string().max(STATUS_TEXT_MAX).optional(),
-  isOrchestrator: z.boolean(),
   deliveryTier: DeliveryTier,
-  spawnedBy: SessionId.optional(),
+  /** A background session with no window, run over ACP. The dashboard calls it a helper. */
+  helper: z.literal(true).optional(),
   /**
-   * Who this helper reports to (`@reports-to`): its spawner, or the new lead when the lead it was
-   * started by handed the role over. Absent for a session nobody started.
+   * The session that started this one with `spawn_session`. Fixed for life; it follows only a
+   * merge of that session (an alias). Absent when the person started it (dashboard, `conveno spawn`).
    */
-  reportsTo: SessionId.optional(),
-  /** Started by `conveno spawn` or `spawn_session`, by a person or an agent. `spawnedBy` names the agent, if any. */
+  startedBy: SessionId.optional(),
+  /** `startedBy`'s name now, while that session still exists. Set by the daemon, not stored. */
+  startedByName: z.union([SessionName, RemoteSessionName]).optional(),
+  /**
+   * On a session of another computer only: it waits for the person there. What it asks stays on
+   * that computer.
+   */
+  waitingForYou: z.literal(true).optional(),
+  /** Started by `conveno spawn` or `spawn_session`, by a person or a session. `startedBy` names the session, if any. */
   spawned: z.boolean().default(false),
   spawnDepth: z.number().int().min(0),
   /** Messages queued for this session that it has not been shown yet. */

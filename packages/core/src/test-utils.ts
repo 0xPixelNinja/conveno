@@ -29,7 +29,7 @@ export const textMessage = (
     body: { text },
     id: newMessageId(),
     from: over.from ?? newSessionId(),
-    to: "orchestrator",
+    to: newSessionId(),
     urgent: over.urgent ?? false,
     ...(over.replyTo ? { replyTo: over.replyTo } : {}),
     createdAt: over.createdAt ?? "2026-11-27T14:02:11.000Z",
