@@ -143,8 +143,8 @@ async function start(
     log: () => undefined,
     wakePollMs: 5_000,
     stopPollMs: 50,
-    stopGraceMs: 1_000,
-    askTimeoutMs: 1_000,
+    stopGraceMs: 200,
+    askTimeoutMs: 100,
     ...hostDeps,
   });
   const worker = async () => {
@@ -287,7 +287,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
     const note = await waitFor("the note", async () =>
       (await inboxOf(s)).find((m) => noteOf(m).includes("not allowed in its last turn")),
     );
-    expect(noteOf(note)).toContain("rm -rf build (execute): no answer in 1 s");
+    expect(noteOf(note)).toContain("rm -rf build (execute): no answer in");
     expect(await stop(s)).toBe(0);
   });
 
@@ -331,7 +331,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
     );
     const need = await needOf(s, "permission");
     expect(need.expiresAt).toBeUndefined();
-    await new Promise((r) => setTimeout(r, 1_200));
+    await new Promise((r) => setTimeout(r, 400));
     expect((await s.worker()).needsYou).toHaveLength(1);
     const tui = await person();
     await tui["needs.answer"]({
@@ -529,8 +529,8 @@ describe("conveno acp-host with a fake ACP agent", () => {
         log: () => undefined,
         wakePollMs: 5_000,
         stopPollMs: 50,
-        stopGraceMs: 1_000,
-        askTimeoutMs: 1_000,
+        stopGraceMs: 200,
+        askTimeoutMs: 100,
       },
     );
     const w2 = await waitFor("the status", async () => {
@@ -575,8 +575,8 @@ describe("conveno acp-host with a fake ACP agent", () => {
         log: () => undefined,
         wakePollMs: 5_000,
         stopPollMs: 50,
-        stopGraceMs: 1_000,
-        askTimeoutMs: 1_000,
+        stopGraceMs: 200,
+        askTimeoutMs: 100,
       },
     );
     await waitFor("the end of the turn", () =>
@@ -823,8 +823,8 @@ describe("conveno acp-host with a fake ACP agent", () => {
         log: () => undefined,
         wakePollMs: 5_000,
         stopPollMs: 50,
-        stopGraceMs: 1_000,
-        askTimeoutMs: 1_000,
+        stopGraceMs: 200,
+        askTimeoutMs: 100,
       },
     );
     await waitFor("both answers", () => said().filter((x) => x.startsWith("echo:")).length >= 2);

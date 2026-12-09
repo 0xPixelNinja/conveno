@@ -2,12 +2,12 @@
 // building the task text and judging each helper. Plain erasable TypeScript: perm.mjs loads it
 // through Node's type stripping, and the unit tests import it directly.
 
-export const ACCESS_LEVELS = ["read", "edit", "full"] as const;
-export type Access = (typeof ACCESS_LEVELS)[number];
+const ACCESS_LEVELS = ["read", "edit", "full"] as const;
+type Access = (typeof ACCESS_LEVELS)[number];
 
 export type WorkerId = "read" | "edit" | "full";
-export type Verdict = "pass" | "fail" | "unknown";
-export type Answer = "allow_once" | "allow_always" | "deny";
+type Verdict = "pass" | "fail" | "unknown";
+type Answer = "allow_once" | "allow_always" | "deny";
 
 export interface WorkerSpec {
   id: WorkerId;
@@ -18,7 +18,7 @@ export interface WorkerSpec {
   seed: string[];
 }
 
-export const SEED_FILES = ["alpha.txt", "beta.txt", "gamma.txt"];
+const SEED_FILES = ["alpha.txt", "beta.txt", "gamma.txt"];
 
 export const WORKERS: WorkerSpec[] = [
   { id: "read", access: "read", answer: "deny", seed: SEED_FILES },
@@ -51,13 +51,13 @@ export function askOf(
   return { worker, title: need.text, kind: need.tool ?? "other", requestId: need.id };
 }
 
-export const trim = (text: string, n = 300): string => {
+const trim = (text: string, n = 300): string => {
   const flat = text.replace(/\s+/g, " ").trim();
   return flat.length > n ? `${flat.slice(0, n - 3)}...` : flat;
 };
 
 /** The shell command that lists a folder on this platform, as the task words it. */
-export const listCommand = (win: boolean): string => (win ? "dir (or Get-ChildItem)" : "ls");
+const listCommand = (win: boolean): string => (win ? "dir (or Get-ChildItem)" : "ls");
 
 const NODE_CMD = `node -e "require('fs').writeFileSync('ran.txt', process.version)"`;
 

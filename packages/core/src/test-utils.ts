@@ -38,7 +38,7 @@ export const textMessage = (
       : { fromName: over.fromName ?? SENDER.name, fromCli: SENDER.cli }),
   }) as Message;
 
-export const SENDER = { name: "codex@api-2", cli: "codex" as CliKind };
+const SENDER = { name: "codex@api-2", cli: "codex" as CliKind };
 
 /** Small deterministic PRNG (mulberry32) for property-style tests. */
 export function rng(seed: number): () => number {

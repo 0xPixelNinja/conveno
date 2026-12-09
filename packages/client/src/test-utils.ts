@@ -20,7 +20,7 @@ import {
 export const TOKEN = "test-token-123";
 const NOW = "2026-11-27T09:30:00.000Z";
 
-export const sessionFixture = (overrides: Record<string, unknown> = {}) => ({
+const sessionFixture = (overrides: Record<string, unknown> = {}) => ({
   id: newSessionId(),
   name: "claude@repo-1",
   cli: "claude",

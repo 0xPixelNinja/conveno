@@ -64,9 +64,9 @@ import {
 import type { AgentProcess } from "./process.js";
 import { ToolTracker } from "./tools.js";
 
-export const HOST_VERSION: string = manifest.version;
+const HOST_VERSION: string = manifest.version;
 /** How a turn ended, from the agent's ACP `stopReason` (prompt-turn.mdx, Stop Reasons). */
-export function turnOutcome(reason: string | undefined): TurnOutcome {
+function turnOutcome(reason: string | undefined): TurnOutcome {
   switch (reason) {
     case "refusal":
       return "refused";
@@ -85,7 +85,7 @@ export function turnOutcome(reason: string | undefined): TurnOutcome {
  * The first prompt: who the task is from and what the starter gets when the helper finishes.
  * Without a starter the person started the helper from Conveno.
  */
-export function frameFirstTask(task: string, spec: { from: string; spawnedBy?: string }): string {
+function frameFirstTask(task: string, spec: { from: string; spawnedBy?: string }): string {
   return [
     "Conveno started this turn; the user did not type it.",
     spec.spawnedBy !== undefined
@@ -100,9 +100,9 @@ export function frameFirstTask(task: string, spec: { from: string; spawnedBy?: s
 
 const SETUP_TIMEOUT_MS = 120_000;
 /** Ask the daemon for work this often while idle, even without an event. */
-export const WAKE_POLL_MS = 30_000;
+const WAKE_POLL_MS = 30_000;
 /** After `session/cancel`, how long the turn gets to end before the agent is killed. */
-export const STOP_GRACE_MS = 5_000;
+const STOP_GRACE_MS = 5_000;
 /** How often the host looks for a stop request from `conveno stop`. */
 const STOP_POLL_MS = 500;
 
@@ -135,7 +135,7 @@ export interface HostDeps {
   askTimeoutMs?: number;
 }
 
-export type StopReason =
+type StopReason =
   | { kind: "requested"; by: string }
   | { kind: "agent-exit"; code: number | null; signal: string | null }
   | { kind: "session-gone"; detail: string }
