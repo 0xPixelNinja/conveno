@@ -37,6 +37,7 @@ import {
   HEARTBEAT_INTERVAL_MS,
   menuFromConfigOptions,
   modelLabel,
+  stopRequestPath,
   updateSpawnRecord,
   writeModelMenu,
 } from "@conveno/core";
@@ -57,7 +58,7 @@ import { answerElicitation, formNeed, mapForm } from "./elicitation.js";
 import {
   AllowListPolicy,
   ASK_TIMEOUT_MS,
-  AskSpawnerPolicy,
+  AskPersonPolicy,
   type PermissionPolicy,
 } from "./permission.js";
 import type { AgentProcess } from "./process.js";
@@ -81,15 +82,15 @@ export function turnOutcome(reason: string | undefined): TurnOutcome {
 }
 
 /**
- * The first prompt: who the task is from and where the answer goes, like a task given to a Claude
- * subagent. Without a spawner the answer goes to the lead, if there is one.
+ * The first prompt: who the task is from and what the starter gets when the helper finishes.
+ * Without a starter the person started the helper from Conveno.
  */
 export function frameFirstTask(task: string, spec: { from: string; spawnedBy?: string }): string {
   return [
     "Conveno started this turn; the user did not type it.",
     spec.spawnedBy !== undefined
-      ? `This task is from ${spec.from}, the lead session that started you as a background helper. When you finish, your final answer goes back to ${spec.from} automatically, so there is no need to be asked to report. Use the conveno send tool only to ask a question or share something before you finish.`
-      : `This task is from ${spec.from}, who started you as a background helper. When you finish, your final answer goes to the lead session automatically, if one is running, so you don't need to send it.`,
+      ? `This task is from ${spec.from}, who started you as a background helper. Each time you finish, ${spec.from} gets a short note with the end of your last answer. Send it a message yourself if it needs more.`
+      : "The user started you as a background helper from Conveno.",
     "Do not start a Conveno watcher: messages reach you without one. Do the task within what you were allowed to do; the repository's rules still apply.",
     "",
     "Task:",
@@ -116,15 +117,11 @@ export function sessionGone(e: unknown): boolean {
   return /No session with id/.test(e.message) || e.message.includes(SESSION_ENDED_TEXT);
 }
 
-/** A stop request file: `conveno stop` writes it next to the spawn record. */
-export const stopRequestPath = (recordPath: string): string =>
-  recordPath.replace(/\.json$/, ".stop");
-
 export interface HostDeps {
   client: ConvenoClient;
   /** Start the ACP server the launch spec names. */
   startAgent(spec: AcpLaunchSpec): Promise<AgentProcess>;
-  /** Default: ask the spawner about what the spec's `access` preset (via `accessAllows`) does not cover. */
+  /** Default: ask the starter about what the spec's `access` preset (via `accessAllows`) does not cover. */
   policy?: PermissionPolicy;
   /** Diagnostics; the host's stdout and stderr go to its log file. */
   log?(line: string): void;
@@ -134,7 +131,7 @@ export interface HostDeps {
   stopPollMs?: number;
   stopGraceMs?: number;
   setupTimeoutMs?: number;
-  /** How long a denied tool call waits for the spawner's answer. Default: the launch spec's. */
+  /** How long a denied tool call waits for the person's answer. Default: the launch spec's. */
   askTimeoutMs?: number;
 }
 
@@ -254,8 +251,7 @@ class AcpHost {
     this.log = deps.log ?? ((line) => process.stderr.write(`[conveno acp-host] ${line}\n`));
     this.policy =
       deps.policy ??
-      new AskSpawnerPolicy(new AllowListPolicy((call) => accessAllows(spec.access, call)), {
-        spawnerName: spec.from,
+      new AskPersonPolicy(new AllowListPolicy((call) => accessAllows(spec.access, call)), {
         unanswered: spec.unanswered ?? "deny",
         timeoutMs: deps.askTimeoutMs ?? spec.askTimeoutMs ?? ASK_TIMEOUT_MS,
         ask: (p) => this.client["permission.ask"]({ sessionId: this.me, ...p }),
@@ -353,7 +349,7 @@ class AcpHost {
     );
 
     // The session is created before Conveno's session is registered, so a helper whose agent
-    // cannot start a session (not signed in, say) never shows up, and the spawner gets the failure
+    // cannot start a session (not signed in, say) never shows up, and the starter gets the failure
     // with the log. The MCP server the agent starts here waits for the registration (acp-attach).
     const mcpEnv = mcpPathEnv(process.env);
     const created = await this.untilStopped(
@@ -422,7 +418,7 @@ class AcpHost {
       timeout,
     );
 
-    const spawnedBy = SessionIdSchema.safeParse(spec.spawnedBy);
+    const startedBy = SessionIdSchema.safeParse(spec.spawnedBy);
     const { session } = await this.client["session.register"]({
       name: spec.name,
       cli: CliKind.parse(spec.cli),
@@ -432,7 +428,7 @@ class AcpHost {
       hostPid: process.pid,
       spawned: true,
       acp: true,
-      ...(spawnedBy.success ? { spawnedBy: spawnedBy.data } : {}),
+      ...(startedBy.success ? { startedBy: startedBy.data } : {}),
       ...(spec.task !== undefined && spec.task !== "" ? { firstTask: spec.task } : {}),
       ...(agentVersion ? { cliVersion: agentVersion } : {}),
       ...(modelState.label ? { model: modelState.label.slice(0, 200) } : {}),
@@ -459,7 +455,7 @@ class AcpHost {
   /**
    * Set the helper's model, then its effort (the effort list can change with the model), through
    * the CLI's session config options. Never fails the helper: a name the CLI does not offer or an
-   * error keeps the CLI's default and leaves a note for the spawner.
+   * error keeps the CLI's default and leaves a note for the starter.
    */
   private async applyModel(
     conn: ClientConnection,
@@ -553,9 +549,9 @@ class AcpHost {
   }
 
   /**
-   * Report the end of a turn, with the agent's answer: on a task from the lead, the daemon posts it
-   * to the lead as the helper's result, as it does for a window. Returns the prompt to continue
-   * with, or null to wait for work.
+   * Report the end of a turn, with the agent's answer. The daemon keeps the answer and, when the
+   * helper goes idle, sends its starter a short note. Returns the prompt to continue with, or null
+   * to wait for work.
    */
   private async endTurn(finished: boolean): Promise<string | null> {
     const answer = (this.turnText.trim() || this.priorText.trim()).slice(0, FINAL_TEXT_MAX_CHARS);
@@ -566,7 +562,7 @@ class AcpHost {
         outcome: finished ? turnOutcome(this.turnStop) : "failed",
         ...(answer !== "" ? { finalText: answer } : {}),
       });
-      const next = formatContinuation(r.messages, r.orchestrator, r.remaining) || null;
+      const next = formatContinuation(r.messages, r.remaining) || null;
       if (next === null) await this.status(undefined, this.failedText ?? this.deniedText ?? null);
       return next;
     } catch (e) {
@@ -585,7 +581,7 @@ class AcpHost {
 
   /**
    * One prompt turn. Resolves when the agent answers `session/prompt` or the host stops. True when
-   * the turn ran to its end; false when the prompt failed (the spawner was told) or the host stopped.
+   * the turn ran to its end; false when the prompt failed (the starter was told) or the host stopped.
    */
   private async prompt(text: string): Promise<boolean> {
     const conn = this.conn;
@@ -661,7 +657,7 @@ class AcpHost {
         dirty = false;
         const r = await this.client["turn.wake"]({ sessionId: id, listenerId });
         if (r.messages.length > 0) {
-          return formatContinuation(r.messages, r.orchestrator, r.remaining);
+          return formatContinuation(r.messages, r.remaining);
         }
         if (r.superseded) {
           // Nothing else should listen for this session; take the role back with a fresh id.
@@ -863,7 +859,7 @@ class AcpHost {
     );
   }
 
-  /** Show that the helper waits for its spawner's answer; null puts the usual status back. */
+  /** Show that the helper waits for its starter's answer; null puts the usual status back. */
   private async waitingFor(title: string | null): Promise<void> {
     await this.status(
       undefined,
@@ -890,8 +886,8 @@ class AcpHost {
 
   /**
    * The agent refused a prompt. Not signed in is final: the helper could never run, so it stops,
-   * and its spawner is told why (the stop notice carries the reason). Any other failure keeps the
-   * helper running, shows in its status line, and goes to the spawner once per reason.
+   * and its starter is told why (the stop notice carries the reason). Any other failure keeps the
+   * helper running, shows in its status line, and goes to the starter once per reason.
    */
   private async promptFailed(reason: string): Promise<void> {
     if (/authentication required|not (logged|signed) in|unauthenticated/i.test(reason)) {
@@ -910,7 +906,7 @@ class AcpHost {
   }
 
   /**
-   * Tell the spawner which tool calls were denied in the turn that just ended, after the turn end
+   * Tell the starter which tool calls were denied in the turn that just ended, after the turn end
    * so the note follows the helper's result.
    */
   private async reportTurnEnd(): Promise<void> {
@@ -929,8 +925,7 @@ class AcpHost {
   }
 
   /**
-   * Tell the session this helper reports to (its spawner, or the lead it was handed to) something
-   * about the helper. The daemon posts it as its own notice, not as a message from the helper, so
+   * Tell the session that started this helper something about the helper. The daemon posts it as its own notice, not as a message from the helper, so
    * it never takes the place of the helper's answer. Never throws.
    */
   private async tell(text: string): Promise<void> {
@@ -939,7 +934,7 @@ class AcpHost {
       sessionId: this.sessionId,
       text: text.slice(0, 1_800),
     }).catch((e: unknown) => {
-      this.log(`could not tell the spawner: ${errText(e)}`);
+      this.log(`could not tell the starter: ${errText(e)}`);
     });
   }
 
@@ -992,8 +987,8 @@ class AcpHost {
 
     if (this.sessionId) {
       const why = describeStop(reason);
-      if (reason.kind !== "session-gone") {
-        await this.tell(`${await this.who()} stopped: ${why}. Its session is now offline.`);
+      if (reason.kind === "agent-exit" || reason.kind === "failed") {
+        await this.tell(`${await this.who()} stopped: ${why}.`);
       }
       await this.client["session.unregister"]({ sessionId: this.sessionId }).catch(() => undefined);
     }

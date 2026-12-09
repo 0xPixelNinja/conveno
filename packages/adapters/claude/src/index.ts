@@ -673,7 +673,7 @@ async function clearPendingTurn(input: unknown): Promise<void> {
 /**
  * Whether a listener armed by this SessionStart may listen. A window that has just started is
  * woken before its first prompt unless the user turned that off (`wakeBeforeFirstPrompt: false`)
- * and the lead did not start it. Every other start (resume, clear, compact, fork) and every Stop
+ * and no session started it. Every other start (resume, clear, compact, fork) and every Stop
  * listens.
  */
 async function mayListen(ctx: HookContext, input: unknown): Promise<boolean> {
@@ -688,7 +688,7 @@ async function mayListen(ctx: HookContext, input: unknown): Promise<boolean> {
     // Unreadable settings count as the default: on.
     return true;
   }
-  // A session the lead started is not left waiting for a first prompt. Its session may register
+  // A session another session started is not left waiting for a first prompt. Its session may register
   // a moment after this hook starts.
   for (let i = 0; i < 20; i++) {
     const session = await ownSession(ctx).catch(() => null);

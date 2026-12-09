@@ -1134,7 +1134,6 @@ describe("hook ids and Requeue", () => {
       "turn.wake": async () => ({
         messages: [msg],
         remaining: 0,
-        orchestrator: null,
         superseded: false,
       }),
     };

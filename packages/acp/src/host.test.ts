@@ -8,14 +8,15 @@ import {
   type AcpLaunchSpec,
   type ConvenoClient,
   ConvenoError,
-  NOT_FROM_USER_NOTICE,
+  peerNotice,
   readSpawnRecord,
+  stopRequestPath,
   writeSpawnRecord,
 } from "@conveno/core";
 import { type DaemonHandle, startDaemon } from "@conveno/daemon";
 import { type Message, RpcErrorCode, type Session } from "@conveno/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { mcpPathEnv, runAcpHost, sessionGone, stopRequestPath } from "./host.js";
+import { mcpPathEnv, runAcpHost, sessionGone } from "./host.js";
 import { startAgentProcess } from "./process.js";
 
 const FAKE_AGENT = fileURLToPath(new URL("./fixtures/fake-agent.mjs", import.meta.url));
@@ -96,7 +97,7 @@ const promptsSent = () =>
 interface Started {
   spec: AcpLaunchSpec;
   main: Session;
-  bossClient: ConvenoClient;
+  starterClient: ConvenoClient;
   exit: Promise<number>;
   worker(): Promise<Session>;
 }
@@ -106,8 +107,8 @@ async function start(
   agentEnv: Record<string, string> = {},
   hostDeps: { askTimeoutMs?: number } = {},
 ): Promise<Started> {
-  const bossClient = await client();
-  const { session: main } = await bossClient["session.register"]({ cli: "claude", cwd: dir });
+  const starterClient = await client();
+  const { session: main } = await starterClient["session.register"]({ cli: "claude", cwd: dir });
   const record = join(dir, "spawn", "w1.json");
   writeSpawnRecord(record, {
     name: "w1",
@@ -147,12 +148,12 @@ async function start(
     ...hostDeps,
   });
   const worker = async () => {
-    const { sessions } = await bossClient["session.list"]({ includeOffline: true });
+    const { sessions } = await starterClient["session.list"]({ includeOffline: true });
     const s = sessions.find((x) => x.name === "w1");
     if (!s) throw new Error("no helper");
     return s;
   };
-  const started: Started = { spec, main, bossClient, exit, worker };
+  const started: Started = { spec, main, starterClient, exit, worker };
   running.add(started);
   void exit.then(
     () => running.delete(started),
@@ -167,7 +168,7 @@ const stop = async (s: Started) => {
 };
 
 const send = (s: Started, text: string) =>
-  s.bossClient["message.send"]({
+  s.starterClient["message.send"]({
     sessionId: s.main.id,
     to: "w1",
     kind: "text",
@@ -181,7 +182,7 @@ const gone = async (s: Started): Promise<boolean> => {
 };
 
 const inboxOf = async (s: Started): Promise<Message[]> =>
-  (await s.bossClient["message.inbox"]({ sessionId: s.main.id, unreadOnly: false })).messages;
+  (await s.starterClient["message.inbox"]({ sessionId: s.main.id, unreadOnly: false })).messages;
 
 /** The text of a note the host sent about its helper (a daemon notice, not the helper's), or "". */
 const noteOf = (m: Message | undefined): string =>
@@ -198,7 +199,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(w).toMatchObject({
       cli: "opencode",
       spawned: true,
-      spawnedBy: s.main.id,
+      startedBy: s.main.id,
       deliveryTier: "acp",
       cliVersion: "1.2.3",
       hostPid: process.pid,
@@ -233,7 +234,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
   });
 
-  it("wakes an idle helper the moment a message arrives, framed as not from the user", async () => {
+  it("wakes an idle helper the moment a message arrives, framed as from another session", async () => {
     const s = await start();
     await waitFor("idle", async () =>
       (await s.worker().catch(() => undefined))?.status === "idle" ? true : undefined,
@@ -244,7 +245,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(sent.delivery).toBe("acp");
     const prompt = await waitFor("a prompt", () => promptsSent()[0]);
     expect(prompt).toContain("Conveno started this turn; the user did not type it.");
-    expect(prompt).toContain(NOT_FROM_USER_NOTICE);
+    expect(prompt).toContain(peerNotice(s.main.name));
     expect(prompt).toContain("please look at the tests");
     await waitFor("the answer", () => said().some((x) => x.startsWith("echo: [conveno]")));
     expect(await stop(s)).toBe(0);
@@ -280,7 +281,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
   });
 
-  it("denies what the access preset does not cover and tells the spawner", async () => {
+  it("denies what the access preset does not cover and tells the starter", async () => {
     const s = await start({ task: "TOOL:execute:rm -rf build", access: "read" });
     await waitFor("the answer", () => said().some((x) => x.startsWith("permission no")));
     const note = await waitFor("the note", async () =>
@@ -289,24 +290,6 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(noteOf(note)).toContain("rm -rf build (execute): no answer in 1 s");
     expect(await stop(s)).toBe(0);
   });
-
-  const leadAnswers = (on = true) =>
-    writeFileSync(join(dir, "settings.json"), JSON.stringify({ leadAnswersHelpers: on }));
-
-  const answerAsk = async (s: Started, answer: "allow_once" | "allow_always" | "deny") => {
-    const requestId = await waitFor("the request", async () => {
-      for (const m of await inboxOf(s)) {
-        const body = m.body as { event?: string; detail?: string };
-        const id =
-          body.event === "permission.asked" ? /request (\S+),/.exec(body.detail ?? "") : null;
-        if (id?.[1]) return id[1];
-      }
-      return undefined;
-    });
-    const w = await s.worker();
-    expect(w.statusText).toBe("waiting for permission: rm -rf build");
-    await s.bossClient["permission.answer"]({ sessionId: s.main.id, requestId, answer });
-  };
 
   /** The person at Conveno's screen: only a `cli` connection may call `needs.answer`. */
   const person = () => client();
@@ -324,7 +307,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
     );
     const need = await needOf(s, "permission");
     expect(need).toMatchObject({ text: "rm -rf build", tool: "execute", answerable: "here" });
-    // The lead gets no "answer_permission" notice by default.
+    // The starter is never asked to answer for the person.
     expect(
       (await inboxOf(s)).some((m) => (m.body as { event?: string }).event === "permission.asked"),
     ).toBe(false);
@@ -496,50 +479,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
   });
 
-  it("asks the spawner about a denied call, and allows it when told to", async () => {
-    leadAnswers();
-    const s = await start(
-      { task: "TOOL:execute:rm -rf build", access: "read" },
-      {},
-      { askTimeoutMs: 20_000 },
-    );
-    await answerAsk(s, "allow_once");
-    await waitFor("the answer", () => said().some((x) => x.startsWith("permission yes")));
-    expect(await stop(s)).toBe(0);
-  });
-
-  it("denies a call the spawner says no to", async () => {
-    leadAnswers();
-    const s = await start(
-      { task: "TOOL:execute:rm -rf build", access: "read" },
-      {},
-      { askTimeoutMs: 20_000 },
-    );
-    await answerAsk(s, "deny");
-    await waitFor("the answer", () => said().some((x) => x.startsWith("permission no")));
-    const note = await waitFor("the note", async () =>
-      (await inboxOf(s)).find((m) => noteOf(m).includes("not allowed in its last turn")),
-    );
-    expect(noteOf(note)).toContain(`rm -rf build (execute): denied by ${s.main.name}`);
-    // The row says so too, as for a helper nobody spawned, until the helper's next turn.
-    await waitFor("the status", async () => {
-      const x = await s.worker();
-      return x.status === "idle" && x.statusText === "denied: rm -rf build" ? x : undefined;
-    });
-    await s.bossClient["message.send"]({
-      sessionId: s.main.id,
-      to: "w1",
-      kind: "text",
-      body: { text: "try something else" },
-    } as Parameters<ConvenoClient["message.send"]>[0]);
-    await waitFor("the next turn", async () => {
-      const x = await s.worker();
-      return x.status === "idle" && x.statusText !== "denied: rm -rf build" ? x : undefined;
-    });
-    expect(await stop(s)).toBe(0);
-  });
-
-  it("shows a denial the spawner never answered on the row", async () => {
+  it("shows a denial nobody answered on the row", async () => {
     const s = await start({ task: "TOOL:execute:rm -rf build", access: "read" });
     await waitFor("the answer", () => said().some((x) => x.startsWith("permission no")));
     await waitFor("the status", async () => {
@@ -562,7 +502,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
   it("shows a denial on a helper nobody spawned until its next turn", async () => {
     const s = await start({ task: "think about it" });
     const hostClient = await client();
-    const { spawnedBy: _spawner, ...noSpawner } = s.spec;
+    const { spawnedBy: _starter, ...noStarter } = s.spec;
     writeSpawnRecord(join(dir, "spawn", "w2.json"), {
       name: "w2",
       cli: "opencode",
@@ -571,7 +511,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
     });
     const exit = runAcpHost(
       {
-        ...noSpawner,
+        ...noStarter,
         name: "w2",
         record: join(dir, "spawn", "w2.json"),
         task: "TOOL:execute:rm -rf build",
@@ -594,7 +534,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
       },
     );
     const w2 = await waitFor("the status", async () => {
-      const { sessions } = await s.bossClient["session.list"]({ includeOffline: true });
+      const { sessions } = await s.starterClient["session.list"]({ includeOffline: true });
       const x = sessions.find((y) => y.name === "w2");
       return x?.status === "idle" && x.statusText === "denied: rm -rf build" ? x : undefined;
     });
@@ -607,7 +547,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
   it("keeps the denied status when the agent goes on with other tool calls", async () => {
     const s = await start({ task: "think about it" });
     const hostClient = await client();
-    const { spawnedBy: _spawner, ...noSpawner } = s.spec;
+    const { spawnedBy: _starter, ...noStarter } = s.spec;
     writeSpawnRecord(join(dir, "spawn", "w3.json"), {
       name: "w3",
       cli: "claude",
@@ -616,7 +556,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
     });
     const exit = runAcpHost(
       {
-        ...noSpawner,
+        ...noStarter,
         name: "w3",
         cli: "claude",
         record: join(dir, "spawn", "w3.json"),
@@ -643,7 +583,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
       said().includes("echo: TOOL:switch_mode:Approve Plan"),
     );
     const w3 = await waitFor("the status", async () => {
-      const { sessions } = await s.bossClient["session.list"]({ includeOffline: true });
+      const { sessions } = await s.starterClient["session.list"]({ includeOffline: true });
       const x = sessions.find((y) => y.name === "w3");
       return x?.status === "idle" ? x : undefined;
     });
@@ -660,7 +600,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
       return x?.status === "busy" ? x : undefined;
     });
     // As Codex's code mode or OpenCode would: the send is not a tool call the host can name.
-    await s.bossClient["message.send"]({
+    await s.starterClient["message.send"]({
       sessionId: w.id,
       to: s.main.name,
       kind: "text",
@@ -681,14 +621,14 @@ describe("conveno acp-host with a fake ACP agent", () => {
       const x = await s.worker().catch(() => undefined);
       return x?.status === "busy" ? x : undefined;
     });
-    // The spawner adds to the task mid-turn, and the helper replies to both in this turn.
-    await s.bossClient["message.send"]({
+    // The starter adds to the task mid-turn, and the helper replies to both in this turn.
+    await s.starterClient["message.send"]({
       sessionId: s.main.id,
       to: "w1",
       kind: "text",
       body: { text: "also check the tests" },
     } as Parameters<ConvenoClient["message.send"]>[0]);
-    await s.bossClient["message.send"]({
+    await s.starterClient["message.send"]({
       sessionId: w.id,
       to: s.main.name,
       kind: "text",
@@ -736,39 +676,42 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(o)).toBe(0);
   });
 
-  it("sends the helper's answer to the spawner as its reply when it did not send", async () => {
+  const finishedOf = async (s: Started): Promise<Message[]> =>
+    (await inboxOf(s)).filter((m) => m.kind === "text" && m.finished !== undefined);
+  const bodyOf = (m: Message | undefined): string => (m?.kind === "text" ? m.body.text : "");
+
+  it("sends the starter a finished note with the end of the answer", async () => {
     const s = await start({ task: "think about it" });
     const w = await waitFor("idle", async () => {
       const x = await s.worker().catch(() => undefined);
       return x?.status === "idle" ? x : undefined;
     });
-    const reply = await waitFor("the reply", async () =>
-      (await inboxOf(s)).find((m) => m.kind === "text" && m.body.text === "echo: think about it"),
-    );
-    // A normal message from the helper, not a notice about it.
-    expect(reply.from).toBe(w.id);
-    expect(reply.kind === "text" && reply.body.text).not.toContain("[conveno]");
+    const note = await waitFor("the note", async () => (await finishedOf(s))[0]);
+    expect(note.from).toBe(w.id);
+    expect(bodyOf(note)).toBe("w1 finished:\n\necho: think about it");
+    expect(note.finished).toEqual({ outcome: "completed" });
     expect(await stop(s)).toBe(0);
   });
 
-  it("frames the first task: who it is from, and that the answer goes back by itself", async () => {
+  it("frames the first task: who it is from, and what the starter gets when it finishes", async () => {
     const s = await start({ task: "look at the tests" });
     const prompt = await waitFor("a prompt", () => promptsSent()[0]);
-    expect(prompt).toContain(`from ${s.main.name}, the lead session that started you`);
-    expect(prompt).toContain("final answer goes back to");
-    expect(prompt).toContain("automatically");
+    expect(prompt).toContain(
+      `This task is from ${s.main.name}, who started you as a background helper. Each time you finish, ${s.main.name} gets a short note with the end of your last answer. Send it a message yourself if it needs more.`,
+    );
+    expect(prompt).not.toMatch(/lead|automatically/i);
     expect(prompt).toContain("Do not start a Conveno watcher");
     expect(prompt.endsWith("Task:\nlook at the tests")).toBe(true);
     expect(await stop(s)).toBe(0);
   });
 
-  it("still posts the answer as the result when the helper already sent to the lead, and counts it", async () => {
+  it("keeps the helper's own message to the starter next to the finished note", async () => {
     const s = await start({ task: "SLOW:1000 work" });
     const w = await waitFor("busy", async () => {
       const x = await s.worker().catch(() => undefined);
       return x?.status === "busy" ? x : undefined;
     });
-    await s.bossClient["message.send"]({
+    await s.starterClient["message.send"]({
       sessionId: w.id,
       to: s.main.name,
       kind: "text",
@@ -779,25 +722,21 @@ describe("conveno acp-host with a fake ACP agent", () => {
       return x?.status === "idle" ? x : undefined;
     });
     await new Promise((r) => setTimeout(r, 300));
-    const all = await inboxOf(s);
-    const texts = all.flatMap((m) => (m.kind === "text" ? [m.body.text] : []));
-    // Newest first: the result, then what the helper sent itself.
-    expect(texts).toEqual(["echo: SLOW:1000 work", "done, here is the result"]);
-    expect(all[0]?.result?.alsoSent).toBe(1);
+    const texts = (await inboxOf(s)).flatMap((m) => (m.kind === "text" ? [m.body.text] : []));
+    // Newest first: the finished note, then what the helper sent itself.
+    expect(texts).toEqual(["w1 finished:\n\necho: SLOW:1000 work", "done, here is the result"]);
     expect(await stop(s)).toBe(0);
   });
 
-  it("sends the answer of every turn that did not send, also after a later message", async () => {
+  it("sends a finished note for every idle, also after a later message", async () => {
     const s = await start({ task: "first one" });
-    await waitFor("the first reply", async () =>
-      (await inboxOf(s)).find((m) => m.kind === "text" && m.body.text === "echo: first one"),
+    await waitFor("the first note", async () =>
+      (await finishedOf(s)).find((m) => bodyOf(m) === "w1 finished:\n\necho: first one"),
     );
     await new Promise((r) => setTimeout(r, 100));
     await send(s, "second one");
-    await waitFor("the second reply", async () =>
-      (await inboxOf(s)).find(
-        (m) => m.kind === "text" && m.body.text.startsWith("echo: [conveno]"),
-      ),
+    await waitFor("the second note", async () =>
+      (await finishedOf(s)).find((m) => bodyOf(m).startsWith("w1 finished:\n\necho: [conveno]")),
     );
     expect(await stop(s)).toBe(0);
   });
@@ -809,62 +748,61 @@ describe("conveno acp-host with a fake ACP agent", () => {
       ["max_turn_requests", "failed"],
     ] as const) {
       const s = await start({ task: `STOP:${reason}` });
-      const reply = await waitFor("the reply", async () =>
-        (await inboxOf(s)).find((m) => m.result?.outcome === words),
+      const note = await waitFor("the note", async () =>
+        (await finishedOf(s)).find((m) => m.finished?.outcome === words),
       );
-      // What it wrote is the body; the lead's framing says how the turn ended.
-      expect(reply.kind === "text" && reply.body.text).toContain(`echo: STOP:${reason}`);
+      expect(bodyOf(note)).toContain(`echo: STOP:${reason}`);
       expect(await stop(s)).toBe(0);
     }
   });
 
   it("keeps only the words after the last tool call as the answer", async () => {
     const s = await start({ task: "NARRATE TOOL:read:src/a.ts", access: "edit" });
-    const reply = await waitFor("the reply", async () =>
-      (await inboxOf(s)).find((m) => m.kind === "text" && m.body.text.includes("echo:")),
+    const note = await waitFor("the note", async () =>
+      (await finishedOf(s)).find((m) => bodyOf(m).includes("echo:")),
     );
-    const text = reply.kind === "text" ? reply.body.text : "";
+    const text = bodyOf(note);
     expect(text).not.toContain("narration");
     expect(text).toContain("permission yes");
     expect(await stop(s)).toBe(0);
   });
 
-  it("cuts a very long answer", async () => {
+  it("cuts a very long answer to the note's length", async () => {
     const s = await start(
       { task: `LONG:${"word ".repeat(2)}`, access: "edit" },
       { FAKE_AGENT_LONG: "70000" },
     );
-    const reply = await waitFor("the reply", async () =>
-      (await inboxOf(s)).find((m) => m.kind === "text" && m.body.text.includes("was cut")),
+    const note = await waitFor("the note", async () =>
+      (await finishedOf(s)).find((m) => m.finished?.cut === true),
     );
-    // A message holds 64 KiB: the result keeps that much, and the lead's wake shows less.
-    expect(reply.kind === "text" && reply.body.text.length).toBeLessThan(66_000);
+    expect(bodyOf(note)).toContain("(Cut short. The rest is on Conveno's screen.)");
+    expect(bodyOf(note).length).toBeLessThan(2_200);
     expect(await stop(s)).toBe(0);
   });
 
-  it("sends the answer as the result, then the denied calls", async () => {
+  it("sends the finished note, then the denied calls", async () => {
     const s = await start({ task: "TOOL:execute:rm -rf build", access: "read" });
     await waitFor("the note", async () =>
       (await inboxOf(s)).find((m) => noteOf(m).includes("not allowed")),
     );
     const all = await inboxOf(s);
     const texts = all.flatMap((m) => (m.kind === "text" ? [m.body.text] : []));
-    // The helper's answer is its only message; the note is Conveno's, so it never replaces it.
+    // The finished note is its only message; the denial note is Conveno's, so it never replaces it.
     expect(texts).toHaveLength(1);
     expect(texts[0]).toContain("echo: TOOL:execute:rm -rf build");
-    expect(all.find((m) => m.kind === "text")?.result).toBeDefined();
+    expect(all.find((m) => m.kind === "text")?.finished).toBeDefined();
     expect(all.map(noteOf).filter((t) => t !== "")).toEqual([
       expect.stringContaining("rm -rf build (execute)"),
     ]);
     expect(await stop(s)).toBe(0);
   });
 
-  it("sends nothing when the helper has no spawner", async () => {
+  it("sends nothing when the person started the helper", async () => {
     const s = await start({ task: "think about it" });
-    // A second helper, started from a terminal: no spawner. Its answer has nowhere to go.
+    // A second helper, started from a terminal: no starter. Its note has nowhere to go.
     const hostClient = await client();
-    const { spawnedBy: _spawner, ...noSpawner } = s.spec;
-    const spec = { ...noSpawner, name: "w2" };
+    const { spawnedBy: _starter, ...noStarter } = s.spec;
+    const spec = { ...noStarter, name: "w2" };
     writeSpawnRecord(join(dir, "spawn", "w2.json"), {
       name: "w2",
       cli: "opencode",
@@ -890,13 +828,11 @@ describe("conveno acp-host with a fake ACP agent", () => {
       },
     );
     await waitFor("both answers", () => said().filter((x) => x.startsWith("echo:")).length >= 2);
-    await waitFor("w1's reply", async () =>
-      (await inboxOf(s)).some((m) => m.kind === "text") ? true : undefined,
-    );
+    await waitFor("w1's note", async () => ((await finishedOf(s)).length > 0 ? true : undefined));
     await new Promise((r) => setTimeout(r, 300));
     const texts = (await inboxOf(s)).flatMap((m) => (m.kind === "text" ? [m.body.text] : []));
-    // Only w1's answer: w2 has no one to send to.
-    expect(texts).toEqual(["echo: think about it"]);
+    // Only w1's note: w2 has no one to send to.
+    expect(texts).toEqual(["w1 finished:\n\necho: think about it"]);
     writeFileSync(stopRequestPath(join(dir, "spawn", "w2.json")), "");
     await exit;
     expect(await stop(s)).toBe(0);
@@ -966,7 +902,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
   });
 
-  it("keeps the default for a model the CLI does not offer and tells the spawner", async () => {
+  it("keeps the default for a model the CLI does not offer and tells the starter", async () => {
     const s = await start(
       { task: "x", model: "opsu", effort: "high" },
       { FAKE_AGENT_MODELS: "default,opus,sonnet" },
@@ -987,7 +923,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
   });
 
-  it("keeps the default and tells the spawner when setting the model fails", async () => {
+  it("keeps the default and tells the starter when setting the model fails", async () => {
     const s = await start(
       { task: "x", model: "opus" },
       { FAKE_AGENT_MODELS: "default,opus", FAKE_AGENT_SET_FAIL: "1" },
@@ -999,7 +935,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
   });
 
-  it("sets nothing but tells the spawner when the agent offers no model option", async () => {
+  it("sets nothing but tells the starter when the agent offers no model option", async () => {
     const s = await start({ task: "x", model: "opus", effort: "high" });
     await waitFor("the answer", () => said().includes("echo: x"));
     expect(agentRequests().some((r) => r.method === "session/set_config_option")).toBe(false);
@@ -1029,7 +965,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(existsSync(s.spec.record)).toBe(false);
   });
 
-  it("stops a helper whose first prompt needs a sign-in, and tells the spawner why", async () => {
+  it("stops a helper whose first prompt needs a sign-in, and tells the starter why", async () => {
     const s = await start({ task: "AUTHFAIL" });
     expect(await s.exit).toBe(1);
     expect(await gone(s)).toBe(true);
@@ -1040,7 +976,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(existsSync(s.spec.record)).toBe(false);
   });
 
-  it("keeps a helper running after another failed prompt and tells the spawner once", async () => {
+  it("keeps a helper running after another failed prompt and tells the starter once", async () => {
     const s = await start({ task: "FAIL: try later" });
     const w = await waitFor("the failure on the status line", async () => {
       const x = await s.worker().catch(() => undefined);
@@ -1057,7 +993,7 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await failed()).toHaveLength(1);
   });
 
-  it("reports a crash to the spawner and takes the session offline", async () => {
+  it("reports a crash to the starter and takes the session offline", async () => {
     const s = await start({ task: "CRASH" });
     expect(await s.exit).toBe(1);
     expect(await gone(s)).toBe(true);
@@ -1073,15 +1009,15 @@ describe("conveno acp-host with a fake ACP agent", () => {
     expect(await stop(s)).toBe(0);
     expect(agentRequests().some((r) => r.method === "session/cancel")).toBe(true);
     expect(await gone(s)).toBe(true);
-    const note = (await inboxOf(s)).find((m) => noteOf(m).includes("stopped by conveno stop"));
-    expect(note).toBeDefined();
+    expect((await inboxOf(s)).filter((m) => noteOf(m).includes("stopped"))).toEqual([]);
   });
 
-  it("names a renamed helper by its new name when it stops", async () => {
+  it("names a renamed helper by its new name when it stops by itself", async () => {
     const s = await start();
     const w = await waitFor("the helper", () => s.worker().catch(() => undefined));
-    await s.bossClient["session.rename"]({ sessionId: w.id, name: "planner" });
-    expect(await stop(s)).toBe(0);
+    await s.starterClient["session.rename"]({ sessionId: w.id, name: "planner" });
+    await send(s, "CRASH");
+    expect(await s.exit).toBe(1);
     const note = (await inboxOf(s)).find((m) => noteOf(m).includes("stopped"));
     expect(noteOf(note)).toMatch(/^Helper planner \(/);
   });

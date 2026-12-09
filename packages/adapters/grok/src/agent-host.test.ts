@@ -244,7 +244,7 @@ describe.skipIf(process.platform === "win32")("calls over the host's socket", ()
 
     it("is the last text step of the turn, not its thinking or tool calls", async () => {
       const t = turn(1, "<user_query>[conveno] say PINEAPPLE</user_query>", [
-        [3, "The lead wants a word."],
+        [3, "Another session wants a word."],
         [2, "echo"],
         [1, "Done: PINEAPPLE"],
         [3, "Ok."],

@@ -49,7 +49,7 @@ const textMessage = (text: string): Message =>
     body: { text },
     id: newMessageId(),
     from: newSessionId(),
-    to: "orchestrator",
+    to: "someone",
     urgent: false,
     createdAt: "2026-11-27T14:02:11.000Z",
     fromName: "codex@api-2",
@@ -385,7 +385,6 @@ describe("hook", () => {
   const turn = (texts: string[]) => ({
     messages: texts.map((t) => textMessage(t)),
     remaining: 0,
-    orchestrator: null,
   });
   it("Stop blocks with a continuation prompt when the daemon hands work over", async () => {
     const asked: unknown[] = [];
@@ -697,7 +696,7 @@ describe("idle wake through codex queue", () => {
       },
       "turn.start": async () => ({}),
       "message.deliver": async () => ({ messages: [], remaining: 0 }),
-      "turn.end": async () => ({ messages: [], orchestrator: null, remaining: 0 }),
+      "turn.end": async () => ({ messages: [], remaining: 0 }),
     } as unknown as ConvenoClient;
     const ctx = { client, hostPid: 1, cli: "codex" as const };
     await named.hook("UserPromptSubmit", { session_id: "thread-9" }, ctx);
@@ -710,7 +709,7 @@ describe("idle wake through codex queue", () => {
     ]);
   });
   it("a Stop of a thread the window left delivers nothing", async () => {
-    const end = vi.fn(async () => ({ messages: [], orchestrator: null, remaining: 0 }));
+    const end = vi.fn(async () => ({ messages: [], remaining: 0 }));
     const client = {
       "session.bind": async () => ({ session: null }),
       "turn.end": end,

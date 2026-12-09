@@ -658,7 +658,6 @@ describe("hook (run by the plugin)", () => {
   const turn = (messages: Message[]) => ({
     messages,
     remaining: 0,
-    orchestrator: null,
   });
 
   it("Idle prints the continuation prompt as plain text", async () => {
@@ -850,14 +849,14 @@ describe("hook (run by the plugin)", () => {
         from: "daemon",
         to: session.id,
         kind: "system",
-        body: { event: "orchestrator.granted", detail: "You are now the lead." },
+        body: { event: "helper.note", detail: "A helper stopped." },
         urgent: false,
         createdAt: "2026-12-08T00:00:00.000Z",
       };
       const client = {
         "session.bind": async () => ({ session }),
         "turn.start": async () => ({}),
-        "message.deliver": async () => ({ messages: [notice], remaining: 0, orchestrator: null }),
+        "message.deliver": async () => ({ messages: [notice], remaining: 0 }),
       } as unknown as ConvenoClient;
       const out = await opencodeAdapter.hook(
         "Start",
@@ -866,7 +865,7 @@ describe("hook (run by the plugin)", () => {
       );
       expect(out.exitCode).toBe(0);
       expect(out.stdout).toMatch(/^#conveno-ids 01HZ0000000000000000000001\n/);
-      expect(out.stdout).toContain("You are now the lead.");
+      expect(out.stdout).toContain("A helper stopped.");
     });
 
     it("Start does nothing when no session owns the process", async () => {

@@ -907,7 +907,7 @@ async function clearOpenNeeds(
 /**
  * `PreToolUse` for `ask_question`. agy shows its question card only after this hook allows the
  * call, and a message sent while the card is open is held until it closes, so Conveno cannot
- * answer an open card. Instead, when the session is a helper an agent started (`spawnedBy`: the
+ * answer an open card. Instead, when the session is a helper an agent started (`startedBy`: the
  * person is likely on Conveno's screen), the question is offered there first: the hook waits up
  * to `QUESTION_WAIT_MS` for an answer and, when one comes, denies the call with the answer as
  * the reason, which the model reads and carries on with. Otherwise, or when nobody answers, the
@@ -927,7 +927,7 @@ async function questionHook(
         sessionId: session.id,
         need: { id: QUESTION_NEED, ...base, allowText: false, answerable: "in-window" },
       });
-    if (session.spawnedBy === undefined) {
+    if (session.startedBy === undefined) {
       await inWindow();
       return ALLOW;
     }
