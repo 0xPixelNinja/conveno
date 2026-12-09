@@ -5,6 +5,7 @@ import {
   IsoTimestamp,
   OWNER_ALIAS,
   RemoteSessionName,
+  SESSION_NAME_PATTERN,
   SessionName,
   ToolWord,
 } from "./primitives.js";
@@ -22,7 +23,7 @@ const boundedText = (maxBytes: number) =>
 export const Recipient = z.union([
   z.literal(OWNER_ALIAS),
   SessionId,
-  SessionName,
+  z.string().regex(SESSION_NAME_PATTERN),
   RemoteSessionName,
   ToolWord,
 ]);

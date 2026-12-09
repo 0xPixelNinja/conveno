@@ -18,10 +18,9 @@ describe("Recipient", () => {
     expect(Recipient.safeParse("Claude Code").success).toBe(true);
     expect(Recipient.safeParse("you").success).toBe(true);
   });
-  it("rejects the old role aliases", () => {
+  it("rejects @reports-to and lets reserved names reach the daemon's plain not-found", () => {
     expect(Recipient.safeParse("@reports-to").success).toBe(false);
-    expect(Recipient.safeParse("lead").success).toBe(false);
-    expect(Recipient.safeParse("orchestrator").success).toBe(false);
+    expect(Recipient.safeParse("lead").success).toBe(true);
   });
   it("rejects garbage", () => {
     expect(Recipient.safeParse("Not A Name").success).toBe(false);

@@ -763,10 +763,12 @@ describe("role names", () => {
         acp: true,
       })
     ).session;
-    for (const to of ["lead", "orchestrator", "@reports-to"]) {
+    for (const to of ["lead", "orchestrator"]) {
       const r = await c.rpc("message.send", text(to, helper.id));
-      expect(r.error?.code, to).toBe(RpcErrorCode.InvalidParams);
+      expect(r.error?.message, to).toBe(`No session named "${to}". Run list_sessions to see who is available.`);
     }
+    const r = await c.rpc("message.send", text("@reports-to", helper.id));
+    expect(r.error?.code).toBe(RpcErrorCode.InvalidParams);
     expect(await c.call("message.inbox", { sessionId: main.id })).toMatchObject({ messages: [] });
   });
 
