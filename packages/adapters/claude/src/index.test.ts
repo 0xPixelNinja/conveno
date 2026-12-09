@@ -35,7 +35,7 @@ const textMessage = (text: string, over: { urgent?: boolean } = {}): Message =>
     body: { text },
     id: newMessageId(),
     from: newSessionId(),
-    to: "orchestrator",
+    to: "someone",
     urgent: over.urgent ?? false,
     createdAt: "2026-11-27T14:02:11.000Z",
     fromName: "codex@api-2",
@@ -602,7 +602,6 @@ describe("hook", () => {
   const turn = (messages: Message[]) => ({
     messages,
     remaining: 0,
-    orchestrator: null,
   });
 
   it("Stop continues the turn with the framed messages as feedback, not a hook error", async () => {
@@ -1050,7 +1049,7 @@ describe("hook", () => {
       expect(wake).not.toHaveBeenCalled();
     });
 
-    it("listens on a fresh start for a session the lead started", async () => {
+    it("listens on a fresh start for a session another session started", async () => {
       await put(
         dataPaths(process.platform, dataDir(process.platform, process.env)).settings,
         '{"wakeBeforeFirstPrompt":false}',
@@ -1489,7 +1488,7 @@ describe("needs you in hooks", () => {
       "session.bind": vi.fn(async () => ({ session })),
       "message.deliver": vi.fn(async () => ({ messages: [], remaining: 0 })),
       "turn.start": vi.fn(async () => ({})),
-      "turn.end": vi.fn(async () => ({ messages: [], remaining: 0, orchestrator: null })),
+      "turn.end": vi.fn(async () => ({ messages: [], remaining: 0 })),
       "needs.set": vi.fn(async () => ({})),
       "needs.clear": vi.fn(async () => ({ cleared: 1 })),
       "needs.wait": vi.fn(async () => ({ outcome: "timeout" })),

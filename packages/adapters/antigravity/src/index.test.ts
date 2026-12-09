@@ -23,7 +23,7 @@ const textMessage = (text: string): Message =>
     body: { text },
     id: newMessageId(),
     from: newSessionId(),
-    to: "orchestrator",
+    to: "someone",
     urgent: false,
     createdAt: "2026-11-27T14:02:11.000Z",
     fromName: "codex@api-2",
@@ -911,7 +911,7 @@ describe("hook", () => {
   });
 
   it("a Stop of a conversation the window left delivers nothing", async () => {
-    const end = vi.fn(async () => ({ messages: [], remaining: 0, orchestrator: null }));
+    const end = vi.fn(async () => ({ messages: [], remaining: 0 }));
     const client = clientWith({ "session.bind": async () => ({ session: null }), "turn.end": end });
     const out = await agy.hook(
       "Stop",
@@ -953,7 +953,6 @@ describe("hook", () => {
       const turnEnd = vi.fn(async (p: { allowContinue: boolean }) => ({
         messages: p.allowContinue ? [textMessage("next task")] : [],
         remaining: 0,
-        orchestrator: null,
       }));
       const client = clientWith({
         "session.byHost": vi.fn(async () => ({ session: me })),
@@ -1019,7 +1018,7 @@ describe("hook", () => {
       const withTier = (deliveryTier: string) =>
         clientWith({
           "session.byHost": async () => ({ session: { ...me, deliveryTier } }),
-          "turn.end": async () => ({ messages: [], remaining: 0, orchestrator: null }),
+          "turn.end": async () => ({ messages: [], remaining: 0 }),
         });
       const ask = await agy.hook("Stop", stopInput, { client: withTier("next_turn"), hostPid: 1 });
       expect(JSON.parse(ask.stdout)).toEqual({ decision: "continue", reason: START_RELAY_TEXT });
@@ -1045,7 +1044,7 @@ describe("hook", () => {
     it("asks to start the relay only once per session", async () => {
       const client = clientWith({
         "session.byHost": async () => ({ session: { ...me, deliveryTier: "next_turn" } }),
-        "turn.end": async () => ({ messages: [], remaining: 0, orchestrator: null }),
+        "turn.end": async () => ({ messages: [], remaining: 0 }),
       });
       const first = await agy.hook("Stop", stopInput, { client, hostPid: 1 });
       expect(JSON.parse(first.stdout).reason).toBe(START_RELAY_TEXT);
@@ -1062,7 +1061,7 @@ describe("hook", () => {
       const client = clientWith({
         "session.byHost": async () => ({ session: { ...me, deliveryTier: "next_turn" } }),
         "session.setNative": async () => ({ session: { ...me, deliveryTier: "next_turn" } }),
-        "turn.end": async () => ({ messages: [], remaining: 0, orchestrator: null }),
+        "turn.end": async () => ({ messages: [], remaining: 0 }),
         "turn.start": turnStart,
       });
       const stop = (n: number, extra: Record<string, unknown> = {}) =>
@@ -1090,7 +1089,7 @@ describe("hook", () => {
           clientWith({
             "session.byHost": async () => ({ session: { ...me, deliveryTier: "next_turn" } }),
             "session.setNative": async () => ({ session: { ...me, deliveryTier: "next_turn" } }),
-            "turn.end": async () => ({ messages: [], remaining: 0, orchestrator: null }),
+            "turn.end": async () => ({ messages: [], remaining: 0 }),
           }),
           { daemonInstance: instance },
         );
@@ -1116,7 +1115,7 @@ describe("hook", () => {
           "session.setNative": async () => ({
             session: { ...me, hostPid, deliveryTier: "next_turn" },
           }),
-          "turn.end": async () => ({ messages: [], remaining: 0, orchestrator: null }),
+          "turn.end": async () => ({ messages: [], remaining: 0 }),
         });
       const stop = (hostPid: number) =>
         agy.hook(
@@ -1143,7 +1142,6 @@ describe("hook", () => {
         "turn.end": async () => ({
           messages: [],
           remaining: 2,
-          orchestrator: null,
         }),
       });
       expect(await agy.hook("Stop", stopInput, { client: idle, hostPid: 1 })).toEqual({
@@ -1252,7 +1250,7 @@ describe("ask_question", () => {
     id: newSessionId(),
     name: "agy@web",
     cli: "antigravity",
-    spawnedBy: newSessionId(),
+    startedBy: newSessionId(),
   };
   const plain = { id: newSessionId(), name: "agy@web", cli: "antigravity" };
   const ALLOW = { stdout: '{"decision":"allow"}', exitCode: 0 };
@@ -1421,7 +1419,7 @@ describe("ask_question", () => {
 
   it("Stop clears an open question need and still records the turn end", async () => {
     const open = { ...plain, needsYou: [{ id: "agy-question" }] };
-    const turnEnd = vi.fn(async () => ({ messages: [], remaining: 0, orchestrator: null }));
+    const turnEnd = vi.fn(async () => ({ messages: [], remaining: 0 }));
     const { client, clear } = clientFor(open, { "turn.end": turnEnd });
     const out = await run(client, "Stop", {
       conversationId: id,
@@ -1462,7 +1460,7 @@ describe("conversations and permission prompts", () => {
   const make = (session: unknown) => {
     const bind = vi.fn(async (_p: unknown) => ({ session }));
     const clear = vi.fn(async () => ({ cleared: 1 }));
-    const turnEnd = vi.fn(async () => ({ messages: [], remaining: 0, orchestrator: null }));
+    const turnEnd = vi.fn(async () => ({ messages: [], remaining: 0 }));
     const turnStart = vi.fn(async () => ({ session }));
     const client = {
       "session.bind": bind,

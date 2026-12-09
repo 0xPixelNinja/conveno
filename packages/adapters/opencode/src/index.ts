@@ -495,8 +495,7 @@ async function hook(event: string, input: unknown, ctx: HookContext): Promise<Ho
     return EMPTY;
   }
   if (event === "Start") {
-    // The turn the person started also gets what waits for a next turn (held notices such as the
-    // lead role changing), which OpenCode has no prompt hook to add: the plugin sends it as a
+    // The turn the person started also gets what waits for a next turn (held notices), which OpenCode has no prompt hook to add: the plugin sends it as a
     // steered prompt.
     const started: string[] = [];
     const text = await startTurnContext(

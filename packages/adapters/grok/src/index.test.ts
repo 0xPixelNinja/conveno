@@ -735,7 +735,6 @@ describe("Stop hook", { timeout: 30_000 }, () => {
     const turnEnd = vi.fn(async (p: { allowContinue: boolean }) => ({
       messages: p.allowContinue ? [message("next task")] : [],
       remaining: 0,
-      orchestrator: null,
     }));
     const client = {
       "session.byHost": vi.fn(async () => ({ session })),
@@ -806,7 +805,6 @@ describe("Stop hook", { timeout: 30_000 }, () => {
       "turn.end": async () => ({
         messages: [],
         remaining: 3,
-        orchestrator: null,
       }),
     } as unknown as ConvenoClient;
     const down = {
@@ -879,7 +877,7 @@ describe("the watcher request at the end of a turn", { timeout: 30_000 }, () => 
     else process.env.HOME = saved.home;
   });
   const setup = (session: Record<string, unknown>) => {
-    const turnEnd = vi.fn(async () => ({ messages: [], remaining: 0, orchestrator: null }));
+    const turnEnd = vi.fn(async () => ({ messages: [], remaining: 0 }));
     const client = {
       "session.byHost": async () => ({ session }),
       "turn.end": turnEnd,
@@ -952,7 +950,7 @@ describe("the watcher request at the end of a turn", { timeout: 30_000 }, () => 
             ]
           : [];
         waiting = false;
-        return { messages, remaining: 0, orchestrator: null };
+        return { messages, remaining: 0 };
       }),
     } as unknown as ConvenoClient;
     // Messages continue the turn on their own: no ask beside them, and no command-line read.
@@ -968,7 +966,7 @@ describe("the watcher request at the end of a turn", { timeout: 30_000 }, () => 
     const turnStart = vi.fn(async () => ({}));
     const client = {
       "session.byHost": async () => ({ session: { ...base, deliveryTier: "inbox" } }),
-      "turn.end": vi.fn(async () => ({ messages: [], remaining: 0, orchestrator: null })),
+      "turn.end": vi.fn(async () => ({ messages: [], remaining: 0 })),
       "turn.start": turnStart,
     } as unknown as ConvenoClient;
     expect(asked(await run(client, stopInput))).toBe(true);
@@ -983,7 +981,7 @@ describe("the watcher request at the end of a turn", { timeout: 30_000 }, () => 
     const turnStart = vi.fn(async () => ({}));
     const client = {
       "session.byHost": async () => ({ session: { ...base, deliveryTier: "inbox" } }),
-      "turn.end": vi.fn(async () => ({ messages: [], remaining: 0, orchestrator: null })),
+      "turn.end": vi.fn(async () => ({ messages: [], remaining: 0 })),
       "turn.start": turnStart,
     } as unknown as ConvenoClient;
     const late = await grok.hook("Stop", stopInput, {
@@ -1077,7 +1075,7 @@ describe("busy and idle hooks", () => {
   const me = { id: "ses_grok1", name: "grok@web", cli: "grok" };
   const setup = () => {
     const turnStart = vi.fn(async () => ({ session: me }));
-    const turnEnd = vi.fn(async () => ({ messages: [], remaining: 0, orchestrator: null }));
+    const turnEnd = vi.fn(async () => ({ messages: [], remaining: 0 }));
     const deliver = vi.fn(async () => ({ messages: [] }));
     const client = {
       "session.byHost": async () => ({ session: me }),
@@ -1380,7 +1378,7 @@ describe("one window, many conversations", () => {
   const clientFor = (bound: (p: { nativeId: string }) => unknown = () => me) => {
     const bind = vi.fn(async (p: { nativeId: string }) => ({ session: bound(p) }));
     const turnStart = vi.fn(async () => ({}));
-    const turnEnd = vi.fn(async () => ({ messages: [], remaining: 0, orchestrator: null }));
+    const turnEnd = vi.fn(async () => ({ messages: [], remaining: 0 }));
     const deliver = vi.fn(async () => ({ messages: [] }));
     const client = {
       "session.bind": bind,
@@ -1505,7 +1503,7 @@ describe("needs you", () => {
   const setup = (session: Record<string, unknown> = me, over: Record<string, unknown> = {}) => {
     const set = vi.fn(async () => ({}));
     const clear = vi.fn(async () => ({ cleared: 1 }));
-    const turnEnd = vi.fn(async () => ({ messages: [], remaining: 0, orchestrator: null }));
+    const turnEnd = vi.fn(async () => ({ messages: [], remaining: 0 }));
     const client = {
       "session.bind": async () => ({ session }),
       "turn.end": turnEnd,

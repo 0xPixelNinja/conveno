@@ -228,7 +228,7 @@ const EXPECTED_TOOLS = [
   "ack",
   "rename",
   "set_status",
-  "become_lead",
+  "stop_helper",
 ];
 
 /** Real MCP handshake and tools/list over stdio against the installed `conveno mcp`. */
