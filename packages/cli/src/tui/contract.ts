@@ -194,7 +194,7 @@ export interface AppActions {
     name?: string;
     prompt: string;
     /** Background only. Default: what Helper access says. */
-    access?: "research" | "read" | "edit" | "full";
+    access?: "read" | "edit" | "full";
     /** The tool's own model name. Default: what Helper models says, else the tool's own. */
     model?: string;
   }): Promise<{ sessionId?: string; name?: string }>;

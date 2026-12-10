@@ -1226,10 +1226,10 @@ export function createServer(opts: CreateServerOptions): McpServer {
           .optional()
           .describe("Open it in a visible terminal window instead of the background."),
         access: z
-          .enum(["research", "read", "edit", "full"])
+          .enum(["read", "edit", "full"])
           .optional()
           .describe(
-            "Optional. What the helper may do without asking: research (read, search and look things up on the web; no commands), read (also plain read-only commands), edit (also change files) or full (everything; the default unless the user changed it). Not for window helpers.",
+            "Optional. What the helper may do without asking: read (read, search, look things up on the web and run plain read-only commands), edit (also change files) or full (everything; the default unless the user changed it). Not for window helpers.",
           ),
         model: z
           .string()
@@ -1256,7 +1256,7 @@ export function createServer(opts: CreateServerOptions): McpServer {
           name?: string;
           task?: string;
           window?: boolean;
-          access?: "research" | "read" | "edit" | "full";
+          access?: "read" | "edit" | "full";
           model?: string;
           effort?: string;
         },

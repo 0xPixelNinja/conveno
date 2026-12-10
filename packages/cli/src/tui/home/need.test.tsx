@@ -297,7 +297,7 @@ describe("helper access wording", () => {
     await vi.waitFor(() => expect(frame()).toContain("What may background helpers do?"));
     expect(frame()).not.toContain("lead");
     // Everything asks nothing, so it has no wait step: pick a level that does.
-    await pressUntil(r.stdin, "\u001b[A", () => expect(frame()).toMatch(/› Read and edit/));
+    await pressUntil(r.stdin, "\u001b[A", () => expect(frame()).toMatch(/› Edit/));
     r.stdin.write("\r");
     await vi.waitFor(() => expect(frame()).toContain("Only you answer them."));
     expect(frame()).toContain("Conveno's screen and in");

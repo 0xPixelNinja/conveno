@@ -25,9 +25,8 @@ export const waitText = (sec: number): string =>
 
 /** Plain words for each level. */
 export const ACCESS_TEXT: Record<WorkerAccess, { label: string; hint: string }> = {
-  research: { label: "Research", hint: "look things up; no edits, no commands" },
-  read: { label: "Read only", hint: "read files, search, look things up on the web" },
-  edit: { label: "Read and edit", hint: "also edit files; commands are asked" },
+  read: { label: "Read only", hint: "look, no changes" },
+  edit: { label: "Edit", hint: "change files, ask before commands" },
   full: { label: "Everything", hint: "anything, no questions" },
 };
 

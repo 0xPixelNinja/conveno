@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Helpers have three levels instead of four: Read only, Edit and Everything. Research is gone because it was almost the same as Read only. A saved Research setting now reads as Read only, and the setup step uses one short line per choice.
+
 ## 0.2.6-rc.4 (2026-12-10)
 
 After updating, restart your open AI windows and update every computer you linked. A window or a computer still on the old version can't read the new session data.
