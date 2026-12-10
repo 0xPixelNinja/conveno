@@ -63,7 +63,7 @@ async function snapshot(dir: string, prefix = ""): Promise<Record<string, string
   for (const e of await readdir(join(dir, prefix), { withFileTypes: true })) {
     const rel = join(prefix, e.name);
     if (e.isDirectory()) Object.assign(out, await snapshot(dir, rel));
-    else out[rel] = await readFile(join(dir, rel), "utf8");
+    else out[rel.replaceAll("\\", "/")] = await readFile(join(dir, rel), "utf8");
   }
   return out;
 }
