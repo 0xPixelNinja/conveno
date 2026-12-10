@@ -110,6 +110,20 @@ describe("windows reported by an observer", () => {
     expect(wakes).toHaveLength(1);
   });
 
+  it("two windows at start, one closes: the folder's MCP session joins the one left", async () => {
+    const { o, c } = await setup();
+    await mcp(c);
+    open(o, "thread-a");
+    open(o, "thread-b");
+    await settled();
+    expect((await codexRows(c)).filter((r) => r.status !== "offline")).toHaveLength(3);
+    o.sink?.threadClosed("thread-b");
+    await settled();
+    const online = (await codexRows(c)).filter((r) => r.status !== "offline");
+    expect(online).toHaveLength(1);
+    expect(online[0]?.nativeId).toBe("thread-a");
+  });
+
   it("a second window opened later gets its own session and leaves the first alone", async () => {
     const { o, c } = await setup();
     const m = (await mcp(c)).session;

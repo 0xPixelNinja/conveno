@@ -7,6 +7,7 @@ import { existsSync } from "node:fs";
 import { baseName, detectRepo, generateSessionName, type OpenedThread } from "@conveno/core";
 import type { CliKind } from "@conveno/protocol";
 import type { SessionRow } from "../store.js";
+import { merge } from "./binding.js";
 import type { Daemon } from "./context.js";
 import { emitSession } from "./events.js";
 import { depart, isRetired, namesTaken, register, samePath, windowGone } from "./sessions.js";
@@ -72,7 +73,8 @@ export function windowOpened(daemon: Daemon, cli: CliKind, t: OpenedThread): voi
 export function windowClosed(daemon: Daemon, cli: CliKind, nativeId: string): void {
   daemon.closedThreads.delete(nativeId);
   daemon.droppedThreads.delete(nativeId);
-  if (!daemon.windows.delete(nativeId)) return;
+  const cwd = daemon.windows.get(nativeId)?.cwd;
+  if (cwd === undefined || !daemon.windows.delete(nativeId)) return;
   for (const row of holders(daemon, cli, nativeId)) {
     // A session an MCP process keeps alive stays as it is; one only the observer kept goes.
     const mcp = daemon.attached.get(row.id);
@@ -81,6 +83,27 @@ export function windowClosed(daemon: Daemon, cli: CliKind, nativeId: string): vo
     daemon.droppedThreads.add(nativeId);
     depart(daemon, row.id, "offline");
   }
+  foldLeftover(daemon, cli, cwd);
+}
+
+/**
+ * Two windows came up together (Codex may load a second thread at start), so the folder's MCP
+ * session was neither. Once only one window is left, they are the same window: one session.
+ */
+function foldLeftover(daemon: Daemon, cli: CliKind, cwd: string): void {
+  const open = [...daemon.windows].filter(
+    ([, w]) => w.cli === cli && samePath(w.cwd, cwd, daemon.platform),
+  );
+  const mcp = unboundIn(daemon, cli, cwd);
+  const [only] = open;
+  if (open.length !== 1 || mcp.length !== 1 || !only) return;
+  const held = holders(daemon, cli, only[0]);
+  const into = held[0];
+  const from = mcp[0] as SessionRow;
+  // Only a session the observer made, with no MCP process of its own.
+  if (held.length !== 1 || !into || into.pid !== undefined || daemon.attached.get(into.id)?.size)
+    return;
+  merge(daemon, from, into, from.pid);
 }
 
 async function settle(daemon: Daemon, cli: CliKind, cwd: string): Promise<void> {

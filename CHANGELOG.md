@@ -6,6 +6,11 @@
 
 - Helpers have three levels instead of four: Read only, Edit and Everything. Research is gone because it was almost the same as Read only. A saved Research setting now reads as Read only, and the setup step uses one short line per choice.
 
+### Fixed
+
+- A "needs you" for a permission prompt no longer stays on Conveno's screen after the prompt is gone from its window. It ends when the window's turn ends.
+- A Codex window that opened with a second conversation no longer shows as an extra session. Once only one is left, Conveno folds them into one row.
+
 ## 0.2.6-rc.4 (2026-12-10)
 
 After updating, restart your open AI windows and update every computer you linked. A window or a computer still on the old version can't read the new session data.

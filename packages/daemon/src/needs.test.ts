@@ -36,6 +36,20 @@ async function worker() {
 }
 
 describe("needs you", () => {
+  it("a window's permission prompt ends with its turn; its question stays", async () => {
+    const win = (await register(adapter, { cli: "claude", hostPid: 4321, name: "win" })).session;
+    await adapter.call("needs.set", {
+      sessionId: win.id,
+      need: { ...permission, id: "cc-1", answerable: "in-window" },
+    });
+    await adapter.call("needs.set", {
+      sessionId: win.id,
+      need: { kind: "question", id: "q-1", text: "Which one?", answerable: "in-window" },
+    });
+    await adapter.call("turn.end", { sessionId: win.id, allowContinue: false });
+    expect((await sessionOf(win.id))?.needsYou?.map((n) => n.id)).toEqual(["q-1"]);
+  });
+
   it("shows a need on the session until the person answers it, and hands the answer over", async () => {
     const w = await worker();
     await adapter.call("events.subscribe", { sessionId: w.id });

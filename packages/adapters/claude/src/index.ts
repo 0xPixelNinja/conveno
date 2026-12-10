@@ -1022,6 +1022,9 @@ async function permissionRequest(
       sessionId: shown,
       need: needParams({ ...need, answerable: "in-window", allowText: false }),
     }).catch(() => undefined);
+    // A new prompt meanwhile may have cleared needs and removed the marker: the next Stop must
+    // still clear this one.
+    markNeeds(input);
   }
   return EMPTY;
 }
